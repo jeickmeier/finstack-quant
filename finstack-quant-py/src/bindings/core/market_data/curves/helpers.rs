@@ -1,79 +1,132 @@
 //! Shared curve binding helpers.
 
-use finstack_quant_core::dates::{Date, DayCount};
+use finstack_quant_core::dates::{DayCount, VolatilityClock};
 use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
-use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyFloat, PyInt, PyString};
 
-use crate::bindings::core::dates::daycount::extract_day_count;
+use crate::bindings::core::dates::daycount::{PyVolatilityClock, extract_day_count};
 use crate::bindings::core::table::PyArrowTable;
+use crate::bindings::dataframe_utils::extract_real_f64;
 use crate::bindings::date_utils::py_to_date;
 use crate::bindings::table_builders::TableBuilder;
-use crate::errors::core_to_py;
+use crate::errors::{core_to_py, type_error};
 
-/// Shared host fields for a dated curve built from time/value pillars.
-pub(super) struct CurveSourceOptions {
-    pub(super) id: String,
-    pub(super) base_date: Date,
-    pub(super) knots: Vec<(f64, f64)>,
+/// Consume recognized constructor keywords and reject any that remain.
+pub(super) struct CurveOptions<'py> {
+    name: &'static str,
+    values: Option<Bound<'py, PyDict>>,
+}
+
+impl<'py> CurveOptions<'py> {
+    pub(super) fn new(name: &'static str, values: Option<&Bound<'py, PyDict>>) -> PyResult<Self> {
+        Ok(Self {
+            name,
+            values: values.map(PyDictMethods::copy).transpose()?,
+        })
+    }
+
+    fn take(&self, key: &str) -> PyResult<Option<Bound<'py, PyAny>>> {
+        let Some(values) = &self.values else {
+            return Ok(None);
+        };
+        let value = values.get_item(key)?;
+        if value.is_some() {
+            values.del_item(key)?;
+        }
+        Ok(value)
+    }
+
+    pub(super) fn required<T>(
+        &self,
+        key: &str,
+        extract: impl FnOnce(&Bound<'py, PyAny>) -> PyResult<T>,
+    ) -> PyResult<T> {
+        let obj = self.take(key)?.ok_or_else(|| {
+            type_error(format!(
+                "{}() missing required keyword-only argument '{key}'",
+                self.name
+            ))
+        })?;
+        extract(&obj)
+    }
+
+    pub(super) fn optional<T>(
+        &self,
+        key: &str,
+        extract: impl FnOnce(&Bound<'py, PyAny>) -> PyResult<T>,
+    ) -> PyResult<Option<T>> {
+        self.take(key)?
+            .filter(|obj| !obj.is_none())
+            .as_ref()
+            .map(extract)
+            .transpose()
+    }
+
+    pub(super) fn finish(self) -> PyResult<()> {
+        if let Some(values) = &self.values
+            && let Some((key, _)) = values.iter().next()
+        {
+            let key: String = key.extract()?;
+            return Err(type_error(format!(
+                "{}() got an unexpected keyword argument '{key}'",
+                self.name
+            )));
+        }
+        Ok(())
+    }
+}
+
+/// Conventions shared by interpolated dated curves.
+pub(super) struct InterpolatedCurveOptions {
     pub(super) day_count: DayCount,
     pub(super) calendar_id: Option<String>,
     pub(super) interp: InterpStyle,
     pub(super) extrapolation: ExtrapolationPolicy,
 }
 
-/// Extract a required option and identify the caller when it is absent.
-pub(super) fn required_option<'py>(
-    options: &Bound<'py, PyDict>,
-    label: &str,
-    key: &str,
-) -> PyResult<Bound<'py, PyAny>> {
-    options
-        .get_item(key)?
-        .ok_or_else(|| PyTypeError::new_err(format!("missing {label} option '{key}'")))
-}
-
-impl CurveSourceOptions {
-    /// Decode common source fields and reject unknown keys before Rust construction.
-    pub(super) fn extract(options: &Bound<'_, PyDict>, label: &str, extra: &str) -> PyResult<Self> {
-        for (key, _) in options.iter() {
-            let name = key.cast::<PyString>()?.to_str()?;
-            if !matches!(
-                name,
-                "id" | "base_date"
-                    | "knots"
-                    | "day_count"
-                    | "calendar_id"
-                    | "interp"
-                    | "extrapolation"
-            ) && name != extra
-            {
-                return Err(PyTypeError::new_err(format!(
-                    "unknown {label} option '{name}'"
-                )));
-            }
-        }
-        let required = |key: &str| required_option(options, label, key);
-        let id = required("id")?.extract()?;
-        let base_date = py_to_date(&required("base_date")?)?;
-        let knots = required("knots")?.extract()?;
-        let interp: String = required("interp")?.extract()?;
-        let extrapolation: String = required("extrapolation")?.extract()?;
+impl InterpolatedCurveOptions {
+    pub(super) fn extract(options: &CurveOptions<'_>) -> PyResult<Self> {
         Ok(Self {
-            id,
-            base_date,
-            knots,
-            day_count: extract_day_count(&required("day_count")?)?,
-            calendar_id: options
-                .get_item("calendar_id")?
-                .filter(|v| !v.is_none())
-                .map(|v| v.extract())
-                .transpose()?,
-            interp: interp.parse().map_err(core_to_py)?,
-            extrapolation: extrapolation.parse().map_err(core_to_py)?,
+            interp: options.required("interp", parse_option)?,
+            extrapolation: options.required("extrapolation", parse_option)?,
+            day_count: options.required("day_count", extract_day_count)?,
+            calendar_id: options.optional("calendar_id", |obj| obj.extract())?,
         })
     }
+}
+
+/// Extract a dated curve's numeric knot coordinates and values.
+pub(super) fn extract_knots(
+    knots: Vec<(Bound<'_, PyAny>, Bound<'_, PyAny>)>,
+) -> PyResult<Vec<(f64, f64)>> {
+    knots
+        .into_iter()
+        .map(|(time, value)| {
+            Ok((
+                extract_real_f64(&time, "knot time")?,
+                extract_real_f64(&value, "knot value")?,
+            ))
+        })
+        .collect()
+}
+
+/// Parse a host keyword using its Rust convention parser.
+pub(super) fn parse_option<T>(value: &Bound<'_, PyAny>) -> PyResult<T>
+where
+    T: std::str::FromStr<Err = finstack_quant_core::Error>,
+{
+    value
+        .cast::<PyString>()?
+        .to_str()?
+        .parse()
+        .map_err(core_to_py)
+}
+
+/// Extract the same typed expiry clock accepted by both volatility surfaces.
+pub(super) fn extract_expiry_clock(obj: &Bound<'_, PyAny>) -> PyResult<VolatilityClock> {
+    let clock = obj.extract::<PyRef<'_, PyVolatilityClock>>()?;
+    Ok(clock.inner.clone())
 }
 
 /// A curve query coordinate: a year fraction or a calendar date.
@@ -100,10 +153,12 @@ pub(super) fn extract_time_point(obj: &Bound<'_, PyAny>) -> PyResult<TimePoint> 
 }
 
 /// Build an Arrow table from named float columns, in the given order.
-pub(super) fn columns_to_arrow_table(columns: &[(&str, Vec<f64>)]) -> PyResult<PyArrowTable> {
+pub(super) fn columns_to_arrow_table<'a>(
+    columns: impl IntoIterator<Item = (&'a str, Vec<f64>)>,
+) -> PyResult<PyArrowTable> {
     let mut builder = TableBuilder::new();
     for (name, values) in columns {
-        builder = builder.f64(name, values.clone())?;
+        builder = builder.f64(name, values)?;
     }
     builder.build()
 }

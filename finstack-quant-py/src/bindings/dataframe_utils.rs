@@ -8,13 +8,12 @@ use numpy::{
     PyArrayDescrMethods, PyReadonlyArray1, PyReadonlyArray2, PyUntypedArray, PyUntypedArrayMethods,
 };
 use pyo3::buffer::PyBuffer;
-use pyo3::exceptions::{PyKeyError, PyTypeError};
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyByteArray, PyBytes, PyComplex, PyDict, PyFloat, PySlice, PyString};
 
 use crate::bindings::core::table::PyArrowTable;
-use crate::bindings::date_utils::py_to_date;
-use crate::errors::value_error;
+use crate::bindings::date_utils::dates_from_py;
+use crate::errors::{type_error, value_error};
 
 /// Decomposed dated panel: chronological dates, column-major values, and labels.
 pub(crate) struct DataFramePanel {
@@ -165,7 +164,7 @@ pub(crate) fn table_to_py_records<'py>(
 pub(crate) fn pandas_column_names(df: &Bound<'_, PyAny>) -> PyResult<Vec<String>> {
     let cols_list = df.getattr("columns")?.call_method0("tolist")?;
     cols_list.extract().map_err(|_| {
-        PyTypeError::new_err(
+        type_error(
             "Performance requires string column labels (ticker names); the DataFrame \
              columns are not all str — rename them, e.g. df.columns = df.columns.astype(str)",
         )
@@ -224,6 +223,79 @@ pub(crate) fn table_column_to_pylist<'py>(
         .map(Some)
 }
 
+/// A square matrix and its axis labels, preserving the supplied axis order.
+pub(crate) struct LabeledSquareMatrix {
+    pub(crate) row_labels: Vec<String>,
+    pub(crate) column_labels: Vec<String>,
+    pub(crate) data: Vec<f64>,
+}
+
+/// Read labeled square matrices from pandas, Polars, or a materialized Arrow stream.
+///
+/// Pandas supplies row labels through its index. A Polars or Arrow table can
+/// supply them in a leading labels column, or use its column labels for both axes.
+pub(crate) fn extract_labeled_square_dataframe(
+    frame: &Bound<'_, PyAny>,
+) -> PyResult<LabeledSquareMatrix> {
+    if is_pandas_dataframe(frame)? {
+        let row_labels: Vec<String> = frame.getattr("index")?.call_method0("tolist")?.extract()?;
+        let column_labels = frame
+            .getattr("columns")?
+            .call_method0("tolist")?
+            .extract()?;
+        let data = crate::bindings::matrix_input::extract_square_matrix(
+            frame.py(),
+            frame,
+            row_labels.len(),
+            "data",
+        )?;
+        return Ok(LabeledSquareMatrix {
+            row_labels,
+            column_labels,
+            data,
+        });
+    }
+    let polars = is_polars_dataframe(frame)?;
+    if !polars && !has_arrow_c_stream(frame)? {
+        return Err(type_error(
+            "df must be a pandas DataFrame, Polars DataFrame, or Arrow table",
+        ));
+    }
+    let table = materialize_arrow_input(frame)?;
+    let columns = table_column_names(&table)?;
+    let nrows: usize = table
+        .getattr(if polars { "height" } else { "num_rows" })?
+        .extract()?;
+    let (row_labels, column_labels) = if columns.is_empty() || columns.len() == nrows {
+        (columns.clone(), columns)
+    } else if columns.len().checked_sub(1) == Some(nrows) {
+        let mut columns = columns.into_iter();
+        let label_column = columns
+            .next()
+            .ok_or_else(|| value_error("a labeled matrix needs one row-label column"))?;
+        let labels = table_column_to_pylist(&table, &label_column)?
+            .ok_or_else(|| {
+                crate::errors::key_error(format!("missing row labels column {label_column:?}"))
+            })?
+            .into_iter()
+            .map(|value| value.str()?.extract::<String>())
+            .collect::<PyResult<_>>()?;
+        (labels, columns.collect())
+    } else {
+        return Err(value_error(format!(
+            "expected square (n x n) or labeled (n x (n + 1)) DataFrame, got ({nrows} x {})",
+            columns.len()
+        )));
+    };
+    let data =
+        transpose_cols_to_row_major(&extract_dataframe_columns_f64(&table, &column_labels)?).0;
+    Ok(LabeledSquareMatrix {
+        row_labels,
+        column_labels,
+        data,
+    })
+}
+
 /// Check for a mapping without classifying ordinary sequences as mappings.
 pub(crate) fn is_mapping(obj: &Bound<'_, PyAny>) -> PyResult<bool> {
     static MAPPING: pyo3::sync::PyOnceLock<Py<PyAny>> = pyo3::sync::PyOnceLock::new();
@@ -255,9 +327,7 @@ pub(crate) fn extract_real_f64(obj: &Bound<'_, PyAny>, label: &str) -> PyResult<
         return obj.extract();
     }
     if is_bool_scalar(obj) {
-        return Err(PyTypeError::new_err(format!(
-            "{label} must be numeric, not bool"
-        )));
+        return Err(type_error(format!("{label} must be numeric, not bool")));
     }
     if is_text_or_bytes(obj)
         || obj.is_instance_of::<PyComplex>()
@@ -268,12 +338,10 @@ pub(crate) fn extract_real_f64(obj: &Bound<'_, PyAny>, label: &str) -> PyResult<
             )
         })
     {
-        return Err(PyTypeError::new_err(format!(
-            "{label} must be real numeric"
-        )));
+        return Err(type_error(format!("{label} must be real numeric")));
     }
     obj.extract::<f64>()
-        .map_err(|_| PyTypeError::new_err(format!("{label} must contain numeric values")))
+        .map_err(|_| type_error(format!("{label} must contain numeric values")))
 }
 
 /// Get a sequence iterator without silently iterating text or mapping keys.
@@ -282,10 +350,9 @@ pub(crate) fn observation_iter<'py>(
     error: &str,
 ) -> PyResult<Bound<'py, pyo3::types::PyIterator>> {
     if is_text_or_bytes(obj) || is_mapping(obj)? {
-        return Err(PyTypeError::new_err(error.to_owned()));
+        return Err(type_error(error.to_owned()));
     }
-    obj.try_iter()
-        .map_err(|_| PyTypeError::new_err(error.to_owned()))
+    obj.try_iter().map_err(|_| type_error(error.to_owned()))
 }
 
 /// Pull a numeric pandas Series into a float vector, preserving missing values.
@@ -317,7 +384,7 @@ pub(crate) fn extract_float64_column(
             .collect();
     }
     if !matches!(kind.as_str(), "f" | "i" | "u") {
-        return Err(PyTypeError::new_err(format!(
+        return Err(type_error(format!(
             "Column {col_label:?} has non-numeric or boolean dtype {dtype}; expected numeric values"
         )));
     }
@@ -334,7 +401,7 @@ pub(crate) fn extract_float64_column(
             series
                 .call_method("to_numpy", (), Some(&na_kwargs))
                 .map_err(|_| {
-                    PyTypeError::new_err(format!(
+                    type_error(format!(
                         "Column {col_label:?} could not be converted to a float64 NumPy array: {first_err}"
                     ))
                 })?
@@ -363,7 +430,7 @@ pub(crate) fn extract_polars_float64_column(
     let is_numeric: bool = dtype.call_method0("is_numeric")?.extract()?;
     let is_null: bool = dtype.eq(pl.getattr("Null")?)?;
     if !is_numeric && !is_null {
-        return Err(PyTypeError::new_err(format!(
+        return Err(type_error(format!(
             "Column {col_label:?} has non-numeric Polars dtype {dtype}; expected numeric values"
         )));
     }
@@ -371,7 +438,7 @@ pub(crate) fn extract_polars_float64_column(
     let float_series = series
         .call_method1("cast", (float_dtype,))
         .map_err(|err| {
-            PyTypeError::new_err(format!(
+            type_error(format!(
                 "Column {col_label:?} could not be converted to Polars Float64: {err}"
             ))
         })?
@@ -401,13 +468,32 @@ pub(crate) fn extract_arrow_float64_column(
     let is_null: bool = pa_types.call_method1("is_null", (&dtype,))?.extract()?;
     let is_decimal: bool = pa_types.call_method1("is_decimal", (&dtype,))?.extract()?;
     if !is_float && !is_int && !is_null && !is_decimal {
-        return Err(PyTypeError::new_err(format!(
+        return Err(type_error(format!(
             "Column {col_label:?} has non-numeric Arrow type {dtype}; expected numeric values"
         )));
     }
     let cast = col.call_method1("cast", (float64_ty,))?;
     let items: Vec<Option<f64>> = cast.call_method0("to_pylist")?.extract()?;
     Ok(items.into_iter().map(|v| v.unwrap_or(f64::NAN)).collect())
+}
+
+/// Read a pandas Series as index labels paired with numeric values in row order.
+///
+/// The index converter decides what labels are meaningful. Pass a DataFrame
+/// value column as a Series to keep its row labels.
+pub(crate) fn extract_indexed_table_rows<'py, T>(
+    series: &Bound<'py, PyAny>,
+    label: &str,
+    extract_index: impl Fn(&Bound<'py, PyAny>) -> PyResult<T>,
+) -> PyResult<Vec<(T, f64)>> {
+    let index: Vec<Bound<'py, PyAny>> =
+        series.getattr("index")?.call_method0("tolist")?.extract()?;
+    let values = extract_float64_column(series, label)?;
+    index
+        .iter()
+        .zip(values)
+        .map(|(key, value)| Ok((extract_index(key)?, value)))
+        .collect()
 }
 
 /// Read a named numeric column from a materialized table.
@@ -427,13 +513,40 @@ pub(crate) fn extract_numeric_table_column(
     )
 }
 
+/// Copy named numeric columns from a Polars frame or a materialized Arrow table.
+fn extract_dataframe_columns_f64(
+    table: &Bound<'_, PyAny>,
+    names: &[String],
+) -> PyResult<Vec<Vec<f64>>> {
+    if is_polars_dataframe(table)? {
+        return names
+            .iter()
+            .map(|name| extract_polars_float64_column(&table.get_item(name)?, name))
+            .collect();
+    }
+    let pa = table.py().import("pyarrow")?;
+    let pa_types = pa.getattr("types")?;
+    let float64_ty = pa.getattr("float64")?.call0()?;
+    names
+        .iter()
+        .map(|name| {
+            extract_arrow_float64_column(
+                &pa_types,
+                &float64_ty,
+                &table.call_method1("column", (name,))?,
+                name,
+            )
+        })
+        .collect()
+}
+
 /// Extract a 1-D float vector from a sequence, NumPy array, pandas `Series`, or Polars `Series`.
 pub(crate) fn extract_f64_vec(obj: &Bound<'_, PyAny>, label: &str) -> PyResult<Vec<f64>> {
     if is_polars_series(obj)? {
         return extract_polars_float64_column(obj, label);
     }
     if is_dataframe_like(obj)? {
-        return Err(PyTypeError::new_err(format!(
+        return Err(type_error(format!(
             "{label} must be a sequence of floats, a NumPy array, a pandas Series, or a Polars Series"
         )));
     }
@@ -443,12 +556,12 @@ pub(crate) fn extract_f64_vec(obj: &Bound<'_, PyAny>, label: &str) -> PyResult<V
     if let Ok(untyped) = obj.cast::<PyUntypedArray>() {
         let kind = untyped.dtype().kind();
         if !matches!(kind, b'f' | b'i' | b'u') {
-            return Err(PyTypeError::new_err(format!(
+            return Err(type_error(format!(
                 "{label} must have a real numeric dtype, not bool or non-numeric"
             )));
         }
         if untyped.ndim() != 1 {
-            return Err(PyTypeError::new_err(format!(
+            return Err(type_error(format!(
                 "{label} must be a 1-D sequence, got {}-D array",
                 untyped.ndim()
             )));
@@ -519,7 +632,7 @@ pub(crate) fn extract_opt_f64_vec(
             .collect());
     }
     if is_dataframe_like(obj)? {
-        return Err(PyTypeError::new_err(format!(
+        return Err(type_error(format!(
             "{label} must be a 1-D sequence, NumPy array, pandas Series, or Polars Series"
         )));
     }
@@ -555,14 +668,6 @@ pub(crate) fn extract_2d_f64(
     label: &str,
 ) -> PyResult<Option<(Vec<f64>, usize, usize)>> {
     let py = obj.py();
-    if is_polars_dataframe(obj)? {
-        let col_names: Vec<String> = obj.getattr("columns")?.extract()?;
-        let mut cols = Vec::with_capacity(col_names.len());
-        for col in &col_names {
-            cols.push(extract_polars_float64_column(&obj.get_item(col)?, col)?);
-        }
-        return Ok(Some(transpose_cols_to_row_major(&cols)));
-    }
     if is_pandas_dataframe(obj)? {
         let nrows: usize = obj.getattr("shape")?.get_item(0)?.extract()?;
         let col_objs: Vec<Bound<'_, PyAny>> =
@@ -580,27 +685,15 @@ pub(crate) fn extract_2d_f64(
         }
         return Ok(Some(transpose_cols_to_row_major(&cols)));
     }
-    if has_arrow_c_stream(obj)? {
-        let tbl = arrow_to_pyarrow_table(py, obj)?;
-        let col_names: Vec<String> = tbl.getattr("column_names")?.extract()?;
-        let pa = py.import("pyarrow")?;
-        let pa_types = pa.getattr("types")?;
-        let float64_ty = pa.getattr("float64")?.call0()?;
-        let mut cols = Vec::with_capacity(col_names.len());
-        for col in &col_names {
-            cols.push(extract_arrow_float64_column(
-                &pa_types,
-                &float64_ty,
-                &tbl.call_method1("column", (col,))?,
-                col,
-            )?);
-        }
-        return Ok(Some(transpose_cols_to_row_major(&cols)));
+    if is_polars_dataframe(obj)? || has_arrow_c_stream(obj)? {
+        let table = materialize_arrow_input(obj)?;
+        let columns = extract_dataframe_columns_f64(&table, &table_column_names(&table)?)?;
+        return Ok(Some(transpose_cols_to_row_major(&columns)));
     }
     if let Ok(untyped) = obj.cast::<PyUntypedArray>() {
         let kind = untyped.dtype().kind();
         if !matches!(kind, b'f' | b'i' | b'u') {
-            return Err(PyTypeError::new_err(format!(
+            return Err(type_error(format!(
                 "{label} elements must have a real numeric dtype, not bool or non-numeric"
             )));
         }
@@ -636,7 +729,7 @@ pub(crate) fn resolve_pandas_date_col_idx(col_names: &[String], date_col: &str) 
         .enumerate()
         .filter_map(|(idx, col)| (col == date_col).then_some(idx));
     let Some(first) = matches.next() else {
-        return Err(PyKeyError::new_err(format!(
+        return Err(crate::errors::key_error(format!(
             "date_col {date_col:?} not found in DataFrame columns"
         )));
     };
@@ -649,89 +742,111 @@ pub(crate) fn resolve_pandas_date_col_idx(col_names: &[String], date_col: &str) 
 }
 
 /// Return true only for `pl.Date` or `pl.Datetime` (excluding `Time`/`Duration`).
-pub(crate) fn is_polars_date_dtype(
-    pl: &Bound<'_, PyAny>,
-    dtype: &Bound<'_, PyAny>,
-) -> PyResult<bool> {
+fn is_polars_date_dtype(pl: &Bound<'_, PyAny>, dtype: &Bound<'_, PyAny>) -> PyResult<bool> {
     let pl_date = pl.getattr("Date")?;
     let pl_datetime = pl.getattr("Datetime")?;
     Ok(dtype.eq(&pl_date)? || dtype.is_instance(&pl_datetime)? || dtype.eq(&pl_datetime)?)
 }
 
-/// Resolve a Polars date column either explicitly (`KeyError` if missing) or by unique `Date`/`Datetime`.
+const POLARS_MISSING_DATE: &str =
+    "Polars DataFrame has no Date or Datetime column; pass date_col=... to specify the date column";
+const ARROW_MISSING_DATE: &str =
+    "Arrow table has no Date or Timestamp column; pass date_col=... to specify the date column";
+
+fn select_named_date_col(
+    column_names: &[String],
+    date_col: Option<&str>,
+    mut is_date: impl FnMut(&str) -> PyResult<bool>,
+    table_description: &str,
+) -> PyResult<Option<String>> {
+    if let Some(name) = date_col {
+        if column_names.iter().any(|col| col == name) {
+            return Ok(Some(name.to_owned()));
+        }
+        return Err(crate::errors::key_error(format!(
+            "date_col {name:?} not found in DataFrame columns"
+        )));
+    }
+    let mut matches = Vec::new();
+    for name in column_names {
+        if is_date(name)? {
+            matches.push(name.as_str());
+        }
+    }
+    match matches.as_slice() {
+        [single] => Ok(Some((*single).to_owned())),
+        [] => Ok(None),
+        _ => Err(value_error(format!(
+            "{table_description} ({}); keep only the observation date column and numeric series columns",
+            matches.join(", ")
+        ))),
+    }
+}
+
+fn select_polars_date_col(
+    pl: &Bound<'_, PyAny>,
+    df: &Bound<'_, PyAny>,
+    column_names: &[String],
+    date_col: Option<&str>,
+) -> PyResult<Option<String>> {
+    select_named_date_col(
+        column_names,
+        date_col,
+        |name| is_polars_date_dtype(pl, &df.get_item(name)?.getattr("dtype")?),
+        "Polars DataFrame has multiple Date/Datetime columns",
+    )
+}
+
+/// Resolve a specified or uniquely inferred Polars observation date column.
 pub(crate) fn resolve_polars_date_col(
     pl: &Bound<'_, PyAny>,
     df: &Bound<'_, PyAny>,
-    col_names: &[String],
+    column_names: &[String],
     date_col: Option<&str>,
 ) -> PyResult<String> {
-    if let Some(name) = date_col {
-        if col_names.iter().any(|col| col == name) {
-            return Ok(name.to_owned());
-        }
-        return Err(PyKeyError::new_err(format!(
-            "date_col {name:?} not found in DataFrame columns"
-        )));
-    }
-    let mut matches = Vec::new();
-    for col in col_names {
-        let dtype = df.get_item(col)?.getattr("dtype")?;
-        if is_polars_date_dtype(pl, &dtype)? {
-            matches.push(col.as_str());
-        }
-    }
-    match matches.as_slice() {
-        [single] => Ok((*single).to_owned()),
-        [] => Err(value_error(
-            "Polars DataFrame has no Date or Datetime column; pass date_col=... to specify the date column",
-        )),
-        _ => Err(value_error(format!(
-            "Polars DataFrame has multiple Date/Datetime columns ({}); keep only the observation date column and numeric series columns",
-            matches.join(", ")
-        ))),
-    }
+    select_polars_date_col(pl, df, column_names, date_col)?
+        .ok_or_else(|| value_error(POLARS_MISSING_DATE))
 }
 
+fn select_arrow_date_col(
+    pa_types: &Bound<'_, PyAny>,
+    table: &Bound<'_, PyAny>,
+    column_names: &[String],
+    date_col: Option<&str>,
+) -> PyResult<Option<String>> {
+    select_named_date_col(
+        column_names,
+        date_col,
+        |name| {
+            let dtype = table.call_method1("column", (name,))?.getattr("type")?;
+            let date: bool = pa_types.call_method1("is_date", (&dtype,))?.extract()?;
+            let timestamp: bool = pa_types
+                .call_method1("is_timestamp", (&dtype,))?
+                .extract()?;
+            Ok(date || timestamp)
+        },
+        "Arrow table has multiple Date/Timestamp columns",
+    )
+}
+
+/// Resolve a specified or uniquely inferred Arrow observation date column.
 pub(crate) fn resolve_arrow_date_col(
     pa_types: &Bound<'_, PyAny>,
-    tbl: &Bound<'_, PyAny>,
-    col_names: &[String],
+    table: &Bound<'_, PyAny>,
+    column_names: &[String],
     date_col: Option<&str>,
 ) -> PyResult<String> {
-    if let Some(name) = date_col {
-        if col_names.iter().any(|col| col == name) {
-            return Ok(name.to_owned());
-        }
-        return Err(PyKeyError::new_err(format!(
-            "date_col {name:?} not found in DataFrame columns"
-        )));
-    }
-    let mut matches = Vec::new();
-    for col in col_names {
-        let dtype = tbl.call_method1("column", (col,))?.getattr("type")?;
-        let is_d: bool = pa_types.call_method1("is_date", (&dtype,))?.extract()?;
-        let is_ts: bool = pa_types
-            .call_method1("is_timestamp", (&dtype,))?
-            .extract()?;
-        if is_d || is_ts {
-            matches.push(col.as_str());
-        }
-    }
-    match matches.as_slice() {
-        [single] => Ok((*single).to_owned()),
-        [] => Err(value_error(
-            "Arrow table has no Date or Timestamp column; pass date_col=... to specify the date column",
-        )),
-        _ => Err(value_error(format!(
-            "Arrow table has multiple Date/Timestamp columns ({}); keep only the observation date column and numeric series columns",
-            matches.join(", ")
-        ))),
-    }
+    select_arrow_date_col(pa_types, table, column_names, date_col)?
+        .ok_or_else(|| value_error(ARROW_MISSING_DATE))
 }
 
-pub(crate) fn extract_polars_dates(series: &Bound<'_, PyAny>) -> PyResult<Vec<Date>> {
-    let dates_py: Vec<Bound<'_, PyAny>> = series.call_method0("to_list")?.extract()?;
-    dates_py.iter().map(py_to_date).collect()
+/// Require distinct labels before mapping values by column name.
+pub(crate) fn reject_duplicate_panel_columns(names: &[String], message: &str) -> PyResult<()> {
+    let mut unique = std::collections::HashSet::with_capacity(names.len());
+    if names.iter().any(|name| !unique.insert(name)) {
+        return Err(value_error(message.to_owned()));
+    }
+    Ok(())
 }
 
 pub(crate) fn extract_pandas_panel(
@@ -752,10 +867,7 @@ pub(crate) fn extract_pandas_panel(
     };
 
     let dates_py: Vec<Bound<'_, PyAny>> = dates_list.extract()?;
-    let dates = dates_py
-        .iter()
-        .map(py_to_date)
-        .collect::<PyResult<Vec<_>>>()?;
+    let dates = dates_from_py(&dates_py)?;
 
     let mut ticker_names = Vec::with_capacity(col_names.len());
     let mut columns = Vec::with_capacity(col_names.len());
@@ -775,67 +887,35 @@ pub(crate) fn extract_pandas_panel(
     })
 }
 
-fn extract_polars_panel(df: &Bound<'_, PyAny>, date_col: Option<&str>) -> PyResult<DataFramePanel> {
-    let py = df.py();
-    let pl = require_polars_module(py)?;
-    let col_names: Vec<String> = df.getattr("columns")?.extract()?;
-    let date_name = resolve_polars_date_col(&pl, df, &col_names, date_col)?;
-    let dates = extract_polars_dates(&df.get_item(&date_name)?)?;
-
-    let mut ticker_names = Vec::with_capacity(col_names.len().saturating_sub(1));
-    let mut columns = Vec::with_capacity(col_names.len().saturating_sub(1));
-    for col in &col_names {
-        if col == &date_name {
-            continue;
-        }
-        ticker_names.push(col.clone());
-        columns.push(extract_polars_float64_column(&df.get_item(col)?, col)?);
-    }
-
-    Ok(DataFramePanel {
+/// Read a dated numeric panel from a Polars frame or materialized Arrow table.
+///
+/// Returns `None` when there is no explicitly requested or inferable date column.
+pub(crate) fn extract_optional_dated_panel(
+    table: &Bound<'_, PyAny>,
+    date_col: Option<&str>,
+) -> PyResult<Option<DataFramePanel>> {
+    let py = table.py();
+    let mut names = table_column_names(table)?;
+    reject_duplicate_panel_columns(&names, "DataFrame panel contains duplicate value columns")?;
+    let date = if is_polars_dataframe(table)? {
+        select_polars_date_col(&require_polars_module(py)?, table, &names, date_col)?
+    } else {
+        let pa_types = py.import("pyarrow")?.getattr("types")?;
+        select_arrow_date_col(&pa_types, table, &names, date_col)?
+    };
+    let Some(date) = date else {
+        return Ok(None);
+    };
+    let dates = table_column_to_pylist(table, &date)?
+        .ok_or_else(|| crate::errors::key_error(format!("missing date column {date:?}")))?;
+    let dates = dates_from_py(&dates)?;
+    names.retain(|name| name != &date);
+    let columns = extract_dataframe_columns_f64(table, &names)?;
+    Ok(Some(DataFramePanel {
         dates,
         columns,
-        ticker_names,
-    })
-}
-
-fn extract_arrow_panel(obj: &Bound<'_, PyAny>, date_col: Option<&str>) -> PyResult<DataFramePanel> {
-    let py = obj.py();
-    let tbl = arrow_to_pyarrow_table(py, obj)?;
-    let col_names: Vec<String> = tbl.getattr("column_names")?.extract()?;
-    let pa = py.import("pyarrow")?;
-    let pa_types = pa.getattr("types")?;
-    let float64_ty = pa.getattr("float64")?.call0()?;
-    let date_name = resolve_arrow_date_col(&pa_types, &tbl, &col_names, date_col)?;
-    let dates_py: Vec<Bound<'_, PyAny>> = tbl
-        .call_method1("column", (&date_name,))?
-        .call_method0("to_pylist")?
-        .extract()?;
-    let dates = dates_py
-        .iter()
-        .map(py_to_date)
-        .collect::<PyResult<Vec<_>>>()?;
-
-    let mut ticker_names = Vec::with_capacity(col_names.len().saturating_sub(1));
-    let mut columns = Vec::with_capacity(col_names.len().saturating_sub(1));
-    for col in &col_names {
-        if col == &date_name {
-            continue;
-        }
-        ticker_names.push(col.clone());
-        columns.push(extract_arrow_float64_column(
-            &pa_types,
-            &float64_ty,
-            &tbl.call_method1("column", (col,))?,
-            col,
-        )?);
-    }
-
-    Ok(DataFramePanel {
-        dates,
-        columns,
-        ticker_names,
-    })
+        ticker_names: names,
+    }))
 }
 
 fn series_to_frame<'py>(value: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
@@ -855,15 +935,18 @@ pub(crate) fn extract_dataframe_panel(
     error_message: &str,
 ) -> PyResult<DataFramePanel> {
     if is_polars_dataframe(frame)? {
-        return extract_polars_panel(frame, date_col);
+        return extract_optional_dated_panel(frame, date_col)?
+            .ok_or_else(|| value_error(POLARS_MISSING_DATE));
     }
     if is_polars_series(frame)? {
-        return Err(PyTypeError::new_err(
+        return Err(type_error(
             "Expected a pandas DataFrame/Series, Polars DataFrame, or Arrow table; a Polars Series has no date index — wrap it in a polars.DataFrame with a date column",
         ));
     }
     if has_arrow_c_stream(frame)? {
-        return extract_arrow_panel(frame, date_col);
+        let table = arrow_to_pyarrow_table(frame.py(), frame)?;
+        return extract_optional_dated_panel(&table, date_col)?
+            .ok_or_else(|| value_error(ARROW_MISSING_DATE));
     }
     let pd = frame.py().import("pandas")?;
     if frame.is_instance(&pd.getattr("Series")?)? {
@@ -878,5 +961,5 @@ pub(crate) fn extract_dataframe_panel(
     if frame.is_instance(&pd.getattr("DataFrame")?)? {
         return extract_pandas_panel(frame, date_col);
     }
-    Err(PyTypeError::new_err(error_message.to_owned()))
+    Err(type_error(error_message.to_owned()))
 }

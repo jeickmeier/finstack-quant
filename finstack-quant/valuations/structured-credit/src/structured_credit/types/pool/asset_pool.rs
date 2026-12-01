@@ -171,6 +171,57 @@ impl AssetPool {
         }
     }
 
+    /// Set the individual collateral rows used by the pool.
+    ///
+    /// # Arguments
+    ///
+    /// * `assets` - Loan or security rows in the pool currency, in the order
+    ///   used by the simulation engine. The pool checks collateral
+    ///   representation and row invariants when normalizing for a deal.
+    #[must_use]
+    pub fn with_assets(mut self, assets: Vec<PoolAsset>) -> Self {
+        self.assets = assets;
+        self
+    }
+
+    /// Set the representative lines used to synthesize collateral rows.
+    ///
+    /// # Arguments
+    ///
+    /// * `rep_lines` - Aggregated collateral lines in the pool currency.
+    ///   Nonempty representative lines are an alternative to individual rows
+    ///   and instrument-backed collateral when normalizing for a deal.
+    #[must_use]
+    pub fn with_rep_lines(mut self, rep_lines: Vec<RepLine>) -> Self {
+        self.rep_lines = Some(rep_lines);
+        self
+    }
+
+    /// Set the instruments whose schedules drive collateral cash flows.
+    ///
+    /// # Arguments
+    ///
+    /// * `instruments` - Bonds, term loans and revolvers in the pool
+    ///   currency, with deal-level and per-instrument exercise policies.
+    ///   Validated during deal normalization.
+    #[must_use]
+    pub fn with_instruments(mut self, instruments: InstrumentCollateral) -> Self {
+        self.instruments = Some(instruments);
+        self
+    }
+
+    /// Set the reinvestment terms for a pool of individual or representative rows.
+    ///
+    /// # Arguments
+    ///
+    /// * `period` - Reinvestment cutoff, investment criteria and related
+    ///   terms. Instrument-backed pools reject reinvestment when normalized.
+    #[must_use]
+    pub fn with_reinvestment_period(mut self, period: ReinvestmentPeriod) -> Self {
+        self.reinvestment_period = Some(period);
+        self
+    }
+
     /// Set the pool's account balances and performance tallies, returning the
     /// updated pool.
     ///

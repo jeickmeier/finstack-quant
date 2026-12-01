@@ -18,9 +18,9 @@ import { MarketScenarioReport } from "@/components/finstack/scenarios/components
 export interface HorizonReturnReportProps {
   /** Native scenarios.computeHorizonReturn report, shown as returned. */
   report: HorizonReport | null | undefined;
-  /** Rust's buckets of the report's attribution with their shares of total (attribution.pnlAttributionPctOfTotalByBucket). */
+  /** Rust's buckets of the report's attribution with their shares of total P&L. */
   attributionBuckets: readonly PnlBucketShare[] | null | undefined;
-  /** Rust explain text (scenarios.horizonResultExplainText); omitted shows none. */
+  /** Rust's display text for the horizon result. Omit to hide it. */
   explain?: string;
   loading?: boolean;
   /** Native error, shown as returned. */

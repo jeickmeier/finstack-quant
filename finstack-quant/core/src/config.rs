@@ -626,6 +626,64 @@ impl Default for ResultsMeta {
 }
 
 impl FinstackConfig {
+    /// The explicitly selected rounding mode, or `None` when unset.
+    #[must_use]
+    pub const fn rounding_mode(&self) -> Option<RoundingMode> {
+        self.rounding.mode
+    }
+
+    /// Currency-specific overrides for decimal places on output.
+    #[must_use]
+    pub fn output_scale_overrides(&self) -> &BTreeMap<crate::currency::Currency, u32> {
+        self.rounding.output_scale.get_overrides()
+    }
+
+    /// Currency-specific overrides for decimal places on ingest.
+    #[must_use]
+    pub fn ingest_scale_overrides(&self) -> &BTreeMap<crate::currency::Currency, u32> {
+        self.rounding.ingest_scale.get_overrides()
+    }
+
+    /// Store or replace a versioned extension section.
+    ///
+    /// # Arguments
+    ///
+    /// * `key` - Versioned namespace such as `core.rating_scales.v1`.
+    /// * `value` - JSON section the owning crate validates when consumed.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error for a malformed namespace key. No section
+    /// is stored when validation fails.
+    pub fn set_extension(&mut self, key: &str, value: JsonValue) -> crate::Result<()> {
+        self.extensions.insert(key, value).map(|_| ())
+    }
+
+    /// Remove a versioned extension section.
+    ///
+    /// # Arguments
+    ///
+    /// * `key` - Exact extension namespace. Returns `true` when a stored
+    ///   value was removed and `false` when the key was absent.
+    pub fn remove_extension(&mut self, key: &str) -> bool {
+        self.extensions.remove(key).is_some()
+    }
+
+    /// Iterate over extension namespaces in lexicographic order.
+    pub fn extension_keys(&self) -> impl Iterator<Item = &str> {
+        self.extensions.keys()
+    }
+
+    /// Borrow the JSON section stored under a versioned namespace.
+    ///
+    /// # Arguments
+    ///
+    /// * `key` - Exact section namespace. A missing key returns `None`.
+    #[must_use]
+    pub fn get_extension(&self, key: &str) -> Option<&JsonValue> {
+        self.extensions.get(key)
+    }
+
     /// Copy this configuration with a different rounding mode.
     ///
     /// # Arguments

@@ -242,7 +242,7 @@ def test_threshold_schedule_and_waiver_typed() -> None:
     covenant = covenants.Covenant(covenants.CovenantType.max_debt_to_ebitda(7.0), "3M", "max_leverage")
     spec = covenants.CovenantSpec(covenant, "debt_to_ebitda").with_threshold_schedule(schedule)
     assert spec.threshold_schedule == schedule
-    engine = covenants.CovenantEngine.from_specs([spec])
+    engine = covenants.CovenantEngine([spec])
     assert engine.evaluate({"debt_to_ebitda": 6.2}, "2025-12-31")["max_leverage"].threshold == pytest.approx(7.0)
     assert engine.evaluate({"debt_to_ebitda": 6.2}, "2026-03-31")["max_leverage"].threshold == pytest.approx(6.5)
     assert engine.evaluate({"debt_to_ebitda": 6.2}, "2027-03-31")["max_leverage"].passed is False
@@ -266,7 +266,7 @@ def test_springing_condition_gates_evaluation() -> None:
         covenants.CovenantType.max_total_leverage(5.0), "3M", "springing_leverage"
     ).with_springing_condition(condition)
     assert covenant.springing_condition == condition
-    engine = covenants.CovenantEngine.from_specs([covenants.CovenantSpec(covenant, "total_leverage")])
+    engine = covenants.CovenantEngine([covenants.CovenantSpec(covenant, "total_leverage")])
     unsprung = engine.evaluate({"total_leverage": 6.0, "revolver_utilization": 0.1}, "2026-03-31")
     assert unsprung["springing_leverage"].passed is True
     assert unsprung["springing_leverage"].actual_value is None
@@ -277,9 +277,7 @@ def test_springing_condition_gates_evaluation() -> None:
 
 
 def test_evaluate_and_track_records_and_cures_breaches() -> None:
-    engine = covenants.CovenantEngine.from_specs(
-        covenants.covenant_template(covenants.CovenantTemplate.cov_lite(7.0, 4.5))
-    )
+    engine = covenants.CovenantEngine(covenants.covenant_template(covenants.CovenantTemplate.cov_lite(7.0, 4.5)))
     engine.evaluate_and_track({"total_leverage": 7.5, "senior_leverage": 3.0}, "2026-03-31", "incurrence")
     breach = engine.breach_history[0]
     assert breach.covenant_id == "max_total_leverage"
@@ -292,9 +290,7 @@ def test_evaluate_and_track_records_and_cures_breaches() -> None:
 
 
 def test_evaluate_series_and_reports_to_dataframe() -> None:
-    engine = covenants.CovenantEngine.from_specs(
-        covenants.covenant_template(covenants.CovenantTemplate.cov_lite(7.0, 4.5))
-    )
+    engine = covenants.CovenantEngine(covenants.covenant_template(covenants.CovenantTemplate.cov_lite(7.0, 4.5)))
     frame = pd.DataFrame(
         {"total_leverage": [6.0, 7.5], "senior_leverage": [3.0, 3.5]},
         index=pd.to_datetime(["2026-03-31", "2026-06-30"]),
@@ -377,7 +373,7 @@ def test_forecast_covenant_and_breaches_from_dataframe() -> None:
         covenants.forecast_covenant(spec, frame, covenants.CovenantForecastConfig(stochastic=True, volatility=0.25))
     with pytest.raises(ValueError, match="reference_date"):
         covenants.forecast_breaches(
-            covenants.CovenantEngine.from_specs([spec]),
+            covenants.CovenantEngine([spec]),
             frame,
             covenants.CovenantForecastConfig(stochastic=True, volatility=0.25),
         )
@@ -391,9 +387,7 @@ def test_forecast_covenant_and_breaches_from_dataframe() -> None:
     with pytest.raises(KeyError, match="adjusted_leverage"):
         covenants.forecast_covenant(explicit, frame)
 
-    engine = covenants.CovenantEngine.from_specs(
-        covenants.covenant_template(covenants.CovenantTemplate.cov_lite(7.0, 4.5))
-    )
+    engine = covenants.CovenantEngine(covenants.covenant_template(covenants.CovenantTemplate.cov_lite(7.0, 4.5)))
     projections = pd.DataFrame(
         {"total_leverage": [6.0, 7.5], "senior_leverage": [3.0, 5.0]},
         index=pd.to_datetime(["2026-03-31", "2026-06-30"]),
@@ -414,7 +408,7 @@ def test_forecast_rejects_duplicate_columns_and_incomplete_observations() -> Non
     spec = covenants.CovenantSpec(
         covenants.Covenant(covenants.CovenantType.max_debt_to_ebitda(4.5), "3M", "leverage"), "x"
     )
-    engine = covenants.CovenantEngine.from_specs([spec])
+    engine = covenants.CovenantEngine([spec])
     index = pd.to_datetime(["2026-03-31"])
     duplicate = pd.DataFrame([[8.0, 2.0]], columns=["x", "x"], index=index)
     for call in (lambda: engine.evaluate_series(duplicate), lambda: covenants.forecast_covenant(spec, duplicate)):
@@ -465,7 +459,7 @@ def test_net_cash_and_negative_earnings_have_distinct_outcomes() -> None:
         covenants.Covenant(covenants.CovenantType.max_net_debt_to_ebitda(4.5), "3M", "net"), "net_ratio"
     ).with_denominator_metric("adjusted_ebitda")
     assert spec.denominator_metric_id == "adjusted_ebitda"
-    engine = covenants.CovenantEngine.from_specs([spec])
+    engine = covenants.CovenantEngine([spec])
     for earnings in (50.0, -50.0, 0.0):
         metrics = {"net_ratio": -1.0, "adjusted_ebitda": earnings}
         spot = engine.evaluate(metrics, "2026-03-31")["net"]
@@ -482,7 +476,7 @@ def test_invalid_trigger_and_inactive_forecast_cannot_create_false_decisions() -
     covenant = covenants.Covenant(covenants.CovenantType.max_debt_to_ebitda(4.5), "3M", "leverage")
     invalid = covenant.with_springing_condition(covenants.SpringingCondition("utilization", "minimum", math.nan))
     with pytest.raises(ValueError, match="threshold finite"):
-        covenants.CovenantEngine.from_specs([covenants.CovenantSpec(invalid, "x")]).validate()
+        covenants.CovenantEngine([covenants.CovenantSpec(invalid, "x")]).validate()
     raw = json.loads(covenants.CovenantSpec(covenant, "x").to_json())
     raw["covenant"]["is_active"] = False
     inactive = covenants.CovenantSpec.from_json(json.dumps(raw))
@@ -493,9 +487,7 @@ def test_invalid_trigger_and_inactive_forecast_cannot_create_false_decisions() -
 
 
 def test_forecast_scope_and_mc_boundaries() -> None:
-    engine = covenants.CovenantEngine.from_specs(
-        covenants.covenant_template(covenants.CovenantTemplate.cov_lite(7.0, 4.5))
-    )
+    engine = covenants.CovenantEngine(covenants.covenant_template(covenants.CovenantTemplate.cov_lite(7.0, 4.5)))
     frame = pd.DataFrame({"total_leverage": [8.0], "senior_leverage": [5.0]}, index=pd.to_datetime(["2026-03-31"]))
     assert covenants.forecast_breaches(engine, frame) == []
     config = covenants.CovenantForecastConfig().with_scope("incurrence")
@@ -548,10 +540,21 @@ def test_metric_less_spec_matches_rust_and_its_json_round_trips() -> None:
     assert covenants.CovenantSpec.from_json(canonical) == spec
 
 
+def test_covenant_json_loaders_validate_configuration() -> None:
+    covenant = covenants.Covenant(covenants.CovenantType.max_net_debt_to_ebitda(4.0), "3M", "lev")
+    spec = json.loads(covenants.CovenantSpec(covenant).to_json())
+    del spec["denominator_metric_id"]
+
+    with pytest.raises(ValueError, match="requires denominator_metric_id"):
+        covenants.CovenantSpec.from_json(json.dumps(spec))
+    with pytest.raises(ValueError, match="requires denominator_metric_id"):
+        covenants.CovenantEngine.from_json(json.dumps({"specs": [spec]}))
+
+
 def test_scope_and_threshold_labels_are_parsed_by_one_rust_parser() -> None:
     """CFCC-006: every scope entry point reports the same serde error."""
     covenant = covenants.Covenant(covenants.CovenantType.max_debt_to_ebitda(4.5), "3M", "lev")
-    engine = covenants.CovenantEngine.from_specs([covenants.CovenantSpec(covenant, "lev")])
+    engine = covenants.CovenantEngine([covenants.CovenantSpec(covenant, "lev")])
     messages = set()
     for call in (
         lambda: covenant.with_scope("Maintenance"),
@@ -580,7 +583,7 @@ def test_scope_and_threshold_labels_are_parsed_by_one_rust_parser() -> None:
 def test_loaded_engine_matches_typed_evaluate_for_non_finite_metrics(bad: float) -> None:
     """CFCC-016: a metric dict reaches Rust as numbers, never as JSON text."""
     covenant = covenants.Covenant(covenants.CovenantType.max_debt_to_ebitda(4.5), "3M", "lev")
-    engine = covenants.CovenantEngine.from_specs([covenants.CovenantSpec(covenant, "lev")])
+    engine = covenants.CovenantEngine([covenants.CovenantSpec(covenant, "lev")])
     engine_json = engine.to_json()
     unread = {"lev": 3.0, "unused": bad}
     assert _evaluate(engine_json, unread, "2025-03-31") == engine.evaluate(unread, "2025-03-31")

@@ -16,16 +16,7 @@ Examples:
 
 from __future__ import annotations
 
-from typing import Any
-
-import datetime
-
 from finstack_quant.cashflows import accrual as accrual
-from finstack_quant.cashflows.builder import CashFlowMeta, CashFlowSchedule
-from finstack_quant.core.cashflow import CashFlow, CFKind
-from finstack_quant.core.dates import DayCount
-from finstack_quant.core.market_data import MarketContext
-from finstack_quant.core.money import Money
 from finstack_quant.cashflows import aggregation as aggregation
 from finstack_quant.cashflows import builder as builder
 from finstack_quant.cashflows import fixings as fixings

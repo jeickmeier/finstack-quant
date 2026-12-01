@@ -317,9 +317,6 @@ class TestMarginNamespace:
 class TestPortfolioNamespace:
     """Verify the portfolio subpackage."""
 
-    def test_portfolio_exports(self) -> None:
-        """Portfolio should export parsing, building, metric functions, and typed wrappers."""
-
     def test_factor_risk_exports(self) -> None:
         """Pure factor-risk kernels should live under models.factor.risk."""
         from finstack_quant import portfolio
@@ -405,7 +402,7 @@ class TestScenariosNamespace:
             build_template_component,
             compose_scenarios,
             list_builtin_template_metadata,
-            validate_scenario_spec,
+            validate_scenario_spec_json,
         )
 
 
@@ -504,7 +501,6 @@ class TestCalibrationNamespace:
             "RateBounds",
             "RateQuote",
             "SolverConfig",
-            "StepWithQuotes",
             "ValidationConfig",
             "VolQuote",
             "XccyQuote",
@@ -513,11 +509,7 @@ class TestCalibrationNamespace:
             "dry_run",
             "hull_white",
             "schema",
-            "validate_butterfly_spread",
-            "validate_calendar_spread",
             "validate_calibration",
-            "validate_surface",
-            "validate_vol_bounds",
             "BaseCorrelationParams",
             "CapFloorHullWhiteStepParams",
             "DiscountCurveParams",
@@ -548,7 +540,6 @@ class TestCalibrationNamespace:
         from finstack_quant.valuations import instruments
 
         assert hasattr(instruments, "validate_instrument_json")
-        assert hasattr(instruments, "price_instrument")
         assert hasattr(instruments, "price_instrument")
         assert hasattr(instruments, "list_standard_metrics")
 

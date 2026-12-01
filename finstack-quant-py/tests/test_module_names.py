@@ -89,6 +89,44 @@ def test_python_package_owns_its_import_path(path: str, file: Path) -> None:
     assert Path(module.__file__).resolve() == file.resolve()
 
 
+@pytest.mark.parametrize("domain", sorted(set(finstack_quant.__all__) - {"__version__", "reporting"}))
+def test_each_compiled_domain_can_be_imported_first(domain: str) -> None:
+    """Cold discovery stays lazy and cold import loads the canonical Rust module."""
+    code = f"""
+import importlib, importlib.util, sys
+import finstack_quant
+assert {EXTENSION!r} not in sys.modules
+path = {f"{ROOT}.{domain}"!r}
+spec = importlib.util.find_spec(path)
+assert spec is not None and spec.name == path
+assert {EXTENSION!r} not in sys.modules
+module = importlib.import_module(path)
+assert module is getattr(sys.modules[{EXTENSION!r}], {domain!r})
+assert module is getattr(finstack_quant, {domain!r})
+assert module.__spec__ is importlib.util.find_spec(path)
+assert module.__path__ is module.__spec__.submodule_search_locations
+"""
+    result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=False)  # noqa: S603
+    assert result.returncode == 0, result.stderr
+
+
+def test_cold_deep_find_spec_resolves_the_native_module() -> None:
+    """Resolve a compiled leaf during its ancestor's first import."""
+    code = """
+import importlib, importlib.util, sys
+path = "finstack_quant.models.rates.dtsm"
+spec = importlib.util.find_spec(path)
+assert spec is not None and spec.name == path
+import finstack_quant.models.rates.dtsm as dtsm
+assert dtsm is sys.modules[path]
+assert dtsm is sys.modules["finstack_quant.finstack_quant"].models.rates.dtsm
+assert dtsm.__spec__ is spec
+assert importlib.util.find_spec("finstack_quant.models.rates.not_a_module") is None
+"""
+    result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=False)  # noqa: S603
+    assert result.returncode == 0, result.stderr
+
+
 def test_nothing_is_registered_under_the_extension_path() -> None:
     internal = sorted(key for key in sys.modules if key.startswith(f"{EXTENSION}."))
     assert internal == []

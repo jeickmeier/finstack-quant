@@ -5,7 +5,6 @@ use crate::bindings::pydoc::pydoc;
 use finstack_quant_cashflows::builder::PrepaymentModelSpec;
 use pyo3::prelude::*;
 
-use crate::bindings::repr_support::repr_from_serde;
 use crate::errors::core_to_py;
 
 #[doc = pydoc!("finstack_quant.cashflows.builder._specs.prepayment", "PrepaymentModelSpec")]
@@ -78,19 +77,16 @@ impl PyPrepaymentModelSpec {
     }
 
     #[doc = pydoc!("finstack_quant.cashflows.builder._specs.prepayment", "PrepaymentModelSpec.validate")]
-    #[pyo3(text_signature = "(self)")]
+    #[pyo3(text_signature = "($self)")]
     fn validate(&self) -> PyResult<()> {
         self.inner.validate().map_err(core_to_py)
     }
 
     #[doc = pydoc!("finstack_quant.cashflows.builder._specs.prepayment", "PrepaymentModelSpec.smm")]
-    #[pyo3(text_signature = "(self, seasoning_months)")]
+    #[pyo3(text_signature = "($self, seasoning_months)")]
     fn smm(&self, seasoning_months: u32) -> PyResult<f64> {
         self.inner.smm(seasoning_months).map_err(core_to_py)
     }
-
-    /// Python-style field summary.
-    fn __repr__(&self) -> String {
-        repr_from_serde("PrepaymentModelSpec", &self.inner)
-    }
 }
+
+crate::bindings::macros::serde_repr!(PyPrepaymentModelSpec, "PrepaymentModelSpec");

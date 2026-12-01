@@ -2,7 +2,7 @@
 
 use crate::api::statements::JsModelBuilder;
 use crate::utils::input::{
-    from_js_json, js_f64, js_f64_seq, js_opt_string_seq, js_string, js_string_seq,
+    from_js_json, js_f64_seq, js_opt_f64, js_opt_string_seq, js_string, js_string_seq,
 };
 use crate::utils::to_js_err;
 use finstack_quant_statements_analytics::templates::{real_estate, roll_forward, vintage};
@@ -39,55 +39,31 @@ pub fn add_vintage_buildup(
     .map_err(to_js_err)
 }
 
-/// Add a roll-forward with a zero opening balance.
+/// Add a roll-forward over the selected increases and decreases.
 /// @param builder - Active ModelBuilder receiving the beginning and ending balance nodes.
 /// @param name - Prefix for the generated balance node identifiers.
 /// @param increases - Identifiers of flows added to the balance each period.
 /// @param decreases - Identifiers of flows deducted from the balance each period.
-/// @throws If a parameter has the wrong type or the builder has been consumed.
-/// Generated node identifiers, formulas and references are validated by build.
+/// @param opening - Finite first-period beginning balance in the flows' own units. Defaults to zero.
+/// @throws TypeError if an argument has the wrong type.
+/// FinstackError if the builder has been consumed. Its build step validates generated formulas, including the opening balance.
 #[wasm_bindgen(js_name = addRollForward)]
 pub fn add_roll_forward(
     builder: &mut JsModelBuilder,
     #[wasm_bindgen(unchecked_param_type = "string")] name: JsValue,
     #[wasm_bindgen(unchecked_param_type = "string[]")] increases: JsValue,
     #[wasm_bindgen(unchecked_param_type = "string[]")] decreases: JsValue,
+    #[wasm_bindgen(unchecked_optional_param_type = "number")] opening: Option<JsValue>,
 ) -> Result<(), JsValue> {
     let increases = js_string_seq(&increases, "increases")?;
     let decreases = js_string_seq(&decreases, "decreases")?;
+    let opening = js_opt_f64(opening.as_ref(), "opening")?.unwrap_or(0.0);
     roll_forward::add_roll_forward(
         builder.builder_mut()?,
         &js_string(&name, "name")?,
         &refs(&increases),
         &refs(&decreases),
-    );
-    Ok(())
-}
-
-/// Add a roll-forward with an explicit opening balance.
-/// @param builder - Active ModelBuilder receiving the beginning and ending balance nodes.
-/// @param name - Prefix for the generated balance node identifiers.
-/// @param increases - Identifiers of flows added to the balance each period.
-/// @param decreases - Identifiers of flows deducted from the balance each period.
-/// @param opening - First-period beginning balance in the flows' own units.
-/// @throws If a parameter has the wrong type or the builder has been consumed.
-/// Generated node identifiers, formulas and references are validated by build.
-#[wasm_bindgen(js_name = addRollForwardWithOpening)]
-pub fn add_roll_forward_with_opening(
-    builder: &mut JsModelBuilder,
-    #[wasm_bindgen(unchecked_param_type = "string")] name: JsValue,
-    #[wasm_bindgen(unchecked_param_type = "string[]")] increases: JsValue,
-    #[wasm_bindgen(unchecked_param_type = "string[]")] decreases: JsValue,
-    #[wasm_bindgen(unchecked_param_type = "number")] opening: JsValue,
-) -> Result<(), JsValue> {
-    let increases = js_string_seq(&increases, "increases")?;
-    let decreases = js_string_seq(&decreases, "decreases")?;
-    roll_forward::add_roll_forward_with_opening(
-        builder.builder_mut()?,
-        &js_string(&name, "name")?,
-        &refs(&increases),
-        &refs(&decreases),
-        js_f64(&opening, "opening")?,
+        opening,
     );
     Ok(())
 }

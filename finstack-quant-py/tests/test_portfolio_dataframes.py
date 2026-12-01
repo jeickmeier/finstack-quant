@@ -43,6 +43,7 @@ from finstack_quant.portfolio import (
     PortfolioOptimizationResult,
     PortfolioOptimizationSpec,
     PositionFilter,
+    StressPnl,
     StressResult,
     TradeSpec,
     WeightingScheme,
@@ -411,11 +412,12 @@ def _moving_attribution() -> tuple[PortfolioAttribution, pd.DataFrame]:
 
 def test_portfolio_attribution_to_dataframe_is_single_row() -> None:
     """Flat factor totals collapse to exactly one row plus one currency column."""
-    _, df = _moving_attribution()
+    report, df = _moving_attribution()
 
     assert isinstance(df, pd.DataFrame)
     assert len(df) == 1
     assert list(df.columns) == ATTRIBUTION_COLUMNS
+    assert all(nullable for _, _, nullable in report.to_arrow().schema())
     # Money is flattened: a float column plus one shared currency column,
     # never a nested dict.
     assert df.iloc[0]["currency"] == "USD"
@@ -652,6 +654,18 @@ def test_position_risk_decomposition_joins_var_and_es() -> None:
     assert "confidence" not in df.columns
 
 
+def test_position_risk_decomposition_retains_var_rows_without_es() -> None:
+    payload = _position_risk_payload()
+    es_rows = payload["es_contributions"]
+    assert isinstance(es_rows, list)
+    payload["es_contributions"] = es_rows[1:]
+    frame = PositionRiskDecomposition.from_json(json.dumps(payload)).to_pandas()
+
+    assert list(frame["position_id"]) == ["P1", "P2"]
+    assert pd.isna(frame.iloc[0]["component_es"])
+    assert frame.iloc[1]["component_es"] == pytest.approx(-56.0)
+
+
 # Risk budget
 
 
@@ -663,6 +677,7 @@ def test_position_budget_entry_to_dataframe_is_single_row() -> None:
             "target_component_var": 0.8,
             "utilization": 1.25,
             "excess": 0.2,
+            "breach": True,
         })
     )
     df = item.to_pandas()
@@ -695,6 +710,7 @@ def test_risk_budget_result_to_dataframe() -> None:
                     "target_component_var": 0.8,
                     "utilization": 1.25,
                     "excess": 0.2,
+                    "breach": True,
                 },
                 {
                     "position_id": "P2",
@@ -702,6 +718,7 @@ def test_risk_budget_result_to_dataframe() -> None:
                     "target_component_var": 0.8,
                     "utilization": 0.5,
                     "excess": -0.4,
+                    "breach": False,
                 },
             ],
             "total_overbudget": 0.2,
@@ -743,18 +760,20 @@ def test_what_if_result_to_dataframe_covers_delta_only() -> None:
 # Stress
 
 
-def test_stress_result_to_dataframe() -> None:
-    """One row per ``(position_id, pnl)`` entry."""
-    risk = json.dumps(_risk_decomposition_payload())
-    result = StressResult.from_json(
-        '{"total_pnl":-12.0,"position_pnl":[["P1",-10.0],["P2",-2.0]],"stressed_decomposition":' + risk + "}"
-    )
-    df = result.to_pandas()
+@pytest.mark.parametrize("position_pnl", [[], [("P2", -2.0), ("P1", -10.0)]])
+def test_stress_results_share_position_table(position_pnl: list[tuple[str, float]]) -> None:
+    """Both result forms preserve portfolio row order and the empty P&L dtype."""
+    payload = {"total_pnl": sum(value for _, value in position_pnl), "position_pnl": position_pnl}
+    pnl_only = StressPnl.from_json(json.dumps(payload))
+    full = StressResult.from_json(json.dumps({**payload, "stressed_decomposition": _risk_decomposition_payload()}))
 
-    assert isinstance(df, pd.DataFrame)
-    assert list(df.columns) == ["position_id", "pnl"]
-    assert len(df) == len(result.position_pnl) == 2
-    assert df["pnl"].sum() == pytest.approx(result.total_pnl)
+    assert full.position_pnl == pnl_only.position_pnl == position_pnl
+    assert full.total_pnl == pnl_only.total_pnl == payload["total_pnl"]
+    frame = full.to_pandas()
+    pd.testing.assert_frame_equal(frame, pnl_only.to_pandas())
+    assert list(frame.columns) == ["position_id", "pnl"]
+    assert list(frame.itertuples(index=False, name=None)) == position_pnl
+    assert frame["pnl"].dtype == "float64"
 
 
 def test_tail_scenario_breakdown_to_dataframe_takes_parent_ids() -> None:
@@ -843,6 +862,24 @@ def test_stress_attribution_to_scenario_dataframe_is_a_matrix() -> None:
     assert indexed.loc[1, "LARGE"] == pytest.approx(-2.0)
 
 
+def test_tail_scenario_uses_parent_ids_without_duplicating_them_on_wire() -> None:
+    parent_json = _stress_attribution().to_json()
+    attribution = StressAttribution.from_json(parent_json)
+    scenario = attribution.tail_scenarios[0]
+
+    assert scenario.position_ids == attribution.position_ids
+    assert list(scenario.to_pandas()["position_id"]) == attribution.position_ids
+    assert "position_ids" not in json.loads(parent_json)["tail_scenarios"][0]
+    assert json.loads(scenario.to_json())["position_ids"] == attribution.position_ids
+
+
+def test_stress_attribution_rejects_misaligned_scenario_on_load() -> None:
+    payload = json.loads(_stress_attribution().to_json())
+    payload["tail_scenarios"][0]["position_pnls"].pop()
+    with pytest.raises(ValueError, match="has 1 position P&Ls but 2 position ids"):
+        StressAttribution.from_json(json.dumps(payload))
+
+
 # Factor assignment
 
 
@@ -892,7 +929,11 @@ def test_factor_assignment_report_to_dataframe_is_long_format() -> None:
     assert len(df) == expected_rows == 3
     assert list(df["position_id"]) == ["P1", "P1", "P2"]
     # The MarketDependency variant tree stays a JSON string, as documented.
-    assert json.loads(df.iloc[0]["dependency_json"])["curve"]["id"] == "USD-OIS"
+    dependency, factor_id, beta = report.assignments[0].mappings[0]
+    assert dependency == json.loads(df.iloc[0]["dependency_json"])
+    assert dependency["curve"]["id"] == "USD-OIS"
+    assert factor_id == df.iloc[0]["factor_id"]
+    assert beta == df.iloc[0]["beta"]
 
 
 def test_factor_assignment_report_to_unmatched_dataframe() -> None:
@@ -902,7 +943,8 @@ def test_factor_assignment_report_to_unmatched_dataframe() -> None:
     assert isinstance(df, pd.DataFrame)
     assert list(df.columns) == ["position_id", "dependency_json"]
     assert len(df) == len(report.unmatched) == 1
-    assert json.loads(df.iloc[0]["dependency_json"])["spot"]["id"] == "AAPL"
+    assert report.unmatched[0].dependency == json.loads(df.iloc[0]["dependency_json"])
+    assert report.unmatched[0].dependency == {"spot": {"id": "AAPL"}}
 
 
 # Credit vol report (the non-Serialize special case)
@@ -999,8 +1041,7 @@ def _optimization_result() -> PortfolioOptimizationResult:
     """
     objective = Objective.maximize(MetricExpr.weighted_sum(PerPositionMetric.pv_base()))
     spec = (
-        PortfolioOptimizationSpec
-        .new(Portfolio.from_json(_two_position_portfolio_json()), objective)
+        PortfolioOptimizationSpec(Portfolio.from_json(_two_position_portfolio_json()), objective)
         .with_constraint(Constraint.weight_bounds(PositionFilter.all(), 0.0, 1.0, label="position_limits"))
         .with_weighting(WeightingScheme.value_weight())
         .with_missing_metric_policy(MissingMetricPolicy.zero())
@@ -1106,8 +1147,7 @@ def test_portfolio_optimization_trade_dataframe_keeps_schema_when_no_trades() ->
     """
     objective = Objective.maximize(MetricExpr.weighted_sum(PerPositionMetric.pv_base()))
     spec = (
-        PortfolioOptimizationSpec
-        .new(Portfolio.from_json(_portfolio_json()), objective)
+        PortfolioOptimizationSpec(Portfolio.from_json(_portfolio_json()), objective)
         .with_constraint(Constraint.weight_bounds(PositionFilter.all(), 0.0, 1.0, label="position_limits"))
         .with_weighting(WeightingScheme.value_weight())
         .with_missing_metric_policy(MissingMetricPolicy.zero())
@@ -1285,3 +1325,4 @@ def test_materialization_report_to_dataframe_is_single_row() -> None:
     assert row["input_bytes"] == report.input_bytes == len(_materialization_bundle().encode())
     assert bool(row["truncated"]) is False
     assert bool(row["timing_available"]) is report.timing_available
+    assert all(nullable for _, _, nullable in report.to_arrow().schema())

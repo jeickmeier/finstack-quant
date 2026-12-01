@@ -105,7 +105,8 @@ fn closed_risk_wires_reject_unknown_fields() {
             "actual_component_var": -1.0,
             "target_component_var": 1.0,
             "utilization": 1.0,
-            "excess": 0.0
+            "excess": 0.0,
+            "breach": false
         }],
         "total_overbudget": 0.0,
         "has_breach": false

@@ -3,7 +3,6 @@
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::macros::{py_getters, tabular_methods, wire_methods};
 use crate::bindings::pydoc::pydoc;
-use crate::bindings::table_builders::serde_rows_to_arrow_table;
 use finstack_quant_models::credit::pd::{
     BASEL_IRB_PD_FLOOR, MasterScale, MasterScaleGrade, MasterScaleResult, PdCycleParams,
     apply_basel_irb_pd_floor as core_apply_basel_irb_pd_floor,
@@ -15,15 +14,6 @@ use pyo3::types::{PyList, PyModule};
 
 use super::scoring::PyScoringResult;
 use crate::errors::{core_to_py, kinded_to_py};
-
-/// Column schema shared by `MasterScaleResult.to_arrow_table` and
-/// `MasterScale.map_pds`.
-const RESULT_COLUMNS: &[(&str, &str)] = &[
-    ("grade", "str"),
-    ("grade_index", "int64"),
-    ("input_pd", "float64"),
-    ("central_pd", "float64"),
-];
 
 #[doc = pydoc!("finstack_quant.models.credit.pd", "pit_to_ttc")]
 #[pyfunction]
@@ -97,12 +87,13 @@ impl PyMasterScaleGrade {
             },
         }
     }
-
-    #[doc = pydoc!("finstack_quant.models.credit.pd", "MasterScaleGrade.__repr__")]
-    fn __repr__(&self) -> String {
-        crate::bindings::repr_support::repr_from_serde("MasterScaleGrade", &self.inner)
-    }
 }
+
+crate::bindings::macros::serde_repr!(
+    #[doc = pydoc!("finstack_quant.models.credit.pd", "MasterScaleGrade.__repr__")]
+    PyMasterScaleGrade,
+    "MasterScaleGrade"
+);
 
 wire_methods!(
     PyMasterScaleGrade,
@@ -141,17 +132,15 @@ py_getters!(PyMasterScaleResult |s| {
     grade_index -> usize = s.inner.grade_index;
 });
 
-#[pymethods]
-impl PyMasterScaleResult {
+crate::bindings::macros::serde_repr!(
     #[doc = pydoc!("finstack_quant.models.credit.pd", "MasterScaleResult.__repr__")]
-    fn __repr__(&self) -> String {
-        crate::bindings::repr_support::repr_from_serde("MasterScaleResult", &self.inner)
-    }
-}
+    PyMasterScaleResult,
+    "MasterScaleResult"
+);
 
 impl PyMasterScaleResult {
     fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        serde_rows_to_arrow_table(std::slice::from_ref(&self.inner), RESULT_COLUMNS)
+        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
     }
 }
 
@@ -220,7 +209,7 @@ impl PyMasterScale {
     #[pyo3(text_signature = "($self, pds)")]
     fn map_pds(&self, pds: Vec<f64>) -> PyResult<PyArrowTable> {
         let rows = self.inner.map_pds(&pds).map_err(kinded_to_py)?;
-        serde_rows_to_arrow_table(&rows, RESULT_COLUMNS)
+        PyArrowTable::from_envelope(&MasterScaleResult::table_from_rows(&rows).map_err(core_to_py)?)
     }
 
     #[doc = pydoc!("finstack_quant.models.credit.pd", "MasterScale.map_score")]
@@ -268,14 +257,7 @@ py_getters!(PyMasterScale |s| {
 
 impl PyMasterScale {
     fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        serde_rows_to_arrow_table(
-            self.inner.grades(),
-            &[
-                ("label", "str"),
-                ("upper_pd", "float64"),
-                ("central_pd", "float64"),
-            ],
-        )
+        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
     }
 }
 
@@ -322,11 +304,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
         ],
     )?;
     m.setattr("__all__", all)?;
-    crate::bindings::module_utils::attach_submodule(
-        parent,
-        &m,
-        crate::bindings::module_utils::Exposure::Compiled,
-    )?;
+    crate::bindings::module_utils::attach_submodule(parent, &m)?;
 
     Ok(())
 }

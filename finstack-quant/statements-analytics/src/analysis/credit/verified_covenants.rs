@@ -2,6 +2,7 @@
 
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, Period, PeriodId};
+use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 use finstack_quant_core::{Error, InputError, Result};
 use finstack_quant_covenants::{
     CovenantAssessment, CovenantAssessmentState, CovenantEngine, CovenantForecastConfig,
@@ -99,6 +100,98 @@ pub struct StatementCovenantAssessment {
     pub periods: Vec<StatementCovenantPeriod>,
 }
 
+impl StatementCovenantAssessment {
+    /// Export one row per covenant test while preserving period and test order.
+    ///
+    /// Dates are ISO strings. Results absent for an unassessed test stay null.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if a state cannot be represented by its canonical label.
+    pub fn to_table(&self) -> Result<TableEnvelope> {
+        let rows: Vec<_> = self
+            .periods
+            .iter()
+            .flat_map(|period| period.assessments.iter().map(move |test| (period, test)))
+            .collect();
+        let states = rows
+            .iter()
+            .map(|(_, test)| finstack_quant_core::wire::serde_label(&test.state).map(Some))
+            .collect::<Result<_>>()?;
+        TableEnvelope::new(
+            vec![
+                TableColumn::new(
+                    "period",
+                    TableColumnData::NullableString(
+                        rows.iter()
+                            .map(|(p, _)| Some(p.period.to_string()))
+                            .collect(),
+                    ),
+                ),
+                TableColumn::new(
+                    "date",
+                    TableColumnData::NullableString(
+                        rows.iter().map(|(p, _)| Some(p.date.to_string())).collect(),
+                    ),
+                ),
+                TableColumn::new(
+                    "is_actual",
+                    TableColumnData::NullableBoolean(
+                        rows.iter().map(|(p, _)| Some(p.is_actual)).collect(),
+                    ),
+                ),
+                TableColumn::new(
+                    "covenant_id",
+                    TableColumnData::NullableString(
+                        rows.iter()
+                            .map(|(_, test)| Some(test.covenant_id.clone()))
+                            .collect(),
+                    ),
+                ),
+                TableColumn::new("state", TableColumnData::NullableString(states)),
+                TableColumn::new(
+                    "passed",
+                    TableColumnData::NullableBoolean(
+                        rows.iter()
+                            .map(|(_, test)| test.report.as_ref().map(|r| r.passed))
+                            .collect(),
+                    ),
+                ),
+                TableColumn::new(
+                    "threshold",
+                    TableColumnData::NullableFloat64(
+                        rows.iter()
+                            .map(|(_, test)| test.effective_threshold.filter(|x| x.is_finite()))
+                            .collect(),
+                    ),
+                ),
+                TableColumn::new(
+                    "headroom_raw",
+                    TableColumnData::NullableFloat64(
+                        rows.iter()
+                            .map(|(_, test)| {
+                                test.report
+                                    .as_ref()
+                                    .and_then(|r| r.headroom_raw)
+                                    .filter(|x| x.is_finite())
+                            })
+                            .collect(),
+                    ),
+                ),
+                TableColumn::new(
+                    "missing_metric",
+                    TableColumnData::NullableString(
+                        rows.iter()
+                            .map(|(_, test)| test.missing_metric.clone())
+                            .collect(),
+                    ),
+                ),
+            ],
+            Default::default(),
+        )
+    }
+}
+
 /// Scoped breach forecast and coverage on the approved information cut.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
@@ -114,6 +207,21 @@ pub struct StatementCovenantForecast {
     pub assessment: StatementCovenantAssessment,
     /// Native breach probabilities or deterministic breaches from assessed dates.
     pub breaches: Vec<FutureBreach>,
+}
+
+impl StatementCovenantForecast {
+    /// Export the predicted breaches in the same order as the forecast.
+    ///
+    /// Dates are ISO strings. Values and headroom use the source metric's units,
+    /// and breach probability is a decimal fraction. Use the assessment for
+    /// the coverage and status of all elected periods.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if the resulting column names or lengths are inconsistent.
+    pub fn to_table(&self) -> Result<TableEnvelope> {
+        FutureBreach::to_table(&self.breaches)
+    }
 }
 
 struct BoundStatement<'a> {
@@ -423,7 +531,7 @@ mod tests {
             )
             .unwrap();
 
-        let mut engine = CovenantEngine::new();
+        let mut engine = CovenantEngine::default();
         let ordinary = |label| {
             Covenant::new(
                 CovenantType::MaxDebtToEbitda { threshold: 4.0 },

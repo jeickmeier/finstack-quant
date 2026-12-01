@@ -5,21 +5,14 @@
 
 use crate::bindings::core::market_data::context::PyMarketContext;
 use crate::bindings::core::table::PyArrowTable;
-use crate::bindings::extract::extract_records_json;
+use crate::bindings::extract::extract_records;
 use crate::bindings::macros::tabular_methods;
 use crate::bindings::portfolio::container::PyPortfolio;
 use crate::bindings::table_builders::TableBuilder;
-use crate::errors::{core_to_py, display_to_py, serde_json_to_py};
-use pyo3::exceptions::PyKeyError;
+use crate::errors::{core_to_py, display_to_py};
 use pyo3::prelude::*;
 
-/// Positions-by-factors sensitivity matrix.
-///
-/// Each element ``(i, j)`` is the first-order sensitivity of position *i* to
-/// factor *j*, denominated in the factor's bump units (e.g. PV change per 1 bp
-/// for a rates factor).
-///
-/// Construct via :func:`compute_factor_sensitivities`.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._sensitivity", "SensitivityMatrix")]
 #[pyclass(
     name = "SensitivityMatrix",
     module = "finstack_quant.portfolio",
@@ -46,49 +39,19 @@ impl PySensitivityMatrix {
 
 #[pymethods]
 impl PySensitivityMatrix {
-    /// Parse from the canonical wire JSON
-    /// (``{base_currency, position_ids, factor_ids, data}``, ``data`` as one
-    /// row per position), the shape WASM ``computeFactorSensitivities``
-    /// returns and ``models.factor.risk.decomposeFactors`` accepts.
-    ///
-    /// ``data[position][factor]`` must contain exactly one finite entry per
-    /// declared position/factor pair. Malformed shapes and unknown fields raise
-    /// ``ValueError``.
-    #[staticmethod]
-    #[pyo3(text_signature = "(json)")]
-    fn from_json(json: &str) -> PyResult<Self> {
-        let wire: finstack_quant_portfolio::sensitivity::SensitivityMatrixJson =
-            serde_json::from_str(json).map_err(display_to_py)?;
-        let base_currency = wire.base_currency;
-        let inner = finstack_quant_factor::SensitivityMatrix::try_from(wire).map_err(core_to_py)?;
-        Ok(Self::from_inner(inner, base_currency))
-    }
-
-    /// Serialize to the canonical wire JSON (see :meth:`from_json`).
-    #[pyo3(text_signature = "(self)")]
-    fn to_json(&self) -> PyResult<String> {
-        serde_json::to_string(
-            &finstack_quant_portfolio::sensitivity::SensitivityMatrixJson::from_matrix(
-                &self.inner,
-                self.base_currency,
-            ),
-        )
-        .map_err(display_to_py)
-    }
-
-    /// ISO reporting currency for every sensitivity entry.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._sensitivity", "SensitivityMatrix.base_currency")]
     #[getter]
     fn base_currency(&self) -> String {
         self.base_currency.to_string()
     }
 
-    /// Ordered position identifiers (row axis).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._sensitivity", "SensitivityMatrix.position_ids")]
     #[getter]
     fn position_ids(&self) -> Vec<String> {
         self.inner.position_ids().to_vec()
     }
 
-    /// Ordered factor identifiers (column axis).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._sensitivity", "SensitivityMatrix.factor_ids")]
     #[getter]
     fn factor_ids(&self) -> Vec<String> {
         self.inner
@@ -98,20 +61,20 @@ impl PySensitivityMatrix {
             .collect()
     }
 
-    /// Number of positions (rows).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._sensitivity", "SensitivityMatrix.n_positions")]
     #[getter]
     fn n_positions(&self) -> usize {
         self.inner.n_positions()
     }
 
-    /// Number of factors (columns).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._sensitivity", "SensitivityMatrix.n_factors")]
     #[getter]
     fn n_factors(&self) -> usize {
         self.inner.n_factors()
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._sensitivity", "SensitivityMatrix.delta")]
-    #[pyo3(text_signature = "(self, position_idx, factor_idx)")]
+    #[pyo3(text_signature = "($self, position_idx, factor_idx)")]
     fn delta(
         &self,
         position_idx: &Bound<'_, PyAny>,
@@ -122,7 +85,7 @@ impl PySensitivityMatrix {
                 .position_ids()
                 .iter()
                 .position(|position| *position == id)
-                .ok_or_else(|| PyKeyError::new_err(id))?
+                .ok_or_else(|| crate::errors::key_error(id))?
         } else {
             position_idx.extract::<usize>()?
         };
@@ -131,7 +94,7 @@ impl PySensitivityMatrix {
                 .factor_ids()
                 .iter()
                 .position(|factor| factor.as_str() == id)
-                .ok_or_else(|| PyKeyError::new_err(id))?
+                .ok_or_else(|| crate::errors::key_error(id))?
         } else {
             factor_idx.extract::<usize>()?
         };
@@ -140,8 +103,8 @@ impl PySensitivityMatrix {
             .map_err(core_to_py)
     }
 
-    /// Sensitivity row for a single position across all factors.
-    #[pyo3(text_signature = "(self, position_idx)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._sensitivity", "SensitivityMatrix.position_deltas")]
+    #[pyo3(text_signature = "($self, position_idx)")]
     fn position_deltas(&self, position_idx: usize) -> PyResult<Vec<f64>> {
         self.inner
             .position_deltas(position_idx)
@@ -149,8 +112,8 @@ impl PySensitivityMatrix {
             .map_err(core_to_py)
     }
 
-    /// Sensitivity column for a single factor across all positions.
-    #[pyo3(text_signature = "(self, factor_idx)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._sensitivity", "SensitivityMatrix.factor_deltas")]
+    #[pyo3(text_signature = "($self, factor_idx)")]
     fn factor_deltas(&self, factor_idx: usize) -> PyResult<Vec<f64>> {
         self.inner.factor_deltas(factor_idx).map_err(core_to_py)
     }
@@ -163,8 +126,6 @@ impl PySensitivityMatrix {
         )
     }
 }
-
-crate::bindings::macros::wire_methods!(@reduce PySensitivityMatrix, "Support `pickle` via the same serde round-trip as ``to_json``.");
 
 impl PySensitivityMatrix {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
@@ -183,14 +144,14 @@ impl PySensitivityMatrix {
     }
 }
 
-tabular_methods!(PySensitivityMatrix, index = "position_id");
+tabular_methods!(
+    PySensitivityMatrix,
+    "SensitivityMatrix",
+    module = "finstack_quant.portfolio._sensitivity",
+    index = "position_id"
+);
 
-/// P&L profile for one factor across a scenario grid.
-///
-/// Each profile captures the hypothetical P&L for every position at each
-/// scenario shift, enabling non-linear (gamma, convexity) analysis.
-///
-/// Construct via :func:`compute_pnl_profiles`.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._sensitivity", "FactorPnlProfile")]
 #[pyclass(
     name = "FactorPnlProfile",
     module = "finstack_quant.portfolio",
@@ -205,7 +166,8 @@ struct PyFactorPnlProfile {
 crate::bindings::macros::wire_methods!(
     PyFactorPnlProfile,
     finstack_quant_portfolio::sensitivity::FactorPnlProfile,
-    "FactorPnlProfile"
+    "FactorPnlProfile",
+    module = "finstack_quant.portfolio._sensitivity"
 );
 
 impl PyFactorPnlProfile {
@@ -216,31 +178,31 @@ impl PyFactorPnlProfile {
 
 #[pymethods]
 impl PyFactorPnlProfile {
-    /// ISO reporting currency for every P&L amount.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._sensitivity", "FactorPnlProfile.base_currency")]
     #[getter]
     fn base_currency(&self) -> String {
         self.inner.base_currency.to_string()
     }
 
-    /// Factor identifier.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._sensitivity", "FactorPnlProfile.factor_id")]
     #[getter]
     fn factor_id(&self) -> String {
         self.inner.factor_id.to_string()
     }
 
-    /// Ordered position identifiers indexing the inner ``position_pnls`` axis.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._sensitivity", "FactorPnlProfile.position_ids")]
     #[getter]
     fn position_ids(&self) -> Vec<String> {
         self.inner.position_ids.clone()
     }
 
-    /// Scenario shift coordinates (bump-size multiples).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._sensitivity", "FactorPnlProfile.shifts")]
     #[getter]
     fn shifts(&self) -> Vec<f64> {
         self.inner.shifts.clone()
     }
 
-    /// Per-shift P&L vectors indexed as ``[shift_idx][position_idx]``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._sensitivity", "FactorPnlProfile.position_pnls")]
     #[getter]
     fn position_pnls(&self) -> Vec<Vec<f64>> {
         self.inner.position_pnls.clone()
@@ -268,7 +230,12 @@ impl PyFactorPnlProfile {
     }
 }
 
-tabular_methods!(PyFactorPnlProfile, index = "shift");
+tabular_methods!(
+    PyFactorPnlProfile,
+    "FactorPnlProfile",
+    module = "finstack_quant.portfolio._sensitivity",
+    index = "shift"
+);
 
 /// Deserialize factor definitions from a list of dicts or
 /// ``pandas.DataFrame``.
@@ -279,8 +246,7 @@ fn extract_factors(
     if let Ok(typed) = factors.extract::<Vec<PyRef<'_, crate::bindings::models::factor::definitions::PyFactorDefinition>>>() {
         return Ok(typed.into_iter().map(|factor| factor.inner.clone()).collect());
     }
-    let json = extract_records_json(py, factors, "factors")?;
-    serde_json::from_str(&json).map_err(|e| serde_json_to_py(e, "invalid factors JSON"))
+    extract_records(py, factors, "factors")
 }
 
 /// Deserialize an optional ``BumpSizeConfig`` from a dict.
@@ -289,10 +255,7 @@ fn extract_bump_config(
     bump_config: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<Option<finstack_quant_factor::BumpSizeConfig>> {
     bump_config
-        .map(|obj| {
-            let json = extract_records_json(py, obj, "bump_config")?;
-            serde_json::from_str(&json).map_err(|e| serde_json_to_py(e, "invalid bump_config JSON"))
-        })
+        .map(|obj| extract_records(py, obj, "bump_config"))
         .transpose()
 }
 
@@ -312,7 +275,6 @@ fn compute_factor_sensitivities(
     let market = &market.inner;
     let as_of = crate::bindings::date_utils::py_to_date(as_of)?;
     let bump_config = extract_bump_config(py, bump_config)?;
-    let (portfolio, market) = (portfolio, market);
     let base_currency = portfolio.base_currency;
     py.detach(move || {
         finstack_quant_portfolio::sensitivity::compute_factor_sensitivities(
@@ -344,7 +306,6 @@ fn compute_pnl_profiles(
     let market = &market.inner;
     let as_of = crate::bindings::date_utils::py_to_date(as_of)?;
     let bump_config = extract_bump_config(py, bump_config)?;
-    let (portfolio, market) = (portfolio, market);
     py.detach(move || {
         finstack_quant_portfolio::sensitivity::compute_pnl_profiles(
             portfolio,
@@ -372,3 +333,36 @@ pub fn register(_py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(pyo3::wrap_pyfunction!(compute_pnl_profiles, m)?)?;
     Ok(())
 }
+
+impl PySensitivityMatrix {
+    fn encode_json(&self, py: Python<'_>) -> PyResult<String> {
+        py.detach(|| {
+            serde_json::to_string(
+                &finstack_quant_portfolio::sensitivity::SensitivityMatrixJson::from_matrix(
+                    &self.inner,
+                    self.base_currency,
+                ),
+            )
+        })
+        .map_err(display_to_py)
+    }
+
+    fn decode_json(py: Python<'_>, json: &str) -> PyResult<Self> {
+        let wire: finstack_quant_portfolio::sensitivity::SensitivityMatrixJson = py
+            .detach(|| serde_json::from_str(json))
+            .map_err(display_to_py)?;
+        let base_currency = wire.base_currency;
+        let inner = py
+            .detach(|| finstack_quant_factor::SensitivityMatrix::try_from(wire))
+            .map_err(core_to_py)?;
+        Ok(Self::from_inner(inner, base_currency))
+    }
+}
+
+crate::bindings::macros::wire_methods!(
+    PySensitivityMatrix,
+    "SensitivityMatrix",
+    module = "finstack_quant.portfolio._sensitivity",
+    encode = encode_json,
+    decode = decode_json
+);

@@ -419,7 +419,7 @@ impl JsHaircutImCalculator {
     ) -> Result<JsHaircutImCalculator, JsValue> {
         let schedule: fm::types::EligibleCollateralSchedule = from_js_json(&schedule, "schedule")?;
         Ok(Self {
-            inner: fm::calculators::im::HaircutImCalculator::new(schedule),
+            inner: fm::calculators::im::HaircutImCalculator::from_schedule(schedule),
         })
     }
 

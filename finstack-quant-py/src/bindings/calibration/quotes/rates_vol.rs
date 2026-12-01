@@ -1,6 +1,5 @@
 //! Rates, CDS, and volatility calibration quote Python bindings.
 
-use super::super::envelope::from_value;
 use crate::bindings::core::currency::extract_currency;
 use crate::bindings::date_utils::py_to_date;
 use crate::bindings::extract::{extract_basis_points, extract_rate_decimal};
@@ -8,14 +7,13 @@ use crate::bindings::json_bridge::serde_to_py;
 use crate::bindings::macros::wire_methods;
 use crate::bindings::module_utils::py_to_serde;
 use crate::bindings::pydoc::pydoc;
-use crate::bindings::repr_support::repr_from_serde;
 use crate::errors::core_to_py;
-use finstack_quant_calibration::quotes::CdsQuote;
 use finstack_quant_calibration::quotes::Pillar;
 use finstack_quant_calibration::quotes::RateQuote;
 use finstack_quant_calibration::quotes::VolQuote;
+use finstack_quant_calibration::quotes::{CdsQuote, CdsUpfrontParams};
 use pyo3::prelude::*;
-use serde_json::{Map, Value};
+use pyo3::types::PyDict;
 
 /// Pillar from a tenor / ISO-date string, ``datetime.date``, or wire mapping.
 pub(crate) fn extract_pillar(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<Pillar> {
@@ -28,14 +26,7 @@ pub(crate) fn extract_pillar(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult
     py_to_serde(py, obj, "pillar")
 }
 
-/// Interest-rate market quote (deposit, FRA, futures, or par swap) for curve calibration.
-///
-/// Examples
-/// --------
-/// >>> from finstack_quant.calibration import RateQuote
-/// >>> q = RateQuote.swap("USD-OIS-SWAP-5Y", "USD-SOFR-OIS", "5Y", 0.045)
-/// >>> q.id, q.type, q.value
-/// ('USD-OIS-SWAP-5Y', 'swap', 0.045)
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.rates_vol", "RateQuote")]
 #[pyclass(
     name = "RateQuote",
     module = "finstack_quant.calibration",
@@ -55,24 +46,7 @@ impl PyRateQuote {
 
 #[pymethods]
 impl PyRateQuote {
-    /// Money-market deposit quote.
-    ///
-    /// Parameters
-    /// ----------
-    /// id : str
-    ///     Unique quote identifier (becomes the residual key in reports).
-    /// index : str
-    ///     Rate index identifier (e.g. ``"USD-SOFR-OIS"``).
-    /// pillar : str | datetime.date | dict
-    ///     Maturity pillar: tenor string (``"3M"``), ISO date / ``date``, or a
-    ///     ``{"tenor": {...}}`` / ``{"date": "..."}`` mapping.
-    /// rate : float | Rate
-    ///     Simple deposit rate as a decimal (``0.0525`` = 5.25%).
-    ///
-    /// Raises
-    /// ------
-    /// ValueError
-    ///     If the pillar cannot be parsed or the rate is not finite.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.rates_vol", "RateQuote.deposit")]
     #[staticmethod]
     #[pyo3(text_signature = "(id, index, pillar, rate)")]
     fn deposit(
@@ -92,25 +66,7 @@ impl PyRateQuote {
         .map_err(core_to_py)
     }
 
-    /// Forward-rate-agreement quote.
-    ///
-    /// Parameters
-    /// ----------
-    /// id : str
-    ///     Unique quote identifier.
-    /// index : str
-    ///     Rate index identifier of the underlying floating rate.
-    /// start : str | datetime.date | dict
-    ///     Accrual start pillar (tenor string, date, or pillar mapping).
-    /// end : str | datetime.date | dict
-    ///     Accrual end pillar.
-    /// rate : float | Rate
-    ///     FRA rate as a decimal.
-    ///
-    /// Raises
-    /// ------
-    /// ValueError
-    ///     If a pillar cannot be parsed or the rate is not finite.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.rates_vol", "RateQuote.fra")]
     #[staticmethod]
     #[pyo3(text_signature = "(id, index, start, end, rate)")]
     fn fra(
@@ -132,28 +88,7 @@ impl PyRateQuote {
         .map_err(core_to_py)
     }
 
-    /// Interest-rate futures price quote.
-    ///
-    /// Parameters
-    /// ----------
-    /// id : str
-    ///     Unique quote identifier.
-    /// contract : str
-    ///     Futures contract identifier (e.g. ``"CME:SR3"``).
-    /// expiry : datetime.date | str
-    ///     Last trading date of the contract (ISO string or ``date``).
-    /// price : float
-    ///     Futures price (e.g. ``98.50``); implied rate is ``(100 - price) / 100``.
-    /// convexity_adjustment : float, optional
-    ///     Convexity adjustment as a decimal rate subtracted from the
-    ///     futures-implied forward (Hull convention). ``None`` uses the Rust
-    ///     authoring default ``RateQuote::DEFAULT_CONVEXITY_ADJUSTMENT``
-    ///     (``0.0``, no adjustment).
-    ///
-    /// Raises
-    /// ------
-    /// ValueError
-    ///     If the date cannot be parsed or the price is not finite.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.rates_vol", "RateQuote.futures")]
     #[staticmethod]
     #[pyo3(signature = (id, contract, expiry, price, convexity_adjustment = None))]
     #[pyo3(text_signature = "(id, contract, expiry, price, convexity_adjustment=None)")]
@@ -175,26 +110,7 @@ impl PyRateQuote {
         .map_err(core_to_py)
     }
 
-    /// Par swap rate quote.
-    ///
-    /// Parameters
-    /// ----------
-    /// id : str
-    ///     Unique quote identifier.
-    /// index : str
-    ///     Floating-leg index identifier (e.g. ``"USD-SOFR-OIS"``).
-    /// pillar : str | datetime.date | dict
-    ///     Swap maturity pillar (tenor string such as ``"5Y"``, date, or mapping).
-    /// rate : float | Rate
-    ///     Fixed par rate as a decimal.
-    /// spread_decimal : float | None, default None
-    ///     Optional finite floating-leg spread as a decimal (``0.0010`` = 10 bp).
-    ///     ``None`` omits the spread; non-finite numbers are rejected.
-    ///
-    /// Raises
-    /// ------
-    /// ValueError
-    ///     If the pillar cannot be parsed or the rate or supplied spread is not finite.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.rates_vol", "RateQuote.swap")]
     #[staticmethod]
     #[pyo3(signature = (id, index, pillar, rate, spread_decimal = None))]
     #[pyo3(text_signature = "(id, index, pillar, rate, spread_decimal=None)")]
@@ -217,13 +133,7 @@ impl PyRateQuote {
         .map_err(core_to_py)
     }
 
-    /// Unique quote identifier.
-    #[getter]
-    fn id(&self) -> String {
-        self.inner.id().as_str().to_string()
-    }
-
-    /// Quote type: ``"deposit"``, ``"fra"``, ``"futures"`` or ``"swap"``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.rates_vol", "RateQuote.type")]
     #[getter]
     #[pyo3(name = "type")]
     fn quote_type(&self) -> &'static str {
@@ -234,34 +144,28 @@ impl PyRateQuote {
             RateQuote::Swap { .. } => "swap",
         }
     }
-
-    /// Quoted value (decimal rate, or price for futures).
-    #[getter]
-    fn value(&self) -> f64 {
-        self.inner.value()
-    }
-
-    /// Rate implied by the quote as a decimal (futures price converted).
-    #[getter]
-    fn implied_rate(&self) -> f64 {
-        self.inner.implied_rate()
-    }
-
-    fn __repr__(&self) -> String {
-        repr_from_serde("RateQuote", &self.inner)
-    }
 }
 
-wire_methods!(PyRateQuote, RateQuote, "RateQuote", validate);
+crate::bindings::macros::py_getters!(PyRateQuote |s| {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.rates_vol", "RateQuote.id")]
+    id -> String = s.inner.id().as_str().to_string();
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.rates_vol", "RateQuote.value")]
+    value -> f64 = s.inner.value();
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.rates_vol", "RateQuote.implied_rate")]
+    implied_rate -> f64 = s.inner.implied_rate();
+});
 
-/// Single-name CDS quote (par spread or upfront) for hazard-curve calibration.
-///
-/// Examples
-/// --------
-/// >>> from finstack_quant.calibration import CdsQuote
-/// >>> q = CdsQuote.par_spread("ACME-5Y", "ACME", "USD", "isda_na", "5Y", 80.0, 0.4)
-/// >>> q.id, q.type
-/// ('ACME-5Y', 'cds_par_spread')
+crate::bindings::macros::serde_repr!(PyRateQuote, "RateQuote");
+
+wire_methods!(
+    PyRateQuote,
+    RateQuote,
+    "RateQuote",
+    module = "finstack_quant.calibration._quotes.rates_vol",
+    validate
+);
+
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.rates_vol", "CdsQuote")]
 #[pyclass(
     name = "CdsQuote",
     module = "finstack_quant.calibration",
@@ -309,23 +213,15 @@ impl PyCdsQuote {
 
     #[doc = pydoc!("finstack_quant.calibration._quotes.rates_vol", "CdsQuote.upfront")]
     #[staticmethod]
-    #[pyo3(text_signature = "(params)")]
-    fn upfront(params: &Bound<'_, PyAny>) -> PyResult<Self> {
-        let mut fields: Map<String, Value> =
-            py_to_serde(params.py(), params, "CdsQuote.upfront params")?;
-        fields.insert("type".to_string(), Value::from("cds_upfront"));
-        let quote: CdsQuote = from_value(Value::Object(fields), "CdsQuote.upfront params")?;
-        quote.validate().map_err(core_to_py)?;
-        Ok(Self::from_inner(quote))
+    fn upfront(params: &Bound<'_, PyDict>) -> PyResult<Self> {
+        let params: CdsUpfrontParams =
+            py_to_serde(params.py(), params.as_any(), "CdsQuote.upfront params")?;
+        CdsQuote::upfront(params)
+            .map(Self::from_inner)
+            .map_err(core_to_py)
     }
 
-    /// Unique quote identifier.
-    #[getter]
-    fn id(&self) -> String {
-        self.inner.id().as_str().to_string()
-    }
-
-    /// Quote type: ``"cds_par_spread"`` or ``"cds_upfront"``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.rates_vol", "CdsQuote.type")]
     #[getter]
     #[pyo3(name = "type")]
     fn quote_type(&self) -> &'static str {
@@ -335,53 +231,41 @@ impl PyCdsQuote {
         }
     }
 
-    /// Reference entity name.
-    #[getter]
-    fn entity(&self) -> String {
-        self.inner.entity().to_string()
-    }
-
-    /// CDS convention as ``{"currency": ..., "doc_clause": ...}``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.rates_vol", "CdsQuote.convention")]
     #[getter]
     fn convention<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         serde_to_py(py, self.inner.convention())
     }
 
-    /// Maturity pillar as its wire mapping (``{"tenor": ...}`` or ``{"date": ...}``).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.rates_vol", "CdsQuote.pillar")]
     #[getter]
     fn pillar<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         serde_to_py(py, self.inner.pillar())
     }
-
-    /// Assumed recovery rate as a decimal.
-    #[getter]
-    fn recovery_rate(&self) -> f64 {
-        self.inner.recovery_rate()
-    }
-
-    /// Running coupon, in basis points, of the CDS built from this quote:
-    /// the par spread for ``cds_par_spread`` quotes and the contractual
-    /// running coupon for ``cds_upfront`` quotes.
-    #[getter]
-    fn coupon_bp(&self) -> f64 {
-        self.inner.coupon_bp()
-    }
-
-    fn __repr__(&self) -> String {
-        repr_from_serde("CdsQuote", &self.inner)
-    }
 }
 
-wire_methods!(PyCdsQuote, CdsQuote, "CdsQuote", validate);
+crate::bindings::macros::py_getters!(PyCdsQuote |s| {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.rates_vol", "CdsQuote.id")]
+    id -> String = s.inner.id().as_str().to_string();
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.rates_vol", "CdsQuote.entity")]
+    entity -> String = s.inner.entity().to_string();
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.rates_vol", "CdsQuote.recovery_rate")]
+    recovery_rate -> f64 = s.inner.recovery_rate();
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.rates_vol", "CdsQuote.coupon_bp")]
+    coupon_bp -> f64 = s.inner.coupon_bp();
+});
 
-/// Volatility quote (equity option, swaption, or cap/floor) for surface calibration.
-///
-/// Examples
-/// --------
-/// >>> from finstack_quant.calibration import VolQuote
-/// >>> q = VolQuote.option_vol("AAPL-1Y-155C", "AAPL", "2027-05-08", 155.0, 0.28, "call")
-/// >>> q.id, q.type, q.volatility
-/// ('AAPL-1Y-155C', 'option_vol', 0.28)
+crate::bindings::macros::serde_repr!(PyCdsQuote, "CdsQuote");
+
+wire_methods!(
+    PyCdsQuote,
+    CdsQuote,
+    "CdsQuote",
+    module = "finstack_quant.calibration._quotes.rates_vol",
+    validate
+);
+
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.rates_vol", "VolQuote")]
 #[pyclass(
     name = "VolQuote",
     module = "finstack_quant.calibration",
@@ -401,28 +285,7 @@ impl PyVolQuote {
 
 #[pymethods]
 impl PyVolQuote {
-    /// Listed equity/FX option implied-volatility quote.
-    ///
-    /// Parameters
-    /// ----------
-    /// id : str
-    ///     Unique quote identifier.
-    /// underlying : str
-    ///     Underlying identifier (ticker) the surface is keyed by.
-    /// expiry : datetime.date | str
-    ///     Option expiry date.
-    /// strike : float
-    ///     Absolute strike in underlying price units.
-    /// vol : float
-    ///     Black implied volatility as an annualized decimal.
-    /// option_type : str, optional
-    ///     ``"call"`` or ``"put"``. ``None`` uses the Rust authoring default
-    ///     ``VolQuote::DEFAULT_OPTION_TYPE`` (``"call"``).
-    ///
-    /// Raises
-    /// ------
-    /// ValueError
-    ///     If the date or numeric inputs are invalid.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.rates_vol", "VolQuote.option_vol")]
     #[staticmethod]
     #[pyo3(signature = (id, underlying, expiry, strike, vol, option_type = None))]
     #[pyo3(text_signature = "(id, underlying, expiry, strike, vol, option_type=None)")]
@@ -446,34 +309,7 @@ impl PyVolQuote {
         .map_err(core_to_py)
     }
 
-    /// Swaption volatility quote.
-    ///
-    /// Parameters
-    /// ----------
-    /// id : str
-    ///     Unique quote identifier.
-    /// expiry : datetime.date | str
-    ///     Option expiry date.
-    /// maturity : datetime.date | str
-    ///     Underlying swap maturity date.
-    /// strike : float
-    ///     Fixed strike rate as a decimal.
-    /// vol : float
-    ///     Volatility: annualized decimal (lognormal) or absolute rate
-    ///     volatility (normal, e.g. ``0.0072``).
-    /// quote_type : str
-    ///     ``"normal"`` (``vol`` is an absolute rate volatility) or
-    ///     ``"black_lognormal"`` (``vol`` is a relative volatility). Required:
-    ///     it decides the unit of ``vol``, so there is no default.
-    /// convention : str, optional
-    ///     Swaption market convention identifier. ``None`` uses the Rust
-    ///     authoring default ``VolQuote::DEFAULT_SWAPTION_CONVENTION``
-    ///     (``"USD"``).
-    ///
-    /// Raises
-    /// ------
-    /// ValueError
-    ///     If a date or numeric input is invalid or ``quote_type`` is unknown.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.rates_vol", "VolQuote.swaption_vol")]
     #[staticmethod]
     #[pyo3(signature = (id, expiry, maturity, strike, vol, quote_type, convention = None))]
     #[pyo3(text_signature = "(id, expiry, maturity, strike, vol, quote_type, convention=None)")]
@@ -499,30 +335,7 @@ impl PyVolQuote {
         .map_err(core_to_py)
     }
 
-    /// Cap or floor volatility quote.
-    ///
-    /// Parameters
-    /// ----------
-    /// id : str
-    ///     Unique quote identifier.
-    /// expiry : datetime.date | str
-    ///     Cap/floor maturity date.
-    /// strike : float
-    ///     Strike rate as a decimal.
-    /// vol : float
-    ///     Volatility (normal absolute or lognormal decimal per ``quote_type``).
-    /// quote_type : str
-    ///     ``"normal"`` (``vol`` is an absolute rate volatility) or
-    ///     ``"black_lognormal"`` (``vol`` is a relative volatility). Required:
-    ///     it decides the unit of ``vol``, so there is no default.
-    /// is_cap : bool, optional
-    ///     ``True`` for a cap, ``False`` for a floor. ``None`` uses the Rust
-    ///     authoring default ``VolQuote::DEFAULT_IS_CAP`` (a cap).
-    ///
-    /// Raises
-    /// ------
-    /// ValueError
-    ///     If the date or numeric inputs are invalid or ``quote_type`` is unknown.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.rates_vol", "VolQuote.cap_floor_vol")]
     #[staticmethod]
     #[pyo3(signature = (id, expiry, strike, vol, quote_type, is_cap = None))]
     #[pyo3(text_signature = "(id, expiry, strike, vol, quote_type, is_cap=None)")]
@@ -539,13 +352,7 @@ impl PyVolQuote {
             .map_err(core_to_py)
     }
 
-    /// Unique quote identifier.
-    #[getter]
-    fn id(&self) -> String {
-        self.inner.id().as_str().to_string()
-    }
-
-    /// Quote type: ``"option_vol"``, ``"swaption_vol"`` or ``"cap_floor_vol"``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.rates_vol", "VolQuote.type")]
     #[getter]
     #[pyo3(name = "type")]
     fn quote_type(&self) -> &'static str {
@@ -555,16 +362,21 @@ impl PyVolQuote {
             VolQuote::CapFloorVol { .. } => "cap_floor_vol",
         }
     }
-
-    /// Quoted volatility.
-    #[getter]
-    fn volatility(&self) -> f64 {
-        self.inner.volatility()
-    }
-
-    fn __repr__(&self) -> String {
-        repr_from_serde("VolQuote", &self.inner)
-    }
 }
 
-wire_methods!(PyVolQuote, VolQuote, "VolQuote", validate);
+crate::bindings::macros::py_getters!(PyVolQuote |s| {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.rates_vol", "VolQuote.id")]
+    id -> String = s.inner.id().as_str().to_string();
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.rates_vol", "VolQuote.volatility")]
+    volatility -> f64 = s.inner.volatility();
+});
+
+crate::bindings::macros::serde_repr!(PyVolQuote, "VolQuote");
+
+wire_methods!(
+    PyVolQuote,
+    VolQuote,
+    "VolQuote",
+    module = "finstack_quant.calibration._quotes.rates_vol",
+    validate
+);

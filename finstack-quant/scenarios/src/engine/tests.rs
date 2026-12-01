@@ -1,4 +1,5 @@
 use super::*;
+use crate::compose_scenarios;
 use crate::spec::ScenarioSpec;
 use crate::spec::{OperationSpec, TimeRollMode};
 use crate::warning::Warning;
@@ -36,7 +37,7 @@ fn compose_rejects_two_time_rolls() {
         resolution_mode: ResolutionMode::Cumulative,
     };
 
-    let err = ScenarioSpec::compose(vec![s1, s2])
+    let err = compose_scenarios(vec![s1, s2])
         .expect_err("duplicate TimeRollForward must error at compose time");
     let msg = format!("{err}");
     assert!(msg.contains("TimeRollForward"));
@@ -69,7 +70,7 @@ fn compose_preserves_source_ids_and_names() {
         },
     ];
 
-    let strict = ScenarioSpec::compose(scenarios).expect("valid compose");
+    let strict = compose_scenarios(scenarios).expect("valid compose");
 
     assert_eq!(strict.id.as_str(), "credit_down+rates_up");
     assert_eq!(strict.name.as_deref(), Some("credit_down + Rates Up"));
@@ -96,7 +97,7 @@ fn compose_rejects_mixed_resolution_modes() {
         resolution_mode: ResolutionMode::Cumulative,
     };
 
-    let err = ScenarioSpec::compose(vec![s1, s2]).expect_err("mixed resolution modes must error");
+    let err = compose_scenarios(vec![s1, s2]).expect_err("mixed resolution modes must error");
     assert!(err.to_string().contains("resolution_mode"), "{err}");
 }
 
@@ -572,7 +573,7 @@ fn compose_rejects_invalid_inputs_naming_the_scenario() {
             pct: 1.0,
         },
     );
-    let error = ScenarioSpec::compose(vec![valid.clone(), blank])
+    let error = compose_scenarios(vec![valid.clone(), blank])
         .expect_err("a blank-id input must be rejected")
         .to_string();
     assert!(
@@ -588,7 +589,7 @@ fn compose_rejects_invalid_inputs_naming_the_scenario() {
             pct: f64::NAN,
         },
     );
-    let error = ScenarioSpec::compose(vec![valid, nan])
+    let error = compose_scenarios(vec![valid, nan])
         .expect_err("a non-finite operation must be rejected")
         .to_string();
     assert!(error.contains("Cannot compose scenario 'nan'"), "{error}");

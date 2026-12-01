@@ -69,6 +69,15 @@ class TenorUnit(_FactoryOnly):
     def __hash__(self) -> int: ...
     def __eq__(self, other: object) -> bool: ...
     def __ne__(self, other: object) -> bool: ...
+    def __reduce__(self) -> tuple[object, tuple[type[TenorUnit], str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[type[TenorUnit], str]]
+            ``getattr``, the ``TenorUnit`` type, and the name of its class constant.
+        """
+        ...
 
 class Tenor:
     """
@@ -594,3 +603,12 @@ class Tenor:
     def __hash__(self) -> int: ...
     def __eq__(self, other: object) -> bool: ...
     def __ne__(self, other: object) -> bool: ...
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The tenor parser and the canonical tenor label.
+        """
+        ...

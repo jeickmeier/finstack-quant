@@ -20,14 +20,6 @@ fn simulate_paths(py: Python<'_>, spec: &Bound<'_, PyAny>) -> PyResult<PyPathSum
     .map(PyPathSummary::from_inner)
 }
 
-#[doc = pydoc!("finstack_quant.models.monte_carlo._engine", "heston_satisfies_feller")]
-#[pyfunction]
-fn heston_satisfies_feller(kappa: f64, theta: f64, vol_of_vol: f64) -> bool {
-    finstack_quant_models::monte_carlo::process::heston::heston_satisfies_feller(
-        kappa, theta, vol_of_vol,
-    )
-}
-
 /// Extract an optional currency argument without applying any default.
 ///
 /// Canonical entry points in the Monte Carlo crate own the registry default;
@@ -60,7 +52,6 @@ fn price_heston(
 
 pub fn register(_py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(simulate_paths, m)?)?;
-    m.add_function(wrap_pyfunction!(heston_satisfies_feller, m)?)?;
     m.add_function(wrap_pyfunction!(price_heston, m)?)?;
     Ok(())
 }

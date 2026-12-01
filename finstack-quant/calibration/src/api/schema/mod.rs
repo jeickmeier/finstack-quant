@@ -18,7 +18,6 @@ mod tests;
 pub use envelope::{
     CALIBRATION_CONTRACT, CALIBRATION_SCHEMA, CalibrationEnvelope, CalibrationPlan,
     CalibrationResult, CalibrationResultEnvelope, CalibrationSchema, CalibrationStep,
-    StepWithQuotes,
 };
 pub use steps::{
     DiscountCurveParams, ForwardCurveParams, HazardCurveParams, InflationCurveParams,

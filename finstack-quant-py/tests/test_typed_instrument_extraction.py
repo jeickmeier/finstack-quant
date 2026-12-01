@@ -1,8 +1,8 @@
 """Typed instruments skip the JSON round trip but prepare identically.
 
 Pricing entry points clone a typed instance's inner Rust instrument instead of
-serializing it to an envelope and parsing it back. The envelope path is
-unchanged, so each typed call must match the same call on the envelope dict
+serializing it to an envelope and parsing it back. Each typed call must match
+the same call on the envelope dict
 (``json.loads(to_json())``) exactly: results, cashflows, VaR, structured-credit
 metrics, composite legs, statement debt, scenario and horizon runs, portfolio
 positions, optimization candidates, attribution, and error messages. Envelope
@@ -19,15 +19,15 @@ import json
 import pytest
 
 from finstack_quant import statements
-from finstack_quant.attribution import attribute_pnl, attribute_pnl_many
+from finstack_quant.attribution import AttributionInputs, attribute_pnl, attribute_pnl_many
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.dates import DayCount, StubKind, Tenor
 from finstack_quant.core.market_data import DiscountCurve, MarketContext
 from finstack_quant.core.money import Money
-from finstack_quant.core.types import Bps, Rate
+from finstack_quant.core.types import Rate
 from finstack_quant.portfolio import CandidatePosition, Portfolio, Position
 from finstack_quant.scenarios import OperationSpec, ScenarioSpec, apply_scenario, compute_horizon_return
-from finstack_quant.valuations import composite
+from finstack_quant.valuations import calculate_var, composite
 from finstack_quant.valuations.instruments import (
     AssetBackedFacility,
     Bond,
@@ -46,10 +46,10 @@ from finstack_quant.valuations.instruments import (
     StructuredCredit,
     Swaption,
     TermLoan,
-    calculate_var,
     instrument_cashflows,
     price_instrument,
     tranche_metrics,
+    validate_instrument_json,
 )
 from tests.tests_typed_helpers import projection_curve
 
@@ -109,7 +109,7 @@ def _frn() -> Bond:
         "id": "FRN1",
         "notional": Money(1_000_000.0, Currency("USD")),
         "forward_curve_id": "USD-SOFR-3M",
-        "spread_bp": Bps(150),
+        "spread_bp": "150",
         "issue_date": datetime.date(2024, 3, 15),
         "maturity": datetime.date(2029, 1, 15),
         "frequency": Tenor.quarterly(),
@@ -327,6 +327,52 @@ def test_portfolio_position_and_candidate_typed_equal_envelope(cls: type) -> Non
     _assert_text_refused(lambda: CandidatePosition("C1", "ACME", instrument.to_json(), max_weight=0.5))
 
 
+def test_portfolio_positions_enforce_instrument_envelope_depth_limit() -> None:
+    envelope = _envelope(Bond.example())
+    nested: object = None
+    for _ in range(97):
+        nested = [nested]
+    envelope["metadata"] = nested
+
+    with pytest.raises(ValueError, match="JSON depth"):
+        Position("P1", envelope, 2.0)
+    with pytest.raises(ValueError, match="JSON depth"):
+        CandidatePosition("C1", "ACME", envelope)
+
+
+def test_instrument_mapping_preserves_nested_wrappers_and_coerced_key_order() -> None:
+    envelope = _envelope(Bond.example())
+    spec = envelope["instrument"]["spec"]
+    spec["notional"] = Money(1_000_000, "USD")
+    spec["attributes"] = {"meta": {17: "first", "17": "last"}}
+
+    canonical = json.loads(validate_instrument_json(envelope))
+    assert canonical["instrument"]["spec"]["notional"] == {"amount": "1000000", "currency": "USD"}
+    assert canonical["instrument"]["spec"]["attributes"]["meta"] == {"17": "last"}
+    kind, _ = _assert_same(
+        lambda: Position("P1", Bond.from_json(json.dumps(canonical)), 2.0),
+        lambda: Position("P1", envelope, 2.0),
+    )
+    assert kind == "ok"
+
+
+def test_literal_instrument_json_still_rejects_duplicate_keys() -> None:
+    original = Bond.example().to_json()
+    duplicate = original.replace('"schema":', '"schema":"wrong","schema":', 1)
+    with pytest.raises(ValueError, match="duplicate JSON object key"):
+        validate_instrument_json(duplicate)
+
+
+@pytest.mark.parametrize(("value", "message"), [(True, "boolean"), (float("inf"), "non-finite float")])
+def test_instrument_mapping_keeps_numeric_validation(value: bool | float, message: str) -> None:
+    envelope = _envelope(Bond.example())
+    envelope["instrument"]["spec"]["settlement_days"] = value
+    with pytest.raises(ValueError, match=message):
+        CandidatePosition("C1", "ACME", envelope)
+    with pytest.raises(ValueError, match=message):
+        validate_instrument_json(envelope)
+
+
 @pytest.mark.parametrize("cls", EXAMPLE_TYPES, ids=lambda cls: cls.__name__)
 def test_attribution_typed_equal_envelope(cls: type) -> None:
     instrument = cls.example()
@@ -336,35 +382,35 @@ def test_attribution_typed_equal_envelope(cls: type) -> None:
     _assert_same(
         lambda: attribute_pnl(
             instrument,
-            {
-                "market_t0": _market(),
-                "market_t1": market_t1,
-                "as_of_t0": AS_OF,
-                "as_of_t1": t1,
-                "method": "parallel",
-            },
+            AttributionInputs(
+                market_t0=_market(),
+                market_t1=market_t1,
+                as_of_t0=AS_OF,
+                as_of_t1=t1,
+                method="parallel",
+            ),
         ),
         lambda: attribute_pnl(
             envelope,
-            {
-                "market_t0": _market(),
-                "market_t1": market_t1,
-                "as_of_t0": AS_OF,
-                "as_of_t1": t1,
-                "method": "parallel",
-            },
+            AttributionInputs(
+                market_t0=_market(),
+                market_t1=market_t1,
+                as_of_t0=AS_OF,
+                as_of_t1=t1,
+                method="parallel",
+            ),
         ),
     )
     _assert_text_refused(
         lambda: attribute_pnl(
             instrument.to_json(),
-            {
-                "market_t0": _market(),
-                "market_t1": market_t1,
-                "as_of_t0": AS_OF,
-                "as_of_t1": t1,
-                "method": "parallel",
-            },
+            AttributionInputs(
+                market_t0=_market(),
+                market_t1=market_t1,
+                as_of_t0=AS_OF,
+                as_of_t1=t1,
+                method="parallel",
+            ),
         )
     )
 
@@ -374,36 +420,36 @@ def test_attribution_many_typed_equal_envelope() -> None:
     t1 = datetime.date(2024, 1, 22)
     market_t1 = _market(t1, df_5y=0.81)
     typed = attribute_pnl_many(
-        {
-            "market_t0": _market(),
-            "market_t1": market_t1,
-            "as_of_t0": AS_OF,
-            "as_of_t1": t1,
-            "method": "parallel",
-        },
+        AttributionInputs(
+            market_t0=_market(),
+            market_t1=market_t1,
+            as_of_t0=AS_OF,
+            as_of_t1=t1,
+            method="parallel",
+        ),
         instruments,
     )
     via_json = attribute_pnl_many(
-        {
-            "market_t0": _market(),
-            "market_t1": market_t1,
-            "as_of_t0": AS_OF,
-            "as_of_t1": t1,
-            "method": "parallel",
-        },
+        AttributionInputs(
+            market_t0=_market(),
+            market_t1=market_t1,
+            as_of_t0=AS_OF,
+            as_of_t1=t1,
+            method="parallel",
+        ),
         [_envelope(i) for i in instruments],
     )
     assert typed.to_records() == via_json.to_records()
     assert typed.to_pandas().equals(via_json.to_pandas())
     _assert_text_refused(
         lambda: attribute_pnl_many(
-            {
-                "market_t0": _market(),
-                "market_t1": market_t1,
-                "as_of_t0": AS_OF,
-                "as_of_t1": t1,
-                "method": "parallel",
-            },
+            AttributionInputs(
+                market_t0=_market(),
+                market_t1=market_t1,
+                as_of_t0=AS_OF,
+                as_of_t1=t1,
+                method="parallel",
+            ),
             [i.to_json() for i in instruments],
         )
     )
@@ -430,23 +476,23 @@ def test_priced_scenario_horizon_attribution_typed_equal_envelope(make: Callable
         (
             lambda: attribute_pnl(
                 bond,
-                {
-                    "market_t0": _market(),
-                    "market_t1": market_t1,
-                    "as_of_t0": AS_OF,
-                    "as_of_t1": t1,
-                    "method": "parallel",
-                },
+                AttributionInputs(
+                    market_t0=_market(),
+                    market_t1=market_t1,
+                    as_of_t0=AS_OF,
+                    as_of_t1=t1,
+                    method="parallel",
+                ),
             ),
             lambda: attribute_pnl(
                 envelope,
-                {
-                    "market_t0": _market(),
-                    "market_t1": market_t1,
-                    "as_of_t0": AS_OF,
-                    "as_of_t1": t1,
-                    "method": "parallel",
-                },
+                AttributionInputs(
+                    market_t0=_market(),
+                    market_t1=market_t1,
+                    as_of_t0=AS_OF,
+                    as_of_t1=t1,
+                    method="parallel",
+                ),
             ),
         ),
     ]:

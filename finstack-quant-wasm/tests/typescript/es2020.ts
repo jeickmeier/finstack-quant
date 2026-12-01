@@ -13,6 +13,7 @@ import {
   type PairwiseOp,
   type TimeSeriesOp,
   type HorizonReport,
+  type PnlBucketShare,
   type MaterializationPhases,
   type MaterializationReport,
   type WasmOwned,
@@ -192,7 +193,14 @@ const scenarioSpec = scenarios.parseScenarioSpec({ id: 'metadata', operations: [
 const scenarioName: string | null | undefined = scenarioSpec.name;
 scenarioSpec.name = null;
 scenarioSpec.description = null;
-const horizon: HorizonReport = scenarios.computeHorizonReturn('{}', '{}', '2025-01-15', '{}');
+const horizon = scenarios.computeHorizonReturn(
+  '{}',
+  '{}',
+  '2025-01-15',
+  '{}'
+) satisfies HorizonReport;
+const horizonExplain: string = horizon.explain;
+const horizonBuckets: PnlBucketShare[] = horizon.attributionBuckets;
 const horizonReturn: number | null | undefined = horizon.summary.total_return;
 const horizonAnnualized: number | null | undefined = horizon.summary.annualized_return;
 const horizonInitialAmount: string = horizon.initial_value.amount;
@@ -212,6 +220,8 @@ void [
   horizonDays,
   carryContribution,
   horizonOperations,
+  horizonExplain,
+  horizonBuckets,
   requiredAnnualized,
 ];
 

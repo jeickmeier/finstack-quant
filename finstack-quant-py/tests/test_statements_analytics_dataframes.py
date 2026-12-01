@@ -29,6 +29,7 @@ from finstack_quant.statements_analytics import (
     ScorecardReport,
     SensitivityConfig,
     SensitivityResult,
+    ValuationDiscounts,
     VarianceReport,
 )
 
@@ -40,6 +41,11 @@ VARIANCE_COLUMNS = [
     "abs_var",
     "pct_var",
 ]
+
+
+def test_valuation_discounts_json_validates_discount_bounds() -> None:
+    with pytest.raises(ValueError, match=r"dlom must be in \[0.0, 1.0\]"):
+        ValuationDiscounts.from_json('{"dlom":1.5}')
 
 
 def _statement_result(revenue_by_period: dict[str, float]) -> dict[str, object]:
@@ -226,9 +232,7 @@ def _scenario_result_set() -> ScenarioResults:
 def test_scenario_result_set_to_dataframe_renders_the_comparison() -> None:
     """The frame's own values, including the derived relative-change column.
 
-    Comparing this to ``to_comparison_table`` proves nothing on its own: both
-    exports call the same Rust builder, so they agree by construction even if
-    that builder is wrong. The literals below are what actually pin it.
+    The assertions pin both scenario values and the decimal-fraction change.
     """
     df = _scenario_result_set().to_pandas(["revenue"])
 
@@ -254,22 +258,16 @@ def test_scenario_result_set_unknown_metric_raises_key_error() -> None:
     """A metric missing from the baseline is Rust ``MissingData`` (kind NotFound)."""
     results = _scenario_result_set()
     with pytest.raises(KeyError, match="nope"):
-        results.to_comparison_table(["nope"])
+        results.to_arrow(["nope"])
     with pytest.raises(KeyError, match="nope"):
         results.to_pandas(["nope"])
 
 
-def test_scenario_result_set_to_dataframe_matches_comparison_table() -> None:
-    """The two exports stay in lockstep on schema and row count.
-
-    Kept deliberately narrow: because both spellings delegate to one Rust
-    builder, this can only catch the pandas adapter dropping or renaming a
-    column, not a wrong number. The value assertions live in the test above.
-    """
+def test_scenario_result_set_to_arrow_matches_dataframe_schema() -> None:
+    """Arrow and pandas exports agree on column names and row count."""
     results = _scenario_result_set()
-    assert not hasattr(results, "to_arrow")
     df = results.to_pandas(["revenue"])
-    table = results.to_comparison_table(["revenue"])
+    table = results.to_arrow(["revenue"])
 
     assert list(df.columns) == table.column_names()
     assert len(df) == table.num_rows == 1
@@ -352,6 +350,19 @@ def test_scorecard_report_metric_scores_dataframe() -> None:
     assert list(df.columns) == ["metric", "value", "score", "weight", "weighted_score"]
     assert list(df["metric"]) == ["leverage", "coverage"]
     assert df.iloc[0]["weighted_score"] == pytest.approx(2.4)
+
+
+def test_scorecard_metric_table_keeps_extra_fields_and_arrow_nulls() -> None:
+    report = _scorecard_report([
+        {"metric": "leverage", "value": 3.2, "admitted": False},
+        {"metric": "coverage", "value": None},
+    ])
+
+    table = report.to_metric_scores_table().to_pyarrow()
+    assert table.column_names == ["metric", "value", "score", "weight", "weighted_score", "admitted"]
+    assert table["admitted"].to_pylist() == [False, None]
+    assert table["value"].to_pylist() == [3.2, None]
+    assert table["score"].to_pylist() == [None, None]
 
 
 def test_scorecard_report_metric_scores_dataframe_keeps_schema_when_empty() -> None:
@@ -459,8 +470,6 @@ def test_exposure_to_dataframe_is_one_row() -> None:
         lgd=0.4,
         eir=0.05,
         remaining_maturity_years=3.0,
-        current_pd=0.02,
-        origination_pd=0.01,
         days_past_due=45,
     )
     df = exposure.to_pandas()
@@ -475,8 +484,6 @@ def test_exposure_to_dataframe_is_one_row() -> None:
         "lgd",
         "eir",
         "remaining_maturity_years",
-        "current_pd",
-        "origination_pd",
         "days_past_due",
         "current_rating",
         "origination_rating",
@@ -497,8 +504,6 @@ def test_exposure_to_dataframe_defaults_days_past_due_to_zero() -> None:
         lgd=0.45,
         eir=0.06,
         remaining_maturity_years=2.0,
-        current_pd=0.03,
-        origination_pd=0.02,
     ).to_pandas()
     assert df.iloc[0]["days_past_due"] == 0
 

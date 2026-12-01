@@ -1,7 +1,7 @@
 //! Typed `ConvertibleBond`, `ConvertibleBondBuilder`, and spot-ladder WASM bindings.
 
+use crate::api::core::market_context::load_market;
 use crate::api::core::money::JsMoney;
-use crate::api::valuations::pricing::parse_market;
 use crate::utils::input::{from_js_json, js_f64, js_opt_f64_seq, js_opt_string};
 use crate::utils::wire::js_date;
 use crate::utils::{to_js_err, to_js_value};
@@ -121,7 +121,7 @@ pub fn convertible_spot_ladder(
     >,
     #[wasm_bindgen(unchecked_optional_param_type = "string | null")] model: Option<JsValue>,
 ) -> Result<JsValue, JsValue> {
-    let market = parse_market(&market_json)?;
+    let market = load_market(&market_json, "marketJson")?;
     let as_of = js_date(&as_of, "asOf")?;
     let spots = js_opt_f64_seq(spots.as_ref(), "spots")?;
     let model = js_opt_string(model.as_ref(), "model")?
@@ -288,7 +288,7 @@ impl JsConvertibleBond {
         #[wasm_bindgen(js_name = "marketJson", unchecked_param_type = "JsonInput")]
         market_json: JsValue,
     ) -> Result<f64, JsValue> {
-        let market = parse_market(&market_json)?;
+        let market = load_market(&market_json, "marketJson")?;
         self.inner.parity(&market).map_err(to_js_err)
     }
 
@@ -304,7 +304,7 @@ impl JsConvertibleBond {
         market_json: JsValue,
         #[wasm_bindgen(js_name = "bondPrice", unchecked_param_type = "number")] bond_price: JsValue,
     ) -> Result<f64, JsValue> {
-        let market = parse_market(&market_json)?;
+        let market = load_market(&market_json, "marketJson")?;
         let bond_price = js_f64(&bond_price, "bondPrice")?;
         self.inner
             .conversion_premium(&market, bond_price)
@@ -326,7 +326,7 @@ impl JsConvertibleBond {
         market_json: JsValue,
         #[wasm_bindgen(js_name = "asOf", unchecked_param_type = "string")] as_of: JsValue,
     ) -> Result<JsValue, JsValue> {
-        let market = parse_market(&market_json)?;
+        let market = load_market(&market_json, "marketJson")?;
         let as_of = js_date(&as_of, "asOf")?;
         to_js_value(&self.inner.greeks(&market, as_of).map_err(to_js_err)?)
     }

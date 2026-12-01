@@ -5,13 +5,11 @@ use finstack_quant_portfolio::optimization::{OptimizationStatus, TradeSpec};
 
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::macros::tabular_methods;
-use crate::bindings::table_builders::serde_object_to_single_row_arrow_table;
-
-use super::enums::{PyTradeDirection, PyTradeType};
-use crate::bindings::json_bridge::{deserialize_json, serialize_json};
 use crate::errors::core_to_py;
 
-/// Status of an optimization run (mirrors `OptimizationStatus`).
+use super::enums::{PyTradeDirection, PyTradeType};
+
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.status_trade", "OptimizationStatus")]
 #[pyclass(
     name = "OptimizationStatus",
     module = "finstack_quant.portfolio",
@@ -33,54 +31,38 @@ impl PyOptimizationStatus {
 
 #[pymethods]
 impl PyOptimizationStatus {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.status_trade", "OptimizationStatus.optimal")]
     #[classmethod]
     fn optimal(_cls: &Bound<'_, PyType>) -> Self {
         Self::from_inner(OptimizationStatus::Optimal)
     }
 
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.status_trade", "OptimizationStatus.unbounded")]
     #[classmethod]
     fn unbounded(_cls: &Bound<'_, PyType>) -> Self {
         Self::from_inner(OptimizationStatus::Unbounded)
     }
 
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.status_trade", "OptimizationStatus.infeasible")]
     #[classmethod]
     fn infeasible(_cls: &Bound<'_, PyType>) -> Self {
         Self::from_inner(OptimizationStatus::Infeasible)
     }
 
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.status_trade", "OptimizationStatus.error")]
     #[classmethod]
-    #[pyo3(text_signature = "(cls, message)")]
+    #[pyo3(text_signature = "($cls, message)")]
     fn error(_cls: &Bound<'_, PyType>, message: String) -> Self {
         Self::from_inner(OptimizationStatus::Error { message })
     }
 
-    /// Parse from a JSON string.
-    #[staticmethod]
-    #[pyo3(text_signature = "(json_str)")]
-    fn from_json(json_str: &str) -> PyResult<Self> {
-        let inner: OptimizationStatus = deserialize_json(json_str)?;
-        Ok(Self::from_inner(inner))
-    }
-
-    /// Serialize to JSON.
-    #[pyo3(text_signature = "(self)")]
-    fn to_json(&self) -> PyResult<String> {
-        serialize_json(&self.inner)
-    }
-
-    /// Variant tag (``"optimal"``, ``"infeasible"``, ``"unbounded"`` or ``"error"``).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.status_trade", "OptimizationStatus.kind")]
     #[getter]
     fn kind(&self) -> PyResult<String> {
-        finstack_quant_core::wire::serde_tag(&self.inner).map_err(core_to_py)
+        crate::bindings::extract::tag(&self.inner)
     }
 
-    /// Whether this status represents a usable (feasible) solution.
-    #[getter]
-    fn is_feasible(&self) -> bool {
-        self.inner.is_feasible()
-    }
-
-    /// Error message when ``kind == "error"``, otherwise ``None``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.status_trade", "OptimizationStatus.message")]
     #[getter]
     fn message(&self) -> Option<String> {
         match &self.inner {
@@ -94,9 +76,7 @@ impl PyOptimizationStatus {
     }
 }
 
-crate::bindings::macros::wire_methods!(@reduce PyOptimizationStatus, "Support `pickle` (and therefore `multiprocessing`, `joblib`, `dask`).\n\nReconstruction goes through the same strict serde round-trip as\n`to_json` / `from_json`, so an unpickled value is exactly what the wire\nformat defines — there is no second state format that can drift.");
-
-/// Trade specification for a single position.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.status_trade", "TradeSpec")]
 #[pyclass(
     name = "TradeSpec",
     module = "finstack_quant.portfolio",
@@ -116,34 +96,7 @@ impl PyTradeSpec {
 
 #[pymethods]
 impl PyTradeSpec {
-    /// Parse from a JSON string.
-    #[staticmethod]
-    #[pyo3(text_signature = "(json_str)")]
-    fn from_json(json_str: &str) -> PyResult<Self> {
-        let inner: TradeSpec = deserialize_json(json_str)?;
-        Ok(Self::from_inner(inner))
-    }
-
-    /// Serialize to JSON.
-    #[pyo3(text_signature = "(self)")]
-    fn to_json(&self) -> PyResult<String> {
-        serialize_json(&self.inner)
-    }
-
-    /// Position identifier in the optimized portfolio.
-    #[getter]
-    fn position_id(&self) -> String {
-        self.inner.position_id.as_str().to_owned()
-    }
-
-    /// Underlying instrument identifier, or the candidate id for a new position.
-    #[getter]
-    fn instrument_id(&self) -> String {
-        self.inner.instrument_id.clone()
-    }
-
-    /// Whether the trade adjusts an existing position, opens a new one, or
-    /// closes one out.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.status_trade", "TradeSpec.trade_type")]
     #[getter]
     fn trade_type(&self) -> PyTradeType {
         PyTradeType {
@@ -151,8 +104,7 @@ impl PyTradeSpec {
         }
     }
 
-    /// Buy / sell / hold classification, derived from the sign of
-    /// :attr:`delta_quantity`.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.status_trade", "TradeSpec.direction")]
     #[getter]
     fn direction(&self) -> PyTradeDirection {
         PyTradeDirection {
@@ -160,66 +112,61 @@ impl PyTradeSpec {
         }
     }
 
-    /// Pre-trade quantity in instrument units (units / face / notional).
-    #[getter]
-    fn current_quantity(&self) -> f64 {
-        self.inner.current_quantity
-    }
-
-    /// Post-trade quantity in the same units as :attr:`current_quantity`.
-    #[getter]
-    fn target_quantity(&self) -> f64 {
-        self.inner.target_quantity
-    }
-
-    /// Quantity change ``target - current``; negative means a sell.
-    #[getter]
-    fn delta_quantity(&self) -> f64 {
-        self.inner.delta_quantity
-    }
-
-    /// Pre-trade portfolio weight as a **fraction**, not a percentage.
-    #[getter]
-    fn current_weight(&self) -> f64 {
-        self.inner.current_weight
-    }
-
-    /// Post-trade portfolio weight as a **fraction**, not a percentage.
-    #[getter]
-    fn target_weight(&self) -> f64 {
-        self.inner.target_weight
-    }
-
     fn __repr__(&self) -> PyResult<String> {
         Ok(format!(
             "TradeSpec(position_id={:?}, instrument_id={:?}, direction={:?}, delta_quantity={})",
             self.inner.position_id.as_str(),
             self.inner.instrument_id,
-            finstack_quant_core::wire::serde_label(&self.inner.direction).map_err(core_to_py)?,
+            crate::bindings::extract::label(&self.inner.direction)?,
             self.inner.delta_quantity,
         ))
     }
 }
 
-crate::bindings::macros::wire_methods!(@reduce PyTradeSpec, "Support `pickle` (and therefore `multiprocessing`, `joblib`, `dask`).\n\nReconstruction goes through the same strict serde round-trip as\n`to_json` / `from_json`, so an unpickled value is exactly what the wire\nformat defines — there is no second state format that can drift.");
-
 impl PyTradeSpec {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        serde_object_to_single_row_arrow_table(
-            &self.inner,
-            &[
-                ("position_id", "str"),
-                ("instrument_id", "str"),
-                ("trade_type", "str"),
-                ("current_quantity", "float64"),
-                ("target_quantity", "float64"),
-                ("delta_quantity", "float64"),
-                ("direction", "str"),
-                ("current_weight", "float64"),
-                ("target_weight", "float64"),
-            ],
-        )
+        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
     }
 }
 
-tabular_methods!(PyTradeSpec);
+tabular_methods!(
+    PyTradeSpec,
+    "TradeSpec",
+    module = "finstack_quant.portfolio._optimization.status_trade"
+);
+
+crate::bindings::macros::wire_methods!(
+    PyOptimizationStatus,
+    OptimizationStatus,
+    "OptimizationStatus",
+    module = "finstack_quant.portfolio._optimization.status_trade"
+);
+
+crate::bindings::macros::wire_methods!(
+    PyTradeSpec,
+    TradeSpec,
+    "TradeSpec",
+    module = "finstack_quant.portfolio._optimization.status_trade"
+);
+
+crate::bindings::macros::py_getters!(PyOptimizationStatus |item| {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.status_trade", "OptimizationStatus.is_feasible")]
+    is_feasible -> bool = item.inner.is_feasible();
+});
+
+crate::bindings::macros::py_getters!(PyTradeSpec |item| {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.status_trade", "TradeSpec.position_id")]
+    position_id -> String = item.inner.position_id.as_str().to_owned();
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.status_trade", "TradeSpec.instrument_id")]
+    instrument_id -> String = item.inner.instrument_id.clone();
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.status_trade", "TradeSpec.current_quantity")]
+    current_quantity -> f64 = item.inner.current_quantity;
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.status_trade", "TradeSpec.target_quantity")]
+    target_quantity -> f64 = item.inner.target_quantity;
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.status_trade", "TradeSpec.delta_quantity")]
+    delta_quantity -> f64 = item.inner.delta_quantity;
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.status_trade", "TradeSpec.current_weight")]
+    current_weight -> f64 = item.inner.current_weight;
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.status_trade", "TradeSpec.target_weight")]
+    target_weight -> f64 = item.inner.target_weight;
+});

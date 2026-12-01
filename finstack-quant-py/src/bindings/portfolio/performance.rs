@@ -6,16 +6,14 @@
 //! JSON wire string.
 
 use pyo3::prelude::*;
-use pyo3::types::{PyAny, PyModule};
+use pyo3::types::{PyAny, PyModule, PyString, PyTuple};
 
 use crate::bindings::core::table::PyArrowTable;
+use crate::bindings::extract::extract_records;
 use crate::bindings::macros::tabular_methods;
-use crate::bindings::table_builders::serde_object_to_single_row_arrow_table;
-use crate::errors::{core_to_py, serde_json_to_py};
+use crate::errors::core_to_py;
 
-/// Result of geometrically linking TWRR sub-period returns.
-///
-/// Returned by :func:`twrr_linked`.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._performance", "LinkedReturn")]
 #[pyclass(
     name = "LinkedReturn",
     module = "finstack_quant.portfolio",
@@ -30,30 +28,31 @@ pub struct PyLinkedReturn {
 crate::bindings::macros::wire_methods!(
     PyLinkedReturn,
     finstack_quant_portfolio::performance::LinkedReturn,
-    "LinkedReturn"
+    "LinkedReturn",
+    module = "finstack_quant.portfolio._performance"
 );
 
 #[pymethods]
 impl PyLinkedReturn {
-    /// Cumulative return over the full horizon.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._performance", "LinkedReturn.cumulative")]
     #[getter]
     fn cumulative(&self) -> f64 {
         self.inner.cumulative
     }
 
-    /// Annualised return; mirrors ``cumulative`` for horizons below one year.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._performance", "LinkedReturn.annualised")]
     #[getter]
     fn annualised(&self) -> f64 {
         self.inner.annualised
     }
 
-    /// Whether ``annualised`` was annualised: true for horizons of at least one year.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._performance", "LinkedReturn.is_annualised")]
     #[getter]
     fn is_annualised(&self) -> bool {
         self.inner.is_annualised
     }
 
-    /// Number of sub-periods linked.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._performance", "LinkedReturn.num_periods")]
     #[getter]
     fn num_periods(&self) -> usize {
         self.inner.num_periods
@@ -72,27 +71,21 @@ impl PyLinkedReturn {
 
 impl PyLinkedReturn {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        serde_object_to_single_row_arrow_table(
-            &self.inner,
-            &[
-                ("cumulative", "float64"),
-                ("annualised", "float64"),
-                ("is_annualised", "bool"),
-                ("num_periods", "int64"),
-            ],
-        )
+        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
     }
 }
 
-tabular_methods!(PyLinkedReturn);
+tabular_methods!(
+    PyLinkedReturn,
+    "LinkedReturn",
+    module = "finstack_quant.portfolio._performance"
+);
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._performance", "twrr_modified_dietz")]
 #[pyfunction]
 #[pyo3(text_signature = "(period)")]
 fn twrr_modified_dietz(py: Python<'_>, period: &Bound<'_, PyAny>) -> PyResult<f64> {
-    let json = crate::bindings::extract::extract_records_json(py, period, "period")?;
-    let period: finstack_quant_portfolio::performance::TwrrPeriod = serde_json::from_str(&json)
-        .map_err(|err| serde_json_to_py(err, "invalid TWRR period JSON"))?;
+    let period = extract_records(py, period, "period")?;
     py.detach(move || {
         finstack_quant_portfolio::performance::twrr_modified_dietz(&period).map_err(core_to_py)
     })
@@ -134,82 +127,68 @@ fn twrr_linked(
 #[pyfunction]
 #[pyo3(text_signature = "(cashflows)")]
 fn mwr_xirr(py: Python<'_>, cashflows: &Bound<'_, PyAny>) -> PyResult<f64> {
-    let flows: Vec<finstack_quant_portfolio::performance::DatedCashflow> =
-        if crate::bindings::dataframe_utils::is_pandas_series(cashflows)? {
-            let index = cashflows.getattr("index")?.call_method0("tolist")?;
-            let dates_py: Vec<Bound<'_, PyAny>> = index.extract()?;
-            let amounts =
-                crate::bindings::dataframe_utils::extract_float64_column(cashflows, "cashflows")?;
-            dates_py
-                .iter()
-                .zip(amounts)
-                .map(|(d, amount)| {
-                    Ok(finstack_quant_portfolio::performance::DatedCashflow {
-                        date: crate::bindings::date_utils::py_to_date(d)?,
-                        amount,
-                    })
-                })
-                .collect::<PyResult<Vec<_>>>()?
-        } else if crate::bindings::dataframe_utils::is_pandas_dataframe(cashflows)?
-            && !cashflows.getattr("columns")?.contains("date")?
-            && cashflows.getattr("columns")?.contains("amount")?
-        {
-            let dates_py: Vec<Bound<'_, PyAny>> = cashflows
-                .getattr("index")?
-                .call_method0("tolist")?
-                .extract()?;
-            let amounts = crate::bindings::dataframe_utils::extract_float64_column(
-                &cashflows.get_item("amount")?,
-                "amount",
-            )?;
-            dates_py
-                .iter()
-                .zip(amounts)
-                .map(|(d, amount)| {
-                    Ok(finstack_quant_portfolio::performance::DatedCashflow {
-                        date: crate::bindings::date_utils::py_to_date(d)?,
-                        amount,
-                    })
-                })
-                .collect::<PyResult<Vec<_>>>()?
-        } else if let Some(pairs) = extract_dated_pairs(cashflows)? {
-            pairs
-                .into_iter()
-                .map(
-                    |(date, amount)| finstack_quant_portfolio::performance::DatedCashflow {
-                        date,
-                        amount,
-                    },
-                )
-                .collect()
-        } else {
-            let json = crate::bindings::extract::extract_records_json(py, cashflows, "cashflows")?;
-            serde_json::from_str(&json)
-                .map_err(|err| serde_json_to_py(err, "invalid MWR cashflows JSON"))?
-        };
+    use crate::bindings::dataframe_utils::{
+        extract_indexed_table_rows, is_pandas_dataframe, is_pandas_series,
+    };
+    use crate::bindings::date_utils::py_to_date;
+    use finstack_quant_portfolio::performance::DatedCashflow;
+
+    let pairs = if is_pandas_series(cashflows)? {
+        Some(extract_indexed_table_rows(
+            cashflows,
+            "cashflows",
+            py_to_date,
+        )?)
+    } else if is_pandas_dataframe(cashflows)?
+        && !cashflows.getattr("columns")?.contains("date")?
+        && cashflows.getattr("columns")?.contains("amount")?
+    {
+        Some(extract_indexed_table_rows(
+            &cashflows.get_item("amount")?,
+            "amount",
+            py_to_date,
+        )?)
+    } else {
+        extract_dated_pairs(cashflows)?
+    };
+    let flows: Vec<DatedCashflow> = match pairs {
+        Some(pairs) => pairs
+            .into_iter()
+            .map(|(date, amount)| DatedCashflow { date, amount })
+            .collect(),
+        None => extract_records(py, cashflows, "cashflows")?,
+    };
     py.detach(move || finstack_quant_portfolio::performance::mwr_xirr(&flows).map_err(core_to_py))
 }
 
-/// Interpret a sequence of ``(date, amount)`` 2-tuples; ``None`` when the
-/// input is not in that shape (so the caller can fall back to records).
+/// Interpret a sequence of ``(date, amount)`` 2-tuples.
+///
+/// A tuple as the first item selects the pair format. Propagate errors for
+/// malformed pairs instead of retrying them as records.
 fn extract_dated_pairs(
     obj: &Bound<'_, PyAny>,
 ) -> PyResult<Option<Vec<(finstack_quant_core::dates::Date, f64)>>> {
-    if obj.extract::<String>().is_ok() || obj.hasattr("columns")? {
+    if obj.is_instance_of::<PyString>()
+        || obj.hasattr("columns")?
+        || !(obj.hasattr("__iter__")? || obj.hasattr("__getitem__")?)
+    {
         return Ok(None);
     }
-    let Ok(iter) = obj.try_iter() else {
-        return Ok(None);
+    let mut iter = obj.try_iter()?;
+    let Some(first) = iter.next().transpose()? else {
+        return Ok(Some(Vec::new()));
     };
-    let mut pairs = Vec::new();
-    for item in iter {
-        let item = item?;
-        let Ok((date, amount)) = item.extract::<(Bound<'_, PyAny>, f64)>() else {
-            return Ok(None);
-        };
-        pairs.push((crate::bindings::date_utils::py_to_date(&date)?, amount));
+    if !first.is_instance_of::<PyTuple>() {
+        return Ok(None);
     }
-    Ok(Some(pairs))
+    std::iter::once(Ok(first))
+        .chain(iter)
+        .map(|item| {
+            let (date, amount) = item?.extract::<(Bound<'_, PyAny>, f64)>()?;
+            Ok((crate::bindings::date_utils::py_to_date(&date)?, amount))
+        })
+        .collect::<PyResult<Vec<_>>>()
+        .map(Some)
 }
 
 /// Register performance measurement functions on the portfolio submodule.

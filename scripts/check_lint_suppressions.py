@@ -8,7 +8,8 @@
   `unused_imports` or `missing_docs`: a function with more than seven inputs
   takes a params struct, unused code and imports are deleted (or `cfg`-gated
   when platform-specific), fallible calls propagate errors, and public items
-  are documented;
+  are documented. Conditional attributes are checked when they can apply to
+  production code;
 - no sibling test file named other than `tests.rs` (`*_tests.rs`,
   `tests_*.rs`): test-only module files are a module's `tests.rs` or live
   under a `tests/` directory.
@@ -25,13 +26,15 @@ findings without failing.
 from __future__ import annotations
 
 import argparse
+from collections.abc import Iterator
+from dataclasses import dataclass
 from pathlib import Path
 import re
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from rust_source import SOURCE_ROOTS, iter_rust_sources, production_lines
+from rust_source import SOURCE_ROOTS, iter_rust_sources, mask_non_code, split_top_level
 
 FORBIDDEN = (
     "clippy::too_many_arguments",
@@ -43,7 +46,141 @@ FORBIDDEN = (
 )
 # Dev-dependency-only crates: their helpers panic on malformed fixtures by design.
 DEV_ONLY_CRATES = ("finstack-quant/valuations/test-support/", "finstack-quant/test-utils/")
-SUPPRESSION_RE = re.compile(r"#!?\[\s*(?:allow|expect)\s*\((?P<lints>[^\]]*)\)\s*\]")
+_SUPPRESSION_NAME = re.compile(r"\b(?:allow|expect)\b")
+_ATTRIBUTE = re.compile(r"#\s*(?P<inner>!)?\s*\[")
+_IDENTIFIER = r"(?:r#)?[A-Za-z_]\w*"
+_META = re.compile(rf"(?P<name>{_IDENTIFIER}(?:\s*::\s*{_IDENTIFIER})*)(?:\s*\((?P<args>.*)\))?", re.DOTALL)
+_DELIMITERS = re.compile(r"[()\[\]{}]")
+_ITEM_BOUNDARY = re.compile(r"[([{,;}]")
+_BRACES = re.compile(r"[{}]")
+_CLOSER = {"[": "]", "(": ")", "{": "}"}
+
+
+@dataclass(frozen=True)
+class Attribute:
+    """One attribute's spelling and source range outside comments and literals."""
+
+    start: int
+    end: int
+    inner: bool
+    body: str
+
+
+def _group_end(code: str, opener: int) -> int:
+    stack: list[str] = []
+    for token in _DELIMITERS.finditer(code, opener):
+        delimiter = token[0]
+        if delimiter in _CLOSER:
+            stack.append(_CLOSER[delimiter])
+        elif stack and delimiter == stack[-1]:
+            stack.pop()
+            if not stack:
+                return token.end()
+    return len(code)
+
+
+def _attribute_groups(code: str) -> Iterator[list[Attribute]]:
+    group: list[Attribute] = []
+    end = 0
+    for opener in _ATTRIBUTE.finditer(code):
+        if opener.start() < end:
+            continue
+        if group and code[end : opener.start()].strip():
+            yield group
+            group = []
+        end = _group_end(code, opener.end() - 1)
+        group.append(Attribute(opener.start(), end, bool(opener["inner"]), code[opener.end() : end - 1]))
+    if group:
+        yield group
+
+
+def _meta(value: str) -> tuple[str, list[str]]:
+    match = _META.fullmatch(value.strip())
+    if match is None:
+        return "", []
+    return "".join(match["name"].split()).replace("r#", ""), split_top_level(match["args"] or "")
+
+
+def _production_condition(value: str) -> bool | None:
+    """Evaluate what is decidable with `test` disabled and other cfgs unknown."""
+    name, args = _meta(value)
+    if name in {"test", "false"}:
+        return False
+    if name == "true":
+        return True
+    if name == "not" and len(args) == 1:
+        inner = _production_condition(args[0])
+        return None if inner is None else not inner
+    if name in {"all", "any"}:
+        conditions = [_production_condition(arg) for arg in args]
+        deciding = name == "any"
+        if deciding in conditions:
+            return deciding
+        if None not in conditions:
+            return not deciding
+    return None
+
+
+def _production_meta(value: str, certain: bool = True) -> Iterator[tuple[str, list[str], bool]]:
+    name, args = _meta(value)
+    if name != "cfg_attr":
+        yield name, args, certain
+    elif args and (condition := _production_condition(args[0])) is not False:
+        for child in args[1:]:
+            yield from _production_meta(child, certain and condition is True)
+
+
+def _test_only(metadata: list[tuple[str, list[str], bool]]) -> bool:
+    return any(
+        certain
+        and (
+            name.rsplit("::", 1)[-1] == "test"
+            or (name == "cfg" and len(args) == 1 and _production_condition(args[0]) is False)
+        )
+        for name, args, certain in metadata
+    )
+
+
+def _item_end(code: str, start: int) -> int:
+    # A test-only item ends at its body, terminator, or enclosing delimiter.
+    while (token := _ITEM_BOUNDARY.search(code, start)) is not None:
+        if token[0] not in "([":
+            return _group_end(code, token.start()) if token[0] == "{" else token.end()
+        start = _group_end(code, token.start())
+    return len(code)
+
+
+def _scope_end(code: str, start: int) -> int:
+    depth = 0
+    for token in _BRACES.finditer(code, start):
+        if token[0] == "}" and depth == 0:
+            return token.end()
+        depth += 1 if token[0] == "{" else -1
+    return len(code)
+
+
+def _suppressions(code: str) -> Iterator[tuple[int, set[str]]]:
+    test_end = 0
+    for group in _attribute_groups(code):
+        if group[0].start < test_end:
+            continue
+        expanded = [(attr, list(_production_meta(attr.body))) for attr in group]
+        if any(attr.inner and _test_only(meta) for attr, meta in expanded):
+            test_end = _scope_end(code, group[-1].end)
+            continue
+        item_test_only = any(not attr.inner and _test_only(meta) for attr, meta in expanded)
+        if item_test_only:
+            test_end = _item_end(code, group[-1].end)
+        for attr, metadata in expanded:
+            if not item_test_only or attr.inner:
+                lints = {
+                    "".join(arg.split()).replace("r#", "")
+                    for name, args, _ in metadata
+                    if name in {"allow", "expect"}
+                    for arg in args
+                }
+                if lints:
+                    yield attr.start, lints
 
 
 def suppression_findings(root: Path) -> list[str]:
@@ -53,10 +190,12 @@ def suppression_findings(root: Path) -> list[str]:
         rel = path.relative_to(root).as_posix()
         if rel.startswith(DEV_ONLY_CRATES):
             continue
-        for number, line in production_lines(path):
-            for match in SUPPRESSION_RE.finditer(line):
-                lints = {lint.strip() for lint in match.group("lints").split(",")}
-                found.extend(f"{rel}:{number}: suppresses {lint}" for lint in FORBIDDEN if lint in lints)
+        source = path.read_text(encoding="utf-8")
+        if _SUPPRESSION_NAME.search(source) is None:
+            continue
+        for offset, lints in _suppressions(mask_non_code(source)):
+            number = source.count("\n", 0, offset) + 1
+            found.extend(f"{rel}:{number}: suppresses {lint}" for lint in FORBIDDEN if lint in lints)
     return found
 
 

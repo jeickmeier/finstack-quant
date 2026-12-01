@@ -56,28 +56,30 @@ fn spec_rejects_unknown_metrics() {
         inputs: finstack_quant_attribution::AttributionInputs {
             market_t0: empty_market_state(),
             market_t1: empty_market_state(),
-            as_of_t0,
-            as_of_t1,
-            method: AttributionMethod::MetricsBased,
-            model_params_t0: None,
-            credit_factor_model: None,
-            credit_factor_detail_options: Default::default(),
-            config: Some(AttributionConfig {
-                tolerance_abs: None,
-                tolerance_pct: None,
-                metrics: Some(vec!["dv01".to_string(), "unknown_metric".to_string()]),
-                strict_validation: None,
-                rounding_scale: None,
-                rate_bump_bp: None,
-                target_currency: None,
-                execution_policy: None,
-            }),
-            full_cross_attribution: false,
+            options: finstack_quant_attribution::AttributionOptions {
+                as_of_t0,
+                as_of_t1,
+                method: AttributionMethod::MetricsBased,
+                model_params_t0: None,
+                credit_factor_model: None,
+                credit_factor_detail_options: Default::default(),
+                config: Some(AttributionConfig {
+                    tolerance_abs: None,
+                    tolerance_pct: None,
+                    metrics: Some(vec!["dv01".to_string(), "unknown_metric".to_string()]),
+                    strict_validation: None,
+                    rounding_scale: None,
+                    rate_bump_bp: None,
+                    target_currency: None,
+                    execution_policy: None,
+                }),
+                full_cross_attribution: false,
+            },
         },
     };
 
     let envelope = AttributionEnvelope::new(spec);
-    let result = envelope.execute();
+    let result = finstack_quant_attribution::attribute_pnl_envelope(&envelope);
     assert!(
         result.is_err(),
         "Unknown metrics should trigger validation error"
@@ -134,7 +136,7 @@ fn batch_shared_inputs_preserve_order_and_single_results() {
             .unwrap()
             .is_empty()
     );
-    spec.inputs.as_of_t1 = spec.inputs.as_of_t0 - time::Duration::days(1);
+    spec.inputs.options.as_of_t1 = spec.inputs.options.as_of_t0 - time::Duration::days(1);
     assert!(
         finstack_quant_attribution::attribute_pnl_many(
             &spec.inputs,

@@ -107,7 +107,9 @@ def test_every_deal_field_has_a_builder_setter() -> None:
 def test_every_tranche_field_has_a_builder_setter() -> None:
     """``TrancheBuilder`` carries one setter per settable Rust field."""
     expected = _fields("Tranche")
-    missing = sorted(name for name in expected if not callable(getattr(TrancheBuilder, name, None)))
+    # Rust's balance setter writes the original_balance field.
+    setters = ("balance" if field == "original_balance" else field for field in expected)
+    missing = sorted(name for name in setters if not callable(getattr(TrancheBuilder, name, None)))
     assert missing == [], f"TrancheBuilder setters missing: {missing}"
 
 

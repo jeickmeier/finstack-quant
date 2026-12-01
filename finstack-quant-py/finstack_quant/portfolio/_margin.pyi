@@ -367,6 +367,16 @@ class NettingSetMargin(_FactoryOnly):
         """Return the netting set id, margins and position count."""
         ...
 
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
+
 class PortfolioMarginResult(_FactoryOnly):
     """
     Portfolio-wide margin results in the portfolio base currency.
@@ -744,6 +754,16 @@ class PortfolioMarginResult(_FactoryOnly):
         """Return the as-of date, totals and netting-set count."""
         ...
 
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
+
 def portfolio_margin(
     portfolio: Portfolio,
     market: MarketContext,
@@ -867,6 +887,59 @@ class GirrQuoteTarget:
             If the target cannot be represented in its wire shape.
         """
 
+    def to_json(self) -> str:
+        """Serialize this GirrQuoteTarget to canonical JSON.
+
+        Returns
+        -------
+        str
+            Compact JSON recording the qualified risk vertex and its executed yield quote coordinate.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be serialized to JSON.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> GirrQuoteTarget:
+        """Restore a GirrQuoteTarget from its canonical JSON.
+
+        Parameters
+        ----------
+        json : str
+            JSON produced by the corresponding `to_json()` method.
+
+        Returns
+        -------
+        GirrQuoteTarget
+            Reconstructed value retaining the qualified risk vertex and its executed yield quote coordinate.
+
+        Raises
+        ------
+        ValueError
+            If the JSON is malformed or its fields do not match the wire types.
+
+        Examples
+        --------
+        >>> from finstack_quant.portfolio import GirrQuoteTarget
+        >>> target = GirrQuoteTarget(
+        ...     risk_currency="USD",
+        ...     risk_curve_id="USD-OIS",
+        ...     vertex="1Y",
+        ...     source={"kind": "discount", "curve_id": "USD-OIS"},
+        ...     quote={"quote_id": "USD-OIS-1Y", "pillar_date": "2026-01-05"},
+        ... )
+        >>> GirrQuoteTarget.from_json(target.to_json()).to_dict()["vertex"]
+        '1Y'
+        """
+        ...
+
+    def __reduce__(self) -> tuple[Any, tuple[str]]:
+        """Pickle this value using its canonical GirrQuoteTarget JSON."""
+        ...
+
 class GirrQuoteDelta(_FactoryOnly):
     """Ordinary FRTB yield-curve delta and the position reprices behind it.
 
@@ -924,6 +997,56 @@ class GirrQuoteDelta(_FactoryOnly):
         ValueError
             If the result cannot be represented in its wire shape.
         """
+
+    def to_json(self) -> str:
+        """Serialize this GirrQuoteDelta to canonical JSON.
+
+        Returns
+        -------
+        str
+            Compact JSON recording the valuation date, yield deltas and the quote and position evidence.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be serialized to JSON.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> GirrQuoteDelta:
+        """Restore a GirrQuoteDelta from its canonical JSON.
+
+        Parameters
+        ----------
+        json : str
+            JSON produced by the corresponding `to_json()` method.
+
+        Returns
+        -------
+        GirrQuoteDelta
+            Reconstructed value retaining the valuation date, yield deltas and the quote and position evidence.
+
+        Raises
+        ------
+        ValueError
+            If the JSON is malformed or its fields do not match the wire types.
+
+        Examples
+        --------
+        >>> from finstack_quant.core.config import FinstackConfig
+        >>> from finstack_quant.core.market_data import MarketContext
+        >>> from finstack_quant.portfolio import GirrQuoteDelta, Portfolio, girr_quote_delta
+        >>> book = Portfolio.builder("book", "USD", "2025-01-02").build()
+        >>> delta = girr_quote_delta(book, MarketContext(), FinstackConfig(), [])
+        >>> GirrQuoteDelta.from_json(delta.to_json()).as_of.isoformat()
+        '2025-01-02'
+        """
+        ...
+
+    def __reduce__(self) -> tuple[Any, tuple[str]]:
+        """Pickle this value using its canonical GirrQuoteDelta JSON."""
+        ...
 
 def girr_quote_delta(
     portfolio: Portfolio,
@@ -1023,6 +1146,60 @@ class CsrQuoteClassification:
             If the bucket cannot be represented as an unsigned byte.
         """
 
+    def to_json(self) -> str:
+        """Serialize this CsrQuoteClassification to canonical JSON.
+
+        Returns
+        -------
+        str
+            Compact JSON recording the dated issuer, currency, seniority and non-securitisation CSR bucket.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be serialized to JSON.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> CsrQuoteClassification:
+        """Restore a CsrQuoteClassification from its canonical JSON.
+
+        Parameters
+        ----------
+        json : str
+            JSON produced by the corresponding `to_json()` method.
+
+        Returns
+        -------
+        CsrQuoteClassification
+            Reconstructed value retaining the dated issuer, currency, seniority and non-securitisation CSR bucket.
+
+        Raises
+        ------
+        ValueError
+            If the JSON is malformed or its fields do not match the wire types.
+
+        Examples
+        --------
+        >>> from finstack_quant.portfolio import CsrQuoteClassification
+        >>> label = CsrQuoteClassification(
+        ...     issuer="CORP",
+        ...     currency="USD",
+        ...     seniority="senior",
+        ...     bucket=5,
+        ...     source_id="issuer-review",
+        ...     as_of="2025-01-02",
+        ... )
+        >>> isinstance(CsrQuoteClassification.from_json(label.to_json()), CsrQuoteClassification)
+        True
+        """
+        ...
+
+    def __reduce__(self) -> tuple[Any, tuple[str]]:
+        """Pickle this value using its canonical CsrQuoteClassification JSON."""
+        ...
+
 class CsrQuoteSource:
     """One issuer hazard curve's certified mapping to the five CDS spread vertices.
 
@@ -1082,6 +1259,61 @@ class CsrQuoteSource:
             If the source cannot be serialized.
         """
 
+    def to_json(self) -> str:
+        """Serialize this CsrQuoteSource to canonical JSON.
+
+        Returns
+        -------
+        str
+            Compact JSON recording the hazard-curve identifier, issuer classification and exact spread quote grid.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be serialized to JSON.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> CsrQuoteSource:
+        """Restore a CsrQuoteSource from its canonical JSON.
+
+        Parameters
+        ----------
+        json : str
+            JSON produced by the corresponding `to_json()` method.
+
+        Returns
+        -------
+        CsrQuoteSource
+            Reconstructed value retaining the hazard-curve identifier, issuer classification and exact spread quote grid.
+
+        Raises
+        ------
+        ValueError
+            If the JSON is malformed or its fields do not match the wire types.
+
+        Examples
+        --------
+        >>> from finstack_quant.portfolio import CsrQuoteClassification, CsrQuoteSource
+        >>> label = CsrQuoteClassification(
+        ...     issuer="CORP",
+        ...     currency="USD",
+        ...     seniority="senior",
+        ...     bucket=5,
+        ...     source_id="issuer-review",
+        ...     as_of="2025-01-02",
+        ... )
+        >>> source = CsrQuoteSource(curve_id="CORP-HAZARD", classification=label, vertices={})
+        >>> CsrQuoteSource.from_json(source.to_json()).to_dict()["curve_id"]
+        'CORP-HAZARD'
+        """
+        ...
+
+    def __reduce__(self) -> tuple[Any, tuple[str]]:
+        """Pickle this value using its canonical CsrQuoteSource JSON."""
+        ...
+
 class CsrQuoteDelta(_FactoryOnly):
     """Signed issuer CDS quote deltas and their position-level pricing evidence.
 
@@ -1137,6 +1369,56 @@ class CsrQuoteDelta(_FactoryOnly):
         ValueError
             If the result cannot be serialized.
         """
+
+    def to_json(self) -> str:
+        """Serialize this CsrQuoteDelta to canonical JSON.
+
+        Returns
+        -------
+        str
+            Compact JSON recording the valuation date, issuer spread deltas and the classification and position evidence.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be serialized to JSON.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> CsrQuoteDelta:
+        """Restore a CsrQuoteDelta from its canonical JSON.
+
+        Parameters
+        ----------
+        json : str
+            JSON produced by the corresponding `to_json()` method.
+
+        Returns
+        -------
+        CsrQuoteDelta
+            Reconstructed value retaining the valuation date, issuer spread deltas and the classification and position evidence.
+
+        Raises
+        ------
+        ValueError
+            If the JSON is malformed or its fields do not match the wire types.
+
+        Examples
+        --------
+        >>> from finstack_quant.core.config import FinstackConfig
+        >>> from finstack_quant.core.market_data import MarketContext
+        >>> from finstack_quant.portfolio import CsrQuoteDelta, Portfolio, csr_quote_delta
+        >>> book = Portfolio.builder("book", "USD", "2025-01-02").build()
+        >>> delta = csr_quote_delta(book, MarketContext(), FinstackConfig(), [])
+        >>> CsrQuoteDelta.from_json(delta.to_json()).as_of.isoformat()
+        '2025-01-02'
+        """
+        ...
+
+    def __reduce__(self) -> tuple[Any, tuple[str]]:
+        """Pickle this value using its canonical CsrQuoteDelta JSON."""
+        ...
 
 def csr_quote_delta(
     portfolio: Portfolio, market: MarketContext, pricing: FinstackConfig, sources: Sequence[CsrQuoteSource]
@@ -1208,6 +1490,53 @@ class PortfolioFrtbConfig:
         TypeError
             If the sequences contain objects of the wrong native type.
         """
+
+    def to_json(self) -> str:
+        """Serialize this PortfolioFrtbConfig to canonical JSON.
+
+        Returns
+        -------
+        str
+            Compact JSON recording the admitted yield and spread quote sources for the two ordinary delta grids.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be serialized to JSON.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> PortfolioFrtbConfig:
+        """Restore a PortfolioFrtbConfig from its canonical JSON.
+
+        Parameters
+        ----------
+        json : str
+            JSON produced by the corresponding `to_json()` method.
+
+        Returns
+        -------
+        PortfolioFrtbConfig
+            Reconstructed value retaining the admitted yield and spread quote sources for the two ordinary delta grids.
+
+        Raises
+        ------
+        ValueError
+            If the JSON is malformed or its fields do not match the wire types.
+
+        Examples
+        --------
+        >>> from finstack_quant.portfolio import PortfolioFrtbConfig
+        >>> config = PortfolioFrtbConfig(girr_targets=[], csr_sources=[])
+        >>> isinstance(PortfolioFrtbConfig.from_json(config.to_json()), PortfolioFrtbConfig)
+        True
+        """
+        ...
+
+    def __reduce__(self) -> tuple[Any, tuple[str]]:
+        """Pickle this value using its canonical PortfolioFrtbConfig JSON."""
+        ...
 
 class _FrtbUnmappedPosition(TypedDict):
     position_id: str
@@ -1298,6 +1627,58 @@ class PortfolioFrtbSensitivitiesResult(_FactoryOnly):
         ValueError
             If the coverage evidence cannot be converted to Python.
         """
+
+    def to_json(self) -> str:
+        """Serialize this PortfolioFrtbSensitivitiesResult to canonical JSON.
+
+        Returns
+        -------
+        str
+            Compact JSON recording the yield and spread deltas, supporting reprices and portfolio coverage.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be serialized to JSON.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> PortfolioFrtbSensitivitiesResult:
+        """Restore a PortfolioFrtbSensitivitiesResult from its canonical JSON.
+
+        Parameters
+        ----------
+        json : str
+            JSON produced by the corresponding `to_json()` method.
+
+        Returns
+        -------
+        PortfolioFrtbSensitivitiesResult
+            Reconstructed value retaining the yield and spread deltas, supporting reprices and portfolio coverage.
+
+        Raises
+        ------
+        ValueError
+            If the JSON is malformed or its fields do not match the wire types.
+
+        Examples
+        --------
+        >>> from finstack_quant.core.config import FinstackConfig
+        >>> from finstack_quant.core.market_data import MarketContext
+        >>> from finstack_quant.portfolio import Portfolio, PortfolioFrtbConfig
+        >>> from finstack_quant.portfolio import PortfolioFrtbSensitivitiesResult, portfolio_frtb_sensitivities
+        >>> book = Portfolio.builder("book", "USD", "2025-01-02").build()
+        >>> config = PortfolioFrtbConfig(girr_targets=[], csr_sources=[])
+        >>> result = portfolio_frtb_sensitivities(book, MarketContext(), FinstackConfig(), config)
+        >>> PortfolioFrtbSensitivitiesResult.from_json(result.to_json()).positions_mapped
+        0
+        """
+        ...
+
+    def __reduce__(self) -> tuple[Any, tuple[str]]:
+        """Pickle this value using its canonical PortfolioFrtbSensitivitiesResult JSON."""
+        ...
 
 def portfolio_frtb_sensitivities(
     portfolio: Portfolio, market: MarketContext, pricing: FinstackConfig, config: PortfolioFrtbConfig

@@ -400,8 +400,7 @@ test('HazardCurve conditionalDefaultProb preserves tiny PD and survival underflo
 test('Money accepts optional borrowed FinstackConfig and exposes abs, ratio, checkedCmp', () => {
   const usd = new core.Currency('USD');
   const eur = new core.Currency('EUR');
-  const cfg = new core.FinstackConfig('bankers');
-  cfg.setIngestScale('USD', 2);
+  const cfg = new core.FinstackConfig('bankers').withIngestScale('USD', 2);
 
   const m1 = new core.Money(10.125, usd, cfg);
   const m2 = core.Money.fromDecimalStr('10.135', usd, cfg);

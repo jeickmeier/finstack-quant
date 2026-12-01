@@ -16,12 +16,8 @@ fn main() {
     let manifest_dir =
         PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
     let out_dir = PathBuf::from(std::env::var("OUT_DIR").expect("OUT_DIR"));
-    // Each stub is watched individually (the package root also holds the built
-    // extension, which must not trigger a rebuild). A new stub file is picked up
-    // the next time the Rust bindings that reference it change.
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=build/pydoc.rs");
-    println!("cargo:rerun-if-changed=src/bindings");
     pydoc::generate(&manifest_dir.join("finstack_quant"), &out_dir);
 
     let apple = std::env::var("CARGO_CFG_TARGET_VENDOR").ok().as_deref() == Some("apple");

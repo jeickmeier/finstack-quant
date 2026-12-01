@@ -2,20 +2,20 @@
 //! having committed to lend at the contractual margin when the path's fair
 //! spread differs, one forward loan per simulated draw.
 
+use finstack_quant_cashflows::CashflowScheduleSource;
 use finstack_quant_cashflows::builder::RateSpec;
 use finstack_quant_core::cashflow::CashFlow;
 use finstack_quant_core::money::Money;
 use finstack_quant_valuations_core::instruments::{Instrument, PricingOptions};
 use finstack_quant_valuations_core::metrics::MetricId;
 use finstack_quant_valuations_fixed_income::revolving_credit::CreditSpreadProcessSpec;
-use finstack_quant_valuations_fixed_income::revolving_credit::RevolvingCreditPricer;
 
 use crate::support::revolver_draws::{
     AS_OF, HAZARD_ID, MARGIN_BP, market, revolver, widening_hazard_curve,
 };
 
 #[test]
-fn expected_cashflows_match_full_pricing_path_averages() {
+fn raw_cashflow_schedule_matches_full_pricing_path_averages() {
     let facility = revolver(
         "RCF-EXPECTED",
         0.25,
@@ -30,9 +30,11 @@ fn expected_cashflows_match_full_pricing_path_averages() {
     let market = market()
         .try_insert(widening_hazard_curve())
         .expect("insert market curve");
-    let result = RevolvingCreditPricer::price_with_paths(&facility, &market, AS_OF)
+    let result = facility
+        .price_with_paths(&market, AS_OF)
         .expect("full path pricing");
-    let expected = RevolvingCreditPricer::expected_cashflows(&facility, &market, AS_OF)
+    let expected = facility
+        .raw_cashflow_schedule(&market, AS_OF)
         .expect("expected schedule");
     let key = |cf: &CashFlow| {
         (
@@ -105,7 +107,8 @@ fn constant_spread_at_any_level_has_zero_option_cost_on_every_path() {
         8,
     );
     let market = market();
-    let result = RevolvingCreditPricer::price_with_paths(&facility, &market, AS_OF)
+    let result = facility
+        .price_with_paths(&market, AS_OF)
         .expect("stochastic pricing");
     assert_eq!(result.path_results.len(), 16);
     let mut drew = false;
@@ -147,7 +150,8 @@ fn widening_market_anchored_spread_gives_a_negative_option_cost() {
     let market = market()
         .try_insert(widening_hazard_curve())
         .expect("insert market curve");
-    let result = RevolvingCreditPricer::price_with_paths(&facility, &market, AS_OF)
+    let result = facility
+        .price_with_paths(&market, AS_OF)
         .expect("stochastic pricing");
     let cost = result.draw_option_cost.mean.amount();
     assert!(cost < 0.0, "expected a negative option cost, got {cost}");
@@ -203,8 +207,8 @@ fn draw_option_cost_is_independent_of_the_margin_level() {
     if let RateSpec::Floating(spec) = &mut wide.rate {
         spec.spread_bp = rust_decimal::Decimal::from(MARGIN_BP + 400);
     }
-    let a = RevolvingCreditPricer::price_with_paths(&tight, &market, AS_OF).expect("tight");
-    let b = RevolvingCreditPricer::price_with_paths(&wide, &market, AS_OF).expect("wide");
+    let a = tight.price_with_paths(&market, AS_OF).expect("tight");
+    let b = wide.price_with_paths(&market, AS_OF).expect("wide");
     for (pa, pb) in a.path_results.iter().zip(&b.path_results) {
         assert!(
             (pa.draw_option_cost.amount() - pb.draw_option_cost.amount()).abs() < 1e-6,

@@ -98,6 +98,64 @@ class CouponType(_FactoryOnly):
         """
         ...
 
+    def to_json(self) -> str:
+        """Encode how coupon settlement is divided between cash and PIK.
+
+        Returns
+        -------
+        str
+            Compact JSON with the unit settlement label or a split variant
+            whose cash and PIK shares are exact decimal strings.
+
+        Notes
+        -----
+        This method does not raise for a constructed value.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> CouponType:
+        """Restore the coupon settlement type from the canonical JSON variant.
+
+        Parameters
+        ----------
+        json : str
+            A cash or PIK label, or a wire variant giving cash and PIK shares
+            as exact decimal strings.
+
+        Returns
+        -------
+        CouponType
+            The authored coupon type. Schedule construction checks whether split
+            fractions are in range and sum to one.
+
+        Raises
+        ------
+        ValueError
+            If JSON is malformed or the settlement type or decimal fractions cannot be decoded.
+
+        Examples
+        --------
+        >>> from finstack_quant.cashflows.builder import CouponType
+        >>> CouponType.from_json(CouponType.CASH.to_json()) == CouponType.CASH
+        True
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the pickle reconstruction callable and its wire input.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The class's ``from_json`` function and a tuple holding the serialized value.
+
+        Notes
+        -----
+        This method does not raise for a constructed value.
+        """
+        ...
+
 class FixedCouponSpec:
     """
     Fixed-rate coupon specification.
@@ -495,6 +553,64 @@ class FloatingRateFallback(_FactoryOnly):
         """
         ...
 
+    def to_json(self) -> str:
+        """Encode the policy for a failed floating-index projection.
+
+        Returns
+        -------
+        str
+            Compact JSON carrying the policy tag, with an exact decimal annual
+            index rate for the fixed-rate fallback.
+
+        Notes
+        -----
+        This method does not raise for a constructed value.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> FloatingRateFallback:
+        """Reconstruct a missing-projection policy from its wire variant.
+
+        Parameters
+        ----------
+        json : str
+            An error or spread-only label, or the fixed-rate variant with its
+            projected index substitute as an exact decimal annual rate.
+
+        Returns
+        -------
+        FloatingRateFallback
+            The fallback policy read by the floating coupon projection.
+
+        Raises
+        ------
+        ValueError
+            If the JSON form, policy tag, or decimal fixed rate cannot be decoded.
+
+        Examples
+        --------
+        >>> from finstack_quant.cashflows.builder import FloatingRateFallback
+        >>> policy = FloatingRateFallback.fixed_rate("0.0325")
+        >>> FloatingRateFallback.from_json(policy.to_json()) == policy
+        True
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the pickle reconstruction callable and its wire input.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The class's ``from_json`` function and a tuple holding the serialized value.
+
+        Notes
+        -----
+        This method does not raise for a constructed value.
+        """
+        ...
+
 class FloatingRateSpec:
     """
     Canonical floating rate specification for all instruments.
@@ -526,12 +642,12 @@ class FloatingRateSpec:
         forward_curve_id: str,
         spread_bp: Decimal | Rate | Bps | float | str,
         reset_frequency: Tenor,
-        gearing: Decimal | str = "1",
+        gearing: Decimal | float | str = "1",
         gearing_includes_spread: bool = True,
-        index_floor_bp: Decimal | str | None = None,
-        all_in_floor_bp: Decimal | str | None = None,
-        all_in_cap_bp: Decimal | str | None = None,
-        index_cap_bp: Decimal | str | None = None,
+        index_floor_bp: Decimal | Rate | Bps | float | str | None = None,
+        all_in_floor_bp: Decimal | Rate | Bps | float | str | None = None,
+        all_in_cap_bp: Decimal | Rate | Bps | float | str | None = None,
+        index_cap_bp: Decimal | Rate | Bps | float | str | None = None,
         overnight_index_constraints: OvernightIndexConstraintApplication | str = "daily",
         index_tenor: Tenor | None = None,
         reset_lag_days: int = 2,
@@ -544,9 +660,10 @@ class FloatingRateSpec:
         Construct a floating rate specification from keyword-only fields.
 
         Rust reads the keywords as the ``FloatingRateSpec`` wire struct: it
-        supplies the defaults below and rejects an unknown keyword. Decimal
-        quotes take the exact-decimal wire form, a ``decimal.Decimal`` or its
-        string (``"200"``); a ``float`` is rejected.
+        supplies the defaults below and rejects an unknown keyword. All
+        basis-point fields accept numbers and numeric strings expressed in
+        basis points, a ``Bps`` value, or a ``Rate`` converted from decimal
+        rate units. Use ``Decimal`` or a numeric string for exact precision.
 
         Parameters
         ----------
@@ -563,20 +680,20 @@ class FloatingRateSpec:
             overnight coupons use their daily observation schedule. The
             revolving credit facility builds its intra-period reset grid from
             it.
-        gearing : decimal.Decimal | str
+        gearing : decimal.Decimal | float | str
             Leverage multiplier (default ``"1"``), applied before the all-in
             floor and cap; ``gearing_includes_spread`` sets whether it also
             scales the spread. Stored as an exact decimal.
         gearing_includes_spread : bool
             Whether gearing multiplies ``(index + spread)`` (``True``,
             default) or only the index component (``False``).
-        index_floor_bp : decimal.Decimal | str, optional
+        index_floor_bp : decimal.Decimal | Rate | Bps | float | str, optional
             Floor applied to the index component, in basis points.
-        all_in_floor_bp : decimal.Decimal | str, optional
+        all_in_floor_bp : decimal.Decimal | Rate | Bps | float | str, optional
             Floor applied to the final all-in rate, in basis points.
-        all_in_cap_bp : decimal.Decimal | str, optional
+        all_in_cap_bp : decimal.Decimal | Rate | Bps | float | str, optional
             Cap applied to the final all-in rate, in basis points.
-        index_cap_bp : decimal.Decimal | str, optional
+        index_cap_bp : decimal.Decimal | Rate | Bps | float | str, optional
             Cap applied to the index component, in basis points.
         overnight_index_constraints : OvernightIndexConstraintApplication | str
             Where index floors/caps are applied for overnight-compounded
@@ -620,11 +737,11 @@ class FloatingRateSpec:
         Raises
         ------
         TypeError
-            If a positional argument is passed, or a value is not
-            JSON-encodable (neither a wire value nor a typed wrapper).
+            If a positional argument is passed, a decimal field receives a
+            boolean, or a value is neither a wire value nor a typed wrapper.
         ValueError
             If a required field is missing, a keyword is unknown, a decimal
-            quote is not an exact-decimal string, the reset lag is negative or
+            quote cannot be represented as a decimal, the reset lag is negative or
             outside the signed 32-bit range, an index floor exceeds its cap,
             or an all-in floor exceeds its cap.
 
@@ -1284,6 +1401,64 @@ class FloatingLegCompounding(_FactoryOnly):
         """
         ...
 
+    def to_json(self) -> str:
+        """Encode the term-rate or overnight observation convention.
+
+        Returns
+        -------
+        str
+            Compact JSON carrying the compounding tag and, for an adjusted
+            overnight variant, its lookback, shift or cutoff in business days.
+
+        Notes
+        -----
+        This method does not raise for a constructed value.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> FloatingLegCompounding:
+        """Reconstruct the observation convention from its wire variant.
+
+        Parameters
+        ----------
+        json : str
+            JSON describing the compounding tag and, when required, its
+            unsigned business-day adjustment.
+
+        Returns
+        -------
+        FloatingLegCompounding
+            The convention used when building floating coupon schedules.
+
+        Raises
+        ------
+        ValueError
+            If the JSON form, variant or business-day count is invalid.
+
+        Examples
+        --------
+        >>> from finstack_quant.cashflows.builder import FloatingLegCompounding
+        >>> convention = FloatingLegCompounding.compounded_in_arrears(2)
+        >>> FloatingLegCompounding.from_json(convention.to_json()) == convention
+        True
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the pickle reconstruction callable and its wire input.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The class's ``from_json`` function and a tuple holding the serialized value.
+
+        Notes
+        -----
+        This method does not raise for a constructed value.
+        """
+        ...
+
 class OvernightIndexConstraintApplication(_FactoryOnly):
     """
     Where overnight index floors/caps are applied for compounded rates.
@@ -1302,6 +1477,16 @@ class OvernightIndexConstraintApplication(_FactoryOnly):
     """Apply index floors/caps to each daily fixing before compounding (default)."""
     PERIOD: OvernightIndexConstraintApplication
     """Apply index floors/caps once to the compounded period index rate."""
+
+    def __reduce__(self) -> tuple[object, tuple[type[OvernightIndexConstraintApplication], str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[type[OvernightIndexConstraintApplication], str]]
+            ``getattr``, followed by ``OvernightIndexConstraintApplication`` and the name of this variant's class constant.
+        """
+        ...
 
 class StepUpCouponSpec:
     """

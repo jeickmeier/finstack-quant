@@ -194,13 +194,13 @@ class PerPositionMetric(_FactoryOnly):
         ...
 
     @staticmethod
-    def from_json(json_str: str) -> PerPositionMetric:
+    def from_json(json: str) -> PerPositionMetric:
         """
         Deserialize a per-position metric expression from canonical JSON.
 
         Parameters
         ----------
-        json_str : str
+        json : str
             Canonical serialized metric-source expression, normally produced by
             ``PerPositionMetric.to_json``.
 
@@ -259,6 +259,16 @@ class PerPositionMetric(_FactoryOnly):
         Returns
         -------
         str
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
         """
         ...
 
@@ -472,13 +482,13 @@ class PositionFilter(_FactoryOnly):
         ...
 
     @staticmethod
-    def from_json(json_str: str) -> PositionFilter:
+    def from_json(json: str) -> PositionFilter:
         """
         Deserialize a position filter from canonical JSON.
 
         Parameters
         ----------
-        json_str : str
+        json : str
             Canonical serialized filter tree, normally produced by
             ``PositionFilter.to_json``.
 
@@ -537,6 +547,16 @@ class PositionFilter(_FactoryOnly):
         Returns
         -------
         str
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
         """
         ...
 
@@ -618,13 +638,13 @@ class MetricExpr(_FactoryOnly):
         ...
 
     @staticmethod
-    def from_json(json_str: str) -> MetricExpr:
+    def from_json(json: str) -> MetricExpr:
         """
         Deserialize a metric expression from canonical JSON.
 
         Parameters
         ----------
-        json_str : str
+        json : str
             Canonical serialized portfolio metric expression, normally produced
             by ``MetricExpr.to_json``.
 
@@ -683,6 +703,16 @@ class MetricExpr(_FactoryOnly):
         Returns
         -------
         str
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
         """
         ...
 
@@ -754,13 +784,13 @@ class Objective(_FactoryOnly):
         ...
 
     @staticmethod
-    def from_json(json_str: str) -> Objective:
+    def from_json(json: str) -> Objective:
         """
         Deserialize an optimization objective from canonical JSON.
 
         Parameters
         ----------
-        json_str : str
+        json : str
             Canonical serialized objective direction and metric expression,
             normally produced by ``Objective.to_json``.
 
@@ -835,6 +865,16 @@ class Objective(_FactoryOnly):
         Returns
         -------
         str
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
         """
         ...
 
@@ -1097,13 +1137,13 @@ class Constraint(_FactoryOnly):
         ...
 
     @staticmethod
-    def from_json(json_str: str) -> Constraint:
+    def from_json(json: str) -> Constraint:
         """
         Deserialize an optimization constraint from canonical JSON.
 
         Parameters
         ----------
-        json_str : str
+        json : str
             Canonical serialized constraint, normally produced by
             ``Constraint.to_json``.
 
@@ -1177,5 +1217,15 @@ class Constraint(_FactoryOnly):
         Returns
         -------
         str
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
         """
         ...

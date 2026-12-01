@@ -208,6 +208,21 @@ pub struct CalibrationResult {
 }
 
 impl CalibrationResult {
+    /// Restore the calibrated market snapshot for pricing and risk.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the snapshot fails market context restoration.
+    pub fn market(&self) -> finstack_quant_core::Result<MarketContext> {
+        MarketContext::try_from(self.final_market.clone())
+    }
+
+    /// Identifiers of the executed steps in Rust string sort order.
+    #[must_use]
+    pub fn step_ids(&self) -> Vec<String> {
+        self.step_reports.keys().cloned().collect()
+    }
+
     /// Report of one calibration step.
     ///
     /// # Arguments
@@ -330,18 +345,6 @@ pub struct CalibrationEnvelope {
     pub prior_market: Vec<PriorMarketObject>,
 }
 
-/// A calibration step together with the observations for its named quote set.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
-pub struct StepWithQuotes {
-    /// Typed step containing its parameters and quote-set identifier.
-    pub step: CalibrationStep,
-    /// Inputs to register in the named quote set, in calibration order.
-    /// A later step can pass an empty list to reuse a previously registered set.
-    pub quotes: Vec<MarketDatum>,
-}
-
 impl CalibrationEnvelope {
     /// Create a current-version calibration request envelope.
     ///
@@ -421,7 +424,13 @@ impl CalibrationEnvelope {
         Ok((envelope, report))
     }
     pub(crate) fn parse_shape(bytes: &[u8], limits: &LoadLimits) -> Result<Self, ContractError> {
-        let value = parse_json_value(bytes, limits)?;
+        Self::decode_shape(parse_json_value(bytes, limits)?, limits)
+    }
+
+    pub(crate) fn decode_shape(
+        value: serde_json::Value,
+        limits: &LoadLimits,
+    ) -> Result<Self, ContractError> {
         validate_schema_marker(&value, limits)?;
         deserialize_json_value(value, limits)
     }
@@ -453,6 +462,12 @@ pub struct CalibrationPlan {
 impl CalibrationPlan {
     /// Plan identifier host builders use when the caller does not name one.
     pub const DEFAULT_ID: &'static str = "plan";
+
+    /// Identifiers of the calibration steps in plan execution order.
+    #[must_use]
+    pub fn step_ids(&self) -> Vec<String> {
+        self.steps.iter().map(|step| step.id.clone()).collect()
+    }
 }
 
 /// A single step in the calibration process.
@@ -486,8 +501,27 @@ impl<'de> Deserialize<'de> for CalibrationStep {
         }
 
         let wire = CalibrationStepWire::deserialize(deserializer)?;
+        // Authoring may leave these fields for the Rust constructor to resolve.
+        // Persisted envelopes carry the resolved parameters explicitly.
+        let required: &[&str] = match wire.params.get("kind").and_then(serde_json::Value::as_str) {
+            Some("discount" | "forward" | "inflation" | "xccy_basis") => &["curve_id"],
+            Some("hazard") => &["curve_id", "seniority"],
+            Some("parametric") => &["curve_id", "model"],
+            Some("vol_surface" | "swaption_vol" | "svi_surface") => &["vol_surface_id"],
+            _ => &[],
+        };
+        for &field in required {
+            if !wire.params.contains_key(field) {
+                return Err(serde::de::Error::missing_field(field));
+            }
+        }
         let params = StepParams::deserialize(serde_json::Value::Object(wire.params))
             .map_err(serde::de::Error::custom)?;
-        Self::new(&wire.id, params, Some(&wire.quote_set)).map_err(serde::de::Error::custom)
+        Self::validate_identifiers(&wire.id, &wire.quote_set).map_err(serde::de::Error::custom)?;
+        Ok(Self {
+            id: wire.id,
+            quote_set: wire.quote_set,
+            params,
+        })
     }
 }

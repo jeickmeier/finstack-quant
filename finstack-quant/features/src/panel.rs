@@ -6,6 +6,7 @@
 //! operation order in [`PanelTransformResult`].
 
 use crate::{CrossSectionalOp, TimeSeriesOp, transform_cross_sectional, transform_timeseries};
+use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 use finstack_quant_core::{Error, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -244,5 +245,28 @@ impl PanelTransformResult {
             .iter()
             .find(|column| column.name == name)
             .map(|column| column.values.as_slice())
+    }
+
+    /// Project the nullable numeric results in operation order.
+    ///
+    /// Each column retains its input row order and distinguishes absent values
+    /// from numeric values. An empty result yields a table without columns.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if column names are blank or duplicated, or
+    /// the columns have unequal lengths.
+    pub fn to_table(&self) -> Result<TableEnvelope> {
+        let columns = self
+            .columns
+            .iter()
+            .map(|column| {
+                TableColumn::new(
+                    &column.name,
+                    TableColumnData::NullableFloat64(column.values.clone()),
+                )
+            })
+            .collect();
+        TableEnvelope::new(columns, Default::default())
     }
 }

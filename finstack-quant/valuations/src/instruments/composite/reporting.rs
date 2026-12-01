@@ -6,6 +6,7 @@ use crate::instruments::pricing_overrides::MetricPricingOverrides;
 use crate::results::composite::{CompositeExposureReport, PrimitiveAggregate, PrimitiveExposure};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::money::Money;
+use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 use finstack_quant_core::types::InstrumentId;
 use finstack_quant_core::{Error, Result};
 use indexmap::IndexMap;
@@ -42,6 +43,64 @@ pub struct CompositeRebalanceResult {
     pub instrument: CompositeInstrument,
     /// Net primitive execution deltas required to reach the new state.
     pub trades: Vec<CompositeTrade>,
+}
+
+impl CompositeRebalanceResult {
+    /// Export primitive establishment or rebalance deltas in trade order.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if the table rejects its columns.
+    pub fn to_table(&self) -> Result<TableEnvelope> {
+        trades_to_table(&self.trades)
+    }
+}
+
+impl CompositeInstrument {
+    /// Export frozen primitive quantity changes as a table.
+    ///
+    /// # Arguments
+    ///
+    /// * `previous` - Prior resolved composite used as the quantity baseline.
+    ///   Without a baseline, the rows represent establishment trades.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when either resolved state is invalid, primitive
+    /// definitions conflict, or the export table rejects its columns.
+    pub fn execution_trades_table(&self, previous: Option<&Self>) -> Result<TableEnvelope> {
+        trades_to_table(&self.execution_trades(previous)?)
+    }
+}
+
+fn trades_to_table(rows: &[CompositeTrade]) -> Result<TableEnvelope> {
+    TableEnvelope::new(
+        vec![
+            TableColumn::new(
+                "instrument_id",
+                TableColumnData::NullableString(
+                    rows.iter()
+                        .map(|row| Some(row.instrument_id.to_string()))
+                        .collect(),
+                ),
+            ),
+            TableColumn::new(
+                "instrument_type",
+                TableColumnData::NullableString(
+                    rows.iter()
+                        .map(|row| Some(row.instrument_type.clone()))
+                        .collect(),
+                ),
+            ),
+            TableColumn::new(
+                "quantity_delta",
+                TableColumnData::NullableFloat64(
+                    rows.iter().map(|row| Some(row.quantity_delta)).collect(),
+                ),
+            ),
+        ],
+        Default::default(),
+    )
 }
 
 /// Serde adapter writing a [`CompositeInstrument`] as its canonical

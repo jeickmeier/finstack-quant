@@ -331,7 +331,15 @@ class CalibrationDiagnostics(_FactoryOnly):
         ValueError: ...
         """
 
-    def __reduce__(self) -> tuple[Any, tuple[str]]: ...
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
     def __repr__(self) -> str: ...
 
 class CalibrationReport(_FactoryOnly):
@@ -345,7 +353,7 @@ class CalibrationReport(_FactoryOnly):
     Examples:
     --------
     >>> from finstack_quant.calibration import CalibrationEnvelope, CalibrationPlan, calibrate
-    >>> calibrate(CalibrationEnvelope(CalibrationPlan([], id="smoke"))).report.success
+    >>> calibrate(CalibrationEnvelope(CalibrationPlan([], id="smoke"), [])).report.success
     True
 
     """
@@ -783,7 +791,15 @@ class CalibrationReport(_FactoryOnly):
         ValueError: ...
         """
 
-    def __reduce__(self) -> tuple[Any, tuple[str]]: ...
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
     def __repr__(self) -> str: ...
 
 class _DependencyNode(TypedDict):
@@ -807,7 +823,7 @@ class CalibrationValidationReport(_FactoryOnly):
     Examples:
     --------
     >>> from finstack_quant.calibration import CalibrationEnvelope, CalibrationPlan, dry_run
-    >>> dry_run(CalibrationEnvelope(CalibrationPlan([], id="smoke"))).is_valid
+    >>> dry_run(CalibrationEnvelope(CalibrationPlan([], id="smoke"), [])).is_valid
     True
 
     """
@@ -958,5 +974,13 @@ class CalibrationValidationReport(_FactoryOnly):
         ValueError: ...
         """
 
-    def __reduce__(self) -> tuple[Any, tuple[str]]: ...
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
     def __repr__(self) -> str: ...

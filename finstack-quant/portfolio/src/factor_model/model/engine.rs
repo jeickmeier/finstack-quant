@@ -534,14 +534,19 @@ impl FactorModel {
     ) -> Result<(MarketContext, Option<Vec<MarketFactorKey>>)> {
         use crate::sensitivity::mapping_to_market_bumps;
 
-        let stress_by_id: HashMap<_, _> = stresses.iter().map(|(id, shift)| (id, *shift)).collect();
-        for (factor_id, _) in stresses {
+        for (factor_id, shift) in stresses {
             if !self.factors.iter().any(|factor| factor.id == *factor_id) {
                 return Err(Error::invalid_input(format!(
                     "Unknown factor '{factor_id}'"
                 )));
             }
+            if !shift.is_finite() {
+                return Err(Error::invalid_input(format!(
+                    "Stress shift for factor '{factor_id}' must be finite"
+                )));
+            }
         }
+        let stress_by_id: HashMap<_, _> = stresses.iter().map(|(id, shift)| (id, *shift)).collect();
 
         let mut stressed = market.clone();
         let mut exact_keys = (portfolio.dependency_index().indexed_position_count()

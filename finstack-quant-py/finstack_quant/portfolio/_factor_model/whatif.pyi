@@ -126,6 +126,16 @@ class FactorContributionDelta(_FactoryOnly):
         """
         ...
 
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
+
 class WhatIfResult(_FactoryOnly):
     """
     Result of a position what-if scenario.
@@ -307,6 +317,16 @@ class WhatIfResult(_FactoryOnly):
         Returns
         -------
         str
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
         """
         ...
 
@@ -499,6 +519,16 @@ class StressResult(_FactoryOnly):
         """
         ...
 
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
+
 class StressPnl(_FactoryOnly):
     """
     P&L-only result of a factor-stress scenario.
@@ -663,3 +693,12 @@ class StressPnl(_FactoryOnly):
     def __arrow_c_stream__(self, requested_schema: object | None = None) -> object: ...
     def __arrow_c_schema__(self) -> object: ...
     def _repr_html_(self) -> str | None: ...
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...

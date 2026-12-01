@@ -1,18 +1,55 @@
-import type { covenants, statements_analytics } from "finstack-quant-wasm";
-import type { CovenantsApi } from "../finstack-contract";
+import type {
+  core,
+  covenants,
+  statements,
+  statements_analytics,
+} from "finstack-quant-wasm";
+import type {
+  CovenantsApi,
+  StatementCovenantAssessmentRequest,
+} from "../finstack-contract";
 import type { ServiceContext } from "./context";
-/** covenants and statements_analytics facade members this slice reads. */
+
+/** Native classes and verified routes used by the covenant worker. */
 export type CovenantsNative = {
+  core: Pick<typeof core, "MarketContext">;
   covenants: Pick<
     typeof covenants,
     "covenantTemplate" | "validateCovenantEngineJson" | "CovenantEngine"
   >;
+  statements: Pick<typeof statements, "Evaluator">;
   statements_analytics: Pick<
     typeof statements_analytics,
-    "evaluateCovenants" | "forecastBreaches"
+    "assessStatementCovenants" | "forecastStatementCovenants"
   >;
 };
-/** CovenantsApi over the covenants facade namespace and its statement evaluation. */
+
+function evaluateObservations(
+  native: CovenantsNative,
+  req: StatementCovenantAssessmentRequest,
+) {
+  const observedThrough: unknown = JSON.parse(req.specJson)?.observed_through;
+  if (typeof observedThrough !== "string")
+    throw new TypeError(
+      "Supply the statement covenant specification's observation cutoff",
+    );
+  const evaluator = new native.statements.Evaluator();
+  const emptyMarket =
+    req.marketJson === undefined ? new native.core.MarketContext() : undefined;
+  try {
+    return evaluator.evaluateWithMarket(
+      req.modelJson,
+      req.marketJson ?? emptyMarket!.toJson(),
+      req.asOf ?? observedThrough,
+      observedThrough,
+    );
+  } finally {
+    emptyMarket?.free();
+    evaluator.free();
+  }
+}
+
+/** CovenantsApi over the covenants facade namespace and verified statement routes. */
 export function createCovenantsService(
   native: CovenantsNative,
   context: ServiceContext,
@@ -26,31 +63,34 @@ export function createCovenantsService(
         native.covenants.validateCovenantEngineJson(json),
       );
     },
-    evaluateCovenants(request) {
+    assessStatementCovenants(request) {
       return context.result(() => {
         const engine = native.covenants.CovenantEngine.fromJson(
           request.engineJson,
         );
         try {
-          return native.statements_analytics.evaluateCovenants(
+          return native.statements_analytics.assessStatementCovenants(
             engine,
-            request.resultsJson,
+            request.modelJson,
+            evaluateObservations(native, request),
+            request.specJson,
           );
         } finally {
           engine.free();
         }
       });
     },
-    forecastBreaches(request) {
+    forecastStatementCovenants(request) {
       return context.result(() => {
         const engine = native.covenants.CovenantEngine.fromJson(
           request.engineJson,
         );
         try {
-          // The config crosses as JSON text, which keeps a uint64 random_seed exact.
-          return native.statements_analytics.forecastBreaches(
+          return native.statements_analytics.forecastStatementCovenants(
             engine,
-            request.resultsJson,
+            request.modelJson,
+            evaluateObservations(native, request),
+            request.specJson,
             request.configJson,
           );
         } finally {

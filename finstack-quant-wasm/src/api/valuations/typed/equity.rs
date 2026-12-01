@@ -2,7 +2,7 @@
 
 use crate::api::core::currency::JsCurrency;
 use crate::api::core::dates::JsDayCount;
-use crate::api::valuations::pricing::parse_market;
+use crate::api::core::market_context::load_market;
 use crate::utils::input::{from_js_json, js_bool, js_f64, js_string};
 use crate::utils::to_js_err;
 use crate::utils::wire::{js_date, js_wire};
@@ -207,8 +207,6 @@ to_builder_method!(
     JsEquityOptionBuilder
 );
 
-option_greeks_bundle!(JsEquityOption, "EquityOption");
-
 #[wasm_bindgen(js_class = EquityOption)]
 impl JsEquityOption {
     /// Create a cash-settled European option (mirrors Rust `EquityOption::european`).
@@ -265,7 +263,7 @@ impl JsEquityOption {
         #[wasm_bindgen(js_name = "targetPrice", unchecked_param_type = "number")]
         target_price: JsValue,
     ) -> Result<f64, JsValue> {
-        let market = parse_market(&market_json)?;
+        let market = load_market(&market_json, "marketJson")?;
         let as_of = js_date(&as_of, "asOf")?;
         let target_price = js_f64(&target_price, "targetPrice")?;
         self.inner

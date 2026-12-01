@@ -22,7 +22,7 @@ Complete two sessions: assemble the traceable evidence pack, then design and cha
 
 Start with the decision and its conditions, then show the minimum evidence needed to assess it. NAV explains capital at risk; TWR separates investment performance from external subscriptions; XIRR describes the investor's experience. A qualified rates sensitivity and credit sensitivity describe different exposures. A full repricing stress supplies a currency loss and its fraction of NAV. These six KPIs serve distinct purposes. A dashboard with more precision or more metrics is not automatically more informative.
 
-Traceability requires an unbroken path from fixture to calculation to output. Keep full precision for checks and apply display formatting only at the last step. Money identities use serialized decimal amounts and a stated one-cent tolerance. The exact self-financing identity is native positions plus settled cash before and after purchasing the loan. Repricing stress holds settled cash constant; report-date cash is a ledger balance, not another live deposit position.
+Traceability requires an unbroken path from fixture to calculation to output. Keep full precision for checks and apply display formatting only at the last step. Use `Money.amount_decimal` to check monetary identities with a one-cent tolerance. The exact self-financing identity is native positions plus settled cash before and after purchasing the loan. Repricing stress holds settled cash constant; report-date cash is a ledger balance, not another live deposit position.
 
 The evidence pack contains different windows and methods. Three-period account performance is historical within this synthetic fixture. The January–February attribution is a separately dated methodological example. The risk report uses the synthetic covariance panel and a fixed risk-capital denominator, while the stress report uses actual native revaluation of the current holdings. These outputs must retain their labels. In particular, a model VaR is not a realized return, a Taylor residual is not alpha and an unknown liquidity estimate is not zero.
 
@@ -39,7 +39,6 @@ First retain the initial 15 January common-book holdings report as a dated openi
 {/* notebook-block notebook="09_reporting/reporting_performance_tearsheet.ipynb" cell="native-pm-report" role="build" */}
 ```python exec id=native-pm-report role=build
 from datetime import date
-import json
 from decimal import Decimal
 import pandas as pd
 from _shared.analyst_book import build_book, build_market, expected_metrics
@@ -53,18 +52,17 @@ metric_applicability = expected_metrics('common')
 requested_metrics = sorted({metric for families in metric_applicability.values() for metric in families})
 print('Requested metric families:', requested_metrics)
 valuation = value_portfolio(build_book("common"),market,strict_risk=True,metrics=requested_metrics)
-wire = json.loads(valuation.to_json())
-total = Decimal(wire["total_base_currency"]["amount"])
-rows=[{"position":iid,"currency":pv["value_native"]["currency"],"native_amount":pv["value_native"]["amount"],"base_usd":pv["value_base"]["amount"]} for iid,pv in wire["position_values"].items()]
+total = valuation.total_base_currency.amount_decimal
+rows=[{"position":iid,"currency":str(pv.value_native.currency),"native_amount":str(pv.value_native.amount_decimal),"base_usd":str(pv.value_base.amount_decimal)} for iid,pv in valuation.position_values.items()]
 frame=pd.DataFrame(rows)
 frame.to_csv("pm-report-positions.csv",index=False)
 risk=aggregate_metrics(valuation, market)
 credit={key:value for key,value in risk.aggregated.items() if key.startswith("cs01::")}
 report=TearSheet(INSTITUTIONAL,"Analyst common book",[
     Section("Decision and conditions","<p>Hold pending confirmation of the private loan's executable liquidity. Size any hedge from qualified curve and credit sensitivities; positive bump P&amp;L sets the sign.</p>"),
-    Section("Holdings and currency reconciliation",frame.to_html(index=False)),
-    Section("Credit risk by qualified key",pd.DataFrame(list(credit.items()),columns=["key","USD per bp"]).to_html(index=False)),
-    Section("Liquidity evidence",liquidity_panel()[["source","daily_capacity"]].reset_index().to_html(index=False)),
+    Section.from_dataframe("Holdings and currency reconciliation",frame),
+    Section.from_dataframe("Credit risk by qualified key",pd.DataFrame(list(credit.items()),columns=["key","USD per bp"])),
+    Section.from_dataframe("Liquidity evidence",liquidity_panel()[["source","daily_capacity"]].reset_index()),
 ],kpis=[KPI("Native common-book PV",f"{total:,.2f} USD"),KPI("Positions",str(len(rows)))],generated=AS_OF,subtitle="Teaching fixture; no CLO sleeve in this common book")
 report.save("analyst-pm-report.html")
 print(frame.to_string(index=False))
@@ -124,21 +122,20 @@ report_spec["positions"].append(loan_position)
 # Add the new envelope while retaining historical quantities and retired deposits.
 # The instrument_spec is carried inside loan_position.
 report_valuation=value_portfolio(Portfolio.from_spec(report_spec),report_market,strict_risk=True,metrics=requested_metrics)
-report_wire=json.loads(report_valuation.to_json())
-loan_cost=Decimal(report_wire["position_values"]["BORROWER-TL"]["value_base"]["amount"])
+loan_cost=report_valuation.position_values["BORROWER-TL"].value_base.amount_decimal
 settled_cash=Decimal(str(perf_source["cash"]))-loan_cost
-native_total=Decimal(report_wire["total_base_currency"]["amount"])
+native_total=report_valuation.total_base_currency.amount_decimal
 report_nav=native_total+settled_cash
 report_rows=[]
-for pid,item in report_wire["position_values"].items():
+for pid,item in report_valuation.position_values.items():
  required=expected_metrics("common")[pid]
- report_rows.append({"position":pid,"currency":item["value_native"]["currency"],"native_amount":item["value_native"]["amount"],"USD":item["value_base"]["amount"]})
+ report_rows.append({"position":pid,"currency":str(item.value_native.currency),"native_amount":str(item.value_native.amount_decimal),"USD":str(item.value_base.amount_decimal)})
 report_risk=aggregate_metrics(report_valuation, report_market)
 report_shock=ScenarioSpec(id="report-usd-zero-plus100",operations=[OperationSpec.curve_parallel_bp(CurveKind.discount(),"USD-OIS",100.)])
 shocked_market=apply_scenario(report_shock, report_market, report_date).market
 shocked=value_portfolio(Portfolio.from_spec(report_spec),shocked_market,metrics=[])
-stress_pnl=Decimal(json.loads(shocked.to_json())["total_base_currency"]["amount"])-native_total
-stress_nav=Decimal(json.loads(shocked.to_json())["total_base_currency"]["amount"])+settled_cash
+stress_pnl=shocked.total_base_currency.amount_decimal-native_total
+stress_nav=shocked.total_base_currency.amount_decimal+settled_cash
 pd.DataFrame(report_rows).to_csv("current-holdings.csv",index=False)
 print(pd.DataFrame(report_rows).to_string(index=False))
 print({"report_date":str(report_date),"loan_purchase_USD":str(loan_cost),"native_positions_USD":str(native_total),"settled_cash_USD":str(settled_cash),"NAV_USD":str(report_nav),"USD_OIS_plus100bp_PnL_USD":str(stress_pnl)})
@@ -171,11 +168,11 @@ primitive=TearSheet(INSTITUTIONAL,perf_report.title,
 primitive.save("performance-primitives.html")
 # Also reconstruct the data behind the cumulative-return chart independently.
 curve=np.r_[0.,np.cumprod(1+np.array(perf_source["returns"]))-1]
-Path("performance-primitive-curve.svg").write_text(line_chart(list(history_dates),curve.tolist(),theme=INSTITUTIONAL,y_pct=True,zero=True))
+Path("performance-primitive-curve.svg").write_text(line_chart(list(history_dates),curve.tolist(),theme=INSTITUTIONAL,y_pct=True,zero=True) + "\n")
 attr_report=attribution_tearsheet(attr_source["taylor"],title="USD corporate bond: January 16-February 16, 2025",subtitle="Native Taylor attribution; residual retained",generated=report_date)
 attr_report.save("instrument-attribution.html")
 wf=attr_source["waterfall_totals"]
-Path("whole-book-attribution.svg").write_text(waterfall_chart(list(wf),list(wf.values()),theme=INSTITUTIONAL))
+Path("whole-book-attribution.svg").write_text(waterfall_chart(list(wf),list(wf.values()),theme=INSTITUTIONAL) + "\n")
 # Same 3.2/4.4 synthetic proxy method, applied to the current surviving holdings.
 proxy_panel=position_factor_panel()
 report_ids=[p["position_id"] for p in report_spec["positions"]]
@@ -214,7 +211,7 @@ qualified_cs01={k:v["total"] for k,v in report_risk.aggregated.items() if k.star
 # The source history has a withdrawal followed by a subscription, so `mwr_xirr` rejects it
 # (more than one sign change). Report the flow-weighted Modified Dietz return instead.
 linked_dietz=float(np.prod([1.0+value for value in perf_source["dietz_returns"]])-1.0)
-kpi_values={"NAV USD":float(report_nav),"Linked TWR Jan-Oct":perf_source["linked"]["cumulative"],"Linked Modified Dietz Jan-Oct":linked_dietz,"USD-OIS bucketed DV01 sum USD/bp":sum(qualified_dv01.values()),"ACME-HZD CS01 USD/bp":qualified_cs01["cs01::ACME-HZD"],"USD-OIS +100 bp P&L USD":float(stress_pnl)}
+kpi_values={"NAV USD":float(report_nav),"Linked TWR Jan-Oct":perf_source["linked"].cumulative,"Linked Modified Dietz Jan-Oct":linked_dietz,"USD-OIS bucketed DV01 sum USD/bp":sum(qualified_dv01.values()),"ACME-HZD CS01 USD/bp":qualified_cs01["cs01::ACME-HZD"],"USD-OIS +100 bp P&L USD":float(stress_pnl)}
 kpis=[KPI(k,f"{v:.2%}" if "TWR" in k or "Dietz" in k else f"{v:,.2f}") for k,v in kpi_values.items()]
 reconciliation=pd.DataFrame([{"component":"Native current positions","USD":native_total},{"component":"Settled USD cash after loan acquisition","USD":settled_cash},{"component":"Account NAV","USD":report_nav}])
 stress_row=pd.DataFrame([{"scenario":"USD-OIS zeros +100 bp","PnL_USD":stress_pnl,"NAV_change":stress_pnl/report_nav,"assumptions":"Immediate; fixed credit hazard and other inputs; cash unchanged"}])
@@ -264,7 +261,7 @@ pm_report=TearSheet(INSTITUTIONAL,"PM decision brief",[
  Section("What these numbers mean","<p>TWR removes external-flow timing; Modified Dietz weights each external flow by the share of its quarter remaining, so it keeps the investor's flow timing. XIRR is not reported: the withdrawal followed by a subscription gives the investor cashflows more than one sign change, outside the solver's single-root contract. The loan was bought at today's native PV using settled cash, so historical returns precede that acquisition. Risk KPIs cover the named curve and hazard only, not every factor. Three observed return periods cannot establish skill. Synthetic liquidity is not an executable quote.</p>"),
 ],kpis=kpis,generated=report_date,subtitle="Common-book account after deposit maturities; synthetic teaching case",meta_lines=["As of "+str(report_date),"Amounts in USD; qualified sensitivities retain their sign"],footer_left="Source pack: holdings, provenance, performance, attribution, proxy risk and stress")
 pm_report.save("one-page-pm-report.html")
-Path("one-page-kpis.json").write_text(json.dumps(kpi_values,indent=2))
+Path("one-page-kpis.json").write_text(json.dumps(kpi_values,indent=2) + "\n")
 print(pd.DataFrame(list(kpi_values.items()),columns=["KPI","unrounded_value"]).to_string(index=False))
 print("Saved one-page-pm-report.html; every displayed number comes from this execution.")
 ```
@@ -283,7 +280,7 @@ The decision remains conditional: the private loan's covenant position and unava
 {/* notebook-block notebook="09_reporting/reporting_performance_tearsheet.ipynb" cell="exercise-redesign-report" role="exercise" */}
 ```python exec id=exercise-redesign-report role=exercise
 # Deliberately bad presentation variant, isolated from the good source data.
-bad=TearSheet(INSTITUTIONAL,"Amazing performance!",[Section("Chart",'<div style="height:240px;background:linear-gradient(45deg,red,cyan);font-size:52px">UP!</div>'),Section("Numbers",pd.DataFrame(list(kpi_values.items()),columns=["metric","value"]).to_html(index=False))],kpis=[KPI("Return",str(perf_source["linked"]["cumulative"])),KPI("VaR",str(report_var.portfolio_var))])
+bad=TearSheet(INSTITUTIONAL,"Amazing performance!",[Section("Chart",'<div style="height:240px;background:linear-gradient(45deg,red,cyan);font-size:52px">UP!</div>'),Section("Numbers",pd.DataFrame(list(kpi_values.items()),columns=["metric","value"]).to_html(index=False))],kpis=[KPI("Return",str(perf_source["linked"].cumulative)),KPI("VaR",str(report_var.portfolio_var))])
 bad.save("deliberately-bad-report.html")
 # Reuse checked calculations; change presentation, labels and hierarchy only.
 redesigned=TearSheet(INSTITUTIONAL,"Decision, evidence, conditions",list(pm_report.sections),kpis=list(pm_report.kpis),subtitle=pm_report.subtitle,meta_lines=list(pm_report.meta_lines),generated=report_date)
@@ -305,10 +302,9 @@ The bad report omits dates, units and context, uses a decorative gradient and ce
 equity_shock=ScenarioSpec(id="report-equity-minus20",operations=[OperationSpec.equity_price_pct(["SPX-SPOT"],-20.)])
 equity_market=apply_scenario(equity_shock, report_market, report_date).market
 equity_value=value_portfolio(Portfolio.from_spec(report_spec),equity_market,metrics=[])
-equity_pnl=Decimal(json.loads(equity_value.to_json())["total_base_currency"]["amount"])-native_total
-option_before=Decimal(report_wire["position_values"]["SPX-CALL"]["value_base"]["amount"])
-equity_wire=json.loads(equity_value.to_json())
-option_after=Decimal(equity_wire["position_values"]["SPX-CALL"]["value_base"]["amount"])
+equity_pnl=equity_value.total_base_currency.amount_decimal-native_total
+option_before=report_valuation.position_values["SPX-CALL"].value_base.amount_decimal
+option_after=equity_value.position_values["SPX-CALL"].value_base.amount_decimal
 additional=pd.DataFrame([{"scenario":"SPX spot -20%","PnL_USD":str(equity_pnl),"NAV_change":float(equity_pnl/report_nav),"assumptions":"Immediate; volatility, rates, hazards and settled cash held fixed"}])
 additional.to_csv("additional-stress-row.csv",index=False)
 additional_html=data_table(

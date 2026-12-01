@@ -6,15 +6,15 @@ from typing import Any
 import pandas as pd
 import polars as pl
 from finstack_quant._factory_only import _FactoryOnly
+from finstack_quant._wire.portfolio import MarketDependency
 from finstack_quant.core.table import ArrowTable
 
 class PositionAssignment(_FactoryOnly):
     """
     Matched factor assignments for a single portfolio position.
 
-    The full ``(dependency, factor_id)`` pairs are available as JSON via
-    :meth:`mappings_json`; matched factor identifiers are accessible directly
-    via the :attr:`factor_ids` property.
+    Read the matched dependency, factor identifier and beta triples through
+    :attr:`mappings`. The :attr:`factor_ids` property returns just the identifiers.
 
     Examples
     --------
@@ -100,17 +100,21 @@ class PositionAssignment(_FactoryOnly):
         """
         ...
 
-    def mappings_json(self) -> str:
+    @property
+    def mappings(self) -> list[tuple[MarketDependency, str, float]]:
         """
-        Return detailed dependency-to-factor mappings as JSON.
+        Return the matched dependency, factor identifier and beta triples.
+
         Returns
         -------
-        str
-            Compact JSON for matched ``(dependency, factor_id, beta)`` triples.
+        list[tuple[MarketDependency, str, float]]
+            Canonical tagged dependency dict, factor ID and unitless loading
+            for each match, in assignment order.
 
-        Notes
-        -----
-        This accessor does not raise; it returns the stored or derived value.
+        Raises
+        ------
+        ValueError
+            If a dependency cannot be serialized to its wire shape.
         """
         ...
 
@@ -135,6 +139,16 @@ class PositionAssignment(_FactoryOnly):
         Returns
         -------
         str
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
         """
         ...
 
@@ -213,17 +227,20 @@ class UnmatchedEntry(_FactoryOnly):
         """
         ...
 
-    def dependency_json(self) -> str:
+    @property
+    def dependency(self) -> MarketDependency:
         """
-        Return the unmatched dependency payload as JSON.
+        Return the unmatched market dependency.
+
         Returns
         -------
-        str
-            Compact JSON for the unmatched market-data dependency.
+        MarketDependency
+            Canonical tagged dict with one key naming the dependency variant.
 
-        Notes
-        -----
-        This accessor does not raise; it returns the stored or derived value.
+        Raises
+        ------
+        ValueError
+            If the dependency cannot be serialized to its wire shape.
         """
         ...
 
@@ -232,6 +249,16 @@ class UnmatchedEntry(_FactoryOnly):
         Returns
         -------
         str
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
         """
         ...
 
@@ -333,9 +360,8 @@ class FactorAssignmentReport(_FactoryOnly):
         :attr:`assignments`, not the number of positions.
 
         Columns: ``position_id``, ``factor_id``, ``beta`` (factor loading),
-        ``dependency_json`` — the ``MarketDependency`` variant tree is
-        deliberately kept as a JSON string rather than exploded into columns,
-        matching :meth:`PositionAssignment.mappings_json`.
+        ``dependency_json`` (the serialized ``MarketDependency`` variant).
+        Read the dependency dict through :attr:`PositionAssignment.mappings`.
 
         Returns
         -------
@@ -425,5 +451,15 @@ class FactorAssignmentReport(_FactoryOnly):
         Returns
         -------
         str
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
         """
         ...

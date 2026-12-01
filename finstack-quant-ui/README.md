@@ -555,19 +555,13 @@ workbench it sits in Metrics & ratios, in a disclosure that calls Rust when
 first opened; a model with no capital structure shows Rust's error. The native
 fixture is `tests/statements/capital-structure/cases.json`, a quarterly model
 with two first-lien bonds and a second-lien bond.
-`useEvaluateDcf` (`use-evaluate-dcf`) and `useDcfSensitivity`
-(`use-dcf-sensitivity`) pass the model, WACC, `TerminalValueSpec` and the
-optional UFCF node, net-debt override and `DcfOptions` JSON to
-`statements_analytics.evaluateDcf` (plus the market and as-of date, which
-Rust requires together) and `dcfSensitivity` (which takes no market)
-positionally, leaving every unset optional argument unset. The workbench's
-Valuation tab composes `DcfAssumptionsForm` (the terminal-value union is the
-one hand-written wire shape; the options are a schema form over the generated
-`dcf_options` contract, checked structurally and validated by Rust when the
-model is valued, because the facade has no standalone `DcfOptions` parse) and
-`DcfReport`, which shows the valuation, bridge fields, per-period present
-values, terminal value and the native tornado through `TornadoChart` as
-returned.
+The Valuation tab uses `DcfAssumptionsForm` to author a dated
+`CorporateDcfRequest` and optional independent shocks. `useEvaluateDcf`
+calls native `evaluateDcf` for valuation-only requests and
+`evaluateDcfWithSensitivity` when shocks are selected. The combined call uses
+one statement run at the chosen date and observation cutoff. `DcfReport`
+shows the valuation and the exact shock deltas or native explanations for
+unavailable endpoints.
 `WaccCalculator` (`@finstack/wacc-calculator`), fetched with `useWacc`
 (`@finstack/use-wacc`), takes five decimals, the two capital weights separate,
 and shows the one `statements_analytics.wacc` rate as returned. Weights that do

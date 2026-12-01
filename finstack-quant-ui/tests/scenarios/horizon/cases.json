@@ -1,5 +1,5 @@
 {
-  "description": "Native horizon total returns of the results-fixture bond: the Rust-built spec, scenarios.computeHorizonReturn (omitted method, config and calendar left to Rust) horizonResultExplainText and pnlAttributionPctOfTotalByBucket, or the native error.",
+  "description": "Native horizon total returns of the results-fixture bond: scenarios.computeHorizonReturn returns the report, explain text and attribution bucket shares in one call. Omitted method, config and calendar stay unset for Rust's defaults.",
   "sources": [
     {
       "path": "finstack-quant-ui/src/fixtures/results/bond.json",

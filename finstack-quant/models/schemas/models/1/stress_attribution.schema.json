@@ -41,6 +41,16 @@
           "format": "double",
           "type": "number"
         },
+        "position_ids": {
+          "description": "Optional position order aligned with the per-position P&L. Standalone\nbreakdowns preserve it when it was supplied or attached by the parent.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
         "position_pnls": {
           "description": "Per-position P&L contributions, index-aligned to\n[`StressAttribution::position_ids`]. Entry `i` is the P&L for\n`StressAttribution::position_ids[i]`.",
           "items": {

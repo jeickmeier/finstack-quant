@@ -373,15 +373,47 @@ const RATE_HISTORY = {
   })),
 };
 
+test('prepared pricing admits override and market history texts directly', () => {
+  const json = flatBond('PREPARED-TEXT', 1_000_000);
+  const patch = { theta_period: { count: 1, unit: 'weeks' } };
+  const market = core.MarketContext.fromJson(FLAT_MARKET);
+  const prepared = new valuations.instruments.ParsedInstrument(json, JSON.stringify(patch));
+  const withoutOverrides = new valuations.instruments.ParsedInstrument(json, 'null', 'null');
+  try {
+    const history = JSON.stringify(RATE_HISTORY);
+    const asOf = '2024-01-15';
+    const metrics = ['hvar', 'theta'];
+    const expected = valuations.instruments.priceInstrument(
+      json,
+      FLAT_MARKET,
+      asOf,
+      null,
+      metrics,
+      {
+        market_history: RATE_HISTORY,
+        metric_pricing_overrides: patch,
+      }
+    );
+    assert.deepEqual(prepared.price(market, asOf, null, metrics, history), expected);
+    assert.deepEqual(
+      prepared.metricValues(market, asOf, metrics, null, history),
+      metrics.map((metric) => ({ metric, value: { ok: true, value: expected.measures[metric] } }))
+    );
+    assert.deepEqual(
+      withoutOverrides.price(market, asOf, null, [], 'null'),
+      valuations.instruments.priceInstrument(json, FLAT_MARKET, asOf)
+    );
+  } finally {
+    withoutOverrides.free();
+    prepared.free();
+    market.free();
+  }
+});
+
 test('calculateVar matches the hvar metric and aggregates positions', () => {
   const long = JSON.parse(flatBond('LONG', 1_000_000));
-  const result = valuations.instruments.calculateVar(
-    [long],
-    FLAT_MARKET,
-    RATE_HISTORY,
-    '2024-01-15'
-  );
-  const fromText = valuations.instruments.calculateVar(
+  const result = valuations.calculateVar([long], FLAT_MARKET, RATE_HISTORY, '2024-01-15');
+  const fromText = valuations.calculateVar(
     JSON.stringify([long]),
     FLAT_MARKET,
     RATE_HISTORY,
@@ -401,7 +433,7 @@ test('calculateVar matches the hvar metric and aggregates positions', () => {
   assert.ok(result.var < 0);
   assert.ok(Math.abs(result.var - metric.measures.hvar) < 1e-9);
 
-  const doubled = valuations.instruments.calculateVar(
+  const doubled = valuations.calculateVar(
     [long, JSON.parse(flatBond('LONG-2', 1_000_000))],
     FLAT_MARKET,
     JSON.stringify(RATE_HISTORY),
@@ -409,7 +441,7 @@ test('calculateVar matches the hvar metric and aggregates positions', () => {
     { confidence_level: 0.99 },
     'discounting'
   );
-  const single99 = valuations.instruments.calculateVar(
+  const single99 = valuations.calculateVar(
     [long],
     FLAT_MARKET,
     RATE_HISTORY,
@@ -421,7 +453,7 @@ test('calculateVar matches the hvar metric and aggregates positions', () => {
   assert.ok(Math.abs(doubled.var - 2 * single99.var) < 1e-6);
   assert.throws(
     () =>
-      valuations.instruments.calculateVar([long], FLAT_MARKET, RATE_HISTORY, '2024-01-15', {
+      valuations.calculateVar([long], FLAT_MARKET, RATE_HISTORY, '2024-01-15', {
         confidence_level: 1.5,
       }),
     (error) => error.name === 'FinstackError' && error.kind === 'validation'
@@ -431,7 +463,7 @@ test('calculateVar matches the hvar metric and aggregates positions', () => {
 test('VaR inventory rejects JSON strings nested inside the envelope array', () => {
   assert.throws(
     () =>
-      valuations.instruments.calculateVar(
+      valuations.calculateVar(
         [flatBond('STRING', 1_000_000)],
         FLAT_MARKET,
         RATE_HISTORY,
@@ -522,7 +554,7 @@ test('a builder names every missing required field', () => {
 test('VaR inventory applies the whole-input byte limit', () => {
   assert.throws(
     () =>
-      valuations.instruments.calculateVar(
+      valuations.calculateVar(
         `[]${' '.repeat(16 * 1024 * 1024)}`,
         FLAT_MARKET,
         RATE_HISTORY,

@@ -7,7 +7,6 @@ import pandas as pd
 import pytest
 
 from finstack_quant import features as f
-from finstack_quant.features import dataframe as fd
 
 
 def test_datetime_keys_preserve_utc_chronology_across_dst_and_all_entrypoints() -> None:
@@ -25,8 +24,11 @@ def test_datetime_keys_preserve_utc_chronology_across_dst_and_all_entrypoints() 
     assert f.transform_panel(typed).get_column("ret") == direct
     index = pd.to_datetime(["2026-11-01T05:50Z", "2026-11-01T06:10Z"], utc=True).tz_convert("America/New_York")
     frame = pd.DataFrame({"v": [100.0, 110.0], "asset": ["A"] * 2}, index=index)
-    assert fd.timeseries(frame, "v", "asset", op="returns").iloc[1] == pytest.approx(0.1)
-    assert fd.panel(frame, "v", operations, entity="asset")["ret"].iloc[1] == pytest.approx(0.1)
+    assert f.transform_timeseries(frame["v"], frame["asset"], frame.index, "returns") == direct
+    typed = f.PanelTransformSpec(frame["v"], operations, entity=frame["asset"], order=frame.index)
+    output = f.transform_panel(typed).to_pandas(index=frame.index)
+    assert output.index.equals(frame.index)
+    assert output["ret"].iloc[1] == pytest.approx(0.1)
 
 
 def test_equal_instants_share_a_partition_without_losing_nanosecond_precision() -> None:
@@ -52,12 +54,13 @@ def test_panel_nonfinite_input_and_output_policies_match_direct_calls() -> None:
     )
     assert json.loads(typed.to_json())["values"] == [1.0, None, None, None, 3.0]
     frame = pd.DataFrame({"v": values, "t": ["d"] * 5})
-    panel_output = fd.panel(frame, "v", operations, time_key="t")["rank"]
+    spec = f.PanelTransformSpec(frame["v"], operations, time_key=frame["t"])
+    panel_output = f.transform_panel(spec).to_pandas(index=frame.index)["rank"]
     assert panel_output.dtype == pd.Float64Dtype()
     assert panel_output.iloc[1] is pd.NA
     pd.testing.assert_series_equal(
         panel_output,
-        fd.cross_sectional(frame, "v", "t", op="rank"),
+        pd.Series(f.transform_cross_sectional(frame["v"], frame["t"], "rank"), index=frame.index, dtype="Float64"),
         check_names=False,
     )
     spec = {

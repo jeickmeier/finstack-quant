@@ -59,11 +59,9 @@ impl PySimulatedPaths {
     fn to_nested(&self) -> Vec<Vec<f64>> {
         self.inner.to_nested()
     }
-
-    fn __repr__(&self) -> String {
-        crate::bindings::repr_support::repr_from_serde("SimulatedPaths", &self.inner)
-    }
 }
+
+crate::bindings::macros::serde_repr!(PySimulatedPaths, "SimulatedPaths");
 
 py_getters!(PySimulatedPaths |s| {
     #[doc = pydoc!("finstack_quant.models.credit._paths", "SimulatedPaths.times")]

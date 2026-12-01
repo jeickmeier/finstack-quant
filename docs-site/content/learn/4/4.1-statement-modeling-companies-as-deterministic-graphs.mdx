@@ -47,13 +47,12 @@ The factory contains the visible native model definitions in the companion lab's
 
 {/* notebook-block notebook="04_statement_modeling/statement_modeling.ipynb" cell="borrower-articulation" role="build" */}
 ```python exec id=borrower-articulation role=build
-import json
 import pandas as pd
 from _shared.borrower_model import borrower_model, borrower_vintage
 from finstack_quant.statements import Evaluator
 model = borrower_model()
-PERIODS = tuple(period['id'] for period in json.loads(model.to_json())['periods']['periods'])
-model_before = model.to_json()
+PERIODS = tuple(model.periods)
+model_before = model.content_hash()
 evaluation = Evaluator().evaluate(model)
 rows = []
 for period in PERIODS:
@@ -70,8 +69,7 @@ The prior vintage excludes the later actual revenue. Its revision is a forecast-
 
 {/* notebook-block notebook="04_statement_modeling/statement_modeling.ipynb" cell="precedence-and-dependency" role="build" */}
 ```python exec id=precedence-and-dependency role=build
-import json
-from finstack_quant.statements import ModelBuilder, ForecastSpec, FinancialModelSpec
+from finstack_quant.statements import ModelBuilder, ForecastSpec
 from finstack_quant.statements_analytics import DependencyTracer, explain_formula
 b = ModelBuilder("precedence")
 b.periods("2025Q1..Q3", "2025Q1")
@@ -85,7 +83,8 @@ print(
 )
 print(DependencyTracer(model).dependency_tree_text("dscr"))
 explanation=explain_formula(model,evaluation,"dscr","2025Q1")
-print("DSCR explained:",explanation.to_json())
+print("DSCR explained:")
+print(explanation.to_text())
 ```
 {/* /notebook-block */}
 
@@ -100,21 +99,35 @@ Use all five balance accounts in the corkscrew extension so its aggregate check 
 from _shared.borrower_model import borrower_builder
 from finstack_quant.statements import CheckConfig
 # Identity checks compare exactly unless the suite states a tolerance.
-from finstack_quant.statements_analytics import (AccountType, CorkscrewAccount, CorkscrewConfig, CorkscrewExtension, ThreeStatementMapping, run_three_statement_checks)
+from finstack_quant.statements_analytics import (
+    AccountType,
+    CorkscrewAccount,
+    CorkscrewConfig,
+    CorkscrewExtension,
+    ThreeStatementMapping,
+    render_check_report_text,
+    run_three_statement_checks,
+)
 b=borrower_builder()
 for node,formula in {"cfi":"-capex","cff":"-amortization","debt_change":"-amortization","ppe_change":"capex-depreciation"}.items(): b.compute(node,formula)
 checked_model=b.build(); checked_result=Evaluator().evaluate(checked_model)
 check_mapping=ThreeStatementMapping(cash_node="cash_end",retained_earnings_node="equity_end",net_income_node="net_income",assets_nodes=["assets"],liabilities_nodes=["debt_end"],equity_nodes=["equity_end"],ppe_node="ppe_end",depreciation_node="depreciation",tax_expense_node="cash_taxes",pretax_income_node="pretax_income",cfo_node="cash_from_operations",cfi_node="cfi",cff_node="cff",total_cf_node="change_cash",capex_node="capex",config=CheckConfig(default_tolerance=0.01,default_relative_tolerance=1e-9))
-checks=json.loads(run_three_statement_checks(checked_model,check_mapping,checked_result).to_json())
-print("Native accounting checks and disclosed warnings:",checks)
+checks = run_three_statement_checks(checked_model, check_mapping, checked_result)
+print("Native accounting checks and disclosed warnings:")
+print(render_check_report_text(checks))
 accounts=[CorkscrewAccount(node,kind,[change]) for node,kind,change in [("cash_end",AccountType.Asset,"change_cash"),("nwc_end",AccountType.Asset,"change_nwc"),("ppe_end",AccountType.Asset,"ppe_change"),("debt_end",AccountType.Liability,"debt_change"),("equity_end",AccountType.Equity,"net_income")]]
 corkscrew=CorkscrewExtension(CorkscrewConfig(accounts,tolerance=.01)).execute(checked_model,checked_result)
-print(corkscrew.to_json())
-# Deliberately invalid separate model: assets receive an unfinanced1m USD.
-bad=json.loads(checked_model.to_json()); bad["nodes"]["assets"]["formula_text"] += " + 1000000"
-bad_model=FinancialModelSpec.from_json(json.dumps(bad))
-bad_checks=json.loads(run_three_statement_checks(bad_model,check_mapping).to_json())
-print("Expected accounting failure:",[x for x in bad_checks["results"] if x["outcome"]=="fail"])
+print(corkscrew.to_validations_table().to_pandas().to_string(index=False))
+# Add USD 1 million to assets without financing it.
+assets_formula = checked_model.get_node("assets").formula_text
+bad_model = checked_model.apply_edits([{
+    "edit": "set_formula",
+    "node_id": "assets",
+    "formula": assets_formula + " + 1000000",
+}])
+bad_checks = run_three_statement_checks(bad_model, check_mapping)
+print("Expected accounting failure:")
+print(render_check_report_text(bad_checks))
 ```
 {/* /notebook-block */}
 
@@ -140,7 +153,7 @@ wc.compute("nwc_investment","nwc-nwc_begin")
 wc.compute("cash_effect","-nwc_investment")
 wc_model=wc.build();wc_result=Evaluator().evaluate(wc_model)
 report=CorkscrewExtension(CorkscrewConfig([CorkscrewAccount("nwc",AccountType.Asset,["nwc_investment"],beginning_balance_node="nwc_begin")])).execute(wc_model,wc_result)
-print(wc_result.to_dataframe().to_string())
+print(wc_result.to_pandas().to_string())
 print("One-account roll-forward only; aggregate-balance warning is expected because this toy is not a complete balance sheet:",report.warnings)
 ```
 {/* /notebook-block */}

@@ -104,6 +104,67 @@ class ScenarioAttributionView(_FactoryOnly):
         """
         ...
 
+    def to_json(self) -> str:
+        """Serialize the scenario attribution view to its Rust wire representation.
+
+        Returns
+        -------
+        str
+            Compact JSON that ``ScenarioAttributionView.from_json`` accepts.
+
+        Raises
+        ------
+        ValueError
+            If the stored value cannot be serialized.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> ScenarioAttributionView:
+        """Restore the scenario attribution view from its Rust wire representation.
+
+        Parameters
+        ----------
+        json : str
+            JSON object with the fields and units written by ``to_json``.
+
+        Returns
+        -------
+        ScenarioAttributionView
+            Reconstructed value with the stored fields.
+
+        Raises
+        ------
+        ValueError
+            If the JSON cannot be decoded as this wire type.
+
+        Examples
+        --------
+        >>> from finstack_quant.core.market_data import MarketContext
+        >>> from finstack_quant.portfolio import Portfolio, ScenarioAttributionView, attribute_scenario_pnl
+        >>> from finstack_quant.scenarios import ScenarioSpec
+        >>> book = Portfolio.builder("book", "USD", "2025-01-02").build()
+        >>> view = attribute_scenario_pnl(book, ScenarioSpec("base", []), MarketContext())
+        >>> isinstance(ScenarioAttributionView.from_json(view.to_json()), ScenarioAttributionView)
+        True
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and canonical JSON for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            ``from_json`` and a one-element tuple with its payload.
+
+        Raises
+        ------
+        ValueError
+            If the stored value cannot be serialized.
+        """
+        ...
+
 def attribute_scenario_pnl(
     portfolio: Portfolio,
     scenario: ScenarioSpec,
@@ -355,6 +416,16 @@ class ScenarioPnl(_FactoryOnly):
         """
         ...
 
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
+
 class ScenarioPnlBatchItem(_FactoryOnly):
     """
     One ordered result from :func:`scenario_pnl`.
@@ -561,6 +632,16 @@ class ScenarioPnlBatchItem(_FactoryOnly):
         """
         ...
 
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
+
 class ScenarioRevalueView(_FactoryOnly):
     """Valuation of a shocked portfolio with its scenario application report.
 
@@ -602,6 +683,67 @@ class ScenarioRevalueView(_FactoryOnly):
         Notes
         -----
         This accessor does not raise.
+        """
+        ...
+
+    def to_json(self) -> str:
+        """Serialize the scenario revaluation view to its Rust wire representation.
+
+        Returns
+        -------
+        str
+            Compact JSON that ``ScenarioRevalueView.from_json`` accepts.
+
+        Raises
+        ------
+        ValueError
+            If the stored value cannot be serialized.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> ScenarioRevalueView:
+        """Restore the scenario revaluation view from its Rust wire representation.
+
+        Parameters
+        ----------
+        json : str
+            JSON object with the fields and units written by ``to_json``.
+
+        Returns
+        -------
+        ScenarioRevalueView
+            Reconstructed value with the stored fields.
+
+        Raises
+        ------
+        ValueError
+            If the JSON cannot be decoded as this wire type.
+
+        Examples
+        --------
+        >>> from finstack_quant.core.market_data import MarketContext
+        >>> from finstack_quant.portfolio import Portfolio, ScenarioRevalueView, apply_scenario_and_revalue
+        >>> from finstack_quant.scenarios import ScenarioSpec
+        >>> book = Portfolio.builder("empty", "USD", "2025-01-01").build()
+        >>> view = apply_scenario_and_revalue(book, ScenarioSpec("zero", []), MarketContext())
+        >>> ScenarioRevalueView.from_json(view.to_json()).report.operations_applied
+        0
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and canonical JSON for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            ``from_json`` and a one-element tuple with its payload.
+
+        Raises
+        ------
+        ValueError
+            If the stored value cannot be serialized.
         """
         ...
 

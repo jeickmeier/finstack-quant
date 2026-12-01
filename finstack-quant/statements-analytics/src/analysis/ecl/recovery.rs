@@ -3,7 +3,8 @@
 use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
 use finstack_quant_core::math::Compounding;
 use finstack_quant_core::money::Money;
-use finstack_quant_core::wire::DecimalWire;
+use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
+use finstack_quant_core::wire::{DecimalWire, serde_label};
 use finstack_quant_core::{Error, Result};
 use rust_decimal::{Decimal, prelude::ToPrimitive};
 use serde::{Deserialize, Serialize};
@@ -71,6 +72,68 @@ pub struct ImpairedEclResult {
     pub signed_shortfall: Money,
     /// Nonnegative reported allowance on the same currency basis.
     pub allowance: Money,
+}
+
+impl ImpairedEclResult {
+    /// Export the dated recovery bridge as a one-row table.
+    ///
+    /// Dates are ISO strings. The annual effective rate and all cash amounts
+    /// are exact decimal strings. Cash amounts share the stated reporting
+    /// currency. Time to recovery is in years and the discount factor is unitless.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the result contains mixed currency amounts or its
+    /// recovery day count cannot be encoded as a wire label.
+    pub fn to_table(&self) -> Result<TableEnvelope> {
+        let currency = self.exposure.carrying_amount.currency();
+        for money in [
+            self.recovery.amount,
+            self.present_value_recovery,
+            self.signed_shortfall,
+            self.allowance,
+        ] {
+            if money.currency() != currency {
+                return Err(Error::CurrencyMismatch {
+                    expected: currency,
+                    actual: money.currency(),
+                });
+            }
+        }
+        let text = |name, value| TableColumn::new(name, TableColumnData::String(vec![value]));
+        let amount = |name, money: Money| text(name, money.amount_decimal().to_string());
+        let number = |name, value| TableColumn::new(name, TableColumnData::Float64(vec![value]));
+
+        TableEnvelope::new(
+            vec![
+                text("exposure_id", self.exposure.exposure_id.clone()),
+                text(
+                    "carrying_amount_source",
+                    self.exposure.carrying_amount_source.clone(),
+                ),
+                text("reporting_date", self.exposure.reporting_date.to_string()),
+                text("recovery_source", self.recovery.source_id.clone()),
+                text("recovery_date", self.recovery.date.to_string()),
+                text("currency", currency.to_string()),
+                text(
+                    "effective_interest_rate",
+                    self.exposure.effective_interest_rate.0.to_string(),
+                ),
+                text(
+                    "recovery_day_count",
+                    serde_label(&self.exposure.recovery_day_count)?,
+                ),
+                number("time_to_recovery_years", self.time_to_recovery_years),
+                number("discount_factor", self.discount_factor),
+                amount("carrying_amount", self.exposure.carrying_amount),
+                amount("recovery_amount", self.recovery.amount),
+                amount("present_value_recovery", self.present_value_recovery),
+                amount("signed_shortfall", self.signed_shortfall),
+                amount("allowance", self.allowance),
+            ],
+            Default::default(),
+        )
+    }
 }
 
 fn validate_impaired_exposure(exposure: &ImpairedExposure) -> Result<()> {
@@ -191,7 +254,7 @@ pub enum ImpairedEclMeasurement {
 }
 
 /// Dated credit-impaired measurement for one elected scenario.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct ImpairedEclOutcome {
@@ -202,6 +265,58 @@ pub struct ImpairedEclOutcome {
     /// Measured allowance or explicit reason payment evidence was not priced.
     #[serde(flatten)]
     pub measurement: ImpairedEclMeasurement,
+}
+
+impl<'de> Deserialize<'de> for ImpairedEclOutcome {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
+        // Keep the same flat tagged record for all hosts while validating
+        // exactly the fields that belong to the elected measurement status.
+        #[derive(Deserialize)]
+        #[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
+        enum Wire {
+            Measured {
+                id: String,
+                weight: DecimalWire,
+                result: Box<ImpairedEclResult>,
+                weighted_allowance: Money,
+            },
+            Unavailable {
+                id: String,
+                weight: DecimalWire,
+                reason: String,
+            },
+            ZeroWeight {
+                id: String,
+                weight: DecimalWire,
+            },
+        }
+        let (id, weight, measurement) = match Wire::deserialize(deserializer)? {
+            Wire::Measured {
+                id,
+                weight,
+                result,
+                weighted_allowance,
+            } => (
+                id,
+                weight,
+                ImpairedEclMeasurement::Measured {
+                    result,
+                    weighted_allowance,
+                },
+            ),
+            Wire::Unavailable { id, weight, reason } => {
+                (id, weight, ImpairedEclMeasurement::Unavailable { reason })
+            }
+            Wire::ZeroWeight { id, weight } => (id, weight, ImpairedEclMeasurement::ZeroWeight),
+        };
+        Ok(Self {
+            id,
+            weight,
+            measurement,
+        })
+    }
 }
 
 /// Weighted credit-impaired allowance and its separate scenario evidence.
@@ -309,6 +424,16 @@ mod tests {
             compute_impaired_ecl_weighted(&exposure, &[base.clone(), missing, bad_zero.clone()])
                 .unwrap();
         assert!(partial.allowance.is_none());
+
+        let json = serde_json::to_string(&partial).unwrap();
+        let restored: WeightedImpairedEclResult = serde_json::from_str(&json).unwrap();
+        assert_eq!(serde_json::to_string(&restored).unwrap(), json);
+        assert!(
+            serde_json::from_str::<ImpairedEclOutcome>(
+                r#"{"id":"ignored","weight":"0","status":"zero_weight","reason":"unused"}"#,
+            )
+            .is_err()
+        );
         let ImpairedEclMeasurement::Measured {
             weighted_allowance, ..
         } = partial.outcomes[0].measurement

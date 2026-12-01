@@ -343,7 +343,7 @@ See [`docs/SERDE_STABILITY.md`](../../docs/SERDE_STABILITY.md) and
   Specs, configs, results and enum labels are plain JSON values typed by the
   schema-generated TypeScript; the Python factories and methods on those
   classes are free functions named `<type><Method>` (`csaSpecUsdRegulatory`,
-  `csaSpecWithIm`, `imDecayProfileFactor`, `marginUtilizationShortfall`, …).
+  `csaSpecToBuilder`, `imDecayProfileFactor`, `marginUtilizationShortfall`, …).
   `constants()` returns `MarginConstants::current()`, and `computeMva`,
   `imProfileFromSimm` and `computeBilateralXva` are the module functions. The `schema` submodule is not bound.
 

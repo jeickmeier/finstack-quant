@@ -253,9 +253,15 @@ arbitrage_grid_check!(
     check_surface_grid as checkSurfaceGrid -> "generated.models.ArbitrageReport"
 );
 
-/// Run the configured butterfly, calendar-spread and local-vol density checks on a volatility surface.
-/// @param surface - `core.VolSurface` handle of unshifted Black lognormal volatilities on a strike axis (expiries in years, strikes in price units); it is read, not modified.
-/// @param config - `ArbitrageCheckConfig` as an object or JSON text. Every field is optional and an omitted one takes its Rust default: `check_butterfly`, `check_calendar_spread` and `check_local_vol_density` (default `true`); `forward_prices` (one finite positive forward to broadcast or one per expiry, required while any check is enabled); `tolerance` (non-negative, total-variance units, default `DEFAULT_ARBITRAGE_TOLERANCE` = 1e-10); `min_severity` (`"negligible"` default, `"minor"`, `"major"`, `"critical"`). Unknown fields are rejected.
+/// Report the requested arbitrage and volatility-bound checks on a volatility surface.
+/// @param surface - `core.VolSurface` handle. Forward-dependent checks require unshifted Black lognormal volatilities on a strike axis. Bounds-only checks accept all volatility quote conventions and secondary axes.
+/// @param config - Rust `ArbitrageCheckConfig` as a wire object or JSON text. Omitted fields use Rust defaults.
+/// The density, calendar and Dupire checks default to enabled. Optional `check_call_price_spreads`
+/// enables the Black premium checks. `calendar_probe_scope` selects earlier-row clamped probes
+/// or strict later-row overlap probes. The latter and the call-price checks require one positive
+/// finite forward per expiry. Other forward-dependent checks can broadcast one forward.
+/// An optional `max_volatility` cap uses the surface’s native annualized quote units and needs no forward data. The
+/// non-negative `tolerance` and `min_severity` set the comparison and report thresholds.
 /// @returns The `ArbitrageReport` object (`vol_surface_id`, `violations` sorted most severe first, `passed`, `counts_by_type`, `counts_by_severity`).
 ///
 /// # Errors
@@ -263,8 +269,8 @@ arbitrage_grid_check!(
 /// Throws a `validation` error if `config` has an unknown or mistyped field,
 /// the forwards are missing while a check is enabled, non-finite,
 /// non-positive or of the wrong length, the tolerance is negative or
-/// non-finite, or the surface is normal-quoted, shifted-Black or on a tenor
-/// axis.
+/// non-finite, or a forward-dependent check is selected for a normal-quoted,
+/// shifted-Black or tenor-axis surface.
 #[wasm_bindgen(js_name = checkSurface, unchecked_return_type = "generated.models.ArbitrageReport")]
 pub fn check_surface(
     surface: &JsVolSurface,

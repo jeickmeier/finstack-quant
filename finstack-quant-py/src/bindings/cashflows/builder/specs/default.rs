@@ -5,7 +5,6 @@ use crate::bindings::pydoc::pydoc;
 use finstack_quant_cashflows::builder::DefaultModelSpec;
 use pyo3::prelude::*;
 
-use crate::bindings::repr_support::repr_from_serde;
 use crate::errors::core_to_py;
 
 #[doc = pydoc!("finstack_quant.cashflows.builder._specs.default", "DefaultModelSpec")]
@@ -81,19 +80,19 @@ impl PyDefaultModelSpec {
     }
 
     #[doc = pydoc!("finstack_quant.cashflows.builder._specs.default", "DefaultModelSpec.validate")]
-    #[pyo3(text_signature = "(self)")]
+    #[pyo3(text_signature = "($self)")]
     fn validate(&self) -> PyResult<()> {
         self.inner.validate().map_err(core_to_py)
     }
 
     #[doc = pydoc!("finstack_quant.cashflows.builder._specs.default", "DefaultModelSpec.mdr")]
-    #[pyo3(text_signature = "(self, seasoning_months)")]
+    #[pyo3(text_signature = "($self, seasoning_months)")]
     fn mdr(&self, seasoning_months: u32) -> PyResult<f64> {
         self.inner.mdr(seasoning_months).map_err(core_to_py)
     }
 
     #[doc = pydoc!("finstack_quant.cashflows.builder._specs.default", "DefaultModelSpec.mdr_with_survival")]
-    #[pyo3(text_signature = "(self, seasoning_months, surviving_balance_fraction)")]
+    #[pyo3(text_signature = "($self, seasoning_months, surviving_balance_fraction)")]
     fn mdr_with_survival(
         &self,
         seasoning_months: u32,
@@ -105,15 +104,12 @@ impl PyDefaultModelSpec {
     }
 
     #[doc = pydoc!("finstack_quant.cashflows.builder._specs.default", "DefaultModelSpec.cumulative_default_fraction")]
-    #[pyo3(text_signature = "(self, seasoning_months)")]
+    #[pyo3(text_signature = "($self, seasoning_months)")]
     fn cumulative_default_fraction(&self, seasoning_months: u32) -> PyResult<Option<f64>> {
         self.inner
             .cumulative_default_fraction(seasoning_months)
             .map_err(core_to_py)
     }
-
-    /// Python-style field summary.
-    fn __repr__(&self) -> String {
-        repr_from_serde("DefaultModelSpec", &self.inner)
-    }
 }
+
+crate::bindings::macros::serde_repr!(PyDefaultModelSpec, "DefaultModelSpec");

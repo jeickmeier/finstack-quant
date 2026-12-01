@@ -10,118 +10,154 @@ from __future__ import annotations
 
 import copy
 import datetime
+import importlib.util
 import inspect
 import json
+from pathlib import Path
 import pickle
+import tomllib
 from types import ModuleType
 from typing import Any
 
+from jsonschema import Draft202012Validator
 import pytest
 
-import finstack_quant as fq
+from finstack_quant import finstack_quant
 from finstack_quant.core.dates import StubKind
-
-DOMAINS = [
-    "analytics",
-    "attribution",
-    "cashflows",
-    "core",
-    "covenants",
-    "features",
-    "margin",
-    "models",
-    "portfolio",
-    "scenarios",
-    "statements",
-    "statements_analytics",
-    "valuations",
-]
+from finstack_quant.models.factor.risk import StressAttribution
+from tests.pickle_statement_fixtures import statement_pickle_values
+from tests.pickle_value_fixtures import EXTRA_PICKLE_FACTORIES
 
 
 def _walk_classes() -> list[tuple[str, type]]:
-    """Yield every (qualified_name, class) reachable from the public tree."""
+    """Yield every exported class reachable from the compiled module tree."""
     seen_modules: set[int] = set()
     out: list[tuple[str, type]] = []
 
-    def walk(mod: ModuleType, prefix: str) -> None:
-        if id(mod) in seen_modules:
+    def walk(module: ModuleType) -> None:
+        if id(module) in seen_modules:
             return
-        seen_modules.add(id(mod))
-        for name in getattr(mod, "__all__", None) or [n for n in dir(mod) if not n.startswith("_")]:
-            try:
-                obj = getattr(mod, name)
-            except AttributeError:
-                continue
+        seen_modules.add(id(module))
+        for name in module.__all__:
+            obj = getattr(module, name)
             if inspect.ismodule(obj):
-                walk(obj, f"{prefix}.{name}")
+                walk(obj)
             elif inspect.isclass(obj):
-                out.append((f"{prefix}.{name}", obj))
+                out.append((f"{module.__name__}.{name}", obj))
 
-    for domain in DOMAINS:
-        walk(getattr(fq, domain), domain)
+    walk(finstack_quant)
     return out
 
 
-class TestReduceCoverage:
-    """Structural guarantee, independent of whether we can build an instance."""
+ROOT = Path(__file__).resolve().parents[2]
+_VALUE_OPERATIONS = ("__eq__", "__lt__", "__le__", "__gt__", "__ge__", "__hash__", "to_json", "from_json")
 
-    def test_every_json_capable_class_defines_reduce(self) -> None:
-        """`to_json` + `from_json` is the exact precondition for the pickle path.
 
-        A class that gains a JSON bridge but no `__reduce__` silently becomes
-        un-pickleable, which only shows up when someone fans out over a pool.
-        """
-        missing = [
-            name
-            for name, cls in _walk_classes()
-            if hasattr(cls, "to_json") and hasattr(cls, "from_json") and "__reduce__" not in cls.__dict__
-        ]
-        assert not missing, f"JSON-capable classes without __reduce__: {sorted(set(missing))}"
+def _value_classes() -> dict[str, type]:
+    """Collect owned data values from the wire contracts and native value protocols."""
+    python = ROOT / "finstack-quant-py"
+    parity = tomllib.loads((python / "parity_contract.toml").read_text(encoding="utf-8"))["parity"]["modules"]
+    wire_hosts = tomllib.loads((python / "wire_host_types.toml").read_text(encoding="utf-8"))["host_types"]
+    schema_types = json.loads((ROOT / "finstack-quant-wasm/wire-type-fields.json").read_text(encoding="utf-8"))
+    wire_classes = {f"{module}.{name}" for module, entry in parity.items() for name in entry.get("types", {})}
+    wire_classes.update(wire_hosts.values())
 
-    def test_known_unpicklable_types_are_exactly_the_documented_set(self) -> None:
-        """A type with `to_json` but no `from_json` cannot pickle through the JSON bridge.
+    values = {}
+    for export, cls in _walk_classes():
+        if (
+            export in wire_classes
+            or cls.__name__ in schema_types
+            or cls in EXTRA_PICKLE_FACTORIES
+            or "__reduce__" in vars(cls)
+            or any(operation in vars(cls) for operation in _VALUE_OPERATIONS)
+        ):
+            values[f"{cls.__module__}.{cls.__name__}"] = cls
+    return values
 
-        The coverage test above requires BOTH methods, so it would silently
-        exempt any such type rather than flag it. Pin the known set instead, so
-        a new result type that ships without a `from_json` fails here.
 
-        A class that defines its own `__reduce__` on another constructor is
-        pickleable by construction, and
-        `test_reduce_is_backed_by_a_working_constructor` checks that route.
+def test_every_value_class_is_picklable() -> None:
+    """A native value must supply a reducer; exceptions use Python's own reducer."""
+    values = _value_classes()
+    assert values
+    missing = sorted(
+        name
+        for name, cls in values.items()
+        if not callable(cls.__reduce__ if issubclass(cls, BaseException) else vars(cls).get("__reduce__"))
+    )
+    assert missing == []
 
-        The set is currently empty: every other type carrying `to_json` also
-        carries `from_json`. Keep it that way — a new result type that ships
-        without a `from_json` fails here rather than silently losing pickle
-        support.
-        """
-        expected: set[str] = set()
-        actual = {
-            name
-            for name, cls in _walk_classes()
-            if hasattr(cls, "to_json") and not hasattr(cls, "from_json") and "__reduce__" not in cls.__dict__
-        }
-        assert actual == expected, (
-            f"un-pickleable set changed.\n  newly un-pickleable: {sorted(actual - expected)}\n"
-            f"  now fixed (drop from `expected`): {sorted(expected - actual)}"
-        )
 
-    def test_reduce_is_backed_by_a_working_constructor(self) -> None:
-        """Every `__reduce__` must name a callable that can be reached again.
+def _load_wire_examples() -> ModuleType:
+    """Reuse the fixture discovery used to prove the published wire host types."""
+    spec = importlib.util.spec_from_file_location(
+        "prove_python_wire_host_types", ROOT / "scripts/prove_python_wire_host_types.py"
+    )
+    assert spec is not None
+    assert spec.loader is not None
+    proof = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(proof)
+    return proof
 
-        Most wrappers reduce via `to_json`/`from_json`, but value types such as
-        the `core.dates` enums reduce through their own constructors instead.
-        Either way the reduce target has to be importable and callable, or the
-        class raises at pickle time rather than at import time.
-        """
-        broken: list[str] = []
-        for name, cls in _walk_classes():
-            if "__reduce__" not in cls.__dict__:
-                continue
-            if hasattr(cls, "to_json") and hasattr(cls, "from_json"):
-                continue
-            if not callable(cls):
-                broken.append(name)
-        assert not broken, f"__reduce__ without a usable reconstruction path: {sorted(set(broken))}"
+
+def _assert_pickle_state(value: object) -> None:
+    payload = pickle.dumps(value, protocol=pickle.HIGHEST_PROTOCOL)
+    restored = pickle.loads(payload)  # noqa: S301 - locally generated pickle
+    owner = f"{type(value).__module__}.{type(value).__name__}"
+    assert type(restored) is type(value), owner
+    if callable(getattr(value, "to_json", None)):
+        assert json.loads(restored.to_json()) == json.loads(value.to_json()), owner
+    elif isinstance(value, BaseException):
+        assert restored.args == value.args, owner
+    elif type(value).__eq__ is not object.__eq__:
+        assert restored == value, owner
+    else:
+        assert pickle.dumps(restored, protocol=pickle.HIGHEST_PROTOCOL) == payload, owner
+
+
+def test_tail_breakdown_pickle_preserves_position_order() -> None:
+    """An extracted tail row keeps its position IDs and usable table after pickle."""
+    attribution = StressAttribution.from_json(
+        '{"var_threshold":-5.0,"n_tail_scenarios":1,"position_ids":["P2","P1"],'
+        '"position_contributions":[],"tail_scenarios":['
+        '{"scenario_index":0,"portfolio_pnl":-5.0,"position_pnls":[-3.0,-2.0]}]}'
+    )
+    breakdown = attribution.tail_scenarios[0]
+    restored = pickle.loads(pickle.dumps(breakdown, protocol=pickle.HIGHEST_PROTOCOL))  # noqa: S301
+    assert restored.position_ids == breakdown.position_ids == ["P2", "P1"]
+    assert restored.position_pnls == [-3.0, -2.0]
+    assert restored.to_arrow().column_names() == ["position_id", "pnl"]
+
+
+def test_value_class_examples_round_trip(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Round-trip executable examples and assert every value class has a sample."""
+    monkeypatch.chdir(ROOT)
+    proof = _load_wire_examples()
+    registry, refs, examples, nested = proof.load_definitions()
+    statement_samples = {type(value): value for value in statement_pickle_values()}
+    missing = []
+    for name, cls in sorted(_value_classes().items()):
+        if issubclass(cls, BaseException):
+            samples = [cls("pickle example")]
+        elif cls in statement_samples:
+            samples = [statement_samples[cls]]
+        elif cls in EXTRA_PICKLE_FACTORIES:
+            samples = [EXTRA_PICKLE_FACTORIES[cls]()]
+        elif callable(getattr(cls, "example", None)):
+            samples = [cls.example()]
+        else:
+            samples = [value for value in proof.instances(cls, examples.get(cls.__name__, [])) if type(value) is cls]
+            if not samples and hasattr(cls, "from_json") and cls.__name__ in refs:
+                definition = refs[cls.__name__][0][1]
+                validator = Draft202012Validator({"$ref": definition}, registry=registry)
+                samples = proof.instances(
+                    cls, [value for value in nested if validator.is_valid(value)][: proof.MAX_INSTANCES]
+                )
+        if not samples:
+            missing.append(name)
+        for value in samples:
+            assert type(value) is cls, name
+            _assert_pickle_state(value)
+    assert missing == [], f"Missing executable pickle examples: {missing}"
 
 
 class TestRoundTrips:
@@ -132,6 +168,91 @@ class TestRoundTrips:
         restored = pickle.loads(pickle.dumps(obj))  # noqa: S301
         assert type(restored) is type(obj)
         assert json.loads(restored.to_json()) == json.loads(obj.to_json())
+
+    def test_method_enum_round_trips(self) -> None:
+        """Every method-backed enum variant reconstructs through pickle."""
+        from finstack_quant.portfolio import (
+            Inequality,
+            MissingMetricPolicy,
+            TradeDirection,
+            TradeType,
+            WeightingScheme,
+        )
+        from finstack_quant.scenarios import CurveKind, TenorMatchMode, TimeRollMode
+
+        factories = (
+            CurveKind.discount,
+            CurveKind.forward,
+            CurveKind.par_cds,
+            CurveKind.inflation,
+            CurveKind.commodity,
+            TenorMatchMode.exact,
+            TenorMatchMode.interpolate,
+            TimeRollMode.business_days,
+            TimeRollMode.calendar_days,
+            TimeRollMode.approximate,
+            WeightingScheme.value_weight,
+            WeightingScheme.notional_weight,
+            WeightingScheme.unit_scaling,
+            MissingMetricPolicy.zero,
+            MissingMetricPolicy.exclude,
+            MissingMetricPolicy.strict,
+            Inequality.le,
+            Inequality.ge,
+            Inequality.eq,
+            TradeDirection.buy,
+            TradeDirection.sell,
+            TradeDirection.hold,
+            TradeType.existing,
+            TradeType.new_position,
+            TradeType.close_out,
+        )
+        for factory in factories:
+            original = factory()
+            restored = pickle.loads(pickle.dumps(original))  # noqa: S301
+            assert type(restored) is type(original)
+            assert restored == original
+            assert hash(restored) == hash(original)
+            assert str(restored) == repr(original)
+
+    def test_fx_pair_convention_reconstructs_ordered_pair(self) -> None:
+        """Preserve base/quote orientation and the resulting forward-point conversion."""
+        from finstack_quant.core.market_data import FxPairConvention
+
+        original = FxPairConvention("USD", "JPY", 0.01)
+        restored = pickle.loads(pickle.dumps(original))  # noqa: S301
+        assert type(restored) is FxPairConvention
+        assert (restored.base, restored.quote, restored.pip_size) == (
+            original.base,
+            original.quote,
+            original.pip_size,
+        )
+        assert restored.rate_points(-10.0) == original.rate_points(-10.0)
+
+    def test_correlated_bernoulli_reconstructs_distribution(self) -> None:
+        """Preserve both marginals and recompute their joint distribution."""
+        from finstack_quant.models.correlation import CorrelatedBernoulli
+
+        original = CorrelatedBernoulli(0.05, 0.03, 0.3)
+        restored = pickle.loads(pickle.dumps(original))  # noqa: S301
+        assert type(restored) is CorrelatedBernoulli
+        assert (restored.p1, restored.p2, restored.correlation) == (
+            original.p1,
+            original.p2,
+            original.correlation,
+        )
+        assert restored.joint_probabilities() == original.joint_probabilities()
+
+    def test_latent_factor_spec_round_trips_and_rejects_unknown_fields(self) -> None:
+        """Rebuild the tagged spec through its strict Rust decoder."""
+        from finstack_quant.models.correlation import LatentFactorSpec
+
+        spec = LatentFactorSpec.two_factor(0.15, 0.1, -0.2)
+        self._assert_round_trip(spec)
+        invalid = json.loads(spec.to_json())
+        invalid["unknown_field"] = 0
+        with pytest.raises(ValueError, match="unknown field"):
+            LatentFactorSpec.from_json(json.dumps(invalid))
 
     def test_money(self) -> None:
         from finstack_quant.core.money import Money
@@ -272,3 +393,34 @@ class TestMultiprocessing:
 def _double_money(m: Any) -> Any:
     """Top-level so the child process can import it (spawn pickles by name)."""
     return m * 2.0
+
+
+def test_statement_enum_pickle_uses_the_public_variant_factory() -> None:
+    from finstack_quant.statements import ForecastMethod, NodeType, NumericMode
+
+    for value in (ForecastMethod.override(), ForecastMethod.seasonal(), NodeType.mixed(), NumericMode.float64()):
+        restored = pickle.loads(pickle.dumps(value))  # noqa: S301
+        assert type(restored) is type(value)
+        assert restored == value
+
+
+def test_small_wire_values_pickle_preserves_native_payloads() -> None:
+    from finstack_quant.core.money import Money
+    from finstack_quant.scenarios import Compounding
+    from finstack_quant.statements import NodeId
+    from finstack_quant.valuations.instruments import CdsIndexParams, CdsTrancheParams, PriceExtras
+
+    values = (
+        NodeId("borrower.net-debt"),
+        Compounding.from_json('{"periodic":5}'),
+        CdsIndexParams.cdx_na_ig(42, 1, 100),
+        CdsTrancheParams.equity_tranche("CDX.NA.IG", 42, Money(1000000, "USD"), datetime.date(2030, 6, 20), 500),
+        PriceExtras(explain=True, metric_pricing_overrides={"bump_config": {"rate_bump_bp": None}}),
+    )
+    for value in values:
+        restored = pickle.loads(pickle.dumps(value))  # noqa: S301
+        assert type(restored) is type(value)
+        assert json.loads(restored.to_json()) == json.loads(value.to_json())
+
+    serialized = json.loads(values[-1].to_json())
+    assert serialized["metric_pricing_overrides"]["bump_config"]["rate_bump_bp"] is None

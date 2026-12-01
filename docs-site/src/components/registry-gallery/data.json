@@ -38473,7 +38473,7 @@
       "purchase_price": {
         "field": "purchase_price_pct",
         "label": "% of current balance; omitted means par",
-        "source": "valuations::calculate_equity_metrics::purchase_price_pct"
+        "source": "valuations::StructuredCredit::equity_metrics::purchase_price_pct"
       }
     },
     "cases": [
@@ -48772,7 +48772,7 @@
     ]
   },
   "horizonReturn": {
-    "description": "Native horizon total returns of the results-fixture bond: the Rust-built spec, scenarios.computeHorizonReturn (omitted method, config and calendar left to Rust) horizonResultExplainText and pnlAttributionPctOfTotalByBucket, or the native error.",
+    "description": "Native horizon total returns of the results-fixture bond: scenarios.computeHorizonReturn returns the report, explain text and attribution bucket shares in one call. Omitted method, config and calendar stay unset for Rust's defaults.",
     "sources": [
       {
         "path": "finstack-quant-ui/src/fixtures/results/bond.json",
@@ -52061,7 +52061,6 @@
         "method": "parallel",
         "asOfT0": "2025-01-01",
         "asOfT1": "2025-01-01",
-        "ok": true,
         "attribution": {
           "total_pnl": {
             "amount": "-4895.6576932258",
@@ -52299,7 +52298,6 @@
         },
         "asOfT0": "2025-01-01",
         "asOfT1": "2025-01-01",
-        "ok": true,
         "attribution": {
           "total_pnl": {
             "amount": "-4895.6576932258",
@@ -52691,7 +52689,6 @@
         "method": "metrics_based",
         "asOfT0": "2025-01-01",
         "asOfT1": "2025-01-01",
-        "ok": true,
         "attribution": {
           "total_pnl": {
             "amount": "-4895.6576932258",
@@ -53024,7 +53021,6 @@
         },
         "asOfT0": "2025-01-01",
         "asOfT1": "2025-02-03",
-        "ok": true,
         "attribution": {
           "total_pnl": {
             "amount": "2375.0231369696",
@@ -68901,21 +68897,24 @@
               "actual_component_var": -0.21762609144253023,
               "target_component_var": 0.14423356819053212,
               "utilization": 1.508844953173777,
-              "excess": 0.0733925232519981
+              "excess": 0.0733925232519981,
+              "breach": true
             },
             {
               "position_id": "Credit",
               "actual_component_var": -0.0686647840241087,
               "target_component_var": 0.08654014091431927,
               "utilization": 0.7934443288241416,
-              "excess": -0.01787535689021058
+              "excess": -0.01787535689021058,
+              "breach": false
             },
             {
               "position_id": "Rates",
               "actual_component_var": -0.0021762609144253026,
               "target_component_var": 0.05769342727621285,
               "utilization": 0.037721123829344436,
-              "excess": -0.055517166361787544
+              "excess": -0.055517166361787544,
+              "breach": false
             }
           ],
           "total_overbudget": 0.0733925232519981,
@@ -69127,21 +69126,24 @@
               "actual_component_var": -0.0035559708853512735,
               "target_component_var": 0.0112835,
               "utilization": 0.31514786062403277,
-              "excess": -0.007727529114648727
+              "excess": -0.007727529114648727,
+              "breach": false
             },
             {
               "position_id": "Credit",
               "actual_component_var": -0.01904453742284992,
               "target_component_var": 0.0067701,
               "utilization": 2.81303635438914,
-              "excess": 0.012274437422849917
+              "excess": 0.012274437422849917,
+              "breach": true
             },
             {
               "position_id": "Rates",
               "actual_component_var": 0.00003350830820119378,
               "target_component_var": 0.0045134,
               "utilization": -0.0074241831437926575,
-              "excess": -0.004546908308201193
+              "excess": -0.004546908308201193,
+              "breach": false
             }
           ],
           "total_overbudget": 0.012274437422849917,
@@ -69323,7 +69325,7 @@
         }
       }
     },
-    "black_scholes_implied_vol": {
+    "black_scholes_inversion": {
       "request": {
         "model": {
           "kind": "black_scholes",
@@ -69385,7 +69387,7 @@
         }
       }
     },
-    "black76_implied_vol": {
+    "black76_inversion": {
       "request": {
         "model": {
           "kind": "black76",
@@ -69442,7 +69444,7 @@
         }
       }
     },
-    "bachelier_implied_vol": {
+    "bachelier_inversion": {
       "request": {
         "model": {
           "kind": "bachelier",
@@ -95412,14 +95414,42 @@
     ]
   },
   "statementDcfAssumptions": {
-    "wacc": 0.1,
-    "terminalValue": {
-      "type": "gordon_growth",
-      "stable_growth_rate": 0.02
+    "request": {
+      "cut": {
+        "as_of": "2025-04-01",
+        "currency": "USD",
+        "observed_through": "2025-04-01"
+      },
+      "inputs": {
+        "terminal_value": {
+          "type": "gordon_growth",
+          "stable_growth_rate": 0.02
+        },
+        "ufcf_node": "ufcf",
+        "wacc": 0.1
+      },
+      "options": {
+        "shares_outstanding": 50000000
+      },
+      "projection": {
+        "normalized_annual_fcff": {
+          "kind": "trailing_additive"
+        },
+        "terminal_date": "2025-12-31"
+      }
     },
-    "ufcfNode": "ufcf",
-    "options": {
-      "shares_outstanding": 50000000
+    "shocks": {
+      "terminal": {
+        "parameter": "stable_growth",
+        "shocks": {
+          "high": "0.01",
+          "low": "0.01"
+        }
+      },
+      "wacc": {
+        "high": "0.01",
+        "low": "0.01"
+      }
     }
   },
   "statementDcf": {
@@ -95498,22 +95528,62 @@
       "amount": "1700820565.351604",
       "currency": "USD"
     },
-    "entries": [
+    "pairs": [
       {
         "parameter_id": "terminal_growth",
-        "downside": -191902948.3931594,
-        "upside": 246732362.21977568
+        "low": {
+          "status": "priced",
+          "level": 0.01,
+          "enterprise_value": {
+            "amount": "1508917616.9584446",
+            "currency": "USD"
+          },
+          "change": {
+            "amount": "-191902948.3931594",
+            "currency": "USD"
+          }
+        },
+        "high": {
+          "status": "priced",
+          "level": 0.03,
+          "enterprise_value": {
+            "amount": "1947552927.5713797",
+            "currency": "USD"
+          },
+          "change": {
+            "amount": "246732362.2197757",
+            "currency": "USD"
+          }
+        }
       },
       {
         "parameter_id": "wacc",
-        "downside": 241830333.0250466,
-        "upside": -188031363.85586596
+        "low": {
+          "status": "priced",
+          "level": 0.09000000000000001,
+          "enterprise_value": {
+            "amount": "1942650898.3766506",
+            "currency": "USD"
+          },
+          "change": {
+            "amount": "241830333.0250466",
+            "currency": "USD"
+          }
+        },
+        "high": {
+          "status": "priced",
+          "level": 0.11,
+          "enterprise_value": {
+            "amount": "1512789201.495738",
+            "currency": "USD"
+          },
+          "change": {
+            "amount": "-188031363.855866",
+            "currency": "USD"
+          }
+        }
       }
-    ],
-    "wacc_down": 0.09000000000000001,
-    "wacc_down_clamped": false,
-    "terminal_growth_up": 0.03,
-    "terminal_growth_up_clamped": false
+    ]
   },
   "statementLboRequest": {
     "cut": {
@@ -135985,8 +136055,58 @@
       }
     ]
   },
+  "covenantAssessmentSpec": {
+    "scope": "maintenance",
+    "covenant_ids": ["max_debt_to_ebitda", "min_interest_coverage"],
+    "periods": [
+      "2024Q1",
+      "2024Q2",
+      "2024Q3",
+      "2024Q4",
+      "2025Q1",
+      "2025Q2",
+      "2025Q3",
+      "2025Q4"
+    ],
+    "observed_through": "2025-04-01",
+    "bindings": {
+      "interest_coverage": {
+        "node": "interest_coverage",
+        "unit": {
+          "kind": "ratio"
+        }
+      },
+      "leverage": {
+        "node": "leverage",
+        "unit": {
+          "kind": "ratio"
+        }
+      }
+    }
+  },
+  "covenantForecastSpec": {
+    "scope": "maintenance",
+    "covenant_ids": ["max_debt_to_ebitda", "min_interest_coverage"],
+    "periods": ["2025Q2", "2025Q3", "2025Q4"],
+    "observed_through": "2025-04-01",
+    "bindings": {
+      "interest_coverage": {
+        "node": "interest_coverage",
+        "unit": {
+          "kind": "ratio"
+        }
+      },
+      "leverage": {
+        "node": "leverage",
+        "unit": {
+          "kind": "ratio"
+        }
+      }
+    }
+  },
   "covenantForecastConfig": {
     "stochastic": true,
+    "reference_date": "2025-04-01",
     "volatility": 0.25,
     "num_paths": 2000,
     "antithetic": true,
@@ -135996,136 +136116,26 @@
   "covenantBreachForecast": {
     "deterministic": [
       {
-        "covenant_id": "min_interest_coverage",
-        "covenant_description": "Interest Coverage >= 5.50x",
-        "breach_date": "2024-03-31",
-        "projected_value": 4.500980666853461,
-        "threshold": 5.5,
-        "headroom": -0.18163987875391624,
-        "headroom_raw": -0.9990193331465393,
-        "breach_probability": 1
-      },
-      {
-        "covenant_id": "min_interest_coverage",
-        "covenant_description": "Interest Coverage >= 5.50x",
-        "breach_date": "2024-06-30",
-        "projected_value": 4.924760601915184,
-        "threshold": 5.5,
-        "headroom": -0.10458898146996648,
-        "headroom_raw": -0.5752393980848156,
-        "breach_probability": 1
-      },
-      {
-        "covenant_id": "min_interest_coverage",
-        "covenant_description": "Interest Coverage >= 5.50x",
-        "breach_date": "2024-09-30",
-        "projected_value": 5.10772520716386,
-        "threshold": 5.5,
-        "headroom": -0.07132268960657097,
-        "headroom_raw": -0.3922747928361403,
-        "breach_probability": 1
-      },
-      {
         "covenant_id": "max_debt_to_ebitda",
-        "covenant_description": "Debt/EBITDA <= 2.10x",
-        "breach_date": "2024-12-31",
-        "projected_value": 2.215696743192739,
-        "threshold": 2.1,
-        "headroom": -0.05509368723463748,
-        "headroom_raw": -0.1156967431927387,
-        "breach_probability": 1
-      },
-      {
-        "covenant_id": "max_debt_to_ebitda",
-        "covenant_description": "Debt/EBITDA <= 2.10x",
-        "breach_date": "2025-03-31",
-        "projected_value": 2.166028611726778,
-        "threshold": 2.1,
-        "headroom": -0.031442196060370416,
-        "headroom_raw": -0.06602861172677787,
+        "covenant_description": "Debt/EBITDA <= 2.00x",
+        "breach_date": "2025-06-30",
+        "projected_value": 2.0224928898239174,
+        "threshold": 2,
+        "headroom": -0.011246444911958697,
+        "headroom_raw": -0.022492889823917395,
         "breach_probability": 1
       }
     ],
     "stochastic": [
       {
-        "covenant_id": "min_interest_coverage",
-        "covenant_description": "Interest Coverage >= 5.50x",
-        "breach_date": "2024-03-31",
-        "projected_value": 4.500980666853461,
-        "threshold": 5.5,
-        "headroom": -0.18163987875391624,
-        "headroom_raw": -0.9990193331465393,
-        "breach_probability": 0.953
-      },
-      {
-        "covenant_id": "min_interest_coverage",
-        "covenant_description": "Interest Coverage >= 5.50x",
-        "breach_date": "2024-06-30",
-        "projected_value": 4.924760601915184,
-        "threshold": 5.5,
-        "headroom": -0.10458898146996648,
-        "headroom_raw": -0.5752393980848156,
-        "breach_probability": 0.763
-      },
-      {
-        "covenant_id": "min_interest_coverage",
-        "covenant_description": "Interest Coverage >= 5.50x",
-        "breach_date": "2024-09-30",
-        "projected_value": 5.10772520716386,
-        "threshold": 5.5,
-        "headroom": -0.07132268960657097,
-        "headroom_raw": -0.3922747928361403,
-        "breach_probability": 0.6705
-      },
-      {
         "covenant_id": "max_debt_to_ebitda",
-        "covenant_description": "Debt/EBITDA <= 2.10x",
-        "breach_date": "2024-12-31",
-        "projected_value": 2.215696743192739,
-        "threshold": 2.1,
-        "headroom": -0.05509368723463748,
-        "headroom_raw": -0.1156967431927387,
-        "breach_probability": 0.532
-      },
-      {
-        "covenant_id": "min_interest_coverage",
-        "covenant_description": "Interest Coverage >= 5.50x",
-        "breach_date": "2024-12-31",
-        "projected_value": 5.985413513141599,
-        "threshold": 5.5,
-        "headroom": 0.08825700238938161,
-        "headroom_raw": 0.48541351314159886,
-        "breach_probability": 0.414
-      },
-      {
-        "covenant_id": "max_debt_to_ebitda",
-        "covenant_description": "Debt/EBITDA <= 2.10x",
-        "breach_date": "2025-03-31",
-        "projected_value": 2.166028611726778,
-        "threshold": 2.1,
-        "headroom": -0.031442196060370416,
-        "headroom_raw": -0.06602861172677787,
-        "breach_probability": 0.487
-      },
-      {
-        "covenant_id": "min_interest_coverage",
-        "covenant_description": "Interest Coverage >= 5.50x",
-        "breach_date": "2025-03-31",
-        "projected_value": 5.656254300261456,
-        "threshold": 5.5,
-        "headroom": 0.02840987277481023,
-        "headroom_raw": 0.15625430026145626,
-        "breach_probability": 0.5185
-      },
-      {
-        "covenant_id": "max_debt_to_ebitda",
-        "covenant_description": "Debt/EBITDA <= 2.10x",
+        "covenant_description": "Debt/EBITDA <= 2.00x",
         "breach_date": "2025-06-30",
         "projected_value": 2.0224928898239174,
-        "threshold": 2.1,
-        "headroom": 0.03690814770289652,
-        "headroom_raw": 0.0775071101760827,
-        "breach_probability": 0.4025
+        "threshold": 2,
+        "headroom": -0.011246444911958697,
+        "headroom_raw": -0.022492889823917395,
+        "breach_probability": 0.508
       },
       {
         "covenant_id": "min_interest_coverage",
@@ -136135,47 +136145,27 @@
         "threshold": 5.5,
         "headroom": 0.07736873523193631,
         "headroom_raw": 0.4255280437756497,
-        "breach_probability": 0.465
+        "breach_probability": 0.301
       },
       {
         "covenant_id": "max_debt_to_ebitda",
-        "covenant_description": "Debt/EBITDA <= 2.10x",
+        "covenant_description": "Debt/EBITDA <= 2.00x",
         "breach_date": "2025-09-30",
         "projected_value": 1.8887219606029089,
-        "threshold": 2.1,
-        "headroom": 0.10060859018909106,
-        "headroom_raw": 0.21127803939709122,
-        "breach_probability": 0.316
-      },
-      {
-        "covenant_id": "min_interest_coverage",
-        "covenant_description": "Interest Coverage >= 5.50x",
-        "breach_date": "2025-09-30",
-        "projected_value": 6.408909502661808,
-        "threshold": 5.5,
-        "headroom": 0.16525627321123776,
-        "headroom_raw": 0.9089095026618077,
-        "breach_probability": 0.3865
+        "threshold": 2,
+        "headroom": 0.055639019698545567,
+        "headroom_raw": 0.11127803939709113,
+        "breach_probability": 0.3345
       },
       {
         "covenant_id": "max_debt_to_ebitda",
-        "covenant_description": "Debt/EBITDA <= 2.10x",
+        "covenant_description": "Debt/EBITDA <= 2.00x",
         "breach_date": "2025-12-31",
         "projected_value": 1.9188563760404616,
-        "threshold": 2.1,
-        "headroom": 0.08625886855216121,
-        "headroom_raw": 0.18114362395953854,
-        "breach_probability": 0.336
-      },
-      {
-        "covenant_id": "min_interest_coverage",
-        "covenant_description": "Interest Coverage >= 5.50x",
-        "breach_date": "2025-12-31",
-        "projected_value": 6.797763375091359,
-        "threshold": 5.5,
-        "headroom": 0.23595697728933793,
-        "headroom_raw": 1.2977633750913586,
-        "breach_probability": 0.34
+        "threshold": 2,
+        "headroom": 0.04057181197976922,
+        "headroom_raw": 0.08114362395953845,
+        "breach_probability": 0.383
       }
     ]
   },

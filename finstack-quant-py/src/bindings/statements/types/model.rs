@@ -6,26 +6,13 @@ use crate::bindings::date_utils::date_to_py;
 use crate::bindings::json_bridge::serde_to_py;
 use crate::bindings::macros::{tabular_methods, wire_methods};
 use crate::bindings::pydoc::pydoc;
-use crate::bindings::table_builders::serde_rows_to_arrow_table;
-use crate::errors::{core_to_py, serde_json_to_py, statements_to_py};
+use crate::errors::{core_to_py, statements_to_py};
 use finstack_quant_statements::types::{NodeSpec, NodeValueType};
 use indexmap::IndexMap;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
-/// Columns emitted by `FinancialModelSpec` tabular exports.
-const NODE_COLUMNS: [(&str, &str); 8] = [
-    ("node_id", "str"),
-    ("node_type", "str"),
-    ("name", "str"),
-    ("formula_text", "str"),
-    ("forecast_method", "str"),
-    ("value_type", "str"),
-    ("currency", "str"),
-    ("where_text", "str"),
-];
-
-/// Node computation type.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._types.model", "NodeType")]
 #[pyclass(
     name = "NodeType",
     module = "finstack_quant.statements",
@@ -39,58 +26,31 @@ pub struct PyNodeType {
     pub(crate) inner: finstack_quant_statements::types::NodeType,
 }
 
+crate::bindings::macros::label_enum!(
+    PyNodeType,
+    finstack_quant_statements::types::NodeType,
+    "NodeType",
+    module = "finstack_quant.statements._types.model",
+    variants = static_methods,
+    label = |inner| crate::bindings::extract::label(inner),
+    repr = |inner, _variant| Ok(format!("NodeType({:?})", crate::bindings::extract::label(inner)?)),
+    {
+        value => Value,
+        calculated => Calculated,
+        mixed => Mixed,
+    }
+);
+
 #[pymethods]
 impl PyNodeType {
-    /// Value node: explicit per-period values only (actuals, assumptions).
-    ///
-    /// The node has no formula and no forecast, so periods without an
-    /// explicit value stay unset.
-    #[staticmethod]
-    fn value() -> Self {
-        Self {
-            inner: finstack_quant_statements::types::NodeType::Value,
-        }
-    }
-
-    /// Calculated node: derived from its formula in every period.
-    #[staticmethod]
-    fn calculated() -> Self {
-        Self {
-            inner: finstack_quant_statements::types::NodeType::Calculated,
-        }
-    }
-
-    /// Mixed node: explicit value, else forecast, else formula.
-    ///
-    /// This is the crate's core precedence invariant — **Value > Forecast >
-    /// Formula** — resolved independently for each period, so a node can be
-    /// an actual in historical periods, a forecast in projected periods, and
-    /// a formula wherever neither is supplied.
-    #[staticmethod]
-    fn mixed() -> Self {
-        Self {
-            inner: finstack_quant_statements::types::NodeType::Mixed,
-        }
-    }
-
     #[doc = pydoc!("finstack_quant.statements._types.model", "NodeType.kind")]
     #[getter]
     fn kind(&self) -> PyResult<String> {
         crate::bindings::extract::label(&self.inner)
     }
-
-    /// Return the canonical snake_case discriminant (same as :attr:`kind`).
-    fn __str__(&self) -> PyResult<String> {
-        self.kind()
-    }
-
-    /// Return ``NodeType('mixed')`` style representation.
-    fn __repr__(&self) -> PyResult<String> {
-        Ok(format!("NodeType({:?})", self.kind()?))
-    }
 }
 
-/// Type-safe identifier for a node in a financial model.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._types.model", "NodeId")]
 #[pyclass(
     name = "NodeId",
     module = "finstack_quant.statements",
@@ -104,16 +64,16 @@ pub struct PyNodeId {
     pub(crate) inner: finstack_quant_statements::types::NodeId,
 }
 
+crate::bindings::macros::wire_methods!(
+    PyNodeId,
+    finstack_quant_statements::types::NodeId,
+    "NodeId",
+    module = "finstack_quant.statements._types.model"
+);
+
 #[pymethods]
 impl PyNodeId {
-    /// Wrap a raw node identifier string.
-    ///
-    /// Parameters
-    /// ----------
-    /// id : str
-    ///     Node identifier as it appears in the model graph and in formulas
-    ///     (e.g. ``"revenue"``). The value is stored verbatim — no case
-    ///     folding or trimming — so identifiers are matched exactly.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._types.model", "NodeId.__init__")]
     #[new]
     #[pyo3(text_signature = "(id)")]
     fn new(id: &str) -> Self {
@@ -122,29 +82,22 @@ impl PyNodeId {
         }
     }
 
-    /// Return the underlying identifier string.
-    ///
-    /// Returns
-    /// -------
-    /// str
-    ///     The identifier exactly as supplied at construction.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._types.model", "NodeId.as_str")]
     #[pyo3(text_signature = "($self)")]
     fn as_str(&self) -> &str {
         self.inner.as_str()
     }
 
-    /// Return the representation, e.g. ``NodeId('revenue')``.
     fn __repr__(&self) -> String {
         format!("NodeId({:?})", self.inner.as_str())
     }
 
-    /// Return the bare identifier string (no quoting or wrapper).
     fn __str__(&self) -> String {
         self.inner.to_string()
     }
 }
 
-/// Numeric evaluation mode.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._types.model", "NumericMode")]
 #[pyclass(
     name = "NumericMode",
     module = "finstack_quant.statements",
@@ -158,36 +111,19 @@ pub struct PyNumericMode {
     pub(crate) inner: finstack_quant_statements::evaluator::NumericMode,
 }
 
-#[pymethods]
-impl PyNumericMode {
-    /// f64 floating-point evaluation — the mode the evaluator actually emits.
-    ///
-    /// Statement arithmetic runs in f64, so identity checks carry rounding
-    /// proportional to the magnitudes involved; that is why check tolerances
-    /// blend an absolute floor with a relative component.
-    #[staticmethod]
-    fn float64() -> Self {
-        Self {
-            inner: finstack_quant_statements::evaluator::NumericMode::Float64,
-        }
+crate::bindings::macros::label_enum!(
+    PyNumericMode,
+    finstack_quant_statements::evaluator::NumericMode,
+    "NumericMode",
+    module = "finstack_quant.statements._types.model",
+    variants = static_methods,
+    repr = |inner, _variant| Ok(format!("NumericMode({:?})", crate::bindings::extract::label(inner)?)),
+    {
+        float64 => Float64,
     }
+);
 
-    /// Return ``NumericMode('float64')`` style representation.
-    fn __repr__(&self) -> PyResult<String> {
-        Ok(format!(
-            "NumericMode({:?})",
-            crate::bindings::extract::label(&self.inner)?
-        ))
-    }
-}
-
-/// Specification of a single node (line item / metric) in a financial model.
-///
-/// A node is one of three kinds: a **value** node (explicit per-period
-/// data), a **calculated** node (formula only), or a **mixed** node that
-/// resolves each period as *Value > Forecast > Formula*. Nodes are normally
-/// produced by ``ModelBuilder``; construct one directly for
-/// ``ModelBuilder.insert_node`` when a template needs full control.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._types.model", "NodeSpec")]
 #[pyclass(
     name = "NodeSpec",
     module = "finstack_quant.statements",
@@ -199,53 +135,16 @@ pub struct PyNodeSpec {
     pub(crate) inner: NodeSpec,
 }
 
-wire_methods!(PyNodeSpec, NodeSpec, "NodeSpec");
+wire_methods!(
+    PyNodeSpec,
+    NodeSpec,
+    "NodeSpec",
+    module = "finstack_quant.statements._types.model"
+);
 
 #[pymethods]
 impl PyNodeSpec {
-    /// Build a node specification from its keyword-only fields.
-    ///
-    /// Rust reads the keywords as one ``NodeSpec`` document: each field takes
-    /// its serde wire form (or a typed object the JSON hook writes as that
-    /// form), Rust supplies the defaults, and an unknown keyword raises.
-    ///
-    /// Parameters
-    /// ----------
-    /// node_id : str
-    ///     Unique node identifier as referenced from formulas.
-    /// node_type : NodeType | str
-    ///     ``NodeType.value()``, ``NodeType.calculated()`` or
-    ///     ``NodeType.mixed()`` (or ``"value"`` / ``"calculated"`` /
-    ///     ``"mixed"``).
-    /// name : str | None
-    ///     Optional human-readable label used in reports.
-    /// values : Mapping[str, float | Money] | None
-    ///     Explicit per-period values keyed by period id (``"2025Q1"``);
-    ///     ``Money`` cells make the node monetary, floats make it scalar.
-    /// availability_dates : Mapping[str, datetime.date | str]
-    ///     Publication date of each explicit observation. Default ``{}``.
-    /// forecast : ForecastSpec | None
-    ///     Projection rule for forecast periods (mixed nodes).
-    /// formula_text : str | None
-    ///     Statements DSL expression (calculated and mixed nodes).
-    /// where_text : str | None
-    ///     Optional DSL predicate; periods where it is false evaluate to 0.
-    /// tags : list[str]
-    ///     Free-form labels for grouping and filtering. Default ``[]``.
-    /// value_type : dict | None
-    ///     Serde ``NodeValueType`` (``{"type": "monetary", "currency": "USD"}``
-    ///     or ``{"type": "scalar"}``); ``None`` infers it from the values.
-    /// rollup : str | None
-    ///     ``"sum"``, ``"period_end"`` or ``"formula"``; ``None`` sums.
-    /// meta : Mapping[str, Any]
-    ///     Free-form JSON metadata. Default ``{}``.
-    ///
-    /// Raises
-    /// ------
-    /// ValueError
-    ///     If a field is missing or has the wrong wire form, a keyword is
-    ///     unknown, a period id does not parse, or ``rollup`` is not a
-    ///     recognized method.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._types.model", "NodeSpec.__init__")]
     #[new]
     #[pyo3(
         signature = (**fields),
@@ -257,19 +156,19 @@ impl PyNodeSpec {
         Ok(Self { inner })
     }
 
-    /// Node identifier.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._types.model", "NodeSpec.node_id")]
     #[getter]
     fn node_id(&self) -> &str {
         self.inner.node_id.as_str()
     }
 
-    /// Human-readable name, or ``None``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._types.model", "NodeSpec.name")]
     #[getter]
     fn name(&self) -> Option<&str> {
         self.inner.name.as_deref()
     }
 
-    /// Computation type (value / calculated / mixed).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._types.model", "NodeSpec.node_type")]
     #[getter]
     fn node_type(&self) -> PyNodeType {
         PyNodeType {
@@ -277,14 +176,7 @@ impl PyNodeSpec {
         }
     }
 
-    /// Explicit per-period values as floats, or ``None`` when the node
-    /// carries no explicit data.
-    ///
-    /// Returns
-    /// -------
-    /// dict[str, float] | None
-    ///     Period id to value in the node's own units; monetary amounts are
-    ///     returned as their float amount (see :attr:`currency`).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._types.model", "NodeSpec.values")]
     #[getter]
     fn values<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyDict>>> {
         let Some(values) = &self.inner.values else {
@@ -297,13 +189,7 @@ impl PyNodeSpec {
         Ok(Some(dict))
     }
 
-    /// Point-in-time availability dates for explicit observations.
-    ///
-    /// Returns
-    /// -------
-    /// dict[str, datetime.date]
-    ///     Period id to the date the observation became available; empty
-    ///     when every observation defaults to its period's exclusive end.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._types.model", "NodeSpec.availability_dates")]
     #[getter]
     fn availability_dates<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
         let dict = PyDict::new(py);
@@ -313,7 +199,7 @@ impl PyNodeSpec {
         Ok(dict)
     }
 
-    /// Forecast specification, or ``None``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._types.model", "NodeSpec.forecast")]
     #[getter]
     fn forecast(&self) -> Option<PyForecastSpec> {
         self.inner
@@ -322,19 +208,19 @@ impl PyNodeSpec {
             .map(|inner| PyForecastSpec { inner })
     }
 
-    /// Statements DSL formula, or ``None`` for value-only nodes.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._types.model", "NodeSpec.formula_text")]
     #[getter]
     fn formula_text(&self) -> Option<&str> {
         self.inner.formula_text.as_deref()
     }
 
-    /// Conditional ``where`` predicate, or ``None``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._types.model", "NodeSpec.where_text")]
     #[getter]
     fn where_text(&self) -> Option<&str> {
         self.inner.where_text.as_deref()
     }
 
-    /// Free-form tags.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._types.model", "NodeSpec.tags")]
     #[getter]
     fn tags(&self) -> Vec<String> {
         self.inner.tags.clone()
@@ -346,13 +232,11 @@ impl PyNodeSpec {
         self.inner
             .rollup
             .as_ref()
-            .map(finstack_quant_core::wire::serde_label)
+            .map(crate::bindings::extract::label)
             .transpose()
-            .map_err(core_to_py)
     }
 
-    /// Declared or inferred value type: ``"monetary"``, ``"scalar"``, or
-    /// ``None`` when not yet resolved (resolved at model build).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._types.model", "NodeSpec.value_type")]
     #[getter]
     fn value_type(&self) -> Option<&'static str> {
         self.inner.value_type.map(|value_type| match value_type {
@@ -361,7 +245,7 @@ impl PyNodeSpec {
         })
     }
 
-    /// ISO-4217 currency code for monetary nodes, else ``None``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._types.model", "NodeSpec.currency")]
     #[getter]
     fn currency(&self) -> Option<String> {
         match self.inner.value_type {
@@ -370,13 +254,12 @@ impl PyNodeSpec {
         }
     }
 
-    /// Node-level metadata as a plain ``dict``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._types.model", "NodeSpec.meta")]
     #[getter]
     fn meta<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         serde_to_py(py, &self.inner.meta)
     }
 
-    /// Return ``NodeSpec(node_id='revenue', node_type='mixed', ...)``.
     fn __repr__(&self) -> PyResult<String> {
         Ok(format!(
             "NodeSpec(node_id={:?}, node_type={:?}, values={}, forecast={}, formula_text={})",
@@ -392,7 +275,7 @@ impl PyNodeSpec {
     }
 }
 
-/// Top-level financial model specification.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._types.model", "FinancialModelSpec")]
 #[pyclass(
     name = "FinancialModelSpec",
     module = "finstack_quant.statements",
@@ -440,30 +323,7 @@ impl PyFinancialModelSpec {
             .map_err(statements_to_py)
     }
 
-    /// Deserialize from a JSON string and run semantic validation.
-    ///
-    /// Raises
-    /// ------
-    /// ValueError
-    ///     If the JSON is malformed, or the model violates a semantic
-    ///     invariant (empty timeline, reserved node id, invalid formula,
-    ///     mixed currencies, invalid waterfall).
-    #[staticmethod]
-    #[pyo3(text_signature = "(json)")]
-    fn from_json(py: Python<'_>, json: &str) -> PyResult<Self> {
-        let inner = finstack_quant_statements::types::FinancialModelSpec::from_json(json)
-            .map_err(|error| crate::errors::contract_to_py(py, error))?;
-        Ok(Self { inner })
-    }
-
-    /// Serialize to a JSON string.
-    #[pyo3(text_signature = "($self)")]
-    fn to_json(&self) -> PyResult<String> {
-        serde_json::to_string(&self.inner)
-            .map_err(|e| serde_json_to_py(e, "failed to serialize FinancialModelSpec"))
-    }
-
-    /// Unique model identifier.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._types.model", "FinancialModelSpec.id")]
     #[getter]
     fn id(&self) -> &str {
         &self.inner.id
@@ -485,16 +345,13 @@ impl PyFinancialModelSpec {
         Ok(Self { inner })
     }
 
-    /// Number of periods in the model timeline.
-    ///
-    /// Counted in **periods** on the model's own cadence (quarters, months,
-    /// years), not months. Their declared order *is* the evaluation timeline.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._types.model", "FinancialModelSpec.period_count")]
     #[getter]
     fn period_count(&self) -> usize {
-        self.inner.periods.len()
+        self.inner.period_count()
     }
 
-    /// Period identifiers in timeline order (``["2025Q1", "2025Q2", ...]``).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._types.model", "FinancialModelSpec.periods")]
     #[getter]
     fn periods(&self) -> Vec<String> {
         self.inner
@@ -504,58 +361,43 @@ impl PyFinancialModelSpec {
             .collect()
     }
 
-    /// Period identifiers flagged as actuals (historical), in timeline order.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._types.model", "FinancialModelSpec.actual_periods")]
     #[getter]
     fn actual_periods(&self) -> Vec<String> {
         self.inner
-            .periods
-            .iter()
-            .filter(|p| p.is_actual)
-            .map(|p| p.id.to_string())
+            .actual_periods()
+            .map(|period| period.to_string())
             .collect()
     }
 
-    /// Period identifiers flagged as forecasts, in timeline order.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._types.model", "FinancialModelSpec.forecast_periods")]
     #[getter]
     fn forecast_periods(&self) -> Vec<String> {
         self.inner
-            .periods
-            .iter()
-            .filter(|p| !p.is_actual)
-            .map(|p| p.id.to_string())
+            .forecast_periods()
+            .map(|period| period.to_string())
             .collect()
     }
 
-    /// Number of nodes (line items / metrics) declared in the model.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._types.model", "FinancialModelSpec.node_count")]
     #[getter]
     fn node_count(&self) -> usize {
-        self.inner.nodes.len()
+        self.inner.node_count()
     }
 
-    /// Node identifiers in declaration order.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._types.model", "FinancialModelSpec.node_ids")]
     #[pyo3(text_signature = "($self)")]
     fn node_ids(&self) -> Vec<String> {
-        self.inner.nodes.keys().map(|k| k.to_string()).collect()
+        self.inner.node_ids().map(str::to_owned).collect()
     }
 
-    /// Whether the model has a node with the given ID.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._types.model", "FinancialModelSpec.has_node")]
     #[pyo3(text_signature = "($self, node_id)")]
     fn has_node(&self, node_id: &str) -> bool {
         self.inner.has_node(node_id)
     }
 
-    /// Look up one node specification.
-    ///
-    /// Parameters
-    /// ----------
-    /// node_id : str
-    ///     Node identifier.
-    ///
-    /// Returns
-    /// -------
-    /// NodeSpec | None
-    ///     The node's specification (type, values, forecast, formula, ...),
-    ///     or ``None`` when the model has no such node.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._types.model", "FinancialModelSpec.get_node")]
     #[pyo3(text_signature = "($self, node_id)")]
     fn get_node(&self, node_id: &str) -> Option<PyNodeSpec> {
         self.inner.get_node(node_id).map(|node| PyNodeSpec {
@@ -563,7 +405,7 @@ impl PyFinancialModelSpec {
         })
     }
 
-    /// All node specifications in declaration order.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._types.model", "FinancialModelSpec.nodes")]
     #[getter]
     fn nodes(&self) -> Vec<PyNodeSpec> {
         self.inner
@@ -575,20 +417,13 @@ impl PyFinancialModelSpec {
             .collect()
     }
 
-    /// Model-level metadata as a plain ``dict`` (e.g. ``{"currency": "USD"}``).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._types.model", "FinancialModelSpec.meta")]
     #[getter]
     fn meta<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         serde_to_py(py, &self.inner.meta)
     }
 
-    /// Capital-structure specification in its JSON shape, or ``None``.
-    ///
-    /// Returns
-    /// -------
-    /// dict | None
-    ///     ``{"debt_instruments": [{"id", "spec": {"type", "spec"}}],
-    ///     "reporting_currency", "fx_policy", "waterfall", "meta"}`` as
-    ///     plain Python containers, matching ``to_json()``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._types.model", "FinancialModelSpec.capital_structure")]
     #[getter]
     fn capital_structure<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
         self.inner
@@ -604,16 +439,12 @@ impl PyFinancialModelSpec {
         self.inner.content_hash().map_err(core_to_py)
     }
 
-    /// Wire-format schema version of this model spec.
-    ///
-    /// Only version ``1`` is accepted today; the field exists so persisted
-    /// models can be migrated rather than silently misread.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._types.model", "FinancialModelSpec.schema_version")]
     #[getter]
     fn schema_version(&self) -> u32 {
         self.inner.schema_version.into()
     }
 
-    /// Return the representation with the id, period and node counts.
     fn __repr__(&self) -> String {
         format!(
             "FinancialModelSpec(id={:?}, periods={}, nodes={})",
@@ -624,35 +455,33 @@ impl PyFinancialModelSpec {
     }
 }
 
-crate::bindings::macros::wire_methods!(@reduce PyFinancialModelSpec, "Support `pickle` (and therefore `multiprocessing`, `joblib`, `dask`).\n\nReconstruction goes through the same strict serde round-trip as\n`to_json` / `from_json`, so an unpickled value is exactly what the wire\nformat defines — there is no second state format that can drift.");
+impl PyFinancialModelSpec {
+    fn decode_json(py: Python<'_>, json: &str) -> PyResult<Self> {
+        let inner = py
+            .detach(|| finstack_quant_statements::types::FinancialModelSpec::from_json(json))
+            .map_err(|error| crate::errors::contract_to_py(py, error))?;
+        Ok(Self { inner })
+    }
+
+    fn encode_json(&self, _py: Python<'_>) -> PyResult<String> {
+        crate::bindings::json_bridge::serialize_json_with_context(
+            &self.inner,
+            "failed to serialize FinancialModelSpec",
+        )
+    }
+}
+
+wire_methods!(
+    PyFinancialModelSpec,
+    "FinancialModelSpec",
+    module = "finstack_quant.statements._types.model",
+    encode = encode_json,
+    decode = decode_json
+);
 
 impl PyFinancialModelSpec {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let rows: Vec<serde_json::Value> = self
-            .inner
-            .nodes
-            .values()
-            .map(|node| {
-                let (value_type, currency) = match node.value_type {
-                    Some(NodeValueType::Monetary { currency }) => {
-                        (Some("monetary"), Some(currency.to_string()))
-                    }
-                    Some(NodeValueType::Scalar) => (Some("scalar"), None),
-                    None => (None, None),
-                };
-                Ok(serde_json::json!({
-                    "node_id": node.node_id.as_str(),
-                    "node_type": crate::bindings::extract::label(&node.node_type)?,
-                    "name": node.name,
-                    "formula_text": node.formula_text,
-                    "forecast_method": node.forecast.as_ref().map(|f| crate::bindings::extract::label(&f.method())).transpose()?,
-                    "value_type": value_type,
-                    "currency": currency,
-                    "where_text": node.where_text,
-                }))
-            })
-            .collect::<PyResult<_>>()?;
-        serde_rows_to_arrow_table(&rows, &NODE_COLUMNS)
+        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
     }
 }
 

@@ -14,7 +14,7 @@ use crate::bindings::core::currency::extract_currency;
 use crate::bindings::core::dates::periods::PyPeriod;
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::core::table::PyArrowTable;
-use crate::bindings::date_utils::py_to_date;
+use crate::bindings::date_utils::{dates_from_py, py_to_date};
 use crate::bindings::macros::{py_getters, tabular_methods, wire_methods};
 use crate::bindings::table_builders::TableBuilder;
 use crate::errors::core_to_py;
@@ -78,7 +78,7 @@ py_getters! { PyPeriodAggregation |s| {
 #[pymethods]
 impl PyPeriodAggregation {
     #[doc = pydoc!("finstack_quant.cashflows.aggregation", "PeriodAggregation.get_period")]
-    #[pyo3(text_signature = "(self, period)")]
+    #[pyo3(text_signature = "($self, period)")]
     fn get_period<'py>(
         &self,
         py: Python<'py>,
@@ -91,7 +91,7 @@ impl PyPeriodAggregation {
     }
 
     #[doc = pydoc!("finstack_quant.cashflows.aggregation", "PeriodAggregation.get_amount")]
-    #[pyo3(text_signature = "(self, period, currency)")]
+    #[pyo3(text_signature = "($self, period, currency)")]
     fn get_amount(&self, period: &str, currency: &Bound<'_, PyAny>) -> PyResult<Option<PyMoney>> {
         let currency = extract_currency(currency)?;
         Ok(self
@@ -101,7 +101,7 @@ impl PyPeriodAggregation {
     }
 
     #[doc = pydoc!("finstack_quant.cashflows.aggregation", "PeriodAggregation.to_dict")]
-    #[pyo3(text_signature = "(self)")]
+    #[pyo3(text_signature = "($self)")]
     fn to_dict<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
         let out = PyDict::new(py);
         for (period_id, per_currency) in self.inner.iter() {
@@ -116,7 +116,7 @@ impl PyPeriodAggregation {
             .get_period(period)
             .map(|per_currency| Self::period_dict(py, per_currency))
             .unwrap_or_else(|| {
-                Err(pyo3::exceptions::PyKeyError::new_err(format!(
+                Err(crate::errors::key_error(format!(
                     "no flows in period '{period}'"
                 )))
             })
@@ -132,7 +132,6 @@ impl PyPeriodAggregation {
         self.inner.len()
     }
 
-    /// Python-style summary.
     fn __repr__(&self) -> String {
         format!(
             "PeriodAggregation(periods={:?}, cells={})",
@@ -206,8 +205,7 @@ fn calendar_year_ladder(
     amounts: Vec<f64>,
     pvs: Vec<f64>,
 ) -> PyResult<Vec<(i32, f64, f64, f64)>> {
-    let dates: Vec<finstack_quant_core::dates::Date> =
-        dates.iter().map(py_to_date).collect::<PyResult<_>>()?;
+    let dates = dates_from_py(&dates)?;
     py.detach(move || {
         let kind_refs: Vec<&str> = kinds.iter().map(String::as_str).collect();
         rust_calendar_year_ladder(&dates, &kind_refs, &amounts, &pvs).map(|rows| {
@@ -242,10 +240,6 @@ pub(crate) fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult
     )?;
     module.setattr("__all__", all)?;
 
-    crate::bindings::module_utils::attach_submodule(
-        parent,
-        &module,
-        crate::bindings::module_utils::Exposure::Compiled,
-    )?;
+    crate::bindings::module_utils::attach_submodule(parent, &module)?;
     Ok(())
 }

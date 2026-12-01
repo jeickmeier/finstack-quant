@@ -24,6 +24,21 @@
           "type": "string"
         }
       ]
+    },
+    "CalendarProbeScope": {
+      "description": "Strike probes used for the fixed-forward-moneyness calendar check.",
+      "oneOf": [
+        {
+          "const": "earlier_clamped",
+          "description": "Probe earlier-expiry strikes and clamp the matched later strike to the grid.",
+          "type": "string"
+        },
+        {
+          "const": "later_overlap",
+          "description": "Probe later-expiry strikes with matching earlier strikes inside the common grid.",
+          "type": "string"
+        }
+      ]
     }
   },
   "$id": "https://finstack_quant.dev/schemas/models/1/arbitrage_check_config.schema.json",
@@ -31,6 +46,11 @@
   "additionalProperties": false,
   "description": "Configuration for the arbitrage detection suite.",
   "properties": {
+    "calendar_probe_scope": {
+      "$ref": "#/$defs/CalendarProbeScope",
+      "default": "earlier_clamped",
+      "description": "Select the forward-moneyness probes for calendar checks."
+    },
     "check_butterfly": {
       "default": true,
       "description": "Run butterfly (strike convexity) check.",
@@ -41,6 +61,11 @@
       "description": "Run calendar spread (expiry monotonicity) check.",
       "type": "boolean"
     },
+    "check_call_price_spreads": {
+      "default": false,
+      "description": "Check undiscounted Black call convexity and vertical-spread payoff bounds.",
+      "type": "boolean"
+    },
     "check_local_vol_density": {
       "default": true,
       "description": "Run Dupire local vol density check.",
@@ -48,13 +73,22 @@
     },
     "forward_prices": {
       "default": null,
-      "description": "Optional per-expiry forward prices used by butterfly, calendar, and\nlocal-vol density checks.\n\nRequired when any check is enabled. Supply one finite positive value\nto broadcast across expiries or one such value per expiry.",
+      "description": "Optional per-expiry forward prices used by butterfly, calendar, and\nlocal-vol density checks.\n\nRequired for forward-dependent checks. Use one positive finite forward\nper expiry for call-price or overlap calendar checks. Other checks may\nbroadcast one forward to every expiry.",
       "items": {
         "format": "double",
         "type": "number"
       },
       "type": [
         "array",
+        "null"
+      ]
+    },
+    "max_volatility": {
+      "default": null,
+      "description": "When supplied, require each grid volatility to lie in `(0, cap]` in its native annualized quote units.",
+      "format": "double",
+      "type": [
+        "number",
         "null"
       ]
     },
@@ -65,7 +99,7 @@
     },
     "tolerance": {
       "default": 1e-10,
-      "description": "Tolerance for all checks (total-variance units).",
+      "description": "Total-variance tolerance; call-price checks multiply its 1e-12 floor by the forward.",
       "format": "double",
       "type": "number"
     }

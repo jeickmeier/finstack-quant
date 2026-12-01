@@ -397,7 +397,12 @@ test('equity option and convertible analytics match Python', () => {
   const option = instruments.EquityOption.example();
   const price = Number(option.price(equity.market, '2024-01-15').value.amount);
   close(price, equity.price, TIGHT, 'price');
-  same(plain(option.greeks(equity.market, '2024-01-15')), equity.greeks, 'greeks', LOOSE);
+  same(
+    plain(instruments.standardOptionGreeks(option.toJson(), equity.market, '2024-01-15')),
+    equity.greeks,
+    'greeks',
+    LOOSE
+  );
   close(metricOf(option, equity.market, '2024-01-15', 'delta'), equity.delta, LOOSE, 'delta');
   close(
     option.impliedVol(equity.market, '2024-01-15', equity.price),
@@ -652,7 +657,7 @@ test('instrument data-type constructors match Python', () => {
       .trancheBuilder()
       .id(id)
       .seniority(seniority)
-      .originalBalance(new core.Money(balance, new core.Currency('USD')))
+      .balance(new core.Money(balance, new core.Currency('USD')))
       .coupon({ fixed: { rate: coupon } })
       .maturity('2031-01-15')
       .build();
@@ -842,14 +847,11 @@ test('schema accessors return the Python schema documents', () => {
 
 test('instrument JSON helpers validate the envelope type', () => {
   const envelope = golden.examples.Bond;
-  assert.equal(instruments.validateTypedInstrumentJson('bond', envelope), envelope);
+  assert.equal(instruments.validateInstrumentJson(envelope, undefined, 'bond'), envelope);
   assert.throws(
-    () => instruments.validateTypedInstrumentJson('term_loan', envelope),
+    () => instruments.validateInstrumentJson(envelope, undefined, 'term_loan'),
     (error) => error.kind === 'validation'
   );
-  const pretty = instruments.prettyInstrumentJson(envelope);
-  assert.ok(pretty.includes('\n'));
-  assert.deepEqual(JSON.parse(pretty), JSON.parse(envelope));
 });
 
 test('resolved convertible delivery survives typed builder and snapshot replay', () => {

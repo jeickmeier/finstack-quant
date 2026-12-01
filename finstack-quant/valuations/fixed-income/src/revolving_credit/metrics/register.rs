@@ -2,7 +2,6 @@
 
 use super::ApproxWeightedAverageCostCalculator;
 use crate::revolving_credit::RevolvingCredit;
-use crate::revolving_credit::RevolvingCreditPricer;
 use crate::revolving_credit::types::DrawRepaySpec;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::money::Money;
@@ -117,11 +116,7 @@ impl MetricCalculator for DrawOptionCostCalculator {
         match &facility.draw_repay_spec {
             DrawRepaySpec::Deterministic(_) => Ok(0.0),
             DrawRepaySpec::Stochastic(_) => {
-                let result = RevolvingCreditPricer::price_with_paths(
-                    facility,
-                    &context.curves,
-                    context.as_of,
-                )?;
+                let result = facility.price_with_paths(&context.curves, context.as_of)?;
                 Ok(result.draw_option_cost.mean.amount())
             }
         }

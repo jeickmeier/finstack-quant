@@ -4,32 +4,22 @@ use finstack_quant_core::market_data::term_structures::HazardCurve;
 
 use std::sync::Arc;
 
-use finstack_quant_core::market_data::term_structures::Seniority;
 use pyo3::prelude::*;
 
-use super::helpers::{TimePoint, columns_to_arrow_table, extract_time_point};
+use super::helpers::{
+    CurveOptions, TimePoint, columns_to_arrow_table, extract_knots, extract_time_point,
+    parse_option,
+};
 use crate::bindings::core::currency::{PyCurrency, extract_currency};
 use crate::bindings::core::dates::daycount::extract_day_count;
 use crate::bindings::core::table::PyArrowTable;
-use crate::bindings::date_utils::{date_to_py, py_to_date};
+use crate::bindings::dataframe_utils::extract_real_f64;
+use crate::bindings::date_utils::{date_to_py, dated_values_from_py, dates_from_py, py_to_date};
 use crate::bindings::macros::{tabular_methods, wire_methods};
 use crate::bindings::pydoc::pydoc;
 use crate::errors::core_to_py;
 
-/// Credit hazard-rate curve for default-probability modelling.
-///
-/// Stores piecewise-constant hazard rates ``(t, lambda)`` at strictly positive
-/// ending times ``t`` in years from ``base_date`` with ``lambda`` as an annual
-/// default intensity (decimal). Each ``lambda`` applies to the segment *ending*
-/// at its knot, so ``sp(t) = exp(-integral of lambda)``. Query methods accept a
-/// year fraction or a date (converted with the curve day count by Rust).
-///
-/// Example
-/// -------
-/// >>> from finstack_quant.core.market_data import HazardCurve
-/// >>> curve = HazardCurve("ACME-HZD", "2025-01-01", [(1.0, 0.02), (5.0, 0.03)], recovery_rate=0.4, day_count="act_365f")
-/// >>> round(curve.sp(1.0), 6)
-/// 0.980199
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.hazard", "HazardCurve")]
 #[pyclass(
     name = "HazardCurve",
     module = "finstack_quant.core.market_data",
@@ -62,10 +52,7 @@ impl PyHazardCurve {
         recovery_rate: f64,
         calendar_id: Option<&str>,
     ) -> PyResult<Self> {
-        let points = points
-            .iter()
-            .map(|(date, level)| Ok((py_to_date(date)?, *level)))
-            .collect::<PyResult<Vec<_>>>()?;
+        let points = dated_values_from_py(&points)?;
         HazardCurve::from_dates(
             id,
             py_to_date(base_date)?,
@@ -78,113 +65,44 @@ impl PyHazardCurve {
         .map_err(core_to_py)
     }
 
-    /// Construct a hazard curve from ``(time_years, hazard_rate)`` knots.
-    ///
-    /// Parameters
-    /// ----------
-    /// id : str
-    ///     Unique curve identifier (e.g. ``"ACME-HZD"``).
-    /// base_date : datetime.date | str
-    ///     Valuation date anchoring ``t = 0``.
-    /// knots : list[tuple[float, float]]
-    ///     ``(time_years, hazard_rate)`` pairs with strictly positive increasing
-    ///     ending times ``t > 0`` and finite non-negative annual default
-    ///     intensities as decimals (``0.02`` is 2% per year).
-    /// recovery_rate : float
-    ///     Recovery on default as a decimal fraction in ``[0, 1]`` (keyword-only).
-    /// day_count : DayCount | str
-    ///     Explicit day-count convention (keyword-only and required).
-    /// calendar_id : str, optional
-    ///     Registered holiday calendar of the curve's time axis (required with ``"bus_252"``).
-    /// issuer : str, optional
-    ///     Issuer name metadata.
-    /// seniority : str, optional
-    ///     ``"senior_secured"``, ``"senior"``, ``"subordinated"`` or ``"junior"``.
-    /// currency : Currency | str, optional
-    ///     Currency of the protection leg (metadata).
-    ///
-    /// Raises
-    /// ------
-    /// ValueError
-    ///     If a knot has non-positive/non-increasing time or negative/non-finite
-    ///     hazard rate, ``recovery_rate`` is outside ``[0, 1]``, ``day_count`` is
-    ///     unknown or missing a required calendar, or an enum label is unknown.
-    ///
-    /// Example
-    /// -------
-    /// >>> from finstack_quant.core.market_data import HazardCurve
-    /// >>> curve = HazardCurve("ACME-HZD", "2025-01-01", [(1.0, 0.02)], recovery_rate=0.4, day_count="act_365f", seniority="senior")
-    /// >>> curve.seniority
-    /// 'senior'
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.hazard", "HazardCurve.__init__")]
     #[new]
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "keyword-only curve options mirror the Rust builder setters"
+    #[pyo3(
+        signature = (id, base_date, knots, **options),
+        text_signature = "(id, base_date, knots, *, recovery_rate, day_count, calendar_id=None, issuer=None, seniority=None, currency=None)"
     )]
-    #[pyo3(signature = (id, base_date, knots, *, recovery_rate, day_count, calendar_id=None, issuer=None, seniority=None, currency=None))]
     fn new(
         id: &str,
         base_date: &Bound<'_, PyAny>,
-        knots: Vec<(f64, f64)>,
-        recovery_rate: f64,
-        day_count: &Bound<'_, PyAny>,
-        calendar_id: Option<String>,
-        issuer: Option<&str>,
-        seniority: Option<&str>,
-        currency: Option<&Bound<'_, PyAny>>,
+        knots: Vec<(Bound<'_, PyAny>, Bound<'_, PyAny>)>,
+        options: Option<&Bound<'_, pyo3::types::PyDict>>,
     ) -> PyResult<Self> {
+        let options = CurveOptions::new("HazardCurve", options)?;
         let mut builder = HazardCurve::builder(id)
             .base_date(py_to_date(base_date)?)
-            .day_count(extract_day_count(day_count)?)
-            .calendar_id_opt(calendar_id)
-            .knots(knots)
-            .recovery_rate(recovery_rate);
-        if let Some(issuer) = issuer {
+            .day_count(options.required("day_count", extract_day_count)?)
+            .calendar_id_opt(options.optional("calendar_id", |obj| obj.extract())?)
+            .knots(extract_knots(knots)?)
+            .recovery_rate(options.required("recovery_rate", |obj| {
+                extract_real_f64(obj, "recovery_rate")
+            })?);
+        if let Some(issuer) = options.optional("issuer", |obj| obj.extract::<String>())? {
             builder = builder.issuer(issuer);
         }
-        if let Some(seniority) = seniority {
-            builder = builder.seniority(seniority.parse::<Seniority>().map_err(core_to_py)?);
+        if let Some(seniority) = options.optional("seniority", parse_option)? {
+            builder = builder.seniority(seniority);
         }
-        if let Some(currency) = currency {
-            builder = builder.currency(extract_currency(currency)?);
+        if let Some(currency) = options.optional("currency", extract_currency)? {
+            builder = builder.currency(currency);
         }
+        options.finish()?;
         builder
             .build()
             .map(|curve| Self::from_inner(Arc::new(curve)))
             .map_err(core_to_py)
     }
 
-    /// Construct a flat (constant-intensity) hazard curve.
-    ///
-    /// Parameters
-    /// ----------
-    /// id : str
-    ///     Unique curve identifier.
-    /// base_date : datetime.date | str
-    ///     Valuation date anchoring ``t = 0``.
-    /// hazard_rate : float
-    ///     Constant annual default intensity as a decimal (``0.02`` is 2%).
-    /// recovery_rate : float
-    ///     Recovery on default as a decimal fraction in ``[0, 1]``.
-    /// day_count : DayCount | str
-    ///     Explicit supported curve day-count convention.
-    ///
-    /// Returns
-    /// -------
-    /// HazardCurve
-    ///     Curve with ``sp(t) == exp(-hazard_rate * t)``.
-    ///
-    /// Raises
-    /// ------
-    /// ValueError
-    ///     If ``hazard_rate`` is non-finite or negative, ``recovery_rate`` is
-    ///     outside ``[0, 1]``, or ``day_count`` is invalid or requires an absent calendar.
-    ///
-    /// Example
-    /// -------
-    /// >>> from finstack_quant.core.market_data import HazardCurve
-    /// >>> round(HazardCurve.flat("ACME", "2025-01-01", 0.02, 0.4, "act_365f").sp(5.0), 6)
-    /// 0.904837
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.hazard", "HazardCurve.flat")]
     #[staticmethod]
     #[pyo3(text_signature = "(id, base_date, hazard_rate, recovery_rate, day_count)")]
     fn flat(
@@ -205,41 +123,7 @@ impl PyHazardCurve {
         .map_err(core_to_py)
     }
 
-    /// Construct a hazard curve from survival-probability pillars.
-    ///
-    /// Parameters
-    /// ----------
-    /// id : str
-    ///     Unique curve identifier.
-    /// base_date : datetime.date | str
-    ///     Valuation date anchoring ``t = 0``.
-    /// points : list[tuple[float, float]]
-    ///     ``(time_years, survival_probability)`` pillars with probabilities in
-    ///     ``(0, 1]`` and non-increasing in time. An optional ``t = 0`` pillar
-    ///     must be ``1.0``; at least one ``t > 0`` pillar is required.
-    /// recovery_rate : float
-    ///     Recovery on default as a decimal fraction in ``[0, 1]``.
-    /// day_count : DayCount | str
-    ///     Explicit supported curve day-count convention.
-    ///
-    /// Returns
-    /// -------
-    /// HazardCurve
-    ///     Piecewise-constant hazard curve reproducing every pillar exactly.
-    ///
-    /// Raises
-    /// ------
-    /// ValueError
-    ///     If ``points`` is empty or lacks a positive time, a probability is
-    ///     outside ``(0, 1]`` or increases with time, ``recovery_rate`` is
-    ///     outside ``[0, 1]``, or ``day_count`` is invalid.
-    ///
-    /// Example
-    /// -------
-    /// >>> from finstack_quant.core.market_data import HazardCurve
-    /// >>> curve = HazardCurve.from_survival_probs("ACME", "2025-01-01", [(1.0, 0.98), (5.0, 0.90)], 0.4, "act_365f")
-    /// >>> round(curve.sp(5.0), 6)
-    /// 0.9
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.hazard", "HazardCurve.from_survival_probs")]
     #[staticmethod]
     #[pyo3(text_signature = "(id, base_date, points, recovery_rate, day_count)")]
     fn from_survival_probs(
@@ -260,24 +144,8 @@ impl PyHazardCurve {
         .map_err(core_to_py)
     }
 
-    /// Survival probability at a year fraction or date.
-    ///
-    /// Parameters
-    /// ----------
-    /// t : float | datetime.date | str
-    ///     Non-negative year fraction from ``base_date``, or a date on or after
-    ///     ``base_date`` converted with the curve day count.
-    ///
-    /// Returns
-    /// -------
-    /// float
-    ///     Probability in ``[0, 1]``; ``1.0`` at ``t = 0``.
-    ///
-    /// Raises
-    /// ------
-    /// ValueError
-    ///     If ``t < 0``, ``t`` is non-finite, or a date precedes ``base_date``.
-    #[pyo3(text_signature = "(self, t)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.hazard", "HazardCurve.sp")]
+    #[pyo3(text_signature = "($self, t)")]
     fn sp(&self, t: &Bound<'_, PyAny>) -> PyResult<f64> {
         match extract_time_point(t)? {
             TimePoint::Years(t) => self.inner.sp(t).map_err(core_to_py),
@@ -285,23 +153,8 @@ impl PyHazardCurve {
         }
     }
 
-    /// Instantaneous hazard rate (decimal per year) at a year fraction or date.
-    ///
-    /// Parameters
-    /// ----------
-    /// t : float | datetime.date | str
-    ///     Non-negative year fraction from ``base_date``, or a date on or after
-    ///     ``base_date`` converted with the curve day count.
-    ///
-    /// Returns
-    /// -------
-    /// float
-    ///
-    /// Raises
-    /// ------
-    /// ValueError
-    ///     If ``t < 0``, ``t`` is non-finite, or a date precedes ``base_date``.
-    #[pyo3(text_signature = "(self, t)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.hazard", "HazardCurve.hazard_rate")]
+    #[pyo3(text_signature = "($self, t)")]
     fn hazard_rate(&self, t: &Bound<'_, PyAny>) -> PyResult<f64> {
         match extract_time_point(t)? {
             TimePoint::Years(t) => self.inner.hazard_rate(t).map_err(core_to_py),
@@ -309,46 +162,15 @@ impl PyHazardCurve {
         }
     }
 
-    /// Survival probabilities on several dates.
-    ///
-    /// Parameters
-    /// ----------
-    /// dates : list[datetime.date | str]
-    ///     Target dates; a date on or before ``base_date`` gives ``1.0``.
-    ///
-    /// Returns
-    /// -------
-    /// list[float]
-    ///     One survival probability per input date, in order.
-    ///
-    /// Raises
-    /// ------
-    /// ValueError
-    ///     If any year fraction cannot be computed.
-    #[pyo3(text_signature = "(self, dates)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.hazard", "HazardCurve.survival_at_dates")]
+    #[pyo3(text_signature = "($self, dates)")]
     fn survival_at_dates(&self, dates: Vec<Bound<'_, PyAny>>) -> PyResult<Vec<f64>> {
-        let dates = dates.iter().map(py_to_date).collect::<PyResult<Vec<_>>>()?;
+        let dates = dates_from_py(&dates)?;
         self.inner.survival_at_dates(&dates).map_err(core_to_py)
     }
 
-    /// Probability of default in ``[t1, t2]``: ``sp(t1) - sp(t2)``.
-    ///
-    /// Parameters
-    /// ----------
-    /// t1 : float
-    ///     Start year fraction.
-    /// t2 : float
-    ///     End year fraction; must not precede ``t1``.
-    ///
-    /// Returns
-    /// -------
-    /// float
-    ///
-    /// Raises
-    /// ------
-    /// ValueError
-    ///     If ``t2 < t1``.
-    #[pyo3(text_signature = "(self, t1, t2)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.hazard", "HazardCurve.default_prob")]
+    #[pyo3(text_signature = "($self, t1, t2)")]
     fn default_prob(&self, t1: f64, t2: f64) -> PyResult<f64> {
         self.inner.default_prob(t1, t2).map_err(core_to_py)
     }
@@ -357,7 +179,7 @@ impl PyHazardCurve {
         "finstack_quant.core.market_data._curves.hazard",
         "HazardCurve.conditional_default_prob"
     )]
-    #[pyo3(text_signature = "(self, start, end)")]
+    #[pyo3(text_signature = "($self, start, end)")]
     fn conditional_default_prob(
         &self,
         start: &Bound<'_, PyAny>,
@@ -368,24 +190,8 @@ impl PyHazardCurve {
             .map_err(core_to_py)
     }
 
-    /// Copy of this curve with a different recovery-rate metadata value.
-    ///
-    /// Survival probabilities are unchanged; only the reported recovery differs.
-    ///
-    /// Parameters
-    /// ----------
-    /// recovery_rate : float
-    ///     New recovery as a decimal fraction in ``[0, 1]``.
-    ///
-    /// Returns
-    /// -------
-    /// HazardCurve
-    ///
-    /// Raises
-    /// ------
-    /// ValueError
-    ///     If ``recovery_rate`` is outside ``[0, 1]``.
-    #[pyo3(text_signature = "(self, recovery_rate)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.hazard", "HazardCurve.with_recovery_rate")]
+    #[pyo3(text_signature = "($self, recovery_rate)")]
     fn with_recovery_rate(&self, recovery_rate: f64) -> PyResult<Self> {
         self.inner
             .with_recovery_rate(recovery_rate)
@@ -393,77 +199,13 @@ impl PyHazardCurve {
             .map_err(core_to_py)
     }
 
-    /// Curve identifier string.
-    #[getter]
-    fn id(&self) -> &str {
-        self.inner.id().as_str()
-    }
-
-    /// Valuation base date (``datetime.date``).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.hazard", "HazardCurve.base_date")]
     #[getter]
     fn base_date<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         date_to_py(py, self.inner.base_date())
     }
 
-    /// Recovery rate assumed on default (decimal fraction).
-    #[getter]
-    fn recovery_rate(&self) -> f64 {
-        self.inner.recovery_rate()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.hazard", "HazardCurve.knots")]
-    #[getter]
-    fn knots(&self) -> Vec<f64> {
-        self.inner.knots().to_vec()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.hazard", "HazardCurve.hazard_rates")]
-    #[getter]
-    fn hazard_rates(&self) -> Vec<f64> {
-        self.inner.hazard_rates().to_vec()
-    }
-
-    /// Day-count convention label (e.g. ``"act_365f"``).
-    #[getter]
-    fn day_count(&self) -> String {
-        self.inner.day_count().to_string()
-    }
-
-    /// Registered holiday calendar of the curve's time axis, or ``None``.
-    #[getter]
-    fn calendar_id(&self) -> Option<String> {
-        self.inner.calendar_id().map(str::to_owned)
-    }
-
-    /// Currency of the protection leg, or ``None``.
-    #[getter]
-    fn currency(&self) -> Option<PyCurrency> {
-        self.inner.currency().map(PyCurrency::from_inner)
-    }
-
-    /// Issuer name metadata, or ``None``.
-    #[getter]
-    fn issuer(&self) -> Option<String> {
-        self.inner.issuer().map(str::to_owned)
-    }
-
-    /// Debt seniority label (``"senior_secured"``, ``"senior"``, ``"subordinated"``, ``"junior"``), or ``None``.
-    #[getter]
-    fn seniority(&self) -> Option<String> {
-        self.inner.seniority().map(|s| s.to_string())
-    }
-
-    /// Calibration recipe stamped on this curve, as a dict.
-    ///
-    /// The serde form of the Rust ``HazardCalibrationRecipe``:
-    /// ``hazard_params``, ``calibration_inputs``, ``spread_risk_inputs`` and
-    /// ``calibration_config``. ``None`` for a curve that was not produced by a
-    /// calibration step.
-    ///
-    /// Raises
-    /// ------
-    /// ValueError
-    ///     If the recipe cannot be converted to Python objects.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.hazard", "HazardCurve.hazard_calibration")]
     #[getter]
     fn hazard_calibration<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
         self.inner
@@ -483,14 +225,45 @@ impl PyHazardCurve {
     }
 }
 
+crate::bindings::macros::py_getters!(PyHazardCurve |wrapper| {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.hazard", "HazardCurve.id")]
+    id -> &str = wrapper.inner.id().as_str();
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.hazard", "HazardCurve.recovery_rate")]
+    recovery_rate -> f64 = wrapper.inner.recovery_rate();
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.hazard", "HazardCurve.knots")]
+    knots -> Vec<f64> = wrapper.inner.knots().to_vec();
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.hazard", "HazardCurve.hazard_rates")]
+    hazard_rates -> Vec<f64> = wrapper.inner.hazard_rates().to_vec();
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.hazard", "HazardCurve.day_count")]
+    day_count -> String = wrapper.inner.day_count().to_string();
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.hazard", "HazardCurve.calendar_id")]
+    calendar_id -> Option<String> = wrapper.inner.calendar_id().map(str::to_owned);
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.hazard", "HazardCurve.currency")]
+    currency -> Option<PyCurrency> = wrapper.inner.currency().map(PyCurrency::from_inner);
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.hazard", "HazardCurve.issuer")]
+    issuer -> Option<String> = wrapper.inner.issuer().map(str::to_owned);
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.hazard", "HazardCurve.seniority")]
+    seniority -> Option<String> = wrapper.inner.seniority().map(|s| s.to_string());
+});
+
 impl PyHazardCurve {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        columns_to_arrow_table(&[
+        columns_to_arrow_table([
             ("t", self.inner.knots().to_vec()),
             ("hazard_rate", self.inner.hazard_rates().to_vec()),
         ])
     }
 }
 
-tabular_methods!(PyHazardCurve);
-wire_methods!(PyHazardCurve, HazardCurve, "HazardCurve", arc);
+tabular_methods!(
+    PyHazardCurve,
+    "HazardCurve",
+    module = "finstack_quant.core.market_data._curves.hazard"
+);
+wire_methods!(
+    PyHazardCurve,
+    HazardCurve,
+    "HazardCurve",
+    module = "finstack_quant.core.market_data._curves.hazard",
+    arc
+);

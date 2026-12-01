@@ -6,7 +6,6 @@
 //! with its `from_json`); errors map through `crate::errors::scenarios_to_py`.
 
 pub(crate) mod engine;
-mod extract;
 mod horizon;
 mod operation_spec;
 mod schema;
@@ -18,14 +17,14 @@ use pyo3::types::PyList;
 use spec::{PyScenarioSpec, PyScenarioValidationReport, PyTemplateMetadata};
 use templates::{
     build_from_template, build_template_component, compose_scenarios,
-    list_builtin_template_metadata, parallel_bp_many, validate_scenario_spec,
+    list_builtin_template_metadata, parallel_bp_many, validate_scenario_spec_json,
 };
 
 pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     let m = crate::bindings::module_utils::new_submodule(parent, "scenarios")?;
     m.setattr(
         "__doc__",
-        "Scenario specification, validation, composition, application, and built-in templates.",
+        crate::bindings::pydoc::pydoc!("finstack_quant.scenarios", "__module__"),
     )?;
 
     m.add_class::<PyScenarioSpec>()?;
@@ -33,7 +32,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyTemplateMetadata>()?;
     m.add_function(wrap_pyfunction!(compose_scenarios, &m)?)?;
     m.add_function(wrap_pyfunction!(parallel_bp_many, &m)?)?;
-    m.add_function(wrap_pyfunction!(validate_scenario_spec, &m)?)?;
+    m.add_function(wrap_pyfunction!(validate_scenario_spec_json, &m)?)?;
     m.add_function(wrap_pyfunction!(list_builtin_template_metadata, &m)?)?;
     m.add_function(wrap_pyfunction!(build_from_template, &m)?)?;
     m.add_function(wrap_pyfunction!(build_template_component, &m)?)?;
@@ -67,15 +66,11 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "list_builtin_template_metadata",
             "parallel_bp_many",
             "schema",
-            "validate_scenario_spec",
+            "validate_scenario_spec_json",
         ],
     )?;
     m.setattr("__all__", all)?;
-    crate::bindings::module_utils::attach_submodule(
-        parent,
-        &m,
-        crate::bindings::module_utils::Exposure::Python,
-    )?;
+    crate::bindings::module_utils::attach_submodule(parent, &m)?;
 
     Ok(())
 }

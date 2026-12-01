@@ -29,7 +29,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     let m = crate::bindings::module_utils::new_submodule(parent, "statements")?;
     m.setattr(
         "__doc__",
-        "Financial statement modeling: builders, evaluators, forecasts, DSL, adjustments.",
+        crate::bindings::pydoc::pydoc!("finstack_quant.statements", "__module__"),
     )?;
 
     types::register(py, &m)?;
@@ -85,11 +85,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
         ],
     )?;
     m.setattr("__all__", all)?;
-    crate::bindings::module_utils::attach_submodule(
-        parent,
-        &m,
-        crate::bindings::module_utils::Exposure::Python,
-    )?;
+    crate::bindings::module_utils::attach_submodule(parent, &m)?;
 
     Ok(())
 }

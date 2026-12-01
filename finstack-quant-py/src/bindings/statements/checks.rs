@@ -4,83 +4,19 @@ use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::json_bridge::serde_to_py;
 use crate::bindings::macros::{tabular_methods, wire_methods};
 use crate::bindings::pydoc::pydoc;
-use crate::bindings::table_builders::serde_rows_to_arrow_table;
-use crate::errors::{serde_json_to_py, statements_to_py, value_error};
+use crate::bindings::repr_support::py_bool;
+use crate::errors::{core_to_py, statements_to_py, value_error};
 use finstack_quant_statements::checks::{
-    BuiltinCheckSpec, CheckConfig, CheckFinding, FormulaCheckSpec, Severity,
+    BuiltinCheckSpec, CheckConfig, CheckFinding, CheckSuiteSpec, FormulaCheckSpec, Severity,
 };
 use pyo3::prelude::*;
 
-/// Columns emitted by [`PyCheckReport`] tabular exports.
-const CHECK_RESULT_COLUMNS: [(&str, &str); 6] = [
-    ("check_id", "str"),
-    ("check_name", "str"),
-    ("category", "str"),
-    ("outcome", "str"),
-    ("evaluated", "int64"),
-    ("finding_count", "int64"),
-];
-
-/// Columns emitted by [`PyCheckReport::to_findings_table`].
-const CHECK_FINDING_COLUMNS: [(&str, &str); 15] = [
-    ("check_id", "str"),
-    ("check_name", "str"),
-    ("category", "str"),
-    ("severity", "str"),
-    ("message", "str"),
-    ("period", "str"),
-    ("nodes", "str"),
-    ("materiality_absolute", "float64"),
-    ("materiality_relative", "float64"),
-    ("materiality_reference_value", "float64"),
-    ("materiality_reference_label", "str"),
-    ("comparison_actual", "float64"),
-    ("comparison_expected", "float64"),
-    ("comparison_tolerance", "float64"),
-    ("comparison_currency", "str"),
-];
-
-/// Columns emitted by [`PyCheckReport::to_comparisons_table`].
-const CHECK_COMPARISON_COLUMNS: [(&str, &str); 11] = [
-    ("check_id", "str"),
-    ("check_name", "str"),
-    ("category", "str"),
-    ("identity", "str"),
-    ("period", "str"),
-    ("actual", "float64"),
-    ("expected", "float64"),
-    ("difference", "float64"),
-    ("tolerance", "float64"),
-    ("currency", "str"),
-    ("within_tolerance", "bool"),
-];
-
-/// ISO code of a comparison's currency; `None` for a scalar comparison.
-fn comparison_currency(
-    comparison: &finstack_quant_statements::checks::CheckComparison,
-) -> Option<String> {
-    comparison
-        .difference
-        .as_money()
-        .map(|money| money.currency().to_string())
-}
-
 /// Parse a severity discriminant (``"info"`` / ``"warning"`` / ``"error"``).
 fn parse_severity(severity: &str) -> PyResult<Severity> {
-    finstack_quant_core::wire::serde_parse(severity).map_err(|e| {
-        value_error(format!(
-            "invalid severity {severity:?}: {e}; expected info, warning, or error"
-        ))
-    })
+    crate::bindings::extract::parse_label(severity, "severity")
 }
 
-/// Configuration governing how a check suite filters and tolerates findings.
-///
-/// Identity checks fire when
-/// ``|diff| > max(default_tolerance, default_relative_tolerance * |reference|)``:
-/// an absolute floor in currency units plus a relative ceiling that scales
-/// with balance-sheet size. Materiality and minimum severity are reporting
-/// filters that never change a check's pass/fail verdict.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._checks", "CheckConfig")]
 #[pyclass(
     name = "CheckConfig",
     module = "finstack_quant.statements",
@@ -101,35 +37,7 @@ impl PyCheckConfig {
 
 #[pymethods]
 impl PyCheckConfig {
-    /// Build a check configuration.
-    ///
-    /// Every parameter defaults to the Rust ``CheckConfig::default()`` value
-    /// when omitted or ``None``.
-    ///
-    /// Parameters
-    /// ----------
-    /// default_tolerance : float | None
-    ///     Absolute equality tolerance in the compared nodes' own units
-    ///     (default ``0.0``: identities must hold exactly);
-    ///     finite and non-negative.
-    /// default_relative_tolerance : float | None
-    ///     Relative tolerance as a decimal fraction of the reference
-    ///     magnitude (default ``0.0``: no relative term); finite and non-negative, with
-    ///     zero disabling the relative component.
-    /// materiality_threshold : float | None
-    ///     Advisory (info/warning) findings whose absolute materiality is
-    ///     below this amount are dropped from reports (Rust default ``0.0``).
-    ///     Error findings are always retained. Must be finite and
-    ///     non-negative.
-    /// min_severity : str | None
-    ///     Lowest severity retained in reports: ``"info"`` (Rust default),
-    ///     ``"warning"``, or ``"error"``.
-    ///
-    /// Raises
-    /// ------
-    /// ValueError
-    ///     If ``min_severity`` is unknown or a tolerance or materiality
-    ///     threshold is negative or non-finite.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._checks", "CheckConfig.__init__")]
     #[new]
     #[pyo3(
         signature = (default_tolerance=None, default_relative_tolerance=None, materiality_threshold=None, min_severity=None),
@@ -156,49 +64,24 @@ impl PyCheckConfig {
         Ok(Self { inner })
     }
 
-    /// Deserialize a configuration from canonical JSON (unknown fields are
-    /// rejected; omitted fields take their defaults). Negative or non-finite
-    /// tolerances and materiality thresholds raise ``ValueError``.
-    #[staticmethod]
-    #[pyo3(text_signature = "(json, /)")]
-    fn from_json(json: &str) -> PyResult<Self> {
-        let inner: CheckConfig = serde_json::from_str(json)
-            .map_err(|e| serde_json_to_py(e, "invalid CheckConfig JSON"))?;
-        inner.validate().map_err(statements_to_py)?;
-        Ok(Self { inner })
-    }
-
-    /// Validate finite, non-negative tolerances and materiality thresholds.
-    ///
-    /// Raises
-    /// ------
-    /// ValueError
-    ///     If any configured tolerance or materiality threshold is negative
-    ///     or non-finite.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._checks", "CheckConfig.validate")]
     fn validate(&self) -> PyResult<()> {
         self.inner.validate().map_err(statements_to_py)
     }
 
-    /// Serialize this configuration to canonical JSON.
-    #[pyo3(text_signature = "($self)")]
-    fn to_json(&self) -> PyResult<String> {
-        serde_json::to_string(&self.inner)
-            .map_err(|e| serde_json_to_py(e, "failed to serialize CheckConfig"))
-    }
-
-    /// Absolute equality tolerance in the compared nodes' units.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._checks", "CheckConfig.default_tolerance")]
     #[getter]
     fn default_tolerance(&self) -> f64 {
         self.inner.default_tolerance
     }
 
-    /// Relative tolerance as a decimal fraction of the reference magnitude.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._checks", "CheckConfig.default_relative_tolerance")]
     #[getter]
     fn default_relative_tolerance(&self) -> f64 {
         self.inner.default_relative_tolerance
     }
 
-    /// Absolute materiality floor for advisory findings.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._checks", "CheckConfig.materiality_threshold")]
     #[getter]
     fn materiality_threshold(&self) -> f64 {
         self.inner.materiality_threshold
@@ -209,21 +92,39 @@ impl PyCheckConfig {
     fn min_severity(&self) -> PyResult<String> {
         crate::bindings::extract::label(&self.inner.min_severity)
     }
+}
 
-    /// Identify this value in notebooks and logs.
-    fn __repr__(&self) -> String {
-        crate::bindings::repr_support::repr_from_serde("CheckConfig", &self.inner)
+crate::bindings::macros::serde_repr!(PyCheckConfig, "CheckConfig", field_order);
+
+impl PyCheckConfig {
+    fn decode_json(_py: Python<'_>, json: &str) -> PyResult<Self> {
+        let inner: CheckConfig = crate::bindings::json_bridge::deserialize_json_with_context(
+            json,
+            "invalid CheckConfig JSON",
+        )?;
+        inner.validate().map_err(statements_to_py)?;
+        Ok(Self { inner })
+    }
+
+    fn encode_json(&self, _py: Python<'_>) -> PyResult<String> {
+        crate::bindings::json_bridge::serialize_json_with_context(
+            &self.inner,
+            "failed to serialize CheckConfig",
+        )
     }
 }
 
-crate::bindings::macros::wire_methods!(@reduce PyCheckConfig, "Support `pickle` via the canonical JSON round-trip.");
+crate::bindings::macros::wire_methods!(
+    PyCheckConfig,
+    "CheckConfig",
+    module = "finstack_quant.statements._checks",
+    encode = encode_json,
+    decode = decode_json,
+    input = json,
+    from_signature = "(json, /)"
+);
 
-/// User-defined formula check: a DSL predicate or residual evaluated per period.
-///
-/// Without a tolerance, a finding is produced when the formula evaluates to
-/// false (zero). With a tolerance, it fires when the formula's absolute
-/// residual exceeds the bound. Non-finite outputs always produce a finding;
-/// ``{period}`` in ``message_template`` is replaced with the period id at run time.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._checks", "FormulaCheckSpec")]
 #[pyclass(
     name = "FormulaCheckSpec",
     module = "finstack_quant.statements",
@@ -234,7 +135,12 @@ pub struct PyFormulaCheckSpec {
     pub(super) inner: FormulaCheckSpec,
 }
 
-wire_methods!(PyFormulaCheckSpec, FormulaCheckSpec, "FormulaCheckSpec");
+wire_methods!(
+    PyFormulaCheckSpec,
+    FormulaCheckSpec,
+    "FormulaCheckSpec",
+    module = "finstack_quant.statements._checks"
+);
 
 #[pymethods]
 impl PyFormulaCheckSpec {
@@ -251,25 +157,25 @@ impl PyFormulaCheckSpec {
         })
     }
 
-    /// Check identifier.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._checks", "FormulaCheckSpec.id")]
     #[getter]
     fn id(&self) -> &str {
         &self.inner.id
     }
 
-    /// Human-readable name.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._checks", "FormulaCheckSpec.name")]
     #[getter]
     fn name(&self) -> &str {
         &self.inner.name
     }
 
-    /// DSL predicate evaluated per period.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._checks", "FormulaCheckSpec.formula")]
     #[getter]
     fn formula(&self) -> &str {
         &self.inner.formula
     }
 
-    /// Finding message template (``{period}`` placeholder).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._checks", "FormulaCheckSpec.message_template")]
     #[getter]
     fn message_template(&self) -> &str {
         &self.inner.message_template
@@ -299,25 +205,22 @@ impl PyFormulaCheckSpec {
         crate::bindings::extract::label(&self.inner.scope)
     }
 
-    /// Optional Boolean eligibility formula, or ``None``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._checks", "FormulaCheckSpec.eligibility")]
     #[getter]
     fn eligibility(&self) -> Option<&str> {
         self.inner.eligibility.as_deref()
     }
 
-    /// Optional absolute tolerance, or ``None``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._checks", "FormulaCheckSpec.tolerance")]
     #[getter]
     fn tolerance(&self) -> Option<f64> {
         self.inner.tolerance
     }
-
-    /// Identify this value in notebooks and logs.
-    fn __repr__(&self) -> String {
-        crate::bindings::repr_support::repr_from_serde("FormulaCheckSpec", &self.inner)
-    }
 }
 
-/// A serializable suite specification describing which checks to run.
+crate::bindings::macros::serde_repr!(PyFormulaCheckSpec, "FormulaCheckSpec", field_order);
+
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._checks", "CheckSuiteSpec")]
 #[pyclass(
     name = "CheckSuiteSpec",
     module = "finstack_quant.statements",
@@ -330,32 +233,7 @@ pub struct PyCheckSuiteSpec {
 
 #[pymethods]
 impl PyCheckSuiteSpec {
-    /// Build a check suite specification.
-    ///
-    /// Parameters
-    /// ----------
-    /// name : str
-    ///     Suite name for display and logging.
-    /// builtin_checks : list[dict] | None
-    ///     Built-in checks to run, each the Rust ``BuiltinCheckSpec`` serde
-    ///     form: a dict with the check's ``type`` tag plus its fields, e.g.
-    ///     ``{"type": "non_finite", "nodes": "all"}`` or ``{"type":
-    ///     "balance_sheet_articulation", "assets_nodes": ["assets"],
-    ///     "liabilities_nodes": ["liabilities"], "equity_nodes":
-    ///     ["equity"]}``. See :meth:`builtin_check_names` for the catalog.
-    /// formula_checks : list[FormulaCheckSpec] | None
-    ///     User-defined DSL predicate checks.
-    /// config : CheckConfig | None
-    ///     Tolerance and reporting filters; ``None`` uses the defaults.
-    /// description : str | None
-    ///     Optional suite description.
-    ///
-    /// Raises
-    /// ------
-    /// ValueError
-    ///     If a built-in check ``type`` is unknown, a dict lacks a required
-    ///     field, an entry is not a ``dict``, or a configured tolerance or
-    ///     materiality threshold is negative or non-finite.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._checks", "CheckSuiteSpec.__init__")]
     #[new]
     #[pyo3(
         signature = (name, builtin_checks=None, formula_checks=None, config=None, description=None),
@@ -390,66 +268,32 @@ impl PyCheckSuiteSpec {
         Ok(Self { inner })
     }
 
-    /// Names of every built-in check, usable in ``builtin_checks``.
-    ///
-    /// Returns
-    /// -------
-    /// list[str]
-    ///     ``["balance_sheet_articulation",
-    ///     "retained_earnings_reconciliation", "cash_reconciliation",
-    ///     "missing_value", "sign_convention", "non_finite"]``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._checks", "CheckSuiteSpec.builtin_check_names")]
     #[staticmethod]
     #[pyo3(text_signature = "()")]
     fn builtin_check_names() -> Vec<&'static str> {
-        BuiltinCheckSpec::names().to_vec()
+        CheckSuiteSpec::builtin_check_names().to_vec()
     }
 
-    /// Deserialize a suite spec from a JSON string.
-    ///
-    /// Unknown fields are rejected, so a team-wide check policy that drifts
-    /// from the schema fails at load rather than silently running fewer
-    /// checks than intended. Negative or non-finite configuration tolerances
-    /// and materiality thresholds raise ``ValueError``. Formula syntax and
-    /// node references are validated later, when the suite runs against a model.
-    #[staticmethod]
-    #[pyo3(text_signature = "(json)")]
-    fn from_json(json: &str) -> PyResult<Self> {
-        let inner: finstack_quant_statements::checks::CheckSuiteSpec =
-            serde_json::from_str(json)
-                .map_err(|e| serde_json_to_py(e, "invalid CheckSuiteSpec JSON"))?;
-        inner.config.validate().map_err(statements_to_py)?;
-        Ok(Self { inner })
-    }
-
-    /// Serialize this suite spec to compact JSON.
-    ///
-    /// The output is the canonical policy format — check it into version
-    /// control to pin a team's validation rules and tolerances.
-    #[pyo3(text_signature = "($self)")]
-    fn to_json(&self) -> PyResult<String> {
-        serde_json::to_string(&self.inner)
-            .map_err(|e| serde_json_to_py(e, "failed to serialize CheckSuiteSpec"))
-    }
-
-    /// Suite name, used for display and logging.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._checks", "CheckSuiteSpec.name")]
     #[getter]
     fn name(&self) -> &str {
         &self.inner.name
     }
 
-    /// Suite description, or ``None``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._checks", "CheckSuiteSpec.description")]
     #[getter]
     fn description(&self) -> Option<&str> {
         self.inner.description.as_deref()
     }
 
-    /// Built-in checks in their JSON shape (``{"type": ..., ...}`` dicts).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._checks", "CheckSuiteSpec.builtin_checks")]
     #[getter]
     fn builtin_checks<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         serde_to_py(py, &self.inner.builtin_checks)
     }
 
-    /// User-defined formula checks.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._checks", "CheckSuiteSpec.formula_checks")]
     #[getter]
     fn formula_checks(&self) -> Vec<PyFormulaCheckSpec> {
         self.inner
@@ -460,7 +304,7 @@ impl PyCheckSuiteSpec {
             .collect()
     }
 
-    /// Tolerance and reporting configuration.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._checks", "CheckSuiteSpec.config")]
     #[getter]
     fn config(&self) -> PyCheckConfig {
         PyCheckConfig {
@@ -468,25 +312,18 @@ impl PyCheckSuiteSpec {
         }
     }
 
-    /// Number of built-in checks the spec will materialize.
-    ///
-    /// Built-ins are the crate-provided accounting-identity, reconciliation,
-    /// and data-quality checks, selected by name in the spec.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._checks", "CheckSuiteSpec.builtin_check_count")]
     #[getter]
     fn builtin_check_count(&self) -> usize {
-        self.inner.builtin_checks.len()
+        self.inner.builtin_check_count()
     }
 
-    /// Number of user-defined formula checks the spec will materialize.
-    ///
-    /// Formula checks are DSL expressions evaluated per period; their syntax
-    /// is validated when the suite runs, not when the spec is loaded.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._checks", "CheckSuiteSpec.formula_check_count")]
     #[getter]
     fn formula_check_count(&self) -> usize {
-        self.inner.formula_checks.len()
+        self.inner.formula_check_count()
     }
 
-    /// Return the representation with the name and check counts.
     fn __repr__(&self) -> String {
         format!(
             "CheckSuiteSpec(name={:?}, builtins={}, formulas={})",
@@ -497,7 +334,31 @@ impl PyCheckSuiteSpec {
     }
 }
 
-crate::bindings::macros::wire_methods!(@reduce PyCheckSuiteSpec, "Support `pickle` (and therefore `multiprocessing`, `joblib`, `dask`).\n\nReconstruction goes through the same strict serde round-trip as\n`to_json` / `from_json`, so an unpickled value is exactly what the wire\nformat defines — there is no second state format that can drift.");
+impl PyCheckSuiteSpec {
+    fn decode_json(_py: Python<'_>, json: &str) -> PyResult<Self> {
+        let inner: CheckSuiteSpec = crate::bindings::json_bridge::deserialize_json_with_context(
+            json,
+            "invalid CheckSuiteSpec JSON",
+        )?;
+        inner.config.validate().map_err(statements_to_py)?;
+        Ok(Self { inner })
+    }
+
+    fn encode_json(&self, _py: Python<'_>) -> PyResult<String> {
+        crate::bindings::json_bridge::serialize_json_with_context(
+            &self.inner,
+            "failed to serialize CheckSuiteSpec",
+        )
+    }
+}
+
+crate::bindings::macros::wire_methods!(
+    PyCheckSuiteSpec,
+    "CheckSuiteSpec",
+    module = "finstack_quant.statements._checks",
+    encode = encode_json,
+    decode = decode_json
+);
 
 /// Parse one ``builtin_checks`` entry: the ``{"type": ...}`` serde dict.
 fn parse_builtin_check(py: Python<'_>, entry: &Bound<'_, PyAny>) -> PyResult<BuiltinCheckSpec> {
@@ -511,12 +372,12 @@ fn parse_builtin_check(py: Python<'_>, entry: &Bound<'_, PyAny>) -> PyResult<Bui
     serde_json::from_value(value).map_err(|e| {
         value_error(format!(
             "invalid builtin check: {e}; known checks: {}",
-            BuiltinCheckSpec::names().join(", ")
+            CheckSuiteSpec::builtin_check_names().join(", ")
         ))
     })
 }
 
-/// A single finding produced by a check for a specific period or node.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._checks", "CheckFinding")]
 #[pyclass(
     name = "CheckFinding",
     module = "finstack_quant.statements",
@@ -528,11 +389,16 @@ pub struct PyCheckFinding {
     inner: CheckFinding,
 }
 
-wire_methods!(PyCheckFinding, CheckFinding, "CheckFinding");
+wire_methods!(
+    PyCheckFinding,
+    CheckFinding,
+    "CheckFinding",
+    module = "finstack_quant.statements._checks"
+);
 
 #[pymethods]
 impl PyCheckFinding {
-    /// Identifier of the check that produced this finding.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._checks", "CheckFinding.check_id")]
     #[getter]
     fn check_id(&self) -> &str {
         &self.inner.check_id
@@ -544,46 +410,43 @@ impl PyCheckFinding {
         crate::bindings::extract::label(&self.inner.severity)
     }
 
-    /// Human-readable description of the issue.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._checks", "CheckFinding.message")]
     #[getter]
     fn message(&self) -> &str {
         &self.inner.message
     }
 
-    /// Period identifier the finding relates to (``"2025Q1"``), or ``None``
-    /// when it is not period-specific.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._checks", "CheckFinding.period")]
     #[getter]
     fn period(&self) -> Option<String> {
         self.inner.period.map(|p| p.to_string())
     }
 
-    /// Node identifiers involved in the finding.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._checks", "CheckFinding.nodes")]
     #[getter]
     fn nodes(&self) -> Vec<String> {
         self.inner.nodes.iter().map(ToString::to_string).collect()
     }
 
-    /// Absolute size of the discrepancy in the compared nodes' own units,
-    /// or ``None`` when the finding carries no materiality context.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._checks", "CheckFinding.materiality_absolute")]
     #[getter]
     fn materiality_absolute(&self) -> Option<f64> {
         self.inner.materiality.as_ref().map(|m| m.absolute)
     }
 
-    /// Discrepancy as a decimal fraction of the reference value, or ``None``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._checks", "CheckFinding.materiality_relative")]
     #[getter]
     fn materiality_relative(&self) -> Option<f64> {
         self.inner.materiality.as_ref().and_then(|m| m.relative)
     }
 
-    /// Reference (denominator) value used for the relative measure, or
-    /// ``None``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._checks", "CheckFinding.materiality_reference_value")]
     #[getter]
     fn materiality_reference_value(&self) -> Option<f64> {
         self.inner.materiality.as_ref().map(|m| m.reference_value)
     }
 
-    /// Label of the reference value (e.g. ``"total_assets"``), or ``None``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._checks", "CheckFinding.materiality_reference_label")]
     #[getter]
     fn materiality_reference_label(&self) -> Option<String> {
         self.inner
@@ -592,30 +455,7 @@ impl PyCheckFinding {
             .map(|m| m.reference_label.clone())
     }
 
-    /// The failed numeric comparison behind this finding.
-    ///
-    /// Returns
-    /// -------
-    /// dict | None
-    ///     ``{"identity", "period", "actual", "expected", "difference",
-    ///     "tolerance"}``:
-    ///     ``identity`` names the tested identity (e.g.
-    ///     ``"balance_sheet_articulation"``), ``period`` is the period id
-    ///     (omitted when not period-specific), ``actual`` and ``expected``
-    ///     are the two compared values, ``difference`` the exact residual
-    ///     and ``tolerance`` the absolute tolerance applied to
-    ///     ``|difference|``. Each is typed in the compared nodes' units: a
-    ///     number for a scalar, ``{"amount": "<decimal>", "currency": "<ISO>"}``
-    ///     for money.
-    ///     ``None`` for findings that do not compare two numbers (skipped
-    ///     periods, missing or non-finite inputs, sign-convention warnings,
-    ///     formula checks without a tolerance) and for findings serialized
-    ///     before the comparison was recorded.
-    ///
-    /// Raises
-    /// ------
-    /// ValueError
-    ///     If the comparison cannot be converted to Python objects.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._checks", "CheckFinding.comparison")]
     #[getter]
     fn comparison<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
         self.inner
@@ -625,7 +465,6 @@ impl PyCheckFinding {
             .transpose()
     }
 
-    /// Return ``CheckFinding(check_id=..., severity=..., period=..., message=...)``.
     fn __repr__(&self) -> PyResult<String> {
         Ok(format!(
             "CheckFinding(check_id={:?}, severity={:?}, period={}, message={:?})",
@@ -638,7 +477,7 @@ impl PyCheckFinding {
     }
 }
 
-/// Validation check report aggregating results and summary statistics.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._checks", "CheckReport")]
 #[pyclass(
     name = "CheckReport",
     module = "finstack_quant.statements",
@@ -659,7 +498,8 @@ impl PyCheckReport {
 wire_methods!(
     PyCheckReport,
     finstack_quant_statements::checks::CheckReport,
-    "CheckReport"
+    "CheckReport",
+    module = "finstack_quant.statements._checks"
 );
 
 #[pymethods]
@@ -673,28 +513,22 @@ impl PyCheckReport {
     #[doc = pydoc!("finstack_quant.statements._checks", "CheckReport.passed")]
     #[getter]
     fn passed(&self) -> bool {
-        self.inner.outcome == finstack_quant_statements::checks::CheckOutcome::Pass
+        self.inner.passed()
     }
 
-    /// Number of checks that ran, one per row of :meth:`to_arrow`.
-    ///
-    /// Reads the canonical ``CheckSummary.total_checks`` counter.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._checks", "CheckReport.total_checks")]
     #[getter]
     fn total_checks(&self) -> usize {
         self.inner.summary.total_checks
     }
 
-    /// Whether the report contains at least one error-severity finding.
-    ///
-    /// Delegates to the canonical Rust ``CheckReport::has_errors``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._checks", "CheckReport.has_errors")]
     #[pyo3(text_signature = "($self)")]
     fn has_errors(&self) -> bool {
         self.inner.has_errors()
     }
 
-    /// Whether the report contains at least one warning-severity finding.
-    ///
-    /// Delegates to the canonical Rust ``CheckReport::has_warnings``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._checks", "CheckReport.has_warnings")]
     #[pyo3(text_signature = "($self)")]
     fn has_warnings(&self) -> bool {
         self.inner.has_warnings()
@@ -714,166 +548,51 @@ impl PyCheckReport {
             .collect())
     }
 
-    /// Every retained finding across all checks, in check order.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._checks", "CheckReport.findings")]
     #[getter]
     fn findings(&self) -> Vec<PyCheckFinding> {
         self.inner
-            .results
-            .iter()
-            .flat_map(|result| result.findings.iter())
-            .map(|finding| PyCheckFinding {
-                inner: finding.clone(),
-            })
+            .findings()
+            .cloned()
+            .map(|inner| PyCheckFinding { inner })
             .collect()
     }
 
-    /// Number of retained findings across all checks.
-    ///
-    /// Counts what survived the suite's ``min_severity`` and
-    /// ``materiality_threshold`` reporting filters, not every raw diagnostic
-    /// the checks produced — it matches the row count of
-    /// :meth:`to_findings_table`. Delegates to the Rust
-    /// ``CheckReport::total_findings``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._checks", "CheckReport.total_findings")]
     #[getter]
     fn total_findings(&self) -> usize {
         self.inner.total_findings()
     }
 
-    /// Number of retained error-severity findings across all checks.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._checks", "CheckReport.total_errors")]
     #[getter]
     fn total_errors(&self) -> usize {
         self.inner.summary.errors
     }
 
-    /// Number of retained warning-severity findings across all checks.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._checks", "CheckReport.total_warnings")]
     #[getter]
     fn total_warnings(&self) -> usize {
         self.inner.summary.warnings
     }
 
-    /// Export one row per retained finding as an ``ArrowTable``.
-    ///
-    /// Columns: ``check_id``, ``check_name``, ``category`` (as in
-    /// :meth:`to_arrow`), ``severity`` (``info``, ``warning`` or
-    /// ``error``), ``message`` (human-readable description), ``period``
-    /// (period identifier string such as ``"2025Q1"``, ``None`` when the
-    /// finding is not period-specific), ``nodes`` (comma-joined node
-    /// identifiers involved, empty string when none),
-    /// ``materiality_absolute`` (size of the discrepancy in the compared
-    /// nodes' own units — currency amounts for monetary nodes),
-    /// ``materiality_relative`` (that discrepancy as a decimal fraction of
-    /// the reference value, such as 0.025 for 2.5%),
-    /// ``materiality_reference_value`` (the denominator used),
-    /// ``materiality_reference_label`` (what that denominator is, e.g.
-    /// ``total_assets``), and ``comparison_actual``, ``comparison_expected``,
-    /// ``comparison_tolerance`` (the two values the check compared and the
-    /// absolute tolerance it allowed on their difference, all in the
-    /// compared nodes' own units) with ``comparison_currency``.
-    ///
-    /// The four materiality columns are null for findings that carry no
-    /// materiality context, and the comparison columns are null
-    /// for findings that do not compare two numbers. The row count equals :attr:`total_findings`; a
-    /// report with no findings still yields the documented columns with zero
-    /// rows.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._checks", "CheckReport.to_findings_table")]
     #[pyo3(text_signature = "($self)")]
     fn to_findings_table(&self) -> PyResult<PyArrowTable> {
-        let rows: Vec<serde_json::Value> = self
-            .inner
-            .results
-            .iter()
-            .flat_map(|result| {
-                result.findings.iter().map(move |finding| {
-                    let materiality = finding.materiality.as_ref();
-                    let comparison = finding.comparison.as_ref();
-                    serde_json::json!({
-                        "check_id": finding.check_id,
-                        "check_name": result.check_name,
-                        "category": result.category,
-                        "severity": finding.severity,
-                        "message": finding.message,
-                        "period": finding.period.map(|p| p.to_string()),
-                        "nodes": finding
-                            .nodes
-                            .iter()
-                            .map(ToString::to_string)
-                            .collect::<Vec<_>>()
-                            .join(","),
-                        "materiality_absolute": materiality.map(|m| m.absolute),
-                        "materiality_relative": materiality.and_then(|m| m.relative),
-                        "materiality_reference_value": materiality.map(|m| m.reference_value),
-                        "materiality_reference_label": materiality
-                            .map(|m| m.reference_label.clone()),
-                        "comparison_actual": comparison.map(|c| c.actual.value()),
-                        "comparison_expected": comparison.map(|c| c.expected.value()),
-                        "comparison_tolerance": comparison.map(|c| c.tolerance.value()),
-                        "comparison_currency": comparison.and_then(comparison_currency),
-                    })
-                })
-            })
-            .collect();
-        serde_rows_to_arrow_table(&rows, &CHECK_FINDING_COLUMNS)
+        PyArrowTable::from_envelope(&self.inner.to_findings_table().map_err(core_to_py)?)
     }
 
-    /// Export one row per numeric comparison as an ``ArrowTable``.
-    ///
-    /// Lists every comparison the checks evaluated — passing and failing
-    /// alike — so a passing check still shows the numbers it was judged on.
-    /// Unlike :meth:`to_findings_table`, rows are not reduced by the
-    /// suite's ``min_severity`` / ``materiality_threshold`` filters.
-    ///
-    /// Columns: ``check_id``, ``check_name``, ``category`` (as in
-    /// :meth:`to_arrow`), ``identity`` (snake_case name of the tested
-    /// identity, e.g. ``balance_sheet_articulation``, ``cash_roll_forward``,
-    /// ``cash_flow_components``), ``period`` (period identifier string,
-    /// ``None`` when not period-specific), ``actual`` (observed value),
-    /// ``expected`` (value the identity requires), ``difference``
-    /// (the exact residual the check computed), ``tolerance`` (absolute
-    /// tolerance applied to ``|difference|``), ``currency`` (ISO code of the
-    /// compared amounts, ``None`` for a scalar comparison) and
-    /// ``within_tolerance`` (``True`` when ``|difference| <= tolerance``,
-    /// judged on the exact values). ``actual``, ``expected``, ``difference``
-    /// and ``tolerance`` are float views in the compared nodes' own units.
-    ///
-    /// Checks that do not compare two numbers, and periods a check skipped
-    /// for missing inputs, contribute no rows. A report with no comparisons
-    /// still yields the documented columns with zero rows.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._checks", "CheckReport.to_comparisons_table")]
     #[pyo3(text_signature = "($self)")]
     fn to_comparisons_table(&self) -> PyResult<PyArrowTable> {
-        let rows: Vec<serde_json::Value> = self
-            .inner
-            .results
-            .iter()
-            .flat_map(|result| {
-                result.comparisons.iter().map(move |comparison| {
-                    serde_json::json!({
-                        "check_id": result.check_id,
-                        "check_name": result.check_name,
-                        "category": result.category,
-                        "identity": comparison.identity,
-                        "period": comparison.period.map(|p| p.to_string()),
-                        "actual": comparison.actual.value(),
-                        "expected": comparison.expected.value(),
-                        "difference": comparison.difference.value(),
-                        "tolerance": comparison.tolerance.value(),
-                        "currency": comparison_currency(comparison),
-                        "within_tolerance": comparison.within_tolerance(),
-                    })
-                })
-            })
-            .collect();
-        serde_rows_to_arrow_table(&rows, &CHECK_COMPARISON_COLUMNS)
+        PyArrowTable::from_envelope(&self.inner.to_comparisons_table().map_err(core_to_py)?)
     }
 
-    /// Return the representation with check, error and warning counts.
     fn __repr__(&self) -> String {
         format!(
             "CheckReport(checks={}, passed={}, errors={}, warnings={})",
             self.inner.summary.total_checks,
-            if self.inner.has_errors() {
-                "False"
-            } else {
-                "True"
-            },
+            py_bool(self.passed()),
             self.inner.summary.errors,
             self.inner.summary.warnings,
         )
@@ -882,26 +601,15 @@ impl PyCheckReport {
 
 impl PyCheckReport {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let rows: Vec<serde_json::Value> = self
-            .inner
-            .results
-            .iter()
-            .map(|result| {
-                serde_json::json!({
-                    "check_id": result.check_id,
-                    "check_name": result.check_name,
-                    "category": result.category,
-                    "outcome": result.outcome.as_str(),
-                    "evaluated": result.evaluated,
-                    "finding_count": result.findings.len(),
-                })
-            })
-            .collect();
-        serde_rows_to_arrow_table(&rows, &CHECK_RESULT_COLUMNS)
+        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
     }
 }
 
-tabular_methods!(PyCheckReport);
+tabular_methods!(
+    PyCheckReport,
+    "CheckReport",
+    module = "finstack_quant.statements._checks"
+);
 
 /// Register check types on the parent module.
 pub fn register(_py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {

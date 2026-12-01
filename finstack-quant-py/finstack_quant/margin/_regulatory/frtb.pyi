@@ -40,6 +40,73 @@ class DrcPosition:
     'ACME'
     """
 
+    @staticmethod
+    def from_json(json: str) -> DrcPosition:
+        """Restore a non-securitisation default-risk position from canonical JSON.
+
+        The loader validates regulatory rating buckets and position fields.
+
+        Parameters
+        ----------
+        json : str
+            Compact JSON produced by :meth:`to_json`. Unknown fields are rejected.
+
+        Returns
+        -------
+        DrcPosition
+            Restored a non-securitisation default-risk position with its original units and conventions.
+
+        Raises
+        ------
+        ValueError
+            If the JSON is malformed or violates the wire contract.
+
+        Examples
+        --------
+        >>> from finstack_quant.margin import DrcPosition
+        >>> trade = DrcPosition(
+        ...     issuer="ACME",
+        ...     maturity_years=2,
+        ...     jtd_amount=100000,
+        ...     rating_bucket=4,
+        ...     sector="corporate",
+        ...     seniority="senior_unsecured",
+        ... )
+        >>> DrcPosition.from_json(trade.to_json()).to_dict()["issuer"]
+        'ACME'
+        """
+        ...
+
+    def to_json(self) -> str:
+        """Serialize a non-securitisation default-risk position using the canonical wire representation.
+
+        Returns
+        -------
+        str
+            Compact JSON read by :meth:`from_json`.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be serialized.
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Provide the reconstruction recipe for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The class's JSON loader and its single encoded argument.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be serialized.
+        """
+        ...
+
     def __init__(self, **fields: Unpack[_DrcPositionFields]) -> None:
         """Validate a non-securitisation position for the Default Risk Charge.
 

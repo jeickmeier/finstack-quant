@@ -2,6 +2,7 @@
 
 use finstack_quant_core::dates::PeriodId;
 use finstack_quant_core::expr::BinOp;
+use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 use finstack_quant_statements::dsl::StmtExpr;
 use finstack_quant_statements::evaluator::{CellSource, DependencyGraph, StatementResult};
 use finstack_quant_statements::types::{FinancialModelSpec, ForecastSpec, NodeType};
@@ -196,6 +197,36 @@ impl<'a> DependencyTracer<'a> {
     /// when a cycle prevents construction of a finite tree.
     pub fn dependency_tree_text(&self, node_id: &str) -> Result<String> {
         Ok(render_tree_ascii(&self.dependency_tree(node_id)?))
+    }
+
+    /// Render a dependency tree annotated with evaluated values.
+    ///
+    /// # Arguments
+    ///
+    /// * `results` - Evaluated statements supplying values keyed by node and period.
+    /// * `node_id` - Identifier of the root node whose dependencies are traced.
+    /// * `period` - Financial period whose values annotate the tree. Nodes with missing
+    ///   values remain in the output without an annotation.
+    ///
+    /// # Returns
+    ///
+    /// A multiline dependency tree with available values rounded to two decimal places.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the root or a reachable node is absent, or if a cycle
+    /// prevents construction of a finite tree.
+    pub fn dependency_tree_detailed(
+        &self,
+        results: &StatementResult,
+        node_id: &str,
+        period: &PeriodId,
+    ) -> Result<String> {
+        Ok(render_tree_detailed(
+            &self.dependency_tree(node_id)?,
+            results,
+            period,
+        ))
     }
 
     /// Get nodes that depend on this node (reverse dependencies).
@@ -716,6 +747,48 @@ pub struct Explanation {
     /// values sum to `final_value`. For any other formula each referenced
     /// component is listed once with `operation` unset.
     pub breakdown: Vec<ExplanationStep>,
+}
+
+impl Explanation {
+    /// Export ordered formula components, numeric values and signed operations.
+    ///
+    /// A nonfinite component value or an unspecified operation is null.
+    #[must_use]
+    pub fn to_table(&self) -> TableEnvelope {
+        TableEnvelope {
+            row_count: self.breakdown.len(),
+            columns: vec![
+                TableColumn::new(
+                    "component",
+                    TableColumnData::NullableString(
+                        self.breakdown
+                            .iter()
+                            .map(|step| Some(step.component.clone()))
+                            .collect(),
+                    ),
+                ),
+                TableColumn::new(
+                    "value",
+                    TableColumnData::NullableFloat64(
+                        self.breakdown
+                            .iter()
+                            .map(|step| step.value.is_finite().then_some(step.value))
+                            .collect(),
+                    ),
+                ),
+                TableColumn::new(
+                    "operation",
+                    TableColumnData::NullableString(
+                        self.breakdown
+                            .iter()
+                            .map(|step| step.operation.clone())
+                            .collect(),
+                    ),
+                ),
+            ],
+            metadata: Default::default(),
+        }
+    }
 }
 
 impl finstack_quant_core::wire::NonFiniteFields for Explanation {

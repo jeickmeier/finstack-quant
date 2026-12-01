@@ -1,8 +1,8 @@
 """Instrument tear sheet: render a priced valuations.ValuationResult as HTML.
 
 Pure formatter — reads the already-priced ``result`` (scalar metrics incl.
-``bucketed_*::curve::tenor`` composite keys, covenants), parses ``result.to_json()``
-read-only for metadata, and renders the optional ``cashflows`` DataFrame and
+``bucketed_*::curve::tenor`` composite keys, covenants), reads native metadata,
+and renders the optional ``cashflows`` DataFrame and
 ``definition`` dict. It never prices.
 
 Examples:
@@ -19,16 +19,15 @@ from __future__ import annotations
 import datetime as dt
 import html
 import json
-from typing import Any
-
-from finstack_quant.cashflows.aggregation import calendar_year_ladder
-from finstack_quant.core.dates import Tenor
-from finstack_quant.models import vanilla_expiry_payoff
-from finstack_quant.valuations.instruments import InstrumentCashflowEnvelope
+from typing import TYPE_CHECKING, Any
 
 from . import charts, format as fmt, tables
 from .document import KPI, Section, TearSheet, _resolve_sections
+from .statements_common import _is_native_result, _native_as_of
 from .theme import INSTITUTIONAL, Theme
+
+if TYPE_CHECKING:
+    from finstack_quant.valuations.instruments import InstrumentCashflowEnvelope
 
 __all__ = [
     "ALL_SECTIONS",
@@ -37,8 +36,12 @@ __all__ = [
 
 
 def _parse_result(result: Any) -> dict[str, Any]:
-    """Read provenance and covenants from ``result.to_json()``."""
-    doc = json.loads(result.to_json())
+    """Read native provenance or a provider's wire metadata and covenant rows."""
+    doc: dict[str, Any]
+    if _is_native_result(result, "finstack_quant.valuations", "ValuationResult"):
+        doc = {"as_of": _native_as_of(result), "meta": result.meta}
+    else:
+        doc = json.loads(result.to_json())
     meta = doc.get("meta") or {}
     return {
         "as_of": doc.get("as_of"),
@@ -62,7 +65,7 @@ def _bucketed_series(result: Any, prefix: str) -> tuple[list[str], list[float], 
     series = [(list(components), float(value)) for components, value in result.metric_series(prefix) if components]
     if not series:
         return [], [], ""
-    years = [_tenor_years(components[-1]) for components, _ in series]
+    years = [fmt._tenor_years(components[-1]) for components, _ in series]
     if all(y is not None for y in years):
         series = [item for _, item in sorted(zip(years, series, strict=True), key=lambda pair: pair[0])]
     firsts = {components[0] for components, _ in series}
@@ -75,23 +78,12 @@ def _bucketed_series(result: Any, prefix: str) -> tuple[list[str], list[float], 
     return labels, [value for _, value in series], caption
 
 
-def _tenor_years(label: str) -> float | None:
-    """Year fraction of a tenor label via the Rust ``Tenor`` parser, or ``None``."""
-    try:
-        return Tenor.parse(label).to_years_approx()
-    except ValueError:
-        return None
-
-
-def _money_str(m: Any) -> str:
-    """Format a Money dict ``{"amount": "<string>", "currency": ..}`` or a number."""
-    if isinstance(m, dict):
-        amt = m.get("amount")
-        try:
-            return fmt.money(float(amt), m.get("currency"), dp=0)
-        except (TypeError, ValueError):
-            return str(amt)
-    return fmt.money(m, dp=0) if isinstance(m, (int, float)) else str(m)
+def _money_str(value: Any) -> str:
+    """Format a wire Money amount or an unlabelled numeric term."""
+    if isinstance(value, dict):
+        amount, currency = fmt._money_parts(value)
+        return fmt.money(amount, currency, dp=0)
+    return fmt.money(value, dp=0)
 
 
 # metric_id -> display label. Only the label text lives here: each value is
@@ -157,7 +149,7 @@ def _fmt_value(metric_id: str, unit: str, v: float) -> str:
     if unit == "decimal" and metric_id in _DECIMAL_AS_BP:
         return f"{v * 10000.0:,.0f} bp"
     if unit == "decimal":
-        return fmt.pct(v * 100.0, dp=2)
+        return fmt._decimal_pct(v, dp=2)
     if unit == "percent":
         return fmt.pct(v, dp=2)
     if unit == "basis_points":
@@ -201,12 +193,18 @@ def _definition_terms(definition: dict[str, Any]) -> list[list[tuple[str, str]]]
         cf = spec.get("cashflow_spec") or {}
         fixed = cf.get("fixed") or {}
         floating = (cf.get("floating") or {}).get("rate") or {}
+        coupon = fmt._PLACEHOLDER
         if fixed:
-            coupon = f"{float(fixed.get('rate', 0)) * 100:.3f}% Fixed"
+            rate = fixed.get("rate")
+            if rate is not None and not fmt._missing(rate):
+                coupon = f"{fmt._decimal_pct(float(rate), dp=3)} Fixed"
             frequency = fixed.get("frequency", {})
             day_count = fixed.get("day_count", "")
         else:
-            coupon = f"{floating.get('forward_curve_id', 'float')} + {floating.get('spread_bp', 0)}bp"
+            spread = floating.get("spread_bp")
+            forward_curve = floating.get("forward_curve_id")
+            if forward_curve is not None and not fmt._missing(spread):
+                coupon = f"{forward_curve} + {spread}bp"
             frequency = floating.get("reset_frequency", {})
             day_count = floating.get("day_count", "")
         return [
@@ -225,6 +223,8 @@ def _definition_terms(definition: dict[str, Any]) -> list[list[tuple[str, str]]]
         ]
     if itype == "credit_default_swap":
         prem, prot = spec.get("premium_leg", {}), spec.get("protection_leg", {})
+        coupon_bp = prem.get("coupon_bp")
+        recovery = prot.get("recovery_rate")
         return [
             [
                 ("Reference", spec.get("id", "")),
@@ -232,18 +232,20 @@ def _definition_terms(definition: dict[str, Any]) -> list[list[tuple[str, str]]]
                 ("Side", str(spec.get("side", ""))),
             ],
             [
-                ("Running Coupon", f"{prem.get('coupon_bp', 0)} bp"),
+                ("Running Coupon", fmt._PLACEHOLDER if fmt._missing(coupon_bp) else f"{coupon_bp} bp"),
                 ("Effective", prem.get("start", "")),
                 ("Maturity", prem.get("end", "")),
                 ("Frequency", _frequency_str(prem.get("frequency", {}))),
             ],
             [
-                ("Recovery", f"{float(prot.get('recovery_rate', 0)) * 100:.0f}%"),
+                ("Recovery", fmt._PLACEHOLDER if fmt._missing(recovery) else fmt._decimal_pct(float(recovery), dp=0)),
                 ("Credit Curve", prot.get("credit_curve_id", "")),
                 ("Doc Clause", str(spec.get("doc_clause") or "—")),
             ],
         ]
     if itype == "equity_option":
+        strike = spec.get("strike")
+        quantity = spec.get("quantity")
         return [
             [
                 ("Underlying", spec.get("underlying_ticker", "")),
@@ -251,14 +253,17 @@ def _definition_terms(definition: dict[str, Any]) -> list[list[tuple[str, str]]]
                 ("Exercise", str(spec.get("exercise_style", ""))),
             ],
             [
-                ("Strike", f"{float(spec.get('strike', 0)):,.2f}"),
+                ("Strike", fmt.money(None if fmt._missing(strike) else float(strike))),
                 ("Expiry", spec.get("expiry", "")),
                 ("Settlement", str(spec.get("settlement", ""))),
             ],
             [
                 ("Vol Surface", spec.get("vol_surface_id", "")),
                 ("Discount Curve", spec.get("discount_curve_id", "")),
-                ("Quantity", f"{float(spec.get('quantity', 0)):,.0f} {spec.get('currency', '')}"),
+                (
+                    "Quantity",
+                    fmt.money(None if fmt._missing(quantity) else float(quantity), spec.get("currency"), dp=0),
+                ),
             ],
         ]
     # generic: flatten scalar spec fields into up to three columns
@@ -277,10 +282,10 @@ def _definition_terms(definition: dict[str, Any]) -> list[list[tuple[str, str]]]
 def _cashflow_blocks(
     df: Any,
     envelope: InstrumentCashflowEnvelope | None = None,
+    *,
+    include_ladder: bool = True,
 ) -> tuple[dict[str, list[tuple[str, float, float, float]]], list[dict[str, Any]]]:
-    """Render currency-partitioned Rust annual totals and every labelled cashflow."""
-    from pandas import isna
-
+    """Read the schedule and, when requested, Rust annual totals."""
     schedule: list[dict[str, Any]] = []
     grouped: dict[str, tuple[list[Any], list[str], list[float], list[float]]] = {}
     for _, r in df.iterrows():
@@ -291,9 +296,11 @@ def _cashflow_blocks(
         kind = str(r.get("kind", ""))
         amount = r.get("amount")
         native_pv = r.get("native_pv", r.get("pv"))
-        amt = 0.0 if isna(amount) else float(amount)
-        pv = 0.0 if isna(native_pv) else float(native_pv)
-        if envelope is None:
+        amt = None if fmt._missing(amount) else float(amount)
+        pv = None if fmt._missing(native_pv) else float(native_pv)
+        if include_ladder and envelope is None:
+            if amt is None or pv is None:
+                raise ValueError(f"cashflow ladder requires an amount and native PV for {currency} on {d}")
             dates, kinds, amounts, pvs = grouped.setdefault(currency, ([], [], [], []))
             dates.append(d)
             kinds.append(kind)
@@ -306,11 +313,15 @@ def _cashflow_blocks(
             "Currency": currency,
             "Kind": kind,
             "Amount": fmt.money(amt, currency, dp=0),
-            "Rate": "—" if isna(rate) else fmt.pct(float(rate) * 100, dp=3),
-            "DF": "—" if isna(discount_factor) else fmt.ratio(float(discount_factor), dp=4),
+            "Rate": "—" if fmt._missing(rate) else fmt._decimal_pct(float(rate), dp=3),
+            "DF": "—" if fmt._missing(discount_factor) else fmt.ratio(float(discount_factor), dp=4),
             "PV": fmt.money(pv, currency, dp=0),
         })
+    if not include_ladder:
+        return {}, schedule
     if envelope is None:
+        from finstack_quant.cashflows.aggregation import calendar_year_ladder
+
         ladders = {
             currency: [
                 (str(year), coupon / 1e6, principal / 1e6, pv / 1e6)
@@ -331,7 +342,7 @@ def _cashflow_blocks(
 
 # Task 6: Assembly — instrument_tearsheet public API
 
-ALL_SECTIONS = ["definition", "valuation", "keyrate", "cashflows", "schedule", "payoff", "survival", "covenants"]
+ALL_SECTIONS = ["definition", "valuation", "survival", "keyrate", "payoff", "cashflows", "schedule", "covenants"]
 
 # Headline KPI metric ids per type (label comes from _metric_cell).
 # Reconciliation: "default_probability" replaced with "default01" for CDS.
@@ -427,27 +438,32 @@ def _keyrate_section(result: Any, itype: str, theme: Theme) -> Section | None:
     return Section(title, sub + chart)
 
 
-def _cashflow_sections(frame: Any, envelope: InstrumentCashflowEnvelope | None, theme: Theme) -> list[Section]:
+def _cashflow_sections(
+    frame: Any, envelope: InstrumentCashflowEnvelope | None, theme: Theme, wanted: list[str]
+) -> dict[str, list[Section]]:
     if frame is None:
-        return []
-    ladders, schedule = _cashflow_blocks(frame, envelope)
-    out: list[Section] = []
-    for currency, ladder in ladders.items():
+        return {}
+    by_currency, schedule = _cashflow_blocks(frame, envelope, include_ladder="cashflows" in wanted)
+    ladders = []
+    for currency, ladder in by_currency.items():
         periods = [p for p, _, _, _ in ladder]
         coupon = [c for _, c, _, _ in ladder]
         principal = [pr for _, _, pr, _ in ladder]
         pv = [p for _, _, _, p in ladder]
-        out.append(
+        ladders.append(
             Section(
                 f"Cashflow Ladder · {currency}",
                 charts.cashflow_ladder(periods, coupon, principal, theme=theme, pv=pv),
                 subtitle=f"Amounts in {currency} millions.",
             )
         )
-    if schedule:
-        cols = ["Date", "Currency", "Kind", "Amount", "Rate", "DF", "PV"]
-        out.append(Section("Cashflow Schedule", tables.scroll(tables.data_table(schedule, columns=cols))))
-    return out
+    sections = {"cashflows": ladders}
+    if schedule and "schedule" in wanted:
+        columns = ["Date", "Currency", "Kind", "Amount", "Rate", "DF", "PV"]
+        sections["schedule"] = [
+            Section("Cashflow Schedule", tables.scroll(tables.data_table(schedule, columns=columns)))
+        ]
+    return sections
 
 
 def _payoff_section(definition: Any, theme: Theme) -> Section | None:
@@ -456,15 +472,19 @@ def _payoff_section(definition: Any, theme: Theme) -> Section | None:
     if definition.get("type") != "equity_option":
         return None
     spec = definition.get("spec", {})
-    strike = float(spec.get("strike", 0) or 0)
-    if strike <= 0:
+    strike_term = spec.get("strike")
+    option_type = spec.get("option_type")
+    if fmt._missing(strike_term) or option_type is None:
         return None
-    is_call = str(spec.get("option_type", "Call")).lower().startswith("c")
+    strike = float(strike_term)
+    kind = str(option_type).lower()
+    if kind not in {"call", "put"}:
+        raise ValueError("expiry payoff requires an option type of call or put")
+
+    from finstack_quant.models import vanilla_expiry_payoff
+
     spots = [strike * (0.6 + 0.04 * i) for i in range(21)]  # 0.6K .. 1.4K
-    try:
-        payoff = [vanilla_expiry_payoff(s, strike, is_call) for s in spots]
-    except ValueError:
-        return None
+    payoff = [vanilla_expiry_payoff(s, strike, kind == "call") for s in spots]
     return Section(
         "Payoff at Expiry",
         charts.line_chart(
@@ -483,12 +503,10 @@ def _payoff_section(definition: Any, theme: Theme) -> Section | None:
 def _survival_section(df: Any, theme: Theme) -> Section | None:
     if df is None or "survival_probability" not in getattr(df, "columns", []):
         return None
-    from pandas import isna
-
     points = [
         (date, float(value) * 100)
         for date, value in zip(df["date"], df["survival_probability"], strict=True)
-        if not isna(value)
+        if not fmt._missing(value)
     ]
     if not points:
         return None
@@ -537,27 +555,24 @@ def _build_sections(
     theme: Theme,
 ) -> list[Section]:
     """Dispatch section builders and collect the ordered list of Section objects."""
-    secs: list[Section] = []
-    if "definition" in wanted and (s := _definition_section(definition)):
-        secs.append(s)
-    if "valuation" in wanted:
-        secs.append(_analytics_section(result, itype))
-    if "survival" in wanted and (s := _survival_section(cashflow_frame, theme)):
-        secs.append(s)
-    if "keyrate" in wanted and (s := _keyrate_section(result, itype, theme)):
-        secs.append(s)
-    if "payoff" in wanted and (s := _payoff_section(definition, theme)):
-        secs.append(s)
-    if "cashflows" in wanted or "schedule" in wanted:
-        secs.extend(
-            s
-            for s in _cashflow_sections(cashflow_frame, cashflow_envelope, theme)
-            if (s.title.startswith("Cashflow Ladder") and "cashflows" in wanted)
-            or (s.title == "Cashflow Schedule" and "schedule" in wanted)
-        )
-    if "covenants" in wanted and (s := _covenants_section(parsed)):
-        secs.append(s)
-    return secs
+    builders = {
+        "definition": lambda: _definition_section(definition),
+        "valuation": lambda: _analytics_section(result, itype),
+        "survival": lambda: _survival_section(cashflow_frame, theme),
+        "keyrate": lambda: _keyrate_section(result, itype, theme),
+        "payoff": lambda: _payoff_section(definition, theme),
+        "covenants": lambda: _covenants_section(parsed),
+    }
+    cashflow_sections: dict[str, list[Section]] | None = None
+    sections: list[Section] = []
+    for name in dict.fromkeys(wanted):
+        if name in {"cashflows", "schedule"}:
+            if cashflow_sections is None:
+                cashflow_sections = _cashflow_sections(cashflow_frame, cashflow_envelope, theme, wanted)
+            sections.extend(cashflow_sections.get(name, []))
+        elif (section := builders[name]()) is not None:
+            sections.append(section)
+    return sections
 
 
 def instrument_tearsheet(
@@ -585,7 +600,9 @@ def instrument_tearsheet(
         Optional InstrumentCashflowEnvelope, cashflow DataFrame, or ladder and
         frame pair. Each row must give its currency. The ladder and schedule
         show PV in the row currency, using ``native_pv`` when supplied. A frame
-        with only ``pv`` must provide that value in the row currency.
+        with only ``pv`` must provide that value in the row currency. A chart
+        built from tabular cashflows requires an amount and native PV on every
+        row. The schedule can display placeholders for unavailable values.
     definition : dict or None
         Optional instrument definition (the ``instrument`` object of an
         envelope: ``{"type": ..., "spec": {...}}``) used to enrich the
@@ -595,7 +612,7 @@ def instrument_tearsheet(
     subtitle : str or None
         Optional secondary heading; ``None`` derives type, currency, and date.
     sections : list[str] or None
-        Optional subset of supported sections; ``None`` renders the full sheet.
+        Optional subset in the desired display order; ``None`` uses the default order.
     theme : Theme
         Report palette and typography used for the rendered tear sheet.
     generated : datetime.date or None
@@ -609,7 +626,9 @@ def instrument_tearsheet(
     Raises:
     ------
     ValueError
-        If ``sections`` contains an unknown name or a cashflow row lacks an explicit currency.
+        If a section name is unknown, a cashflow row lacks an explicit currency,
+        tabular data lacks an amount or native PV required for the cashflow
+        chart, or an equity option payoff has invalid terms.
     TypeError
         If ``result`` is a string or mapping instead of a precomputed
         valuation result, or cashflows cannot supply a DataFrame.
@@ -655,9 +674,12 @@ def instrument_tearsheet(
     itype = definition.get("type", "") if isinstance(definition, dict) else ""
 
     frame = cashflows[1] if isinstance(cashflows, tuple) and len(cashflows) == 2 else cashflows
-    envelope = frame if isinstance(frame, InstrumentCashflowEnvelope) else None
-    if frame is not None and not hasattr(frame, "iterrows") and hasattr(frame, "to_pandas"):
-        frame = frame.to_pandas()
+    envelope = None
+    if frame is not None:
+        from finstack_quant.valuations.instruments import InstrumentCashflowEnvelope
+
+        envelope = frame if isinstance(frame, InstrumentCashflowEnvelope) else None
+        frame = fmt._as_pandas(frame)
     if frame is not None and not hasattr(frame, "iterrows"):
         raise TypeError("cashflows must supply a DataFrame")
 

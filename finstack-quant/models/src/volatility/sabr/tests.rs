@@ -728,49 +728,9 @@ fn test_sabr_arbitrage_validation_clean_smile() {
         .expect("Validation should succeed");
 
     assert!(
-        result.is_arbitrage_free(),
-        "Standard SABR parameters should be arbitrage-free. \
-         Butterfly violations: {}, Monotonicity violations: {}",
-        result.butterfly_violations.len(),
-        result.monotonicity_violations.len()
-    );
-}
-
-#[test]
-fn test_sabr_arbitrage_check_api() {
-    let params = SabrParameters::new(0.2, 0.5, 0.3, -0.2).expect("Valid SABR parameters");
-    let smile = SabrSmile::new(params, 100.0, 1.0, VolQuoteType::BlackLognormal);
-
-    let strikes: Vec<f64> = (80..=120).step_by(5).map(|k| k as f64).collect();
-
-    let check_result = smile.check_no_arbitrage(&strikes, 0.05);
-    assert!(
-        check_result.is_ok(),
-        "Clean smile should pass arbitrage check"
-    );
-}
-
-#[test]
-fn test_sabr_arbitrage_validation_result_methods() {
-    let mut result = ArbitrageValidationResult::new(Vec::new(), Vec::new());
-
-    assert!(result.is_arbitrage_free());
-    assert!(result.worst_butterfly_severity().is_none());
-
-    result.butterfly_violations.push(ButterflyViolation {
-        strike: 100.0,
-        butterfly_value: -0.01,
-        severity_pct: 0.5,
-    });
-
-    assert!(!result.is_arbitrage_free());
-    assert!(
-        (result
-            .worst_butterfly_severity()
-            .expect("severity should exist after adding violation")
-            - 0.5)
-            .abs()
-            < 1e-10
+        result.passed,
+        "Standard SABR parameters should be arbitrage-free: {:?}",
+        result.violations
     );
 }
 
@@ -787,7 +747,7 @@ fn test_sabr_arbitrage_too_few_strikes() {
         .expect("Validation should succeed");
 
     assert!(
-        result.is_arbitrage_free(),
+        result.passed,
         "With < 3 strikes, no violations should be reported"
     );
 }
@@ -1644,27 +1604,17 @@ fn sabr_smile_implied_vol_matches_generate_smile() {
 }
 
 #[test]
-fn arbitrage_validation_result_serializes_its_verdict() {
+fn sabr_arbitrage_report_serializes_its_verdict() {
     let params = SabrParameters::new(0.2, 0.5, 0.3, -0.2).expect("Valid SABR parameters");
     let smile = SabrSmile::new(params, 100.0, 1.0, VolQuoteType::BlackLognormal);
     for strikes in [vec![95.0, 100.0], vec![80.0, 90.0, 100.0, 110.0, 120.0]] {
         let result = smile
             .validate_no_arbitrage(&strikes, 0.0)
             .expect("validate");
-        assert!(result.arbitrage_free && result.is_arbitrage_free());
+        assert!(result.passed);
         let json = serde_json::to_value(&result).expect("serialize");
-        assert_eq!(json["arbitrage_free"], serde_json::Value::Bool(true));
+        assert_eq!(json["passed"], serde_json::Value::Bool(true));
     }
-    let dirty = ArbitrageValidationResult::new(
-        Vec::new(),
-        vec![MonotonicityViolation {
-            strike_low: 90.0,
-            strike_high: 100.0,
-            price_low: 1.0,
-            price_high: 2.0,
-        }],
-    );
-    assert!(!dirty.arbitrage_free);
 }
 
 /// Bit-level pin of `SabrParameters::implied_vol` across the β = 0,

@@ -4,15 +4,13 @@ use std::collections::HashMap;
 
 use pyo3::prelude::*;
 use pyo3::types::{PyAny, PyDict};
-use serde::Serialize;
 
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::date_utils::{date_to_py, py_to_date};
-use crate::bindings::macros::tabular_methods;
+use crate::bindings::macros::{py_getters, tabular_methods, wire_methods};
 use crate::bindings::margin::im::PySimmSensitivities;
 use crate::bindings::margin::types::{PyImCollateralResult, PyImMethodology, PyNettingSetId};
-use crate::bindings::table_builders::serde_rows_to_arrow_table;
 use crate::errors::portfolio_to_py;
 use finstack_quant_portfolio::{margin::NettingSetMargin, margin::PortfolioMarginResult};
 
@@ -27,54 +25,7 @@ use finstack_quant_portfolio::margin::{
     csr_quote_delta as csr_quote_delta_rs, girr_quote_delta as girr_quote_delta_rs,
 };
 
-/// Column schema for [`PyPortfolioMarginResult::to_arrow_table`].
-const NETTING_SET_COLUMNS: &[(&str, &str)] = &[
-    ("netting_set_id", "str"),
-    ("csa_id", "str"),
-    ("is_cleared", "bool"),
-    ("initial_margin", "float64"),
-    ("variation_margin", "float64"),
-    ("total_margin", "float64"),
-    ("currency", "str"),
-    ("position_count", "int64"),
-    ("im_methodology", "str"),
-    ("is_approximate", "bool"),
-];
-
-#[derive(Serialize)]
-struct NettingSetRow {
-    netting_set_id: String,
-    csa_id: Option<String>,
-    is_cleared: bool,
-    initial_margin: f64,
-    variation_margin: f64,
-    total_margin: f64,
-    currency: String,
-    position_count: usize,
-    im_methodology: String,
-    is_approximate: bool,
-}
-
-/// Column schema for [`PyNettingSetMargin::to_arrow_table`].
-const IM_BREAKDOWN_COLUMNS: &[(&str, &str)] = &[
-    ("netting_set_id", "str"),
-    ("risk_class", "str"),
-    ("initial_margin", "float64"),
-    ("currency", "str"),
-];
-
-#[derive(Serialize)]
-struct ImBreakdownRow<'a> {
-    netting_set_id: String,
-    risk_class: &'a str,
-    initial_margin: f64,
-    currency: String,
-}
-
-/// Margin results for one netting set, in the portfolio base currency.
-///
-/// Obtained from :attr:`PortfolioMarginResult.by_netting_set`. ``sensitivities``
-/// echoes the netted SIMM inputs the initial margin was computed from.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "NettingSetMargin")]
 #[pyclass(
     name = "NettingSetMargin",
     module = "finstack_quant.portfolio",
@@ -86,11 +37,16 @@ pub struct PyNettingSetMargin {
     pub(crate) inner: NettingSetMargin,
 }
 
-crate::bindings::macros::wire_methods!(PyNettingSetMargin, NettingSetMargin, "NettingSetMargin");
+wire_methods!(
+    PyNettingSetMargin,
+    NettingSetMargin,
+    "NettingSetMargin",
+    module = "finstack_quant.portfolio._margin"
+);
 
 #[pymethods]
 impl PyNettingSetMargin {
-    /// Netting set identifier (bilateral counterparty/CSA or cleared CCP).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "NettingSetMargin.netting_set_id")]
     #[getter]
     fn netting_set_id(&self) -> PyNettingSetId {
         PyNettingSetId {
@@ -98,43 +54,43 @@ impl PyNettingSetMargin {
         }
     }
 
-    /// Contractual CSA id used for one-time IM terms; ``None`` without an OTC CSA.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "NettingSetMargin.csa_id")]
     #[getter]
     fn csa_id(&self) -> Option<String> {
         self.inner.csa_id.clone()
     }
 
-    /// Margin calculation date as a ``datetime.date``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "NettingSetMargin.as_of")]
     #[getter]
     fn as_of<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         date_to_py(py, self.inner.as_of)
     }
 
-    /// Gross model initial margin before CSA collateral terms.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "NettingSetMargin.initial_margin")]
     #[getter]
     fn initial_margin(&self) -> PyMoney {
         PyMoney::from_inner(self.inner.initial_margin)
     }
 
-    /// Signed desk variation-margin outflow: positive posts, negative collects.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "NettingSetMargin.variation_margin")]
     #[getter]
     fn variation_margin(&self) -> PyMoney {
         PyMoney::from_inner(self.inner.variation_margin)
     }
 
-    /// ``initial_margin + max(variation_margin, 0)``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "NettingSetMargin.total_margin")]
     #[getter]
     fn total_margin(&self) -> PyMoney {
         PyMoney::from_inner(self.inner.total_margin)
     }
 
-    /// Number of positions aggregated into the netting set.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "NettingSetMargin.position_count")]
     #[getter]
     fn position_count(&self) -> usize {
         self.inner.position_count
     }
 
-    /// Initial-margin methodology used for the netting set.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "NettingSetMargin.im_methodology")]
     #[getter]
     fn im_methodology(&self) -> PyImMethodology {
         PyImMethodology {
@@ -142,14 +98,13 @@ impl PyNettingSetMargin {
         }
     }
 
-    /// Whether the IM uses an approximate model (historical SIMM or CCP proxy).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "NettingSetMargin.is_approximate")]
     #[getter]
     fn is_approximate(&self) -> bool {
         self.inner.is_approximate
     }
 
-    /// Netted SIMM sensitivities the initial margin was computed from, or
-    /// ``None`` when the netting set did not go through SIMM.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "NettingSetMargin.sensitivities")]
     #[getter]
     fn sensitivities(&self) -> Option<PySimmSensitivities> {
         self.inner
@@ -158,7 +113,7 @@ impl PyNettingSetMargin {
             .map(|inner| PySimmSensitivities { inner })
     }
 
-    /// Initial margin by SIMM risk class, keyed by risk-class name (sorted).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "NettingSetMargin.im_breakdown")]
     #[getter]
     fn im_breakdown<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
         let mut entries: Vec<_> = self.inner.im_breakdown.iter().collect();
@@ -170,7 +125,7 @@ impl PyNettingSetMargin {
         Ok(out)
     }
 
-    /// Whether the netting set is cleared through a CCP.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "NettingSetMargin.is_cleared")]
     #[getter]
     fn is_cleared(&self) -> bool {
         self.inner.is_cleared()
@@ -190,27 +145,18 @@ impl PyNettingSetMargin {
 
 impl PyNettingSetMargin {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let mut rows: Vec<ImBreakdownRow<'_>> = self
-            .inner
-            .im_breakdown
-            .iter()
-            .map(|(risk_class, amount)| ImBreakdownRow {
-                netting_set_id: self.inner.netting_set_id.to_string(),
-                risk_class,
-                initial_margin: amount.amount(),
-                currency: amount.currency().to_string(),
-            })
-            .collect();
-        rows.sort_by(|a, b| a.risk_class.cmp(b.risk_class));
-        serde_rows_to_arrow_table(&rows, IM_BREAKDOWN_COLUMNS)
+        let table = self.inner.to_table().map_err(crate::errors::core_to_py)?;
+        PyArrowTable::from_envelope(&table)
     }
 }
 
-tabular_methods!(PyNettingSetMargin);
+tabular_methods!(
+    PyNettingSetMargin,
+    "NettingSetMargin",
+    module = "finstack_quant.portfolio._margin"
+);
 
-/// Portfolio-wide margin results in the portfolio base currency.
-///
-/// Returned by :meth:`PortfolioMarginAggregator.calculate`.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "PortfolioMarginResult")]
 #[pyclass(
     name = "PortfolioMarginResult",
     module = "finstack_quant.portfolio",
@@ -222,46 +168,46 @@ pub struct PyPortfolioMarginResult {
     pub(crate) inner: PortfolioMarginResult,
 }
 
-crate::bindings::macros::wire_methods!(
+wire_methods!(
     PyPortfolioMarginResult,
     PortfolioMarginResult,
-    "PortfolioMarginResult"
+    "PortfolioMarginResult",
+    module = "finstack_quant.portfolio._margin"
 );
 
 #[pymethods]
 impl PyPortfolioMarginResult {
-    /// Margin calculation date as a ``datetime.date``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "PortfolioMarginResult.as_of")]
     #[getter]
     fn as_of<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         date_to_py(py, self.inner.as_of)
     }
 
-    /// ISO code of the base currency every aggregate is reported in.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "PortfolioMarginResult.base_currency")]
     #[getter]
     fn base_currency(&self) -> String {
         self.inner.base_currency.to_string()
     }
 
-    /// Gross model initial margin across all netting sets, before CSA terms.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "PortfolioMarginResult.total_initial_margin")]
     #[getter]
     fn total_initial_margin(&self) -> PyMoney {
         PyMoney::from_inner(self.inner.total_initial_margin)
     }
 
-    /// Signed desk variation-margin outflow across all netting sets.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "PortfolioMarginResult.total_variation_margin")]
     #[getter]
     fn total_variation_margin(&self) -> PyMoney {
         PyMoney::from_inner(self.inner.total_variation_margin)
     }
 
-    /// Sum over netting sets of gross IM plus positive VM.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "PortfolioMarginResult.total_margin")]
     #[getter]
     fn total_margin(&self) -> PyMoney {
         PyMoney::from_inner(self.inner.total_margin)
     }
 
-    /// One-way IM accounts keyed by contractual CSA id (sorted), each in its
-    /// CSA's own currency.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "PortfolioMarginResult.by_csa")]
     #[getter]
     fn by_csa<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
         let mut entries: Vec<_> = self.inner.by_csa.iter().collect();
@@ -278,26 +224,25 @@ impl PyPortfolioMarginResult {
         Ok(out)
     }
 
-    /// Sum of target IM account balances, in the base currency.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "PortfolioMarginResult.total_required_im_collateral")]
     #[getter]
     fn total_required_im_collateral(&self) -> PyMoney {
         PyMoney::from_inner(self.inner.total_required_im_collateral)
     }
 
-    /// Signed IM transfers across CSAs in the base currency; positive posts.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "PortfolioMarginResult.total_im_transfer")]
     #[getter]
     fn total_im_transfer(&self) -> PyMoney {
         PyMoney::from_inner(self.inner.total_im_transfer)
     }
 
-    /// Required IM held in segregated custody, in the base currency.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "PortfolioMarginResult.total_segregated_im")]
     #[getter]
     fn total_segregated_im(&self) -> PyMoney {
         PyMoney::from_inner(self.inner.total_segregated_im)
     }
 
-    /// Per-netting-set results keyed by :class:`NettingSetId`, in ascending
-    /// identifier order.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "PortfolioMarginResult.by_netting_set")]
     #[getter]
     fn by_netting_set<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
         let out = PyDict::new(py);
@@ -314,20 +259,19 @@ impl PyPortfolioMarginResult {
         Ok(out)
     }
 
-    /// Number of positions whose mark-to-market entered a netting set.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "PortfolioMarginResult.total_positions")]
     #[getter]
     fn total_positions(&self) -> usize {
         self.inner.total_positions
     }
 
-    /// Number of distinct positions not registered for margin or degraded.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "PortfolioMarginResult.positions_without_margin")]
     #[getter]
     fn positions_without_margin(&self) -> usize {
         self.inner.positions_without_margin
     }
 
-    /// ``(position_id, message)`` for every position whose sensitivity or VM
-    /// valuation failed during aggregation.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "PortfolioMarginResult.degraded_positions")]
     #[getter]
     fn degraded_positions(&self) -> Vec<(String, String)> {
         self.inner
@@ -352,63 +296,18 @@ impl PyPortfolioMarginResult {
 
 impl PyPortfolioMarginResult {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let rows: Vec<NettingSetRow> = self
-            .inner
-            .netting_sets_sorted()
-            .into_iter()
-            .map(|margin| NettingSetRow {
-                netting_set_id: margin.netting_set_id.to_string(),
-                csa_id: margin.csa_id.clone(),
-                is_cleared: margin.is_cleared(),
-                initial_margin: margin.initial_margin.amount(),
-                variation_margin: margin.variation_margin.amount(),
-                total_margin: margin.total_margin.amount(),
-                currency: margin.initial_margin.currency().to_string(),
-                position_count: margin.position_count,
-                im_methodology: margin.im_methodology.to_string(),
-                is_approximate: margin.is_approximate,
-            })
-            .collect();
-        serde_rows_to_arrow_table(&rows, NETTING_SET_COLUMNS)
+        let table = self.inner.to_table().map_err(crate::errors::core_to_py)?;
+        PyArrowTable::from_envelope(&table)
     }
 }
 
-tabular_methods!(PyPortfolioMarginResult);
+tabular_methods!(
+    PyPortfolioMarginResult,
+    "PortfolioMarginResult",
+    module = "finstack_quant.portfolio._margin"
+);
 
-/// Calculate portfolio margin requirements by netting set.
-///
-/// Groups the portfolio's marginable positions into netting sets from their
-/// instruments' margin metadata and computes initial and variation margin per
-/// netting set, plus one-way CSA IM collateral terms, in the portfolio base
-/// currency. Positions without margin metadata are counted in
-/// ``PortfolioMarginResult.positions_without_margin``.
-///
-/// Parameters
-/// ----------
-/// portfolio : Portfolio
-///     A built :class:`Portfolio`.
-/// market : MarketContext
-///     Market data for VM and SIMM sensitivity extraction, and the FX
-///     matrix for base-currency reporting.
-/// as_of : datetime.date | str
-///     Valuation date of the margin run.
-/// current_im_collateral : dict[str, Money] | None
-///     One-way IM balances already held, keyed by CSA id, each in that
-///     CSA's currency. ``None`` or a missing key means zero.
-///
-/// Returns
-/// -------
-/// PortfolioMarginResult
-///     Per-netting-set and portfolio-level margin in the base currency.
-///
-/// Raises
-/// ------
-/// PortfolioError
-///     If positions in one netting set carry conflicting margin
-///     specifications, ``current_im_collateral`` names an unknown CSA id, or
-///     a required FX rate is unavailable.
-/// TypeError
-///     If ``as_of`` is neither a string nor date-like.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "portfolio_margin")]
 #[pyfunction]
 #[pyo3(signature = (portfolio, market, as_of, current_im_collateral=None))]
 #[pyo3(text_signature = "(portfolio, market, as_of, current_im_collateral=None)")]
@@ -456,6 +355,14 @@ struct PyGirrQuoteTarget {
 
 crate::bindings::macros::serde_repr!(PyGirrQuoteTarget, "GirrQuoteTarget");
 
+wire_methods!(
+    PyGirrQuoteTarget,
+    GirrQuoteTarget,
+    "GirrQuoteTarget",
+    module = "finstack_quant.portfolio._margin",
+    to_dict
+);
+
 #[pymethods]
 impl PyGirrQuoteTarget {
     #[new]
@@ -479,11 +386,6 @@ impl PyGirrQuoteTarget {
             },
         })
     }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "GirrQuoteTarget.to_dict")]
-    fn to_dict<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner)
-    }
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "GirrQuoteDelta")]
@@ -499,23 +401,25 @@ struct PyGirrQuoteDelta {
 
 crate::bindings::macros::serde_repr!(PyGirrQuoteDelta, "GirrQuoteDelta");
 
+wire_methods!(
+    PyGirrQuoteDelta,
+    GirrQuoteDelta,
+    "GirrQuoteDelta",
+    module = "finstack_quant.portfolio._margin",
+    to_dict
+);
+
+py_getters!(PyGirrQuoteDelta |s| {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "GirrQuoteDelta.sensitivities")]
+    sensitivities -> PyFrtbSensitivities = PyFrtbSensitivities::from_inner(s.inner.sensitivities.clone());
+});
+
 #[pymethods]
 impl PyGirrQuoteDelta {
     #[getter]
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "GirrQuoteDelta.as_of")]
     fn as_of<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         date_to_py(py, self.inner.as_of)
-    }
-
-    #[getter]
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "GirrQuoteDelta.sensitivities")]
-    fn sensitivities(&self) -> PyFrtbSensitivities {
-        PyFrtbSensitivities::from_inner(self.inner.sensitivities.clone())
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "GirrQuoteDelta.to_dict")]
-    fn to_dict<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner)
     }
 }
 
@@ -554,6 +458,13 @@ struct PyCsrQuoteClassification {
 }
 
 crate::bindings::macros::serde_repr!(PyCsrQuoteClassification, "CsrQuoteClassification");
+
+wire_methods!(
+    PyCsrQuoteClassification,
+    CsrQuoteClassification,
+    "CsrQuoteClassification",
+    module = "finstack_quant.portfolio._margin"
+);
 
 #[pymethods]
 impl PyCsrQuoteClassification {
@@ -594,6 +505,14 @@ struct PyCsrQuoteSource {
 
 crate::bindings::macros::serde_repr!(PyCsrQuoteSource, "CsrQuoteSource");
 
+wire_methods!(
+    PyCsrQuoteSource,
+    CsrQuoteSource,
+    "CsrQuoteSource",
+    module = "finstack_quant.portfolio._margin",
+    to_dict
+);
+
 #[pymethods]
 impl PyCsrQuoteSource {
     #[new]
@@ -613,11 +532,6 @@ impl PyCsrQuoteSource {
             },
         })
     }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "CsrQuoteSource.to_dict")]
-    fn to_dict<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner)
-    }
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "CsrQuoteDelta")]
@@ -633,23 +547,25 @@ struct PyCsrQuoteDelta {
 
 crate::bindings::macros::serde_repr!(PyCsrQuoteDelta, "CsrQuoteDelta");
 
+wire_methods!(
+    PyCsrQuoteDelta,
+    CsrQuoteDelta,
+    "CsrQuoteDelta",
+    module = "finstack_quant.portfolio._margin",
+    to_dict
+);
+
+py_getters!(PyCsrQuoteDelta |s| {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "CsrQuoteDelta.sensitivities")]
+    sensitivities -> PyFrtbSensitivities = PyFrtbSensitivities::from_inner(s.inner.sensitivities.clone());
+});
+
 #[pymethods]
 impl PyCsrQuoteDelta {
     #[getter]
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "CsrQuoteDelta.as_of")]
     fn as_of<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         date_to_py(py, self.inner.as_of)
-    }
-
-    #[getter]
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "CsrQuoteDelta.sensitivities")]
-    fn sensitivities(&self) -> PyFrtbSensitivities {
-        PyFrtbSensitivities::from_inner(self.inner.sensitivities.clone())
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "CsrQuoteDelta.to_dict")]
-    fn to_dict<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner)
     }
 }
 
@@ -688,6 +604,13 @@ struct PyPortfolioFrtbConfig {
 }
 
 crate::bindings::macros::serde_repr!(PyPortfolioFrtbConfig, "PortfolioFrtbConfig");
+
+wire_methods!(
+    PyPortfolioFrtbConfig,
+    finstack_quant_portfolio::margin::PortfolioFrtbConfig,
+    "PortfolioFrtbConfig",
+    module = "finstack_quant.portfolio._margin"
+);
 
 #[pymethods]
 impl PyPortfolioFrtbConfig {
@@ -730,14 +653,22 @@ crate::bindings::macros::serde_repr!(
     "PortfolioFrtbSensitivitiesResult"
 );
 
+wire_methods!(
+    PyPortfolioFrtbSensitivitiesResult,
+    finstack_quant_portfolio::margin::PortfolioFrtbSensitivitiesResult,
+    "PortfolioFrtbSensitivitiesResult",
+    module = "finstack_quant.portfolio._margin"
+);
+
+py_getters!(PyPortfolioFrtbSensitivitiesResult |s| {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "PortfolioFrtbSensitivitiesResult.sensitivities")]
+    sensitivities -> PyFrtbSensitivities = PyFrtbSensitivities::from_inner(s.inner.sensitivities.clone());
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "PortfolioFrtbSensitivitiesResult.positions_mapped")]
+    positions_mapped -> usize = s.inner.positions_mapped;
+});
+
 #[pymethods]
 impl PyPortfolioFrtbSensitivitiesResult {
-    #[getter]
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "PortfolioFrtbSensitivitiesResult.sensitivities")]
-    fn sensitivities(&self) -> PyFrtbSensitivities {
-        PyFrtbSensitivities::from_inner(self.inner.sensitivities.clone())
-    }
-
     #[getter]
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "PortfolioFrtbSensitivitiesResult.girr")]
     fn girr(&self) -> PyGirrQuoteDelta {
@@ -752,12 +683,6 @@ impl PyPortfolioFrtbSensitivitiesResult {
         PyCsrQuoteDelta {
             inner: self.inner.csr.clone(),
         }
-    }
-
-    #[getter]
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "PortfolioFrtbSensitivitiesResult.positions_mapped")]
-    fn positions_mapped(&self) -> usize {
-        self.inner.positions_mapped
     }
 
     #[getter]

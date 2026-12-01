@@ -28,6 +28,12 @@ export function Example({ density = "compact" }: ExampleProps) {
         defaultCheckSuiteJson={suiteJson}
         defaultScenarioSetJson={scenarioSetJson}
         defaultCovenantEngineJson={covenantEngineJson}
+        defaultCovenantAssessmentSpecJson={JSON.stringify(
+          data.covenantAssessmentSpec,
+        )}
+        defaultCovenantForecastSpecJson={JSON.stringify(
+          data.covenantForecastSpec,
+        )}
         density={density}
         onRollForward={async (_current, periodId) => {
           const update = updates[periodId];

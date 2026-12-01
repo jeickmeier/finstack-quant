@@ -68,7 +68,7 @@
           "uri": "https://finstack_quant.dev/schemas/instrument/1/composite/composite.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/instruments/1/composite/composite.schema.json",
-          "sha256": "aa1b036b5fda54a7aa71d39451443af424b258f8a788c5eb6379266aa5bd6793",
+          "sha256": "1e478b7311fbb818e12f6840cb57b03a17f71b1e7d13150d606a56693d531637",
           "description": "Canonical single-instrument v1 envelope generated from its serde type."
         },
         {
@@ -159,7 +159,7 @@
           "uri": "https://finstack_quant.dev/schemas/instrument/1/equity/levered_real_estate_equity.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/instruments/1/equity/levered_real_estate_equity.schema.json",
-          "sha256": "ce71f37275a6003fef1a7712c4aa4368616af07d6dcccd3566653b14a0995cc9",
+          "sha256": "5ffa9f4b85b45565bcb53da0e08eee078c393c3d67eafb9de819d83774c9a1c3",
           "description": "Canonical single-instrument v1 envelope generated from its serde type."
         },
         {
@@ -222,7 +222,7 @@
           "uri": "https://finstack_quant.dev/schemas/instrument/1/exotics/basket.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/instruments/1/exotics/basket.schema.json",
-          "sha256": "a7c821f367207c29d9bd7a03291b623fe8b8fe35653d859bb79cdf4a3a92a958",
+          "sha256": "7d23f42346b4a8c5d0e27308e6f97857571cbbe3da62e4bbc899e65e3c2913ad",
           "description": "Canonical single-instrument v1 envelope generated from its serde type."
         },
         {
@@ -285,21 +285,21 @@
           "uri": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/asset_backed_facility.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/instruments/1/fixed_income/asset_backed_facility.schema.json",
-          "sha256": "30f9531b89249e6d175eae493610e93f3071a345d993a28e20f4f91ad7936f4f",
+          "sha256": "a2ad3069b4b8580041d5e6c8bfb265e6b89d4c5ee0090aef1d94f5d40681dd22",
           "description": "Canonical single-instrument v1 envelope generated from its serde type."
         },
         {
           "uri": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/bond.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/instruments/1/fixed_income/bond.schema.json",
-          "sha256": "17201e80ce6e47f708d62459fe8cb81a0818e44e9f309012e033ad4f8a2b326f",
+          "sha256": "2704a8a361a2a9a25e640896a708f02d8ced3626a3b6ae3a7942c30a13fabc3a",
           "description": "Canonical single-instrument v1 envelope generated from its serde type."
         },
         {
           "uri": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/bond_future.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/instruments/1/fixed_income/bond_future.schema.json",
-          "sha256": "f1f478261e4a67547d02a5a62abe4017fb43d7eb665f1caa77c38a4bcf7b509d",
+          "sha256": "798c53e38962649f759e37eb5ada91eee750e41b361775473e39c7ceef2c5899",
           "description": "Canonical single-instrument v1 envelope generated from its serde type."
         },
         {
@@ -334,14 +334,14 @@
           "uri": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/structured_credit.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/instruments/1/fixed_income/structured_credit.schema.json",
-          "sha256": "ce5e1cea8a836cf3c9fa4737435807d281097cc8852a70e7eae30f0f527339de",
+          "sha256": "f67c9be20a5bbafb5e9cb08b283e0f38316b93c38526a860f8e065978131d82b",
           "description": "Canonical single-instrument v1 envelope generated from its serde type."
         },
         {
           "uri": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/structured_credit_tranche.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/instruments/1/fixed_income/structured_credit_tranche.schema.json",
-          "sha256": "7e3f10c0f14f216a85bfaddee3751adaa6482a7a45c465badd7776b5aa87f87b",
+          "sha256": "a034016357490cc09648cccb80016da7493a350ed9e283e5bda5719bf10fd209",
           "description": "Canonical single-instrument v1 envelope generated from its serde type."
         },
         {
@@ -586,7 +586,7 @@
           "uri": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json",
           "pointer": "#",
           "source": "finstack-quant/calibration/schemas/calibration/1/calibration.schema.json",
-          "sha256": "f070c25197c47234918f2764a0a17d41f38edcdefcc5dacb22d7b246b12d1175",
+          "sha256": "5e763bdcfb1559695a06099b10f2bd5ee2c9a9b884fcb09de2e1cf84a15df927",
           "description": "Canonical typed calibration request and result envelope."
         }
       ]
@@ -879,32 +879,22 @@
     {
       "id": "covenant-compliance",
       "route": "typed",
-      "convention": "Returned DatedCovenantReports rows in input order and their verdicts; a covenant without a report on a date shows a dash. Rust evaluates every statement result period at its end date with the covenants applicable on that date, reading a metric only where an applicable covenant needs it, so covenant windows decide which metrics a date requires; the component builds no rows.",
+      "convention": "Displays native dated covenant reports or sourced statement assessments in supplied order, retaining statement evidence and its availability at each test date.",
       "api": {
-        "name": "statements_analytics.evaluateCovenants",
+        "name": "covenants.CovenantEngine#evaluateSeries",
         "source": "finstack-quant-wasm/pkg/finstack_quant_wasm.d.ts",
-        "owner": "StatementsAnalyticsNamespace",
-        "member": "evaluateCovenants",
+        "owner": "CovenantEngine",
+        "member": "evaluateSeries",
         "inputs": [
           {
-            "name": "covenants",
-            "type": "CovenantEngine",
+            "name": "metrics",
+            "type": "readonly generated.covenants.DatedMetrics[]",
             "optional": false
-          },
-          {
-            "name": "results",
-            "type": "StatementResult | string",
-            "optional": false
-          },
-          {
-            "name": "nodeMapping",
-            "type": "Record<string, string> | string | null",
-            "optional": true
           }
         ],
         "returns": "generated.covenants.DatedCovenantReports[]",
-        "declaration": "/**\n * Evaluate covenant compliance at the end of every statement result period.\n *\n * Each period of `results.periods` is tested on its last calendar day with\n * the covenants applicable on that date: a covenant window covering the date replaces the engine's\n * top-level specifications, and waivers and threshold schedules apply. A\n * node is read only when an applicable covenant needs it, so a node that is\n * missing or non-finite in a period where no applicable covenant reads it\n * (for example a trailing ratio before four quarters of history, outside the\n * window that tests it) does not throw. The engine's breach history is not\n * updated.\n *\n * @param results - Evaluated `StatementResult` (object or JSON). Node ids are the covenant metric ids (`metric_id`, or each covenant type's conventional name); ratios in turns (`3.5` means 3.5x), amounts in the model currency.\n * @param covenants - `CovenantEngine` handle whose specifications, windows, waivers and threshold schedules are evaluated.\n * @param nodeMapping - Optional exact metric-ID to statement-node aliases. Unlisted metrics use their own identifiers.\n * @returns `DatedCovenantReports` rows (`{ as_of, reports }`), one per result period in timeline order, with the reports of the covenants applicable on that date keyed by covenant instance key in engine order. (Python returns the same reports as a long DataFrame.)\n * @throws If `results` is malformed, the engine is invalid or a metric an applicable covenant reads is non-finite (kind `validation`), or such a metric has no value in the period (kind `not_found`).\n */\nexport function evaluateCovenants(covenants: CovenantEngine, results: StatementResult | string, nodeMapping?: Record<string, string> | string | null): generated.covenants.DatedCovenantReports[];",
-        "sha256": "6a212b18bff5e01246a8c2d19a64c2d2e2133d85e385357912d064eba9918e6b"
+        "declaration": "/**\n     * Evaluate the engine on each dated row of metric values.\n     *\n     * Each row is evaluated independently; the breach history is not updated.\n     *\n     * @param metrics - `DatedMetrics` rows (`{ date, metrics }`): metric values per ISO-8601 test date, evaluated in the order given. (Python takes a date-indexed DataFrame.)\n     * @returns `DatedCovenantReports` rows (`{ as_of, reports }`), one per input row in input order. (Python returns the same reports as a long DataFrame.)\n     * @throws If `metrics` is not an array of `DatedMetrics`, the engine is invalid (kind `validation`), or a required metric is missing on a date (kind `not_found`).\n     */\n    evaluateSeries(metrics: readonly generated.covenants.DatedMetrics[]): generated.covenants.DatedCovenantReports[];",
+        "sha256": "db11dc2e86919cecd8dbc69f1592f216a04606110c444cb1ab9b25db193f646b"
       },
       "schemas": [
         {
@@ -933,16 +923,21 @@
     {
       "id": "covenant-breach-forecast",
       "route": "typed",
-      "convention": "Returned FutureBreach rows in the order supplied (Rust sorts by breach date, then covenant id) with every supplied digit: projected value, threshold and headroom in the metric's own units and the breach probability as a fraction. Rust takes every statement result period as a test date, honours windows, waivers and threshold schedules, skips non-numeric covenants and starts the horizon the day before the first period; the generated covenant_forecast_config form is passed through as JSON text for Rust to validate. Nothing is forecast, filtered or sorted in the UI.",
+      "convention": "Returned FutureBreach rows in the order supplied (Rust sorts by breach date, then covenant id) with every supplied digit: projected value, threshold and headroom in the metric's own units and the breach probability as a fraction. Rust forecasts the selected projected test periods after the explicit reference date and applies covenant windows, waivers and threshold schedules; the generated covenant_forecast_config form is passed through as JSON text for Rust to validate. Nothing is forecast, filtered or sorted in the UI.",
       "api": {
-        "name": "statements_analytics.forecastBreaches",
+        "name": "statements_analytics.forecastStatementCovenants",
         "source": "finstack-quant-wasm/pkg/finstack_quant_wasm.d.ts",
         "owner": "StatementsAnalyticsNamespace",
-        "member": "forecastBreaches",
+        "member": "forecastStatementCovenants",
         "inputs": [
           {
-            "name": "covenants",
+            "name": "engine",
             "type": "CovenantEngine",
+            "optional": false
+          },
+          {
+            "name": "model",
+            "type": "generated.statements.FinancialModelSpec | string",
             "optional": false
           },
           {
@@ -951,19 +946,19 @@
             "optional": false
           },
           {
-            "name": "config",
-            "type": "generated.covenants.CovenantForecastConfig | string | null",
-            "optional": true
+            "name": "spec",
+            "type": "generated.statements_analytics.StatementCovenantSpec | string",
+            "optional": false
           },
           {
-            "name": "nodeMapping",
-            "type": "Record<string, string> | string | null",
-            "optional": true
+            "name": "config",
+            "type": "generated.covenants.CovenantForecastConfig | string",
+            "optional": false
           }
         ],
-        "returns": "generated.covenants.FutureBreach[]",
-        "declaration": "/**\n * Forecast covenant breaches over every statement result period.\n *\n * Published as `statements_analytics.forecastBreaches` (raw export\n * `statementsAnalyticsForecastBreaches`; `covenants.forecastBreaches` over\n * dated metric rows owns the bare raw name).\n *\n * Every period of `results.periods` is a test date (its last calendar day). Effective windows, waivers and threshold schedules are\n * honored and non-numeric covenants are skipped. Deterministic breaches are\n * always listed; in stochastic mode dates whose breach probability reaches\n * `config.breach_probability_threshold` are listed too. Without\n * `config.reference_date` the horizon starts the day before the first result\n * period begins.\n *\n * @param results - Evaluated `StatementResult` (object or JSON) holding every metric the active numeric covenants read on each test date (ratios in turns).\n * @param covenants - `CovenantEngine` handle whose effective specifications are forecast.\n * @param config - Optional `CovenantForecastConfig` object or JSON text (JSON text keeps a uint64 `random_seed` exact); omitted means deterministic maintenance-scope forecasting.\n * @param nodeMapping - Optional exact metric-ID to statement-node aliases. Unlisted metrics use their own identifiers.\n * @returns `FutureBreach` wire objects sorted by breach date, then covenant id.\n * @throws If `results` or `config` is malformed, the engine or configuration is invalid or a metric an active covenant reads is non-finite (kind `validation`), or such a metric has no value in a period (kind `not_found`).\n */\nexport function statementsAnalyticsForecastBreaches(covenants: CovenantEngine, results: StatementResult | string, config?: generated.covenants.CovenantForecastConfig | string | null, nodeMapping?: Record<string, string> | string | null): generated.covenants.FutureBreach[];",
-        "sha256": "0a6e1234a6bd57cc44647433c1dd3df829e0d8a1895dcb2cb569b3d744d86442"
+        "returns": "generated.statements_analytics.StatementCovenantForecast",
+        "declaration": "/**\n * Forecast the selected statement covenant tests on qualified reporting dates.\n *\n * @param engine - Covenant engine holding effective terms, windows and waivers.\n * @param model - Statement model with source and publication dates.\n * @param results - Statement evaluation from the supplied model and selected publication cutoff.\n * @param spec - Exact covenant and period IDs, scope, cutoff and metric bindings.\n * @param config - Forecast policy with an explicit reference date, scope and any requested volatility.\n * @returns Qualified forecast results with run provenance and per-period coverage.\n * @throws If inputs are malformed, provenance differs, or dates, scopes or bindings are invalid.\n */\nexport function forecastStatementCovenants(engine: CovenantEngine, model: generated.statements.FinancialModelSpec | string, results: StatementResult | string, spec: generated.statements_analytics.StatementCovenantSpec | string, config: generated.covenants.CovenantForecastConfig | string): generated.statements_analytics.StatementCovenantForecast;",
+        "sha256": "7af9060edc3b1dfce90b59e8c71682932de260b0b1c9aefc80dd3155b6a3706e"
       },
       "schemas": [
         {
@@ -1220,8 +1215,8 @@
           }
         ],
         "returns": "generated.models.ArbitrageReport",
-        "declaration": "/**\n * Run the configured butterfly, calendar-spread and local-vol density checks on a volatility surface.\n * @param surface - `core.VolSurface` handle of unshifted Black lognormal volatilities on a strike axis (expiries in years, strikes in price units); it is read, not modified.\n * @param config - `ArbitrageCheckConfig` as an object or JSON text. Every field is optional and an omitted one takes its Rust default: `check_butterfly`, `check_calendar_spread` and `check_local_vol_density` (default `true`); `forward_prices` (one finite positive forward to broadcast or one per expiry, required while any check is enabled); `tolerance` (non-negative, total-variance units, default `DEFAULT_ARBITRAGE_TOLERANCE` = 1e-10); `min_severity` (`\"negligible\"` default, `\"minor\"`, `\"major\"`, `\"critical\"`). Unknown fields are rejected.\n * @returns The `ArbitrageReport` object (`vol_surface_id`, `violations` sorted most severe first, `passed`, `counts_by_type`, `counts_by_severity`).\n *\n * # Errors\n *\n * Throws a `validation` error if `config` has an unknown or mistyped field,\n * the forwards are missing while a check is enabled, non-finite,\n * non-positive or of the wrong length, the tolerance is negative or\n * non-finite, or the surface is normal-quoted, shifted-Black or on a tenor\n * axis.\n */\nexport function checkSurface(surface: VolSurface, config: generated.models.ArbitrageCheckConfig | string): generated.models.ArbitrageReport;",
-        "sha256": "57ffabac5ce8cc93f0aa21695fd1956a05b3b8d96f3db0da3393ab3a9a887863"
+        "declaration": "/**\n * Report the requested arbitrage and volatility-bound checks on a volatility surface.\n * @param surface - `core.VolSurface` handle. Forward-dependent checks require unshifted Black lognormal volatilities on a strike axis. Bounds-only checks accept all volatility quote conventions and secondary axes.\n * @param config - Rust `ArbitrageCheckConfig` as a wire object or JSON text. Omitted fields use Rust defaults.\n * The density, calendar and Dupire checks default to enabled. Optional `check_call_price_spreads`\n * enables the Black premium checks. `calendar_probe_scope` selects earlier-row clamped probes\n * or strict later-row overlap probes. The latter and the call-price checks require one positive\n * finite forward per expiry. Other forward-dependent checks can broadcast one forward.\n * An optional `max_volatility` cap uses the surface’s native annualized quote units and needs no forward data. The\n * non-negative `tolerance` and `min_severity` set the comparison and report thresholds.\n * @returns The `ArbitrageReport` object (`vol_surface_id`, `violations` sorted most severe first, `passed`, `counts_by_type`, `counts_by_severity`).\n *\n * # Errors\n *\n * Throws a `validation` error if `config` has an unknown or mistyped field,\n * the forwards are missing while a check is enabled, non-finite,\n * non-positive or of the wrong length, the tolerance is negative or\n * non-finite, or a forward-dependent check is selected for a normal-quoted,\n * shifted-Black or tenor-axis surface.\n */\nexport function checkSurface(surface: VolSurface, config: generated.models.ArbitrageCheckConfig | string): generated.models.ArbitrageReport;",
+        "sha256": "725134e1ff69c27259cf638f6eb85b06d8e779eb5624a775e2ba3ebde08d9566"
       }
     },
     {
@@ -1463,14 +1458,14 @@
           }
         ],
         "returns": "ApplicationEnvelope",
-        "declaration": "/**\n * Apply a scenario to copied market data and an optional financial model.\n *\n * Returns a JavaScript object with `market` and `model` (the mutated\n * contexts as objects, not JSON strings), and a canonical `report` with `operations_applied`,\n * `user_operations`, `expanded_operations`, `changes` (a\n * `ScenarioChangeManifest`), `warnings`, `meta` (a `ResultsMeta` audit stamp\n * carrying the numeric mode, rounding context, and FX policy; omitted when\n * absent), and `time_roll` (a `RollForwardReport`, only present when the\n * scenario contained a `time_roll_forward` operation).\n *\n * Optional instrument envelopes are copied and returned in `instruments`, in\n * input order. The Rust engine rejects instrument-scoped operations without\n * an inventory. No holiday calendar is supplied; business-day rolls adjust\n * without holiday information.\n *\n * # Errors\n *\n * Rejects a malformed or invalid scenario (checked before the market is\n * parsed), malformed market, model, instrument, or configuration JSON,\n * instrument-scoped operations without `instruments_json`, a model that fails\n * semantic validation (the same `FinancialModelSpec::from_json` check the\n * statements exports and Python `apply_scenario` apply), an invalid ISO\n * `as_of` date, an invalid scenario operation, missing market objects or\n * hierarchy context, statement-model execution failures, failure to encode\n * the mutated contexts, or failure to serialize the application envelope to\n * JavaScript.\n * @param scenarioJson - JSON-serialized ScenarioSpec to validate and apply.\n * @param marketJson - Canonical market-context JSON supplying curves, quotes, and FX data.\n * @param modelJson - Optional FinancialModelSpec JSON; omit for market-only scenarios.\n * @param asOf - ISO-8601 valuation date used to resolve date-dependent market data.\n * @param instrumentsJson - Optional JSON array of canonical instrument envelopes; required for instrument shocks and returned as shocked copies in input order.\n * @param configJson - Optional FinstackConfig JSON; its rounding policy is stamped into `meta`. Omit for the library default.\n * @returns Mutated market and optional model after applying the scenario.\n */\nexport function applyScenario(scenarioJson: JsonInput, marketJson: JsonInput, asOf: string, modelJson?: JsonInput, instrumentsJson?: JsonInput, configJson?: JsonInput): ApplicationEnvelope;",
-        "sha256": "bf37f14a24731a2a0d2a75c674df4744c5b30101818f0db9dd78ab56c7a7dc22"
+        "declaration": "/**\n * Apply a scenario to copied market data and an optional financial model.\n *\n * Returns a JavaScript object with `market` and `model` (the mutated\n * contexts as objects, not JSON strings), and a canonical `report` with `operations_applied`,\n * `user_operations`, `expanded_operations`, `changes` (a\n * `ScenarioChangeManifest`), `warnings`, `meta` (a `ResultsMeta` audit stamp\n * carrying the numeric mode, rounding context, and FX policy; omitted when\n * absent), and `time_roll` (a `RollForwardReport`, only present when the\n * scenario contained a `time_roll_forward` operation).\n *\n * Optional instrument envelopes are copied and returned in `instruments`, in\n * input order. The Rust engine rejects instrument-scoped operations without\n * an inventory. No holiday calendar is supplied; business-day rolls adjust\n * without holiday information.\n *\n * # Errors\n *\n * Rejects a malformed or invalid scenario (checked before the market is\n * parsed), malformed market, model, instrument, or configuration JSON,\n * instrument-scoped operations without `instruments_json`, a model that fails\n * semantic validation (the same `FinancialModelSpec::from_json` check the\n * statements exports and Python `apply_scenario` apply), an invalid ISO\n * `as_of` date, an invalid scenario operation, missing market objects or\n * hierarchy context, statement-model execution failures, failure to encode\n * the mutated contexts, or failure to serialize the application envelope to\n * JavaScript.\n * @param scenarioJson - JSON-serialized ScenarioSpec to validate and apply.\n * @param marketJson - Canonical market-context JSON supplying curves, quotes, and FX data.\n * @param modelJson - Optional FinancialModelSpec object or JSON text. A BigInt forecast seed in an object is read exactly as decimal text. Omit for market-only scenarios.\n * @param asOf - ISO-8601 valuation date used to resolve date-dependent market data.\n * @param instrumentsJson - Optional JSON array of canonical instrument envelopes; required for instrument shocks and returned as shocked copies in input order.\n * @param configJson - Optional FinstackConfig JSON; its rounding policy is stamped into `meta`. Omit for the library default.\n * @returns Mutated market and optional model after applying the scenario. Model nodes retain their declaration order.\n */\nexport function applyScenario(scenarioJson: JsonInput, marketJson: JsonInput, asOf: string, modelJson?: JsonInput, instrumentsJson?: JsonInput, configJson?: JsonInput): ApplicationEnvelope;",
+        "sha256": "59b5f2cf627f0d8450bb447e5150d01784444d6303d3b56ee11cbe20c5c26949"
       }
     },
     {
       "id": "horizon-return-report",
       "route": "returned-report",
-      "convention": "Returned HorizonReport: Rust's summary total and annualized return and factor contributions as decimal fractions of the initial value (null shown as not defined, never 0), horizon calendar days, exact initial and terminal values, horizonResultExplainText, the PnlAttribution and the ApplicationReport. Omitted method, config and calendar are left to Rust; nothing is computed in TypeScript.",
+      "convention": "The returned HorizonReport contains Rust's total and annualized returns and factor contributions as decimal fractions of the initial value, horizon calendar days, exact initial and terminal values, the PnlAttribution and the ApplicationReport. The same response supplies the Rust display text and attribution bucket shares. Undefined returns are displayed as not defined. Omitted method, config and calendar use Rust's defaults.",
       "api": {
         "name": "scenarios.computeHorizonReturn",
         "source": "finstack-quant-wasm/pkg/finstack_quant_wasm.d.ts",
@@ -1513,35 +1508,45 @@
             "optional": true
           }
         ],
-        "returns": "HorizonReport",
-        "declaration": "/**\n * Compute horizon total return under a scenario.\n *\n * Applies a scenario specification to project an instrument forward, then\n * decomposes the resulting P&L using factor-based attribution.\n *\n * # Arguments\n *\n * * `instrument_json` - Canonical `finstack_quant.instrument/1` envelope.\n * * `market_json` - JSON-serialized `MarketContext`.\n * * `as_of` - Valuation date (ISO 8601).\n * * `scenario_json` - JSON-serialized `ScenarioSpec`.\n * * `method` - `AttributionMethod` wire value: a unit variant name such as\n *   `\"parallel\"` or `\"metrics_based\"`, an object such as\n *   `{ waterfall: [\"carry\", \"rates_curves\"] }` or `{ taylor: {} }`, or the\n *   same value as JSON text. Omit for the Rust default\n *   (`AttributionMethod::default()`, currently \"parallel\"). \"metrics_based\"\n *   calculates the canonical registry's\n *   applicable subset of default attribution metrics at the opening snapshot;\n *   metrics unsupported by the instrument type are omitted, and when a\n *   hazard curve of the instrument has no calibration recipe and that menu\n *   fails, the quote-space credit metrics are dropped with a note and\n *   credit-curve P&L flows to residual; any other failure calculating\n *   selected metrics throws.\n * * `config_json` - Optional FinstackConfig JSON for horizon analysis; omit to use defaults.\n * * `calendar_id` - Optional built-in holiday calendar (e.g. \"nyse\", \"target\") used to\n *   business-day adjust `time_roll_forward` targets under `business_days` mode.\n *   Omit for a weekends-only calendar; unknown identifiers throw.\n *\n * # Returns\n *\n * The serde `HorizonResult` (`attribution`, `initial_value` and\n * `terminal_value` as exact-decimal Money objects, `horizon_days`, null\n * without a time roll, and `scenario_report`) plus `summary`: the Rust-computed\n * `total_return`, `annualized_return`, `currency` and `factor_contributions`\n * that Python exposes as `HorizonResult` accessors. Rust computes every\n * derived value. Undefined derived values are null here and NaN in Python:\n * total return and factor contributions require positive initial value and\n * matching P&L currency; annualization also requires a positive horizon and\n * total return at or above -100%.\n *\n * # Errors\n *\n * Rejects a malformed or invalid scenario; malformed instrument, market, or\n * configuration JSON; an\n * invalid ISO `as_of` date; an unsupported attribution `method`; an unknown\n * `calendar_id`; invalid, unsupported, or unresolved scenario operations;\n * missing market data; pricing or attribution failures; or failure to\n * serialize the horizon result to JavaScript.\n * @param instrumentJson - Canonical `finstack_quant.instrument/1` envelope.\n * @param marketJson - JSON-serialized `MarketContext`.\n * @param asOf - Valuation date (ISO 8601).\n * @param scenarioJson - JSON-serialized `ScenarioSpec`.\n * @param method - `AttributionMethod` wire value: a unit variant name such as `\"parallel\"` or `\"metrics_based\"`, an object such as `{ waterfall: [\"carry\", \"rates_curves\"] }` or `{ taylor: {} }`, or the same value as JSON text. Omit for the Rust default (`AttributionMethod::default()`, currently \"parallel\"). \"metrics_based\" calculates the canonical registry's applicable subset of default attribution metrics at the opening snapshot; metrics unsupported by the instrument type are omitted, and when a hazard curve of the instrument has no calibration recipe and that menu fails, the quote-space credit metrics are dropped with a note and credit-curve P&L flows to residual; any other failure calculating selected metrics throws.\n * @param configJson - Optional FinstackConfig JSON for horizon analysis; omit to use defaults.\n * @param calendarId - Optional built-in holiday calendar (e.g. \"nyse\", \"target\") used to business-day adjust `time_roll_forward` targets under `business_days` mode. Omit for a weekends-only calendar; unknown identifiers throw.\n * @returns The serde `HorizonResult` (`attribution`, `initial_value` and `terminal_value` as exact-decimal Money objects, `horizon_days`, null without a time roll, and `scenario_report`) plus `summary`: the Rust-computed `total_return`, `annualized_return`, `currency` and `factor_contributions` that Python exposes as `HorizonResult` accessors. Rust computes every derived value. Undefined derived values are null here and NaN in Python: total return and factor contributions require positive initial value and matching P&L currency; annualization also requires a positive horizon and total return at or above -100%.\n */\nexport function computeHorizonReturn(instrumentJson: JsonInput, marketJson: JsonInput, asOf: string, scenarioJson: JsonInput, method?: JsonInput, configJson?: JsonInput, calendarId?: string): HorizonReport;",
-        "sha256": "8173869f7175eec1832a7dcc603f45af6b32fd47fcb66f0c54adc00b14c675c6"
+        "returns": "HorizonReport & { explain: string; attributionBuckets: PnlBucketShare[] }",
+        "declaration": "/**\n * Compute horizon total return under a scenario.\n *\n * Applies a scenario specification to project an instrument forward, then\n * decomposes the resulting P&L using factor-based attribution.\n *\n * # Arguments\n *\n * * `instrument_json` - Canonical `finstack_quant.instrument/1` envelope.\n * * `market_json` - JSON-serialized `MarketContext`.\n * * `as_of` - Valuation date (ISO 8601).\n * * `scenario_json` - JSON-serialized `ScenarioSpec`.\n * * `method` - `AttributionMethod` wire value: a unit variant name such as\n *   `\"parallel\"` or `\"metrics_based\"`, an object such as\n *   `{ waterfall: [\"carry\", \"rates_curves\"] }` or `{ taylor: {} }`, or the\n *   same value as JSON text. Omit for the Rust default\n *   (`AttributionMethod::default()`, currently \"parallel\"). \"metrics_based\"\n *   calculates the canonical registry's\n *   applicable subset of default attribution metrics at the opening snapshot;\n *   metrics unsupported by the instrument type are omitted, and when a\n *   hazard curve of the instrument has no calibration recipe and that menu\n *   fails, the quote-space credit metrics are dropped with a note and\n *   credit-curve P&L flows to residual; any other failure calculating\n *   selected metrics throws.\n * * `config_json` - Optional FinstackConfig JSON for horizon analysis; omit to use defaults.\n * * `calendar_id` - Optional built-in holiday calendar (e.g. \"nyse\", \"target\") used to\n *   business-day adjust `time_roll_forward` targets under `business_days` mode.\n *   Omit for a weekends-only calendar; unknown identifiers throw.\n *\n * # Returns\n *\n * The serde `HorizonResult` (`attribution`, `initial_value` and\n * `terminal_value` as exact-decimal Money objects, `horizon_days`, null\n * without a time roll, and `scenario_report`) plus `summary`: the Rust-computed\n * `total_return`, `annualized_return`, `currency` and `factor_contributions`\n * that Python exposes as `HorizonResult` accessors. The report also includes\n * `explain`, the Rust display text, and `attributionBuckets`, the native P&L\n * buckets in result order with their signed percentage-point shares of total\n * P&L. Undefined returns and shares are null.\n *\n * # Errors\n *\n * Rejects a malformed or invalid scenario; malformed instrument, market, or\n * configuration JSON; an\n * invalid ISO `as_of` date; an unsupported attribution `method`; an unknown\n * `calendar_id`; invalid, unsupported, or unresolved scenario operations;\n * missing market data; pricing or attribution failures; or failure to\n * serialize the horizon result to JavaScript.\n * @param instrumentJson - Canonical `finstack_quant.instrument/1` envelope.\n * @param marketJson - JSON-serialized `MarketContext`.\n * @param asOf - Valuation date (ISO 8601).\n * @param scenarioJson - JSON-serialized `ScenarioSpec`.\n * @param method - `AttributionMethod` wire value: a unit variant name such as `\"parallel\"` or `\"metrics_based\"`, an object such as `{ waterfall: [\"carry\", \"rates_curves\"] }` or `{ taylor: {} }`, or the same value as JSON text. Omit for the Rust default (`AttributionMethod::default()`, currently \"parallel\"). \"metrics_based\" calculates the canonical registry's applicable subset of default attribution metrics at the opening snapshot; metrics unsupported by the instrument type are omitted, and when a hazard curve of the instrument has no calibration recipe and that menu fails, the quote-space credit metrics are dropped with a note and credit-curve P&L flows to residual; any other failure calculating selected metrics throws.\n * @param configJson - Optional FinstackConfig JSON for horizon analysis; omit to use defaults.\n * @param calendarId - Optional built-in holiday calendar (e.g. \"nyse\", \"target\") used to business-day adjust `time_roll_forward` targets under `business_days` mode. Omit for a weekends-only calendar; unknown identifiers throw.\n * @returns The `HorizonReport` with exact-decimal Money objects and Rust's summary of total, annualized and factor returns. `explain` is the Rust display text, and `attributionBuckets` lists the money buckets in result order with signed percentage-point shares of total P&L. Undefined returns and shares are null. Total return and factor contributions require positive initial value and matching P&L currency; annualization also requires a positive horizon and total return at or above -100%.\n */\nexport function computeHorizonReturn(instrumentJson: JsonInput, marketJson: JsonInput, asOf: string, scenarioJson: JsonInput, method?: JsonInput, configJson?: JsonInput, calendarId?: string): HorizonReport & { explain: string; attributionBuckets: PnlBucketShare[] };",
+        "sha256": "f1abfda0e19a56f288b86dda44f754b212efe1e251ffb93315557e9e123bf194"
       }
     },
     {
       "id": "pnl-attribution-report",
       "route": "returned-report",
-      "convention": "Returned PnlAttribution: total, mark-to-market and endpoint values and every factor bucket as exact money; the waterfall only from waterfall_steps pv_before/pv_after; the residual with the returned residual_pct and tolerances, with a verdict only from pnlAttributionResidualWithinTolerance; shares only from pnlAttributionPctOfTotal; explain only from pnlAttributionExplainText. Nothing is summed, differenced or converted.",
+      "convention": "Returned PnlAttribution includes total, mark-to-market and endpoint values and every factor bucket as exact money. The waterfall uses waterfall_steps pv_before and pv_after, while the residual shows the returned residual_pct and tolerances. Rust provides the verdict, signed bucket shares and explanation in the same report.",
       "api": {
-        "name": "attribution.attributePnlMany",
+        "name": "attribution.attributePnlManyWithReport",
         "source": "finstack-quant-wasm/pkg/finstack_quant_wasm.d.ts",
         "owner": "AttributionNamespace",
-        "member": "attributePnlMany",
+        "member": "attributePnlManyWithReport",
         "inputs": [
           {
-            "name": "inputs",
-            "type": "AttributionInputs | string",
+            "name": "options",
+            "type": "AttributionOptions",
+            "optional": false
+          },
+          {
+            "name": "marketT0",
+            "type": "MarketContext",
+            "optional": false
+          },
+          {
+            "name": "marketT1",
+            "type": "MarketContext",
             "optional": false
           },
           {
             "name": "instruments",
-            "type": "JsonInput[] | string",
+            "type": "JsonInput[]",
             "optional": false
           }
         ],
-        "returns": "PnlAttribution[]",
-        "declaration": "/**\n * Attribute a batch using canonical shared inputs and instrument envelopes.\n *\n * # Arguments\n *\n * * `inputs` - `AttributionInputs` object or JSON containing markets, dates,\n *   method and execution options; no placeholder instrument is required.\n * * `instruments` - Ordered array of canonical instrument envelopes, each an\n *   object or JSON string. The array itself may also be serialized JSON.\n *\n * # Returns\n *\n * One `PnlAttribution` object per instrument, in input order.\n *\n * # Errors\n *\n * Throws a classified `FinstackError` for malformed inputs or envelopes,\n * or the first instrument's pricing, market-data, currency or validation error.\n * @param inputs - `AttributionInputs` object or JSON containing markets, dates, method and execution options; no placeholder instrument is required.\n * @param instruments - Ordered array of canonical instrument envelopes, each an object or JSON string. The array itself may also be serialized JSON.\n * @returns One `PnlAttribution` object per instrument, in input order.\n */\nexport function attributePnlMany(inputs: AttributionInputs | string, instruments: JsonInput[] | string): PnlAttribution[];",
-        "sha256": "4692e7311e81ae1565418ebc850a78828d0dc979e9c805959478f4325c9a6c1b"
+        "returns": "{ attribution: PnlAttribution; explain: string; residualWithinTolerance: boolean; buckets: PnlBucketShare[] }[]",
+        "declaration": "/**\n * Attribute a batch and return the native report fields for each result.\n *\n * The explanation hides zero-valued factors and the residual verdict uses the\n * run's own tolerances. Bucket shares are signed percentages of total P&L.\n *\n * # Arguments\n *\n * * `options` - Shared ISO valuation dates, attribution method and optional\n *   execution controls.\n * * `market_t0` - Opening market handle supplying T₀ prices, curves, fixings and FX.\n * * `market_t1` - Closing market handle supplying T₁ prices, curves, fixings and FX.\n * * `instruments` - Ordered array of versioned instrument envelopes, each\n *   an object or a JSON string.\n *\n * # Errors\n *\n * Returns a classified error if input decoding, serialization or an\n * instrument's attribution fails.\n *\n * @param options - Shared ISO valuation dates, attribution method and optional execution controls.\n * @param marketT0 - Native handle supplying opening market prices, curves, fixings and FX.\n * @param marketT1 - Native handle supplying closing market prices, curves, fixings and FX.\n * @param instruments - Ordered array of versioned instrument envelopes, each an object or JSON string.\n * @returns One row per instrument in input order, with attribution, explanation, residual verdict, and factor shares.\n * @throws FinstackError if input decoding, serialization or an instrument's attribution fails.\n */\nexport function attributePnlManyWithReport(options: AttributionOptions, marketT0: MarketContext, marketT1: MarketContext, instruments: JsonInput[]): { attribution: PnlAttribution; explain: string; residualWithinTolerance: boolean; buckets: PnlBucketShare[] }[];",
+        "sha256": "3d3cfe63e99252d6acd4eff7deb8c8211aa57f3dc0fa086c41bd64b9b0076a79"
       }
     },
     {
@@ -1762,8 +1767,8 @@
           }
         ],
         "returns": "generated.valuations.EquityMetrics",
-        "declaration": "/**\n     * Equity-tranche return metrics (mirrors Rust `calculate_equity_metrics`).\n     * @param marketJson - Canonical market-context JSON (string or plain object) supplying the discount and forward curves.\n     * @param asOf - ISO-8601 valuation date.\n     * @param purchasePricePct - Optional equity purchase price in percent of its current balance (`60` = 60%); omit to invest at par. Must be finite and non-negative.\n     * @returns `EquityMetrics` plain object: `invested`; `irr`, an annual XIRR (ACT/365F) decimal or `null` when no rate solves; `moic`, a multiple of invested; `nav_pct`, the distributions discounted on the deal's discount curve as a percent of current balance; and `cash_on_cash`, each distribution as an unannualized decimal share of invested. `equityMetricsFieldUnits` states the units.\n     * @throws Error - Throws with kind `not_found` if a curve is missing or the simulation records no equity tranche, kind `validation` if an input is malformed or the deal has no equity tranche, and kind `computation` if the simulation fails.\n     */\n    equityMetrics(marketJson: JsonInput, asOf: string, purchasePricePct?: number | null): generated.valuations.EquityMetrics;",
-        "sha256": "dfbc2c67fa709d4f57d78a50ce869682a9545888fcaa25911e2d0cbc5387ee01"
+        "declaration": "/**\n     * Equity-tranche return metrics (mirrors Rust `StructuredCredit::equity_metrics`).\n     * @param marketJson - Canonical market-context JSON (string or plain object) supplying the discount and forward curves.\n     * @param asOf - ISO-8601 valuation date.\n     * @param purchasePricePct - Optional equity purchase price in percent of its current balance (`60` = 60%); omit to invest at par. Must be finite and non-negative.\n     * @returns `EquityMetrics` plain object: `invested`; `irr`, an annual XIRR (ACT/365F) decimal or `null` when no rate solves; `moic`, a multiple of invested; `nav_pct`, the distributions discounted on the deal's discount curve as a percent of current balance; and `cash_on_cash`, each distribution as an unannualized decimal share of invested. `equityMetricsFieldUnits` states the units.\n     * @throws Error - Throws with kind `not_found` if a curve is missing or the simulation records no equity tranche, kind `validation` if an input is malformed or the deal has no equity tranche, and kind `computation` if the simulation fails.\n     */\n    equityMetrics(marketJson: JsonInput, asOf: string, purchasePricePct?: number | null): generated.valuations.EquityMetrics;",
+        "sha256": "7d26aa7a096c19c5d8094375fcf66b88393830a610403ea2ac493cf7603bd845"
       }
     },
     {
@@ -2406,18 +2411,13 @@
     {
       "id": "bond-credit-card",
       "route": "returned-model",
-      "convention": "Returned measures of one bond, each metric id priced on its own valuations.instruments.priceInstrumentWithMarket call because one failing id fails a whole native request; an id's native error stays in its row, so no script decides whether a bond has a government curve or is hazard-priced. The card chooses which ids to show and keeps those metricsForInstrument lists for the type. Units and groups are what metricMetadata declares (not declared when it says unknown, as for breakeven, whose unit follows its target); values are never rescaled, classified, summed or derived. theta_period and breakeven_config come from the MetricPricingOverrides schema's form and reach Rust as the request's metricPricingOverrides; no horizon, target or mode is assumed.",
+      "convention": "Returned measures from one base valuation of the prepared bond. Rust prices metrics independently and keeps any error in its row. The card chooses which ids to show and keeps those metricsForInstrument lists for the type. Units and groups are what metricMetadata declares (not declared when it says unknown, as for breakeven, whose unit follows its target); values are never rescaled, classified, summed or derived. theta_period and breakeven_config come from the MetricPricingOverrides schema's form and reach Rust as the request's metricPricingOverrides; no horizon, target or mode is assumed.",
       "api": {
-        "name": "valuations.instruments.priceInstrumentWithMarket",
+        "name": "valuations.instruments.ParsedInstrument#metricValues",
         "source": "finstack-quant-wasm/pkg/finstack_quant_wasm.d.ts",
-        "owner": "ValuationsInstrumentsNamespace",
-        "member": "priceInstrumentWithMarket",
+        "owner": "ParsedInstrument",
+        "member": "metricValues",
         "inputs": [
-          {
-            "name": "instrumentJson",
-            "type": "JsonInput",
-            "optional": false
-          },
           {
             "name": "market",
             "type": "MarketContext",
@@ -2429,30 +2429,30 @@
             "optional": false
           },
           {
+            "name": "metrics",
+            "type": "string[]",
+            "optional": false
+          },
+          {
             "name": "model",
             "type": "string | null",
             "optional": true
           },
           {
-            "name": "metrics",
-            "type": "string[] | null",
-            "optional": true
-          },
-          {
             "name": "extras",
-            "type": "generated.valuations.PriceExtras | string | null",
+            "type": "Pick<generated.valuations.PriceExtras, 'config' | 'market_history' | 'explain'> | string | null",
             "optional": true
           }
         ],
-        "returns": "ValuationResult",
-        "declaration": "/**\n * Price an instrument using a pre-parsed `MarketContext` handle.\n *\n * Avoids the per-call market-parse overhead of `priceInstrument`. Returns the\n * same plain JavaScript ValuationResult object. For bonds, `\"discounting\"`\n * is non-callable rates-only PV, `\"hazard_rate\"` is non-callable fractional\n * recovery of par, `\"tree\"` values rates-only exercise rights, and\n * `\"rates_credit\"` values joint rates-credit bonds including call, put, and\n * return floors. Stochastic `\"rates_credit\"` runs add tagged Monte Carlo diagnostics to\n * `result.details`. Their `seed` is a lossless JavaScript `BigInt`; serialize\n * such results with `valuationResultToJson`.\n * @param instrumentJson - Canonical instrument envelope JSON in the Finstack v1 schema.\n * @param market - Pre-parsed `core.MarketContext` handle supplying curves, quotes, and FX data for this call.\n * @param asOf - ISO-8601 valuation date used to resolve date-dependent market data.\n * @param model - Optional pricing-model identifier; omit, `null`, or `\"default\"` for the instrument-native model.\n * @param metrics - Optional canonical metric IDs such as `\"ytm\"`, `\"dv01\"`,\n * `\"hvar\"`, or `\"expected_shortfall\"`. Omit, `null`, or `undefined` for a\n * valuation-only result.\n * @param extras - Optional `PriceExtras` (plain object or JSON text); omit,\n * `null`, or `undefined` for none. Keys, each optional:\n * `metric_pricing_overrides` - a `MetricPricingOverridesPatch` object\n * applied before validation; only supplied fields replace stored overrides\n * (`{}` preserves them), supplied `bump_config` fields merge into the stored\n * object, and an explicit `null` clears a nullable field to its Rust fallback.\n * Omitted keeps the envelope configuration.\n * `instrument_pricing_overrides` - a patch for instrument-owned market quotes\n * and model parameters. Omitted fields keep their stored values, and an\n * explicit `null` clears a nullable parameter for this pricing request.\n * `market_history` - a `MarketHistory` object (base date, window and daily\n * risk-factor shifts) required by historical risk metrics such as `\"hvar\"` and\n * `\"expected_shortfall\"`. Omitted prices without history.\n * `explain` - boolean, default `false`; `true` attaches a step trace as\n * `result.explanation`. Under `\"discounting\"` and `\"hazard_rate\"` it holds one\n * `cashflow_pv` entry per projected cashflow (date, amount, discount factor,\n * curve, survival probability, present value) summing to the price, capped at\n * 1000 entries; other models get one `computation_step` entry stating that no\n * per-flow decomposition exists.\n * @returns Plain JavaScript `ValuationResult` (`instrument_id`, `as_of`,\n * `value`, `measures`, `meta`, `provenance`, …). `provenance` records the\n * model, requested date, declared market dependencies, scenario adjustment and,\n * when metrics are requested, the finite-difference bump sizes.\n *\n * # Errors\n *\n * Throws a JavaScript exception if an instrument or `extras` payload is invalid\n * (including an unknown `extras` key); `metrics` is not a string array; `asOf`, `model`,\n * or a metric identifier is invalid; required market data is missing; pricing\n * or a metric calculation fails; or the valuation cannot be converted to a\n * JavaScript value.\n */\nexport function priceInstrumentWithMarket(instrumentJson: JsonInput, market: MarketContext, asOf: string, model?: string | null, metrics?: string[] | null, extras?: generated.valuations.PriceExtras | string | null): ValuationResult;",
-        "sha256": "6250476272edd57f5b5af42768ef365a65f98d3125148ffe9463fec853a9680e"
+        "returns": "{ metric: string; value: { ok: true; value: number | undefined } | { ok: false; error: unknown } }[]",
+        "declaration": "/**\n     * Price each requested metric independently using one common base valuation.\n     *\n     * @param market - Validated market handle supplying curves, quotes, fixings, and FX.\n     * @param asOf - ISO-8601 valuation date.\n     * @param metrics - Exact native metric IDs in output order, including duplicates.\n     * @param model - Registered model key. Omit to use the instrument's default.\n     * @param extras - Optional object with pricing configuration, market history and explanation settings, or JSON text of the market history alone. Omit to use default settings without history or an explanation. Apply instrument overrides when preparing the handle.\n     * @returns One value in native units, or its own native error, for each input ID. A missing exact measure is undefined.\n     * @throws Error - Invalid request arguments, including the valuation date, model, or history shape.\n     */\n    metricValues(market: MarketContext, asOf: string, metrics: string[], model?: string | null, extras?: Pick<generated.valuations.PriceExtras, 'config' | 'market_history' | 'explain'> | string | null): { metric: string; value: { ok: true; value: number | undefined } | { ok: false; error: unknown } }[];",
+        "sha256": "a0ba541b2c0d2ac811560b8557cdfc0b3032784f954fab3c4b8d7473c999c2fc"
       }
     },
     {
       "id": "convertible-card",
       "route": "returned-report",
-      "convention": "Returned ConvertibleSpotLadder of one convertible on the tree model: one row per share price in Rust's ascending order, the share prices the ones entered or Rust's default ladder. Each row's price, delta, parity, conversion value, premium and floor are the metrics of those names at that share price, with volatility, rates and credit as supplied. The regime and the market row are what Rust returned; nothing is classified or compared here. Regime is one market convention, delta over the conversion ratio on the 40 and 80 delta bands. A null hedge ratio, regime or premium shows as undefined, never zero. Metric rows are each priced on their own valuations.instruments.priceInstrumentWithMarket call, so an id's native error stays in its row; column units are what metricMetadata declares.",
+      "convention": "Returned ConvertibleSpotLadder of one convertible on the tree model: one row per share price in Rust's ascending order, the share prices the ones entered or Rust's default ladder. Each row's price, delta, parity, conversion value, premium and floor are the metrics of those names at that share price, with volatility, rates and credit as supplied. The regime and the market row are what Rust returned; nothing is classified or compared here. Regime is one market convention, delta over the conversion ratio on the 40 and 80 delta bands. A null hedge ratio, regime or premium shows as undefined, never zero. The metric panel uses ParsedInstrument#metricValues, which keeps any native error in its row; column units are what metricMetadata declares.",
       "api": {
         "name": "valuations.instruments.convertibleSpotLadder",
         "source": "finstack-quant-wasm/pkg/finstack_quant_wasm.d.ts",
@@ -2493,18 +2493,13 @@
     {
       "id": "loan-yield-card",
       "route": "returned-model",
-      "convention": "Returned measures of one loan, each metric id priced on its own valuations.instruments.priceInstrumentWithMarket call because one failing id fails a whole native request; an id's native error stays in its row. The card chooses which ids to show and keeps those metricsForInstrument lists for the type. Units and groups are what metricMetadata declares (not declared when it says unknown); values are never rescaled, classified, summed or derived. Yields and discount margin solve to a quoted clean price when the instrument carries one, otherwise to the model price; embedded_option_value is callable less straight at one spread under the tree model; recovery01 and jump_to_default price on a credit curve under the tree model.",
+      "convention": "Returned measures from one base valuation of the prepared loan. Rust prices metrics independently and keeps any error in its row. The card chooses which ids to show and keeps those metricsForInstrument lists for the type. Units and groups are what metricMetadata declares (not declared when it says unknown); values are never rescaled, classified, summed or derived. Yields and discount margin solve to a quoted clean price when the instrument carries one, otherwise to the model price; embedded_option_value is callable less straight at one spread under the tree model; recovery01 and jump_to_default price on a credit curve under the tree model.",
       "api": {
-        "name": "valuations.instruments.priceInstrumentWithMarket",
+        "name": "valuations.instruments.ParsedInstrument#metricValues",
         "source": "finstack-quant-wasm/pkg/finstack_quant_wasm.d.ts",
-        "owner": "ValuationsInstrumentsNamespace",
-        "member": "priceInstrumentWithMarket",
+        "owner": "ParsedInstrument",
+        "member": "metricValues",
         "inputs": [
-          {
-            "name": "instrumentJson",
-            "type": "JsonInput",
-            "optional": false
-          },
           {
             "name": "market",
             "type": "MarketContext",
@@ -2516,24 +2511,24 @@
             "optional": false
           },
           {
+            "name": "metrics",
+            "type": "string[]",
+            "optional": false
+          },
+          {
             "name": "model",
             "type": "string | null",
             "optional": true
           },
           {
-            "name": "metrics",
-            "type": "string[] | null",
-            "optional": true
-          },
-          {
             "name": "extras",
-            "type": "generated.valuations.PriceExtras | string | null",
+            "type": "Pick<generated.valuations.PriceExtras, 'config' | 'market_history' | 'explain'> | string | null",
             "optional": true
           }
         ],
-        "returns": "ValuationResult",
-        "declaration": "/**\n * Price an instrument using a pre-parsed `MarketContext` handle.\n *\n * Avoids the per-call market-parse overhead of `priceInstrument`. Returns the\n * same plain JavaScript ValuationResult object. For bonds, `\"discounting\"`\n * is non-callable rates-only PV, `\"hazard_rate\"` is non-callable fractional\n * recovery of par, `\"tree\"` values rates-only exercise rights, and\n * `\"rates_credit\"` values joint rates-credit bonds including call, put, and\n * return floors. Stochastic `\"rates_credit\"` runs add tagged Monte Carlo diagnostics to\n * `result.details`. Their `seed` is a lossless JavaScript `BigInt`; serialize\n * such results with `valuationResultToJson`.\n * @param instrumentJson - Canonical instrument envelope JSON in the Finstack v1 schema.\n * @param market - Pre-parsed `core.MarketContext` handle supplying curves, quotes, and FX data for this call.\n * @param asOf - ISO-8601 valuation date used to resolve date-dependent market data.\n * @param model - Optional pricing-model identifier; omit, `null`, or `\"default\"` for the instrument-native model.\n * @param metrics - Optional canonical metric IDs such as `\"ytm\"`, `\"dv01\"`,\n * `\"hvar\"`, or `\"expected_shortfall\"`. Omit, `null`, or `undefined` for a\n * valuation-only result.\n * @param extras - Optional `PriceExtras` (plain object or JSON text); omit,\n * `null`, or `undefined` for none. Keys, each optional:\n * `metric_pricing_overrides` - a `MetricPricingOverridesPatch` object\n * applied before validation; only supplied fields replace stored overrides\n * (`{}` preserves them), supplied `bump_config` fields merge into the stored\n * object, and an explicit `null` clears a nullable field to its Rust fallback.\n * Omitted keeps the envelope configuration.\n * `instrument_pricing_overrides` - a patch for instrument-owned market quotes\n * and model parameters. Omitted fields keep their stored values, and an\n * explicit `null` clears a nullable parameter for this pricing request.\n * `market_history` - a `MarketHistory` object (base date, window and daily\n * risk-factor shifts) required by historical risk metrics such as `\"hvar\"` and\n * `\"expected_shortfall\"`. Omitted prices without history.\n * `explain` - boolean, default `false`; `true` attaches a step trace as\n * `result.explanation`. Under `\"discounting\"` and `\"hazard_rate\"` it holds one\n * `cashflow_pv` entry per projected cashflow (date, amount, discount factor,\n * curve, survival probability, present value) summing to the price, capped at\n * 1000 entries; other models get one `computation_step` entry stating that no\n * per-flow decomposition exists.\n * @returns Plain JavaScript `ValuationResult` (`instrument_id`, `as_of`,\n * `value`, `measures`, `meta`, `provenance`, …). `provenance` records the\n * model, requested date, declared market dependencies, scenario adjustment and,\n * when metrics are requested, the finite-difference bump sizes.\n *\n * # Errors\n *\n * Throws a JavaScript exception if an instrument or `extras` payload is invalid\n * (including an unknown `extras` key); `metrics` is not a string array; `asOf`, `model`,\n * or a metric identifier is invalid; required market data is missing; pricing\n * or a metric calculation fails; or the valuation cannot be converted to a\n * JavaScript value.\n */\nexport function priceInstrumentWithMarket(instrumentJson: JsonInput, market: MarketContext, asOf: string, model?: string | null, metrics?: string[] | null, extras?: generated.valuations.PriceExtras | string | null): ValuationResult;",
-        "sha256": "6250476272edd57f5b5af42768ef365a65f98d3125148ffe9463fec853a9680e"
+        "returns": "{ metric: string; value: { ok: true; value: number | undefined } | { ok: false; error: unknown } }[]",
+        "declaration": "/**\n     * Price each requested metric independently using one common base valuation.\n     *\n     * @param market - Validated market handle supplying curves, quotes, fixings, and FX.\n     * @param asOf - ISO-8601 valuation date.\n     * @param metrics - Exact native metric IDs in output order, including duplicates.\n     * @param model - Registered model key. Omit to use the instrument's default.\n     * @param extras - Optional object with pricing configuration, market history and explanation settings, or JSON text of the market history alone. Omit to use default settings without history or an explanation. Apply instrument overrides when preparing the handle.\n     * @returns One value in native units, or its own native error, for each input ID. A missing exact measure is undefined.\n     * @throws Error - Invalid request arguments, including the valuation date, model, or history shape.\n     */\n    metricValues(market: MarketContext, asOf: string, metrics: string[], model?: string | null, extras?: Pick<generated.valuations.PriceExtras, 'config' | 'market_history' | 'explain'> | string | null): { metric: string; value: { ok: true; value: number | undefined } | { ok: false; error: unknown } }[];",
+        "sha256": "a0ba541b2c0d2ac811560b8557cdfc0b3032784f954fab3c4b8d7473c999c2fc"
       }
     },
     {
@@ -2650,7 +2645,7 @@
           "uri": "https://finstack_quant.dev/schemas/models/1/position_risk_report.schema.json",
           "pointer": "#",
           "source": "finstack-quant/models/schemas/models/1/position_risk_report.schema.json",
-          "sha256": "32c085bb14ec53cd1bd5d9c41cbb053553a7aa8ddd2d733c99547ae258646140",
+          "sha256": "0c5d72f617455e6ab528727f5ff96e1bb551671219bd9d163fe91ad4e05ad4aa",
           "description": "Position VaR/ES decomposition with its optional risk budget and tail stress attribution."
         }
       ]
@@ -2741,7 +2736,7 @@
     {
       "id": "csa-editor",
       "route": "schema",
-      "convention": "Generated csa_spec form (Rust example as the default document), optionally replaced by a Rust regulatory preset (margin.csaSpecUsdRegulatory, csaSpecEurRegulatory, or csaSpecRegulatory over a typed currency, id and collateral curve, which start empty); validated natively by csaSpecValidate and canonicalized through VmCalculator#csa.",
+      "convention": "Generated csa_spec form (Rust example as the default document), optionally replaced by a Rust regulatory preset (margin.csaSpecUsdRegulatory, csaSpecEurRegulatory, or csaSpecRegulatory over a typed currency, id and collateral curve, which start empty). The VmCalculator constructor validates the input and its csa getter supplies the canonical data.",
       "schemas": [
         {
           "uri": "https://finstack_quant.dev/schemas/margin/1/csa_spec.schema.json",
@@ -2838,8 +2833,8 @@
     {
       "name": "SabrSmile",
       "source": "finstack-quant-wasm/pkg/finstack_quant_wasm.d.ts",
-      "declaration": "/**\n * Volatility smile generator for a fixed `(forward, t)` pair.\n *\n * Hagan SABR (2002): see docs/REFERENCES.md#hagan-2002-sabr.\n *\n * @example\n * ```typescript\n * import init, { models } from \"finstack-quant-wasm\";\n * await init();\n * const params = models.volatility.SabrParameters.ratesDefault();\n * const smile = new models.volatility.SabrSmile(params, 0.03, 2, \"black_lognormal\");\n * console.log(smile.generateSmile([0.02, 0.03, 0.04]));\n * smile.free();\n * params.free();\n * ```\n */\nexport class SabrSmile {\n    free(): void;\n    [Symbol.dispose](): void;\n    /**\n     * At-the-money implied volatility.\n     *\n     * # Errors\n     *\n     * Throws a JavaScript exception if the smile's expiry or effective forward\n     * is outside the model domain, or the ATM calculation produces an invalid\n     * volatility.\n     * @returns ATM implied volatility for this smile's `(forward, t)`: Normal vol in absolute rate units or Black decimal vol, as selected.\n     */\n    atmVol(): number;\n    /**\n     * Throw when the smile has static arbitrage on `strikes`.\n     *\n     * Same butterfly and monotonicity checks as `validateNoArbitrage`; the\n     * error message counts each kind of violation.\n     *\n     * # Errors\n     *\n     * Throws a `FinstackError` (kind `validation`) if any violation is found,\n     * the grid is not finite and strictly ascending, `r` is non-finite, or the\n     * smile cannot be evaluated on the grid.\n     * @param strikes - Finite, strictly ascending strikes with arbitrary spacing.\n     * @param r - Finite continuously compounded risk-free rate (decimal) that discounts the forward-based call prices in the selected model.\n     */\n    checkNoArbitrage(strikes: NumericArray, r: number): void;\n    /**\n     * Implied volatilities for a strike grid.\n     * @param strikes - Option strikes at which to evaluate the SABR volatility smile.\n     *\n     * # Errors\n     *\n     * Throws a JavaScript exception if the smile's expiry or forward, or any\n     * supplied strike, is outside the model domain, or the Hagan expansion\n     * produces an invalid volatility.\n     * @returns One implied vol per strike, in the same order as `strikes` in the smile's selected annualized Normal, Black, or shifted Black units.\n     */\n    generateSmile(strikes: number[]): Float64Array;\n    /**\n     * Implied volatility in the smile’s selected quote convention.\n     * @param strike - Option strike price in the same price units as the underlying.\n     * @returns Normal volatility in absolute rate units or relative Black volatility, as selected.\n     *\n     * # Errors\n     *\n     * Throws a JavaScript exception if the smile's expiry, forward, or\n     * requested `strike` is outside the model domain or the Hagan expansion\n     * fails.\n     */\n    impliedVol(strike: number): number;\n    /**\n     * Create a SABR smile for a fixed forward and expiry.\n     * @param params - SABR parameter object containing alpha, beta, nu, rho, and optional shift.\n     * @param forward - Forward price or rate in the same quote convention as the strike.\n     * @param t - Time from the curve base date in years.\n     * @param quoteType - Annualized Normal, Black, or shifted Black quote type.\n     */\n    constructor(params: SabrParameters, forward: number, t: number, quoteType: \"normal\" | \"black_lognormal\" | \"shifted_black_lognormal\");\n    /**\n     * Smile vols on `strikes` after a greedy monotonicity/convexity repair\n     * (not a full Fengler QP); strikes without violations keep their SABR vol.\n     *\n     * @returns Repaired vols aligned with `strikes`.\n     *\n     * # Errors\n     *\n     * Throws a `TypeError` for a non-integer `maxIterations`, and a\n     * `FinstackError` (kind `validation`) if the grid is not finite and\n     * strictly ascending, `r` is non-finite, or the smile or a price\n     * inversion fails.\n     * @param strikes - Finite, strictly ascending strikes in the model domain.\n     * @param r - Finite continuously compounded risk-free rate (decimal) that discounts the forward-based call prices in the selected model.\n     * @param maxIterations - Maximum number of repair passes (non-negative integer).\n     */\n    repairArbitrage(strikes: NumericArray, r: number, maxIterations: number): Float64Array;\n    /**\n     * Strike for an absolute forward delta, using the smile's ATM volatility.\n     *\n     * Uses Bachelier delta for Normal quotes and Black delta for Black quotes,\n     * applying the displacement for shifted Black. The inversion uses ATM volatility.\n     *\n     * @returns Strike in the forward's units.\n     *\n     * # Errors\n     *\n     * Throws a `FinstackError` (kind `validation`) if `delta` is outside\n     * `(0, 1)`, the smile coordinates are outside the model domain, or the\n     * strike overflows.\n     * @param delta - Absolute undiscounted forward delta strictly between 0 and 1.\n     * @param isCall - `true` for call delta, `false` for absolute put delta.\n     */\n    strikeFromDelta(delta: number, isCall: boolean): number;\n    /**\n     * Butterfly + strike-monotonicity static-arbitrage check of the smile.\n     *\n     * Returns the Rust `ArbitrageValidationResult` serde object:\n     * `arbitrage_free`, `butterfly_violations` and `monotonicity_violations`.\n     * @param strikes - Finite, strictly ascending strikes with arbitrary spacing; convexity uses the actual strike distances.\n     * @param r - Finite continuously compounded risk-free rate (decimal) that discounts the\n     * forward-based call prices in the selected model compared against the 1e-6 tolerance.\n     *\n     * # Errors\n     *\n     * Throws a JavaScript exception if volatility generation fails for the\n     * stored smile and supplied strikes, strikes are non-finite or not strictly\n     * ascending, the rate is non-finite, call prices are non-finite, or the\n     * result cannot be converted to a JavaScript value.\n     * @returns The Rust `ArbitrageValidationResult` for the supplied strike grid.\n     */\n    validateNoArbitrage(strikes: NumericArray, r: number): ArbitrageValidationResult;\n    /**\n     * Forward price or rate the smile is built around.\n     */\n    readonly forward: number;\n    /**\n     * Time to expiry of the smile, in years.\n     */\n    readonly timeToExpiry: number;\n}",
-      "sha256": "41e8bc4b5e6ba2fe3b66230d22c22930bb41df0d9424e1b4444effa993d8c6e0"
+      "declaration": "/**\n * Volatility smile generator for a fixed `(forward, t)` pair.\n *\n * Hagan SABR (2002): see docs/REFERENCES.md#hagan-2002-sabr.\n *\n * @example\n * ```typescript\n * import init, { models } from \"finstack-quant-wasm\";\n * await init();\n * const params = models.volatility.SabrParameters.ratesDefault();\n * const smile = new models.volatility.SabrSmile(params, 0.03, 2, \"black_lognormal\");\n * console.log(smile.generateSmile([0.02, 0.03, 0.04]));\n * smile.free();\n * params.free();\n * ```\n */\nexport class SabrSmile {\n    free(): void;\n    [Symbol.dispose](): void;\n    /**\n     * At-the-money implied volatility.\n     *\n     * # Errors\n     *\n     * Throws a JavaScript exception if the smile's expiry or effective forward\n     * is outside the model domain, or the ATM calculation produces an invalid\n     * volatility.\n     * @returns ATM implied volatility for this smile's `(forward, t)`: Normal vol in absolute rate units or Black decimal vol, as selected.\n     */\n    atmVol(): number;\n    /**\n     * Implied volatilities for a strike grid.\n     * @param strikes - Option strikes at which to evaluate the SABR volatility smile.\n     *\n     * # Errors\n     *\n     * Throws a JavaScript exception if the smile's expiry or forward, or any\n     * supplied strike, is outside the model domain, or the Hagan expansion\n     * produces an invalid volatility.\n     * @returns One implied vol per strike, in the same order as `strikes` in the smile's selected annualized Normal, Black, or shifted Black units.\n     */\n    generateSmile(strikes: number[]): Float64Array;\n    /**\n     * Implied volatility in the smile’s selected quote convention.\n     * @param strike - Option strike price in the same price units as the underlying.\n     * @returns Normal volatility in absolute rate units or relative Black volatility, as selected.\n     *\n     * # Errors\n     *\n     * Throws a JavaScript exception if the smile's expiry, forward, or\n     * requested `strike` is outside the model domain or the Hagan expansion\n     * fails.\n     */\n    impliedVol(strike: number): number;\n    /**\n     * Create a SABR smile for a fixed forward and expiry.\n     * @param params - SABR parameter object containing alpha, beta, nu, rho, and optional shift.\n     * @param forward - Forward price or rate in the same quote convention as the strike.\n     * @param t - Time from the curve base date in years.\n     * @param quoteType - Annualized Normal, Black, or shifted Black quote type.\n     */\n    constructor(params: SabrParameters, forward: number, t: number, quoteType: \"normal\" | \"black_lognormal\" | \"shifted_black_lognormal\");\n    /**\n     * Smile vols on `strikes` after a greedy monotonicity/convexity repair\n     * (not a full Fengler QP); strikes without violations keep their SABR vol.\n     *\n     * @returns Repaired vols aligned with `strikes`.\n     *\n     * # Errors\n     *\n     * Throws a `TypeError` for a non-integer `maxIterations`, and a\n     * `FinstackError` (kind `validation`) if the grid is not finite and\n     * strictly ascending, `r` is non-finite, or the smile or a price\n     * inversion fails.\n     * @param strikes - Finite, strictly ascending strikes in the model domain.\n     * @param r - Finite continuously compounded risk-free rate (decimal) that discounts the forward-based call prices in the selected model.\n     * @param maxIterations - Maximum number of repair passes (non-negative integer).\n     */\n    repairArbitrage(strikes: NumericArray, r: number, maxIterations: number): Float64Array;\n    /**\n     * Strike for an absolute forward delta, using the smile's ATM volatility.\n     *\n     * Uses Bachelier delta for Normal quotes and Black delta for Black quotes,\n     * applying the displacement for shifted Black. The inversion uses ATM volatility.\n     *\n     * @returns Strike in the forward's units.\n     *\n     * # Errors\n     *\n     * Throws a `FinstackError` (kind `validation`) if `delta` is outside\n     * `(0, 1)`, the smile coordinates are outside the model domain, or the\n     * strike overflows.\n     * @param delta - Absolute undiscounted forward delta strictly between 0 and 1.\n     * @param isCall - `true` for call delta, `false` for absolute put delta.\n     */\n    strikeFromDelta(delta: number, isCall: boolean): number;\n    /**\n     * Butterfly + strike-monotonicity static-arbitrage check of the smile.\n     *\n     * Returns the Rust `ArbitrageReport` with the pass verdict, violations and counts.\n     * @param strikes - Finite, strictly ascending strikes with arbitrary spacing; convexity uses the actual strike distances.\n     * @param r - Finite continuously compounded risk-free rate (decimal) that discounts the\n     * forward-based call prices in the selected model compared against the 1e-6 tolerance.\n     *\n     * # Errors\n     *\n     * Throws a JavaScript exception if volatility generation fails for the\n     * stored smile and supplied strikes, strikes are non-finite or not strictly\n     * ascending, the rate is non-finite, call prices are non-finite, or the\n     * result cannot be converted to a JavaScript value.\n     * @returns The Rust `ArbitrageReport` for the supplied strike grid.\n     */\n    validateNoArbitrage(strikes: NumericArray, r: number): generated.models.ArbitrageReport;\n    /**\n     * Forward price or rate the smile is built around.\n     */\n    readonly forward: number;\n    /**\n     * Time to expiry of the smile, in years.\n     */\n    readonly timeToExpiry: number;\n}",
+      "sha256": "d50e2995433a13e91d9d857cfacad41b704d9a807f05d89255791fa9c668c627"
     }
   ],
   "hostContract": {
@@ -2870,7 +2865,7 @@
   ],
   "scenarioAuthority": {
     "source": "finstack-quant/valuations/structured-credit/src/structured_credit/metrics/scenario.rs",
-    "sha256": "5551db09e52889c23f97de552b6dd3341e2c3caafffea860515855e599beef00"
+    "sha256": "e4c379bb89de62e1d269f760ad5ef284e5681e88d7a7e13398678b36f0452d3a"
   },
   "deferred": {
     "machine-readable-units": "Generic values stay raw; do not infer units from names or decimal refs.",

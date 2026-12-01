@@ -3,7 +3,7 @@
 use finstack_quant_core::market_data::bumps::MarketDataTarget;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::CurveId;
-use finstack_quant_scenarios::{OperationSpec, ScenarioSpec};
+use finstack_quant_scenarios::{OperationSpec, ScenarioSpec, compose_scenarios};
 
 /// A tag filter that matches both a parent node and one of its children
 /// reaches the child's targets once per selector at the child's matched depth
@@ -711,7 +711,7 @@ fn compose_preserves_resolution_mode_when_inputs_agree() {
         resolution_mode: ResolutionMode::Cumulative,
     };
 
-    let composed = ScenarioSpec::compose(vec![s1, s2]).expect("compose should succeed");
+    let composed = compose_scenarios(vec![s1, s2]).expect("compose should succeed");
     assert_eq!(composed.resolution_mode, ResolutionMode::Cumulative);
 }
 
@@ -736,7 +736,7 @@ fn compose_rejects_mixed_resolution_modes() {
         resolution_mode: ResolutionMode::Cumulative,
     };
 
-    let err = ScenarioSpec::compose(vec![most_specific, cumulative])
+    let err = compose_scenarios(vec![most_specific, cumulative])
         .expect_err("compose with mixed resolution modes must fail");
     assert!(err.to_string().contains("resolution_mode"), "{err}");
 }

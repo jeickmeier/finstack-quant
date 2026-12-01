@@ -94,24 +94,17 @@ def _lookup(mod: ModuleType, name: str) -> Any:
     return None
 
 
-def _import(module: str) -> ModuleType | None:
+def _import(module: str) -> ModuleType:
     """Import ``module``; a private stub fragment resolves to the public module above it."""
     parts = module.split(".")
     private = next((i for i, part in enumerate(parts) if i and part.startswith("_")), None)
-    if private is not None:
-        return importlib.import_module(".".join(parts[:private]))
-    try:
-        return importlib.import_module(module)
-    except ImportError:
-        return None
+    return importlib.import_module(".".join(parts[:private]))
 
 
 # One lookup and one signature per callable, shared by its parameter cases.
 @functools.cache
 def _resolve(module: str, func: str, cls: str | None) -> Any:
     mod = _import(module)
-    if mod is None:
-        return None
     if cls is None:
         return _lookup(mod, func)
     klass = _lookup(mod, cls)
@@ -141,10 +134,7 @@ _CASES = _collect_cases()
 )
 def test_documented_keyword_is_accepted(module: str, func: str, cls: str | None, param: str) -> None:
     target = _resolve(module, func, cls)
-    if target is None:
-        if module == "finstack_quant.statements":
-            pytest.fail(f"public declaration {module}.{cls or ''}.{func} is absent at runtime")
-        pytest.skip(f"{module}.{cls or ''}.{func} not importable at runtime")
+    assert target is not None, f"public declaration {module}.{cls + '.' if cls else ''}{func} is absent at runtime"
     if param in {"args", "kwargs"}:
         pytest.skip("variadic")
     # 1. The runtime signature must parse (a Rust parameter named after a Python

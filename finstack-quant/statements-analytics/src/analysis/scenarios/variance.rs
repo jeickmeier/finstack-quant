@@ -47,8 +47,10 @@
 //! # }
 //! ```
 
+use finstack_quant_core::Result as TableResult;
 use finstack_quant_core::dates::PeriodId;
 use finstack_quant_core::math::ZERO_TOLERANCE;
+use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 use finstack_quant_statements::evaluator::StatementResult;
 use finstack_quant_statements::{Error, Result};
 use serde::{Deserialize, Serialize};
@@ -149,6 +151,55 @@ pub struct VarianceReport {
     pub rows: Vec<VarianceRow>,
 }
 
+impl VarianceReport {
+    /// Export the ordered per-period, per-metric variance rows.
+    ///
+    /// Baseline, comparison and absolute variance use the metric's native
+    /// units. Percentage variance is a decimal fraction and is null when
+    /// undefined.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if the table cannot be constructed.
+    pub fn to_table(&self) -> TableResult<TableEnvelope> {
+        let floats = |field: fn(&VarianceRow) -> Option<f64>| {
+            TableColumnData::NullableFloat64(
+                self.rows
+                    .iter()
+                    .map(|row| field(row).filter(|value| value.is_finite()))
+                    .collect(),
+            )
+        };
+        TableEnvelope::new(
+            vec![
+                TableColumn::new(
+                    "period",
+                    TableColumnData::NullableString(
+                        self.rows
+                            .iter()
+                            .map(|row| Some(row.period.to_string()))
+                            .collect(),
+                    ),
+                ),
+                TableColumn::new(
+                    "metric",
+                    TableColumnData::NullableString(
+                        self.rows
+                            .iter()
+                            .map(|row| Some(row.metric.clone()))
+                            .collect(),
+                    ),
+                ),
+                TableColumn::new("baseline", floats(|row| Some(row.baseline))),
+                TableColumn::new("comparison", floats(|row| Some(row.comparison))),
+                TableColumn::new("abs_var", floats(|row| Some(row.abs_var))),
+                TableColumn::new("pct_var", floats(|row| row.pct_var)),
+            ],
+            Default::default(),
+        )
+    }
+}
+
 /// Single driver contribution entry in a bridge chart.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
@@ -195,6 +246,42 @@ pub struct BridgeChart {
     /// of leaving the bridge silently unbalanced.
     #[serde(default)]
     pub unexplained: f64,
+}
+
+impl BridgeChart {
+    /// Export signed driver contributions in the report's step order.
+    ///
+    /// Contributions use the target metric's units. A nonfinite contribution
+    /// is null in the table.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if the table cannot be constructed.
+    pub fn to_table(&self) -> TableResult<TableEnvelope> {
+        TableEnvelope::new(
+            vec![
+                TableColumn::new(
+                    "driver",
+                    TableColumnData::NullableString(
+                        self.steps
+                            .iter()
+                            .map(|step| Some(step.driver.clone()))
+                            .collect(),
+                    ),
+                ),
+                TableColumn::new(
+                    "contribution",
+                    TableColumnData::NullableFloat64(
+                        self.steps
+                            .iter()
+                            .map(|step| step.contribution.is_finite().then_some(step.contribution))
+                            .collect(),
+                    ),
+                ),
+            ],
+            Default::default(),
+        )
+    }
 }
 
 /// Compute absolute and percentage variance for the configured metrics

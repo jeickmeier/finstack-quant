@@ -79,7 +79,7 @@ def test_shifted_surface_constructor_keeps_metadata_and_validates_shape() -> Non
             quote_type="shifted_black_lognormal",
             interpolation_mode="vol",
         )
-    with pytest.raises(TypeError, match="missing required keyword-only argument: 'interpolation_mode'"):
+    with pytest.raises(TypeError, match="missing required keyword-only argument 'interpolation_mode'"):
         VolSurface(  # type: ignore[call-arg]
             "SHIFT",
             [1.0],

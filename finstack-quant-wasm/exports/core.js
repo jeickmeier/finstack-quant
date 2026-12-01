@@ -269,6 +269,6 @@ export const core = {
   cfKindIsCashSettlement: wasm.cfKindIsCashSettlement,
   cfKindIsCoupon: wasm.cfKindIsCoupon,
   cfKindIsPrincipalLike: wasm.cfKindIsPrincipalLike,
-  cfKindParse: wasm.cfKindParse,
+  cfKindFromName: wasm.cfKindFromName,
   schema,
 };

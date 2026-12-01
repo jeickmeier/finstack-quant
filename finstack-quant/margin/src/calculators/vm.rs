@@ -371,7 +371,7 @@ mod tests {
                 .expect("registry should load")
                 .defaults
                 .timing
-                .standard
+                ._standard
                 .clone(),
             collateral_curve_id: CurveId::new("USD-OIS"),
         }

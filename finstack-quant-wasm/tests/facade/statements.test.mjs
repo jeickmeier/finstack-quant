@@ -191,21 +191,22 @@ test('credit assessments require a reporting period even without credit nodes', 
   const evaluator = new statements.Evaluator();
   try {
     const evaluated = evaluator.evaluate(MODEL_JSON);
-    for (const assessment of [
-      statements_analytics.creditAssessment,
-      statements_analytics.creditAssessmentReportText,
-    ]) {
-      for (const period of ['2025Q2', '2025']) {
-        assert.throws(() => assessment(evaluated, period), {
-          kind: 'validation',
-          message: /not a period of the statement results/,
-        });
-      }
+    for (const period of ['2025Q2', '2025']) {
+      assert.throws(() => statements_analytics.creditAssessment(evaluated, period), {
+        kind: 'validation',
+        message: /not a period of the statement results/,
+      });
     }
+    const assessment = statements_analytics.creditAssessment(evaluated, '2025Q1');
     assert.equal(
-      statements_analytics.creditAssessmentReportText(evaluated, '2025Q1'),
+      statements_analytics.creditAssessmentToText(assessment),
       'Credit Assessment as of 2025Q1\n\n'
     );
+    assert.equal(
+      statements_analytics.creditAssessmentToText(JSON.stringify(assessment)),
+      'Credit Assessment as of 2025Q1\n\n'
+    );
+    assert.throws(() => statements_analytics.creditAssessmentToText('{}'), { kind: 'validation' });
   } finally {
     evaluator.free();
   }

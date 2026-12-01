@@ -8,7 +8,7 @@
 use crate::attribution::attribution_support::calibrated_hazard_curve;
 use finstack_quant_attribution::{
     AttributionEnvelope, AttributionMethod, AttributionSpec, CreditFactorDetailOptions,
-    PnlAttribution,
+    PnlAttribution, attribute_pnl_envelope,
 };
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{DayCount, create_date};
@@ -260,19 +260,20 @@ fn taylor_credit_detail_reconciles_to_credit_curves_pnl() {
         inputs: finstack_quant_attribution::AttributionInputs {
             market_t0: make_market_state(disc_t0, haz_t0, prices_t0),
             market_t1: make_market_state(disc_t1, haz_t1, prices_t1),
-            as_of_t0,
-            as_of_t1,
-            method: AttributionMethod::Taylor(TaylorAttributionConfig::default()),
-            model_params_t0: None,
-            credit_factor_model: Some(Box::new(model)),
-            credit_factor_detail_options: CreditFactorDetailOptions::default(),
-            config: None,
-            full_cross_attribution: false,
+            options: finstack_quant_attribution::AttributionOptions {
+                as_of_t0,
+                as_of_t1,
+                method: AttributionMethod::Taylor(TaylorAttributionConfig::default()),
+                model_params_t0: None,
+                credit_factor_model: Some(Box::new(model)),
+                credit_factor_detail_options: CreditFactorDetailOptions::default(),
+                config: None,
+                full_cross_attribution: false,
+            },
         },
     };
 
-    let result = AttributionEnvelope::new(spec)
-        .execute()
+    let result = attribute_pnl_envelope(&AttributionEnvelope::new(spec))
         .expect("taylor attribution with credit detail should succeed");
     let attribution = result.result.attribution;
 
@@ -444,19 +445,20 @@ fn twisted_hazard_curve_does_not_omit_or_explode_credit_detail() {
         inputs: finstack_quant_attribution::AttributionInputs {
             market_t0: make_market_state(disc_t0, haz_t0, prices()),
             market_t1: make_market_state(disc_t1, haz_t1, prices()),
-            as_of_t0,
-            as_of_t1,
-            method: AttributionMethod::Taylor(TaylorAttributionConfig::default()),
-            model_params_t0: None,
-            credit_factor_model: Some(Box::new(model)),
-            credit_factor_detail_options: CreditFactorDetailOptions::default(),
-            config: None,
-            full_cross_attribution: false,
+            options: finstack_quant_attribution::AttributionOptions {
+                as_of_t0,
+                as_of_t1,
+                method: AttributionMethod::Taylor(TaylorAttributionConfig::default()),
+                model_params_t0: None,
+                credit_factor_model: Some(Box::new(model)),
+                credit_factor_detail_options: CreditFactorDetailOptions::default(),
+                config: None,
+                full_cross_attribution: false,
+            },
         },
     };
 
-    let result = AttributionEnvelope::new(spec)
-        .execute()
+    let result = attribute_pnl_envelope(&AttributionEnvelope::new(spec))
         .expect("attribution should succeed even with a twisted hazard curve");
     let attribution = result.result.attribution;
 

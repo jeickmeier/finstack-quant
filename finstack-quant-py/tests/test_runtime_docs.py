@@ -1,22 +1,7 @@
-"""Runtime ``__doc__`` is compiled from the ``.pyi`` stubs.
+"""Every compiled namespace exposes the docstrings authored in its Python stubs.
 
-The stubs are the single source of every Python docstring: ``build.rs`` extracts
-them and each PyO3 owner carries ``#[doc = pydoc!("<module>", "<qualname>")]``.
-For every converted owner the runtime ``__doc__`` (what ``help()`` and IPython
-``obj?`` show) must equal the stub docstring exactly, after the normalisation
-``inspect.cleandoc`` applies to both sides.
-
-``CONVERTED`` lists the converted modules. ``None`` means the whole module:
-every stub docstring is checked, and no public runtime member may carry a
-docstring the stub lacks (that would be leftover Rust ``///`` prose). A tuple
-lists the converted owners of a partially converted module; a class name
-covers the class and all its members.
-
-While converting part of a module, check it without editing this file:
-``RUNTIME_DOCS_MODULE=finstack_quant.valuations.instruments
-RUNTIME_DOCS_OWNERS=Bond,BondBuilder pytest tests/test_runtime_docs.py``
-(``RUNTIME_DOCS_MODULE`` takes a comma-separated list; each module is checked
-for the same owners).
+Each binding owner takes its documentation through ``pydoc!``. Compare runtime
+help with its stub after the same ``inspect.cleandoc`` normalization on both.
 """
 
 from __future__ import annotations
@@ -24,7 +9,6 @@ from __future__ import annotations
 import ast
 import importlib
 import inspect
-import os
 from pathlib import Path
 import re
 import types
@@ -36,179 +20,25 @@ import finstack_quant
 
 PACKAGE_DIR = Path(finstack_quant.__file__).parent
 
-_SCHEMA_REGISTRY = ("get", "index", "validate")
 
-CONVERTED: dict[str, tuple[str, ...] | None] = {
-    "finstack_quant.margin": ("ExposureProfile",),
-    "finstack_quant.models.credit.recovery_waterfall": None,
-    "finstack_quant.models.credit.liability_management": None,
-    "finstack_quant.models.credit.scoring": None,
-    "finstack_quant.models.credit.lgd": None,
-    "finstack_quant.models.credit.pd": None,
-    "finstack_quant.models.credit": None,
-    "finstack_quant.models.correlation": None,
-    "finstack_quant.models.monte_carlo": None,
-    "finstack_quant.models.rates.dtsm": None,
-    "finstack_quant.models.rates.hull_white": None,
-    "finstack_quant.models.rates": None,
-    "finstack_quant.models.liquidity": None,
-    "finstack_quant.models.volatility": None,
-    "finstack_quant.models.factor": None,
-    "finstack_quant.models.factor.credit": None,
-    "finstack_quant.models.factor.risk": None,
-    "finstack_quant.models": None,
-    "finstack_quant.calibration": (
-        "validate_surface",
-        "validate_calendar_spread",
-        "validate_butterfly_spread",
-        "validate_vol_bounds",
-        "CalibrationConfig",
-        "QuoteQuality",
-        "CalibrationValidationReport.dependency_graph",
-        "CalibrationReport.metadata",
-        "CalibrationReport.solver_method",
-        "CalibrationReport.residual_units",
-        "CalibrationEnvelope.__init__",
-        "CalibrationStep.discount",
-        "CalibrationStep.forward",
-        "CalibrationStep.hazard",
-        "CalibrationStep.inflation",
-        "CalibrationStep.swaption_vol",
-        "CalibrationStep.base_correlation",
-        "CalibrationStep.hull_white",
-        "CalibrationStep.cap_floor_hull_white",
-        "CalibrationStep.xccy_basis",
-        "CalibrationStep.vol_surface",
-        "CalibrationStep.student_t",
-        "CalibrationStep.svi_surface",
-        "CalibrationStep.parametric",
-        "CdsQuote.par_spread",
-        "CdsQuote.upfront",
-        "CdsTrancheQuote.__init__",
-    ),
-    "finstack_quant.analytics": (
-        "AnalyticsError",
-        "Performance",
-        "PeriodStats",
-        "BetaResult",
-        "CorrelationResult",
-        "GreeksResult",
-        "RollingGreeks",
-        "MultiFactorResult",
-        "DrawdownEpisode",
-        "LookbackReturns",
-        "DatedSeries",
-        "constrained_least_squares",
-        "max_drawdown",
-        "sharpe",
-        "sortino",
-        "volatility",
-    ),
-    "finstack_quant.core.dates": ("PeriodKind", "VolatilityClock"),
-    "finstack_quant.core.table": None,
-    "finstack_quant.core.market_data": (
-        "PriceCurve",
-        "InflationCurve",
-        "InflationIndex",
-        "InflationObservation",
-        "InflationExpectedRelease",
-    ),
-    "finstack_quant.statements_analytics": (
-        "CorkscrewReport.to_arrow",
-        "CorkscrewReport.to_pandas",
-        "CorkscrewReport.to_polars",
-        "CorkscrewReport.to_pyarrow",
-        "ScorecardReport.to_arrow",
-        "ScorecardReport.to_pandas",
-        "ScorecardReport.to_polars",
-        "ScorecardReport.to_pyarrow",
-        "CorkscrewReport.status",
-        "LeaseSpec.to_arrow",
-        "LeaseSpec.to_pandas",
-        "LeaseSpec.to_polars",
-        "LeaseSpec.to_pyarrow",
-        "ScorecardReport.status",
-        "evaluate_dcf",
-        "goal_seek",
-        "run_corporate_analysis",
-    ),
-    "finstack_quant.attribution": ("attribute_pnl", "attribute_pnl_many"),
-    "finstack_quant.statements": (
-        "RollupSpec",
-        "CapitalStructureCashflows.get_component",
-        "PikToggleSpec.validate",
-        "PikToggleSpec.liquidity_metric",
-        "PikToggleSpec.threshold",
-        "PikToggleSpec.elections",
-        "ModelBuilder",
-        "MixedNodeBuilder",
-        "Registry.get_dependencies",
-        "ForecastSpec.overrides",
-        "Adjustment.cap",
-        "Adjustment.with_cap",
-        "CheckConfig.min_severity",
-        "CheckFinding.severity",
-        "FinancialModelSpec.to_arrow",
-        "FinancialModelSpec.to_pandas",
-        "FinancialModelSpec.to_polars",
-        "FinancialModelSpec.to_pyarrow",
-        "ForecastMethod.kind",
-        "FormulaCheckSpec.category",
-        "FormulaCheckSpec.severity",
-        "MetricDefinition.unit_type",
-        "NodeType.kind",
-        "MonteCarloResults.metrics",
-        "MonteCarloResults.warnings",
-        "MonteCarloResults.breach_probability",
-        "FinancialModelSpec.content_hash",
-        "CheckReport.findings_by_severity",
-    ),
-    "finstack_quant.valuations.composite": None,
-    "finstack_quant.valuations.market": None,
-    "finstack_quant.valuations.schema": None,
-    "finstack_quant.valuations": None,
-    "finstack_quant.valuations.instruments": None,
-    # `schema_registry_functions!` documents index/get/validate from each stub.
-    "finstack_quant.analytics.schema": _SCHEMA_REGISTRY,
-    "finstack_quant.attribution.schema": _SCHEMA_REGISTRY,
-    "finstack_quant.calibration.schema": _SCHEMA_REGISTRY,
-    "finstack_quant.cashflows": None,
-    "finstack_quant.cashflows.accrual": None,
-    "finstack_quant.cashflows.aggregation": None,
-    "finstack_quant.cashflows.builder": None,
-    "finstack_quant.cashflows.fixings": None,
-    "finstack_quant.cashflows.schema": _SCHEMA_REGISTRY,
-    "finstack_quant.core.schema": _SCHEMA_REGISTRY,
-    "finstack_quant.margin.schema": _SCHEMA_REGISTRY,
-    "finstack_quant.models.credit.migration": None,
-    "finstack_quant.models.factor.schema": _SCHEMA_REGISTRY,
-    "finstack_quant.portfolio": (
-        "allocate_weights",
-        "brinson_fachler",
-        "brinson_linked",
-        "carino_link",
-        "cell_returns_from_curves",
-        "cell_returns_from_reference",
-        "compute_factor_sensitivities",
-        "compute_pnl_profiles",
-        "excess_returns",
-        "factor_brinson_attribution",
-        "grid_attribution",
-        "grid_carino_link",
-        "mwr_xirr",
-        "replay_portfolio",
-        "twrr_linked",
-        "twrr_modified_dietz",
-    ),
-    "finstack_quant.portfolio.schema": _SCHEMA_REGISTRY,
-    "finstack_quant.scenarios.schema": _SCHEMA_REGISTRY,
-    "finstack_quant.schema": None,
-    "finstack_quant.statements.schema": None,
-}
+def _compiled_namespaces(extension: types.ModuleType) -> dict[str, types.ModuleType]:
+    """Collect native modules from their registered exports."""
+    namespaces: dict[str, types.ModuleType] = {}
+    pending = [extension]
+    while pending:
+        parent = pending.pop()
+        for name in parent.__all__:
+            child = getattr(parent, name)
+            if not isinstance(child, types.ModuleType) or child.__name__ in namespaces:
+                continue
+            if child.__name__ == f"{parent.__package__}.{name}":
+                namespaces[child.__name__] = child
+                pending.append(child)
+    return namespaces
 
-if os.environ.get("RUNTIME_DOCS_MODULE"):
-    _owners = tuple(owner for owner in os.environ.get("RUNTIME_DOCS_OWNERS", "").split(",") if owner)
-    CONVERTED = {module: _owners or None for module in os.environ["RUNTIME_DOCS_MODULE"].split(",") if module}
+
+NAMESPACES = _compiled_namespaces(importlib.import_module("finstack_quant.finstack_quant"))
+
 
 # Type slots: CPython supplies their ``__doc__``; PyO3 cannot set it.
 _SLOT_TYPES = (types.WrapperDescriptorType, types.MethodWrapperType)
@@ -243,6 +73,12 @@ def _stub_docstrings(module: str) -> dict[str, str]:
             if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
                 if node.name.startswith("_") and not (node.name.startswith("__") and node.name.endswith("__")):
                     continue
+                # A property setter or deleter has no separate runtime help.
+                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and any(
+                    isinstance(decorator, ast.Attribute) and decorator.attr in {"setter", "deleter"}
+                    for decorator in node.decorator_list
+                ):
+                    continue
                 doc = ast.get_docstring(node)
                 if doc is not None:
                     docs.setdefault(prefix + node.name, doc)
@@ -269,12 +105,8 @@ def _stub_docstrings(module: str) -> dict[str, str]:
     return docs
 
 
-def _selected(qualname: str, owners: tuple[str, ...] | None) -> bool:
-    return owners is None or qualname in owners or qualname.partition(".")[0] in owners
-
-
 def _runtime(module: str, qualname: str) -> Any:
-    obj: Any = importlib.import_module(module)
+    obj: Any = NAMESPACES[module]
     if qualname == "__module__":
         return obj
     for part in qualname.split("."):
@@ -284,29 +116,32 @@ def _runtime(module: str, qualname: str) -> Any:
     return obj
 
 
-# Each stub is parsed once here, not once per case.
+STUB_DOCS = {module: _stub_docstrings(module) for module in NAMESPACES}
 EXPECTED = {
     (module, qualname): doc
-    for module, owners in CONVERTED.items()
-    for qualname, doc in _stub_docstrings(module).items()
-    if _selected(qualname, owners) and not qualname.endswith(".__init__")
+    for module, docs in STUB_DOCS.items()
+    for qualname, doc in docs.items()
+    if not qualname.endswith(".__init__")
 }
 CASES = sorted(EXPECTED)
 
 
 @pytest.mark.parametrize(("module", "qualname"), CASES, ids=[f"{m}:{q}" for m, q in CASES])
 def test_runtime_doc_is_the_stub_docstring(module: str, qualname: str) -> None:
+    """Compare runtime help with the authoritative stub text."""
     runtime = _runtime(module, qualname)
     if isinstance(runtime, _SLOT_TYPES):
         pytest.skip("type slot: CPython owns its __doc__")
     assert inspect.cleandoc(runtime.__doc__ or "") == EXPECTED[module, qualname]
 
 
-@pytest.mark.parametrize("module", sorted(m for m, owners in CONVERTED.items() if owners is None))
+@pytest.mark.parametrize("module", sorted(NAMESPACES))
 def test_no_runtime_docstring_without_a_stub_source(module: str) -> None:
-    """A documented public runtime member must be documented in the stub too."""
-    stub = _stub_docstrings(module)
-    runtime_module = importlib.import_module(module)
+    """Every documented runtime owner has a corresponding stub source."""
+    stub = STUB_DOCS[module]
+    runtime_module = NAMESPACES[module]
+    assert importlib.import_module(module) is runtime_module
+    assert "__module__" in stub, f"{module} requires a module docstring in its stub"
     orphans = []
     for name in runtime_module.__all__:
         member = getattr(runtime_module, name)
@@ -315,10 +150,7 @@ def test_no_runtime_docstring_without_a_stub_source(module: str) -> None:
         if not inspect.isclass(member):
             continue
         for attr, value in vars(member).items():
-            documented_pickle = (
-                module.startswith(("finstack_quant.valuations", "finstack_quant.models")) and attr == "__reduce__"
-            )
-            if (attr.startswith("_") and not documented_pickle) or not isinstance(value, _DOCUMENTED_MEMBERS):
+            if (attr.startswith("_") and attr != "__reduce__") or not isinstance(value, _DOCUMENTED_MEMBERS):
                 continue
             if value.__doc__ and f"{name}.{attr}" not in stub:
                 orphans.append(f"{name}.{attr}")
@@ -369,6 +201,14 @@ def test_private_stub_helpers_are_not_runtime_owners(tmp_path: Path, monkeypatch
         '    """Internal record shape."""\n'
         "class Public:\n"
         '    """Public model guidance."""\n'
+        "    @property\n"
+        "    def value(self):\n"
+        '        """Read the effective value."""\n'
+        "        ...\n"
+        "    @value.setter\n"
+        "    def value(self, candidate):\n"
+        '        """Replace the stored value."""\n'
+        "        ...\n"
         "    def __reduce__(self):\n"
         '        """Reconstruct the public model."""\n'
         "        ...\n"
@@ -377,6 +217,7 @@ def test_private_stub_helpers_are_not_runtime_owners(tmp_path: Path, monkeypatch
     assert _stub_docstrings("finstack_quant.models") == {
         "__module__": "Public models namespace.",
         "Public": "Public model guidance.",
+        "Public.value": "Read the effective value.",
         "Public.__reduce__": "Reconstruct the public model.",
     }
 

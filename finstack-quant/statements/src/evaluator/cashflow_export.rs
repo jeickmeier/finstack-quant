@@ -2,7 +2,7 @@
 //!
 //! A dated schedule anchors each result period at a date the caller chooses.
 //! The dates are period anchors, not payment dates. Pricing reads a schedule
-//! only through [`node_to_pricing_flows`], which names the monetary node, its
+//! only through [`StatementResult::to_pricing_flows`], which names the monetary node, its
 //! currency, its sign convention and the periods that must all be present.
 
 use crate::error::{Error, Result};
@@ -105,130 +105,125 @@ fn result_plan(results: &StatementResult) -> Result<&PeriodPlan> {
     })
 }
 
-/// Export every period of one node as dated cells.
-///
-/// Periods come from the result's own period plan in timeline order. A period
-/// whose cell has no value stays in the schedule with its status and reason,
-/// so a gap is visible. Amounts keep their currency and sign.
-///
-/// # Arguments
-///
-/// * `results` - Evaluated statement result; its period plan supplies the
-///   periods and their dates.
-/// * `node_id` - Statement node identifier to export.
-/// * `date_convention` - Whether each period is anchored at its first day or
-///   its last included day.
-///
-/// # Errors
-///
-/// Returns a not-found error if `node_id` is not in `results`, and an
-/// invalid-input error if the result carries no period plan.
-pub fn node_to_dated_schedule(
-    results: &StatementResult,
-    node_id: &str,
-    date_convention: PeriodDateConvention,
-) -> Result<Vec<DatedCell>> {
-    let cells = results
-        .get_node(node_id)
-        .ok_or_else(|| Error::node_not_found(node_id))?;
-    Ok(result_plan(results)?
-        .iter()
-        .map(|period| DatedCell {
-            date: date_convention.anchor(period),
-            period_id: period.id,
-            cell: cells
-                .get(&period.id)
-                .cloned()
-                .unwrap_or_else(|| ResultCell::without_value(super::CellStatus::Missing)),
-        })
-        .collect())
-}
-
-/// Read one monetary node as signed economic cash flows for pricing.
-///
-/// Every requested period must hold an exact amount in the expected currency.
-/// The result is in timeline order with positive meaning cash received: an
-/// [`FlowSign::OutflowMagnitude`] node is negated once.
-///
-/// # Arguments
-///
-/// * `results` - Evaluated statement result; its period plan supplies the
-///   periods and their dates.
-/// * `selection` - The node, expected currency, sign convention, required
-///   periods and anchor date. No FX conversion and no sign inference is
-///   applied.
-///
-/// # Errors
-///
-/// Returns a not-found error if the node is not in `results`. Returns an
-/// invalid-input error naming the node and period when the result has no
-/// period plan, a requested period is repeated or not in the plan, a cell is
-/// missing, masked, unavailable or a scalar, an amount is in another
-/// currency, or an outflow magnitude is negative.
-pub fn node_to_pricing_flows(
-    results: &StatementResult,
-    selection: &PricingFlowSelection,
-) -> Result<Vec<(Date, Money)>> {
-    let node_id = selection.node_id.as_str();
-    let cells = results
-        .get_node(node_id)
-        .ok_or_else(|| Error::node_not_found(node_id))?;
-    let plan = result_plan(results)?;
-    for (index, requested) in selection.periods.iter().enumerate() {
-        if selection.periods[..index].contains(requested) {
-            return Err(Error::invalid_input(format!(
-                "Pricing flow for node '{node_id}' requests period {requested} more than once"
-            )));
-        }
-        if !plan.iter().any(|period| period.id == *requested) {
-            return Err(Error::invalid_input(format!(
-                "Pricing flow for node '{node_id}' requests period {requested}, which is not in \
-                 the result"
-            )));
-        }
+impl StatementResult {
+    /// Export every period of one node as dated cells.
+    ///
+    /// Periods come from the result's own period plan in timeline order. A period
+    /// whose cell has no value stays in the schedule with its status and reason,
+    /// so a gap is visible. Amounts keep their currency and sign.
+    ///
+    /// # Arguments
+    ///
+    /// * `node_id` - Statement node identifier to export.
+    /// * `date_convention` - Whether each period is anchored at its first day or
+    ///   its last included day.
+    ///
+    /// # Errors
+    ///
+    /// Returns a not-found error if `node_id` is not in the result, and an
+    /// invalid-input error if the result carries no period plan.
+    pub fn to_dated_schedule(
+        &self,
+        node_id: &str,
+        date_convention: PeriodDateConvention,
+    ) -> Result<Vec<DatedCell>> {
+        let cells = self
+            .get_node(node_id)
+            .ok_or_else(|| Error::node_not_found(node_id))?;
+        Ok(result_plan(self)?
+            .iter()
+            .map(|period| DatedCell {
+                date: date_convention.anchor(period),
+                period_id: period.id,
+                cell: cells
+                    .get(&period.id)
+                    .cloned()
+                    .unwrap_or_else(|| ResultCell::without_value(super::CellStatus::Missing)),
+            })
+            .collect())
     }
-    plan.iter()
-        .filter(|period| selection.periods.contains(&period.id))
-        .map(|period| {
-            let cell = cells.get(&period.id);
-            let amount = cell
-                .and_then(|cell| cell.value.as_ref())
-                .and_then(AmountOrScalar::as_money)
-                .ok_or_else(|| {
-                let found = match cell {
-                    Some(cell) if cell.numeric().is_some() => "a scalar, not a monetary amount",
-                    Some(cell) => cell.status.as_str(),
-                    None => "missing",
-                };
-                Error::invalid_input(format!(
-                    "Pricing flow for node '{node_id}' requires an amount in period {}, but the \
-                     cell is {found}",
-                    period.id
-                ))
-            })?;
-            if amount.currency() != selection.currency {
+
+    /// Read one monetary node as signed economic cash flows for pricing.
+    ///
+    /// Every requested period must hold an exact amount in the expected currency.
+    /// The result is in timeline order with positive meaning cash received: an
+    /// [`FlowSign::OutflowMagnitude`] node is negated once.
+    ///
+    /// # Arguments
+    ///
+    /// * `selection` - The node, expected currency, sign convention, required
+    ///   periods and anchor date. No FX conversion and no sign inference is
+    ///   applied.
+    ///
+    /// # Errors
+    ///
+    /// Returns a not-found error if the node is not in the result. Returns an
+    /// invalid-input error naming the node and period when the result has no
+    /// period plan, a requested period is repeated or not in the plan, a cell is
+    /// missing, masked, unavailable or a scalar, an amount is in another
+    /// currency, or an outflow magnitude is negative.
+    pub fn to_pricing_flows(&self, selection: &PricingFlowSelection) -> Result<Vec<(Date, Money)>> {
+        let node_id = selection.node_id.as_str();
+        let cells = self
+            .get_node(node_id)
+            .ok_or_else(|| Error::node_not_found(node_id))?;
+        let plan = result_plan(self)?;
+        for (index, requested) in selection.periods.iter().enumerate() {
+            if selection.periods[..index].contains(requested) {
                 return Err(Error::invalid_input(format!(
-                    "Pricing flow for node '{node_id}' expects {} but period {} is in {}; no \
-                     implicit FX is applied",
-                    selection.currency,
-                    period.id,
-                    amount.currency()
+                    "Pricing flow for node '{node_id}' requests period {requested} more than once"
                 )));
             }
-            let signed = match selection.sign {
-                FlowSign::InflowPositive => amount,
-                FlowSign::OutflowMagnitude if amount.amount() < 0.0 => {
-                    return Err(Error::invalid_input(format!(
-                        "Pricing flow for node '{node_id}' is declared an outflow magnitude but \
-                         period {} holds the negative amount {amount}",
+            if !plan.iter().any(|period| period.id == *requested) {
+                return Err(Error::invalid_input(format!(
+                    "Pricing flow for node '{node_id}' requests period {requested}, which is not in \
+                     the result"
+                )));
+            }
+        }
+        plan.iter()
+            .filter(|period| selection.periods.contains(&period.id))
+            .map(|period| {
+                let cell = cells.get(&period.id);
+                let amount = cell
+                    .and_then(|cell| cell.value.as_ref())
+                    .and_then(AmountOrScalar::as_money)
+                    .ok_or_else(|| {
+                    let found = match cell {
+                        Some(cell) if cell.numeric().is_some() => "a scalar, not a monetary amount",
+                        Some(cell) => cell.status.as_str(),
+                        None => "missing",
+                    };
+                    Error::invalid_input(format!(
+                        "Pricing flow for node '{node_id}' requires an amount in period {}, but the \
+                         cell is {found}",
                         period.id
+                    ))
+                })?;
+                if amount.currency() != selection.currency {
+                    return Err(Error::invalid_input(format!(
+                        "Pricing flow for node '{node_id}' expects {} but period {} is in {}; no \
+                         implicit FX is applied",
+                        selection.currency,
+                        period.id,
+                        amount.currency()
                     )));
                 }
-                FlowSign::OutflowMagnitude => amount.checked_neg(),
-            };
-            Ok((selection.date_convention.anchor(period), signed))
-        })
-        .collect()
+                let signed = match selection.sign {
+                    FlowSign::InflowPositive => amount,
+                    FlowSign::OutflowMagnitude if amount.amount() < 0.0 => {
+                        return Err(Error::invalid_input(format!(
+                            "Pricing flow for node '{node_id}' is declared an outflow magnitude but \
+                             period {} holds the negative amount {amount}",
+                            period.id
+                        )));
+                    }
+                    FlowSign::OutflowMagnitude => amount.checked_neg(),
+                };
+                Ok((selection.date_convention.anchor(period), signed))
+            })
+            .collect()
+    }
 }
 
 #[cfg(test)]
@@ -297,8 +292,9 @@ mod tests {
     #[test]
     fn dated_schedule_keeps_exact_amounts_and_shows_the_gap() {
         let results = results();
-        let end =
-            node_to_dated_schedule(&results, "capex", PeriodDateConvention::End).expect("schedule");
+        let end = results
+            .to_dated_schedule("capex", PeriodDateConvention::End)
+            .expect("schedule");
         let dates: Vec<String> = end.iter().map(|row| row.date.to_string()).collect();
         assert_eq!(dates, ["2025-03-31", "2025-04-30", "2025-05-31"]);
         let march = results.get_money("capex", &month(3)).expect("amount");
@@ -308,11 +304,13 @@ mod tests {
         assert_eq!(end[1].period_id, month(4));
         assert_eq!(end[1].cell.status, CellStatus::Missing);
 
-        let start = node_to_dated_schedule(&results, "capex", PeriodDateConvention::Start)
+        let start = results
+            .to_dated_schedule("capex", PeriodDateConvention::Start)
             .expect("schedule");
         assert_eq!(start[0].date.to_string(), "2025-03-01");
 
-        let err = node_to_dated_schedule(&results, "ebitda", PeriodDateConvention::End)
+        let err = results
+            .to_dated_schedule("ebitda", PeriodDateConvention::End)
             .expect_err("unknown node");
         assert_eq!(err.kind(), ErrorKind::NotFound);
     }
@@ -321,18 +319,20 @@ mod tests {
     fn dated_schedule_needs_the_result_period_plan() {
         let mut results = results();
         results.periods = None;
-        let err = node_to_dated_schedule(&results, "capex", PeriodDateConvention::End)
+        let err = results
+            .to_dated_schedule("capex", PeriodDateConvention::End)
             .expect_err("no plan");
         assert!(err.to_string().contains("period plan"), "{err}");
     }
 
     #[test]
     fn outflow_magnitude_is_negated_once_at_the_pricing_boundary() {
-        let flows = node_to_pricing_flows(
-            &results(),
-            &selection(FlowSign::OutflowMagnitude, &[month(5), month(3)]),
-        )
-        .expect("flows");
+        let flows = results()
+            .to_pricing_flows(&selection(
+                FlowSign::OutflowMagnitude,
+                &[month(5), month(3)],
+            ))
+            .expect("flows");
         let rows: Vec<(String, String)> = flows
             .iter()
             .map(|(date, amount)| {
@@ -350,11 +350,9 @@ mod tests {
             ]
         );
 
-        let signed = node_to_pricing_flows(
-            &results(),
-            &selection(FlowSign::InflowPositive, &[month(3)]),
-        )
-        .expect("flows");
+        let signed = results()
+            .to_pricing_flows(&selection(FlowSign::InflowPositive, &[month(3)]))
+            .expect("flows");
         assert_eq!(
             signed[0].1.amount_decimal().normalize().to_string(),
             "125.01"
@@ -363,11 +361,12 @@ mod tests {
 
     #[test]
     fn pricing_fails_when_the_schedule_requires_the_missing_april() {
-        let err = node_to_pricing_flows(
-            &results(),
-            &selection(FlowSign::OutflowMagnitude, &[month(3), month(4), month(5)]),
-        )
-        .expect_err("April is missing");
+        let err = results()
+            .to_pricing_flows(&selection(
+                FlowSign::OutflowMagnitude,
+                &[month(3), month(4), month(5)],
+            ))
+            .expect_err("April is missing");
         let message = err.to_string();
         assert!(
             message.contains("capex") && message.contains("2025M04"),
@@ -382,7 +381,8 @@ mod tests {
         let mut eur = selection(FlowSign::InflowPositive, &[month(3)]);
         eur.currency = Currency::EUR;
         assert!(
-            node_to_pricing_flows(&results, &eur)
+            results
+                .to_pricing_flows(&eur)
                 .expect_err("currency")
                 .to_string()
                 .contains("no implicit FX")
@@ -391,7 +391,8 @@ mod tests {
         let mut scalar = selection(FlowSign::InflowPositive, &[month(3)]);
         scalar.node_id = "units".to_string();
         assert!(
-            node_to_pricing_flows(&results, &scalar)
+            results
+                .to_pricing_flows(&scalar)
                 .expect_err("scalar")
                 .to_string()
                 .contains("scalar")
@@ -408,26 +409,26 @@ mod tests {
             .collect(),
         );
         assert!(
-            node_to_pricing_flows(
-                &negative,
-                &selection(FlowSign::OutflowMagnitude, &[month(3)])
-            )
-            .expect_err("negative magnitude")
-            .to_string()
-            .contains("negative")
+            negative
+                .to_pricing_flows(&selection(FlowSign::OutflowMagnitude, &[month(3)]))
+                .expect_err("negative magnitude")
+                .to_string()
+                .contains("negative")
         );
 
         let outside = PeriodId::month(2026, 1).expect("valid period");
         for periods in [vec![outside], vec![month(3), month(3)]] {
             assert!(
-                node_to_pricing_flows(&results, &selection(FlowSign::InflowPositive, &periods))
+                results
+                    .to_pricing_flows(&selection(FlowSign::InflowPositive, &periods))
                     .is_err()
             );
         }
         let mut unknown = selection(FlowSign::InflowPositive, &[month(3)]);
         unknown.node_id = "ebitda".to_string();
         assert_eq!(
-            node_to_pricing_flows(&results, &unknown)
+            results
+                .to_pricing_flows(&unknown)
                 .expect_err("unknown")
                 .kind(),
             ErrorKind::NotFound

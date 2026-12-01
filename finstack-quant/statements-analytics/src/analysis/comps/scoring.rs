@@ -8,9 +8,10 @@ use super::peer_set::PeerSet;
 use super::stats::{RegressionResult, percentile_rank, regression_fair_value, z_score};
 use super::types::{CompanyId, CompanyMetrics, Multiple};
 use finstack_quant_core::math::stats::OnlineStats;
+use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 use finstack_quant_core::{Error, Result};
 use serde::{Deserialize, Serialize};
-use std::str::FromStr;
+use std::{fmt, str::FromStr};
 
 /// Rich/cheap sign convention for a scoring dimension's Y metric.
 ///
@@ -69,6 +70,18 @@ pub struct ScoringDimension {
     pub direction: ScoreDirection,
 }
 
+impl ScoringDimension {
+    /// Display the optional regression metric as a name or `multiple:<name>`.
+    pub fn x(&self) -> Option<String> {
+        self.x_extractor.as_ref().map(ToString::to_string)
+    }
+
+    /// Display the dependent metric as a name or `multiple:<name>`.
+    pub fn y(&self) -> String {
+        self.y_extractor.to_string()
+    }
+}
+
 /// Identifies which metric to extract from CompanyMetrics.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
@@ -80,6 +93,15 @@ pub enum MetricExtractor {
     Multiple(Multiple),
     /// A custom metric key from the `custom` map.
     Custom(String),
+}
+
+impl fmt::Display for MetricExtractor {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Named(name) | Self::Custom(name) => formatter.write_str(name),
+            Self::Multiple(multiple) => write!(formatter, "multiple:{}", multiple.as_str()),
+        }
+    }
 }
 
 impl FromStr for MetricExtractor {
@@ -139,6 +161,46 @@ pub struct RelativeValueResult {
     pub confidence: f64,
     /// Number of peers used in the analysis.
     pub peer_count: usize,
+}
+
+impl RelativeValueResult {
+    /// Export per-dimension scores in their report order.
+    ///
+    /// Absent regression statistics and nonfinite values are null.
+    #[must_use]
+    pub fn to_table(&self) -> TableEnvelope {
+        let numeric = |name, field: fn(&DimensionScore) -> Option<f64>| {
+            TableColumn::new(
+                name,
+                TableColumnData::NullableFloat64(
+                    self.dimensions
+                        .iter()
+                        .map(|dim| field(dim).filter(|value| value.is_finite()))
+                        .collect(),
+                ),
+            )
+        };
+        TableEnvelope {
+            row_count: self.dimensions.len(),
+            columns: vec![
+                TableColumn::new(
+                    "label",
+                    TableColumnData::NullableString(
+                        self.dimensions
+                            .iter()
+                            .map(|dim| Some(dim.label.clone()))
+                            .collect(),
+                    ),
+                ),
+                numeric("percentile", |dim| Some(dim.percentile)),
+                numeric("z_score", |dim| Some(dim.z_score)),
+                numeric("regression_residual", |dim| dim.regression_residual),
+                numeric("r_squared", |dim| dim.r_squared),
+                numeric("weight", |dim| Some(dim.weight)),
+            ],
+            metadata: Default::default(),
+        }
+    }
 }
 
 /// Why a configured dimension contributes no signal to the composite score.

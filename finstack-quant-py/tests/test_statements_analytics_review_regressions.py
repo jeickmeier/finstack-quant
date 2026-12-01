@@ -14,6 +14,9 @@ import pytest
 from finstack_quant.core.table import LabeledSeries
 from finstack_quant.statements import FinancialModelSpec, ModelBuilder
 from finstack_quant.statements_analytics import (
+    CorporateDcfRequest,
+    DcfInputs,
+    DcfProjection,
     Exposure,
     ForecastMetrics,
     PeerSet,
@@ -21,6 +24,9 @@ from finstack_quant.statements_analytics import (
     SensitivityResult,
     Stage,
     StagingConfig,
+    StatementValuationCut,
+    TerminalFcffBasis,
+    TerminalValueSpec,
     WaccInputs,
     backtest_forecast,
     classify_stage,
@@ -123,11 +129,9 @@ def test_relative_staging_rejects_positive_pd_from_zero_origination() -> None:
         lgd=0.45,
         eir=0.06,
         remaining_maturity_years=3.0,
-        current_pd=0.005,
-        origination_pd=0.0,
     )
     with pytest.raises(ValueError, match="ratio"):
-        classify_stage(exposure)
+        classify_stage(exposure, 0.005, 0.0)
 
 
 def test_relative_staging_keeps_both_zero_pds_in_stage_one() -> None:
@@ -137,10 +141,8 @@ def test_relative_staging_keeps_both_zero_pds_in_stage_one() -> None:
         lgd=0.45,
         eir=0.06,
         remaining_maturity_years=3.0,
-        current_pd=0.0,
-        origination_pd=0.0,
     )
-    assert classify_stage(exposure).stage is Stage.Stage1
+    assert classify_stage(exposure, 0.0, 0.0).stage is Stage.Stage1
 
 
 def test_disabled_relative_staging_uses_absolute_trigger_from_zero_origination() -> None:
@@ -150,18 +152,17 @@ def test_disabled_relative_staging_uses_absolute_trigger_from_zero_origination()
         lgd=0.45,
         eir=0.06,
         remaining_maturity_years=3.0,
-        current_pd=0.005,
-        origination_pd=0.0,
     )
     config = StagingConfig(pd_delta_relative=None)
-    assert classify_stage(exposure, config).stage is Stage.Stage1
+    assert classify_stage(exposure, 0.005, 0.0, config).stage is Stage.Stage1
     config = StagingConfig(pd_delta_absolute=0.001, pd_delta_relative=None)
-    assert classify_stage(exposure, config).stage is Stage.Stage2
+    assert classify_stage(exposure, 0.005, 0.0, config).stage is Stage.Stage2
 
 
 def test_growth_terminal_rejects_annual_identifier_with_stub_dates() -> None:
     model = {
         "id": "annual-stub-review",
+        "source_snapshot": "published-2025-01-01",
         "periods": {
             "calendar": "gregorian",
             "periods": [{"id": "2025", "start": "2025-07-01", "end": "2026-01-01", "is_actual": False}],
@@ -179,11 +180,13 @@ def test_growth_terminal_rejects_annual_identifier_with_stub_dates() -> None:
     with pytest.raises(ValueError, match="calendar bounds"):
         evaluate_dcf(
             FinancialModelSpec.from_json(json.dumps(model)),
-            {
-                "wacc": 0.1,
-                "terminal_value": {"type": "gordon_growth", "stable_growth_rate": 0.02},
-                "net_debt_override": 0.0,
-            },
+            CorporateDcfRequest(
+                cut=StatementValuationCut("2025-01-01", "2025-01-01", "USD"),
+                inputs=DcfInputs(wacc=0.1, terminal_value=TerminalValueSpec.gordon_growth(0.02), net_debt_override=0.0),
+                projection=DcfProjection(
+                    terminal_date="2025-12-31", normalized_annual_fcff=TerminalFcffBasis.trailing_additive()
+                ),
+            ),
         )
 
 
@@ -191,6 +194,7 @@ def test_growth_terminal_uses_full_year_across_half_year_periods() -> None:
     def terminal_pv(actual_id: str, forecast_id: str) -> float:
         model = {
             "id": "complete-year-review",
+            "source_snapshot": "published-2025-01-01",
             "periods": {
                 "calendar": "gregorian",
                 "periods": [
@@ -202,6 +206,7 @@ def test_growth_terminal_uses_full_year_across_half_year_periods() -> None:
                 "ufcf": {
                     "node_id": "ufcf",
                     "node_type": "value",
+                    "availability_dates": {actual_id: "2025-01-01"},
                     "values": {
                         actual_id: {"amount": "100", "currency": "USD"},
                         forecast_id: {"amount": "100", "currency": "USD"},
@@ -213,11 +218,13 @@ def test_growth_terminal_uses_full_year_across_half_year_periods() -> None:
         }
         result = evaluate_dcf(
             FinancialModelSpec.from_json(json.dumps(model)),
-            {
-                "wacc": 0.1,
-                "terminal_value": {"type": "gordon_growth", "stable_growth_rate": 0.02},
-                "net_debt_override": 0.0,
-            },
+            CorporateDcfRequest(
+                cut=StatementValuationCut("2025-01-01", "2025-01-01", "USD"),
+                inputs=DcfInputs(wacc=0.1, terminal_value=TerminalValueSpec.gordon_growth(0.02), net_debt_override=0.0),
+                projection=DcfProjection(
+                    terminal_date="2025-06-30", normalized_annual_fcff=TerminalFcffBasis.trailing_additive()
+                ),
+            ),
         )
         return result.terminal_value_pv.amount
 

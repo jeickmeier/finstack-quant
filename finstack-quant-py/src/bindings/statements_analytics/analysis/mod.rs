@@ -18,9 +18,8 @@ pub use explain::{PyDependencyTree, PyExplanation, PyExplanationStep};
 use pyo3::prelude::*;
 pub use runners::{PyForecastMetrics, PyGoalSeekResult};
 use runners::{
-    PyGoalSeekSpec, backtest_forecast, evaluate_scenario_set, evaluate_scenario_set_with_market,
-    generate_tornado_entries, goal_seek, run_sensitivity, run_variance, scenario_diff,
-    variance_bridge,
+    PyGoalSeekSpec, backtest_forecast, evaluate_scenario_set, generate_tornado_entries, goal_seek,
+    run_sensitivity, run_variance, scenario_diff, variance_bridge,
 };
 
 /// Register analysis functions and classes.
@@ -36,10 +35,6 @@ pub fn register(_py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(pyo3::wrap_pyfunction!(generate_tornado_entries, m)?)?;
     m.add_function(pyo3::wrap_pyfunction!(run_variance, m)?)?;
     m.add_function(pyo3::wrap_pyfunction!(evaluate_scenario_set, m)?)?;
-    m.add_function(pyo3::wrap_pyfunction!(
-        evaluate_scenario_set_with_market,
-        m
-    )?)?;
     m.add_function(pyo3::wrap_pyfunction!(scenario_diff, m)?)?;
     m.add_function(pyo3::wrap_pyfunction!(variance_bridge, m)?)?;
     m.add_function(pyo3::wrap_pyfunction!(backtest_forecast, m)?)?;

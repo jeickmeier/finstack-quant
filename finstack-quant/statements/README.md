@@ -61,7 +61,7 @@ node.
 |--------|--------------------|
 | `builder` | `ModelBuilder`, `MixedNodeBuilder`, `validate_node_id` |
 | `types` | `FinancialModelSpec`, `NodeSpec`, `NodeId`, `NodeType`, `NodeValueType`, `AmountOrScalar`, `ForecastSpec`, `ForecastMethod`, `CapitalStructureSpec` |
-| `evaluator` | `Evaluator`, `StatementResult`, `PreparedEvaluation`, `EvaluationContext`, `DependencyGraph`, `MonteCarloConfig`/`MonteCarloResults`, `node_to_dated_schedule` |
+| `evaluator` | `Evaluator`, `StatementResult`, `PreparedEvaluation`, `EvaluationContext`, `DependencyGraph`, `MonteCarloConfig`/`MonteCarloResults` |
 | `dsl` | `parse_formula`, `compile`, `parse_and_compile`, `extract_all_identifiers`, `StmtExpr` |
 | `registry` | `Registry`, `MetricRegistry`, `MetricDefinition`, `UnitType` — the `fin.*` built-in catalog and user namespaces |
 | `capital_structure` | `WaterfallSpec`, `EcfSweepSpec`, `PikToggleSpec`, `CapitalStructureCashflows`, `CashflowBreakdown`, `calculate_period_flows` |
@@ -403,8 +403,10 @@ Wide export encodes missing node-period observations as `NaN`, not zero, so
 absence stays distinguishable from an evaluated zero. Long export preserves
 declaration order; wide export sorts periods ascending.
 
-`node_to_dated_schedule(&model, &result, node_id, PeriodDateConvention::…)`
-converts a node's series into `(Date, f64)` pairs for cashflow-shaped consumers.
+`StatementResult::to_dated_schedule` anchors every period of the selected node
+at its first or last included date and preserves missing cell statuses.
+`StatementResult::to_pricing_flows` exports exact monetary cash flows
+for an explicit currency, sign convention, and set of periods.
 
 ## Repeated evaluation and Monte Carlo
 

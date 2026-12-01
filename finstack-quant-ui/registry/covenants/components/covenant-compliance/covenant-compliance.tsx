@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import type { ColumnDef } from "@tanstack/react-table";
+import type { CovenantReportWire } from "@/lib/finstack/generated/types/covenant_report";
 import type { DatedCovenantReportsWire } from "@/lib/finstack/generated/types/dated_covenant_reports";
 import { Button } from "@/components/ui/button";
 import { FinstackTable } from "@/components/finstack/shared/table/finstack-table/finstack-table";
@@ -10,18 +11,30 @@ import {
 } from "../covenant-report/covenant-report";
 
 type Row = { key: string };
-export interface CovenantComplianceProps {
-  /** Native DatedCovenantReports rows (statements_analytics.evaluateCovenants or CovenantEngine#evaluateSeries), one column each, in the order supplied. */
-  series: readonly DatedCovenantReportsWire[];
+type StatementAssessmentView = {
+  readonly periods: readonly {
+    readonly date: string;
+    readonly assessments: readonly {
+      readonly covenant_id: string;
+      readonly state: string;
+      readonly missing_metric?: string | null;
+      readonly report?: CovenantReportWire | null;
+    }[];
+  }[];
+};
+type CovenantComplianceData =
+  | { series: readonly DatedCovenantReportsWire[]; assessment?: never }
+  | { assessment: StatementAssessmentView; series?: never };
+export type CovenantComplianceProps = CovenantComplianceData & {
   caption?: string;
   captionVisibility?: "visible" | "sr-only";
   /** Display text of a numeric field in the selected date's report. */
   formatValue?: (field: CovenantReportNumber, value: number) => string;
   density?: "compact" | "comfortable";
-}
+};
 /**
  * Presents a native covenant series as a covenant × test-date grid of the
- * pass/fail verdicts Rust returned. Covenants are listed in the order they
+ * verdicts and availability states Rust returned. Covenants are listed in the order they
  * first appear; a covenant with no report on a date (not applicable there)
  * shows a dash. Selecting a test date shows that date's complete reports
  * below; the latest date is selected initially. A series wider than its
@@ -29,16 +42,32 @@ export interface CovenantComplianceProps {
  */
 export function CovenantCompliance({
   series,
+  assessment,
   caption = "Covenant compliance",
   captionVisibility,
   formatValue,
   density,
 }: CovenantComplianceProps) {
   const [selected, setSelected] = useState<number | null>(null);
-  const index = selected ?? series.length - 1;
-  const active = series[index];
+  const datedTests = assessment
+    ? assessment.periods.map((period) => ({
+        as_of: period.date,
+        reports: Object.fromEntries(
+          period.assessments.flatMap((test) =>
+            test.report ? [[test.covenant_id, test.report]] : [],
+          ),
+        ),
+        statuses: Object.fromEntries(
+          period.assessments.map((test) => [test.covenant_id, test]),
+        ),
+      }))
+    : series.map((row) => ({ ...row, statuses: undefined }));
+  const index = selected ?? datedTests.length - 1;
+  const active = datedTests[index];
   const rows: Row[] = [
-    ...new Set(series.flatMap((row) => Object.keys(row.reports))),
+    ...new Set(
+      datedTests.flatMap((row) => Object.keys(row.statuses ?? row.reports)),
+    ),
   ].map((key) => ({ key }));
   const columns: ColumnDef<{}, Row, any>[] = [
     {
@@ -47,7 +76,7 @@ export function CovenantCompliance({
       accessorFn: (row) => row.key,
       meta: { className: "", rowHeader: true },
     },
-    ...series.map((dated, column): ColumnDef<{}, Row, any> => ({
+    ...datedTests.map((dated, column): ColumnDef<{}, Row, any> => ({
       id: `date-${column}`,
       header: () => (
         <Button
@@ -63,7 +92,20 @@ export function CovenantCompliance({
       ),
       accessorFn: (row) => {
         const report = dated.reports[row.key];
-        return report == null ? "—" : report.passed ? "Passed" : "Failed";
+        if (report != null) return report.passed ? "Passed" : "Failed";
+        const test = dated.statuses?.[row.key];
+        switch (test?.state) {
+          case "incomplete":
+            return test.missing_metric
+              ? `Missing: ${test.missing_metric}`
+              : "Incomplete";
+          case "waived":
+            return "Waived";
+          case "untriggered":
+            return "Not triggered";
+          default:
+            return "—";
+        }
       },
       meta: { className: "whitespace-nowrap" },
       cell: ({ getValue }) =>

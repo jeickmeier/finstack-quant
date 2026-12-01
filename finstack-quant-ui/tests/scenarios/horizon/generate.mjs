@@ -36,22 +36,23 @@ const requests = [
     calendarId: null,
   },
 ];
-// The worker's ScenariosApi.validateScenarioSpec.
+// The worker's ScenariosApi.parseScenarioSpec.
 const canonical = (spec) =>
   JSON.stringify(native.parseScenarioSpec(JSON.stringify(spec)));
 // The worker's ScenariosApi.horizonReturn.
 const cases = requests.map(({ name, spec, method, calendarId }) => {
   const scenarioJson = canonical(spec);
   try {
-    const report = native.computeHorizonReturn(
-      base.instrumentJson,
-      base.marketJson,
-      base.asOf,
-      scenarioJson,
-      method ?? undefined,
-      undefined,
-      calendarId ?? undefined,
-    );
+    const { explain, attributionBuckets, ...report } =
+      native.computeHorizonReturn(
+        base.instrumentJson,
+        base.marketJson,
+        base.asOf,
+        scenarioJson,
+        method ?? undefined,
+        undefined,
+        calendarId ?? undefined,
+      );
     return {
       name,
       spec,
@@ -59,10 +60,8 @@ const cases = requests.map(({ name, spec, method, calendarId }) => {
       method,
       calendarId,
       report,
-      explain: native.horizonResultExplainText(report),
-      attributionBuckets: native.pnlAttributionPctOfTotalByBucket(
-        report.attribution,
-      ),
+      explain,
+      attributionBuckets,
     };
   } catch (error) {
     return {
@@ -79,7 +78,7 @@ await emit(
   new URL("cases.json", import.meta.url),
   serializeHost({
     description:
-      "Native horizon total returns of the results-fixture bond: the Rust-built spec, scenarios.computeHorizonReturn (omitted method, config and calendar left to Rust) horizonResultExplainText and pnlAttributionPctOfTotalByBucket, or the native error.",
+      "Native horizon total returns of the results-fixture bond: scenarios.computeHorizonReturn returns the report, explain text and attribution bucket shares in one call. Omitted method, config and calendar stay unset for Rust's defaults.",
     sources: [bondInput.source],
     base: { asOf: base.asOf },
     cases,

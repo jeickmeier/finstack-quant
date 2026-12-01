@@ -7,6 +7,7 @@ every function and that every function raises, so a parameter annotated wider th
 from __future__ import annotations
 
 from finstack_quant.analytics import BetaResult
+from finstack_quant.calibration import CdsQuote
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.money import Money
 from finstack_quant.portfolio import Portfolio, attribute_portfolio_pnl
@@ -14,7 +15,7 @@ from finstack_quant.statements import ModelBuilder
 from finstack_quant.statements_analytics import (
     ScenarioSet,
     compute_multiple,
-    evaluate_scenario_set_with_market,
+    evaluate_scenario_set,
     render_check_report_text,
 )
 from finstack_quant.valuations.instruments import (
@@ -58,17 +59,15 @@ def call_with_a_number_for_a_date() -> None:
     builder = ModelBuilder("scenarios")
     builder.periods("2025Q1..Q2", None)
     builder.value("revenue", [("2025Q1", 100.0), ("2025Q2", 110.0)])
-    evaluate_scenario_set_with_market(
-        builder.build(), ScenarioSet({"base": {}}), MarketContext(), 20250101, "full_snapshot"
-    )
+    evaluate_scenario_set(builder.build(), ScenarioSet({"base": {}}), MarketContext(), 20250101, "full_snapshot")
 
 
 def call_with_a_report_that_lacks_its_keys() -> None:
     render_check_report_text({"outcome": "pass"})
 
 
-def call_with_text_for_a_metric() -> None:
-    compute_multiple({"enterprise_value": 8500.0, "ebitda": "1000"}, "ev_ebitda")
+def call_compute_multiple_with_a_flat_dict() -> None:
+    compute_multiple({"enterprise_value": 8500.0, "ebitda": 1000.0}, "ev_ebitda")
 
 
 def call_with_a_misspelt_fx_swap_key() -> None:
@@ -135,3 +134,17 @@ def call_with_a_config_that_lacks_its_rounding_policy() -> None:
         "parallel",
         {"tolerances": {"generic_epsilon": 1e-10}},
     )
+
+
+def call_cds_upfront_with_an_unknown_field() -> None:
+    CdsQuote.upfront({
+        "id": "ACME-5Y",
+        "entity": "ACME",
+        "convention": {"currency": "USD", "doc_clause": "isda_na"},
+        "pillar": {"tenor": {"count": 5, "unit": "years"}},
+        "coupon_bp": 100.0,
+        "upfront_pct": -0.01,
+        "upfront_basis": "actual_cash",
+        "recovery_rate": 0.4,
+        "unrecognized": True,
+    })

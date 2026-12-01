@@ -186,6 +186,34 @@ const fn default_continuous_compounding() -> Compounding {
 }
 
 impl RateBindingSpec {
+    /// Create a statement-rate binding with the same defaults as wire decoding.
+    ///
+    /// # Arguments
+    ///
+    /// * `node_id` - Statement node selected to receive the scenario rate.
+    /// * `curve_id` - Market curve used to project the rate.
+    /// * `tenor` - Maturity label such as `"3M"` or `"1Y"`; use
+    ///   [`Self::validate`] to check the tenor and identifiers.
+    /// * `compounding` - Annualized quote compounding; `None` uses continuous
+    ///   compounding.
+    /// * `day_count` - Output quote day count; `None` uses the curve convention.
+    #[must_use]
+    pub fn new(
+        node_id: NodeId,
+        curve_id: CurveId,
+        tenor: String,
+        compounding: Option<Compounding>,
+        day_count: Option<DayCount>,
+    ) -> Self {
+        Self {
+            node_id,
+            curve_id,
+            tenor,
+            compounding: compounding.unwrap_or_else(default_continuous_compounding),
+            day_count,
+        }
+    }
+
     /// Validate identifiers and eagerly parse the tenor.
     ///
     /// This standalone check is also used by [`OperationSpec::validate`] so

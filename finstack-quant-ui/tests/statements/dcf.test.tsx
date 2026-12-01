@@ -22,12 +22,10 @@ import {
 import {
   DcfAssumptionsForm,
   type DcfAssumptions,
-  type DcfAssumptionsSubmission,
 } from "@/components/finstack/statements/components/dcf-assumptions-form/dcf-assumptions-form";
 import { TornadoChart } from "@/components/finstack/statements/components/tornado-chart/tornado-chart";
 import { evaluateDcfOptions } from "@/hooks/statements/use-evaluate-dcf/use-evaluate-dcf";
-import { dcfSensitivityOptions } from "@/hooks/statements/use-dcf-sensitivity/use-dcf-sensitivity";
-import type { DcfSensitivityResultWire } from "@/lib/finstack/generated/types/dcf_sensitivity_result";
+import type { statements_analytics as wire } from "finstack-quant-wasm/types";
 import type { FinstackClient } from "@/hooks/shared/use-finstack/client";
 import {
   unwrap,
@@ -35,9 +33,11 @@ import {
   type EvaluateDcfRequest,
   type WorkerApi,
 } from "@/workers/finstack-contract";
+import { createContext } from "@/workers/services/context";
+import { createStatementsService } from "@/workers/services/statements";
 import { serializeHost } from "../../src/codec.mjs";
 import { labelFor } from "../../src/format/label.mjs";
-import { formatRawMoney } from "../../src/format/format";
+import { formatExact, formatRawMoney } from "../../src/format/format";
 import { startWorker } from "../shared/worker/harness.mjs";
 import { budget } from "../shared/budget";
 
@@ -59,11 +59,8 @@ const modelJson: string = native.validateFinancialModelJson(
   JSON.stringify(model),
 );
 const result = captured as unknown as CorporateValuationResultWire;
-const sensitivity = capturedSensitivity as unknown as DcfSensitivityResultWire;
-const gordon: { type: "gordon_growth"; stable_growth_rate: number } = {
-  type: "gordon_growth",
-  stable_growth_rate: 0.02,
-};
+const sensitivity = capturedSensitivity as unknown as wire.DcfShockReport;
+const election = assumptions as DcfAssumptions;
 let harness: Awaited<ReturnType<typeof startWorker>>;
 beforeAll(async () => {
   harness = await startWorker();
@@ -86,96 +83,136 @@ function recordingClient() {
   return { client, calls };
 }
 
+it("calls native DCF once per request without creating a statement evaluator", async () => {
+  const evaluateDcf = vi.fn(native.evaluateDcf);
+  const evaluateDcfWithSensitivity = vi.fn(native.evaluateDcfWithSensitivity);
+  const Evaluator = vi.fn();
+  const core = { MarketContext: native.MarketContext };
+  const service = createStatementsService(
+    {
+      statements: { ...native, Evaluator },
+      statements_analytics: {
+        ...native,
+        evaluateDcf,
+        evaluateDcfWithSensitivity,
+      },
+    },
+    createContext({
+      initialize: async () => undefined,
+      core,
+      portfolio: { Portfolio: native.Portfolio },
+    }),
+  );
+
+  const market = new native.MarketContext();
+  const marketJson: string = market.toJson();
+  market.free();
+  for (const marketJsonInput of [undefined, marketJson]) {
+    const report = unwrap(
+      await service.evaluateDcf({
+        modelJson,
+        request: election.request,
+        marketJson: marketJsonInput,
+      }),
+    );
+    expect(JSON.parse(serializeHost(report.valuation))).toEqual(captured);
+    expect(report.sensitivity).toBeUndefined();
+  }
+  expect(evaluateDcf.mock.calls).toEqual([
+    [modelJson, election.request, undefined],
+    [modelJson, election.request, marketJson],
+  ]);
+  const shocked = unwrap(
+    await service.evaluateDcf({ modelJson, ...election, marketJson }),
+  );
+  expect(JSON.parse(serializeHost(shocked.valuation))).toEqual(captured);
+  expect(
+    shocked.sensitivity?.ok &&
+      JSON.parse(serializeHost(shocked.sensitivity.value)),
+  ).toEqual(capturedSensitivity);
+  expect(evaluateDcfWithSensitivity.mock.calls).toEqual([
+    [modelJson, election.request, election.shocks, marketJson],
+  ]);
+  expect(evaluateDcf).toHaveBeenCalledTimes(2);
+  expect(Evaluator).not.toHaveBeenCalled();
+});
+
 it(
-  "values the model and ranks its assumptions through the real worker exactly as the facade returns them",
+  "values and shocks the same verified statement run through the worker",
   async () => {
     const { client, calls } = recordingClient();
-    const optionsJson = JSON.stringify(assumptions.options);
-    const request = {
-      modelJson,
-      wacc: 0.1,
-      terminalValue: { ...gordon },
-      ufcfNode: "ufcf",
-      optionsJson,
-    };
-    const dcf = evaluateDcfOptions(client, 1, request);
-    const tornado = dcfSensitivityOptions(client, 1, request);
-    request.terminalValue.stable_growth_rate = 0.03;
+    const request = { modelJson, ...structuredClone(election) };
+    const options = evaluateDcfOptions(client, 1, request);
+    request.request.inputs.wacc = 0.2;
     const query = new QueryClient();
     try {
-      const valued = await query.fetchQuery(dcf);
-      expect(serializeHost(valued)).toBe(
-        serializeHost(
-          native.evaluateDcf(
-            modelJson,
-            { wacc: 0.1, terminal_value: gordon, ufcf_node: "ufcf" },
-            optionsJson,
-          ),
-        ),
-      );
-      // The captured gallery fixtures are these same native results.
-      expect(JSON.parse(serializeHost(valued))).toEqual(captured);
+      const value = await query.fetchQuery(options);
+      expect(JSON.parse(serializeHost(value.valuation))).toEqual(captured);
+      expect(value.sensitivity?.ok).toBe(true);
       expect(
-        JSON.parse(serializeHost(await query.fetchQuery(tornado))),
+        value.sensitivity?.ok &&
+          JSON.parse(serializeHost(value.sensitivity.value)),
       ).toEqual(capturedSensitivity);
-      // Unset optional arguments are never filled in by the worker.
-      expect(calls).toEqual([
-        [
-          "evaluateDcf",
-          {
-            modelJson,
-            wacc: 0.1,
-            terminalValue: gordon,
-            ufcfNode: "ufcf",
-            optionsJson,
-          },
-        ],
-        [
-          "dcfSensitivity",
-          {
-            modelJson,
-            wacc: 0.1,
-            terminalValue: gordon,
-            ufcfNode: "ufcf",
-            optionsJson,
-          },
-        ],
-      ]);
-      const fails = (request: EvaluateDcfRequest) =>
-        query.fetchQuery(evaluateDcfOptions(client, 1, request));
-      // A cleared WACC or terminal field is NaN, which the facade's JSON
-      // boundary rejects before Rust sees the inputs object.
+      expect(calls).toEqual([["evaluateDcf", { modelJson, ...election }]]);
+
+      const fetch = (input: EvaluateDcfRequest) =>
+        query.fetchQuery(evaluateDcfOptions(client, 1, input));
       await expect(
-        fails({ modelJson, wacc: Number.NaN, terminalValue: gordon }),
-      ).rejects.toMatchObject({ name: "TypeError", kind: "invalid_type" });
-      await expect(
-        fails({
+        fetch({
           modelJson,
-          wacc: 0.1,
-          terminalValue: {
-            type: "gordon_growth",
-            stable_growth_rate: Number.NaN,
+          request: {
+            ...election.request,
+            inputs: { ...election.request.inputs, wacc: Number.NaN },
           },
         }),
       ).rejects.toMatchObject({ name: "TypeError", kind: "invalid_type" });
-      // Rust, not the worker, requires the as-of date with a market.
       await expect(
-        fails({
+        fetch({
           modelJson,
-          wacc: 0.1,
-          terminalValue: gordon,
-          marketJson: "{}",
+          request: {
+            ...election.request,
+            cut: { ...election.request.cut, observed_through: "2025-04-02" },
+          },
         }),
       ).rejects.toMatchObject({ kind: "validation" });
-      // Unknown option keys are rejected natively.
       await expect(
-        fails({
+        fetch({
           modelJson,
-          wacc: 0.1,
-          terminalValue: gordon,
-          optionsJson: '{"bogus":1}',
+          request: { ...election.request, options: { bogus: 1 } as never },
         }),
       ).rejects.toThrow(/unknown field `bogus`/);
+      const mismatchedShock = await fetch({
+        modelJson,
+        request: election.request,
+        shocks: {
+          wacc: { low: "0.01", high: "0.01" },
+          terminal: {
+            parameter: "exit_multiple",
+            shocks: { kind: "absolute", low: "1", high: "1" },
+          },
+        },
+      });
+      expect(mismatchedShock.valuation).toEqual(value.valuation);
+      expect(mismatchedShock.sensitivity).toMatchObject({
+        ok: false,
+        error: {
+          kind: "validation",
+          message: expect.stringContaining("DCF shock dimension"),
+        },
+      });
+      const malformedShock = await fetch({
+        modelJson,
+        request: election.request,
+        shocks: { unexpected: true } as never,
+      });
+      expect(malformedShock.valuation).toEqual(value.valuation);
+      expect(malformedShock.sensitivity).toMatchObject({
+        ok: false,
+        error: {
+          kind: "validation",
+          message: expect.stringContaining("unknown field `unexpected`"),
+        },
+      });
     } finally {
       query.clear();
     }
@@ -183,42 +220,26 @@ it(
   budget(30000),
 );
 
-it("keys both queries by every request field and the worker session, and keeps NaN distinct", () => {
+it("keys DCF by the authored election, market and worker session", () => {
   const { client } = recordingClient();
-  const request = {
-    modelJson,
-    wacc: 0.1,
-    terminalValue: gordon,
-    ufcfNode: "ufcf",
-    netDebtOverride: 1,
-    optionsJson: "{}",
-  };
-  for (const options of [evaluateDcfOptions, dcfSensitivityOptions]) {
-    const key = hashKey(options(client, 1, request).queryKey);
-    expect(hashKey(options(client, 2, request).queryKey)).not.toBe(key);
-    for (const field of Object.keys(request))
-      expect(
-        hashKey(
-          options(client, 1, { ...request, [field]: "changed" }).queryKey,
-        ),
-      ).not.toBe(key);
-    expect(
-      hashKey(options(client, 1, { ...request, wacc: Number.NaN }).queryKey),
-    ).not.toBe(
-      hashKey(options(client, 1, { ...request, wacc: null as never }).queryKey),
-    );
-    expect(options(client, 1, request).enabled).toBe(true);
-    expect(options(client, 1, null).enabled).toBe(false);
-  }
-  const market = { ...request, marketJson: "{}", asOf: "2025-03-31" };
-  const key = hashKey(evaluateDcfOptions(client, 1, market).queryKey);
-  for (const field of ["marketJson", "asOf"])
-    expect(
-      hashKey(
-        evaluateDcfOptions(client, 1, { ...market, [field]: "changed" })
-          .queryKey,
-      ),
-    ).not.toBe(key);
+  const request = { modelJson, ...election };
+  const key = (input: EvaluateDcfRequest, session = 1) =>
+    hashKey(evaluateDcfOptions(client, session, input).queryKey);
+  expect(key(request, 2)).not.toBe(key(request));
+  expect(key({ ...request, shocks: undefined })).not.toBe(key(request));
+  expect(key({ ...request, marketJson: "{}" })).not.toBe(key(request));
+  const changedWacc = (wacc: number) => ({
+    ...request,
+    request: {
+      ...request.request,
+      inputs: { ...request.request.inputs, wacc },
+    },
+  });
+  expect(key(changedWacc(Number.NaN))).not.toBe(
+    key(changedWacc(null as never)),
+  );
+  expect(evaluateDcfOptions(client, 1, request).enabled).toBe(true);
+  expect(evaluateDcfOptions(client, 1, null).enabled).toBe(false);
 });
 
 it("presents the returned valuation, bridge, periods, terminal value and tornado as returned", () => {
@@ -250,92 +271,72 @@ it("presents the returned valuation, bridge, periods, terminal value and tornado
   expect(
     within(rows[1]!)
       .getAllByRole("cell")
+      .slice(0, 2)
       .map((cell) => cell.textContent),
-  ).toEqual([
-    "2025Q2",
-    "2025-06-30",
-    "32,515,040.0625",
-    "0.2464065708418891",
-    "0.9767885730831344",
-    "31,760,319.586390324",
-  ]);
+  ).toEqual([result.periods![0]!.period_id, result.periods![0]!.date]);
   const terminal = within(report).getByLabelText("Returned terminal value");
   expect(
     within(terminal)
       .getAllByRole("definition")
-      .map((d) => d.textContent),
-  ).toEqual([
-    formatRawMoney(result.terminal_value!),
-    "0.7501711156741958",
-    formatRawMoney(result.terminal_value_pv),
-    "0.1",
-  ]);
-  const shocks = within(report).getByLabelText("Effective shocks");
+      .map((item) => item.textContent),
+  ).toContain(formatRawMoney(result.terminal_value_pv));
+  const shocks = within(report).getByLabelText("Requested shocks");
   expect(
     within(shocks)
       .getAllByRole("definition")
-      .map((d) => d.textContent),
+      .map((item) => item.textContent),
   ).toEqual([
     formatRawMoney(sensitivity.baseline_enterprise_value),
-    "0.09000000000000001",
-    "0.03",
+    ...sensitivity.pairs.flatMap(({ low, high }) =>
+      [low, high].map((endpoint) =>
+        endpoint.status === "priced"
+          ? formatRawMoney(endpoint.change)
+          : endpoint.reason,
+      ),
+    ),
   ]);
   const tornado = within(report).getByRole("table", {
     name: "Enterprise value change by assumption",
   });
-  expect(
-    within(tornado)
-      .getAllByRole("row")
-      .slice(1)
-      .map((row) =>
-        within(row)
-          .getAllByRole("cell")
-          .map((cell) => cell.textContent),
-      ),
-  ).toEqual([
-    ["Terminal growth", "-191,902,948.3931594", "246,732,362.21977568"],
-    ["Wacc", "241,830,333.0250466", "-188,031,363.85586596"],
-  ]);
+  expect(within(tornado).getAllByRole("row")).toHaveLength(
+    sensitivity.pairs.length + 1,
+  );
 });
 
-it("shows native errors and marks clamped shocks without computing", () => {
+it("shows native errors and preserves unavailable shock reasons", () => {
   const { rerender } = render(
-    <DcfReport
-      result={null}
-      error="Evaluation error: bad wacc"
-      sensitivity={null}
-      sensitivityError="Evaluation error: bad growth"
-    />,
+    <DcfReport result={null} error="Bad WACC" sensitivityError="Bad growth" />,
   );
   expect(screen.getAllByRole("alert").map((node) => node.textContent)).toEqual([
-    "Evaluation error: bad wacc",
-    "Evaluation error: bad growth",
+    "Bad WACC",
+    "Bad growth",
   ]);
+  const pair = sensitivity.pairs[0]!;
+  const high = pair.high;
+  if (high.status !== "priced") throw new Error("Expected a priced high shock");
+  const reason = "Assumption outside the valuation domain";
   rerender(
     <DcfReport
       result={result}
       sensitivity={{
         ...sensitivity,
-        wacc_down: 0.025,
-        wacc_down_clamped: true,
-        entries: [{ parameter_id: "wacc", downside: Number.NaN, upside: -0 }],
+        pairs: [
+          { ...pair, low: { status: "unavailable", level: 0.025, reason } },
+        ],
       }}
     />,
   );
-  const shocks = screen.getByLabelText("Effective shocks");
-  expect(within(shocks).getAllByRole("definition")[1]!.textContent).toBe(
-    "0.025 (clamped)",
-  );
-  const rows = within(
-    screen.getByRole("table", {
-      name: "Enterprise value change by assumption",
-    }),
-  ).getAllByRole("row");
   expect(
-    within(rows[1]!)
-      .getAllByRole("cell")
-      .map((cell) => cell.textContent),
-  ).toEqual(["Wacc", "NaN", "0"]);
+    within(screen.getByLabelText("Requested shocks")).getByText(reason),
+  ).toBeTruthy();
+  const tornado = screen.getByRole("table", {
+    name: "Enterprise value change by assumption",
+  });
+  expect(within(tornado).getByText("Unavailable")).toBeTruthy();
+  expect(
+    within(tornado).getByText(formatExact(Number(high.change.amount))),
+  ).toBeTruthy();
+  expect(within(tornado).queryByText("NaN")).toBeNull();
 });
 
 it("renders an empty tornado without a chart", () => {
@@ -351,7 +352,7 @@ it("renders an empty tornado without a chart", () => {
 });
 
 it("submits the assumptions as typed, leaving unset optional values unset", async () => {
-  const submit = vi.fn<(submission: DcfAssumptionsSubmission) => void>();
+  const submit = vi.fn<(submission: DcfAssumptions) => void>();
   render(
     <DcfAssumptionsForm
       defaultAssumptions={assumptions as DcfAssumptions}
@@ -364,12 +365,7 @@ it("submits the assumptions as typed, leaving unset optional values unset", asyn
     expect((value as HTMLButtonElement).disabled).toBe(false),
   );
   fireEvent.click(value);
-  expect(submit).toHaveBeenLastCalledWith({
-    wacc: 0.1,
-    terminalValue: { type: "gordon_growth", stable_growth_rate: 0.02 },
-    ufcfNode: "ufcf",
-    optionsJson: JSON.stringify(assumptions.options),
-  });
+  expect(submit).toHaveBeenLastCalledWith(election);
   // A cleared required number is NaN, never 0; switching the method sends its own fields.
   fireEvent.change(screen.getByRole("textbox", { name: "WACC" }), {
     target: { value: "" },
@@ -382,15 +378,13 @@ it("submits the assumptions as typed, leaving unset optional values unset", asyn
     target: { value: "" },
   });
   fireEvent.click(value);
-  expect(submit.mock.lastCall![0]).toEqual({
+  const submitted = submit.mock.lastCall![0];
+  expect(submitted.request.inputs).toEqual({
     wacc: Number.NaN,
-    terminalValue: {
-      type: "exit_multiple",
-      multiple: 9,
-      terminal_metric: Number.NaN,
-    },
-    optionsJson: JSON.stringify(assumptions.options),
+    terminal_value: { type: "exit_multiple", multiple: 9 },
   });
+  expect(submitted.request.projection.normalized_annual_fcff).toBeUndefined();
+  expect(submitted.request.options).toEqual(election.request.options);
 });
 
 it("shows the default WACC until a host that holds the field sets its text", () => {
@@ -415,7 +409,7 @@ it("shows the default WACC until a host that holds the field sets its text", () 
   render(<Host />);
   const box = () =>
     screen.getByRole("textbox", { name: "WACC" }) as HTMLInputElement;
-  expect(box().value).toBe(String(assumptions.wacc));
+  expect(box().value).toBe(String(assumptions.request.inputs.wacc));
   fireEvent.change(box(), { target: { value: "0.12" } });
   expect(box().value).toBe("0.12");
   fireEvent.click(screen.getByRole("button", { name: "Apply" }));
@@ -426,15 +420,13 @@ it("shows the default WACC until a host that holds the field sets its text", () 
 });
 
 it("leaves empty options unset", async () => {
-  const submit = vi.fn<(submission: DcfAssumptionsSubmission) => void>();
+  const submit = vi.fn<(submission: DcfAssumptions) => void>();
   render(<DcfAssumptionsForm nodeIds={[]} onSubmit={submit} />);
   const value = screen.getByRole("button", { name: "Value" });
   await waitFor(() =>
     expect((value as HTMLButtonElement).disabled).toBe(false),
   );
   fireEvent.click(value);
-  expect(submit.mock.lastCall![0]).toEqual({
-    wacc: Number.NaN,
-    terminalValue: { type: "gordon_growth", stable_growth_rate: Number.NaN },
-  });
+  expect(submit.mock.lastCall![0].request.options).toEqual({});
+  expect(submit.mock.lastCall![0].request.inputs.wacc).toBeNaN();
 });

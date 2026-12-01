@@ -354,7 +354,7 @@ fn mixed_currency_var_requires_explicit_reporting_currency() {
     );
     let history = MarketHistory::new(as_of, 1, vec![scenario]);
 
-    let err = calculate_var(
+    let err = calculate_var_with_dispatch(
         &[&usd as &dyn Instrument, &eur as &dyn Instrument],
         &base_market,
         &history,
@@ -414,7 +414,7 @@ fn mixed_currency_var_converts_pnl_into_reporting_currency() -> Result<()> {
     );
     let history = MarketHistory::new(as_of, 1, vec![scenario]);
 
-    let result = calculate_var(
+    let result = calculate_var_with_dispatch(
         &[&usd as &dyn Instrument, &eur as &dyn Instrument],
         &base_market,
         &history,
@@ -603,7 +603,7 @@ fn taylor_var_precomputes_sensitivities_in_constant_pricings_across_scenarios() 
         .collect();
     let history = history_from_scenarios(as_of, 50, scenarios);
 
-    let taylor = calculate_var(
+    let taylor = calculate_var_with_dispatch(
         &[&instrument as &dyn Instrument],
         &market,
         &history,
@@ -622,7 +622,7 @@ fn taylor_var_precomputes_sensitivities_in_constant_pricings_across_scenarios() 
 
     // For a quadratic payoff V(r) = 10_000 + 10_000*r + 5_000*r^2,
     // second-order Taylor approximation matches full revaluation exactly.
-    let full = calculate_var(
+    let full = calculate_var_with_dispatch(
         &[&instrument as &dyn Instrument],
         &market,
         &history,
@@ -682,7 +682,7 @@ fn empty_portfolio_has_explicit_zero_var_state() -> Result<()> {
     let as_of = sample_as_of();
     let base_market = usd_ois_market(as_of)?;
     let history = history_from_scenarios(as_of, 0, vec![]);
-    let result = calculate_var(
+    let result = calculate_var_with_dispatch(
         &[],
         &base_market,
         &history,

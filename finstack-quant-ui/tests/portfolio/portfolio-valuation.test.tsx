@@ -75,6 +75,15 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
 });
+function canonicalPortfolioSpec(json: string): string {
+  const book = native.Portfolio.fromSpec(json);
+  try {
+    return book.toJson();
+  } finally {
+    book.free();
+  }
+}
+
 const galleryRequest: PortfolioValuationRequest = {
   specJson: JSON.stringify(gallery.spec),
   marketJson: pricingMarket,
@@ -151,7 +160,7 @@ it(
     unwrap(
       await proxy().valuePortfolio({
         ...parityRequest,
-        specJson: native.parsePortfolioSpecJson(parityRequest.specJson),
+        specJson: canonicalPortfolioSpec(parityRequest.specJson),
       }),
     );
     const second = await resources();
@@ -165,7 +174,7 @@ it("validates and canonicalizes specs natively, including the book invariants", 
     await proxy().validatePortfolio(JSON.stringify(inputs.portfolio_spec)),
   );
   expect(canonical).toBe(
-    native.parsePortfolioSpecJson(JSON.stringify(inputs.portfolio_spec)),
+    canonicalPortfolioSpec(JSON.stringify(inputs.portfolio_spec)),
   );
   const malformed = await proxy().validatePortfolio("{");
   expect(malformed.ok).toBe(false);
@@ -397,7 +406,7 @@ it("validates spec text through the shared native validator hook", async () => {
   await waitFor(
     async () =>
       expect(await result.current(JSON.stringify(inputs.portfolio_spec))).toBe(
-        native.parsePortfolioSpecJson(JSON.stringify(inputs.portfolio_spec)),
+        canonicalPortfolioSpec(JSON.stringify(inputs.portfolio_spec)),
       ),
     { timeout: budget(5000) },
   );

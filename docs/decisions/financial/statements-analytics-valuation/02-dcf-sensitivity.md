@@ -15,9 +15,11 @@
 
 For example, the Gordon baseline in the corporate DCF record has enterprise value of USD 1,249.78 at 10% WACC and 2% stable growth. At 9% and 11% WACC, the changes are USD +178.56 and USD −138.88, respectively. With an elected 2.5% ceiling and stable-growth shocks of 100 basis points in each direction, the 1% endpoint has a change of USD −138.86 and the 3% endpoint is unavailable because it exceeds the ceiling.
 
+The current `dcf_sensitivity_on_results` API prices parameter shocks from a verified statement run and returns a `DcfShockReport`. Dated grid sensitivities use `dcf_sensitivity_grid`. The audited algorithm below records the earlier implementation. [Statements DCF sensitivity APIs](../../../../finstack-quant/statements-analytics/src/analysis/valuation/corporate/sensitivity.rs)
+
 ## Audited choice and input domain
 
-[`dcf_sensitivity`](../../../../finstack-quant/statements-analytics/src/analysis/valuation/corporate.rs) reuses one evaluated statement result and varies DCF parameters only. It does not rerun operating forecasts for each capital-cost shock. It accepts the same DCF monetary and terminal-value requirements as [01](01-corporate-dcf.md), but exposes neither market context nor an explicit as-of argument; baseline and shocks use the DCF date default.
+At the audit revision, `dcf_sensitivity` reused one evaluated statement result for all parameter shocks. It accepted the DCF monetary and terminal-value requirements documented in [01](01-corporate-dcf.md) and used the DCF date default for the baseline and shocks.
 
 ## Audited algorithm, controls and conventions
 

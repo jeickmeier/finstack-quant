@@ -199,10 +199,10 @@ def test_deterministic_facility_prices_the_same_typed_and_as_json() -> None:
         facility.price_with_paths(ctx, AS_OF)
 
 
-def test_expected_cashflows_matches_the_json_schedule() -> None:
+def test_raw_cashflow_schedule_matches_the_json_schedule() -> None:
     facility = RevolvingCredit.example()
     ctx = market()
-    schedule = facility.expected_cashflows(ctx, AS_OF)
+    schedule = facility.raw_cashflow_schedule(ctx, AS_OF)
     frame = schedule.to_pandas()
     assert not frame.empty
     assert not schedule.to_polars().is_empty()

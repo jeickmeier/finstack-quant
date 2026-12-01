@@ -70,15 +70,15 @@ def projection_curve(
     A ``t = 0`` pillar is dropped (the curve prepends ``(0, 1)``); one pillar
     gives a flat curve.
     """
-    return ForwardCurve({
-        "id": curve_id,
-        "base_date": base_date,
-        "knots": [(t, math.exp(-r * t)) for t, r in zero_rates if t > 0.0],
-        "interp": "log_linear",
-        "extrapolation": "extend",
-        "day_count": day_count,
-        "index_tenor": index_tenor,
-    })
+    return ForwardCurve(
+        id=curve_id,
+        base_date=base_date,
+        knots=[(t, math.exp(-r * t)) for t, r in zero_rates if t > 0.0],
+        interp="log_linear",
+        extrapolation="extend",
+        day_count=day_count,
+        index_tenor=index_tenor,
+    )
 
 
 def canonical_structured_credit_json(*, calendar_id: str = "nyse") -> str:
@@ -385,7 +385,7 @@ def structured_credit_tranches() -> TrancheStructure:
         .attach_pct(10.0)
         .detach_pct(100.0)
         .seniority("senior")
-        .original_balance(Money(72_000_000.0, Currency("USD")))
+        .balance(Money(72_000_000.0, Currency("USD")))
         .coupon({"fixed": {"rate": 0.05}})
         .maturity(datetime.date(2031, 1, 15))
         .build()
@@ -397,7 +397,7 @@ def structured_credit_tranches() -> TrancheStructure:
         .attach_pct(0.0)
         .detach_pct(10.0)
         .seniority("equity")
-        .original_balance(Money(8_000_000.0, Currency("USD")))
+        .balance(Money(8_000_000.0, Currency("USD")))
         .coupon({"fixed": {"rate": 0.0}})
         .maturity(datetime.date(2031, 1, 15))
         .build()

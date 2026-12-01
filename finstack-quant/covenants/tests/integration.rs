@@ -43,7 +43,7 @@ fn covenant_report_failed_with_negative_headroom() {
 
 #[test]
 fn covenant_engine_add_specs() {
-    let mut engine = CovenantEngine::new();
+    let mut engine = CovenantEngine::default();
     engine.add_spec(CovenantSpec::with_metric(
         Covenant::new(
             CovenantType::MaxDebtToEbitda { threshold: 5.0 },
@@ -67,7 +67,7 @@ fn covenant_engine_add_specs() {
 
 #[test]
 fn same_type_covenants_with_distinct_labels_do_not_collide() {
-    let mut engine = CovenantEngine::new();
+    let mut engine = CovenantEngine::default();
     engine.add_spec(CovenantSpec::with_metric(
         Covenant::new(
             CovenantType::MaxDebtToEbitda { threshold: 4.0 },

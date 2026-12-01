@@ -1,5 +1,9 @@
 //! Historical tail-scenario stress attribution for position P&L matrices.
 
+use std::sync::Arc;
+
+use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
+use finstack_quant_core::{Error, Result};
 use serde::{Deserialize, Serialize};
 
 use super::{MinTail, PreparedHistoricalScenarios};
@@ -9,8 +13,8 @@ use super::{MinTail, PreparedHistoricalScenarios};
 /// For each scenario that breaches the VaR threshold, reports which
 /// positions contributed the most to the portfolio loss.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema), schemars(!try_from))]
+#[serde(try_from = "StressAttributionWire", deny_unknown_fields)]
 pub struct StressAttribution {
     /// Portfolio VaR threshold (scenarios with P&L at or below this are
     /// "tail events"). Loss convention: reported as a negative number.
@@ -41,6 +45,137 @@ pub struct StressAttribution {
     pub tail_scenarios: Vec<TailScenarioBreakdown>,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StressAttributionWire {
+    var_threshold: f64,
+    n_tail_scenarios: usize,
+    position_ids: Vec<String>,
+    position_contributions: Vec<StressPositionEntry>,
+    tail_scenarios: Vec<TailScenarioBreakdown>,
+}
+
+impl TryFrom<StressAttributionWire> for StressAttribution {
+    type Error = Error;
+
+    fn try_from(wire: StressAttributionWire) -> Result<Self> {
+        let mut attribution = Self {
+            var_threshold: wire.var_threshold,
+            n_tail_scenarios: wire.n_tail_scenarios,
+            position_ids: wire.position_ids,
+            position_contributions: wire.position_contributions,
+            tail_scenarios: wire.tail_scenarios,
+        };
+        attribution.validate()?;
+        for scenario in &mut attribution.tail_scenarios {
+            scenario.position_ids = None;
+        }
+        Ok(attribution)
+    }
+}
+
+impl StressAttribution {
+    /// Check that the tail count and every scenario's position axis agree.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error for a mismatched count, P&L row length,
+    /// or position order.
+    pub fn validate(&self) -> Result<()> {
+        let actual = self.tail_scenarios.len();
+        if self.n_tail_scenarios != actual {
+            return Err(Error::Validation(format!(
+                "n_tail_scenarios ({}) does not match {actual} tail scenario rows",
+                self.n_tail_scenarios,
+            )));
+        }
+        let n_positions = self.position_ids.len();
+        for scenario in &self.tail_scenarios {
+            if scenario.position_pnls.len() != n_positions {
+                return Err(Error::Validation(format!(
+                    "tail scenario {} has {} position P&Ls but {n_positions} position ids",
+                    scenario.scenario_index,
+                    scenario.position_pnls.len(),
+                )));
+            }
+            if let Some(ids) = scenario.get_position_ids()
+                && ids != self.position_ids.as_slice()
+            {
+                return Err(Error::Validation(format!(
+                    "tail scenario {} position_ids must match the parent position order",
+                    scenario.scenario_index,
+                )));
+            }
+        }
+        Ok(())
+    }
+
+    /// Return owned breakdowns that share the parent position ordering.
+    ///
+    /// Attached ordering is available through
+    /// [`TailScenarioBreakdown::get_position_ids`] and survives standalone
+    /// serialization. The parent's canonical payload stores the order once.
+    #[must_use]
+    pub fn tail_scenarios_with_position_ids(&self) -> Vec<TailScenarioBreakdown> {
+        let ids: Arc<[String]> = self.position_ids.clone().into();
+        self.tail_scenarios
+            .iter()
+            .cloned()
+            .map(|mut scenario| {
+                scenario.position_ids = Some(Arc::clone(&ids));
+                scenario
+            })
+            .collect()
+    }
+
+    /// Return the position contribution table in decreasing risk-driver order.
+    ///
+    /// Exposes position ID, average tail P&L, tail-loss fraction and worst
+    /// scenario P&L. P&L columns use the input P&L's monetary units.
+    pub fn to_table(&self) -> Result<TableEnvelope> {
+        stress_position_table(&self.position_contributions)
+    }
+
+    /// Return one row per tail scenario and one P&L column per position.
+    ///
+    /// The leading column is the scenario index in the original history;
+    /// subsequent columns keep the parent position order. P&L values use the
+    /// input P&L's monetary units.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if validation fails, a position ID is not a unique
+    /// table column name, or a scenario index does not fit in signed 64 bits.
+    pub fn to_scenario_table(&self) -> Result<TableEnvelope> {
+        self.validate()?;
+        let scenario_indices = self
+            .tail_scenarios
+            .iter()
+            .map(|scenario| {
+                i64::try_from(scenario.scenario_index)
+                    .map_err(|error| Error::Validation(format!("scenario_index overflow: {error}")))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let mut columns = Vec::with_capacity(self.position_ids.len() + 1);
+        columns.push(TableColumn::new(
+            "scenario_index",
+            TableColumnData::Int64(scenario_indices),
+        ));
+        for (i, position_id) in self.position_ids.iter().enumerate() {
+            let data = self
+                .tail_scenarios
+                .iter()
+                .map(|scenario| scenario.position_pnls[i])
+                .collect();
+            columns.push(TableColumn::new(
+                position_id,
+                TableColumnData::Float64(data),
+            ));
+        }
+        TableEnvelope::new(columns, Default::default())
+    }
+}
+
 /// Single position's contribution to tail stress.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
@@ -59,10 +194,41 @@ pub struct StressPositionEntry {
     pub worst_scenario_pnl: f64,
 }
 
+impl StressPositionEntry {
+    /// Return this position contribution as a one-row stress table.
+    pub fn to_table(&self) -> Result<TableEnvelope> {
+        stress_position_table(std::slice::from_ref(self))
+    }
+}
+
+fn stress_position_table(rows: &[StressPositionEntry]) -> Result<TableEnvelope> {
+    TableEnvelope::new(
+        vec![
+            TableColumn::new(
+                "position_id",
+                TableColumnData::String(rows.iter().map(|row| row.position_id.clone()).collect()),
+            ),
+            TableColumn::new(
+                "avg_tail_pnl",
+                TableColumnData::Float64(rows.iter().map(|row| row.avg_tail_pnl).collect()),
+            ),
+            TableColumn::new(
+                "pct_of_tail_loss",
+                TableColumnData::Float64(rows.iter().map(|row| row.pct_of_tail_loss).collect()),
+            ),
+            TableColumn::new(
+                "worst_scenario_pnl",
+                TableColumnData::Float64(rows.iter().map(|row| row.worst_scenario_pnl).collect()),
+            ),
+        ],
+        Default::default(),
+    )
+}
+
 /// Breakdown of a single tail scenario.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema), schemars(!try_from))]
+#[serde(try_from = "TailScenarioBreakdownWire", deny_unknown_fields)]
 pub struct TailScenarioBreakdown {
     /// Scenario index in the original history.
     pub scenario_index: usize,
@@ -74,6 +240,87 @@ pub struct TailScenarioBreakdown {
     /// [`StressAttribution::position_ids`]. Entry `i` is the P&L for
     /// `StressAttribution::position_ids[i]`.
     pub position_pnls: Vec<f64>,
+
+    /// Optional position order aligned with the per-position P&L. Standalone
+    /// breakdowns preserve it when it was supplied or attached by the parent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "json-schema", schemars(with = "Option<Vec<String>>"))]
+    position_ids: Option<Arc<[String]>>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TailScenarioBreakdownWire {
+    scenario_index: usize,
+    portfolio_pnl: f64,
+    position_pnls: Vec<f64>,
+    position_ids: Option<Vec<String>>,
+}
+
+impl TryFrom<TailScenarioBreakdownWire> for TailScenarioBreakdown {
+    type Error = Error;
+
+    fn try_from(wire: TailScenarioBreakdownWire) -> Result<Self> {
+        let scenario = Self {
+            scenario_index: wire.scenario_index,
+            portfolio_pnl: wire.portfolio_pnl,
+            position_pnls: wire.position_pnls,
+            position_ids: wire.position_ids.map(Arc::from),
+        };
+        if let Some(ids) = scenario.get_position_ids() {
+            scenario.validate_position_ids(ids)?;
+        }
+        Ok(scenario)
+    }
+}
+
+impl TailScenarioBreakdown {
+    /// Borrow the position order carried by this breakdown.
+    #[must_use]
+    pub fn get_position_ids(&self) -> Option<&[String]> {
+        self.position_ids.as_deref()
+    }
+
+    /// Return the position P&L table in scenario column order.
+    ///
+    /// # Arguments
+    ///
+    /// * `position_ids` - Optional position identifiers indexed by
+    ///   `position_pnls`. `None` uses ordering carried by the breakdown.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if no position order was supplied or its
+    /// length differs from the number of P&L values.
+    pub fn to_table(&self, position_ids: Option<&[String]>) -> Result<TableEnvelope> {
+        let position_ids = position_ids.or_else(|| self.get_position_ids()).ok_or_else(|| {
+            Error::Validation(
+                "position_ids is required: this TailScenarioBreakdown carries no parent StressAttribution ordering".into(),
+            )
+        })?;
+        self.validate_position_ids(position_ids)?;
+        TableEnvelope::new(
+            vec![
+                TableColumn::new(
+                    "position_id",
+                    TableColumnData::String(position_ids.to_vec()),
+                ),
+                TableColumn::new("pnl", TableColumnData::Float64(self.position_pnls.clone())),
+            ],
+            Default::default(),
+        )
+    }
+
+    fn validate_position_ids(&self, position_ids: &[String]) -> Result<()> {
+        let expected = self.position_pnls.len();
+        if position_ids.len() != expected {
+            return Err(Error::Validation(format!(
+                "position_ids length ({}) does not match position_pnls length ({expected})",
+                position_ids.len(),
+            )));
+        }
+        Ok(())
+    }
 }
 
 /// Build tail-scenario stress attribution from position-level historical P&Ls.
@@ -167,6 +414,7 @@ pub(super) fn build_stress_attribution_prepared(
             scenario_index,
             portfolio_pnl,
             position_pnls: row.to_vec(),
+            position_ids: None,
         });
     }
 
@@ -208,8 +456,49 @@ pub(super) fn build_stress_attribution_prepared(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::{from_str, from_value, json, to_value};
 
     type TestResult = finstack_quant_core::Result<()>;
+
+    #[test]
+    fn position_order_is_validated_and_encoded_once_on_the_parent() {
+        let attribution: StressAttribution = from_str(
+            r#"{"var_threshold":-5.0,"n_tail_scenarios":1,"position_ids":["P2","P1"],
+                "position_contributions":[],"tail_scenarios":[
+                {"scenario_index":0,"portfolio_pnl":-5.0,"position_pnls":[-3.0,-2.0],
+                 "position_ids":["P2","P1"]}]}"#,
+        )
+        .expect("child axis matches the parent");
+
+        let mut parent_wire = to_value(&attribution).expect("serialize attribution");
+        assert!(
+            parent_wire["tail_scenarios"][0]
+                .get("position_ids")
+                .is_none()
+        );
+        let mut breakdowns = attribution.tail_scenarios_with_position_ids();
+        let breakdown = breakdowns.pop().expect("one enriched breakdown");
+        let mut child_wire = to_value(&breakdown).expect("serialize breakdown");
+        assert_eq!(child_wire["position_ids"], json!(["P2", "P1"]));
+
+        parent_wire["tail_scenarios"][0]["position_ids"] = json!(["P1", "P2"]);
+        let parent_error =
+            from_value::<StressAttribution>(parent_wire).expect_err("child axis order differs");
+        assert!(
+            parent_error
+                .to_string()
+                .contains("must match the parent position order")
+        );
+
+        child_wire["position_ids"] = json!(["P1"]);
+        let child_error =
+            from_value::<TailScenarioBreakdown>(child_wire).expect_err("child axis length differs");
+        assert!(
+            child_error
+                .to_string()
+                .contains("position_ids length (1) does not match position_pnls length (2)")
+        );
+    }
 
     #[test]
     fn stress_attribution_defaults_to_the_historical_95_confidence() -> TestResult {

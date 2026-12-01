@@ -58,8 +58,7 @@ function declared(key) {
 
 const memberName = (key) => key.split('#').at(-1);
 
-// A `Json`-suffixed export generally returns a JSON string. The portfolio
-// netting route uses the suffix to identify its bare-ladder JSON input.
+// A `Json`-suffixed export generally returns a JSON string.
 test('Json-suffixed exports declare their wire return shape', () => {
   for (const key of [
     'validateCovenantSpecJson',
@@ -69,11 +68,15 @@ test('Json-suffixed exports declare their wire return shape', () => {
     'attributePnlEnvelopeJson',
   ])
     assert.equal(declared(key), 'string', `${key} is Json-suffixed but returns ${declared(key)}`);
-  assert.equal(declared('netInCurrencyByDateJson'), '[string, number][]');
+  // Scenario validation takes JSON text and returns a typed report.
+  assert.equal(
+    declared('validateScenarioSpecJson'),
+    'generated.scenarios.ScenarioValidationReport'
+  );
   // `fromJson` builds a handle. An optional JSON lookup may return `undefined`.
   for (const [key, ret] of MEMBERS) {
     const name = memberName(key);
-    if (name.endsWith('Json') && !name.startsWith('from') && key !== 'netInCurrencyByDateJson')
+    if (name.endsWith('Json') && !name.startsWith('from') && key !== 'validateScenarioSpecJson')
       assert.ok(
         ['string', 'string | undefined'].includes(ret),
         `${key} is Json-suffixed but returns ${ret}`
@@ -85,7 +88,7 @@ test('Json-suffixed exports declare their wire return shape', () => {
 test('computation results are structured, not strings', () => {
   for (const key of [
     'priceInstrument',
-    'priceInstrumentWithMarket',
+    'ParsedInstrument#price',
     'calibrate',
     'dryRun',
     'attributePnl',
@@ -101,7 +104,7 @@ test('computation results are structured, not strings', () => {
     'FactorCovarianceForecast#factorModelAt',
     'FxHandle#price',
     'instrumentCashflows',
-    'instrumentCashflowsWithMarket',
+    'ParsedInstrument#cashflows',
     'attributePnlMany',
     'attributeReturnContribution',
     'collapseToBaseByDateKind',
@@ -116,7 +119,7 @@ test('computation results are structured, not strings', () => {
     'Evaluator#evaluateMonteCarlo',
     'DependencyTracer#dependencyTree',
     'AssetBackedFacility#project',
-    'RevolvingCredit#expectedCashflows',
+    'RevolvingCredit#rawCashflowSchedule',
   ])
     assert.notEqual(
       declared(key),
@@ -175,6 +178,11 @@ test('bare string returns are named or allowlisted', () => {
     'Swaption#getUnderlyingMaturity',
     // ISO-8601 valuation date after a scenario's time roll.
     'applicationReportEffectiveAsOf',
+    // Canonical model label and the identifier values returned by Rust.
+    'compositeDefaultModel',
+    'covenantTypeId',
+    'nettingSetIdCounterpartyId',
+    'scoringDimensionY',
   ]);
   const offenders = [...MEMBERS]
     .filter(([key, ret]) => ret === 'string' && !/(Json|Text|Html)$/.test(memberName(key)))
@@ -191,7 +199,7 @@ test('bare string returns are named or allowlisted', () => {
 // with the JSON exports, so the name is the only way to tell prose from a
 // parseable document.
 test('prose-returning exports are named Text', () => {
-  for (const key of ['plSummaryReportText', 'creditAssessmentReportText', 'explainFormulaText'])
+  for (const key of ['plSummaryReportText', 'creditAssessmentToText', 'explainFormulaText'])
     assert.equal(declared(key), 'string');
   // The pre-refactor names are gone, not aliased (`plSummaryReport` is the
   // structured table twin of Python `pl_summary_report`, pinned above).

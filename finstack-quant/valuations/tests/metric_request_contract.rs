@@ -134,7 +134,7 @@ fn term_loan_still_computes_its_supported_metrics() {
     let result = price(TERM_LOAN, TERM_LOAN_AS_OF, &metrics).expect("supported metrics must price");
     for metric in metrics {
         let value = result
-            .metric_str(metric)
+            .get_metric(metric)
             .unwrap_or_else(|| panic!("supported metric `{metric}` must be present"));
         assert!(value.is_finite(), "`{metric}` must be finite, got {value}");
     }
@@ -147,7 +147,7 @@ fn fx_forward_still_computes_its_supported_metrics() {
         price(FX_FORWARD, FX_FORWARD_AS_OF, &metrics).expect("supported metrics must price");
     for metric in metrics {
         let value = result
-            .metric_str(metric)
+            .get_metric(metric)
             .unwrap_or_else(|| panic!("supported metric `{metric}` must be present"));
         assert!(value.is_finite(), "`{metric}` must be finite, got {value}");
     }
@@ -170,7 +170,7 @@ fn structured_credit_expected_loss_comes_from_the_pricer() {
         &[],
     )
     .expect("structured credit prices under its stochastic model")
-    .metric_str("expected_loss")
+    .get_metric("expected_loss")
     .expect("the stochastic pricer publishes `expected_loss` without being asked");
 
     let requested = price_with_model(
@@ -180,7 +180,7 @@ fn structured_credit_expected_loss_comes_from_the_pricer() {
         &["expected_loss"],
     )
     .expect("requesting `expected_loss` on structured credit must not be rejected")
-    .metric_str("expected_loss")
+    .get_metric("expected_loss")
     .expect("a requested metric is never silently absent");
 
     assert_eq!(

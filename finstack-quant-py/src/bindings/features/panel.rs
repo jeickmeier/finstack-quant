@@ -1,6 +1,7 @@
 //! Multi-column panel transform specification, result, and entry points.
 
 use super::parse::{extract_keys, extract_opt_f64_vec};
+use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::macros::wire_methods;
 use crate::bindings::module_utils::py_to_json_value;
 use crate::errors::core_to_py;
@@ -9,34 +10,7 @@ use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use serde_json::Value;
 
-/// Specification for a sequential panel transform pipeline.
-///
-/// Parameters
-/// ----------
-/// values : list[float | None]
-///     Input value column; ``None``, NaN and infinity are missing.
-/// operations : list[dict]
-///     Ordered operations, each ``{"name", "family" ("timeseries" |
-///     "cross_sectional"), "op", "params"?, "input"?}``. ``input`` selects
-///     ``"values"`` or an earlier operation name (default: previous column).
-/// entity : sequence, optional
-///     Row-aligned entity keys (required for time-series ops; aware datetimes normalize to UTC; strings stay opaque).
-/// order : sequence, optional
-///     Row-aligned sort keys (required for time-series ops).
-/// time_key : sequence, optional
-///     Row-aligned partition keys (required for cross-sectional ops).
-///
-/// Raises
-/// ------
-/// ValueError
-///     If an operation mapping is malformed (unknown family, op, or key).
-///
-/// Examples
-/// --------
-/// >>> from finstack_quant.features import PanelTransformSpec
-/// >>> spec = PanelTransformSpec([1.0, 3.0], [{"name": "r", "family": "cross_sectional", "op": "rank"}], time_key=["d", "d"])
-/// >>> spec.operation_names
-/// ['r']
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.features._panel", "PanelTransformSpec")]
 #[pyclass(
     name = "PanelTransformSpec",
     module = "finstack_quant.features",
@@ -51,7 +25,7 @@ pub struct PyPanelTransformSpec {
 
 #[pymethods]
 impl PyPanelTransformSpec {
-    /// Construct a panel spec; see the class docstring for parameters.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.features._panel", "PanelTransformSpec.__init__")]
     #[new]
     #[pyo3(
         signature = (values, operations, entity=None, order=None, time_key=None),
@@ -65,26 +39,18 @@ impl PyPanelTransformSpec {
         order: Option<&Bound<'_, PyAny>>,
         time_key: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<Self> {
-        let values = extract_opt_f64_vec(values, "values")?;
-        let ops_json = py_to_json_value(py, operations, "panel transform operations")?;
-        let operations = serde_json::from_value(ops_json).map_err(|e| {
-            crate::errors::serde_json_to_py(e, "invalid panel transform operations")
-        })?;
-        Ok(Self {
-            inner: PanelTransformSpec {
-                values: values
-                    .into_iter()
-                    .map(|value| value.filter(|v| v.is_finite()))
-                    .collect(),
-                entity: entity.map(|e| extract_keys(e, "entity")).transpose()?,
-                order: order.map(|o| extract_keys(o, "order")).transpose()?,
-                time_key: time_key.map(|t| extract_keys(t, "time_key")).transpose()?,
-                operations,
-            },
-        })
+        let fields = PyDict::new(py);
+        fields.set_item("values", values)?;
+        fields.set_item("operations", operations)?;
+        for (key, value) in [("entity", entity), ("order", order), ("time_key", time_key)] {
+            if let Some(value) = value {
+                fields.set_item(key, value)?;
+            }
+        }
+        extract_panel_spec(fields.as_any()).map(|inner| Self { inner })
     }
 
-    /// Output column names in operation order.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.features._panel", "PanelTransformSpec.operation_names")]
     #[getter]
     fn operation_names(&self) -> Vec<String> {
         self.inner
@@ -94,13 +60,6 @@ impl PyPanelTransformSpec {
             .collect()
     }
 
-    /// Input value column.
-    #[getter]
-    fn values(&self) -> Vec<Option<f64>> {
-        self.inner.values.clone()
-    }
-
-    /// Python-style summary.
     fn __repr__(&self) -> String {
         format!(
             "PanelTransformSpec(rows={}, operations={:?})",
@@ -110,22 +69,19 @@ impl PyPanelTransformSpec {
     }
 }
 
+crate::bindings::macros::py_getters!(PyPanelTransformSpec |s| {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.features._panel", "PanelTransformSpec.values")]
+    values -> Vec<Option<f64>> = s.inner.values.clone();
+});
+
 wire_methods!(
     PyPanelTransformSpec,
     PanelTransformSpec,
-    "PanelTransformSpec"
+    "PanelTransformSpec",
+    module = "finstack_quant.features._panel"
 );
 
-/// Ordered output columns of a panel transform pipeline.
-///
-/// Examples
-/// --------
-/// >>> from finstack_quant.features import transform_panel
-/// >>> res = transform_panel({"values": [1.0, 3.0], "time_key": ["d", "d"], "operations": [{"name": "r", "family": "cross_sectional", "op": "rank"}]})
-/// >>> res.columns
-/// ['r']
-/// >>> res.get_column("r")
-/// [0.0, 1.0]
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.features._panel", "PanelTransformResult")]
 #[pyclass(
     name = "PanelTransformResult",
     module = "finstack_quant.features",
@@ -140,51 +96,23 @@ pub struct PyPanelTransformResult {
 
 #[pymethods]
 impl PyPanelTransformResult {
-    /// Output column names in operation order.
-    #[getter]
-    fn columns(&self) -> Vec<String> {
-        self.inner.columns.iter().map(|c| c.name.clone()).collect()
-    }
-
-    /// Values of one output column, aligned to the input rows.
-    ///
-    /// Parameters
-    /// ----------
-    /// name : str
-    ///     Operation output name (case-sensitive).
-    ///
-    /// Raises
-    /// ------
-    /// KeyError
-    ///     If no column has that name.
-    #[pyo3(text_signature = "(self, name)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.features._panel", "PanelTransformResult.get_column")]
+    #[pyo3(text_signature = "($self, name)")]
     fn get_column(&self, name: &str) -> PyResult<Vec<Option<f64>>> {
         self.inner
             .get_column(name)
             .map(<[Option<f64>]>::to_vec)
             .ok_or_else(|| {
-                pyo3::exceptions::PyKeyError::new_err(format!(
+                crate::errors::key_error(format!(
                     "no panel transform column '{name}'; available: {:?}",
                     self.columns()
                 ))
             })
     }
 
-    /// Columns as a ``pandas.DataFrame`` (one float column per operation).
-    ///
-    /// Parameters
-    /// ----------
-    /// index : pandas.Index or sequence, optional
-    ///     Row index to attach (e.g. the source frame's index); default
-    ///     ``RangeIndex``.
-    ///
-    /// Returns
-    /// -------
-    /// pandas.DataFrame
-    ///     Columns with missing results use nullable ``Float64`` and represent
-    ///     missing values as ``pandas.NA``. Complete columns use ``float64``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.features._panel", "PanelTransformResult.to_pandas")]
     #[allow(clippy::wrong_self_convention)]
-    #[pyo3(signature = (index=None), text_signature = "(self, index=None)")]
+    #[pyo3(signature = (index=None))]
     fn to_pandas<'py>(
         &self,
         py: Python<'py>,
@@ -207,7 +135,6 @@ impl PyPanelTransformResult {
         Ok(frame)
     }
 
-    /// Python-style summary.
     fn __repr__(&self) -> String {
         format!(
             "PanelTransformResult(columns={:?}, rows={})",
@@ -217,85 +144,60 @@ impl PyPanelTransformResult {
     }
 }
 
+crate::bindings::macros::py_getters!(PyPanelTransformResult |s| {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.features._panel", "PanelTransformResult.columns")]
+    columns -> Vec<String> = s.inner.columns.iter().map(|c| c.name.clone()).collect();
+});
+
 impl PyPanelTransformResult {
-    pub(crate) fn to_arrow_table(&self) -> PyResult<crate::bindings::core::table::PyArrowTable> {
-        let mut builder = crate::bindings::table_builders::TableBuilder::new();
-        for column in &self.inner.columns {
-            builder = builder.nullable_f64(&column.name, column.values.clone())?;
-        }
-        builder.build()
+    pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
+        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
     }
 }
 
-crate::bindings::macros::tabular_methods!(PyPanelTransformResult, custom_pandas);
+crate::bindings::macros::tabular_methods!(
+    PyPanelTransformResult,
+    "PanelTransformResult",
+    module = "finstack_quant.features._panel",
+    custom_pandas
+);
 wire_methods!(
     PyPanelTransformResult,
     PanelTransformResult,
-    "PanelTransformResult"
+    "PanelTransformResult",
+    module = "finstack_quant.features._panel"
 );
 
-/// Apply a named panel transform pipeline.
-///
-/// Operations run sequentially; each reads the previous column unless
-/// ``input`` selects ``"values"`` or an earlier operation name.
-///
-/// Parameters
-/// ----------
-/// spec : PanelTransformSpec or dict
-///     Typed spec or an equivalent ``dict`` (``values``, ``operations``,
-///     optional ``entity`` / ``order`` / ``time_key``). Load JSON text with
-///     ``PanelTransformSpec.from_json``.
-///
-/// Returns
-/// -------
-/// PanelTransformResult
-///     Ordered output columns with ``get_column`` and ``to_pandas`` / ``to_polars`` / ``to_arrow``.
-///
-/// Raises
-/// ------
-/// ValueError
-///     If the spec is malformed, an operation name is duplicated or
-///     reserved, ``input`` is unknown, or an operation fails.
-///
-/// Examples
-/// --------
-/// >>> from finstack_quant.features import transform_panel
-/// >>> spec = {"values": [1.0, 3.0], "time_key": ["d", "d"], "operations": [{"name": "r", "family": "cross_sectional", "op": "rank"}]}
-/// >>> transform_panel(spec).get_column("r")
-/// [0.0, 1.0]
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.features._panel", "transform_panel")]
 #[pyfunction]
 #[pyo3(text_signature = "(spec)")]
 pub(super) fn transform_panel(
     py: Python<'_>,
     spec: &Bound<'_, PyAny>,
 ) -> PyResult<PyPanelTransformResult> {
-    let spec: PanelTransformSpec = match spec.extract::<PyRef<'_, PyPanelTransformSpec>>() {
-        Ok(typed) => typed.inner.clone(),
-        _ => {
-            {
-                // Host conversion only: numeric/NaN values, date-like keys and other
-                // fields become JSON; Rust serde owns the field set, the
-                // required fields and the unknown-field rejection.
-                let mapping = spec.cast::<PyDict>()?;
-                let mut fields = serde_json::Map::new();
-                for (key, value) in mapping.iter() {
-                    let key: String = key.extract()?;
-                    let json = match key.as_str() {
-                        _ if value.is_none() => Value::Null,
-                        // Non-finite numbers (NaN marks missing) become JSON null.
-                        "values" => Value::from(extract_opt_f64_vec(&value, "values")?),
-                        "entity" | "order" | "time_key" => Value::from(extract_keys(&value, &key)?),
-                        _ => py_to_json_value(py, &value, "panel transform spec field")?,
-                    };
-                    fields.insert(key, json);
-                }
-                serde_json::from_value(Value::Object(fields)).map_err(|error| {
-                    crate::errors::serde_json_to_py(error, "invalid panel transform spec")
-                })?
-            }
-        }
-    };
+    let spec = extract_panel_spec(spec)?;
     py.detach(move || finstack_quant_features::transform_panel(&spec))
         .map(|inner| PyPanelTransformResult { inner })
         .map_err(core_to_py)
+}
+
+fn extract_panel_spec(spec: &Bound<'_, PyAny>) -> PyResult<PanelTransformSpec> {
+    if let Ok(typed) = spec.extract::<PyRef<'_, PyPanelTransformSpec>>() {
+        return Ok(typed.inner.clone());
+    }
+    // Normalize host values and keys before Rust serde checks the wire shape.
+    let mapping = spec.cast::<PyDict>()?;
+    let mut fields = serde_json::Map::new();
+    for (key, value) in mapping.iter() {
+        let key: String = key.extract()?;
+        let json = match key.as_str() {
+            _ if value.is_none() => Value::Null,
+            "values" => Value::from(extract_opt_f64_vec(&value, "values")?),
+            "entity" | "order" | "time_key" => Value::from(extract_keys(&value, &key)?),
+            _ => py_to_json_value(spec.py(), &value, "panel transform spec field")?,
+        };
+        fields.insert(key, json);
+    }
+    serde_json::from_value(Value::Object(fields))
+        .map_err(|error| crate::errors::serde_json_to_py(error, "invalid panel transform spec"))
 }

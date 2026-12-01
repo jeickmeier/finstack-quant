@@ -17,6 +17,15 @@ const { inputs } = JSON.parse(
     "utf8",
   ),
 );
+function canonicalPortfolioSpec(json: string): string {
+  const book = native.Portfolio.fromSpec(json);
+  try {
+    return book.toJson();
+  } finally {
+    book.free();
+  }
+}
+
 function harness(options: { failSerialization?: boolean } = {}) {
   const counts = { built: 0, freed: 0 };
   const Portfolio = {
@@ -47,7 +56,7 @@ it("dedupes a reformatted spec onto one canonical entry", () => {
   const { context, counts } = harness();
   const compact = JSON.stringify(spec("BOOK"));
   const first = context.portfolio(compact);
-  expect(first.json).toBe(native.parsePortfolioSpecJson(compact));
+  expect(first.json).toBe(canonicalPortfolioSpec(compact));
   const reformatted = context.portfolio(JSON.stringify(spec("BOOK"), null, 2));
   // The second handle serialized to the cached canonical form and was freed.
   expect(reformatted).toBe(first);
@@ -64,7 +73,7 @@ it("frees the least recently used portfolio when a fifth spec arrives", () => {
   const { context, counts } = harness();
   // Canonical texts, so every repeat request is a direct hit.
   const specs = Array.from({ length: 5 }, (_, i) =>
-    native.parsePortfolioSpecJson(JSON.stringify(spec(`BOOK-${i}`))),
+    canonicalPortfolioSpec(JSON.stringify(spec(`BOOK-${i}`))),
   );
   const entries = specs.slice(0, 4).map((json) => context.portfolio(json));
   // Touch BOOK-0 so BOOK-1 becomes the oldest.

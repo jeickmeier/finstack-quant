@@ -1,6 +1,6 @@
 //! `CovenantEngine` handle and the covenant package templates.
 
-use crate::utils::input::{from_js_json, json_text};
+use crate::utils::input::{from_js_json, invalid_type, json_text};
 use crate::utils::wire::{js_date, js_wire};
 use crate::utils::{to_js_err, to_js_value};
 use finstack_quant_covenants::{
@@ -25,7 +25,7 @@ fn metric_source(metrics: &JsValue) -> Result<HashMapMetricSource, JsValue> {
 /// import init, { covenants } from "finstack-quant-wasm";
 /// await init();
 /// const specs = covenants.covenantTemplate({ kind: "cov_lite", max_leverage: 7.0, max_senior_leverage: 4.5 });
-/// const engine = covenants.CovenantEngine.fromSpecs(specs);
+/// const engine = new covenants.CovenantEngine(specs);
 /// const reports = engine.evaluate({ total_leverage: 5.0, senior_leverage: 3.0 }, "2026-03-31");
 /// console.log(reports.max_total_leverage.passed);
 /// engine.free();
@@ -38,12 +38,34 @@ pub struct JsCovenantEngine {
 
 #[wasm_bindgen(js_class = CovenantEngine)]
 impl JsCovenantEngine {
-    /// Create an empty engine.
+    /// Create an engine with authored specifications and empty history.
     ///
-    /// @returns An engine with no specifications, waivers or breach history.
+    /// @param specs - Covenant specification wire objects in evaluation order. Omit them or pass null to start with an empty engine.
+    /// @returns An engine containing the specifications and no waivers or breach history.
+    /// @throws Error if a supplied value is not an array of covenant specifications.
     #[wasm_bindgen(constructor)]
-    pub fn new() -> JsCovenantEngine {
-        JsCovenantEngine::default()
+    pub fn new(
+        #[wasm_bindgen(
+            unchecked_optional_param_type = "readonly generated.covenants.CovenantSpec[] | null"
+        )]
+        specs: Option<JsValue>,
+    ) -> Result<JsCovenantEngine, JsValue> {
+        let specs = specs
+            .filter(|value| !value.is_null() && !value.is_undefined())
+            .map(|value| {
+                if !js_sys::Array::is_array(&value) {
+                    return Err(invalid_type(
+                        "specs",
+                        "expected an array of covenant specifications",
+                    ));
+                }
+                js_wire::<Vec<CovenantSpec>>(&value, "specs")
+            })
+            .transpose()?
+            .unwrap_or_default();
+        Ok(Self {
+            inner: CovenantEngine::new(specs),
+        })
     }
 
     /// Build a covenant engine from a validated standard template.
@@ -59,22 +81,6 @@ impl JsCovenantEngine {
         Ok(Self {
             inner: CovenantEngine::from_template(&template).map_err(to_js_err)?,
         })
-    }
-
-    /// Build an engine from covenant specifications.
-    ///
-    /// @param specs - `CovenantSpec` wire objects, for example the result of `covLite` or `lboStandard`; they are added in order.
-    /// @returns A `CovenantEngine` holding the specifications; it is validated when evaluated.
-    /// @throws If `specs` is not an array of `CovenantSpec` (kind `validation`).
-    #[wasm_bindgen(js_name = fromSpecs)]
-    pub fn from_specs(
-        #[wasm_bindgen(unchecked_param_type = "readonly generated.covenants.CovenantSpec[]")] specs: JsValue,
-    ) -> Result<JsCovenantEngine, JsValue> {
-        let mut inner = CovenantEngine::new();
-        for spec in js_wire::<Vec<CovenantSpec>>(&specs, "specs")? {
-            inner.add_spec(spec);
-        }
-        Ok(JsCovenantEngine { inner })
     }
 
     /// Add a covenant specification in place.
@@ -212,7 +218,7 @@ json_round_trip!(JsCovenantEngine, CovenantEngine);
 /// Build the covenant specs of one standard package.
 ///
 /// @param template - `CovenantTemplate` object or JSON text: `kind` (`"lbo_standard"`, `"cov_lite"`, `"real_estate"` or `"project_finance"`) and that package's thresholds by Rust field name (ratios in turns, `min_debt_yield` and `max_ltv` as decimals, `max_capex` and `min_liquidity` in the reporting currency).
-/// @returns `CovenantSpec` wire objects in the package's documented order, ready for `CovenantEngine.fromSpecs`.
+/// @returns `CovenantSpec` wire objects in the package's documented order, ready for the `CovenantEngine` constructor.
 /// @throws If the template is malformed, has an unknown kind or field, or a threshold is NaN, infinite or negative (kind `validation`).
 #[wasm_bindgen(js_name = covenantTemplate, unchecked_return_type = "generated.covenants.CovenantSpec[]")]
 pub fn covenant_template(

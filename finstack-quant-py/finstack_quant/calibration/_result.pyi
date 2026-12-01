@@ -14,7 +14,7 @@ class CalibrationResultEnvelope(_FactoryOnly):
     Examples:
     --------
     >>> from finstack_quant.calibration import CalibrationEnvelope, CalibrationPlan, calibrate
-    >>> calibrate(CalibrationEnvelope(CalibrationPlan([], id="smoke"))).step_ids
+    >>> calibrate(CalibrationEnvelope(CalibrationPlan([], id="smoke"), [])).step_ids
     []
 
     """
@@ -240,5 +240,17 @@ class CalibrationResultEnvelope(_FactoryOnly):
         finstack_quant.portfolio.ContractValidationError: ...
         """
 
-    def __reduce__(self) -> tuple[Any, tuple[str]]: ...
+    def __reduce__(self) -> tuple[Any, tuple[str]]:
+        """Return the strict JSON reconstruction for pickling.
+
+        Returns
+        -------
+        tuple
+            The strict loader and its single serialized result argument.
+
+        Raises
+        ------
+        ValueError
+            If the result cannot be serialized.
+        """
     def __repr__(self) -> str: ...

@@ -77,6 +77,34 @@ test('scenario metadata uses nullable serialized names and descriptions', () => 
   assert.deepEqual(parsed, built);
 });
 
+test('scenario and attribution entry points share strict market admission', () => {
+  const { instrument, market } = depositFixture();
+  const spec = { id: 'market-admission', operations: [] };
+  const asOf = '2025-01-15';
+  const duplicate = market.replace(
+    '"prices":{}',
+    '"prices":{"quote":{"unitless":1},"quote":{"unitless":2}}'
+  );
+  assert.notEqual(duplicate, market);
+  for (const load of [
+    () => core.MarketContext.fromJson(duplicate).free(),
+    () => scenarios.applyScenario(spec, duplicate, asOf),
+    () => scenarios.computeHorizonReturn(instrument, duplicate, asOf, spec),
+    () => attribution.pnlBridge(instrument, market, duplicate, asOf, asOf, 'USD').free(),
+  ]) {
+    assert.throws(
+      load,
+      (error) =>
+        error.kind === 'validation' &&
+        error.code === 'report' &&
+        error.report.diagnostics[0].pointer === '/prices/quote' &&
+        /duplicate JSON object key/.test(error.message)
+    );
+  }
+  const quotes = { ...JSON.parse(market), prices: { quote: { unitless: 2 } } };
+  assert.deepEqual(scenarios.applyScenario(spec, quotes, asOf).market.prices, quotes.prices);
+});
+
 test('date-range overflow is a validation error in engine and horizon APIs', () => {
   const { instrument, market } = depositFixture();
   const isDateRangeError = (error) =>
@@ -315,6 +343,10 @@ test('scenario facade returns reusable shocked instrument copies', () => {
   const shock =
     result.instruments[0].instrument.spec.scenario_pricing_overrides.scenario_price_shock_decimal;
   assert.ok(Math.abs(100 * (1 + shock) - 16) < 1e-12);
+  const priced = scenarios.applyMarketScenario(spec, market, '2025-01-15', original);
+  assert.deepEqual(priced.report, result.report);
+  assert.equal(priced.asOf, '2025-01-15');
+  assert.equal(priced.instrumentJson, JSON.stringify(result.instruments[0]));
   const restored = valuations.instruments.Bond.fromJson(JSON.stringify(result.instruments[0]));
   assert.equal(restored.id, 'BOND');
   const half = JSON.stringify(
@@ -390,6 +422,52 @@ const HOLD_1M_UP_25 = scenarios.parseScenarioSpec({
   ],
 });
 
+test('applyMarketScenario routes the instrument only as needed and returns canonical market text', () => {
+  const marketOnly = { id: 'up25', operations: [UP_25] };
+  const marketOnlyResult = scenarios.applyMarketScenario(marketOnly, OIS_MARKET, AS_OF, 'unread');
+  assert.equal(marketOnlyResult.instrumentJson, 'unread');
+  assert.equal(marketOnlyResult.asOf, AS_OF);
+
+  const supplied = `\n${JSON.stringify(DEPOSIT, null, 2)}\n`;
+  const rolled = scenarios.applyMarketScenario(HOLD_1M_UP_25, OIS_MARKET, AS_OF, supplied);
+  const prior = scenarios.applyScenario(HOLD_1M_UP_25, OIS_MARKET, AS_OF, undefined, [DEPOSIT]);
+  assert.deepEqual(rolled.report, prior.report);
+  assert.equal(rolled.asOf, prior.report.time_roll.new_date);
+  assert.equal(rolled.instrumentJson, supplied);
+  const market = core.MarketContext.fromJson(prior.market);
+  try {
+    assert.equal(rolled.marketJson, market.toJson());
+  } finally {
+    market.free();
+  }
+});
+
+test('applyMarketScenario checks the scenario, strict market and date before a required instrument', () => {
+  const market = '{"schema_version":1,"prices":{"DUP":{"unitless":1},"DUP":{"unitless":2}}}';
+  const invalid = { id: '', operations: [] };
+  assert.throws(
+    () => scenarios.applyMarketScenario(invalid, market, 'invalid', '{'),
+    /Scenario ID cannot be empty/
+  );
+  assert.throws(
+    () => scenarios.applyMarketScenario(HOLD_1M_UP_25, market, 'invalid', '{'),
+    (error) =>
+      error.name === 'ContractValidationError' && /duplicate JSON object key/.test(error.message)
+  );
+  assert.throws(
+    () => scenarios.applyMarketScenario(HOLD_1M_UP_25, OIS_MARKET, 'invalid', '{'),
+    (error) => error.kind === 'validation' && /date/i.test(error.message)
+  );
+  assert.throws(
+    () => scenarios.applyMarketScenario(HOLD_1M_UP_25, OIS_MARKET, AS_OF, '{'),
+    /invalid instrument envelope JSON/
+  );
+  assert.throws(
+    () => scenarios.applyMarketScenario(HOLD_1M_UP_25, OIS_MARKET, AS_OF, undefined),
+    (error) => error.kind === 'invalid_type' && /instrumentJson/.test(error.message)
+  );
+});
+
 function withRounding(mode) {
   return JSON.stringify({
     rounding: { mode, ingest_scale: { overrides: {} }, output_scale: { overrides: {} } },
@@ -442,10 +520,14 @@ test('scenario errors surface before market errors and match Python text', () =>
     () => scenarios.parseScenarioSpec({ id: '', operations: [] }),
     (error) => error.kind === 'validation' && /Scenario ID cannot be empty/.test(error.message)
   );
-  const invalid = scenarios.validateScenarioSpec({ id: '', operations: [] });
+  assert.throws(
+    () => scenarios.validateScenarioSpecJson(HOLD_1M_UP_25),
+    (error) => error.kind === 'invalid_type'
+  );
+  const invalid = scenarios.validateScenarioSpecJson(JSON.stringify({ id: '', operations: [] }));
   assert.equal(invalid.valid, false);
   assert.match(invalid.errors[0], /Scenario ID cannot be empty/);
-  assert.deepEqual(scenarios.validateScenarioSpec(HOLD_1M_UP_25), {
+  assert.deepEqual(scenarios.validateScenarioSpecJson(JSON.stringify(HOLD_1M_UP_25)), {
     valid: true,
     errors: [],
     requires_instruments: true,
@@ -467,6 +549,23 @@ test('applyScenario rejects a statement model that fails semantic validation', (
     () => scenarios.applyScenario(spec, OIS_MARKET, AS_OF, model),
     /at least one period/
   );
+});
+
+test('applyScenario preserves the statement model node declaration order', () => {
+  const model = {
+    schema_version: 1,
+    id: 'statement',
+    periods: {
+      calendar: 'gregorian',
+      periods: [{ id: '2025Q1', start: '2025-01-01', end: '2025-04-01', is_actual: false }],
+    },
+    nodes: {
+      z: { node_id: 'z', node_type: 'value', value_type: { type: 'scalar' } },
+      a: { node_id: 'a', node_type: 'value', value_type: { type: 'scalar' } },
+    },
+  };
+  const result = scenarios.applyScenario({ id: 'noop', operations: [] }, OIS_MARKET, AS_OF, model);
+  assert.deepEqual(Object.keys(result.model.nodes), ['z', 'a']);
 });
 
 test('instrument inventories use the shared Rust envelope loader', () => {
@@ -510,7 +609,7 @@ test('built-in templates round-trip through build, component and validate', () =
     assert.equal(components.length, 5);
     const spec = scenarios.buildFromTemplate(id);
     assert.equal(spec.id, id);
-    assert.equal(scenarios.validateScenarioSpec(spec).valid, true);
+    assert.equal(scenarios.validateScenarioSpecJson(JSON.stringify(spec)).valid, true);
     for (const component of components) {
       assert.equal(scenarios.buildTemplateComponent(id, component).id, component);
     }
@@ -518,16 +617,23 @@ test('built-in templates round-trip through build, component and validate', () =
   assert.throws(() => scenarios.buildFromTemplate('no-such-template'));
 });
 
-test('computeHorizonReturn returns the Rust summary and matches Python', () => {
+test('computeHorizonReturn includes the Rust summary, explanation, and bucket shares', () => {
   const result = scenarios.computeHorizonReturn(DEPOSIT, OIS_MARKET, AS_OF, HOLD_1M_UP_25);
   assert.deepEqual(Object.keys(result).sort(), [
     'attribution',
+    'attributionBuckets',
+    'explain',
     'horizon_days',
     'initial_value',
     'scenario_report',
     'summary',
     'terminal_value',
   ]);
+  assert.equal(result.explain, scenarios.horizonResultExplainText(result));
+  assert.deepEqual(
+    result.attributionBuckets,
+    attribution.pnlAttributionPctOfTotalByBucket(result.attribution)
+  );
   assert.equal(result.horizon_days, 31);
   assert.equal(result.summary.currency, 'USD');
   // Python: compute_horizon_return(...).total_return / annualized_return /

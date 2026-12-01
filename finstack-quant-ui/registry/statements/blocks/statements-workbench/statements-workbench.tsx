@@ -143,6 +143,8 @@ export function StatementsWorkbench({
   defaultScenarioSetJson,
   defaultRollupSpecJson,
   defaultCovenantEngineJson,
+  defaultCovenantAssessmentSpecJson,
+  defaultCovenantForecastSpecJson,
   selectedKey,
   onSelectedKeyChange,
   onModelAccepted,
@@ -161,8 +163,12 @@ export function StatementsWorkbench({
   defaultScenarioSetJson?: string;
   /** Optional native RollupSpec JSON whose methods seed the annual view; otherwise the methods the model declares do. */
   defaultRollupSpecJson?: string;
-  /** Optional native CovenantEngine JSON that seeds the Covenants tab and is tested on open. */
+  /** Optional native CovenantEngine JSON that seeds the Covenants tab. */
   defaultCovenantEngineJson?: string;
+  /** Optional dated assessment specification to evaluate on open. */
+  defaultCovenantAssessmentSpecJson?: string;
+  /** Optional specification selecting projected covenant test periods. */
+  defaultCovenantForecastSpecJson?: string;
   selectedKey?: string | null;
   onSelectedKeyChange?: (key: string | null) => void;
   onModelAccepted?: (canonicalJson: string) => void;
@@ -804,11 +810,15 @@ export function StatementsWorkbench({
             )}
           </TabsContent>
           <TabsContent value="covenants">
-            {model && result && resultJson && (
+            {model && request && (
               <CovenantsPanel
-                resultsJson={resultJson}
+                modelJson={request.modelJson}
+                marketJson={marketJson}
+                asOf={asOf}
                 nodeIds={nodeOptions}
                 defaultEngineJson={defaultCovenantEngineJson}
+                defaultAssessmentSpecJson={defaultCovenantAssessmentSpecJson}
+                defaultForecastSpecJson={defaultCovenantForecastSpecJson}
                 density={density}
               />
             )}

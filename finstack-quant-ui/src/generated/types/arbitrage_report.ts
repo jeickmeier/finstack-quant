@@ -26,7 +26,7 @@ export interface ArbitrageReportWire {
    */
   violations: DC4C223A1E980936B4F94[];
   /**
-   * Identifier of the volatility surface that was checked.
+   * Identifier of the volatility surface checked; anonymous SABR smiles use `sabr-smile`.
    */
   vol_surface_id: string;
   [k: string]: unknown;
@@ -41,7 +41,9 @@ export interface DC4C223A1E980936B4F94 {
   description: string;
   location: D_2676C704A7C0666Bbef7;
   /**
-   * Magnitude of the violation in total-variance units.
+   * Magnitude in the units checked. For a SABR smile this is discounted premium;
+   * for a surface this is annual volatility, undiscounted premium, total variance,
+   * or the relevant density measure, according to the check.
    * For butterfly: the negative second derivative value.
    * For calendar spread: the variance decrease (w1 - w2) where w2 < w1.
    * For local vol density: the negative local variance value.
@@ -62,6 +64,8 @@ export interface DC4C223A1E980936B4F94 {
    */
   violation_type:
     | "butterfly"
+    | "vertical_spread"
+    | "volatility_bounds"
     | "calendar_spread"
     | "local_vol_density"
     | "svi_moment_bound"
@@ -82,7 +86,7 @@ export interface D_2676C704A7C0666Bbef7 {
    */
   expiry: number;
   /**
-   * Strike or log-moneyness at which the violation occurs.
+   * Strike, log-moneyness, or the secondary-axis coordinate of a volatility bound violation.
    */
   strike: number;
   [k: string]: unknown;

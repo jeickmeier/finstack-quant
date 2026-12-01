@@ -2,8 +2,7 @@
 //!
 //! Each check is a small config struct with a `check(&self, surface)` method
 //! that inspects a volatility surface for a specific class of arbitrage
-//! violation. Checks return `Vec<ArbitrageViolation>` (empty means pass) and
-//! never mutate input.
+//! violation. They report sampled findings and never mutate input.
 //!
 //! ## Butterfly
 //!
@@ -248,72 +247,153 @@ impl CalendarSpreadCheck {
     ///
     /// * `surface` - Implied-volatility surface on an expiry (years) by cash
     ///   strike grid; expiries pair positionally with `self.forwards`.
-    pub fn check(&self, surface: &VolSurface) -> Vec<ArbitrageViolation> {
-        let expiries = surface.expiries();
-        let strikes = surface.secondary_values();
-        let mut violations = Vec::new();
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the supplied grid cannot be evaluated finitely.
+    pub fn check(
+        &self,
+        surface: &VolSurface,
+    ) -> finstack_quant_core::Result<Vec<ArbitrageViolation>> {
+        self.check_with_scope(surface, CalendarProbeScope::EarlierClamped)
+    }
 
-        if expiries.len() < 2 || self.forwards.is_empty() {
-            return violations;
-        }
-
-        for ei in 0..expiries.len() - 1 {
-            let t1 = expiries[ei];
-            let t2 = expiries[ei + 1];
-            let f1 = if ei < self.forwards.len() {
-                self.forwards[ei]
-            } else {
-                *self.forwards.last().unwrap_or(&1.0)
-            };
-            let f2 = if ei + 1 < self.forwards.len() {
-                self.forwards[ei + 1]
-            } else {
-                *self.forwards.last().unwrap_or(&1.0)
-            };
-
-            if f1 <= 0.0 || f2 <= 0.0 {
-                continue;
-            }
-
-            // Use the strike grid to build a reference log-moneyness grid
-            // anchored to the earlier expiry's forward.
-            for &big_k in strikes {
-                let k = (big_k / f1).ln();
-
-                // Total variance at (k, T1): directly from the surface
-                let v1 = crate::volatility::get_surface_vol_clamped(surface, t1, big_k);
-                let w1 = v1 * v1 * t1;
-
-                // Total variance at (k, T2): find the cash strike that
-                // corresponds to the same log-moneyness under T2's forward
-                let big_k2 = f2 * (k).exp();
-                let v2 = crate::volatility::get_surface_vol_clamped(surface, t2, big_k2);
-                let w2 = v2 * v2 * t2;
-
-                if w2 < w1 - self.tolerance {
+    pub(super) fn check_with_scope(
+        &self,
+        surface: &VolSurface,
+        scope: CalendarProbeScope,
+    ) -> finstack_quant_core::Result<Vec<ArbitrageViolation>> {
+        calendar_decreases(surface, &self.forwards, self.tolerance, scope).map(|decreases| {
+            decreases
+                .into_iter()
+                .map(|point| {
+                    let CalendarDecrease {
+                        k,
+                        strike,
+                        t1,
+                        t2,
+                        w1,
+                        w2,
+                    } = point;
                     let decrease = w1 - w2;
-                    let severity = classify_severity(decrease, 1e-8, 1e-5, 1e-3);
-                    violations.push(ArbitrageViolation {
+                    ArbitrageViolation {
                         violation_type: ArbitrageType::CalendarSpread,
                         location: ViolationLocation {
-                            strike: big_k,
+                            strike,
                             expiry: t2,
                             adjacent_expiry: Some(t1),
                         },
-                        severity,
+                        severity: match scope {
+                            CalendarProbeScope::EarlierClamped => {
+                                classify_severity(decrease, 1e-8, 1e-5, 1e-3)
+                            }
+                            CalendarProbeScope::LaterOverlap => ArbitrageSeverity::Minor,
+                        },
                         magnitude: decrease,
-                        description: format!(
-                            "Calendar spread arbitrage at k={k:.4} (K={big_k:.2}): \
-                            w(T={t2:.4}) = {w2:.6} < w(T={t1:.4}) = {w1:.6}"
-                        ),
+                        description: match scope {
+                            CalendarProbeScope::EarlierClamped => format!(
+                                "Calendar spread arbitrage at k={k:.4} (K={strike:.2}): \
+                                 w(T={t2:.4}) = {w2:.6} < w(T={t1:.4}) = {w1:.6}"
+                            ),
+                            CalendarProbeScope::LaterOverlap => {
+                                format!("k={k:.4}: w({t1:.4}y)={w1:.6} > w({t2:.4}y)={w2:.6}")
+                            }
+                        },
                         suggested_fix: None,
-                    });
+                    }
+                })
+                .collect()
+        })
+    }
+}
+
+/// Strike probes used for the fixed-forward-moneyness calendar check.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum CalendarProbeScope {
+    /// Probe earlier-expiry strikes and clamp the matched later strike to the grid.
+    #[default]
+    EarlierClamped,
+    /// Probe later-expiry strikes with matching earlier strikes inside the common grid.
+    LaterOverlap,
+}
+
+struct CalendarDecrease {
+    k: f64,
+    strike: f64,
+    t1: f64,
+    t2: f64,
+    w1: f64,
+    w2: f64,
+}
+
+fn calendar_decreases(
+    surface: &VolSurface,
+    forwards: &[f64],
+    tolerance: f64,
+    scope: CalendarProbeScope,
+) -> finstack_quant_core::Result<Vec<CalendarDecrease>> {
+    let strikes = surface.secondary_values();
+    let (Some(&lo), Some(&hi)) = (strikes.first(), strikes.last()) else {
+        return Ok(Vec::new());
+    };
+    let Some(&last_forward) = forwards.last() else {
+        return Ok(Vec::new());
+    };
+    let strict_overlap = matches!(scope, CalendarProbeScope::LaterOverlap);
+    let mut violations = Vec::new();
+
+    for (i, expiries) in surface.expiries().windows(2).enumerate() {
+        let (t1, t2) = (expiries[0], expiries[1]);
+        let f1 = forwards.get(i).copied().unwrap_or(last_forward);
+        let f2 = forwards.get(i + 1).copied().unwrap_or(last_forward);
+        if f1 <= 0.0 || f2 <= 0.0 {
+            continue;
+        }
+        for &strike in strikes {
+            let anchor = if strict_overlap { f2 } else { f1 };
+            let k = (strike / anchor).ln();
+            let (k1, k2) = if strict_overlap {
+                let k1 = f1 * k.exp();
+                ensure_finite(&[k, k1], "forward moneyness")?;
+                if k1 < lo || k1 > hi {
+                    continue;
                 }
+                (k1, strike)
+            } else {
+                let k2 = f2 * k.exp();
+                ensure_finite(&[k, k2], "forward moneyness")?;
+                (strike, k2.clamp(lo, hi))
+            };
+            let v1 = crate::volatility::get_surface_vol(surface, t1, k1)?;
+            let v2 = crate::volatility::get_surface_vol(surface, t2, k2)?;
+            ensure_finite(&[v1, v2], "calendar probe")?;
+            let w1 = v1 * v1 * t1;
+            let w2 = v2 * v2 * t2;
+            ensure_finite(&[w1, w2], "total variance")?;
+            if w2 < w1 - tolerance {
+                violations.push(CalendarDecrease {
+                    k,
+                    strike,
+                    t1,
+                    t2,
+                    w1,
+                    w2,
+                });
             }
         }
-
-        violations
     }
+    Ok(violations)
+}
+
+pub(super) fn ensure_finite(values: &[f64], calculation: &str) -> finstack_quant_core::Result<()> {
+    if values.iter().any(|value| !value.is_finite()) {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "Surface validation failed to evaluate finite {calculation}"
+        )));
+    }
+    Ok(())
 }
 
 /// Checks that the Dupire local variance is positive everywhere on the grid.

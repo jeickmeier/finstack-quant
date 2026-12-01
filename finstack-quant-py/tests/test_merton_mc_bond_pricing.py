@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime
 import json
+import pickle
 
 import pytest
 
@@ -34,6 +35,14 @@ def test_merton_mc_config_accepts_recovery_boundaries(recovery: float) -> None:
     MertonMcConfig(merton, recovery)
 
 
+def test_merton_mc_config_json_validates_recovery() -> None:
+    merton = MertonModel(100.0, 0.25, 60.0, 0.04)
+    wire = json.loads(MertonMcConfig(merton, 0.4).to_json())
+    wire["recovery_rate"] = 1.5
+    with pytest.raises(ValueError, match="recovery_rate"):
+        MertonMcConfig.from_json(json.dumps(wire))
+
+
 def test_merton_mc_bond_price_smoke() -> None:
     merton = MertonModel(100.0, 0.25, 60.0, 0.04)
     config = (
@@ -59,6 +68,10 @@ def test_merton_mc_bond_price_smoke() -> None:
     assert result.num_paths == 64
     assert result.clean_price_pct > 0.0
     assert 0.0 <= result.path_statistics.default_rate <= 1.0
+    for value in (result, result.path_statistics):
+        restored = pickle.loads(pickle.dumps(value))  # noqa: S301
+        assert type(restored) is type(value)
+        assert restored.to_json() == value.to_json()
 
 
 def _merton_bond_with_config(config: MertonMcConfig, as_of: datetime.date) -> Bond:

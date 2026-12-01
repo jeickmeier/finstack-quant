@@ -43,3 +43,9 @@ def test_scroll_wraps_inner_html() -> None:
     assert out.startswith('<div class="fq-scroll">')
     assert inner in out
     assert out.endswith("</div>")
+
+
+def test_heatmap_renders_nan_as_missing() -> None:
+    html = tables.heatmap([(2025, [float("nan")] * 12, float("nan"))], theme=INSTITUTIONAL)
+    assert "nan" not in html
+    assert html.count(">·</td>") == 13

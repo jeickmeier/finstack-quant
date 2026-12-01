@@ -1,6 +1,9 @@
 //! SABR model, smile, parameter, and calibration support.
 //!
 use super::parameters::SabrParameters;
+use crate::volatility::arbitrage::{
+    ArbitrageReport, ArbitrageSeverity, ArbitrageType, ArbitrageViolation, ViolationLocation,
+};
 use finstack_quant_core::{Error, Result, market_data::surfaces::VolQuoteType};
 
 /// SABR smile generator for creating volatility surfaces
@@ -9,89 +12,6 @@ pub struct SabrSmile {
     forward: f64,
     time_to_expiry: f64,
     quote_type: VolQuoteType,
-}
-
-/// Result of arbitrage validation, containing any violations found.
-///
-/// Built by [`SabrSmile::validate_no_arbitrage`]; `arbitrage_free` is stored
-/// (and serialized) so every host sees the same verdict without recomputing it.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
-pub struct ArbitrageValidationResult {
-    /// `true` when both violation lists are empty.
-    pub arbitrage_free: bool,
-    /// Strikes where butterfly spread is negative (convexity violation)
-    pub butterfly_violations: Vec<ButterflyViolation>,
-    /// Pairs of strikes where call prices increase (monotonicity violation)
-    pub monotonicity_violations: Vec<MonotonicityViolation>,
-}
-
-/// A butterfly spread violation at a specific strike.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
-pub struct ButterflyViolation {
-    /// Strike at which the violation occurs
-    pub strike: f64,
-    /// Butterfly spread value (negative indicates violation)
-    pub butterfly_value: f64,
-    /// Severity as percentage of mid-strike price
-    pub severity_pct: f64,
-}
-
-/// A monotonicity violation between two strikes.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
-pub struct MonotonicityViolation {
-    /// Lower strike
-    pub strike_low: f64,
-    /// Higher strike
-    pub strike_high: f64,
-    /// Call price at lower strike
-    pub price_low: f64,
-    /// Call price at higher strike (should be lower)
-    pub price_high: f64,
-}
-
-impl ArbitrageValidationResult {
-    /// Build a result from its violation lists, deriving `arbitrage_free`.
-    ///
-    /// # Arguments
-    ///
-    /// * `butterfly_violations` - Negative butterfly spreads found on the strike grid.
-    /// * `monotonicity_violations` - Adjacent strike pairs whose call price increases.
-    #[must_use]
-    pub fn new(
-        butterfly_violations: Vec<ButterflyViolation>,
-        monotonicity_violations: Vec<MonotonicityViolation>,
-    ) -> Self {
-        Self {
-            arbitrage_free: butterfly_violations.is_empty() && monotonicity_violations.is_empty(),
-            butterfly_violations,
-            monotonicity_violations,
-        }
-    }
-
-    /// Returns true if no arbitrage was detected.
-    ///
-    /// Derived from the violation lists, so it stays correct if a caller
-    /// edits them after construction; `arbitrage_free` is the value
-    /// [`Self::new`] recorded for serialization.
-    #[must_use]
-    pub fn is_arbitrage_free(&self) -> bool {
-        self.butterfly_violations.is_empty() && self.monotonicity_violations.is_empty()
-    }
-
-    /// Returns the worst butterfly violation severity, if any.
-    #[must_use]
-    pub fn worst_butterfly_severity(&self) -> Option<f64> {
-        self.butterfly_violations
-            .iter()
-            .map(|v| v.severity_pct.abs())
-            .max_by(|a, b| a.total_cmp(b))
-    }
 }
 
 impl SabrSmile {
@@ -290,47 +210,11 @@ impl SabrSmile {
     ///   the 1e-6 absolute tolerance. Carry is already in the smile's forward.
     ///
     /// # Returns
-    /// `ArbitrageValidationResult` containing any violations found.
-    pub fn validate_no_arbitrage(
-        &self,
-        strikes: &[f64],
-        r: f64,
-    ) -> Result<ArbitrageValidationResult> {
+    /// `ArbitrageReport` containing any violations found. The report uses
+    /// `sabr-smile` as the source identifier and premium units for violations.
+    pub fn validate_no_arbitrage(&self, strikes: &[f64], r: f64) -> Result<ArbitrageReport> {
         let vols = self.generate_smile(strikes)?;
         self.post_repair_validation(strikes, &vols, r)
-    }
-
-    /// Quick check if the smile is arbitrage-free.
-    ///
-    /// Returns `Ok(())` if no arbitrage detected, `Err` with description if arbitrage found.
-    pub fn check_no_arbitrage(&self, strikes: &[f64], r: f64) -> Result<()> {
-        let result = self.validate_no_arbitrage(strikes, r)?;
-
-        if !result.is_arbitrage_free() {
-            let mut msg = String::from("SABR smile contains arbitrage: ");
-
-            if !result.butterfly_violations.is_empty() {
-                msg.push_str(&format!(
-                    "{} butterfly violations (worst: {:.2}%)",
-                    result.butterfly_violations.len(),
-                    result.worst_butterfly_severity().unwrap_or(0.0)
-                ));
-            }
-
-            if !result.monotonicity_violations.is_empty() {
-                if !result.butterfly_violations.is_empty() {
-                    msg.push_str(", ");
-                }
-                msg.push_str(&format!(
-                    "{} monotonicity violations",
-                    result.monotonicity_violations.len()
-                ));
-            }
-
-            return Err(Error::Validation(msg));
-        }
-
-        Ok(())
     }
 
     /// Repair arbitrage in the SABR smile by adjusting volatilities.
@@ -430,13 +314,19 @@ impl SabrSmile {
         // failure the caller must know about — do not return a still-arbitraged
         // smile silently.
         let post = self.post_repair_validation(strikes, &vols, r)?;
-        if !post.is_arbitrage_free() {
+        if !post.passed {
             return Err(Error::Validation(format!(
                 "SABR repair_arbitrage: smile still contains arbitrage after repair \
                  ({} butterfly, {} monotonicity violation(s) remain). The greedy \
                  projection could not produce an arbitrage-free curve for this input.",
-                post.butterfly_violations.len(),
-                post.monotonicity_violations.len()
+                post.counts_by_type
+                    .get(&ArbitrageType::Butterfly)
+                    .copied()
+                    .unwrap_or_default(),
+                post.counts_by_type
+                    .get(&ArbitrageType::VerticalSpread)
+                    .copied()
+                    .unwrap_or_default()
             )));
         }
 
@@ -453,7 +343,7 @@ impl SabrSmile {
         strikes: &[f64],
         vols: &[f64],
         r: f64,
-    ) -> Result<ArbitrageValidationResult> {
+    ) -> Result<ArbitrageReport> {
         validate_arbitrage_grid(strikes, r)?;
         if strikes.len() != vols.len() {
             return Err(Error::Validation(format!(
@@ -475,43 +365,55 @@ impl SabrSmile {
             ));
         }
 
-        let mut butterfly_violations = Vec::new();
-        let mut monotonicity_violations = Vec::new();
-        // Same numerical tolerance as `validate_no_arbitrage`.
-        let tol = 1e-6;
+        let mut violations = Vec::new();
+        let tolerance = 1e-6;
+        let location = |strike| ViolationLocation {
+            strike,
+            expiry: self.time_to_expiry,
+            adjacent_expiry: None,
+        };
 
         for i in 1..prices.len() {
-            if prices[i] > prices[i - 1] + tol {
-                monotonicity_violations.push(MonotonicityViolation {
-                    strike_low: strikes[i - 1],
-                    strike_high: strikes[i],
-                    price_low: prices[i - 1],
-                    price_high: prices[i],
+            if prices[i] > prices[i - 1] + tolerance {
+                violations.push(ArbitrageViolation {
+                    violation_type: ArbitrageType::VerticalSpread,
+                    location: location(strikes[i]),
+                    severity: ArbitrageSeverity::Minor,
+                    magnitude: prices[i] - prices[i - 1],
+                    description: format!(
+                        "Call premium increases from {:.6e} to {:.6e} over strikes [{:.6}, {:.6}]",
+                        prices[i - 1],
+                        prices[i],
+                        strikes[i - 1],
+                        strikes[i]
+                    ),
+                    suggested_fix: None,
                 });
             }
         }
 
         for i in 1..prices.len().saturating_sub(1) {
-            // Factor two keeps the equal-spacing spread convention:
-            // C(K-d) - 2 C(K) + C(K+d).
+            // Factor two keeps the equal-spacing spread convention.
             let butterfly = 2.0 * (convex_price_limit(strikes, &prices, i) - prices[i]);
-            if butterfly < -tol {
-                let severity_pct = if prices[i] > tol {
-                    butterfly.abs() / prices[i] * 100.0
-                } else {
-                    0.0
-                };
-                butterfly_violations.push(ButterflyViolation {
-                    strike: strikes[i],
-                    butterfly_value: butterfly,
-                    severity_pct,
+            if butterfly < -tolerance {
+                violations.push(ArbitrageViolation {
+                    violation_type: ArbitrageType::Butterfly,
+                    location: location(strikes[i]),
+                    severity: ArbitrageSeverity::Minor,
+                    magnitude: -butterfly,
+                    description: format!(
+                        "Discounted call premium at strike {:.6} exceeds its neighbors' chord",
+                        strikes[i]
+                    ),
+                    suggested_fix: None,
                 });
             }
         }
 
-        Ok(ArbitrageValidationResult::new(
-            butterfly_violations,
-            monotonicity_violations,
+        Ok(ArbitrageReport::from_violations(
+            "sabr-smile".into(),
+            violations,
+            ArbitrageSeverity::Negligible,
         ))
     }
 
@@ -634,7 +536,7 @@ mod smile_tests {
                 smile
                     .validate_no_arbitrage(&strikes, 0.05)
                     .expect("diagnostics")
-                    .is_arbitrage_free()
+                    .passed
             );
             let repaired = smile
                 .repair_arbitrage(&strikes, 0.05, 10)
@@ -644,7 +546,7 @@ mod smile_tests {
                 !smile
                     .post_repair_validation(&strikes, &[0.2, 0.8, 0.2], 0.05)
                     .expect("invalid-smile diagnostics")
-                    .is_arbitrage_free()
+                    .passed
             );
         }
     }
@@ -657,14 +559,14 @@ mod smile_tests {
         let before = smile
             .validate_no_arbitrage(&strikes, 0.0)
             .expect("raw diagnostics");
-        assert_eq!(before.monotonicity_violations.len(), 1);
+        assert_eq!(before.counts_by_type[&ArbitrageType::VerticalSpread], 1);
         let repaired = smile
             .repair_arbitrage(&strikes, 0.0, 10)
             .expect("two-strike monotonicity repair");
         let after = smile
             .post_repair_validation(&strikes, &repaired, 0.0)
             .expect("repaired diagnostics");
-        assert!(after.is_arbitrage_free());
+        assert!(after.passed);
     }
 
     #[test]
@@ -680,7 +582,7 @@ mod smile_tests {
                 smile
                     .post_repair_validation(&strikes, &repaired, 0.05)
                     .expect("short-grid diagnostics")
-                    .is_arbitrage_free()
+                    .passed
             );
         }
     }
@@ -746,7 +648,7 @@ mod smile_tests {
             normal_smile
                 .validate_no_arbitrage(&strikes, 0.0)
                 .expect("normal arbitrage validation")
-                .is_arbitrage_free()
+                .passed
         );
         let repaired_normal = normal_smile
             .repair_arbitrage(&strikes, 0.0, 10)
@@ -765,7 +667,7 @@ mod smile_tests {
             shifted_smile
                 .validate_no_arbitrage(&strikes, 0.0)
                 .expect("shifted arbitrage validation")
-                .is_arbitrage_free()
+                .passed
         );
         let repaired_shifted = shifted_smile
             .repair_arbitrage(&strikes, 0.0, 10)
@@ -852,11 +754,17 @@ mod smile_tests {
             .post_repair_validation(&strikes, &repaired, r)
             .expect("post-repair validation should run");
         assert!(
-            post.is_arbitrage_free(),
+            post.passed,
             "repair_arbitrage output must be re-validated arbitrage-free: \
              {} butterfly, {} monotonicity violation(s)",
-            post.butterfly_violations.len(),
-            post.monotonicity_violations.len()
+            post.counts_by_type
+                .get(&ArbitrageType::Butterfly)
+                .copied()
+                .unwrap_or_default(),
+            post.counts_by_type
+                .get(&ArbitrageType::VerticalSpread)
+                .copied()
+                .unwrap_or_default()
         );
 
         for (k, v) in strikes.iter().zip(repaired.iter()) {

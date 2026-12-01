@@ -3,22 +3,30 @@
 from typing import assert_type
 
 from finstack_quant import calibration
-from finstack_quant.calibration import CalibrationEnvelope, CalibrationPlan, CalibrationStep, RateQuote, dry_run
+from finstack_quant.calibration import (
+    CalibrationEnvelope,
+    CalibrationPlan,
+    CalibrationStep,
+    DiscountCurveParams,
+    ForwardCurveParams,
+    RateQuote,
+    dry_run,
+)
 
 
 def test_dependency_graph_matches_declared_structure() -> None:
     quote = RateQuote.deposit("Q", "USD-SOFR-OIS", "3M", 0.03)
     plan = CalibrationPlan(
         [
-            CalibrationStep.discount("D", {"currency": "USD", "base_date": "2026-05-08"}, quote_set="q"),
-            CalibrationStep.forward(
+            CalibrationStep("D", DiscountCurveParams(currency="USD", base_date="2026-05-08"), quote_set="q"),
+            CalibrationStep(
                 "F",
-                {
-                    "currency": "USD",
-                    "base_date": "2026-05-08",
-                    "index_tenor": {"count": 3, "unit": "months"},
-                    "discount_curve_id": "D",
-                },
+                ForwardCurveParams(
+                    currency="USD",
+                    base_date="2026-05-08",
+                    index_tenor={"count": 3, "unit": "months"},
+                    discount_curve_id="D",
+                ),
                 quote_set="q",
             ),
         ],
@@ -41,6 +49,6 @@ def test_dependency_graph_matches_declared_structure() -> None:
             {"step_index": 1, "step_id": "F", "kind": "forward", "reads": ["D"], "writes": ["F"]},
         ],
     }
-    assert dry_run(CalibrationEnvelope(CalibrationPlan([]))).dependency_graph == {"initial_ids": [], "nodes": []}
+    assert dry_run(CalibrationEnvelope(CalibrationPlan([]), [])).dependency_graph == {"initial_ids": [], "nodes": []}
     assert not hasattr(calibration, "_DependencyGraph")
     assert not hasattr(calibration, "_DependencyNode")

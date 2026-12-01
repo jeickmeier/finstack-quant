@@ -45,7 +45,7 @@ There is **no `prelude` module** — import the names you need directly.
 | `BorrowingBaseRules`, `AdvanceRate`, `EligibilityRule`, `ConcentrationLimit`, `ConcentrationScope`, `BorrowingBaseReport`, `LiveCollateral` | Advance rates, eligibility (`exclude_defaulted`, `max_maturity`, `max_days_past_due` on the live delinquency buckets, `exclude_non_performing` for unresolved NPL timelines) and concentration limits behind the borrowing-base coverage test and the `asset_backed_facility` instrument; `evaluate_live` reads the live buckets and NPL flags. |
 | `HedgeSwap`, `SwapNotional`, `SwapPriority` | Interest-rate hedges paid through the waterfall as senior or junior fee recipients. |
 | `CallAssumption`, `CallScope` | Deal or tranche call for price-to-call analytics (`TrancheMetrics.wal_to_call`, `z_spread_to_call_bp`, `dm_to_call_bp`) — see [Calls and clean-up calls](#calls-and-clean-up-calls). |
-| `SimulationRun`, `SimulationDiagnostics`, `PeriodDiagnostics`, `CoverageTestDiagnostic`, `calculate_equity_metrics`, `EquityMetrics` | Period-by-period deal record and equity analytics — see [Deal diagnostics and equity analytics](#deal-diagnostics-and-equity-analytics). |
+| `SimulationRun`, `SimulationDiagnostics`, `PeriodDiagnostics`, `CoverageTestDiagnostic`, `StructuredCredit::equity_metrics`, `EquityMetrics` | Period-by-period deal record and equity analytics — see [Deal diagnostics and equity analytics](#deal-diagnostics-and-equity-analytics). |
 | `StructuredCredit::run_simulation` | Deterministic projection returning tranche cashflows and accounting in one `SimulationRun`. |
 | `execute_waterfall`, `WaterfallContext`, `WaterfallDistribution` | Waterfall execution. |
 | `CoverageTest`, `TestContext`, `TestResult` | Coverage-test evaluation. |
@@ -751,7 +751,7 @@ annual decimal of the opening pool balance. `AbsExcessSpread` is a different,
 static card-trust metric in percent. `simulation_field_units(currency)` states
 the units of these charted series for a host.
 
-`calculate_equity_metrics(deal, market, as_of, purchase_price_pct)` reports the
+`deal.equity_metrics(market, as_of, purchase_price_pct)` reports the
 deal's first equity-seniority class. `invested` is its current balance times the
 price, par when omitted. `irr` is the annual XIRR (ACT/365F, decimal) of `-invested`
 on `as_of` against every later distribution, interest and principal alike. `moic`
@@ -771,7 +771,7 @@ missing matches. Amounts retain their recorded currency-unit magnitudes without
 FX conversion. Empty exports retain the string date column and all eighteen
 Float64 columns.
 
-`calculate_equity_metrics(deal, market, as_of, purchase_price_pct)` returns
+`deal.equity_metrics(market, as_of, purchase_price_pct)` returns
 `EquityMetrics { invested, irr, moic, nav_pct, cash_on_cash }` for the residual
 class: `−invested` on the valuation date against every projected distribution
 (reserve interest routed to equity included), solved with `xirr`.

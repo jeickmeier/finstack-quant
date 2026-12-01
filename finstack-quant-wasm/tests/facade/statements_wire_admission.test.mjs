@@ -35,7 +35,13 @@ if (!existsSync(WASM_BG)) {
   );
 }
 
-const { default: init, statements } = await import('../../index.js');
+const {
+  default: init,
+  core,
+  scenarios,
+  statements,
+  statements_analytics,
+} = await import('../../index.js');
 await init({ module_or_path: readFileSync(WASM_BG) });
 
 const { cases } = JSON.parse(readFileSync(CASES_FILE, 'utf8'));
@@ -73,22 +79,44 @@ test('every model-taking entry point uses the same loader', () => {
   }
 });
 
-test('a bigint seed is the same seed as its wire text', () => {
-  const model = JSON.parse(cases.find(({ name }) => name === 'valid').document);
-  const seeded = (seed) => ({
-    ...model,
-    nodes: {
-      ...model.nodes,
-      shock: {
-        node_id: 'shock',
-        node_type: 'mixed',
-        value_type: { type: 'scalar' },
-        forecast: { method: 'normal', params: { mean: 0, std_dev: 1, start: 0, seed } },
-      },
+const model = JSON.parse(cases.find(({ name }) => name === 'valid').document);
+const seeded = (seed) => ({
+  ...model,
+  nodes: {
+    ...model.nodes,
+    shock: {
+      node_id: 'shock',
+      node_type: 'mixed',
+      value_type: { type: 'scalar' },
+      forecast: { method: 'normal', params: { mean: 0, std_dev: 1, start: 0, seed } },
     },
-  });
+  },
+});
+
+test('a bigint seed is the same seed as its wire text', () => {
   const text = statements.financialModelContentHash(seeded('9007199254740993'));
   assert.equal(statements.financialModelContentHash(seeded(9007199254740993n)), text);
+
+  const suite = {
+    name: 'Seeded model checks',
+    formula_checks: [
+      {
+        id: 'shock_is_present',
+        name: 'Shock is present',
+        category: 'internal_consistency',
+        severity: 'error',
+        mode: 'predicate',
+        scope: 'all_periods',
+        formula: 'shock >= shock',
+        message_template: 'Check shock in {period}',
+        tolerance: null,
+      },
+    ],
+  };
+  const report = statements_analytics.runChecks(seeded('9007199254740993'), suite);
+  assert.equal(report.summary.passed, 1);
+  assert.deepEqual(statements_analytics.runChecks(seeded(9007199254740993n), suite), report);
+
   const run = (seed) => {
     const evaluator = new statements.Evaluator();
     try {
@@ -98,6 +126,43 @@ test('a bigint seed is the same seed as its wire text', () => {
     }
   };
   assert.equal(run(18446744073709551615n).seed, '18446744073709551615');
+});
+
+test('scenario application, sensitivity analysis, and formula explanations accept bigint forecast seeds', () => {
+  const textSeed = seeded('9007199254740993');
+  const bigintSeed = seeded(9007199254740993n);
+  const evaluator = new statements.Evaluator();
+  const market = new core.MarketContext();
+  try {
+    const results = evaluator.evaluate(textSeed);
+    const period = Object.keys(results.cells.profit)[0];
+    const config = {
+      mode: 'diagonal',
+      parameters: [
+        { node_id: 'revenue', period_id: period, base_value: 100, perturbations: [90, 100, 110] },
+      ],
+      target_metrics: ['revenue'],
+    };
+    const apply = (spec) =>
+      scenarios.applyScenario(
+        { id: 'seeded', operations: [] },
+        market.toJson(),
+        '2025-01-01',
+        spec
+      );
+    const sensitivity = (spec) => statements_analytics.runSensitivity(spec, config);
+    const explain = (spec) => statements_analytics.explainFormula(spec, results, 'profit', period);
+    const explainText = (spec) =>
+      statements_analytics.explainFormulaText(spec, results, 'profit', period);
+
+    assert.deepEqual(apply(bigintSeed), apply(textSeed));
+    assert.deepEqual(sensitivity(bigintSeed), sensitivity(textSeed));
+    assert.deepEqual(explain(bigintSeed), explain(textSeed));
+    assert.equal(explainText(bigintSeed), explainText(textSeed));
+  } finally {
+    market.free();
+    evaluator.free();
+  }
 });
 
 test('the Monte Carlo seed is a decimal string on the wire', () => {

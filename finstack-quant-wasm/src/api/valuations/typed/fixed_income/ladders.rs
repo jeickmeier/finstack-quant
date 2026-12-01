@@ -2,7 +2,7 @@
 
 use super::bond::JsBond;
 
-use crate::api::valuations::pricing::parse_market;
+use crate::api::core::market_context::load_market;
 use crate::utils::wire::js_date;
 use crate::utils::{to_js_err, to_js_value};
 use wasm_bindgen::prelude::*;
@@ -70,7 +70,7 @@ pub fn bond_workout_ladder(
     #[wasm_bindgen(js_name = "marketJson", unchecked_param_type = "string")] market_json: JsValue,
     #[wasm_bindgen(js_name = "asOf", unchecked_param_type = "string")] as_of: JsValue,
 ) -> Result<JsValue, JsValue> {
-    let market = parse_market(&market_json)?;
+    let market = load_market(&market_json, "marketJson")?;
     let as_of = js_date(&as_of, "asOf")?;
     to_js_value(
         &finstack_quant_valuations::instruments::fixed_income::bond::pricing::quote_conversions::bond_workout_ladder(
@@ -134,7 +134,7 @@ pub fn compute_quotes(
     )]
     quote_input: JsValue,
 ) -> Result<JsValue, JsValue> {
-    let market = parse_market(&market_json)?;
+    let market = load_market(&market_json, "marketJson")?;
     let as_of = js_date(&as_of, "asOf")?;
     let quote_input = crate::utils::input::from_js_json(&quote_input, "quoteInput")?;
     to_js_value(

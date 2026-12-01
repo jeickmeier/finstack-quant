@@ -8,6 +8,7 @@ use crate::bindings::pydoc::pydoc;
 use crate::bindings::table_builders::TableBuilder;
 use crate::errors::{core_to_py, correlation_to_py};
 use pyo3::prelude::*;
+use pyo3::types::PyType;
 
 use finstack_quant_core::math::linalg;
 use finstack_quant_core::math::probability::{self, CorrelatedBernoulli};
@@ -40,6 +41,14 @@ impl PyCorrelatedBernoulli {
         })
     }
 
+    #[doc = pydoc!("finstack_quant.models.correlation._matrix", "CorrelatedBernoulli.__reduce__")]
+    fn __reduce__<'py>(&self, py: Python<'py>) -> (Bound<'py, PyType>, (f64, f64, f64)) {
+        (
+            py.get_type::<Self>(),
+            (self.inner.p1(), self.inner.p2(), self.inner.correlation()),
+        )
+    }
+
     #[doc = pydoc!("finstack_quant.models.correlation._matrix", "CorrelatedBernoulli.joint_probabilities")]
     fn joint_probabilities(&self) -> (f64, f64, f64, f64) {
         self.inner.joint_probabilities()
@@ -56,7 +65,7 @@ impl PyCorrelatedBernoulli {
     }
 
     #[doc = pydoc!("finstack_quant.models.correlation._matrix", "CorrelatedBernoulli.sample_from_uniform")]
-    #[pyo3(text_signature = "(self, u)")]
+    #[pyo3(text_signature = "($self, u)")]
     fn sample_from_uniform(&self, u: f64) -> PyResult<(u8, u8)> {
         self.inner.sample_from_uniform(u).map_err(core_to_py)
     }
@@ -128,11 +137,9 @@ impl PyCreditExposure {
             },
         }
     }
-
-    fn __repr__(&self) -> String {
-        crate::bindings::repr_support::repr_from_serde("CreditExposure", &self.inner)
-    }
 }
+
+crate::bindings::macros::serde_repr!(PyCreditExposure, "CreditExposure");
 
 py_getters!(PyCreditExposure |s| {
     #[doc = pydoc!("finstack_quant.models.correlation._matrix", "CreditExposure.id")]
@@ -185,11 +192,9 @@ impl PyPortfolioLossConfig {
             },
         }
     }
-
-    fn __repr__(&self) -> String {
-        crate::bindings::repr_support::repr_from_serde("PortfolioLossConfig", &self.inner)
-    }
 }
+
+crate::bindings::macros::serde_repr!(PyPortfolioLossConfig, "PortfolioLossConfig");
 
 py_getters!(PyPortfolioLossConfig |s| {
     #[doc = pydoc!("finstack_quant.models.correlation._matrix", "PortfolioLossConfig.num_paths")]
@@ -264,11 +269,9 @@ impl PyPortfolioLossResult {
             .i64("num_paths", vec![num_paths])?
             .build()
     }
-
-    fn __repr__(&self) -> String {
-        crate::bindings::repr_support::repr_from_serde("PortfolioLossResult", &self.inner)
-    }
 }
+
+crate::bindings::macros::serde_repr!(PyPortfolioLossResult, "PortfolioLossResult");
 
 py_getters!(PyPortfolioLossResult |s| {
     #[doc = pydoc!("finstack_quant.models.correlation._matrix", "PortfolioLossResult.losses")]
@@ -319,12 +322,7 @@ pub struct PyTrancheLossStatistics {
     inner: TrancheLossStatistics,
 }
 
-#[pymethods]
-impl PyTrancheLossStatistics {
-    fn __repr__(&self) -> String {
-        crate::bindings::repr_support::repr_from_serde("TrancheLossStatistics", &self.inner)
-    }
-}
+crate::bindings::macros::serde_repr!(PyTrancheLossStatistics, "TrancheLossStatistics");
 
 py_getters!(PyTrancheLossStatistics |s| {
     #[doc = pydoc!("finstack_quant.models.correlation._matrix", "TrancheLossStatistics.attachment")]
@@ -420,7 +418,7 @@ fn extract_exposures(exposures: &Bound<'_, PyAny>) -> PyResult<Vec<CreditExposur
     if let Some(records) = crate::bindings::dataframe_utils::table_to_py_records(py, exposures)? {
         return crate::bindings::module_utils::py_to_serde(py, &records, "exposures");
     }
-    Err(pyo3::exceptions::PyTypeError::new_err(
+    Err(crate::errors::type_error(
         "exposures must be a list of CreditExposure or a pandas DataFrame, Polars DataFrame, or Arrow table with columns id, notional, default_probability, lgd and factor_loadings",
     ))
 }

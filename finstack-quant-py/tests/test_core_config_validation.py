@@ -4,6 +4,7 @@ from decimal import Decimal
 import json
 import math
 
+import numpy as np
 import pytest
 
 from finstack_quant.core.config import FinstackConfig, ToleranceConfig
@@ -12,16 +13,20 @@ from finstack_quant.core.money import Money
 
 @pytest.mark.parametrize("scale", [29, 2**31, 2**32 - 1])
 @pytest.mark.parametrize("kind", ["ingest", "output"])
-def test_config_scale_rejects_invalid_setter_and_json_values(scale: int, kind: str) -> None:
-    config = FinstackConfig()
-    setter = getattr(config, f"set_{kind}_scale")
-    setter("USD", 4)
+def test_config_scale_rejects_invalid_updates_and_json_values(scale: int, kind: str) -> None:
+    base = FinstackConfig()
+    base_json = base.to_json()
+    config = getattr(base, f"with_{kind}_scale")("USD", 4)
+    assert base.to_json() == base_json
+    assert getattr(config, f"{kind}_scale")("USD") == 4
+
+    with_scale = getattr(config, f"with_{kind}_scale")
     original = config.to_json()
     with pytest.raises(ValueError, match=r"0\.\.=28"):
-        setter("USD", scale)
+        with_scale("USD", scale)
     assert config.to_json() == original
     with pytest.raises(ValueError, match=r"0\.\.=28"):
-        setter("EUR", scale)
+        with_scale("EUR", scale)
     assert config.to_json() == original
 
     payload = json.loads(original)
@@ -30,10 +35,19 @@ def test_config_scale_rejects_invalid_setter_and_json_values(scale: int, kind: s
         FinstackConfig.from_json(json.dumps(payload))
 
 
+@pytest.mark.parametrize("scale", [True, np.bool_(False)])
+@pytest.mark.parametrize("kind", ["ingest", "output"])
+def test_config_scale_rejects_boolean_values(scale: bool | np.bool_, kind: str) -> None:
+    config = FinstackConfig()
+    with_scale = getattr(config, f"with_{kind}_scale")
+    with pytest.raises(TypeError, match="scale must be an integer, not bool"):
+        with_scale("USD", scale)
+
+
 def test_config_maximum_scale_preserves_small_nonzero_money() -> None:
     config = FinstackConfig(rounding_mode="bankers")
-    config.set_ingest_scale("USD", 28)
-    config.set_output_scale("USD", 28)
+    config = config.with_ingest_scale("USD", 28)
+    config = config.with_output_scale("USD", 28)
     restored = FinstackConfig.from_json(config.to_json())
     assert restored.ingest_scale("USD") == 28
     assert restored.output_scale("USD") == 28

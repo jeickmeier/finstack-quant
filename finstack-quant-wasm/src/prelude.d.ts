@@ -98,7 +98,6 @@ import type {
   XvaResult,
 } from '../types/generated/margin/index.js';
 import type {
-  ArbitrageValidationResult,
   SabrCalibrationOutcome,
   BsGreeks,
   BumpSizeConfig,
@@ -158,6 +157,7 @@ import type {
 } from '../types/generated/valuations/index.js';
 import type {
   AttributionInputs,
+  AttributionOptions,
   AttributionSpec,
   AttributionResultEnvelope,
   PnlAttribution,
@@ -175,7 +175,6 @@ import type {
 } from '../types/generated/statements/index.js';
 import type {
   CreditAssessment,
-  DcfSensitivityResult,
   DependencyTree,
   DimensionScore,
   GoalSeekResult,
@@ -250,6 +249,29 @@ import type {
   Warning,
 } from '../types/generated/scenarios/index.js';
 
+type PartialCalibrationStepFields<T, K extends PropertyKey> = T extends unknown
+  ? Omit<T, K> & Partial<Pick<T, Extract<K, keyof T>>>
+  : never;
+
+type CalibrationStepOutputDefaultKind =
+  | 'discount'
+  | 'forward'
+  | 'hazard'
+  | 'inflation'
+  | 'parametric'
+  | 'svi_surface'
+  | 'swaption_vol'
+  | 'vol_surface'
+  | 'xccy_basis';
+
+/** Kind-tagged authoring parameters with optional output identifiers and model defaults. */
+export type CalibrationStepInput =
+  | PartialCalibrationStepFields<
+      Extract<generated.calibration.StepParams, { kind: CalibrationStepOutputDefaultKind }>,
+      'curve_id' | 'vol_surface_id' | 'seniority' | 'model'
+    >
+  | Exclude<generated.calibration.StepParams, { kind: CalibrationStepOutputDefaultKind }>;
+
 export type {
   CalibrationEnvelope,
   CalibrationResultEnvelope,
@@ -262,6 +284,7 @@ export type {
   CalibrationResult,
   CalibrationStep,
   CdsTrancheQuote,
+  CdsUpfrontParams,
   InflationQuote,
   MarketDatum,
   PriorMarketObject,
@@ -353,7 +376,6 @@ export type {
   XvaResult,
 };
 export type {
-  ArbitrageValidationResult,
   SabrCalibrationOutcome,
   BsGreeks,
   BumpSizeConfig,
@@ -413,6 +435,7 @@ export type {
 export type { Diagnostic } from '../types/generated/valuations/index.js';
 export type {
   AttributionInputs,
+  AttributionOptions,
   AttributionSpec,
   AttributionResultEnvelope,
   PnlAttribution,
@@ -430,7 +453,6 @@ export type {
 };
 export type {
   CreditAssessment,
-  DcfSensitivityResult,
   DependencyTree,
   DimensionScore,
   GoalSeekResult,
@@ -1408,21 +1430,6 @@ export interface FxHandle extends WasmOwned {
 }
 
 /**
- * FX option handle with the Greek bundle of the selected model.
- */
-export interface FxOptionGreeks extends FxHandle {
-  /**
-   * Named Greeks produced by the selected model.
-   * @param marketJson - Canonical market-context JSON supplying curves, quotes, and FX data.
-   * @param asOf - ISO-8601 valuation date used to resolve date-dependent market data.
-   * @param model - Optional pricing-model identifier; omit to use the instrument's default model.
-   * @returns Map of Greek name to value, with keys in the Rust `STANDARD_OPTION_GREEKS` order (`delta`, `gamma`, `vega`, `theta`, `rho`, …); only the Greeks that apply to the instrument are present.
-   * @throws Error - Throws a JavaScript exception if the instrument or market JSON, `asOf`, or `model` is invalid; required market data is missing; pricing fails; a returned Greek is non-finite; or the result cannot be converted to a JavaScript value.
-   */
-  greeks(marketJson: JsonInput, asOf: string, model?: string | null): Record<string, number>;
-}
-
-/**
  * Factories for typed FX instrument handles. A bare spec becomes a handle
  * through `fromJson(valuations.instruments.instrumentEnvelopeFromSpec(type, spec))`.
  * @example
@@ -1604,28 +1611,46 @@ export interface PortfolioMaterializationResult {
 }
 
 /** Native authoring fields for the `discount` calibration step. */
-export type DiscountCurveParams = Omit<Extract<generated.calibration.StepParams, { kind: "discount" }>, "kind">;
+export type DiscountCurveParams = Omit<Extract<CalibrationStepInput, { kind: 'discount' }>, 'kind'>;
 /** Native authoring fields for the `forward` calibration step. */
-export type ForwardCurveParams = Omit<Extract<generated.calibration.StepParams, { kind: "forward" }>, "kind">;
+export type ForwardCurveParams = Omit<Extract<CalibrationStepInput, { kind: 'forward' }>, 'kind'>;
 /** Native authoring fields for the `hazard` calibration step. */
-export type HazardCurveParams = Omit<Extract<generated.calibration.StepParams, { kind: "hazard" }>, "kind">;
+export type HazardCurveParams = Omit<Extract<CalibrationStepInput, { kind: 'hazard' }>, 'kind'>;
 /** Native authoring fields for the `inflation` calibration step. */
-export type InflationCurveParams = Omit<Extract<generated.calibration.StepParams, { kind: "inflation" }>, "kind">;
+export type InflationCurveParams = Omit<
+  Extract<CalibrationStepInput, { kind: 'inflation' }>,
+  'kind'
+>;
 /** Native authoring fields for the `vol_surface` calibration step. */
-export type VolSurfaceParams = Omit<Extract<generated.calibration.StepParams, { kind: "vol_surface" }>, "kind">;
+export type VolSurfaceParams = Omit<Extract<CalibrationStepInput, { kind: 'vol_surface' }>, 'kind'>;
 /** Native authoring fields for the `swaption_vol` calibration step. */
-export type SwaptionVolParams = Omit<Extract<generated.calibration.StepParams, { kind: "swaption_vol" }>, "kind">;
+export type SwaptionVolParams = Omit<
+  Extract<CalibrationStepInput, { kind: 'swaption_vol' }>,
+  'kind'
+>;
 /** Native authoring fields for the `base_correlation` calibration step. */
-export type BaseCorrelationParams = Omit<Extract<generated.calibration.StepParams, { kind: "base_correlation" }>, "kind">;
+export type BaseCorrelationParams = Omit<
+  Extract<CalibrationStepInput, { kind: 'base_correlation' }>,
+  'kind'
+>;
 /** Native authoring fields for the `student_t` calibration step. */
-export type StudentTParams = Omit<Extract<generated.calibration.StepParams, { kind: "student_t" }>, "kind">;
+export type StudentTParams = Omit<Extract<CalibrationStepInput, { kind: 'student_t' }>, 'kind'>;
 /** Native authoring fields for the `hull_white` calibration step. */
-export type HullWhiteStepParams = Omit<Extract<generated.calibration.StepParams, { kind: "hull_white" }>, "kind">;
+export type HullWhiteStepParams = Omit<
+  Extract<CalibrationStepInput, { kind: 'hull_white' }>,
+  'kind'
+>;
 /** Native authoring fields for the `cap_floor_hull_white` calibration step. */
-export type CapFloorHullWhiteStepParams = Omit<Extract<generated.calibration.StepParams, { kind: "cap_floor_hull_white" }>, "kind">;
+export type CapFloorHullWhiteStepParams = Omit<
+  Extract<CalibrationStepInput, { kind: 'cap_floor_hull_white' }>,
+  'kind'
+>;
 /** Native authoring fields for the `svi_surface` calibration step. */
-export type SviSurfaceParams = Omit<Extract<generated.calibration.StepParams, { kind: "svi_surface" }>, "kind">;
+export type SviSurfaceParams = Omit<Extract<CalibrationStepInput, { kind: 'svi_surface' }>, 'kind'>;
 /** Native authoring fields for the `xccy_basis` calibration step. */
-export type XccyBasisParams = Omit<Extract<generated.calibration.StepParams, { kind: "xccy_basis" }>, "kind">;
+export type XccyBasisParams = Omit<Extract<CalibrationStepInput, { kind: 'xccy_basis' }>, 'kind'>;
 /** Native authoring fields for the `parametric` calibration step. */
-export type ParametricCurveParams = Omit<Extract<generated.calibration.StepParams, { kind: "parametric" }>, "kind">;
+export type ParametricCurveParams = Omit<
+  Extract<CalibrationStepInput, { kind: 'parametric' }>,
+  'kind'
+>;

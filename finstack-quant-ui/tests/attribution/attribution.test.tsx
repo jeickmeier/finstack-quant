@@ -6,7 +6,10 @@ import {
   type AttributePnlManyRequest,
 } from "@/workers/finstack-contract";
 import { createContext } from "@/workers/services/context";
-import { createAttributionService } from "@/workers/services/attribution";
+import {
+  createAttributionService,
+  type AttributionNative,
+} from "@/workers/services/attribution";
 import { startWorker } from "../shared/worker/harness.mjs";
 import { budget } from "../shared/budget";
 import fixture from "./cases.json";
@@ -56,11 +59,7 @@ async function request(
     },
   };
 }
-it.each(
-  fixture.workbench
-    .filter((entry) => entry.ok)
-    .map((entry) => [entry.scenario, entry.name]),
-)(
+it.each(fixture.workbench.map((entry) => [entry.scenario, entry.name]))(
   "attributes the bond over %s by %s through the real worker exactly as the native fixture",
   async (scenario, name) => {
     const expected = workbench(scenario!, name!);
@@ -133,46 +132,65 @@ it("returns Rust's default waterfall order", async () => {
     native.defaultWaterfallOrder(),
   );
 });
-it("splices canonical market texts into AttributionInputs and sets nothing beyond the method", async () => {
-  const attributePnlMany = vi.fn(native.attributePnlMany);
-  const residual = vi.fn(native.pnlAttributionResidualWithinTolerance);
-  const explain = vi.fn(native.pnlAttributionExplainText);
+it("returns the native error if any instrument in the batch cannot be attributed", async () => {
+  const supplied = await request("usd-ois-50bp", "parallel");
+  const missingCurve = JSON.parse(base.instrumentJson);
+  missingCurve.instrument.spec.discount_curve_id = "UNAVAILABLE-DISCOUNT";
+  expect(
+    await harness.proxy.attributePnlMany({
+      ...supplied,
+      instrumentJsons: [
+        ...supplied.instrumentJsons,
+        JSON.stringify(missingCurve),
+      ],
+    }),
+  ).toMatchObject({
+    ok: false,
+    error: {
+      kind: "not_found",
+      message: "Curve not found: UNAVAILABLE-DISCOUNT",
+    },
+  });
+});
+it("passes the cached native market handles and leaves optional fields unset", async () => {
+  const attributePnlManyWithReport = vi.fn<
+    AttributionNative["attribution"]["attributePnlManyWithReport"]
+  >(native.attributePnlManyWithReport);
+  const context = createContext({
+    initialize: async () => undefined,
+    core: { MarketContext: native.MarketContext },
+    portfolio: { Portfolio: native.Portfolio },
+  });
   const service = createAttributionService(
     {
       attribution: {
-        ...native,
-        attributePnlMany,
-        pnlAttributionResidualWithinTolerance: residual,
-        pnlAttributionExplainText: explain,
+        attributePnlManyWithReport,
+        defaultWaterfallOrder: native.defaultWaterfallOrder,
       },
     },
-    createContext({
-      initialize: async () => undefined,
-      core: { MarketContext: native.MarketContext },
-      portfolio: { Portfolio: native.Portfolio },
-    }),
+    context,
   );
   const supplied = await request("usd-ois-50bp", "parallel");
-  // A reformatted market text reaches Rust as the cached canonical form.
+  const opening = context.market(base.marketJson);
+  const closing = context.market(supplied.marketT1Json);
+  // Canonically identical text reuses the cached handle.
   const reformatted = JSON.stringify(JSON.parse(base.marketJson), null, 2);
   unwrap(
     await service.attributePnlMany({ ...supplied, marketT0Json: reformatted }),
   );
-  const [inputs, instruments] = attributePnlMany.mock.calls[0]!;
+  expect(attributePnlManyWithReport).toHaveBeenCalledTimes(1);
+  const [inputs, marketT0, marketT1, instruments] =
+    attributePnlManyWithReport.mock.calls[0]!;
   expect(instruments).toEqual([base.instrumentJson]);
-  const market = native.MarketContext.fromJson(base.marketJson);
-  let canonical: string;
-  try {
-    canonical = market.toJson();
-  } finally {
-    market.free();
-  }
-  expect(inputs).toBe(
-    `{"market_t0":${canonical},"market_t1":${supplied.marketT1Json},"as_of_t0":"${base.asOf}","as_of_t1":"${supplied.inputs.as_of_t1}","method":"parallel"}`,
-  );
-  // Rust's own tolerances and its default zero-factor hiding.
-  expect(residual.mock.calls[0]!.slice(1)).toEqual([]);
-  expect(explain.mock.calls[0]!.slice(1)).toEqual([]);
+  expect(marketT0).toBe(opening.handle);
+  expect(marketT1).toBe(closing.handle);
+  expect(opening.handle.toJson()).toBe(opening.json);
+  expect(closing.handle.toJson()).toBe(closing.json);
+  expect(inputs).toEqual({
+    as_of_t0: base.asOf,
+    as_of_t1: supplied.inputs.as_of_t1,
+    method: "parallel",
+  });
 });
 it("keys the attribution on the worker session and the complete snapshotted request", async () => {
   const supplied = await request("roll-1m-25bp", "waterfall");

@@ -7,6 +7,7 @@ import pickle
 
 import pytest
 
+from finstack_quant.models import HestonParams
 from finstack_quant.models.monte_carlo import (
     Estimate,
     EuropeanPricer,
@@ -15,7 +16,6 @@ from finstack_quant.models.monte_carlo import (
     PathSummary,
     finite_diff_delta,
     finite_diff_gamma,
-    heston_satisfies_feller,
     simulate_paths,
 )
 
@@ -398,11 +398,10 @@ def test_lrm_greeks_map_unsupported_runs_to_value_error(
         PathDependentPricer(**pricer_kwargs).price_with_lrm_greeks(market, num_steps=num_steps)
 
 
-def test_heston_feller_uses_inclusive_predicate_without_validation() -> None:
-    assert heston_satisfies_feller(2.0, 0.04, 0.3)
-    assert heston_satisfies_feller(1.0, 0.045, 0.3)
-    assert not heston_satisfies_feller(1.0, 0.04, 0.5)
-    assert not heston_satisfies_feller(0.0, 0.04, 0.3)
+def test_heston_params_feller_condition_includes_the_boundary() -> None:
+    assert HestonParams(v0=0.04, kappa=2.0, theta=0.04, vol_of_vol=0.3, rho=-0.7).satisfies_feller()
+    assert HestonParams(v0=0.04, kappa=1.0, theta=0.045, vol_of_vol=0.3, rho=-0.7).satisfies_feller()
+    assert not HestonParams(v0=0.04, kappa=1.0, theta=0.04, vol_of_vol=0.5, rho=-0.7).satisfies_feller()
 
 
 @pytest.mark.parametrize(

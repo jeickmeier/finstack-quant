@@ -26,7 +26,7 @@ from finstack_quant.core.market_data import (
     MarketContext,
 )
 from finstack_quant.core.money import Money
-from finstack_quant.core.types import Attributes, Bps, Rate
+from finstack_quant.core.types import Attributes, Rate
 from finstack_quant.valuations import ValuationResult
 from finstack_quant.valuations.instruments import (
     Bond,
@@ -235,17 +235,16 @@ def test_money_inputs_take_only_money() -> None:
         Bond.zero_coupon("ZC", 1_000_000.0, "2024-01-01", "2029-01-01", "periodic(1)", "USD-OIS")
 
 
-def test_builder_repr_renders_fields_set_so_far() -> None:
-    builder = InterestRateSwap.builder().id("IRS-REPR").side("pay")
+def test_builder_repr_reports_consumption() -> None:
+    builder = InterestRateSwap.example().to_builder().id("IRS-REPR").side("pay")
     assert isinstance(builder, InterestRateSwapBuilder)
-    text = repr(builder)
-    assert text.startswith("InterestRateSwapBuilder(")
-    assert 'id="IRS-REPR"' in text
-    assert 'side="pay"' in text
-    assert repr(Swaption.builder().id("S")).startswith('SwaptionBuilder(id="S"')
-    assert repr(CapFloor.builder().id("C")).startswith('CapFloorBuilder(id="C"')
-    assert repr(Bond.builder().id("B")).startswith('BondBuilder(id="B"')
-    assert repr(TermLoan.builder().id("T")).startswith('TermLoanBuilder(id="T"')
+    assert repr(builder) == "InterestRateSwapBuilder(consumed=False)"
+    assert builder.build().id == "IRS-REPR"
+    assert repr(builder) == "InterestRateSwapBuilder(consumed=True)"
+    assert repr(Swaption.builder().id("S")) == "SwaptionBuilder(consumed=False)"
+    assert repr(CapFloor.builder().id("C")) == "CapFloorBuilder(consumed=False)"
+    assert repr(Bond.builder().id("B")) == "BondBuilder(consumed=False)"
+    assert repr(TermLoan.builder().id("T")) == "TermLoanBuilder(consumed=False)"
     assert isinstance(Swaption.builder(), SwaptionBuilder)
     assert isinstance(CapFloor.builder(), CapFloorBuilder)
     assert isinstance(Bond.builder(), BondBuilder)
@@ -366,7 +365,7 @@ def test_bond_constructors_and_examples() -> None:
         "id": "FRN",
         "notional": Money(1000.0, "USD"),
         "forward_curve_id": "USD-SOFR-3M",
-        "spread_bp": 125,
+        "spread_bp": "125",
         "issue_date": "2024-01-01",
         "maturity": "2029-01-01",
         "frequency": Tenor.quarterly(),
@@ -381,7 +380,7 @@ def test_bond_constructors_and_examples() -> None:
             "id": "FRN-EUR",
             "notional": Money(1000.0, "EUR"),
             "forward_curve_id": "EUR-EURIBOR-3M",
-            "spread_bp": Bps(80),
+            "spread_bp": "80",
             "issue_date": "2024-01-01",
             "maturity": "2029-01-01",
             "frequency": Tenor.quarterly(),
@@ -518,8 +517,8 @@ def test_bond_getters_and_pricing_helpers() -> None:
         extras={"metric_pricing_overrides": {"theta_period": {"count": 1, "unit": "days"}}},
     )
     assert result.get_metric("ytm") is not None
-    assert bond.id in repr(bond)
-    assert "Money(" in repr(bond)
+    assert repr(bond).startswith('Bond(id="BOND-GETTERS",')
+    assert bond.notional == Money(1_000_000.0, "USD")
 
 
 def test_bond_builder_missing_field_is_named() -> None:

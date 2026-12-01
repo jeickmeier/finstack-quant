@@ -127,6 +127,23 @@ class WeightingScheme(_FactoryOnly):
         """
         ...
 
+    def __reduce__(self) -> tuple[object, tuple[()]]:
+        """
+        Reconstruct this variant when unpickling.
+
+        Returns
+        -------
+        tuple
+            The no-argument class factory for this variant and an empty
+            argument tuple.
+
+        Raises
+        ------
+        AttributeError
+            If the factory has been removed from the class.
+        """
+        ...
+
 class MissingMetricPolicy(_FactoryOnly):
     """
     Policy for handling positions missing required metrics.
@@ -247,6 +264,23 @@ class MissingMetricPolicy(_FactoryOnly):
         Returns
         -------
         str
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[()]]:
+        """
+        Reconstruct this variant when unpickling.
+
+        Returns
+        -------
+        tuple
+            The no-argument class factory for this variant and an empty
+            argument tuple.
+
+        Raises
+        ------
+        AttributeError
+            If the factory has been removed from the class.
         """
         ...
 
@@ -390,6 +424,23 @@ class Inequality:
         """
         ...
 
+    def __reduce__(self) -> tuple[object, tuple[()]]:
+        """
+        Reconstruct this variant when unpickling.
+
+        Returns
+        -------
+        tuple
+            The no-argument class factory for this variant and an empty
+            argument tuple.
+
+        Raises
+        ------
+        AttributeError
+            If the factory has been removed from the class.
+        """
+        ...
+
 class TradeDirection(_FactoryOnly):
     """
     Trade direction from the signed quantity change (buy/sell/hold).
@@ -508,6 +559,23 @@ class TradeDirection(_FactoryOnly):
         """
         ...
 
+    def __reduce__(self) -> tuple[object, tuple[()]]:
+        """
+        Reconstruct this variant when unpickling.
+
+        Returns
+        -------
+        tuple
+            The no-argument class factory for this variant and an empty
+            argument tuple.
+
+        Raises
+        ------
+        AttributeError
+            If the factory has been removed from the class.
+        """
+        ...
+
 class TradeType(_FactoryOnly):
     """
     Trade type (existing/new-position/close-out).
@@ -623,5 +691,22 @@ class TradeType(_FactoryOnly):
         Returns
         -------
         str
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[()]]:
+        """
+        Reconstruct this variant when unpickling.
+
+        Returns
+        -------
+        tuple
+            The no-argument class factory for this variant and an empty
+            argument tuple.
+
+        Raises
+        ------
+        AttributeError
+            If the factory has been removed from the class.
         """
         ...

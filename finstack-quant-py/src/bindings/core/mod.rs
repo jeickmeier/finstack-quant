@@ -18,7 +18,10 @@ use pyo3::types::PyList;
 /// Register the `core` submodule on the parent module.
 pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     let m = crate::bindings::module_utils::new_submodule(parent, "core")?;
-    m.setattr("__doc__", "Bindings for the finstack-quant-core crate.")?;
+    m.setattr(
+        "__doc__",
+        crate::bindings::pydoc::pydoc!("finstack_quant.core", "__module__"),
+    )?;
 
     config::register(py, &m)?;
     cashflow::register(py, &m)?;
@@ -60,13 +63,6 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
         ],
     )?;
     m.setattr("__all__", all)?;
-    // `Exposure::Python`: the pure-Python package `finstack_quant/core/__init__.py`
-    // owns `finstack_quant.core`; registering the compiled module there would
-    // leave that package (its docstring, doctest and sorted `__all__`) unreachable.
-    crate::bindings::module_utils::attach_submodule(
-        parent,
-        &m,
-        crate::bindings::module_utils::Exposure::Python,
-    )?;
+    crate::bindings::module_utils::attach_submodule(parent, &m)?;
     Ok(())
 }

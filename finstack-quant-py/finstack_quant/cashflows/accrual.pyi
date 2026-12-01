@@ -102,6 +102,16 @@ class AccrualMethod(_FactoryOnly):
         """
         ...
 
+    def __reduce__(self) -> tuple[object, tuple[type[AccrualMethod], str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[type[AccrualMethod], str]]
+            ``getattr``, followed by ``AccrualMethod`` and the name of this variant's class constant.
+        """
+        ...
+
 class ExCouponRule:
     """
     Coupon ex-coupon date convention applied to coupon flows.

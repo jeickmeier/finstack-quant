@@ -1565,7 +1565,7 @@ fn market_context_insert_and_stats_setters_cover_remaining_paths() {
     );
     ctx = ctx.insert_dividends(divs);
 
-    assert_eq!(ctx.prices_iter().count(), 1);
+    assert_eq!(ctx.prices().count(), 1);
     assert_eq!(ctx.series_iter().count(), 1);
     assert_eq!(ctx.inflation_indices_iter().count(), 1);
     assert_eq!(ctx.dividends_iter().count(), 2); // MSFT-DIVS + AAPL-DIVS

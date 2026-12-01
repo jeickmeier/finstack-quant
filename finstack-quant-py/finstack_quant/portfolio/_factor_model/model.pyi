@@ -303,8 +303,8 @@ class FactorModel(_FactoryOnly):
             Factor shocks given as ``(factor_id, shift)`` pairs, a
             ``dict[str, float]`` mapping, a factor-indexed ``pandas.Series``,
             or a two-column DataFrame / Arrow table of ``(factor_id, shift)``;
-            each shift is in the factor's configured market-mapping units (e.g.
-            bp for ``rate_bp``).
+            each shift is a finite number in the factor's configured
+            market-mapping units (e.g. bp for ``rate_bp``).
 
         Returns
         -------
@@ -315,7 +315,10 @@ class FactorModel(_FactoryOnly):
         Raises
         ------
         PortfolioError
-            If a stress names an unknown factor or the bump is invalid.
+            If a stress names an unknown factor, a shift is missing or
+            non-finite, or the bump is invalid.
+        TypeError
+            If a shift is Boolean or nonnumeric.
         KeyError
             If market data required for repricing is missing.
         """
@@ -343,7 +346,7 @@ class FactorModel(_FactoryOnly):
             Factor shocks given as ``(factor_id, shift)`` pairs, a
             ``dict[str, float]`` mapping, a factor-indexed ``pandas.Series``,
             or a two-column DataFrame / Arrow table of ``(factor_id, shift)``,
-            in each factor's configured market-mapping units.
+            with finite shifts in each factor's configured market-mapping units.
 
         Returns
         -------
@@ -354,7 +357,10 @@ class FactorModel(_FactoryOnly):
         Raises
         ------
         PortfolioError
-            If a stress names an unknown factor or the bump is invalid.
+            If a stress names an unknown factor, a shift is missing or
+            non-finite, or the bump is invalid.
+        TypeError
+            If a shift is Boolean or nonnumeric.
         KeyError
             If market data required for repricing is missing.
         """

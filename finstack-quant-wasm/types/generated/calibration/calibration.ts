@@ -1025,7 +1025,7 @@ export type CalibrationStep =
        */
       recovery_rate: number;
       /**
-       * Seniority of the debt.
+       * Seniority of the debt. Authoring defaults to senior unsecured.
        */
       seniority: Seniority;
     }
@@ -1585,7 +1585,7 @@ export type CalibrationStep =
       initial_params?: NelsonSiegelModel | null;
       kind: "parametric";
       /**
-       * Nelson-Siegel variant (NS or NSS).
+       * Nelson-Siegel variant (NS or NSS). Authoring defaults to NS.
        */
       model: NsVariant;
     };
@@ -3648,7 +3648,7 @@ export type StepParams =
        */
       recovery_rate: number;
       /**
-       * Seniority of the debt.
+       * Seniority of the debt. Authoring defaults to senior unsecured.
        */
       seniority: Seniority;
     }
@@ -4128,7 +4128,7 @@ export type StepParams =
       initial_params?: NelsonSiegelModel | null;
       kind: "parametric";
       /**
-       * Nelson-Siegel variant (NS or NSS).
+       * Nelson-Siegel variant (NS or NSS). Authoring defaults to NS.
        */
       model: NsVariant;
     };
@@ -6303,6 +6303,43 @@ export interface CdsTrancheQuote {
   upfront_pct: number;
 }
 /**
+ * Typed authoring inputs for a single-name CDS quote with a standard running coupon and upfront amount.
+ */
+export interface CdsUpfrontParams {
+  /**
+   * Contract currency and ISDA documentation clause.
+   */
+  convention: CdsConventionKey;
+  /**
+   * Standard running coupon in basis points per annum (25, 100, 500 or 1000).
+   */
+  coupon_bp: number;
+  /**
+   * Reference entity name.
+   */
+  entity: string;
+  /**
+   * Unique identifier used to label the quote and its calibration residual.
+   */
+  id: QuoteId;
+  /**
+   * CDS maturity as a tenor or a calendar date.
+   */
+  pillar: Pillar;
+  /**
+   * Assumed recovery as a decimal fraction in `[0, 1)`.
+   */
+  recovery_rate: number;
+  /**
+   * Whether the amount is a clean quote or actual cash at settlement.
+   */
+  upfront_basis: CdsUpfrontBasis;
+  /**
+   * Signed upfront amount as a fraction of notional. Positive amounts are paid by the protection buyer.
+   */
+  upfront_pct: number;
+}
+/**
  * Settings of the piecewise-constant Hull-White sigma bootstrap to cap/floor quotes.
  */
 export interface PiecewiseSigmaCalibrationConfig {
@@ -6328,20 +6365,6 @@ export interface PiecewiseSigmaCalibrationConfig {
    * Inclusive lower short-rate volatility search bound.
    */
   sigma_min: number;
-}
-/**
- * One typed calibration step with inline observations.
- */
-export interface StepWithQuotes {
-  /**
-   * Inputs to register in the named quote set, in calibration order.
-   * A later step can pass an empty list to reuse a previously registered set.
-   */
-  quotes: MarketDatum[];
-  /**
-   * Typed step containing its parameters and quote-set identifier.
-   */
-  step: CalibrationStep;
 }
 /**
  * ATM swaption volatility quote in year fractions for the direct Hull-White calibrator.

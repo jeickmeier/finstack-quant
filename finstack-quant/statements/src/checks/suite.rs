@@ -414,6 +414,34 @@ pub struct CheckSuiteSpec {
 }
 
 impl CheckSuiteSpec {
+    /// Serde `type` tags of every built-in check, in declaration order.
+    ///
+    /// These are the strings a suite spec's `builtin_checks[].type` field
+    /// accepts. Host bindings expose the list so callers can discover the
+    /// catalog without reading the schema.
+    pub const fn builtin_check_names() -> &'static [&'static str] {
+        &[
+            "balance_sheet_articulation",
+            "retained_earnings_reconciliation",
+            "cash_reconciliation",
+            "missing_value",
+            "sign_convention",
+            "non_finite",
+        ]
+    }
+
+    /// Number of built-in checks declared by the suite.
+    #[must_use]
+    pub fn builtin_check_count(&self) -> usize {
+        self.builtin_checks.len()
+    }
+
+    /// Number of formula checks declared by the suite.
+    #[must_use]
+    pub fn formula_check_count(&self) -> usize {
+        self.formula_checks.len()
+    }
+
     /// Resolve the spec into a runnable [`CheckSuite`].
     ///
     /// The resolved suite preserves this spec's name, description, and
@@ -471,22 +499,6 @@ pub enum BuiltinCheckSpec {
 }
 
 impl BuiltinCheckSpec {
-    /// Serde `type` tags of every built-in check, in declaration order.
-    ///
-    /// These are the strings a suite spec's `builtin_checks[].type` field
-    /// accepts. Host bindings expose the list so callers can discover the
-    /// catalog without reading the schema.
-    pub const fn names() -> &'static [&'static str] {
-        &[
-            "balance_sheet_articulation",
-            "retained_earnings_reconciliation",
-            "cash_reconciliation",
-            "missing_value",
-            "sign_convention",
-            "non_finite",
-        ]
-    }
-
     /// Convert this spec into a boxed [`Check`] implementation.
     pub fn to_check(&self) -> Box<dyn Check> {
         match self {
@@ -571,7 +583,7 @@ mod tests {
     fn builtin_names_match_serde_tags() {
         // A known tag with missing fields fails on the *fields*; an unknown
         // tag fails on the variant. Only the latter means the list drifted.
-        for name in BuiltinCheckSpec::names() {
+        for name in CheckSuiteSpec::builtin_check_names() {
             let attempt: std::result::Result<BuiltinCheckSpec, serde_json::Error> =
                 serde_json::from_value(serde_json::json!({ "type": name }));
             if let Err(err) = attempt {

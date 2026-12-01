@@ -1146,6 +1146,18 @@ export type TableColumnData =
   | {
       type: "boolean";
       values: boolean[];
+    }
+  | {
+      type: "nullable_boolean";
+      values: (boolean | null)[];
+    }
+  | {
+      type: "date";
+      values: DateWire[];
+    }
+  | {
+      type: "nullable_date";
+      values: (DateWire | null)[];
     };
 /**
  * Optional semantic hint for a column.

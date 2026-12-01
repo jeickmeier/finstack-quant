@@ -143,17 +143,13 @@ call fails. A constant signal produces zero weights. Missing signals stay missin
 | `rank_to_weights` | Convert ranks into gross-normalized long/short weights |
 | `neutralize_and_zscore` | Residualize with an intercept, then cross-sectional z-score; intercept fixed to true |
 
-Python additionally exposes `finstack_quant.features.dataframe`, a pure-Python
-pandas convenience layer. These helpers accept a DataFrame plus key selectors and
-return a `pd.Series` aligned to the input index (or a `pd.DataFrame` for
-`panel`). A key selector can be a DataFrame column name, an index level name, or
-an integer index level position. Cross-sectional `time_key` and time-series
-`order` may be omitted when `df.index` is a `DatetimeIndex`; for `MultiIndex`
-inputs, pass the relevant level name or position explicitly. If a selector is
-both a column and an index level, the helper raises rather than guessing.
+Python callers can pass pandas or Polars series directly as row-aligned value
+and key columns. For indexed data, pass the relevant index values as the key
+column. `transform_panel` returns a `PanelTransformResult`, which can export
+pandas, Polars, or Arrow tables. Pass the source index to `to_pandas(index=...)`
+to preserve it.
 
-Date-like Python keys use one binding conversion for direct, typed-panel,
-mapping-panel, and DataFrame calls: aware datetimes are normalized to UTC with
+Date-like Python keys use one binding conversion for direct and panel calls: aware datetimes are normalized to UTC with
 fixed nanosecond precision; naive datetimes retain wall time with the same
 precision. A key column must not mix aware and naive datetimes. Strings remain
 opaque; temporal strings must use a consistent timezone and precision. Python
@@ -301,10 +297,8 @@ The spec uses `serde(deny_unknown_fields)`; unrecognized keys are rejected.
 
 ## Bindings
 
-- **Python** — string/JSON entry points under `finstack_quant.features`, plus
-  the pure-Python `finstack_quant.features.dataframe` pandas layer described
-  above. Both are declared in
-  [`parity_contract.toml`](../../finstack-quant-py/parity_contract.toml).
+- **Python** — compiled entry points under `finstack_quant.features`, declared
+  in [`parity_contract.toml`](../../finstack-quant-py/parity_contract.toml).
 - **WASM** — the same entry points in camelCase through the `features`
   namespace ([`exports/features.js`](../../finstack-quant-wasm/exports/features.js)):
   `transformTimeseries`, `transformCrossSectional`, `transformPanelJson`,

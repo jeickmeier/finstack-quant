@@ -9,6 +9,7 @@ use finstack_quant_core::math::Compounding;
 use finstack_quant_core::money::Money;
 use finstack_quant_scenarios::{
     ExecutionContext, OperationSpec, RateBindingSpec, ScenarioEngine, ScenarioSpec,
+    compose_scenarios,
 };
 use finstack_quant_statements::types::FinancialModelSpec;
 use finstack_quant_statements::types::{AmountOrScalar, NodeSpec, NodeType};
@@ -133,7 +134,7 @@ fn test_scenario_composition_same_priority() {
         resolution_mode: Default::default(),
     };
 
-    let composed = ScenarioSpec::compose(vec![s1, s2]).expect("compose should succeed");
+    let composed = compose_scenarios(vec![s1, s2]).expect("compose should succeed");
 
     assert_eq!(composed.operations.len(), 2);
     assert_eq!(composed.id, "s1+s2");
@@ -166,7 +167,7 @@ fn test_scenario_composition_different_priorities() {
     };
 
     let composed =
-        ScenarioSpec::compose(vec![low_priority, high_priority]).expect("compose should succeed");
+        compose_scenarios(vec![low_priority, high_priority]).expect("compose should succeed");
 
     // High priority should come first
     assert_eq!(composed.operations.len(), 2);
@@ -190,7 +191,7 @@ fn test_scenario_composition_keeps_priority_and_descriptions() {
         resolution_mode: Default::default(),
     };
 
-    let composed = ScenarioSpec::compose(vec![
+    let composed = compose_scenarios(vec![
         spec("credit", Some("Credit spreads widen"), 7),
         spec("plain", None, 5),
         spec("rates", Some("Rates up 100bp"), 3),
@@ -205,11 +206,11 @@ fn test_scenario_composition_keeps_priority_and_descriptions() {
     );
 
     let undescribed =
-        ScenarioSpec::compose(vec![spec("a", None, -2), spec("b", None, 4)]).expect("compose");
+        compose_scenarios(vec![spec("a", None, -2), spec("b", None, 4)]).expect("compose");
     assert_eq!(undescribed.priority, -2);
     assert_eq!(undescribed.description, None);
 
-    let empty = ScenarioSpec::compose(Vec::new()).expect("empty compose");
+    let empty = compose_scenarios(Vec::new()).expect("empty compose");
     assert_eq!(empty.priority, 0);
     assert_eq!(empty.description, None);
 }

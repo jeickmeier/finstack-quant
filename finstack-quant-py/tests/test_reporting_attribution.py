@@ -91,15 +91,13 @@ def test_attribution_tearsheet_requires_inputs() -> None:
 
 
 def test_reporting_import_is_engine_light() -> None:
-    # Importing reporting and rendering from a PnlAttribution OBJECT must not import
-    # the attribution engine module.
     import subprocess
     import sys
 
     code = (
         "import sys, finstack_quant.reporting as r;"
-        "assert 'finstack_quant.attribution' not in sys.modules, "
-        "'reporting import pulled the attribution engine'"
+        "assert 'finstack_quant.finstack_quant' not in sys.modules, "
+        "'reporting import loaded the compiled extension'"
     )
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=False)  # noqa: S603
     assert out.returncode == 0, out.stderr
@@ -262,7 +260,7 @@ def test_attribution_tearsheet_uses_native_portfolio_bucket_shares() -> None:
     amounts = {
         "total_pnl": "100",
         "carry": "25",
-        "rates_curves_pnl": "75",
+        "rates_curves_pnl": "55",
         "credit_curves_pnl": "0",
         "inflation_curves_pnl": "0",
         "correlations_pnl": "0",
@@ -281,8 +279,18 @@ def test_attribution_tearsheet_uses_native_portfolio_bucket_shares() -> None:
             "result_invalid": False,
         })
     )
-    sheet = attribution_tearsheet(portfolio)
-    assert [section.title for section in sheet.sections] == ["P&L Attribution", "Factor Contributions"]
+    sheet = attribution_tearsheet(portfolio, sections=["factors", "waterfall"])
+    assert [section.title for section in sheet.sections] == ["Factor Contributions", "P&L Attribution"]
     assert "Portfolio Attribution" in sheet.to_html()
-    assert "+75.0%" in sheet.to_html()
+    assert "+55.0%" in sheet.to_html()
     assert "+25.0%" in sheet.to_html()
+    assert "+80.0%" in sheet.to_html()
+
+
+def test_attribution_factor_labels_are_escaped(monkeypatch: pytest.MonkeyPatch) -> None:
+    from finstack_quant.reporting import attribution
+
+    monkeypatch.setitem(attribution._WF_FIELD, "carry", ("<Carry>", "carry"))
+    body = attribution.attribution_tearsheet(_load_attr(), sections=["factors"]).sections[0].body
+    assert "&lt;Carry&gt;" in body
+    assert "<Carry>" not in body

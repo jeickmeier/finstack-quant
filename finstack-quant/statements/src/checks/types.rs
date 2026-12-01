@@ -528,12 +528,21 @@ pub struct CheckReport {
 }
 
 impl CheckReport {
+    /// Retained findings in check declaration order, then in each check's reported order.
+    pub fn findings(&self) -> impl Iterator<Item = &CheckFinding> {
+        self.results.iter().flat_map(|result| &result.findings)
+    }
+
+    /// Whether the suite verdict records a pass.
+    #[must_use]
+    pub fn passed(&self) -> bool {
+        self.outcome == CheckOutcome::Pass
+    }
+
     /// Return all findings matching the given severity.
     pub fn findings_by_severity(&self, severity: Severity) -> Vec<&CheckFinding> {
-        self.results
-            .iter()
-            .flat_map(|r| &r.findings)
-            .filter(|f| f.severity == severity)
+        self.findings()
+            .filter(|finding| finding.severity == severity)
             .collect()
     }
 

@@ -1,10 +1,10 @@
-#[cfg(feature = "json-schema")]
-use super::validate::{artifact_by_path, instrument_artifact};
 #[cfg(feature = "jsonschema-validate")]
-use super::validate::{cached_document, validator_cache};
+use super::validate::validator_cache;
 use super::*;
+#[cfg(feature = "jsonschema-validate")]
+use finstack_quant_core::schema::diagnostics::Failure;
 #[cfg(feature = "json-schema")]
-use finstack_quant_core::schema::JSON_SCHEMA_DIALECT;
+use finstack_quant_core::schema::{JSON_SCHEMA_DIALECT, SchemaArtifact, find_schema_artifact};
 #[cfg(feature = "json-schema")]
 use serde_json::Value;
 #[cfg(feature = "jsonschema-validate")]
@@ -20,15 +20,28 @@ fn first_schema_example(schema: &Value) -> Value {
         .expect("schema should have at least one example")
 }
 
-/// Validate the way the pre-cache code did: compile a throwaway validator
-/// for every call. Used as the behavioural reference for the cached path.
+#[cfg(feature = "json-schema")]
+fn schema_artifact(selector: &str) -> finstack_quant_core::Result<&'static SchemaArtifact> {
+    find_schema_artifact(artifacts_slice(), selector)
+}
+
+#[cfg(feature = "json-schema")]
+fn instrument_artifact(
+    instrument_type: &str,
+) -> finstack_quant_core::Result<&'static SchemaArtifact> {
+    schema_artifact(&format!("{instrument_type}.schema.json"))
+}
+
+/// Compile a throwaway validator to check the cached result.
 #[cfg(feature = "jsonschema-validate")]
-fn validate_uncached(instrument_type: &str, instance: &Value) -> finstack_quant_core::Result<()> {
-    let schema = cached_document(instrument_artifact(instrument_type)?)?;
+fn validate_uncached(
+    selector: &str,
+    instance: &Value,
+) -> finstack_quant_core::Result<Vec<Failure>> {
+    let schema = schema_artifact(selector)?.generate()?;
     let cache = validator_cache();
-    let validator = cache.build_validator(schema)?;
-    let failures = cache.collect_failures(&validator, schema, instance);
-    finstack_quant_core::schema::format_validation_result(&failures, instrument_type)
+    let validator = cache.build_validator(&schema)?;
+    Ok(cache.collect_failures(&validator, &schema, instance))
 }
 
 #[cfg(feature = "jsonschema-validate")]
@@ -73,10 +86,11 @@ fn test_cached_validator_matches_uncached_verdicts() {
     ];
 
     for (instrument_type, instance, expect_ok) in cases {
-        let cached = validate_instrument_type_json(instrument_type, instance);
-        let uncached = validate_uncached(instrument_type, instance);
+        let selector = format!("{instrument_type}.schema.json");
+        let cached = validate(&selector, instance).expect("cached validation");
+        let uncached = validate_uncached(&selector, instance).expect("uncached validation");
         assert_eq!(
-            cached.is_ok(),
+            cached.is_empty(),
             expect_ok,
             "{instrument_type}: unexpected verdict: {cached:?}"
         );
@@ -86,7 +100,7 @@ fn test_cached_validator_matches_uncached_verdicts() {
         );
         // Repeat calls must be stable, not just the first one.
         assert_eq!(
-            validate_instrument_type_json(instrument_type, instance),
+            validate(&selector, instance).expect("repeated validation"),
             uncached,
             "{instrument_type}: repeated cached validation must stay identical"
         );
@@ -97,10 +111,10 @@ fn test_cached_validator_matches_uncached_verdicts() {
 /// the verdict and its stability across calls.
 #[cfg(feature = "jsonschema-validate")]
 fn assert_envelope_verdict_is_stable(label: &str, instance: &Value, expect_ok: bool) {
-    let first = validate_instrument_envelope_json(instance);
-    assert_eq!(first.is_ok(), expect_ok, "{label}: unexpected verdict");
+    let first = validate("instrument.schema.json", instance).expect("envelope report");
+    assert_eq!(first.is_empty(), expect_ok, "{label}: unexpected verdict");
     assert_eq!(
-        validate_instrument_envelope_json(instance),
+        validate("instrument.schema.json", instance).expect("repeated report"),
         first,
         "{label}: cached envelope validation must be stable across calls"
     );
@@ -157,8 +171,12 @@ fn test_cached_validator_is_shared_across_threads() {
         for _ in 0..8 {
             scope.spawn(|| {
                 for _ in 0..20 {
-                    validate_instrument_type_json("bond", &instance)
-                        .expect("valid bond example should pass on any thread");
+                    assert!(
+                        validate("bond.schema.json", &instance)
+                            .expect("schema validation")
+                            .is_empty(),
+                        "valid bond example should pass on any thread"
+                    );
                 }
                 assert_eq!(
                     address(cached_instrument_validator("bond").expect("bond validator")),
@@ -216,14 +234,26 @@ fn bench_validator_cache() {
     // Pre-cache behaviour: rebuild the validator on every call.
     let start = Instant::now();
     for _ in 0..iterations {
-        validate_uncached("bond", &instance).expect("valid");
+        assert!(
+            validate_uncached("bond.schema.json", &instance)
+                .expect("uncached report")
+                .is_empty()
+        );
     }
     let uncached = start.elapsed() / iterations;
 
-    validate_instrument_type_json("bond", &instance).expect("warm the cache");
+    assert!(
+        validate("bond.schema.json", &instance)
+            .expect("warm the cache")
+            .is_empty()
+    );
     let start = Instant::now();
     for _ in 0..iterations {
-        validate_instrument_type_json("bond", &instance).expect("valid");
+        assert!(
+            validate("bond.schema.json", &instance)
+                .expect("cached report")
+                .is_empty()
+        );
     }
     let cached = start.elapsed() / iterations;
 
@@ -259,7 +289,7 @@ fn test_registry_renders_valuation_contracts() {
             "Valuation Result",
         ),
     ] {
-        let schema = artifact_by_path(path)
+        let schema = schema_artifact(path)
             .expect("schema artifact")
             .generate()
             .expect("schema document");
@@ -305,7 +335,7 @@ fn test_instrument_schema_rejects_unknown_discriminator() {
     assert_eq!(err.kind(), finstack_quant_core::ErrorKind::NotFound);
     let msg = err.to_string();
     assert!(
-        msg.contains("unknown instrument type"),
+        msg.contains("not_a_supported_instrument_type.schema.json"),
         "unexpected message: {msg}"
     );
 }
@@ -318,17 +348,19 @@ fn test_instrument_schema_lookup_rejects_noncanonical_alias() {
 
 #[cfg(feature = "jsonschema-validate")]
 #[test]
-fn test_validate_instrument_json_accepts_valid_envelope() {
+fn test_envelope_schema_accepts_valid_instrument() {
     let valid = bond_example();
     assert!(
-        validate_instrument_envelope_json(&valid).is_ok(),
+        validate("instrument.schema.json", &valid)
+            .expect("validation report")
+            .is_empty(),
         "valid bond example should pass validation"
     );
 }
 
 #[cfg(feature = "jsonschema-validate")]
 #[test]
-fn test_validate_instrument_json_rejects_empty_typed_spec() {
+fn test_envelope_schema_rejects_empty_typed_spec() {
     let invalid = serde_json::json!({
         "schema": "finstack_quant.instrument/1",
         "instrument": {
@@ -336,27 +368,29 @@ fn test_validate_instrument_json_rejects_empty_typed_spec() {
             "spec": {}
         }
     });
-    let msg = validate_instrument_envelope_json(&invalid)
-        .expect_err("empty bond spec should fail typed validation")
-        .to_string();
+    let failures = validate("instrument.schema.json", &invalid).expect("validation report");
     assert!(
-        msg.contains("bond validation failed"),
-        "error should mention typed bond validation: {msg}"
+        failures
+            .iter()
+            .any(|failure| failure.pointer == "/instrument/spec"
+                && failure.message.contains("maturity")),
+        "typed bond diagnostic missing: {failures:?}"
     );
 }
 
 #[cfg(feature = "jsonschema-validate")]
 #[test]
-fn test_validate_instrument_json_rejects_missing_schema() {
+fn test_envelope_schema_requires_version() {
     let invalid = serde_json::json!({
         "instrument": { "type": "bond", "spec": {} }
     });
-    let msg = validate_instrument_envelope_json(&invalid)
-        .expect_err("missing 'schema' field should fail")
-        .to_string();
+    let failures = validate("instrument.schema.json", &invalid).expect("validation report");
     assert!(
-        msg.contains("validation failed"),
-        "error should mention validation: {msg}"
+        failures.iter().any(|failure| failure.pointer.is_empty()
+            && failure
+                .message
+                .contains(r#""schema" is a required property"#)),
+        "missing schema marker diagnostic: {failures:?}"
     );
 }
 
@@ -374,54 +408,38 @@ fn near_miss_instrument_error_names_the_missing_field() {
         .expect("bond spec object")
         .remove("maturity");
 
-    let message = validate_instrument_envelope_json(&payload)
-        .expect_err("a bond without a maturity must fail")
-        .to_string();
-
+    let failures = validate("instrument.schema.json", &payload).expect("validation report");
+    assert_eq!(failures.len(), 1, "{failures:?}");
+    let failure = &failures[0];
+    assert_eq!(failure.pointer, "/instrument/spec");
+    assert!(failure.message.contains("maturity"), "{failure:?}");
     assert!(
-        message.contains("/instrument/spec"),
-        "error must point at the failing object: {message}"
-    );
-    assert!(
-        message.contains("maturity"),
-        "error must name the missing field: {message}"
-    );
-    assert!(
-        !message.contains("discount_curve_id"),
-        "error must not attach the whole instance: {message}"
+        !failure.message.contains("discount_curve_id"),
+        "{failure:?}"
     );
 }
 
 #[cfg(feature = "jsonschema-validate")]
 #[test]
-fn test_validate_instrument_json_rejects_unknown_type() {
+fn test_envelope_schema_rejects_unknown_type() {
     let invalid = serde_json::json!({
         "schema": "finstack_quant.instrument/1",
         "instrument": { "type": "not_real", "spec": {} }
     });
-    let err = validate_instrument_envelope_json(&invalid);
-    assert!(err.is_err(), "unknown instrument type should fail");
+    let failures = validate("instrument.schema.json", &invalid).expect("validation report");
+    assert_eq!(failures.len(), 1, "{failures:?}");
+    assert_eq!(failures[0].pointer, "/instrument/type");
 }
 
 #[cfg(feature = "jsonschema-validate")]
 #[test]
-fn test_validate_instrument_envelope_rejects_malformed_date_format() {
+fn test_instrument_schemas_reject_malformed_dates() {
     let mut payload = bond_example();
     payload["instrument"]["spec"]["maturity"] = serde_json::json!("01/15/2034");
 
-    let envelope_err = validate_instrument_envelope_json(&payload)
-        .expect_err("malformed date must fail envelope validation")
-        .to_string();
-    assert!(
-        envelope_err.contains("/instrument/spec/maturity"),
-        "envelope error must point at maturity: {envelope_err}"
-    );
-
-    let typed_err = validate_instrument_type_json("bond", &payload)
-        .expect_err("malformed date must fail typed validation")
-        .to_string();
-    assert!(
-        typed_err.contains("/instrument/spec/maturity"),
-        "typed error must point at maturity: {typed_err}"
-    );
+    for selector in ["instrument.schema.json", "bond.schema.json"] {
+        let failures = validate(selector, &payload).expect("validation report");
+        assert_eq!(failures.len(), 1, "{selector}: {failures:?}");
+        assert_eq!(failures[0].pointer, "/instrument/spec/maturity");
+    }
 }

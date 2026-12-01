@@ -39,9 +39,9 @@ test('SabrSmile.validateNoArbitrage returns a plain object', () => {
   const smile = new wasm.SabrSmile(params, 100.0, 1.0, 'black_lognormal');
   const diag = smile.validateNoArbitrage([80, 90, 100, 110, 120], 0.0);
   assertPlainObject(diag, 'validateNoArbitrage result');
-  assert.equal(typeof diag.arbitrage_free, 'boolean');
-  assert.ok(Array.isArray(diag.butterfly_violations));
-  assert.ok(Array.isArray(diag.monotonicity_violations));
+  assert.equal(typeof diag.passed, 'boolean');
+  assert.ok(Array.isArray(diag.violations));
+  assertPlainObject(diag.counts_by_type, 'arbitrage counts by type');
 });
 
 test('listStandardMetricsGrouped returns a plain object of string arrays', () => {
@@ -68,7 +68,7 @@ test('metricsForInstrument returns the grouped metrics registered for one type',
   );
 });
 
-test('FxOption price and greeks return plain objects', () => {
+test('FxOption price and standard option Greeks return plain objects', () => {
   // Reuse the canonical FX-option golden fixture (instrument + calibration
   // envelope) so the market shape cannot drift from the pricing pipeline.
   const fixturePath = join(
@@ -104,8 +104,8 @@ test('FxOption price and greeks return plain objects', () => {
   );
   assert.ok(Number.isFinite(Number(valuation.value.amount)), 'value.amount converts to a number');
 
-  const greeks = option.greeks(marketJson, asOf);
-  assertPlainObject(greeks, 'FxOption.greeks result');
+  const greeks = wasm.standardOptionGreeks(option.toJson(), marketJson, asOf);
+  assertPlainObject(greeks, 'standardOptionGreeks result');
   const entries = Object.entries(greeks);
   assert.ok(entries.length > 0, 'greeks object has own enumerable properties');
   assert.equal(typeof greeks.delta, 'number', 'delta is directly readable');

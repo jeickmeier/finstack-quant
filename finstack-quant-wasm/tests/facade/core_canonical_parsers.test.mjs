@@ -14,7 +14,13 @@ test('canonical parser labels normalize ASCII case and outer whitespace', () => 
     core.createDate(2025, 1, 6)
   );
   assert.equal(core.PeriodKind.fromName('quarterly').toString(), 'quarterly');
-  assert.equal(core.cfKindParse(' FIXED '), 'fixed');
+  assert.equal(core.cfKindFromName(' FIXED '), 'fixed');
+  const rating = core.CreditRating.fromName(' bAa3 ');
+  try {
+    assert.equal(rating.toString(), 'BBB-');
+  } finally {
+    rating.free();
+  }
   assert.equal(core.Tenor.parse(' 3m ').toString(), '3M');
 });
 
@@ -48,7 +54,8 @@ test('canonical parsers reject retired aliases', () => {
       ],
     ],
     [(name) => core.Tenor.parse(name), ['ON', 'TN', 'SN', 'O/N', '+1D', '0D', '1 M']],
-    [(name) => core.cfKindParse(name), ['coupon', 'principal', 'float-reset']],
+    [(name) => core.cfKindFromName(name), ['coupon', 'principal', 'float-reset']],
+    [(name) => core.CreditRating.fromName(name), ['AAA+', 'Baa', 'SD']],
   ]) {
     for (const input of inputs)
       assert.throws(

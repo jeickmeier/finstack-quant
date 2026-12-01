@@ -56,7 +56,7 @@ it.each(Object.entries(cases))(
   },
   budget(30000),
 );
-it("one failing id fails a whole native request, so the worker prices each on its own", async () => {
+it("the worker keeps each metric's value or error even when a combined valuation fails", async () => {
   const { instrumentJson, marketJson, asOf, model } = cases.fixed.request;
   const metrics = ["ytm", "discount_margin", "all_in_rate"];
   const request: PriceRequest = {

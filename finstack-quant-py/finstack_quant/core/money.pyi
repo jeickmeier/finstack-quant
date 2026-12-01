@@ -553,4 +553,12 @@ class Money:
         """
         ...
     def __radd__(self, other: Union[Money, int]) -> Money: ...
-    def __reduce__(self) -> tuple[object, tuple[str]]: ...
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...

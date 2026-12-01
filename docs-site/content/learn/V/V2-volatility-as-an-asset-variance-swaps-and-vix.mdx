@@ -75,12 +75,12 @@ from pathlib import Path
 import sys
 from copy import deepcopy
 from datetime import date
-import json
 import math
 import numpy as np
 import pandas as pd
 from _shared import analyst_tracks as tracks
-from finstack_quant.valuations.instruments import price_instrument
+from finstack_quant.core.money import Money
+from finstack_quant.valuations.instruments import FxVarianceSwap, price_instrument
 AS_OF = date(2025, 1, 15)
 ```
 {/* /notebook-block */}
@@ -91,7 +91,8 @@ AS_OF = date(2025, 1, 15)
 from finstack_quant.models import bs_price
 market = tracks.build_market("vol")
 inputs = tracks.variance_inputs()
-result = price_instrument(inputs["SPX-VARIANCE"], market, AS_OF,
+variance = inputs["SPX-VARIANCE"]
+result = price_instrument(variance, market, AS_OF,
     model="discounting", metrics=["variance_expected", "variance_realized"])
 T, spot, dividend_yield = 1.0, 5200.0, 0.015
 df = market.get_discount("USD-OIS").df(T)
@@ -178,10 +179,9 @@ seasoned_market=tracks.build_market("vol",seasoned_date)
 observed_dates=[AS_OF+timedelta(days=i) for i in range(220) if (AS_OF+timedelta(days=i)).weekday()<5]
 closes=[(day,5200*math.exp(.012*math.sin(i*.71))) for i,day in enumerate(observed_dates)]
 seasoned_market.insert_series(ScalarTimeSeries("SPX-CLOSE",closes,"step","error"))
-seasoned=deepcopy(inputs["SPX-VARIANCE"])
 # Explicitly choose a flat 20% forward-volatility assumption to isolate accrued-versus-forward accounting.
-seasoned["instrument"]["spec"]["instrument_pricing_overrides"]={"market_quotes":{"implied_volatility":.20}}
-seasoned_result=price_instrument(seasoned,seasoned_market,seasoned_date,model="discounting",
+seasoned_result = price_instrument(variance, seasoned_market, seasoned_date, model="discounting",
+    extras={"instrument_pricing_overrides": {"market_quotes": {"implied_volatility": 0.20}}},
     metrics=["variance_expected","variance_realized","variance_vega","vega","variance_strike_vol"])
 elapsed=(seasoned_date-AS_OF).days/365;remaining=1-elapsed
 # Settlement counts N daily returns on the weekday schedule and pays 252/N * sum(r^2).
@@ -231,8 +231,12 @@ print("This disclosed two-state payoff calculation is not a native volatility-sw
 <ExecutedOutput lesson="V2" block="v2-vol-convexity" />
 {/* notebook-block notebook="02_pricing/instruments/vix_and_variance.ipynb" cell="v2-workflow-5" role="build" */}
 ```python exec id=v2-workflow-5 role=build
-vix_values = {iid: price_instrument(inputs[iid], market, AS_OF, model="discounting").value.amount
-              for iid in ["VIX-FUTURE", "VIX-CALL"]}
+vix_future = inputs["VIX-FUTURE"]
+vix_call = inputs["VIX-CALL"]
+vix_values = {
+    "VIX-FUTURE": price_instrument(vix_future, market, AS_OF).price,
+    "VIX-CALL": price_instrument(vix_call, market, AS_OF).price,
+}
 print(pd.Series(vix_values, name="pv_usd"))
 ```
 {/* /notebook-block */}
@@ -303,19 +307,21 @@ The quote currency owns the cash payoff. The base and quote calendars jointly de
 
 {/* notebook-block notebook="02_pricing/instruments/vix_and_variance.ipynb" cell="v2-exercise-fx" role="exercise" */}
 ```python exec id=v2-exercise-fx role=exercise
-from _shared.instrument_fixtures import instrument_envelope
 from finstack_quant.core.market_data import VolSurface
 fx_market=tracks.build_market("vol")
 fx_market.insert(VolSurface("EURUSD-VAR-VOL",[.25,.5,1.,2.],[1.08*math.exp(-3+i*.05) for i in range(121)],[[.10]*121]*4,secondary_axis="strike",quote_type="black_lognormal",interpolation_mode="vol"))
-fx_payload=instrument_envelope({"type":"fx_variance_swap","spec":{"id":"V2-EURUSD-VAR",
-    "base_currency":"EUR","quote_currency":"USD","spot_id":"EURUSD-SPOT",
-    "notional":{"amount":"1000000","currency":"USD"},"strike_variance":.01,
-    "start_date":"2025-01-16","maturity":"2026-01-15","observation_frequency":{"count":1,"unit":"days"},
-    "base_calendar_id":"weekends_only","quote_calendar_id":"weekends_only","side":"receive",
-    "domestic_discount_curve_id":"USD-OIS","foreign_discount_curve_id":"EUR-OIS",
-    "vol_surface_id":"EURUSD-VAR-VOL","day_count":"act_365f","attributes":{}}})
+fx_swap = (
+    FxVarianceSwap.builder().id("V2-EURUSD-VAR")
+    .base_currency("EUR").quote_currency("USD").spot_id("EURUSD-SPOT")
+    .notional(Money(1_000_000, "USD")).strike_variance(0.01)
+    .start_date(date(2025, 1, 16)).maturity(date(2026, 1, 15))
+    .observation_frequency({"count": 1, "unit": "days"})
+    .base_calendar_id("weekends_only").quote_calendar_id("weekends_only")
+    .side("receive").domestic_discount_curve_id("USD-OIS").foreign_discount_curve_id("EUR-OIS")
+    .vol_surface_id("EURUSD-VAR-VOL").day_count("act_365f").build()
+)
 fx_market.insert_price("EURUSD-SPOT",1.08)
-fx_result=price_instrument(fx_payload,fx_market,AS_OF,model="discounting",metrics=["variance_expected"])
+fx_result=price_instrument(fx_swap, fx_market, AS_OF, model="discounting", metrics=["variance_expected"])
 print({"EURUSD_expected_variance":fx_result.metrics["variance_expected"],"USD_pv":fx_result.value.amount})
 ```
 {/* /notebook-block */}

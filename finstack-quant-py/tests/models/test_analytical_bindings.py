@@ -1,7 +1,7 @@
 """Smoke tests for reusable analytical and correlation model bindings.
 
 Covers:
-- B1: `bs_price`, `bs_greeks`, `bs_implied_vol`, `black76_implied_vol`.
+- B1: `bs_price`, `bs_greeks`, `bs_implied_vol`, `models.volatility.implied_vol_black`.
 - B2: `finstack_quant.models.correlation.nearest_correlation`.
 - B3: `SabrParameters` / `SabrSmile` / `SabrCalibrator`.
 - B5: `barrier_option_price`, `asian_option_price`, `lookback_option_price`,
@@ -21,7 +21,6 @@ from finstack_quant.models import (
     bachelier_price,
     barrier_option_price,
     black76_greeks,
-    black76_implied_vol,
     black76_price,
     black_shifted_price,
     black_shifted_vega,
@@ -34,9 +33,32 @@ from finstack_quant.models import (
     vanilla_expiry_payoff,
 )
 from finstack_quant.models.correlation import nearest_correlation
-from finstack_quant.models.volatility import SabrCalibrator, SabrParameters, SabrSmile
+from finstack_quant.models.volatility import SabrCalibrator, SabrParameters, SabrSmile, implied_vol_black
 
 # B1 — Black-Scholes / Black-76 primitives
+
+
+def test_option_market_json_keeps_deterministic_zero_volatility() -> None:
+    import json
+    import pickle
+
+    from finstack_quant.models import OptionMarketParams
+
+    market = OptionMarketParams(
+        spot=100.0,
+        strike=100.0,
+        rate=0.05,
+        dividend_yield=0.0,
+        volatility=0.0,
+        time_to_expiry=1.0,
+        option_type="call",
+    )
+    assert OptionMarketParams.from_json(market.to_json()) == market
+    assert pickle.loads(pickle.dumps(market)) == market  # noqa: S301
+    wire = json.loads(market.to_json())
+    wire["volatility"] = -1.0
+    with pytest.raises(ValueError, match=r"OptionMarketParams\.volatility"):
+        OptionMarketParams.from_json(json.dumps(wire))
 
 
 def test_bs_price_call_atm_is_positive() -> None:
@@ -162,9 +184,9 @@ def test_bs_implied_vol_round_trip() -> None:
     assert abs(iv - sigma) < 1e-6
 
 
-def test_black76_implied_vol_runs() -> None:
+def test_implied_vol_black_runs() -> None:
     # Sanity: IV solver returns a positive decimal on a reasonable input.
-    iv = black76_implied_vol(100.0, 100.0, 0.95, 1.0, 8.0, True)
+    iv = implied_vol_black(8.0 / 0.95, 100.0, 100.0, 1.0, True)
     assert iv > 0.0
 
 
@@ -428,6 +450,7 @@ def test_sabr_calibration_returns_diagnostics_with_parameters() -> None:
     quotes = SabrSmile(params, forward, expiry, "black_lognormal").generate_smile(strikes)
     fit = SabrCalibrator().calibrate(forward, strikes, quotes, expiry, 0.5, "black_lognormal")
     assert isinstance(fit, SabrCalibrationOutcome)
+    assert SabrCalibrationOutcome.from_json(fit.to_json()).to_json() == fit.to_json()
     assert fit.total_iterations >= fit.winning_iterations > 0
     assert fit.residual_evaluations > 0
     assert len(fit.winning_start) == 3

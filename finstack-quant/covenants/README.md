@@ -54,7 +54,7 @@ fn main() -> finstack_quant_core::Result<()> {
         Tenor::quarterly(),
         "max_total_leverage", // the instance label — also the report key
     );
-    let mut engine = CovenantEngine::new();
+    let mut engine = CovenantEngine::default();
     engine.add_spec(CovenantSpec::with_metric(covenant, "debt_to_ebitda"));
 
     let metrics = HashMapMetricSource::from_pairs([("debt_to_ebitda", 3.2)]);
@@ -289,6 +289,6 @@ format and strictness).
 - [`../statements/README.md`](../statements/README.md) — statement node ids
   commonly supply covenant metric inputs
 - [`../statements-analytics/README.md`](../statements-analytics/README.md) —
-  `StatementsAdapter` bridges statement results into `ModelTimeSeries`
+  verified statement covenants bind contractual metrics to a sourced statement run
 - [`../valuations/README.md`](../valuations/README.md) — `ValuationResult` can
   carry `CovenantReport` outputs

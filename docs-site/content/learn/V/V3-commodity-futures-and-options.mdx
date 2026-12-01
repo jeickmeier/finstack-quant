@@ -70,7 +70,10 @@ import math
 import numpy as np
 import pandas as pd
 from _shared import analyst_tracks as tracks
-from finstack_quant.valuations.instruments import price_instrument
+from finstack_quant.valuations.instruments import (
+    CommodityFutureOption, CommoditySpotOption, CommoditySpreadOption, CommoditySwaption,
+    FutureOptionTerms, price_instrument,
+)
 AS_OF = date(2025, 1, 15)
 ```
 {/* /notebook-block */}
@@ -91,8 +94,12 @@ print(pd.DataFrame(curve_rows))
 ```python exec id=v3-workflow-3 role=build
 models = {"WTI-BRENT-SPREAD":"black76", "WTI-CALL":"black76", "WTI-ASIAN":"asian_turnbull_wakeman",
           "WTI-FORWARD-CONTRACT":"discounting", "WTI-FUTURE":"discounting", "NG-SWAP":"discounting"}
-prices = {iid: price_instrument(payload, market, AS_OF, model=models[iid]).value.amount
-          for iid,payload in inputs.items()}
+# Load the two fixture contracts that the exercises modify through typed builders.
+spread_option = CommoditySpreadOption.from_json(json.dumps(inputs["WTI-BRENT-SPREAD"]))
+vanilla_option = CommoditySpotOption.from_json(json.dumps(inputs["WTI-CALL"]))
+pricing_inputs = {**inputs, "WTI-BRENT-SPREAD": spread_option, "WTI-CALL": vanilla_option}
+prices = {key: price_instrument(instrument, market, AS_OF, model=models[key]).value.amount
+          for key, instrument in pricing_inputs.items()}
 print(pd.Series(prices, name="pv_usd"))
 ```
 {/* /notebook-block */}
@@ -132,9 +139,8 @@ print(pd.Series({"Kirk_USD":kirk,"MC_USD":mc,"MC_standard_error_USD":se,"Kirk_mi
 ```python exec id=v3-workflow-6 role=build
 correlation_rows = []
 for rho in [0.25,0.60,0.85]:
-    payload=deepcopy(inputs["WTI-BRENT-SPREAD"])
-    payload["instrument"]["spec"]["correlation"]=rho
-    pv=price_instrument(payload,market,AS_OF,model="black76").value.amount
+    varied_spread = spread_option.to_builder().correlation(rho).build()
+    pv = price_instrument(varied_spread, market, AS_OF, model="black76").value.amount
     correlation_rows.append({"correlation":rho,"spread_call_usd":pv})
 print(pd.DataFrame(correlation_rows))
 ```
@@ -156,11 +162,12 @@ for name in ["WTI","NG"]:
         carry_rows.append({"commodity":name,"years":t,"net_convenience_yield_y_minus_storage":net_yield})
 print(pd.DataFrame(carry_rows))
 flat_market=tracks.build_market("vol")
-flat_market.insert(PriceCurve({"id": "WTI-FORWARD", "base_date": AS_OF, "knots": [(0.,75.),(2.,75.)], "kind": "price", "day_count": "act_365f", "interp": "linear", "extrapolation": "flat"}))
-matched_vanilla=deepcopy(inputs["WTI-CALL"])
-matched_vanilla["instrument"]["spec"]["expiry"]=inputs["WTI-ASIAN"]["instrument"]["spec"]["expiry"]
-vanilla=price_instrument(matched_vanilla,flat_market,AS_OF,model="black76").value.amount
-asian=price_instrument(inputs["WTI-ASIAN"],flat_market,AS_OF,model="asian_turnbull_wakeman").value.amount
+flat_market.insert(PriceCurve(id="WTI-FORWARD", base_date=AS_OF, knots=[(0.,75.),(2.,75.)], kind="price", day_count="act_365f", interp="linear", extrapolation="flat"))
+asian_fixture = inputs["WTI-ASIAN"]
+asian_expiry = asian_fixture["instrument"]["spec"]["expiry"]
+matched_vanilla = vanilla_option.to_builder().expiry(asian_expiry).build()
+vanilla = price_instrument(matched_vanilla, flat_market, AS_OF, model="black76").price
+asian = price_instrument(asian_fixture, flat_market, AS_OF, model="asian_turnbull_wakeman").price
 print({"matched_expiry_vanilla":vanilla,"arithmetic_average_call":asian,"averaging_premium_gap":vanilla-asian})
 print("Flat matched forwards, strike, notional, volatility and expiry isolate averaging. The native Asian treatment moment-matches the arithmetic average; fixing and settlement times remain explicit.")
 ```
@@ -179,34 +186,35 @@ The listed commodity futures option carries an explicit futures quote and an ins
 from statistics import NormalDist
 from _shared.instrument_fixtures import instrument_envelope
 normal=NormalDist()
-listed=deepcopy(tracks.futures_inputs()["SPX-FUTURE-CALL"])
-listed["instrument"]["type"]="commodity_future_option"
-listed["instrument"]["spec"]["id"]="WTI-FUTURE-CALL"
-terms=listed["instrument"]["spec"]["terms"]
-terms.update(contracts=1.,multiplier=1000.,underlying="CL-SEP25",futures_price=72.,strike=75.)
-listed["instrument"]["spec"]["instrument_pricing_overrides"]={"market_quotes":{"implied_volatility":.30}}
-listed_value=price_instrument(listed,market,AS_OF,model="discounting").value.amount
+terms = deepcopy(tracks.futures_inputs()["SPX-FUTURE-CALL"]["instrument"]["spec"]["terms"])
+terms.update(contracts=1., multiplier=1000., underlying="CL-SEP25", futures_price=72., strike=75.)
+listed = (CommodityFutureOption.builder().id("WTI-FUTURE-CALL").terms(FutureOptionTerms(**terms))
+          .instrument_pricing_overrides({"market_quotes": {"implied_volatility": .30}}).build())
+listed_value = price_instrument(listed, market, AS_OF, model="discounting").price
 expiry=date.fromisoformat(terms["expiry"]);t=(expiry-AS_OF).days/365
 d1=(math.log(72/75)+.5*.30**2*t)/(.30*math.sqrt(t));d2=d1-.30*math.sqrt(t)
 listed_manual=1000*market.get_discount("USD-OIS").df(t)*(72*normal.cdf(d1)-75*normal.cdf(d2))
 
-swaption=instrument_envelope({"type":"commodity_swaption","spec":{
-    "id":"NG-SWAPTION","commodity_type":"Energy","underlying_ticker":"NG","unit":"MMBTU","currency":"USD",
-    "option_type":"call","expiry":"2025-06-16","underlying_start_date":"2025-06-16","underlying_maturity":"2025-12-16",
-    "swap_frequency":{"count":3,"unit":"months"},"fixed_price":3.2,"quantity":10000.,
-    "forward_curve_id":"NG-FORWARD","discount_curve_id":"USD-OIS","vol_surface_id":"NG-VOL",
-    "calendar_id":"weekends_only","business_day_convention":"modified_following","day_count":"act_365f","attributes":{}}})
-sloped_value=price_instrument(swaption,market,AS_OF,model="black76").value.amount
+swaption = (
+    CommoditySwaption.builder().id("NG-SWAPTION").option_type("call")
+    .underlying({"commodity_type": "Energy", "underlying_ticker": "NG", "unit": "MMBTU", "currency": "USD"})
+    .expiry(date(2025, 6, 16)).underlying_start_date(date(2025, 6, 16))
+    .underlying_maturity(date(2025, 12, 16)).swap_frequency({"count": 3, "unit": "months"})
+    .fixed_price(3.2).quantity(10_000).forward_curve_id("NG-FORWARD")
+    .discount_curve_id("USD-OIS").vol_surface_id("NG-VOL").calendar_id("weekends_only")
+    .business_day_convention("modified_following").day_count("act_365f").build()
+)
+sloped_value = price_instrument(swaption, market, AS_OF, model="black76").price
 flat=tracks.build_market("vol")
-flat.insert(PriceCurve({"id": "NG-FORWARD", "base_date": AS_OF, "knots": [(0.,3.2),(2.,3.2)], "kind": "price", "day_count": "act_365f", "interp": "linear", "extrapolation": "flat"}))
-flat_value=price_instrument(swaption,flat,AS_OF,model="black76").value.amount
+flat.insert(PriceCurve(id="NG-FORWARD", base_date=AS_OF, knots=[(0.,3.2),(2.,3.2)], kind="price", day_count="act_365f", interp="linear", extrapolation="flat"))
+flat_value=price_instrument(swaption, flat, AS_OF, model="black76").price
 # Two quarterly settlement quantities, not an annual interest-rate annuity: no tau.
 payments=[date(2025,9,16),date(2025,12,16)]
 annuity=sum(flat.get_discount("USD-OIS").df((day-AS_OF).days/365) for day in payments)
 t=(date(2025,6,16)-AS_OF).days/365;sigma=.45
 d1=.5*sigma*math.sqrt(t);d2=-d1
 swaption_manual=10000*annuity*3.2*(normal.cdf(d1)-normal.cdf(d2))
-eight_types={payload["instrument"]["type"] for payload in inputs.values()}|{listed["instrument"]["type"],swaption["instrument"]["type"]}
+eight_types={payload["instrument"]["type"] for payload in inputs.values()}|{"commodity_future_option", "commodity_swaption"}
 print(pd.DataFrame([{"contract":"listed commodity future option","native_PV":listed_value,"manual_PV":listed_manual},
     {"contract":"commodity swaption, flat forward","native_PV":flat_value,"manual_PV":swaption_manual}]))
 print({"sloped_curve_swaption_PV":sloped_value,"payment_DF_annuity":annuity,"commodity_envelopes":sorted(eight_types)})
@@ -219,8 +227,9 @@ print("The listed contract uses terms.model='black76' inside outer model='discou
 
 {/* notebook-block notebook="02_pricing/instruments/commodities.ipynb" cell="v3-workflow-5" role="build" */}
 ```python exec id=v3-workflow-5 role=build
-schwartz = deepcopy(inputs["WTI-CALL"])
-schwartz["instrument"]["spec"]["instrument_pricing_overrides"] = {"model_config":{"mc_paths":4096}}
+schwartz = (
+    vanilla_option.to_builder().instrument_pricing_overrides({"model_config": {"mc_paths": 4096}}).build()
+)
 ss = price_instrument(schwartz,market,AS_OF,model="monte_carlo_schwartz_smith").value.amount
 factor_loading = pd.DataFrame({"years":[0.25,1.0,3.0,5.0]})
 factor_loading["short_loading_kappa_1"] = np.exp(-factor_loading["years"])
@@ -244,16 +253,19 @@ for t in [.25,1.,3.,5.]:
     shape_rows.append({"years":t,"base":base_forward,"short_log_shock_5pct":base_forward*math.exp(.05*math.exp(-t)),
                        "long_log_shock_5pct":base_forward*math.exp(.05)})
 print(pd.DataFrame(shape_rows))
-# On commodity curves this API's bp argument is a PERCENT move, not rate basis points.
+# Commodity shocks use percentage points. A -10 move scales prices by 0.90.
 shock=ScenarioSpec("energy_down_10pct",[
     OperationSpec.commodity_curve_parallel_pct("WTI-FORWARD",-10.),
     OperationSpec.commodity_curve_parallel_pct("BRENT-FORWARD",-10.)])
 shocked=apply_scenario(shock, market, AS_OF).market
+for curve_id in ("WTI-FORWARD", "BRENT-FORWARD"):
+    direct_bump = market.get_price_curve(curve_id).bump_parallel_pct(-10.0)
+    np.testing.assert_allclose(shocked.get_price_curve(curve_id).prices, direct_bump.prices)
 vol_book=tracks.build_book("vol")
 base_book=value_portfolio(vol_book,market,metrics=[])
 stress_book=value_portfolio(vol_book,shocked,metrics=[])
-base_spread=price_instrument(inputs["WTI-BRENT-SPREAD"],market,AS_OF,model="black76").value.amount
-stress_spread=price_instrument(inputs["WTI-BRENT-SPREAD"],shocked,AS_OF,model="black76").value.amount
+base_spread=price_instrument(spread_option, market, AS_OF, model="black76").price
+stress_spread=price_instrument(spread_option, shocked, AS_OF, model="black76").price
 print({"native_book_PnL":stress_book.total_value-base_book.total_value,"spread_holding_PnL":stress_spread-base_spread})
 ```
 {/* /notebook-block */}
@@ -272,16 +284,19 @@ Two explicit forward identifiers preserve the two delivery contracts even though
 
 {/* notebook-block notebook="02_pricing/instruments/commodities.ipynb" cell="v3-exercise-calendar" role="exercise" */}
 ```python exec id=v3-exercise-calendar role=exercise
-calendar=deepcopy(inputs["WTI-BRENT-SPREAD"]);s=calendar["instrument"]["spec"]
-s.update(id="NG-CALENDAR",expiry="2025-06-15",leg1_forward_curve_id="NG-JUL25",leg2_forward_curve_id="NG-JAN26",
-    leg1_vol_surface_id="NG-VOL",leg2_vol_surface_id="NG-VOL",strike=0.,quantity=10_000.,correlation=.90)
+calendar = (
+    spread_option.to_builder().id("NG-CALENDAR").expiry(date(2025, 6, 15))
+    .leg1_forward_curve_id("NG-JUL25").leg2_forward_curve_id("NG-JAN26")
+    .leg1_vol_surface_id("NG-VOL").leg2_vol_surface_id("NG-VOL")
+    .strike(0.0).quantity(10_000).correlation(0.90).build()
+)
 front_t=(date(2025,7,15)-AS_OF).days/365;back_t=(date(2026,1,15)-AS_OF).days/365
 ng=market.get_price_curve("NG-FORWARD");front,back=ng.price(front_t),ng.price(back_t)
 calendar_rows=[]
 for name,f1,f2 in [("seasonal_curve",front,back),("flat_curve",3.2,3.2)]:
     m=tracks.build_market("vol")
-    m.insert(PriceCurve({"id": "NG-JUL25", "base_date": AS_OF, "knots": [(0.,f1),(2.,f1)], "kind": "price", "day_count": "act_365f", "interp": "linear", "extrapolation": "flat"}));m.insert(PriceCurve({"id": "NG-JAN26", "base_date": AS_OF, "knots": [(0.,f2),(2.,f2)], "kind": "price", "day_count": "act_365f", "interp": "linear", "extrapolation": "flat"}))
-    result=price_instrument(calendar,m,AS_OF,model="black76").value.amount
+    m.insert(PriceCurve(id="NG-JUL25", base_date=AS_OF, knots=[(0.,f1),(2.,f1)], kind="price", day_count="act_365f", interp="linear", extrapolation="flat"));m.insert(PriceCurve(id="NG-JAN26", base_date=AS_OF, knots=[(0.,f2),(2.,f2)], kind="price", day_count="act_365f", interp="linear", extrapolation="flat"))
+    result=price_instrument(calendar, m, AS_OF, model="black76").price
     calendar_rows.append({"curve":name,"Jul_forward":f1,"Jan_forward":f2,"calendar_call_USD":result})
 print(pd.DataFrame(calendar_rows))
 print("Separate forward-curve IDs pin the two delivery prices while the option expires before either delivery. Seasonality and spread correlation are separate assumptions.")
@@ -326,10 +341,10 @@ z=np.random.default_rng(4242).standard_normal((100_000,2));error_rows=[]
 for sig1,sig2,rho,K in [(.8,.2,.99,0.),(.8,.8,.99,-5.),(.3,.28,.99,-74.9)]:
     m=tracks.build_market("vol");F=np.array([70.,75.]);vol=np.array([sig1,sig2])
     for name,f,v in zip(["WTI","BRENT"],F,vol):
-        m.insert(PriceCurve({"id": name+"-FORWARD", "base_date": AS_OF, "knots": [(0.,float(f)),(2.,float(f))], "kind": "price", "day_count": "act_365f", "interp": "linear", "extrapolation": "flat"}))
+        m.insert(PriceCurve(id=name+"-FORWARD", base_date=AS_OF, knots=[(0.,float(f)),(2.,float(f))], kind="price", day_count="act_365f", interp="linear", extrapolation="flat"))
         m.insert(VolSurface(name+"-VOL",[.25,1.],[1.,100.,200.],[[float(v)]*3]*2,secondary_axis="strike",quote_type="black_lognormal",interpolation_mode="vol"))
-    payload=deepcopy(inputs["WTI-BRENT-SPREAD"]);payload["instrument"]["spec"].update(correlation=rho,strike=K)
-    approximate=price_instrument(payload,m,AS_OF,model="black76").value.amount
+    varied_spread = spread_option.to_builder().correlation(rho).strike(K).build()
+    approximate = price_instrument(varied_spread, m, AS_OF, model="black76").value.amount
     correlated=np.column_stack([z[:,0],rho*z[:,0]+math.sqrt(1-rho*rho)*z[:,1]])
     up=F*np.exp(-.5*vol**2*T+math.sqrt(T)*correlated*vol)
     down=F*np.exp(-.5*vol**2*T-math.sqrt(T)*correlated*vol)

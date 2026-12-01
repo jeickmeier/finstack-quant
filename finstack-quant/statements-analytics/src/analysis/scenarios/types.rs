@@ -1,6 +1,8 @@
 //! Sensitivity analysis types.
 
 use finstack_quant_core::dates::PeriodId;
+use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
+use finstack_quant_core::{Error as TableError, Result as TableResult};
 use finstack_quant_statements::evaluator::StatementResult;
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
@@ -9,8 +11,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct TornadoEntry {
-    /// Parameter identifier: `node@period` for statement sensitivities, or
-    /// the shocked assumption name for DCF sensitivities.
+    /// Statement sensitivity parameter identifier in `node@period` form.
     pub parameter_id: String,
     /// Downside impact (metric change when parameter is at its minimum).
     pub downside: f64,
@@ -205,6 +206,11 @@ pub struct SensitivityConfig {
 }
 
 impl SensitivityConfig {
+    /// Return the number of authored parameters in the sweep.
+    pub fn parameter_count(&self) -> usize {
+        self.parameters.len()
+    }
+
     /// Create a new sensitivity configuration.
     ///
     /// # Arguments
@@ -267,6 +273,85 @@ pub struct SensitivityResult {
 }
 
 impl SensitivityResult {
+    /// Export long-form result observations with one column per perturbed parameter.
+    ///
+    /// Scenarios use their zero-based ordinal. Node values and parameter
+    /// levels use their native units. Absent or nonfinite cells remain null.
+    ///
+    /// # Arguments
+    ///
+    /// * `metrics` - Exact statement node identifiers in output order.
+    ///   None uses the configured sensitivity targets. A scenario without
+    ///   any selected observations still contributes one parameter row.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if scenario ordinals exceed the signed
+    /// 64-bit range or the parameter names conflict with the fixed columns.
+    pub fn to_table(&self, metrics: Option<&[String]>) -> TableResult<TableEnvelope> {
+        let metrics = metrics.unwrap_or(&self.config.target_metrics);
+        let mut parameters: IndexMap<&str, Vec<Option<f64>>> = IndexMap::new();
+        for scenario in &self.scenarios {
+            for name in scenario.parameter_values.keys() {
+                parameters.entry(name.as_str()).or_default();
+            }
+        }
+
+        let mut scenario_indices = Vec::new();
+        let mut node_ids = Vec::new();
+        let mut periods = Vec::new();
+        let mut values = Vec::new();
+        let mut append = |index,
+                          scenario: &SensitivityScenario,
+                          node: Option<&str>,
+                          period: Option<PeriodId>,
+                          value: Option<f64>| {
+            scenario_indices.push(Some(index));
+            node_ids.push(node.map(str::to_owned));
+            periods.push(period.map(|period| period.to_string()));
+            values.push(value.filter(|value| value.is_finite()));
+            for (name, column) in &mut parameters {
+                let value = scenario
+                    .parameter_values
+                    .get(*name)
+                    .copied()
+                    .filter(|value| value.is_finite());
+                column.push(value);
+            }
+        };
+        for (index, scenario) in self.scenarios.iter().enumerate() {
+            let index = i64::try_from(index).map_err(|_| {
+                TableError::Validation("sensitivity scenario ordinal exceeds int64".into())
+            })?;
+            let mut emitted = false;
+            for metric in metrics {
+                if let Some(series) = scenario.results.get_node(metric) {
+                    for (period, cell) in series.iter() {
+                        append(index, scenario, Some(metric), Some(*period), cell.numeric());
+                        emitted = true;
+                    }
+                }
+            }
+            if !emitted {
+                append(index, scenario, None, None, None);
+            }
+        }
+
+        let mut columns = vec![TableColumn::new(
+            "scenario",
+            TableColumnData::NullableInt64(scenario_indices),
+        )];
+        columns.extend(parameters.into_iter().map(|(name, levels)| {
+            TableColumn::new(name, TableColumnData::NullableFloat64(levels))
+        }));
+        columns.extend([
+            TableColumn::new("node_id", TableColumnData::NullableString(node_ids)),
+            TableColumn::new("period", TableColumnData::NullableString(periods)),
+            TableColumn::new("value", TableColumnData::NullableFloat64(values)),
+        ]);
+        TableEnvelope::new(columns, Default::default())
+    }
+
     /// Get scenarios count.
     pub fn len(&self) -> usize {
         self.scenarios.len()

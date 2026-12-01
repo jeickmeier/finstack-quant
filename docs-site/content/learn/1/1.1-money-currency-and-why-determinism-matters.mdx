@@ -206,13 +206,14 @@ The exercise assumes GBPUSD = 1.25 and a flat 4% GBP discount curve for the addi
 {/* notebook-block notebook="01_foundations/core_types_and_money.ipynb" cell="exercise-gbp-cash-extension" role="exercise" */}
 ```python exec id=exercise-gbp-cash-extension role=exercise
 from datetime import date
-import copy,json
+import copy
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.market_data import DiscountCurve,FxMatrix
 from finstack_quant.portfolio import Portfolio,value_portfolio
 from _shared.analyst_book import book_spec, build_market
 AS_OF = date(2025, 1, 15)
-original=book_spec('foundations'); original_wire=json.dumps(original,sort_keys=True)
+original=book_spec('foundations')
+original_snapshot=copy.deepcopy(original)
 extended=copy.deepcopy(original)
 gbp=copy.deepcopy(next(p for p in extended['positions'] if p['position_id']=='EUR-CASH'))
 gbp.update(position_id='GBP-CASH',instrument_id='GBP-CASH')
@@ -222,9 +223,9 @@ gbp_market=build_market('foundations').insert(DiscountCurve.flat('GBP-OIS',AS_OF
 quotes=FxMatrix(None);quotes.set_quotes([(Currency('EUR'),Currency('USD'),1.08)]);quotes.set_quotes([(Currency('GBP'),Currency('USD'),1.25)])
 gbp_market.insert_fx(quotes)
 valuation=value_portfolio(Portfolio.from_spec(extended),gbp_market,metrics=[])
-wire=json.loads(valuation.to_json());holding=wire['position_values']['GBP-CASH']
+holding=valuation.position_values['GBP-CASH']
 print([{'id':p['position_id'],'currency':p['instrument_spec']['spec']['notional']['currency']} for p in extended['positions']])
-print({'GBP_value':holding['value_native'],'USD_value':holding['value_base']})
+print({'GBP_value':holding.value_native,'USD_value':holding.value_base})
 ```
 {/* /notebook-block */}
 

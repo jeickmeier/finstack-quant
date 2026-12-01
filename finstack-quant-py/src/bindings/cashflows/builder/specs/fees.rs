@@ -1,10 +1,11 @@
 //! Spec-type bindings for `finstack_quant_cashflows::builder`.
 
-use crate::bindings::macros::{py_getters, wire_methods};
+use crate::bindings::macros::{label_enum, py_getters, wire_methods};
 use crate::bindings::pydoc::pydoc;
 use finstack_quant_cashflows::builder::{FeeAccrualBasis, FeeBase, FeeSpec};
 use pyo3::prelude::*;
 
+use super::convert::{decimal_bps_from_any, normalize_decimal_fields};
 use crate::bindings::core::dates::calendar::PyBusinessDayConvention;
 use crate::bindings::core::dates::daycount::PyDayCount;
 use crate::bindings::core::dates::schedule::PyStubKind;
@@ -29,24 +30,18 @@ pub struct PyFeeAccrualBasis {
     pub(crate) inner: FeeAccrualBasis,
 }
 
-#[pymethods]
-impl PyFeeAccrualBasis {
-    /// Sample the outstanding balance at accrual-period start (default).
-    #[classattr]
-    const POINT_IN_TIME: PyFeeAccrualBasis = PyFeeAccrualBasis {
-        inner: FeeAccrualBasis::PointInTime,
-    };
-    /// Time-weighted average outstanding over the accrual period.
-    #[classattr]
-    const TIME_WEIGHTED_AVERAGE: PyFeeAccrualBasis = PyFeeAccrualBasis {
-        inner: FeeAccrualBasis::TimeWeightedAverage,
-    };
-
-    /// Python-style representation.
-    fn __repr__(&self) -> String {
-        enum_repr("FeeAccrualBasis", &self.inner)
+label_enum!(
+    PyFeeAccrualBasis,
+    FeeAccrualBasis,
+    "FeeAccrualBasis",
+    module = "finstack_quant.cashflows.builder._specs.fees",
+    variants = constants,
+    repr = |_inner, name| Ok(format!("FeeAccrualBasis.{name}")),
+    {
+        POINT_IN_TIME => PointInTime,
+        TIME_WEIGHTED_AVERAGE => TimeWeightedAverage,
     }
-}
+);
 
 #[doc = pydoc!("finstack_quant.cashflows.builder._specs.fees", "FeeBase")]
 #[pyclass(
@@ -70,7 +65,6 @@ wire_methods!(
 
 #[pymethods]
 impl PyFeeBase {
-    /// Fee accrues on the drawn outstanding balance.
     #[classattr]
     const DRAWN: Self = Self {
         inner: FeeBase::Drawn,
@@ -87,7 +81,6 @@ impl PyFeeBase {
         }
     }
 
-    /// Python-style representation.
     fn __repr__(&self) -> String {
         enum_repr("FeeBase", &self.inner)
     }
@@ -150,10 +143,8 @@ impl PyFeeSpec {
     ) -> PyResult<Self> {
         // The fields are the `periodic_bp` variant of the externally tagged `FeeSpec`.
         let variant = pyo3::types::PyDict::new(py);
-        match fields {
-            Some(fields) => variant.set_item("periodic_bp", fields)?,
-            None => variant.set_item("periodic_bp", pyo3::types::PyDict::new(py))?,
-        }
+        let fields = normalize_decimal_fields(py, fields, &[("bp", decimal_bps_from_any)])?;
+        variant.set_item("periodic_bp", fields)?;
         let inner: FeeSpec = crate::bindings::module_utils::py_to_serde(
             py,
             variant.as_any(),
@@ -180,7 +171,6 @@ impl PyFeeSpec {
         }
     }
 
-    /// Python-style representation.
     fn __repr__(&self) -> String {
         enum_repr("FeeSpec", &self.inner)
     }
@@ -232,16 +222,8 @@ py_getters!(PyFeeSpec |s| {
     };
 
     #[doc = pydoc!("finstack_quant.cashflows.builder._specs.fees", "FeeSpec.stub")]
-    stub -> Option<PyStubKind> = match s.inner {
-        FeeSpec::PeriodicBp { stub, .. } => Some(PyStubKind::from_inner(stub)),
-        FeeSpec::Fixed { .. } => None,
-    };
+    stub -> Option<PyStubKind> = s.inner.get_stub().map(PyStubKind::from_inner);
 
     #[doc = pydoc!("finstack_quant.cashflows.builder._specs.fees", "FeeSpec.accrual_basis")]
-    accrual_basis -> Option<PyFeeAccrualBasis> = match &s.inner {
-        FeeSpec::PeriodicBp { accrual_basis, .. } => Some(PyFeeAccrualBasis {
-            inner: accrual_basis.clone(),
-        }),
-        FeeSpec::Fixed { .. } => None,
-    };
+    accrual_basis -> Option<PyFeeAccrualBasis> = s.inner.get_accrual_basis().cloned().map(|inner| PyFeeAccrualBasis { inner });
 });

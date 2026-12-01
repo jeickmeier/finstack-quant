@@ -1,4 +1,4 @@
-//! Reusable WASM `Portfolio` handle and spec parser.
+//! Reusable WASM `Portfolio` handle.
 
 use crate::utils::input::from_js_json;
 use crate::utils::{to_js_err, to_js_value};
@@ -154,8 +154,7 @@ impl JsPortfolio {
     #[wasm_bindgen(getter, js_name = entityIds)]
     pub fn entity_ids(&self) -> Vec<String> {
         self.inner
-            .entities
-            .keys()
+            .get_entity_ids()
             .map(|id| id.as_str().to_owned())
             .collect()
     }
@@ -164,9 +163,8 @@ impl JsPortfolio {
     #[wasm_bindgen(getter, js_name = positionIds)]
     pub fn position_ids(&self) -> Vec<String> {
         self.inner
-            .positions()
-            .iter()
-            .map(|p| p.position_id.as_str().to_owned())
+            .get_position_ids()
+            .map(|id| id.as_str().to_owned())
             .collect()
     }
 
@@ -202,24 +200,4 @@ impl JsPortfolio {
         let spec = self.inner.to_spec();
         serde_json::to_string(&spec).map_err(to_js_err)
     }
-}
-
-/// Parse and validate a portfolio specification from JSON.
-///
-/// Wire/validator surface: returns the re-serialized canonical JSON **string**,
-/// suitable for storage or re-ingest by `Portfolio.fromSpec`.
-/// @param jsonStr - Canonical JSON string to validate and re-serialize.
-///
-/// # Errors
-///
-/// Throws a JavaScript exception if `jsonStr` is malformed or does not match the
-/// `PortfolioSpec` schema, or if the canonical form cannot be serialized.
-/// @returns Canonical portfolio-specification JSON after validation.
-#[wasm_bindgen(js_name = parsePortfolioSpecJson)]
-pub fn parse_portfolio_spec_json(
-    #[wasm_bindgen(js_name = "jsonStr", unchecked_param_type = "JsonInput")] json_str: JsValue,
-) -> Result<String, JsValue> {
-    let spec: finstack_quant_portfolio::PortfolioSpec = from_js_json(&json_str, "jsonStr")?;
-
-    serde_json::to_string(&spec).map_err(to_js_err)
 }

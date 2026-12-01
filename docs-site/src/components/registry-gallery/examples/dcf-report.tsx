@@ -3,8 +3,8 @@ import type { ExampleProps } from "./props";
 import { DcfReport } from "@/components/finstack/statements/components/dcf-report/dcf-report";
 import { statementDcf, statementDcfSensitivity } from "../fixtures";
 
-// Captured native statements_analytics.evaluateDcf and dcfSensitivity of the
-// analyst model under illustrative assumptions; this item needs no worker.
+// Native evaluateDcfWithSensitivity output for the analyst model under
+// illustrative assumptions.
 const result = statementDcf;
 const sensitivity = statementDcfSensitivity;
 

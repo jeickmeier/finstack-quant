@@ -22,7 +22,7 @@ function golden(name) {
   );
 }
 
-const { priceInstrument, priceInstrumentWithMarket } = valuations.instruments;
+const { ParsedInstrument, priceInstrument } = valuations.instruments;
 
 test('every priced result records how it was produced', () => {
   const g = golden('usd_fixed_10y_risk_free_quantlib');
@@ -72,19 +72,19 @@ test('explain attaches a cashflow trace that sums to the price', () => {
 test('a model without a per-flow decomposition says so in the trace', () => {
   const g = golden('usd_fixed_callable_8y_oas_quantlib');
   const market = core.MarketContext.fromJson(g.market.data);
-  const result = priceInstrumentWithMarket(
-    g.instrument,
-    market,
-    g.metadata.valuation_date,
-    g.model,
-    null,
-    { explain: true }
-  );
-  const { entries } = result.explanation;
-
-  assert.equal(entries.length, 1);
-  assert.equal(entries[0].kind, 'computation_step');
-  assert.equal(entries[0].name, 'cashflow_trace_unavailable');
+  const instrument = new ParsedInstrument(g.instrument);
+  try {
+    const result = instrument.price(market, g.metadata.valuation_date, g.model, null, {
+      explain: true,
+    });
+    const { entries } = result.explanation;
+    assert.equal(entries.length, 1);
+    assert.equal(entries[0].kind, 'computation_step');
+    assert.equal(entries[0].name, 'cashflow_trace_unavailable');
+  } finally {
+    instrument.free();
+    market.free();
+  }
 });
 
 test('extras rejects a non-boolean explain and an unknown key', () => {

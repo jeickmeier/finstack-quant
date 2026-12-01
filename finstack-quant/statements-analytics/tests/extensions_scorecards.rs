@@ -54,7 +54,7 @@ fn test_scorecard_config_validation() {
         period: None,
     };
 
-    assert!(CreditScorecardExtension::validate_config(&config, &agency_style_registry()).is_ok());
+    assert!(config.validate(&agency_style_registry()).is_ok());
 }
 
 #[test]
@@ -72,7 +72,7 @@ fn test_scorecard_config_validation_invalid_weights() {
         period: None,
     };
 
-    assert!(CreditScorecardExtension::validate_config(&config, &agency_style_registry()).is_err());
+    assert!(config.validate(&agency_style_registry()).is_err());
 }
 
 #[test]
@@ -84,7 +84,7 @@ fn test_scorecard_config_validation_invalid_scale() {
         period: None,
     };
 
-    assert!(CreditScorecardExtension::validate_config(&config, &agency_style_registry()).is_err());
+    assert!(config.validate(&agency_style_registry()).is_err());
 }
 
 #[test]

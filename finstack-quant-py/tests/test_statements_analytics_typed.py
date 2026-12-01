@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import pickle
 
 import pytest
 
@@ -14,13 +15,17 @@ from finstack_quant.statements import (
     MonteCarloResults,
 )
 from finstack_quant.statements_analytics import (
+    AccountType,
     BridgeChart,
+    LeaseGrowthConvention,
+    ManagementFeeBase,
     ParameterSpec,
     ScenarioDiff,
     ScenarioResults,
     ScenarioSet,
     SensitivityConfig,
     SensitivityResult,
+    Stage,
     TornadoEntry,
     VarianceConfig,
     VarianceReport,
@@ -200,7 +205,7 @@ def test_scenario_analyst_tools_are_reachable_and_decompose_variance() -> None:
     assert scenarios.trace("base") == ["base"]
 
     # Diff carries the scenario names alongside a real variance report.
-    diff = scenario_diff(scenarios, results, "base", "downside", ["profit"], ["2025Q2"])
+    diff = scenario_diff(results, "base", "downside", ["profit"], ["2025Q2"])
     assert isinstance(diff, ScenarioDiff)
     assert (diff.baseline, diff.comparison) == ("base", "downside")
     row = diff.variance.rows[0]
@@ -210,7 +215,7 @@ def test_scenario_analyst_tools_are_reachable_and_decompose_variance() -> None:
     assert row.abs_var == pytest.approx(-20.0)
 
     # Comparison table has one column per scenario plus the index columns.
-    table = results.to_comparison_table(["profit"])
+    table = results.to_arrow(["profit"])
     assert table.num_rows > 0
     assert table.num_columns > 0
 
@@ -243,9 +248,9 @@ def test_scenario_diff_rejects_empty_metrics_and_periods() -> None:
     results = evaluate_scenario_set(model, scenarios)
 
     with pytest.raises(ValueError, match="metrics cannot be empty"):
-        scenario_diff(scenarios, results, "base", "downside", [], ["2025Q2"])
+        scenario_diff(results, "base", "downside", [], ["2025Q2"])
     with pytest.raises(ValueError, match="periods cannot be empty"):
-        scenario_diff(scenarios, results, "base", "downside", ["profit"], [])
+        scenario_diff(results, "base", "downside", ["profit"], [])
 
 
 def test_monetary_goal_seek_round_trip_and_variance_currency_boundary() -> None:
@@ -294,3 +299,32 @@ def test_percentage_parameter_spec_rejects_non_finite_base(base_value: float) ->
     config = SensitivityConfig("diagonal", [], [])
     with pytest.raises(ValueError, match="must be finite"):
         config.add_parameter("revenue", "2025Q2", base_value, pct=[-10.0, 10.0])
+
+
+@pytest.mark.parametrize(
+    ("member", "label", "display"),
+    [
+        (AccountType.Asset, "asset", "AccountType.asset"),
+        (AccountType.Liability, "liability", "AccountType.liability"),
+        (AccountType.Equity, "equity", "AccountType.equity"),
+        (Stage.Stage1, "stage1", "Stage.Stage1"),
+        (Stage.Stage2, "stage2", "Stage.Stage2"),
+        (Stage.Stage3, "stage3", "Stage.Stage3"),
+        (LeaseGrowthConvention.PerPeriod, "per_period", "LeaseGrowthConvention.per_period"),
+        (LeaseGrowthConvention.AnnualEscalator, "annual_escalator", "LeaseGrowthConvention.annual_escalator"),
+        (ManagementFeeBase.Egi, "egi", "ManagementFeeBase.egi"),
+        (ManagementFeeBase.EffectiveRent, "effective_rent", "ManagementFeeBase.effective_rent"),
+    ],
+)
+def test_enum_round_trip(
+    member: AccountType | Stage | LeaseGrowthConvention | ManagementFeeBase,
+    label: str,
+    display: str,
+) -> None:
+    """Retain the public member, display, wire label, and hash through pickle."""
+    assert type(member).from_str(label) == member
+    assert member.value == label
+    assert str(member) == repr(member) == display
+    reconstructed = pickle.loads(pickle.dumps(member))  # noqa: S301 - locally serialized enum fixture
+    assert reconstructed == member
+    assert hash(reconstructed) == hash(member)

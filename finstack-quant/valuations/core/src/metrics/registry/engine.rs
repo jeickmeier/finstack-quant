@@ -300,17 +300,19 @@ impl MetricRegistry {
     ) -> finstack_quant_core::Result<Vec<MetricId>> {
         names
             .iter()
-            .map(|name| {
-                MetricId::parse_strict(name).or_else(|strict_error| {
-                    let registered: MetricId = name.parse()?;
-                    if self.has_metric(registered.clone()) {
-                        Ok(registered)
-                    } else {
-                        Err(strict_error)
-                    }
-                })
-            })
+            .map(|name| self.resolve_metric_id(name))
             .collect()
+    }
+
+    pub(crate) fn resolve_metric_id(&self, name: &str) -> finstack_quant_core::Result<MetricId> {
+        MetricId::parse_strict(name).or_else(|strict_error| {
+            let registered: MetricId = name.parse()?;
+            if self.has_metric(registered.clone()) {
+                Ok(registered)
+            } else {
+                Err(strict_error)
+            }
+        })
     }
 
     /// Gets a list of all registered metric IDs.

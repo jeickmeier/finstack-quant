@@ -7,12 +7,13 @@
 //! serde-backed value objects (``to_json`` / ``from_json`` / pickle).
 //! Listed-product coverage is exposed by `listed_product_catalog`.
 
+use crate::bindings::extract::label;
+use crate::bindings::repr_support::opt_repr;
 use pyo3::prelude::*;
 use pyo3::types::PyModule;
 
 use crate::bindings::json_bridge::serde_to_py;
 use crate::bindings::pydoc::pydoc;
-use crate::bindings::valuations::convert::{enum_to_py_string, opt_repr};
 use crate::errors::{core_to_py, value_error};
 use finstack_quant_valuations::market::conventions::ids::{
     CdsConventionKey, CdsDocClause, InflationSwapConventionId, IrFutureContractId,
@@ -68,14 +69,13 @@ impl PyRateIndexConventions {
             .transpose()
     }
 
-    /// Return ``repr(self)``.
     fn __repr__(&self) -> String {
         format!(
             "RateIndexConventions(currency='{}', kind='{}', tenor={}, day_count='{}', reset_lag_days={}, payment_lag_days={})",
             self.inner.currency,
-            enum_to_py_string(&self.inner.kind).unwrap_or_default(),
+            label(&self.inner.kind).unwrap_or_default(),
             opt_repr(self.inner.tenor.map(|t| format!("'{t}'"))),
-            enum_to_py_string(&self.inner.day_count).unwrap_or_default(),
+            label(&self.inner.day_count).unwrap_or_default(),
             self.inner.default_reset_lag_days,
             self.inner.default_payment_lag_days,
         )
@@ -87,13 +87,13 @@ crate::bindings::macros::py_getters!(PyRateIndexConventions |s| {
     currency -> String = s.inner.currency.to_string();
 
     #[doc = pydoc!("finstack_quant.valuations.market", "RateIndexConventions.kind")]
-    kind -> PyResult<String> = enum_to_py_string(&s.inner.kind);
+    kind -> PyResult<String> = label(&s.inner.kind);
 
     #[doc = pydoc!("finstack_quant.valuations.market", "RateIndexConventions.tenor")]
     tenor -> Option<String> = s.inner.tenor.map(|t| t.to_string());
 
     #[doc = pydoc!("finstack_quant.valuations.market", "RateIndexConventions.day_count")]
-    day_count -> PyResult<String> = enum_to_py_string(&s.inner.day_count);
+    day_count -> PyResult<String> = label(&s.inner.day_count);
 
     #[doc = pydoc!("finstack_quant.valuations.market", "RateIndexConventions.default_payment_frequency")]
     default_payment_frequency -> String = s.inner.default_payment_frequency.to_string();
@@ -112,11 +112,11 @@ crate::bindings::macros::py_getters!(PyRateIndexConventions |s| {
 
     #[doc = pydoc!("finstack_quant.valuations.market", "RateIndexConventions.market_business_day_convention")]
     market_business_day_convention -> PyResult<String> =
-        enum_to_py_string(&s.inner.market_business_day_convention);
+        label(&s.inner.market_business_day_convention);
 
     #[doc = pydoc!("finstack_quant.valuations.market", "RateIndexConventions.default_fixed_leg_day_count")]
     default_fixed_leg_day_count -> PyResult<String> =
-        enum_to_py_string(&s.inner.default_fixed_leg_day_count);
+        label(&s.inner.default_fixed_leg_day_count);
 
     #[doc = pydoc!("finstack_quant.valuations.market", "RateIndexConventions.default_fixed_leg_frequency")]
     default_fixed_leg_frequency -> String = s.inner.default_fixed_leg_frequency.to_string();
@@ -145,13 +145,12 @@ crate::bindings::macros::wire_methods!(
 
 #[pymethods]
 impl PyCdsConventionSpec {
-    /// Return ``repr(self)``.
     fn __repr__(&self) -> String {
         format!(
             "CdsConventionSpec(family='{}', calendar_id='{}', day_count='{}', frequency='{}', settlement_days={})",
-            enum_to_py_string(&self.inner.family).unwrap_or_default(),
+            label(&self.inner.family).unwrap_or_default(),
             self.inner.calendar_id,
-            enum_to_py_string(&self.inner.day_count).unwrap_or_default(),
+            label(&self.inner.day_count).unwrap_or_default(),
             self.inner.frequency,
             self.inner.settlement_days,
         )
@@ -160,20 +159,20 @@ impl PyCdsConventionSpec {
 
 crate::bindings::macros::py_getters!(PyCdsConventionSpec |s| {
     #[doc = pydoc!("finstack_quant.valuations.market", "CdsConventionSpec.family")]
-    family -> PyResult<String> = enum_to_py_string(&s.inner.family);
+    family -> PyResult<String> = label(&s.inner.family);
 
     #[doc = pydoc!("finstack_quant.valuations.market", "CdsConventionSpec.calendar_id")]
     calendar_id -> String = s.inner.calendar_id.clone();
 
     #[doc = pydoc!("finstack_quant.valuations.market", "CdsConventionSpec.day_count")]
-    day_count -> PyResult<String> = enum_to_py_string(&s.inner.day_count);
+    day_count -> PyResult<String> = label(&s.inner.day_count);
 
     #[doc = pydoc!("finstack_quant.valuations.market", "CdsConventionSpec.business_day_convention")]
     business_day_convention -> PyResult<String> =
-        enum_to_py_string(&s.inner.business_day_convention);
+        label(&s.inner.business_day_convention);
 
     #[doc = pydoc!("finstack_quant.valuations.market", "CdsConventionSpec.stub")]
-    stub -> PyResult<String> = enum_to_py_string(&s.inner.stub);
+    stub -> PyResult<String> = label(&s.inner.stub);
 
     #[doc = pydoc!("finstack_quant.valuations.market", "CdsConventionSpec.settlement_days")]
     settlement_days -> u16 = s.inner.settlement_days;
@@ -205,13 +204,12 @@ crate::bindings::macros::wire_methods!(
 
 #[pymethods]
 impl PySwaptionConventions {
-    /// Return ``repr(self)``.
     fn __repr__(&self) -> String {
         format!(
             "SwaptionConventions(float_leg_index='{}', fixed_leg_frequency='{}', fixed_leg_day_count='{}', settlement_days={})",
             self.inner.float_leg_index,
             self.inner.fixed_leg_frequency,
-            enum_to_py_string(&self.inner.fixed_leg_day_count).unwrap_or_default(),
+            label(&self.inner.fixed_leg_day_count).unwrap_or_default(),
             self.inner.settlement_days,
         )
     }
@@ -226,13 +224,13 @@ crate::bindings::macros::py_getters!(PySwaptionConventions |s| {
 
     #[doc = pydoc!("finstack_quant.valuations.market", "SwaptionConventions.business_day_convention")]
     business_day_convention -> PyResult<String> =
-        enum_to_py_string(&s.inner.business_day_convention);
+        label(&s.inner.business_day_convention);
 
     #[doc = pydoc!("finstack_quant.valuations.market", "SwaptionConventions.fixed_leg_frequency")]
     fixed_leg_frequency -> String = s.inner.fixed_leg_frequency.to_string();
 
     #[doc = pydoc!("finstack_quant.valuations.market", "SwaptionConventions.fixed_leg_day_count")]
-    fixed_leg_day_count -> PyResult<String> = enum_to_py_string(&s.inner.fixed_leg_day_count);
+    fixed_leg_day_count -> PyResult<String> = label(&s.inner.fixed_leg_day_count);
 
     #[doc = pydoc!("finstack_quant.valuations.market", "SwaptionConventions.float_leg_index")]
     float_leg_index -> String = s.inner.float_leg_index.clone();
@@ -261,12 +259,11 @@ crate::bindings::macros::wire_methods!(
 
 #[pymethods]
 impl PyInflationSwapConventions {
-    /// Return ``repr(self)``.
     fn __repr__(&self) -> String {
         format!(
             "InflationSwapConventions(calendar_id='{}', day_count='{}', inflation_lag='{}', settlement_days={})",
             self.inner.calendar_id,
-            enum_to_py_string(&self.inner.day_count).unwrap_or_default(),
+            label(&self.inner.day_count).unwrap_or_default(),
             self.inner.inflation_lag,
             self.inner.settlement_days,
         )
@@ -285,10 +282,10 @@ crate::bindings::macros::py_getters!(PyInflationSwapConventions |s| {
 
     #[doc = pydoc!("finstack_quant.valuations.market", "InflationSwapConventions.business_day_convention")]
     business_day_convention -> PyResult<String> =
-        enum_to_py_string(&s.inner.business_day_convention);
+        label(&s.inner.business_day_convention);
 
     #[doc = pydoc!("finstack_quant.valuations.market", "InflationSwapConventions.day_count")]
-    day_count -> PyResult<String> = enum_to_py_string(&s.inner.day_count);
+    day_count -> PyResult<String> = label(&s.inner.day_count);
 
     #[doc = pydoc!("finstack_quant.valuations.market", "InflationSwapConventions.inflation_lag")]
     inflation_lag -> String = s.inner.inflation_lag.to_string();
@@ -323,7 +320,6 @@ impl PyXccyConventions {
         serde_to_py(py, &self.inner.notional_exchange)
     }
 
-    /// Return ``repr(self)``.
     fn __repr__(&self) -> String {
         format!(
             "XccyConventions(base_currency='{}', quote_currency='{}', base_index_id='{}', quote_index_id='{}', settlement_days={})",
@@ -356,11 +352,11 @@ crate::bindings::macros::py_getters!(PyXccyConventions |s| {
     payment_frequency -> String = s.inner.payment_frequency.to_string();
 
     #[doc = pydoc!("finstack_quant.valuations.market", "XccyConventions.day_count")]
-    day_count -> PyResult<String> = enum_to_py_string(&s.inner.day_count);
+    day_count -> PyResult<String> = label(&s.inner.day_count);
 
     #[doc = pydoc!("finstack_quant.valuations.market", "XccyConventions.business_day_convention")]
     business_day_convention -> PyResult<String> =
-        enum_to_py_string(&s.inner.business_day_convention);
+        label(&s.inner.business_day_convention);
 
     #[doc = pydoc!("finstack_quant.valuations.market", "XccyConventions.base_calendar_id")]
     base_calendar_id -> String = s.inner.base_calendar_id.clone();
@@ -398,7 +394,6 @@ impl PyIrFutureConventions {
         serde_to_py(py, &self.inner.compounding)
     }
 
-    /// Return ``repr(self)``.
     fn __repr__(&self) -> String {
         format!(
             "IrFutureConventions(index_id='{}', face_value={}, tick_size={}, tick_value={}, settlement_days={})",
@@ -416,7 +411,7 @@ crate::bindings::macros::py_getters!(PyIrFutureConventions |s| {
     index_id -> String = s.inner.index_id.to_string();
 
     #[doc = pydoc!("finstack_quant.valuations.market", "IrFutureConventions.reference_period")]
-    reference_period -> PyResult<String> = enum_to_py_string(&s.inner.reference_period);
+    reference_period -> PyResult<String> = label(&s.inner.reference_period);
 
     #[doc = pydoc!("finstack_quant.valuations.market", "IrFutureConventions.calendar_id")]
     calendar_id -> String = s.inner.calendar_id.clone();
@@ -451,9 +446,7 @@ pub struct PyConventionRegistry;
 
 fn global_registry() -> PyResult<&'static ConventionRegistry> {
     ConventionRegistry::try_global().map_err(|err| {
-        pyo3::exceptions::PyRuntimeError::new_err(format!(
-            "ConventionRegistry failed to initialize: {err}"
-        ))
+        crate::errors::runtime_error(format!("ConventionRegistry failed to initialize: {err}"))
     })
 }
 
@@ -502,7 +495,7 @@ impl PyConventionRegistry {
         let currency = crate::bindings::module_utils::parse_currency(currency)?;
         registry
             .primary_cds_family(currency)
-            .map(|family| enum_to_py_string(&family))
+            .map(|family| label(&family))
             .transpose()
     }
 
@@ -550,7 +543,6 @@ impl PyConventionRegistry {
         Ok(PyXccyConventions { inner })
     }
 
-    /// Return ``repr(self)``.
     fn __repr__(&self) -> String {
         "ConventionRegistry(global)".to_string()
     }

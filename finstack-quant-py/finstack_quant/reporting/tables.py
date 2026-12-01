@@ -175,10 +175,10 @@ def heatmap(rows: list[tuple[int, list[Any], Any]], *, theme: Theme) -> str:
         cells = [f'<td class="yr">{year}</td>']
         for v in months:
             bg, fg = charts.color_scale(v, theme)
-            txt = "·" if v is None else f"{'+' if v >= 0 else ''}{v:.1f}"
+            txt = "·" if fmt._missing(v) else f"{'+' if v >= 0 else ''}{v:.1f}"
             cells.append(f'<td style="background:{bg};color:{fg}">{txt}</td>')
         bg, fg = charts.color_scale(total, theme)
-        ttxt = "·" if total is None else f"{'+' if total >= 0 else ''}{total:.1f}"
+        ttxt = "·" if fmt._missing(total) else f"{'+' if total >= 0 else ''}{total:.1f}"
         cells.append(f'<td class="ytd" style="background:{bg};color:{fg}">{ttxt}</td>')
         body_rows.append(f"<tr>{''.join(cells)}</tr>")
     return f'<table class="hm"><thead>{head}</thead><tbody>{"".join(body_rows)}</tbody></table>'

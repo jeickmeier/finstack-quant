@@ -363,6 +363,22 @@ def test_factor_model_handle_matches_the_shared_host_parity_fixture() -> None:
     )
     assert StressPnl.from_json(pnl.to_json()).position_pnl == pnl.position_pnl
     assert list(pnl.to_pandas().columns) == ["position_id", "pnl"]
+    pa = pytest.importorskip("pyarrow")
+    what_if_arrow = pa.table(what_if.to_arrow())
+    what_if_schema = pa.schema([
+        pa.field("factor_id", pa.string(), nullable=False),
+        pa.field("absolute_change", pa.float64(), nullable=False),
+        pa.field("relative_change", pa.float64(), nullable=False),
+    ])
+    assert what_if_arrow.schema.equals(what_if_schema, check_metadata=True)
+    _assert_close(what_if_arrow.to_pylist(), expected["position_what_if"]["delta"])
+    pnl_arrow = pa.table(pnl.to_arrow())
+    pnl_schema = pa.schema([
+        pa.field("position_id", pa.string(), nullable=False),
+        pa.field("pnl", pa.float64(), nullable=False),
+    ])
+    assert pnl_arrow.schema.equals(pnl_schema, check_metadata=True)
+    assert pa.table(stress.to_arrow()).equals(pnl_arrow, check_metadata=True)
 
     report = model.assign_factors(portfolio, market)
     assert isinstance(report, FactorAssignmentReport)
@@ -383,6 +399,35 @@ def test_factor_model_handle_matches_the_shared_host_parity_fixture() -> None:
         FactorModelConfig.from_json("{")
     with pytest.raises(TypeError, match="FactorModelConfig"):
         FactorModel.from_config("{")
+
+
+def test_factor_stress_inputs_share_numeric_validation() -> None:
+    """The same valid, Boolean, and missing shocks behave identically across input forms."""
+    pd = pytest.importorskip("pandas")
+    pl = pytest.importorskip("polars")
+    pa = pytest.importorskip("pyarrow")
+    inputs = json.loads(FIXTURE.read_text())["inputs"]
+    portfolio = Portfolio.from_spec(inputs["portfolio_spec"])
+    market = MarketContext.from_json(json.dumps(inputs["market_t0"]))
+    model = FactorModel.from_config(FactorModelConfig.from_json(json.dumps(inputs["factor_model_config"])))
+    [[factor_id, shift]] = inputs["stresses"]
+    as_of = inputs["as_of_t0"]
+    expected = model.factor_stress_pnl(portfolio, market, as_of, [(factor_id, shift)]).to_json()
+    representations = (
+        lambda value: [(factor_id, value)],
+        lambda value: {factor_id: value},
+        lambda value: pd.Series([value], index=[factor_id]),
+        lambda value: pd.DataFrame({"factor_id": [factor_id], "shift": [value]}),
+        lambda value: pl.DataFrame({"factor_id": [factor_id], "shift": [value]}),
+        lambda value: pa.table({"factor_id": [factor_id], "shift": [value]}),
+    )
+    for make_stresses in representations:
+        actual = model.factor_stress_pnl(portfolio, market, as_of, make_stresses(shift))
+        assert actual.to_json() == expected
+        with pytest.raises(TypeError, match="numeric"):
+            model.factor_stress_pnl(portfolio, market, as_of, make_stresses(True))
+        with pytest.raises(PortfolioError, match="must be finite"):
+            model.factor_stress_pnl(portfolio, market, as_of, make_stresses(None))
 
 
 def test_typed_position_authoring_copies_portfolio_and_preserves_units() -> None:

@@ -9,6 +9,7 @@ mod forecast;
 /// Credit factor hierarchy artifact types.
 pub mod hierarchy;
 mod peel;
+mod tables;
 /// Decimal-spread input convention and bp conversion.
 mod units;
 

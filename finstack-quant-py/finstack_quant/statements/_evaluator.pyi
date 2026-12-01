@@ -193,6 +193,8 @@ class StatementResult(_FactoryOnly):
             Period label such as ``"2025Q1"``.
         default:
             Value returned for a missing observation, in the node's own units.
+            Use ``float("nan")`` to mark missing observations numerically.
+            Booleans are rejected.
 
         Returns
         -------
@@ -207,6 +209,10 @@ class StatementResult(_FactoryOnly):
             masked or unavailable.
         KeyError
             If the result has no cell for the node and period.
+        TypeError
+            If ``default`` is a boolean or cannot be converted to a float.
+        OverflowError
+            If ``default`` is an integer too large to convert to a float.
 
         Examples
         --------
@@ -347,7 +353,7 @@ class StatementResult(_FactoryOnly):
         """
         Export every period of one node as dated cells.
 
-        Mirrors Rust ``evaluator::node_to_dated_schedule`` (WASM
+        Mirrors Rust ``StatementResult::to_dated_schedule`` (WASM
         ``statements.nodeToDatedSchedule``). Periods come from the result's
         own period plan in timeline order. A period without a value stays in
         the schedule with its status and reason, so a gap is visible. The
@@ -393,7 +399,7 @@ class StatementResult(_FactoryOnly):
         """
         Read one monetary node as signed economic cash flows for pricing.
 
-        Mirrors Rust ``evaluator::node_to_pricing_flows`` (WASM
+        Mirrors Rust ``StatementResult::to_pricing_flows`` (WASM
         ``statements.nodeToPricingFlows``). Every requested period must hold
         an exact amount in the expected currency. Positive means cash
         received: an ``"outflow_magnitude"`` node is negated once. No FX and
@@ -910,6 +916,16 @@ class StatementResult(_FactoryOnly):
         ------
         KeyError
             If the node is absent from the result.
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
         """
         ...
 

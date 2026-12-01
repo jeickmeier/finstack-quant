@@ -1,11 +1,10 @@
 //! Python bindings for horizon total return analysis.
 
-use crate::bindings::attribution::PyPnlAttribution;
+use crate::bindings::attribution::{extract_attribution_method, pnl_attribution::PyPnlAttribution};
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::extract::extract_instrument;
 use crate::bindings::json_bridge::serde_to_py;
 use crate::bindings::macros::tabular_methods;
-use crate::bindings::table_builders::TableBuilder;
 use crate::errors::{core_to_py, display_to_py, scenarios_to_py};
 use pyo3::prelude::*;
 
@@ -14,75 +13,7 @@ use super::spec::PyScenarioSpec;
 use crate::bindings::core::config::PyFinstackConfig;
 use crate::bindings::core::market_data::context::PyMarketContext;
 
-/// Compute horizon total return under a scenario.
-///
-/// Applies a scenario specification (which may include time-roll and market
-/// shocks) to project an instrument forward, then decomposes the resulting
-/// P&L using factor-based attribution.
-///
-/// Parameters
-/// ----------
-/// instrument : Instrument | dict
-///     Typed instrument (``Bond``, ``CreditDefaultSwap``, ``InterestRateSwap``,
-///     ...) or a canonical v1 instrument envelope dict.
-/// market : MarketContext
-///     A ``MarketContext``. Never mutated; the scenario
-///     is applied to an internal copy.
-/// as_of : datetime.date | datetime.datetime | pandas.Timestamp | str
-///     Valuation date (ISO 8601 accepted, e.g. ``"2025-01-15"``).
-/// scenario : ScenarioSpec
-///     Scenario to apply. Load JSON text with ``ScenarioSpec.from_json``.
-/// method : str | dict | None, default None
-///     ``AttributionMethod`` wire value: ``"parallel"``, ``"metrics_based"``,
-///     ``{"waterfall": [...factors]}`` (for example
-///     ``{"waterfall": default_waterfall_order()}``) or
-///     ``{"taylor": {...config}}`` (``{"taylor": {}}`` for the defaults).
-///     ``None`` selects the Rust default
-///     (``AttributionMethod::default()``, currently ``"parallel"``).
-///     ``"metrics_based"`` calculates the instrument's applicable subset of
-///     the default attribution metrics (DV01, CS01, vega, ...) at the opening
-///     snapshot, using the same configuration and recalibration provider as
-///     the scenario engine. The canonical Rust registry omits metrics
-///     unsupported by that instrument type. When a hazard curve of the
-///     instrument has no calibration recipe and that menu fails, the
-///     quote-space credit metrics are dropped with a note and credit-curve
-///     P&L flows to the residual. Other selected metric failures raise
-///     ``ValueError`` for invalid inputs, ``KeyError`` for missing data, or
-///     ``RuntimeError`` for computation failures.
-/// config : FinstackConfig | None, default None
-///     Library configuration (rounding, tolerances, bump sizes) threaded
-///     into both the scenario engine and the attribution pricing.
-/// calendar_id : str | None, default None
-///     Holiday calendar used to business-day adjust ``time_roll_forward``
-///     targets under ``TimeRollMode.business_days`` (e.g. ``"nyse"``,
-///     ``"target"``). ``None`` uses a weekends-only calendar.
-///
-/// Returns
-/// -------
-/// HorizonResult
-///     Decomposed total return with factor attribution and the scenario
-///     ``ApplicationReport``.
-///
-/// Raises
-/// ------
-/// ValueError
-///     If an input fails to parse or validate, ``method`` is unknown,
-///     or the scenario contains an instrument-scoped operation (horizon
-///     analysis prices one instrument instance at both dates).
-/// KeyError
-///     If ``calendar_id`` is not a built-in calendar, or the scenario references
-///     market data or tenors that do not exist.
-/// RuntimeError
-///     If pricing or attribution fails.
-///
-/// Notes
-/// -----
-/// ``total_return`` is a decimal fraction (``0.05`` = +5%) and is ``nan``
-/// when the initial value and total P&L are denominated in different
-/// currencies (no implicit FX conversion), or the initial value is zero or
-/// negative; ``annualized_return`` is ``None`` in those cases and when total
-/// return is below -100%. The GIL is released while the scenario and
-/// attribution computations run.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._horizon", "compute_horizon_return")]
 #[pyfunction]
 #[pyo3(signature = (instrument, market, as_of, scenario, method = None, config = None, calendar_id = None))]
 pub(crate) fn compute_horizon_return<'py>(
@@ -107,39 +38,33 @@ pub(crate) fn compute_horizon_return<'py>(
     let market_ctx = market.inner.clone();
     let date = crate::bindings::date_utils::py_to_date(as_of)?;
     let scenario = scenario.inner.clone();
-    let attribution_method: finstack_quant_attribution::AttributionMethod = method
-        .map(|method| -> PyResult<_> {
-            let json = crate::bindings::module_utils::py_to_json_string(py, method, "method")?;
-            serde_json::from_str(&json)
-                .map_err(|e| crate::errors::serde_json_to_py(e, "invalid attribution method"))
-        })
-        .transpose()?
-        .unwrap_or_default();
-    let finstack_config = config
-        .map(|config| config.inner.clone())
-        .unwrap_or_default();
+    let attribution_method = method
+        .filter(|value| !value.is_none())
+        .map(|value| extract_attribution_method(value, "attribution method"))
+        .transpose()?;
+    let config = config.map(|config| config.inner.clone());
 
     // Run analysis with the GIL released: horizon attribution revalues the
     // instrument multiple times (potentially rayon-parallel) and can run for
     // seconds on large books.
-    let mut analyzer =
-        finstack_quant_scenarios::HorizonAnalysis::new(attribution_method, finstack_config);
-    if let Some(id) = calendar_id {
-        analyzer = analyzer.with_calendar_id(id);
-    }
     let result = py
-        .detach(|| analyzer.compute(&instrument, &market_ctx, date, &scenario))
+        .detach(|| {
+            finstack_quant_scenarios::compute_horizon_return(
+                &instrument,
+                &market_ctx,
+                date,
+                &scenario,
+                attribution_method,
+                config,
+                calendar_id,
+            )
+        })
         .map_err(scenarios_to_py)?;
 
     Ok(PyHorizonResult { inner: result })
 }
 
-/// Horizon total return result.
-///
-/// Wraps a full P&L attribution with scenario context and convenience
-/// accessors for total return (decimal fraction), annualized return, and
-/// per-factor contributions. ``scenario_report`` is the ``ApplicationReport``
-/// from applying the scenario.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._horizon", "HorizonResult")]
 #[pyclass(
     name = "HorizonResult",
     module = "finstack_quant.scenarios",
@@ -153,103 +78,20 @@ pub(crate) struct PyHorizonResult {
 
 #[pymethods]
 impl PyHorizonResult {
-    /// Full P&L attribution breakdown.
-    #[getter]
-    fn attribution(&self) -> PyPnlAttribution {
-        PyPnlAttribution {
-            inner: self.inner.attribution.clone(),
-        }
-    }
-
-    /// Initial instrument value (bare amount in ``currency``).
-    #[getter]
-    fn initial_value(&self) -> f64 {
-        self.inner.initial_value.amount()
-    }
-
-    /// Final instrument value after the scenario (bare amount in ``currency``).
-    #[getter]
-    fn terminal_value(&self) -> f64 {
-        self.inner.terminal_value.amount()
-    }
-
-    /// ISO-4217 code of the initial and terminal values.
-    #[getter]
-    fn currency(&self) -> String {
-        self.inner.initial_value.currency().to_string()
-    }
-
-    /// Horizon in calendar days (``None`` if no time-roll).
-    #[getter]
-    fn horizon_days(&self) -> Option<i64> {
-        self.inner.horizon_days
-    }
-
-    /// Total return as a decimal fraction (``0.05`` = +5%).
-    ///
-    /// ``nan`` when the initial value and total P&L are in different
-    /// currencies or the initial value is zero or negative.
-    #[getter]
-    fn total_return(&self) -> f64 {
-        self.inner.total_return()
-    }
-
-    /// Annualized return as a decimal fraction using a 365-day year.
-    ///
-    /// ``None`` when the horizon is absent or nonpositive, ``total_return`` is
-    /// nonfinite or below -100%, or compounding produces a nonfinite value.
-    #[getter]
-    fn annualized_return(&self) -> Option<f64> {
-        self.inner.annualized_return()
-    }
-
-    /// Report from applying the scenario (counters, change manifest,
-    /// structured warnings, time-roll report).
-    #[getter]
-    fn scenario_report(&self) -> PyApplicationReport {
-        PyApplicationReport::from_inner(self.inner.scenario_report.clone())
-    }
-
-    /// Structured warnings from scenario application (``list[dict]`` with a
-    /// ``kind`` discriminator); shorthand for ``scenario_report.warnings``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._horizon", "HorizonResult.warnings")]
     #[getter]
     fn warnings<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         serde_to_py(py, &self.inner.scenario_report.warnings)
     }
 
-    /// Factor contribution as decimal fraction of initial value.
-    ///
-    /// ``factor`` must be one of the canonical serde names from
-    /// ``AttributionFactor``: ``"carry"``, ``"rates_curves"``,
-    /// ``"credit_curves"``, ``"inflation_curves"``, ``"correlations"``,
-    /// ``"fx"``, ``"volatility"``, ``"market_scalars"``, or
-    /// ``"model_parameters"``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._horizon", "HorizonResult.factor_contribution")]
     fn factor_contribution(&self, factor: &str) -> PyResult<f64> {
         use finstack_quant_attribution::AttributionFactor;
-        let f: AttributionFactor =
-            finstack_quant_core::wire::serde_parse(factor).map_err(crate::errors::core_to_py)?;
+        let f: AttributionFactor = crate::bindings::extract::parse_label(factor, "factor")?;
         Ok(self.inner.factor_contribution(&f))
     }
 
-    /// Serialize the canonical horizon result with Rust-computed decimal total
-    /// return, annualized return, and factor contributions in ``summary``. Undefined derived
-    /// values are JSON ``null``.
-    fn to_json(&self) -> PyResult<String> {
-        serde_json::to_string(&self.inner.report()).map_err(display_to_py)
-    }
-
-    /// Deserialize from JSON produced by ``to_json``. Derived return fields
-    /// are recomputed from the underlying values rather than trusted as inputs.
-    #[staticmethod]
-    #[pyo3(text_signature = "(json)")]
-    fn from_json(json: &str) -> PyResult<Self> {
-        let inner: finstack_quant_scenarios::HorizonResult =
-            serde_json::from_str(json).map_err(display_to_py)?;
-        Ok(Self { inner })
-    }
-
-    /// Human-readable multi-line summary (total and annualized return,
-    /// horizon, values, and the carry / rates / credit / residual legs).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._horizon", "HorizonResult.explain")]
     fn explain(&self) -> String {
         self.inner.to_string()
     }
@@ -265,43 +107,60 @@ impl PyHorizonResult {
     }
 }
 
-crate::bindings::macros::wire_methods!(@reduce PyHorizonResult, "Support `pickle` (and therefore `multiprocessing`, `joblib`, `dask`).");
+crate::bindings::macros::py_getters!(PyHorizonResult |s| {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._horizon", "HorizonResult.attribution")]
+    attribution -> PyPnlAttribution = PyPnlAttribution {
+            inner: s.inner.attribution.clone(),
+        };
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._horizon", "HorizonResult.initial_value")]
+    initial_value -> f64 = s.inner.initial_value.amount();
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._horizon", "HorizonResult.terminal_value")]
+    terminal_value -> f64 = s.inner.terminal_value.amount();
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._horizon", "HorizonResult.currency")]
+    currency -> String = s.inner.initial_value.currency().to_string();
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._horizon", "HorizonResult.horizon_days")]
+    horizon_days -> Option<i64> = s.inner.horizon_days;
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._horizon", "HorizonResult.total_return")]
+    total_return -> f64 = s.inner.total_return();
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._horizon", "HorizonResult.annualized_return")]
+    annualized_return -> Option<f64> = s.inner.annualized_return();
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._horizon", "HorizonResult.scenario_report")]
+    scenario_report -> PyApplicationReport = PyApplicationReport::from_inner(s.inner.scenario_report.clone());
+});
 
 impl PyHorizonResult {
-    pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let report = &self.inner.scenario_report;
-        TableBuilder::new()
-            .f64("initial_value", vec![self.inner.initial_value.amount()])?
-            .f64("terminal_value", vec![self.inner.terminal_value.amount()])?
-            .utf8(
-                "currency",
-                vec![self.inner.initial_value.currency().to_string()],
-            )?
-            .f64("total_pnl", vec![self.inner.attribution.total_pnl.amount()])?
-            .f64("total_return", vec![self.inner.total_return()])?
-            .nullable_f64("annualized_return", vec![self.inner.annualized_return()])?
-            .nullable_i64("horizon_days", vec![self.inner.horizon_days])?
-            .i64(
-                "user_operations",
-                vec![i64::try_from(report.user_operations).unwrap_or(i64::MAX)],
-            )?
-            .i64(
-                "expanded_operations",
-                vec![i64::try_from(report.expanded_operations).unwrap_or(i64::MAX)],
-            )?
-            .i64(
-                "operations_applied",
-                vec![i64::try_from(report.operations_applied).unwrap_or(i64::MAX)],
-            )?
-            .i64(
-                "warning_count",
-                vec![i64::try_from(report.warnings.len()).unwrap_or(i64::MAX)],
-            )?
-            .build()
+    fn encode_json(&self, py: Python<'_>) -> PyResult<String> {
+        py.detach(|| serde_json::to_string(&self.inner.report()))
+            .map_err(display_to_py)
+    }
+
+    fn decode_json(py: Python<'_>, json: &str) -> PyResult<Self> {
+        let inner = py
+            .detach(|| serde_json::from_str(json))
+            .map_err(display_to_py)?;
+        Ok(Self { inner })
     }
 }
 
-tabular_methods!(PyHorizonResult);
+crate::bindings::macros::wire_methods!(
+    PyHorizonResult,
+    "HorizonResult",
+    module = "finstack_quant.scenarios._horizon",
+    encode = encode_json,
+    decode = decode_json
+);
+
+impl PyHorizonResult {
+    pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
+        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
+    }
+}
+
+tabular_methods!(
+    PyHorizonResult,
+    "HorizonResult",
+    module = "finstack_quant.scenarios._horizon"
+);
 
 /// Register horizon functions on the scenarios submodule.
 pub fn register(_py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {

@@ -24,6 +24,7 @@ use finstack_quant_core::market_data::context::{CurveStorage, MarketContext};
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::math::units::ONE_BASIS_POINT;
 use finstack_quant_core::money::Money;
+use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::instruments::lifecycle::ValidatedPricingLifecycle;
 use finstack_quant_valuations_core::metrics::{MetricContext, MetricId};
@@ -117,6 +118,78 @@ pub struct TrancheMetrics {
     /// Units follow each metric's registry definition.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub metrics: BTreeMap<MetricId, f64>,
+}
+
+impl TrancheMetrics {
+    /// Export the standard tranche valuation and risk metrics as one row.
+    #[must_use]
+    pub fn to_table(&self) -> TableEnvelope {
+        TableEnvelope {
+            row_count: 1,
+            columns: vec![
+                TableColumn::new(
+                    "tranche_id",
+                    TableColumnData::String(vec![self.tranche_id.clone()]),
+                ),
+                TableColumn::new(
+                    "currency",
+                    TableColumnData::String(vec![self.currency.to_string()]),
+                ),
+                TableColumn::new("pv", TableColumnData::Float64(vec![self.pv])),
+                TableColumn::new(
+                    "clean_price_pct",
+                    TableColumnData::Float64(vec![self.clean_price_pct]),
+                ),
+                TableColumn::new(
+                    "dirty_price_pct",
+                    TableColumnData::Float64(vec![self.dirty_price_pct]),
+                ),
+                TableColumn::new("accrued", TableColumnData::Float64(vec![self.accrued])),
+                TableColumn::new("factor", TableColumnData::Float64(vec![self.factor])),
+                TableColumn::new("wal", TableColumnData::Float64(vec![self.wal])),
+                TableColumn::new("ytm", TableColumnData::NullableFloat64(vec![self.ytm])),
+                TableColumn::new(
+                    "z_spread_bp",
+                    TableColumnData::Float64(vec![self.z_spread_bp]),
+                ),
+                TableColumn::new("cs01", TableColumnData::Float64(vec![self.cs01])),
+                TableColumn::new(
+                    "spread_duration",
+                    TableColumnData::Float64(vec![self.spread_duration]),
+                ),
+                TableColumn::new(
+                    "spread_convexity",
+                    TableColumnData::Float64(vec![self.spread_convexity]),
+                ),
+                TableColumn::new(
+                    "effective_duration",
+                    TableColumnData::Float64(vec![self.effective_duration]),
+                ),
+                TableColumn::new(
+                    "effective_convexity",
+                    TableColumnData::Float64(vec![self.effective_convexity]),
+                ),
+                TableColumn::new(
+                    "target_price_pct",
+                    TableColumnData::Float64(vec![self.target_price_pct]),
+                ),
+                TableColumn::new(
+                    "wal_to_call",
+                    TableColumnData::NullableFloat64(vec![self.wal_to_call]),
+                ),
+                TableColumn::new(
+                    "z_spread_to_call_bp",
+                    TableColumnData::NullableFloat64(vec![self.z_spread_to_call_bp]),
+                ),
+                TableColumn::new(
+                    "dm_to_call_bp",
+                    TableColumnData::NullableFloat64(vec![self.dm_to_call_bp]),
+                ),
+                TableColumn::new("dm_bp", TableColumnData::NullableFloat64(vec![self.dm_bp])),
+            ],
+            metadata: Default::default(),
+        }
+    }
 }
 
 /// Every discount and forward curve in `market` bumped `bp` basis points in
@@ -642,91 +715,113 @@ pub struct EquityMetrics {
     pub cash_on_cash: Vec<(Date, Option<f64>)>,
 }
 
-/// Equity analytics for the deal's residual class.
-///
-/// # Arguments
-///
-/// * `deal` - Validated structured-credit deal with an equity tranche.
-/// * `market` - Market context used to project the waterfall and discount the
-///   distributions on `deal.discount_curve_id`.
-/// * `as_of` - Valuation date; the investment is made on this date and only
-///   later distributions count.
-/// * `purchase_price_pct` - Purchase price as a percent of the equity's
-///   current balance; `None` invests at par.
-///
-/// # Returns
-///
-/// IRR, MOIC, NAV and the cash-on-cash series; distributions include reserve
-/// interest routed directly to the equity class. An equity class that receives
-/// nothing has no IRR and a true zero MOIC and NAV; one that receives little still
-/// has an IRR, near −100%.
-///
-/// # Errors
-///
-/// Returns an error when the deal fails validation, has no equity tranche (the
-/// first tranche of `TrancheSeniority::Equity` is the class measured), the
-/// purchase price is not a finite non-negative percent, the simulation records
-/// no such tranche, as for a pool with no assets and no reserve, or the
-/// projection or discount curve is unavailable.
-pub fn calculate_equity_metrics(
-    deal: &StructuredCredit,
-    market: &MarketContext,
-    as_of: Date,
-    purchase_price_pct: Option<f64>,
-) -> Result<EquityMetrics> {
-    deal.validate_for_pricing()?;
-    let equity = deal
-        .tranches
-        .tranches
-        .iter()
-        .find(|t| t.seniority == TrancheSeniority::Equity)
-        .ok_or_else(|| {
-            finstack_quant_core::Error::Validation("deal has no equity tranche".to_string())
-        })?;
-    let price = purchase_price_pct.unwrap_or(100.0);
-    if !price.is_finite() || price < 0.0 {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "purchase_price_pct ({price}) must be a finite non-negative percent"
-        )));
-    }
-    let current_balance = equity.current_balance.amount();
-    let invested = current_balance * price / 100.0;
-    let cashflows = (deal).tranche_cashflows(equity.id.as_str(), market, as_of)?;
-    let disc = market.get_discount(deal.discount_curve_id.as_str())?;
-    let curve = disc.as_ref();
-
-    let mut flows: Vec<(Date, f64)> = vec![(as_of, -invested)];
-    let mut total = 0.0_f64;
-    let mut pv = 0.0_f64;
-    let mut cash_on_cash = Vec::new();
-    for (date, amount) in &cashflows.cashflows {
-        if *date <= as_of {
-            continue;
+impl EquityMetrics {
+    /// Export the dated cash-on-cash series. The date column contains ISO dates
+    /// and the fraction column preserves undefined distributions as null.
+    #[must_use]
+    pub fn to_table(&self) -> TableEnvelope {
+        let (dates, fractions) = self
+            .cash_on_cash
+            .iter()
+            .map(|(date, amount)| (date.to_string(), *amount))
+            .unzip();
+        TableEnvelope {
+            row_count: self.cash_on_cash.len(),
+            columns: vec![
+                TableColumn::new("date", TableColumnData::String(dates)),
+                TableColumn::new("cash_on_cash", TableColumnData::NullableFloat64(fractions)),
+            ],
+            metadata: Default::default(),
         }
-        let cash = amount.amount();
-        flows.push((*date, cash));
-        total += cash;
-        pv += cash * curve.df_between_dates(as_of, *date)?;
-        cash_on_cash.push((*date, (invested > 0.0).then(|| cash / invested)));
     }
-    let irr = if invested > 0.0 {
-        finstack_quant_core::cashflow::xirr(&flows)
-            .ok()
-            .filter(|irr| irr.is_finite())
-    } else {
-        None
-    };
-    Ok(EquityMetrics {
-        tranche_id: equity.id.to_string(),
-        currency: equity.current_balance.currency(),
-        invested,
-        irr,
-        moic: (invested > 0.0).then(|| total / invested),
-        nav_pct: if current_balance > 0.0 {
-            pv / current_balance * 100.0
+}
+
+impl StructuredCredit {
+    /// Equity analytics for the deal's residual class.
+    ///
+    /// # Arguments
+    ///
+    /// * `market` - Market context used to project the waterfall and discount the
+    ///   distributions on `self.discount_curve_id`.
+    /// * `as_of` - Valuation date; the investment is made on this date and only
+    ///   later distributions count.
+    /// * `purchase_price_pct` - Purchase price as a percent of the equity's
+    ///   current balance; `None` invests at par.
+    ///
+    /// # Returns
+    ///
+    /// IRR, MOIC, NAV and the cash-on-cash series; distributions include reserve
+    /// interest routed directly to the equity class. An equity class that receives
+    /// nothing has no IRR and a true zero MOIC and NAV; one that receives little still
+    /// has an IRR, near −100%.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the deal fails validation, has no equity tranche (the
+    /// first tranche of `TrancheSeniority::Equity` is the class measured), the
+    /// purchase price is not a finite non-negative percent, the simulation records
+    /// no such tranche, as for a pool with no assets and no reserve, or the
+    /// projection or discount curve is unavailable.
+    pub fn equity_metrics(
+        &self,
+        market: &MarketContext,
+        as_of: Date,
+        purchase_price_pct: Option<f64>,
+    ) -> Result<EquityMetrics> {
+        self.validate_for_pricing()?;
+        let equity = self
+            .tranches
+            .tranches
+            .iter()
+            .find(|t| t.seniority == TrancheSeniority::Equity)
+            .ok_or_else(|| {
+                finstack_quant_core::Error::Validation("deal has no equity tranche".to_string())
+            })?;
+        let price = purchase_price_pct.unwrap_or(100.0);
+        if !price.is_finite() || price < 0.0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "purchase_price_pct ({price}) must be a finite non-negative percent"
+            )));
+        }
+        let current_balance = equity.current_balance.amount();
+        let invested = current_balance * price / 100.0;
+        let cashflows = self.tranche_cashflows(equity.id.as_str(), market, as_of)?;
+        let disc = market.get_discount(self.discount_curve_id.as_str())?;
+        let curve = disc.as_ref();
+
+        let mut flows: Vec<(Date, f64)> = vec![(as_of, -invested)];
+        let mut total = 0.0_f64;
+        let mut pv = 0.0_f64;
+        let mut cash_on_cash = Vec::new();
+        for (date, amount) in &cashflows.cashflows {
+            if *date <= as_of {
+                continue;
+            }
+            let cash = amount.amount();
+            flows.push((*date, cash));
+            total += cash;
+            pv += cash * curve.df_between_dates(as_of, *date)?;
+            cash_on_cash.push((*date, (invested > 0.0).then(|| cash / invested)));
+        }
+        let irr = if invested > 0.0 {
+            finstack_quant_core::cashflow::xirr(&flows)
+                .ok()
+                .filter(|irr| irr.is_finite())
         } else {
-            0.0
-        },
-        cash_on_cash,
-    })
+            None
+        };
+        Ok(EquityMetrics {
+            tranche_id: equity.id.to_string(),
+            currency: equity.current_balance.currency(),
+            invested,
+            irr,
+            moic: (invested > 0.0).then(|| total / invested),
+            nav_pct: if current_balance > 0.0 {
+                pv / current_balance * 100.0
+            } else {
+                0.0
+            },
+            cash_on_cash,
+        })
+    }
 }

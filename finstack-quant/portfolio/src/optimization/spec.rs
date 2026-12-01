@@ -32,7 +32,7 @@ pub struct PortfolioOptimizationSpec {
     #[serde(default)]
     pub constraints: Vec<Constraint>,
     /// How weights are defined.
-    #[serde(default = "default_weighting")]
+    #[serde(default)]
     pub weighting: WeightingScheme,
     /// Policy for handling positions missing required metrics.
     #[serde(default)]
@@ -45,10 +45,6 @@ pub struct PortfolioOptimizationSpec {
     /// candidates are considered.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trade_universe: Option<TradeUniverse>,
-}
-
-fn default_weighting() -> WeightingScheme {
-    WeightingScheme::ValueWeight
 }
 
 impl PortfolioOptimizationSpec {
@@ -65,11 +61,68 @@ impl PortfolioOptimizationSpec {
             portfolio,
             objective,
             constraints: Vec::new(),
-            weighting: WeightingScheme::ValueWeight,
-            missing_metric_policy: MissingMetricPolicy::Zero,
+            weighting: WeightingScheme::default(),
+            missing_metric_policy: MissingMetricPolicy::default(),
             label: None,
             trade_universe: None,
         }
+    }
+
+    /// Append a constraint in authoring order.
+    ///
+    /// Constraint and budget combinations are validated when the spec is optimized.
+    ///
+    /// # Arguments
+    ///
+    /// * `constraint` - Portfolio constraint to apply in addition to the existing constraints.
+    #[must_use]
+    pub fn with_constraint(mut self, constraint: Constraint) -> Self {
+        self.constraints.push(constraint);
+        self
+    }
+
+    /// Replace the portfolio optimization objective.
+    ///
+    /// # Arguments
+    ///
+    /// * `objective` - Portfolio metric expression to maximize or minimize.
+    #[must_use]
+    pub fn with_objective(mut self, objective: Objective) -> Self {
+        self.objective = objective;
+        self
+    }
+
+    /// Set how decision weights translate to position quantities.
+    ///
+    /// # Arguments
+    ///
+    /// * `weighting` - Use value shares, notional shares, or direct quantity multipliers.
+    #[must_use]
+    pub fn with_weighting(mut self, weighting: WeightingScheme) -> Self {
+        self.weighting = weighting;
+        self
+    }
+
+    /// Set how the solver handles absent position metrics.
+    ///
+    /// # Arguments
+    ///
+    /// * `policy` - Zero-fill coefficients, exclude positions, or reject the input when metrics are missing.
+    #[must_use]
+    pub fn with_missing_metric_policy(mut self, policy: MissingMetricPolicy) -> Self {
+        self.missing_metric_policy = policy;
+        self
+    }
+
+    /// Attach a human-readable audit label to the specification.
+    ///
+    /// # Arguments
+    ///
+    /// * `label` - Label persisted alongside the objective and constraints.
+    #[must_use]
+    pub fn with_label(mut self, label: impl Into<String>) -> Self {
+        self.label = Some(label.into());
+        self
     }
 
     /// Restrict the optimizer to a trade universe.

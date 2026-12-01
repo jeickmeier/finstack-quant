@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+from datetime import date
 from decimal import Decimal
+import json
+import pickle
 from typing import TYPE_CHECKING
 
 import pytest
@@ -20,8 +23,6 @@ def _exposure(**kwargs: object) -> Exposure:
         "lgd": 0.45,
         "eir": 0.06,
         "remaining_maturity_years": 1.0,
-        "current_pd": 0.02,
-        "origination_pd": 0.015,
     }
     defaults.update(kwargs)
     return Exposure(**defaults)  # type: ignore[arg-type]
@@ -36,38 +37,39 @@ def test_classify_stage_uses_canonical_defaults_and_backstop_toggles() -> None:
     assert exposure.undrawn == 0.0
     assert exposure.ccf == 0.75
 
-    clean = classify_stage(exposure)
+    clean = classify_stage(exposure, 0.02, 0.015)
     assert clean.stage is Stage.Stage1
+    assert Stage.from_str("stage1") is clean.stage
     assert clean.stage.value == "stage1"
     assert clean.triggers == ["no_trigger"]
 
     exposure.days_past_due = 30
-    assert classify_stage(exposure).stage is Stage.Stage2
+    assert classify_stage(exposure, 0.02, 0.015).stage is Stage.Stage2
 
     no_dpd = StagingConfig(dpd_stage2_threshold=2**32 - 1, dpd_stage3_threshold=2**32 - 1)
-    assert classify_stage(exposure, no_dpd).stage is Stage.Stage1
+    assert classify_stage(exposure, 0.02, 0.015, no_dpd).stage is Stage.Stage1
 
     exposure.days_past_due = 91
-    assert classify_stage(exposure).stage is Stage.Stage3
-    assert classify_stage(exposure, no_dpd).stage is Stage.Stage1
+    assert classify_stage(exposure, 0.02, 0.015).stage is Stage.Stage3
+    assert classify_stage(exposure, 0.02, 0.015, no_dpd).stage is Stage.Stage1
 
 
 def test_classify_stage_uses_default_or_explicit_pd_threshold() -> None:
     """The SICR PD-delta threshold comes from ``StagingConfig``, not the binding."""
     from finstack_quant.statements_analytics import Stage, StagingConfig, classify_stage
 
-    exposure = _exposure(ead=100.0, lgd=0.4, eir=0.05, remaining_maturity_years=5.0, current_pd=0.026)
-    assert classify_stage(exposure).stage is Stage.Stage2
+    exposure = _exposure(ead=100.0, lgd=0.4, eir=0.05, remaining_maturity_years=5.0)
+    assert classify_stage(exposure, 0.026, 0.015).stage is Stage.Stage2
 
     relaxed = StagingConfig(pd_delta_absolute=0.02)
-    assert classify_stage(exposure, relaxed).stage is Stage.Stage1
+    assert classify_stage(exposure, 0.026, 0.015, relaxed).stage is Stage.Stage1
 
 
 def test_classify_stage_result_round_trips_through_json() -> None:
     """``StageResult`` is a serde-backed typed wrapper."""
     from finstack_quant.statements_analytics import StageResult, classify_stage
 
-    result = classify_stage(_exposure())
+    result = classify_stage(_exposure(), 0.02, 0.015)
     assert StageResult.from_json(result.to_json()).stage is result.stage
     assert result.cured is False
 
@@ -77,7 +79,7 @@ def test_classify_then_measure_workflow() -> None:
     from finstack_quant.statements_analytics import classify_stage, compute_ecl
 
     exposure = _exposure(remaining_maturity_years=5.0)
-    stage = classify_stage(exposure).stage
+    stage = classify_stage(exposure, 0.02, 0.015).stage
     result = compute_ecl(exposure, [(0.0, 0.0), (5.0, 0.10)], stage=stage)
     assert result.stage is stage
     assert result.ecl > 0.0
@@ -155,6 +157,10 @@ def test_weighted_result_exposes_bucket_audit_trail() -> None:
     assert scenario_result.buckets
     assert scenario_result.buckets[0].ead > 0.0
     assert WeightedEclResult.from_json(result.to_json()).ecl == pytest.approx(result.ecl)
+    bucket = scenario_result.buckets[0]
+    outcome = result.scenario_breakdown[0]
+    assert pickle.loads(pickle.dumps(bucket)).to_json() == bucket.to_json()  # noqa: S301
+    assert pickle.loads(pickle.dumps(outcome)).to_json() == outcome.to_json()  # noqa: S301
 
 
 def test_compute_ecl_prices_undrawn_commitment() -> None:
@@ -221,11 +227,85 @@ def test_dated_recovery_changes_allowance() -> None:
     assert delayed.allowance.amount == pytest.approx(20)
 
 
+def test_ecl_scenario_preserves_exact_probability_and_typed_inputs() -> None:
+    """Round-trip the authored schedule and exact scenario weight."""
+    from finstack_quant.statements_analytics import EclScenario
+
+    pd_schedule = [(0.0, 0.0), (1.0, 0.02)]
+    scenario = EclScenario(id="base", weight="0.700", pd_schedule=pd_schedule, lgd_override=0.25)
+    restored = pickle.loads(pickle.dumps(scenario))  # noqa: S301
+    assert restored.id == "base"
+    assert restored.weight == Decimal("0.700")
+    assert restored.pd_schedule == pd_schedule
+    assert restored.lgd_override == 0.25
+
+
+def test_impaired_ecl_exports_exact_recovery_evidence_and_pickles() -> None:
+    """Keep typed carrying evidence and unrounded amounts through both exits."""
+    from finstack_quant.core.dates import DayCount
+    from finstack_quant.core.money import Money
+    from finstack_quant.statements_analytics import (
+        ImpairedEclResult,
+        ImpairedEclScenario,
+        ImpairedExposure,
+        RecoveryEvidence,
+        compute_impaired_ecl,
+        compute_impaired_ecl_weighted,
+    )
+
+    carrying = Decimal("100.000000000000000001")
+    reporting_date = date(2025, 1, 1)
+    exposure = ImpairedExposure(
+        exposure_id="loan",
+        carrying_amount_source="ledger",
+        carrying_amount=Money.from_decimal(carrying, "USD"),
+        reporting_date=reporting_date,
+        effective_interest_rate="0",
+        recovery_day_count="act_365f",
+    )
+    recovery = RecoveryEvidence(source_id="workout", amount=Money(80, "USD"), date=reporting_date)
+    scenario = ImpairedEclScenario(id="base", weight="1", recovery=recovery)
+    result = compute_impaired_ecl(exposure, recovery)
+    weighted = compute_impaired_ecl_weighted(exposure, [scenario])
+
+    for value in (exposure, recovery, scenario, result, weighted):
+        restored = pickle.loads(pickle.dumps(value))  # noqa: S301
+        assert type(restored) is type(value)
+        assert restored.to_json() == value.to_json()
+
+    assert result.exposure.exposure_id == "loan"
+    assert result.exposure.carrying_amount_source == "ledger"
+    assert result.exposure.reporting_date == reporting_date
+    assert result.exposure.effective_interest_rate == Decimal(0)
+    assert result.exposure.recovery_day_count == DayCount.ACT_365F
+    assert result.recovery.date == reporting_date
+    assert result.recovery.source_id == "workout"
+    assert result.recovery.amount.amount_decimal == Decimal(80)
+    assert scenario.weight == Decimal(1)
+    assert scenario.recovery is not None
+    assert scenario.recovery.source_id == "workout"
+    assert weighted.exposure.carrying_amount_source == "ledger"
+
+    [row] = result.to_pyarrow().to_pylist()
+    assert row["currency"] == "USD"
+    assert row["reporting_date"] == reporting_date.isoformat()
+    assert row["recovery_source"] == "workout"
+    assert row["carrying_amount"] == str(carrying)
+    assert row["allowance"] == "20.000000000000000001"
+    assert result.to_arrow().column_names() == list(row)
+
+    wire = json.loads(result.to_json())
+    wire["allowance"]["currency"] = "EUR"
+    inconsistent = ImpairedEclResult.from_json(json.dumps(wire))
+    with pytest.raises(ValueError, match="Currency mismatch"):
+        inconsistent.to_arrow()
+
+
 def test_same_rating_pd_deterioration_reaches_stage_two() -> None:
     from finstack_quant.statements_analytics import Stage, classify_stage
 
-    exposure = _exposure(current_pd=0.20, origination_pd=0.01, current_rating="BBB", origination_rating="BBB")
-    assert classify_stage(exposure).stage == Stage.Stage2
+    exposure = _exposure(current_rating="BBB", origination_rating="BBB")
+    assert classify_stage(exposure, 0.20, 0.01).stage == Stage.Stage2
 
 
 def test_performing_ecl_rejects_stage_three_and_invalid_buckets() -> None:
@@ -256,7 +336,7 @@ def test_compute_ecl_requires_stage_and_honours_custom_staging_policy() -> None:
         compute_ecl_weighted,
     )
 
-    exposure = _exposure(remaining_maturity_years=3.0, current_pd=0.03, origination_pd=0.015)
+    exposure = _exposure(remaining_maturity_years=3.0)
     schedule = [(1.0, 0.02), (3.0, 0.06)]
     lenient = StagingConfig(pd_delta_absolute=0.05, pd_delta_relative=None)
 
@@ -265,8 +345,8 @@ def test_compute_ecl_requires_stage_and_honours_custom_staging_policy() -> None:
     with pytest.raises(TypeError):
         compute_ecl_weighted(exposure, [EclScenario(id="base", weight="1", pd_schedule=[(0.0, 0.0), *schedule])])  # type: ignore[call-arg]
 
-    assert classify_stage(exposure).stage is Stage.Stage2
-    stage = classify_stage(exposure, lenient).stage
+    assert classify_stage(exposure, 0.03, 0.015).stage is Stage.Stage2
+    stage = classify_stage(exposure, 0.03, 0.015, lenient).stage
     assert stage is Stage.Stage1
     lenient_ecl = compute_ecl(exposure, schedule, stage)
     assert lenient_ecl.stage is Stage.Stage1
@@ -283,3 +363,37 @@ def test_exposure_counters_default_from_rust() -> None:
     # An omitted keyword takes the Rust default; ``None`` is not a spelling of it.
     with pytest.raises(ValueError, match="null, expected u32"):
         _exposure(days_past_due=None)
+
+
+def test_exposure_wire_and_pickle_use_the_rust_shape() -> None:
+    import json
+    import pickle
+
+    from finstack_quant.statements_analytics import Exposure, Stage, classify_stage
+
+    exposure = _exposure(current_rating="BBB", origination_rating="BBB", segments=["corporate"])
+    document = json.loads(exposure.to_json())
+    assert set(document).isdisjoint({"current_pd", "origination_pd"})
+    restored = Exposure.from_json(exposure.to_json())
+    assert restored.to_json() == exposure.to_json()
+    round_trip = pickle.loads(pickle.dumps(exposure))  # noqa: S301 - trusted in-process payload
+    assert round_trip.to_json() == exposure.to_json()
+    assert classify_stage(restored, 0.20, 0.01).stage is Stage.Stage2
+
+    document["current_pd"] = 0.20
+    with pytest.raises(ValueError, match="unknown field"):
+        Exposure.from_json(json.dumps(document))
+
+
+def test_staging_probabilities_are_required_and_validated() -> None:
+    from finstack_quant.statements_analytics import classify_stage
+
+    exposure = _exposure()
+    with pytest.raises(TypeError, match="origination_pd"):
+        classify_stage(exposure, 0.02)  # type: ignore[call-arg]
+    with pytest.raises(TypeError, match="current_pd"):
+        classify_stage(exposure, True, 0.02)
+    with pytest.raises(ValueError, match="finite probabilities"):
+        classify_stage(exposure, 1.01, 0.02)
+    with pytest.raises(ValueError, match="finite probabilities"):
+        classify_stage(exposure, 0.01, float("nan"))

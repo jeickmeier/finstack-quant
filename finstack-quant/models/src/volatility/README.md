@@ -180,14 +180,13 @@ outside this budget fails, including stalled and iteration-limited solves.
 | `implied_vol(strike)` | `-> Result<f64>`; one strike |
 | `generate_smile(&strikes)` | `-> Result<Vec<f64>>` |
 | `strike_from_delta(delta, is_call)` | Delta-to-strike inversion |
-| `validate_no_arbitrage(&strikes, r)` | `-> Result<ArbitrageValidationResult>` |
-| `check_no_arbitrage(&strikes, r)` | `-> Result<()>`; errors when arbitrage is present |
+| `validate_no_arbitrage(&strikes, r)` | `-> Result<ArbitrageReport>` |
 | `repair_arbitrage(&strikes, r, max_iter)` | Iterative smoothing |
 
-`ArbitrageValidationResult` carries a serialized `arbitrage_free` verdict,
-`ButterflyViolation` and `MonotonicityViolation` records, plus
-`is_arbitrage_free()` and `worst_butterfly_severity()`. `r` only discounts the
-forward-based call prices; carry is already in the smile's forward.
+`ArbitrageReport` carries a pass verdict, violations, and counts by type and
+severity. Smile violations have magnitudes in discounted premium units. The
+rate `r` discounts the forward-based call prices, with carry already included
+in the smile's forward.
 
 `SabrShift` parses the host keyword `"auto"` (`FromStr`) and displays as
 `none` / the fixed value / `auto`.
@@ -251,7 +250,7 @@ let fitted = SabrCalibrator::high_precision()
 let smile = SabrSmile::new(fitted.parameters, 0.03, 1.0, quote_type);
 let vols = smile.generate_smile(&strikes)?;
 let report = smile.validate_no_arbitrage(&strikes, 0.03)?;
-if !report.is_arbitrage_free() {
+if !report.passed {
     let _repaired = smile.repair_arbitrage(&strikes, 0.03, 10)?;
 }
 # Ok::<(), finstack_quant_core::Error>(())
@@ -264,10 +263,9 @@ if !report.is_arbitrage_free() {
 - Time is a year fraction; the day-count basis is the caller's choice.
 - Everything here is `f64` analytics, not `Money` — see
   [INVARIANTS.md](../../../../../INVARIANTS.md) §1.
-- `SabrParameters`, `ArbitrageValidationResult`, `ButterflyViolation`, and
-  `MonotonicityViolation` derive `Serialize`/`Deserialize`/`JsonSchema` and
-  set serde `deny_unknown_fields` (`SabrParameters` also sets it for
-  schemars), per [docs/SERDE_STABILITY.md](../../../../../docs/SERDE_STABILITY.md).
+- `SabrParameters` derives serde and JSON schema traits with unknown-field
+  rejection, per [docs/SERDE_STABILITY.md](../../../../../docs/SERDE_STABILITY.md).
+  Smile arbitrage validation returns the shared volatility `ArbitrageReport`.
   `SabrCalibrator` and `SabrSmile` are runtime types with no serde.
 - Fallible constructors return `finstack_quant_core::Result<Self>` with
   `Error::Validation` messages that quote the offending value.

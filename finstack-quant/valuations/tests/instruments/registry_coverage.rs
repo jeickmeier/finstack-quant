@@ -414,8 +414,16 @@ fn every_registered_instrument_satisfies_persistence_contract() {
             let fixture: serde_json::Value = serde_json::from_slice(&bytes)
                 .unwrap_or_else(|error| panic!("{tag}: parse {}: {error}", path.display()));
 
-            finstack_quant_valuations::schema::validate_instrument_envelope_json(&fixture)
-                .unwrap_or_else(|error| panic!("{tag}: fixture fails generated schema: {error}"));
+            let type_schema = format!("{tag}.schema.json");
+            for selector in ["instrument.schema.json", &type_schema] {
+                let schema_failures =
+                    finstack_quant_valuations::schema::validate(selector, &fixture)
+                        .unwrap_or_else(|error| panic!("{tag}: schema {selector}: {error}"));
+                assert!(
+                    schema_failures.is_empty(),
+                    "{tag}: schema {selector}: {schema_failures:?}"
+                );
+            }
 
             let (first_runtime, first_report) =
                 InstrumentEnvelope::from_slice_strict(&bytes, &limits)

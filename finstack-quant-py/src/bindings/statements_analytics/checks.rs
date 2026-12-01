@@ -8,6 +8,7 @@
 //! class's `from_json`.
 
 use crate::bindings::macros::wire_methods;
+use crate::bindings::module_utils::extract_typed_or_serde;
 use crate::bindings::statements::checks::{PyCheckReport, PyCheckSuiteSpec};
 use crate::bindings::statements::evaluator::PyStatementResult;
 use crate::bindings::statements::types::PyFinancialModelSpec;
@@ -27,91 +28,7 @@ fn opt_node_str(value: &Option<NodeId>) -> Option<&str> {
     value.as_ref().map(NodeId::as_str)
 }
 
-/// Node-id mapping for the three-statement check suite.
-///
-/// Required ids name the balance-sheet articulation nodes; optional ids switch
-/// on the reconciliation checks that need them (depreciation, interest, tax,
-/// cash-flow subtotals, capex, dividends, working capital, debt roll-forwards).
-/// Every parameter is keyword-only and read by Rust as the serde struct, so an
-/// unknown keyword or a missing required id raises ``ValueError``.
-///
-/// Parameters
-/// ----------
-/// cash_node : str
-///     Cash balance node.
-/// retained_earnings_node : str
-///     Retained-earnings balance node.
-/// net_income_node : str
-///     Net-income node.
-/// assets_nodes : list[str]
-///     Nodes summed to total assets. Required, as in the Rust/JSON form.
-/// liabilities_nodes : list[str]
-///     Nodes summed to total liabilities. Required, as in the Rust/JSON form.
-/// equity_nodes : list[str]
-///     Nodes summed to total equity. Required, as in the Rust/JSON form.
-/// ppe_node : str | None
-///     Net PP&E balance node.
-/// depreciation_node : str | None
-///     Depreciation-expense node.
-/// interest_expense_node : str | None
-///     Interest-expense node.
-/// tax_expense_node : str | None
-///     Tax-expense node.
-/// pretax_income_node : str | None
-///     Pre-tax income node.
-/// cfo_node : str | None
-///     Cash from operations node.
-/// cfi_node : str | None
-///     Cash from investing node.
-/// cff_node : str | None
-///     Cash from financing node.
-/// total_cf_node : str | None
-///     Net change in cash node.
-/// capex_node : str | None
-///     Capital-expenditure node.
-/// dividends_node : str | None
-///     Dividends-paid node.
-/// ppe_additions_node : str | None
-///     PP&E additions node (capex reconciliation).
-/// intangible_additions_node : str | None
-///     Intangible additions node (capex reconciliation).
-/// dividends_equity_node : str | None
-///     Dividends recorded in the equity roll-forward.
-/// debt_balance_nodes : list[tuple[str, str | None]]
-///     ``(balance_node, rate_node)`` pairs for interest reconciliation.
-/// cs_interest_node : str | None
-///     Capital-structure interest node.
-/// wc_change_cf_node : str | None
-///     Working-capital change node on the cash-flow statement.
-/// current_assets_nodes : list[str]
-///     Current-asset nodes for the working-capital check.
-/// current_liabilities_nodes : list[str]
-///     Current-liability nodes for the working-capital check.
-/// opening_cash : dict | None
-///     Opening cash at the start of the first period, as
-///     ``{"date": "2025-01-01", "value": 80.0}`` (``value`` is a number, or
-///     ``{"amount", "currency"}`` for money). The cash roll-forward runs only
-///     when it and ``total_cf_node`` are both given.
-/// opening_retained_earnings : dict | None
-///     Opening retained earnings at the start of the first period, in the
-///     same form. The retained-earnings reconciliation runs only when given.
-/// config : CheckConfig | dict | None
-///     Comparison and reporting policy of the suite. ``None`` compares
-///     identities exactly; state a tolerance for floating-point models.
-///
-/// Examples
-/// --------
-/// >>> from finstack_quant.statements_analytics import ThreeStatementMapping
-/// >>> m = ThreeStatementMapping(
-/// ...     cash_node="cash",
-/// ...     retained_earnings_node="retained_earnings",
-/// ...     net_income_node="net_income",
-/// ...     assets_nodes=["cash"],
-/// ...     liabilities_nodes=[],
-/// ...     equity_nodes=["retained_earnings"],
-/// ... )
-/// >>> m.cash_node
-/// 'cash'
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "ThreeStatementMapping")]
 #[pyclass(
     name = "ThreeStatementMapping",
     module = "finstack_quant.statements_analytics",
@@ -121,6 +38,12 @@ fn opt_node_str(value: &Option<NodeId>) -> Option<&str> {
 pub struct PyThreeStatementMapping {
     pub(crate) inner: ThreeStatementMapping,
 }
+
+crate::bindings::macros::serde_repr!(
+    PyThreeStatementMapping,
+    "ThreeStatementMapping",
+    field_order
+);
 
 #[pymethods]
 impl PyThreeStatementMapping {
@@ -135,127 +58,127 @@ impl PyThreeStatementMapping {
         Ok(Self { inner })
     }
 
-    /// Cash balance node.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "ThreeStatementMapping.cash_node")]
     #[getter]
     fn cash_node(&self) -> &str {
         self.inner.cash_node.as_str()
     }
 
-    /// Retained-earnings balance node.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "ThreeStatementMapping.retained_earnings_node")]
     #[getter]
     fn retained_earnings_node(&self) -> &str {
         self.inner.retained_earnings_node.as_str()
     }
 
-    /// Net-income node.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "ThreeStatementMapping.net_income_node")]
     #[getter]
     fn net_income_node(&self) -> &str {
         self.inner.net_income_node.as_str()
     }
 
-    /// Nodes summed to total assets.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "ThreeStatementMapping.assets_nodes")]
     #[getter]
     fn assets_nodes(&self) -> Vec<String> {
         node_strings(&self.inner.assets_nodes)
     }
 
-    /// Nodes summed to total liabilities.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "ThreeStatementMapping.liabilities_nodes")]
     #[getter]
     fn liabilities_nodes(&self) -> Vec<String> {
         node_strings(&self.inner.liabilities_nodes)
     }
 
-    /// Nodes summed to total equity.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "ThreeStatementMapping.equity_nodes")]
     #[getter]
     fn equity_nodes(&self) -> Vec<String> {
         node_strings(&self.inner.equity_nodes)
     }
 
-    /// Net PP&E node, or ``None``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "ThreeStatementMapping.ppe_node")]
     #[getter]
     fn ppe_node(&self) -> Option<&str> {
         opt_node_str(&self.inner.ppe_node)
     }
 
-    /// Depreciation-expense node, or ``None``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "ThreeStatementMapping.depreciation_node")]
     #[getter]
     fn depreciation_node(&self) -> Option<&str> {
         opt_node_str(&self.inner.depreciation_node)
     }
 
-    /// Interest-expense node, or ``None``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "ThreeStatementMapping.interest_expense_node")]
     #[getter]
     fn interest_expense_node(&self) -> Option<&str> {
         opt_node_str(&self.inner.interest_expense_node)
     }
 
-    /// Tax-expense node, or ``None``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "ThreeStatementMapping.tax_expense_node")]
     #[getter]
     fn tax_expense_node(&self) -> Option<&str> {
         opt_node_str(&self.inner.tax_expense_node)
     }
 
-    /// Pre-tax income node, or ``None``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "ThreeStatementMapping.pretax_income_node")]
     #[getter]
     fn pretax_income_node(&self) -> Option<&str> {
         opt_node_str(&self.inner.pretax_income_node)
     }
 
-    /// Cash from operations node, or ``None``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "ThreeStatementMapping.cfo_node")]
     #[getter]
     fn cfo_node(&self) -> Option<&str> {
         opt_node_str(&self.inner.cfo_node)
     }
 
-    /// Cash from investing node, or ``None``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "ThreeStatementMapping.cfi_node")]
     #[getter]
     fn cfi_node(&self) -> Option<&str> {
         opt_node_str(&self.inner.cfi_node)
     }
 
-    /// Cash from financing node, or ``None``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "ThreeStatementMapping.cff_node")]
     #[getter]
     fn cff_node(&self) -> Option<&str> {
         opt_node_str(&self.inner.cff_node)
     }
 
-    /// Net change in cash node, or ``None``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "ThreeStatementMapping.total_cf_node")]
     #[getter]
     fn total_cf_node(&self) -> Option<&str> {
         opt_node_str(&self.inner.total_cf_node)
     }
 
-    /// Capital-expenditure node, or ``None``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "ThreeStatementMapping.capex_node")]
     #[getter]
     fn capex_node(&self) -> Option<&str> {
         opt_node_str(&self.inner.capex_node)
     }
 
-    /// Dividends-paid node, or ``None``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "ThreeStatementMapping.dividends_node")]
     #[getter]
     fn dividends_node(&self) -> Option<&str> {
         opt_node_str(&self.inner.dividends_node)
     }
 
-    /// PP&E additions node, or ``None``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "ThreeStatementMapping.ppe_additions_node")]
     #[getter]
     fn ppe_additions_node(&self) -> Option<&str> {
         opt_node_str(&self.inner.ppe_additions_node)
     }
 
-    /// Intangible additions node, or ``None``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "ThreeStatementMapping.intangible_additions_node")]
     #[getter]
     fn intangible_additions_node(&self) -> Option<&str> {
         opt_node_str(&self.inner.intangible_additions_node)
     }
 
-    /// Dividends node in the equity roll-forward, or ``None``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "ThreeStatementMapping.dividends_equity_node")]
     #[getter]
     fn dividends_equity_node(&self) -> Option<&str> {
         opt_node_str(&self.inner.dividends_equity_node)
     }
 
-    /// ``(balance_node, rate_node)`` pairs for interest reconciliation.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "ThreeStatementMapping.debt_balance_nodes")]
     #[getter]
     fn debt_balance_nodes(&self) -> Vec<NodePair> {
         self.inner
@@ -265,37 +188,37 @@ impl PyThreeStatementMapping {
             .collect()
     }
 
-    /// Capital-structure interest node, or ``None``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "ThreeStatementMapping.cs_interest_node")]
     #[getter]
     fn cs_interest_node(&self) -> Option<&str> {
         opt_node_str(&self.inner.cs_interest_node)
     }
 
-    /// Working-capital change node on the cash-flow statement, or ``None``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "ThreeStatementMapping.wc_change_cf_node")]
     #[getter]
     fn wc_change_cf_node(&self) -> Option<&str> {
         opt_node_str(&self.inner.wc_change_cf_node)
     }
 
-    /// Current-asset nodes.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "ThreeStatementMapping.current_assets_nodes")]
     #[getter]
     fn current_assets_nodes(&self) -> Vec<String> {
         node_strings(&self.inner.current_assets_nodes)
     }
 
-    /// Current-liability nodes.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "ThreeStatementMapping.current_liabilities_nodes")]
     #[getter]
     fn current_liabilities_nodes(&self) -> Vec<String> {
         node_strings(&self.inner.current_liabilities_nodes)
     }
 
-    /// Comparison and reporting policy of the suite.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "ThreeStatementMapping.config")]
     #[getter]
     fn config(&self) -> crate::bindings::statements::checks::PyCheckConfig {
         crate::bindings::statements::checks::PyCheckConfig::from_inner(self.inner.config.clone())
     }
 
-    /// Opening cash at the first period boundary, or ``None``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "ThreeStatementMapping.opening_cash")]
     #[getter]
     fn opening_cash<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
         self.inner
@@ -305,7 +228,7 @@ impl PyThreeStatementMapping {
             .transpose()
     }
 
-    /// Opening retained earnings at the first period boundary, or ``None``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "ThreeStatementMapping.opening_retained_earnings")]
     #[getter]
     fn opening_retained_earnings<'py>(
         &self,
@@ -318,62 +241,21 @@ impl PyThreeStatementMapping {
             .transpose()
     }
 
-    /// Every node id referenced by the mapping.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "ThreeStatementMapping.all_nodes")]
     #[getter]
     fn all_nodes(&self) -> Vec<String> {
         node_strings(&self.inner.all_nodes())
-    }
-
-    fn __repr__(&self) -> String {
-        crate::bindings::repr_support::repr_from_serde("ThreeStatementMapping", &self.inner)
     }
 }
 
 wire_methods!(
     PyThreeStatementMapping,
     ThreeStatementMapping,
-    "ThreeStatementMapping"
+    "ThreeStatementMapping",
+    module = "finstack_quant.statements_analytics._checks"
 );
 
-/// Node-id mapping for the credit-underwriting check suite.
-///
-/// Every parameter is keyword-only and read by Rust as the serde struct, so an
-/// unknown keyword or a missing required id raises ``ValueError``.
-///
-/// Parameters
-/// ----------
-/// debt_node : str
-///     Total-debt node.
-/// ebitda_node : str
-///     EBITDA node.
-/// interest_expense_node : str
-///     Interest-expense node.
-/// fcf_node : str | None
-///     Free-cash-flow node (enables the FCF sign check).
-/// cash_node : str | None
-///     Cash balance node (enables the liquidity check).
-/// cash_burn_node : str | None
-///     Cash-burn node (liquidity runway).
-/// leverage_warn : tuple[float, float] | None
-///     ``(min, max)`` debt/EBITDA warning band in turns; leverage outside it
-///     warns. The error band is fixed at ``(0, 10)``. ``None`` uses the
-///     Rust default ``(0.0, 6.0)``.
-/// coverage_min_warn : float | None
-///     Minimum EBITDA/interest coverage in turns before a warning.
-/// config : CheckConfig | dict | None
-///     Comparison and reporting policy of the suite. ``None`` compares
-///     identities exactly; state a tolerance for floating-point models.
-///
-/// Examples
-/// --------
-/// >>> from finstack_quant.statements_analytics import CreditMapping
-/// >>> CreditMapping(
-/// ...     debt_node="total_debt",
-/// ...     ebitda_node="ebitda",
-/// ...     interest_expense_node="interest_expense",
-/// ...     leverage_warn=(4.0, 6.0),
-/// ... ).leverage_warn
-/// (4.0, 6.0)
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "CreditMapping")]
 #[pyclass(
     name = "CreditMapping",
     module = "finstack_quant.statements_analytics",
@@ -383,6 +265,8 @@ wire_methods!(
 pub struct PyCreditMapping {
     pub(crate) inner: CreditMapping,
 }
+
+crate::bindings::macros::serde_repr!(PyCreditMapping, "CreditMapping", field_order);
 
 #[pymethods]
 impl PyCreditMapping {
@@ -397,173 +281,120 @@ impl PyCreditMapping {
         Ok(Self { inner })
     }
 
-    /// Total-debt node.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "CreditMapping.debt_node")]
     #[getter]
     fn debt_node(&self) -> &str {
         self.inner.debt_node.as_str()
     }
 
-    /// EBITDA node.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "CreditMapping.ebitda_node")]
     #[getter]
     fn ebitda_node(&self) -> &str {
         self.inner.ebitda_node.as_str()
     }
 
-    /// Interest-expense node.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "CreditMapping.interest_expense_node")]
     #[getter]
     fn interest_expense_node(&self) -> &str {
         self.inner.interest_expense_node.as_str()
     }
 
-    /// Free-cash-flow node, or ``None``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "CreditMapping.fcf_node")]
     #[getter]
     fn fcf_node(&self) -> Option<&str> {
         opt_node_str(&self.inner.fcf_node)
     }
 
-    /// Cash balance node, or ``None``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "CreditMapping.cash_node")]
     #[getter]
     fn cash_node(&self) -> Option<&str> {
         opt_node_str(&self.inner.cash_node)
     }
 
-    /// Cash-burn node, or ``None``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "CreditMapping.cash_burn_node")]
     #[getter]
     fn cash_burn_node(&self) -> Option<&str> {
         opt_node_str(&self.inner.cash_burn_node)
     }
 
-    /// ``(min, max)`` leverage warning band in turns, or ``None``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "CreditMapping.leverage_warn")]
     #[getter]
     fn leverage_warn(&self) -> Option<(f64, f64)> {
         self.inner.leverage_warn
     }
 
-    /// Minimum coverage in turns before a warning, or ``None``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "CreditMapping.coverage_min_warn")]
     #[getter]
     fn coverage_min_warn(&self) -> Option<f64> {
         self.inner.coverage_min_warn
     }
 
-    /// Comparison and reporting policy of the suite.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "CreditMapping.config")]
     #[getter]
     fn config(&self) -> crate::bindings::statements::checks::PyCheckConfig {
         crate::bindings::statements::checks::PyCheckConfig::from_inner(self.inner.config.clone())
     }
-
-    fn __repr__(&self) -> String {
-        crate::bindings::repr_support::repr_from_serde("CreditMapping", &self.inner)
-    }
 }
 
-wire_methods!(PyCreditMapping, CreditMapping, "CreditMapping");
+wire_methods!(
+    PyCreditMapping,
+    CreditMapping,
+    "CreditMapping",
+    module = "finstack_quant.statements_analytics._checks"
+);
 
 /// Extract a `ThreeStatementMapping` from the typed object or a dict.
-pub(crate) fn extract_three_statement_mapping(
-    py: Python<'_>,
+pub(super) fn extract_three_statement_mapping(
     obj: &Bound<'_, PyAny>,
 ) -> PyResult<ThreeStatementMapping> {
-    if let Ok(typed) = obj.extract::<PyRef<'_, PyThreeStatementMapping>>() {
-        return Ok(typed.inner.clone());
-    }
-    crate::bindings::module_utils::py_to_serde(py, obj, "ThreeStatementMapping")
+    extract_typed_or_serde(
+        obj,
+        "ThreeStatementMapping",
+        |value: &PyThreeStatementMapping| value.inner.clone(),
+    )
 }
 
 /// Extract a `CreditMapping` from the typed object or a dict.
-pub(crate) fn extract_credit_mapping(
-    py: Python<'_>,
-    obj: &Bound<'_, PyAny>,
-) -> PyResult<CreditMapping> {
-    if let Ok(typed) = obj.extract::<PyRef<'_, PyCreditMapping>>() {
-        return Ok(typed.inner.clone());
-    }
-    crate::bindings::module_utils::py_to_serde(py, obj, "CreditMapping")
+pub(super) fn extract_credit_mapping(obj: &Bound<'_, PyAny>) -> PyResult<CreditMapping> {
+    extract_typed_or_serde(obj, "CreditMapping", |value: &PyCreditMapping| {
+        value.inner.clone()
+    })
 }
 
 /// Extract a `CheckSuiteSpec` from the typed `finstack_quant.statements.CheckSuiteSpec`
 /// or a dict.
-pub(crate) fn extract_check_suite_spec(
-    py: Python<'_>,
-    obj: &Bound<'_, PyAny>,
-) -> PyResult<CheckSuiteSpec> {
-    if let Ok(typed) = obj.extract::<PyRef<'_, PyCheckSuiteSpec>>() {
-        return Ok(typed.inner.clone());
-    }
-    crate::bindings::module_utils::py_to_serde(py, obj, "CheckSuiteSpec")
+fn extract_check_suite_spec(obj: &Bound<'_, PyAny>) -> PyResult<CheckSuiteSpec> {
+    extract_typed_or_serde(obj, "CheckSuiteSpec", |value: &PyCheckSuiteSpec| {
+        value.inner.clone()
+    })
 }
 
 /// Extract a `CheckReport` from the typed wrapper or a dict.
-pub(crate) fn extract_check_report(
-    py: Python<'_>,
-    obj: &Bound<'_, PyAny>,
-) -> PyResult<CheckReport> {
-    if let Ok(typed) = obj.extract::<PyRef<'_, PyCheckReport>>() {
-        return Ok(typed.inner.clone());
-    }
-    crate::bindings::module_utils::py_to_serde(py, obj, "CheckReport")
+fn extract_check_report(obj: &Bound<'_, PyAny>) -> PyResult<CheckReport> {
+    extract_typed_or_serde(obj, "CheckReport", |value: &PyCheckReport| {
+        value.inner.clone()
+    })
 }
 
 fn run_check_suite(
     py: Python<'_>,
-    model: finstack_quant_statements::types::FinancialModelSpec,
+    model: &finstack_quant_statements::types::FinancialModelSpec,
     suite: CheckSuite,
-    results: Option<finstack_quant_statements::evaluator::StatementResult>,
+    results: Option<&finstack_quant_statements::evaluator::StatementResult>,
 ) -> PyResult<PyCheckReport> {
     py.detach(move || {
         suite
             .run_model(
-                &model,
+                model,
                 &finstack_quant_statements::evaluator::ObservationCutoff::FullSnapshot,
-                results.as_ref(),
+                results,
             )
             .map(PyCheckReport::from_inner)
             .map_err(statements_to_py)
     })
 }
 
-/// Run checks from a suite spec against a model.
-///
-/// Resolves both built-in and formula checks from the spec, evaluates the
-/// model (unless ``results`` is supplied), and returns a full check report.
-///
-/// Parameters
-/// ----------
-/// model : FinancialModelSpec
-///     A ``FinancialModelSpec``.
-/// spec : CheckSuiteSpec | dict
-///     Typed ``finstack_quant.statements.CheckSuiteSpec`` or its serde dict.
-/// results : StatementResult | None
-///     Pre-computed evaluation results, or a rollup of them
-///     (``StatementResult.rollup``), which is checked at its target periods;
-///     when provided the model is not re-evaluated. Accounting identity checks require supplied node-unit
-///     metadata to agree with the model's declarations or explicit monetary values.
-///
-/// Returns
-/// -------
-/// CheckReport
-///     Typed report with summary, findings, JSON, and DataFrame accessors.
-///
-/// Raises
-/// ------
-/// ValueError
-///     If a model, spec, or results payload is malformed, a check configuration
-///     is invalid, formula parsing or evaluation fails, accounting operands
-///     have incompatible currencies/units, or supplied result units conflict
-///     with the model's declarations or explicit monetary values.
-/// KeyError
-///     If a check references a node missing from the model.
-///
-/// Examples
-/// --------
-/// >>> from finstack_quant.statements import ModelBuilder
-/// >>> from finstack_quant.statements_analytics import run_checks
-/// >>> b = ModelBuilder("m"); b.periods("2024Q1..Q2", None); b.value("revenue", [("2024Q1", 1.0), ("2024Q2", 2.0)])
-/// >>> spec = {"name": "s", "builtin_checks": [], "formula_checks": [{"id": "pos", "name": "positive",
-/// ...   "category": "internal_consistency", "severity": "error", "mode": "predicate",
-/// ...   "scope": "all_periods", "formula": "revenue > 0",
-/// ...   "message_template": "bad {period}"}]}
-/// >>> run_checks(b.build(), spec).passed
-/// True
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "run_checks")]
 #[pyfunction]
 #[pyo3(signature = (model, spec, results=None))]
 fn run_checks(
@@ -572,63 +403,14 @@ fn run_checks(
     spec: &Bound<'_, PyAny>,
     results: Option<PyRef<'_, PyStatementResult>>,
 ) -> PyResult<PyCheckReport> {
-    let model = model.inner.clone();
-    let spec = extract_check_suite_spec(py, spec)?;
+    let model = &model.inner;
+    let spec = extract_check_suite_spec(spec)?;
     let suite = spec.resolve().map_err(statements_to_py)?;
-    let results = results.map(|results| results.inner.clone());
+    let results = results.as_ref().map(|results| &results.inner);
     run_check_suite(py, model, suite, results)
 }
 
-/// Run the built-in three-statement check suite.
-///
-/// Parameters
-/// ----------
-/// model : FinancialModelSpec
-///     A ``FinancialModelSpec``.
-/// mapping : ThreeStatementMapping | dict
-///     Typed node mapping or its serde dict.
-/// results : StatementResult | None
-///     Pre-computed evaluation results; skips re-evaluation when provided.
-///     Supplied accounting-node units must agree with the model's declarations
-///     or explicit monetary values.
-///
-/// Returns
-/// -------
-/// CheckReport
-///     Typed report with summary, findings, JSON, and DataFrame accessors.
-///
-/// Raises
-/// ------
-/// ValueError
-///     If a model, mapping, or results payload is malformed, evaluation fails,
-///     accounting operands have incompatible currencies/units, or supplied
-///     result units conflict with model declarations or explicit monetary values.
-/// KeyError
-///     If ``results`` is omitted and a model formula references a node that
-///     does not exist. A mapped node that is missing from the model does not
-///     raise: its check is skipped or reported as a finding.
-///
-/// Examples
-/// --------
-/// >>> from finstack_quant.statements import ModelBuilder
-/// >>> from finstack_quant.statements_analytics import ThreeStatementMapping, run_three_statement_checks
-/// >>> b = ModelBuilder("m")
-/// >>> _ = b.periods("2025Q1..Q1", None)
-/// >>> _ = b.value("cash", [("2025Q1", 100.0)])
-/// >>> _ = b.value("debt", [("2025Q1", 40.0)])
-/// >>> _ = b.value("equity", [("2025Q1", 60.0)])
-/// >>> _ = b.value("retained_earnings", [("2025Q1", 60.0)])
-/// >>> _ = b.value("net_income", [("2025Q1", 0.0)])
-/// >>> mapping = ThreeStatementMapping(
-/// ...     cash_node="cash",
-/// ...     retained_earnings_node="retained_earnings",
-/// ...     net_income_node="net_income",
-/// ...     assets_nodes=["cash"],
-/// ...     liabilities_nodes=["debt"],
-/// ...     equity_nodes=["equity"],
-/// ... )
-/// >>> run_three_statement_checks(b.build(), mapping).passed
-/// True
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "run_three_statement_checks")]
 #[pyfunction]
 #[pyo3(signature = (model, mapping, results=None))]
 fn run_three_statement_checks(
@@ -637,54 +419,15 @@ fn run_three_statement_checks(
     mapping: &Bound<'_, PyAny>,
     results: Option<PyRef<'_, PyStatementResult>>,
 ) -> PyResult<PyCheckReport> {
-    let model = model.inner.clone();
-    let mapping = extract_three_statement_mapping(py, mapping)?;
+    let model = &model.inner;
+    let mapping = extract_three_statement_mapping(mapping)?;
     let suite = finstack_quant_statements_analytics::analysis::three_statement_checks(mapping)
         .map_err(statements_to_py)?;
-    let results = results.map(|results| results.inner.clone());
+    let results = results.as_ref().map(|results| &results.inner);
     run_check_suite(py, model, suite, results)
 }
 
-/// Run the built-in credit-underwriting check suite.
-///
-/// Parameters
-/// ----------
-/// model : FinancialModelSpec
-///     A ``FinancialModelSpec``.
-/// mapping : CreditMapping | dict
-///     Typed node mapping or its serde dict.
-/// results : StatementResult | None
-///     Pre-computed evaluation results; skips re-evaluation when provided.
-///
-/// Returns
-/// -------
-/// CheckReport
-///     Typed report with summary, findings, JSON, and DataFrame accessors.
-///
-/// Raises
-/// ------
-/// ValueError
-///     If the mapping is malformed or the evaluation fails.
-/// KeyError
-///     If ``results`` is omitted and a model formula references a node that
-///     does not exist. A mapped node that is missing from the model does not
-///     raise: its check is skipped or reported as a finding.
-///
-/// Examples
-/// --------
-/// >>> from finstack_quant.statements import ModelBuilder
-/// >>> from finstack_quant.statements_analytics import CreditMapping, run_credit_underwriting_checks
-/// >>> b = ModelBuilder("m")
-/// >>> _ = b.periods("2025Q1..Q1", None)
-/// >>> _ = b.value("total_debt", [("2025Q1", 100.0)])
-/// >>> _ = b.value("ebitda", [("2025Q1", 40.0)])
-/// >>> _ = b.value("interest_expense", [("2025Q1", 10.0)])
-/// >>> mapping = CreditMapping(
-/// ...     debt_node="total_debt", ebitda_node="ebitda", interest_expense_node="interest_expense"
-/// ... )
-/// >>> report = run_credit_underwriting_checks(b.build(), mapping)
-/// >>> report.passed, report.total_findings
-/// (True, 0)
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "run_credit_underwriting_checks")]
 #[pyfunction]
 #[pyo3(signature = (model, mapping, results=None))]
 fn run_credit_underwriting_checks(
@@ -693,87 +436,25 @@ fn run_credit_underwriting_checks(
     mapping: &Bound<'_, PyAny>,
     results: Option<PyRef<'_, PyStatementResult>>,
 ) -> PyResult<PyCheckReport> {
-    let model = model.inner.clone();
-    let mapping = extract_credit_mapping(py, mapping)?;
+    let model = &model.inner;
+    let mapping = extract_credit_mapping(mapping)?;
     let suite = finstack_quant_statements_analytics::analysis::credit_underwriting_checks(mapping)
         .map_err(statements_to_py)?;
-    let results = results.map(|results| results.inner.clone());
+    let results = results.as_ref().map(|results| &results.inner);
     run_check_suite(py, model, suite, results)
 }
 
-/// Render a check report as plain text.
-///
-/// Parameters
-/// ----------
-/// report : CheckReport | dict
-///     Typed report or its serde dict.
-///
-/// Returns
-/// -------
-/// str
-///     Human-readable plain-text report.
-///
-/// Raises
-/// ------
-/// ValueError
-///     If ``report`` is not a valid ``CheckReport`` payload.
-///
-/// Examples
-/// --------
-/// >>> from finstack_quant.statements import ModelBuilder
-/// >>> from finstack_quant.statements_analytics import CreditMapping, render_check_report_text, run_credit_underwriting_checks
-/// >>> b = ModelBuilder("m")
-/// >>> _ = b.periods("2025Q1..Q1", None)
-/// >>> _ = b.value("total_debt", [("2025Q1", 100.0)])
-/// >>> _ = b.value("ebitda", [("2025Q1", 40.0)])
-/// >>> _ = b.value("interest_expense", [("2025Q1", 10.0)])
-/// >>> mapping = CreditMapping(
-/// ...     debt_node="total_debt", ebitda_node="ebitda", interest_expense_node="interest_expense"
-/// ... )
-/// >>> report = run_credit_underwriting_checks(b.build(), mapping)
-/// >>> render_check_report_text(report).splitlines()[0]
-/// '══ Check Report ══'
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "render_check_report_text")]
 #[pyfunction]
-fn render_check_report_text(py: Python<'_>, report: &Bound<'_, PyAny>) -> PyResult<String> {
-    let report = extract_check_report(py, report)?;
+fn render_check_report_text(report: &Bound<'_, PyAny>) -> PyResult<String> {
+    let report = extract_check_report(report)?;
     Ok(finstack_quant_statements_analytics::analysis::render_check_report_text(&report))
 }
 
-/// Render a check report as HTML with inline styles.
-///
-/// Parameters
-/// ----------
-/// report : CheckReport | dict
-///     Typed report or its serde dict.
-///
-/// Returns
-/// -------
-/// str
-///     HTML-formatted report suitable for Jupyter notebooks.
-///
-/// Raises
-/// ------
-/// ValueError
-///     If ``report`` is not a valid ``CheckReport`` payload.
-///
-/// Examples
-/// --------
-/// >>> from finstack_quant.statements import ModelBuilder
-/// >>> from finstack_quant.statements_analytics import CreditMapping, render_check_report_html, run_credit_underwriting_checks
-/// >>> b = ModelBuilder("m")
-/// >>> _ = b.periods("2025Q1..Q1", None)
-/// >>> _ = b.value("total_debt", [("2025Q1", 100.0)])
-/// >>> _ = b.value("ebitda", [("2025Q1", 40.0)])
-/// >>> _ = b.value("interest_expense", [("2025Q1", 10.0)])
-/// >>> mapping = CreditMapping(
-/// ...     debt_node="total_debt", ebitda_node="ebitda", interest_expense_node="interest_expense"
-/// ... )
-/// >>> report = run_credit_underwriting_checks(b.build(), mapping)
-/// >>> render_check_report_html(report).startswith("<div")
-/// True
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "render_check_report_html")]
 #[pyfunction]
-fn render_check_report_html(py: Python<'_>, report: &Bound<'_, PyAny>) -> PyResult<String> {
-    let report = extract_check_report(py, report)?;
+fn render_check_report_html(report: &Bound<'_, PyAny>) -> PyResult<String> {
+    let report = extract_check_report(report)?;
     Ok(finstack_quant_statements_analytics::analysis::render_check_report_html(&report))
 }
 

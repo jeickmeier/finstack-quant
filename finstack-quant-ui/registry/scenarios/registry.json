@@ -87,7 +87,7 @@
       "type": "registry:component",
       "title": "Horizon return report",
       "description": "Display of a native horizon total return: Rust's summary, horizon and endpoint values, explain text, the factor attribution and the scenario report.",
-      "docs": "Display-only view of the HorizonReport returned by scenarios.computeHorizonReturn (useHorizonReturn): total and annualized return and each factor contribution as the decimal fractions Rust computed (an undefined value, such as the annualized return without a time roll, reads \"not defined\", never zero), the horizon in calendar days, the exact initial and terminal values, the Rust explain text (scenarios.horizonResultExplainText), the attribution through pnl-attribution-report and the scenario application report through market-scenario-report in a disclosure. Nothing is computed here. Accepts report, explain, loading, error and density props; no worker or query provider required.",
+      "docs": "Display-only view of the HorizonReport from useHorizonReturn: total and annualized return and each factor contribution as the decimal fractions Rust computed (an undefined value, such as the annualized return without a time roll, reads \"not defined\"), the horizon in calendar days, the exact initial and terminal values, the explain text and attribution buckets returned by Rust, and the scenario application report through market-scenario-report in a disclosure. Accepts report, explain, loading, error and density props. No worker or query provider is required.",
       "files": [
         {
           "path": "components/horizon-return-report/horizon-return-report.tsx",
@@ -123,7 +123,7 @@
       "type": "registry:hook",
       "title": "useApplyMarketScenario",
       "description": "Applies a canonical scenario to a priced instrument's market through the WASM worker and returns the native report with the shocked pricing inputs.",
-      "docs": "scenarios.applyScenario on the supplied market and valuation date, with the instrument as a one-entry inventory only when scenarios.scenarioSpecRequiresInstruments says so. Returns the native ApplicationReport, the shocked market as canonical JSON, the rolled valuation date (else the supplied one) and the shocked instrument when scenarios.scenarioSpecMutatesInstruments says so (else the supplied one). Keyed on the complete request and worker session; native errors are returned unchanged. Requires the shared Finstack/Query provider. No P&L is computed.",
+      "docs": "scenarios.applyMarketScenario applies the supplied scenario, opening market and valuation date in one native call. Rust loads the supplied instrument when the scenario requires it and returns canonical shocked market JSON, the effective valuation date, the instrument JSON and the native ApplicationReport. Keyed on the complete request and worker session. Requires the shared Finstack/Query provider.",
       "files": [
         {
           "path": "hooks/use-apply-market-scenario/use-apply-market-scenario.ts",
@@ -149,7 +149,7 @@
       "type": "registry:hook",
       "title": "useHorizonReturn",
       "description": "Computes a priced instrument's horizon total return under a canonical scenario through the WASM worker.",
-      "docs": "scenarios.computeHorizonReturn on the supplied instrument, market, valuation date and ScenarioSpec, then scenarios.horizonResultExplainText and attribution.pnlAttributionPctOfTotalByBucket of its attribution. Returns {report, explain, attributionBuckets}: the native HorizonReport (HorizonResult plus Rust's summary, whose undefined values are null) and its explain text. Omitted method and calendarId, and the config, stay unset so Rust applies its defaults (the default attribution method; a weekends-only roll calendar); an unknown calendar or an attribution failure returns the native error unchanged. Keyed on the complete request and worker session. Requires the shared Finstack/Query provider.",
+      "docs": "scenarios.computeHorizonReturn on the supplied instrument, market, valuation date and ScenarioSpec. Its single native response supplies the report (HorizonResult plus Rust's summary), display text and attribution bucket shares. Undefined returns and shares are null. Omitted method, calendarId and config use Rust's defaults, including a weekends-only roll calendar. An unknown calendar or failed attribution returns the native error. Keyed on the complete request and worker session. Requires the shared Finstack/Query provider.",
       "files": [
         {
           "path": "hooks/use-horizon-return/use-horizon-return.ts",

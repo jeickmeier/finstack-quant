@@ -1,6 +1,9 @@
 //! Tests for the surrounding crate component and its documented behavior.
 //!
-use finstack_quant_scenarios::{AssetClass, OperationSpec, ScenarioSpec, TemplateRegistry};
+use finstack_quant_scenarios::{
+    AssetClass, OperationSpec, ScenarioSpec, build_from_template, build_template_component,
+    compose_scenarios, list_builtin_template_metadata,
+};
 
 fn builtin_ids() -> Vec<&'static str> {
     vec![
@@ -14,28 +17,25 @@ fn builtin_ids() -> Vec<&'static str> {
 
 #[test]
 fn embedded_registry_contains_all_five_builtins_end_to_end() {
-    let registry = TemplateRegistry::embedded_builtins()
+    let metadata = list_builtin_template_metadata()
         .unwrap_or_else(|error| panic!("failed to load embedded templates: {error}"));
-    let listed_ids: Vec<_> = registry
-        .list()
-        .into_iter()
+    let listed_ids: Vec<_> = metadata
+        .iter()
         .map(|metadata| metadata.id.as_str())
         .collect();
 
     assert_eq!(listed_ids, builtin_ids());
 
-    for metadata in registry.list() {
+    for metadata in metadata {
         let template_id = metadata.id.as_str();
-        let scenario = registry
-            .build(template_id)
+        let scenario = build_from_template(template_id)
             .unwrap_or_else(|error| panic!("missing builtin template {template_id}: {error}"));
         assert_eq!(scenario.id, template_id);
         assert!(!scenario.operations.is_empty());
         assert_eq!(metadata.components.len(), 5);
 
         for component_id in &metadata.components {
-            let component = registry
-                .build_component(template_id, component_id)
+            let component = build_template_component(template_id, component_id)
                 .unwrap_or_else(|error| panic!("missing component {component_id}: {error}"));
             assert_eq!(&component.id, component_id);
             assert!(!component.operations.is_empty());
@@ -45,18 +45,15 @@ fn embedded_registry_contains_all_five_builtins_end_to_end() {
 
 #[test]
 fn embedded_registry_filters_historical_cross_asset_builtins() {
-    let registry = TemplateRegistry::embedded_builtins()
+    let metadata = list_builtin_template_metadata()
         .unwrap_or_else(|error| panic!("failed to load embedded templates: {error}"));
-
-    let historical_ids: Vec<_> = registry
-        .list()
-        .into_iter()
+    let historical_ids: Vec<_> = metadata
+        .iter()
         .filter(|metadata| metadata.tags.iter().any(|tag| tag == "historical"))
         .map(|metadata| metadata.id.as_str())
         .collect();
-    let fx_ids: Vec<_> = registry
-        .list()
-        .into_iter()
+    let fx_ids: Vec<_> = metadata
+        .iter()
         .filter(|metadata| metadata.asset_classes.contains(&AssetClass::FX))
         .map(|metadata| metadata.id.as_str())
         .collect();
@@ -67,16 +64,12 @@ fn embedded_registry_filters_historical_cross_asset_builtins() {
 
 #[test]
 fn cross_template_component_composition_still_works() {
-    let registry = TemplateRegistry::embedded_builtins()
-        .unwrap_or_else(|error| panic!("failed to load embedded templates: {error}"));
-    let rate_spec = registry
-        .build_component("rate_shock_2022", "rate_shock_2022_rates")
+    let rate_spec = build_template_component("rate_shock_2022", "rate_shock_2022_rates")
         .unwrap_or_else(|error| panic!("missing rate_shock_2022_rates: {error}"));
-    let svb_credit_spec = registry
-        .build_component("svb_2023", "svb_2023_credit")
+    let svb_credit_spec = build_template_component("svb_2023", "svb_2023_credit")
         .unwrap_or_else(|error| panic!("missing svb_2023_credit: {error}"));
 
-    let mut composed = ScenarioSpec::compose(vec![rate_spec.clone(), svb_credit_spec.clone()])
+    let mut composed = compose_scenarios(vec![rate_spec.clone(), svb_credit_spec.clone()])
         .unwrap_or_else(|error| panic!("failed to compose scenarios: {error}"));
     composed.id = "cross_template".to_string();
     composed
@@ -92,10 +85,7 @@ fn cross_template_component_composition_still_works() {
 
 #[test]
 fn embedded_registry_svb_credit_component_contains_attr_spread_shock() {
-    let registry = TemplateRegistry::embedded_builtins()
-        .unwrap_or_else(|error| panic!("failed to load embedded templates: {error}"));
-    let credit = registry
-        .build_component("svb_2023", "svb_2023_credit")
+    let credit = build_template_component("svb_2023", "svb_2023_credit")
         .unwrap_or_else(|error| panic!("missing svb_2023_credit: {error}"));
 
     assert!(credit.operations.iter().any(|operation| {
@@ -110,10 +100,7 @@ fn embedded_registry_svb_credit_component_contains_attr_spread_shock() {
 
 #[test]
 fn embedded_registry_built_scenario_roundtrips_through_serde_and_validation() {
-    let registry = TemplateRegistry::embedded_builtins()
-        .unwrap_or_else(|error| panic!("failed to load embedded templates: {error}"));
-    let scenario = registry
-        .build("ltcm_1998")
+    let scenario = build_from_template("ltcm_1998")
         .unwrap_or_else(|error| panic!("missing ltcm_1998: {error}"));
 
     let json = serde_json::to_string(&scenario)
@@ -131,22 +118,18 @@ fn embedded_registry_built_scenario_roundtrips_through_serde_and_validation() {
 /// Everything the built-in registry exposes, in registry order: metadata,
 /// the composite scenario, and every component scenario.
 fn built_registry_snapshot() -> serde_json::Value {
-    let registry = TemplateRegistry::embedded_builtins()
-        .unwrap_or_else(|error| panic!("failed to load embedded templates: {error}"));
-    let templates = registry
-        .list()
+    let templates = list_builtin_template_metadata()
+        .unwrap_or_else(|error| panic!("failed to load embedded templates: {error}"))
         .into_iter()
         .map(|metadata| {
             let id = metadata.id.as_str();
-            let scenario = registry
-                .build(id)
-                .unwrap_or_else(|error| panic!("build {id}: {error}"));
+            let scenario =
+                build_from_template(id).unwrap_or_else(|error| panic!("build {id}: {error}"));
             let components = metadata
                 .components
                 .iter()
                 .map(|component_id| {
-                    registry
-                        .build_component(id, component_id)
+                    build_template_component(id, component_id)
                         .unwrap_or_else(|error| panic!("component {component_id}: {error}"))
                 })
                 .collect::<Vec<_>>();

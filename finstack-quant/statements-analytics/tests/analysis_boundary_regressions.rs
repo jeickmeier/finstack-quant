@@ -8,6 +8,8 @@ use finstack_quant_statements::{
 use finstack_quant_statements_analytics::analysis::*;
 use finstack_quant_statements_analytics::extensions::*;
 
+use crate::dcf;
+
 /// Caller-supplied test registry (agency-style labels, test-owned numbers).
 fn agency_style_registry() -> finstack_quant_core::rating_scales::RatingScaleRegistry {
     finstack_quant_core::rating_scales::RatingScaleRegistry::from_json(include_str!(
@@ -129,7 +131,7 @@ fn trailing_year_requires_consecutive_calendar_periods() {
         .set_scalar("total_debt", "2025Q4".parse().unwrap(), 800.0)
         .expect("finite");
     assert!(
-        CreditAssessment::compute(&results, "2025Q4".parse().unwrap())
+        credit_assessment(&results, "2025Q4".parse().unwrap())
             .unwrap()
             .leverage_ratio
             .is_none()
@@ -140,7 +142,7 @@ fn trailing_year_requires_consecutive_calendar_periods() {
             .expect("finite");
     }
     assert_eq!(
-        CreditAssessment::compute(&results, "2025Q4".parse().unwrap())
+        credit_assessment(&results, "2025Q4".parse().unwrap())
             .unwrap()
             .leverage_ratio,
         Some(2.0)
@@ -268,14 +270,39 @@ fn dcf_model(debt_currency: Currency) -> FinancialModelSpec {
 #[test]
 fn dcf_opening_debt_is_available_on_the_inclusive_reporting_date() {
     use finstack_quant_valuations::instruments::equity::dcf_equity::TerminalValueSpec;
-    let model = dcf_model(Currency::USD);
+    let mut model = dcf_model(Currency::USD);
+    dcf::snapshot(&mut model);
     for as_of in [
         time::macros::date!(2024 - 12 - 31),
-        time::macros::date!(2025 - 01 - 01),
+        dcf::forecast_start(&model),
     ] {
         let result = evaluate_dcf(
             &model,
-            &DcfInputs {
+            &dcf::request(
+                &model,
+                DcfInputs {
+                    wacc: 0.10,
+                    terminal_value: TerminalValueSpec::GordonGrowth {
+                        stable_growth_rate: 0.02,
+                    },
+                    ufcf_node: "ufcf".to_string(),
+                    net_debt_override: None,
+                },
+                DcfOptions::default(),
+                as_of,
+            ),
+            None,
+        )
+        .unwrap();
+        assert_eq!(result.net_debt.amount(), 100.0);
+    }
+    let mut mixed = dcf_model(Currency::EUR);
+    dcf::snapshot(&mut mixed);
+    let result = evaluate_dcf(
+        &mixed,
+        &dcf::request(
+            &mixed,
+            DcfInputs {
                 wacc: 0.10,
                 terminal_value: TerminalValueSpec::GordonGrowth {
                     stable_growth_rate: 0.02,
@@ -283,27 +310,10 @@ fn dcf_opening_debt_is_available_on_the_inclusive_reporting_date() {
                 ufcf_node: "ufcf".to_string(),
                 net_debt_override: None,
             },
-            &DcfOptions::default(),
-            None,
-            Some(as_of),
-        )
-        .unwrap();
-        assert_eq!(result.net_debt.amount(), 100.0);
-    }
-    let mixed = dcf_model(Currency::EUR);
-    let result = evaluate_dcf(
-        &mixed,
-        &DcfInputs {
-            wacc: 0.10,
-            terminal_value: TerminalValueSpec::GordonGrowth {
-                stable_growth_rate: 0.02,
-            },
-            ufcf_node: "ufcf".to_string(),
-            net_debt_override: None,
-        },
-        &DcfOptions::default(),
+            DcfOptions::default(),
+            time::macros::date!(2024 - 12 - 31),
+        ),
         None,
-        Some(time::macros::date!(2024 - 12 - 31)),
     );
     assert!(result.unwrap_err().to_string().contains("USD"));
 }
@@ -327,14 +337,14 @@ fn credit_assessment_rejects_a_period_outside_the_results() {
         model_builder.build().unwrap()
     };
     let results = Evaluator::new().evaluate(&model).unwrap();
-    assert!(CreditAssessment::compute(&results, PeriodId::quarter(2025, 4).unwrap()).is_ok());
+    assert!(credit_assessment(&results, PeriodId::quarter(2025, 4).unwrap()).is_ok());
     // A period past the model and an annual id on a quarterly model are both
     // unknown: neither may come back as an all-null or truncated assessment.
     for period in [
         PeriodId::quarter(2030, 1).unwrap(),
         PeriodId::annual(2025).expect("valid annual period"),
     ] {
-        let error = CreditAssessment::compute(&results, period).unwrap_err();
+        let error = credit_assessment(&results, period).unwrap_err();
         assert!(
             error
                 .to_string()

@@ -25,10 +25,12 @@ class DependencyTracer:
     """
     Reusable dependency tracer for a financial model.
 
+    Graph construction and traversals release the Python GIL.
+
     Parameters
     ----------
     model : FinancialModelSpec
-        ``FinancialModelSpec``.
+        Model whose formulas and filter clauses supply the dependency edges.
 
     Examples
     --------
@@ -51,12 +53,12 @@ class DependencyTracer:
         Parameters
         ----------
         model : FinancialModelSpec
-            ``FinancialModelSpec``.
+            Model whose formulas and filter clauses supply the dependency edges.
 
         Raises
         ------
         ValueError
-            If the model's dependency graph is invalid.
+            If a formula or filter clause cannot be parsed or references an unknown node.
 
         """
         ...
@@ -80,8 +82,6 @@ class DependencyTracer:
         ------
         KeyError
             If ``node_id`` or a reachable dependency is not in the model.
-        ValueError
-            If the dependency graph is invalid.
 
         """
         ...
@@ -107,8 +107,6 @@ class DependencyTracer:
         ------
         KeyError
             If ``node_id`` or a reachable dependency is not in the model.
-        ValueError
-            If the dependency graph is invalid.
 
         """
         ...
@@ -120,22 +118,24 @@ class DependencyTracer:
         Parameters
         ----------
         results : StatementResult
-            Statement results to annotate with.
+            Evaluated statement cells supplying values for the specified period.
         node_id : str
             Root node to trace.
         period : str
-            Period to annotate.
+            Financial period label such as ``"2025Q1"``.
 
         Returns
         -------
         str
-            Multi-line ASCII dependency tree whose nodes are annotated with
-            values from ``results`` for ``period``.
+            Multi-line ASCII dependency tree with available values rounded to
+            two decimal places. Nodes with missing values have no annotation.
 
         Raises
         ------
+        KeyError
+            If ``node_id`` or a reachable dependency is not in the model.
         ValueError
-            If period is invalid, or node_id cannot be traced.
+            If ``period`` is not a valid financial period label.
 
         """
         ...
@@ -156,8 +156,8 @@ class DependencyTracer:
 
         Raises
         ------
-        ValueError
-            If node_id is unknown or its dependency graph is invalid.
+        KeyError
+            If ``node_id`` is absent from the dependency graph.
 
         """
         ...
@@ -178,8 +178,8 @@ class DependencyTracer:
 
         Raises
         ------
-        ValueError
-            If node_id is unknown or the dependency traversal fails.
+        KeyError
+            If ``node_id`` or a reachable dependency is absent from the graph.
 
         """
         ...
@@ -199,8 +199,8 @@ class DependencyTracer:
 
         Raises
         ------
-        ValueError
-            If node_id is unknown or its dependency graph is invalid.
+        KeyError
+            If ``node_id`` is absent from the dependency graph.
 
         """
         ...
@@ -303,6 +303,16 @@ class DependencyTree(_FactoryOnly):
         ValueError: ...
         """
 
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
+
 class ExplanationStep(_FactoryOnly):
     """
     One component of a formula explanation.
@@ -353,6 +363,55 @@ class ExplanationStep(_FactoryOnly):
         str | None
             ``"+"`` or ``"-"``, or ``None`` for any other formula.
         """
+
+    def to_json(self) -> str:
+        """Serialize this ExplanationStep to its native JSON representation.
+
+        Returns
+        -------
+        str
+            Compact JSON accepted by ``from_json``.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be represented as JSON.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> ExplanationStep:
+        """Read a ExplanationStep from its native JSON representation.
+
+        Parameters
+        ----------
+        json : str
+            Canonical JSON with field names and types from ``to_json``.
+
+        Returns
+        -------
+        ExplanationStep
+            The restored typed value.
+
+        Raises
+        ------
+        ValueError
+            If the JSON is malformed or does not meet the ExplanationStep contract.
+
+        Examples
+        --------
+        >>> from finstack_quant.statements_analytics import ExplanationStep
+        >>> try:
+        ...     ExplanationStep.from_json("!")
+        ... except ValueError:
+        ...     print("Invalid JSON")
+        Invalid JSON
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the restoration callable and JSON arguments used by pickle."""
+        ...
 
 class Explanation(_FactoryOnly):
     """Explanation of how a node's value was derived at one period.
@@ -614,6 +673,16 @@ class Explanation(_FactoryOnly):
         Traceback (most recent call last):
         ValueError: ...
         """
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
 
 def explain_formula(model: FinancialModelSpec, results: StatementResult, node_id: str, period: str) -> Explanation:
     """Explain a formula for a specific node and period.

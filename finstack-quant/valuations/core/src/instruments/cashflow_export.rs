@@ -18,7 +18,7 @@
 //! accrual_factor, accrual_start, accrual_end, accrual_day_count,
 //! accrual_notional, index_rate, principal_delta, principal_date,
 //! year_fraction, rate,
-//! reset_date, discount_factor, survival_probability,
+//! reset_date, discount_factor, discount_curve_id, survival_probability,
 //! inflation_index_ratio, prepayment_smm,
 //! beginning_balance, ending_balance, native_pv, fx_rate, pv`.
 //!
@@ -52,12 +52,15 @@ use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::math::summation::NeumaierAccumulator;
 use finstack_quant_core::money::Money;
+use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 use finstack_quant_core::types::CurveId;
 use finstack_quant_core::{Error, Result};
 use serde::Serialize;
 
 use crate::instruments::Instrument;
-use crate::pricer::{ModelKey, PricerKey};
+use crate::instruments::lifecycle::ValidatedPricingLifecycle;
+use crate::pricer::{ModelKey, PricerKey, PricerRegistry, PricingError};
+use crate::results::ValuationResult;
 use finstack_quant_cashflows::aggregation::{CalendarYearLadderRow, calendar_year_ladder};
 use finstack_quant_cashflows::builder::CashFlowSchedule;
 use std::collections::HashMap;
@@ -116,6 +119,66 @@ pub struct CurrencyLadder {
 }
 
 impl InstrumentCashflowEnvelope {
+    /// Export the 25 cashflow fields in row and field declaration order.
+    ///
+    /// Calendar dates are typed date columns. Inapplicable fields remain null,
+    /// and all amounts and PVs retain their stated row or envelope currency.
+    /// An empty schedule carries the same column types as a populated table.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if the table rejects its columns.
+    pub fn to_table(&self) -> Result<TableEnvelope> {
+        let rows = &self.flows;
+        // Most columns are copied from their named field. Label columns use
+        // the canonical display spelling of the underlying enum or identifier.
+        macro_rules! column {
+            ($field:ident, $variant:ident) => {
+                column!($field, $variant, |row| row.$field)
+            };
+            ($field:ident, $variant:ident, $project:expr) => {
+                TableColumn::new(
+                    stringify!($field),
+                    TableColumnData::$variant(rows.iter().map($project).collect()),
+                )
+            };
+        }
+        TableEnvelope::new(
+            vec![
+                column!(date, Date),
+                column!(amount, Float64),
+                column!(currency, String, |row| row.currency.to_string()),
+                column!(kind, String, |row| row.kind.to_string()),
+                column!(accrual_factor, Float64),
+                column!(accrual_start, NullableDate),
+                column!(accrual_end, NullableDate),
+                column!(accrual_day_count, NullableString, |row| {
+                    row.accrual_day_count.map(|day_count| day_count.to_string())
+                }),
+                column!(accrual_notional, NullableFloat64),
+                column!(index_rate, NullableFloat64),
+                column!(principal_delta, NullableFloat64),
+                column!(principal_date, NullableDate),
+                column!(year_fraction, Float64),
+                column!(rate, NullableFloat64),
+                column!(reset_date, NullableDate),
+                column!(discount_factor, Float64),
+                column!(discount_curve_id, String, |row| row
+                    .discount_curve_id
+                    .to_string()),
+                column!(survival_probability, NullableFloat64),
+                column!(inflation_index_ratio, NullableFloat64),
+                column!(prepayment_smm, NullableFloat64),
+                column!(beginning_balance, NullableFloat64),
+                column!(ending_balance, NullableFloat64),
+                column!(native_pv, Float64),
+                column!(fx_rate, NullableFloat64),
+                column!(pv, Float64),
+            ],
+            Default::default(),
+        )
+    }
+
     /// Calendar-year ladders of this envelope, one per row currency.
     ///
     /// Currencies never mix: a ladder sums only the flows settling in its currency.
@@ -265,15 +328,14 @@ pub struct CashflowRow {
     pub pv: f64,
 }
 
-/// Build the enriched cashflow envelope for a validated instrument.
+/// Build the enriched cashflow envelope for a Rust instrument.
 ///
-/// Host bindings call it with an already parsed instrument. The instrument is priced once
-/// through its family registry under `model` and its flows are reconciled to
-/// that value.
+/// The instrument is validated and priced through its family registry under
+/// `model` and its flows are reconciled to that value.
 ///
 /// # Arguments
 ///
-/// * `instrument` - Validated instrument whose cashflows are projected and
+/// * `instrument` - Instrument whose cashflows are projected and
 ///   reconciled to canonical pricing.
 /// * `market` - Market context supplying discount, credit, index, and FX data
 ///   required to build and value the cashflow schedule.
@@ -292,6 +354,57 @@ pub fn instrument_cashflows(
     market: &MarketContext,
     as_of: &str,
     model: &str,
+) -> Result<InstrumentCashflowEnvelope> {
+    instrument_cashflows_using(instrument, market, as_of, model, |registry, model, date| {
+        registry.price_with_metrics(instrument, model, market, date, &[], Default::default())
+    })
+}
+
+/// Project cashflows for an instrument validated during preparation.
+///
+/// # Arguments
+/// * `lifecycle` - Instrument validated during preparation, borrowed for this request.
+/// * `market` - Market curves, indices, and FX data used to build and value the schedule.
+/// * `as_of` - ISO-8601 valuation date for schedule eligibility and cashflow valuation.
+/// * `model` - Registered `"discounting"` or `"hazard_rate"` model for the instrument.
+/// # Errors
+/// Returns a validation error for invalid dates, unsupported models, missing
+/// market data, or a schedule that cannot be reconciled to the valuation.
+#[doc(hidden)]
+pub fn instrument_cashflows_validated(
+    lifecycle: ValidatedPricingLifecycle<&dyn Instrument>,
+    market: &MarketContext,
+    as_of: &str,
+    model: &str,
+) -> Result<InstrumentCashflowEnvelope> {
+    instrument_cashflows_using(
+        lifecycle.instrument(),
+        market,
+        as_of,
+        model,
+        |registry, model, date| {
+            registry.price_validated_with_metrics(
+                lifecycle,
+                model,
+                market,
+                date,
+                &[],
+                Default::default(),
+            )
+        },
+    )
+}
+
+fn instrument_cashflows_using(
+    instrument: &dyn Instrument,
+    market: &MarketContext,
+    as_of: &str,
+    model: &str,
+    price: impl FnOnce(
+        &PricerRegistry,
+        ModelKey,
+        Date,
+    ) -> std::result::Result<ValuationResult, PricingError>,
 ) -> Result<InstrumentCashflowEnvelope> {
     let model_key: ModelKey = model.parse().map_err(|e: String| {
         Error::Validation(format!(
@@ -318,14 +431,7 @@ pub fn instrument_cashflows(
     // requested model can actually price the instrument, this supplies the
     // effective valuation date and the scenario-adjusted value used for honest
     // reconciliation below.
-    let canonical_result = registry.price_with_metrics(
-        instrument,
-        model_key,
-        market,
-        requested_as_of,
-        &[],
-        crate::instruments::PricingOptions::default(),
-    )?;
+    let canonical_result = price(registry, model_key, requested_as_of)?;
     envelope_for_priced(instrument, market, model_key, &canonical_result)
 }
 

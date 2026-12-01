@@ -59,3 +59,16 @@ def test_mwr_xirr_binding_solves_money_weighted_return() -> None:
     ]
 
     assert mwr_xirr(cashflows) == pytest.approx(0.10, abs=1e-6)
+
+
+def test_mwr_xirr_preserves_cashflow_amount_errors() -> None:
+    from typing import cast
+
+    from finstack_quant.portfolio import mwr_xirr
+
+    class InvalidAmount:
+        def __float__(self) -> float:
+            raise RuntimeError("cashflow amount failed")
+
+    with pytest.raises(RuntimeError, match="cashflow amount failed"):
+        mwr_xirr([("2025-01-01", -100.0), ("2026-01-01", cast("float", InvalidAmount()))])

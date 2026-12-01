@@ -454,6 +454,31 @@ pub fn brinson_linked(periods: &[Vec<SectorPeriod>]) -> Result<CarinoLinkedAttri
     carino_link(&results)
 }
 
+/// Attribute and link sector rows carrying explicit period identifiers.
+///
+/// Groups periods in order of first appearance and retains the order of the
+/// sector rows within each period.
+///
+/// # Arguments
+///
+/// * `rows` - Flat sector observations paired with their period identifier.
+///   The same identifier groups observations from the same period.
+///
+/// # Errors
+///
+/// Returns the period, sector-order, and return validation errors from
+/// [`brinson_linked`].
+pub fn brinson_linked_from_rows(
+    rows: Vec<(String, SectorPeriod)>,
+) -> Result<CarinoLinkedAttribution> {
+    let mut grouped = indexmap::IndexMap::<_, Vec<_>>::new();
+    for (period, sector) in rows {
+        grouped.entry(period).or_default().push(sector);
+    }
+    let periods: Vec<_> = grouped.into_values().collect();
+    brinson_linked(&periods)
+}
+
 /// One period's returns and per-row effect vector for Carino linking.
 ///
 /// `rows` is one `[f64; N]` effect vector per attribution row (sector, or a

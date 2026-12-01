@@ -2,17 +2,14 @@ use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::json_bridge::serde_to_py;
 use crate::bindings::macros::{py_getters, tabular_methods, wire_methods};
 use crate::bindings::pydoc::pydoc;
-use crate::bindings::repr_support::repr_from_serde;
 use crate::bindings::table_builders::TableBuilder;
 use crate::errors::core_to_py;
-use finstack_quant_core::wire::serde_label;
 use finstack_quant_factor::risk::{
     FactorContribution, PositionEsContribution, PositionFactorContribution,
     PositionResidualContribution, PositionRiskDecomposition, PositionVarContribution,
     ResidualContributionSource, RiskDecomposition,
 };
 use pyo3::prelude::*;
-use std::collections::HashMap;
 
 /// Source kind label and issuer id of a residual contribution.
 fn residual_source_parts(source: &ResidualContributionSource) -> (&'static str, Option<&str>) {
@@ -118,13 +115,11 @@ py_getters!(PyFactorContribution |s| {
     marginal_risk -> f64 = s.inner.marginal_risk;
 });
 
-#[pymethods]
-impl PyFactorContribution {
+crate::bindings::macros::serde_repr!(
     #[doc = pydoc!("finstack_quant.models.factor.risk._contributions", "FactorContribution.__repr__")]
-    fn __repr__(&self) -> String {
-        repr_from_serde("FactorContribution", &self.inner)
-    }
-}
+    PyFactorContribution,
+    "FactorContribution"
+);
 
 impl PyFactorContribution {
     fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
@@ -172,13 +167,11 @@ py_getters!(PyPositionFactorContribution |s| {
     risk_contribution -> f64 = s.inner.risk_contribution;
 });
 
-#[pymethods]
-impl PyPositionFactorContribution {
+crate::bindings::macros::serde_repr!(
     #[doc = pydoc!("finstack_quant.models.factor.risk._contributions", "PositionFactorContribution.__repr__")]
-    fn __repr__(&self) -> String {
-        repr_from_serde("PositionFactorContribution", &self.inner)
-    }
-}
+    PyPositionFactorContribution,
+    "PositionFactorContribution"
+);
 
 impl PyPositionFactorContribution {
     fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
@@ -228,13 +221,11 @@ py_getters!(PyPositionResidualContribution |s| {
     source_issuer_id -> Option<String> = residual_source_parts(&s.inner.source).1.map(str::to_owned);
 });
 
-#[pymethods]
-impl PyPositionResidualContribution {
+crate::bindings::macros::serde_repr!(
     #[doc = pydoc!("finstack_quant.models.factor.risk._contributions", "PositionResidualContribution.__repr__")]
-    fn __repr__(&self) -> String {
-        repr_from_serde("PositionResidualContribution", &self.inner)
-    }
-}
+    PyPositionResidualContribution,
+    "PositionResidualContribution"
+);
 
 impl PyPositionResidualContribution {
     fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
@@ -393,13 +384,11 @@ py_getters!(PyPositionVarContribution |s| {
     incremental_var -> Option<f64> = s.inner.incremental_var;
 });
 
-#[pymethods]
-impl PyPositionVarContribution {
+crate::bindings::macros::serde_repr!(
     #[doc = pydoc!("finstack_quant.models.factor.risk._contributions", "PositionVarContribution.__repr__")]
-    fn __repr__(&self) -> String {
-        repr_from_serde("PositionVarContribution", &self.inner)
-    }
-}
+    PyPositionVarContribution,
+    "PositionVarContribution"
+);
 
 impl PyPositionVarContribution {
     fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
@@ -458,13 +447,11 @@ py_getters!(PyPositionEsContribution |s| {
     marginal_es -> Option<f64> = s.inner.marginal_es;
 });
 
-#[pymethods]
-impl PyPositionEsContribution {
+crate::bindings::macros::serde_repr!(
     #[doc = pydoc!("finstack_quant.models.factor.risk._contributions", "PositionEsContribution.__repr__")]
-    fn __repr__(&self) -> String {
-        repr_from_serde("PositionEsContribution", &self.inner)
-    }
-}
+    PyPositionEsContribution,
+    "PositionEsContribution"
+);
 
 impl PyPositionEsContribution {
     fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
@@ -512,6 +499,9 @@ wire_methods!(
 );
 
 py_getters!(PyPositionRiskDecomposition |s| {
+    #[doc = pydoc!("finstack_quant.models.factor.risk._contributions", "PositionRiskDecomposition.method")]
+    method -> PyResult<String> = crate::bindings::extract::label(&s.inner.method);
+
     #[doc = pydoc!("finstack_quant.models.factor.risk._contributions", "PositionRiskDecomposition.portfolio_var")]
     portfolio_var -> f64 = s.inner.portfolio_var;
     #[doc = pydoc!("finstack_quant.models.factor.risk._contributions", "PositionRiskDecomposition.portfolio_es")]
@@ -542,12 +532,6 @@ py_getters!(PyPositionRiskDecomposition |s| {
 
 #[pymethods]
 impl PyPositionRiskDecomposition {
-    #[doc = pydoc!("finstack_quant.models.factor.risk._contributions", "PositionRiskDecomposition.method")]
-    #[getter]
-    fn method(&self) -> PyResult<String> {
-        serde_label(&self.inner.method).map_err(core_to_py)
-    }
-
     #[doc = pydoc!("finstack_quant.models.factor.risk._contributions", "PositionRiskDecomposition.__repr__")]
     fn __repr__(&self) -> String {
         format!(
@@ -556,7 +540,7 @@ impl PyPositionRiskDecomposition {
             self.inner.portfolio_es,
             self.inner.confidence,
             self.inner.n_positions,
-            serde_label(&self.inner.method).unwrap_or_else(|_| "?".to_owned()),
+            crate::bindings::extract::label(&self.inner.method).unwrap_or_else(|_| "?".to_owned()),
             self.inner
                 .euler_residual
                 .map_or_else(|| "None".to_owned(), |v| v.to_string()),
@@ -566,43 +550,8 @@ impl PyPositionRiskDecomposition {
 
 impl PyPositionRiskDecomposition {
     fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let es_rows = &self.inner.es_contributions;
-        let es_by_position: HashMap<&str, &PositionEsContribution> = es_rows
-            .iter()
-            .map(|c| (c.position_id.as_str(), c))
-            .collect();
-        let rows = &self.inner.var_contributions;
-        let position_ids: Vec<String> = rows
-            .iter()
-            .map(|c| c.position_id.as_str().to_owned())
-            .collect();
-        let component_var: Vec<f64> = rows.iter().map(|c| c.component_var).collect();
-        let relative_var: Vec<f64> = rows.iter().map(|c| c.relative_var).collect();
-        let marginal_var: Vec<Option<f64>> = rows.iter().map(|c| c.marginal_var).collect();
-        let incremental_var: Vec<Option<f64>> = rows.iter().map(|c| c.incremental_var).collect();
-        let matched: Vec<Option<&PositionEsContribution>> = position_ids
-            .iter()
-            .map(|pid| es_by_position.get(pid.as_str()).copied())
-            .collect();
-        let component_es: Vec<Option<f64>> =
-            matched.iter().map(|e| e.map(|c| c.component_es)).collect();
-        let relative_es: Vec<Option<f64>> =
-            matched.iter().map(|e| e.map(|c| c.relative_es)).collect();
-        let marginal_es: Vec<Option<f64>> = matched
-            .iter()
-            .map(|e| e.and_then(|c| c.marginal_es))
-            .collect();
-
-        TableBuilder::new()
-            .utf8("position_id", position_ids)?
-            .f64("component_var", component_var)?
-            .f64("relative_var", relative_var)?
-            .nullable_f64("marginal_var", marginal_var)?
-            .nullable_f64("incremental_var", incremental_var)?
-            .nullable_f64("component_es", component_es)?
-            .nullable_f64("relative_es", relative_es)?
-            .nullable_f64("marginal_es", marginal_es)?
-            .build()
+        let table = self.inner.to_table().map_err(core_to_py)?;
+        PyArrowTable::from_envelope(&table)
     }
 }
 

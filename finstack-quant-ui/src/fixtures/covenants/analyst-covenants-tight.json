@@ -28,7 +28,7 @@
           "covenant": {
             "covenant_type": {
               "max_debt_to_ebitda": {
-                "threshold": 2.1
+                "threshold": 2.0
               }
             },
             "test_frequency": {

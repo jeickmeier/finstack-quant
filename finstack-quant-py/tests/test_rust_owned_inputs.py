@@ -17,7 +17,14 @@ from finstack_quant import statements
 from finstack_quant.calibration import VolQuote
 from finstack_quant.models import liquidity, volatility
 from finstack_quant.portfolio import Portfolio
-from finstack_quant.statements_analytics import TerminalValueSpec, evaluate_dcf
+from finstack_quant.statements_analytics import (
+    CorporateDcfRequest,
+    DcfInputs,
+    DcfProjection,
+    StatementValuationCut,
+    TerminalValueSpec,
+    evaluate_dcf,
+)
 
 
 def test_metadata_keeps_json_like_strings_literal() -> None:
@@ -59,7 +66,7 @@ def _dcf_model() -> statements.FinancialModelSpec:
     from finstack_quant.core.money import Money
 
     builder = statements.ModelBuilder("dcf")
-    builder.periods("2025..2026")
+    builder.periods("2025..2026").source_snapshot("dcf-test-forecast")
     builder.value_money("ufcf", [("2025", Money(100.0, "USD")), ("2026", Money(110.0, "USD"))])
     builder.with_meta("currency", "USD")
     return builder.build()
@@ -67,21 +74,21 @@ def _dcf_model() -> statements.FinancialModelSpec:
 
 def test_exit_multiple_requires_a_literal_metric_or_statement_metric_node() -> None:
     assert "terminal_metric" not in json.loads(TerminalValueSpec.exit_multiple(9.0).to_json())
-    priced = evaluate_dcf(
-        _dcf_model(),
-        {
-            "wacc": 0.10,
-            "terminal_value": TerminalValueSpec.exit_multiple(9.0, 120.0),
-            "net_debt_override": 0.0,
-        },
-    )
-    assert priced.terminal_value_pv.amount > 0.0
+    cut = StatementValuationCut("2025-01-01", "2025-01-01", "USD")
+    projection = DcfProjection(terminal_date="2026-12-31")
+
+    def price(terminal: TerminalValueSpec) -> float:
+        request = CorporateDcfRequest(
+            cut=cut,
+            inputs=DcfInputs(wacc=0.10, terminal_value=terminal, net_debt_override=0.0),
+            projection=projection,
+        )
+        return evaluate_dcf(_dcf_model(), request).terminal_value_pv.amount
+
+    assert price(TerminalValueSpec.exit_multiple(9.0, 120.0)) > 0.0
     for terminal in (TerminalValueSpec.exit_multiple(9.0), TerminalValueSpec.exit_multiple(9.0, 0.0)):
         with pytest.raises(ValueError, match="terminal_metric"):
-            evaluate_dcf(
-                _dcf_model(),
-                {"wacc": 0.10, "terminal_value": terminal, "net_debt_override": 0.0},
-            )
+            price(terminal)
 
 
 @pytest.mark.parametrize(

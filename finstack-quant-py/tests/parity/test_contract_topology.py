@@ -9,11 +9,15 @@ import inspect
 from pathlib import Path
 import re
 import tomllib
+from types import ModuleType
 from typing import Any
 
 import pytest
 
+from finstack_quant import finstack_quant as extension
+
 CONTRACT_PATH = Path(__file__).parents[2] / "parity_contract.toml"
+ROOT = CONTRACT_PATH.parents[1]
 VALID_MODULE_STATUSES = {"exists", "flattened", "missing"}
 
 
@@ -34,36 +38,133 @@ def _module_entries(*statuses: str) -> list[tuple[str, str, str, str]]:
     return entries
 
 
-ROOT_PACKAGES = [
-    (crate_name, crate["python_package"])
-    for crate_name, crate in CONTRACT["crates"].items()
-    if crate.get("status") == "exists"
-]
-
 PUBLIC_MODULES = _module_entries("exists", "flattened")
 MISSING_MODULES = _module_entries("missing")
 
 
-def test_contract_lives_with_python_bindings() -> None:
-    """The Python parity contract should be stored in the Python package tree.
-
-    Anchored on the test file rather than the process working directory, so the
-    suite passes whether pytest runs from the repository root or from
-    ``finstack-quant-py/``.
-    """
-    assert CONTRACT_PATH.is_file()
-    assert CONTRACT_PATH.parent.name == "finstack-quant-py"
+def _check_keys(path: str, value: Any, *, required: str = "", optional: str = "") -> None:
+    assert isinstance(value, dict), f"{path} must be a table"
+    expected = set(required.split())
+    unknown = set(value) - expected - set(optional.split())
+    missing = expected - set(value)
+    assert not unknown, f"{path} has unknown keys {sorted(unknown)}"
+    assert not missing, f"{path} is missing keys {sorted(missing)}"
 
 
-def test_contract_uses_known_module_statuses() -> None:
-    """Module status values should stay explicit and auditable."""
-    unknown = [
-        (crate_name, module_name, spec["status"])
-        for crate_name, crate in CONTRACT["crates"].items()
-        for module_name, spec in crate.get("modules", {}).items()
-        if spec["status"] not in VALID_MODULE_STATUSES
-    ]
-    assert unknown == []
+def _check_text(path: str, value: Any) -> None:
+    assert isinstance(value, str), f"{path} must be a string"
+    assert value.strip(), f"{path} must be nonempty"
+
+
+def _check_text_map(path: str, value: Any) -> None:
+    assert isinstance(value, dict), f"{path} must be a table"
+    assert value, f"{path} must be nonempty"
+    for key, item in value.items():
+        _check_text(f"{path}.{key}", item)
+
+
+def _check_names(path: str, value: Any) -> None:
+    assert isinstance(value, list), f"{path} must be a list"
+    for name in value:
+        _check_text(path, name)
+
+
+def _check_rust_library(root: str, crate_name: str, rust_lib: str) -> None:
+    _check_text(f"{root}.rust_crate", crate_name)
+    _check_text(f"{root}.rust_lib", rust_lib)
+    source = ROOT / rust_lib
+    assert source.name == "lib.rs", f"{root} must name a Rust library"
+    assert source.is_file(), f"{root} points to a missing Rust library: {source}"
+    manifest = tomllib.loads((source.parents[1] / "Cargo.toml").read_text())
+    assert manifest["package"]["name"] == crate_name
+
+
+def _check_crate_rows() -> None:
+    pinned_modules: set[str] = set()
+    for alias, spec in CONTRACT["crates"].items():
+        path = f"crates.{alias}"
+        _check_keys(
+            path, spec, required="python_package public", optional="rust_crate rust_lib note modules module_symbols"
+        )
+        package = spec["python_package"]
+        assert package == f"finstack_quant.{alias}", f"{path} must name its canonical Python namespace"
+        _check_names(f"{path}.public", spec["public"])
+        if alias == "reporting":
+            assert {"rust_crate", "rust_lib"}.isdisjoint(spec)
+        else:
+            _check_rust_library(path, spec["rust_crate"], spec["rust_lib"])
+        if "note" in spec:
+            _check_text(f"{path}.note", spec["note"])
+        for name, row in spec.get("modules", {}).items():
+            prefix = f"{path}.modules.{name}"
+            _check_keys(prefix, row, required="python status", optional="note")
+            assert row["status"] in VALID_MODULE_STATUSES, f"{prefix} has unknown status {row['status']!r}"
+            _check_text(f"{prefix}.python", row["python"])
+            if "note" in row:
+                _check_text(f"{prefix}.note", row["note"])
+        for name, row in spec.get("module_symbols", {}).items():
+            module = f"{package}.{name}"
+            assert module not in pinned_modules, f"{module} has more than one symbol table"
+            pinned_modules.add(module)
+            prefix = f"{path}.module_symbols.{name}"
+            _check_keys(prefix, row, required="public", optional="note")
+            _check_names(f"{prefix}.public", row["public"])
+            if "note" in row:
+                _check_text(f"{prefix}.note", row["note"])
+
+
+def _check_ledger_rows() -> None:
+    parity = CONTRACT["parity"]
+    _check_keys(
+        "parity",
+        parity,
+        required="exclusion_reasons python_rule_excluded_members js_rule_members "
+        "backlog_ceiling rust_names modules members js",
+    )
+    _check_names("parity.exclusion_reasons", parity["exclusion_reasons"])
+    for key in ("python_rule_excluded_members", "js_rule_members", "rust_names"):
+        _check_text_map(f"parity.{key}", parity[key])
+    assert set(parity["python_rule_excluded_members"].values()) <= set(parity["exclusion_reasons"])
+    assert parity["backlog_ceiling"] == {"modules": 0, "members": 0}
+    assert all(type(value) is int for value in parity["backlog_ceiling"].values())
+    for group, keys in (
+        ("modules", "js constants_on constructors types renames excluded"),
+        ("members", "renames excluded wasm_only"),
+        ("js", "wasm_only"),
+    ):
+        assert isinstance(parity[group], dict)
+        assert parity[group]
+        for name, entry in parity[group].items():
+            prefix = f"parity.{group}.{name}"
+            _check_keys(prefix, entry, optional=keys)
+            assert entry, f"{prefix} must describe a mapping"
+            for key, value in entry.items():
+                path = f"{prefix}.{key}"
+                if key in {"js", "constants_on"}:
+                    _check_text(path, value)
+                elif key == "renames":
+                    assert isinstance(value, dict), f"{path} must be a table"
+                    assert value, f"{path} must be nonempty"
+                    for source, rename in value.items():
+                        _check_keys(f"{path}.{source}", rename, required="js reason")
+                        _check_text_map(f"{path}.{source}", rename)
+                else:
+                    _check_text_map(path, value)
+
+
+def test_contract_has_no_unrecognized_fields() -> None:
+    """Reject unvalidated keys in crate, symbol and parity-ledger tables."""
+    _check_keys("contract", CONTRACT, required="meta crates pyi_top_level parity")
+    meta = CONTRACT["meta"]
+    _check_keys("meta", meta, required="version description umbrella_crate umbrella_lib")
+    assert re.fullmatch(r"\d+\.\d+\.\d+", meta["version"])
+    _check_text("meta.description", meta["description"])
+    _check_rust_library("meta", meta["umbrella_crate"], meta["umbrella_lib"])
+    _check_keys("pyi_top_level", CONTRACT["pyi_top_level"], required="file names")
+    _check_text("pyi_top_level.file", CONTRACT["pyi_top_level"]["file"])
+    _check_names("pyi_top_level.names", CONTRACT["pyi_top_level"]["names"])
+    _check_crate_rows()
+    _check_ledger_rows()
 
 
 def _duplicate_string_lists(value: Any, path: str = "") -> list[tuple[str, list[str]]]:
@@ -98,7 +199,7 @@ def _umbrella_reexports() -> list[tuple[str, str]]:
     ``finstack_quant_y`` (the umbrella mounts ``finstack-quant-factor`` at
     ``models::factor`` this way).
     """
-    umbrella_path = CONTRACT_PATH.parents[1] / CONTRACT["meta"]["umbrella_lib"]
+    umbrella_path = ROOT / CONTRACT["meta"]["umbrella_lib"]
     source = umbrella_path.read_text()
     pairs = [
         (match.group("alias"), match.group("crate"))
@@ -132,24 +233,12 @@ def _umbrella_reexports() -> list[tuple[str, str]]:
 
 
 def _contract_umbrella_reexports() -> dict[str, str]:
-    """Return the public contract's expected umbrella alias-to-crate mapping.
-
-    Nested crate tables (``[crates.models.factor]``) are keyed by their dotted
-    path, matching how the umbrella mounts them.
-    """
-    expected: dict[str, str] = {}
-
-    def visit(tables: dict, prefix: str) -> None:
-        for name, spec in tables.items():
-            if not isinstance(spec, dict):
-                continue
-            alias = f"{prefix}.{name}" if prefix else name
-            if spec.get("visibility") == "pub" and spec.get("rust_crate") and spec.get("rust_lib"):
-                expected[alias] = spec["rust_crate"].replace("-", "_")
-            visit(spec, alias)
-
-    visit(CONTRACT["crates"], "")
-    return expected
+    """Return the contract's umbrella alias-to-crate mapping."""
+    return {
+        alias: spec["rust_crate"].replace("-", "_")
+        for alias, spec in CONTRACT["crates"].items()
+        if "rust_crate" in spec
+    }
 
 
 def test_rust_umbrella_reexports_match_contract() -> None:
@@ -182,13 +271,6 @@ def test_rust_umbrella_reexports_match_contract() -> None:
         f"  extra aliases: {extra}\n"
         f"  mismapped aliases: {mismapped}"
     )
-
-
-@pytest.mark.parametrize(("crate_name", "package_name"), ROOT_PACKAGES)
-def test_contract_root_packages_are_importable(crate_name: str, package_name: str) -> None:
-    """Every crate marked present in the contract should have an importable package."""
-    assert crate_name
-    importlib.import_module(package_name)
 
 
 @pytest.mark.parametrize(
@@ -267,7 +349,7 @@ def test_pyi_top_level_matches_contract() -> None:
     pyi_path = CONTRACT_PATH.parent / block["file"]
     contract = set(block["names"])
     pyi = _pyi_top_level_names(pyi_path)
-    extension_all = set(importlib.import_module("finstack_quant.finstack_quant").__all__)
+    extension_all = set(extension.__all__)
 
     assert pyi == contract, (
         f"finstack_quant.pyi top-level names diverged from contract.\n"
@@ -281,116 +363,77 @@ def test_pyi_top_level_matches_contract() -> None:
     )
 
 
-def _symbol_entries() -> list[tuple[str, str, str]]:
-    """Yield (crate_name, package_path, symbol_name) for every contract symbol."""
-    entries: list[tuple[str, str, str]] = []
-    for crate_name, crate in CONTRACT["crates"].items():
-        symbols = crate.get("symbols", {})
-        entries.extend((crate_name, crate["python_package"], sym) for sym in symbols.get("public", []))
-    return entries
-
-
-SYMBOL_ENTRIES = _symbol_entries()
-
-
-@pytest.mark.parametrize(
-    ("crate_name", "package_path", "symbol_name"),
-    SYMBOL_ENTRIES,
-)
-def test_contract_symbols_are_importable(
-    crate_name: str,
-    package_path: str,
-    symbol_name: str,
-) -> None:
-    """Every contract symbol must resolve as an attribute of its package."""
-    assert crate_name
-    module = importlib.import_module(package_path)
-    assert hasattr(module, symbol_name), (
-        f"{package_path} does not expose `{symbol_name}` "
-        f"(listed in parity contract under `{crate_name}.symbols.public`)"
-    )
-
-
-CRATES_WITH_SYMBOLS = [(crate_name, crate) for crate_name, crate in CONTRACT["crates"].items() if "symbols" in crate]
-
-
-@pytest.mark.parametrize(("crate_name", "crate"), CRATES_WITH_SYMBOLS)
-def test_contract_symbols_match_live_surface(crate_name: str, crate: dict[str, Any]) -> None:
-    """The contract's `symbols.public` list must match the live public surface.
-
-    Catches both directions: a public name added without contract update, and
-    a contract entry that no longer exists in Python.
-    """
-    expected = set(crate["symbols"]["public"])
-    # Only count module entries that live inside this crate's own package;
-    # cross-package homes (e.g. analytics' correlation module surfacing under
-    # finstack_quant.models.correlation) are not part of this surface.
-    expected_all = expected | {
+@pytest.mark.parametrize(("alias", "crate"), CONTRACT["crates"].items(), ids=CONTRACT["crates"])
+def test_crate_packages_match_contract(alias: str, crate: dict[str, Any]) -> None:
+    """Check crate namespace exports against its pinned Rust-facing inventory."""
+    package = crate["python_package"]
+    module = importlib.import_module(package)
+    expected_symbols = set(crate["public"])
+    expected_modules = {
         spec["python"].rsplit(".", 1)[-1]
         for spec in crate.get("modules", {}).values()
-        if spec["status"] == "exists" and spec["python"].startswith(crate["python_package"] + ".")
+        if spec["status"] == "exists" and spec["python"].rpartition(".")[0] == package
     }
-    module = importlib.import_module(crate["python_package"])
-    module_all = set(getattr(module, "__all__", []))
-    actual = {n for n in dir(module) if not n.startswith("_") and not inspect.ismodule(getattr(module, n))}
-    if crate_name == "margin":
-        stub = Path(module.__file__).with_name("__init__.pyi")
-        assert set(_pyi_all_names(stub)) == module_all
-
-    assert module_all == expected_all, (
-        f"finstack_quant.{crate_name} __all__ diverged from contract.\n"
-        f"  missing from __all__: {sorted(expected_all - module_all)}\n"
-        f"  unlisted in contract: {sorted(module_all - expected_all)}"
+    exports = set(module.__all__)
+    public_symbols = {
+        name for name in dir(module) if not name.startswith("_") and not inspect.ismodule(getattr(module, name))
+    }
+    assert exports == expected_symbols | expected_modules, (
+        f"{alias} runtime exports differ: {sorted(exports ^ (expected_symbols | expected_modules))}"
     )
-    assert actual == expected, (
-        f"finstack_quant.{crate_name} public surface diverged from contract.\n"
-        f"  missing from Python: {sorted(expected - actual)}\n"
-        f"  unlisted in contract: {sorted(actual - expected)}"
+    assert public_symbols == expected_symbols, (
+        f"{alias} public symbols differ: {sorted(public_symbols ^ expected_symbols)}"
     )
 
 
-def _module_symbol_entries() -> list[tuple[str, str, dict[str, Any]]]:
-    """Yield per-submodule symbol contracts declared under each crate."""
-    entries: list[tuple[str, str, dict[str, Any]]] = []
-    for crate_name, crate in CONTRACT["crates"].items():
-        entries.extend((crate_name, module_name, spec) for module_name, spec in crate.get("module_symbols", {}).items())
-    return entries
+MODULE_SYMBOLS = {
+    f"{crate['python_package']}.{suffix}": spec["public"]
+    for crate in CONTRACT["crates"].values()
+    for suffix, spec in crate.get("module_symbols", {}).items()
+}
 
 
-@pytest.mark.parametrize(
-    ("crate_name", "module_name", "spec"),
-    _module_symbol_entries(),
-)
-def test_module_symbol_contract_matches_live_surface(
-    crate_name: str,
-    module_name: str,
-    spec: dict[str, Any],
-) -> None:
-    """Every contracted submodule symbol resolves and agrees with `__all__`."""
-    assert crate_name
-    assert module_name
-    module = importlib.import_module(spec["python_package"])
-    expected = set(spec["public"])
-    missing = {name for name in expected if not hasattr(module, name)}
-    assert not missing, f"{spec['python_package']} is missing contracted symbols: {sorted(missing)}"
+@pytest.mark.parametrize(("path", "expected"), MODULE_SYMBOLS.items(), ids=MODULE_SYMBOLS)
+def test_module_symbols_match_contract(path: str, expected: list[str]) -> None:
+    """Check every module symbol pin, including nested module paths."""
+    module = importlib.import_module(path)
+    actual = set(module.__all__)
+    assert actual == set(expected), f"{path} public exports differ: {sorted(actual ^ set(expected))}"
+    assert all(hasattr(module, name) for name in expected)
 
-    module_all = set(getattr(module, "__all__", []))
-    if spec.get("allow_additional", False):
-        assert expected <= module_all, (
-            f"{spec['python_package']}.__all__ omits contracted symbols: {sorted(expected - module_all)}"
-        )
-    else:
-        assert module_all == expected, (
-            f"{spec['python_package']}.__all__ diverged from its module-symbol contract.\n"
-            f"  missing from __all__: {sorted(expected - module_all)}\n"
-            f"  unlisted in contract: {sorted(module_all - expected)}"
-        )
 
-    stub = _module_stub_path(spec["python_package"]) if crate_name == "core" else None
-    if stub is not None:
-        assert set(_pyi_all_names(stub)) == module_all, (
-            f"{stub} __all__ diverged from the live {spec['python_package']}.__all__"
-        )
+def _native_module_paths() -> list[str]:
+    """Discover compiled public modules from their registered export names."""
+    paths: set[str] = set()
+
+    def visit(module: ModuleType) -> None:
+        if module.__name__ in paths:
+            return
+        paths.add(module.__name__)
+        for name in module.__all__:
+            value = getattr(module, name)
+            if isinstance(value, ModuleType):
+                visit(value)
+
+    for domain in extension.__all__:
+        visit(getattr(extension, domain))
+    return sorted(paths)
+
+
+@pytest.mark.parametrize("path", _native_module_paths())
+def test_compiled_module_exports_match_stub(path: str) -> None:
+    """Every compiled module declares the same explicit names in Python and in its stub."""
+    module = importlib.import_module(path)
+    stub = _module_stub_path(path)
+    assert stub is not None, f"{path} has no public stub"
+    stub_names = _pyi_all_names(stub)
+    runtime_names = module.__all__
+    assert len(stub_names) == len(set(stub_names)), f"{stub} repeats names in __all__"
+    assert len(runtime_names) == len(set(runtime_names)), f"{path} repeats names in __all__"
+    assert set(stub_names) == set(runtime_names), (
+        f"{stub} and {path}.__all__ differ: {sorted(set(stub_names) ^ set(runtime_names))}"
+    )
+    assert all(hasattr(module, name) for name in runtime_names)
 
 
 def _module_stub_path(python_package: str) -> Path | None:
@@ -406,7 +449,7 @@ def _module_stub_path(python_package: str) -> Path | None:
 def test_core_module_rows_match_rust_pub_mods() -> None:
     """Every Rust ``pub mod`` of finstack-quant-core has exactly one ``modules`` row."""
     crate = CONTRACT["crates"]["core"]
-    lib = (CONTRACT_PATH.parents[1] / crate["rust_lib"]).read_text()
+    lib = (ROOT / crate["rust_lib"]).read_text()
     rust_mods = set(re.findall(r"^pub mod (\w+);", lib, re.MULTILINE))
     rows = set(crate["modules"])
     assert rows == rust_mods, (
@@ -416,9 +459,24 @@ def test_core_module_rows_match_rust_pub_mods() -> None:
     )
 
 
-def test_cashflows_has_no_cross_crate_symbols() -> None:
-    """Cashflows must not own helpers from other crates."""
-    assert "cross_crate" not in CONTRACT["crates"]["cashflows"]
+def _declared_rust_modules(source: str) -> set[str]:
+    return set(re.findall(r"^(?:pub(?:\([^)]*\))?\s+)?mod\s+(\w+)\s*(?:;|\{)", source, re.MULTILINE))
+
+
+@pytest.mark.parametrize("crate_name", ["scenarios", "statements", "valuations"])
+def test_contract_module_rows_have_native_owners(crate_name: str) -> None:
+    """Every host module row refers to a current Rust module."""
+    crate = CONTRACT["crates"][crate_name]
+    lib = ROOT / crate["rust_lib"]
+    source = lib.read_text()
+    native = _declared_rust_modules(source)
+    if crate_name == "valuations":
+        core_lib = lib.parents[1] / "core/src/lib.rs"
+        for reexports in re.findall(r"^pub use finstack_quant_valuations_core::\{([^}]+)\};", source, re.MULTILINE):
+            native.update(_declared_rust_modules(core_lib.read_text()) & set(re.findall(r"\w+", reexports)))
+        instruments = lib.parent / "instruments/mod.rs"
+        native.update({"composite"} & _declared_rust_modules(instruments.read_text()))
+    assert not (dead := set(crate["modules"]) - native), f"{crate_name} has dead module rows: {sorted(dead)}"
 
 
 def test_python_curve_phase4_members_are_live() -> None:
@@ -431,80 +489,6 @@ def test_python_curve_phase4_members_are_live() -> None:
         cls = getattr(module, class_name)
         for member in members:
             assert hasattr(cls, member), f"{class_name} missing {member}"
-
-
-def test_models_credit_migration_member_pins_resolve() -> None:
-    """Pinned GeneratorMatrix diagnostics must remain live Python members."""
-    members = CONTRACT["crates"]["models"]["credit_migration_members"]
-    module = importlib.import_module("finstack_quant.models.credit.migration")
-
-    for key, python_name in members.items():
-        class_name, _, canonical_member = key.partition(".")
-        cls = getattr(module, class_name, None)
-        assert cls is not None, f"credit.migration missing class {class_name}"
-        assert python_name == canonical_member
-        assert hasattr(cls, python_name), f"{class_name} missing pinned member `{python_name}`"
-
-
-def test_models_correlation_public_matches_contract() -> None:
-    """``finstack_quant.models.correlation.__all__`` must match [crates.models.correlation].
-
-    Pins the correlation symbol surface so a binding rename (e.g. the
-    Rust-canonical ``LatentFactorKind``) cannot drift from the contract, the
-    package ``__all__``, or the importable surface without failing parity.
-    """
-    block = CONTRACT["crates"]["models"]["correlation"]
-    expected = block["public"]
-    module = importlib.import_module(block["python_package"])
-    assert module.__all__ == expected, (
-        f"{block['python_package']}.__all__ diverged from contract.\n"
-        f"  missing: {sorted(set(expected) - set(module.__all__))}\n"
-        f"  unlisted: {sorted(set(module.__all__) - set(expected))}"
-    )
-    for name in expected:
-        assert hasattr(module, name), f"{block['python_package']} does not expose `{name}`"
-
-
-def test_valuations_instruments_public_matches_contract() -> None:
-    """``finstack_quant.valuations.instruments.__all__`` must match [crates.valuations.instruments]."""
-    block = CONTRACT["crates"]["valuations"]["instruments"]
-    expected = block["public"]
-    module = importlib.import_module(block["python_package"])
-    assert module.__all__ == expected, (
-        f"{block['python_package']}.__all__ diverged from contract.\n"
-        f"  missing: {sorted(set(expected) - set(module.__all__))}\n"
-        f"  unlisted: {sorted(set(module.__all__) - set(expected))}"
-    )
-    for name in expected:
-        assert hasattr(module, name), f"{block['python_package']} does not expose `{name}`"
-
-
-@pytest.mark.parametrize(
-    "contract_path",
-    [
-        ("models", "credit"),
-        ("models", "factor"),
-        ("models", "correlation"),
-        ("models", "monte_carlo"),
-        ("models", "rates"),
-        ("models", "rates", "dtsm"),
-        ("models", "volatility"),
-    ],
-)
-def test_models_nested_public_matches_contract(contract_path: tuple[str, ...]) -> None:
-    """Rust-shaped nested model modules must keep their pinned Python surface."""
-    block: dict[str, Any] = CONTRACT["crates"]
-    for key in contract_path:
-        block = block[key]
-    expected = block["public"]
-    module = importlib.import_module(block["python_package"])
-    assert module.__all__ == expected, (
-        f"{block['python_package']}.__all__ diverged from contract.\n"
-        f"  missing: {sorted(set(expected) - set(module.__all__))}\n"
-        f"  unlisted: {sorted(set(module.__all__) - set(expected))}"
-    )
-    for name in expected:
-        assert hasattr(module, name), f"{block['python_package']} does not expose `{name}`"
 
 
 def test_dtsm_removed_from_core_market_data() -> None:

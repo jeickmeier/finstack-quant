@@ -14,7 +14,6 @@ use crate::bindings::macros::{py_getters, tabular_methods, wire_methods};
 use crate::bindings::module_utils::py_to_serde;
 use crate::bindings::pydoc::pydoc;
 use crate::bindings::table_builders::TableBuilder;
-use finstack_quant_core::wire::serde_label;
 use finstack_quant_models::volatility::arbitrage::{
     self as model_arbitrage, ArbitrageCheckConfig, ArbitrageReport,
 };
@@ -89,8 +88,8 @@ impl PyArbitrageReport {
         let mut description = Vec::with_capacity(self.inner.violations.len());
 
         for v in &self.inner.violations {
-            violation_type.push(serde_label(&v.violation_type).map_err(core_to_py)?);
-            severity.push(serde_label(&v.severity).map_err(core_to_py)?);
+            violation_type.push(crate::bindings::extract::label(&v.violation_type)?);
+            severity.push(crate::bindings::extract::label(&v.severity)?);
             strike.push(v.location.strike);
             expiry.push(v.location.expiry);
             adjacent_expiry.push(v.location.adjacent_expiry);
@@ -136,14 +135,17 @@ fn check_butterfly_grid<'py>(
     forward_prices: Vec<f64>,
     tolerance: f64,
 ) -> PyResult<Bound<'py, PyAny>> {
-    let violations = model_arbitrage::check_butterfly_grid(
-        &expiries,
-        &strikes,
-        &vols,
-        forward_prices,
-        tolerance,
-    )
-    .map_err(core_to_py)?;
+    let violations = py
+        .detach(|| {
+            model_arbitrage::check_butterfly_grid(
+                &expiries,
+                &strikes,
+                &vols,
+                forward_prices,
+                tolerance,
+            )
+        })
+        .map_err(core_to_py)?;
     serde_to_py(py, &violations)
 }
 
@@ -159,14 +161,17 @@ fn check_calendar_spread_grid<'py>(
     forward_prices: Vec<f64>,
     tolerance: f64,
 ) -> PyResult<Bound<'py, PyAny>> {
-    let violations = model_arbitrage::check_calendar_spread_grid(
-        &expiries,
-        &strikes,
-        &vols,
-        forward_prices,
-        tolerance,
-    )
-    .map_err(core_to_py)?;
+    let violations = py
+        .detach(|| {
+            model_arbitrage::check_calendar_spread_grid(
+                &expiries,
+                &strikes,
+                &vols,
+                forward_prices,
+                tolerance,
+            )
+        })
+        .map_err(core_to_py)?;
     serde_to_py(py, &violations)
 }
 
@@ -180,9 +185,16 @@ fn check_local_vol_density_grid<'py>(
     vols: Vec<Vec<f64>>,
     forward_prices: Vec<f64>,
 ) -> PyResult<Bound<'py, PyAny>> {
-    let violations =
-        model_arbitrage::check_local_vol_density_grid(&expiries, &strikes, &vols, forward_prices)
-            .map_err(core_to_py)?;
+    let violations = py
+        .detach(|| {
+            model_arbitrage::check_local_vol_density_grid(
+                &expiries,
+                &strikes,
+                &vols,
+                forward_prices,
+            )
+        })
+        .map_err(core_to_py)?;
     serde_to_py(py, &violations)
 }
 
@@ -191,15 +203,18 @@ fn check_local_vol_density_grid<'py>(
 #[pyo3(signature = (expiries, strikes, vols, forward_prices, tolerance = model_arbitrage::DEFAULT_ARBITRAGE_TOLERANCE))]
 #[pyo3(text_signature = "(expiries, strikes, vols, forward_prices, tolerance=1e-10)")]
 fn check_surface_grid(
+    py: Python<'_>,
     expiries: Vec<f64>,
     strikes: Vec<f64>,
     vols: Vec<Vec<f64>>,
     forward_prices: Vec<f64>,
     tolerance: f64,
 ) -> PyResult<PyArbitrageReport> {
-    model_arbitrage::check_surface_grid(&expiries, &strikes, &vols, forward_prices, tolerance)
-        .map(|inner| PyArbitrageReport { inner })
-        .map_err(core_to_py)
+    py.detach(|| {
+        model_arbitrage::check_surface_grid(&expiries, &strikes, &vols, forward_prices, tolerance)
+    })
+    .map(|inner| PyArbitrageReport { inner })
+    .map_err(core_to_py)
 }
 
 #[doc = pydoc!("finstack_quant.models.volatility._volatility_arbitrage", "check_surface")]
@@ -211,7 +226,8 @@ fn check_surface(
     config: &Bound<'_, PyAny>,
 ) -> PyResult<PyArbitrageReport> {
     let config: ArbitrageCheckConfig = py_to_serde(py, config, "ArbitrageCheckConfig")?;
-    model_arbitrage::check_surface(&surface.inner, &config)
+    let surface = &surface.inner;
+    py.detach(|| model_arbitrage::check_surface(surface, &config))
         .map(|inner| PyArbitrageReport { inner })
         .map_err(core_to_py)
 }

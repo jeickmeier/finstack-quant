@@ -75,8 +75,7 @@ impl PyMixedNodeBuilder {
 
     #[doc = pydoc!("finstack_quant.statements._builder", "MixedNodeBuilder.rollup")]
     fn rollup<'py>(mut slf: PyRefMut<'py, Self>, rollup: &str) -> PyResult<PyRefMut<'py, Self>> {
-        let method: RollupMethod =
-            finstack_quant_core::wire::serde_parse(rollup).map_err(core_to_py)?;
+        let method: RollupMethod = crate::bindings::extract::parse_label(rollup, "rollup")?;
         slf.builder_mut()?.rollup(method);
         Ok(slf)
     }
@@ -88,7 +87,6 @@ impl PyMixedNodeBuilder {
         Ok(PyModelBuilder { inner: Some(ready) })
     }
 
-    /// Return ``MixedNodeBuilder(node_id='revenue')`` (or ``consumed``).
     fn __repr__(&self) -> String {
         match &self.inner {
             Some(builder) => format!("MixedNodeBuilder(node_id={:?})", builder.node_id().as_str()),
@@ -132,7 +130,7 @@ impl PyModelBuilder {
     }
 
     #[doc = pydoc!("finstack_quant.statements._builder", "ModelBuilder.periods")]
-    #[pyo3(signature = (range, actuals_until=None), text_signature = "($self, range, actuals_until=None)")]
+    #[pyo3(signature = (range, actuals_until=None))]
     fn periods<'py>(
         mut slf: PyRefMut<'py, Self>,
         range: &str,
@@ -210,7 +208,7 @@ impl PyModelBuilder {
     }
 
     #[doc = pydoc!("finstack_quant.statements._builder", "ModelBuilder.from_dataframe")]
-    #[pyo3(signature = (df, node_id_column=None), text_signature = "($self, df, node_id_column=None)")]
+    #[pyo3(signature = (df, node_id_column=None))]
     fn from_dataframe<'py>(
         mut slf: PyRefMut<'py, Self>,
         df: &Bound<'py, PyAny>,
@@ -229,7 +227,7 @@ impl PyModelBuilder {
             let id_col = match node_id_column {
                 Some(c) => {
                     if !cols.iter().any(|name| name == c) {
-                        return Err(pyo3::exceptions::PyKeyError::new_err(format!(
+                        return Err(crate::errors::key_error(format!(
                             "from_dataframe: node_id_column {c:?} not found"
                         )));
                     }
@@ -344,8 +342,7 @@ impl PyModelBuilder {
         node_id: &str,
         rollup: &str,
     ) -> PyResult<PyRefMut<'py, Self>> {
-        let method: RollupMethod =
-            finstack_quant_core::wire::serde_parse(rollup).map_err(core_to_py)?;
+        let method: RollupMethod = crate::bindings::extract::parse_label(rollup, "rollup")?;
         slf.builder_mut()?
             .rollup(node_id, method)
             .map_err(statements_to_py)?;
@@ -563,10 +560,6 @@ impl PyModelBuilder {
         Ok(PyFinancialModelSpec { inner: spec })
     }
 
-    /// Return ``ModelBuilder(id='acme', state='ready', periods=4, nodes=3)``.
-    ///
-    /// ``state`` is ``'need_periods'`` before ``periods()``, ``'ready'``
-    /// afterwards, and ``'consumed'`` once ``build()`` / ``mixed()`` ran.
     fn __repr__(&self) -> String {
         match &self.inner {
             Some(b) => format!(

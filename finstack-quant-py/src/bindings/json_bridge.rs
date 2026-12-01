@@ -9,17 +9,6 @@ use pyo3::prelude::*;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-/// Deserialize a JSON string into a Rust type while releasing the GIL.
-pub(crate) fn deserialize_json<T: DeserializeOwned + Send>(json: &str) -> PyResult<T> {
-    let json = json.to_owned();
-    Python::attach(|py| py.detach(move || serde_json::from_str(&json))).map_err(display_to_py)
-}
-
-/// Serialize a Rust type to a compact JSON string while releasing the GIL.
-pub(crate) fn serialize_json<T: Serialize + Sync>(value: &T) -> PyResult<String> {
-    Python::attach(|py| py.detach(|| serde_json::to_string(value))).map_err(display_to_py)
-}
-
 /// Deserialize a JSON string while releasing the GIL, prefixing a parse
 /// failure with `context` (`"{context}: {serde error}"`).
 pub(crate) fn deserialize_json_with_context<T: DeserializeOwned + Send>(
@@ -58,8 +47,10 @@ pub(crate) fn serialize_json_with_context<T: Serialize + Sync>(
 /// failure from Python's `json.loads`.
 pub(crate) fn serde_to_py<'py, T>(py: Python<'py>, value: &T) -> PyResult<Bound<'py, PyAny>>
 where
-    T: Serialize,
+    T: Serialize + Sync,
 {
-    let json = serde_json::to_string(value).map_err(display_to_py)?;
+    let json = py
+        .detach(|| serde_json::to_string(value))
+        .map_err(display_to_py)?;
     py.import("json")?.call_method1("loads", (json,))
 }

@@ -131,7 +131,7 @@ def test_materialized_expiry_slice_uses_direct_vol_tenor_interpolation() -> None
 
 def test_non_finite_sabr_shift_is_rejected() -> None:
     params = [{"alpha": 0.2, "beta": 1.0, "rho": -0.2, "nu": 0.4, "shift": math.inf}]
-    with pytest.raises(ValueError, match="shift"):
+    with pytest.raises(ValueError, match=r"params_row_major\[0\]: non-finite float"):
         VolCube("BAD-SHIFT", [1.0], [2.0], params, [FORWARD])
 
 

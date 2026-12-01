@@ -74,7 +74,6 @@ The objective coefficient is the synthetic panel's mean annualized by 252 and mu
 
 {/* notebook-block notebook="05_portfolio/liquidity_risk.ipynb" cell="constrained-common-universe" role="build" */}
 ```python exec id=constrained-common-universe role=build
-import json
 import pandas as pd
 from _shared.analyst_book import book_spec, build_market
 from finstack_quant.portfolio import (Objective,MetricExpr,PerPositionMetric,Portfolio,PortfolioOptimizationSpec,WeightingScheme,Constraint,PositionFilter,MissingMetricPolicy,optimize_portfolio)
@@ -90,7 +89,7 @@ for p in opt_spec["positions"]:
  p["attributes"]={"expected_profit_usd":initial_quantity*expected_profit[p["position_id"]]}
 objective=Objective.maximize(MetricExpr.weighted_sum(PerPositionMetric.attribute("expected_profit_usd")))
 def optimize_units(cap,turnover=None):
- spec=PortfolioOptimizationSpec.new(Portfolio.from_spec(opt_spec),objective).with_weighting(WeightingScheme.unit_scaling()).with_missing_metric_policy(MissingMetricPolicy.strict()).with_constraint(Constraint.weight_bounds(PositionFilter.all(),0.,cap/initial_quantity,label="position_cap"))
+ spec=PortfolioOptimizationSpec(Portfolio.from_spec(opt_spec),objective).with_weighting(WeightingScheme.unit_scaling()).with_missing_metric_policy(MissingMetricPolicy.strict()).with_constraint(Constraint.weight_bounds(PositionFilter.all(),0.,cap/initial_quantity,label="position_cap"))
  # UnitScaling requires an explicit budget: eight starting multipliers represent one full contract.
  spec=spec.with_constraint(Constraint.budget(float(len(position_ids))))
  if turnover is not None:spec=spec.with_constraint(Constraint.max_turnover(turnover/initial_quantity,label="turnover"))
@@ -118,27 +117,27 @@ The cash-bond LVaR table retains native model loss, spread cost and adjusted los
 ```python exec id=risk-budget-and-liquidity role=build
 from datetime import date
 
-from finstack_quant.models.factor.risk import position_risk_report, evaluate_risk_budget
-from finstack_quant.models.liquidity import lvar_bangia,roll_effective_spread,amihud_illiquidity,almgren_chriss_impact,kyle_lambda
+from finstack_quant.models.factor.risk import evaluate_risk_budget_from_decomposition, position_risk_report
+from finstack_quant.models.liquidity import AlmgrenChrissModel,LiquidityProfile,TradeParams,lvar_bangia,roll_effective_spread,amihud_illiquidity,kyle_lambda
 from finstack_quant.portfolio import value_portfolio
 from finstack_quant.analytics import Performance
 covariance=panel[position_ids].cov().to_numpy()
 # Currency exposure is position quantity times the disclosed100k proxy-risk-capital denominator.
 exposure=[100_000*initial_quantity*constrained.optimal_weights[pid] for pid in position_ids]
 decomp=position_risk_report({"position_ids": position_ids, "confidence": .99, "source": {"kind": "parametric", "weights": exposure, "covariance": covariance, "compute_incremental": True}}).decomposition
-components=[x.component_var for x in decomp.var_contributions]
-budget=evaluate_risk_budget(position_ids,components,[1/8]*8,decomp.portfolio_var)
+budget = evaluate_risk_budget_from_decomposition(decomp, [1 / 8] * 8)
 print(pd.DataFrame([{"position":x.position_id,"component_VaR_USD":x.component_var,"share":x.relative_var} for x in decomp.var_contributions]).to_string(index=False))
 print("Risk-budget report:",budget.to_json())
 # LVaR's price-spread formula is applied to the cash bonds only.
 # OTC derivative closeout spreads and the unquoted loan need additional conventions/data.
-values=json.loads(value_portfolio(Portfolio.from_spec(book_spec("common")),build_market("common"),metrics=[]).to_json())
+valuation = value_portfolio(Portfolio.from_spec(book_spec("common")), build_market("common"), metrics=[])
+position_values = valuation.position_values
 lvar_rows=[]
 for pid in ["USD-CORP","EUR-GOVT"]:
- pv=float(values["position_values"][pid]["value_base"]["amount"])
+ pv = position_values[pid].value_base.amount
  returns_frame=panel[[pid]]
  proxy=Performance.from_returns(returns_frame,frequency="daily", initial_date=date(2023, 2, 7))
- var=proxy.parametric_var(.99).iloc[0]*100_000
+ var=proxy.parametric_var(.99).to_list()[0]*100_000
  spread=float(liquidity.loc[pid,"spread_fraction"])
  result=lvar_bangia(var,spread,spread*.25,.99,pv)
  lvar_rows.append({"position":pid,"market_var_USD":result.var,"spread_cost_USD":result.spread_cost,"LVaR_USD":result.lvar,"PV_USD":pv})
@@ -151,9 +150,12 @@ roll=roll_effective_spread(micro_r.tolist())
 amihud=amihud_illiquidity(micro_r.tolist(),dollar_volume.tolist())
 kyle=kyle_lambda(micro_r.tolist(),share_volume.tolist(),reference_price)
 print({"Roll_relative_spread":roll,"Amihud_return_per_USD":amihud,"Kyle_USD_per_share_of_volume":kyle})
+profile=LiquidityProfile(instrument_id="AC_EXAMPLE", mid=50., bid=49.95, ask=50.05, avg_daily_volume=100_000., avg_trade_size=1., spread_volatility=0.)
+calibrated=AlmgrenChrissModel.from_profile(profile,.02)
+model=AlmgrenChrissModel(.1*calibrated.gamma,.2*calibrated.eta,.5)
 impact_rows=[]
 for horizon in [1.,5.,10.]:
- estimate=almgren_chriss_impact(10_000.,100_000.,.02,horizon,.1,.2,reference_price=50.)
+ estimate=model.estimate_cost(TradeParams(10_000.,horizon,.02,profile))
  impact_rows.append({"horizon_days":horizon,"temporary_impact":estimate.temporary_impact,"cost_USD":estimate.total_cost,"cost_bp":estimate.cost_bp,"execution_risk":estimate.execution_risk})
 print(pd.DataFrame(impact_rows).to_string(index=False))
 import matplotlib.pyplot as plt

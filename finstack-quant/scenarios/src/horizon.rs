@@ -67,6 +67,7 @@ use finstack_quant_core::config::FinstackConfig;
 use finstack_quant_core::dates::{Date, HolidayCalendar, calendar_by_id_strict};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
+use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 use finstack_quant_core::types::CalendarId;
 use finstack_quant_valuations::instruments::Instrument;
 use finstack_quant_valuations::instruments::PricingOptions;
@@ -74,6 +75,40 @@ use finstack_quant_valuations::recalibration::RecalibrationProvider;
 
 use crate::engine::ApplicationReport;
 use crate::{ExecutionContext, OperationSpec, ScenarioEngine, ScenarioSpec};
+
+/// Project an instrument through a scenario and attribute the resulting P&L.
+///
+/// # Arguments
+///
+/// * `instrument` - Instrument to price on the opening and scenario snapshots.
+/// * `market` - Opening market snapshot from which the scenario is applied.
+/// * `as_of` - Opening valuation date for cash flow accrual, time rolls, and pricing.
+/// * `scenario` - Operations applied to the opening market. Instrument shocks are unsupported.
+/// * `method` - Factor attribution method. `None` uses [`AttributionMethod::default`].
+/// * `config` - Numerical and rounding policy shared by scenario and attribution.
+///   `None` uses [`FinstackConfig::default`].
+/// * `calendar_id` - Built-in holiday calendar for business-day roll adjustment.
+///   `None` uses weekends only.
+///
+/// # Errors
+///
+/// Propagates invalid scenarios, unknown calendars, missing market data, and
+/// pricing or attribution failures from [`HorizonAnalysis::compute`].
+pub fn compute_horizon_return(
+    instrument: &Arc<dyn Instrument>,
+    market: &MarketContext,
+    as_of: Date,
+    scenario: &ScenarioSpec,
+    method: Option<AttributionMethod>,
+    config: Option<FinstackConfig>,
+    calendar_id: Option<&str>,
+) -> crate::Result<HorizonResult> {
+    let mut analyzer = HorizonAnalysis::new(method.unwrap_or_default(), config.unwrap_or_default());
+    if let Some(calendar_id) = calendar_id {
+        analyzer = analyzer.with_calendar_id(calendar_id);
+    }
+    analyzer.compute(instrument, market, as_of, scenario)
+}
 
 /// Horizon total return analyzer.
 ///
@@ -417,6 +452,52 @@ impl HorizonResult {
             return f64::NAN;
         }
         factor_money.amount() / iv
+    }
+
+    /// Project the horizon result and its scenario counters into one table row.
+    ///
+    /// Endpoint values and P&L retain their original amounts. The currency
+    /// column identifies the opening value's currency. Returns are decimal
+    /// fractions. Undefined total return is NaN, and absent annualized return
+    /// and horizon days are null.
+    ///
+    /// # Errors
+    ///
+    /// Returns a table validation error if the columns cannot form an envelope.
+    pub fn to_table(&self) -> finstack_quant_core::Result<TableEnvelope> {
+        let report = &self.scenario_report;
+        let scalar = |name, value| TableColumn::new(name, TableColumnData::Float64(vec![value]));
+        let count = |name, value| {
+            TableColumn::new(
+                name,
+                TableColumnData::Int64(vec![i64::try_from(value).unwrap_or(i64::MAX)]),
+            )
+        };
+        TableEnvelope::new(
+            vec![
+                scalar("initial_value", self.initial_value.amount()),
+                scalar("terminal_value", self.terminal_value.amount()),
+                TableColumn::new(
+                    "currency",
+                    TableColumnData::String(vec![self.initial_value.currency().to_string()]),
+                ),
+                scalar("total_pnl", self.attribution.total_pnl.amount()),
+                scalar("total_return", self.total_return()),
+                TableColumn::new(
+                    "annualized_return",
+                    TableColumnData::NullableFloat64(vec![self.annualized_return()]),
+                ),
+                TableColumn::new(
+                    "horizon_days",
+                    TableColumnData::NullableInt64(vec![self.horizon_days]),
+                ),
+                count("user_operations", report.user_operations),
+                count("expanded_operations", report.expanded_operations),
+                count("operations_applied", report.operations_applied),
+                count("warning_count", report.warning_count()),
+            ],
+            Default::default(),
+        )
     }
 }
 
@@ -876,6 +957,16 @@ mod tests {
             result
                 .factor_contribution(&AttributionFactor::Carry)
                 .is_nan()
+        );
+        let table = result.to_table().expect("horizon table");
+        assert!(matches!(
+            table.column("total_return").map(|column| &column.data),
+            Some(TableColumnData::Float64(values))
+                if matches!(values.as_slice(), [value] if value.is_nan())
+        ));
+        assert_eq!(
+            table.column("annualized_return").map(|column| &column.data),
+            Some(&TableColumnData::NullableFloat64(vec![None])),
         );
     }
 

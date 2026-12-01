@@ -43,14 +43,14 @@ compare) plus the `attribution_hot_paths` group:
 | `long_rows_1_bond` | `pnl_attribution_long_rows` |
 | `snapshot_extract_restore_rates` / `snapshot_extract_restore_all_fat` | `MarketSnapshot::extract` + `restore_market` |
 | `return_contribution_1k` / `_brinson_1k` / `_json_1k` | Weight × return contribution |
-| `spec_execute_1_bond` | `AttributionEnvelope::execute` reconstruction + parallel |
+| `spec_execute_1_bond` | `attribute_pnl_envelope` reconstruction + parallel |
 
 ## `attribution_scale` benchmarks
 
 | Group | Ids | Measures |
 |-------|-----|----------|
 | `attribution` | `<method>/{10,100,1000}` for `simple_bridge`, `metrics_based`, `metrics_based_precomputed`, `parallel`, `parallel_serial`, `waterfall`, `taylor` | Per-instrument cost at three book sizes |
-| `attribution_credit` | `parallel_with_credit_model/200` | `AttributionEnvelope::execute` over 200 specs carrying a `CreditFactorModel` |
+| `attribution_credit` | `parallel_with_credit_model/200` | `attribute_pnl_envelope` over 200 specs carrying a `CreditFactorModel` |
 | `return_contribution` | `gross/{100,1000,10000}`, `brinson/{100,1000,10000}` | Weight × return and Brinson-Fachler roll-up |
 | `snapshot_extract_restore` | `rates/{1,10,50}` | Extract + restore vs curve count |
 

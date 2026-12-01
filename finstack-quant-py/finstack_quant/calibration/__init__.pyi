@@ -11,15 +11,13 @@ no-arbitrage checks on a standalone ``VolSurface``.
 Examples:
 --------
 >>> from finstack_quant.calibration import CalibrationEnvelope, CalibrationPlan, calibrate
->>> result = calibrate(CalibrationEnvelope(CalibrationPlan([], id="smoke")))
+>>> result = calibrate(CalibrationEnvelope(CalibrationPlan([], id="smoke"), []))
 >>> result.success
 True
 """
 
-from typing import Any
 from finstack_quant.calibration import hull_white as hull_white
 from finstack_quant.calibration import schema as schema
-from finstack_quant.core.market_data import MarketContext
 from finstack_quant.calibration._config import (
     CalibrationConfig as CalibrationConfig,
     RateBounds as RateBounds,
@@ -57,7 +55,6 @@ from finstack_quant.calibration._envelope import (
     CalibrationEnvelope as CalibrationEnvelope,
     CalibrationPlan as CalibrationPlan,
     CalibrationStep as CalibrationStep,
-    StepWithQuotes as StepWithQuotes,
 )
 from finstack_quant.calibration._report import (
     CalibrationDiagnostics as CalibrationDiagnostics,
@@ -66,12 +63,6 @@ from finstack_quant.calibration._report import (
     QuoteQuality as QuoteQuality,
 )
 from finstack_quant.calibration._result import CalibrationResultEnvelope as CalibrationResultEnvelope
-from finstack_quant.calibration._validation import (
-    validate_butterfly_spread as validate_butterfly_spread,
-    validate_calendar_spread as validate_calendar_spread,
-    validate_surface as validate_surface,
-    validate_vol_bounds as validate_vol_bounds,
-)
 
 from finstack_quant.calibration._execute import (
     CalibrationEnvelopeError as CalibrationEnvelopeError,
@@ -113,7 +104,6 @@ __all__ = [
     "RateBounds",
     "RateQuote",
     "SolverConfig",
-    "StepWithQuotes",
     "ValidationConfig",
     "VolQuote",
     "XccyQuote",
@@ -122,9 +112,5 @@ __all__ = [
     "dry_run",
     "hull_white",
     "schema",
-    "validate_butterfly_spread",
-    "validate_calendar_spread",
     "validate_calibration",
-    "validate_surface",
-    "validate_vol_bounds",
 ]

@@ -291,13 +291,13 @@ impl PyMultiFactorResult {
     }
 
     #[doc = pydoc!("finstack_quant.analytics._types", "MultiFactorResult.to_arrow")]
-    #[pyo3(signature = (factor_names=None), text_signature = "(self, factor_names=None)")]
+    #[pyo3(signature = (factor_names=None))]
     fn to_arrow(&self, factor_names: Option<Vec<String>>) -> PyResult<PyArrowTable> {
         self.build_arrow_table(factor_names)
     }
 
     #[doc = pydoc!("finstack_quant.analytics._types", "MultiFactorResult.to_pandas")]
-    #[pyo3(signature = (factor_names=None), text_signature = "(self, factor_names=None)")]
+    #[pyo3(signature = (factor_names=None))]
     fn to_pandas<'py>(
         &self,
         py: Python<'py>,
@@ -308,7 +308,7 @@ impl PyMultiFactorResult {
     }
 
     #[doc = pydoc!("finstack_quant.analytics._types", "MultiFactorResult.to_polars")]
-    #[pyo3(signature = (factor_names=None), text_signature = "(self, factor_names=None)")]
+    #[pyo3(signature = (factor_names=None))]
     fn to_polars<'py>(
         &self,
         py: Python<'py>,
@@ -319,7 +319,7 @@ impl PyMultiFactorResult {
     }
 
     #[doc = pydoc!("finstack_quant.analytics._types", "MultiFactorResult.to_pyarrow")]
-    #[pyo3(signature = (factor_names=None), text_signature = "(self, factor_names=None)")]
+    #[pyo3(signature = (factor_names=None))]
     fn to_pyarrow<'py>(
         &self,
         py: Python<'py>,

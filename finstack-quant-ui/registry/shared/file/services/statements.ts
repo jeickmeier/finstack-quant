@@ -1,6 +1,11 @@
 import type { statements, statements_analytics } from "finstack-quant-wasm";
 import type { core as coreWire } from "finstack-quant-wasm/types";
-import type { GoalSeekRequest, StatementsApi } from "../finstack-contract";
+import {
+  errorValue,
+  type EvaluateDcfResult,
+  type GoalSeekRequest,
+  type StatementsApi,
+} from "../finstack-contract";
 import type { ServiceContext } from "./context";
 /** statements and statements_analytics facade members this slice reads. */
 export type StatementsNative = {
@@ -27,13 +32,12 @@ export type StatementsNative = {
     | "runThreeStatementChecks"
     | "runCreditUnderwritingChecks"
     | "evaluateScenarioSet"
-    | "evaluateScenarioSetWithMarket"
     | "scenarioDiff"
     | "scenarioSetTrace"
     | "creditAssessment"
     | "plSummaryReport"
     | "evaluateDcf"
-    | "dcfSensitivity"
+    | "evaluateDcfWithSensitivity"
     | "evaluateLbo"
     | "capitalStructureSummary"
     | "relativeValueReport"
@@ -140,45 +144,20 @@ export function createStatementsService(
       );
     },
     evaluateStatementScenarios(request) {
-      return context.result(() => {
-        const {
-          modelJson,
-          scenarioSetJson,
-          marketJson,
-          asOf,
-          observationCutoff,
-        } = request;
-        if (
-          marketJson === undefined &&
-          asOf === undefined &&
-          observationCutoff === undefined
-        )
-          return native.statements_analytics.evaluateScenarioSet(
-            modelJson,
-            scenarioSetJson,
-          );
-        if (
-          marketJson === undefined ||
-          asOf === undefined ||
-          observationCutoff === undefined
-        )
-          throw new TypeError(
-            "Statement scenario market JSON, as-of date and observation cutoff must be supplied together",
-          );
-        return native.statements_analytics.evaluateScenarioSetWithMarket(
-          modelJson,
-          scenarioSetJson,
-          marketJson,
-          asOf,
-          observationCutoff,
-        );
-      });
+      return context.result(() =>
+        native.statements_analytics.evaluateScenarioSet(
+          request.modelJson,
+          request.scenarioSetJson,
+          request.marketJson,
+          request.asOf,
+          request.observationCutoff,
+        ),
+      );
     },
     diffStatementScenarios(request) {
       return context.result(() =>
         request.pairs.map((pair) =>
           native.statements_analytics.scenarioDiff(
-            request.scenarioSetJson,
             request.resultsJson,
             pair.baseline,
             pair.comparison,
@@ -236,33 +215,31 @@ export function createStatementsService(
     wacc(request) {
       return context.result(() => native.statements_analytics.wacc(request));
     },
-    evaluateDcf(request) {
-      return context.result(() =>
-        native.statements_analytics.evaluateDcf(
-          request.modelJson,
-          {
-            wacc: request.wacc,
-            terminal_value: request.terminalValue,
-            ufcf_node: request.ufcfNode,
-            net_debt_override: request.netDebtOverride,
-          },
-          request.optionsJson,
-          request.marketJson,
-          request.asOf,
-        ),
-      );
-    },
-    dcfSensitivity(request) {
-      return context.result(() =>
-        native.statements_analytics.dcfSensitivity(
-          request.modelJson,
-          request.wacc,
-          request.terminalValue,
-          request.ufcfNode,
-          request.netDebtOverride,
-          request.optionsJson,
-        ),
-      );
+    evaluateDcf({ modelJson, request, marketJson, shocks }) {
+      return context.result<EvaluateDcfResult>(() => {
+        if (shocks === undefined) {
+          return {
+            valuation: native.statements_analytics.evaluateDcf(
+              modelJson,
+              request,
+              marketJson,
+            ),
+          };
+        }
+        const { valuation, sensitivity } =
+          native.statements_analytics.evaluateDcfWithSensitivity(
+            modelJson,
+            request,
+            shocks,
+            marketJson,
+          );
+        // finstack-compose: Preserve the nested native error's fields across the worker boundary.
+        if (sensitivity.ok) return { valuation, sensitivity };
+        return {
+          valuation,
+          sensitivity: { ok: false, error: errorValue(sensitivity.error) },
+        };
+      });
     },
     evaluateLbo(request) {
       return context.result(() =>

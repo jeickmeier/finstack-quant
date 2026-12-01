@@ -95,14 +95,14 @@ test('FxTouchOption theta rolls the touch state with spot held fixed', () => {
   assert.throws(() => option.price(MARKET, ROLLED), /observed_barrier_breached/);
 });
 
-test('FxBarrierOption.greeks includes theta for an option quoted through fx_spot_id', () => {
+test('standard option Greeks include theta for an FX barrier quoted through fx_spot_id', () => {
   const market = structuredClone(golden.market.data);
   market.prices['EURUSD-SPOT'] = { unitless: 1.1 };
   const option = valuations.instruments.FxBarrierOption.fromJson(
     withSpec(golden.instrument, { fx_spot_id: 'EURUSD-SPOT' })
   );
   const marketJson = JSON.stringify(market);
-  const greeks = option.greeks(marketJson, AS_OF);
+  const greeks = valuations.instruments.standardOptionGreeks(option.toJson(), marketJson, AS_OF);
   assert.deepEqual(Object.keys(greeks), [
     'delta',
     'gamma',

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 
+import pandas as pd
 import pytest
 
 
@@ -74,7 +75,7 @@ def test_carino_link_links_precomputed_results_not_raw_sectors() -> None:
     assert linked.to_json() == typed.to_json()
     with pytest.raises(TypeError, match="periods must be a list, a dict or a DataFrame, not a string"):
         carino_link(json.dumps(results))
-    with pytest.raises(ValueError, match="Brinson period results"):
+    with pytest.raises(ValueError, match=r"^invalid periods: invalid type: map, expected a sequence"):
         carino_link(periods)
 
 
@@ -110,6 +111,14 @@ def test_brinson_linked_reconstructs_compounded_active_return() -> None:
     reference = carino_link([brinson_fachler(p) for p in periods])
     assert report.to_json() == reference.to_json()
     assert brinson_linked(json.loads(json.dumps(periods))).to_json() == report.to_json()
+    labels = ["late", "early", "middle"]
+    # First appearance sets period order even when rows from two periods interleave.
+    rows = [
+        {**period[sector], "period": label}
+        for sector in range(2)
+        for label, period in zip(labels, periods, strict=True)
+    ]
+    assert brinson_linked(pd.DataFrame(rows)).to_json() == report.to_json()
     with pytest.raises(TypeError, match="periods must be a list, a dict or a DataFrame, not a string"):
         brinson_linked(json.dumps(periods))
 
@@ -119,5 +128,5 @@ def test_brinson_linked_reconstructs_compounded_active_return() -> None:
         brinson_linked([periods[0], bad])
     with pytest.raises(PortfolioError, match="at least one period"):
         brinson_linked([])
-    with pytest.raises(ValueError, match="Brinson sector periods"):
+    with pytest.raises(ValueError, match=r"^invalid periods: unknown field `bogus`"):
         brinson_linked([[{**periods[0][0], "bogus": 1.0}]])

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import datetime
 from collections.abc import Mapping, Sequence
-from typing import Any, Literal, TypedDict
+from typing import Any, Literal
 import pandas as pd
 import polars as pl
 from finstack_quant._factory_only import _FactoryOnly
@@ -14,8 +14,6 @@ from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.statements_analytics._checks import CreditMapping, ThreeStatementMapping
-from finstack_quant.statements_analytics._credit_context import CreditContextMetrics
-from finstack_quant.statements_analytics._typed.results import TornadoEntry
 from finstack_quant.statements_analytics._valuation.corporate import wacc
 from finstack_quant.statements_analytics._valuation.inputs import (
     CorporateDcfRequest,
@@ -52,6 +50,82 @@ class DcfSensitivityGridSpec:
         ------
         ValueError
             For an empty axis, a nonfinite level or duplicate represented levels.
+        """
+        ...
+
+    def to_json(self) -> str:
+        """Serialize this DcfSensitivityGridSpec to its native JSON representation.
+
+        Returns
+        -------
+        str
+            Compact JSON accepted by ``from_json``.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be represented as JSON.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> DcfSensitivityGridSpec:
+        """Read a DcfSensitivityGridSpec from its native JSON representation.
+
+        Parameters
+        ----------
+        json : str
+            Canonical JSON with field names and types from ``to_json``.
+
+        Returns
+        -------
+        DcfSensitivityGridSpec
+            The restored typed value.
+
+        Raises
+        ------
+        ValueError
+            If the JSON is malformed or does not meet the DcfSensitivityGridSpec contract.
+
+        Examples
+        --------
+        >>> from finstack_quant.statements_analytics import DcfSensitivityGridSpec
+        >>> try:
+        ...     DcfSensitivityGridSpec.from_json("!")
+        ... except ValueError:
+        ...     print("Invalid JSON")
+        Invalid JSON
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the restoration callable and JSON arguments used by pickle."""
+        ...
+
+    @property
+    def wacc_values(self) -> list[float]:
+        """Return the requested WACC levels as decimal rates in grid order.
+
+        Reading this property never raises.
+
+        Returns
+        -------
+        list[float]
+            Ordered annual discount fractions supplying the grid's row levels.
+        """
+        ...
+
+    @property
+    def terminal_values(self) -> list[float]:
+        """Return the requested terminal growth rates or multiple turns in grid order.
+
+        Reading this property never raises.
+
+        Returns
+        -------
+        list[float]
+            Ordered decimal growth fractions or multiples in turns, according to the request's
+            terminal convention.
         """
         ...
 
@@ -150,13 +224,61 @@ class DcfSensitivityGridResult(_FactoryOnly):
     def __arrow_c_stream__(self, requested_schema: object | None = None) -> object: ...
     def __arrow_c_schema__(self) -> object: ...
     def _repr_html_(self) -> str | None: ...
+    def to_json(self) -> str:
+        """Serialize this DcfSensitivityGridResult to its native JSON representation.
+
+        Returns
+        -------
+        str
+            Compact JSON accepted by ``from_json``.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be represented as JSON.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> DcfSensitivityGridResult:
+        """Read a DcfSensitivityGridResult from its native JSON representation.
+
+        Parameters
+        ----------
+        json : str
+            Canonical JSON with field names and types from ``to_json``.
+
+        Returns
+        -------
+        DcfSensitivityGridResult
+            The restored typed value.
+
+        Raises
+        ------
+        ValueError
+            If the JSON is malformed or does not meet the DcfSensitivityGridResult contract.
+
+        Examples
+        --------
+        >>> from finstack_quant.statements_analytics import DcfSensitivityGridResult
+        >>> try:
+        ...     DcfSensitivityGridResult.from_json("!")
+        ... except ValueError:
+        ...     print("Invalid JSON")
+        Invalid JSON
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the restoration callable and JSON arguments used by pickle."""
+        ...
 
 def dcf_sensitivity_on_results(
     model: FinancialModelSpec,
     results: StatementResult,
     request: CorporateDcfRequest,
     shocks: DcfSensitivityShocks,
-) -> _DcfShockReport:
+) -> DcfShockReport:
     """Reprice independent changes in discount rate and terminal assumptions.
 
     Parameters
@@ -174,7 +296,7 @@ def dcf_sensitivity_on_results(
 
     Returns
     -------
-    dict
+    DcfShockReport
         Baseline enterprise value and ranked pairs of requested endpoints.
         Each endpoint reports a signed change in the baseline currency or
         the reason the requested parameter level is outside its domain.
@@ -214,7 +336,7 @@ def dcf_sensitivity_on_results(
     ...     "wacc": {"low": "0.01", "high": "0.02"},
     ...     "terminal": {"parameter": "stable_growth", "shocks": {"low": "0.005", "high": "0.01"}},
     ... }
-    >>> len(dcf_sensitivity_on_results(model, results, request, shocks)["pairs"])
+    >>> len(dcf_sensitivity_on_results(model, results, request, shocks).pairs)
     2
     """
     ...
@@ -378,6 +500,55 @@ class DcfDistributionResult(_FactoryOnly):
         ValueError
             If the table cannot be constructed.
         """
+        ...
+
+    def to_json(self) -> str:
+        """Serialize this DcfDistributionResult to its native JSON representation.
+
+        Returns
+        -------
+        str
+            Compact JSON accepted by ``from_json``.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be represented as JSON.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> DcfDistributionResult:
+        """Read a DcfDistributionResult from its native JSON representation.
+
+        Parameters
+        ----------
+        json : str
+            Canonical JSON with field names and types from ``to_json``.
+
+        Returns
+        -------
+        DcfDistributionResult
+            The restored typed value.
+
+        Raises
+        ------
+        ValueError
+            If the JSON is malformed or does not meet the DcfDistributionResult contract.
+
+        Examples
+        --------
+        >>> from finstack_quant.statements_analytics import DcfDistributionResult
+        >>> try:
+        ...     DcfDistributionResult.from_json("!")
+        ... except ValueError:
+        ...     print("Invalid JSON")
+        Invalid JSON
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the restoration callable and JSON arguments used by pickle."""
         ...
 
 def evaluate_dcf_monte_carlo(
@@ -775,105 +946,303 @@ class CorporateValuationResult(_FactoryOnly):
         ValueError: ...
         """
 
-class DcfSensitivityResult(_FactoryOnly):
-    """Tornado ranking of the headline DCF assumptions by enterprise-value impact.
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
+
+class DcfSensitivityEndpoint(_FactoryOnly):
+    """One requested WACC, growth, or exit-multiple sensitivity endpoint.
 
     Examples
     --------
-    >>> from finstack_quant.statements_analytics import DcfSensitivityResult
-    >>> r = DcfSensitivityResult.from_json(
-    ...     '{"baseline_enterprise_value":{"amount":"100","currency":"USD"},'
-    ...     '"entries":[{"parameter_id":"wacc","downside":-5.0,"upside":6.0}],'
-    ...     '"wacc_down":0.09,"wacc_down_clamped":false,"terminal_growth_up":0.03,"terminal_growth_up_clamped":false}'
-    ... )
-    >>> list(r.to_pandas()["swing"])
-    [11.0]
+    >>> from finstack_quant.statements_analytics import DcfSensitivityEndpoint
+    >>> endpoint = DcfSensitivityEndpoint.from_json('{"status":"unavailable","level":0.02,"reason":"invalid"}')
+    >>> endpoint.status, endpoint.level
+    ('unavailable', 0.02)
     """
+
     @property
-    def baseline_enterprise_value(self) -> Money:
-        """
-        Unshocked enterprise value.
+    def status(self) -> Literal["priced", "unavailable"]:
+        """Whether the requested level was priced or unavailable.
 
         This property does not raise.
 
         Returns
         -------
-        Money
-            Unshocked enterprise value.
+        Literal["priced", "unavailable"]
+            Status of the requested level.
         """
-    @property
-    def entries(self) -> list[TornadoEntry]:
-        """
-                Tornado entries sorted by descending absolute swing (EV deltas versus
-        the baseline).
+        ...
 
-                This property does not raise.
-
-                Returns
-                -------
-                list[TornadoEntry]
-                    Tornado entries sorted by descending absolute swing (EV deltas versus the baseline).
-        """
     @property
-    def wacc_down(self) -> float:
-        """
-        WACC used for the downside shock, in decimal form.
+    def level(self) -> float:
+        """Requested parameter level.
 
         This property does not raise.
 
         Returns
         -------
         float
-            WACC used for the downside shock, in decimal form.
+            Decimal for WACC or growth, or turns for an exit multiple.
         """
+        ...
+
     @property
-    def wacc_down_clamped(self) -> bool:
-        """
-        Whether the WACC downside was clamped to keep ``wacc - g`` positive.
+    def enterprise_value(self) -> Money | None:
+        """Enterprise value at the requested level.
 
         This property does not raise.
 
         Returns
         -------
-        bool
-            Whether the WACC downside was clamped to keep ``wacc - g`` positive.
+        Money | None
+            Repriced enterprise value in the baseline currency, or ``None`` when unavailable.
         """
-    @property
-    def terminal_growth_up(self) -> float | None:
-        """
-                Terminal growth used for the upside shock (decimal), or ``None`` for
-        an exit-multiple terminal.
+        ...
 
-                This property does not raise.
-
-                Returns
-                -------
-                float | None
-                    Terminal growth used for the upside shock (decimal), or ``None`` for an exit-multiple terminal.
-        """
     @property
-    def terminal_growth_up_clamped(self) -> bool:
-        """
-        Whether the terminal-growth upside was clamped.
+    def change(self) -> Money | None:
+        """Signed change in enterprise value.
 
         This property does not raise.
 
         Returns
         -------
-        bool
-            Whether the terminal-growth upside was clamped.
+        Money | None
+            Difference from the baseline in its currency, or ``None`` when unavailable.
         """
+        ...
+
+    @property
+    def reason(self) -> str | None:
+        """Report why the requested endpoint could not be priced.
+
+        This property does not raise.
+
+        Returns
+        -------
+        str | None
+            Explanation when unavailable, otherwise ``None``.
+        """
+        ...
+
+    def to_json(self) -> str:
+        """
+        Serialize to canonical JSON.
+
+        Returns
+        -------
+        str
+            Canonical JSON encoding of this value, accepted by
+            :meth:`from_json`.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be serialized to JSON.
+        """
+    @staticmethod
+    def from_json(json: str) -> DcfSensitivityEndpoint:
+        """
+        Deserialize from canonical JSON.
+
+        Parameters
+        ----------
+        json : str
+            JSON document produced by :meth:`to_json`, in this type's
+            canonical wire schema.
+
+        Returns
+        -------
+        DcfSensitivityEndpoint
+            The value decoded from the supplied JSON document.
+
+        Raises
+        ------
+        ValueError
+            If ``json`` is not a valid ``DcfSensitivityEndpoint`` document.
+
+        Examples
+        --------
+        >>> from finstack_quant.statements_analytics import DcfSensitivityEndpoint
+        >>> DcfSensitivityEndpoint.from_json("{")
+        Traceback (most recent call last):
+        ValueError: ...
+        """
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
+
+class DcfSensitivityPair(_FactoryOnly):
+    """Lower and higher requested levels for the same DCF parameter.
+
+    Examples
+    --------
+    >>> from finstack_quant.statements_analytics import DcfSensitivityPair
+    >>> pair = DcfSensitivityPair.from_json(
+    ...     '{"parameter_id":"wacc","low":{"status":"unavailable","level":0.01,"reason":"invalid"},'
+    ...     '"high":{"status":"unavailable","level":0.03,"reason":"invalid"}}'
+    ... )
+    >>> pair.parameter_id, pair.high.level
+    ('wacc', 0.03)
+    """
+
+    @property
+    def parameter_id(self) -> str:
+        """Canonical identifier of the shocked parameter.
+
+        This property does not raise.
+
+        Returns
+        -------
+        str
+            Parameter such as ``wacc``, ``terminal_growth``, or ``exit_multiple``.
+        """
+        ...
+
+    @property
+    def low(self) -> DcfSensitivityEndpoint:
+        """Requested lower level and its repricing outcome.
+
+        This property does not raise.
+
+        Returns
+        -------
+        DcfSensitivityEndpoint
+            Endpoint, including value change or unavailability reason.
+        """
+        ...
+
+    @property
+    def high(self) -> DcfSensitivityEndpoint:
+        """Requested higher level and its repricing outcome.
+
+        This property does not raise.
+
+        Returns
+        -------
+        DcfSensitivityEndpoint
+            Endpoint, including value change or unavailability reason.
+        """
+        ...
+
+    def to_json(self) -> str:
+        """
+        Serialize to canonical JSON.
+
+        Returns
+        -------
+        str
+            Canonical JSON encoding of this value, accepted by
+            :meth:`from_json`.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be serialized to JSON.
+        """
+    @staticmethod
+    def from_json(json: str) -> DcfSensitivityPair:
+        """
+        Deserialize from canonical JSON.
+
+        Parameters
+        ----------
+        json : str
+            JSON document produced by :meth:`to_json`, in this type's
+            canonical wire schema.
+
+        Returns
+        -------
+        DcfSensitivityPair
+            The value decoded from the supplied JSON document.
+
+        Raises
+        ------
+        ValueError
+            If ``json`` is not a valid ``DcfSensitivityPair`` document.
+
+        Examples
+        --------
+        >>> from finstack_quant.statements_analytics import DcfSensitivityPair
+        >>> DcfSensitivityPair.from_json("{")
+        Traceback (most recent call last):
+        ValueError: ...
+        """
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
+
+class DcfShockReport(_FactoryOnly):
+    """Repriced WACC and terminal parameters on an identified baseline run.
+
+    Examples
+    --------
+    >>> from finstack_quant.statements_analytics import DcfShockReport
+    >>> report = DcfShockReport.from_json('{"baseline_enterprise_value":{"amount":"100","currency":"USD"},"pairs":[]}')
+    >>> report.baseline_enterprise_value.amount
+    100.0
+    """
+
+    @property
+    def baseline_enterprise_value(self) -> Money:
+        """Unshocked baseline enterprise value.
+
+        This property does not raise.
+
+        Returns
+        -------
+        Money
+            Amount in the baseline statement run's currency.
+        """
+        ...
+
+    @property
+    def pairs(self) -> list[DcfSensitivityPair]:
+        """Reported sensitivity pairs in Rust's ranking order.
+
+        This property does not raise.
+
+        Returns
+        -------
+        list[DcfSensitivityPair]
+            Complete pairs ranked by absolute swing followed by pairs with unavailable endpoints.
+        """
+        ...
+
     def to_arrow(self) -> ArrowTable:
         """
-        Export the tornado table as an ``ArrowTable``.
+        Export the requested endpoints as an ``ArrowTable``.
 
-        Columns: ``parameter_id``, ``downside``, ``upside``, ``swing`` (EV
-        deltas in the baseline currency). One row per entry, in ranked order.
+        Columns are ``parameter_id``, ``direction``, ``status``, ``level``,
+        ``enterprise_value``, ``change``, and ``reason``. Values and changes
+        are exact decimal strings in the table's currency. Each parameter
+        has a low row followed by a high row, in report order.
 
         Returns
         -------
         ArrowTable
-            Ranked tornado sensitivity table.
+            Ranked sensitivity endpoints table.
 
         Raises
         ------
@@ -882,14 +1251,14 @@ class DcfSensitivityResult(_FactoryOnly):
         """
     def to_pandas(self) -> pd.DataFrame:
         """
-        Export the tornado table as a pandas ``DataFrame``.
+        Export the requested endpoints as a pandas ``DataFrame``.
 
-        Columns match :meth:`to_arrow`. One row per entry, in ranked order.
+        Columns match :meth:`to_arrow`. One row per endpoint in report order.
 
         Returns
         -------
         pd.DataFrame
-            Ranked tornado sensitivity DataFrame.
+            Ranked sensitivity endpoints DataFrame.
 
         Raises
         ------
@@ -900,12 +1269,12 @@ class DcfSensitivityResult(_FactoryOnly):
         """
     def to_polars(self) -> pl.DataFrame:
         """
-        Export the tornado table as a Polars ``DataFrame``.
+        Export the requested endpoints as a Polars ``DataFrame``.
 
         Returns
         -------
         polars.DataFrame
-            Ranked tornado sensitivity Polars frame.
+            Ranked sensitivity endpoints Polars frame.
 
         Raises
         ------
@@ -916,12 +1285,12 @@ class DcfSensitivityResult(_FactoryOnly):
         """
     def to_pyarrow(self) -> Any:
         """
-        Export the tornado table as a ``pyarrow.Table``.
+        Export the requested endpoints as a ``pyarrow.Table``.
 
         Returns
         -------
         pyarrow.Table
-            Ranked tornado sensitivity PyArrow table.
+            Ranked sensitivity endpoints PyArrow table.
 
         Raises
         ------
@@ -949,7 +1318,7 @@ class DcfSensitivityResult(_FactoryOnly):
             If the value cannot be serialized to JSON.
         """
     @staticmethod
-    def from_json(json: str) -> DcfSensitivityResult:
+    def from_json(json: str) -> DcfShockReport:
         """
         Deserialize from canonical JSON.
 
@@ -961,42 +1330,28 @@ class DcfSensitivityResult(_FactoryOnly):
 
         Returns
         -------
-        DcfSensitivityResult
+        DcfShockReport
             The value decoded from the supplied JSON document.
 
         Raises
         ------
         ValueError
-            If ``json`` is not a valid ``DcfSensitivityResult`` document.
+            If ``json`` is not a valid ``DcfShockReport`` document.
 
         Examples
         --------
-        >>> from finstack_quant.statements_analytics import DcfSensitivityResult
-        >>> DcfSensitivityResult.from_json("{")
+        >>> from finstack_quant.statements_analytics import DcfShockReport
+        >>> DcfShockReport.from_json("{")
         Traceback (most recent call last):
         ValueError: ...
         """
 
-class _MoneyWire(TypedDict):
-    amount: str
-    currency: str
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
 
-class _PricedEndpoint(TypedDict):
-    status: Literal["priced"]
-    level: float
-    enterprise_value: _MoneyWire
-    change: _MoneyWire
-
-class _UnavailableEndpoint(TypedDict):
-    status: Literal["unavailable"]
-    level: float
-    reason: str
-
-class _ShockPair(TypedDict):
-    parameter_id: str
-    low: _PricedEndpoint | _UnavailableEndpoint
-    high: _PricedEndpoint | _UnavailableEndpoint
-
-class _DcfShockReport(TypedDict):
-    baseline_enterprise_value: _MoneyWire
-    pairs: list[_ShockPair]
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...

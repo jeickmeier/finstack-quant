@@ -305,7 +305,7 @@
       "sha256": "d1a48d7757133689a0346ac7d335050a2a9fdac61ce69f3c618b6a02a8754c0a"
     },
     {
-      "path": "finstack-quant/margin/src/table.rs",
+      "path": "finstack-quant/margin/src/table/sensitivities.rs",
       "classification": "algorithm",
       "records": [
         "MARGIN-COLLATERAL-IM-003",

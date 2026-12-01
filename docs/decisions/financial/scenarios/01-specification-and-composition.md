@@ -79,7 +79,7 @@
 
 ## Observed choice and rationale at the audit revision
 
-Observed choice: a scenario is an ordered list of typed operations, not a vector of additive factor moves. `ScenarioSpec::compose` concatenates validated lists after a stable ascending-priority sort. This preserves percentage compounding, assignments, replay dependencies and user order among equal priorities. This rationale follows the implementation; no historical adoption is asserted.
+Observed choice: a scenario is an ordered list of typed operations, not a vector of additive factor moves. `compose_scenarios` concatenates validated lists after a stable ascending-priority sort. This preserves percentage compounding, assignments, replay dependencies and user order among equal priorities. This rationale follows the implementation; no historical adoption is asserted.
 
 ## Domain and ordered algorithm
 

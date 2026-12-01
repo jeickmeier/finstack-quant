@@ -59,7 +59,7 @@
 //!     model_builder.value("disposals", values);
 //!     model_builder
 //! };
-//! add_roll_forward(&mut builder, "inventory", &["additions"], &["disposals"]);
+//! add_roll_forward(&mut builder, "inventory", &["additions"], &["disposals"], 0.0);
 //! let model = builder.build()?;
 //! # let _ = model;
 //! # Ok(())

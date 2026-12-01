@@ -12,12 +12,12 @@ use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use std::sync::Arc;
 
+#[derive(Clone)]
 pub(super) struct EnrichmentRequest<'a> {
     pub(super) instrument: &'a dyn Instrument,
     pub(super) model: ModelKey,
     pub(super) market: &'a MarketContext,
     pub(super) as_of: Date,
-    pub(super) metrics: &'a [MetricId],
     pub(super) cfg: Option<Arc<FinstackConfig>>,
     pub(super) market_history: Option<Arc<MarketHistory>>,
     pub(super) metric_registry: Option<Arc<MetricRegistry>>,
@@ -28,13 +28,13 @@ pub(super) struct EnrichmentRequest<'a> {
 
 pub(super) fn enrich(
     request: EnrichmentRequest<'_>,
+    metrics: &[MetricId],
 ) -> std::result::Result<ValuationResult, PricingError> {
     let EnrichmentRequest {
         instrument,
         model,
         market,
         as_of,
-        metrics,
         cfg,
         market_history,
         metric_registry,
@@ -245,19 +245,21 @@ mod tests {
         .with_metric_seed(Arc::new(NativeSeed));
         base_result.measures.insert(MetricId::ExpectedLoss, 42.0);
         let original_meta = serde_json::to_value(&base_result.meta).expect("metadata");
-        let result = enrich(EnrichmentRequest {
-            instrument: probe,
-            model,
-            market: &MarketContext::new(),
-            as_of,
+        let result = enrich(
+            EnrichmentRequest {
+                instrument: probe,
+                model,
+                market: &MarketContext::new(),
+                as_of,
+                cfg: None,
+                market_history: None,
+                metric_registry: Some(Arc::new(registry)),
+                recalibration_provider: None,
+                pricer_registry: Arc::new(PricerRegistry::new()),
+                base_result,
+            },
             metrics,
-            cfg: None,
-            market_history: None,
-            metric_registry: Some(Arc::new(registry)),
-            recalibration_provider: None,
-            pricer_registry: Arc::new(PricerRegistry::new()),
-            base_result,
-        })
+        )
         .expect("enrichment");
         assert!(result.metric_seed.is_none());
         assert_eq!(result.value.amount(), 123.0);
@@ -356,19 +358,21 @@ mod tests {
         base_result
             .measures
             .insert(MetricId::ExpectedLoss, f64::NAN);
-        let err = enrich(EnrichmentRequest {
-            instrument: &Probe::default(),
-            model: ModelKey::Discounting,
-            market: &MarketContext::new(),
-            as_of,
-            metrics: &[],
-            cfg: None,
-            market_history: None,
-            metric_registry: None,
-            recalibration_provider: None,
-            pricer_registry: Arc::new(PricerRegistry::new()),
-            base_result,
-        })
+        let err = enrich(
+            EnrichmentRequest {
+                instrument: &Probe::default(),
+                model: ModelKey::Discounting,
+                market: &MarketContext::new(),
+                as_of,
+                cfg: None,
+                market_history: None,
+                metric_registry: None,
+                recalibration_provider: None,
+                pricer_registry: Arc::new(PricerRegistry::new()),
+                base_result,
+            },
+            &[],
+        )
         .expect_err("a nonfinite model measure must fail pricing");
         assert!(err.to_string().contains("expected_loss"));
     }

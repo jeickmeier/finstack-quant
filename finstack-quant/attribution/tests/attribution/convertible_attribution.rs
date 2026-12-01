@@ -349,18 +349,20 @@ fn conversion_change_spec(
         inputs: finstack_quant_attribution::AttributionInputs {
             market_t0: state.clone(),
             market_t1: state,
-            as_of_t0: t0(),
-            as_of_t1: t0(),
-            method,
-            model_params_t0: Some(
-                finstack_quant_attribution::ModelParamsSnapshot::Convertible {
-                    conversion_spec: opening_conversion,
-                },
-            ),
-            config: None,
-            credit_factor_model: None,
-            credit_factor_detail_options: Default::default(),
-            full_cross_attribution: false,
+            options: finstack_quant_attribution::AttributionOptions {
+                as_of_t0: t0(),
+                as_of_t1: t0(),
+                method,
+                model_params_t0: Some(
+                    finstack_quant_attribution::ModelParamsSnapshot::Convertible {
+                        conversion_spec: opening_conversion,
+                    },
+                ),
+                config: None,
+                credit_factor_model: None,
+                credit_factor_detail_options: Default::default(),
+                full_cross_attribution: false,
+            },
         },
     }
 }
@@ -368,7 +370,7 @@ fn conversion_change_spec(
 #[test]
 fn metrics_spec_restores_opening_conversion_and_rounding() {
     let mut spec = conversion_change_spec(AttributionMethod::MetricsBased);
-    spec.inputs.config = Some(
+    spec.inputs.options.config = Some(
         serde_json::from_value(serde_json::json!({"rounding_scale": 4, "metrics": ["delta"]}))
             .unwrap(),
     );
@@ -413,7 +415,7 @@ fn taylor_market_gamma_uses_opening_conversion_state() {
                 .unwrap()
                 .clone(),
         );
-    fixed.inputs.model_params_t0 = None;
+    fixed.inputs.options.model_params_t0 = None;
     let changed_result = changed.execute().unwrap().attribution;
     let fixed_result = fixed.execute().unwrap().attribution;
     assert!(
@@ -434,7 +436,7 @@ fn taylor_market_gamma_uses_opening_conversion_state() {
 #[test]
 fn requested_reporting_currency_requires_fx() {
     let mut spec = conversion_change_spec(AttributionMethod::Parallel);
-    spec.inputs.config =
+    spec.inputs.options.config =
         Some(serde_json::from_value(serde_json::json!({"target_currency": "EUR"})).unwrap());
     let error = spec.execute().unwrap_err();
     assert!(error.to_string().contains("fx"), "{error}");

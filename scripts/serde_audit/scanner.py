@@ -6,12 +6,13 @@ from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path
 
+from scripts.rust_source import mask_non_code
+
 from . import registries
 from .lexer import (
     _crate_relative,
     _inline_module_spans,
     _mask_disabled_inline_modules,
-    _mask_non_code,
     _module_for_file,
     _parse_unit_declarations,
     _SourceUnit,
@@ -49,7 +50,7 @@ def scan_crate(crate_root: Path, *, crate: str, source_root: Path) -> tuple[Publ
     for path in _rust_source_files(crate_root):
         source = path.read_text(encoding="utf-8")
         text = _mask_disabled_inline_modules(
-            _mask_non_code(source),
+            mask_non_code(source),
             source,
             default_features,
         )
@@ -130,7 +131,7 @@ def scan_rust_file(path: Path, *, crate: str, source_root: Path) -> tuple[Public
     source = path.read_text(encoding="utf-8")
     default_features = frozenset()
     text = _mask_disabled_inline_modules(
-        _mask_non_code(source),
+        mask_non_code(source),
         source,
         default_features,
     )

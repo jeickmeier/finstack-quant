@@ -6,6 +6,12 @@ import { afterEach, expect, it } from "vitest";
 import { cleanup, fireEvent, render, within } from "@testing-library/react";
 import { CovenantCompliance } from "@/components/finstack/covenants/components/covenant-compliance/covenant-compliance";
 import { serializeHost } from "../../src/codec.mjs";
+import {
+  evaluatedObservations,
+  modelJson,
+  reportSeries,
+  specJson,
+} from "./observations.mjs";
 import type { DatedCovenantReportsWire } from "@/lib/finstack/generated/types/dated_covenant_reports";
 import captured from "../../src/fixtures/covenants/analyst-covenant-series.json";
 
@@ -34,27 +40,24 @@ function evaluateSeries(rows: unknown[]): DatedCovenantReportsWire[] {
 
 afterEach(cleanup);
 
-it("captures the native statement series Rust evaluates over every result period", () => {
-  const read = (name: string) =>
-    readFileSync(
-      resolve(import.meta.dirname, "../../src/fixtures/", name),
-      "utf8",
-    );
+it("captures verdicts from a sourced statement assessment", () => {
   const engine = native.CovenantEngine.fromJson(engineJson);
   try {
     expect(
       serializeHost(
-        native.evaluateCovenants(
-          engine,
-          read("statements/analyst-result.json"),
+        reportSeries(
+          native.assessStatementCovenants(
+            engine,
+            modelJson,
+            evaluatedObservations(),
+            specJson,
+          ),
         ),
       ),
     ).toBe(serializeHost(series));
   } finally {
     engine.free();
   }
-  // Every analyst period is tested; leverage is non-finite through 2024Q3,
-  // which Rust allows because the leverage window opens on 2024-10-01.
   expect(series.map((row) => row.as_of)).toEqual([
     "2024-03-31",
     "2024-06-30",

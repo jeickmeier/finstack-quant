@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime
 from typing import Any
+from finstack_quant.core import FinstackError
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant._wire.calibration import CalibrationEnvelope as CalibrationEnvelopeInput
 from finstack_quant._wire.valuations import InstrumentEnvelope
@@ -12,7 +13,7 @@ from finstack_quant.calibration._report import CalibrationValidationReport
 from finstack_quant.calibration._result import CalibrationResultEnvelope
 from finstack_quant.valuations.instruments import BermudanSwaption
 
-class CalibrationEnvelopeError(RuntimeError):
+class CalibrationEnvelopeError(FinstackError):
     """Raised when calibration ingestion, validation, or solving fails.
 
     Carries ``kind``, ``stage``, ``step_id``, ``solver_diagnostics`` (dict of
@@ -67,7 +68,7 @@ def validate_calibration(
     Examples:
     --------
     >>> from finstack_quant.calibration import CalibrationEnvelope, CalibrationPlan, validate_calibration
-    >>> validate_calibration(CalibrationEnvelope(CalibrationPlan([], id="smoke"))).plan.id
+    >>> validate_calibration(CalibrationEnvelope(CalibrationPlan([], id="smoke"), [])).plan.id
     'smoke'
 
     """
@@ -103,7 +104,7 @@ def dry_run(
     Examples:
     --------
     >>> from finstack_quant.calibration import CalibrationEnvelope, CalibrationPlan, dry_run
-    >>> dry_run(CalibrationEnvelope(CalibrationPlan([], id="smoke"))).errors
+    >>> dry_run(CalibrationEnvelope(CalibrationPlan([], id="smoke"), [])).errors
     []
 
     """
@@ -137,7 +138,7 @@ def calibrate(
     Examples:
     --------
     >>> from finstack_quant.calibration import CalibrationEnvelope, CalibrationPlan, calibrate
-    >>> calibrate(CalibrationEnvelope(CalibrationPlan([], id="smoke"))).success
+    >>> calibrate(CalibrationEnvelope(CalibrationPlan([], id="smoke"), [])).success
     True
 
     """

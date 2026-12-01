@@ -60,8 +60,8 @@ use crate::{
     volatility::VolatilityConvention, volatility::arbitrage::ArbitrageCheckConfig,
     volatility::arbitrage::ArbitrageReport, volatility::heston::HestonParams,
     volatility::local_vol::LocalVolSurface, volatility::rough_heston::RoughHestonFourierParams,
-    volatility::sabr::ArbitrageValidationResult, volatility::sabr::SabrCalibrationOutcome,
-    volatility::sabr::SabrParameters, volatility::svi::SviParams,
+    volatility::sabr::SabrCalibrationOutcome, volatility::sabr::SabrParameters,
+    volatility::svi::SviParams,
 };
 
 /// The crate's complete schema registry.
@@ -114,13 +114,6 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         "arbitrage_report",
         Output,
         "Aggregated arbitrage report for a volatility surface."
-    ),
-    finstack_quant_core::schema_artifact!(
-        ArbitrageValidationResult,
-        "models",
-        "arbitrage_validation_result",
-        Output,
-        "Result of arbitrage validation, containing any violations found."
     ),
     finstack_quant_core::schema_artifact!(
         AveragingMethod,

@@ -157,6 +157,16 @@ class ScoringDimension:
         ValueError: ...
         """
 
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
+
 class PeerStats(_FactoryOnly):
     """Descriptive statistics of a peer distribution.
 
@@ -383,6 +393,16 @@ class PeerStats(_FactoryOnly):
         ValueError: ...
         """
 
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
+
 class RegressionResult(_FactoryOnly):
     """Single-factor OLS fit evaluated at the subject.
 
@@ -573,6 +593,16 @@ class RegressionResult(_FactoryOnly):
         ValueError: ...
         """
 
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
+
 class DimensionScore(_FactoryOnly):
     """
     Decomposed score of one dimension in a `RelativeValueResult`.
@@ -655,6 +685,55 @@ class DimensionScore(_FactoryOnly):
         float
             Dimension weight in the composite.
         """
+
+    def to_json(self) -> str:
+        """Serialize this DimensionScore to its native JSON representation.
+
+        Returns
+        -------
+        str
+            Compact JSON accepted by ``from_json``.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be represented as JSON.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> DimensionScore:
+        """Read a DimensionScore from its native JSON representation.
+
+        Parameters
+        ----------
+        json : str
+            Canonical JSON with field names and types from ``to_json``.
+
+        Returns
+        -------
+        DimensionScore
+            The restored typed value.
+
+        Raises
+        ------
+        ValueError
+            If the JSON is malformed or does not meet the DimensionScore contract.
+
+        Examples
+        --------
+        >>> from finstack_quant.statements_analytics import DimensionScore
+        >>> try:
+        ...     DimensionScore.from_json("!")
+        ... except ValueError:
+        ...     print("Invalid JSON")
+        Invalid JSON
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the restoration callable and JSON arguments used by pickle."""
+        ...
 
 class RelativeValueResult(_FactoryOnly):
     """Composite rich/cheap score of a subject against its peers.
@@ -854,6 +933,16 @@ class RelativeValueResult(_FactoryOnly):
         ValueError: ...
         """
 
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
+
 def percentile_rank(values: list[float], value: float) -> float | None:
     """Percentile rank of ``value`` within ``values`` (0-1 scale).
 
@@ -963,16 +1052,14 @@ def regression_fair_value(
     3.0
     """
 
-def compute_multiple(company_metrics: CompanyMetrics | dict[str, float | None], multiple: str) -> float | None:
+def compute_multiple(company_metrics: CompanyMetrics, multiple: str) -> float | None:
     """Compute a canonical valuation multiple for one company.
 
     Parameters
     ----------
-    company_metrics : CompanyMetrics | dict[str, float | None]
-        Typed metrics or a flat ``{metric_name: value}`` dict; only the fields
-        the multiple needs must be populated. A ``None`` value is a missing
-        metric (the Rust ``CompanyMetrics::from_flat_metrics`` rule), as a
-        ``null`` is in the WASM ``computeMultiple``.
+    company_metrics : CompanyMetrics
+        Canonical company metrics supplying the numerator and denominator.
+        Only the metrics required by the selected multiple need values.
     multiple : str
         Serde name of the multiple: ``ev_ebitda``, ``ev_revenue``, ``ev_ebit``,
         ``ev_fcf``, ``pe``, ``pb``, ``ptbv``, ``p_fcf``, ``dividend_yield``,
@@ -987,12 +1074,15 @@ def compute_multiple(company_metrics: CompanyMetrics | dict[str, float | None], 
     Raises
     ------
     ValueError
-        If ``multiple`` is not a known name or a metric value is not numeric.
+        If ``multiple`` is not a known name.
+    TypeError
+        If ``company_metrics`` is not a ``CompanyMetrics`` instance.
 
     Examples
     --------
-    >>> from finstack_quant.statements_analytics import compute_multiple
-    >>> compute_multiple({"enterprise_value": 8_500.0, "ebitda": 1_000.0}, "ev_ebitda")
+    >>> from finstack_quant.statements_analytics import CompanyMetrics, compute_multiple
+    >>> metrics = CompanyMetrics("subject", {"enterprise_value": 8_500.0, "ebitda": 1_000.0})
+    >>> compute_multiple(metrics, "ev_ebitda")
     8.5
     """
 

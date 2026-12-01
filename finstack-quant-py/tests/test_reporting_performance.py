@@ -60,6 +60,24 @@ def test_sections_can_be_trimmed() -> None:
     assert 'secttl">Drawdown<' not in html  # drawdown chart section title absent
 
 
+def test_performance_tearsheet_honors_section_order() -> None:
+    ts = performance_tearsheet(
+        _perf(),
+        risk_free_rate=0.0,
+        mar=0.0,
+        omega_threshold=0.0,
+        confidence=0.95,
+        window=252,
+        sections=["annual", "stats", "monthly", "cumulative"],
+    )
+    assert [section.title for section in ts.sections] == [
+        "Annual Returns",
+        "Risk & Return Statistics",
+        "Monthly & Annual Returns",
+        "Cumulative Return",
+    ]
+
+
 def test_default_title_and_subtitle_derive_from_data() -> None:
     ts = performance_tearsheet(
         _perf(),

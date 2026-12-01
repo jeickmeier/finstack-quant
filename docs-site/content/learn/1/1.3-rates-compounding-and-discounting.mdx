@@ -83,7 +83,7 @@ The USD 100m comparison holds the numerical quote fixed. The bond calculation us
 
 {/* notebook-block notebook="01_foundations/market_data/discount_curves.ipynb" cell="discount-proof" role="build" */}
 ```python exec id=discount-proof role=build
-import json, math
+import math
 from datetime import date
 from finstack_quant.core.dates import DayCount, Tenor
 from finstack_quant.valuations.instruments import price_instrument, instrument_cashflows
@@ -96,9 +96,9 @@ discounts = {'simple': 1 / (1 + r * years), 'annual': (1 + r) ** -years,
 market = build_market('foundations')
 curve = market.get_discount('USD-OIS')
 bond = instruments('foundations')['USD-CORP']
-flows = json.loads(instrument_cashflows(bond, market, AS_OF, 'discounting').to_json())
+cashflows = instrument_cashflows(bond, market, AS_OF, 'discounting')
 manual_pv = sum(flow['amount'] * curve.df(DayCount.ACT_365F.year_fraction(AS_OF, date.fromisoformat(flow['date'])))
-                for flow in flows['flows'] if date.fromisoformat(flow['date']) > AS_OF)
+                for flow in cashflows.flows if date.fromisoformat(flow['date']) > AS_OF)
 native_pv = price_instrument(bond, market, AS_OF).price
 print({'convention_pvs': {basis: notional * df for basis, df in discounts.items()}, 'manual_bond_pv': manual_pv})
 ```
@@ -132,10 +132,11 @@ The historical fixing series already belongs to the foundation market. The hand 
 
 {/* notebook-block notebook="01_foundations/market_data/discount_curves.ipynb" cell="overnight-proof" role="build" */}
 ```python exec id=overnight-proof role=build
-import json, math
+import math
 from datetime import date
 from decimal import Decimal
 from finstack_quant.cashflows.builder import CashFlowSchedule, FloatingCouponSpec, FloatingRateSpec, FloatingLegCompounding, ScheduleParams
+from finstack_quant.core.cashflow import CFKind
 from finstack_quant.core.dates import BusinessDayConvention, DayCount
 from finstack_quant.core.market_data import ForwardCurve, MarketContext
 from finstack_quant.core.money import Money
@@ -156,10 +157,10 @@ schedule = (CashFlowSchedule.builder().principal(Money(1_000_000.0, 'USD'), date
     .floating_cf(FloatingCouponSpec(rate_spec=floating_rate,
         schedule=ScheduleParams(frequency=Tenor.parse('1W'), day_count=DayCount.ACT_360, calendar_id='weekends_only', business_day_convention=BusinessDayConvention.UNADJUSTED)))
     .build(overnight_market))
-overnight_flows = json.loads(schedule.to_json())['flows']
-coupon = next(flow for flow in overnight_flows if flow['kind'] == 'floating')
+overnight_flows = schedule.get_flows()
+coupon = next(flow for flow in overnight_flows if flow.kind == CFKind.FLOATING)
 period_return = math.prod(1 + 0.05 * days / 360 for days in (1, 1, 1, 1, 3)) - 1
-print({'compounded_period_return': period_return, 'coupon': coupon['amount']})
+print({'compounded_period_return': period_return, 'coupon': coupon.amount})
 ```
 {/* /notebook-block */}
 

@@ -22,6 +22,7 @@ import pytest
 
 from finstack_quant.core.config import FinstackConfig
 from finstack_quant.core.market_data import DiscountCurve, HazardCurve
+from finstack_quant.core.money import Money
 from finstack_quant.margin import (
     CONSTANTS,
     ClearingStatus,
@@ -267,11 +268,58 @@ def compute() -> dict[str, Any]:
         "usd": _wire(usd),
         "eur": _wire(CsaSpec.eur_regulatory()),
         "regulatory_gbp": _wire(CsaSpec.regulatory("GBP", "GBP-CSA", "GBP-SONIA")),
-        "with_vm_threshold": _wire(usd.with_vm_threshold(1_000_000.0, 250_000.0, 10_000.0, 500_000.0)),
-        "with_vm_threshold_defaults": _wire(usd.with_vm_threshold(1_000_000.0, 250_000.0)),
-        "with_im": _wire(usd.with_im("schedule", 10, 50_000_000.0, 500_000.0, False)),
-        "with_im_default_segregated": _wire(usd.with_im("simm", 10, 0.0, 0.0)),
-        "with_im_cleared_default_segregated": _wire(usd.with_im("clearing_house", 5, 0.0, 0.0)),
+        "builder_vm_params": _wire(
+            usd
+            .to_builder()
+            .vm_params({
+                "threshold": Money(1_000_000, "USD"),
+                "mta": Money(250_000, "USD"),
+                "rounding": Money(10_000, "USD"),
+                "independent_amount": Money(500_000, "USD"),
+                "frequency": "daily",
+                "settlement_lag": 1,
+            })
+            .build()
+        ),
+        "builder_vm_threshold": _wire(
+            usd.to_builder().vm_threshold(Money(1_000_000, "USD"), Money(250_000, "USD")).build()
+        ),
+        "builder_schedule_im_params": _wire(
+            usd
+            .to_builder()
+            .im_params({
+                "methodology": "schedule",
+                "mpor_days": 10,
+                "threshold": Money(50_000_000, "USD"),
+                "mta": Money(500_000, "USD"),
+                "segregated": False,
+            })
+            .build()
+        ),
+        "builder_simm_im_params": _wire(
+            usd
+            .to_builder()
+            .im_params({
+                "methodology": "simm",
+                "mpor_days": 10,
+                "threshold": Money(0, "USD"),
+                "mta": Money(0, "USD"),
+                "segregated": True,
+            })
+            .build()
+        ),
+        "builder_cleared_im_params": _wire(
+            usd
+            .to_builder()
+            .im_params({
+                "methodology": "clearing_house",
+                "mpor_days": 5,
+                "threshold": Money(0, "USD"),
+                "mta": Money(0, "USD"),
+                "segregated": False,
+            })
+            .build()
+        ),
         "regulatory_from_config": _wire(
             CsaSpec.regulatory_from_config(margin_overlay_config(), "USD", "CSA-CFG", "USD-OIS")
         ),

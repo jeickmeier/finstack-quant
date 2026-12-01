@@ -14,13 +14,19 @@ import pickle
 import pandas as pd
 import pytest
 
+from finstack_quant.core.config import FinstackConfig
 from finstack_quant.core.market_data import DiscountCurve, MarketContext
 from finstack_quant.core.money import Money
 from finstack_quant.margin import ImMethodology, NettingSetId
 from finstack_quant.portfolio import (
+    CsrQuoteClassification,
+    CsrQuoteSource,
+    GirrQuoteTarget,
     NettingSetMargin,
     Portfolio,
+    PortfolioFrtbConfig,
     PortfolioMarginResult,
+    portfolio_frtb_sensitivities,
     portfolio_margin,
 )
 
@@ -268,3 +274,39 @@ def test_inconsistent_totals_are_rejected() -> None:
     doc["total_initial_margin"] = _usd("999")
     with pytest.raises(ValueError, match="totals do not equal netting-set sums"):
         PortfolioMarginResult.from_json(json.dumps(doc))
+
+
+def test_frtb_wire_roundtrip_preserves_nested_types_and_quote_coordinates() -> None:
+    """Reconstruct admitted quote sources and computed risk evidence as typed values."""
+    target = GirrQuoteTarget(
+        risk_currency="USD",
+        risk_curve_id="USD-OIS",
+        vertex="1Y",
+        source={"kind": "discount", "curve_id": "USD-OIS"},
+        quote={"quote_id": "USD-OIS-1Y", "pillar_date": "2026-01-05"},
+    )
+    classification = CsrQuoteClassification(
+        issuer="CORP", currency="USD", seniority="senior", bucket=5, source_id="issuer-review", as_of=AS_OF
+    )
+    source = CsrQuoteSource(
+        curve_id="CORP-HAZARD",
+        classification=classification,
+        vertices={"1Y": {"quote_id": "CORP-1Y", "pillar_date": "2026-01-05"}},
+    )
+    authored = PortfolioFrtbConfig(girr_targets=[target], csr_sources=[source])
+    book = Portfolio.builder("empty-frtb", "USD", AS_OF).build()
+    report = portfolio_frtb_sensitivities(
+        book, MarketContext(), FinstackConfig(), PortfolioFrtbConfig(girr_targets=[], csr_sources=[])
+    )
+
+    for value in (target, classification, source, authored, report, report.girr, report.csr):
+        wire = json.loads(value.to_json())
+        decoded = type(value).from_json(value.to_json())
+        restored = pickle.loads(pickle.dumps(value))  # noqa: S301
+        assert type(decoded) is type(restored) is type(value)
+        assert json.loads(decoded.to_json()) == wire
+        assert json.loads(restored.to_json()) == wire
+    assert json.loads(target.to_json()) == target.to_dict()
+    assert json.loads(source.to_json()) == source.to_dict()
+    assert json.loads(report.girr.to_json()) == report.girr.to_dict()
+    assert json.loads(report.csr.to_json()) == report.csr.to_dict()

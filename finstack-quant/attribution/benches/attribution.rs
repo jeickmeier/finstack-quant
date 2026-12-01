@@ -412,7 +412,8 @@ fn bench_hot_paths(c: &mut Criterion) {
 
     group.bench_function("spec_execute_1_bond", |b| {
         b.iter(|| {
-            let result = spec_envelope.execute().unwrap();
+            let result =
+                finstack_quant_attribution::attribute_pnl_envelope(&spec_envelope).unwrap();
             black_box(result);
         });
     });

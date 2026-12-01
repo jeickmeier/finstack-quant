@@ -17,13 +17,13 @@ export type DB888A5Be75073Df7B251 = string;
  */
 export type DA176Fd07772B7Dfa6E59 = number | ("inf" | "-inf" | "nan");
 /**
- * Optional semantic hint for a column.
- */
-export type D_9C2Fac7Fef3Fb26Aaf21 = "dimension" | "index" | "measure" | "attribute";
-/**
  * ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.
  */
 export type D_6Ebc05Ff50E5Cef14048 = string;
+/**
+ * Optional semantic hint for a column.
+ */
+export type D_9C2Fac7Fef3Fb26Aaf21 = "dimension" | "index" | "measure" | "attribute";
 /**
  * Warning emitted during evaluation.
  */
@@ -319,6 +319,18 @@ export interface D_2F3Bf3B3F13Fb41B2Ca2 {
     | {
         type: "boolean";
         values: boolean[];
+      }
+    | {
+        type: "nullable_boolean";
+        values: (boolean | null)[];
+      }
+    | {
+        type: "date";
+        values: D_6Ebc05Ff50E5Cef14048[];
+      }
+    | {
+        type: "nullable_date";
+        values: (D_6Ebc05Ff50E5Cef14048 | null)[];
       };
   /**
    * Optional per-column metadata.

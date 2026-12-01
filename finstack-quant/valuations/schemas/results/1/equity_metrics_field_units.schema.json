@@ -59,7 +59,7 @@
       "purchase_price": {
         "field": "purchase_price_pct",
         "label": "% of current balance; omitted means par",
-        "source": "valuations::calculate_equity_metrics::purchase_price_pct"
+        "source": "valuations::StructuredCredit::equity_metrics::purchase_price_pct"
       }
     }
   ],
@@ -86,7 +86,7 @@
     },
     "purchase_price": {
       "$ref": "#/$defs/MetricFieldUnit",
-      "description": "Unit of the `purchase_price_pct` argument of `calculate_equity_metrics`,\nand what omitting it means."
+      "description": "Unit of the `purchase_price_pct` argument of `StructuredCredit::equity_metrics`,\nand what omitting it means."
     }
   },
   "required": [

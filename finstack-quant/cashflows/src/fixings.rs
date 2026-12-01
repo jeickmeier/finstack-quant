@@ -28,8 +28,25 @@ pub struct ProjectedFixing {
     /// currency for an FX fixing series. The series identifier fixes orientation.
     /// `None` records an observation for which the coupon's fallback policy
     /// masked a missing projection dependency; a time roll must supply an
-    /// existing fixing or fail explicitly when crossing that date.
+    /// existing fixing or fail explicitly when crossing that date. Serialization
+    /// rejects non-finite values so they cannot be mistaken for an unavailable fixing.
+    #[serde(serialize_with = "serialize_projected_value")]
     pub value: Option<f64>,
+}
+
+fn serialize_projected_value<S>(
+    value: &Option<f64>,
+    serializer: S,
+) -> std::result::Result<S::Ok, S::Error>
+where
+    S: serde::Serializer,
+{
+    if value.is_some_and(|value| !value.is_finite()) {
+        return Err(serde::ser::Error::custom(
+            "projected fixing value must be finite when present",
+        ));
+    }
+    serde::Serialize::serialize(value, serializer)
 }
 
 /// Materialize reset observations crossed by a realized-forward market roll.

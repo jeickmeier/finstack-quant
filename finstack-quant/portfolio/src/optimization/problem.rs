@@ -55,11 +55,11 @@ impl PortfolioOptimizationProblem {
     pub fn new(portfolio: Portfolio, objective: Objective) -> Self {
         Self {
             portfolio,
-            weighting: WeightingScheme::ValueWeight,
+            weighting: WeightingScheme::default(),
             trade_universe: TradeUniverse::default(),
             objective,
             constraints: Vec::new(),
-            missing_metric_policy: MissingMetricPolicy::Zero,
+            missing_metric_policy: MissingMetricPolicy::default(),
             label: None,
         }
     }

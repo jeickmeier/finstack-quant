@@ -343,6 +343,11 @@ impl Registry {
             .map(|(id, m)| (id.as_str(), m))
     }
 
+    /// Qualified identifiers of the current metrics in registration order.
+    pub fn metric_ids(&self) -> impl Iterator<Item = &str> + '_ {
+        self.metrics.keys().map(String::as_str)
+    }
+
     /// List all metrics.
     pub fn all_metrics(&self) -> impl Iterator<Item = (&str, &StoredMetric)> {
         self.metrics.iter().map(|(id, m)| (id.as_str(), m))

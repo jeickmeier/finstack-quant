@@ -113,7 +113,7 @@ handle_setters!(JsTrancheBuilder, "TrancheBuilder", {
         /// @param value - Original tranche balance, as a `Money` handle.
         /// @returns The builder, for chaining.
         /// @throws Error - Throws with kind `validation` if the builder was already consumed by `build()`.
-        original_balance as originalBalance => JsMoney via balance,
+        balance as balance => JsMoney,
         /// Set the payment frequency.
         /// @param value - Payment frequency, as a `Tenor` handle.
         /// @returns The builder, for chaining.

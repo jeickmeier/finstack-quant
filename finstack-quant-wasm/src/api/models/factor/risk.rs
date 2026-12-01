@@ -88,7 +88,7 @@ fn restore_budget_non_finite(budget_js: &JsValue) -> Result<(), JsValue> {
 /// [0, 1], non-empty target shares do not sum to one within 0.05, risk inputs
 /// are non-finite, the utilization threshold is non-finite or non-positive, or
 /// nonzero component risk is paired with zero `portfolioVar`.
-/// @returns The canonical `RiskBudgetResult` with per-position utilization and excess.
+/// @returns The canonical `RiskBudgetResult` with per-position utilization, excess and threshold breach status.
 #[wasm_bindgen(js_name = evaluateRiskBudget, unchecked_return_type = "RiskBudgetResult")]
 pub fn evaluate_risk_budget(
     #[wasm_bindgen(js_name = "positionIds", unchecked_param_type = "string[]")]
@@ -129,7 +129,7 @@ pub fn evaluate_risk_budget(
 /// @param decomp - `PositionRiskDecomposition` object or JSON, such as a `positionRiskReport` result's `decomposition`.
 /// @param targetVarPct - Target fraction of portfolio VaR in `[0, 1]` per position, aligned with `decomp.var_contributions`; non-empty targets must sum to one within 0.05.
 /// @param utilizationThreshold - Optional actual-to-target ratio that flags a budget breach; omit for the Rust default of 1.2.
-/// @returns `RiskBudgetResult`: per-position `positions` rows, `total_overbudget` and `has_breach`.
+/// @returns The `RiskBudgetResult` with each position's threshold breach status, total excess and aggregate breach flag.
 ///
 /// # Errors
 ///

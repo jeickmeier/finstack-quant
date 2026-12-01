@@ -3,7 +3,6 @@ import type { ReactNode } from "react";
 import type { ColumnDef } from "@tanstack/react-table";
 import type { MoneyValue as Money } from "finstack-quant-wasm";
 import type { statements_analytics as wire } from "finstack-quant-wasm/types";
-import type { DcfSensitivityResultWire } from "@/lib/finstack/generated/types/dcf_sensitivity_result";
 import { formatExact } from "@/lib/finstack/format/format";
 import { labelFor } from "@/lib/finstack/format/label.mjs";
 import { FinstackTable } from "@/components/finstack/shared/table/finstack-table/finstack-table";
@@ -20,16 +19,13 @@ type PeriodRow = wire.DcfPeriodRow;
 export interface DcfReportProps {
   /** Native CorporateValuationResult; null while none is available. */
   result: CorporateValuationResultWire | null | undefined;
-  /** Native DcfSensitivityResult; omitted hides the sensitivity section. */
-  sensitivity?: DcfSensitivityResultWire | null;
+  /** Ranked native shock endpoints, including unavailable levels. */
+  sensitivity?: wire.DcfShockReport;
   loading?: boolean;
   /** Native valuation error, shown as returned. */
   error?: string;
-  sensitivityLoading?: boolean;
   /** Native sensitivity error, shown as returned. */
   sensitivityError?: string;
-  /** Host note shown with the sensitivity (for example that it evaluates without the market). */
-  sensitivityNote?: ReactNode;
   /** Display text of a returned number; defaults to every supplied digit. */
   formatValue?: (value: number) => string;
   density?: "compact" | "comfortable";
@@ -46,9 +42,7 @@ export function DcfReport({
   sensitivity,
   loading,
   error,
-  sensitivityLoading,
   sensitivityError,
-  sensitivityNote,
   formatValue = formatExact,
   density = "compact",
 }: DcfReportProps) {
@@ -200,54 +194,63 @@ export function DcfReport({
           </ReportSection>
         </>
       )}
-      {sensitivity !== undefined &&
-        (sensitivity || sensitivityError || sensitivityLoading) && (
-          <ReportSection title="Enterprise value sensitivity">
-            {sensitivityNote && (
-              <p className="text-xs text-muted-foreground">{sensitivityNote}</p>
-            )}
-            {sensitivityError ? (
-              <p role="alert" className="text-sm text-error">
-                {sensitivityError}
-              </p>
-            ) : !sensitivity ? (
-              <p role="status" className="text-sm text-muted-foreground">
-                Ranking assumptions…
-              </p>
-            ) : (
-              <>
-                <Pairs
-                  label="Effective shocks"
-                  rows={[
-                    [
-                      labelFor("baseline_enterprise_value"),
-                      money(sensitivity.baseline_enterprise_value),
-                    ],
-                    [
-                      `${labelFor("wacc_down")} (decimal)`,
-                      `${number(sensitivity.wacc_down)}${sensitivity.wacc_down_clamped ? " (clamped)" : ""}`,
-                    ],
-                    [
-                      `${labelFor("terminal_growth_up")} (decimal)`,
-                      `${number(sensitivity.terminal_growth_up)}${sensitivity.terminal_growth_up_clamped ? " (clamped)" : ""}`,
-                    ],
-                  ]}
-                />
-                <TornadoChart
-                  entries={sensitivity.entries}
-                  valueLabel={`Enterprise value change (${sensitivity.baseline_enterprise_value.currency})`}
-                  caption="Enterprise value change by assumption"
-                  formatValue={formatValue}
-                  density={density}
-                />
-                <p className="text-xs text-muted-foreground">
-                  Changes against the baseline enterprise value, as Rust
-                  returned them, in Rust's order (largest swing first).
-                </p>
-              </>
-            )}
-          </ReportSection>
-        )}
+      {(sensitivity || sensitivityError) && (
+        <ReportSection title="Enterprise value sensitivity">
+          {sensitivityError && (
+            <p role="alert" className="text-sm text-error">
+              {sensitivityError}
+            </p>
+          )}
+          {sensitivity && (
+            <>
+              <Pairs
+                label="Requested shocks"
+                rows={[
+                  [
+                    labelFor("baseline_enterprise_value"),
+                    money(sensitivity.baseline_enterprise_value),
+                  ],
+                  ...sensitivity.pairs.flatMap(({ parameter_id, low, high }) =>
+                    (
+                      [
+                        ["Low", low],
+                        ["High", high],
+                      ] as const
+                    ).map(
+                      ([direction, endpoint]) =>
+                        [
+                          `${labelFor(parameter_id)} · ${direction} · ${number(endpoint.level)}`,
+                          endpoint.status === "priced"
+                            ? money(endpoint.change)
+                            : endpoint.reason,
+                        ] as const,
+                    ),
+                  ),
+                ]}
+              />
+              <TornadoChart
+                entries={sensitivity.pairs.map(
+                  ({ parameter_id, low, high }) => ({
+                    parameter_id,
+                    downside:
+                      low.status === "priced"
+                        ? Number(low.change.amount)
+                        : null,
+                    upside:
+                      high.status === "priced"
+                        ? Number(high.change.amount)
+                        : null,
+                  }),
+                )}
+                valueLabel={`Enterprise value change (${sensitivity.baseline_enterprise_value.currency})`}
+                caption="Enterprise value change by assumption"
+                formatValue={formatValue}
+                density={density}
+              />
+            </>
+          )}
+        </ReportSection>
+      )}
     </section>
   );
 }

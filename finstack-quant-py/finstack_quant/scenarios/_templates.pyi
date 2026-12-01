@@ -48,13 +48,13 @@ def compose_scenarios(specs: list[ScenarioSpec]) -> ScenarioSpec:
     """
     ...
 
-def validate_scenario_spec(scenario: ScenarioSpec | str) -> ScenarioValidationReport:
+def validate_scenario_spec_json(json: str) -> ScenarioValidationReport:
     """Check scenario structure and report its diagnostics without applying it.
 
     Parameters
     ----------
-    scenario : ScenarioSpec | str
-        Typed scenario or JSON text in the canonical ScenarioSpec shape.
+    json : str
+        Scenario JSON text in the canonical ScenarioSpec shape.
 
     Returns
     -------
@@ -66,12 +66,12 @@ def validate_scenario_spec(scenario: ScenarioSpec | str) -> ScenarioValidationRe
     ValueError
         If scenario JSON cannot be decoded into the canonical shape.
     TypeError
-        If the input is neither a ScenarioSpec nor a string.
+        If the input is not a string.
 
     Examples
     --------
-    >>> from finstack_quant.scenarios import validate_scenario_spec
-    >>> validate_scenario_spec('{"id":"","operations":[]}').valid
+    >>> from finstack_quant.scenarios import validate_scenario_spec_json
+    >>> validate_scenario_spec_json('{"id":"","operations":[]}').valid
     False
     """
     ...

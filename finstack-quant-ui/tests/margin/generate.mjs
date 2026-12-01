@@ -25,7 +25,6 @@ const cases = [
 function validate(json) {
   const sensitivities = native.SimmSensitivities.fromJson(json);
   try {
-    sensitivities.validate();
     return sensitivities.toJson();
   } finally {
     sensitivities.free();
@@ -85,7 +84,6 @@ function withCalculator(csaJson, use) {
   }
 }
 function validateCsa(json) {
-  native.csaSpecValidate(json);
   return withCalculator(json, (calculator) => JSON.stringify(calculator.csa));
 }
 function vm({ csaJson, exposure, postedCollateral, asOf }) {

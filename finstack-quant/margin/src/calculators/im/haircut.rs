@@ -50,7 +50,7 @@ pub const HAIRCUT_MPOR_DAYS: u32 = 2;
 ///
 /// # fn main() -> finstack_quant_core::Result<()> {
 /// let schedule = EligibleCollateralSchedule::us_treasuries()?;
-/// let calc = HaircutImCalculator::new(schedule);
+/// let calc = HaircutImCalculator::from_schedule(schedule);
 ///
 /// # let repo: &dyn Marginable = todo!("provide a marginable secured financing instrument");
 /// # let context = MarketContext::new();
@@ -76,9 +76,14 @@ pub struct HaircutImCalculator {
 }
 
 impl HaircutImCalculator {
-    /// Create a new haircut calculator with the given collateral schedule.
+    /// Create a haircut calculator using the supplied collateral rules.
+    ///
+    /// # Arguments
+    ///
+    /// * `eligible_collateral` - Asset eligibility and haircut rules used to
+    ///   value collateral and calculate initial margin on secured financing.
     #[must_use]
-    pub fn new(eligible_collateral: EligibleCollateralSchedule) -> Self {
+    pub fn from_schedule(eligible_collateral: EligibleCollateralSchedule) -> Self {
         Self {
             eligible_collateral,
             default_asset_class: CollateralAssetClass::GovernmentBonds,
@@ -300,7 +305,7 @@ mod tests {
 
     #[test]
     fn haircut_calculation() {
-        let calc = HaircutImCalculator::new(
+        let calc = HaircutImCalculator::from_schedule(
             EligibleCollateralSchedule::us_treasuries().expect("registry should load"),
         )
         .with_collateral_terms(0.5, Some(CreditRating::AAA))
@@ -323,7 +328,7 @@ mod tests {
 
     #[test]
     fn fx_addon_applied() {
-        let calc = HaircutImCalculator::new(
+        let calc = HaircutImCalculator::from_schedule(
             EligibleCollateralSchedule::bcbs_standard().expect("registry should load"),
         )
         .with_collateral_terms(0.5, Some(CreditRating::AAA))
@@ -390,7 +395,7 @@ mod tests {
 
         // No posted-collateral-currency declared → no FX addon, even
         // for an FX-sensitive asset class like cash.
-        let calc_no_decl = HaircutImCalculator::new(
+        let calc_no_decl = HaircutImCalculator::from_schedule(
             EligibleCollateralSchedule::bcbs_standard().expect("registry should load"),
         )
         .with_default_asset_class(CollateralAssetClass::Cash);
@@ -404,7 +409,7 @@ mod tests {
         );
 
         // Posted collateral currency matches MTM → no FX addon.
-        let calc_match = HaircutImCalculator::new(
+        let calc_match = HaircutImCalculator::from_schedule(
             EligibleCollateralSchedule::bcbs_standard().expect("registry should load"),
         )
         .with_default_asset_class(CollateralAssetClass::Cash)
@@ -419,7 +424,7 @@ mod tests {
         );
 
         // Posted collateral currency differs → FX addon applied.
-        let calc_mismatch = HaircutImCalculator::new(
+        let calc_mismatch = HaircutImCalculator::from_schedule(
             EligibleCollateralSchedule::bcbs_standard().expect("registry should load"),
         )
         .with_default_asset_class(CollateralAssetClass::Cash)
@@ -479,7 +484,7 @@ mod tests {
             mtm: Money::from((0_i64, Currency::USD)),
             exposure_base: Money::from((100_000_000_i64, Currency::USD)),
         };
-        let calc = HaircutImCalculator::new(
+        let calc = HaircutImCalculator::from_schedule(
             EligibleCollateralSchedule::bcbs_standard().expect("registry should load"),
         )
         .with_collateral_terms(0.5, Some(CreditRating::AAA))

@@ -133,11 +133,14 @@ def test_risk_budget_wire_shape_matches_wasm() -> None:
     assert sorted(doc) == ["has_breach", "positions", "total_overbudget"]
     assert sorted(doc["positions"][0]) == [
         "actual_component_var",
+        "breach",
         "excess",
         "position_id",
         "target_component_var",
         "utilization",
     ]
+    assert [row["breach"] for row in doc["positions"]] == [True, False]
+    assert [row.breach for row in type(budget).from_json(budget.to_json()).positions] == [True, False]
     assert doc["has_breach"] is True
     assert doc["total_overbudget"] == pytest.approx(10.0)
 

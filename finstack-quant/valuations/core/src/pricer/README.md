@@ -281,14 +281,13 @@ as-of date and model key, dispatch through the standard registry.
 | `parse_boxed_instrument_from_json` | `ParsedInstrument` |
 | `instrument_from_spec` | `InstrumentJson` |
 | `instrument_envelope_from_spec` | `InstrumentEnvelope` |
-| `validate_instrument_json`, `validate_typed_instrument_json` | `String` (re-serialized envelope) |
-| `pretty_instrument_json` | `String` |
+| `validate_instrument_json` | `String` (re-serialized envelope) |
 | `parse_model_key` | `ModelKey` |
 | `list_models`, `list_models_grouped` | `Vec<String>` / `BTreeMap<String, Vec<String>>` |
 | `list_standard_metrics`, `list_standard_metrics_grouped` | same shapes |
 | `metrics_for_instrument` | `Result<BTreeMap<String, Vec<String>>>`: every metric the standard registry holds for one instrument type, by display group, with ungrouped ids under `MetricGroup::INSTRUMENT_SPECIFIC_DISPLAY_NAME` |
 | `price_instrument` | `ValuationResult` from a `ParsedInstrument` |
-| `present_standard_option_greeks` | `Vec<(&'static str, f64)>` from a `ParsedInstrument` |
+| `standard_option_greeks` | `Vec<(&'static str, f64)>` from a `ParsedInstrument` |
 | `instrument_cashflows` | `InstrumentCashflowEnvelope` from a parsed instrument |
 
 **The `_json` suffix here means JSON *in*, not JSON *out*.** `parse_boxed_instrument_from_json`

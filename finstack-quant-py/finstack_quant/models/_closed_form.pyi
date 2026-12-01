@@ -30,6 +30,74 @@ class OptionMarketParams:
     0.6368
     """
 
+    @staticmethod
+    def from_json(json: str) -> OptionMarketParams:
+        """Restore market inputs to an option model from canonical JSON.
+
+        The loader permits zero volatility for deterministic pricing and rejects negative volatility.
+
+        Parameters
+        ----------
+        json : str
+            Compact JSON produced by :meth:`to_json`. Unknown fields are rejected.
+
+        Returns
+        -------
+        OptionMarketParams
+            Restored market inputs to an option model with its original units and conventions.
+
+        Raises
+        ------
+        ValueError
+            If the JSON is malformed or violates the wire contract.
+
+        Examples
+        --------
+        >>> from finstack_quant.models import OptionMarketParams
+        >>> market = OptionMarketParams(
+        ...     spot=100.0,
+        ...     strike=105.0,
+        ...     rate=0.03,
+        ...     dividend_yield=0.01,
+        ...     volatility=0.0,
+        ...     time_to_expiry=2.0,
+        ...     option_type="call",
+        ... )
+        >>> OptionMarketParams.from_json(market.to_json()).volatility
+        0.0
+        """
+        ...
+
+    def to_json(self) -> str:
+        """Serialize market inputs to an option model using the canonical wire representation.
+
+        Returns
+        -------
+        str
+            Compact JSON read by :meth:`from_json`.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be serialized.
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Provide the reconstruction recipe for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The class's JSON loader and its single encoded argument.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be serialized.
+        """
+        ...
+
     def __init__(
         self,
         *,
@@ -206,6 +274,68 @@ class OptionContractParams:
     >>> contract.with_volatility(0.2).volatility
     0.2
     """
+
+    @staticmethod
+    def from_json(json: str) -> OptionContractParams:
+        """Restore model-independent option inputs from canonical JSON.
+
+        The loader requires positive prices, finite rates and nonnegative expiry.
+
+        Parameters
+        ----------
+        json : str
+            Compact JSON produced by :meth:`to_json`. Unknown fields are rejected.
+
+        Returns
+        -------
+        OptionContractParams
+            Restored model-independent option inputs with its original units and conventions.
+
+        Raises
+        ------
+        ValueError
+            If the JSON is malformed or violates the wire contract.
+
+        Examples
+        --------
+        >>> from finstack_quant.models import OptionContractParams
+        >>> contract = OptionContractParams(
+        ...     spot=100.0, strike=105.0, rate=0.03, dividend_yield=0.01, time_to_expiry=2.0, option_type="call"
+        ... )
+        >>> OptionContractParams.from_json(contract.to_json()).strike
+        105.0
+        """
+        ...
+
+    def to_json(self) -> str:
+        """Serialize model-independent option inputs using the canonical wire representation.
+
+        Returns
+        -------
+        str
+            Compact JSON read by :meth:`from_json`.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be serialized.
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Provide the reconstruction recipe for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The class's JSON loader and its single encoded argument.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be serialized.
+        """
+        ...
 
     def __init__(
         self,
@@ -1081,9 +1211,9 @@ def bs_price_many(
     Raises
     ------
     TypeError
-        If an input axis cannot be converted to numeric values.
+        If an axis is multidimensional or contains non-numeric values such as booleans or strings.
     ValueError
-        If axes are empty, multidimensional, incompatible in length or contain invalid quotes.
+        If axes are empty, incompatible in length or contain invalid quotes.
 
     Examples
     --------
@@ -1129,7 +1259,7 @@ def bs_greeks_many(
     Raises
     ------
     TypeError
-        If an input axis cannot be converted to numeric values.
+        If an axis is multidimensional or contains non-numeric values such as booleans or strings.
     ValueError
         If the axes cannot be paired or a Greek input fails validation.
 
@@ -1356,57 +1486,6 @@ def bs_implied_vol(
     """
     ...
 
-def black76_implied_vol(
-    forward: float,
-    strike: float,
-    df: float,
-    expiry: float,
-    price: float,
-    is_call: bool,
-) -> float:
-    """
-    Solve for Black-76 (forward-based) implied volatility given a target price.
-
-    Parameters
-    ----------
-    forward : float
-        Forward price at expiry.
-    strike : float
-        Option strike.
-    df : float
-        Discount factor from valuation date to expiry.
-    expiry : float
-        Time to expiry in years; must be strictly positive.
-    price : float
-        Observed (discounted) option price, same units as forward.
-    is_call : bool
-        ``True`` for a call, ``False`` for a put.
-
-    Returns
-    -------
-    float
-        Implied volatility as a decimal.
-
-    Raises
-    ------
-    ValueError
-        If an input is non-finite; ``expiry``, ``forward``, ``strike``, ``df``
-        or ``price`` is non-positive; ``price`` is not above intrinsic or
-        cannot be bracketed; or the solver does not converge.
-
-    Examples
-    --------
-    >>> from finstack_quant.models import black76_implied_vol
-    >>> round(black76_implied_vol(100.0, 100.0, 0.95, 1.0, 7.5673, True), 6)
-    0.2
-
-    Sources
-    -------
-    - Black (1976): see docs/REFERENCES.md#black-1976
-
-    """
-    ...
-
 def black76_price(
     forward: float,
     strike: float,
@@ -1429,8 +1508,7 @@ def black76_price(
         Strike in the same units as ``forward``; positive.
     df : float
         Discount factor from valuation date to expiry; a finite decimal
-        strictly greater than zero (the domain :func:`black76_implied_vol`
-        accepts).
+        strictly greater than zero.
     vol : float
         Annualized lognormal (Black) volatility, decimal; non-negative.
     expiry : float

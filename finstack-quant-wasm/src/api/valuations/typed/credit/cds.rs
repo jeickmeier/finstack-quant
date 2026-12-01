@@ -27,6 +27,12 @@ instrument_surface!(
     "generated.valuations.CreditDefaultSwap"
 );
 
+to_builder_method!(
+    /// Copy this credit default swap into an independent editable builder.
+    /// @returns Builder seeded with the premium and protection legs, upfront election and pricing overrides.
+    JsCreditDefaultSwap, "CreditDefaultSwap", JsCreditDefaultSwapBuilder
+);
+
 getters!(JsCreditDefaultSwap, "CreditDefaultSwap", |i| {
         /// Same-day premium and actual upfront cash election.
         /// @returns True when payments dated on the valuation date are still owed.

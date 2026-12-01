@@ -113,9 +113,8 @@ test('SABR diagnostics accept a flat smile on uneven strikes', () => {
   const smile = new facade.models.volatility.SabrSmile(params, 100, 1, 'black_lognormal');
   try {
     const result = smile.validateNoArbitrage([99, 100, 120], 0);
-    assert.equal(result.arbitrage_free, true);
-    assert.deepEqual(result.butterfly_violations, []);
-    assert.deepEqual(result.monotonicity_violations, []);
+    assert.equal(result.passed, true);
+    assert.deepEqual(result.violations, []);
     assert.throws(
       () => smile.validateNoArbitrage([100, 99, 120], 0),
       (error) => {

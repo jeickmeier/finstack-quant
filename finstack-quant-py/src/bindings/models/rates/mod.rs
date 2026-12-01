@@ -19,11 +19,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     hull_white::register(py, &module)?;
     module.setattr("__all__", PyList::new(py, ["dtsm", "hull_white"])?)?;
 
-    crate::bindings::module_utils::attach_submodule(
-        parent,
-        &module,
-        crate::bindings::module_utils::Exposure::Python,
-    )?;
+    crate::bindings::module_utils::attach_submodule(parent, &module)?;
 
     Ok(())
 }

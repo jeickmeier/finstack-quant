@@ -78,6 +78,19 @@ pub fn im_profile_validate(
     profile.validate().map_err(to_js_err)
 }
 
+/// Derive observation times for expected initial margin.
+/// @param imProfile - Canonical `ImProfile` object or JSON with its valuation date and ordered observation dates.
+/// @returns Elapsed ACT/365 Fixed years from the valuation date for each observation in profile order.
+/// @throws FinstackError for malformed or invalid profile records, or TypeError for a non-JSON argument.
+#[wasm_bindgen(js_name = imProfileTimes)]
+pub fn im_profile_times(
+    #[wasm_bindgen(js_name = "imProfile", unchecked_param_type = "ImProfile | string")] im_profile: JsValue,
+) -> Result<Vec<f64>, JsValue> {
+    let profile: mva::ImProfile = from_js_json(&im_profile, "imProfile")?;
+    profile.validate().map_err(to_js_err)?;
+    Ok(profile.times())
+}
+
 // ---------------------------------------------------------------------------
 // ImDecayProfile
 // ---------------------------------------------------------------------------

@@ -12,6 +12,10 @@
  */
 export type D_5B5465B41B06Bb451742 = number | ("inf" | "-inf" | "nan");
 /**
+ * ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.
+ */
+export type D_8C81B1D50Bed4B295Dc1 = string;
+/**
  * Optional semantic hint for a column.
  */
 export type DBc00F88F44950A08D00D = "dimension" | "index" | "measure" | "attribute";
@@ -78,6 +82,18 @@ export interface D_29B848Ae6D2C610B175E {
     | {
         type: "boolean";
         values: boolean[];
+      }
+    | {
+        type: "nullable_boolean";
+        values: (boolean | null)[];
+      }
+    | {
+        type: "date";
+        values: D_8C81B1D50Bed4B295Dc1[];
+      }
+    | {
+        type: "nullable_date";
+        values: (D_8C81B1D50Bed4B295Dc1 | null)[];
       };
   /**
    * Optional per-column metadata.

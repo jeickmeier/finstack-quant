@@ -32,7 +32,6 @@ instrument_surface!(
     JsFxBarrierOptionBuilder,
     "generated.valuations.FxBarrierOption"
 );
-option_greeks_bundle!(JsFxBarrierOption, "FxBarrierOption");
 factories!(JsFxBarrierOption, "FxBarrierOption", FxBarrierOption, {
     /// Construct the native example for this instrument.
     /// @returns Validated contract with its lifecycle and market dependencies.

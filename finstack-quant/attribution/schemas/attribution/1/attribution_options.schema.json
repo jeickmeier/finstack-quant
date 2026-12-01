@@ -1,0 +1,3349 @@
+{
+  "$defs": {
+    "AdderVolSource": {
+      "description": "Source provenance of an issuer's idiosyncratic vol estimate.",
+      "oneOf": [
+        {
+          "const": "from_history",
+          "description": "Estimated from the issuer's own residual history.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Proxied from the peer-bucket distribution.",
+          "properties": {
+            "bucket_peer_proxy": {
+              "additionalProperties": false,
+              "properties": {
+                "peer_bucket": {
+                  "description": "Dotted bucket path used as proxy (e.g. `\"IG.EU.FIN\"`).",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "peer_bucket"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "bucket_peer_proxy"
+          ],
+          "type": "object"
+        },
+        {
+          "const": "caller_supplied",
+          "description": "Supplied directly by the caller at calibration time.",
+          "type": "string"
+        },
+        {
+          "const": "default",
+          "description": "Hard-coded fallback default.",
+          "type": "string"
+        }
+      ]
+    },
+    "AntiDilutionPolicy": {
+      "description": "Anti-dilution protection applied to conversion terms.",
+      "oneOf": [
+        {
+          "const": "none",
+          "description": "No anti-dilution protection.",
+          "type": "string"
+        },
+        {
+          "const": "full_ratchet",
+          "description": "Full ratchet: conversion price is reduced to the new issue price\nregardless of how many shares were issued.",
+          "type": "string"
+        },
+        {
+          "const": "weighted_average",
+          "description": "Broad-based weighted average: conversion price is adjusted based on the\nweighted average of the old and new share prices, factoring in shares.",
+          "type": "string"
+        }
+      ]
+    },
+    "AttributeFilter": {
+      "additionalProperties": false,
+      "description": "Filters on instrument metadata.\n\nAll configured conditions are combined with logical AND.",
+      "properties": {
+        "meta": {
+          "description": "Metadata key/value pairs that must all match exactly.",
+          "items": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "tags": {
+          "description": "Tags that must all be present on the instrument.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "AttributionConfig": {
+      "additionalProperties": false,
+      "description": "Optional configuration for attribution runs.\n\nAllows overriding default tolerances and metrics for attribution calculations.",
+      "properties": {
+        "execution_policy": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ExecutionPolicy"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Controls whether attribution's per-factor repricings run in parallel.\n\nDefaults to [`ExecutionPolicy::Serial`] when omitted. Opt into\n[`ExecutionPolicy::Parallel`] only when the caller is not already\nparallelizing an outer portfolio or batch loop."
+        },
+        "metrics": {
+          "description": "Metrics to compute for metrics-based attribution (optional)\nIf not provided, a default set will be used",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "rate_bump_bp": {
+          "description": "Rate bump size in basis points for sensitivities",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "rounding_scale": {
+          "description": "Rounding scale override (number of decimal places)",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "strict_validation": {
+          "description": "Strict validation mode. When omitted, official spec/execution reports\ndefault to `true` so factor pricing errors fail closed instead of\nbeing zeroed into residual. Set to `false` only for diagnostic runs\nthat must complete with a soft-failed factor.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "target_currency": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Currency"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional reporting currency for the attribution output.\n\nWhen supplied and different from the instrument's native pricing\ncurrency, the per-instrument attribution is computed in native\ncurrency and then translated to `target_currency` via\n[`crate::translate_to_target_currency`]. The translation:\n\n- converts every aggregate factor amount at `market_t1`'s FX,\n- emits a new `fx_translation_pnl` field that captures the FX move\n  applied to the opening position (`val_t0 × ΔFX`),\n- stamps `meta.fx_policy.target_currency` so downstream consumers know the\n  report is in a non-native currency.\n\nWhen `None` (the default), the attribution stays in\n`val_t1.currency()`."
+        },
+        "tolerance_abs": {
+          "description": "Absolute tolerance for residual validation (optional)",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "tolerance_pct": {
+          "description": "Percentage tolerance for residual validation (optional)",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "AttributionFactor": {
+      "description": "Factor types for P&L attribution.\n\nGroups `MarketContext` inputs by their economic role:\n- **RatesCurves**: discount_curves + forward_curves\n- **CreditCurves**: hazard_curves\n- **InflationCurves**: inflation_curves + published inflation_indices\n- **Correlations**: base_correlation_curves\n- **Fx**: FxMatrix\n- **Volatility**: surfaces and declared scalar volatility quotes\n- **MarketScalars**: other prices, non-fixing series and dividends",
+      "oneOf": [
+        {
+          "const": "carry",
+          "description": "Time decay and accruals (Theta).",
+          "type": "string"
+        },
+        {
+          "const": "rates_curves",
+          "description": "Interest rate curves (discount & forward).",
+          "type": "string"
+        },
+        {
+          "const": "credit_curves",
+          "description": "Credit hazard curves (spread risk).",
+          "type": "string"
+        },
+        {
+          "const": "inflation_curves",
+          "description": "Inflation curves and published CPI index changes.",
+          "type": "string"
+        },
+        {
+          "const": "correlations",
+          "description": "Base correlation curves (structured credit).",
+          "type": "string"
+        },
+        {
+          "const": "fx",
+          "description": "FX rate changes.",
+          "type": "string"
+        },
+        {
+          "const": "volatility",
+          "description": "Implied volatility changes.",
+          "type": "string"
+        },
+        {
+          "const": "market_scalars",
+          "description": "Market scalars (dividends and equity/commodity prices).",
+          "type": "string"
+        },
+        {
+          "const": "model_parameters",
+          "description": "Model-specific parameters (prepayment, default, recovery, conversion).",
+          "type": "string"
+        }
+      ]
+    },
+    "AttributionMethod": {
+      "description": "Attribution methodology for decomposing P&L.\n\nFour methodologies are supported:\n- **Parallel**: Independent factor isolation (may not sum due to cross-effects)\n- **Waterfall**: Sequential application (guarantees sum = total, order matters)\n- **MetricsBased**: Linear approximation using existing metrics (fast but approximate)\n- **Taylor**: Sensitivity-based Taylor expansion (first/second order via bump-and-reprice)",
+      "oneOf": [
+        {
+          "const": "parallel",
+          "description": "Independent factor isolation (may not sum due to cross-effects).\n\nEach factor is isolated independently by restoring T₀ values for that\nfactor while keeping T₁ values for all others. Residual captures\ncross-effects and non-linearities.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Sequential waterfall attribution (guarantees sum = total, order matters).\n\nFactors are applied one-by-one in the specified order. Each factor's\nP&L is computed with all previous factors at T₁ and remaining at T₀.\nResidual is minimal by construction.",
+          "properties": {
+            "waterfall": {
+              "items": {
+                "$ref": "#/$defs/AttributionFactor"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "waterfall"
+          ],
+          "type": "object"
+        },
+        {
+          "const": "metrics_based",
+          "description": "Use existing metrics (Theta, DV01, CS01) for approximation.\n\nLinear approximation using pre-computed sensitivities. Fast but less\naccurate for large market moves due to convexity effects.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Sensitivity-based Taylor expansion (first/second order).\n\nComputes sensitivities at T₀ via bump-and-reprice, then multiplies by\nobserved market moves to decompose P&L. Optionally includes second-order\ngamma/convexity terms.",
+          "properties": {
+            "taylor": {
+              "$ref": "#/$defs/TaylorAttributionConfig"
+            }
+          },
+          "required": [
+            "taylor"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "BucketWeighting": {
+      "description": "How bucket factor means are weighted across issuers in the bucket.\n\nDTS (duration-times-spread) is the desk-standard credit-factor weight\n(Ben Dor / Barclays): it avoids overweighting tight or short-duration\nnames. Position risk exposure remains `β × CS01`; DTS does not replace\nCS01. [`BucketWeighting::Equal`] is the opt-out for tests and simple\nequally-weighted books.\n\nThe historical peel weights each date by **contemporaneous** DTS\n(`SD × begin-of-period spread` in Returns space, `SD × same-date spread`\nin Levels space), so no as-of information enters historical factor\nconstruction. The anchor peel and decomposition use the as-of / current\ncross-section DTS. Spread durations are a single per-issuer value across\nthe window; duration drift within the window is a documented\nsimplification.",
+      "oneOf": [
+        {
+          "const": "equal",
+          "description": "Equal weight on every non-folded issuer in the bucket.",
+          "type": "string"
+        },
+        {
+          "const": "dts",
+          "description": "Weight `i` by `SD_i (years) × s_i (bp)`, normalized within the bucket.",
+          "type": "string"
+        }
+      ]
+    },
+    "BumpSizeConfig": {
+      "additionalProperties": false,
+      "description": "Per-factor-type bump magnitudes for finite-difference sensitivity engines.\n\nUnknown fields are rejected on deserialization: every field here has a\nserde default, so a typo'd key (e.g. `\"credit_bp\"`) would otherwise be\nsilently dropped and the bump would silently revert to 1.0.",
+      "properties": {
+        "credit_bp": {
+          "default": 1.0,
+          "description": "Default credit bump in basis points.",
+          "format": "double",
+          "type": "number"
+        },
+        "equity_pct": {
+          "default": 1.0,
+          "description": "Default equity spot bump in percent.",
+          "format": "double",
+          "type": "number"
+        },
+        "fx_pct": {
+          "default": 1.0,
+          "description": "Default FX spot bump in percent.",
+          "format": "double",
+          "type": "number"
+        },
+        "overrides": {
+          "additionalProperties": {
+            "format": "double",
+            "type": "number"
+          },
+          "default": {},
+          "description": "Per-factor overrides that take precedence over factor-type defaults.",
+          "type": "object"
+        },
+        "rates_bp": {
+          "default": 1.0,
+          "description": "Default rates bump in basis points.",
+          "format": "double",
+          "type": "number"
+        },
+        "vol_points": {
+          "default": 1.0,
+          "description": "Default volatility bump in vol points (`1.0` = one vol point =\n`0.01` absolute vol).",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "type": "object"
+    },
+    "BumpUnits": {
+      "description": "Units for the bump magnitude. These control normalization to fraction or factor.",
+      "oneOf": [
+        {
+          "const": "rate_bp",
+          "description": "Basis points for rates/spreads (100bp = 0.01).",
+          "type": "string"
+        },
+        {
+          "const": "percent",
+          "description": "Percent units (2.0 = 2%).",
+          "type": "string"
+        },
+        {
+          "const": "fraction",
+          "description": "Direct fraction (0.02 = 2%).",
+          "type": "string"
+        },
+        {
+          "const": "factor",
+          "description": "Direct factor (1.10 = +10%). Only valid for Multiplicative mode.",
+          "type": "string"
+        }
+      ]
+    },
+    "ConversionEvent": {
+      "description": "Events that may trigger conversion.",
+      "oneOf": [
+        {
+          "const": "qualified_ipo",
+          "description": "Qualified Ipo variant.",
+          "type": "string"
+        },
+        {
+          "const": "change_of_control",
+          "description": "Change Of Control variant.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Contingent conversion once the share price meets the trigger level\n(a percent of the conversion price) over the observation window.",
+          "properties": {
+            "price_trigger": {
+              "$ref": "#/$defs/PriceTrigger"
+            }
+          },
+          "required": [
+            "price_trigger"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ConversionPolicy": {
+      "description": "Defines how and when conversion can occur.",
+      "oneOf": [
+        {
+          "const": "voluntary",
+          "description": "Holder may convert at any time (subject to window, if any).",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Bond will mandatorily convert on the specified date.",
+          "properties": {
+            "mandatory_on": {
+              "$ref": "#/$defs/DateWire"
+            }
+          },
+          "required": [
+            "mandatory_on"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Holder may convert within a window.",
+          "properties": {
+            "window": {
+              "additionalProperties": false,
+              "properties": {
+                "end": {
+                  "$ref": "#/$defs/DateWire",
+                  "description": "End."
+                },
+                "start": {
+                  "$ref": "#/$defs/DateWire",
+                  "description": "Start."
+                }
+              },
+              "required": [
+                "start",
+                "end"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "window"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Conversion tied to an external event or condition.",
+          "properties": {
+            "upon_event": {
+              "$ref": "#/$defs/ConversionEvent"
+            }
+          },
+          "required": [
+            "upon_event"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Mandatory conversion with variable delivery ratio (PERCS / DECS / ACES).",
+          "properties": {
+            "mandatory_variable": {
+              "additionalProperties": false,
+              "properties": {
+                "conversion_date": {
+                  "$ref": "#/$defs/DateWire",
+                  "description": "Date of mandatory conversion."
+                },
+                "lower_conversion_price": {
+                  "description": "Lower conversion price (below this, holder receives max shares).",
+                  "format": "double",
+                  "type": "number"
+                },
+                "upper_conversion_price": {
+                  "description": "Upper conversion price (above this, holder receives min shares).",
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "conversion_date",
+                "upper_conversion_price",
+                "lower_conversion_price"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "mandatory_variable"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ConversionSpec": {
+      "additionalProperties": false,
+      "description": "Conversion specification for the instrument.",
+      "properties": {
+        "anti_dilution": {
+          "$ref": "#/$defs/AntiDilutionPolicy",
+          "description": "Anti-dilution protection policy."
+        },
+        "dilution_events": {
+          "default": [],
+          "description": "Historical dilution events recorded in chronological order.",
+          "items": {
+            "$ref": "#/$defs/DilutionEvent"
+          },
+          "type": "array"
+        },
+        "dividend_adjustment": {
+          "$ref": "#/$defs/DividendAdjustment",
+          "description": "Dividend adjustment mechanism."
+        },
+        "policy": {
+          "$ref": "#/$defs/ConversionPolicy",
+          "description": "Policy governing conversion timing/conditions."
+        },
+        "price": {
+          "description": "Conversion price (price per share). If not provided, derive from ratio.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "ratio": {
+          "description": "Conversion ratio (shares per bond). If not provided, derive from price.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "policy",
+        "anti_dilution",
+        "dividend_adjustment"
+      ],
+      "type": "object"
+    },
+    "CreditCalibrationDiagnostics": {
+      "description": "Structured diagnostics attached to every calibrated artifact.\n\nConsumers can programmatically check coverage (e.g. \"≥ 95 % of buckets\nhad ≥ 5 issuers\") without parsing free-form log messages.\n\nThis struct omits `#[serde(deny_unknown_fields)]` to allow additive\ndiagnostic fields in future calibration versions.",
+      "properties": {
+        "bucket_sizes_per_level": {
+          "description": "One entry per hierarchy level: `BTreeMap<bucket_path, member_count>`.\nCounts every issuer assigned to the bucket regardless of\n[`IssuerBetaMode`]; the same full-membership count gates fold-up.",
+          "items": {
+            "additionalProperties": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "fold_ups": {
+          "description": "Log of all fold-up events triggered by insufficient bucket coverage.\n\n**Load-bearing, not purely diagnostic:**\n[`decompose_levels`][crate::credit::decomposition::decompose_levels]\nreads these records to reconstruct which `(issuer, level)` pairs were\nfolded during calibration. Stripping or editing them changes\ndecomposition results.",
+          "items": {
+            "$ref": "#/$defs/FoldUpRecord"
+          },
+          "type": "array"
+        },
+        "mode_counts": {
+          "additionalProperties": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "description": "Count of resolved [`IssuerBetaMode`] values.\n\nKeys are `\"issuer_beta\"` and `\"bucket_only\"`.",
+          "type": "object"
+        },
+        "r_squared_histogram": {
+          "additionalProperties": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "description": "Optional histogram of per-issuer R² values (bucketed as string ranges).",
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "tag_taxonomy": {
+          "additionalProperties": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "uniqueItems": true
+          },
+          "description": "Canonical tag taxonomy observed during calibration.\n\nKeys are dimension names (e.g. `\"rating\"`, `\"region\"`, `\"sector\"`);\nvalues are the set of distinct observed tag values.",
+          "type": "object"
+        }
+      },
+      "required": [
+        "mode_counts",
+        "bucket_sizes_per_level",
+        "fold_ups",
+        "tag_taxonomy"
+      ],
+      "type": "object"
+    },
+    "CreditFactorDetailOptions": {
+      "additionalProperties": false,
+      "description": "Options controlling the credit-factor detail emitted by attribution.\n\nDefaults: per-issuer adder breakdown OFF (large-portfolio payload control);\nper-bucket breakdown ON.",
+      "properties": {
+        "include_per_bucket_breakdown": {
+          "default": true,
+          "description": "When true, populate `LevelPnl.by_bucket` for every level. When false,\nonly `LevelPnl.total` is populated. Defaults to `true`.",
+          "type": "boolean"
+        },
+        "include_per_issuer_adder": {
+          "default": false,
+          "description": "When true, populate `CreditFactorAttribution.adder_pnl_by_issuer`.\nDefaults to `false` to keep payload small for big portfolios.",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "CreditFactorModel": {
+      "additionalProperties": false,
+      "description": "Fully self-contained credit factor model artifact.\n\nProduced by offline monthly calibration and loaded at startup by attribution,\nrisk, and vol-forecast consumers. JSON serialization is deterministic:\n`serde_json::to_string` followed by `serde_json::from_str` must produce a\nbyte-identical round-trip.\n\n# Schema version\n\n[`schema`][Self::schema] is deserialized as an exact v1 marker.\n\n# Determinism\n\nTwo `CreditFactorModel` values constructed from identical inputs serialize\nto byte-identical JSON. This relies on:\n- [`issuer_betas`][Self::issuer_betas] sorted by `issuer_id`.\n- All maps using `BTreeMap`.\n- [`crate::FactorModelConfig`] respecting its own factor ordering.",
+      "properties": {
+        "anchor_state": {
+          "$ref": "#/$defs/LevelsAtAnchor",
+          "description": "Factor level values at the calibration anchor date."
+        },
+        "as_of": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Calibration anchor date (`as_of`)."
+        },
+        "bucket_weighting": {
+          "$ref": "#/$defs/BucketWeighting",
+          "description": "Bucket-mean weighting used at calibration and required at decompose.\n\n[`BucketWeighting::Equal`] artifacts must not be DTS-weighted at\ndecompose; [`BucketWeighting::Dts`] artifacts rebuild weights from\npersisted [`IssuerBetaRow::spread_duration`] × current spread (bp)."
+        },
+        "calibration_window": {
+          "$ref": "#/$defs/DateRange",
+          "description": "History window consumed by calibration."
+        },
+        "config": {
+          "$ref": "#/$defs/FactorModelConfig",
+          "description": "Existing factor-model config (factors, covariance, matching)."
+        },
+        "diagnostics": {
+          "$ref": "#/$defs/CreditCalibrationDiagnostics",
+          "description": "Structured calibration diagnostics for programmatic coverage checks."
+        },
+        "factor_histories": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FactorHistories"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Embedded factor histories (recommended for self-contained artifacts).\n\n`None` indicates an externally-referenced history store."
+        },
+        "generic_factor": {
+          "$ref": "#/$defs/GenericFactorSpec",
+          "description": "Reference to the generic PC factor series."
+        },
+        "hierarchy": {
+          "$ref": "#/$defs/CreditHierarchySpec",
+          "description": "Ordered hierarchy specification (broadest → narrowest)."
+        },
+        "issuer_betas": {
+          "description": "Per-issuer beta rows, sorted by `issuer_id` for wire stability.",
+          "items": {
+            "$ref": "#/$defs/IssuerBetaRow"
+          },
+          "type": "array"
+        },
+        "panel_frequency": {
+          "$ref": "#/$defs/PanelFrequency",
+          "description": "Regular observation frequency used to annualize variance (`252`/`12`/`4`)."
+        },
+        "policy": {
+          "$ref": "#/$defs/IssuerBetaPolicy",
+          "description": "Beta regression policy used during calibration."
+        },
+        "schema": {
+          "$ref": "#/$defs/CreditFactorModelSchema",
+          "description": "Exact namespaced v1 schema marker."
+        },
+        "static_correlation": {
+          "$ref": "#/$defs/FactorCorrelationMatrix",
+          "description": "Correlation estimate retained from covariance calibration.\n\n`config.covariance` is authoritative for both point-in-time risk and\nhorizon forecasts. Under ridge this correlation precedes the diagonal\nridge addition; under Ledoit-Wolf it is derived from the shrunk\ncovariance. Combining it with the unregularized `vol_state.factors`\ndoes not generally reconstruct the selected covariance estimator."
+        },
+        "use_returns_or_levels": {
+          "$ref": "#/$defs/PanelSpace",
+          "description": "Whether calibration peeled a return panel or a raw level panel."
+        },
+        "vol_state": {
+          "$ref": "#/$defs/VolState",
+          "description": "EWMA or sample vol state at the anchor date."
+        }
+      },
+      "required": [
+        "schema",
+        "as_of",
+        "calibration_window",
+        "policy",
+        "generic_factor",
+        "hierarchy",
+        "panel_frequency",
+        "use_returns_or_levels",
+        "bucket_weighting",
+        "config",
+        "issuer_betas",
+        "anchor_state",
+        "static_correlation",
+        "vol_state",
+        "diagnostics"
+      ],
+      "type": "object"
+    },
+    "CreditFactorModelSchema": {
+      "const": "finstack_quant.credit_factor_model/1",
+      "description": "Sole supported credit-factor-model contract marker.",
+      "type": "string"
+    },
+    "CreditHierarchicalConfig": {
+      "additionalProperties": false,
+      "description": "Declarative configuration for a calibrated credit-hierarchy matcher.\n\nThe matcher emits PC + per-level credit factors with calibrated betas\nlooked up from `issuer_betas`. `issuer_betas` must be sorted by\n`issuer_id` (binary search is used). `hierarchy` defines the level\nordering and dimension keys used to build factor IDs.",
+      "properties": {
+        "dependency_filter": {
+          "$ref": "#/$defs/DependencyFilter",
+          "default": {},
+          "description": "Dependency filter; defaults to \"any credit-curve dependency\"."
+        },
+        "hierarchy": {
+          "$ref": "#/$defs/CreditHierarchySpec",
+          "description": "Hierarchy specification (level ordering and dimension keys)."
+        },
+        "issuer_betas": {
+          "default": [],
+          "description": "Issuer beta rows, sorted by `issuer_id`.",
+          "items": {
+            "$ref": "#/$defs/IssuerBetaRow"
+          },
+          "type": "array"
+        },
+        "require_issuer_id": {
+          "description": "Require the [`ISSUER_ID_META_KEY`] meta key on every credit dependency.\n\nWhen `true`, a credit dependency whose attributes omit the issuer id\nis rejected with [`FactorMatchError::MissingRequiredTag`] instead of\nbeing silently downgraded to the PC-only proxy — an absent key is\nusually a data-plumbing failure, and the proxy fallback drops both\nhierarchy exposure and idiosyncratic risk. Calibrated artifacts set\nthis to `true`; hand-built configs default to `false` (`serde`\ndefault) so index-proxy workflows without issuer identities keep\nworking.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "hierarchy"
+      ],
+      "type": "object"
+    },
+    "CreditHierarchySpec": {
+      "additionalProperties": false,
+      "description": "Ordered list of hierarchy dimensions, broadest → narrowest.\n\nThe ordering is significant: factor IDs and beta vectors are indexed\npositionally from level 0 (broadest) to `levels.len()-1` (narrowest).",
+      "properties": {
+        "levels": {
+          "description": "Ordered hierarchy levels, broadest first.",
+          "items": {
+            "$ref": "#/$defs/HierarchyDimension"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "levels"
+      ],
+      "type": "object"
+    },
+    "Currency": {
+      "description": "ISO 4217 currency enumeration",
+      "oneOf": [
+        {
+          "const": "AED",
+          "description": "UAE Dirham (784)",
+          "type": "string"
+        },
+        {
+          "const": "AFN",
+          "description": "Afghani (971)",
+          "type": "string"
+        },
+        {
+          "const": "ALL",
+          "description": "Lek (8)",
+          "type": "string"
+        },
+        {
+          "const": "AMD",
+          "description": "Armenian Dram (51)",
+          "type": "string"
+        },
+        {
+          "const": "ANG",
+          "description": "Netherlands Antillean Guilder (532)",
+          "type": "string"
+        },
+        {
+          "const": "AOA",
+          "description": "Kwanza (973)",
+          "type": "string"
+        },
+        {
+          "const": "ARS",
+          "description": "Argentine Peso (32)",
+          "type": "string"
+        },
+        {
+          "const": "AUD",
+          "description": "Australian Dollar (36)",
+          "type": "string"
+        },
+        {
+          "const": "AWG",
+          "description": "Aruban Florin (533)",
+          "type": "string"
+        },
+        {
+          "const": "AZN",
+          "description": "Azerbaijan Manat (944)",
+          "type": "string"
+        },
+        {
+          "const": "BAM",
+          "description": "Convertible Mark (977)",
+          "type": "string"
+        },
+        {
+          "const": "BBD",
+          "description": "Barbados Dollar (52)",
+          "type": "string"
+        },
+        {
+          "const": "BDT",
+          "description": "Taka (50)",
+          "type": "string"
+        },
+        {
+          "const": "BGN",
+          "description": "Bulgarian Lev (975)",
+          "type": "string"
+        },
+        {
+          "const": "BHD",
+          "description": "Bahraini Dinar (48)",
+          "type": "string"
+        },
+        {
+          "const": "BIF",
+          "description": "Burundi Franc (108)",
+          "type": "string"
+        },
+        {
+          "const": "BMD",
+          "description": "Bermudian Dollar (60)",
+          "type": "string"
+        },
+        {
+          "const": "BND",
+          "description": "Brunei Dollar (96)",
+          "type": "string"
+        },
+        {
+          "const": "BOB",
+          "description": "Boliviano (68)",
+          "type": "string"
+        },
+        {
+          "const": "BRL",
+          "description": "Brazilian Real (986)",
+          "type": "string"
+        },
+        {
+          "const": "BSD",
+          "description": "Bahamian Dollar (44)",
+          "type": "string"
+        },
+        {
+          "const": "BTN",
+          "description": "Ngultrum (64)",
+          "type": "string"
+        },
+        {
+          "const": "BWP",
+          "description": "Pula (72)",
+          "type": "string"
+        },
+        {
+          "const": "BYN",
+          "description": "Belarusian Ruble (933)",
+          "type": "string"
+        },
+        {
+          "const": "BZD",
+          "description": "Belize Dollar (84)",
+          "type": "string"
+        },
+        {
+          "const": "CAD",
+          "description": "Canadian Dollar (124)",
+          "type": "string"
+        },
+        {
+          "const": "CDF",
+          "description": "Congolese Franc (976)",
+          "type": "string"
+        },
+        {
+          "const": "CHF",
+          "description": "Swiss Franc (756)",
+          "type": "string"
+        },
+        {
+          "const": "CLF",
+          "description": "Unidad de Fomento (990)",
+          "type": "string"
+        },
+        {
+          "const": "CLP",
+          "description": "Chilean Peso (152)",
+          "type": "string"
+        },
+        {
+          "const": "CNY",
+          "description": "Yuan Renminbi (156)",
+          "type": "string"
+        },
+        {
+          "const": "COP",
+          "description": "Colombian Peso (170)",
+          "type": "string"
+        },
+        {
+          "const": "CRC",
+          "description": "Costa Rican Colon (188)",
+          "type": "string"
+        },
+        {
+          "const": "CUC",
+          "description": "Peso Convertible (931)",
+          "type": "string"
+        },
+        {
+          "const": "CUP",
+          "description": "Cuban Peso (192)",
+          "type": "string"
+        },
+        {
+          "const": "CVE",
+          "description": "Cabo Verde Escudo (132)",
+          "type": "string"
+        },
+        {
+          "const": "CZK",
+          "description": "Czech Koruna (203)",
+          "type": "string"
+        },
+        {
+          "const": "DJF",
+          "description": "Djibouti Franc (262)",
+          "type": "string"
+        },
+        {
+          "const": "DKK",
+          "description": "Danish Krone (208)",
+          "type": "string"
+        },
+        {
+          "const": "DOP",
+          "description": "Dominican Peso (214)",
+          "type": "string"
+        },
+        {
+          "const": "DZD",
+          "description": "Algerian Dinar (12)",
+          "type": "string"
+        },
+        {
+          "const": "EGP",
+          "description": "Egyptian Pound (818)",
+          "type": "string"
+        },
+        {
+          "const": "ERN",
+          "description": "Nakfa (232)",
+          "type": "string"
+        },
+        {
+          "const": "ETB",
+          "description": "Ethiopian Birr (230)",
+          "type": "string"
+        },
+        {
+          "const": "EUR",
+          "description": "Euro (978)",
+          "type": "string"
+        },
+        {
+          "const": "FJD",
+          "description": "Fiji Dollar (242)",
+          "type": "string"
+        },
+        {
+          "const": "FKP",
+          "description": "Falkland Islands Pound (238)",
+          "type": "string"
+        },
+        {
+          "const": "GBP",
+          "description": "Pound Sterling (826)",
+          "type": "string"
+        },
+        {
+          "const": "GEL",
+          "description": "Lari (981)",
+          "type": "string"
+        },
+        {
+          "const": "GHS",
+          "description": "Ghana Cedi (936)",
+          "type": "string"
+        },
+        {
+          "const": "GIP",
+          "description": "Gibraltar Pound (292)",
+          "type": "string"
+        },
+        {
+          "const": "GMD",
+          "description": "Dalasi (270)",
+          "type": "string"
+        },
+        {
+          "const": "GNF",
+          "description": "Guinean Franc (324)",
+          "type": "string"
+        },
+        {
+          "const": "GTQ",
+          "description": "Quetzal (320)",
+          "type": "string"
+        },
+        {
+          "const": "GYD",
+          "description": "Guyana Dollar (328)",
+          "type": "string"
+        },
+        {
+          "const": "HKD",
+          "description": "Hong Kong Dollar (344)",
+          "type": "string"
+        },
+        {
+          "const": "HNL",
+          "description": "Lempira (340)",
+          "type": "string"
+        },
+        {
+          "const": "HRK",
+          "description": "Kuna (191)",
+          "type": "string"
+        },
+        {
+          "const": "HTG",
+          "description": "Gourde (332)",
+          "type": "string"
+        },
+        {
+          "const": "HUF",
+          "description": "Forint (348)",
+          "type": "string"
+        },
+        {
+          "const": "IDR",
+          "description": "Rupiah (360)",
+          "type": "string"
+        },
+        {
+          "const": "ILS",
+          "description": "New Israeli Sheqel (376)",
+          "type": "string"
+        },
+        {
+          "const": "INR",
+          "description": "Indian Rupee (356)",
+          "type": "string"
+        },
+        {
+          "const": "IQD",
+          "description": "Iraqi Dinar (368)",
+          "type": "string"
+        },
+        {
+          "const": "IRR",
+          "description": "Iranian Rial (364)",
+          "type": "string"
+        },
+        {
+          "const": "ISK",
+          "description": "Iceland Krona (352)",
+          "type": "string"
+        },
+        {
+          "const": "JMD",
+          "description": "Jamaican Dollar (388)",
+          "type": "string"
+        },
+        {
+          "const": "JOD",
+          "description": "Jordanian Dinar (400)",
+          "type": "string"
+        },
+        {
+          "const": "JPY",
+          "description": "Yen (392)",
+          "type": "string"
+        },
+        {
+          "const": "KES",
+          "description": "Kenyan Shilling (404)",
+          "type": "string"
+        },
+        {
+          "const": "KGS",
+          "description": "Som (417)",
+          "type": "string"
+        },
+        {
+          "const": "KHR",
+          "description": "Riel (116)",
+          "type": "string"
+        },
+        {
+          "const": "KMF",
+          "description": "Comorian Franc (174)",
+          "type": "string"
+        },
+        {
+          "const": "KPW",
+          "description": "North Korean Won (408)",
+          "type": "string"
+        },
+        {
+          "const": "KRW",
+          "description": "Won (410)",
+          "type": "string"
+        },
+        {
+          "const": "KWD",
+          "description": "Kuwaiti Dinar (414)",
+          "type": "string"
+        },
+        {
+          "const": "KYD",
+          "description": "Cayman Islands Dollar (136)",
+          "type": "string"
+        },
+        {
+          "const": "KZT",
+          "description": "Tenge (398)",
+          "type": "string"
+        },
+        {
+          "const": "LAK",
+          "description": "Lao Kip (418)",
+          "type": "string"
+        },
+        {
+          "const": "LBP",
+          "description": "Lebanese Pound (422)",
+          "type": "string"
+        },
+        {
+          "const": "LKR",
+          "description": "Sri Lanka Rupee (144)",
+          "type": "string"
+        },
+        {
+          "const": "LRD",
+          "description": "Liberian Dollar (430)",
+          "type": "string"
+        },
+        {
+          "const": "LSL",
+          "description": "Loti (426)",
+          "type": "string"
+        },
+        {
+          "const": "LYD",
+          "description": "Libyan Dinar (434)",
+          "type": "string"
+        },
+        {
+          "const": "MAD",
+          "description": "Moroccan Dirham (504)",
+          "type": "string"
+        },
+        {
+          "const": "MDL",
+          "description": "Moldovan Leu (498)",
+          "type": "string"
+        },
+        {
+          "const": "MGA",
+          "description": "Malagasy Ariary (969)",
+          "type": "string"
+        },
+        {
+          "const": "MKD",
+          "description": "Denar (807)",
+          "type": "string"
+        },
+        {
+          "const": "MMK",
+          "description": "Kyat (104)",
+          "type": "string"
+        },
+        {
+          "const": "MNT",
+          "description": "Tugrik (496)",
+          "type": "string"
+        },
+        {
+          "const": "MOP",
+          "description": "Pataca (446)",
+          "type": "string"
+        },
+        {
+          "const": "MRU",
+          "description": "Ouguiya (929)",
+          "type": "string"
+        },
+        {
+          "const": "MUR",
+          "description": "Mauritius Rupee (480)",
+          "type": "string"
+        },
+        {
+          "const": "MVR",
+          "description": "Rufiyaa (462)",
+          "type": "string"
+        },
+        {
+          "const": "MWK",
+          "description": "Malawi Kwacha (454)",
+          "type": "string"
+        },
+        {
+          "const": "MXN",
+          "description": "Mexican Peso (484)",
+          "type": "string"
+        },
+        {
+          "const": "MYR",
+          "description": "Malaysian Ringgit (458)",
+          "type": "string"
+        },
+        {
+          "const": "MZN",
+          "description": "Mozambique Metical (943)",
+          "type": "string"
+        },
+        {
+          "const": "NAD",
+          "description": "Namibia Dollar (516)",
+          "type": "string"
+        },
+        {
+          "const": "NGN",
+          "description": "Naira (566)",
+          "type": "string"
+        },
+        {
+          "const": "NIO",
+          "description": "Cordoba Oro (558)",
+          "type": "string"
+        },
+        {
+          "const": "NOK",
+          "description": "Norwegian Krone (578)",
+          "type": "string"
+        },
+        {
+          "const": "NPR",
+          "description": "Nepalese Rupee (524)",
+          "type": "string"
+        },
+        {
+          "const": "NZD",
+          "description": "New Zealand Dollar (554)",
+          "type": "string"
+        },
+        {
+          "const": "OMR",
+          "description": "Rial Omani (512)",
+          "type": "string"
+        },
+        {
+          "const": "PAB",
+          "description": "Balboa (590)",
+          "type": "string"
+        },
+        {
+          "const": "PEN",
+          "description": "Sol (604)",
+          "type": "string"
+        },
+        {
+          "const": "PGK",
+          "description": "Kina (598)",
+          "type": "string"
+        },
+        {
+          "const": "PHP",
+          "description": "Philippine Peso (608)",
+          "type": "string"
+        },
+        {
+          "const": "PKR",
+          "description": "Pakistan Rupee (586)",
+          "type": "string"
+        },
+        {
+          "const": "PLN",
+          "description": "Zloty (985)",
+          "type": "string"
+        },
+        {
+          "const": "PYG",
+          "description": "Guarani (600)",
+          "type": "string"
+        },
+        {
+          "const": "QAR",
+          "description": "Qatari Rial (634)",
+          "type": "string"
+        },
+        {
+          "const": "RON",
+          "description": "Romanian Leu (946)",
+          "type": "string"
+        },
+        {
+          "const": "RSD",
+          "description": "Serbian Dinar (941)",
+          "type": "string"
+        },
+        {
+          "const": "RUB",
+          "description": "Russian Ruble (643)",
+          "type": "string"
+        },
+        {
+          "const": "RWF",
+          "description": "Rwanda Franc (646)",
+          "type": "string"
+        },
+        {
+          "const": "SAR",
+          "description": "Saudi Riyal (682)",
+          "type": "string"
+        },
+        {
+          "const": "SBD",
+          "description": "Solomon Islands Dollar (90)",
+          "type": "string"
+        },
+        {
+          "const": "SCR",
+          "description": "Seychelles Rupee (690)",
+          "type": "string"
+        },
+        {
+          "const": "SDG",
+          "description": "Sudanese Pound (938)",
+          "type": "string"
+        },
+        {
+          "const": "SEK",
+          "description": "Swedish Krona (752)",
+          "type": "string"
+        },
+        {
+          "const": "SGD",
+          "description": "Singapore Dollar (702)",
+          "type": "string"
+        },
+        {
+          "const": "SHP",
+          "description": "Saint Helena Pound (654)",
+          "type": "string"
+        },
+        {
+          "const": "SLE",
+          "description": "Leone (925)",
+          "type": "string"
+        },
+        {
+          "const": "SLL",
+          "description": "Leone (694)",
+          "type": "string"
+        },
+        {
+          "const": "SOS",
+          "description": "Somali Shilling (706)",
+          "type": "string"
+        },
+        {
+          "const": "SRD",
+          "description": "Surinam Dollar (968)",
+          "type": "string"
+        },
+        {
+          "const": "SSP",
+          "description": "South Sudanese Pound (728)",
+          "type": "string"
+        },
+        {
+          "const": "STN",
+          "description": "Dobra (930)",
+          "type": "string"
+        },
+        {
+          "const": "SYP",
+          "description": "Syrian Pound (760)",
+          "type": "string"
+        },
+        {
+          "const": "SZL",
+          "description": "Lilangeni (748)",
+          "type": "string"
+        },
+        {
+          "const": "THB",
+          "description": "Baht (764)",
+          "type": "string"
+        },
+        {
+          "const": "TJS",
+          "description": "Somoni (972)",
+          "type": "string"
+        },
+        {
+          "const": "TMT",
+          "description": "Turkmenistan New Manat (934)",
+          "type": "string"
+        },
+        {
+          "const": "TND",
+          "description": "Tunisian Dinar (788)",
+          "type": "string"
+        },
+        {
+          "const": "TOP",
+          "description": "Pa'anga (776)",
+          "type": "string"
+        },
+        {
+          "const": "TRY",
+          "description": "Turkish Lira (949)",
+          "type": "string"
+        },
+        {
+          "const": "TTD",
+          "description": "Trinidad and Tobago Dollar (780)",
+          "type": "string"
+        },
+        {
+          "const": "TWD",
+          "description": "New Taiwan Dollar (901)",
+          "type": "string"
+        },
+        {
+          "const": "TZS",
+          "description": "Tanzanian Shilling (834)",
+          "type": "string"
+        },
+        {
+          "const": "UAH",
+          "description": "Hryvnia (980)",
+          "type": "string"
+        },
+        {
+          "const": "UGX",
+          "description": "Uganda Shilling (800)",
+          "type": "string"
+        },
+        {
+          "const": "USD",
+          "description": "US Dollar (840)",
+          "type": "string"
+        },
+        {
+          "const": "UYU",
+          "description": "Peso Uruguayo (858)",
+          "type": "string"
+        },
+        {
+          "const": "UZS",
+          "description": "Uzbekistan Sum (860)",
+          "type": "string"
+        },
+        {
+          "const": "VED",
+          "description": "Bolívar Soberano (926)",
+          "type": "string"
+        },
+        {
+          "const": "VES",
+          "description": "Bolívar Soberano (928)",
+          "type": "string"
+        },
+        {
+          "const": "VND",
+          "description": "Dong (704)",
+          "type": "string"
+        },
+        {
+          "const": "VUV",
+          "description": "Vatu (548)",
+          "type": "string"
+        },
+        {
+          "const": "WST",
+          "description": "Tala (882)",
+          "type": "string"
+        },
+        {
+          "const": "XAF",
+          "description": "CFA Franc BEAC (950)",
+          "type": "string"
+        },
+        {
+          "const": "XCD",
+          "description": "East Caribbean Dollar (951)",
+          "type": "string"
+        },
+        {
+          "const": "XCG",
+          "description": "Caribbean Guilder (532)",
+          "type": "string"
+        },
+        {
+          "const": "XOF",
+          "description": "CFA Franc BCEAO (952)",
+          "type": "string"
+        },
+        {
+          "const": "XPF",
+          "description": "CFP Franc (953)",
+          "type": "string"
+        },
+        {
+          "const": "YER",
+          "description": "Yemeni Rial (886)",
+          "type": "string"
+        },
+        {
+          "const": "ZAR",
+          "description": "Rand (710)",
+          "type": "string"
+        },
+        {
+          "const": "ZMW",
+          "description": "Zambian Kwacha (967)",
+          "type": "string"
+        },
+        {
+          "const": "ZWG",
+          "description": "Zimbabwe Gold (924)",
+          "type": "string"
+        },
+        {
+          "const": "ZWL",
+          "description": "Zimbabwe Dollar (932)",
+          "type": "string"
+        }
+      ]
+    },
+    "CurveType": {
+      "description": "Classification of a curve dependency's role.",
+      "oneOf": [
+        {
+          "const": "discount",
+          "description": "Discounting curve.",
+          "type": "string"
+        },
+        {
+          "const": "forward",
+          "description": "Forward projection curve.",
+          "type": "string"
+        },
+        {
+          "const": "hazard",
+          "description": "Credit or hazard curve.",
+          "type": "string"
+        },
+        {
+          "const": "inflation",
+          "description": "Inflation curve.",
+          "type": "string"
+        },
+        {
+          "const": "base_correlation",
+          "description": "Base-correlation surface-backed curve.",
+          "type": "string"
+        }
+      ]
+    },
+    "DateRange": {
+      "additionalProperties": false,
+      "description": "A closed calendar-date interval `[start, end]`.\n\nUsed to record the history window consumed by calibration.",
+      "properties": {
+        "end": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Last date of the window (inclusive)."
+        },
+        "start": {
+          "$ref": "#/$defs/DateWire",
+          "description": "First date of the window (inclusive)."
+        }
+      },
+      "required": [
+        "start",
+        "end"
+      ],
+      "type": "object"
+    },
+    "DateWire": {
+      "description": "ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.",
+      "format": "date",
+      "type": "string"
+    },
+    "DefaultModelSpec": {
+      "description": "Default curve shape.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Constant CDR (no seasoning effect)",
+          "properties": {
+            "cdr": {
+              "description": "Annual decimal CDR in `[0, 1]`.",
+              "format": "double",
+              "type": "number"
+            },
+            "curve": {
+              "const": "constant",
+              "type": "string"
+            }
+          },
+          "required": [
+            "curve",
+            "cdr"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "SDA standard curve: ramps to peak then declines",
+          "properties": {
+            "curve": {
+              "const": "sda",
+              "type": "string"
+            },
+            "speed_multiplier": {
+              "description": "Speed multiplier (1.0 = 100% SDA)",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "curve",
+            "speed_multiplier"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Explicit annual CDR for each month of seasoning; the last value is\nheld for later months.",
+          "properties": {
+            "curve": {
+              "const": "vector",
+              "type": "string"
+            },
+            "monthly_cdr": {
+              "description": "Annual CDR per month of seasoning as decimals, month 1 first.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "curve",
+            "monthly_cdr"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Cumulative net loss curve (rating-agency ABS convention): losses as a\npercent of the original pool balance by month of seasoning, with a\nconstant loss severity. Defaults in month `t` are\n`Δloss_t / severity` of the original balance; see\n[`DefaultModelSpec::mdr_with_survival`] for the conversion to a\nmonthly rate on the surviving balance. Cumulative defaults may exceed\nthe original balance after replenishment or par build.",
+          "properties": {
+            "cumulative_net_loss_pct": {
+              "description": "Cumulative net loss in percent of the original balance per month\nof seasoning (`1.5` = 1.5%), non-decreasing, month 1 first; the\nlast value is held.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "curve": {
+              "const": "cumulative_loss",
+              "type": "string"
+            },
+            "severity": {
+              "description": "Loss severity as a decimal fraction of defaulted par in `(0, 1]`.",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "curve",
+            "cumulative_net_loss_pct",
+            "severity"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Rating-agency default timing: a lifetime cumulative default rate\nspread over the years of the pool's life. Defaults within a year\naccrue linearly by month.",
+          "properties": {
+            "annual_pct": {
+              "description": "Share of lifetime defaults occurring in each year of seasoning, in\npercent (e.g. `[15, 30, 30, 15, 10]`); must sum to 100.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "cumulative_default_rate": {
+              "description": "Lifetime defaults as a decimal fraction of the original balance.",
+              "format": "double",
+              "type": "number"
+            },
+            "curve": {
+              "const": "timing",
+              "type": "string"
+            }
+          },
+          "required": [
+            "curve",
+            "cumulative_default_rate",
+            "annual_pct"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "DependencyFilter": {
+      "additionalProperties": false,
+      "description": "Filters on an individual market dependency.",
+      "properties": {
+        "curve_type": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CurveType"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Specific curve role that the dependency must match, when present.\n\nThis is only evaluated for curve-like dependencies."
+        },
+        "dependency_type": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DependencyType"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Dependency classification that the dependency must match, when present."
+        },
+        "id": {
+          "description": "Exact dependency identifier that must match, when present.\n\nFX pairs use the canonical `BASE/QUOTE` form, for example `USD/EUR`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "DependencyType": {
+      "description": "Classification used by dependency filters and declarative matching config.",
+      "oneOf": [
+        {
+          "const": "discount",
+          "description": "Discounting curve dependency.",
+          "type": "string"
+        },
+        {
+          "const": "forward",
+          "description": "Forward projection curve dependency.",
+          "type": "string"
+        },
+        {
+          "const": "credit",
+          "description": "Credit or hazard curve dependency.",
+          "type": "string"
+        },
+        {
+          "const": "spot",
+          "description": "Equity or commodity spot dependency.",
+          "type": "string"
+        },
+        {
+          "const": "vol",
+          "description": "Volatility surface dependency.",
+          "type": "string"
+        },
+        {
+          "const": "fx",
+          "description": "FX pair dependency.",
+          "type": "string"
+        },
+        {
+          "const": "series",
+          "description": "Time-series dependency.",
+          "type": "string"
+        }
+      ]
+    },
+    "DilutionEvent": {
+      "additionalProperties": false,
+      "description": "A dilutive event that triggers anti-dilution adjustment.",
+      "properties": {
+        "date": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Date of the dilutive event."
+        },
+        "new_issue_price": {
+          "description": "New issue price per share (for below-market issuances).",
+          "format": "double",
+          "type": "number"
+        },
+        "new_shares_issued": {
+          "description": "Number of new shares issued.",
+          "format": "double",
+          "type": "number"
+        },
+        "shares_outstanding_before": {
+          "description": "Number of shares outstanding before the event.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "date",
+        "new_issue_price",
+        "new_shares_issued",
+        "shares_outstanding_before"
+      ],
+      "type": "object"
+    },
+    "DividendAdjustment": {
+      "description": "How dividends affect conversion terms (dividend protection).\n\n# Examples\n\n```rust\nuse finstack_quant_valuations_fixed_income::{\n    AntiDilutionPolicy, ConversionPolicy, ConversionSpec, DividendAdjustment,\n};\n\nlet conversion = ConversionSpec {\n    ratio: Some(25.0),\n    price: None,\n    policy: ConversionPolicy::Voluntary,\n    anti_dilution: AntiDilutionPolicy::None,\n    dividend_adjustment: DividendAdjustment::AdjustRatio,\n    dilution_events: Vec::new(),\n};\nassert!(conversion.dividend_adjustment.is_protected());\n```",
+      "oneOf": [
+        {
+          "const": "none",
+          "description": "No dividend adjustment.",
+          "type": "string"
+        },
+        {
+          "const": "adjust_price",
+          "description": "Adjust conversion price downward by the dividend amount.",
+          "type": "string"
+        },
+        {
+          "const": "adjust_ratio",
+          "description": "Adjust conversion ratio upward to compensate for dividends.",
+          "type": "string"
+        }
+      ]
+    },
+    "ExecutionPolicy": {
+      "description": "Controls where attribution repricing work spends parallelism.\n\n`Serial` is the default: typical standalone factor sets are small enough\nthat inner Rayon costs more than it saves. `Parallel` opts into Rayon for\nindependent factor repricings when the caller is not already parallelizing\nan outer portfolio or batch loop.",
+      "oneOf": [
+        {
+          "const": "parallel",
+          "description": "Use Rayon for independent attribution repricings.",
+          "type": "string"
+        },
+        {
+          "const": "serial",
+          "description": "Run independent attribution repricings sequentially.",
+          "type": "string"
+        }
+      ]
+    },
+    "FactorCorrelationMatrix": {
+      "additionalProperties": false,
+      "description": "Static factor correlation matrix `ρ` for the covariance decomposition\n`Σ(t) = D(t) · ρ · D(t)` where `D(t)` is the diagonal vol matrix.\n\n`factor_ids` defines the row/column ordering; `data[i][j]` is\n`ρ_{factor_ids[i], factor_ids[j]}`. The matrix must be square, symmetric,\nand have unit diagonal.",
+      "properties": {
+        "data": {
+          "description": "Row-major correlation data. `data[i]` is row `i`.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "factor_ids": {
+          "description": "Factor IDs in row/column order.",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "factor_ids",
+        "data"
+      ],
+      "type": "object"
+    },
+    "FactorCovarianceMatrix": {
+      "additionalProperties": false,
+      "description": "User-supplied factor covariance matrix with row-major storage.\n\nThe factor ID order is part of the contract: row `i`, column `j`\ncorresponds to `factor_ids[i]` and `factor_ids[j]`.\n\n# Units contract\n\nEntries are **annualized (co)variances of factor moves expressed in each\nfactor's canonical bump unit** — the same unit the sensitivity engines use\nfor deltas (see [`crate::BumpSizeConfig`] / [`crate::FactorType::bump_units`]):\nbasis points for rates/credit/inflation, percent for equity/commodity/FX,\nvol points for volatility. With sensitivities `s` in P&L-per-canonical-unit\nand `Σ` in canonical-unit², `sᵀΣs` is directly an annual P&L variance.\nMixing conventions — e.g. a covariance in decimal² (`0.0001²` per bp²)\nagainst per-bp sensitivities — mis-scales portfolio variance by `1e8`.\nThe credit calibrator produces matrices in this convention from the spread\npanel's native units; hand-built matrices must match it.",
+      "properties": {
+        "data": {
+          "description": "Annualized (co)variances in row-major order, `n * n` entries, each in\nits factors' canonical bump units squared. The matrix is symmetric, so\n`data[i * n + j]` equals `data[j * n + i]`.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "factor_ids": {
+          "description": "Factor identifiers, in the row and column order of `data`.",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "type": "array"
+        },
+        "n": {
+          "description": "Matrix dimension. Equals `factor_ids.len()`.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "factor_ids",
+        "n",
+        "data"
+      ],
+      "type": "object"
+    },
+    "FactorDefinition": {
+      "additionalProperties": false,
+      "description": "Complete definition of a risk factor.",
+      "properties": {
+        "description": {
+          "description": "Optional free-form description.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "factor_type": {
+          "$ref": "#/$defs/FactorType",
+          "description": "Broad factor classification."
+        },
+        "id": {
+          "$ref": "#/$defs/Id",
+          "description": "Unique factor identifier."
+        },
+        "market_mapping": {
+          "$ref": "#/$defs/MarketMapping",
+          "description": "Mapping from factor move to market-data perturbation."
+        }
+      },
+      "required": [
+        "id",
+        "factor_type",
+        "market_mapping"
+      ],
+      "type": "object"
+    },
+    "FactorHistories": {
+      "additionalProperties": false,
+      "description": "Embedded time-series of factor **moves in bp**.\n\nThese are the official series for rebuilding vol/correlation and for\nhistorical-simulation factor P&L. Every date is a real observation\n(no `None → 0.0` holes). Under [`PanelSpace::Returns`]\nthe stored values are already period moves; under\n[`PanelSpace::Levels`]\nthey are peeled levels and must be first-differenced before vol or P&L.\n\n`BTreeMap<FactorId, Vec<f64>>` for deterministic serialization. All value\nvectors must have the same length as `dates`.",
+      "properties": {
+        "dates": {
+          "description": "Ordered sequence of observation dates (aligned with value vectors).",
+          "items": {
+            "$ref": "#/$defs/DateWire"
+          },
+          "type": "array"
+        },
+        "values": {
+          "additionalProperties": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "description": "Factor return series keyed by factor ID.\n\nEach vector must have `dates.len()` entries.",
+          "type": "object"
+        }
+      },
+      "required": [
+        "dates",
+        "values"
+      ],
+      "type": "object"
+    },
+    "FactorModelConfig": {
+      "additionalProperties": false,
+      "description": "Serializable configuration bundle for constructing a factor-model workflow.\n\nThe `factors` vector defines the canonical factor ordering. The covariance\nmatrix must use the same factor IDs and ordering, and the matching\nconfiguration is expected to emit exposures against that same universe.",
+      "properties": {
+        "bump_config": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BumpSizeConfig"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional finite-difference bump overrides for sensitivity engines;\n`None` uses [`BumpSizeConfig::default`] (1 bp rates/credit, 1 %\nequity/FX, one vol point)."
+        },
+        "covariance": {
+          "$ref": "#/$defs/FactorCovarianceMatrix",
+          "description": "Covariance matrix aligned to `factors`."
+        },
+        "factors": {
+          "description": "Factor definitions spanning the model universe.",
+          "items": {
+            "$ref": "#/$defs/FactorDefinition"
+          },
+          "type": "array"
+        },
+        "matching": {
+          "$ref": "#/$defs/MatchingConfig",
+          "description": "Declarative dependency-to-factor matching configuration."
+        },
+        "risk_measure": {
+          "$ref": "#/$defs/RiskMeasure",
+          "default": "variance",
+          "description": "Risk measure used when aggregating factor sensitivities."
+        },
+        "unmatched_policy": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/UnmatchedPolicy"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Policy used when a dependency does not map to a configured factor.\n`None` selects `Strict`, which fails the run. Select `Warn` explicitly\nto continue with unmatched dependencies reported to the caller."
+        }
+      },
+      "required": [
+        "factors",
+        "covariance",
+        "matching"
+      ],
+      "type": "object"
+    },
+    "FactorNode": {
+      "additionalProperties": false,
+      "description": "A node in a hierarchical factor classification tree.",
+      "properties": {
+        "children": {
+          "description": "Child nodes representing more specific classifications.",
+          "items": {
+            "$ref": "#/$defs/FactorNode"
+          },
+          "type": "array"
+        },
+        "factor_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Id"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Factor assigned at this node when it is a valid classification level."
+        },
+        "filter": {
+          "$ref": "#/$defs/AttributeFilter",
+          "description": "Filter that must match for this node to participate in traversal."
+        }
+      },
+      "required": [
+        "filter"
+      ],
+      "type": "object"
+    },
+    "FactorType": {
+      "description": "Broad classification of a risk factor.",
+      "oneOf": [
+        {
+          "const": "rates",
+          "description": "Interest-rate factor.",
+          "type": "string"
+        },
+        {
+          "const": "credit",
+          "description": "Credit-spread or hazard factor.",
+          "type": "string"
+        },
+        {
+          "const": "equity",
+          "description": "Equity price factor.",
+          "type": "string"
+        },
+        {
+          "const": "fx",
+          "description": "Foreign-exchange factor.",
+          "type": "string"
+        },
+        {
+          "const": "volatility",
+          "description": "Volatility factor.",
+          "type": "string"
+        },
+        {
+          "const": "commodity",
+          "description": "Commodity factor.",
+          "type": "string"
+        },
+        {
+          "const": "inflation",
+          "description": "Inflation factor.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "User-defined factor bucket.",
+          "properties": {
+            "custom": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "custom"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "FitQuality": {
+      "additionalProperties": false,
+      "description": "Regression quality statistics for a single issuer.\n\nOnly present for `IssuerBeta` mode; `None` for `BucketOnly`.",
+      "properties": {
+        "n_obs": {
+          "description": "Number of monthly observations used in the regression.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "r_squared": {
+          "description": "In-sample coefficient of determination (R²).",
+          "format": "double",
+          "type": "number"
+        },
+        "residual_std": {
+          "description": "Residual standard deviation of the through-origin peel residual\n`y − β x` in basis points of spread move.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "r_squared",
+        "residual_std",
+        "n_obs"
+      ],
+      "type": "object"
+    },
+    "FoldUpRecord": {
+      "additionalProperties": false,
+      "description": "Record of a single fold-up event during calibration.\n\nFold-up means **omit the sparse child factor** and set `β_k = 0` at that\nlevel. The issuer already sits in the parent bucket, so its residual\ncontinues to contribute to the parent mean. This is not a re-tagging of\nthe issuer into a different leaf.\n\n# Where the folded risk lands\n\nNo factor is re-assigned: the variation the sparse bucket's factor would\nhave carried stays in each member's residual and flows into the\nper-issuer **adder** (idiosyncratic) vol. Members of the same folded\nbucket therefore share a common component that Σ represents as\n*uncorrelated* idiosyncratic risk — holding several names from one folded\nbucket overstates diversification for that component. Lower the level's\n[`BucketSizeThresholds`][crate::credit::calibration::BucketSizeThresholds]\nentry if that correlation materially matters for a thin bucket.",
+      "properties": {
+        "folded_to": {
+          "description": "Deepest surviving ancestor bucket path (e.g. `\"IG.EU\"`), recorded for\ndiagnostics only. The member's risk is **not** re-assigned to this\nbucket's factor — the parent level was already peeled at `k − 1`; the\nsparse bucket's own variation moves into the issuer adder instead.",
+          "type": "string"
+        },
+        "issuer_id": {
+          "$ref": "#/$defs/Id",
+          "description": "Issuer that was folded up."
+        },
+        "level_index": {
+          "description": "Hierarchy level at which the fold-up occurred.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "original_bucket": {
+          "description": "Bucket path before the fold-up (e.g. `\"IG.EU.FIN\"`).",
+          "type": "string"
+        },
+        "reason": {
+          "description": "Human-readable reason for the fold-up (e.g. `\"fewer than 5 issuers\"`).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "issuer_id",
+        "level_index",
+        "original_bucket",
+        "folded_to",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "GenericFactorSpec": {
+      "additionalProperties": false,
+      "description": "Reference to the generic (PC) time series used as the first factor.\n\nValues are not stored here; they live in\n[`FactorHistories`] under the key `\"credit::generic\"`.",
+      "properties": {
+        "name": {
+          "description": "Human-readable name for the generic factor (e.g. `\"CDX IG 5Y\"`).",
+          "type": "string"
+        },
+        "series_id": {
+          "description": "Caller's time-series identifier, used to look up the input data.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "series_id"
+      ],
+      "type": "object"
+    },
+    "HierarchicalConfig": {
+      "additionalProperties": false,
+      "description": "Declarative configuration for a dependency-scoped hierarchical matcher.",
+      "properties": {
+        "dependency_filter": {
+          "$ref": "#/$defs/DependencyFilter",
+          "default": {},
+          "description": "Dependency filter applied before any tree traversal."
+        },
+        "root": {
+          "$ref": "#/$defs/FactorNode",
+          "description": "Root of the attribute classification tree."
+        }
+      },
+      "required": [
+        "root"
+      ],
+      "type": "object"
+    },
+    "HierarchyDimension": {
+      "description": "A single level in the credit factor hierarchy.\n\nBuilt-in variants (`Rating`, `Region`, `Sector`) have canonical tag keys.\n`Custom(key)` reads `issuer_tags[key]` for arbitrary user-defined dimensions\nsuch as `\"Currency\"` or `\"AssetType\"`.",
+      "oneOf": [
+        {
+          "const": "rating",
+          "description": "Credit rating bucket (e.g. `\"IG\"`, `\"HY\"`, `\"NR\"`).",
+          "type": "string"
+        },
+        {
+          "const": "region",
+          "description": "Geographic region (e.g. `\"EU\"`, `\"NA\"`, `\"APAC\"`).",
+          "type": "string"
+        },
+        {
+          "const": "sector",
+          "description": "Industry sector (e.g. `\"FIN\"`, `\"ENERGY\"`, `\"TECH\"`).",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "User-defined dimension reading `issuer_tags[key]`.",
+          "properties": {
+            "custom": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "custom"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Id": {
+      "description": "A phantom-typed identifier that prevents mixing different kinds of IDs.\n\nThis type wraps a string identifier with a phantom type parameter to ensure\ntype safety at compile time. Different `Id<T>` types with different `T`\ncannot be compared or mixed accidentally, preventing entire classes of bugs.\n\n# Type Parameters\n\n* `T` - Phantom type tag that distinguishes this ID from IDs with different tags\n\n# Invariants\n\n- Storage uses `Arc<str>` for efficient cloning\n- The phantom marker has zero size and runtime cost\n- Two `Id<T>` values are equal if their string values are equal\n- IDs with different type tags (`Id<A>` vs `Id<B>`) cannot be compared\n\n# Examples\n\n```rust\nuse finstack_quant_core::types::{CurveId, InstrumentId};\n\n// Create IDs with different type tags\nlet curve = CurveId::from(\"USD-SOFR\");\nlet bond = InstrumentId::from(\"ISIN:US912828XG60\");\n\n// Can compare IDs of the same type\nassert_eq!(curve, CurveId::from(\"USD-SOFR\"));\nassert_ne!(curve, CurveId::from(\"EUR-ESTR\"));\n\n// Cannot compare IDs of different types (compile error):\n// let _ = curve == bond;  // Error: mismatched types\n```\n\n# Thread Safety\n\n`Id<T>` is `Send + Sync` as it wraps an `Arc<str>`. Multiple threads can\nsafely share and clone IDs with minimal synchronization overhead.",
+      "type": "string"
+    },
+    "IssuerBetaMode": {
+      "description": "Resolved regression mode stored in the calibrated artifact.\n\nA `BucketOnly` issuer's betas are all 1.0 and carry no fit statistics.",
+      "oneOf": [
+        {
+          "const": "issuer_beta",
+          "description": "Per-issuer OLS beta was estimated.",
+          "type": "string"
+        },
+        {
+          "const": "bucket_only",
+          "description": "Issuer uses the bucket-average beta (all β = 1.0).",
+          "type": "string"
+        }
+      ]
+    },
+    "IssuerBetaOverride": {
+      "description": "Per-issuer regression behavior override supplied by the user before calibration.\n\nThis is the *input* override; the *resolved* outcome is [`IssuerBetaMode`].\n\n- `Auto` — let the calibration decide based on `min_history`.\n- `ForceIssuerBeta` — always run per-issuer regression regardless of history.\n- `ForceBucketOnly` — never run per-issuer regression for this issuer.",
+      "oneOf": [
+        {
+          "const": "auto",
+          "description": "Let calibration decide based on available history.",
+          "type": "string"
+        },
+        {
+          "const": "force_issuer_beta",
+          "description": "Force per-issuer OLS regression even with limited history.",
+          "type": "string"
+        },
+        {
+          "const": "force_bucket_only",
+          "description": "Suppress per-issuer regression; use bucket average only.",
+          "type": "string"
+        }
+      ]
+    },
+    "IssuerBetaPolicy": {
+      "description": "Calibration policy governing which issuers receive a per-issuer regression.\n\n- `Dynamic` — apply a minimum-history threshold and honour per-issuer overrides.\n- `GloballyOff` — every issuer is treated as `BucketOnly`; no per-issuer\n  regression is run.  Useful for simpler factor models or data-sparse periods.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Regression is gated on a minimum history threshold with per-issuer overrides.",
+          "properties": {
+            "dynamic": {
+              "additionalProperties": false,
+              "properties": {
+                "min_history": {
+                  "description": "Minimum number of monthly return observations needed to attempt OLS.\n\nDefault is 24 months.",
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "overrides": {
+                  "additionalProperties": {
+                    "$ref": "#/$defs/IssuerBetaOverride"
+                  },
+                  "description": "Per-issuer overrides that can force or suppress per-issuer regression.\n\nKeys without an entry default to [`IssuerBetaOverride::Auto`].",
+                  "type": "object"
+                }
+              },
+              "required": [
+                "min_history",
+                "overrides"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "dynamic"
+          ],
+          "type": "object"
+        },
+        {
+          "const": "globally_off",
+          "description": "Every issuer treated as `BucketOnly`; no per-issuer regression is run.",
+          "type": "string"
+        }
+      ]
+    },
+    "IssuerBetaRow": {
+      "additionalProperties": false,
+      "description": "Per-issuer beta row in the calibrated artifact.\n\nRows are stored sorted by `issuer_id` for wire stability: two calibrations\non identical inputs serialize to byte-identical JSON regardless of\niteration order inside the calibration loop.",
+      "properties": {
+        "adder_at_anchor": {
+          "description": "Value of the issuer's idiosyncratic adder at `as_of` (carry component).",
+          "format": "double",
+          "type": "number"
+        },
+        "adder_vol_annualized": {
+          "description": "Annualized idiosyncratic adder volatility (for vol forecasting).",
+          "format": "double",
+          "type": "number"
+        },
+        "adder_vol_source": {
+          "$ref": "#/$defs/AdderVolSource",
+          "description": "Provenance of `adder_vol_annualized`."
+        },
+        "betas": {
+          "$ref": "#/$defs/IssuerBetas",
+          "description": "Factor beta loadings (all `1.0` for `BucketOnly` issuers).\n\nFor `IssuerBeta` mode, each level loading is the with-intercept OLS\nslope of the issuer residual on the **leave-one-out** bucket mean.\nPeel and stored factor histories use the **full-bucket** mean, so\nthe level identity `S_i = β g + Σ β_k L_k + adder` has no drift term."
+        },
+        "fit_quality": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FitQuality"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "PC-regression fit statistics; `None` when `mode == BucketOnly`."
+        },
+        "issuer_id": {
+          "$ref": "#/$defs/Id",
+          "description": "Unique issuer identifier (e.g. LEI or internal code)."
+        },
+        "level_fit_quality": {
+          "description": "Per-level regression fit statistics, aligned with `betas.levels`.\n\n`Some` where a per-level OLS fit ran (`IssuerBeta` mode, level not\nfolded, regressor not degenerate); `None` otherwise. Empty for\n`BucketOnly` rows.",
+          "items": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/FitQuality"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "type": "array"
+        },
+        "mode": {
+          "$ref": "#/$defs/IssuerBetaMode",
+          "description": "Resolved regression mode for this issuer."
+        },
+        "spread_duration": {
+          "description": "Option-adjusted spread duration in **years** used for DTS weights.\n\nCalibration persists the caller-supplied duration. Decompose rebuilds\n`DTS = spread_duration × current_spread_bp` when the artifact was\ncalibrated with [`BucketWeighting::Dts`].\nEqual-weighted artifacts still store the supplied duration (or `1.0`\nwhen none was given); it is not used at peel time.",
+          "format": "double",
+          "type": "number"
+        },
+        "tags": {
+          "$ref": "#/$defs/IssuerTags",
+          "description": "Taxonomy tags used to assign the issuer to hierarchy buckets."
+        }
+      },
+      "required": [
+        "issuer_id",
+        "tags",
+        "mode",
+        "betas",
+        "adder_at_anchor",
+        "adder_vol_annualized",
+        "adder_vol_source",
+        "level_fit_quality",
+        "spread_duration"
+      ],
+      "type": "object"
+    },
+    "IssuerBetas": {
+      "additionalProperties": false,
+      "description": "Factor beta loadings for a single issuer.\n\n`pc` is the loading on the generic (PC) factor.\n`levels[i]` is the loading on the bucket factor at hierarchy level `i`.\n\nFor `BucketOnly` issuers every component is `1.0` by convention.\n\n# The `0.0` level-beta sentinel\n\n`levels[i] == 0.0` marks a level that was **folded** during calibration\n(the issuer's bucket was below the size threshold). The matcher and\n`enumerate_factor_ids` skip such levels. A *fitted* beta of exactly `0.0`\nis indistinguishable from the sentinel, and that is deliberate: every\nconsumer scales by the beta (exposure `= β·CS01`, stress shift `= β·shock`,\nattribution `= β·ΔL`), so skipping the level and emitting a zero-beta\nentry produce identical numbers. The degenerate-regressor guard in\ncalibration additionally maps near-zero-information fits to the unit-beta\nfallback rather than to `0.0`.",
+      "properties": {
+        "levels": {
+          "description": "Betas on each hierarchy-level factor, in spec order.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "pc": {
+          "description": "Beta on the generic credit PC factor.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "pc",
+        "levels"
+      ],
+      "type": "object"
+    },
+    "IssuerTags": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "description": "Flat key-value taxonomy tags for an issuer.\n\nUses `BTreeMap` so that serialization is deterministic and two artifacts\nbuilt from identical inputs produce byte-identical JSON.",
+      "type": "object"
+    },
+    "LevelAnchor": {
+      "additionalProperties": false,
+      "description": "Factor level values for a single hierarchy level at the calibration anchor date.",
+      "properties": {
+        "dimension": {
+          "$ref": "#/$defs/HierarchyDimension",
+          "description": "Dimension identifier for this level."
+        },
+        "level_index": {
+          "description": "Zero-based index of this level in [`CreditHierarchySpec::levels`].",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "values": {
+          "additionalProperties": {
+            "format": "double",
+            "type": "number"
+          },
+          "description": "Factor level values keyed by dotted bucket path (e.g. `\"IG.EU.FIN\"`).\n\n`BTreeMap` for deterministic serialization order.",
+          "type": "object"
+        }
+      },
+      "required": [
+        "level_index",
+        "dimension",
+        "values"
+      ],
+      "type": "object"
+    },
+    "LevelsAtAnchor": {
+      "additionalProperties": false,
+      "description": "Snapshot of all factor levels at the calibration anchor date.\n\nUsed as the carry term in attribution: `L(t) = L_anchor + ΔL(t)`.",
+      "properties": {
+        "by_level": {
+          "description": "Per-level anchor values in hierarchy spec order.",
+          "items": {
+            "$ref": "#/$defs/LevelAnchor"
+          },
+          "type": "array"
+        },
+        "pc": {
+          "description": "Value of the generic PC factor at `as_of`.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "pc",
+        "by_level"
+      ],
+      "type": "object"
+    },
+    "MappingRule": {
+      "additionalProperties": false,
+      "description": "A single matching rule from dependency and attribute filters to a factor.",
+      "properties": {
+        "attribute_filter": {
+          "$ref": "#/$defs/AttributeFilter",
+          "description": "Instrument metadata filter."
+        },
+        "dependency_filter": {
+          "$ref": "#/$defs/DependencyFilter",
+          "description": "Dependency-side filter."
+        },
+        "factor_id": {
+          "$ref": "#/$defs/Id",
+          "description": "Factor assigned when both filters match."
+        }
+      },
+      "required": [
+        "dependency_filter",
+        "attribute_filter",
+        "factor_id"
+      ],
+      "type": "object"
+    },
+    "MarketMapping": {
+      "description": "How a factor movement translates to market-data perturbations.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Parallel shift to one or more curves.",
+          "properties": {
+            "curve_parallel": {
+              "additionalProperties": false,
+              "properties": {
+                "curve_ids": {
+                  "description": "Curves bumped by the factor.",
+                  "items": {
+                    "$ref": "#/$defs/Id"
+                  },
+                  "type": "array"
+                },
+                "units": {
+                  "$ref": "#/$defs/BumpUnits",
+                  "description": "Units used for the bump magnitude."
+                }
+              },
+              "required": [
+                "curve_ids",
+                "units"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "curve_parallel"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Bucketed curve shift with tenor weights.",
+          "properties": {
+            "curve_bucketed": {
+              "additionalProperties": false,
+              "properties": {
+                "curve_id": {
+                  "$ref": "#/$defs/Id",
+                  "description": "Curve receiving the bucketed bump."
+                },
+                "tenor_weights": {
+                  "description": "`(tenor_years, weight)` pairs describing the bucketed shift.\n\nWeights are typically chosen to sum to `1.0` across the buckets used\nby the factor so that the factor move preserves the intended overall\nshock size while localizing it along the tenor axis.",
+                  "items": {
+                    "maxItems": 2,
+                    "minItems": 2,
+                    "prefixItems": [
+                      {
+                        "format": "double",
+                        "type": "number"
+                      },
+                      {
+                        "format": "double",
+                        "type": "number"
+                      }
+                    ],
+                    "type": "array"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "curve_id",
+                "tenor_weights"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "curve_bucketed"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Equity spot move.",
+          "properties": {
+            "equity_spot": {
+              "additionalProperties": false,
+              "properties": {
+                "tickers": {
+                  "description": "Tickers moved by the factor.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "tickers"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "equity_spot"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "FX rate move.",
+          "properties": {
+            "fx_rate": {
+              "additionalProperties": false,
+              "properties": {
+                "pair": {
+                  "description": "Currency pair moved by the factor.",
+                  "maxItems": 2,
+                  "minItems": 2,
+                  "prefixItems": [
+                    {
+                      "$ref": "#/$defs/Currency"
+                    },
+                    {
+                      "$ref": "#/$defs/Currency"
+                    }
+                  ],
+                  "type": "array"
+                }
+              },
+              "required": [
+                "pair"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "fx_rate"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Volatility shift.",
+          "properties": {
+            "vol_shift": {
+              "additionalProperties": false,
+              "properties": {
+                "units": {
+                  "$ref": "#/$defs/BumpUnits",
+                  "description": "Units used for the bump magnitude."
+                },
+                "vol_surface_ids": {
+                  "description": "Volatility surfaces moved by the factor.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "vol_surface_ids",
+                "units"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "vol_shift"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "MatchingConfig": {
+      "description": "Declarative matcher configuration that can be serialized and rebuilt.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Flat mapping table with first-match-wins semantics.",
+          "properties": {
+            "mapping_table": {
+              "items": {
+                "$ref": "#/$defs/MappingRule"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "mapping_table"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Ordered matcher cascade.",
+          "properties": {
+            "cascade": {
+              "items": {
+                "$ref": "#/$defs/MatchingConfig"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "cascade"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Hierarchical attribute-based tree matcher.",
+          "properties": {
+            "hierarchical": {
+              "$ref": "#/$defs/HierarchicalConfig"
+            }
+          },
+          "required": [
+            "hierarchical"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Calibrated credit hierarchy matcher.\n\nEmits `(credit::generic, β_pc)` plus\n`(credit::level{idx}::{dim_path}::{val_path}, β_level{idx})` entries\nusing calibrated betas from\n[`crate::credit::hierarchy::CreditFactorModel`].",
+          "properties": {
+            "credit_hierarchical": {
+              "$ref": "#/$defs/CreditHierarchicalConfig"
+            }
+          },
+          "required": [
+            "credit_hierarchical"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ModelParamsSnapshot": {
+      "description": "Snapshot of extractable model parameters from an instrument.\n\nDifferent instrument types have different model parameters that affect\npricing. This enum captures the relevant parameters for each type.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Structured credit parameters (prepayment, default, recovery).",
+          "properties": {
+            "structured_credit": {
+              "additionalProperties": false,
+              "properties": {
+                "default_spec": {
+                  "$ref": "#/$defs/DefaultModelSpec",
+                  "description": "Default model specification."
+                },
+                "prepayment_spec": {
+                  "$ref": "#/$defs/PrepaymentModelSpec",
+                  "description": "Prepayment model specification."
+                },
+                "recovery_spec": {
+                  "$ref": "#/$defs/RecoveryModelSpec",
+                  "description": "Recovery model specification."
+                }
+              },
+              "required": [
+                "prepayment_spec",
+                "default_spec",
+                "recovery_spec"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "structured_credit"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Convertible bond parameters (conversion ratio, policies).",
+          "properties": {
+            "convertible": {
+              "additionalProperties": false,
+              "properties": {
+                "conversion_spec": {
+                  "$ref": "#/$defs/ConversionSpec",
+                  "description": "Conversion specification for convertible bonds."
+                }
+              },
+              "required": [
+                "conversion_spec"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "convertible"
+          ],
+          "type": "object"
+        },
+        {
+          "const": "none",
+          "description": "No extractable model parameters.",
+          "type": "string"
+        }
+      ]
+    },
+    "PanelFrequency": {
+      "description": "Observation frequency of a complete, regular credit history panel.\n\nAnnualization used for sample/EWMA variance and Ledoit-Wolf covariance\nis derived from this enum (`252` / `12` / `4`). There is no free\nannualization float.",
+      "oneOf": [
+        {
+          "const": "daily",
+          "description": "One observation per business day (Monday–Friday; market holidays may\nbe absent). Annualizes with the market-standard 252.\n\nThe grid check accepts any strictly increasing weekday series whose\nconsecutive gaps are at most 7 calendar days, tolerating weekends and\nholiday closures up to a full week. It does not attempt to distinguish\na weekly weekday series from a daily one — the frequency label is a\ncaller contract, and mislabeling it mis-scales every annualized\nvariance by the ratio of true to declared periods per year.",
+          "type": "string"
+        },
+        {
+          "const": "monthly",
+          "description": "One observation per month. Annualizes with 12.\n\nThe regular grid is generated from `dates[0]` with [`DateExt::add_months`].\nWhen the first date is a month-end, subsequent dates stay on month-end\n(Jan 31 → Feb 28/29 → Mar 31).",
+          "type": "string"
+        },
+        {
+          "const": "quarterly",
+          "description": "One observation per quarter (three calendar months). Annualizes with 4.\n\nSame month-end-preserving step as [`PanelFrequency::Monthly`], advancing\nthree months at a time.",
+          "type": "string"
+        }
+      ]
+    },
+    "PanelSpace": {
+      "description": "Whether the calibrator works in price-difference (return) or raw-level space.\n\n`Returns` (the default) matches the spec's reference math: `r_i(t) =\nS_i(t) - S_i(t-1)` and the generic factor is differenced the same way.",
+      "oneOf": [
+        {
+          "const": "returns",
+          "description": "Difference consecutive observations into a return panel before peeling.",
+          "type": "string"
+        },
+        {
+          "const": "levels",
+          "description": "Use the raw level panel as-is.",
+          "type": "string"
+        }
+      ]
+    },
+    "PrepaymentModelSpec": {
+      "description": "Prepayment curve shape.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Constant CPR (no seasoning effect)",
+          "properties": {
+            "cpr": {
+              "description": "Annual decimal CPR in `[0, 1]`.",
+              "format": "double",
+              "type": "number"
+            },
+            "curve": {
+              "const": "constant",
+              "type": "string"
+            }
+          },
+          "required": [
+            "curve",
+            "cpr"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "PSA standard curve: ramps to 6% CPR over 30 months",
+          "properties": {
+            "curve": {
+              "const": "psa",
+              "type": "string"
+            },
+            "speed_multiplier": {
+              "description": "Speed multiplier (1.0 = 100% PSA)",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "curve",
+            "speed_multiplier"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "CMBS-style lockout: zero prepayment for an initial period, then constant CPR.\n\nCommercial mortgage-backed securities typically have prepayment lockout\nperiods (defeasance/yield maintenance) lasting 5-10 years, after which\nvoluntary prepayment resumes at the specified CPR.",
+          "properties": {
+            "curve": {
+              "const": "cmbs_lockout",
+              "type": "string"
+            },
+            "lockout_months": {
+              "description": "Number of months with zero prepayment (e.g., 60 for 5-year lockout)",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "post_lockout_cpr": {
+              "description": "Annual decimal CPR after lockout, in `[0, 1]`.",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "curve",
+            "lockout_months",
+            "post_lockout_cpr"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "ABS speed: each month a constant share of the *original* balance\nprepays, so the single-month mortality rises with seasoning,\n`SMM_t = ABS / (1 − ABS·(t − 1))` (Fabozzi, *Handbook of Fixed Income\nSecurities*, auto-loan ABS convention).",
+          "properties": {
+            "curve": {
+              "const": "abs",
+              "type": "string"
+            },
+            "speed": {
+              "description": "Monthly prepayment as a decimal fraction of the original balance\n(`0.015` = 1.5% ABS).",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "curve",
+            "speed"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Explicit annual CPR for each month of seasoning; the last value is\nheld for later months.",
+          "properties": {
+            "curve": {
+              "const": "vector",
+              "type": "string"
+            },
+            "monthly_cpr": {
+              "description": "Annual CPR per month of seasoning as decimals, month 1 first.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "curve",
+            "monthly_cpr"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "PriceTrigger": {
+      "additionalProperties": false,
+      "description": "Share-price trigger of a convertible bond: the last sale price must be at\nleast `threshold_pct` of the conversion price on `required_days_above` of\n`observation_days` consecutive trading days.",
+      "properties": {
+        "observation_days": {
+          "description": "Number of trading days in the observation window (e.g., 30).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "required_days_above": {
+          "description": "Minimum number of days within the window on which the share price\nmust be at or above the level (e.g., 20 of 30).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "threshold_pct": {
+          "description": "Trigger level as a percent of the conversion price (`130.0` = 130%);\nmust exceed 100.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "threshold_pct",
+        "observation_days",
+        "required_days_above"
+      ],
+      "type": "object"
+    },
+    "RecoveryModelSpec": {
+      "additionalProperties": false,
+      "description": "Recovery model specification.",
+      "properties": {
+        "rate": {
+          "description": "Recovery rate as fraction (0.0 to 1.0, e.g., 0.40 for 40%)",
+          "format": "double",
+          "type": "number"
+        },
+        "recovery_lag": {
+          "description": "Recovery lag in months",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "severity_vector": {
+          "description": "Loss severity (`1 − recovery`) by month of default as decimals in\n`[0, 1]`, month 1 first; the last value is held. When present it\nreplaces `rate` for defaults in that month.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "rate",
+        "recovery_lag"
+      ],
+      "type": "object"
+    },
+    "RiskMeasure": {
+      "description": "Risk measure used when aggregating factor exposures.",
+      "oneOf": [
+        {
+          "const": "variance",
+          "description": "Aggregate exposures using factor covariance and portfolio variance.",
+          "type": "string"
+        },
+        {
+          "const": "volatility",
+          "description": "Aggregate exposures using portfolio volatility.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Aggregate exposures using Value at Risk at a fixed one-sided loss confidence level.\n\nThis assumes the downstream aggregation engine is interpreting the factor\nmodel as a parametric, one-period loss distribution rather than a full\nhistorical or Monte Carlo simulation.\n\n# Sign convention\n\nVaR is reported as a **negative** number on the P&L axis: for a long-risk\nportfolio, `total_risk` at 99% is approximately `-sigma * z_{0.99}`.\nFactor contributions carry the same sign as the total. Downstream\naggregators and visualizations rely on this convention.",
+          "properties": {
+            "var": {
+              "additionalProperties": false,
+              "properties": {
+                "confidence": {
+                  "description": "Confidence level in the open interval `(0.5, 1)`.",
+                  "exclusiveMaximum": 1.0,
+                  "exclusiveMinimum": 0.5,
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "confidence"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "var"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Aggregate exposures using expected shortfall at a fixed one-sided loss confidence level.\n\nAs with [`Self::VaR`], this is intended for parametric factor-model\naggregation rather than full-path simulation, and ES is reported as a\n**negative** number using the P&L sign convention.",
+          "properties": {
+            "expected_shortfall": {
+              "additionalProperties": false,
+              "properties": {
+                "confidence": {
+                  "description": "Confidence level in the open interval `(0.5, 1)`.",
+                  "exclusiveMaximum": 1.0,
+                  "exclusiveMinimum": 0.5,
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "confidence"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "expected_shortfall"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "TaylorAttributionConfig": {
+      "additionalProperties": false,
+      "description": "Configuration for Taylor-based P&L attribution.",
+      "properties": {
+        "credit_spread_bump_bp": {
+          "default": 1.0,
+          "description": "Credit spread bump size for CS01 computation (basis points).",
+          "format": "double",
+          "type": "number"
+        },
+        "include_gamma": {
+          "default": false,
+          "description": "Include second-order (gamma/convexity) terms.",
+          "type": "boolean"
+        },
+        "rate_bump_bp": {
+          "default": 1.0,
+          "description": "Rate bump size for DV01 computation (basis points).",
+          "format": "double",
+          "type": "number"
+        },
+        "vol_bump": {
+          "default": 0.01,
+          "description": "Vol bump size for vega computation (absolute vol points, e.g. 0.01 = 1%).",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "type": "object"
+    },
+    "UnmatchedPolicy": {
+      "description": "Policy for handling dependencies that do not match any factor.\n\nSerializes in `snake_case`, matching the crate-wide wire convention and\nthis type's own `Display` representation.",
+      "oneOf": [
+        {
+          "const": "strict",
+          "description": "Fail immediately when any dependency is unmatched.\n\nUse this in production risk runs where dropping unmapped risk would be a\ncontrol failure.",
+          "type": "string"
+        },
+        {
+          "const": "warn",
+          "description": "Continue but surface a warning to the caller.\n\nSuitable for exploratory workflows where visibility matters but a hard\nfailure would be too disruptive.",
+          "type": "string"
+        }
+      ]
+    },
+    "VolModel": {
+      "description": "Volatility model for a systematic factor or an issuer's idiosyncratic adder.\n\nThe `Sample` variant stores a single variance estimate; `Ewma` additionally\npersists the smoothing parameter used at calibration time.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Simple sample-variance estimate.",
+          "properties": {
+            "sample": {
+              "additionalProperties": false,
+              "properties": {
+                "variance": {
+                  "description": "Annualized variance estimate.",
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "variance"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "sample"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "RiskMetrics exponentially weighted moving-average estimate.\n\nPersists both the smoothing parameter and the calibrated annualized\nvariance. `lambda` is retained as calibration provenance: no consumer\nreads it back today (the martingale forecast in\n`FactorCovarianceForecast` matches on the `Ewma { variance, .. }`\nshape and ignores λ, since horizon scaling doesn't depend on it), but\nkeeping it on the wire preserves the option for a future\nterm-structure-aware forecaster to recompute or extend the estimate\nwithout re-reading the calibration config.\n\n# References\n\n- Longerstaey, J., & Spencer, M. (1996). *RiskMetrics — Technical\n  Document* (4th ed.). J.P. Morgan/Reuters. §5.2. `docs/REFERENCES.md#jpmorgan1996RiskMetrics`",
+          "properties": {
+            "ewma": {
+              "additionalProperties": false,
+              "properties": {
+                "lambda": {
+                  "description": "Smoothing parameter λ ∈ (0, 1) used at calibration time.",
+                  "format": "double",
+                  "type": "number"
+                },
+                "variance": {
+                  "description": "Annualized one-step-ahead variance forecast.",
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "lambda",
+                "variance"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "ewma"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "VolState": {
+      "additionalProperties": false,
+      "description": "Complete vol state for all factors and all issuers at the calibration date.\n\nRecords unregularized per-factor variance estimates and drives per-issuer\nidiosyncratic volatility forecasts. Systematic covariance forecasts scale\nthe calibrated covariance, preserving the selected covariance estimator.",
+      "properties": {
+        "factors": {
+          "additionalProperties": {
+            "$ref": "#/$defs/VolModel"
+          },
+          "description": "EWMA or sample vol model for each systematic factor.\n\nKeys are factor IDs from [`crate::FactorModelConfig`].\n`BTreeMap` for deterministic serialization order.",
+          "type": "object"
+        },
+        "idiosyncratic": {
+          "additionalProperties": {
+            "$ref": "#/$defs/VolModel"
+          },
+          "description": "Idiosyncratic vol model for each issuer.\n\n`BTreeMap` for deterministic serialization order.",
+          "type": "object"
+        }
+      },
+      "required": [
+        "factors",
+        "idiosyncratic"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/attribution/1/attribution_options.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Shared valuation dates, attribution method and options when native markets are supplied separately",
+  "examples": [
+    {
+      "as_of_t0": "2024-01-01",
+      "as_of_t1": "2024-02-01",
+      "credit_factor_detail_options": {
+        "include_per_bucket_breakdown": true,
+        "include_per_issuer_adder": false
+      },
+      "full_cross_attribution": false,
+      "method": "parallel"
+    }
+  ],
+  "properties": {
+    "as_of_t0": {
+      "$ref": "#/$defs/DateWire",
+      "description": "Valuation date at T₀"
+    },
+    "as_of_t1": {
+      "$ref": "#/$defs/DateWire",
+      "description": "Valuation date at T₁"
+    },
+    "config": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/AttributionConfig"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Optional configuration overrides (defaults to FinstackConfig::default())"
+    },
+    "credit_factor_detail_options": {
+      "$ref": "#/$defs/CreditFactorDetailOptions",
+      "default": {
+        "include_per_bucket_breakdown": true,
+        "include_per_issuer_adder": false
+      },
+      "description": "Detail/payload options for `credit_factor_detail`. Inert when\n`credit_factor_model` is `None`."
+    },
+    "credit_factor_model": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/CreditFactorModel"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Optional calibrated credit factor model. When present (and the\ninstrument has a recognizable issuer + credit-curve exposure), the\nreturned `PnlAttribution` carries a `credit_factor_detail` field with\ngeneric / per-level / adder P&L additively decomposing\n`credit_curves_pnl`. Parallel and waterfall populate the detail via\nthe reprice cascade; metrics-based and Taylor back-solve it after\nthe linear decomposition."
+    },
+    "full_cross_attribution": {
+      "default": false,
+      "description": "Option to compute all 36 cross-factor pairs when enabled",
+      "type": "boolean"
+    },
+    "method": {
+      "$ref": "#/$defs/AttributionMethod",
+      "description": "Attribution methodology"
+    },
+    "model_params_t0": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ModelParamsSnapshot"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Optional model parameters at T₀ (for attributing parameter changes)"
+    }
+  },
+  "required": [
+    "as_of_t0",
+    "as_of_t1",
+    "method"
+  ],
+  "title": "Finstack Quant Attribution Options",
+  "type": "object"
+}

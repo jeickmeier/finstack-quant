@@ -1,136 +1,115 @@
 //! Attribution execution, bridge, batch, and return-contribution WASM entry points.
 
-//! inside JSON strings, where `JSON.parse` would silently round a larger
-//! integer. Today every count in the attribution surface is bounded by a
-//! handful of factors (≤ 12) and a handful of repricings (≤ ~30), well under
-//! the safe-integer ceiling.
+//! Structured inputs use canonical wire objects. JSON result methods preserve
+//! exact decimal amounts and field order.
 
-use crate::utils::input::{js_string, json_text};
+use crate::api::core::market_context::{JsMarketContext, load_market};
+use crate::utils::input::{from_js_json, invalid_type, is_plain_object, js_string, json_text};
 use crate::utils::to_js_err;
+use finstack_quant_attribution::{
+    AttributionEnvelope, AttributionInputs, AttributionOptions, AttributionResult,
+    AttributionResultEnvelope, PnlAttribution, PnlBucketShare,
+};
+use finstack_quant_valuations::pricer::{ParsedInstrument, parse_boxed_instrument_from_json};
 use wasm_bindgen::prelude::*;
 
-/// Deserialize the canonical single-instrument spec and execute it once.
-fn run_attribute_pnl(
-    spec: &JsValue,
-) -> Result<finstack_quant_attribution::AttributionResult, JsValue> {
-    let spec: finstack_quant_attribution::AttributionSpec =
-        crate::utils::input::from_js_json(spec, "spec")?;
-    spec.execute().map_err(to_js_err)
+fn attribution_inputs<T: serde::de::DeserializeOwned>(
+    value: &JsValue,
+    label: &str,
+    expected: &str,
+) -> Result<T, JsValue> {
+    if !is_plain_object(value) {
+        return Err(invalid_type(label, expected));
+    }
+    from_js_json(value, label)
 }
 
-/// Attribute one instrument from its canonical Rust specification.
-///
-/// Accepts an `AttributionSpec` plain object or its JSON text. All Money fields
-/// retain decimal-string amounts; dates are ISO calendar dates. The spec carries
-/// markets, method, model snapshots, credit detail options and execution config.
-///
-/// # Arguments
-///
-/// * `spec` - Canonical `AttributionSpec` object or JSON text with the instrument
-///   payload, market states, ISO calendar dates, method and optional config.
-///
-/// # Returns
-///
-/// The native-currency or configured reporting-currency `PnlAttribution` object.
-///
-/// # Errors
-///
-/// Throws a classified `FinstackError` for malformed or unknown spec fields,
-/// invalid dates, unavailable market data, pricing, currency, configuration or
-/// method failures, or a contained Rust panic. Invalid host types throw `TypeError`.
-/// @param spec - Canonical `AttributionSpec` object or JSON text with the instrument payload, market states, ISO calendar dates, method and optional config.
-/// @returns The native-currency or configured reporting-currency `PnlAttribution` object.
+fn attribution_instrument(value: &JsValue) -> Result<ParsedInstrument, JsValue> {
+    parse_boxed_instrument_from_json(&json_text(value, "instrument")?, None, None)
+        .map_err(to_js_err)
+}
+
+fn run_attribute_pnl(instrument: &JsValue, inputs: &JsValue) -> Result<AttributionResult, JsValue> {
+    let instrument = attribution_instrument(instrument)?;
+    attribution_inputs::<AttributionInputs>(
+        inputs,
+        "inputs",
+        "expected an AttributionInputs object",
+    )?
+    .attribute_pnl(instrument)
+    .map_err(to_js_err)
+}
+
+/// Attribute one instrument using shared market snapshots and execution options.
+/// @param instrument - Canonical versioned instrument envelope as an object or JSON string.
+/// @param inputs - Opening and closing market states, ISO dates, method and optional model or execution controls.
+/// @returns The attribution result in its native or configured reporting currency.
+/// @throws FinstackError on invalid instrument, market, valuation date, method or pricing controls, missing market data, or internal execution failure.
 #[wasm_bindgen(js_name = attributePnl, unchecked_return_type = "PnlAttribution")]
 pub fn attribute_pnl(
-    #[wasm_bindgen(unchecked_param_type = "AttributionSpec | string")] spec: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "JsonInput")] instrument: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "AttributionInputs")] inputs: JsValue,
 ) -> Result<JsValue, JsValue> {
-    let result = run_attribute_pnl(&spec)?;
+    let result = run_attribute_pnl(&instrument, &inputs)?;
     crate::utils::to_js_value(&result.attribution)
 }
 
-/// Attribute one instrument and return exact Rust wire JSON.
-///
-/// # Arguments
-///
-/// * `spec` - Canonical `AttributionSpec` object or JSON text with the instrument
-///   payload, market states, ISO calendar dates, method and optional config.
-///
-/// # Returns
-///
-/// Compact canonical `PnlAttribution` JSON, preserving decimal amounts and map order.
-///
-/// # Errors
-///
-/// Throws the same classified errors as `attributePnl`, or a serialization error.
-/// @param spec - Canonical `AttributionSpec` object or JSON text with the instrument payload, market states, ISO calendar dates, method and optional config.
-/// @returns Compact canonical `PnlAttribution` JSON, preserving decimal amounts and map order.
+/// Attribute one instrument and serialize the result as canonical Rust JSON.
+/// @param instrument - Canonical versioned instrument envelope as an object or JSON string.
+/// @param inputs - Opening and closing market states, ISO dates, method and optional model or execution controls.
+/// @returns Compact attribution JSON preserving exact decimal amounts and map order.
+/// @throws FinstackError if instrument preparation, attribution or serialization fails.
 #[wasm_bindgen(js_name = attributePnlJson)]
 pub fn attribute_pnl_json(
-    #[wasm_bindgen(unchecked_param_type = "AttributionSpec | string")] spec: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "JsonInput")] instrument: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "AttributionInputs")] inputs: JsValue,
 ) -> Result<String, JsValue> {
-    let result = run_attribute_pnl(&spec)?;
+    let result = run_attribute_pnl(&instrument, &inputs)?;
     serde_json::to_string(&result.attribution).map_err(to_js_err)
 }
 
-/// Parse and execute one `AttributionEnvelope`.
-///
-/// Shared by `attributePnlEnvelope` and `attributePnlEnvelopeJson`.
-fn run_attribute_pnl_envelope(
-    spec_json: &JsValue,
-) -> Result<finstack_quant_attribution::AttributionResultEnvelope, JsValue> {
-    let spec_json: &str = &json_text(spec_json, "specJson")?;
-    let envelope =
-        finstack_quant_attribution::AttributionEnvelope::from_json(spec_json).map_err(to_js_err)?;
-    envelope.execute().map_err(to_js_err)
+fn run_attribute_pnl_envelope(value: &JsValue) -> Result<AttributionResultEnvelope, JsValue> {
+    if !is_plain_object(value) {
+        return Err(invalid_type(
+            "envelope",
+            "expected an AttributionEnvelope object",
+        ));
+    }
+    let envelope: AttributionEnvelope = from_js_json(value, "envelope")?;
+    finstack_quant_attribution::attribute_pnl_envelope(&envelope).map_err(to_js_err)
 }
 
-/// Run attribution from a full `AttributionEnvelope` and return the result envelope.
-///
-/// Returns the Rust `AttributionResultEnvelope` as a plain object:
-/// `{ schema: "finstack_quant.attribution/1", result: { attribution, results_meta } }`.
-/// Use `attributePnlEnvelopeJson` for the JSON wire string.
-///
-/// # Errors
-///
-/// Rejects malformed, schema-incompatible, or unsupported-version `spec_json`;
-/// instrument or market reconstruction, pricing, FX, rounding, metric, or
-/// method-specific attribution failures; a caught execution panic; or
-/// failure to convert the result envelope to a JavaScript value.
-/// @param specJson - JSON-serialized AttributionEnvelope (schema `finstack_quant.attribution/1`) to validate and execute.
-/// @returns The `AttributionResultEnvelope` as a plain object.
+/// Execute an attribution request and return the result with its policy metadata.
+/// @param envelope - Versioned attribution request object with an instrument and shared inputs.
+/// @returns The attribution result envelope as a plain object.
+/// @throws FinstackError if the request violates its wire shape or attribution fails.
 #[wasm_bindgen(js_name = attributePnlEnvelope, unchecked_return_type = "AttributionResultEnvelope")]
 pub fn attribute_pnl_envelope(
-    #[wasm_bindgen(js_name = "specJson", unchecked_param_type = "JsonInput")] spec_json: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "generated.attribution.AttributionEnvelope")]
+    envelope: JsValue,
 ) -> Result<JsValue, JsValue> {
-    let result_envelope = run_attribute_pnl_envelope(&spec_json)?;
-    crate::utils::to_js_value(&result_envelope)
+    let result = run_attribute_pnl_envelope(&envelope)?;
+    crate::utils::to_js_value(&result)
 }
 
-/// Run attribution from a full JSON `AttributionEnvelope` and return JSON.
-///
-/// Wire twin of `attributePnlEnvelope` for full envelope round-trip
-/// workflows.
-///
-/// # Errors
-///
-/// Rejects the same conditions as `attributePnlEnvelope`, plus failure to
-/// serialize the result envelope.
-/// @param specJson - JSON-serialized AttributionEnvelope (schema `finstack_quant.attribution/1`) to validate and execute.
-/// @returns JSON attribution result envelope for the supplied spec.
+/// Execute an attribution request and serialize the result envelope as native JSON.
+/// @param envelope - Versioned attribution request object with an instrument and shared inputs.
+/// @returns Compact result-envelope JSON preserving exact decimal amounts and map order.
+/// @throws FinstackError if the request violates its wire shape, attribution fails, or the result cannot be serialized.
 #[wasm_bindgen(js_name = attributePnlEnvelopeJson)]
 pub fn attribute_pnl_envelope_json(
-    #[wasm_bindgen(js_name = "specJson", unchecked_param_type = "JsonInput")] spec_json: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "generated.attribution.AttributionEnvelope")]
+    envelope: JsValue,
 ) -> Result<String, JsValue> {
-    let result_envelope = run_attribute_pnl_envelope(&spec_json)?;
-    serde_json::to_string(&result_envelope).map_err(to_js_err)
+    let result = run_attribute_pnl_envelope(&envelope)?;
+    serde_json::to_string(&result).map_err(to_js_err)
 }
 
 /// Validate an attribution specification JSON.
 ///
 /// Deserializes against the `AttributionEnvelope` schema, checks the
-/// `schema` version tag (the same gate `execute` applies, so a payload that
-/// validates here cannot later be rejected at execution), and returns the
-/// canonical JSON.
+/// `schema` version tag used by `attributePnlEnvelope` and returns canonical
+/// JSON.
 ///
 /// # Errors
 ///
@@ -217,10 +196,8 @@ pub fn pnl_bridge(
     .map_err(to_js_err)?;
     let instrument: std::sync::Arc<dyn finstack_quant_valuations::instruments::Instrument> =
         std::sync::Arc::from(instrument.into_boxed());
-    let market_t0: finstack_quant_core::market_data::context::MarketContext =
-        serde_json::from_str(&json_text(&market_t0_json, "marketT0Json")?).map_err(to_js_err)?;
-    let market_t1: finstack_quant_core::market_data::context::MarketContext =
-        serde_json::from_str(&json_text(&market_t1_json, "marketT1Json")?).map_err(to_js_err)?;
+    let market_t0 = load_market(&market_t0_json, "marketT0Json")?;
+    let market_t1 = load_market(&market_t1_json, "marketT1Json")?;
     let target_currency: finstack_quant_core::currency::Currency =
         js_string(&target_currency, "targetCurrency")?
             .parse()
@@ -241,10 +218,9 @@ pub fn pnl_bridge(
 ///
 /// # Arguments
 ///
-/// * `inputs` - `AttributionInputs` object or JSON containing markets, dates,
-///   method and execution options; no placeholder instrument is required.
-/// * `instruments` - Ordered array of canonical instrument envelopes, each an
-///   object or JSON string. The array itself may also be serialized JSON.
+/// * `inputs` - Shared market states, dates, method and execution options.
+/// * `instruments` - Ordered array of versioned instrument envelopes, each
+///   an object or JSON string.
 ///
 /// # Returns
 ///
@@ -254,32 +230,94 @@ pub fn pnl_bridge(
 ///
 /// Throws a classified `FinstackError` for malformed inputs or envelopes,
 /// or the first instrument's pricing, market-data, currency or validation error.
-/// @param inputs - `AttributionInputs` object or JSON containing markets, dates, method and execution options; no placeholder instrument is required.
-/// @param instruments - Ordered array of canonical instrument envelopes, each an object or JSON string. The array itself may also be serialized JSON.
+/// @param inputs - Shared opening and closing market states, ISO dates, method and optional execution controls.
+/// @param instruments - Ordered array of versioned instrument envelopes, each an object or JSON string.
 /// @returns One `PnlAttribution` object per instrument, in input order.
 #[wasm_bindgen(js_name = attributePnlMany, unchecked_return_type = "PnlAttribution[]")]
 pub fn attribute_pnl_many(
-    #[wasm_bindgen(unchecked_param_type = "AttributionInputs | string")] inputs: JsValue,
-    #[wasm_bindgen(unchecked_param_type = "JsonInput[] | string")] instruments: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "AttributionInputs")] inputs: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "JsonInput[]")] instruments: JsValue,
 ) -> Result<JsValue, JsValue> {
-    let inputs: finstack_quant_attribution::AttributionInputs =
-        crate::utils::input::from_js_json(&inputs, "inputs")?;
-    let instruments: Vec<serde_json::Value> =
-        crate::utils::input::from_js_json(&instruments, "instruments")?;
-    let instruments = instruments
-        .into_iter()
-        .map(|value| {
-            let json = match value {
-                serde_json::Value::String(json) => json,
-                object => object.to_string(),
-            };
-            finstack_quant_valuations::pricer::parse_boxed_instrument_from_json(&json, None, None)
-                .map_err(to_js_err)
-        })
-        .collect::<Result<Vec<_>, JsValue>>()?;
-    let attributions =
+    let inputs = attribution_inputs(&inputs, "inputs", "expected an AttributionInputs object")?;
+    let instruments = attribution_instruments(instruments)?;
+    let rows =
         finstack_quant_attribution::attribute_pnl_many(&inputs, instruments).map_err(to_js_err)?;
-    crate::utils::to_js_value(&attributions)
+    crate::utils::to_js_value(&rows)
+}
+
+fn attribution_instruments(instruments: JsValue) -> Result<Vec<ParsedInstrument>, JsValue> {
+    let instruments = instruments
+        .dyn_into::<js_sys::Array>()
+        .map_err(|_| invalid_type("instruments", "expected an array of instrument envelopes"))?;
+    instruments
+        .iter()
+        .map(|instrument| attribution_instrument(&instrument))
+        .collect()
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PnlReportRow {
+    attribution: PnlAttribution,
+    explain: String,
+    residual_within_tolerance: bool,
+    buckets: Vec<PnlBucketShare>,
+}
+
+/// Attribute a batch and return the native report fields for each result.
+///
+/// The explanation hides zero-valued factors and the residual verdict uses the
+/// run's own tolerances. Bucket shares are signed percentages of total P&L.
+///
+/// # Arguments
+///
+/// * `options` - Shared ISO valuation dates, attribution method and optional
+///   execution controls.
+/// * `market_t0` - Opening market handle supplying T₀ prices, curves, fixings and FX.
+/// * `market_t1` - Closing market handle supplying T₁ prices, curves, fixings and FX.
+/// * `instruments` - Ordered array of versioned instrument envelopes, each
+///   an object or a JSON string.
+///
+/// # Errors
+///
+/// Returns a classified error if input decoding, serialization or an
+/// instrument's attribution fails.
+///
+/// @param options - Shared ISO valuation dates, attribution method and optional execution controls.
+/// @param marketT0 - Native handle supplying opening market prices, curves, fixings and FX.
+/// @param marketT1 - Native handle supplying closing market prices, curves, fixings and FX.
+/// @param instruments - Ordered array of versioned instrument envelopes, each an object or JSON string.
+/// @returns One row per instrument in input order, with attribution, explanation, residual verdict, and factor shares.
+/// @throws FinstackError if input decoding, serialization or an instrument's attribution fails.
+#[wasm_bindgen(
+    js_name = attributePnlManyWithReport,
+    unchecked_return_type = "{ attribution: PnlAttribution; explain: string; residualWithinTolerance: boolean; buckets: PnlBucketShare[] }[]"
+)]
+pub fn attribute_pnl_many_with_report(
+    #[wasm_bindgen(unchecked_param_type = "AttributionOptions")] options: JsValue,
+    #[wasm_bindgen(js_name = "marketT0")] market_t0: &JsMarketContext,
+    #[wasm_bindgen(js_name = "marketT1")] market_t1: &JsMarketContext,
+    #[wasm_bindgen(unchecked_param_type = "JsonInput[]")] instruments: JsValue,
+) -> Result<JsValue, JsValue> {
+    let options: AttributionOptions =
+        attribution_inputs(&options, "options", "expected an AttributionOptions object")?;
+    let instruments = attribution_instruments(instruments)?;
+    let report: Vec<_> = finstack_quant_attribution::attribute_pnl_many_with_markets(
+        &options,
+        market_t0.inner(),
+        market_t1.inner(),
+        instruments,
+    )
+    .map_err(to_js_err)?
+    .into_iter()
+    .map(|attribution| PnlReportRow {
+        explain: attribution.explain(false),
+        residual_within_tolerance: attribution.residual_within_tolerance(None, None),
+        buckets: attribution.pct_of_total_by_bucket(),
+        attribution,
+    })
+    .collect();
+    crate::utils::to_js_value(&report)
 }
 
 /// Compute return-contribution attribution from a specification.

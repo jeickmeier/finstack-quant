@@ -656,39 +656,35 @@ class SabrSmile:
         """
         ...
 
-    def validate_no_arbitrage(
-        self,
-        strikes: list[float],
-        r: float,
-    ) -> dict[str, Any]:
-        """
-        Butterfly + strike-monotonicity static-arbitrage check on ``strikes``.
-
-        Returns the Rust ``ArbitrageValidationResult`` as a dict with
-        ``arbitrage_free``, ``butterfly_violations``, and
-        ``monotonicity_violations``.
+    def validate_no_arbitrage(self, strikes: list[float], r: float) -> ArbitrageReport:
+        """Check discounted call prices for strike monotonicity and convexity.
 
         Parameters
         ----------
         strikes : list[float]
-            Finite, strictly ascending strike grid with arbitrary spacing.
+            Finite, strictly ascending strikes with arbitrary spacing.
         r : float
-            Continuously compounded risk-free rate (decimal) that discounts
-            the forward-based call prices in the selected model compared against the 1e-6
-            tolerance; carry is already in the smile's forward.
+            Continuously compounded risk-free rate (annual decimal). It
+            discounts the forward-based call prices before applying the
+            absolute comparison tolerance of 1e-6 in premium units.
 
         Returns
         -------
-        dict[str, Any]
-            ``arbitrage_free`` (bool), ``butterfly_violations`` and
-            ``monotonicity_violations`` (lists of dicts).
+        ArbitrageReport
+            Pass verdict, violations and counts for the sampled smile.
 
         Raises
         ------
         ValueError
-            If the strike grid is not finite and strictly ascending, either
-            rate is non-finite, the stored forward, strike or expiry is outside
-            the model's domain, or generated volatility or price is non-finite.
+            If the grid or rate is invalid or any volatility or call price
+            cannot be evaluated for the supplied strike.
+
+        Examples
+        --------
+        >>> from finstack_quant.models.volatility import SabrParameters, SabrSmile
+        >>> smile = SabrSmile(SabrParameters.equity_default(), 100.0, 1.0, "black_lognormal")
+        >>> smile.validate_no_arbitrage([80.0, 90.0, 100.0, 110.0, 120.0], 0.0).passed
+        True
         """
         ...
 
@@ -725,37 +721,6 @@ class SabrSmile:
         >>> smile = SabrSmile(SabrParameters.equity_default(), 100.0, 1.0, "black_lognormal")
         >>> smile.strike_from_delta(0.25, True) > 100.0
         True
-        """
-        ...
-
-    def check_no_arbitrage(self, strikes: list[float], r: float) -> None:
-        """
-        Raise when the smile has static arbitrage on ``strikes``.
-
-        Runs the same butterfly and strike-monotonicity checks as
-        :meth:`validate_no_arbitrage` and raises with a count of each kind of
-        violation.
-
-        Parameters
-        ----------
-        strikes : list[float]
-            Finite, strictly ascending strike grid with arbitrary spacing.
-        r : float
-            Continuously compounded risk-free rate (decimal) that discounts
-            the forward-based call prices in the selected model.
-
-        Raises
-        ------
-        ValueError
-            If any arbitrage violation is found, the strike grid is not finite
-            and strictly ascending, ``r`` is non-finite, or the smile cannot be
-            evaluated on the grid.
-
-        Examples
-        --------
-        >>> from finstack_quant.models.volatility import SabrParameters, SabrSmile
-        >>> smile = SabrSmile(SabrParameters.equity_default(), 100.0, 1.0, "black_lognormal")
-        >>> smile.check_no_arbitrage([80.0, 90.0, 100.0, 110.0, 120.0], 0.0)
         """
         ...
 
@@ -952,6 +917,64 @@ class SabrCalibrationOutcome(_FactoryOnly):
     >>> isinstance(fit, SabrCalibrationOutcome) and fit.max_relative_quote_error <= 1e-4
     True
     """
+
+    @staticmethod
+    def from_json(json: str) -> SabrCalibrationOutcome:
+        """Restore a calibrated SABR model and solver evidence from its canonical JSON.
+
+        Parameters
+        ----------
+        json : str
+            Canonical JSON document produced by :meth:`to_json`. Unknown fields are rejected.
+
+        Returns
+        -------
+        SabrCalibrationOutcome
+            The restored value with its original fields and units.
+
+        Raises
+        ------
+        ValueError
+            If the document is malformed or violates the wire contract.
+
+        Examples
+        --------
+        >>> from finstack_quant.models.volatility import SabrCalibrationOutcome
+        >>> SabrCalibrationOutcome.from_json("{}")
+        Traceback (most recent call last):
+        ValueError: ...
+        """
+        ...
+
+    def to_json(self) -> str:
+        """Serialize a calibrated SABR model and solver evidence to its canonical JSON document.
+
+        Returns
+        -------
+        str
+            Compact JSON accepted by :meth:`from_json`.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be serialized.
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Supply the reconstruction recipe for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The class's JSON loader and the encoded arguments it accepts.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be serialized.
+        """
+        ...
 
     @property
     def parameters(self) -> SabrParameters:
@@ -1388,8 +1411,9 @@ def implied_vol_black(price: float, forward: float, strike: float, t: float, is_
     Black-76 (lognormal) implied volatility from an undiscounted option price.
 
     Inverts the Black-76 price per unit annuity (``df = 1``) with a
-    bracketed bisection plus third-order Householder refinement. For a
-    discounted price use :func:`finstack_quant.models.black76_implied_vol`.
+    bracketed bisection plus third-order Householder refinement. Divide
+    a discounted per-unit premium by its positive discount factor before
+    calling this function.
 
     Parameters
     ----------

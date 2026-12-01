@@ -91,7 +91,8 @@ class DiscountCurve:
         KeyError
             If ``calendar_id`` names no registered calendar.
         TypeError
-            If ``base_date`` is neither a date nor a string.
+            If ``base_date`` is neither a date nor a string, or a knot
+            contains a boolean or another nonnumeric value.
 
         Examples
         --------
@@ -651,6 +652,14 @@ class DiscountCurve:
         ...
 
     def __eq__(self, other: object) -> bool: ...
-    def __reduce__(self) -> tuple[Any, tuple[str]]: ...
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
     def __repr__(self) -> str: ...
     def _repr_html_(self) -> Optional[str]: ...

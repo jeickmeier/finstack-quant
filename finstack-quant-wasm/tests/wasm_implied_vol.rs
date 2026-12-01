@@ -1,9 +1,8 @@
 //! wasm-bindgen-test suite for `api::models` implied-volatility adapters.
 #![cfg(target_arch = "wasm32")]
 
-use finstack_quant_wasm::api::models::closed_form::{
-    black76_implied_vol, bs_implied_vol, bs_price,
-};
+use finstack_quant_wasm::api::models::closed_form::{bs_implied_vol, bs_price};
+use finstack_quant_wasm::api::models::volatility::implied_vol_black;
 use wasm_bindgen::JsValue;
 use wasm_bindgen_test::*;
 
@@ -32,12 +31,11 @@ fn implied_vol_adapters_reprice_calls_and_puts_with_carry() {
         .expect("BS IV");
         let forward = 100.0 * (-0.03_f64 * 0.5).exp();
         let df = (0.02_f64 * 0.5).exp();
-        let black = black76_implied_vol(
+        let black = implied_vol_black(
+            JsValue::from(price / df),
             JsValue::from(forward),
             JsValue::from(105.0),
-            JsValue::from(df),
             JsValue::from(0.5),
-            JsValue::from(price),
             JsValue::from(is_call),
         )
         .expect("Black IV");
@@ -45,12 +43,11 @@ fn implied_vol_adapters_reprice_calls_and_puts_with_carry() {
         assert!((black - 0.35).abs() < 1e-12);
     }
     assert!(
-        black76_implied_vol(
+        implied_vol_black(
+            JsValue::from(100.0),
             JsValue::from(100.0),
             JsValue::from(100.0),
             JsValue::from(1.0),
-            JsValue::from(1.0),
-            JsValue::from(100.0),
             JsValue::from(true)
         )
         .is_err()

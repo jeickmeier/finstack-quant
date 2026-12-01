@@ -1,7 +1,7 @@
 use super::*;
 
 mod price_driver_tests {
-    use super::MarketQuoteOverrides;
+    use super::{MarketQuoteOverrides, price_driver_fields};
 
     /// Set every named field through the wire, so a name that is not a real
     /// field fails to deserialize.
@@ -15,7 +15,7 @@ mod price_driver_tests {
 
     #[test]
     fn published_fields_are_the_wire_names_the_count_reads() {
-        let fields = MarketQuoteOverrides::price_driver_fields();
+        let fields = price_driver_fields();
         assert_eq!(fields.len(), 10);
         assert_eq!(with_fields(&fields).price_driver_count(), fields.len());
         for field in &fields {
@@ -25,7 +25,7 @@ mod price_driver_tests {
 
     #[test]
     fn non_driving_quotes_are_not_in_the_set() {
-        let fields = MarketQuoteOverrides::price_driver_fields();
+        let fields = price_driver_fields();
         for field in ["implied_volatility", "quoted_premium", "cds_quote_bp"] {
             assert!(!fields.contains(&field));
             assert_eq!(with_fields(&[field]).price_driver_count(), 0, "{field}");

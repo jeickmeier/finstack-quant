@@ -13,7 +13,7 @@ use crate::errors::portfolio_to_py;
 
 use crate::bindings::models::factor::risk::PyRiskDecomposition;
 
-/// Aggregated risk contribution for a single hierarchy level.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.credit_vol_report", "LevelVolContribution")]
 #[pyclass(
     name = "LevelVolContribution",
     module = "finstack_quant.portfolio",
@@ -33,22 +33,7 @@ impl PyLevelVolContribution {
 
 #[pymethods]
 impl PyLevelVolContribution {
-    /// Hierarchy level name: the level's dimension key, e.g. ``"rating"``.
-    #[getter]
-    fn level_name(&self) -> String {
-        self.inner.level_name.clone()
-    }
-
-    /// Total contribution of this level across all of its buckets, in the units
-    /// of the parent report's risk measure.
-    #[getter]
-    fn total(&self) -> f64 {
-        self.inner.total
-    }
-
-    /// Per-bucket contributions keyed by the bucket path.
-    ///
-    /// Keys are returned in deterministic (sorted) bucket-path order.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.credit_vol_report", "LevelVolContribution.by_bucket")]
     #[getter]
     fn by_bucket<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
         let d = PyDict::new(py);
@@ -68,7 +53,7 @@ impl PyLevelVolContribution {
     }
 }
 
-/// Per-position vol breakdown under :class:`CreditVolReport`.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.credit_vol_report", "PositionVolContribution")]
 #[pyclass(
     name = "PositionVolContribution",
     module = "finstack_quant.portfolio",
@@ -88,32 +73,6 @@ impl PyPositionVolContribution {
 
 #[pymethods]
 impl PyPositionVolContribution {
-    /// Portfolio position identifier.
-    #[getter]
-    fn position_id(&self) -> String {
-        self.inner.position_id.as_str().to_owned()
-    }
-
-    /// Factor-driven (systematic) risk for this position, in the units of the
-    /// parent report's risk measure.
-    #[getter]
-    fn factor_total(&self) -> f64 {
-        self.inner.factor_total
-    }
-
-    /// Issuer-specific (idiosyncratic) risk for this position, allocated from
-    /// the report total in proportion to residual variance.
-    #[getter]
-    fn idiosyncratic(&self) -> f64 {
-        self.inner.idiosyncratic
-    }
-
-    /// Additive total: :attr:`factor_total` plus :attr:`idiosyncratic`.
-    #[getter]
-    fn total(&self) -> f64 {
-        self.inner.total
-    }
-
     fn __repr__(&self) -> String {
         format!(
             "PositionVolContribution(position_id={:?}, factor_total={}, idiosyncratic={}, total={})",
@@ -125,7 +84,7 @@ impl PyPositionVolContribution {
     }
 }
 
-/// Aggregated vol report grouped by hierarchy level.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.credit_vol_report", "CreditVolReport")]
 #[pyclass(
     name = "CreditVolReport",
     module = "finstack_quant.portfolio",
@@ -137,7 +96,12 @@ pub(super) struct PyCreditVolReport {
     pub(crate) inner: CreditVolReport,
 }
 
-crate::bindings::macros::wire_methods!(PyCreditVolReport, CreditVolReport, "CreditVolReport");
+crate::bindings::macros::wire_methods!(
+    PyCreditVolReport,
+    CreditVolReport,
+    "CreditVolReport",
+    module = "finstack_quant.portfolio._factor_model.credit_vol_report"
+);
 
 impl PyCreditVolReport {
     fn from_inner(inner: CreditVolReport) -> Self {
@@ -147,43 +111,13 @@ impl PyCreditVolReport {
 
 #[pymethods]
 impl PyCreditVolReport {
-    /// Total annualized risk under the chosen measure; matches the source
-    /// decomposition's ``total_risk``.
-    #[getter]
-    fn total(&self) -> f64 {
-        self.inner.total
-    }
-
-    /// Risk measure of the source decomposition, as its canonical Python
-    /// value: ``"variance"``, ``"volatility"``, ``{"var": {"confidence": c}}``
-    /// or ``{"expected_shortfall": {"confidence": c}}``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.credit_vol_report", "CreditVolReport.measure")]
     #[getter]
     fn measure<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         crate::bindings::json_bridge::serde_to_py(py, &self.inner.measure)
     }
 
-    /// Contribution from the generic (principal-component) ``credit::generic``
-    /// factor, in the units of :attr:`measure`.
-    #[getter]
-    fn generic(&self) -> f64 {
-        self.inner.generic
-    }
-
-    /// Portfolio idiosyncratic risk in the units of :attr:`measure`.
-    ///
-    /// Returns
-    /// -------
-    /// float
-    ///     An Euler-scaled residual contribution, **not** standalone
-    ///     residual-only risk, so ``generic + sum(by_level) +
-    ///     idiosyncratic_total`` reconciles to :attr:`total`.
-    #[getter]
-    fn idiosyncratic_total(&self) -> f64 {
-        self.inner.idiosyncratic_total
-    }
-
-    /// Per-hierarchy-level rollup, positionally aligned to the credit model's
-    /// hierarchy levels.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.credit_vol_report", "CreditVolReport.by_level")]
     #[getter]
     fn by_level(&self) -> Vec<PyLevelVolContribution> {
         self.inner
@@ -194,7 +128,7 @@ impl PyCreditVolReport {
             .collect()
     }
 
-    /// Optional per-position breakdown; ``None`` when not requested.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.credit_vol_report", "CreditVolReport.by_position")]
     #[getter]
     fn by_position(&self) -> Option<Vec<PyPositionVolContribution>> {
         self.inner.by_position.as_ref().map(|rows| {
@@ -205,14 +139,7 @@ impl PyCreditVolReport {
         })
     }
 
-    /// Export the per-hierarchy-level rollup as an
-    /// :class:`~finstack_quant.core.table.ArrowTable`.
-    ///
-    /// One row per entry of :attr:`by_level`. The per-bucket drill-down stays
-    /// on :attr:`LevelVolContribution.by_bucket`, which is already a plain dict.
-    ///
-    /// Columns: ``level_name``, ``total`` (level contribution in the units of
-    /// :attr:`measure`).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.credit_vol_report", "CreditVolReport.to_level_table")]
     #[pyo3(text_signature = "($self)")]
     fn to_level_table(&self) -> PyResult<PyArrowTable> {
         let rows = &self.inner.by_level;
@@ -224,16 +151,7 @@ impl PyCreditVolReport {
             .build()
     }
 
-    /// Export the optional per-position breakdown as an
-    /// :class:`~finstack_quant.core.table.ArrowTable`.
-    ///
-    /// One row per entry of :attr:`by_position`. When the report was built
-    /// without ``by_position=True`` the result is a zero-row table that still
-    /// carries the full column schema.
-    ///
-    /// Columns: ``position_id``, ``factor_total`` (systematic),
-    /// ``idiosyncratic`` (issuer-specific), ``total`` (their sum) — all in the
-    /// units of :attr:`measure`.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.credit_vol_report", "CreditVolReport.to_position_table")]
     #[pyo3(text_signature = "($self)")]
     fn to_position_table(&self) -> PyResult<PyArrowTable> {
         let rows: &[PositionVolContribution] =
@@ -270,9 +188,13 @@ impl PyCreditVolReport {
     }
 }
 
-tabular_methods!(PyCreditVolReport);
+tabular_methods!(
+    PyCreditVolReport,
+    "CreditVolReport",
+    module = "finstack_quant.portfolio._factor_model.credit_vol_report"
+);
 
-/// Build a credit volatility report from a risk decomposition and credit model.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.credit_vol_report", "build_credit_vol_report")]
 #[pyfunction]
 #[pyo3(signature = (decomposition, model, by_position = false))]
 pub(super) fn build_credit_vol_report(
@@ -287,3 +209,44 @@ pub(super) fn build_credit_vol_report(
         .map(PyCreditVolReport::from_inner)
         .map_err(portfolio_to_py)
 }
+
+crate::bindings::macros::wire_methods!(
+    PyLevelVolContribution,
+    LevelVolContribution,
+    "LevelVolContribution",
+    module = "finstack_quant.portfolio._factor_model.credit_vol_report"
+);
+
+crate::bindings::macros::wire_methods!(
+    PyPositionVolContribution,
+    PositionVolContribution,
+    "PositionVolContribution",
+    module = "finstack_quant.portfolio._factor_model.credit_vol_report"
+);
+
+crate::bindings::macros::py_getters!(PyLevelVolContribution |item| {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.credit_vol_report", "LevelVolContribution.level_name")]
+    level_name -> String = item.inner.level_name.clone();
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.credit_vol_report", "LevelVolContribution.total")]
+    total -> f64 = item.inner.total;
+});
+
+crate::bindings::macros::py_getters!(PyPositionVolContribution |item| {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.credit_vol_report", "PositionVolContribution.position_id")]
+    position_id -> String = item.inner.position_id.as_str().to_owned();
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.credit_vol_report", "PositionVolContribution.factor_total")]
+    factor_total -> f64 = item.inner.factor_total;
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.credit_vol_report", "PositionVolContribution.idiosyncratic")]
+    idiosyncratic -> f64 = item.inner.idiosyncratic;
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.credit_vol_report", "PositionVolContribution.total")]
+    total -> f64 = item.inner.total;
+});
+
+crate::bindings::macros::py_getters!(PyCreditVolReport |item| {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.credit_vol_report", "CreditVolReport.total")]
+    total -> f64 = item.inner.total;
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.credit_vol_report", "CreditVolReport.generic")]
+    generic -> f64 = item.inner.generic;
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.credit_vol_report", "CreditVolReport.idiosyncratic_total")]
+    idiosyncratic_total -> f64 = item.inner.idiosyncratic_total;
+});

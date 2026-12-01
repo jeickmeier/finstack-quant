@@ -10,24 +10,15 @@ use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::macros::{tabular_methods, wire_methods};
 use crate::bindings::statements::evaluator::PyStatementResult;
 use crate::bindings::statements::parse_period_id;
-use crate::bindings::table_builders::serde_rows_to_arrow_table;
 use crate::errors::core_to_py;
 use finstack_quant_core::dates::PeriodId;
 use finstack_quant_statements::evaluator::StatementResult;
 use finstack_quant_statements_analytics::analysis::{
-    CreditAssessment, CreditAssessmentPoint, CreditAssessmentReport, PLSummaryReport,
+    CreditAssessment, CreditAssessmentPoint, PLSummaryReport,
 };
 use pyo3::prelude::*;
 
-/// Column schema for [`PyCreditAssessment`] tabular exports.
-const SERIES_COLUMNS: [(&str, &str); 4] = [
-    ("period", "str"),
-    ("leverage_ratio", "float64"),
-    ("interest_coverage", "float64"),
-    ("free_cash_flow", "float64"),
-];
-
-/// One period's structured credit metrics.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._reports", "CreditAssessmentPoint")]
 #[pyclass(
     name = "CreditAssessmentPoint",
     module = "finstack_quant.statements_analytics",
@@ -40,47 +31,42 @@ pub struct PyCreditAssessmentPoint {
     pub(crate) inner: CreditAssessmentPoint,
 }
 
+crate::bindings::macros::serde_repr!(PyCreditAssessmentPoint, "CreditAssessmentPoint");
+crate::bindings::macros::wire_methods!(
+    PyCreditAssessmentPoint,
+    CreditAssessmentPoint,
+    "CreditAssessmentPoint",
+    module = "finstack_quant.statements_analytics._reports"
+);
+
 #[pymethods]
 impl PyCreditAssessmentPoint {
-    /// Period-id string (e.g. ``"2025Q4"``).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._reports", "CreditAssessmentPoint.period")]
     #[getter]
     fn period(&self) -> &str {
         &self.inner.period
     }
 
-    /// Total debt / TTM EBITDA in turns, or ``None`` without a full window.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._reports", "CreditAssessmentPoint.leverage_ratio")]
     #[getter]
     fn leverage_ratio(&self) -> Option<f64> {
         self.inner.leverage_ratio
     }
 
-    /// TTM EBITDA / TTM interest expense in turns, or ``None``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._reports", "CreditAssessmentPoint.interest_coverage")]
     #[getter]
     fn interest_coverage(&self) -> Option<f64> {
         self.inner.interest_coverage
     }
 
-    /// Free cash flow at the period in model units, or ``None``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._reports", "CreditAssessmentPoint.free_cash_flow")]
     #[getter]
     fn free_cash_flow(&self) -> Option<f64> {
         self.inner.free_cash_flow
     }
-
-    fn __repr__(&self) -> String {
-        crate::bindings::repr_support::repr_from_serde("CreditAssessmentPoint", &self.inner)
-    }
 }
 
-/// Structured credit assessment: leverage, coverage and free cash flow at a
-/// period plus the ascending per-period series.
-///
-/// Examples
-/// --------
-/// >>> from finstack_quant.statements_analytics import CreditAssessment
-/// >>> a = CreditAssessment.from_json('{"period":"2025Q4","leverage_ratio":3.0,"interest_coverage":null,'
-/// ...     '"free_cash_flow":null,"series":[]}')
-/// >>> a.period, a.leverage_ratio
-/// ('2025Q4', 3.0)
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._reports", "CreditAssessment")]
 #[pyclass(
     name = "CreditAssessment",
     module = "finstack_quant.statements_analytics",
@@ -92,33 +78,35 @@ pub struct PyCreditAssessment {
     pub(crate) inner: CreditAssessment,
 }
 
+crate::bindings::macros::serde_repr!(PyCreditAssessment, "CreditAssessment", field_order);
+
 #[pymethods]
 impl PyCreditAssessment {
-    /// Assessment period-id string (e.g. ``"2025Q4"``).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._reports", "CreditAssessment.period")]
     #[getter]
     fn period(&self) -> &str {
         &self.inner.period
     }
 
-    /// Leverage ratio at ``period`` in turns, or ``None``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._reports", "CreditAssessment.leverage_ratio")]
     #[getter]
     fn leverage_ratio(&self) -> Option<f64> {
         self.inner.leverage_ratio
     }
 
-    /// Interest coverage at ``period`` in turns, or ``None``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._reports", "CreditAssessment.interest_coverage")]
     #[getter]
     fn interest_coverage(&self) -> Option<f64> {
         self.inner.interest_coverage
     }
 
-    /// Free cash flow at ``period``, or ``None``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._reports", "CreditAssessment.free_cash_flow")]
     #[getter]
     fn free_cash_flow(&self) -> Option<f64> {
         self.inner.free_cash_flow
     }
 
-    /// Ascending per-period points up to and including ``period``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._reports", "CreditAssessment.series")]
     #[getter]
     fn series(&self) -> Vec<PyCreditAssessmentPoint> {
         self.inner
@@ -129,74 +117,32 @@ impl PyCreditAssessment {
             .collect()
     }
 
-    fn __repr__(&self) -> String {
-        crate::bindings::repr_support::repr_from_serde("CreditAssessment", &self.inner)
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._reports", "CreditAssessment.to_text")]
+    fn to_text(&self) -> String {
+        self.inner.to_text()
     }
 }
 
-wire_methods!(PyCreditAssessment, CreditAssessment, "CreditAssessment");
+wire_methods!(
+    PyCreditAssessment,
+    CreditAssessment,
+    "CreditAssessment",
+    module = "finstack_quant.statements_analytics._reports"
+);
 
 impl PyCreditAssessment {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let rows: Vec<serde_json::Value> = self
-            .inner
-            .series
-            .iter()
-            .map(|point| {
-                serde_json::json!({
-                    "period": point.period,
-                    "leverage_ratio": point.leverage_ratio,
-                    "interest_coverage": point.interest_coverage,
-                    "free_cash_flow": point.free_cash_flow,
-                })
-            })
-            .collect();
-        serde_rows_to_arrow_table(&rows, &SERIES_COLUMNS)
+        PyArrowTable::from_envelope(&self.inner.to_table())
     }
 }
 
-tabular_methods!(PyCreditAssessment);
+tabular_methods!(
+    PyCreditAssessment,
+    "CreditAssessment",
+    module = "finstack_quant.statements_analytics._reports"
+);
 
-/// Compute a structured credit assessment (leverage, interest coverage, FCF).
-///
-/// Parameters
-/// ----------
-/// results : StatementResult
-///     A ``StatementResult`` with ``ebitda``,
-///     ``total_debt``, ``interest_expense`` and ``free_cash_flow`` nodes.
-/// period : str
-///     Period identifier for the assessment (``"2025Q4"``, ``"2025M03"``,
-///     ``"FY2025"``). This is a ``PeriodId``, not a date, and it must be a
-///     period of ``results`` in the model's own frequency: ``"2025"`` is the
-///     annual period, not the last quarter of a quarterly model.
-///
-/// Returns
-/// -------
-/// CreditAssessment
-///     Point-in-time ratios at ``period`` plus the ``series`` over every
-///     period of ``results.periods`` up to ``period``, in timeline order.
-///     Ratios are ``None`` when their inputs have mixed scalar/money
-///     representations, different currencies, or non-finite arithmetic.
-///     Trailing-year ratios step through the results' period plan in its own
-///     calendar: they need every annual, semiannual, quarterly or monthly period
-///     of the twelve months, or every calendar day of a daily plan (a
-///     business-day grid is incomplete, so its ratios are ``None``).
-///
-/// Raises
-/// ------
-/// ValueError
-///     If ``period`` is invalid or absent from ``results.periods``,
-///     or a ratio requires a twelve-month window on a weekly plan.
-///
-/// Examples
-/// --------
-/// >>> from finstack_quant.statements import ModelBuilder, Evaluator
-/// >>> from finstack_quant.statements_analytics import credit_assessment
-/// >>> b = ModelBuilder("m"); b.periods("2025Q1..Q4", None)
-/// >>> b.value("ebitda", [(f"2025Q{q}", 25.0) for q in range(1, 5)])
-/// >>> b.value("total_debt", [(f"2025Q{q}", 300.0) for q in range(1, 5)])
-/// >>> credit_assessment(Evaluator().evaluate(b.build()), "2025Q4").leverage_ratio
-/// 3.0
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._reports", "credit_assessment")]
 #[pyfunction]
 #[pyo3(text_signature = "(results, period)")]
 fn credit_assessment(
@@ -206,66 +152,12 @@ fn credit_assessment(
     let results = &results.inner;
     let period = parse_period_id(period)?;
     Ok(PyCreditAssessment {
-        inner: CreditAssessment::compute(results, period)
+        inner: finstack_quant_statements_analytics::analysis::credit_assessment(results, period)
             .map_err(crate::errors::statements_to_py)?,
     })
 }
 
-/// Generate a credit assessment report as formatted text.
-///
-/// Parameters
-/// ----------
-/// results : StatementResult
-///     A ``StatementResult`` with a reporting period plan.
-/// period : str
-///     Period identifier from the results' plan, in the model's frequency.
-///
-/// Returns
-/// -------
-/// str
-///     Formatted credit assessment report text. Trailing-year ratios step
-///     through the results' period plan and are omitted when the twelve
-///     months are incomplete; a daily plan needs every calendar day.
-///
-/// Raises
-/// ------
-/// ValueError
-///     If ``period`` is invalid or absent from the results' period plan,
-///     or a ratio requires a twelve-month window on a weekly plan.
-///
-/// Examples
-/// --------
-/// >>> from finstack_quant.statements import ModelBuilder, Evaluator
-/// >>> from finstack_quant.statements_analytics import credit_assessment_report_text
-/// >>> b = ModelBuilder("m"); b.periods("2025Q1..Q2", None); b.value("revenue", [("2025Q1", 1.0), ("2025Q2", 2.0)])
-/// >>> credit_assessment_report_text(Evaluator().evaluate(b.build()), "2025Q2").startswith("Credit Assessment")
-/// True
-#[pyfunction]
-#[pyo3(text_signature = "(results, period)")]
-fn credit_assessment_report_text(
-    results: PyRef<'_, PyStatementResult>,
-    period: &str,
-) -> PyResult<String> {
-    let results = &results.inner;
-    let period = parse_period_id(period)?;
-    Ok(CreditAssessmentReport::new(results, period)
-        .map_err(crate::errors::statements_to_py)?
-        .to_string())
-}
-
-/// P&L summary of selected line items across periods.
-///
-/// Built by ``pl_summary_report``; renders to text, an ``ArrowTable``, or a
-/// pandas / Polars / PyArrow table from the same Rust implementation.
-///
-/// Examples
-/// --------
-/// >>> from finstack_quant.statements import ModelBuilder, Evaluator
-/// >>> from finstack_quant.statements_analytics import pl_summary_report
-/// >>> b = ModelBuilder("m"); b.periods("2025Q1..Q2", None); b.value("revenue", [("2025Q1", 1.0), ("2025Q2", 2.0)])
-/// >>> report = pl_summary_report(Evaluator().evaluate(b.build()), ["revenue"], ["2025Q1", "2025Q2"])
-/// >>> list(report.to_pandas()["value"])
-/// [1.0, 2.0]
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._reports", "PLSummaryReport")]
 #[pyclass(
     name = "PLSummaryReport",
     module = "finstack_quant.statements_analytics",
@@ -291,19 +183,19 @@ impl PyPLSummaryReport {
 
 #[pymethods]
 impl PyPLSummaryReport {
-    /// Node ids shown as rows.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._reports", "PLSummaryReport.line_items")]
     #[getter]
     fn line_items(&self) -> Vec<String> {
         self.line_items.clone()
     }
 
-    /// Period-id strings shown as columns.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._reports", "PLSummaryReport.periods")]
     #[getter]
     fn periods(&self) -> Vec<String> {
         self.periods.iter().map(ToString::to_string).collect()
     }
 
-    /// Render the box-drawn text table.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._reports", "PLSummaryReport.to_text")]
     fn to_text(&self) -> String {
         self.report().to_string()
     }
@@ -321,36 +213,13 @@ impl PyPLSummaryReport {
     }
 }
 
-tabular_methods!(PyPLSummaryReport);
+tabular_methods!(
+    PyPLSummaryReport,
+    "PLSummaryReport",
+    module = "finstack_quant.statements_analytics._reports"
+);
 
-/// Build a P&L summary report for selected line items and periods.
-///
-/// Parameters
-/// ----------
-/// results : StatementResult
-///     A ``StatementResult``.
-/// line_items : list[str]
-///     Node ids to include as rows.
-/// periods : list[str]
-///     Period-id strings for columns (e.g. ``["2025Q1", "2025Q2"]``).
-///
-/// Returns
-/// -------
-/// PLSummaryReport
-///     Report with ``to_text()``, ``to_arrow()``, ``to_pandas()``, ``to_polars()``, and ``to_pyarrow()``.
-///
-/// Raises
-/// ------
-/// ValueError
-///     If a period does not parse.
-///
-/// Examples
-/// --------
-/// >>> from finstack_quant.statements import ModelBuilder, Evaluator
-/// >>> from finstack_quant.statements_analytics import pl_summary_report
-/// >>> b = ModelBuilder("m"); b.periods("2025Q1..Q2", None); b.value("revenue", [("2025Q1", 1.0), ("2025Q2", 2.0)])
-/// >>> pl_summary_report(Evaluator().evaluate(b.build()), ["revenue"], ["2025Q1"]).periods
-/// ['2025Q1']
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._reports", "pl_summary_report")]
 #[pyfunction]
 #[pyo3(text_signature = "(results, line_items, periods)")]
 fn pl_summary_report(
@@ -376,7 +245,6 @@ pub fn register(_py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyCreditAssessment>()?;
     m.add_class::<PyPLSummaryReport>()?;
     m.add_function(pyo3::wrap_pyfunction!(credit_assessment, m)?)?;
-    m.add_function(pyo3::wrap_pyfunction!(credit_assessment_report_text, m)?)?;
     m.add_function(pyo3::wrap_pyfunction!(pl_summary_report, m)?)?;
     Ok(())
 }

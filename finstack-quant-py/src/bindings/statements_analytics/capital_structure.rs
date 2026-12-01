@@ -5,11 +5,11 @@
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::date_utils::date_to_py;
+use crate::bindings::extract::label;
 use crate::bindings::macros::{tabular_methods, wire_methods};
 use crate::bindings::pydoc::pydoc;
 use crate::bindings::statements::evaluator::PyStatementResult;
 use crate::bindings::statements::types::PyFinancialModelSpec;
-use crate::bindings::valuations::convert::enum_to_py_string;
 use crate::errors::statements_to_py;
 use finstack_quant_statements_analytics::analysis::{
     self, CapitalStructureSummary, CapitalStructureSummaryConfig, CapitalStructureTranche,
@@ -43,7 +43,7 @@ impl PyCapitalStructureTranche {
     #[doc = pydoc!("finstack_quant.statements_analytics._capital_structure", "CapitalStructureTranche.kind")]
     #[getter]
     fn kind(&self) -> PyResult<String> {
-        enum_to_py_string(&self.inner.kind)
+        label(&self.inner.kind)
     }
 
     #[doc = pydoc!("finstack_quant.statements_analytics._capital_structure", "CapitalStructureTranche.maturity")]
@@ -52,7 +52,6 @@ impl PyCapitalStructureTranche {
         date_to_py(py, self.inner.maturity)
     }
 
-    /// Return ``repr(self)``.
     fn __repr__(&self) -> String {
         format!(
             "CapitalStructureTranche(id={:?}, rank={}, balance={}, leverage={:?})",
@@ -113,7 +112,6 @@ wire_methods!(
 
 #[pymethods]
 impl PyMaturityWallBucket {
-    /// Return ``repr(self)``.
     fn __repr__(&self) -> String {
         format!(
             "MaturityWallBucket(year={}, amount={})",
@@ -156,7 +154,6 @@ wire_methods!(
 
 #[pymethods]
 impl PyCapitalStructureSummary {
-    /// Return ``repr(self)``.
     fn __repr__(&self) -> String {
         format!(
             "CapitalStructureSummary(as_of={}, total_debt={}, tranches={})",

@@ -3,27 +3,12 @@
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::macros::{py_getters, tabular_methods, wire_methods};
 use crate::bindings::pydoc::pydoc;
-use crate::bindings::table_builders::serde_rows_to_arrow_table;
 use crate::errors::core_to_py;
 use finstack_quant_models::credit::recovery_waterfall::{
     self as waterfall, RecoveryAllocation, RecoveryClaim, RecoveryWaterfallResult,
 };
 use pyo3::prelude::*;
 use pyo3::types::{PyList, PyModule};
-
-/// Column schema of `PyRecoveryWaterfallResult::to_arrow_table`, kept so a
-/// claim-free waterfall still exports a table with the documented columns.
-const ALLOCATION_COLUMNS: &[(&str, &str)] = &[
-    ("id", "str"),
-    ("seniority", "str"),
-    ("priority", "int64"),
-    ("total_claim", "float64"),
-    ("collateral_recovery", "float64"),
-    ("general_recovery", "float64"),
-    ("total_recovery", "float64"),
-    ("recovery_rate", "float64"),
-    ("deficiency", "float64"),
-];
 
 #[doc = pydoc!("finstack_quant.models.credit.recovery_waterfall", "RecoveryClaim")]
 #[pyclass(
@@ -104,12 +89,7 @@ pub struct PyRecoveryAllocation {
     inner: RecoveryAllocation,
 }
 
-#[pymethods]
-impl PyRecoveryAllocation {
-    fn __repr__(&self) -> String {
-        crate::bindings::repr_support::repr_from_serde("RecoveryAllocation", &self.inner)
-    }
-}
+crate::bindings::macros::serde_repr!(PyRecoveryAllocation, "RecoveryAllocation");
 
 py_getters!(PyRecoveryAllocation |s| {
     #[doc = pydoc!("finstack_quant.models.credit.recovery_waterfall", "RecoveryAllocation.id")]
@@ -134,7 +114,7 @@ py_getters!(PyRecoveryAllocation |s| {
 
 impl PyRecoveryAllocation {
     fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        serde_rows_to_arrow_table(std::slice::from_ref(&self.inner), ALLOCATION_COLUMNS)
+        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
     }
 }
 
@@ -162,12 +142,7 @@ pub struct PyRecoveryWaterfallResult {
     inner: RecoveryWaterfallResult,
 }
 
-#[pymethods]
-impl PyRecoveryWaterfallResult {
-    fn __repr__(&self) -> String {
-        crate::bindings::repr_support::repr_from_serde("RecoveryWaterfallResult", &self.inner)
-    }
-}
+crate::bindings::macros::serde_repr!(PyRecoveryWaterfallResult, "RecoveryWaterfallResult");
 
 py_getters!(PyRecoveryWaterfallResult |s| {
     #[doc = pydoc!("finstack_quant.models.credit.recovery_waterfall", "RecoveryWaterfallResult.total_distributed")]
@@ -188,10 +163,7 @@ py_getters!(PyRecoveryWaterfallResult |s| {
 
 impl PyRecoveryWaterfallResult {
     fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        // `RecoveryAllocation` derives Serialize and is already a flat record
-        // of `f64`/`String`/`u32` fields whose serde names match the columns
-        // above, so the rows go straight through the serde helper.
-        serde_rows_to_arrow_table(&self.inner.allocations, ALLOCATION_COLUMNS)
+        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
     }
 }
 
@@ -250,10 +222,6 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
         ],
     )?;
     m.setattr("__all__", all)?;
-    crate::bindings::module_utils::attach_submodule(
-        parent,
-        &m,
-        crate::bindings::module_utils::Exposure::Compiled,
-    )?;
+    crate::bindings::module_utils::attach_submodule(parent, &m)?;
     Ok(())
 }

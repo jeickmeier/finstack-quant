@@ -17,6 +17,7 @@ use finstack_quant_core::math::stats::quantile_sorted;
 use finstack_quant_core::math::summation::{NeumaierAccumulator, neumaier_sum};
 use finstack_quant_core::money::Money;
 use finstack_quant_core::money::fx::{FxConversionPolicy, FxQuery};
+use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 use finstack_quant_core::types::CurveId;
 
 use finstack_quant_valuations_core::metrics::risk::{VarConfig, VarMethod};
@@ -60,6 +61,21 @@ pub struct VarResult {
 }
 
 impl VarResult {
+    /// Export the signed scenario P&Ls in ascending order, one value per row.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if the table rejects its P&L column.
+    pub fn to_table(&self) -> Result<TableEnvelope> {
+        TableEnvelope::new(
+            vec![TableColumn::new(
+                "pnl",
+                TableColumnData::Float64(self.pnl_distribution.clone()),
+            )],
+            Default::default(),
+        )
+    }
+
     /// Create VaR result from P&L distribution.
     ///
     /// # Arguments
@@ -180,7 +196,7 @@ pub(super) fn tail_quantile_mean(sorted: &[f64], p: f64) -> Result<f64> {
 /// # Returns
 ///
 /// VaR result including VaR, ES, and the full P&L distribution.
-pub fn calculate_var(
+pub fn calculate_var_with_dispatch(
     instruments: &[&dyn Instrument],
     base_market: &MarketContext,
     history: &MarketHistory,

@@ -350,10 +350,7 @@ impl ThresholdTest {
 
 impl CovenantType {
     fn validate(&self) -> finstack_quant_core::Result<()> {
-        if self
-            .threshold_value()
-            .is_some_and(|value| !value.is_finite())
-        {
+        if self.get_threshold().is_some_and(|value| !value.is_finite()) {
             return Err(finstack_quant_core::Error::Validation(
                 "covenant thresholds and limits must be finite".to_string(),
             ));
@@ -392,7 +389,7 @@ impl CovenantType {
     /// Ratio covenants return the ratio in turns, `Custom` returns the bound
     /// value of its test, `Basket` returns its limit, and the non-numeric
     /// `Negative` / `Affirmative` covenants return `None`.
-    pub fn threshold_value(&self) -> Option<f64> {
+    pub fn get_threshold(&self) -> Option<f64> {
         match self {
             CovenantType::MaxDebtToEbitda { threshold }
             | CovenantType::MinInterestCoverage { threshold }
@@ -647,7 +644,13 @@ impl CovenantSpec {
         self
     }
 
-    pub(crate) fn validate(&self) -> finstack_quant_core::Result<()> {
+    /// Validate the covenant terms and their metric identifiers before evaluation.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error for invalid covenant terms, blank metric IDs,
+    /// or a missing or inapplicable earnings denominator.
+    pub fn validate(&self) -> finstack_quant_core::Result<()> {
         self.covenant.validate()?;
         if self
             .metric_id

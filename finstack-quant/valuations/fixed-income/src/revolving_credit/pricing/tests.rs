@@ -353,7 +353,8 @@ fn h24_constant_spread_has_zero_diffusion_and_expected_loss_handles_mc_credit() 
         .build()
         .expect("mc el facility");
 
-    let mc_paths = RevolvingCreditPricer::price_with_paths(&facility, &market, start)
+    let mc_paths = facility
+        .price_with_paths(&market, start)
         .expect("price with paths");
     assert!(!mc_paths.path_results.is_empty());
     for path in &mc_paths.path_results {

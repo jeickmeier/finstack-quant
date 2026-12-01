@@ -155,8 +155,8 @@ fn push_by_tenor(
 
 /// One wide (single-row) projection of a [`PnlAttribution`] aggregate fields.
 ///
-/// Used by the Python `to_dataframe` export. Every amount is taken from its
-/// own `Money` value after validating all headline and nested currencies with
+/// Used by the typed wide table and host record exports. Every amount is taken
+/// from its own `Money` value after validating all headline and nested currencies with
 /// [`PnlAttribution::validate_currencies`] so the
 /// single `currency` column labels comparable units.
 #[derive(Debug, Clone, PartialEq, Serialize)]

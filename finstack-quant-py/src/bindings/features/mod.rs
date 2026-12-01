@@ -29,7 +29,10 @@ use transforms::{
 /// Register the features submodule.
 pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     let m = crate::bindings::module_utils::new_submodule(parent, "features")?;
-    m.setattr("__doc__", "Vectorized panel feature transforms.")?;
+    m.setattr(
+        "__doc__",
+        crate::bindings::pydoc::pydoc!("finstack_quant.features", "__module__"),
+    )?;
     m.add_class::<PyCrossSectionalOp>()?;
     m.add_class::<PyPairwiseOp>()?;
     m.add_class::<PyPanelTransformResult>()?;
@@ -66,9 +69,5 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
         ],
     )?;
     m.setattr("__all__", all)?;
-    crate::bindings::module_utils::attach_submodule(
-        parent,
-        &m,
-        crate::bindings::module_utils::Exposure::Python,
-    )
+    crate::bindings::module_utils::attach_submodule(parent, &m)
 }

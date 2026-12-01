@@ -3,16 +3,17 @@
 pub(super) use crate::bindings::dataframe_utils::extract_opt_f64_vec;
 use crate::bindings::dataframe_utils::observation_iter;
 use crate::bindings::module_utils::py_to_json_value;
-use crate::errors::core_to_py;
+use crate::errors::{core_to_py, display_to_py, type_error, value_error};
 use pyo3::prelude::*;
 use serde_json::Value;
 
 /// Convert one key-column sequence into strings.
 ///
-/// Strings pass through. Datetimes and pandas timestamps go to the Rust key
-/// formatter; ``datetime.date`` values use ``isoformat``. Every other element
-/// type (ints, floats, durations such as ``pd.Timedelta``, times) raises
-/// ``TypeError``. Aware and naive datetimes must not be mixed.
+/// Strings pass through. Datetimes, pandas timestamps and NumPy timestamps go
+/// to the Rust key formatter at nanosecond precision; ``datetime.date`` values
+/// use ``isoformat``. Other element types (ints, floats, durations such as
+/// ``pd.Timedelta``, times) raise ``TypeError``. Aware and naive datetimes must
+/// not be mixed.
 pub(super) fn extract_keys(obj: &Bound<'_, PyAny>, role: &str) -> PyResult<Vec<String>> {
     let mut keys = Vec::new();
     let datetime_module = obj.py().import("datetime")?;
@@ -23,73 +24,95 @@ pub(super) fn extract_keys(obj: &Bound<'_, PyAny>, role: &str) -> PyResult<Vec<S
         obj,
         &format!("{role} must be a sequence of str or date-like values"),
     )? {
-        let item = item?;
-        match item.extract::<String>() {
-            Ok(text) => {
-                keys.push(text);
+        let mut item = item?;
+        if let Ok(text) = item.extract::<String>() {
+            keys.push(text);
+            continue;
+        }
+
+        let type_name = item.get_type().name()?;
+        if type_name == "NaTType" {
+            return Err(value_error(format!("{role} must not contain NaT")));
+        }
+        if type_name == "datetime64" {
+            let scalar = item.call_method0("item")?;
+            if scalar.is_none() {
+                return Err(value_error(format!("{role} must not contain NaT")));
             }
-            _ => {
-                let mut item_obj = item;
-                let type_name = item_obj.get_type().name()?;
-                if type_name == "NaTType" {
-                    return Err(pyo3::exceptions::PyValueError::new_err(format!(
-                        "{role} must not contain NaT"
-                    )));
+            if scalar.is_instance_of::<pyo3::types::PyInt>() {
+                // .item() returns an integer for finer-than-microsecond values
+                // and for dates outside Python's range. Casting a coarse date
+                // outside that range to nanoseconds can silently wrap.
+                let invalid_range = || {
+                    value_error(format!(
+                        "{role} contains a timestamp outside the NumPy nanosecond range"
+                    ))
+                };
+                let (unit, step): (String, i64) = item
+                    .py()
+                    .import("numpy")?
+                    .call_method1("datetime_data", (item.getattr("dtype")?,))?
+                    .extract()?;
+                if !matches!(unit.as_str(), "ns" | "ps" | "fs" | "as")
+                    || (unit == "ns" && scalar.extract::<i64>()?.checked_mul(step).is_none())
+                {
+                    return Err(invalid_range());
                 }
-                if type_name == "datetime64" {
-                    if item_obj.str()? == "NaT" {
-                        return Err(pyo3::exceptions::PyValueError::new_err(format!(
-                            "{role} must not contain NaT"
-                        )));
-                    }
-                    let py_val = item_obj.call_method0("item")?;
-                    item_obj = if py_val.is_instance_of::<pyo3::types::PyInt>() {
-                        item_obj
-                            .call_method1("astype", ("datetime64[us]",))?
-                            .call_method0("item")?
-                    } else {
-                        py_val
-                    };
+                let nanos: i64 = item
+                    .call_method1("astype", ("datetime64[ns]",))?
+                    .call_method1("astype", ("int64",))?
+                    .extract()?;
+                if nanos == i64::MIN {
+                    return Err(invalid_range());
                 }
-                let item = item_obj;
-                if item.is_instance(&datetime_type)? {
-                    let offset = item.call_method0("utcoffset")?;
-                    let aware = !offset.is_none();
-                    if aware_kind.is_some_and(|previous| previous != aware) {
-                        return Err(pyo3::exceptions::PyValueError::new_err(format!(
-                            "{role} must not mix timezone-aware and naive datetimes"
-                        )));
-                    }
-                    aware_kind = Some(aware);
-                    let wall = wall_datetime(&item)?;
-                    keys.push(if aware {
-                        let seconds: i32 = offset
-                            .call_method0("total_seconds")?
-                            .call_method0("__int__")?
-                            .extract()?;
-                        let offset = time::UtcOffset::from_whole_seconds(seconds)
-                            .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
-                        finstack_quant_features::datetime_order_key(wall.assume_offset(offset))
-                    } else {
-                        finstack_quant_features::naive_datetime_order_key(wall)
-                    });
-                } else if item.is_instance(&date_type)? {
-                    // A plain date: ISO `YYYY-MM-DD` sorts chronologically. Other
-                    // objects with an `isoformat` (durations such as `pd.Timedelta`,
-                    // times) do not sort correctly as text, so they are rejected below.
-                    keys.push(item.call_method0("isoformat")?.extract()?);
-                } else {
-                    return Err(pyo3::exceptions::PyTypeError::new_err(format!(
-                        "{role} entries must be str, datetime or date, got {}",
-                        item.get_type()
-                            .name()
-                            .map_or_else(|_| "?".to_string(), |n| n.to_string())
-                    )));
-                }
+                let instant = time::OffsetDateTime::from_unix_timestamp_nanos(i128::from(nanos))
+                    .map_err(display_to_py)?;
+                let wall = time::PrimitiveDateTime::new(instant.date(), instant.time());
+                check_timezone_awareness(&mut aware_kind, false, role)?;
+                keys.push(finstack_quant_features::naive_datetime_order_key(wall));
+                continue;
             }
+            item = scalar;
+        }
+
+        if item.is_instance(&datetime_type)? {
+            let offset = item.call_method0("utcoffset")?;
+            let aware = !offset.is_none();
+            check_timezone_awareness(&mut aware_kind, aware, role)?;
+            let wall = wall_datetime(&item)?;
+            keys.push(if aware {
+                let seconds: i32 = offset
+                    .call_method0("total_seconds")?
+                    .call_method0("__int__")?
+                    .extract()?;
+                let offset = time::UtcOffset::from_whole_seconds(seconds).map_err(display_to_py)?;
+                finstack_quant_features::datetime_order_key(wall.assume_offset(offset))
+            } else {
+                finstack_quant_features::naive_datetime_order_key(wall)
+            });
+        } else if item.is_instance(&date_type)? {
+            // A plain date: ISO `YYYY-MM-DD` sorts chronologically. Other
+            // objects with an `isoformat` (durations such as `pd.Timedelta`,
+            // times) do not sort correctly as text, so they are rejected below.
+            keys.push(item.call_method0("isoformat")?.extract()?);
+        } else {
+            return Err(type_error(format!(
+                "{role} entries must be str, datetime or date, got {}",
+                item.get_type().name()?
+            )));
         }
     }
     Ok(keys)
+}
+
+fn check_timezone_awareness(previous: &mut Option<bool>, aware: bool, role: &str) -> PyResult<()> {
+    if previous.is_some_and(|value| value != aware) {
+        return Err(value_error(format!(
+            "{role} must not mix timezone-aware and naive datetimes"
+        )));
+    }
+    *previous = Some(aware);
+    Ok(())
 }
 
 /// Wall-clock fields of a ``datetime`` / pandas ``Timestamp`` (with its
@@ -102,19 +125,17 @@ fn wall_datetime(value: &Bound<'_, PyAny>) -> PyResult<time::PrimitiveDateTime> 
     } else {
         0
     };
-    let invalid =
-        |e: time::error::ComponentRange| pyo3::exceptions::PyValueError::new_err(e.to_string());
-    let month = time::Month::try_from(small("month")?).map_err(invalid)?;
+    let month = time::Month::try_from(small("month")?).map_err(display_to_py)?;
     let year: i32 = value.getattr("year")?.extract()?;
     let date = finstack_quant_core::dates::Date::from_calendar_date(year, month, small("day")?)
-        .map_err(invalid)?;
+        .map_err(display_to_py)?;
     let clock = time::Time::from_hms_nano(
         small("hour")?,
         small("minute")?,
         small("second")?,
         microsecond * 1000 + nanosecond,
     )
-    .map_err(invalid)?;
+    .map_err(display_to_py)?;
     Ok(time::PrimitiveDateTime::new(date, clock))
 }
 
@@ -142,7 +163,7 @@ where
     if let Ok(op) = obj.extract::<PyRef<'_, T>>() {
         return Ok(inner_of(&op));
     }
-    Err(pyo3::exceptions::PyTypeError::new_err(
+    Err(crate::errors::type_error(
         "op must be a str or the corresponding operation enum value",
     ))
 }

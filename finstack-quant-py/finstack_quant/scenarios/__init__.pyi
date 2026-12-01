@@ -37,7 +37,7 @@ from finstack_quant.scenarios._operation_spec.spec import OperationSpec as Opera
 
 from finstack_quant.scenarios._templates import (
     compose_scenarios as compose_scenarios,
-    validate_scenario_spec as validate_scenario_spec,
+    validate_scenario_spec_json as validate_scenario_spec_json,
     list_builtin_template_metadata as list_builtin_template_metadata,
     build_from_template as build_from_template,
     build_template_component as build_template_component,
@@ -47,7 +47,7 @@ from finstack_quant.scenarios._templates import (
 __all__ = [
     "compose_scenarios",
     "parallel_bp_many",
-    "validate_scenario_spec",
+    "validate_scenario_spec_json",
     "list_builtin_template_metadata",
     "build_from_template",
     "build_template_component",

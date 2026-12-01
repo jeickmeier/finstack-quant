@@ -33,6 +33,7 @@ wire_methods!(
 
 #[pymethods]
 impl PyRollupSpec {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._rollup", "RollupSpec.__init__")]
     #[new]
     #[pyo3(signature = (frequency, methods=None))]
     fn new(frequency: &str, methods: Option<IndexMap<String, String>>) -> PyResult<Self> {
@@ -42,7 +43,7 @@ impl PyRollupSpec {
             .into_iter()
             .map(|(node_id, method)| {
                 let method: RollupMethod =
-                    finstack_quant_core::wire::serde_parse(&method).map_err(core_to_py)?;
+                    crate::bindings::extract::parse_label(&method, "method")?;
                 Ok((node_id, method))
             })
             .collect::<PyResult<_>>()?;
@@ -74,21 +75,14 @@ impl PyRollupSpec {
             .methods
             .iter()
             .map(|(node_id, method)| {
-                let label = finstack_quant_core::wire::serde_label(method).map_err(core_to_py)?;
+                let label = crate::bindings::extract::label(method)?;
                 Ok((node_id.clone(), label))
             })
             .collect()
     }
-
-    /// Identify this value in notebooks and logs.
-    ///
-    /// Rendered from the wire representation, so the fields shown are the
-    /// fields `to_json()` names. Collections are summarised by length; use
-    /// `to_json()` when the contents matter.
-    fn __repr__(&self) -> String {
-        crate::bindings::repr_support::repr_from_serde("RollupSpec", &self.inner)
-    }
 }
+
+crate::bindings::macros::serde_repr!(PyRollupSpec, "RollupSpec", field_order);
 
 pub fn register(_py: Python<'_>, module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<PyRollupSpec>()?;

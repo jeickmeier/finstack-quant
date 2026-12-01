@@ -104,16 +104,18 @@ print(pd.DataFrame(contract_rows).to_string(index=False))
 {/* notebook-block notebook="02_pricing/instruments/futures_and_listed_options.ipynb" cell="v1-workflow-2" role="build" */}
 ```python exec id=v1-workflow-2 role=build
 from finstack_quant.core.market_data import DiscountCurve
+from finstack_quant.valuations.instruments import Bond, BondFuture
 market = tracks.build_market("vol")
+base_future = BondFuture.from_json(json.dumps(inputs["UST-FUTURE"]))
+deliverables = {iid: Bond.from_json(json.dumps(inputs[iid])) for iid in ("UST-DELIVERABLE-A", "UST-DELIVERABLE-B")}
 rows = []
 for rate in [0.04, 0.055]:
     scenario_market = tracks.build_market("vol")
     scenario_market.insert(DiscountCurve("USD-TREASURY", AS_OF,
         [(t, math.exp(-rate*t)) for t in [0.0, 1.0, 5.0, 10.0, 20.0]],
         interp="monotone_convex", extrapolation="extend", day_count="act_365f"))
-    for iid in ["UST-DELIVERABLE-A", "UST-DELIVERABLE-B"]:
-        future = deepcopy(inputs["UST-FUTURE"])
-        future["instrument"]["spec"].update({"ctd_bond_id": iid, "ctd_bond": inputs[iid]["instrument"]["spec"]})
+    for iid, deliverable in deliverables.items():
+        future = base_future.to_builder().ctd_bond_id(iid).ctd_bond(deliverable).build()
         value = price_instrument(future, scenario_market, AS_OF,
             model="bond_future_clean_price_proxy", metrics=["futures_price", "dv01", "conversion_factor"])
         rows.append({"treasury_rate": rate, "deliverable": iid, **value.metrics})
@@ -138,11 +140,12 @@ The CTD selection changes after the curve shock. The displayed DV01 therefore ch
 
 {/* notebook-block notebook="02_pricing/instruments/futures_and_listed_options.ipynb" cell="v1-workflow-4" role="build" */}
 ```python exec id=v1-workflow-4 role=build
-option = inputs["SPX-FUTURE-CALL"]
-european = price_instrument(option, market, AS_OF, model="discounting").value.amount
-american_option = deepcopy(option)
-american_option["instrument"]["spec"]["terms"]["exercise_style"] = "american"
-american = price_instrument(american_option, market, AS_OF, model="discounting").value.amount
+from finstack_quant.valuations.instruments import EquityFutureOption, FutureOptionTerms
+option = EquityFutureOption.from_json(json.dumps(inputs["SPX-FUTURE-CALL"]))
+european = price_instrument(option, market, AS_OF).value.amount
+american_terms = FutureOptionTerms(**{**option.terms.to_dict(), "exercise_style": "american"})
+american_option = option.to_builder().terms(american_terms).build()
+american = price_instrument(american_option, market, AS_OF).value.amount
 print(pd.Series({"European_USD": european, "American_USD": american, "exercise_premium_USD": american-european}))
 ```
 {/* /notebook-block */}
@@ -175,21 +178,25 @@ The rate-volatility sweep isolates the convexity term. The equity and FX marks t
 
 {/* notebook-block notebook="02_pricing/instruments/futures_and_listed_options.ipynb" cell="v1-rates-convexity" role="build" */}
 ```python exec id=v1-rates-convexity role=build
-from _shared.instrument_fixtures import ir_future,instrument_envelope
-from finstack_quant.core.market_data import VolSurface
 from finstack_quant.core.dates import next_imm
-_,ir_raw=ir_future(0)
-ir_raw["spec"]["terms"].update({"last_trading_date":"2025-06-18","settlement_date":"2025-06-18"})
-ir_raw["spec"].update({"fixing_date":"2025-06-18",
-    "period_start":"2025-06-18","period_end":"2025-09-17","vol_surface_id":"IR-NORMAL-VOL"})
-ir_raw["spec"]["contract_specs"]["convexity_adjustment"]=None
+from finstack_quant.core.market_data import VolSurface
+from finstack_quant.valuations.instruments import InterestRateFuture, ListedFutureTerms
+
+imm = date(2025, 6, 18)
+ir_terms = ListedFutureTerms(1, 2500, "USD", 95.0, imm, imm, "long")
+ir_future = (InterestRateFuture.builder().id("IRF-0").terms(ir_terms)
+    .fixing_date(imm).period_start(imm).period_end("2025-09-17")
+    .day_count("act_360").compounding("simple")
+    .contract_specs({"face_value": 1_000_000, "tick_size": 0.0025, "delivery_months": 3})
+    .discount_curve_id("USD-OIS").forward_curve_id("USD-SOFR-3M")
+    .vol_surface_id("IR-NORMAL-VOL").build())
 convexity_rows=[]
 for normal_vol in [0.,.005,.01]:
     m=tracks.build_market("vol")
     # The futures convexity adjustment reads absolute (normal) rate vols; the surface must be
     # tagged as such, because the default quote type is Black lognormal and is rejected here.
     m.insert(VolSurface("IR-NORMAL-VOL",[.25,.5,1.,2.],[0.,.03,.10],[[normal_vol]*3]*4,secondary_axis="strike",quote_type="normal",interpolation_mode="vol"))
-    future_result=price_instrument(instrument_envelope(ir_raw),m,AS_OF,
+    future_result = price_instrument(ir_future, m, AS_OF,
         metrics=["futures_price","implied_forward","convexity_adjustment"])
     convexity_rows.append({"normal_rate_vol":normal_vol,**future_result.metrics})
 print(pd.DataFrame(convexity_rows))
@@ -200,21 +207,23 @@ print({"next_IMM":next_imm(AS_OF)})
 <ExecutedOutput lesson="V1" block="v1-rates-convexity" />
 {/* notebook-block notebook="02_pricing/instruments/futures_and_listed_options.ipynb" cell="v1-equity-fx-carry" role="build" */}
 ```python exec id=v1-equity-fx-carry role=build
-terms={"contracts":2.,"multiplier":50.,"currency":"USD","entry_price":5300.,
-    "last_trading_date":"2025-09-19","settlement_date":"2025-09-22","position":"long","settlement":{"type":"cash"}}
-equity_future=instrument_envelope({"type":"equity_future","spec":{"id":"V1-SPX-FUTURE",
-    "underlying_ticker":"SPX","underlying_currency":"USD","terms":terms,"discount_curve_id":"USD-OIS",
-    "spot_id":"SPX-SPOT","div_yield_id":"SPX-DIV"}})
-fx_terms={**terms,"contracts":4.,"multiplier":125000.,"entry_price":1.08}
-fx_future=instrument_envelope({"type":"fx_future","spec":{"id":"V1-EURUSD-FUTURE",
-    "base_currency":"EUR","terms":fx_terms,
-    "domestic_discount_curve_id":"USD-OIS","foreign_discount_curve_id":"EUR-OIS"}})
-carry_results={}
-for name,payload in [("equity",equity_future),("FX",fx_future)]:
-    result=price_instrument(payload,market,AS_OF,model="discounting",metrics=["futures_price"])
-    scale=payload["instrument"]["spec"]["terms"]
-    expected=(result.metrics["futures_price"]-scale["entry_price"])*scale["contracts"]*scale["multiplier"]
-    carry_results[name]={"fair_future":result.metrics["futures_price"],"mark_usd":result.value.amount}
+from finstack_quant.valuations.instruments import EquityFuture, FxFuture
+
+terms = ListedFutureTerms(2, 50, "USD", 5300, "2025-09-19", "2025-09-22", "long")
+equity_future = (EquityFuture.builder().id("V1-SPX-FUTURE").terms(terms)
+    .underlying_ticker("SPX").underlying_currency("USD").discount_curve_id("USD-OIS")
+    .spot_id("SPX-SPOT").div_yield_id("SPX-DIV").build())
+fx_terms = ListedFutureTerms(4, 125_000, "USD", 1.08, "2025-09-19", "2025-09-22", "long")
+fx_future = (FxFuture.builder().id("V1-EURUSD-FUTURE").terms(fx_terms).base_currency("EUR")
+    .domestic_discount_curve_id("USD-OIS").foreign_discount_curve_id("EUR-OIS").build())
+carry_results = {}
+for name, future, entry, contracts, multiplier in [
+    ("equity", equity_future, 5300.0, 2, 50),
+    ("FX", fx_future, 1.08, 4, 125_000),
+]:
+    result = price_instrument(future, market, AS_OF, metrics=["futures_price"])
+    expected = (result.metrics["futures_price"] - entry) * contracts * multiplier
+    carry_results[name] = {"fair_future": result.metrics["futures_price"], "mark_usd": result.value.amount}
 print(pd.DataFrame(carry_results).T)
 ```
 {/* /notebook-block */}
@@ -252,9 +261,8 @@ from _shared.analyst_book import instruments as base_instruments
 # Match the native base-book corporate bond's rate risk to one future contract.
 corporate=base_instruments("base")["USD-CORP"]
 bond_risk=price_instrument(corporate,market,AS_OF,metrics=["dv01","bucketed_dv01"])
-one_future=deepcopy(inputs["UST-FUTURE"])
-one_future["instrument"]["spec"]["terms"]["contracts"]=1.0
-future_risk=price_instrument(one_future,market,AS_OF,model="bond_future_clean_price_proxy",metrics=["dv01"])
+one_future = base_future.to_builder().terms(base_future.terms.with_contracts(1.0)).build()
+future_risk = price_instrument(one_future, market, AS_OF, model="bond_future_clean_price_proxy", metrics=["dv01"])
 contracts_to_short=bond_risk.metrics["dv01"]/future_risk.metrics["dv01"]
 residual=bond_risk.metrics["dv01"]-round(contracts_to_short)*future_risk.metrics["dv01"]
 print({"exact_contracts_to_short":contracts_to_short,"rounded_contracts":round(contracts_to_short),"residual_dv01":residual})
@@ -263,7 +271,7 @@ book_ten_year=0.0
 for iid,payload in base_instruments("base").items():
     buckets=price_instrument(payload,market,AS_OF,metrics=["bucketed_dv01"]).metrics
     book_ten_year+=buckets.get("bucketed_dv01::USD-OIS::10y",0.0)
-future_buckets=price_instrument(one_future,market,AS_OF,model="bond_future_clean_price_proxy",metrics=["bucketed_dv01"]).metrics
+future_buckets = price_instrument(one_future, market, AS_OF, model="bond_future_clean_price_proxy", metrics=["bucketed_dv01"]).metrics
 future_ten_year=future_buckets["bucketed_dv01::USD-TREASURY::10y"]
 ten_year_contracts=book_ten_year/future_ten_year
 print({"base_book_USD_10y_dv01":book_ten_year,"future_10y_dv01":future_ten_year,"10y_contracts_to_short":ten_year_contracts})
@@ -320,10 +328,11 @@ near,far=5300.,5325.
 contracts,multiplier=2,50.
 quoted_roll=contracts*multiplier*(far-near)
 # Closing the near future realizes its existing VM; opening the far future at its fair quote has zero initial model mark.
-rolled=deepcopy(equity_future)
-rolled["instrument"]["spec"]["terms"].update({"entry_price":far,"quoted_price":far,
-    "last_trading_date":"2025-12-19","settlement_date":"2025-12-22"})
-initial_mark=price_instrument(rolled,market,AS_OF,model="discounting").value.amount
+rolled_terms = ListedFutureTerms(
+    contracts, multiplier, "USD", far, "2025-12-19", "2025-12-22", "long"
+).with_marks(far, None)
+rolled = equity_future.to_builder().terms(rolled_terms).build()
+initial_mark = price_instrument(rolled, market, AS_OF).value.amount
 print({"far_minus_near_quote_dollars":quoted_roll,"new_contract_initial_mark":initial_mark})
 print("The quoted roll is a carry/basis comparison, not an upfront premium paid for a fair futures contract. Realized P&L and collateral financing must be tracked separately.")
 ```

@@ -28,36 +28,13 @@ impl PyPathSummary {
     pub(super) fn from_inner(inner: PathSummary) -> Self {
         Self { inner }
     }
-
-    fn validated_shape(&self) -> PyResult<[usize; 3]> {
-        let summary = &self.inner;
-        let shape = [
-            summary.num_simulated_paths,
-            summary.times.len(),
-            summary.dim,
-        ];
-        let [paths, times, dim] = shape;
-        let expected = paths
-            .checked_mul(times)
-            .and_then(|points| points.checked_mul(dim));
-        if times == 0
-            || dim == 0
-            || dim != summary.factor_names.len()
-            || expected != Some(summary.values.len())
-        {
-            return Err(crate::errors::value_error(
-                "PathSummary dimensions do not match stored paths, times, and factors",
-            ));
-        }
-        Ok(shape)
-    }
 }
 
 #[pymethods]
 impl PyPathSummary {
     #[doc = pydoc!("finstack_quant.models.monte_carlo._results", "PathSummary.to_numpy")]
     fn to_numpy<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyArray3<f64>>> {
-        let shape = self.validated_shape()?;
+        let shape = self.inner.validate().map_err(crate::errors::core_to_py)?;
         PyArray1::from_vec(py, self.inner.values.clone()).reshape(shape)
     }
 
@@ -68,7 +45,6 @@ impl PyPathSummary {
         py: Python<'py>,
         factor: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<Bound<'py, PyArray1<f64>>> {
-        let [paths, times, dim] = self.validated_shape()?;
         let index = match factor {
             None => 0,
             Some(factor) => match factor.extract::<String>() {
@@ -77,29 +53,20 @@ impl PyPathSummary {
                     .factor_names
                     .iter()
                     .position(|candidate| candidate == &name)
-                    .ok_or_else(|| pyo3::exceptions::PyKeyError::new_err(name))?,
+                    .ok_or_else(|| crate::errors::key_error(name))?,
                 Err(_) => factor
                     .cast::<PyInt>()?
                     .extract::<usize>()
                     .ok()
-                    .filter(|index| *index < dim)
-                    .ok_or_else(|| {
-                        pyo3::exceptions::PyIndexError::new_err("factor index out of bounds")
-                    })?,
+                    .ok_or_else(|| crate::errors::index_error("factor index out of bounds"))?,
             },
         };
-        let values = (0..paths)
-            .map(|path| self.inner.values[(path * times + (times - 1)) * dim + index])
-            .collect();
+        let values = self
+            .inner
+            .terminal_values(index)
+            .map_err(crate::errors::core_to_py)?
+            .ok_or_else(|| crate::errors::index_error("factor index out of bounds"))?;
         Ok(PyArray1::from_vec(py, values))
-    }
-
-    #[doc = pydoc!("finstack_quant.models.monte_carlo._results", "PathSummary.to_pandas")]
-    #[pyo3(text_signature = "($self)")]
-    fn to_pandas<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        let bound = Bound::new(py, self.to_arrow_table()?)?;
-        let frame = PyArrowTable::to_pandas(&bound, py)?;
-        frame.call_method1("set_index", (["path", "time"],))
     }
 
     fn __repr__(&self) -> String {
@@ -134,7 +101,7 @@ py_getters!(PyPathSummary |s| {
 
 impl PyPathSummary {
     fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let [paths, times, dim] = self.validated_shape()?;
+        let [paths, times, dim] = self.inner.validate().map_err(crate::errors::core_to_py)?;
         let summary = &self.inner;
         let total = paths * times;
         let mut path_col = Vec::with_capacity(total);
@@ -168,7 +135,7 @@ tabular_methods!(
     PyPathSummary,
     "PathSummary",
     module = "finstack_quant.models.monte_carlo._results",
-    custom_pandas
+    index = ["path", "time"]
 );
 wire_methods!(
     PyPathSummary,
@@ -344,16 +311,6 @@ impl PyLrmGreeks {
 
 #[pymethods]
 impl PyLrmGreeks {
-    #[doc = pydoc!("finstack_quant.models.monte_carlo._results", "LrmGreeks.to_pandas")]
-    #[pyo3(text_signature = "($self)")]
-    fn to_pandas<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        let bound = Bound::new(py, self.to_arrow_table()?)?;
-        let frame = PyArrowTable::to_pandas(&bound, py)?;
-        frame
-            .call_method1("set_index", ("metric",))?
-            .call_method1("rename_axis", (py.None(),))
-    }
-
     fn __repr__(&self) -> String {
         format!(
             "LrmGreeks(price={}, delta={:.6}, vega={:.6}, n={})",
@@ -415,7 +372,7 @@ tabular_methods!(
     PyLrmGreeks,
     "LrmGreeks",
     module = "finstack_quant.models.monte_carlo._results",
-    custom_pandas
+    unnamed_index = "metric"
 );
 wire_methods!(
     PyLrmGreeks,
@@ -436,6 +393,12 @@ pub(super) struct PyExerciseBoundaryPoint {
 }
 
 crate::bindings::macros::serde_repr!(PyExerciseBoundaryPoint, "ExerciseBoundaryPoint");
+wire_methods!(
+    PyExerciseBoundaryPoint,
+    ExerciseBoundaryPoint,
+    "ExerciseBoundaryPoint",
+    module = "finstack_quant.models.monte_carlo._results"
+);
 
 py_getters!(PyExerciseBoundaryPoint |s| {
     #[doc = pydoc!("finstack_quant.models.monte_carlo._results", "ExerciseBoundaryPoint.step")]
@@ -469,6 +432,12 @@ pub(super) struct PyLsmcResult {
 }
 
 crate::bindings::macros::serde_repr!(PyLsmcResult, "LsmcResult");
+wire_methods!(
+    PyLsmcResult,
+    LsmcResult,
+    "LsmcResult",
+    module = "finstack_quant.models.monte_carlo._results"
+);
 
 impl PyLsmcResult {
     pub(super) fn from_inner(inner: LsmcResult) -> Self {

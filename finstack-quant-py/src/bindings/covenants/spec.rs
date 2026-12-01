@@ -6,9 +6,10 @@
 //! modified copy, mirroring the consuming Rust builders.
 
 use crate::bindings::core::dates::tenor::{PyTenor, extract_tenor};
-use crate::bindings::date_utils::{date_to_py, py_to_date};
+use crate::bindings::date_utils::{
+    date_to_py, dated_values_from_py, dated_values_to_py, py_to_date,
+};
 use crate::bindings::extract::{label, parse_label};
-use crate::bindings::repr_support::repr_from_serde;
 use crate::errors::core_to_py;
 use finstack_quant_covenants::{
     Covenant, CovenantConsequence, CovenantScope, CovenantSpec, CovenantType, CovenantWaiver,
@@ -16,14 +17,7 @@ use finstack_quant_covenants::{
 };
 use pyo3::prelude::*;
 
-/// Type of financial or operational covenant with its static threshold.
-///
-/// Build one with the classmethod matching the Rust variant, for example
-/// ``CovenantType.max_debt_to_ebitda(4.5)`` (ratios are in turns: ``4.5``
-/// means 4.5x) or ``CovenantType.custom("ltv", "maximum", 0.75)`` for a
-/// caller-defined metric with a decimal bound. Amount covenants
-/// (``max_capex``, ``min_liquidity``, ``basket``) carry no currency; keep the
-/// metric and the threshold in the same reporting currency.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "CovenantType")]
 #[pyclass(
     name = "CovenantType",
     module = "finstack_quant.covenants",
@@ -43,11 +37,14 @@ impl PyCovenantType {
 }
 
 macro_rules! threshold_covenant_ctors {
-    ($( $(#[$doc:meta])* $fn_name:ident => $variant:ident ),+ $(,)?) => {
+    ($( $fn_name:ident => $variant:ident ),+ $(,)?) => {
         #[pymethods]
         impl PyCovenantType {
             $(
-                $(#[$doc])*
+                #[doc = crate::bindings::pydoc::pydoc!(
+                    "finstack_quant.covenants._spec",
+                    concat!("CovenantType.", stringify!($fn_name))
+                )]
                 #[staticmethod]
                 #[pyo3(text_signature = "(threshold)")]
                 fn $fn_name(threshold: f64) -> Self {
@@ -59,72 +56,55 @@ macro_rules! threshold_covenant_ctors {
 }
 
 threshold_covenant_ctors! {
-    /// Maximum debt-to-EBITDA ratio (gross leverage), ``threshold`` in turns.
     max_debt_to_ebitda => MaxDebtToEbitda,
-    /// Minimum interest coverage ratio (EBIT / interest), ``threshold`` in turns.
     min_interest_coverage => MinInterestCoverage,
-    /// Minimum fixed-charge coverage ratio, ``threshold`` in turns.
     min_fixed_charge_coverage => MinFixedChargeCoverage,
-    /// Maximum total leverage ratio, ``threshold`` in turns.
     max_total_leverage => MaxTotalLeverage,
-    /// Maximum senior leverage ratio, ``threshold`` in turns.
     max_senior_leverage => MaxSeniorLeverage,
-    /// Minimum asset coverage ratio, ``threshold`` in turns.
     min_asset_coverage => MinAssetCoverage,
-    /// Minimum debt service coverage ratio (EBITDA / debt service),
-    /// ``threshold`` in turns.
     min_dscr => MinDscr,
-    /// Maximum net debt-to-EBITDA ratio (net of cash), ``threshold`` in turns.
     max_net_debt_to_ebitda => MaxNetDebtToEbitda,
-    /// Maximum capital expenditure, ``threshold`` as a reporting-currency amount.
     max_capex => MaxCapex,
-    /// Minimum liquidity (cash + available revolver), ``threshold`` as a
-    /// reporting-currency amount.
     min_liquidity => MinLiquidity,
 }
 
-crate::bindings::macros::wire_methods!(PyCovenantType, CovenantType, "CovenantType");
+crate::bindings::macros::wire_methods!(
+    PyCovenantType,
+    CovenantType,
+    "CovenantType",
+    module = "finstack_quant.covenants._spec"
+);
 crate::bindings::macros::py_getters!(PyCovenantType |s| {
-    /// Stable variant identifier (``"max_debt_ebitda"``, ``"min_dscr"``,
-    /// ``"custom"``, ...); thresholds are not part of it.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "CovenantType.covenant_id")]
     covenant_id -> &'static str = s.inner.covenant_id();
 
-    /// Static threshold or limit, or ``None`` for negative / affirmative
-    /// covenants.
-    threshold -> Option<f64> = s.inner.threshold_value();
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "CovenantType.threshold")]
+    threshold -> Option<f64> = s.inner.get_threshold();
 
-    /// Inequality direction: ``"at_most"``, ``"at_least"``, or ``None`` for
-    /// non-numeric covenants.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "CovenantType.bound_kind")]
     bound_kind -> PyResult<Option<String>> = s.inner.bound_kind().as_ref().map(label).transpose();
 
-    /// Human-readable description, e.g. ``"Debt/EBITDA <= 4.50x"``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "CovenantType.description")]
     description -> String = s.inner.to_string();
 });
 
 #[pymethods]
 impl PyCovenantType {
-    /// Negative covenant (a prohibition described by ``restriction``); never
-    /// tested numerically.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "CovenantType.negative")]
     #[staticmethod]
     #[pyo3(text_signature = "(restriction)")]
     fn negative(restriction: String) -> Self {
         Self::from_inner(CovenantType::Negative { restriction })
     }
 
-    /// Affirmative covenant (a requirement described by ``requirement``);
-    /// never tested numerically.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "CovenantType.affirmative")]
     #[staticmethod]
     #[pyo3(text_signature = "(requirement)")]
     fn affirmative(requirement: String) -> Self {
         Self::from_inner(CovenantType::Affirmative { requirement })
     }
 
-    /// Custom covenant testing ``metric`` against ``value`` with ``test``
-    /// ``"maximum"`` (pass when metric <= value) or ``"minimum"`` (pass when
-    /// metric >= value).
-    ///
-    /// Raises ``ValueError`` when ``test`` is neither ``"maximum"`` nor
-    /// ``"minimum"``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "CovenantType.custom")]
     #[staticmethod]
     #[pyo3(text_signature = "(metric, test, value)")]
     fn custom(metric: String, test: &str, value: f64) -> PyResult<Self> {
@@ -134,8 +114,7 @@ impl PyCovenantType {
         }))
     }
 
-    /// Basket covenant: utilization of basket ``name`` must stay at or below
-    /// ``limit`` (a reporting-currency amount).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "CovenantType.basket")]
     #[staticmethod]
     #[pyo3(text_signature = "(name, limit)")]
     fn basket(name: String, limit: f64) -> Self {
@@ -147,7 +126,7 @@ impl PyCovenantType {
     }
 
     fn __repr__(&self) -> String {
-        match self.inner.threshold_value() {
+        match self.inner.get_threshold() {
             Some(threshold) => format!(
                 "CovenantType(covenant_id={:?}, threshold={threshold})",
                 self.inner.covenant_id()
@@ -161,13 +140,7 @@ impl PyCovenantType {
     }
 }
 
-/// Consequence applied when a covenant is breached and its cure period
-/// elapses.
-///
-/// Build with the classmethod matching the Rust variant: ``default()``,
-/// ``rate_increase(bp_increase)``, ``cash_sweep(sweep_percentage)``,
-/// ``block_distributions()``, ``require_collateral(description)`` or
-/// ``accelerate_maturity(new_maturity)``.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "CovenantConsequence")]
 #[pyclass(
     name = "CovenantConsequence",
     module = "finstack_quant.covenants",
@@ -189,12 +162,11 @@ impl PyCovenantConsequence {
 crate::bindings::macros::wire_methods!(
     PyCovenantConsequence,
     CovenantConsequence,
-    "CovenantConsequence"
+    "CovenantConsequence",
+    module = "finstack_quant.covenants._spec"
 );
 crate::bindings::macros::py_getters!(PyCovenantConsequence |s| {
-    /// Variant name in snake_case: ``"default"``, ``"rate_increase"``,
-    /// ``"cash_sweep"``, ``"block_distributions"``, ``"require_collateral"``
-    /// or ``"accelerate_maturity"``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "CovenantConsequence.kind")]
     kind -> &'static str = match s.inner {
         CovenantConsequence::Default => "default",
         CovenantConsequence::RateIncrease { .. } => "rate_increase",
@@ -207,43 +179,41 @@ crate::bindings::macros::py_getters!(PyCovenantConsequence |s| {
 
 #[pymethods]
 impl PyCovenantConsequence {
-    /// Event of default.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "CovenantConsequence.default")]
     #[staticmethod]
     #[pyo3(name = "default")]
     fn event_of_default() -> Self {
         Self::from_inner(CovenantConsequence::Default)
     }
 
-    /// Interest margin step-up of ``bp_increase`` basis points.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "CovenantConsequence.rate_increase")]
     #[staticmethod]
     #[pyo3(text_signature = "(bp_increase)")]
     fn rate_increase(bp_increase: f64) -> Self {
         Self::from_inner(CovenantConsequence::RateIncrease { bp_increase })
     }
 
-    /// Mandatory sweep of ``sweep_percentage`` (decimal fraction, ``1.0`` =
-    /// 100%) of excess cash flow.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "CovenantConsequence.cash_sweep")]
     #[staticmethod]
     #[pyo3(text_signature = "(sweep_percentage)")]
     fn cash_sweep(sweep_percentage: f64) -> Self {
         Self::from_inner(CovenantConsequence::CashSweep { sweep_percentage })
     }
 
-    /// Block distributions to equity holders.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "CovenantConsequence.block_distributions")]
     #[staticmethod]
     fn block_distributions() -> Self {
         Self::from_inner(CovenantConsequence::BlockDistributions)
     }
 
-    /// Require additional collateral described by ``description``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "CovenantConsequence.require_collateral")]
     #[staticmethod]
     #[pyo3(text_signature = "(description)")]
     fn require_collateral(description: String) -> Self {
         Self::from_inner(CovenantConsequence::RequireCollateral { description })
     }
 
-    /// Accelerate the loan maturity to ``new_maturity`` (``datetime.date``,
-    /// ``pandas.Timestamp`` or ISO-8601 string).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "CovenantConsequence.accelerate_maturity")]
     #[staticmethod]
     #[pyo3(text_signature = "(new_maturity)")]
     fn accelerate_maturity(new_maturity: &Bound<'_, PyAny>) -> PyResult<Self> {
@@ -274,12 +244,7 @@ impl PyCovenantConsequence {
     }
 }
 
-/// Activation condition for a springing covenant.
-///
-/// The covenant is tested only while ``metric_id`` satisfies the condition,
-/// e.g. ``SpringingCondition("revolver_utilization", "minimum", 0.30)``
-/// activates once utilization reaches 30%. While the condition is unmet the
-/// covenant reports a pass with an explanatory ``details``.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "SpringingCondition")]
 #[pyclass(
     name = "SpringingCondition",
     module = "finstack_quant.covenants",
@@ -301,25 +266,23 @@ impl PySpringingCondition {
 crate::bindings::macros::wire_methods!(
     PySpringingCondition,
     SpringingCondition,
-    "SpringingCondition"
+    "SpringingCondition",
+    module = "finstack_quant.covenants._spec"
 );
 crate::bindings::macros::py_getters!(PySpringingCondition |s| {
-    /// Metric that controls activation.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "SpringingCondition.metric_id")]
     metric_id -> &str = s.inner.metric_id.as_str();
 
-    /// Test direction: ``"maximum"`` or ``"minimum"``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "SpringingCondition.test")]
     test -> &'static str = s.inner.test.label();
 
-    /// Bound the activation metric is compared against.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "SpringingCondition.value")]
     value -> f64 = s.inner.test.value();
 });
 
 #[pymethods]
 impl PySpringingCondition {
-    /// Create a springing condition on ``metric_id`` with ``test``
-    /// ``"maximum"`` or ``"minimum"`` against ``value``.
-    ///
-    /// Raises ``ValueError`` when ``test`` is not ``"maximum"`` / ``"minimum"``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "SpringingCondition.__init__")]
     #[new]
     #[pyo3(text_signature = "(metric_id, test, value)")]
     fn new(metric_id: String, test: &str, value: f64) -> PyResult<Self> {
@@ -338,14 +301,7 @@ impl PySpringingCondition {
     }
 }
 
-/// Financial covenant with test frequency, cure period, consequences, scope
-/// and optional springing condition.
-///
-/// ``label`` is the covenant's identity: reports, breaches and waivers key
-/// off it, so two covenants of the same type must carry distinct labels.
-/// ``test_frequency`` is descriptive metadata only; the engine tests whenever
-/// you call ``evaluate``. Defaults: 30-day cure period, no consequences,
-/// active, maintenance scope, no springing condition.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "Covenant")]
 #[pyclass(
     name = "Covenant",
     module = "finstack_quant.covenants",
@@ -364,18 +320,23 @@ impl PyCovenant {
     }
 }
 
-crate::bindings::macros::wire_methods!(PyCovenant, Covenant, "Covenant");
+crate::bindings::macros::wire_methods!(
+    PyCovenant,
+    Covenant,
+    "Covenant",
+    module = "finstack_quant.covenants._spec"
+);
 crate::bindings::macros::py_getters!(PyCovenant |s| {
-    /// Covenant type and static threshold.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "Covenant.covenant_type")]
     covenant_type -> PyCovenantType = PyCovenantType::from_inner(s.inner.covenant_type.clone());
 
-    /// Descriptive test frequency.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "Covenant.test_frequency")]
     test_frequency -> PyTenor = PyTenor::from_inner(s.inner.test_frequency);
 
-    /// Cure period in days, or ``None`` when a breach is immediate.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "Covenant.cure_period_days")]
     cure_period_days -> Option<i32> = s.inner.cure_period_days;
 
-    /// Consequences applied after an uncured breach.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "Covenant.consequences")]
     consequences -> Vec<PyCovenantConsequence> = s
         .inner
         .consequences
@@ -384,34 +345,29 @@ crate::bindings::macros::py_getters!(PyCovenant |s| {
         .map(PyCovenantConsequence::from_inner)
         .collect();
 
-    /// Whether the covenant is active (inactive covenants report a pass).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "Covenant.is_active")]
     is_active -> bool = s.inner.is_active;
 
-    /// ``"maintenance"`` or ``"incurrence"``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "Covenant.scope")]
     scope -> PyResult<String> = label(&s.inner.scope);
 
-    /// Activation condition, or ``None`` for an always-on covenant.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "Covenant.springing_condition")]
     springing_condition -> Option<PySpringingCondition> = s
         .inner
         .springing_condition
         .clone()
         .map(PySpringingCondition::from_inner);
 
-    /// Instance label: the key under which reports and breaches are returned.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "Covenant.label")]
     label -> &str = &s.inner.label;
 
-    /// Human-readable description of the covenant type.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "Covenant.description")]
     description -> String = s.inner.description();
 });
 
 #[pymethods]
 impl PyCovenant {
-    /// Create a covenant of ``covenant_type`` tested every ``test_frequency``
-    /// (a ``Tenor`` or string such as ``"3M"``) under instance ``label``.
-    ///
-    /// Raises ``ValueError`` when the tenor string cannot be parsed and
-    /// ``TypeError`` when ``test_frequency`` is neither a ``Tenor`` nor a
-    /// string.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "Covenant.__init__")]
     #[new]
     #[pyo3(text_signature = "(covenant_type, test_frequency, label)")]
     fn new(
@@ -426,14 +382,13 @@ impl PyCovenant {
         )))
     }
 
-    /// Return a copy with cure period ``days`` (``None`` removes the cure
-    /// period so a breach is immediate).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "Covenant.with_cure_period")]
     #[pyo3(signature = (days), text_signature = "(days)")]
     fn with_cure_period(&self, days: Option<i32>) -> Self {
         Self::from_inner(self.inner.clone().with_cure_period(days))
     }
 
-    /// Return a copy with ``consequence`` appended to the breach consequences.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "Covenant.with_consequence")]
     #[pyo3(text_signature = "(consequence)")]
     fn with_consequence(&self, consequence: PyRef<'_, PyCovenantConsequence>) -> Self {
         Self::from_inner(
@@ -443,20 +398,17 @@ impl PyCovenant {
         )
     }
 
-    /// Return a copy with ``scope`` ``"maintenance"`` (tested on a schedule)
-    /// or ``"incurrence"`` (tested on specific actions).
-    ///
-    /// Raises ``ValueError`` for any other scope string.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "Covenant.with_scope")]
     #[pyo3(text_signature = "(scope)")]
     fn with_scope(&self, scope: &str) -> PyResult<Self> {
         Ok(Self::from_inner(
             self.inner
                 .clone()
-                .with_scope(parse_label::<CovenantScope>(scope)?),
+                .with_scope(parse_label::<CovenantScope>(scope, "scope")?),
         ))
     }
 
-    /// Return a copy activated only while ``condition`` is met.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "Covenant.with_springing_condition")]
     #[pyo3(text_signature = "(condition)")]
     fn with_springing_condition(&self, condition: PyRef<'_, PySpringingCondition>) -> Self {
         Self::from_inner(
@@ -485,12 +437,7 @@ impl PyCovenant {
     }
 }
 
-/// Piecewise-constant threshold step-down schedule.
-///
-/// Each entry is ``(effective_date, threshold)``; the threshold in force on a
-/// test date is the last entry effective on or before it. Attached to a
-/// ``CovenantSpec`` it overrides the covenant's static threshold from the
-/// first effective date onward.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "ThresholdSchedule")]
 #[pyclass(
     name = "ThresholdSchedule",
     module = "finstack_quant.covenants",
@@ -509,40 +456,32 @@ impl PyThresholdSchedule {
     }
 }
 
-crate::bindings::macros::wire_methods!(PyThresholdSchedule, ThresholdSchedule, "ThresholdSchedule");
+crate::bindings::macros::wire_methods!(
+    PyThresholdSchedule,
+    ThresholdSchedule,
+    "ThresholdSchedule",
+    module = "finstack_quant.covenants._spec"
+);
 
 #[pymethods]
 impl PyThresholdSchedule {
-    /// Create a schedule from ``entries`` of ``(date, threshold)`` pairs
-    /// (dates as ``datetime.date``, ``pandas.Timestamp`` or ISO strings, in
-    /// any order).
-    ///
-    /// Raises ``ValueError`` when a threshold is non-finite or two entries
-    /// share an effective date.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "ThresholdSchedule.__init__")]
     #[new]
     #[pyo3(text_signature = "(entries)")]
     fn new(entries: Vec<(Bound<'_, PyAny>, f64)>) -> PyResult<Self> {
-        let entries = entries
-            .iter()
-            .map(|(date, value)| Ok((py_to_date(date)?, *value)))
-            .collect::<PyResult<Vec<_>>>()?;
+        let entries = dated_values_from_py(&entries)?;
         ThresholdSchedule::new(entries)
             .map(Self::from_inner)
             .map_err(core_to_py)
     }
 
-    /// Entries as ``(datetime.date, threshold)`` pairs in ascending date order.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "ThresholdSchedule.entries")]
     #[getter]
     fn entries<'py>(&self, py: Python<'py>) -> PyResult<Vec<(Bound<'py, PyAny>, f64)>> {
-        self.inner
-            .entries()
-            .iter()
-            .map(|(date, value)| Ok((date_to_py(py, *date)?, *value)))
-            .collect()
+        dated_values_to_py(py, self.inner.entries())
     }
 
-    /// Threshold in force on ``test_date``, or ``None`` before the first
-    /// effective date.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "ThresholdSchedule.threshold_for")]
     #[pyo3(text_signature = "(test_date)")]
     fn threshold_for(&self, test_date: &Bound<'_, PyAny>) -> PyResult<Option<f64>> {
         Ok(self.inner.threshold_for(py_to_date(test_date)?))
@@ -563,12 +502,7 @@ impl PyThresholdSchedule {
     }
 }
 
-/// Lender waiver or amendment for one covenant instance.
-///
-/// With ``amended_threshold=None`` the covenant is fully waived (reports a
-/// pass) between ``effective_date`` and ``expiry_date``; with a threshold it
-/// is an amendment and the covenant is tested against the amended value
-/// instead. ``expiry_date=None`` makes the waiver permanent.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "CovenantWaiver")]
 #[pyclass(
     name = "CovenantWaiver",
     module = "finstack_quant.covenants",
@@ -587,22 +521,26 @@ impl PyCovenantWaiver {
     }
 }
 
-crate::bindings::macros::wire_methods!(PyCovenantWaiver, CovenantWaiver, "CovenantWaiver");
+crate::bindings::macros::wire_methods!(
+    PyCovenantWaiver,
+    CovenantWaiver,
+    "CovenantWaiver",
+    module = "finstack_quant.covenants._spec"
+);
 crate::bindings::macros::py_getters!(PyCovenantWaiver |s| {
-    /// Instance label of the waived covenant.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "CovenantWaiver.covenant_id")]
     covenant_id -> &str = &s.inner.covenant_id;
 
-    /// Amended threshold, or ``None`` for a full waiver.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "CovenantWaiver.amended_threshold")]
     amended_threshold -> Option<f64> = s.inner.amended_threshold;
 
-    /// Free-text description of the waiver terms.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "CovenantWaiver.description")]
     description -> &str = &s.inner.description;
 });
 
 #[pymethods]
 impl PyCovenantWaiver {
-    /// Create a waiver for the covenant whose ``Covenant.label`` is
-    /// ``covenant_id``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "CovenantWaiver.__init__")]
     #[new]
     #[pyo3(
         signature = (covenant_id, effective_date, expiry_date=None, amended_threshold=None, description=String::new()),
@@ -624,13 +562,13 @@ impl PyCovenantWaiver {
         }))
     }
 
-    /// First date the waiver applies.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "CovenantWaiver.effective_date")]
     #[getter]
     fn effective_date<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         date_to_py(py, self.inner.effective_date)
     }
 
-    /// Last date the waiver applies, or ``None`` for a permanent amendment.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "CovenantWaiver.expiry_date")]
     #[getter]
     fn expiry_date<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
         self.inner
@@ -638,19 +576,11 @@ impl PyCovenantWaiver {
             .map(|date| date_to_py(py, date))
             .transpose()
     }
-
-    fn __repr__(&self) -> String {
-        repr_from_serde("CovenantWaiver", &self.inner)
-    }
 }
 
-/// A covenant paired with the metric it is tested against and an optional
-/// threshold step-down schedule.
-///
-/// ``metric_id`` names the key looked up in the metrics mapping passed to
-/// ``CovenantEngine.evaluate``; when ``None`` the engine falls back to the
-/// covenant type's conventional metric name (``debt_to_ebitda``, ``dscr``,
-/// ...), or the ``metric`` of a custom covenant.
+crate::bindings::macros::serde_repr!(PyCovenantWaiver, "CovenantWaiver");
+
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "CovenantSpec")]
 #[pyclass(
     name = "CovenantSpec",
     module = "finstack_quant.covenants",
@@ -669,22 +599,28 @@ impl PyCovenantSpec {
     }
 }
 
-crate::bindings::macros::wire_methods!(PyCovenantSpec, CovenantSpec, "CovenantSpec");
+crate::bindings::macros::wire_methods!(
+    PyCovenantSpec,
+    CovenantSpec,
+    "CovenantSpec",
+    module = "finstack_quant.covenants._spec",
+    validate
+);
 crate::bindings::macros::py_getters!(PyCovenantSpec |s| {
-    /// Earnings denominator metric id; net-debt constructors default to ``ebitda``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "CovenantSpec.denominator_metric_id")]
     denominator_metric_id -> Option<&str> = s
         .inner
         .denominator_metric_id
         .as_ref()
         .map(|id| id.as_str());
 
-    /// The covenant being evaluated.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "CovenantSpec.covenant")]
     covenant -> PyCovenant = PyCovenant::from_inner(s.inner.covenant.clone());
 
-    /// Metric key looked up at evaluation, or ``None`` for the type default.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "CovenantSpec.metric_id")]
     metric_id -> Option<&str> = s.inner.metric_id.as_ref().map(|id| id.as_str());
 
-    /// Step-down schedule, or ``None`` when the static threshold applies.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "CovenantSpec.threshold_schedule")]
     threshold_schedule -> Option<PyThresholdSchedule> = s
         .inner
         .threshold_schedule
@@ -694,7 +630,7 @@ crate::bindings::macros::py_getters!(PyCovenantSpec |s| {
 
 #[pymethods]
 impl PyCovenantSpec {
-    /// Pair ``covenant`` with the ``metric_id`` it is evaluated on.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "CovenantSpec.__init__")]
     #[new]
     #[pyo3(signature = (covenant, metric_id=None), text_signature = "(covenant, metric_id=None)")]
     fn new(covenant: PyRef<'_, PyCovenant>, metric_id: Option<String>) -> Self {
@@ -705,17 +641,13 @@ impl PyCovenantSpec {
         Self::from_inner(inner)
     }
 
-    /// Return a copy selecting the finite earnings denominator for a leverage ratio.
-    ///
-    /// ``metric_id`` identifies earnings for the same period as the ratio;
-    /// non-positive earnings produce a breach with no meaningful headroom.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "CovenantSpec.with_denominator_metric")]
     #[pyo3(text_signature = "(metric_id)")]
     fn with_denominator_metric(&self, metric_id: String) -> Self {
         Self::from_inner(self.inner.clone().with_denominator_metric(metric_id))
     }
 
-    /// Return a copy whose threshold follows ``schedule`` (step-downs) instead
-    /// of the covenant's static threshold.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "CovenantSpec.with_threshold_schedule")]
     #[pyo3(text_signature = "(schedule)")]
     fn with_threshold_schedule(&self, schedule: PyRef<'_, PyThresholdSchedule>) -> Self {
         Self::from_inner(

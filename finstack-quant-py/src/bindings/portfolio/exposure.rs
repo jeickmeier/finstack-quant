@@ -3,7 +3,7 @@
 use crate::bindings::core::config::PyFinstackConfig;
 use crate::bindings::core::market_data::context::PyMarketContext;
 use crate::bindings::core::money::PyMoney;
-use crate::bindings::date_utils::py_to_date;
+use crate::bindings::date_utils::dates_from_py;
 use crate::bindings::extract::extract_instrument;
 use crate::bindings::margin::PyExposureProfile;
 use crate::bindings::margin::types::{PyCsaSpec, PyNettingSetId};
@@ -26,6 +26,12 @@ struct PyExposureCashVm {
 }
 
 crate::bindings::macros::serde_repr!(PyExposureCashVm, "ExposureCashVm");
+crate::bindings::macros::wire_methods!(
+    PyExposureCashVm,
+    ExposureCashVm,
+    "ExposureCashVm",
+    module = "finstack_quant.portfolio._exposure"
+);
 
 #[pymethods]
 impl PyExposureCashVm {
@@ -54,6 +60,12 @@ struct PyExposureSimulationConfig {
 }
 
 crate::bindings::macros::serde_repr!(PyExposureSimulationConfig, "ExposureSimulationConfig");
+crate::bindings::macros::wire_methods!(
+    PyExposureSimulationConfig,
+    ExposureSimulationConfig,
+    "ExposureSimulationConfig",
+    module = "finstack_quant.portfolio._exposure"
+);
 
 #[pymethods]
 impl PyExposureSimulationConfig {
@@ -74,7 +86,7 @@ impl PyExposureSimulationConfig {
                 netting_set: netting_set.inner.clone(),
                 netting_source_id,
                 position_ids,
-                dates: dates.iter().map(py_to_date).collect::<PyResult<Vec<_>>>()?,
+                dates: dates_from_py(&dates)?,
                 factors: py_to_serde(factors.py(), factors, "exposure factor mappings")?,
                 simulation: py_to_serde(
                     simulation.py(),

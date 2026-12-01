@@ -37,15 +37,15 @@ for this crate.
 | `scenarios/` | `pub` | `engine.rs`, `horizon.rs`, `operation_spec/` (typed authoring path), `schema.rs` |
 | `statements/` | `pub` | `builder.rs`, `evaluator.rs`, `types.rs`, `capital_structure.rs`, `checks.rs`, `adjustments.rs`, `monte_carlo.rs`, `dsl.rs`, `schema.rs` |
 | `statements_analytics/` | `pub` | `analysis.rs`, `typed.rs`, `covenants.rs`, `corkscrew.rs`, `ecl.rs`, `scorecards.rs`, `comps.rs`, and the `templates_*.rs` family |
-| `valuations/` | `pub` | Instrument, market, and product-pricing bindings: `typed_rates.rs`, `typed_fx.rs`, `typed_equity.rs`, `typed_legs.rs`, `typed_credit/`, `typed_structured_credit/`, plus shared `convert.rs` coercions, `pricing.rs` pricing/metric/Greek preparation, `market.rs` catalogs/conventions, `instruments.rs` Bond/TermLoan wrappers, and `schema.rs` |
+| `valuations/` | `pub` | Instrument wrappers and pricing in `instruments/`, with shared conversion helpers in `convert.rs`, field metadata in `metadata.rs`, market catalogs and conventions in `market.rs`, and schema access in `schema.rs` |
 | `schema.rs` | `pub` | The workspace-wide `finstack_quant.schema` namespace: merges all eleven per-domain registries and labels each row with its owning domain |
 | `schema_registry.rs` | `pub(crate)` | `schema_registry_functions!` macro that generates the identical `index` / `get` / `validate` trio for each `finstack_quant.<domain>.schema` |
-| `module_utils.rs` | `pub(crate)` | Submodule registration; also `py_to_json_value`, `py_to_json_string`, `py_to_serde`, `parse_currency`, `parse_date` |
-| `extract.rs` | `pub(crate)` | Shared input extraction: `extract_instrument` (a typed instrument or an envelope `dict`), `envelope_json_text` (the envelope validators, whose subject is the document), `extract_records_json` (list / dict / DataFrame records), `parse_label` and the rate / basis-point coercers. A `str` argument is a value, never JSON text; a class with a typed wrapper is declared as `PyRef<'_, PyX>` and needs no helper |
+| `module_utils.rs` | `pub(crate)` | Submodule registration and shared conversions via `py_to_json_value`, `py_to_serde`, `parse_currency`, and `parse_date` |
+| `extract.rs` | `pub(crate)` | Shared input extraction: `extract_instrument` (a typed instrument or a decoded envelope mapping), `extract_records_json` (list / dict / DataFrame records), `parse_label` and the rate / basis-point coercers. A `str` argument is a value, never JSON text; a class with a typed wrapper is declared as `PyRef<'_, PyX>` and needs no helper |
 | `date_utils.rs` | `pub(crate)` | `py_to_date`, `date_to_py`, `extract_date_iso`, `dates_to_pylist` — accept ISO strings or date-like Python objects and convert Rust dates cleanly |
 | `dataframe_utils.rs` | `pub(crate)` | Polymorphic DataFrame/Series/Arrow PyCapsule extraction (`is_dataframe_like`, `extract_dataframe_panel`, Polars/pandas/Arrow helpers without eager optional imports) |
-| `json_bridge.rs` | `pub(crate)` | GIL-releasing JSON helpers (`deserialize_json`, `serialize_json`) and `serde_to_py` |
-| `table_builders.rs` | `pub(crate)` | `TableBuilder` (`ArrowTable` column builder) and `serde_rows_to_arrow_table` / zero-dependency pandas/Polars/PyArrow/HTML conversions |
+| `json_bridge.rs` | `pub(crate)` | GIL-releasing JSON helpers (`deserialize_json_with_context`, `serialize_json_with_context`) and `serde_to_py` |
+| `table_builders.rs` | `pub(crate)` | `TableBuilder` for binding-specific Arrow columns and shared pandas, Polars, PyArrow, and HTML conversions |
 | `pickle_support.rs` | `pub(crate)` | `reduce_via_json`: the shared `__reduce__` over `to_json`/`from_json`, with a guard that refuses payloads whose JSON does not round-trip |
 | `pydoc.rs` | `pub(crate)` | `pydoc!(module, qualname)`: the stub docstring `build.rs` extracted, as `&str`, for `#[doc = ...]` and module `__doc__`; a missing key is a compile error |
 | `repr_support.rs` | `pub(crate)` | `repr_from_serde`: renders `Name(field=value, …)` from a value's serde form, eliding past six fields |
@@ -64,17 +64,13 @@ The pattern, from `analytics/mod.rs`:
 ```rust
 pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     let m = crate::bindings::module_utils::new_submodule(parent, "analytics")?;
-    m.setattr("__doc__", "Performance analytics centred on the Performance class.")?;
+    m.setattr("__doc__", pydoc!("finstack_quant.analytics", "__module__"))?;
     types::register(py, &m)?;
     performance::register(py, &m)?;
     regression::register(py, &m)?;
     let all = PyList::new(py, ["Performance", "PeriodStats", /* … */])?;
     m.setattr("__all__", all)?;
-    crate::bindings::module_utils::attach_submodule(
-        parent,
-        &m,
-        crate::bindings::module_utils::Exposure::Python,
-    )
+    crate::bindings::module_utils::attach_submodule(parent, &m)
 }
 ```
 
@@ -90,24 +86,17 @@ Rules that are load-bearing:
   `__name__` and `__package__` before anything is added — so child modules, and the
   `__module__` of every function added afterwards, inherit the public path. Do not
   patch `__name__`, `__package__` or `__module__` afterwards.
-- Finish with `module_utils::attach_submodule(parent, &m, exposure)`. Pass
-  `Exposure::Compiled` when `import finstack_quant.x.y` should return the compiled
-  module itself: it gets a `__spec__` and is registered in `sys.modules` under its
-  public path. Pass `Exposure::Python` when a pure-Python package or module at that path
-  (`../../finstack_quant/x/y/__init__.py` or `…/y.py`) re-exports it: the Python
-  file owns the `sys.modules` key, and registering the compiled module there would
-  replace it or keep it from ever running.
-  `tests/test_module_names.py` fails if either choice is wrong.
-- Each root namespace also has a pure-Python shim under `../../finstack_quant/`
-  (a package per domain, `schema.py` for the workspace registry) that re-exports
-  the compiled module. A new namespace needs both halves; a root namespace
-  without a Python file is not importable until something else has loaded the
-  extension. Below the root, prefer `Exposure::Compiled` with a stub only; keep a
-  `.py` only when it adds pure-Python code.
+- Finish with `module_utils::attach_submodule(parent, &m)`. It registers the
+  compiled module under its public path in `sys.modules` and sets its package
+  spec. `tests/test_module_names.py` checks that imports resolve the same object
+  across cold and warm paths.
+- The Python package root loads the extension lazily for each compiled root
+  import. A new root namespace belongs in Rust registration and in the root
+  package's `__all__`, with its docs and public signatures in a stub.
 - Docstrings come from the `.pyi` stubs: `build.rs` extracts them and an owner
   takes its text with `#[doc = pydoc!("<module>", "<qualname>")]` (see
-  `pydoc.rs`). Converted modules carry no `///` prose on PyO3 owners;
-  `tests/test_runtime_docs.py` lists them and checks runtime `__doc__` == stub.
+  `pydoc.rs`). `tests/test_runtime_docs.py` discovers the native namespaces
+  and compares runtime `__doc__` with the stub text.
 
 ## Wrapper conventions
 
@@ -126,10 +115,9 @@ pub struct PyCurrency {
   it is what makes `repr()` and pickling resolve.
 - `#[new]` for the primary constructor, `#[classmethod]` for alternates,
   `#[staticmethod]` for `from_json`. Prefer `frozen` where the Rust type is a value.
-- Every public function and constructor carries `#[pyo3(text_signature = "...")]`
-  and a `///` doc comment documenting each caller-supplied input. Both are gated:
-  `scripts/check_pyo3_doc_placeholders.py` and `scripts/check_python_api_input_docs.py`,
-  wired into `mise run python-lint`.
+- Public functions and constructors take parameter guidance from the stub.
+  `mise run python-lint` checks both the stub documentation and the binding's
+  use of `pydoc!`.
 - Result wrappers carry typed getters, `to_json`, a `#[staticmethod] from_json`, and
   the unified tabular quartet (`to_arrow`, `to_pandas`, `to_polars`, `to_pyarrow`)
   via `tabular_methods!` (plus `to_series()` returning `LabeledSeries` for 1-D
@@ -137,11 +125,11 @@ pub struct PyCurrency {
   points return the typed wrapper, not a JSON string; only `*_json`-suffixed
   functions return JSON, and each must have a typed twin. See
   [`../../../.agents/skills/finstack-consistency-reviewer/conventions.md`](../../../.agents/skills/finstack-consistency-reviewer/conventions.md).
-- Reuse the shared helpers rather than hand-rolling: `reduce_via_json` for
-  `__reduce__`, `repr_from_serde` for `__repr__`, `tabular_methods!` +
-  `TableBuilder` / `serde_rows_to_arrow_table` for every tabular exit. All
-  three are already used across a hundred-plus wrappers; a hand-written variant
-  is drift.
+- Use the shared `reduce_via_json` and `repr_from_serde` helpers for the standard
+  pickle and representation protocols. Domain crates project typed rows into
+  `TableEnvelope` values. The binding converts those envelopes through
+  `PyArrowTable::from_envelope` and exposes the dataframe APIs through
+  `tabular_methods!`.
 - Declare a model, market, portfolio, scenario or result parameter as its wrapper
   (`PyRef<'_, PyX>`). A Python `str` is a value (a label, a code, a date, an id) and
   is never parsed as a JSON document; JSON text enters through the class's
@@ -169,10 +157,10 @@ error's `kind()` through `kind_to_py` (NotFound → `KeyError`, Validation →
 `ValueError`, Computation → `RuntimeError`), so Python and WASM (`error.kind`)
 classify a failure identically. A named domain exception (`PortfolioError`,
 `AnalyticsError`, the `ContractValidationError` family, `CholeskyError`) is raised
-only where its base matches the kind. Named exceptions descend from `FinstackError`
-(itself a `ValueError`); the sole carve-out is `CalibrationEnvelopeError`, which
-derives from `RuntimeError` because `pyo3::create_exception!` accepts only one base. The
-hierarchy is drawn in the `../errors.rs` module docs.
+for validation failures. Calibration envelope errors use
+`CalibrationEnvelopeError` with a calibration-specific execution category and
+diagnostics. Named exceptions descend from `FinstackError`, which extends
+`ValueError`. The hierarchy is drawn in the `../errors.rs` module docs.
 
 The crate root denies `unwrap`, `expect`, and `panic` outside `#[cfg(test)]`
 (`../lib.rs`), and there are currently zero `.unwrap()` calls in non-test code here.

@@ -10,7 +10,7 @@ use finstack_quant_core::types::CurveId;
 use finstack_quant_valuations::instruments::Instrument;
 use finstack_quant_valuations::instruments::fixed_income::bond::Bond;
 use finstack_quant_valuations::metrics::MetricId;
-use finstack_quant_valuations::metrics::risk::var_calculator::calculate_var;
+use finstack_quant_valuations::metrics::risk::var_calculator::calculate_var_with_dispatch;
 use finstack_quant_valuations::metrics::risk::{
     MarketHistory, MarketScenario, RiskFactorShift, RiskFactorType, VarConfig,
     apply_market_scenario,
@@ -101,7 +101,7 @@ fn test_hvar_via_metrics_framework() -> Result<()> {
     let market = Arc::new(usd_ois_market(as_of)?);
 
     // Compute a reference result directly from the VaR engine.
-    let expected = calculate_var(
+    let expected = calculate_var_with_dispatch(
         &[&bond as &dyn Instrument],
         market.as_ref(),
         history.as_ref(),
@@ -188,7 +188,7 @@ fn request_config_applies_to_both_historical_risk_metrics_in_either_order() -> R
         .collect();
     let history = Arc::new(history_from_rate_shifts(as_of, &shifts));
     let market = usd_ois_market(as_of)?;
-    let expected = calculate_var(
+    let expected = calculate_var_with_dispatch(
         &[&bond as &dyn Instrument],
         &market,
         &history,
@@ -197,7 +197,7 @@ fn request_config_applies_to_both_historical_risk_metrics_in_either_order() -> R
         PricingDispatch::InstrumentDefault,
         None,
     )?;
-    let default = calculate_var(
+    let default = calculate_var_with_dispatch(
         &[&bond as &dyn Instrument],
         &market,
         &history,

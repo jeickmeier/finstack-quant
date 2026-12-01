@@ -12,7 +12,7 @@ from finstack_quant.core.dates import DayCount, Tenor
 class _DiscountCurveParamsFields(TypedDict):
     """Named inputs validated by the canonical discount curve calibration schema."""
 
-    curve_id: str
+    curve_id: NotRequired[str]
     currency: Currency | str
     base_date: date | str
     method: NotRequired[str | dict[str, object]]
@@ -75,10 +75,68 @@ class DiscountCurveParams:
         """
         ...
 
+    def to_json(self) -> str:
+        """Serialize the parameters and their effective defaults.
+
+        Returns
+        -------
+        str
+            JSON object with the native fields and their canonical wire values.
+
+        Raises
+        ------
+        ValueError
+            If a parameter has no JSON representation.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> DiscountCurveParams:
+        """Read the canonical JSON fields of a DiscountCurveParams.
+
+        Parameters
+        ----------
+        json : str
+            UTF-8 JSON object with the same fields as the constructor.
+
+        Returns
+        -------
+        DiscountCurveParams
+            Native parameter object ready to supply to a calibration step.
+
+        Raises
+        ------
+        ValueError
+            If a field is malformed or an unknown field is present.
+
+        Examples
+        --------
+        >>> from finstack_quant.calibration import DiscountCurveParams
+        >>> parsed = DiscountCurveParams.from_json('{"base_date":"2026-05-08","currency":"USD","curve_id":"USD-OIS"}')
+        >>> isinstance(parsed, DiscountCurveParams)
+        True
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the pickle reconstruction callable and serialized parameters.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            Canonical JSON constructor and a one-item tuple holding the JSON.
+
+        Raises
+        ------
+        ValueError
+            If a parameter cannot be represented as JSON.
+        """
+        ...
+
 class _ForwardCurveParamsFields(TypedDict):
     """Named inputs validated by the canonical forward curve calibration schema."""
 
-    curve_id: str
+    curve_id: NotRequired[str]
     currency: Currency | str
     base_date: date | str
     index_tenor: NotRequired[Tenor | dict[str, object] | None]
@@ -142,12 +200,72 @@ class ForwardCurveParams:
         """
         ...
 
+    def to_json(self) -> str:
+        """Serialize the parameters and their effective defaults.
+
+        Returns
+        -------
+        str
+            JSON object with the native fields and their canonical wire values.
+
+        Raises
+        ------
+        ValueError
+            If a parameter has no JSON representation.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> ForwardCurveParams:
+        """Read the canonical JSON fields of a ForwardCurveParams.
+
+        Parameters
+        ----------
+        json : str
+            UTF-8 JSON object with the same fields as the constructor.
+
+        Returns
+        -------
+        ForwardCurveParams
+            Native parameter object ready to supply to a calibration step.
+
+        Raises
+        ------
+        ValueError
+            If a field is malformed or an unknown field is present.
+
+        Examples
+        --------
+        >>> from finstack_quant.calibration import ForwardCurveParams
+        >>> parsed = ForwardCurveParams.from_json(
+        ...     '{"base_date":"2026-05-08","currency":"USD","curve_id":"USD-SOFR-3M","discount_curve_id":"USD-OIS"}'
+        ... )
+        >>> isinstance(parsed, ForwardCurveParams)
+        True
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the pickle reconstruction callable and serialized parameters.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            Canonical JSON constructor and a one-item tuple holding the JSON.
+
+        Raises
+        ------
+        ValueError
+            If a parameter cannot be represented as JSON.
+        """
+        ...
+
 class _HazardCurveParamsFields(TypedDict):
     """Named inputs validated by the canonical hazard curve calibration schema."""
 
-    curve_id: str
+    curve_id: NotRequired[str]
     entity: str
-    seniority: str
+    seniority: NotRequired[str]
     currency: Currency | str
     base_date: date | str
     discount_curve_id: str
@@ -216,10 +334,70 @@ class HazardCurveParams:
         """
         ...
 
+    def to_json(self) -> str:
+        """Serialize the parameters and their effective defaults.
+
+        Returns
+        -------
+        str
+            JSON object with the native fields and their canonical wire values.
+
+        Raises
+        ------
+        ValueError
+            If a parameter has no JSON representation.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> HazardCurveParams:
+        """Read the canonical JSON fields of a HazardCurveParams.
+
+        Parameters
+        ----------
+        json : str
+            UTF-8 JSON object with the same fields as the constructor.
+
+        Returns
+        -------
+        HazardCurveParams
+            Native parameter object ready to supply to a calibration step.
+
+        Raises
+        ------
+        ValueError
+            If a field is malformed or an unknown field is present.
+
+        Examples
+        --------
+        >>> from finstack_quant.calibration import HazardCurveParams
+        >>> parsed = HazardCurveParams.from_json(
+        ...     '{"base_date":"2026-05-08","currency":"USD","curve_id":"ACME","discount_curve_id":"USD-OIS","entity":"ACME","recovery_rate":0.4,"seniority":"senior"}'
+        ... )
+        >>> isinstance(parsed, HazardCurveParams)
+        True
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the pickle reconstruction callable and serialized parameters.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            Canonical JSON constructor and a one-item tuple holding the JSON.
+
+        Raises
+        ------
+        ValueError
+            If a parameter cannot be represented as JSON.
+        """
+        ...
+
 class _InflationCurveParamsFields(TypedDict):
     """Named inputs validated by the canonical inflation curve calibration schema."""
 
-    curve_id: str
+    curve_id: NotRequired[str]
     currency: Currency | str
     base_date: date | str
     discount_curve_id: str
@@ -303,10 +481,70 @@ class InflationCurveParams:
         """
         ...
 
+    def to_json(self) -> str:
+        """Serialize the parameters and their effective defaults.
+
+        Returns
+        -------
+        str
+            JSON object with the native fields and their canonical wire values.
+
+        Raises
+        ------
+        ValueError
+            If a parameter has no JSON representation.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> InflationCurveParams:
+        """Read the canonical JSON fields of a InflationCurveParams.
+
+        Parameters
+        ----------
+        json : str
+            UTF-8 JSON object with the same fields as the constructor.
+
+        Returns
+        -------
+        InflationCurveParams
+            Native parameter object ready to supply to a calibration step.
+
+        Raises
+        ------
+        ValueError
+            If a field is malformed or an unknown field is present.
+
+        Examples
+        --------
+        >>> from finstack_quant.calibration import InflationCurveParams
+        >>> parsed = InflationCurveParams.from_json(
+        ...     '{"base_cpi":310.0,"base_date":"2026-05-08","currency":"USD","curve_id":"USA-CPI","day_count":"act_365f","discount_curve_id":"USD-OIS","extrapolation":"extend","index":"USA-CPI-U","interpolation":"linear","observation_lag":"3M","source_base_cpi":310.0,"source_base_date":"2026-02-01"}'
+        ... )
+        >>> isinstance(parsed, InflationCurveParams)
+        True
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the pickle reconstruction callable and serialized parameters.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            Canonical JSON constructor and a one-item tuple holding the JSON.
+
+        Raises
+        ------
+        ValueError
+            If a parameter cannot be represented as JSON.
+        """
+        ...
+
 class _VolSurfaceParamsFields(TypedDict):
     """Named inputs validated by the canonical vol surface calibration schema."""
 
-    vol_surface_id: str
+    vol_surface_id: NotRequired[str]
     base_date: date | str
     underlying_ticker: str
     discount_curve_id: NotRequired[str | None]
@@ -371,10 +609,70 @@ class VolSurfaceParams:
         """
         ...
 
+    def to_json(self) -> str:
+        """Serialize the parameters and their effective defaults.
+
+        Returns
+        -------
+        str
+            JSON object with the native fields and their canonical wire values.
+
+        Raises
+        ------
+        ValueError
+            If a parameter has no JSON representation.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> VolSurfaceParams:
+        """Read the canonical JSON fields of a VolSurfaceParams.
+
+        Parameters
+        ----------
+        json : str
+            UTF-8 JSON object with the same fields as the constructor.
+
+        Returns
+        -------
+        VolSurfaceParams
+            Native parameter object ready to supply to a calibration step.
+
+        Raises
+        ------
+        ValueError
+            If a field is malformed or an unknown field is present.
+
+        Examples
+        --------
+        >>> from finstack_quant.calibration import VolSurfaceParams
+        >>> parsed = VolSurfaceParams.from_json(
+        ...     '{"base_date":"2026-05-08","underlying_ticker":"AAPL","vol_surface_id":"AAPL-VOL"}'
+        ... )
+        >>> isinstance(parsed, VolSurfaceParams)
+        True
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the pickle reconstruction callable and serialized parameters.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            Canonical JSON constructor and a one-item tuple holding the JSON.
+
+        Raises
+        ------
+        ValueError
+            If a parameter cannot be represented as JSON.
+        """
+        ...
+
 class _SwaptionVolParamsFields(TypedDict):
     """Named inputs validated by the canonical swaption vol calibration schema."""
 
-    vol_surface_id: str
+    vol_surface_id: NotRequired[str]
     base_date: date | str
     discount_curve_id: str
     forward_id: NotRequired[str | None]
@@ -450,6 +748,66 @@ class SwaptionVolParams:
         """
         ...
 
+    def to_json(self) -> str:
+        """Serialize the parameters and their effective defaults.
+
+        Returns
+        -------
+        str
+            JSON object with the native fields and their canonical wire values.
+
+        Raises
+        ------
+        ValueError
+            If a parameter has no JSON representation.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> SwaptionVolParams:
+        """Read the canonical JSON fields of a SwaptionVolParams.
+
+        Parameters
+        ----------
+        json : str
+            UTF-8 JSON object with the same fields as the constructor.
+
+        Returns
+        -------
+        SwaptionVolParams
+            Native parameter object ready to supply to a calibration step.
+
+        Raises
+        ------
+        ValueError
+            If a field is malformed or an unknown field is present.
+
+        Examples
+        --------
+        >>> from finstack_quant.calibration import SwaptionVolParams
+        >>> parsed = SwaptionVolParams.from_json(
+        ...     '{"base_date":"2026-05-08","currency":"USD","discount_curve_id":"USD-OIS","vol_surface_id":"SWPT"}'
+        ... )
+        >>> isinstance(parsed, SwaptionVolParams)
+        True
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the pickle reconstruction callable and serialized parameters.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            Canonical JSON constructor and a one-item tuple holding the JSON.
+
+        Raises
+        ------
+        ValueError
+            If a parameter cannot be represented as JSON.
+        """
+        ...
+
 class _BaseCorrelationParamsFields(TypedDict):
     """Named inputs validated by the canonical base correlation calibration schema."""
 
@@ -504,7 +862,7 @@ class BaseCorrelationParams:
             `business_day_convention` specifies business day convention for synthetic tranche schedule adjustments.
             `calendar_id` specifies optional calendar identifier for schedule generation and date adjustments.
             `detachment_points` specifies expected tranche detachment points as decimals in `(0, 1]` (e.g. `0.03` for 3%), the same unit as `CdsTrancheQuote.detachment`. When non-empty, every quote must match one point and every point must be quoted.
-            `date_regime` specifies contractual date regime of the synthetic tranches (record CALIBRATION-FRAMEWORK-007, O7): `standard` CDS roll dates (20th of Mar/Jun/Sep/Dec) or `bespoke` for a schedule from the convention frequency and stub. Required; there is no default regime.
+            `date_regime` specifies contractual date regime of the synthetic tranches: `standard` CDS roll dates (20th of Mar/Jun/Sep/Dec) or `bespoke` for a schedule from the convention frequency and stub. Required; there is no default regime.
 
         Raises
         ------
@@ -525,6 +883,66 @@ class BaseCorrelationParams:
         ------
         ValueError
             If a native parameter cannot be exported.
+        """
+        ...
+
+    def to_json(self) -> str:
+        """Serialize the parameters and their effective defaults.
+
+        Returns
+        -------
+        str
+            JSON object with the native fields and their canonical wire values.
+
+        Raises
+        ------
+        ValueError
+            If a parameter has no JSON representation.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> BaseCorrelationParams:
+        """Read the canonical JSON fields of a BaseCorrelationParams.
+
+        Parameters
+        ----------
+        json : str
+            UTF-8 JSON object with the same fields as the constructor.
+
+        Returns
+        -------
+        BaseCorrelationParams
+            Native parameter object ready to supply to a calibration step.
+
+        Raises
+        ------
+        ValueError
+            If a field is malformed or an unknown field is present.
+
+        Examples
+        --------
+        >>> from finstack_quant.calibration import BaseCorrelationParams
+        >>> parsed = BaseCorrelationParams.from_json(
+        ...     '{"base_date":"2026-05-08","currency":"USD","date_regime":"bespoke","discount_curve_id":"USD-OIS","index_id":"CDX.NA.IG","maturity_years":5.0,"series":42}'
+        ... )
+        >>> isinstance(parsed, BaseCorrelationParams)
+        True
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the pickle reconstruction callable and serialized parameters.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            Canonical JSON constructor and a one-item tuple holding the JSON.
+
+        Raises
+        ------
+        ValueError
+            If a parameter cannot be represented as JSON.
         """
         ...
 
@@ -587,6 +1005,66 @@ class StudentTParams:
         """
         ...
 
+    def to_json(self) -> str:
+        """Serialize the parameters and their effective defaults.
+
+        Returns
+        -------
+        str
+            JSON object with the native fields and their canonical wire values.
+
+        Raises
+        ------
+        ValueError
+            If a parameter has no JSON representation.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> StudentTParams:
+        """Read the canonical JSON fields of a StudentTParams.
+
+        Parameters
+        ----------
+        json : str
+            UTF-8 JSON object with the same fields as the constructor.
+
+        Returns
+        -------
+        StudentTParams
+            Native parameter object ready to supply to a calibration step.
+
+        Raises
+        ------
+        ValueError
+            If a field is malformed or an unknown field is present.
+
+        Examples
+        --------
+        >>> from finstack_quant.calibration import StudentTParams
+        >>> parsed = StudentTParams.from_json(
+        ...     '{"base_correlation_curve_id":"CDX.NA.IG_CORR","tranche_instrument_id":"TRANCHE-1"}'
+        ... )
+        >>> isinstance(parsed, StudentTParams)
+        True
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the pickle reconstruction callable and serialized parameters.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            Canonical JSON constructor and a one-item tuple holding the JSON.
+
+        Raises
+        ------
+        ValueError
+            If a parameter cannot be represented as JSON.
+        """
+        ...
+
 class _HullWhiteStepParamsFields(TypedDict):
     """Named inputs validated by the canonical hull white step calibration schema."""
 
@@ -645,6 +1123,66 @@ class HullWhiteStepParams:
         ------
         ValueError
             If a native parameter cannot be exported.
+        """
+        ...
+
+    def to_json(self) -> str:
+        """Serialize the parameters and their effective defaults.
+
+        Returns
+        -------
+        str
+            JSON object with the native fields and their canonical wire values.
+
+        Raises
+        ------
+        ValueError
+            If a parameter has no JSON representation.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> HullWhiteStepParams:
+        """Read the canonical JSON fields of a HullWhiteStepParams.
+
+        Parameters
+        ----------
+        json : str
+            UTF-8 JSON object with the same fields as the constructor.
+
+        Returns
+        -------
+        HullWhiteStepParams
+            Native parameter object ready to supply to a calibration step.
+
+        Raises
+        ------
+        ValueError
+            If a field is malformed or an unknown field is present.
+
+        Examples
+        --------
+        >>> from finstack_quant.calibration import HullWhiteStepParams
+        >>> parsed = HullWhiteStepParams.from_json(
+        ...     '{"base_date":"2026-05-08","currency":"USD","curve_id":"USD-OIS","fit_tolerance":0.0001}'
+        ... )
+        >>> isinstance(parsed, HullWhiteStepParams)
+        True
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the pickle reconstruction callable and serialized parameters.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            Canonical JSON constructor and a one-item tuple holding the JSON.
+
+        Raises
+        ------
+        ValueError
+            If a parameter cannot be represented as JSON.
         """
         ...
 
@@ -719,10 +1257,70 @@ class CapFloorHullWhiteStepParams:
         """
         ...
 
+    def to_json(self) -> str:
+        """Serialize the parameters and their effective defaults.
+
+        Returns
+        -------
+        str
+            JSON object with the native fields and their canonical wire values.
+
+        Raises
+        ------
+        ValueError
+            If a parameter has no JSON representation.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> CapFloorHullWhiteStepParams:
+        """Read the canonical JSON fields of a CapFloorHullWhiteStepParams.
+
+        Parameters
+        ----------
+        json : str
+            UTF-8 JSON object with the same fields as the constructor.
+
+        Returns
+        -------
+        CapFloorHullWhiteStepParams
+            Native parameter object ready to supply to a calibration step.
+
+        Raises
+        ------
+        ValueError
+            If a field is malformed or an unknown field is present.
+
+        Examples
+        --------
+        >>> from finstack_quant.calibration import CapFloorHullWhiteStepParams
+        >>> parsed = CapFloorHullWhiteStepParams.from_json(
+        ...     '{"base_date":"2026-05-08","currency":"USD","discount_curve_id":"USD-OIS","fit_tolerance":0.0001,"forward_curve_id":"USD-SOFR-3M","index_id":"USD-SOFR-3M"}'
+        ... )
+        >>> isinstance(parsed, CapFloorHullWhiteStepParams)
+        True
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the pickle reconstruction callable and serialized parameters.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            Canonical JSON constructor and a one-item tuple holding the JSON.
+
+        Raises
+        ------
+        ValueError
+            If a parameter cannot be represented as JSON.
+        """
+        ...
+
 class _SviSurfaceParamsFields(TypedDict):
     """Named inputs validated by the canonical svi surface calibration schema."""
 
-    vol_surface_id: str
+    vol_surface_id: NotRequired[str]
     base_date: date | str
     underlying_ticker: str
     discount_curve_id: NotRequired[str | None]
@@ -783,10 +1381,70 @@ class SviSurfaceParams:
         """
         ...
 
+    def to_json(self) -> str:
+        """Serialize the parameters and their effective defaults.
+
+        Returns
+        -------
+        str
+            JSON object with the native fields and their canonical wire values.
+
+        Raises
+        ------
+        ValueError
+            If a parameter has no JSON representation.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> SviSurfaceParams:
+        """Read the canonical JSON fields of a SviSurfaceParams.
+
+        Parameters
+        ----------
+        json : str
+            UTF-8 JSON object with the same fields as the constructor.
+
+        Returns
+        -------
+        SviSurfaceParams
+            Native parameter object ready to supply to a calibration step.
+
+        Raises
+        ------
+        ValueError
+            If a field is malformed or an unknown field is present.
+
+        Examples
+        --------
+        >>> from finstack_quant.calibration import SviSurfaceParams
+        >>> parsed = SviSurfaceParams.from_json(
+        ...     '{"base_date":"2026-05-08","underlying_ticker":"AAPL","vol_surface_id":"AAPL-SVI"}'
+        ... )
+        >>> isinstance(parsed, SviSurfaceParams)
+        True
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the pickle reconstruction callable and serialized parameters.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            Canonical JSON constructor and a one-item tuple holding the JSON.
+
+        Raises
+        ------
+        ValueError
+            If a parameter cannot be represented as JSON.
+        """
+        ...
+
 class _XccyBasisParamsFields(TypedDict):
     """Named inputs validated by the canonical xccy basis calibration schema."""
 
-    curve_id: str
+    curve_id: NotRequired[str]
     currency: Currency | str
     base_date: date | str
     fx_spot: float
@@ -851,12 +1509,72 @@ class XccyBasisParams:
         """
         ...
 
+    def to_json(self) -> str:
+        """Serialize the parameters and their effective defaults.
+
+        Returns
+        -------
+        str
+            JSON object with the native fields and their canonical wire values.
+
+        Raises
+        ------
+        ValueError
+            If a parameter has no JSON representation.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> XccyBasisParams:
+        """Read the canonical JSON fields of a XccyBasisParams.
+
+        Parameters
+        ----------
+        json : str
+            UTF-8 JSON object with the same fields as the constructor.
+
+        Returns
+        -------
+        XccyBasisParams
+            Native parameter object ready to supply to a calibration step.
+
+        Raises
+        ------
+        ValueError
+            If a field is malformed or an unknown field is present.
+
+        Examples
+        --------
+        >>> from finstack_quant.calibration import XccyBasisParams
+        >>> parsed = XccyBasisParams.from_json(
+        ...     '{"base_date":"2026-05-08","currency":"EUR","curve_id":"EUR-XCCY","domestic_discount_id":"USD-OIS","fx_spot":1.1}'
+        ... )
+        >>> isinstance(parsed, XccyBasisParams)
+        True
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the pickle reconstruction callable and serialized parameters.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            Canonical JSON constructor and a one-item tuple holding the JSON.
+
+        Raises
+        ------
+        ValueError
+            If a parameter cannot be represented as JSON.
+        """
+        ...
+
 class _ParametricCurveParamsFields(TypedDict):
     """Named inputs validated by the canonical parametric curve calibration schema."""
 
-    curve_id: str
+    curve_id: NotRequired[str]
     base_date: date | str
-    model: str
+    model: NotRequired[str]
     initial_params: NotRequired[dict[str, object] | None]
 
 class ParametricCurveParams:
@@ -904,6 +1622,64 @@ class ParametricCurveParams:
         ------
         ValueError
             If a native parameter cannot be exported.
+        """
+        ...
+
+    def to_json(self) -> str:
+        """Serialize the parameters and their effective defaults.
+
+        Returns
+        -------
+        str
+            JSON object with the native fields and their canonical wire values.
+
+        Raises
+        ------
+        ValueError
+            If a parameter has no JSON representation.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> ParametricCurveParams:
+        """Read the canonical JSON fields of a ParametricCurveParams.
+
+        Parameters
+        ----------
+        json : str
+            UTF-8 JSON object with the same fields as the constructor.
+
+        Returns
+        -------
+        ParametricCurveParams
+            Native parameter object ready to supply to a calibration step.
+
+        Raises
+        ------
+        ValueError
+            If a field is malformed or an unknown field is present.
+
+        Examples
+        --------
+        >>> from finstack_quant.calibration import ParametricCurveParams
+        >>> parsed = ParametricCurveParams.from_json('{"base_date":"2026-05-08","curve_id":"USD-NS","model":"ns"}')
+        >>> isinstance(parsed, ParametricCurveParams)
+        True
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the pickle reconstruction callable and serialized parameters.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            Canonical JSON constructor and a one-item tuple holding the JSON.
+
+        Raises
+        ------
+        ValueError
+            If a parameter cannot be represented as JSON.
         """
         ...
 

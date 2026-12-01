@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-import datetime
-from decimal import Decimal
 from typing import Any, Literal
 from finstack_quant._factory_only import _FactoryOnly
+from finstack_quant._wire.calibration import CdsUpfrontParams
 from finstack_quant.core.currency import Currency
 
 class RateQuote(_FactoryOnly):
@@ -268,7 +267,15 @@ class RateQuote(_FactoryOnly):
         ValueError: ...
         """
 
-    def __reduce__(self) -> tuple[Any, tuple[str]]: ...
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
     def __repr__(self) -> str: ...
 
 class CdsQuote(_FactoryOnly):
@@ -333,15 +340,13 @@ class CdsQuote(_FactoryOnly):
         """
 
     @staticmethod
-    def upfront(params: dict[str, Any]) -> CdsQuote:
+    def upfront(params: CdsUpfrontParams) -> CdsQuote:
         """Build a standard-coupon CDS quote with an upfront payment.
 
         Parameters
         ----------
-        params : dict[str, Any]
-            Wire fields of the Rust ``CdsQuote::CdsUpfront`` variant as a dict
-            (the ``"type"`` tag is set to ``"cds_upfront"``).
-            Every key is required:
+        params : CdsUpfrontParams
+            Required quote and settlement fields:
 
             - ``id`` (str): Unique quote identifier, the residual label.
             - ``entity`` (str): Reference entity identifier.
@@ -368,10 +373,10 @@ class CdsQuote(_FactoryOnly):
         ------
         ValueError
             If a key is missing or unknown, a value has the wrong shape (an unknown currency or
-            doc clause, a malformed pillar), or the quote fails validation (for example
-            ``recovery_rate`` outside [0, 1)).
+            doc clause, a malformed pillar), the coupon is nonstandard, the upfront
+            amount is non-finite, or recovery lies outside [0, 1).
         TypeError
-            If a ``params`` value is not JSON-serializable.
+            If ``params`` is not a dictionary or holds a value that cannot be encoded.
 
         Examples:
         --------
@@ -524,7 +529,15 @@ class CdsQuote(_FactoryOnly):
         ValueError: ...
         """
 
-    def __reduce__(self) -> tuple[Any, tuple[str]]: ...
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
     def __repr__(self) -> str: ...
 
 class VolQuote(_FactoryOnly):
@@ -767,5 +780,13 @@ class VolQuote(_FactoryOnly):
         ValueError: ...
         """
 
-    def __reduce__(self) -> tuple[Any, tuple[str]]: ...
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
     def __repr__(self) -> str: ...

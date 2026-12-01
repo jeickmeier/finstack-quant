@@ -49,10 +49,7 @@ mod results;
 mod rollup;
 pub(crate) mod value;
 
-pub use cashflow_export::{
-    DatedCell, FlowSign, PeriodDateConvention, PricingFlowSelection, node_to_dated_schedule,
-    node_to_pricing_flows,
-};
+pub use cashflow_export::{DatedCell, FlowSign, PeriodDateConvention, PricingFlowSelection};
 pub use cell::UnavailableReason;
 pub use context::EvaluationContext;
 pub use dag::DependencyGraph;

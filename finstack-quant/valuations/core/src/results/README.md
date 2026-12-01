@@ -59,7 +59,7 @@ Constructors and builders:
 | `stamped_with_meta(...)` | Stamp from an explicit config: build `ResultsMeta` once per batch with `finstack_quant_core::config::results_meta(&config)` to avoid re-deriving config per instrument |
 | `with_measures`, `with_details`, `with_explanation` | Attach payloads |
 
-Accessors: `metric(MetricId)`, `metric_str(&str)`, and `metric_series(&MetricId)`
+Accessors: `metric(MetricId)`, `get_metric(&str)`, and `metric_series(&MetricId)`
 (bucketed series read back as `(labels, value)` pairs).
 
 `MonteCarloValuationDetails` reports the model key, sampling standard error,

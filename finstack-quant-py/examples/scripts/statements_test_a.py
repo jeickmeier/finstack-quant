@@ -261,8 +261,9 @@ def _assert_normalization(rows: list[dict[str, Any]]) -> None:
 def run_checks() -> TestAEvidence:
     """Run A1/A2 mechanics and the explicitly synthetic A3 dry run."""
     model = _build_model()
-    model_document = json.loads(model.to_json())
-    round_tripped_model = FinancialModelSpec.from_json(json.dumps(model_document))
+    model_json = model.to_json()
+    model_document = json.loads(model_json)
+    round_tripped_model = FinancialModelSpec.from_json(model_json)
     round_tripped_model_document = json.loads(round_tripped_model.to_json())
     _require(
         round_tripped_model_document == model_document,

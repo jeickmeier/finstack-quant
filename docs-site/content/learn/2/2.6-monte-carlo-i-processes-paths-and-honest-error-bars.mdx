@@ -137,9 +137,9 @@ The captured path includes the initial state, so twelve steps produce thirteen e
 {/* notebook-block notebook="07_advanced_quant/monte_carlo/stochastic_processes.ipynb" cell="mc-process-inputs" role="build" */}
 ```python exec id=mc-process-inputs role=build
 from finstack_quant.models import bs_price
+from finstack_quant.models import HestonParams
 from finstack_quant.models.monte_carlo import (
     EuropeanPricer,
-    heston_satisfies_feller,
     simulate_paths,
 )
 
@@ -153,7 +153,7 @@ heston_params = dict(
     xi=0.3,
     rho=-0.7,
 )
-feller_ok = heston_satisfies_feller(heston_params["kappa"], heston_params["theta"], heston_params["xi"])
+feller_ok = HestonParams(v0=heston_params["v0"], kappa=heston_params["kappa"], theta=heston_params["theta"], vol_of_vol=heston_params["xi"], rho=heston_params["rho"]).satisfies_feller()
 print(f"GBM params: {gbm_params}")
 print(f"Heston params: {heston_params}")
 print(f"Heston Feller (2*kappa*theta >= xi^2): {feller_ok}")
@@ -187,7 +187,7 @@ path_summary = simulate_paths({
     "num_paths": 3,
     "seed": 42,
 })
-spot_by_path = path_summary.to_dataframe()["spot"].unstack("path")
+spot_by_path = path_summary.to_pandas()["spot"].unstack("path")
 print("Captured GBM path shape:", path_summary.num_simulated_paths, "x", len(path_summary.times))
 print("Terminal spots:", spot_by_path.iloc[-1].round(4).tolist())
 ```
@@ -210,12 +210,12 @@ gbm_spec = {
     "seed": 17,
 }
 paired = simulate_paths({**gbm_spec, "antithetic": True})
-log_spots = np.log(np.asarray(paired.values).reshape(paired.num_simulated_paths, len(paired.times)))
+log_spots = np.log(paired.to_numpy()[:, :, 0])
 shocks = np.diff(log_spots, axis=1) - (0.05 - 0.5 * 0.2**2) / 12
 print("Antithetic capture: streams =", paired.num_paths, "| stored paths =", paired.num_simulated_paths)
 
 captured = simulate_paths({**gbm_spec, "num_paths": 4096})
-terminal_spots = captured.to_dataframe()["spot"].xs(1.0, level="time").tolist()
+terminal_spots = captured.to_pandas()["spot"].xs(1.0, level="time").tolist()
 forward = 100 * math.exp(0.05)
 mean_terminal = statistics.mean(terminal_spots)
 terminal_se = statistics.stdev(terminal_spots) / math.sqrt(captured.num_paths)
@@ -440,7 +440,7 @@ Here $2\kappa\theta=0.08$ and $\xi^2=0.49$. The inequality fails. With the displ
 {/* notebook-block notebook="07_advanced_quant/monte_carlo/stochastic_processes.ipynb" cell="heston-feller-boundary" role="exercise" */}
 ```python exec id=heston-feller-boundary role=exercise
 from finstack_quant.models import HestonParams, OptionContractParams
-from finstack_quant.models.monte_carlo import heston_satisfies_feller, price_heston
+from finstack_quant.models.monte_carlo import price_heston
 
 kappa, theta, xi, initial_variance = 1.0, 0.04, 0.7, 0.04
 # A single displayed Euler update can cross zero; the CIR process itself does not.

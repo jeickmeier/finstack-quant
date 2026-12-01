@@ -1,15 +1,29 @@
 use super::*;
 
-/// `avg_daily_volume` was validated and then never used: the model was
-/// built directly from the caller's raw coefficients, so an execution in
-/// a name trading 1M shares/day cost bit-identically the same as one
-/// trading 1B shares/day. ADV must be live: deeper markets => strictly
-/// smaller impact cost, all else equal.
+fn profile(adv: f64) -> LiquidityProfile {
+    LiquidityProfile::new("AC", 100.0, 99.9, 100.1, adv, 1.0, 0.0).expect("liquidity profile")
+}
+
+fn trade(profile: LiquidityProfile) -> TradeParams {
+    TradeParams {
+        quantity: 100_000.0,
+        horizon_days: 5.0,
+        daily_volatility: 0.02,
+        profile,
+        risk_aversion: None,
+        reference_price: None,
+    }
+}
+
+/// The calibrated model must assign less execution cost to a deeper market.
 #[test]
 fn uniform_impact_responds_to_avg_daily_volume() {
     let cost = |adv: f64| {
-        almgren_chriss_impact(100_000.0, adv, 0.02, 5.0, 1.0, 1.0, Some(100.0))
-            .expect("valid inputs")
+        let profile = profile(adv);
+        AlmgrenChrissModel::from_profile(&profile, 0.02)
+            .expect("calibrated model")
+            .estimate_cost(&trade(profile))
+            .expect("valid trade")
             .total_cost
     };
     let thin = cost(1e6);
@@ -28,10 +42,14 @@ fn uniform_impact_responds_to_avg_daily_volume() {
 /// multiplicatively, so doubling a coefficient doubles its component.
 #[test]
 fn uniform_impact_coefficients_scale_their_components() {
-    let base = almgren_chriss_impact(100_000.0, 1e6, 0.02, 5.0, 1.0, 1.0, Some(100.0))
-        .expect("valid inputs");
-    let scaled = almgren_chriss_impact(100_000.0, 1e6, 0.02, 5.0, 2.0, 1.0, Some(100.0))
-        .expect("valid inputs");
+    let params = trade(profile(1e6));
+    let model = AlmgrenChrissModel::from_profile(&params.profile, params.daily_volatility)
+        .expect("calibrated model");
+    let base = model.estimate_cost(&params).expect("valid trade");
+    let scaled = AlmgrenChrissModel::new(2.0 * model.gamma(), model.eta(), model.delta())
+        .expect("scaled model")
+        .estimate_cost(&params)
+        .expect("valid trade");
     assert!(
         (scaled.permanent_impact - 2.0 * base.permanent_impact).abs()
             <= 1e-9 * base.permanent_impact,

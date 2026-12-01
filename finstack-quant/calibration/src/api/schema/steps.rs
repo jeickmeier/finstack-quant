@@ -214,6 +214,8 @@ impl StepParams {
 #[serde(deny_unknown_fields)]
 pub struct DiscountCurveParams {
     /// Identifier for the discount curve being built.
+    #[serde(default = "omitted_curve_id")]
+    #[cfg_attr(feature = "json-schema", schemars(!default))]
     pub curve_id: CurveId,
     /// Currency of the curve.
     pub currency: Currency,
@@ -254,6 +256,8 @@ pub struct DiscountCurveParams {
 #[serde(deny_unknown_fields)]
 pub struct ForwardCurveParams {
     /// Identifier for the forward curve being built.
+    #[serde(default = "omitted_curve_id")]
+    #[cfg_attr(feature = "json-schema", schemars(!default))]
     pub curve_id: CurveId,
     /// Currency of the curve.
     pub currency: Currency,
@@ -299,10 +303,14 @@ pub struct ForwardCurveParams {
 #[serde(deny_unknown_fields)]
 pub struct HazardCurveParams {
     /// Identifier for the hazard curve being built.
+    #[serde(default = "omitted_curve_id")]
+    #[cfg_attr(feature = "json-schema", schemars(!default))]
     pub curve_id: CurveId,
     /// Entity name.
     pub entity: String,
-    /// Seniority of the debt.
+    /// Seniority of the debt. Authoring defaults to senior unsecured.
+    #[serde(default = "default_seniority")]
+    #[cfg_attr(feature = "json-schema", schemars(!default))]
     pub seniority: Seniority,
     /// Currency of the curve.
     pub currency: Currency,
@@ -345,6 +353,8 @@ pub struct HazardCurveParams {
 #[serde(deny_unknown_fields)]
 pub struct InflationCurveParams {
     /// Identifier for the inflation curve being built.
+    #[serde(default = "omitted_curve_id")]
+    #[cfg_attr(feature = "json-schema", schemars(!default))]
     pub curve_id: CurveId,
     /// Currency of the curve.
     pub currency: Currency,
@@ -424,6 +434,8 @@ pub(super) fn default_sabr_beta() -> f64 {
 #[serde(deny_unknown_fields)]
 pub struct XccyBasisParams {
     /// Identifier for the foreign discount curve being built.
+    #[serde(default = "omitted_curve_id")]
+    #[cfg_attr(feature = "json-schema", schemars(!default))]
     pub curve_id: CurveId,
     /// Foreign currency being calibrated.
     pub currency: Currency,
@@ -472,6 +484,8 @@ pub struct XccyBasisParams {
 pub struct ParametricCurveParams {
     /// Identifier for the single discount curve being fitted. All calibration
     /// instruments use this curve for discounting and implied projection.
+    #[serde(default = "omitted_curve_id")]
+    #[cfg_attr(feature = "json-schema", schemars(!default))]
     pub curve_id: CurveId,
     /// Base date for the curve.
     #[cfg_attr(
@@ -479,9 +493,23 @@ pub struct ParametricCurveParams {
         schemars(with = "finstack_quant_core::wire::DateWire")
     )]
     pub base_date: Date,
-    /// Nelson-Siegel variant (NS or NSS).
+    /// Nelson-Siegel variant (NS or NSS). Authoring defaults to NS.
+    #[serde(default = "default_parametric_model")]
+    #[cfg_attr(feature = "json-schema", schemars(!default))]
     pub model: NsVariant,
     /// Optional initial parameter guesses.
     #[serde(default)]
     pub initial_params: Option<NelsonSiegelModel>,
+}
+
+fn omitted_curve_id() -> CurveId {
+    CurveId::from("")
+}
+
+const fn default_seniority() -> Seniority {
+    Seniority::Senior
+}
+
+const fn default_parametric_model() -> NsVariant {
+    NsVariant::Ns
 }

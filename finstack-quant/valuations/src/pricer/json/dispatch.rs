@@ -5,13 +5,14 @@ use super::overrides::*;
 use crate::instruments::Instrument;
 use crate::instruments::envelope::{MAX_JSON_BYTES, instrument_load_error};
 use crate::instruments::json_loader::{InstrumentEnvelope, InstrumentJson};
+use crate::instruments::lifecycle::ValidatedPricingLifecycle;
 #[cfg(feature = "json-schema")]
 use crate::instruments::pricing_overrides::{InstrumentPricingOverrides, MetricPricingOverrides};
 use crate::metrics::MetricId;
 use crate::metrics::risk::MarketHistory;
 use crate::results::ValuationResult;
 use finstack_quant_core::Error;
-use finstack_quant_core::contract::{LoadLimits, parse_json_value};
+use finstack_quant_core::contract::{LoadLimits, check_json_value_limits, parse_json_value};
 use finstack_quant_core::market_data::context::MarketContext;
 use serde_json::{Map, Value};
 use std::sync::Arc;
@@ -34,7 +35,7 @@ pub const STANDARD_OPTION_GREEKS: &[&str] = &[
 /// extraction. Parsed pricing cores accept it so registry dispatch can avoid
 /// repeating validation while ordinary Rust pricing routes remain guarded.
 pub struct ParsedInstrument {
-    instrument: Box<dyn Instrument>,
+    instrument: ValidatedPricingLifecycle<Box<dyn Instrument>>,
 }
 
 impl ParsedInstrument {
@@ -43,7 +44,7 @@ impl ParsedInstrument {
     /// # Arguments
     ///
     /// * `instrument` - Owned instrument in its native Rust representation.
-    /// * `metric_pricing_overrides` - Optional JSON object patch. Omitted fields
+    /// * `metric_pricing_overrides` - Optional decoded JSON object patch. Omitted fields
     ///   retain stored controls, nested bump fields merge, and explicit null
     ///   clears optional controls. Rates and bumps use the canonical Rust units.
     ///
@@ -57,7 +58,7 @@ impl ParsedInstrument {
     /// or invalid instrument state after merging.
     pub fn from_instrument(
         mut instrument: Box<dyn Instrument>,
-        metric_pricing_overrides: Option<&str>,
+        metric_pricing_overrides: Option<&Map<String, Value>>,
         instrument_pricing_overrides: Option<&Value>,
     ) -> finstack_quant_core::Result<Self> {
         if let Some(patch) = metric_pricing_overrides {
@@ -66,7 +67,7 @@ impl ParsedInstrument {
         if let Some(patch) = instrument_pricing_overrides {
             apply_instrument_pricing_overrides(instrument.as_mut(), patch)?;
         }
-        instrument.validate_for_pricing()?;
+        let instrument = ValidatedPricingLifecycle::from_box(instrument)?;
         Ok(Self { instrument })
     }
 
@@ -80,7 +81,7 @@ impl ParsedInstrument {
     ///
     /// * `instrument` - Owned tagged instrument payload, boxed without
     ///   validation so `metric_pricing_overrides` can repair stored controls.
-    /// * `metric_pricing_overrides` - Optional JSON object patch with the same
+    /// * `metric_pricing_overrides` - Optional decoded JSON object patch with the same
     ///   merge semantics as [`Self::from_instrument`].
     ///
     /// * `instrument_pricing_overrides` - Optional instrument-owned JSON patch.
@@ -93,7 +94,7 @@ impl ParsedInstrument {
     /// or invalid instrument state after merging.
     pub fn from_instrument_json(
         instrument: InstrumentJson,
-        metric_pricing_overrides: Option<&str>,
+        metric_pricing_overrides: Option<&Map<String, Value>>,
         instrument_pricing_overrides: Option<&Value>,
     ) -> finstack_quant_core::Result<Self> {
         Self::from_instrument(
@@ -106,13 +107,118 @@ impl ParsedInstrument {
     /// Borrow the validated instrument trait object.
     #[must_use]
     pub fn as_instrument(&self) -> &dyn Instrument {
-        self.instrument.as_ref()
+        self.lifecycle().instrument()
+    }
+
+    /// Borrow the instrument and the validation already performed during preparation.
+    #[must_use]
+    pub fn lifecycle(&self) -> ValidatedPricingLifecycle<&dyn Instrument> {
+        self.instrument.borrowed()
     }
 
     /// Consume this validation handle and return the boxed instrument.
     #[must_use]
     pub fn into_boxed(self) -> Box<dyn Instrument> {
-        self.instrument
+        self.instrument.into_boxed()
+    }
+}
+
+/// An instrument envelope supplied as JSON text or as a decoded host mapping.
+pub enum InstrumentEnvelopeInput<'a> {
+    /// Literal JSON text with its original byte length and strict key checks.
+    Json(&'a str),
+    /// Already-decoded host mapping, with size measured in compact UTF-8 JSON.
+    Mapping(Value),
+}
+
+impl InstrumentEnvelopeInput<'_> {
+    fn into_envelope(
+        self,
+        metric_pricing_overrides: Option<&Map<String, Value>>,
+    ) -> finstack_quant_core::Result<InstrumentEnvelope> {
+        let limits = LoadLimits::default().with_max_bytes(MAX_JSON_BYTES);
+        let document = match self {
+            Self::Json(text) => {
+                parse_json_value(text.as_bytes(), &limits).map_err(instrument_load_error)?
+            }
+            Self::Mapping(value) => {
+                check_json_value_limits(&value, &limits).map_err(instrument_load_error)?;
+                value
+            }
+        };
+        decode_envelope_with_metric_overrides(document, &limits, metric_pricing_overrides)
+    }
+
+    /// Decode and validate the instrument for pricing, returning its native tagged payload.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error for exceeded resource bounds, invalid wire
+    /// shape, or failed instrument validation.
+    pub fn into_instrument(self) -> finstack_quant_core::Result<InstrumentJson> {
+        let instrument = self.into_envelope(None)?.instrument;
+        instrument.validate_for_pricing()?;
+        Ok(instrument)
+    }
+
+    /// Decode, apply pricing overrides, then validate and box the instrument.
+    ///
+    /// # Arguments
+    ///
+    /// * `metric_pricing_overrides` - Optional decoded JSON patch for stored metric
+    ///   controls. Omitted fields are retained, nested bump fields merge, and
+    ///   explicit null clears optional controls.
+    /// * `instrument_pricing_overrides` - Optional instrument-owned JSON patch
+    ///   for market quotes and model controls in canonical instrument units.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error for exceeded bounds, invalid instrument or
+    /// override shape, or failed validation after applying the overrides.
+    pub fn into_parsed(
+        self,
+        metric_pricing_overrides: Option<&Map<String, Value>>,
+        instrument_pricing_overrides: Option<&Value>,
+    ) -> finstack_quant_core::Result<ParsedInstrument> {
+        let envelope = self.into_envelope(metric_pricing_overrides)?;
+        ParsedInstrument::from_instrument_json(
+            envelope.instrument,
+            None,
+            instrument_pricing_overrides,
+        )
+    }
+
+    /// Validate the input and return the canonical instrument envelope as JSON.
+    ///
+    /// # Arguments
+    ///
+    /// * `metric_pricing_overrides` - Optional decoded JSON patch merged before
+    ///   validation. Omitted settings retain stored values, nested bump fields
+    ///   merge, and explicit null clears optional controls.
+    /// * `type_tag` - Optional canonical discriminator such as `"bond"`.
+    ///   `None` accepts every registered type.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error for exceeded bounds, malformed or invalid
+    /// input, an instrument type mismatch, or failed canonical serialization.
+    pub fn validate(
+        self,
+        metric_pricing_overrides: Option<&Map<String, Value>>,
+        type_tag: Option<&str>,
+    ) -> finstack_quant_core::Result<String> {
+        let envelope = self.into_envelope(metric_pricing_overrides)?;
+        envelope.instrument.validate_for_pricing()?;
+        let actual = envelope.instrument.type_tag();
+        if let Some(expected) = type_tag
+            && actual != expected
+        {
+            return Err(crate::instruments::json_loader::instrument_type_mismatch(
+                expected, actual,
+            ));
+        }
+        serde_json::to_string(&envelope)
+            .map_err(|e| Error::Validation(format!("invalid instrument JSON: {e}")))
     }
 }
 
@@ -133,14 +239,7 @@ impl ParsedInstrument {
 /// carries an unsupported envelope schema, does not match a supported tagged
 /// instrument shape, or fails domain validation.
 pub fn parse_instrument_from_json(json: &str) -> finstack_quant_core::Result<InstrumentJson> {
-    let envelope = InstrumentEnvelope::decode_bytes(
-        json.as_bytes(),
-        &LoadLimits::default().with_max_bytes(MAX_JSON_BYTES),
-    )
-    .map_err(instrument_load_error)?;
-    let instrument = envelope.instrument;
-    instrument.validate_for_pricing()?;
-    Ok(instrument)
+    InstrumentEnvelopeInput::Json(json).into_instrument()
 }
 
 /// Build and validate an instrument payload from a bare spec object.
@@ -215,8 +314,8 @@ pub fn instrument_envelope_from_spec(
 
 /// Parse a canonical envelope into one concrete instrument type.
 ///
-/// This is the typed twin of [`validate_typed_instrument_json`]: the envelope
-/// is parsed and validated by [`parse_instrument_from_json`], then converted
+/// The canonical envelope is parsed and validated by
+/// [`parse_instrument_from_json`], then converted
 /// with the registry-generated `TryFrom<InstrumentJson>` impl of `T`.
 ///
 /// # Arguments
@@ -237,49 +336,26 @@ where
     T::try_from(parse_instrument_from_json(json)?)
 }
 
-/// Validate a canonical envelope for one exact instrument type.
-///
-/// # Arguments
-///
-/// * `type_tag` - Canonical instrument discriminator expected by the caller.
-/// * `json` - Required canonical v1 instrument envelope.
-///
-/// # Errors
-///
-/// Returns `Error::Validation` when `json` is malformed, uses another
-/// instrument type, fails validation, or cannot be canonically serialized.
-pub fn validate_typed_instrument_json(
-    type_tag: &str,
-    json: &str,
-) -> finstack_quant_core::Result<String> {
-    let instrument = parse_instrument_from_json(json)?;
-    let actual = instrument.type_tag();
-    if actual != type_tag {
-        return Err(crate::instruments::json_loader::instrument_type_mismatch(
-            type_tag, actual,
-        ));
-    }
-    serde_json::to_string(&InstrumentEnvelope::new(instrument))
-        .map_err(|error| Error::Validation(format!("invalid instrument JSON: {error}")))
-}
-
 /// Validate a v1 instrument envelope against the pricing contract and return
 /// its canonical JSON representation.
 ///
 /// # Arguments
 ///
 /// * `json` - Required canonical v1 instrument envelope.
-/// * `metric_pricing_overrides` - Optional `MetricPricingOverrides` JSON merged
+/// * `metric_pricing_overrides` - Optional decoded `MetricPricingOverrides` JSON object merged
 ///   into the instrument’s stored metric controls by the
 ///   canonical pricing path before instrument validation; `None` retains the
 ///   envelope configuration. Only supplied fields replace stored values;
 ///   omitted fields, including individual `bump_config` fields, are retained.
 ///   Explicit `null` clears an optional field to its default behavior.
+/// * `type_tag` - Optional canonical discriminator required by the caller,
+///   such as `"bond"`. `None` accepts every registered instrument type.
 ///
 /// # Errors
 ///
-/// Returns `Error::Validation` when parsing, metric-pricing override merging,
-/// instrument validation, or canonical serialization fails.
+/// Returns `Error::Validation` for malformed JSON, invalid metric-pricing
+/// overrides, invalid instruments, a mismatch against `type_tag`, or failed
+/// canonical serialization.
 #[tracing::instrument(
     name = "valuations.json.validate_instrument",
     level = "debug",
@@ -292,12 +368,10 @@ pub fn validate_typed_instrument_json(
 )]
 pub fn validate_instrument_json(
     json: &str,
-    metric_pricing_overrides: Option<&str>,
+    metric_pricing_overrides: Option<&Map<String, Value>>,
+    type_tag: Option<&str>,
 ) -> finstack_quant_core::Result<String> {
-    let envelope = decode_envelope_with_metric_overrides(json, metric_pricing_overrides)?;
-    envelope.instrument.validate_for_pricing()?;
-    serde_json::to_string(&envelope)
-        .map_err(|e| Error::Validation(format!("invalid instrument JSON: {e}")))
+    InstrumentEnvelopeInput::Json(json).validate(metric_pricing_overrides, type_tag)
 }
 
 /// Parse a canonical instrument envelope, optionally merge metric pricing
@@ -306,7 +380,7 @@ pub fn validate_instrument_json(
 /// # Arguments
 ///
 /// * `instrument_json` - Required canonical v1 instrument envelope.
-/// * `metric_pricing_overrides` - Optional `MetricPricingOverrides` JSON merged
+/// * `metric_pricing_overrides` - Optional decoded `MetricPricingOverrides` JSON object merged
 ///   into the instrument’s stored metric controls before validation. Only
 ///   supplied fields replace stored values; omitted fields, including individual
 ///   `bump_config` fields, are retained. Explicit `null` clears optional fields.
@@ -317,7 +391,7 @@ pub fn validate_instrument_json(
 ///
 /// # Errors
 ///
-/// Returns `Error::Validation` when either JSON value is malformed, the
+/// Returns `Error::Validation` when the envelope JSON is malformed, an
 /// override cannot be merged, or the resulting instrument is invalid.
 #[tracing::instrument(
     name = "valuations.json.parse_boxed_instrument",
@@ -332,12 +406,11 @@ pub fn validate_instrument_json(
 )]
 pub fn parse_boxed_instrument_from_json(
     instrument_json: &str,
-    metric_pricing_overrides: Option<&str>,
+    metric_pricing_overrides: Option<&Map<String, Value>>,
     instrument_pricing_overrides: Option<&Value>,
 ) -> finstack_quant_core::Result<ParsedInstrument> {
-    let envelope =
-        decode_envelope_with_metric_overrides(instrument_json, metric_pricing_overrides)?;
-    ParsedInstrument::from_instrument_json(envelope.instrument, None, instrument_pricing_overrides)
+    InstrumentEnvelopeInput::Json(instrument_json)
+        .into_parsed(metric_pricing_overrides, instrument_pricing_overrides)
 }
 
 /// Parse a JSON array of canonical instrument envelopes into validated
@@ -383,28 +456,6 @@ pub fn parse_boxed_instruments_from_json(
                 .into_boxed()
         })
         .collect()
-}
-
-/// Pretty-print JSON for inspection-oriented binding APIs.
-///
-/// This reformats arbitrary valid JSON; it does not validate that the value is
-/// an instrument payload. Use [`validate_instrument_json`] when the caller also
-/// needs pricing-contract validation.
-///
-/// # Errors
-///
-/// Returns `Error::Validation` when `json` is malformed or cannot be rendered
-/// as a JSON string.
-///
-/// # Arguments
-///
-/// * `json` - UTF-8 JSON text to parse and reserialize with canonical
-///   indentation; it need not be an instrument envelope.
-pub fn pretty_instrument_json(json: &str) -> finstack_quant_core::Result<String> {
-    let value: Value = serde_json::from_str(json)
-        .map_err(|e| Error::Validation(format!("invalid instrument JSON: {e}")))?;
-    serde_json::to_string_pretty(&value)
-        .map_err(|e| Error::Validation(format!("invalid instrument JSON: {e}")))
 }
 
 pub(super) fn resolve_model_key(
@@ -523,22 +574,6 @@ impl PriceExtras {
         }
         options
     }
-
-    /// The metric-pricing override patch as JSON text, for
-    /// [`ParsedInstrument::from_instrument`] and [`parse_boxed_instrument_from_json`].
-    ///
-    /// Returns `None` when no patch is set.
-    ///
-    /// # Errors
-    ///
-    /// Returns an internal error if the patch cannot be serialized as JSON.
-    pub fn metric_pricing_overrides_json(&self) -> finstack_quant_core::Result<Option<String>> {
-        self.metric_pricing_overrides
-            .as_ref()
-            .map(serde_json::to_string)
-            .transpose()
-            .map_err(|error| Error::Internal(format!("serialize metric pricing patch: {error}")))
-    }
 }
 
 /// Price an already parsed and validated instrument using the caller-selected
@@ -592,9 +627,74 @@ pub fn price_instrument(
     market_history: Option<&MarketHistory>,
     pricing_options: crate::instruments::PricingOptions,
 ) -> finstack_quant_core::Result<ValuationResult> {
-    let instrument = instrument.as_instrument();
     let as_of = finstack_quant_core::dates::parse_iso_date(as_of)?;
-    let model = resolve_model_key(instrument, model)?;
+    let model = resolve_model_key(instrument.as_instrument(), model)?;
+    let (registry, metric_registry) = pricing_registries(&pricing_options);
+    let metric_ids = metric_registry.resolve_metric_ids(metrics)?;
+    let pricing_options = pricing_options.with_metric_registry(metric_registry);
+    let pricing_options = match market_history {
+        Some(history) => pricing_options.with_market_history(Arc::new(history.clone())),
+        None => pricing_options,
+    };
+    registry
+        .price_validated_with_metrics(
+            instrument.lifecycle(),
+            model,
+            market,
+            as_of,
+            &metric_ids,
+            pricing_options,
+        )
+        .map_err(Into::into)
+}
+
+/// Price metrics independently in input order using one base valuation.
+///
+/// A bad identifier or failing metric returns its own error without affecting
+/// the remaining rows. Repeated identifiers retain their positions.
+///
+/// # Arguments
+///
+/// * `instrument` - Prepared instrument selected for pricing.
+/// * `market` - Market context supplying curves, quotes, fixings, and FX data.
+/// * `as_of` - ISO-8601 valuation date resolved by the instrument's lifecycle.
+/// * `model` - Registered model key or `"default"` to use the instrument's default.
+/// * `metrics` - Requested native metric identifiers. A row with no exact
+///   matching measure returns `None`.
+/// * `pricing_options` - Per-request config, registries and optional market history.
+///
+/// # Errors
+///
+/// Returns an outer error for an invalid date or model. Errors for individual
+/// metric identifiers, pricing or metric calculation appear in their rows.
+pub fn price_metric_values(
+    instrument: &ParsedInstrument,
+    market: &MarketContext,
+    as_of: &str,
+    model: &str,
+    metrics: &[String],
+    pricing_options: crate::instruments::PricingOptions,
+) -> finstack_quant_core::Result<Vec<finstack_quant_core::Result<Option<f64>>>> {
+    let as_of = finstack_quant_core::dates::parse_iso_date(as_of)?;
+    let model = resolve_model_key(instrument.as_instrument(), model)?;
+    let (registry, metric_registry) = pricing_registries(&pricing_options);
+    let pricing_options = pricing_options.with_metric_registry(metric_registry);
+    Ok(registry.price_metric_values(
+        instrument.lifecycle(),
+        model,
+        market,
+        as_of,
+        metrics,
+        pricing_options,
+    ))
+}
+
+fn pricing_registries(
+    pricing_options: &crate::instruments::PricingOptions,
+) -> (
+    Arc<crate::pricer::PricerRegistry>,
+    Arc<crate::metrics::MetricRegistry>,
+) {
     let registry = pricing_options
         .registry
         .as_ref()
@@ -603,22 +703,7 @@ pub fn price_instrument(
         .metric_registry
         .clone()
         .unwrap_or_else(|| STANDARD.shared_metrics());
-    let metric_ids = shared_metric_registry.resolve_metric_ids(metrics)?;
-    let pricing_options = pricing_options.with_metric_registry(shared_metric_registry);
-    let pricing_options = match market_history {
-        Some(history) => pricing_options.with_market_history(Arc::new(history.clone())),
-        None => pricing_options,
-    };
-    registry
-        .price_with_metrics(
-            instrument,
-            model,
-            market,
-            as_of,
-            &metric_ids,
-            pricing_options,
-        )
-        .map_err(Into::into)
+    (registry, shared_metric_registry)
 }
 
 /// Price a parsed option instrument and return the standard sparse option
@@ -644,7 +729,7 @@ pub fn price_instrument(
 /// Returns an error for the same input, market-data, or pricing failures as
 /// [`price_instrument`], and a validation error if any computed greek is
 /// non-finite (hosts would otherwise emit `null`).
-pub fn present_standard_option_greeks(
+pub fn standard_option_greeks(
     instrument: &ParsedInstrument,
     market: &MarketContext,
     as_of: &str,
@@ -679,7 +764,7 @@ pub fn present_standard_option_greeks(
     )?;
     let pairs: Vec<(&'static str, f64)> = STANDARD_OPTION_GREEKS
         .iter()
-        .filter_map(|m| result.metric_str(m).map(|v| (*m, v)))
+        .filter_map(|m| result.get_metric(m).map(|v| (*m, v)))
         .collect();
     if let Some((metric, value)) = pairs.iter().find(|(_, v)| !v.is_finite()) {
         return Err(finstack_quant_core::Error::Validation(format!(

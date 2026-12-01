@@ -13,11 +13,12 @@ use finstack_quant_core::money::Money;
 use finstack_quant_core::types::CurveId;
 use finstack_quant_valuations::instruments::Instrument;
 use finstack_quant_valuations::instruments::fixed_income::bond::Bond;
-use finstack_quant_valuations::metrics::risk::var_calculator::calculate_var;
+use finstack_quant_valuations::metrics::risk::var_calculator::calculate_var_with_dispatch;
 use finstack_quant_valuations::metrics::risk::{
     MarketHistory, MarketScenario, RiskFactorShift, RiskFactorType, VarConfig, VarMethod,
 };
 use finstack_quant_valuations::pricer::PricingDispatch;
+use finstack_quant_valuations::pricer::calculate_var;
 use std::sync::Arc;
 use time::macros::date;
 
@@ -146,7 +147,7 @@ fn taylor_equity_pnl_uses_market_spot_ids_and_aggregates_shared_spots() -> Resul
         ),
     ] {
         for method in [VarMethod::FullRevaluation, VarMethod::TaylorApproximation] {
-            let actual = calculate_var(
+            let actual = calculate_var_with_dispatch(
                 &positions,
                 &market,
                 &history,
@@ -193,7 +194,7 @@ fn taylor_quoted_equity_has_no_market_spot_sensitivity() -> Result<()> {
             }],
         )],
     );
-    let result = calculate_var(
+    let result = calculate_var_with_dispatch(
         &[&equity as &dyn Instrument],
         &market,
         &history,
@@ -220,7 +221,7 @@ fn taylor_multifactor_instrument_accepts_empty_direction() -> Result<()> {
             MarketScalar::unitless(100.0).expect("valid scalar"),
         );
     let history = MarketHistory::new(as_of, 1, vec![MarketScenario::new(as_of, vec![])]);
-    let result = calculate_var(
+    let result = calculate_var_with_dispatch(
         &[&basket as &dyn Instrument],
         &market,
         &history,
@@ -307,7 +308,7 @@ fn historical_vol_point_revaluation_matches_manual_surface() -> Result<()> {
             ],
         )],
     );
-    let actual = calculate_var(
+    let actual = calculate_var_with_dispatch(
         &[&option as &dyn Instrument],
         &market,
         &history,
@@ -340,7 +341,7 @@ fn test_taylor_method_matches_full_revaluation_small_shifts() -> Result<()> {
     let full_config = VarConfig::var_95();
     let taylor_config = VarConfig::var_95().with_method(VarMethod::TaylorApproximation);
 
-    let full = calculate_var(
+    let full = calculate_var_with_dispatch(
         &[&bond as &dyn Instrument],
         &base_market,
         &history,
@@ -349,7 +350,7 @@ fn test_taylor_method_matches_full_revaluation_small_shifts() -> Result<()> {
         PricingDispatch::InstrumentDefault,
         None,
     )?;
-    let taylor = calculate_var(
+    let taylor = calculate_var_with_dispatch(
         &[&bond as &dyn Instrument],
         &base_market,
         &history,
@@ -398,7 +399,7 @@ fn test_taylor_shift_convention_matches_full_revaluation_linear_instrument() -> 
 
     // Full revaluation: direct repricing under shifted curve
     let full_config = VarConfig::var_95();
-    let full_result = calculate_var(
+    let full_result = calculate_var_with_dispatch(
         &[&bond as &dyn Instrument],
         &base_market,
         &history,
@@ -410,7 +411,7 @@ fn test_taylor_shift_convention_matches_full_revaluation_linear_instrument() -> 
 
     // Taylor approximation: P&L ≈ DV01 × shift_bp
     let taylor_config = VarConfig::var_95().with_method(VarMethod::TaylorApproximation);
-    let taylor_result = calculate_var(
+    let taylor_result = calculate_var_with_dispatch(
         &[&bond as &dyn Instrument],
         &base_market,
         &history,
@@ -486,18 +487,25 @@ fn test_var_calculation_simple_bond() -> Result<()> {
             (date!(2023 - 12 - 29), 0.0010),
         ],
     );
-    let config = VarConfig::var_95();
-
-    // Calculate VaR
     let result = calculate_var(
         &[&bond as &dyn Instrument],
         &base_market,
         &history,
         as_of,
-        &config,
-        PricingDispatch::InstrumentDefault,
+        None,
+        None,
         None,
     )?;
+    let explicit_defaults = calculate_var(
+        &[&bond],
+        &base_market,
+        &history,
+        as_of,
+        Some(VarConfig::var_95()),
+        Some("default"),
+        None,
+    )?;
+    assert_eq!(result, explicit_defaults);
 
     // Verify results
     assert_eq!(result.num_scenarios, 3);
@@ -532,7 +540,7 @@ fn test_var_empty_history_is_rejected_for_non_empty_portfolio() -> Result<()> {
     let history = history_from_scenarios(as_of, 0, vec![]);
     let config = VarConfig::var_95();
 
-    let error = calculate_var(
+    let error = calculate_var_with_dispatch(
         &[&bond as &dyn Instrument],
         &base_market,
         &history,
@@ -567,7 +575,7 @@ fn test_portfolio_var_with_diversification() -> Result<()> {
     let config = VarConfig::var_95();
 
     // Calculate individual VaRs
-    let var1 = calculate_var(
+    let var1 = calculate_var_with_dispatch(
         &[&bond1 as &dyn Instrument],
         market.as_ref(),
         &history,
@@ -576,7 +584,7 @@ fn test_portfolio_var_with_diversification() -> Result<()> {
         PricingDispatch::InstrumentDefault,
         None,
     )?;
-    let var2 = calculate_var(
+    let var2 = calculate_var_with_dispatch(
         &[&bond2 as &dyn Instrument],
         market.as_ref(),
         &history,
@@ -589,7 +597,7 @@ fn test_portfolio_var_with_diversification() -> Result<()> {
 
     // Calculate portfolio VaR
     let instruments: Vec<&dyn Instrument> = vec![&bond1, &bond2];
-    let portfolio_var = calculate_var(
+    let portfolio_var = calculate_var_with_dispatch(
         &instruments,
         market.as_ref(),
         &history,
@@ -664,7 +672,7 @@ fn directional_taylor_keeps_nonstandard_tenor_and_unrelated_curves() -> Result<(
         ],
     );
     let history = MarketHistory::new(as_of, 1, vec![scenario]);
-    let taylor = calculate_var(
+    let taylor = calculate_var_with_dispatch(
         &[&usd, &eur],
         &market,
         &history,
@@ -673,7 +681,7 @@ fn directional_taylor_keeps_nonstandard_tenor_and_unrelated_curves() -> Result<(
         PricingDispatch::InstrumentDefault,
         None,
     )?;
-    let full = calculate_var(
+    let full = calculate_var_with_dispatch(
         &[&usd, &eur],
         &market,
         &history,

@@ -6,12 +6,12 @@ use super::comps::{
     PyPeerStats, PyRegressionResult, PyRelativeValueResult, extract_company_metrics,
     period_basis_label,
 };
-use super::py_bool;
 use crate::bindings::core::table::PyArrowTable;
+use crate::bindings::extract::label;
 use crate::bindings::json_bridge::serde_to_py;
 use crate::bindings::macros::{tabular_methods, wire_methods};
 use crate::bindings::pydoc::pydoc;
-use crate::bindings::valuations::convert::enum_to_py_string;
+use crate::bindings::repr_support::py_bool;
 use crate::errors::core_to_py;
 use finstack_quant_statements_analytics::analysis::{
     self, CompanyMetrics, RelativeValueCompany, RelativeValueDimension, RelativeValueMultiple,
@@ -43,7 +43,6 @@ wire_methods!(
 
 #[pymethods]
 impl PyRelativeValueCompany {
-    /// Return ``repr(self)``.
     fn __repr__(&self) -> String {
         format!(
             "RelativeValueCompany(id={:?}, is_subject={}, values={:?})",
@@ -91,10 +90,9 @@ impl PyRelativeValueMultiple {
     #[doc = pydoc!("finstack_quant.statements_analytics._relative_value", "RelativeValueMultiple.multiple")]
     #[getter]
     fn multiple(&self) -> PyResult<String> {
-        enum_to_py_string(&self.inner.multiple)
+        label(&self.inner.multiple)
     }
 
-    /// Return ``repr(self)``.
     fn __repr__(&self) -> String {
         format!(
             "RelativeValueMultiple(multiple={:?}, subject_value={:?})",
@@ -140,7 +138,6 @@ wire_methods!(
 
 #[pymethods]
 impl PyRelativeValuePoint {
-    /// Return ``repr(self)``.
     fn __repr__(&self) -> String {
         format!(
             "RelativeValuePoint(company_id={:?}, is_subject={}, x={}, y={}, fitted_y={:?})",
@@ -212,20 +209,15 @@ impl PyRelativeValueDimension {
     #[doc = pydoc!("finstack_quant.statements_analytics._relative_value", "RelativeValueDimension.direction")]
     #[getter]
     fn direction(&self) -> PyResult<String> {
-        enum_to_py_string(&self.inner.direction)
+        label(&self.inner.direction)
     }
 
     #[doc = pydoc!("finstack_quant.statements_analytics._relative_value", "RelativeValueDimension.excluded_reason")]
     #[getter]
     fn excluded_reason(&self) -> PyResult<Option<String>> {
-        self.inner
-            .excluded_reason
-            .as_ref()
-            .map(enum_to_py_string)
-            .transpose()
+        self.inner.excluded_reason.as_ref().map(label).transpose()
     }
 
-    /// Return ``repr(self)``.
     fn __repr__(&self) -> String {
         format!(
             "RelativeValueDimension(label={:?}, weight={}, signal={:?}, excluded_reason={:?})",
@@ -300,11 +292,10 @@ impl PyRelativeValueReport {
         self.inner
             .composite_excluded_reason
             .as_ref()
-            .map(enum_to_py_string)
+            .map(label)
             .transpose()
     }
 
-    /// Return ``repr(self)``.
     fn __repr__(&self) -> String {
         format!(
             "RelativeValueReport(subject_id={:?}, peer_count={}, companies={}, dimensions={})",
@@ -334,7 +325,7 @@ crate::bindings::macros::py_getters!(PyRelativeValueReport |s| {
     subject_id -> String = s.inner.subject_id.to_string();
 
     #[doc = pydoc!("finstack_quant.statements_analytics._relative_value", "RelativeValueReport.period_basis")]
-    period_basis -> String = period_basis_label(&s.inner.period_basis);
+    period_basis -> PyResult<String> = period_basis_label(&s.inner.period_basis);
 
     #[doc = pydoc!("finstack_quant.statements_analytics._relative_value", "RelativeValueReport.peer_count")]
     peer_count -> usize = s.inner.peer_count;
@@ -379,16 +370,16 @@ fn relative_value_report<'py>(
     universe: &Bound<'py, PyAny>,
     config: &Bound<'py, PyAny>,
 ) -> PyResult<PyRelativeValueReport> {
-    let subject = extract_company_metrics(py, subject)?;
+    let subject = extract_company_metrics(subject)?;
     // A string is a value, not a document; a mapping would iterate its keys.
     if universe.is_instance_of::<PyString>() || universe.is_instance_of::<pyo3::types::PyDict>() {
-        return Err(pyo3::exceptions::PyTypeError::new_err(
+        return Err(crate::errors::type_error(
             "universe must be a list of CompanyMetrics objects or dicts",
         ));
     }
     let universe: Vec<CompanyMetrics> = universe
         .try_iter()?
-        .map(|company| extract_company_metrics(py, &company?))
+        .map(|company| extract_company_metrics(&company?))
         .collect::<PyResult<_>>()?;
     let config: RelativeValueReportConfig =
         crate::bindings::module_utils::py_to_serde(py, config, "config")?;

@@ -18,7 +18,6 @@ use arrow::ipc::writer::StreamWriter;
 use arrow::record_batch::{RecordBatch, RecordBatchIterator};
 use finstack_quant_core::table::TableEnvelope;
 use numpy::PyArray1;
-use pyo3::exceptions::{PyKeyError, PyTypeError};
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyBytes, PyCapsule, PyDict, PyList, PyString};
 
@@ -27,7 +26,7 @@ use crate::bindings::table_builders::{
     TableBuilder, record_batch_to_html, record_batch_to_pandas, record_batch_to_py_dict,
     record_batch_to_py_records,
 };
-use crate::errors::value_error;
+use crate::errors::{type_error, value_error};
 
 #[doc = pydoc!("finstack_quant.core.table", "ArrowTable")]
 #[pyclass(module = "finstack_quant.core.table", name = "ArrowTable", frozen)]
@@ -46,6 +45,14 @@ impl PyArrowTable {
         let batch =
             finstack_quant_arrow::to_record_batch(table).map_err(crate::errors::core_to_py)?;
         Ok(Self { batch })
+    }
+
+    /// Render civil date columns as pandas datetime values.
+    pub(crate) fn to_pandas_with_datetime_dates<'py>(
+        &self,
+        py: Python<'py>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        record_batch_to_pandas(py, &self.batch, true)
     }
 
     pub(crate) fn arrow_c_stream<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyCapsule>> {
@@ -95,24 +102,6 @@ impl PyArrowTable {
 
 #[pymethods]
 impl PyArrowTable {
-    #[doc = pydoc!("finstack_quant.core.table", "ArrowTable.num_rows")]
-    #[getter]
-    fn num_rows(&self) -> usize {
-        self.batch.num_rows()
-    }
-
-    #[doc = pydoc!("finstack_quant.core.table", "ArrowTable.num_columns")]
-    #[getter]
-    fn num_columns(&self) -> usize {
-        self.batch.num_columns()
-    }
-
-    #[doc = pydoc!("finstack_quant.core.table", "ArrowTable.shape")]
-    #[getter]
-    fn shape(&self) -> (usize, usize) {
-        (self.batch.num_rows(), self.batch.num_columns())
-    }
-
     fn __len__(&self) -> usize {
         self.batch.num_rows()
     }
@@ -175,6 +164,7 @@ impl PyArrowTable {
         Self::decode_ipc(data)
     }
 
+    #[doc = pydoc!("finstack_quant.core.table", "ArrowTable.__reduce__")]
     fn __reduce__<'py>(
         &self,
         py: Python<'py>,
@@ -207,7 +197,7 @@ impl PyArrowTable {
         slf: &Bound<'py, Self>,
         py: Python<'py>,
     ) -> PyResult<Bound<'py, PyAny>> {
-        record_batch_to_pandas(py, &slf.borrow().batch)
+        record_batch_to_pandas(py, &slf.borrow().batch, false)
     }
 
     #[doc = pydoc!("finstack_quant.core.table", "ArrowTable.to_dict")]
@@ -234,6 +224,15 @@ impl PyArrowTable {
         )
     }
 }
+
+crate::bindings::macros::py_getters!(PyArrowTable |s| {
+    #[doc = pydoc!("finstack_quant.core.table", "ArrowTable.num_rows")]
+    num_rows -> usize = s.batch.num_rows();
+    #[doc = pydoc!("finstack_quant.core.table", "ArrowTable.num_columns")]
+    num_columns -> usize = s.batch.num_columns();
+    #[doc = pydoc!("finstack_quant.core.table", "ArrowTable.shape")]
+    shape -> (usize, usize) = (s.batch.num_rows(), s.batch.num_columns());
+});
 
 /// Internal value storage backing [`PyLabeledSeries`].
 #[derive(Clone, Debug)]
@@ -286,13 +285,13 @@ fn validate_label_len(labels: &[String], values_len: usize) -> PyResult<()> {
 
 fn parse_raw_series_items(values: &Bound<'_, PyAny>) -> PyResult<Vec<RawSeriesItem>> {
     if values.is_instance_of::<PyString>() || values.is_instance_of::<PyBytes>() {
-        return Err(PyTypeError::new_err(
+        return Err(type_error(
             "values must be a sequence or array of numbers, not str or bytes",
         ));
     }
     let iter = values
         .try_iter()
-        .map_err(|_| PyTypeError::new_err("values must be an iterable of int, float, or None"))?;
+        .map_err(|_| type_error("values must be an iterable of int, float, or None"))?;
     let mut items = Vec::new();
     for entry in iter {
         let item = entry?;
@@ -306,7 +305,7 @@ fn parse_raw_series_items(values: &Bound<'_, PyAny>) -> PyResult<Vec<RawSeriesIt
                 .name()
                 .is_ok_and(|name| name == "bool" || name == "bool_")
         {
-            return Err(PyTypeError::new_err(
+            return Err(type_error(
                 "LabeledSeries values cannot be booleans; pass numeric values or None",
             ));
         }
@@ -315,7 +314,7 @@ fn parse_raw_series_items(values: &Bound<'_, PyAny>) -> PyResult<Vec<RawSeriesIt
         } else if let Ok(f) = item.extract::<f64>() {
             items.push(RawSeriesItem::Float(f));
         } else {
-            return Err(PyTypeError::new_err(
+            return Err(type_error(
                 "LabeledSeries values must be int, float, or None",
             ));
         }
@@ -445,14 +444,7 @@ impl PyLabeledSeries {
         let has_null = items.iter().any(|item| matches!(item, RawSeriesItem::Null));
 
         let use_int64 = match dtype {
-            Some("int64") => {
-                if has_float {
-                    return Err(PyTypeError::new_err(
-                        "dtype='int64' requires integer values or None",
-                    ));
-                }
-                true
-            }
+            Some("int64") => true,
             Some("float64") => false,
             Some(other) => {
                 return Err(value_error(format!(
@@ -468,52 +460,25 @@ impl PyLabeledSeries {
                 .map(|item| match item {
                     RawSeriesItem::Int(i) => Ok(Some(i)),
                     RawSeriesItem::Null => Ok(None),
-                    RawSeriesItem::Float(_) => Err(PyTypeError::new_err(
-                        "dtype='int64' requires integer values or None",
-                    )),
+                    RawSeriesItem::Float(_) => {
+                        Err(type_error("dtype='int64' requires integer values or None"))
+                    }
                 })
                 .collect::<PyResult<Vec<_>>>()?;
             Self::from_opt_i64(name, index, ints)?
-        } else if has_null {
-            let floats = items
-                .into_iter()
-                .map(|item| match item {
-                    RawSeriesItem::Int(i) => Some(i as f64),
-                    RawSeriesItem::Float(f) => Some(f),
-                    RawSeriesItem::Null => None,
-                })
-                .collect();
-            Self::from_opt_f64(name, index, floats)?
         } else {
-            let floats = items
-                .into_iter()
-                .map(|item| match item {
-                    RawSeriesItem::Int(i) => i as f64,
-                    RawSeriesItem::Float(f) => f,
-                    RawSeriesItem::Null => f64::NAN,
-                })
-                .collect();
-            Self::from_f64(name, index, floats)?
+            let floats = items.into_iter().map(|item| match item {
+                RawSeriesItem::Int(i) => Some(i as f64),
+                RawSeriesItem::Float(f) => Some(f),
+                RawSeriesItem::Null => None,
+            });
+            if has_null {
+                Self::from_opt_f64(name, index, floats.collect())?
+            } else {
+                Self::from_f64(name, index, floats.flatten().collect())?
+            }
         };
         Ok(series.with_index_name(index_name))
-    }
-
-    #[doc = pydoc!("finstack_quant.core.table", "LabeledSeries.name")]
-    #[getter]
-    fn name(&self) -> &str {
-        &self.name
-    }
-
-    #[doc = pydoc!("finstack_quant.core.table", "LabeledSeries.index_name")]
-    #[getter]
-    fn index_name(&self) -> &str {
-        &self.index_name
-    }
-
-    #[doc = pydoc!("finstack_quant.core.table", "LabeledSeries.index")]
-    #[getter]
-    fn index(&self) -> Vec<String> {
-        self.labels.clone()
     }
 
     fn __len__(&self) -> usize {
@@ -536,11 +501,11 @@ impl PyLabeledSeries {
         {
             return self.py_value_at(py, idx);
         }
-        Err(PyKeyError::new_err(label.clone().unbind()))
+        Err(crate::errors::key_error(label.clone().unbind()))
     }
 
     #[doc = pydoc!("finstack_quant.core.table", "LabeledSeries.get")]
-    #[pyo3(signature = (label, default = None), text_signature = "($self, label, default=None)")]
+    #[pyo3(signature = (label, default = None))]
     fn get<'py>(
         &self,
         py: Python<'py>,
@@ -628,9 +593,16 @@ impl PyLabeledSeries {
                 pd.call_method("Series", (PyArray1::from_slice(py, vals),), Some(&kwargs))
             }
             SeriesValues::NullableFloat64(vals) => {
-                let floats: Vec<f64> = vals.iter().map(|v| v.unwrap_or(f64::NAN)).collect();
-                kwargs.set_item("dtype", "float64")?;
-                pd.call_method("Series", (PyArray1::from_vec(py, floats),), Some(&kwargs))
+                let floats: Vec<f64> = vals.iter().map(|v| v.unwrap_or_default()).collect();
+                let missing: Vec<bool> = vals.iter().map(Option::is_none).collect();
+                let array = pd.getattr("arrays")?.call_method1(
+                    "FloatingArray",
+                    (
+                        PyArray1::from_vec(py, floats),
+                        PyArray1::from_vec(py, missing),
+                    ),
+                )?;
+                pd.call_method("Series", (array,), Some(&kwargs))
             }
             SeriesValues::NullableInt64(vals) => {
                 kwargs.set_item("dtype", "Int64")?;
@@ -722,6 +694,7 @@ impl PyLabeledSeries {
         Ok(series.with_index_name(index_field.name()))
     }
 
+    #[doc = pydoc!("finstack_quant.core.table", "LabeledSeries.__reduce__")]
     fn __reduce__<'py>(
         &self,
         py: Python<'py>,
@@ -751,6 +724,15 @@ impl PyLabeledSeries {
     }
 }
 
+crate::bindings::macros::py_getters!(PyLabeledSeries |s| {
+    #[doc = pydoc!("finstack_quant.core.table", "LabeledSeries.name")]
+    name -> &str = &s.name;
+    #[doc = pydoc!("finstack_quant.core.table", "LabeledSeries.index_name")]
+    index_name -> &str = &s.index_name;
+    #[doc = pydoc!("finstack_quant.core.table", "LabeledSeries.index")]
+    index -> Vec<String> = s.labels.clone();
+});
+
 /// Build the `finstack_quant.core.table` submodule.
 pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     let m = crate::bindings::module_utils::new_submodule(parent, "table")?;
@@ -759,10 +741,6 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyLabeledSeries>()?;
     let all = PyList::new(py, ["ArrowTable", "LabeledSeries"])?;
     m.setattr("__all__", all)?;
-    crate::bindings::module_utils::attach_submodule(
-        parent,
-        &m,
-        crate::bindings::module_utils::Exposure::Compiled,
-    )?;
+    crate::bindings::module_utils::attach_submodule(parent, &m)?;
     Ok(())
 }

@@ -2,16 +2,7 @@
 
 use pyo3::prelude::*;
 
-/// Return the number of days since the Unix epoch (1970-01-01) for a date.
-///
-/// # Arguments
-///
-/// * `date` - Calendar date (`datetime.date` or date-like).
-///
-/// # Errors
-///
-/// Returns `TypeError` if `date` is not date-like, or `ValueError` if those
-/// attributes do not form a valid calendar date.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._epoch", "days_since_epoch")]
 #[pyfunction]
 #[pyo3(name = "days_since_epoch", text_signature = "(date)")]
 pub(super) fn py_days_since_epoch(date: &Bound<'_, PyAny>) -> PyResult<i32> {
@@ -19,7 +10,7 @@ pub(super) fn py_days_since_epoch(date: &Bound<'_, PyAny>) -> PyResult<i32> {
     Ok(finstack_quant_core::dates::days_since_epoch(d))
 }
 
-/// Reconstruct a ``datetime.date`` from epoch days (days since 1970-01-01).
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._epoch", "date_from_epoch_days")]
 #[pyfunction]
 #[pyo3(name = "date_from_epoch_days", text_signature = "(days)")]
 pub(super) fn py_date_from_epoch_days<'py>(

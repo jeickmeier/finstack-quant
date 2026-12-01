@@ -69,7 +69,7 @@ pub fn panel_transform_result_get_column(
 
 /// List every accepted time-series operation name.
 ///
-/// Free-function twin of Python `TimeSeriesOp.values` (Rust `TimeSeriesOp::names`).
+/// Free-function twin of Python `TimeSeriesOp.values` (Rust `TimeSeriesOp::values`).
 /// @returns Snake_case operation names accepted by `transformTimeseries`, in declaration order.
 ///
 /// # Errors
@@ -77,7 +77,7 @@ pub fn panel_transform_result_get_column(
 /// Throws only if the names cannot be converted to a JavaScript array.
 #[wasm_bindgen(js_name = timeSeriesOpValues, unchecked_return_type = "TimeSeriesOp[]")]
 pub fn time_series_op_values() -> Result<JsValue, JsValue> {
-    to_js_value(&TimeSeriesOp::names())
+    to_js_value(&TimeSeriesOp::values())
 }
 
 /// List the `params` keys one time-series operation reads.
@@ -101,7 +101,7 @@ pub fn time_series_op_param_keys(
 
 /// List every accepted cross-sectional operation name.
 ///
-/// Free-function twin of Python `CrossSectionalOp.values` (Rust `CrossSectionalOp::names`).
+/// Free-function twin of Python `CrossSectionalOp.values` (Rust `CrossSectionalOp::values`).
 /// @returns Snake_case operation names accepted by `transformCrossSectional`, in declaration order.
 ///
 /// # Errors
@@ -109,7 +109,7 @@ pub fn time_series_op_param_keys(
 /// Throws only if the names cannot be converted to a JavaScript array.
 #[wasm_bindgen(js_name = crossSectionalOpValues, unchecked_return_type = "CrossSectionalOp[]")]
 pub fn cross_sectional_op_values() -> Result<JsValue, JsValue> {
-    to_js_value(&CrossSectionalOp::names())
+    to_js_value(&CrossSectionalOp::values())
 }
 
 /// List the `params` keys one cross-sectional operation reads.
@@ -133,7 +133,7 @@ pub fn cross_sectional_op_param_keys(
 
 /// List every accepted pairwise rolling operation name.
 ///
-/// Free-function twin of Python `PairwiseOp.values` (Rust `PairwiseOp::names`).
+/// Free-function twin of Python `PairwiseOp.values` (Rust `PairwiseOp::values`).
 /// @returns Snake_case operation names accepted by `transformTimeseriesPairwise`, in declaration order.
 ///
 /// # Errors
@@ -141,7 +141,7 @@ pub fn cross_sectional_op_param_keys(
 /// Throws only if the names cannot be converted to a JavaScript array.
 #[wasm_bindgen(js_name = pairwiseOpValues, unchecked_return_type = "PairwiseOp[]")]
 pub fn pairwise_op_values() -> Result<JsValue, JsValue> {
-    to_js_value(&PairwiseOp::names())
+    to_js_value(&PairwiseOp::values())
 }
 
 /// List the `params` keys one pairwise rolling operation reads.

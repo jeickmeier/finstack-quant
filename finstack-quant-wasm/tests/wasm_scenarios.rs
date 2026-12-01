@@ -222,9 +222,10 @@ fn instrument_copies_are_returned_and_missing_inventory_is_rejected() {
             )
         }
         .unwrap();
-        let result: finstack_quant_scenarios::ApplicationEnvelope =
-            serde_wasm_bindgen::from_value(result).unwrap();
-        let returned = result.instruments.unwrap().remove(0).into_boxed().unwrap();
+        let instruments = js_sys::Reflect::get(&result, &JsValue::from_str("instruments")).unwrap();
+        let mut envelopes: Vec<InstrumentEnvelope> =
+            serde_wasm_bindgen::from_value(instruments).unwrap();
+        let returned = envelopes.remove(0).into_boxed().unwrap();
         let shock = returned
             .get_scenario_pricing_overrides()
             .unwrap()

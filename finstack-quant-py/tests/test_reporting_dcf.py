@@ -9,6 +9,7 @@ import pytest
 from finstack_quant import statements
 from finstack_quant.reporting import dcf_tearsheet
 from finstack_quant.reporting.document import TearSheet
+from finstack_quant.statements_analytics import DcfShockReport
 
 _VAL: dict[str, Any] = {
     "equity_value": {"amount": "850.00", "currency": "USD"},
@@ -21,10 +22,29 @@ _VAL: dict[str, Any] = {
     "diluted_shares": 100.0,
 }
 
-_SENSITIVITY = [
-    {"parameter_id": "WACC", "downside": -120.0, "upside": 140.0},
-    {"parameter_id": "Terminal Growth", "downside": -80.0, "upside": 90.0},
-]
+
+def _shock_report(
+    entries: list[tuple[str, float | None, float | None]],
+) -> DcfShockReport:
+    def endpoint(change: float | None, level: float) -> dict[str, Any]:
+        if change is None:
+            return {"status": "unavailable", "level": level, "reason": "Requested WACC < growth rate"}
+        return {
+            "status": "priced",
+            "level": level,
+            "enterprise_value": {"amount": str(1000.0 + change), "currency": "USD"},
+            "change": {"amount": str(change), "currency": "USD"},
+        }
+
+    return DcfShockReport.from_json(
+        json.dumps({
+            "baseline_enterprise_value": {"amount": "1000", "currency": "USD"},
+            "pairs": [
+                {"parameter_id": name, "low": endpoint(low, 0.02), "high": endpoint(high, 0.04)}
+                for name, low, high in entries
+            ],
+        })
+    )
 
 
 def _results() -> Any:
@@ -38,14 +58,19 @@ def _results() -> Any:
 
 
 def test_dcf_tearsheet_renders_all_sections() -> None:
-    ts = dcf_tearsheet(_VAL, results=_results(), sensitivity=_SENSITIVITY, generated=dt.date(2026, 6, 22))
+    ts = dcf_tearsheet(
+        _VAL,
+        results=_results(),
+        sensitivity=_shock_report([("WACC", -120.0, 140.0), ("Terminal Growth", -80.0, 90.0)]),
+        generated=dt.date(2026, 6, 22),
+    )
     assert isinstance(ts, TearSheet)
     html = ts.to_html()
     assert "Enterprise Value" in html
     assert "Equity Value" in html
     assert "Equity Bridge" in html
     assert "Unlevered Free Cash Flow" in html
-    assert "Equity Value Sensitivity" in html
+    assert "Enterprise Value Sensitivity" in html
     assert "WACC" in html
     assert "Forecast Summary" in html
     assert "USD" in html
@@ -68,7 +93,7 @@ def test_dcf_tearsheet_deterministic() -> None:
 def test_dcf_tearsheet_optional_sections_omitted() -> None:
     html = dcf_tearsheet(_VAL, generated=dt.date(2026, 6, 22)).to_html()
     assert "Unlevered Free Cash Flow" not in html
-    assert "Equity Value Sensitivity" not in html
+    assert "Enterprise Value Sensitivity" not in html
     assert "Forecast Summary" not in html
     assert "Equity Bridge" in html
 
@@ -118,27 +143,33 @@ def test_bridge_reconciles_to_rust_equity_value_with_valuation_discounts() -> No
 
     from finstack_quant.core.money import Money
     from finstack_quant.statements_analytics import (
+        CorporateDcfRequest,
+        DcfInputs,
+        DcfOptions,
+        DcfProjection,
         EquityBridge,
+        StatementValuationCut,
+        TerminalFcffBasis,
         TerminalValueSpec,
         ValuationDiscounts,
         evaluate_dcf,
     )
 
-    builder = statements.ModelBuilder("dcf")
-    builder.periods("2025..2026")
+    builder = statements.ModelBuilder("dcf").periods("2025..2026").source_snapshot("dcf-report-forecast")
     builder.value_money("ufcf", [("2025", Money(100.0, "USD")), ("2026", Money(110.0, "USD"))])
     builder.with_meta("currency", "USD")
-    result = evaluate_dcf(
-        builder.build(),
-        {
-            "wacc": 0.10,
-            "terminal_value": TerminalValueSpec.gordon_growth(0.02),
-        },
-        options={
-            "equity_bridge": EquityBridge(total_debt=500.0, cash=100.0, minority_interest=50.0),
-            "valuation_discounts": ValuationDiscounts(dlom=0.25),
-        },
+    request = CorporateDcfRequest(
+        cut=StatementValuationCut("2025-01-01", "2025-01-01", "USD"),
+        inputs=DcfInputs(wacc=0.10, terminal_value=TerminalValueSpec.gordon_growth(0.02)),
+        projection=DcfProjection(
+            terminal_date="2026-12-31", normalized_annual_fcff=TerminalFcffBasis.trailing_additive()
+        ),
+        options=DcfOptions(
+            equity_bridge=EquityBridge(total_debt=500.0, cash=100.0, minority_interest=50.0),
+            valuation_discounts=ValuationDiscounts(dlom=0.25),
+        ),
     )
+    result = evaluate_dcf(builder.build(), request)
     equity = result.equity_value.amount
     assert result.net_debt.amount == 400.0
     assert result.other_equity_claims.amount == 50.0
@@ -160,11 +191,8 @@ def test_bridge_reconciles_to_rust_equity_value_with_valuation_discounts() -> No
 
 def test_dcf_sensitivity_keeps_rust_swing_order() -> None:
     """PYPY-005: rows keep the |upside - downside| order Rust returns."""
-    entries = [
-        {"parameter_id": "margin", "downside": -5.0, "upside": 5.0},  # swing 10
-        {"parameter_id": "capex", "downside": -10.0, "upside": -8.0},  # swing 2
-    ]
-    sheet = dcf_tearsheet(_VAL, sensitivity=entries, sections=["sensitivity"])
+    shocks = _shock_report([("margin", -5.0, 5.0), ("capex", -10.0, -8.0)])
+    sheet = dcf_tearsheet(_VAL, sensitivity=shocks, sections=["sensitivity"])
     body = sheet.sections[0].body
     assert body.index("margin") < body.index("capex")
 
@@ -173,3 +201,12 @@ def test_dcf_tearsheet_provenance_comes_from_the_statement_result() -> None:
     """PYPY-008: the numeric-mode line is the result's own stamp, or absent."""
     assert dcf_tearsheet(_VAL, results=_results(), sections=[]).meta_lines == ["Numeric: float64"]
     assert dcf_tearsheet(_VAL, sections=[]).meta_lines == []
+
+
+def test_dcf_sensitivity_shows_an_unavailable_endpoint_and_its_priced_peer() -> None:
+    report = _shock_report([("wacc", None, 20.0)])
+    body = dcf_tearsheet(_VAL, sensitivity=report, sections=["sensitivity"]).sections[0].body
+    assert "wacc low (0.02): Requested WACC &lt; growth rate" in body
+    assert "wacc high (0.04)" in body
+    assert "20" in body
+    assert "<svg" not in body

@@ -17,6 +17,66 @@ class SimmCurvatureSensitivity:
     1000.0
     """
 
+    @staticmethod
+    def from_json(json: str) -> SimmCurvatureSensitivity:
+        """Restore an expiry-resolved SIMM curvature input from canonical JSON.
+
+        The loader checks the risk class, bucket, tenors and finite weighted vega.
+
+        Parameters
+        ----------
+        json : str
+            Compact JSON produced by :meth:`to_json`. Unknown fields are rejected.
+
+        Returns
+        -------
+        SimmCurvatureSensitivity
+            Restored an expiry-resolved SIMM curvature input with its original units and conventions.
+
+        Raises
+        ------
+        ValueError
+            If the JSON is malformed or violates the wire contract.
+
+        Examples
+        --------
+        >>> from finstack_quant.margin import SimmCurvatureSensitivity
+        >>> sensitivity = SimmCurvatureSensitivity("equity", "residual", "ACME", "1Y", 1000.0)
+        >>> SimmCurvatureSensitivity.from_json(sensitivity.to_json()).volatility_weighted_vega
+        1000.0
+        """
+        ...
+
+    def to_json(self) -> str:
+        """Serialize an expiry-resolved SIMM curvature input using the canonical wire representation.
+
+        Returns
+        -------
+        str
+            Compact JSON read by :meth:`from_json`.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be serialized.
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Provide the reconstruction recipe for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The class's JSON loader and its single encoded argument.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be serialized.
+        """
+        ...
+
     def __init__(
         self,
         risk_class: str,

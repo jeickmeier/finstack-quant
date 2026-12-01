@@ -29,7 +29,7 @@ instrument effects — live in `finstack-quant-statements-analytics` instead.
 | `ApplicationEnvelope` | JSON envelope of the mutated market/model plus the report (used by bindings) |
 | `RateBindingSpec` | Links a statement `NodeId` to a curve tenor, used by `OperationSpec::RateBinding` |
 | `HorizonAnalysis` / `HorizonResult` | Scenario + attribution for one instrument's decomposed total return |
-| `templates` | `TemplateRegistry`, `TemplateMetadata` |
+| `templates` | `TemplateMetadata`, `list_builtin_template_metadata`, `build_from_template`, `build_template_component` |
 | `envelope` | `ScenarioEnvelope`, `ScenarioSchema`, `SCENARIO_CONTRACT` for strict versioned persistence |
 | `Warning`, `Error`, `Result` | Structured non-fatal warnings and the crate error type |
 
@@ -114,7 +114,7 @@ copies.
 
 ## Composition
 
-`ScenarioSpec::compose` merges specs with a stable sort on `priority`
+`compose_scenarios` merges specs with a stable sort on `priority`
 (lower runs first), concatenates their operations, joins ids with `+`, and
 returns a validation error if the merge would produce more than one
 `TimeRollForward`. `resolution_mode` is preserved when all inputs agree and
@@ -151,15 +151,14 @@ Five historical stress templates are embedded as JSON from
 can take the whole scenario or just one leg.
 
 ```rust
-use finstack_quant_scenarios::TemplateRegistry;
+use finstack_quant_scenarios::{build_template_component, list_builtin_template_metadata};
 
 fn rates_leg() -> finstack_quant_scenarios::Result<()> {
-    let registry = TemplateRegistry::embedded_builtins()?;
-    for metadata in registry.list() {
+    for metadata in list_builtin_template_metadata()? {
         println!("{} — {}", metadata.id, metadata.name);
     }
 
-    let rates_only = registry.build_component("gfc_2008", "gfc_2008_rates")?;
+    let rates_only = build_template_component("gfc_2008", "gfc_2008_rates")?;
     println!("{} operations", rates_only.operations.len());
     Ok(())
 }
@@ -230,13 +229,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 + **Python:** `finstack_quant.scenarios` — `ScenarioSpec`, `TemplateMetadata`,
   `OperationSpec`, `CurveKind`, `TimeRollMode`, `TenorMatchMode`, `Compounding`, `RateBindingSpec`,
   `apply_scenario`, `parallel_bp_many`, `compose_scenarios`,
-  `validate_scenario_spec` (build a spec with `ScenarioSpec(...)` or
+  `validate_scenario_spec_json` (build a spec with `ScenarioSpec(...)` or
   `ScenarioSpec.from_json(...)`),
   `compute_horizon_return`, the template helpers, and
   `finstack_quant.scenarios.schema`.
 + **WASM:** the `scenarios` namespace from `finstack-quant-wasm/index.js`
   (`exports/scenarios.js`) — `parseScenarioSpec`, `parallelBpMany`,
-  `composeScenarios`, `validateScenarioSpec`, `applyScenario`,
+  `composeScenarios`, `validateScenarioSpecJson`, `applyScenario`,
   `computeHorizonReturn`, and the template helpers.
   The validation functions return structural diagnostics and instrument
   requirements. Scenario parsing and application reject invalid specs.

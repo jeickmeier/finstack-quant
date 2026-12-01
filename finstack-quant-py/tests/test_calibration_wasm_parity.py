@@ -3,7 +3,7 @@
 ``tests/data/calibration_wasm_parity.json`` holds the Python outputs for fixed
 inputs. This module pins Python to that file and
 ``finstack-quant-wasm/tests/facade/calibration_parity.test.mjs`` pins the WASM
-twins (``rateQuoteDeposit`` ..., ``calibrationStepDiscount`` ...,
+twins (``rateQuoteDeposit`` ..., ``calibrationStep``,
 ``rateBoundsForCurrency``, ``calibrationResultStepReport``,
 ``calibrateHullWhiteToSwaptions`` ...) to the same file: both hosts call the
 same Rust constructors and calibrators.
@@ -20,17 +20,30 @@ from typing import Any
 import pytest
 
 from finstack_quant.calibration import (
+    BaseCorrelationParams,
     CalibrationConfig,
     CalibrationEnvelope,
     CalibrationEnvelopeError,
     CalibrationStep,
+    CapFloorHullWhiteStepParams,
     CdsQuote,
     CdsTrancheQuote,
+    DiscountCurveParams,
+    ForwardCurveParams,
+    HazardCurveParams,
+    HullWhiteStepParams,
+    InflationCurveParams,
     InflationQuote,
+    ParametricCurveParams,
     RateBounds,
     RateQuote,
+    StudentTParams,
+    SviSurfaceParams,
+    SwaptionVolParams,
     ValidationConfig,
     VolQuote,
+    VolSurfaceParams,
+    XccyBasisParams,
     XccyQuote,
     calibrate,
     dry_run,
@@ -92,64 +105,64 @@ QUOTES = {
 
 RATES = {"currency": "USD", "base_date": BASE}
 STEPS = {
-    "discount": lambda: CalibrationStep.discount("USD-OIS", RATES),
-    "discount_named": lambda: CalibrationStep.discount(
-        "d2", {**RATES, "curve_id": "USD-OIS", "interpolation": "linear"}, quote_set="qs"
+    "discount": lambda: CalibrationStep("USD-OIS", DiscountCurveParams(**RATES)),
+    "discount_named": lambda: CalibrationStep(
+        "d2", DiscountCurveParams(**RATES, curve_id="USD-OIS", interpolation="linear"), quote_set="qs"
     ),
-    "forward": lambda: CalibrationStep.forward(
+    "forward": lambda: CalibrationStep(
         "USD-SOFR-3M",
-        {**RATES, "index_tenor": {"count": 3, "unit": "months"}, "discount_curve_id": "USD-OIS"},
+        ForwardCurveParams(**RATES, index_tenor={"count": 3, "unit": "months"}, discount_curve_id="USD-OIS"),
     ),
-    "hazard": lambda: CalibrationStep.hazard(
-        "ACME", {**RATES, "entity": "ACME", "discount_curve_id": "USD-OIS", "recovery_rate": 0.4}
+    "hazard": lambda: CalibrationStep(
+        "ACME", HazardCurveParams(**RATES, entity="ACME", discount_curve_id="USD-OIS", recovery_rate=0.4)
     ),
-    "inflation": lambda: CalibrationStep.inflation(
+    "inflation": lambda: CalibrationStep(
         "USA-CPI",
-        {
+        InflationCurveParams(
             **RATES,
-            "discount_curve_id": "USD-OIS",
-            "index": "USA-CPI-U",
-            "observation_lag": "3M",
-            "base_cpi": 310.0,
-            "source_base_date": "2024-10-01",
-            "source_base_cpi": 310.0,
-            "day_count": "act_365f",
-            "interpolation": "linear",
-            "extrapolation": "extend",
-        },
+            discount_curve_id="USD-OIS",
+            index="USA-CPI-U",
+            observation_lag="3M",
+            base_cpi=310.0,
+            source_base_date="2024-10-01",
+            source_base_cpi=310.0,
+            day_count="act_365f",
+            interpolation="linear",
+            extrapolation="extend",
+        ),
     ),
-    "vol_surface": lambda: CalibrationStep.vol_surface("AAPL-VOL", {"base_date": BASE, "underlying_ticker": "AAPL"}),
-    "swaption_vol": lambda: CalibrationStep.swaption_vol("USD-SWPT", {**RATES, "discount_curve_id": "USD-OIS"}),
-    "base_correlation": lambda: CalibrationStep.base_correlation(
+    "vol_surface": lambda: CalibrationStep("AAPL-VOL", VolSurfaceParams(base_date=BASE, underlying_ticker="AAPL")),
+    "swaption_vol": lambda: CalibrationStep("USD-SWPT", SwaptionVolParams(**RATES, discount_curve_id="USD-OIS")),
+    "base_correlation": lambda: CalibrationStep(
         "CDX-CORR",
-        {
+        BaseCorrelationParams(
             **RATES,
-            "index_id": "CDX.NA.IG",
-            "series": 42,
-            "maturity_years": 5.0,
-            "discount_curve_id": "USD-OIS",
-            "date_regime": "bespoke",
-        },
+            index_id="CDX.NA.IG",
+            series=42,
+            maturity_years=5.0,
+            discount_curve_id="USD-OIS",
+            date_regime="bespoke",
+        ),
     ),
-    "student_t": lambda: CalibrationStep.student_t(
-        "T", {"tranche_instrument_id": "TRANCHE-1", "base_correlation_curve_id": "CDX.NA.IG_CORR"}
+    "student_t": lambda: CalibrationStep(
+        "T", StudentTParams(tranche_instrument_id="TRANCHE-1", base_correlation_curve_id="CDX.NA.IG_CORR")
     ),
-    "hull_white": lambda: CalibrationStep.hull_white("HW", {**RATES, "curve_id": "USD-OIS", "fit_tolerance": 1e-4}),
-    "cap_floor_hull_white": lambda: CalibrationStep.cap_floor_hull_white(
+    "hull_white": lambda: CalibrationStep("HW", HullWhiteStepParams(**RATES, curve_id="USD-OIS", fit_tolerance=1e-4)),
+    "cap_floor_hull_white": lambda: CalibrationStep(
         "HWCF",
-        {
+        CapFloorHullWhiteStepParams(
             **RATES,
-            "discount_curve_id": "USD-OIS",
-            "forward_curve_id": "USD-SOFR-3M",
-            "index_id": "USD-SOFR-3M",
-            "fit_tolerance": 1e-4,
-        },
+            discount_curve_id="USD-OIS",
+            forward_curve_id="USD-SOFR-3M",
+            index_id="USD-SOFR-3M",
+            fit_tolerance=1e-4,
+        ),
     ),
-    "svi_surface": lambda: CalibrationStep.svi_surface("AAPL-SVI", {"base_date": BASE, "underlying_ticker": "AAPL"}),
-    "xccy_basis": lambda: CalibrationStep.xccy_basis(
-        "EUR-XCCY", {"currency": "EUR", "base_date": BASE, "fx_spot": 1.1, "domestic_discount_id": "USD-OIS"}
+    "svi_surface": lambda: CalibrationStep("AAPL-SVI", SviSurfaceParams(base_date=BASE, underlying_ticker="AAPL")),
+    "xccy_basis": lambda: CalibrationStep(
+        "EUR-XCCY", XccyBasisParams(currency="EUR", base_date=BASE, fx_spot=1.1, domestic_discount_id="USD-OIS")
     ),
-    "parametric": lambda: CalibrationStep.parametric("USD-NS", {"base_date": BASE}),
+    "parametric": lambda: CalibrationStep("USD-NS", ParametricCurveParams(base_date=BASE)),
 }
 
 
@@ -193,8 +206,8 @@ def test_step_constructors_match_the_shared_golden(name: str) -> None:
 
 
 def test_step_constructors_reject_unknown_fields() -> None:
-    with pytest.raises(ValueError, match="invalid discount step"):
-        CalibrationStep.discount("USD-OIS", {**RATES, "bogus": 1})
+    with pytest.raises(ValueError, match="invalid DiscountCurveParams"):
+        CalibrationStep("USD-OIS", DiscountCurveParams(**RATES, bogus=1))
 
 
 def test_validation_config_matches_the_shared_golden() -> None:

@@ -88,12 +88,6 @@ impl PyRatingScale {
             .map_err(kinded_to_py)
     }
 
-    #[doc = pydoc!("finstack_quant.models.credit.migration", "RatingScale.n_states")]
-    #[getter]
-    fn n_states(&self) -> usize {
-        self.inner.n_states()
-    }
-
     #[doc = pydoc!("finstack_quant.models.credit.migration", "RatingScale.index_of")]
     #[pyo3(text_signature = "($self, label)")]
     fn index_of(&self, label: &str) -> Option<usize> {
@@ -163,6 +157,11 @@ impl PyRatingScale {
     }
 }
 
+py_getters!(PyRatingScale |s| {
+    #[doc = pydoc!("finstack_quant.models.credit.migration", "RatingScale.n_states")]
+    n_states -> usize = s.inner.n_states();
+});
+
 wire_methods!(
     PyRatingScale,
     RatingScale,
@@ -215,64 +214,27 @@ impl PyTransitionMatrix {
         scale: Option<&PyRatingScale>,
     ) -> PyResult<Self> {
         use crate::bindings::dataframe_utils::{
-            extract_2d_f64, extract_numeric_table_column, has_arrow_c_stream, is_polars_dataframe,
-            materialize_arrow_input, table_column_names, table_column_to_pylist,
-            transpose_cols_to_row_major,
+            LabeledSquareMatrix, extract_labeled_square_dataframe,
         };
-        if is_polars_dataframe(df)? || has_arrow_c_stream(df)? {
-            let df = &materialize_arrow_input(df)?;
-            let cols = table_column_names(df)?;
-            let nrows: usize = if is_polars_dataframe(df)? {
-                df.getattr("height")?.extract()?
-            } else {
-                df.getattr("num_rows")?.extract()?
-            };
-            if cols.is_empty() {
-                return Err(value_error(
-                    "TransitionMatrix DataFrame cannot have zero columns",
-                ));
-            }
-            let (row_labels, col_labels, flat) = if cols.len() == nrows {
-                let (flat, _, _) = extract_2d_f64(df, "data")?
-                    .ok_or_else(|| value_error("expected a Polars DataFrame or Arrow table"))?;
-                (cols.clone(), cols, flat)
-            } else if cols.len().checked_sub(1) == Some(nrows) {
-                let (id_col, names) = cols.split_first().ok_or_else(|| {
-                    value_error("TransitionMatrix DataFrame cannot have zero columns")
-                })?;
-                let row_labels = table_column_to_pylist(df, id_col)?
-                    .unwrap_or_default()
-                    .into_iter()
-                    .map(|value| value.str()?.extract::<String>())
-                    .collect::<PyResult<_>>()?;
-                let columns = names
-                    .iter()
-                    .map(|name| extract_numeric_table_column(df, name))
-                    .collect::<PyResult<Vec<_>>>()?;
-                (
-                    row_labels,
-                    names.to_vec(),
-                    transpose_cols_to_row_major(&columns).0,
-                )
-            } else {
-                return Err(value_error(format!(
-                    "expected square (n x n) or labeled (n x (n + 1)) DataFrame, got ({nrows} x {})",
-                    cols.len()
-                )));
-            };
-            return TransitionMatrix::from_labeled(
-                &row_labels,
-                &col_labels,
-                &flat,
-                horizon,
-                scale.map(|s| s.inner.clone()),
-            )
-            .map(Self::from_inner)
-            .map_err(kinded_to_py);
+        let LabeledSquareMatrix {
+            row_labels,
+            column_labels,
+            data,
+        } = extract_labeled_square_dataframe(df)?;
+        if column_labels.is_empty() {
+            return Err(value_error(
+                "TransitionMatrix DataFrame cannot have zero columns",
+            ));
         }
-        let index: Vec<String> = df.getattr("index")?.call_method0("tolist")?.extract()?;
-        let columns: Vec<String> = df.getattr("columns")?.call_method0("tolist")?.extract()?;
-        Self::from_labeled(index, columns, df, horizon, scale)
+        TransitionMatrix::from_labeled(
+            &row_labels,
+            &column_labels,
+            &data,
+            horizon,
+            scale.map(|scale| scale.inner.clone()),
+        )
+        .map(Self::from_inner)
+        .map_err(kinded_to_py)
     }
 
     #[doc = pydoc!("finstack_quant.models.credit.migration", "TransitionMatrix.from_labeled")]
@@ -304,14 +266,12 @@ impl PyTransitionMatrix {
 
     #[doc = pydoc!("finstack_quant.models.credit.migration", "TransitionMatrix.probability")]
     #[pyo3(signature = (from_, to))]
-    #[pyo3(text_signature = "($self, from_, to)")]
     fn probability(&self, from_: &str, to: &str) -> PyResult<f64> {
         self.inner.probability(from_, to).map_err(kinded_to_py)
     }
 
     #[doc = pydoc!("finstack_quant.models.credit.migration", "TransitionMatrix.probability_by_index")]
     #[pyo3(signature = (from_, to))]
-    #[pyo3(text_signature = "($self, from_, to)")]
     fn probability_by_index(&self, from_: usize, to: usize) -> PyResult<f64> {
         self.inner
             .probability_by_index(from_, to)
@@ -320,7 +280,6 @@ impl PyTransitionMatrix {
 
     #[doc = pydoc!("finstack_quant.models.credit.migration", "TransitionMatrix.row")]
     #[pyo3(signature = (from_))]
-    #[pyo3(text_signature = "($self, from_)")]
     fn row(&self, from_: &str) -> PyResult<Vec<f64>> {
         self.inner.row(from_).map_err(kinded_to_py)
     }
@@ -431,17 +390,17 @@ impl PyGeneratorMatrix {
     #[pyo3(signature = (p, round_trip_tol = None))]
     #[pyo3(text_signature = "(p, round_trip_tol=None)")]
     fn from_transition_matrix(
+        py: Python<'_>,
         p: &PyTransitionMatrix,
         round_trip_tol: Option<f64>,
     ) -> PyResult<Self> {
-        GeneratorMatrix::from_transition_matrix(&p.inner, round_trip_tol)
+        py.detach(|| GeneratorMatrix::from_transition_matrix(&p.inner, round_trip_tol))
             .map(Self::from_inner)
             .map_err(kinded_to_py)
     }
 
     #[doc = pydoc!("finstack_quant.models.credit.migration", "GeneratorMatrix.intensity")]
     #[pyo3(signature = (from_, to))]
-    #[pyo3(text_signature = "($self, from_, to)")]
     fn intensity(&self, from_: &str, to: &str) -> PyResult<f64> {
         self.inner.intensity(from_, to).map_err(kinded_to_py)
     }
@@ -614,7 +573,7 @@ impl PyRatingPaths {
         let len = self.inner.len() as isize;
         let resolved = if index < 0 { index + len } else { index };
         if resolved < 0 || resolved >= len {
-            return Err(pyo3::exceptions::PyIndexError::new_err(format!(
+            return Err(crate::errors::index_error(format!(
                 "path index {index} out of range for {len} paths"
             )));
         }
@@ -803,11 +762,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
         ],
     )?;
     m.setattr("__all__", all)?;
-    crate::bindings::module_utils::attach_submodule(
-        parent,
-        &m,
-        crate::bindings::module_utils::Exposure::Compiled,
-    )?;
+    crate::bindings::module_utils::attach_submodule(parent, &m)?;
 
     Ok(())
 }

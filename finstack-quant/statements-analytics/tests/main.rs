@@ -3,6 +3,9 @@
 //! Former top-level `tests/*.rs` binaries are modules of this one target
 //! so the crate links once instead of once per file.
 
+#[path = "support/dcf.rs"]
+mod dcf;
+
 #[path = "analysis_boundary_regressions.rs"]
 mod analysis_boundary_regressions;
 #[path = "analysis_corporate.rs"]

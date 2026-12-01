@@ -3,40 +3,15 @@
 
 use crate::bindings::core::table::{PyArrowTable, PyLabeledSeries};
 use crate::bindings::date_utils::extract_date_iso;
+use crate::bindings::extract::parse_label;
 use crate::bindings::json_bridge::serde_to_py;
 use crate::bindings::macros::tabular_methods;
 use crate::bindings::module_utils::{py_to_json_value, py_to_serde};
-use crate::bindings::table_builders::serde_rows_to_arrow_table;
-use crate::errors::{display_to_py, serde_json_to_py, value_error};
+use crate::errors::{core_to_py, serde_json_to_py, type_error, value_error};
 use finstack_quant_attribution::{ReturnContributionPosition, ReturnContributionSpec};
-use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
 use pyo3::types::{PyAny, PyDict};
 use std::collections::BTreeMap;
-
-/// Column schema of `ReturnContributionResult.to_arrow_table`.
-const INSTRUMENT_COLUMNS: &[(&str, &str)] = &[
-    ("id", "str"),
-    ("weight", "float64"),
-    ("return", "float64"),
-    ("contribution", "float64"),
-    ("active_contribution", "float64"),
-];
-
-/// Column schema of `ReturnContributionResult.to_group_table`.
-const GROUP_COLUMNS: &[(&str, &str)] = &[
-    ("dimension", "str"),
-    ("key", "str"),
-    ("contribution", "float64"),
-];
-
-/// Column schema of `ReturnContributionResult.to_factor_table`.
-const FACTOR_COLUMNS: &[(&str, &str)] = &[
-    ("factor", "str"),
-    ("exposure", "float64"),
-    ("factor_return", "float64"),
-    ("contribution", "float64"),
-];
 
 /// Read an optional float cell from a DataFrame record, treating ``None``
 /// and ``NaN`` as absent.
@@ -47,12 +22,9 @@ fn optional_float(record: &Bound<'_, PyDict>, key: &str) -> PyResult<Option<f64>
     if crate::bindings::dataframe_utils::is_missing_cell(&value)? {
         return Ok(None);
     }
-    let value: f64 = value.extract().map_err(|_| {
-        value_error(format!(
-            "return contribution column {key:?} must hold floats or NaN"
-        ))
-    })?;
-    Ok(if value.is_nan() { None } else { Some(value) })
+    crate::bindings::dataframe_utils::extract_real_f64(&value, key)
+        .map(Some)
+        .map_err(|error| value_error(format!("return contribution column {key:?}: {error}")))
 }
 
 /// Build one position row from a DataFrame record entry.
@@ -103,7 +75,7 @@ fn positions_from_dataframe(
             frame.clone()
         };
     let records: Vec<Bound<'_, PyDict>> = table_to_py_records(py, &frame)?
-        .ok_or_else(|| PyTypeError::new_err("expected a DataFrame or Arrow table of positions"))?
+        .ok_or_else(|| type_error("expected a DataFrame or Arrow table of positions"))?
         .extract()?;
     records.iter().map(position_from_record).collect()
 }
@@ -147,11 +119,8 @@ pub(crate) fn extract_return_contribution_spec(
                     as_of: extract_date_iso(as_of)?,
                     positions: positions_from_dataframe(py, spec)?,
                     weighting: weighting
-                        .map(|label| {
-                            serde_json::from_value(serde_json::Value::String(label.to_owned()))
-                        })
-                        .transpose()
-                        .map_err(|e| serde_json_to_py(e, "invalid return contribution spec"))?
+                        .map(|label| parse_label(label, "weighting"))
+                        .transpose()?
                         .unwrap_or_default(),
                     factors: factors
                         .map(|value| {
@@ -163,7 +132,7 @@ pub(crate) fn extract_return_contribution_spec(
                         .unwrap_or_default(),
                 });
             } else {
-                return Err(PyTypeError::new_err(
+                return Err(type_error(
                     "spec must be a dict, or a pandas DataFrame, Polars DataFrame, or Arrow table of positions",
                 ));
             }
@@ -197,24 +166,7 @@ pub(crate) fn extract_return_contribution_spec(
         .map_err(|e| serde_json_to_py(e, "invalid return contribution spec"))
 }
 
-/// Return-contribution attribution result.
-///
-/// Returned by ``attribute_return_contribution``. Decomposes a portfolio
-/// return into per-instrument, per-group, and per-factor contributions, with
-/// an optional Brinson-Fachler benchmark-relative block.
-///
-/// Examples
-/// --------
-/// >>> from finstack_quant.attribution import attribute_return_contribution
-/// >>> res = attribute_return_contribution(
-/// ...     {"as_of": "2026-01-02",
-/// ...      "positions": [{"id": "A", "weight": 0.6, "return": 0.02},
-/// ...                    {"id": "B", "weight": 0.4, "return": -0.01}]}
-/// ... )
-/// >>> round(res.portfolio_return, 6)
-/// 0.008
-/// >>> list(res.to_pandas().columns)
-/// ['id', 'weight', 'return', 'contribution', 'active_contribution']
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.attribution._return_contribution", "ReturnContributionResult")]
 #[pyclass(
     name = "ReturnContributionResult",
     module = "finstack_quant.attribution",
@@ -228,40 +180,25 @@ pub(crate) struct PyReturnContributionResult {
 
 #[pymethods]
 impl PyReturnContributionResult {
-    /// Total portfolio return, equal to the summed instrument contributions.
-    #[getter]
-    fn portfolio_return(&self) -> f64 {
-        self.inner.portfolio_return
-    }
-
-    /// Per-instrument contribution rows.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.attribution._return_contribution", "ReturnContributionResult.instrument_contribution")]
     #[getter]
     fn instrument_contribution<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         serde_to_py(py, &self.inner.instrument_contribution)
     }
 
-    /// Contributions keyed by group dimension.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.attribution._return_contribution", "ReturnContributionResult.group_contribution")]
     #[getter]
     fn group_contribution<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         serde_to_py(py, &self.inner.group_contribution)
     }
 
-    /// Factor contribution rows.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.attribution._return_contribution", "ReturnContributionResult.factor_contribution")]
     #[getter]
     fn factor_contribution<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         serde_to_py(py, &self.inner.factor_contribution)
     }
 
-    /// Idiosyncratic residual when factor rows were supplied:
-    /// ``portfolio_return - sum(factor contributions)``. ``None`` when the
-    /// spec carried no factors.
-    #[getter]
-    fn specific_return(&self) -> Option<f64> {
-        self.inner.specific_return
-    }
-
-    /// Brinson-Fachler benchmark-relative block, when benchmark inputs were
-    /// supplied.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.attribution._return_contribution", "ReturnContributionResult.benchmark_relative")]
     #[getter]
     fn benchmark_relative<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
         self.inner
@@ -271,47 +208,17 @@ impl PyReturnContributionResult {
             .transpose()
     }
 
-    /// Diagnostic warnings (for example leveraged weights from a near-flat
-    /// net-market-value book).
-    #[getter]
-    fn warnings(&self) -> Vec<String> {
-        self.inner.warnings.clone()
-    }
-
-    /// Group-bucket contributions as a long ``ArrowTable``.
-    ///
-    /// Columns: ``dimension`` (the ``group:<dimension>`` label name),
-    /// ``key`` (bucket), ``contribution``. Empty with schema columns when the
-    /// spec carried no group labels.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.attribution._return_contribution", "ReturnContributionResult.to_group_table")]
     fn to_group_table(&self) -> PyResult<PyArrowTable> {
-        let rows: Vec<serde_json::Value> = self
-            .inner
-            .group_contribution
-            .iter()
-            .flat_map(|(dimension, buckets)| {
-                buckets.iter().map(move |bucket| {
-                    serde_json::json!({
-                        "dimension": dimension,
-                        "key": bucket.key,
-                        "contribution": bucket.contribution,
-                    })
-                })
-            })
-            .collect();
-        serde_rows_to_arrow_table(&rows, GROUP_COLUMNS)
+        PyArrowTable::from_envelope(&self.inner.to_group_table().map_err(core_to_py)?)
     }
 
-    /// Factor contributions as an ``ArrowTable``.
-    ///
-    /// Columns: ``factor``, ``exposure``, ``factor_return``,
-    /// ``contribution``. Empty with schema columns when no factor rows were
-    /// supplied.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.attribution._return_contribution", "ReturnContributionResult.to_factor_table")]
     fn to_factor_table(&self) -> PyResult<PyArrowTable> {
-        serde_rows_to_arrow_table(&self.inner.factor_contribution, FACTOR_COLUMNS)
+        PyArrowTable::from_envelope(&self.inner.to_factor_table().map_err(core_to_py)?)
     }
 
-    /// Per-instrument contributions as a ``LabeledSeries`` named
-    /// ``contribution`` and indexed by instrument id.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.attribution._return_contribution", "ReturnContributionResult.to_series")]
     fn to_series(&self) -> PyResult<PyLabeledSeries> {
         let labels: Vec<String> = self
             .inner
@@ -327,40 +234,34 @@ impl PyReturnContributionResult {
             .collect();
         Ok(PyLabeledSeries::from_f64("contribution", labels, values)?.with_index_name("id"))
     }
-
-    /// Serialize to a compact JSON string.
-    fn to_json(&self) -> PyResult<String> {
-        serde_json::to_string(&self.inner).map_err(display_to_py)
-    }
-
-    /// Deserialize from a JSON string produced by ``to_json``.
-    ///
-    /// Raises ``ValueError`` when the JSON does not match the result schema.
-    #[staticmethod]
-    #[pyo3(text_signature = "(json)")]
-    fn from_json(json: &str) -> PyResult<Self> {
-        let inner: finstack_quant_attribution::ReturnContributionResult =
-            serde_json::from_str(json)
-                .map_err(|e| serde_json_to_py(e, "invalid ReturnContributionResult JSON"))?;
-        Ok(Self { inner })
-    }
-
-    /// Identify this value in notebooks and logs.
-    ///
-    /// Rendered from the wire representation, so the fields shown are the
-    /// fields `to_json()` names. Collections are summarised by length; use
-    /// `to_json()` or a DataFrame exit when the contents matter.
-    fn __repr__(&self) -> String {
-        crate::bindings::repr_support::repr_from_serde("ReturnContributionResult", &self.inner)
-    }
 }
 
-crate::bindings::macros::wire_methods!(@reduce PyReturnContributionResult, "Support `pickle` (and therefore `multiprocessing`, `joblib`, `dask`).");
+crate::bindings::macros::py_getters!(PyReturnContributionResult |s| {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.attribution._return_contribution", "ReturnContributionResult.portfolio_return")]
+    portfolio_return -> f64 = s.inner.portfolio_return;
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.attribution._return_contribution", "ReturnContributionResult.specific_return")]
+    specific_return -> Option<f64> = s.inner.specific_return;
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.attribution._return_contribution", "ReturnContributionResult.warnings")]
+    warnings -> Vec<String> = s.inner.warnings.clone();
+});
+
+crate::bindings::macros::serde_repr!(PyReturnContributionResult, "ReturnContributionResult");
+
+crate::bindings::macros::wire_methods!(
+    PyReturnContributionResult,
+    finstack_quant_attribution::ReturnContributionResult,
+    "ReturnContributionResult",
+    module = "finstack_quant.attribution._return_contribution"
+);
 
 impl PyReturnContributionResult {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        serde_rows_to_arrow_table(&self.inner.instrument_contribution, INSTRUMENT_COLUMNS)
+        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
     }
 }
 
-tabular_methods!(PyReturnContributionResult);
+tabular_methods!(
+    PyReturnContributionResult,
+    "ReturnContributionResult",
+    module = "finstack_quant.attribution._return_contribution"
+);

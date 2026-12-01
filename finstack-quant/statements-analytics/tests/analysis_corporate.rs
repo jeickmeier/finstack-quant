@@ -15,6 +15,8 @@ use finstack_quant_statements_analytics::analysis::{DcfInputs, DcfOptions, evalu
 use finstack_quant_valuations::instruments::equity::dcf_equity::TerminalValueSpec;
 use time::Month;
 
+use crate::dcf;
+
 fn non_finite_suite() -> CheckSuite {
     CheckSuite::builder("corporate-test")
         .add_check(NonFiniteCheck {
@@ -26,7 +28,7 @@ fn non_finite_suite() -> CheckSuite {
 
 #[test]
 fn test_dcf_evaluation_gordon_growth() {
-    let model = {
+    let mut model = {
         let mut model_builder = ModelBuilder::new("test-corp");
         model_builder
             .periods("2025Q1..Q4", None)
@@ -55,19 +57,23 @@ fn test_dcf_evaluation_gordon_growth() {
         model_builder.with_meta("currency", serde_json::json!("USD"));
         model_builder.build().expect("valid model")
     };
+    dcf::snapshot(&mut model);
 
     let result = evaluate_dcf(
         &model,
-        &DcfInputs {
-            wacc: 0.10,
-            terminal_value: TerminalValueSpec::GordonGrowth {
-                stable_growth_rate: 0.02,
+        &dcf::request(
+            &model,
+            DcfInputs {
+                wacc: 0.10,
+                terminal_value: TerminalValueSpec::GordonGrowth {
+                    stable_growth_rate: 0.02,
+                },
+                ufcf_node: "ufcf".to_string(),
+                net_debt_override: Some(50_000.0),
             },
-            ufcf_node: "ufcf".to_string(),
-            net_debt_override: Some(50_000.0),
-        },
-        &DcfOptions::default(),
-        None,
+            DcfOptions::default(),
+            dcf::forecast_start(&model),
+        ),
         None,
     )
     .expect("DCF evaluation should succeed");
@@ -78,7 +84,7 @@ fn test_dcf_evaluation_gordon_growth() {
 
 #[test]
 fn test_dcf_rejects_scalar_ufcf_node() {
-    let model = {
+    let mut model = {
         let mut model_builder = ModelBuilder::new("scalar-ufcf");
         model_builder.periods("2025Q1..Q1", None).expect("periods");
         model_builder.value_scalar(
@@ -91,19 +97,23 @@ fn test_dcf_rejects_scalar_ufcf_node() {
         model_builder.with_meta("currency", serde_json::json!("USD"));
         model_builder.build().expect("model")
     };
+    dcf::snapshot(&mut model);
 
     let error = evaluate_dcf(
         &model,
-        &DcfInputs {
-            wacc: 0.10,
-            terminal_value: TerminalValueSpec::GordonGrowth {
-                stable_growth_rate: 0.02,
+        &dcf::request(
+            &model,
+            DcfInputs {
+                wacc: 0.10,
+                terminal_value: TerminalValueSpec::GordonGrowth {
+                    stable_growth_rate: 0.02,
+                },
+                ufcf_node: "ufcf".to_string(),
+                net_debt_override: Some(0.0),
             },
-            ufcf_node: "ufcf".to_string(),
-            net_debt_override: Some(0.0),
-        },
-        &DcfOptions::default(),
-        None,
+            DcfOptions::default(),
+            dcf::forecast_start(&model),
+        ),
         None,
     )
     .expect_err("scalar UFCF must fail");
@@ -203,7 +213,7 @@ fn test_cs_cashflows_populated_on_statement_result() {
 
 #[test]
 fn test_dcf_with_market_context() {
-    let model = {
+    let mut model = {
         let mut model_builder = ModelBuilder::new("mkt-test");
         model_builder
             .periods("2025Q1..Q4", None)
@@ -232,6 +242,7 @@ fn test_dcf_with_market_context() {
         model_builder.with_meta("currency", serde_json::json!("USD"));
         model_builder.build().expect("valid model")
     };
+    dcf::snapshot(&mut model);
 
     let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("valid date");
     let options = DcfOptions::default();
@@ -239,16 +250,19 @@ fn test_dcf_with_market_context() {
     // Test with None market context
     let result_no_market = evaluate_dcf(
         &model,
-        &DcfInputs {
-            wacc: 0.10,
-            terminal_value: TerminalValueSpec::GordonGrowth {
-                stable_growth_rate: 0.02,
+        &dcf::request(
+            &model,
+            DcfInputs {
+                wacc: 0.10,
+                terminal_value: TerminalValueSpec::GordonGrowth {
+                    stable_growth_rate: 0.02,
+                },
+                ufcf_node: "ufcf".to_string(),
+                net_debt_override: Some(0.0),
             },
-            ufcf_node: "ufcf".to_string(),
-            net_debt_override: Some(0.0),
-        },
-        &options,
-        None,
+            options.clone(),
+            dcf::forecast_start(&model),
+        ),
         None,
     )
     .expect("should succeed without market context");
@@ -256,40 +270,23 @@ fn test_dcf_with_market_context() {
     assert!(result_no_market.equity_value.amount() > 0.0);
     assert_eq!(result_no_market.equity_value.currency(), Currency::USD);
 
-    // A market without as_of must not silently drop curve lookups.
     let market = MarketContext::new();
-    let missing_as_of = evaluate_dcf(
-        &model,
-        &DcfInputs {
-            wacc: 0.10,
-            terminal_value: TerminalValueSpec::GordonGrowth {
-                stable_growth_rate: 0.02,
-            },
-            ufcf_node: "ufcf".to_string(),
-            net_debt_override: Some(0.0),
-        },
-        &options,
-        Some(&market),
-        None,
-    );
-    assert!(
-        missing_as_of.is_err(),
-        "market without as_of must error rather than evaluate without curves"
-    );
-
     let result_with_market = evaluate_dcf(
         &model,
-        &DcfInputs {
-            wacc: 0.10,
-            terminal_value: TerminalValueSpec::GordonGrowth {
-                stable_growth_rate: 0.02,
+        &dcf::request(
+            &model,
+            DcfInputs {
+                wacc: 0.10,
+                terminal_value: TerminalValueSpec::GordonGrowth {
+                    stable_growth_rate: 0.02,
+                },
+                ufcf_node: "ufcf".to_string(),
+                net_debt_override: Some(0.0),
             },
-            ufcf_node: "ufcf".to_string(),
-            net_debt_override: Some(0.0),
-        },
-        &options,
+            options,
+            as_of,
+        ),
         Some(&market),
-        Some(as_of),
     )
     .expect("should succeed with market context and as_of");
 
@@ -304,7 +301,7 @@ fn test_dcf_with_market_context() {
 
 #[test]
 fn test_dcf_excludes_historical_periods_from_explicit_flows() {
-    let model = {
+    let mut model = {
         let mut model_builder = ModelBuilder::new("hist-vs-forecast");
         model_builder
             .periods("2025Q1..Q4", Some("2025Q2"))
@@ -333,19 +330,23 @@ fn test_dcf_excludes_historical_periods_from_explicit_flows() {
         model_builder.with_meta("currency", serde_json::json!("USD"));
         model_builder.build().expect("valid model")
     };
+    dcf::snapshot(&mut model);
 
     let result = evaluate_dcf(
         &model,
-        &DcfInputs {
-            wacc: 0.10,
-            terminal_value: TerminalValueSpec::GordonGrowth {
-                stable_growth_rate: 0.02,
+        &dcf::request(
+            &model,
+            DcfInputs {
+                wacc: 0.10,
+                terminal_value: TerminalValueSpec::GordonGrowth {
+                    stable_growth_rate: 0.02,
+                },
+                ufcf_node: "ufcf".to_string(),
+                net_debt_override: Some(0.0),
             },
-            ufcf_node: "ufcf".to_string(),
-            net_debt_override: Some(0.0),
-        },
-        &DcfOptions::default(),
-        None,
+            DcfOptions::default(),
+            dcf::forecast_start(&model),
+        ),
         None,
     )
     .expect("DCF evaluation should succeed");
@@ -364,7 +365,7 @@ fn test_dcf_excludes_historical_periods_from_explicit_flows() {
 
 #[test]
 fn test_dcf_uses_as_of_for_valuation_date_and_auto_net_debt() {
-    let model = {
+    let mut model = {
         let mut model_builder = ModelBuilder::new("hist-boundary-dcf");
         model_builder
             .periods("2025Q1..Q4", Some("2025Q2"))
@@ -435,11 +436,12 @@ fn test_dcf_uses_as_of_for_valuation_date_and_auto_net_debt() {
         model_builder.with_meta("currency", serde_json::json!("USD"));
         model_builder.build().expect("valid model")
     };
+    dcf::snapshot(&mut model);
 
     let as_of = Date::from_calendar_date(2025, Month::August, 15).expect("valid date");
-    let result = evaluate_dcf(
+    let mut request = dcf::request(
         &model,
-        &DcfInputs {
+        DcfInputs {
             wacc: 0.10,
             terminal_value: TerminalValueSpec::GordonGrowth {
                 stable_growth_rate: 0.02,
@@ -447,11 +449,28 @@ fn test_dcf_uses_as_of_for_valuation_date_and_auto_net_debt() {
             ufcf_node: "ufcf".to_string(),
             net_debt_override: None,
         },
-        &DcfOptions::default(),
-        None,
-        Some(as_of),
-    )
-    .expect("DCF evaluation should succeed");
+        DcfOptions::default(),
+        as_of,
+    );
+    let remainder = PeriodId::quarter(2025, 3).expect("quarter");
+    let mut node = finstack_quant_statements::types::NodeSpec::new(
+        "forward_ufcf",
+        finstack_quant_statements::types::NodeType::Value,
+    );
+    node.values = Some(indexmap::IndexMap::from([(
+        remainder,
+        AmountOrScalar::Amount(Money::from((60_000_i64, Currency::USD))),
+    )]));
+    model.add_node(node);
+    assert!(
+        evaluate_dcf(&model, &request, None)
+            .unwrap_err()
+            .to_string()
+            .contains("modeled forward remainder")
+    );
+    request.projection.forward_remainder_node = Some("forward_ufcf".to_string());
+    let result = evaluate_dcf(&model, &request, None).expect("dated DCF");
+    assert_eq!(result.periods[0].free_cash_flow, 60_000.0);
 
     let last_available_period = model
         .periods
@@ -480,7 +499,7 @@ fn test_dcf_uses_as_of_for_valuation_date_and_auto_net_debt() {
 
 #[test]
 fn test_dcf_forecast_only_requires_opening_balance_or_override() {
-    let model = {
+    let mut model = {
         let mut model_builder = ModelBuilder::new("forecast-only-dcf");
         model_builder
             .periods("2025Q1..Q4", None)
@@ -551,19 +570,23 @@ fn test_dcf_forecast_only_requires_opening_balance_or_override() {
         model_builder.with_meta("currency", serde_json::json!("USD"));
         model_builder.build().expect("valid model")
     };
+    dcf::snapshot(&mut model);
 
     let result = evaluate_dcf(
         &model,
-        &DcfInputs {
-            wacc: 0.10,
-            terminal_value: TerminalValueSpec::GordonGrowth {
-                stable_growth_rate: 0.02,
+        &dcf::request(
+            &model,
+            DcfInputs {
+                wacc: 0.10,
+                terminal_value: TerminalValueSpec::GordonGrowth {
+                    stable_growth_rate: 0.02,
+                },
+                ufcf_node: "ufcf".to_string(),
+                net_debt_override: None,
             },
-            ufcf_node: "ufcf".to_string(),
-            net_debt_override: None,
-        },
-        &DcfOptions::default(),
-        None,
+            DcfOptions::default(),
+            dcf::forecast_start(&model),
+        ),
         None,
     )
     .expect_err("future forecast balances must not be used for opening net debt");
@@ -607,28 +630,27 @@ fn make_simple_dcf_model() -> finstack_quant_statements::types::FinancialModelSp
 #[test]
 fn parity_orchestrator_dcf_matches_standalone() {
     use finstack_quant_statements_analytics::analysis::CorporateAnalysisBuilder;
-    let model = make_simple_dcf_model();
+    let mut model = make_simple_dcf_model();
+    dcf::snapshot(&mut model);
     let tv = TerminalValueSpec::GordonGrowth {
         stable_growth_rate: 0.02,
     };
 
-    let standalone = evaluate_dcf(
+    let request = dcf::request(
         &model,
-        &DcfInputs {
+        DcfInputs {
             wacc: 0.10,
-            terminal_value: tv.clone(),
+            terminal_value: tv,
             ufcf_node: "ufcf".to_string(),
             net_debt_override: Some(50_000.0),
         },
-        &DcfOptions::default(),
-        None,
-        None,
-    )
-    .expect("standalone evaluate_dcf");
+        DcfOptions::default(),
+        dcf::forecast_start(&model),
+    );
+    let standalone = evaluate_dcf(&model, &request, None).expect("standalone DCF");
 
     let orchestrated = CorporateAnalysisBuilder::new(model)
-        .dcf(0.10, tv)
-        .net_debt_override(50_000.0)
+        .dcf(request)
         .checks(non_finite_suite())
         .analyze()
         .expect("orchestrated analysis")
@@ -650,20 +672,24 @@ fn parity_orchestrator_dcf_matches_standalone() {
 /// hand-computed Gordon value on the annual flow.
 #[test]
 fn quarterly_gordon_terminal_value_uses_annualized_flow() {
-    let model = make_simple_dcf_model(); // quarterly UFCF: 100k,110k,120k,130k
+    let mut model = make_simple_dcf_model(); // quarterly UFCF: 100k,110k,120k,130k
+    dcf::snapshot(&mut model);
 
     let result = evaluate_dcf(
         &model,
-        &DcfInputs {
-            wacc: 0.10,
-            terminal_value: TerminalValueSpec::GordonGrowth {
-                stable_growth_rate: 0.02,
+        &dcf::request(
+            &model,
+            DcfInputs {
+                wacc: 0.10,
+                terminal_value: TerminalValueSpec::GordonGrowth {
+                    stable_growth_rate: 0.02,
+                },
+                ufcf_node: "ufcf".to_string(),
+                net_debt_override: Some(0.0),
             },
-            ufcf_node: "ufcf".to_string(),
-            net_debt_override: Some(0.0),
-        },
-        &DcfOptions::default(),
-        None,
+            DcfOptions::default(),
+            dcf::forecast_start(&model),
+        ),
         None,
     )
     .expect("DCF evaluation");
@@ -686,7 +712,7 @@ fn quarterly_gordon_terminal_value_uses_annualized_flow() {
 /// Annual grid: terminal value behavior is unchanged (last flow used as-is).
 #[test]
 fn annual_gordon_terminal_value_unchanged() {
-    let model = {
+    let mut model = {
         let mut model_builder = ModelBuilder::new("annual-dcf");
         model_builder
             .periods("2025..2027", None)
@@ -711,19 +737,23 @@ fn annual_gordon_terminal_value_unchanged() {
         model_builder.with_meta("currency", serde_json::json!("USD"));
         model_builder.build().expect("valid model")
     };
+    dcf::snapshot(&mut model);
 
     let result = evaluate_dcf(
         &model,
-        &DcfInputs {
-            wacc: 0.10,
-            terminal_value: TerminalValueSpec::GordonGrowth {
-                stable_growth_rate: 0.02,
+        &dcf::request(
+            &model,
+            DcfInputs {
+                wacc: 0.10,
+                terminal_value: TerminalValueSpec::GordonGrowth {
+                    stable_growth_rate: 0.02,
+                },
+                ufcf_node: "ufcf".to_string(),
+                net_debt_override: Some(0.0),
             },
-            ufcf_node: "ufcf".to_string(),
-            net_debt_override: Some(0.0),
-        },
-        &DcfOptions::default(),
-        None,
+            DcfOptions::default(),
+            dcf::forecast_start(&model),
+        ),
         None,
     )
     .expect("DCF evaluation");
@@ -743,7 +773,8 @@ fn annual_gordon_terminal_value_unchanged() {
 /// all components stay on WACC and equity = EV - net debt holds exactly.
 #[test]
 fn usd_discount_curve_does_not_mix_discounting_bases() {
-    let model = make_simple_dcf_model();
+    let mut model = make_simple_dcf_model();
+    dcf::snapshot(&mut model);
     let base_date = Date::from_calendar_date(2025, Month::January, 1).expect("valid date");
 
     let usd_discount = DiscountCurve::builder("USD-DISCOUNT")
@@ -761,32 +792,38 @@ fn usd_discount_curve_does_not_mix_discounting_bases() {
     let net_debt = 50_000.0;
     let with_market = evaluate_dcf(
         &model,
-        &DcfInputs {
-            wacc: 0.10,
-            terminal_value: TerminalValueSpec::GordonGrowth {
-                stable_growth_rate: 0.02,
+        &dcf::request(
+            &model,
+            DcfInputs {
+                wacc: 0.10,
+                terminal_value: TerminalValueSpec::GordonGrowth {
+                    stable_growth_rate: 0.02,
+                },
+                ufcf_node: "ufcf".to_string(),
+                net_debt_override: Some(net_debt),
             },
-            ufcf_node: "ufcf".to_string(),
-            net_debt_override: Some(net_debt),
-        },
-        &DcfOptions::default(),
+            DcfOptions::default(),
+            base_date,
+        ),
         Some(&market),
-        Some(base_date),
     )
     .expect("DCF with market");
 
     let without_market = evaluate_dcf(
         &model,
-        &DcfInputs {
-            wacc: 0.10,
-            terminal_value: TerminalValueSpec::GordonGrowth {
-                stable_growth_rate: 0.02,
+        &dcf::request(
+            &model,
+            DcfInputs {
+                wacc: 0.10,
+                terminal_value: TerminalValueSpec::GordonGrowth {
+                    stable_growth_rate: 0.02,
+                },
+                ufcf_node: "ufcf".to_string(),
+                net_debt_override: Some(net_debt),
             },
-            ufcf_node: "ufcf".to_string(),
-            net_debt_override: Some(net_debt),
-        },
-        &DcfOptions::default(),
-        None,
+            DcfOptions::default(),
+            dcf::forecast_start(&model),
+        ),
         None,
     )
     .expect("DCF without market");
@@ -814,20 +851,24 @@ fn usd_discount_curve_does_not_mix_discounting_bases() {
 /// NaN terminal-value parameters must error instead of producing NaN values.
 #[test]
 fn nan_terminal_value_parameters_error() {
-    let model = make_simple_dcf_model();
+    let mut model = make_simple_dcf_model();
+    dcf::snapshot(&mut model);
 
     let result = evaluate_dcf(
         &model,
-        &DcfInputs {
-            wacc: 0.10,
-            terminal_value: TerminalValueSpec::GordonGrowth {
-                stable_growth_rate: f64::NAN,
+        &dcf::request(
+            &model,
+            DcfInputs {
+                wacc: 0.10,
+                terminal_value: TerminalValueSpec::GordonGrowth {
+                    stable_growth_rate: f64::NAN,
+                },
+                ufcf_node: "ufcf".to_string(),
+                net_debt_override: Some(0.0),
             },
-            ufcf_node: "ufcf".to_string(),
-            net_debt_override: Some(0.0),
-        },
-        &DcfOptions::default(),
-        None,
+            DcfOptions::default(),
+            dcf::forecast_start(&model),
+        ),
         None,
     );
     assert!(result.is_err(), "NaN growth_rate must fail closed");
@@ -835,14 +876,11 @@ fn nan_terminal_value_parameters_error() {
 
 #[test]
 fn stable_growth_above_policy_ceiling_is_rejected() {
-    let model = make_simple_dcf_model();
-    let options = DcfOptions {
-        max_stable_growth_rate: 0.03,
-        ..DcfOptions::default()
-    };
-    let error = evaluate_dcf(
+    let mut model = make_simple_dcf_model();
+    dcf::snapshot(&mut model);
+    let mut request = dcf::request(
         &model,
-        &DcfInputs {
+        DcfInputs {
             wacc: 0.10,
             terminal_value: TerminalValueSpec::GordonGrowth {
                 stable_growth_rate: 0.04,
@@ -850,11 +888,12 @@ fn stable_growth_above_policy_ceiling_is_rejected() {
             ufcf_node: "ufcf".to_string(),
             net_debt_override: Some(0.0),
         },
-        &options,
-        None,
-        None,
-    )
-    .expect_err("growth above policy ceiling must fail");
+        DcfOptions::default(),
+        dcf::forecast_start(&model),
+    );
+    request.projection.stable_growth_ceiling = Some(0.03);
+    let error =
+        evaluate_dcf(&model, &request, None).expect_err("growth above policy ceiling must fail");
     assert!(error.to_string().contains("ceiling"));
 }
 
@@ -875,7 +914,7 @@ fn evaluate_dcf_uses_curve_for_cs_interest() {
         .try_insert(disc_curve)
         .expect("insert market curve");
 
-    let model = {
+    let mut model = {
         let mut model_builder = ModelBuilder::new("dcf-cs-interest");
         model_builder
             .periods("2025Q1..Q4", Some("2025Q1"))
@@ -927,55 +966,43 @@ fn evaluate_dcf_uses_curve_for_cs_interest() {
         model_builder.with_meta("currency", serde_json::json!("USD"));
         model_builder.build().expect("model")
     };
+    dcf::snapshot(&mut model);
 
     let no_market = evaluate_dcf(
         &model,
-        &DcfInputs {
-            wacc: 0.10,
-            terminal_value: TerminalValueSpec::GordonGrowth {
-                stable_growth_rate: 0.02,
+        &dcf::request(
+            &model,
+            DcfInputs {
+                wacc: 0.10,
+                terminal_value: TerminalValueSpec::GordonGrowth {
+                    stable_growth_rate: 0.02,
+                },
+                ufcf_node: "ufcf".to_string(),
+                net_debt_override: Some(0.0),
             },
-            ufcf_node: "ufcf".to_string(),
-            net_debt_override: Some(0.0),
-        },
-        &DcfOptions::default(),
-        None,
+            DcfOptions::default(),
+            as_of,
+        ),
         None,
     )
     .expect("a fixed-rate bond's contractual coupons need no market data");
 
-    let missing_as_of = evaluate_dcf(
-        &model,
-        &DcfInputs {
-            wacc: 0.10,
-            terminal_value: TerminalValueSpec::GordonGrowth {
-                stable_growth_rate: 0.02,
-            },
-            ufcf_node: "ufcf".to_string(),
-            net_debt_override: Some(0.0),
-        },
-        &DcfOptions::default(),
-        Some(&market),
-        None,
-    );
-    assert!(
-        missing_as_of.is_err(),
-        "market without as_of must not silently drop CS curve lookups"
-    );
-
     let result = evaluate_dcf(
         &model,
-        &DcfInputs {
-            wacc: 0.10,
-            terminal_value: TerminalValueSpec::GordonGrowth {
-                stable_growth_rate: 0.02,
+        &dcf::request(
+            &model,
+            DcfInputs {
+                wacc: 0.10,
+                terminal_value: TerminalValueSpec::GordonGrowth {
+                    stable_growth_rate: 0.02,
+                },
+                ufcf_node: "ufcf".to_string(),
+                net_debt_override: Some(0.0),
             },
-            ufcf_node: "ufcf".to_string(),
-            net_debt_override: Some(0.0),
-        },
-        &DcfOptions::default(),
+            DcfOptions::default(),
+            as_of,
+        ),
         Some(&market),
-        Some(as_of),
     )
     .expect("standalone DCF must evaluate CS interest from the market curve");
 
@@ -1017,9 +1044,19 @@ fn quarter_end_dcf_model() -> finstack_quant_statements::types::FinancialModelSp
 }
 
 fn dcf_with_market_as_of(as_of: Date) -> finstack_quant_statements::Result<()> {
-    evaluate_dcf(
-        &quarter_end_dcf_model(),
-        &DcfInputs {
+    let mut model = quarter_end_dcf_model();
+    dcf::snapshot(&mut model);
+    model
+        .get_node_mut("ufcf")
+        .unwrap()
+        .availability_dates
+        .insert(
+            PeriodId::quarter(2025, 2).unwrap(),
+            time::macros::date!(2025 - 07 - 01),
+        );
+    let request = dcf::request(
+        &model,
+        DcfInputs {
             wacc: 0.10,
             terminal_value: TerminalValueSpec::GordonGrowth {
                 stable_growth_rate: 0.02,
@@ -1027,26 +1064,19 @@ fn dcf_with_market_as_of(as_of: Date) -> finstack_quant_statements::Result<()> {
             ufcf_node: "ufcf".to_string(),
             net_debt_override: Some(0.0),
         },
-        &DcfOptions::default(),
-        Some(&MarketContext::new()),
-        Some(as_of),
-    )
-    .map(|_| ())
+        DcfOptions::default(),
+        as_of,
+    );
+    evaluate_dcf(&model, &request, Some(&MarketContext::new())).map(|_| ())
 }
 
-/// The valuation reads the model's full snapshot: `as_of` dates pricing and
-/// does not hide observations. An `as_of` after the model has no forecast
-/// flow left, and the error names the valuation date.
 #[test]
-fn dcf_as_of_reads_the_full_snapshot_and_explains_the_valuation_date() {
-    dcf_with_market_as_of(Date::from_calendar_date(2025, Month::June, 30).expect("date"))
-        .expect("quarter-end valuation reads the 2025Q2 observation");
-
-    dcf_with_market_as_of(Date::from_calendar_date(2025, Month::July, 1).expect("date"))
-        .expect("the day after quarter end sees 2025Q2");
-
-    let after_model = Date::from_calendar_date(2026, Month::January, 1).expect("date");
-    let message = dcf_with_market_as_of(after_model)
+fn dcf_uses_only_observations_published_by_the_cut() {
+    dcf_with_market_as_of(time::macros::date!(2025 - 06 - 30))
+        .expect_err("quarter-end valuation cannot read the next day's publication");
+    dcf_with_market_as_of(time::macros::date!(2025 - 07 - 01))
+        .expect("the publication becomes visible on the cutoff date");
+    let message = dcf_with_market_as_of(time::macros::date!(2026 - 01 - 01))
         .expect_err("no forecast flow ends after the model")
         .to_string();
     assert!(

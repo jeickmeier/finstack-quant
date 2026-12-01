@@ -12,16 +12,16 @@ use crate::bindings::dataframe_utils::{
     resolve_arrow_date_col, resolve_pandas_date_col_idx, resolve_polars_date_col,
 };
 use crate::bindings::date_utils::dates_to_pylist;
-use crate::bindings::date_utils::{date_to_py, py_to_date};
+use crate::bindings::date_utils::{date_to_py, dates_from_py, py_to_date};
 use crate::bindings::macros::wire_methods;
 use crate::bindings::pydoc::pydoc;
-use crate::errors::analytics_to_py;
+use crate::errors::{analytics_to_py, key_error, type_error, value_error};
 use finstack_quant_analytics::{
     CagrDayCount, PanelSeriesKind, Performance, PerformancePanel, ReturnKind,
 };
 use finstack_quant_core::dates::{Date, DayCountContext, PeriodKind};
 use finstack_quant_core::table::TableEnvelope;
-use pyo3::exceptions::{PyKeyError, PyTypeError};
+use finstack_quant_core::{Error, InputError};
 use pyo3::prelude::*;
 use pyo3::types::PySlice;
 
@@ -40,7 +40,7 @@ fn parse_cagr_day_count(day_count: Option<&Bound<'_, PyAny>>) -> PyResult<CagrDa
     if let Ok(label) = value.extract::<String>() {
         return label.parse::<CagrDayCount>().map_err(analytics_to_py);
     }
-    Err(PyTypeError::new_err(
+    Err(type_error(
         "day_count must be None, 'act365_25', a DayCount name such as 'act_365f', or a DayCount",
     ))
 }
@@ -62,9 +62,10 @@ enum FactorPanelSource {
     Pandas,
 }
 
-fn align_factor_panel(
+fn extract_active_factor_panel(
     df: &Bound<'_, PyAny>,
-    active_dates: &[Date],
+    performance: &Performance,
+    ticker_idx: usize,
     date_col: Option<&str>,
 ) -> PyResult<Vec<Vec<f64>>> {
     let py = df.py();
@@ -113,28 +114,19 @@ fn align_factor_panel(
         };
         (labels, FactorPanelSource::Pandas)
     } else {
-        return Err(PyTypeError::new_err(
+        return Err(type_error(
             "factor_returns must be factor-major sequences, a pandas DataFrame, a Polars DataFrame, or an Arrow table",
         ));
     };
 
-    let mut rows = finstack_quant_core::FxHashMap::default();
-    for (row, label) in labels.iter().enumerate() {
-        let date = py_to_date(label)?;
-        if rows.insert(date, row).is_some() {
-            return Err(crate::errors::value_error(format!(
-                "duplicate factor date {date}"
-            )));
-        }
-    }
-    let positions = active_dates
-        .iter()
-        .map(|date| {
-            rows.get(date).copied().ok_or_else(|| {
-                PyKeyError::new_err(format!("factor_returns is missing active date {date}"))
-            })
-        })
-        .collect::<PyResult<Vec<_>>>()?;
+    let dates = dates_from_py(&labels)?;
+    let positions = py
+        .detach(|| performance.factor_row_indices(ticker_idx, &dates))
+        .map_err(|error| match error {
+            Error::Validation(message) => value_error(message),
+            Error::Input(InputError::NotFound { id }) => key_error(id),
+            other => analytics_to_py(other),
+        })?;
 
     let columns = match source {
         FactorPanelSource::Polars {
@@ -229,9 +221,9 @@ impl PyPerformance {
         if let Ok(name) = ticker.extract::<String>() {
             return self.inner.get_ticker_index(&name).map_err(analytics_to_py);
         }
-        ticker.extract::<usize>().map_err(|_| {
-            PyTypeError::new_err("ticker_idx must be an int column index or a str ticker name")
-        })
+        ticker
+            .extract::<usize>()
+            .map_err(|_| type_error("ticker_idx must be an int column index or a str ticker name"))
     }
 
     fn compute_summary_table(
@@ -262,6 +254,7 @@ impl PyPerformance {
 
 #[pymethods]
 impl PyPerformance {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.analytics._performance", "Performance.__init__")]
     #[new]
     #[pyo3(signature = (prices, benchmark_ticker=None, frequency=None, date_col=None))]
     fn new(
@@ -560,13 +553,7 @@ impl PyPerformance {
     ) -> PyResult<PyMultiFactorResult> {
         let ticker_idx = self.resolve_ticker(ticker_idx)?;
         let factor_returns = if is_dataframe_like(factor_returns)? {
-            align_factor_panel(
-                factor_returns,
-                self.inner
-                    .get_active_dates_for_ticker(ticker_idx)
-                    .map_err(analytics_to_py)?,
-                date_col,
-            )?
+            extract_active_factor_panel(factor_returns, &self.inner, ticker_idx, date_col)?
         } else {
             let factors = extract_factor_sequences(factor_returns)?;
             if date_col.is_some() {
@@ -700,18 +687,9 @@ impl PyPerformance {
         )?;
         PyArrowTable::to_pyarrow(&table, py)
     }
-
-    /// Identify this value in notebooks and logs.
-    ///
-    /// Returns a compact summary of the serialized fields, with collections
-    /// summarized by length. Use accessors such as :meth:`get_ticker_names`,
-    /// :meth:`get_dates`, and :meth:`get_active_dates`, or a tabular exit such
-    /// as :meth:`to_pandas` / :meth:`to_polars` / :meth:`to_arrow`, when the
-    /// contents matter.
-    fn __repr__(&self) -> String {
-        crate::bindings::repr_support::repr_from_serde("Performance", &self.inner)
-    }
 }
+
+crate::bindings::macros::serde_repr!(PyPerformance, "Performance");
 
 wire_methods!(
     PyPerformance,

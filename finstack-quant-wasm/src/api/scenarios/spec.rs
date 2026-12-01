@@ -4,12 +4,6 @@ use crate::utils::input::{from_js_json, js_string, json_text, opt_json_text};
 use crate::utils::to_js_err;
 use wasm_bindgen::prelude::*;
 
-/// Process-wide builtin template registry, parsed once by the scenarios crate.
-fn builtin_registry() -> Result<&'static finstack_quant_scenarios::TemplateRegistry, JsValue> {
-    finstack_quant_scenarios::TemplateRegistry::embedded_builtins().map_err(to_js_err)
-}
-
-/// Parse the optional `FinstackConfig` argument; omitted means the Rust default.
 /// Parse and validate a `ScenarioSpec` argument (object or JSON text).
 pub(super) fn scenario_spec(
     value: &JsValue,
@@ -18,15 +12,15 @@ pub(super) fn scenario_spec(
     finstack_quant_scenarios::ScenarioSpec::from_json(&json_text(value, name)?).map_err(to_js_err)
 }
 
+/// Parse an optional configuration for a scenario or horizon calculation.
 pub(super) fn parse_config(
     config_json: Option<&JsValue>,
-) -> Result<finstack_quant_core::config::FinstackConfig, JsValue> {
+) -> Result<Option<finstack_quant_core::config::FinstackConfig>, JsValue> {
     opt_json_text(config_json, "configJson")?
         .as_deref()
         .map(serde_json::from_str)
         .transpose()
         .map_err(to_js_err)
-        .map(Option::unwrap_or_default)
 }
 
 /// Parse and validate a scenario specification from JSON.
@@ -71,20 +65,21 @@ pub fn compose_scenarios(
     #[wasm_bindgen(unchecked_param_type = "ScenarioSpec[]")] specs: JsValue,
 ) -> Result<JsValue, JsValue> {
     let specs: Vec<finstack_quant_scenarios::ScenarioSpec> = from_js_json(&specs, "specs")?;
-    let composed = finstack_quant_scenarios::ScenarioSpec::compose(specs).map_err(to_js_err)?;
+    let composed = finstack_quant_scenarios::compose_scenarios(specs).map_err(to_js_err)?;
     crate::utils::to_js_value(&composed)
 }
 
 /// Check scenario structure and return diagnostics without applying market effects.
-/// @param scenario - Bare typed scenario object or JSON text in the canonical ScenarioSpec shape.
+/// @param json - JSON text in the canonical ScenarioSpec shape.
 /// @returns Structural errors, instrument requirements and operation count.
 /// @throws FinstackWasmError if the input cannot be decoded into the canonical shape or the report cannot be serialized.
-#[wasm_bindgen(js_name = validateScenarioSpec, unchecked_return_type = "generated.scenarios.ScenarioValidationReport")]
-pub fn validate_scenario_spec(
-    #[wasm_bindgen(unchecked_param_type = "generated.scenarios.ScenarioSpec | JsonInput")] scenario: JsValue,
+#[wasm_bindgen(js_name = validateScenarioSpecJson, unchecked_return_type = "generated.scenarios.ScenarioValidationReport")]
+pub fn validate_scenario_spec_json(
+    #[wasm_bindgen(unchecked_param_type = "string")] json: JsValue,
 ) -> Result<JsValue, JsValue> {
-    let spec = from_js_json(&scenario, "scenario")?;
-    crate::utils::to_js_value(&finstack_quant_scenarios::validate_scenario_spec(&spec))
+    let json = js_string(&json, "json")?;
+    let report = finstack_quant_scenarios::validate_scenario_spec_json(&json).map_err(to_js_err)?;
+    crate::utils::to_js_value(&report)
 }
 
 /// Get typed metadata for all built-in templates as plain JavaScript objects.
@@ -96,7 +91,7 @@ pub fn validate_scenario_spec(
 /// @returns Metadata objects in deterministic registry order.
 #[wasm_bindgen(js_name = listBuiltinTemplateMetadata, unchecked_return_type = "TemplateMetadata[]")]
 pub fn list_builtin_template_metadata() -> Result<JsValue, JsValue> {
-    let metadata = builtin_registry()?.list();
+    let metadata = finstack_quant_scenarios::list_builtin_template_metadata().map_err(to_js_err)?;
     crate::utils::to_js_value(&metadata)
 }
 
@@ -116,7 +111,7 @@ pub fn build_from_template(
     #[wasm_bindgen(js_name = "templateId", unchecked_param_type = "string")] template_id: JsValue,
 ) -> Result<JsValue, JsValue> {
     let template_id: &str = &js_string(&template_id, "templateId")?;
-    let spec = builtin_registry()?.build(template_id).map_err(to_js_err)?;
+    let spec = finstack_quant_scenarios::build_from_template(template_id).map_err(to_js_err)?;
     crate::utils::to_js_value(&spec)
 }
 
@@ -137,8 +132,7 @@ pub fn build_template_component(
 ) -> Result<JsValue, JsValue> {
     let template_id: &str = &js_string(&template_id, "templateId")?;
     let component_id: &str = &js_string(&component_id, "componentId")?;
-    let spec = builtin_registry()?
-        .build_component(template_id, component_id)
+    let spec = finstack_quant_scenarios::build_template_component(template_id, component_id)
         .map_err(to_js_err)?;
     crate::utils::to_js_value(&spec)
 }

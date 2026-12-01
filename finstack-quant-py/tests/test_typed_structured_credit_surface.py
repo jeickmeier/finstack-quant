@@ -71,7 +71,7 @@ def _tranche(id_: str, attach: float, detach: float, seniority: str, balance: fl
         .attach_pct(attach)
         .detach_pct(detach)
         .seniority(seniority)
-        .original_balance(usd(balance))
+        .balance(usd(balance))
         .coupon({"fixed": {"rate": coupon}})
         .maturity(MATURITY)
         .build()
@@ -279,7 +279,7 @@ def test_tranche_builder_sets_every_seasoned_field() -> None:
         .attach_pct(10.0)
         .detach_pct(40.0)
         .seniority("mezzanine")
-        .original_balance(usd(30_000_000.0))
+        .balance(usd(30_000_000.0))
         .current_balance(usd(25_000_000.0))
         .deferred_interest(usd(100_000.0))
         .coupon({"fixed": {"rate": 0.07}})
@@ -544,7 +544,7 @@ def test_attachment_points_are_derived_from_balances() -> None:
             .builder()
             .id(id_)
             .seniority(seniority)
-            .original_balance(usd(balance))
+            .balance(usd(balance))
             .coupon({"fixed": {"rate": coupon}})
             .maturity(MATURITY)
             .build()
@@ -554,7 +554,7 @@ def test_attachment_points_are_derived_from_balances() -> None:
     assert alone.attach_pct is None
     assert alone.detach_pct is None
     with pytest.raises(ValueError, match="together"):
-        Tranche.builder().id("X").attach_pct(0.0).seniority("equity").original_balance(usd(1.0)).coupon({
+        Tranche.builder().id("X").attach_pct(0.0).seniority("equity").balance(usd(1.0)).coupon({
             "fixed": {"rate": 0.0}
         }).maturity(MATURITY).build()
 
@@ -709,7 +709,7 @@ def _typed_deal_from_golden(spec: dict) -> StructuredCredit:
             .attach_pct(row["attach_pct"])
             .detach_pct(row["detach_pct"])
             .seniority(row["seniority"])
-            .original_balance(_money(row["original_balance"]))
+            .balance(_money(row["original_balance"]))
             .current_balance(_money(row["current_balance"]))
             .deferred_interest(_money(row["deferred_interest"]))
             .coupon(row["coupon"])

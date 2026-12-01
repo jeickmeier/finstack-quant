@@ -32,7 +32,6 @@ instrument_surface!(
     JsFxTouchOptionBuilder,
     "generated.valuations.FxTouchOption"
 );
-option_greeks_bundle!(JsFxTouchOption, "FxTouchOption");
 factories!(JsFxTouchOption, "FxTouchOption", FxTouchOption, {
     /// Construct the native example for this instrument.
     /// @returns Validated contract with its lifecycle and market dependencies.

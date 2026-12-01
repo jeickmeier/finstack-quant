@@ -144,7 +144,7 @@
       "type": "registry:hook",
       "title": "useSimmSensitivitiesValidator",
       "description": "Validates SIMM sensitivity JSON natively and returns its canonical text through the WASM worker.",
-      "docs": "margin.SimmSensitivities.fromJson, validate and toJson: canonical SimmSensitivitiesJson text, or the native error for unknown fields, currencies, tenors or credit sectors. The handle is freed. Pass it as schema-form's or simm-calculator's validate. Requires the shared Finstack provider.",
+      "docs": "margin.SimmSensitivities.fromJson validates the input, and toJson returns canonical SimmSensitivitiesJson text. Unknown fields, currencies, tenors or credit sectors surface native errors. The handle is freed. Pass it as schema-form's or simm-calculator's validate. Requires the shared Finstack provider.",
       "files": [
         {
           "path": "hooks/use-simm-sensitivities-validator/use-simm-sensitivities-validator.ts",
@@ -246,7 +246,7 @@
       "type": "registry:hook",
       "title": "useCsaValidator",
       "description": "Validates CSA specification JSON natively and returns its canonical text through the WASM worker.",
-      "docs": "margin.csaSpecValidate (currencies, monetary bounds, calendar lookup, unknown fields), then new margin.VmCalculator(json)#csa serialized: canonical CsaSpec text, or the native error. The handle is freed. Pass it as schema-form's or csa-editor's validate. Requires the shared Finstack provider.",
+      "docs": "Validates currencies, monetary bounds, calendar lookup and unknown fields through margin.VmCalculator. Returns canonical CsaSpec text from its csa getter or surfaces the native error. The handle is freed. Pass it as schema-form's or csa-editor's validate. Requires the shared Finstack provider.",
       "files": [
         {
           "path": "hooks/use-csa-validator/use-csa-validator.ts",

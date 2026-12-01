@@ -36,7 +36,7 @@ __all__ = [
     "performance_tearsheet",
 ]
 
-ALL_SECTIONS = ["summary", "stats", "cumulative", "drawdown", "rolling", "monthly", "annual", "drawdowns"]
+ALL_SECTIONS = ["summary", "cumulative", "stats", "drawdown", "rolling", "monthly", "annual", "drawdowns"]
 
 
 def _section_cumulative(cum_dates: list[Any], cum_series: list[float], theme: Theme) -> Section:
@@ -60,30 +60,30 @@ def _section_stats(row: Any, total_return: float, confidence: float) -> Section:
     col_a = tables.kv_table(
         [
             ("Total Return", fmt.pct(total_return, signed=True), fmt.sign_class(total_return)),
-            ("Annualised Return", fmt.pct(row["cagr"] * 100, signed=True), fmt.sign_class(row["cagr"])),
+            ("Annualised Return", fmt._decimal_pct(row["cagr"], signed=True), fmt.sign_class(row["cagr"])),
             (
                 "Geometric Mean",
-                fmt.pct(row["geometric_mean"] * 100, signed=True),
+                fmt._decimal_pct(row["geometric_mean"], signed=True),
                 fmt.sign_class(row["geometric_mean"]),
             ),
-            ("Mean Return", fmt.pct(row["mean_return"] * 100, signed=True), fmt.sign_class(row["mean_return"])),
+            ("Mean Return", fmt._decimal_pct(row["mean_return"], signed=True), fmt.sign_class(row["mean_return"])),
         ],
     )
     col_b = tables.kv_table(
         [
-            ("Annualised Volatility", fmt.pct(row["volatility"] * 100), ""),
+            ("Annualised Volatility", fmt._decimal_pct(row["volatility"]), ""),
             ("Sharpe Ratio", fmt.ratio(row["sharpe"]), ""),
             ("Sortino Ratio", fmt.ratio(row["sortino"]), ""),
             ("Calmar Ratio", fmt.ratio(row["calmar"]), ""),
-            ("Max Drawdown", fmt.pct(row["max_drawdown"] * 100, signed=True), "neg"),
+            ("Max Drawdown", fmt._decimal_pct(row["max_drawdown"], signed=True), "neg"),
         ],
     )
     col_c = tables.kv_table(
         [
             ("Skewness", fmt.ratio(row["skewness"]), ""),
             ("Excess Kurtosis", fmt.ratio(row["kurtosis"]), ""),
-            (f"Value-at-Risk ({confidence:.1%})", fmt.pct(row["value_at_risk"] * 100, signed=True), "neg"),
-            ("Expected Shortfall", fmt.pct(row["expected_shortfall"] * 100, signed=True), "neg"),
+            (f"Value-at-Risk ({confidence:.1%})", fmt._decimal_pct(row["value_at_risk"], signed=True), "neg"),
+            ("Expected Shortfall", fmt._decimal_pct(row["expected_shortfall"], signed=True), "neg"),
             ("Ulcer Index", fmt.ratio(row["ulcer_index"]), ""),
         ],
     )
@@ -117,7 +117,7 @@ def _section_rolling(perf: Any, ticker: int, window: int, risk_free_rate: float,
         [v * 100.0 for v in rv.iloc[:, 0].tolist()],
         theme=theme,
         y_pct=True,
-        color="#3a5a82",
+        color=theme.secondary,
         height=170,
     )
     return Section(
@@ -195,7 +195,7 @@ def performance_tearsheet(
     subtitle : str, optional
         Optional secondary heading shown below ``title``.
     sections : list[str], optional
-        Subset of :data:`ALL_SECTIONS` to render (default: all).
+        Subset of :data:`ALL_SECTIONS` in the desired order (default: all).
     theme : Theme
         Visual theme (default :data:`INSTITUTIONAL`).
     generated : datetime.date, optional
@@ -241,36 +241,37 @@ def performance_tearsheet(
     cum_dates = perf.get_active_dates_for_ticker(col)
     total_return = cum_series[-1] if cum_series else float("nan")
 
+    by_year, annual_by_year = (
+        _build_heatmap_data(perf, ticker) if {"monthly", "annual"}.intersection(wanted) else ({}, {})
+    )
+    years = sorted(by_year)
+
     secs: list[Section] = []
-
-    if "cumulative" in wanted:
-        secs.append(_section_cumulative(cum_dates, cum_series, theme))
-    if "stats" in wanted:
-        secs.append(_section_stats(row, total_return, confidence))
-    if "drawdown" in wanted:
-        secs.append(_section_drawdown(perf, ticker, theme))
-    if "rolling" in wanted:
-        secs.append(_section_rolling(perf, ticker, window, risk_free_rate, theme))
-
-    if "monthly" in wanted or "annual" in wanted:
-        by_year, annual_by_year = _build_heatmap_data(perf, ticker)
-        years = sorted(by_year)
-        if "monthly" in wanted:
-            rows = [(y, by_year[y], annual_by_year.get(y)) for y in years]
-            secs.append(
-                Section(
-                    "Monthly & Annual Returns",
-                    tables.heatmap(rows, theme=theme),
-                    subtitle="Green = positive, red = negative; shade scales with magnitude. Final column is the compounded year.",
+    for section in dict.fromkeys(wanted):
+        match section:
+            case "cumulative":
+                secs.append(_section_cumulative(cum_dates, cum_series, theme))
+            case "stats":
+                secs.append(_section_stats(row, total_return, confidence))
+            case "drawdown":
+                secs.append(_section_drawdown(perf, ticker, theme))
+            case "rolling":
+                secs.append(_section_rolling(perf, ticker, window, risk_free_rate, theme))
+            case "monthly":
+                rows = [(y, by_year[y], annual_by_year.get(y)) for y in years]
+                secs.append(
+                    Section(
+                        "Monthly & Annual Returns",
+                        tables.heatmap(rows, theme=theme),
+                        subtitle="Green = positive, red = negative; shade scales with magnitude. Final column is the compounded year.",
+                    )
                 )
-            )
-        if "annual" in wanted:
-            labels = [str(y) for y in years]
-            values = [annual_by_year.get(y, float("nan")) for y in years]
-            secs.append(Section("Annual Returns", charts.bar_chart(labels, values, theme=theme, y_pct=True)))
-
-    if "drawdowns" in wanted:
-        secs.append(_section_drawdowns(perf, ticker))
+            case "annual":
+                labels = [str(y) for y in years]
+                values = [annual_by_year.get(y, float("nan")) for y in years]
+                secs.append(Section("Annual Returns", charts.bar_chart(labels, values, theme=theme, y_pct=True)))
+            case "drawdowns":
+                secs.append(_section_drawdowns(perf, ticker))
 
     # Header / KPIs
     start_d, end_d = (cum_dates[0], cum_dates[-1]) if cum_dates else (None, None)
@@ -283,9 +284,9 @@ def performance_tearsheet(
     if "summary" in wanted:
         kpis = [
             KPI("Total Return", fmt.pct(total_return, signed=True), fmt.sign_class(total_return)),
-            KPI("CAGR", fmt.pct(row["cagr"] * 100, signed=True), fmt.sign_class(row["cagr"])),
+            KPI("CAGR", fmt._decimal_pct(row["cagr"], signed=True), fmt.sign_class(row["cagr"])),
             KPI("Sharpe", fmt.ratio(row["sharpe"]), ""),
-            KPI("Max Drawdown", fmt.pct(row["max_drawdown"] * 100, signed=True), "neg"),
+            KPI("Max Drawdown", fmt._decimal_pct(row["max_drawdown"], signed=True), "neg"),
         ]
 
     return TearSheet(

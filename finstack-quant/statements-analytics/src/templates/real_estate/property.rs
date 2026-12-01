@@ -2,11 +2,13 @@
 
 use super::buildup::sum_expr_or_zero;
 use super::rent_roll::{LeaseSpec, RentRollOutputNodes, populate_rent_roll};
+use finstack_quant_core::Result as TableResult;
+use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 use finstack_quant_statements::builder::ModelBuilder;
 use finstack_quant_statements::{Error, Result};
 
 /// Basis for management fee calculation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 #[derive(Default)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
@@ -74,6 +76,49 @@ pub struct PropertyTemplateNodes {
     /// Net cash flow (NCF) node id: `noi - capex_total`.
     #[serde(default = "default_ncf")]
     pub ncf_node: String,
+}
+
+impl PropertyTemplateNodes {
+    /// Export the operating statement's aggregate node ids as one table row,
+    /// starting with the four rent-roll node ids.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if column validation fails.
+    pub fn to_table(&self) -> TableResult<TableEnvelope> {
+        let mut columns = Vec::from(self.rent_roll.table_columns());
+        columns.extend([
+            TableColumn::new(
+                "other_income_total_node",
+                TableColumnData::NullableString(vec![Some(self.other_income_total_node.clone())]),
+            ),
+            TableColumn::new(
+                "egi_node",
+                TableColumnData::NullableString(vec![Some(self.egi_node.clone())]),
+            ),
+            TableColumn::new(
+                "management_fee_node",
+                TableColumnData::NullableString(vec![Some(self.management_fee_node.clone())]),
+            ),
+            TableColumn::new(
+                "opex_total_node",
+                TableColumnData::NullableString(vec![Some(self.opex_total_node.clone())]),
+            ),
+            TableColumn::new(
+                "noi_node",
+                TableColumnData::NullableString(vec![Some(self.noi_node.clone())]),
+            ),
+            TableColumn::new(
+                "capex_total_node",
+                TableColumnData::NullableString(vec![Some(self.capex_total_node.clone())]),
+            ),
+            TableColumn::new(
+                "ncf_node",
+                TableColumnData::NullableString(vec![Some(self.ncf_node.clone())]),
+            ),
+        ]);
+        TableEnvelope::new(columns, Default::default())
+    }
 }
 
 fn default_other_income_total() -> String {

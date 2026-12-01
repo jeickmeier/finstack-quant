@@ -10,30 +10,14 @@
 //! creation, so `__name__`, `__package__` and the `__module__` of every function
 //! added afterwards are all the public path from the start.
 //!
-//! [`attach_submodule`] then attaches the module to its parent and, when the
-//! compiled module is itself what `import finstack_quant.x.y` should return
-//! ([`Exposure::Compiled`]), gives it a `__spec__` and registers it in
-//! `sys.modules` under that path. A
-//! compiled module re-exported by a pure-Python package or module at the same
-//! path ([`Exposure::Python`]) is not registered: the Python file owns that
-//! `sys.modules` key, and registering the compiled module there would replace
-//! the Python module or keep it from ever running.
+//! [`attach_submodule`] gives each compiled module a package spec and
+//! registers it in `sys.modules` under its public import path.
 
 use pyo3::prelude::*;
 use serde_json::Value;
 
 /// Canonical qualified name of the public Python package root.
 pub(crate) const ROOT_PACKAGE: &str = "finstack_quant";
-
-/// How the public import path of a compiled module resolves.
-pub(crate) enum Exposure {
-    /// The compiled module is imported directly: it is registered in
-    /// `sys.modules` under its public path.
-    Compiled,
-    /// A pure-Python package or module at the same public path re-exports the
-    /// compiled module and owns its `sys.modules` key.
-    Python,
-}
 
 /// Create the compiled submodule `name` of `parent`, named by its public
 /// import path.
@@ -57,7 +41,7 @@ pub(crate) fn new_submodule<'py>(
     name: &str,
 ) -> PyResult<Bound<'py, PyModule>> {
     let parent_path: String = parent.getattr("__package__")?.extract().map_err(|_| {
-        pyo3::exceptions::PyRuntimeError::new_err(format!(
+        crate::errors::runtime_error(format!(
             "cannot register compiled submodule {name:?}: parent module has no __package__"
         ))
     })?;
@@ -67,49 +51,38 @@ pub(crate) fn new_submodule<'py>(
     Ok(module)
 }
 
-/// Attach `module` (created by [`new_submodule`]) to `parent` and, for
-/// [`Exposure::Compiled`], register it in `sys.modules` under its public path.
+/// Attach a compiled module to its parent and register its public import path.
 ///
-/// A registered module also gets a `__spec__` (`ModuleSpec(path, None,
-/// is_package=True)`) so `importlib.util.find_spec` resolves it; the import
-/// system reads `__spec__`, not `__package__`. It is a package spec because
-/// [`new_submodule`] sets `__package__` to the module's own path, and
-/// `__spec__.parent` must agree with it. The loader is `None`: no loader can
-/// re-create a compiled submodule on its own, so `importlib.reload` fails
-/// rather than re-initialising the extension under the wrong name.
+/// The package spec uses an empty search path. The extension creates its
+/// compiled descendants and registers them by their full names.
 ///
 /// # Arguments
 ///
 /// * `parent` - Module that receives `module` as an attribute named by the
 ///   last component of `module.__name__`.
-/// * `module` - Compiled submodule to attach.
-/// * `exposure` - Whether `import` of the public path returns this compiled
-///   module ([`Exposure::Compiled`]) or a Python module that re-exports it
-///   ([`Exposure::Python`]).
+/// * `module` - Compiled submodule created by [`new_submodule`].
 ///
 /// # Errors
 ///
-/// Propagates failures to set the attribute, build the `__spec__`, or update
+/// Propagates failures to set attributes, build the package spec, or update
 /// `sys.modules`.
 pub(crate) fn attach_submodule(
     parent: &Bound<'_, PyModule>,
     module: &Bound<'_, PyModule>,
-    exposure: Exposure,
 ) -> PyResult<()> {
     parent.add_submodule(module)?;
-    if let Exposure::Compiled = exposure {
-        let py = parent.py();
-        let path = module.name()?;
-        let kwargs = pyo3::types::PyDict::new(py);
-        kwargs.set_item("is_package", true)?;
-        let spec = PyModule::import(py, "importlib.machinery")?
-            .getattr("ModuleSpec")?
-            .call((&path, py.None()), Some(&kwargs))?;
-        module.setattr("__spec__", spec)?;
-        let sys = PyModule::import(py, "sys")?;
-        sys.getattr("modules")?.set_item(path, module)?;
-    }
-    Ok(())
+    let py = parent.py();
+    let path = module.name()?;
+    let kwargs = pyo3::types::PyDict::new(py);
+    kwargs.set_item("is_package", true)?;
+    let spec = PyModule::import(py, "importlib.machinery")?
+        .getattr("ModuleSpec")?
+        .call((&path, py.None()), Some(&kwargs))?;
+    module.setattr("__path__", spec.getattr("submodule_search_locations")?)?;
+    module.setattr("__spec__", spec)?;
+    PyModule::import(py, "sys")?
+        .getattr("modules")?
+        .set_item(path, module)
 }
 
 /// Encode one object `json.dumps` cannot serialize; the ``default`` hook.
@@ -183,6 +156,7 @@ fn json_default<'py>(py: Python<'py>, obj: &Bound<'py, PyAny>) -> PyResult<Bound
         };
     }
     wire_of_wrapper!(
+        crate::bindings::core::cashflow::PyCashFlowAccrual,
         crate::bindings::core::money::PyMoney,
         crate::bindings::statements_analytics::valuation::PyStatementValuationCut,
         PyTenor,
@@ -195,14 +169,9 @@ fn json_default<'py>(py: Python<'py>, obj: &Bound<'py, PyAny>) -> PyResult<Bound
         PyFloatingRateFallback,
         PyFeeAccrualBasis,
         PyNodeType,
+        PyStage,
+        PyLeaseGrowthConvention,
     );
-    // Simple-enum pyclasses that are their own serde type.
-    if let Ok(value) = obj.cast::<PyStage>() {
-        return serde_to_py(py, value.get());
-    }
-    if let Ok(value) = obj.cast::<PyLeaseGrowthConvention>() {
-        return serde_to_py(py, value.get());
-    }
     if is_python_decimal(obj)? {
         return Ok(obj.str()?.into_any());
     }
@@ -286,20 +255,6 @@ pub(crate) fn py_to_json_value<'py>(
         .map_err(|e| crate::errors::value_error(format!("invalid {label} JSON: {e}")))
 }
 
-/// Serialize a Python object to a compact JSON string.
-///
-/// Accepts dicts and lists (via ``json.dumps``). A ``str`` is encoded as a
-/// JSON string value, not read as JSON text.
-pub(crate) fn py_to_json_string<'py>(
-    py: Python<'py>,
-    obj: &Bound<'py, PyAny>,
-    label: &str,
-) -> PyResult<String> {
-    let value = py_to_json_value(py, obj, label)?;
-    serde_json::to_string(&value)
-        .map_err(|e| crate::errors::value_error(format!("failed to serialize {label}: {e}")))
-}
-
 /// Serialize a Python object to JSON via `json.dumps`, then deserialize into `T`.
 ///
 /// Releases the GIL for the serde step. Prefer this over re-declaring a local
@@ -316,6 +271,31 @@ pub(crate) fn py_to_serde<'py, T: serde::de::DeserializeOwned + Send>(
         .map_err(|error| non_finite_input_error(&error, label).unwrap_or(error))?;
     py.detach(move || serde_json::from_str(&json_str))
         .map_err(|e| crate::errors::serde_json_to_py(e, &format!("invalid {label}")))
+}
+
+/// Extract a Rust value from its native Python wrapper or its serde form.
+///
+/// # Arguments
+///
+/// * `value` - A wrapper of type `P` or a Python value in `T`'s wire format.
+/// * `label` - Input field name used in conversion errors.
+/// * `inner` - Copies or clones the native value without serializing it.
+pub(crate) fn extract_typed_or_serde<P, T>(
+    value: &Bound<'_, PyAny>,
+    label: &str,
+    inner: impl FnOnce(&P) -> T,
+) -> PyResult<T>
+where
+    P: pyo3::PyClass,
+    T: serde::de::DeserializeOwned + Send,
+{
+    match value.cast::<P>() {
+        Ok(typed) => {
+            let value = typed.try_borrow()?;
+            Ok(inner(&value))
+        }
+        Err(_) => py_to_serde(value.py(), value, label),
+    }
 }
 
 /// Read the keyword-only fields of a data-class constructor into its serde

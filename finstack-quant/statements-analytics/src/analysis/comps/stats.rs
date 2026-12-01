@@ -5,6 +5,7 @@
 //! and single-factor OLS regression for fair-value estimation.
 
 use finstack_quant_core::math::stats::{OnlineCovariance, OnlineStats, mean, quantile_sorted};
+use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 use serde::{Deserialize, Serialize};
 
 /// Descriptive statistics for a peer set metric.
@@ -29,6 +30,44 @@ pub struct PeerStats {
     pub q3: f64,
     /// Interquartile range (`q3 - q1`).
     pub iqr: f64,
+}
+
+impl PeerStats {
+    /// Export peer statistics as one row, with nonfinite values represented as null.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if the observation count does not fit in an Int64 column.
+    pub fn to_table(&self) -> finstack_quant_core::Result<TableEnvelope> {
+        let count = i64::try_from(self.count).map_err(|_| {
+            finstack_quant_core::Error::Validation(format!(
+                "column 'count' expected int64 or null, got {}",
+                self.count
+            ))
+        })?;
+        let count_column =
+            TableColumn::new("count", TableColumnData::NullableInt64(vec![Some(count)]));
+        let mut columns: Vec<_> = [
+            ("mean", self.mean),
+            ("median", self.median),
+            ("std_dev", self.std_dev),
+            ("min", self.min),
+            ("max", self.max),
+            ("q1", self.q1),
+            ("q3", self.q3),
+            ("iqr", self.iqr),
+        ]
+        .into_iter()
+        .map(|(name, value)| {
+            TableColumn::new(
+                name,
+                TableColumnData::NullableFloat64(vec![value.is_finite().then_some(value)]),
+            )
+        })
+        .collect();
+        columns.insert(0, count_column);
+        TableEnvelope::new(columns, Default::default())
+    }
 }
 
 /// Compute descriptive statistics on a slice of values.
@@ -171,6 +210,40 @@ pub struct RegressionResult {
     pub residual: f64,
     /// Number of observations used.
     pub n: usize,
+}
+
+impl RegressionResult {
+    /// Export the fitted regression as one row, with nonfinite values represented as null.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if the observation count does not fit in an Int64 column.
+    pub fn to_table(&self) -> finstack_quant_core::Result<TableEnvelope> {
+        let count = i64::try_from(self.n).map_err(|_| {
+            finstack_quant_core::Error::Validation(format!(
+                "column 'n' expected int64 or null, got {}",
+                self.n
+            ))
+        })?;
+        let count_column = TableColumn::new("n", TableColumnData::NullableInt64(vec![Some(count)]));
+        let mut columns: Vec<_> = [
+            ("intercept", self.intercept),
+            ("slope", self.slope),
+            ("r_squared", self.r_squared),
+            ("fitted_value", self.fitted_value),
+            ("residual", self.residual),
+        ]
+        .into_iter()
+        .map(|(name, value)| {
+            TableColumn::new(
+                name,
+                TableColumnData::NullableFloat64(vec![value.is_finite().then_some(value)]),
+            )
+        })
+        .collect();
+        columns.push(count_column);
+        TableEnvelope::new(columns, Default::default())
+    }
 }
 
 /// Single-factor OLS regression of `y_values` on `x_values`, evaluated at `subject_x`.

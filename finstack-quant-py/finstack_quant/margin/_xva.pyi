@@ -810,6 +810,15 @@ class ExposureProfile:
     def __arrow_c_schema__(self) -> object: ...
     def _repr_html_(self) -> str | None: ...
     def __repr__(self) -> str: ...
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
 
 class XvaResult(_FactoryOnly):
     """
@@ -1289,6 +1298,15 @@ class XvaResult(_FactoryOnly):
         ...
 
     def __repr__(self) -> str: ...
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
 
 class ImDecayProfile(_FactoryOnly):
     """
@@ -1463,6 +1481,15 @@ class ImDecayProfile(_FactoryOnly):
         ...
 
     def __repr__(self) -> str: ...
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
 
 class ImProjectionSpec:
     """Dated runoff and the qualifying scope of historical SIMM margin.
@@ -1479,6 +1506,74 @@ class ImProjectionSpec:
     ...     decay=ImDecayProfile.constant(),
     ... )
     """
+
+    @staticmethod
+    def from_json(json: str) -> ImProjectionSpec:
+        """Restore a dated SIMM margin projection request from canonical JSON.
+
+        The IM projection checks admissible scope, decay and calendar coverage.
+
+        Parameters
+        ----------
+        json : str
+            Compact JSON produced by :meth:`to_json`. Unknown fields are rejected.
+
+        Returns
+        -------
+        ImProjectionSpec
+            Restored a dated SIMM margin projection request with its original units and conventions.
+
+        Raises
+        ------
+        ValueError
+            If the JSON is malformed or violates the wire contract.
+
+        Examples
+        --------
+        >>> from finstack_quant.margin import ImProjectionSpec
+        >>> from finstack_quant.margin import ImDecayProfile, NettingSetId
+        >>> spec = ImProjectionSpec(
+        ...     as_of="2025-01-01",
+        ...     currency="USD",
+        ...     netting_set=NettingSetId.bilateral("bank", "csa"),
+        ...     scope_source="snapshot",
+        ...     dates=["2025-01-01", "2026-01-01"],
+        ...     decay=ImDecayProfile.constant(),
+        ... )
+        >>> ImProjectionSpec.from_json(spec.to_json()).to_json() == spec.to_json()
+        True
+        """
+        ...
+
+    def to_json(self) -> str:
+        """Serialize a dated SIMM margin projection request using the canonical wire representation.
+
+        Returns
+        -------
+        str
+            Compact JSON read by :meth:`from_json`.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be serialized.
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Provide the reconstruction recipe for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The class's JSON loader and its single encoded argument.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be serialized.
+        """
+        ...
 
     def __init__(
         self,
@@ -1527,6 +1622,66 @@ class MarginFundingSpread(_FactoryOnly):
     >>> isinstance(MarginFundingSpread.flat(50.0), MarginFundingSpread)
     True
     """
+
+    @staticmethod
+    def from_json(json: str) -> MarginFundingSpread:
+        """Restore an IM funding spread quoted in basis points from canonical JSON.
+
+        The MVA calculation validates nonnegative spreads and coverage for the chosen horizon.
+
+        Parameters
+        ----------
+        json : str
+            Compact JSON produced by :meth:`to_json`. Unknown fields are rejected.
+
+        Returns
+        -------
+        MarginFundingSpread
+            Restored an IM funding spread quoted in basis points with its original units and conventions.
+
+        Raises
+        ------
+        ValueError
+            If the JSON is malformed or violates the wire contract.
+
+        Examples
+        --------
+        >>> from finstack_quant.margin import MarginFundingSpread
+        >>> spread = MarginFundingSpread.flat(50.0)
+        >>> MarginFundingSpread.from_json(spread.to_json()).to_json() == spread.to_json()
+        True
+        """
+        ...
+
+    def to_json(self) -> str:
+        """Serialize an IM funding spread quoted in basis points using the canonical wire representation.
+
+        Returns
+        -------
+        str
+            Compact JSON read by :meth:`from_json`.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be serialized.
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Provide the reconstruction recipe for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The class's JSON loader and its single encoded argument.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be serialized.
+        """
+        ...
 
     @staticmethod
     def flat(spread_bp: float) -> MarginFundingSpread:
@@ -1843,6 +1998,15 @@ class ImProfile:
     def _repr_html_(self) -> str | None: ...
     def __len__(self) -> int: ...
     def __repr__(self) -> str: ...
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
 
 class _MvaPoint(TypedDict):
     date: str
@@ -1885,6 +2049,88 @@ class MvaResult(_FactoryOnly):
     >>> (result.mva, result.average_im)
     (1.0, 100.0)
     """
+
+    def to_arrow(self) -> ArrowTable:
+        """Export funding intervals as a ArrowTable.
+
+        The table contains opening and closing dates, expected IM, funding spread in basis points,
+        discount and survival factors, ACT/365 Fixed years, and funding contribution
+        in the profile currency.
+
+        Returns
+        -------
+        ArrowTable
+            Funding intervals in their original order.
+
+        Raises
+        ------
+        ValueError
+            If the stored column lengths or identifiers are invalid.
+        """
+        ...
+
+    def to_pandas(self) -> pd.DataFrame:
+        """Export funding intervals as a pandas.DataFrame.
+
+        The table contains opening and closing dates, expected IM, funding spread in basis points,
+        discount and survival factors, ACT/365 Fixed years, and funding contribution
+        in the profile currency.
+
+        Returns
+        -------
+        pandas.DataFrame
+            Funding intervals in their original order.
+
+        Raises
+        ------
+        ValueError
+            If the stored column lengths or identifiers are invalid.
+        ImportError
+            If pandas is unavailable.
+        """
+        ...
+
+    def to_polars(self) -> pl.DataFrame:
+        """Export funding intervals as a polars.DataFrame.
+
+        The table contains opening and closing dates, expected IM, funding spread in basis points,
+        discount and survival factors, ACT/365 Fixed years, and funding contribution
+        in the profile currency.
+
+        Returns
+        -------
+        polars.DataFrame
+            Funding intervals in their original order.
+
+        Raises
+        ------
+        ValueError
+            If the stored column lengths or identifiers are invalid.
+        ImportError
+            If polars is unavailable.
+        """
+        ...
+
+    def to_pyarrow(self) -> Any:
+        """Export funding intervals as a pyarrow.Table.
+
+        The table contains opening and closing dates, expected IM, funding spread in basis points,
+        discount and survival factors, ACT/365 Fixed years, and funding contribution
+        in the profile currency.
+
+        Returns
+        -------
+        pyarrow.Table
+            Funding intervals in their original order.
+
+        Raises
+        ------
+        ValueError
+            If the stored column lengths or identifiers are invalid.
+        ImportError
+            If pyarrow is unavailable.
+        """
+        ...
 
     @staticmethod
     def from_json(json: str) -> MvaResult:
@@ -1998,6 +2244,15 @@ class MvaResult(_FactoryOnly):
         """
 
     def __repr__(self) -> str: ...
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
 
 def im_profile_from_simm(
     calculator: SimmCalculator,

@@ -156,6 +156,22 @@ pub fn compute_impaired_ecl(
     )
 }
 
+/// Export one credit-impaired allowance and its dated recovery bridge.
+/// @param result - Result produced by `computeImpairedEcl`, as an object or JSON string.
+/// @returns One-row table with exposure and recovery provenance, ISO dates, the year fraction and discount factor, and exact decimal strings for money and the annual effective rate. All money shares the stated currency.
+/// @throws If the result cannot be decoded or its money fields use mixed currencies.
+#[wasm_bindgen(js_name = impairedEclResultTable, unchecked_return_type = "TableEnvelope")]
+pub fn impaired_ecl_result_table(
+    #[wasm_bindgen(
+        unchecked_param_type = "generated.statements_analytics.ImpairedEclResult | string"
+    )]
+    result: JsValue,
+) -> Result<JsValue, JsValue> {
+    let result: ecl::ImpairedEclResult = from_js_json(&result, "result")?;
+    let table = result.to_table().map_err(to_js_err)?;
+    crate::utils::to_js_table_numeric(&table)
+}
+
 /// Weight named credit-impaired recoveries on one dated carrying basis.
 /// @param exposure - Common sourced carrying exposure, report date and original EIR convention.
 /// @param scenarios - Unique named recovery scenarios with exact decimal string weights, summing to one.

@@ -6,10 +6,10 @@
 //! dicts; all interpretation of the rows happens in Rust (the ``add_*`` adders
 //! and the sensitivity ``from_rows`` constructors).
 
-use crate::bindings::dataframe_utils::extract_real_f64;
+use crate::bindings::dataframe_utils::{extract_real_f64, is_missing_cell};
 use finstack_quant_margin::table::SensitivityRow;
 use pyo3::prelude::*;
-use pyo3::types::PyDict;
+use pyo3::types::{PyDict, PyInt};
 
 /// Materialise a pandas `DataFrame`, Polars `DataFrame`, Arrow table, or any
 /// object exposing ``to_dict("records")`` as Python row dicts.
@@ -23,12 +23,6 @@ pub(super) fn records<'py>(frame: &Bound<'py, PyAny>) -> PyResult<Vec<Bound<'py,
         .collect()
 }
 
-/// Whether a cell should be treated as missing (``None``, ``NaN``, ``pd.NA``,
-/// ``pd.NaT``, or ``np.datetime64('NaT')``).
-fn is_missing(value: &Bound<'_, PyAny>) -> bool {
-    crate::bindings::dataframe_utils::is_missing_cell(value).unwrap_or(false)
-}
-
 /// Read an optional text cell; ``None``/``NaN`` become ``None``.
 ///
 /// Numeric cells (a bucket index that pandas inferred as ``int64``) are
@@ -36,14 +30,18 @@ fn is_missing(value: &Bound<'_, PyAny>) -> bool {
 /// still ingests.
 pub(super) fn opt_str(row: &Bound<'_, PyDict>, key: &str) -> PyResult<Option<String>> {
     match row.get_item(key)? {
-        Some(value) if !is_missing(&value) => {
+        Some(value) if !is_missing_cell(&value)? => {
             if let Ok(text) = value.extract::<String>() {
                 return Ok(Some(text));
             }
-            if let Ok(number) = value.extract::<f64>()
+            // The upper bound is exclusive because i64::MAX rounds to 2^63 as f64.
+            let min = i64::MIN as f64;
+            if !value.is_instance_of::<PyInt>()
+                && let Ok(number) = extract_real_f64(&value, key)
                 && number.fract() == 0.0
+                && (min..-min).contains(&number)
             {
-                return Ok(Some(format!("{}", number as i64)));
+                return Ok(Some((number as i64).to_string()));
             }
             Ok(Some(value.str()?.to_string()))
         }
@@ -80,7 +78,7 @@ pub(super) fn req_f64(row: &Bound<'_, PyDict>, key: &str) -> PyResult<f64> {
 /// Read a required boolean cell.
 pub(super) fn req_bool(row: &Bound<'_, PyDict>, key: &str) -> PyResult<bool> {
     match row.get_item(key)? {
-        Some(value) if !is_missing(&value) => value.extract::<bool>().map_err(|_| {
+        Some(value) if !is_missing_cell(&value)? => value.extract::<bool>().map_err(|_| {
             crate::errors::value_error(format!("from_dataframe: column '{key}' must be boolean"))
         }),
         _ => Err(crate::errors::value_error(format!(
@@ -95,7 +93,7 @@ pub(super) fn req_date(
     key: &str,
 ) -> PyResult<finstack_quant_core::dates::Date> {
     match row.get_item(key)? {
-        Some(value) if !is_missing(&value) => crate::bindings::date_utils::py_to_date(&value),
+        Some(value) if !is_missing_cell(&value)? => crate::bindings::date_utils::py_to_date(&value),
         _ => Err(crate::errors::value_error(format!(
             "from_dataframe: column '{key}' is missing or null"
         ))),
@@ -108,7 +106,7 @@ pub(super) fn opt_date(
     key: &str,
 ) -> PyResult<Option<finstack_quant_core::dates::Date>> {
     match row.get_item(key)? {
-        Some(value) if !is_missing(&value) => {
+        Some(value) if !is_missing_cell(&value)? => {
             crate::bindings::date_utils::py_to_date(&value).map(Some)
         }
         _ => Ok(None),
@@ -118,7 +116,7 @@ pub(super) fn opt_date(
 /// Read an optional float cell; ``None``/``NaN``/``pd.NA`` become ``None``.
 fn opt_f64(row: &Bound<'_, PyDict>, key: &str) -> PyResult<Option<f64>> {
     match row.get_item(key)? {
-        Some(value) if !is_missing(&value) => {
+        Some(value) if !is_missing_cell(&value)? => {
             extract_real_f64(&value, key).map(Some).map_err(|_| {
                 crate::errors::value_error(format!(
                     "from_dataframe: column '{key}' must be numeric"

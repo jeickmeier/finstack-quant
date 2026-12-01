@@ -44,7 +44,6 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "bachelier_price",
             "barrier_option_price",
             "black76_greeks",
-            "black76_implied_vol",
             "black76_price",
             "black_shifted_price",
             "black_shifted_vega",
@@ -71,10 +70,6 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
         ],
     )?;
     module.setattr("__all__", all)?;
-    crate::bindings::module_utils::attach_submodule(
-        parent,
-        &module,
-        crate::bindings::module_utils::Exposure::Python,
-    )?;
+    crate::bindings::module_utils::attach_submodule(parent, &module)?;
     Ok(())
 }

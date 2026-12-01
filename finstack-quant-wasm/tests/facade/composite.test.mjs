@@ -102,6 +102,25 @@ test('composite facade initializes, decomposes, and reports flat history', () =>
   );
 });
 
+test('composite exposes canonical instrument dependencies and model for both envelope forms', () => {
+  const api = facade.valuations.composite;
+  const { instrument } = api.initialize(spec, market, '2025-01-01');
+
+  for (const input of [instrument, JSON.stringify(instrument)]) {
+    assert.deepEqual(api.marketDependencies(input).curves.discount_curves, ['USD']);
+    assert.equal(api.defaultModel(input), 'discounting');
+  }
+
+  const equityEnvelope = { ...instrument, instrument: equity('EQUITY', 100) };
+  for (const read of [api.marketDependencies, api.defaultModel]) {
+    assert.throws(
+      () => read(equityEnvelope),
+      (error) =>
+        error.kind === 'validation' && /expected instrument type `composite`/.test(error.message)
+    );
+  }
+});
+
 test('composite metric requests reject obsolete wire spellings', () => {
   const initialized = facade.valuations.composite.initialize(spec, market, '2025-01-01');
   assert.throws(

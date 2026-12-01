@@ -18,7 +18,7 @@ Import path:
 
 | Item | Purpose |
 |------|---------|
-| `RevolvingCredit` | The instrument. Build with `RevolvingCredit::builder()`; `RevolvingCredit::example()` for a canonical facility. |
+| `RevolvingCredit` | The instrument. Build with `RevolvingCredit::builder()` or start from `RevolvingCredit::example()`. Call `price_with_paths(market, as_of)` for full Monte Carlo path capture and `CashflowScheduleSource::raw_cashflow_schedule` for the contractual or path-averaged schedule. |
 | `RateSpec` | The cashflows `finstack_quant_cashflows::builder::RateSpec`: `Fixed { rate }` (decimal) or `Floating(FloatingRateSpec)` (floors, caps, gearing, reset lag). |
 | `RevolvingCreditFees` | `upfront_fee`, `commitment_fee_tiers`, `usage_fee_tiers`, `facility_fee_bp`. Helper: `flat(..)`. |
 | `DrawRepaySpec`, `DrawRepayEvent` | `Deterministic(Vec<DrawRepayEvent>)` or `Stochastic(Box<StochasticUtilizationSpec>)`. |
@@ -28,7 +28,6 @@ Import path:
 | `StochasticUtilizationSpec`, `UtilizationProcess` | Utilization process and optional `McConfig`. |
 | `RevolvingCreditMcRun` | Estimator count, derived seed and antithetic flag resolved from `instrument_pricing_overrides.model_config`. |
 | `McConfig`, `CreditSpreadProcessSpec`, `InterestRateProcessSpec` | Optional multi-factor dynamics: correlation matrix, credit-spread and short-rate processes. |
-| `RevolvingCreditPricer` | `price_with_paths(facility, market, as_of)` for full Monte Carlo path capture; `expected_cashflows(..)` for the path-averaged schedule of a stochastic facility. |
 | `EnhancedMonteCarloResult`, `PathResult` | MC statistics plus per-path PV, cashflows and factor trajectories. |
 | `cashflow_engine::{PathAwareCashflowSchedule, ThreeFactorPathData}` | Cashflow schedule carrying the simulated factor path. |
 | `INTERPOLATION_TOLERANCE`, `MIN_CIR_SPREAD`, `MAX_RECOVERY_RATE`, `MC_CLOCK_DAY_COUNT` | Module numerical constants; the last is the ACT/365F Monte Carlo clock. |
@@ -362,7 +361,7 @@ For per-path detail use the pricer directly:
 use finstack_quant_valuations::instruments::fixed_income::revolving_credit::RevolvingCreditPricer;
 
 // Requires DrawRepaySpec::Stochastic; a deterministic spec is a validation error.
-let enhanced = RevolvingCreditPricer::price_with_paths(&facility, &market, as_of)?;
+let enhanced = facility.price_with_paths(&market, as_of)?;
 let mean_pv = enhanced.mc_result.estimate.mean;
 let per_path = &enhanced.path_results;
 let option_cost = enhanced.draw_option_cost.mean; // negative when spreads widened
@@ -424,7 +423,7 @@ Registered for `InstrumentType::RevolvingCredit` in `metrics/mod.rs`:
 
 - **Python**: the typed `finstack_quant.valuations.instruments.RevolvingCredit`
   class (`builder()`, `example()`, `from_json` / `to_json` / `to_dict`,
-  one getter per Rust field, `expected_cashflows(market, as_of)` returning a
+  one getter per Rust field, `raw_cashflow_schedule(market, as_of)` returning a
   `CashFlowSchedule`, and `price_with_paths(market, as_of)` returning an
   `EnhancedMonteCarloResult` with the per-path PVs, draw option costs and
   factor trajectories plus `to_dataframe()`). Instances are accepted by

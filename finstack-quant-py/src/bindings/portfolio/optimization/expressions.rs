@@ -1,6 +1,5 @@
 use pyo3::prelude::*;
 
-use crate::errors::core_to_py;
 use pyo3::types::PyType;
 
 use finstack_quant_portfolio::optimization::{
@@ -12,7 +11,6 @@ use finstack_quant_valuations::metrics::MetricId;
 use crate::errors::portfolio_to_py;
 
 use super::enums::PyInequality;
-use crate::bindings::json_bridge::{deserialize_json, serialize_json};
 
 fn parse_metric_id(id: &str) -> PyResult<MetricId> {
     // `FromStr::from_str` never fails for `MetricId` — unknown names silently
@@ -47,14 +45,14 @@ fn extract_inequality(op: &Bound<'_, PyAny>) -> PyResult<Inequality> {
         return Ok(typed.borrow().inner);
     }
     let text: String = op.extract().map_err(|_| {
-        pyo3::exceptions::PyTypeError::new_err(
+        crate::errors::type_error(
             "expected an Inequality or one of 'le', '<=', 'ge', '>=', 'eq', '=='",
         )
     })?;
     text.parse().map_err(portfolio_to_py)
 }
 
-/// Per-position metric source (clone-only declarative wrapper).
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.expressions", "PerPositionMetric")]
 #[pyclass(
     name = "PerPositionMetric",
     module = "finstack_quant.portfolio",
@@ -74,42 +72,37 @@ impl PyPerPositionMetric {
 
 #[pymethods]
 impl PyPerPositionMetric {
-    /// From a standard `MetricId` string (e.g. ``"dv01"``, ``"duration_mod"``).
-    ///
-    /// Names are validated strictly against the standard metric set; an
-    /// unknown identifier raises ``ValueError`` listing the available
-    /// metrics. For custom measures stored in
-    /// ``ValuationResult::measures``, use :meth:`custom_key` instead.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.expressions", "PerPositionMetric.metric")]
     #[classmethod]
-    #[pyo3(text_signature = "(cls, metric_id)")]
+    #[pyo3(text_signature = "($cls, metric_id)")]
     fn metric(_cls: &Bound<'_, PyType>, metric_id: &str) -> PyResult<Self> {
         Ok(Self::from_inner(PerPositionMetric::Metric(
             parse_metric_id(metric_id)?,
         )))
     }
 
-    /// From a custom-keyed measure in ``ValuationResult::measures``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.expressions", "PerPositionMetric.custom_key")]
     #[classmethod]
-    #[pyo3(text_signature = "(cls, key)")]
+    #[pyo3(text_signature = "($cls, key)")]
     fn custom_key(_cls: &Bound<'_, PyType>, key: &str) -> Self {
         Self::from_inner(PerPositionMetric::CustomKey(key.to_owned()))
     }
 
-    /// Base-currency present value of the position (after scaling).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.expressions", "PerPositionMetric.pv_base")]
     #[classmethod]
     fn pv_base(_cls: &Bound<'_, PyType>) -> Self {
         Self::from_inner(PerPositionMetric::PvBase)
     }
-    /// Numeric attribute lookup by key.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.expressions", "PerPositionMetric.attribute")]
     #[classmethod]
-    #[pyo3(text_signature = "(cls, key)")]
+    #[pyo3(text_signature = "($cls, key)")]
     fn attribute(_cls: &Bound<'_, PyType>, key: &str) -> Self {
         Self::from_inner(PerPositionMetric::Attribute(key.to_owned()))
     }
 
-    /// 1.0 if the supplied attribute test passes, 0.0 otherwise.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.expressions", "PerPositionMetric.attribute_indicator")]
     #[classmethod]
-    #[pyo3(text_signature = "(cls, key, op, text=None, number=None)")]
+    #[pyo3(text_signature = "($cls, key, op, text=None, number=None)")]
     #[pyo3(signature = (key, op, text=None, number=None))]
     fn attribute_indicator(
         _cls: &Bound<'_, PyType>,
@@ -128,30 +121,17 @@ impl PyPerPositionMetric {
         )))
     }
 
-    /// Constant scalar applied to every position.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.expressions", "PerPositionMetric.constant")]
     #[classmethod]
-    #[pyo3(text_signature = "(cls, value)")]
+    #[pyo3(text_signature = "($cls, value)")]
     fn constant(_cls: &Bound<'_, PyType>, value: f64) -> Self {
         Self::from_inner(PerPositionMetric::Constant(value))
     }
 
-    /// Parse from a serde-JSON object (e.g. ``{"Metric": "dv01"}``).
-    #[staticmethod]
-    #[pyo3(text_signature = "(json_str)")]
-    fn from_json(json_str: &str) -> PyResult<Self> {
-        let inner: PerPositionMetric = deserialize_json(json_str)?;
-        Ok(Self::from_inner(inner))
-    }
-
-    #[pyo3(text_signature = "(self)")]
-    fn to_json(&self) -> PyResult<String> {
-        serialize_json(&self.inner)
-    }
-
-    /// Variant tag (``"metric"``, ``"pv_base"``, etc.).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.expressions", "PerPositionMetric.kind")]
     #[getter]
     fn kind(&self) -> PyResult<String> {
-        finstack_quant_core::wire::serde_tag(&self.inner).map_err(core_to_py)
+        crate::bindings::extract::tag(&self.inner)
     }
 
     fn __repr__(&self) -> PyResult<String> {
@@ -159,9 +139,7 @@ impl PyPerPositionMetric {
     }
 }
 
-crate::bindings::macros::wire_methods!(@reduce PyPerPositionMetric, "Support `pickle` (and therefore `multiprocessing`, `joblib`, `dask`).\n\nReconstruction goes through the same strict serde round-trip as\n`to_json` / `from_json`, so an unpickled value is exactly what the wire\nformat defines — there is no second state format that can drift.");
-
-/// Declarative filter selecting which positions a rule applies to.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.expressions", "PositionFilter")]
 #[pyclass(
     name = "PositionFilter",
     module = "finstack_quant.portfolio",
@@ -181,22 +159,22 @@ impl PyPositionFilter {
 
 #[pymethods]
 impl PyPositionFilter {
-    /// Match every position.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.expressions", "PositionFilter.all")]
     #[classmethod]
     fn all(_cls: &Bound<'_, PyType>) -> Self {
         Self::from_inner(PositionFilter::All)
     }
 
-    /// Match positions whose entity matches the supplied id.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.expressions", "PositionFilter.by_entity_id")]
     #[classmethod]
-    #[pyo3(text_signature = "(cls, entity_id)")]
+    #[pyo3(text_signature = "($cls, entity_id)")]
     fn by_entity_id(_cls: &Bound<'_, PyType>, entity_id: &str) -> Self {
         Self::from_inner(PositionFilter::ByEntityId(entity_id.into()))
     }
 
-    /// Match positions whose attribute satisfies the supplied test.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.expressions", "PositionFilter.by_attribute")]
     #[classmethod]
-    #[pyo3(text_signature = "(cls, key, op, text=None, number=None)")]
+    #[pyo3(text_signature = "($cls, key, op, text=None, number=None)")]
     #[pyo3(signature = (key, op, text=None, number=None))]
     fn by_attribute(
         _cls: &Bound<'_, PyType>,
@@ -213,56 +191,43 @@ impl PyPositionFilter {
         Ok(Self::from_inner(PositionFilter::ByAttribute(test)))
     }
 
-    /// Match positions whose id is in the supplied list.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.expressions", "PositionFilter.by_position_ids")]
     #[classmethod]
-    #[pyo3(text_signature = "(cls, position_ids)")]
+    #[pyo3(text_signature = "($cls, position_ids)")]
     fn by_position_ids(_cls: &Bound<'_, PyType>, position_ids: Vec<String>) -> Self {
         let ids = position_ids.into_iter().map(PositionId::new).collect();
         Self::from_inner(PositionFilter::ByPositionIds(ids))
     }
 
-    /// Match positions NOT matched by the inner filter.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.expressions", "PositionFilter.not_")]
     #[classmethod]
-    #[pyo3(name = "not_", text_signature = "(cls, inner)")]
+    #[pyo3(name = "not_", text_signature = "($cls, inner)")]
     fn not_(_cls: &Bound<'_, PyType>, inner: PyPositionFilter) -> Self {
         Self::from_inner(PositionFilter::Not(Box::new(inner.inner)))
     }
 
-    /// Match positions matched by ALL of the supplied filters.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.expressions", "PositionFilter.and_")]
     #[classmethod]
-    #[pyo3(text_signature = "(cls, filters)")]
+    #[pyo3(text_signature = "($cls, filters)")]
     fn and_(_cls: &Bound<'_, PyType>, filters: Vec<PyPositionFilter>) -> Self {
         Self::from_inner(PositionFilter::And(
             filters.into_iter().map(|f| f.inner).collect(),
         ))
     }
 
-    /// Match positions matched by ANY of the supplied filters.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.expressions", "PositionFilter.or_")]
     #[classmethod]
-    #[pyo3(text_signature = "(cls, filters)")]
+    #[pyo3(text_signature = "($cls, filters)")]
     fn or_(_cls: &Bound<'_, PyType>, filters: Vec<PyPositionFilter>) -> Self {
         Self::from_inner(PositionFilter::Or(
             filters.into_iter().map(|f| f.inner).collect(),
         ))
     }
 
-    /// Parse from JSON (matches the on-wire Rust shape).
-    #[staticmethod]
-    #[pyo3(text_signature = "(json_str)")]
-    fn from_json(json_str: &str) -> PyResult<Self> {
-        let inner: PositionFilter = deserialize_json(json_str)?;
-        Ok(Self::from_inner(inner))
-    }
-
-    #[pyo3(text_signature = "(self)")]
-    fn to_json(&self) -> PyResult<String> {
-        serialize_json(&self.inner)
-    }
-
-    /// Variant tag (``"all"``, ``"by_entity_id"``, ...).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.expressions", "PositionFilter.kind")]
     #[getter]
     fn kind(&self) -> PyResult<String> {
-        finstack_quant_core::wire::serde_tag(&self.inner).map_err(core_to_py)
+        crate::bindings::extract::tag(&self.inner)
     }
 
     fn __repr__(&self) -> PyResult<String> {
@@ -270,9 +235,7 @@ impl PyPositionFilter {
     }
 }
 
-crate::bindings::macros::wire_methods!(@reduce PyPositionFilter, "Support `pickle` (and therefore `multiprocessing`, `joblib`, `dask`).\n\nReconstruction goes through the same strict serde round-trip as\n`to_json` / `from_json`, so an unpickled value is exactly what the wire\nformat defines — there is no second state format that can drift.");
-
-/// Portfolio-level metric expression (`WeightedSum` / `ValueWeightedAverage`).
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.expressions", "MetricExpr")]
 #[pyclass(
     name = "MetricExpr",
     module = "finstack_quant.portfolio",
@@ -292,9 +255,9 @@ impl PyMetricExpr {
 
 #[pymethods]
 impl PyMetricExpr {
-    /// `sum_i w_i * m_i`, optionally filtered.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.expressions", "MetricExpr.weighted_sum")]
     #[classmethod]
-    #[pyo3(text_signature = "(cls, metric, filter=None)")]
+    #[pyo3(text_signature = "($cls, metric, filter=None)")]
     #[pyo3(signature = (metric, filter=None))]
     fn weighted_sum(
         _cls: &Bound<'_, PyType>,
@@ -307,9 +270,9 @@ impl PyMetricExpr {
         })
     }
 
-    /// Value-weighted average; assumes weights sum to 1.0.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.expressions", "MetricExpr.value_weighted_average")]
     #[classmethod]
-    #[pyo3(text_signature = "(cls, metric, filter=None)")]
+    #[pyo3(text_signature = "($cls, metric, filter=None)")]
     #[pyo3(signature = (metric, filter=None))]
     fn value_weighted_average(
         _cls: &Bound<'_, PyType>,
@@ -322,21 +285,10 @@ impl PyMetricExpr {
         })
     }
 
-    #[staticmethod]
-    #[pyo3(text_signature = "(json_str)")]
-    fn from_json(json_str: &str) -> PyResult<Self> {
-        let inner: MetricExpr = deserialize_json(json_str)?;
-        Ok(Self::from_inner(inner))
-    }
-
-    #[pyo3(text_signature = "(self)")]
-    fn to_json(&self) -> PyResult<String> {
-        serialize_json(&self.inner)
-    }
-
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.expressions", "MetricExpr.kind")]
     #[getter]
     fn kind(&self) -> PyResult<String> {
-        finstack_quant_core::wire::serde_tag(&self.inner).map_err(core_to_py)
+        crate::bindings::extract::tag(&self.inner)
     }
 
     fn __repr__(&self) -> PyResult<String> {
@@ -344,9 +296,7 @@ impl PyMetricExpr {
     }
 }
 
-crate::bindings::macros::wire_methods!(@reduce PyMetricExpr, "Support `pickle` (and therefore `multiprocessing`, `joblib`, `dask`).\n\nReconstruction goes through the same strict serde round-trip as\n`to_json` / `from_json`, so an unpickled value is exactly what the wire\nformat defines — there is no second state format that can drift.");
-
-/// Optimization direction and target.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.expressions", "Objective")]
 #[pyclass(
     name = "Objective",
     module = "finstack_quant.portfolio",
@@ -366,37 +316,27 @@ impl PyObjective {
 
 #[pymethods]
 impl PyObjective {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.expressions", "Objective.maximize")]
     #[classmethod]
-    #[pyo3(text_signature = "(cls, expr)")]
+    #[pyo3(text_signature = "($cls, expr)")]
     fn maximize(_cls: &Bound<'_, PyType>, expr: PyMetricExpr) -> Self {
         Self::from_inner(Objective::Maximize(expr.inner))
     }
 
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.expressions", "Objective.minimize")]
     #[classmethod]
-    #[pyo3(text_signature = "(cls, expr)")]
+    #[pyo3(text_signature = "($cls, expr)")]
     fn minimize(_cls: &Bound<'_, PyType>, expr: PyMetricExpr) -> Self {
         Self::from_inner(Objective::Minimize(expr.inner))
     }
 
-    #[staticmethod]
-    #[pyo3(text_signature = "(json_str)")]
-    fn from_json(json_str: &str) -> PyResult<Self> {
-        let inner: Objective = deserialize_json(json_str)?;
-        Ok(Self::from_inner(inner))
-    }
-
-    #[pyo3(text_signature = "(self)")]
-    fn to_json(&self) -> PyResult<String> {
-        serialize_json(&self.inner)
-    }
-
-    /// Variant tag: ``"maximize"`` or ``"minimize"``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.expressions", "Objective.direction")]
     #[getter]
     fn direction(&self) -> PyResult<String> {
-        finstack_quant_core::wire::serde_tag(&self.inner).map_err(core_to_py)
+        crate::bindings::extract::tag(&self.inner)
     }
 
-    /// Inner :class:`MetricExpr` being optimized.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.expressions", "Objective.expr")]
     #[getter]
     fn expr(&self) -> PyMetricExpr {
         match &self.inner {
@@ -409,9 +349,7 @@ impl PyObjective {
     }
 }
 
-crate::bindings::macros::wire_methods!(@reduce PyObjective, "Support `pickle` (and therefore `multiprocessing`, `joblib`, `dask`).\n\nReconstruction goes through the same strict serde round-trip as\n`to_json` / `from_json`, so an unpickled value is exactly what the wire\nformat defines — there is no second state format that can drift.");
-
-/// Declarative constraint specification.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.expressions", "Constraint")]
 #[pyclass(
     name = "Constraint",
     module = "finstack_quant.portfolio",
@@ -431,12 +369,9 @@ impl PyConstraint {
 
 #[pymethods]
 impl PyConstraint {
-    /// Generic ``metric op rhs`` constraint.
-    ///
-    /// ``op`` accepts an :class:`Inequality` or its string spelling
-    /// (``"le"``/``"<="``, ``"ge"``/``">="``, ``"eq"``/``"=="``).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.expressions", "Constraint.metric_bound")]
     #[classmethod]
-    #[pyo3(text_signature = "(cls, metric, op, rhs, label=None)")]
+    #[pyo3(text_signature = "($cls, metric, op, rhs, label=None)")]
     #[pyo3(signature = (metric, op, rhs, label=None))]
     fn metric_bound(
         _cls: &Bound<'_, PyType>,
@@ -453,10 +388,9 @@ impl PyConstraint {
         }))
     }
 
-    /// Weight bounds for positions matching the filter. Inputs are checked
-    /// (finite, ``min <= max``) when the problem is optimized.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.expressions", "Constraint.weight_bounds")]
     #[classmethod]
-    #[pyo3(text_signature = "(cls, filter, min, max, label=None)")]
+    #[pyo3(text_signature = "($cls, filter, min, max, label=None)")]
     #[pyo3(signature = (filter, min, max, label=None))]
     fn weight_bounds(
         _cls: &Bound<'_, PyType>,
@@ -473,10 +407,9 @@ impl PyConstraint {
         })
     }
 
-    /// Maximum turnover: `Σ |w_new - w_current| <= max_turnover`. The cap is
-    /// checked (finite, non-negative) when the problem is optimized.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.expressions", "Constraint.max_turnover")]
     #[classmethod]
-    #[pyo3(text_signature = "(cls, max_turnover, label=None)")]
+    #[pyo3(text_signature = "($cls, max_turnover, label=None)")]
     #[pyo3(signature = (max_turnover, label=None))]
     fn max_turnover(_cls: &Bound<'_, PyType>, max_turnover: f64, label: Option<String>) -> Self {
         Self::from_inner(Constraint::MaxTurnover {
@@ -485,17 +418,16 @@ impl PyConstraint {
         })
     }
 
-    /// Budget / normalization constraint (typically ``rhs = 1.0``). ``rhs`` is
-    /// checked (finite, non-negative) when the problem is optimized.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.expressions", "Constraint.budget")]
     #[classmethod]
-    #[pyo3(text_signature = "(cls, rhs)")]
+    #[pyo3(text_signature = "($cls, rhs)")]
     fn budget(_cls: &Bound<'_, PyType>, rhs: f64) -> Self {
         Self::from_inner(Constraint::Budget { rhs })
     }
 
-    /// Shorthand: `sum w_i * I[attr == value] <= max_share`.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.expressions", "Constraint.exposure_limit")]
     #[classmethod]
-    #[pyo3(text_signature = "(cls, key, value, max_share, label=None)")]
+    #[pyo3(text_signature = "($cls, key, value, max_share, label=None)")]
     #[pyo3(signature = (key, value, max_share, label=None))]
     fn exposure_limit(
         _cls: &Bound<'_, PyType>,
@@ -511,9 +443,9 @@ impl PyConstraint {
         Ok(Self::from_inner(c))
     }
 
-    /// Shorthand: `sum w_i * I[attr == value] >= min_share`.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.expressions", "Constraint.exposure_minimum")]
     #[classmethod]
-    #[pyo3(text_signature = "(cls, key, value, min_share, label=None)")]
+    #[pyo3(text_signature = "($cls, key, value, min_share, label=None)")]
     #[pyo3(signature = (key, value, min_share, label=None))]
     fn exposure_minimum(
         _cls: &Bound<'_, PyType>,
@@ -529,34 +461,16 @@ impl PyConstraint {
         Ok(Self::from_inner(c))
     }
 
-    /// Attach a label to this constraint (no-op for ``Budget``).
-    #[pyo3(text_signature = "(self, label)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.expressions", "Constraint.with_label")]
+    #[pyo3(text_signature = "($self, label)")]
     fn with_label(&self, label: String) -> Self {
         Self::from_inner(self.inner.clone().with_label(label))
     }
 
-    #[staticmethod]
-    #[pyo3(text_signature = "(json_str)")]
-    fn from_json(json_str: &str) -> PyResult<Self> {
-        let inner: Constraint = deserialize_json(json_str)?;
-        Ok(Self::from_inner(inner))
-    }
-
-    #[pyo3(text_signature = "(self)")]
-    fn to_json(&self) -> PyResult<String> {
-        serialize_json(&self.inner)
-    }
-
-    /// Variant tag (``"metric_bound"`` / ``"weight_bounds"`` / ``"max_turnover"`` / ``"budget"``).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.expressions", "Constraint.kind")]
     #[getter]
     fn kind(&self) -> PyResult<String> {
-        finstack_quant_core::wire::serde_tag(&self.inner).map_err(core_to_py)
-    }
-
-    /// Constraint label, when present.
-    #[getter]
-    fn label(&self) -> Option<String> {
-        self.inner.label().map(str::to_owned)
+        crate::bindings::extract::tag(&self.inner)
     }
 
     fn __repr__(&self) -> PyResult<String> {
@@ -568,4 +482,42 @@ impl PyConstraint {
     }
 }
 
-crate::bindings::macros::wire_methods!(@reduce PyConstraint, "Support `pickle` (and therefore `multiprocessing`, `joblib`, `dask`).\n\nReconstruction goes through the same strict serde round-trip as\n`to_json` / `from_json`, so an unpickled value is exactly what the wire\nformat defines — there is no second state format that can drift.");
+crate::bindings::macros::wire_methods!(
+    PyPerPositionMetric,
+    PerPositionMetric,
+    "PerPositionMetric",
+    module = "finstack_quant.portfolio._optimization.expressions"
+);
+
+crate::bindings::macros::wire_methods!(
+    PyPositionFilter,
+    PositionFilter,
+    "PositionFilter",
+    module = "finstack_quant.portfolio._optimization.expressions"
+);
+
+crate::bindings::macros::wire_methods!(
+    PyMetricExpr,
+    MetricExpr,
+    "MetricExpr",
+    module = "finstack_quant.portfolio._optimization.expressions"
+);
+
+crate::bindings::macros::wire_methods!(
+    PyObjective,
+    Objective,
+    "Objective",
+    module = "finstack_quant.portfolio._optimization.expressions"
+);
+
+crate::bindings::macros::wire_methods!(
+    PyConstraint,
+    Constraint,
+    "Constraint",
+    module = "finstack_quant.portfolio._optimization.expressions"
+);
+
+crate::bindings::macros::py_getters!(PyConstraint |item| {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.expressions", "Constraint.label")]
+    label -> Option<String> = item.inner.label().map(str::to_owned);
+});

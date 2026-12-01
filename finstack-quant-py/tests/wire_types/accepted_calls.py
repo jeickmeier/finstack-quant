@@ -10,27 +10,38 @@ from __future__ import annotations
 import contextlib
 import datetime
 
-from finstack_quant.calibration import calibrate_bermudan_lmm_base_vol
-from finstack_quant.cashflows.builder import DefaultModelSpec, PrepaymentModelSpec, RecoveryModelSpec
+from finstack_quant.calibration import CdsQuote, calibrate_bermudan_lmm_base_vol
+from finstack_quant.cashflows.builder import (
+    CashFlowMeta,
+    DefaultModelSpec,
+    Notional,
+    PrepaymentModelSpec,
+    RecoveryModelSpec,
+)
+from finstack_quant.core.cashflow import CashFlowAccrual
 from finstack_quant.core.config import FinstackConfig
 from finstack_quant.core.currency import Currency
-from finstack_quant.core.dates import Tenor
+from finstack_quant.core.dates import DayCount, DayCountContext, Tenor
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.money import Money
 from finstack_quant.portfolio import Portfolio, Position, attribute_portfolio_pnl
 from finstack_quant.statements import FinancialModelSpec, ModelBuilder
 from finstack_quant.statements_analytics import (
     CompanyMetrics,
+    CorporateDcfRequest,
     CreditMapping,
+    DcfInputs,
+    DcfProjection,
     PeerSet,
     ScenarioSet,
     ScoringDimension,
+    StatementValuationCut,
+    TerminalFcffBasis,
     TerminalValueSpec,
     ThreeStatementMapping,
     compute_multiple,
-    dcf_sensitivity,
     evaluate_dcf,
-    evaluate_scenario_set_with_market,
+    evaluate_scenario_set,
     render_check_report_html,
     render_check_report_text,
     run_checks,
@@ -66,6 +77,39 @@ def call_a_native_instrument_outside_the_old_union() -> None:
     assert Position("equity", envelope, 1.0).instrument_id == instrument.id
 
 
+def call_bond_builder_with_typed_accrual_in_a_schedule() -> None:
+    accrual = CashFlowAccrual("2025-01-01", "2025-04-01", DayCount.ACT_360, DayCountContext())
+    builder = Bond.builder()
+    assert (
+        builder.custom_cashflows({
+            "day_count": DayCount.ACT_360,
+            "flows": [
+                {
+                    "date": "2025-04-01",
+                    "amount": Money(25, "USD"),
+                    "kind": "fixed",
+                    "accrual_factor": 0.25,
+                    "accrual": accrual,
+                }
+            ],
+            "meta": CashFlowMeta(),
+            "notional": Notional.par(1_000, "USD"),
+        })
+        is builder
+    )
+
+
+def call_portfolio_with_a_typed_spec() -> None:
+    portfolio = Portfolio.from_spec({
+        "id": "wire-types",
+        "as_of": datetime.date(2025, 1, 1),
+        "base_currency": Currency("USD"),
+        "entities": {},
+        "positions": [],
+    })
+    assert portfolio.id == "wire-types"
+
+
 def call_with_a_dictionary_metric_patch() -> None:
     PriceExtras(metric_pricing_overrides={"theta_period": None})
     PriceExtras(metric_pricing_overrides={"theta_period": {"count": 1, "unit": "weeks"}})
@@ -74,7 +118,7 @@ def call_with_a_dictionary_metric_patch() -> None:
 
 def _dcf_model() -> FinancialModelSpec:
     builder = ModelBuilder("dcf")
-    builder.periods("2025..2026")
+    builder.periods("2025..2026").source_snapshot("dcf-test-forecast")
     builder.value_money("ufcf", [("2025", Money(100.0, "USD")), ("2026", Money(110.0, "USD"))])
     builder.with_meta("currency", "USD")
     return builder.build()
@@ -202,10 +246,10 @@ def call_three_statement_checks_with_a_mapping_and_its_dict() -> None:
     assert typed.to_json() == from_dict.to_json()
 
 
-def call_compute_multiple_with_metrics_and_a_flat_dict() -> None:
+def call_compute_multiple_with_typed_metrics() -> None:
     assert compute_multiple(CompanyMetrics("S", {"enterprise_value": 8500.0, "ebitda": 1000.0}), "ev_ebitda") == 8.5
-    assert compute_multiple({"enterprise_value": 8500.0, "ebitda": 1000.0}, "ev_ebitda") == 8.5
-    assert compute_multiple({"enterprise_value": 8500.0, "ebitda": None}, "ev_ebitda") is None
+    incomplete = CompanyMetrics("S", {"enterprise_value": 8500.0, "ebitda": None})
+    assert compute_multiple(incomplete, "ev_ebitda") is None
 
 
 def call_score_relative_value_with_objects_and_dicts() -> None:
@@ -229,20 +273,16 @@ def call_score_relative_value_with_objects_and_dicts() -> None:
     assert typed.composite_score == from_dicts.composite_score
 
 
-def call_dcf_sensitivity_with_a_terminal_value_and_its_dict() -> None:
-    typed = dcf_sensitivity(_dcf_model(), 0.10, TerminalValueSpec.gordon_growth(0.02), net_debt_override=0.0)
-    from_dict = dcf_sensitivity(
-        _dcf_model(), 0.10, {"type": "gordon_growth", "stable_growth_rate": 0.02}, net_debt_override=0.0
-    )
-    assert typed.to_json() == from_dict.to_json()
-
-
 def call_evaluate_dcf_with_each_date_form() -> None:
-    terminal_value = TerminalValueSpec.gordon_growth(0.02)
-    for as_of in ("2025-01-01", datetime.date(2025, 1, 1), datetime.datetime(2025, 1, 1, 12, 0), None):
-        evaluate_dcf(
-            _dcf_model(), {"wacc": 0.10, "terminal_value": terminal_value, "net_debt_override": 0.0}, as_of=as_of
+    inputs = DcfInputs(wacc=0.10, terminal_value=TerminalValueSpec.gordon_growth(0.02), net_debt_override=0.0)
+    projection = DcfProjection(terminal_date="2026-12-31", normalized_annual_fcff=TerminalFcffBasis.trailing_additive())
+    for as_of in ("2025-01-01", datetime.date(2025, 1, 1), datetime.datetime(2025, 1, 1, 12, 0)):
+        request = CorporateDcfRequest(
+            cut=StatementValuationCut(as_of, as_of, "USD"),
+            inputs=inputs,
+            projection=projection,
         )
+        evaluate_dcf(_dcf_model(), request)
 
 
 def call_evaluate_scenario_set_with_each_date_form() -> None:
@@ -251,9 +291,7 @@ def call_evaluate_scenario_set_with_each_date_form() -> None:
     builder.value("revenue", [("2025Q1", 100.0), ("2025Q2", 110.0)])
     model = builder.build()
     for as_of in ("2025-01-01", datetime.date(2025, 1, 1)):
-        results = evaluate_scenario_set_with_market(
-            model, ScenarioSet({"base": {}}), MarketContext(), as_of, "full_snapshot"
-        )
+        results = evaluate_scenario_set(model, ScenarioSet({"base": {}}), MarketContext(), as_of, "full_snapshot")
         assert results.names == ["base"]
 
 
@@ -478,3 +516,17 @@ def call_bermudan_calibration_with_each_date_form() -> None:
         # The empty market has no curve, which is found out only after `as_of` has been read.
         with contextlib.suppress(KeyError):
             calibrate_bermudan_lmm_base_vol(swaption, MarketContext(), as_of)
+
+
+def call_cds_upfront_with_a_typed_quote_parameters_object() -> None:
+    quote = CdsQuote.upfront({
+        "id": "ACME-5Y",
+        "entity": "ACME",
+        "convention": {"currency": Currency("USD"), "doc_clause": "isda_na"},
+        "pillar": {"tenor": {"count": 5, "unit": "years"}},
+        "coupon_bp": 100.0,
+        "upfront_pct": -0.01,
+        "upfront_basis": "actual_cash",
+        "recovery_rate": 0.4,
+    })
+    assert quote.type == "cds_upfront"

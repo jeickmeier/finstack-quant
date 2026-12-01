@@ -19,8 +19,8 @@
 
 use crate::api::core::currency::JsCurrency;
 use crate::api::core::dates::JsDayCount;
+use crate::api::core::market_context::load_market;
 use crate::api::core::money::JsMoney;
-use crate::api::valuations::pricing::parse_market;
 use crate::utils::input::{from_js_json, js_f64};
 use crate::utils::to_js_err;
 use crate::utils::wire::js_date;
@@ -58,7 +58,6 @@ instrument_class!(
     "FxOption",
     instruments::fx::fx_option::FxOption
 );
-option_greeks_bundle!(JsFxOption, "FxOption");
 
 #[wasm_bindgen(js_class = FxForward)]
 impl JsFxForward {
@@ -195,7 +194,7 @@ impl JsFxOption {
         #[wasm_bindgen(js_name = "targetPrice", unchecked_param_type = "number")]
         target_price: JsValue,
     ) -> Result<f64, JsValue> {
-        let market = parse_market(&market_json)?;
+        let market = load_market(&market_json, "marketJson")?;
         let as_of = js_date(&as_of, "asOf")?;
         self.inner
             .implied_vol(&market, as_of, js_f64(&target_price, "targetPrice")?)
@@ -215,24 +214,12 @@ factories!(JsFxOption, "FxOption", instruments::fx::fx_option::FxOption, {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-
     #[test]
     fn public_json_routes_validate_instrument_before_market_json() {
         assert!(
             crate::api::valuations::pricing::tests::not_a_market_request()
                 .instrument("{}")
                 .is_err()
-        );
-        assert!(
-            super::super::option_greeks(
-                Box::new(instruments::fx::fx_option::FxOption::example().expect("example")),
-                "not-market-json",
-                "not-a-date",
-                Some("not-a-model"),
-                None,
-            )
-            .is_err()
         );
     }
 }
@@ -242,6 +229,12 @@ instrument_surface!(
     "FxForward",
     JsFxForwardBuilder,
     "generated.valuations.FxForward"
+);
+
+to_builder_method!(
+    /// Copy this FX forward into an independent editable builder.
+    /// @returns Builder seeded with the currencies, contract rate, settlement terms and pricing overrides.
+    JsFxForward, "FxForward", JsFxForwardBuilder
 );
 
 getters!(JsFxForward, "FxForward", |i| {
@@ -382,6 +375,12 @@ instrument_surface!(
     "FxOption",
     JsFxOptionBuilder,
     "generated.valuations.FxOption"
+);
+
+to_builder_method!(
+    /// Copy this FX option into an independent editable builder.
+    /// @returns Builder seeded with the strike, delta convention, booked delivery and pricing overrides.
+    JsFxOption, "FxOption", JsFxOptionBuilder
 );
 
 getters!(JsFxOption, "FxOption", |i| {

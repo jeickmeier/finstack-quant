@@ -17,18 +17,7 @@ pub const EXPORTS: &[&str] = &[
     "next_sifma_settlement",
 ];
 
-/// SIFMA good-delivery settlement class for agency MBS TBA trades.
-///
-/// SIFMA publishes one settlement date per month for each class. The class
-/// is a property of the deliverable securities and is always selected
-/// explicitly; it is never inferred from an agency label or term.
-/// Immutable, hashable enum-style type.
-///
-/// Examples
-/// --------
-/// >>> from finstack_quant.core.dates import SifmaSettlementClass
-/// >>> str(SifmaSettlementClass.B)
-/// 'b'
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._sifma", "SifmaSettlementClass")]
 #[pyclass(
     name = "SifmaSettlementClass",
     module = "finstack_quant.core.dates",
@@ -42,41 +31,14 @@ pub struct PySifmaSettlementClass {
     inner: SifmaSettlementClass,
 }
 
-label_enum!(PySifmaSettlementClass, SifmaSettlementClass, "SifmaSettlementClass", {
-    /// Class A: 30-year conventional (FNMA/FHLMC) and UMBS pools.
+label_enum!(PySifmaSettlementClass, SifmaSettlementClass, "SifmaSettlementClass", module = "finstack_quant.core.dates._sifma", {
     A => A,
-    /// Class B: 15-year conventional pools.
     B => B,
-    /// Class C: 30-year GNMA pools.
     C => C,
-    /// Class D: balloon, ARM and other non-standard programs.
     D => D,
 });
 
-/// Published SIFMA settlement date for a delivery month and settlement class.
-///
-/// Parameters
-/// ----------
-/// month : int
-///     Delivery month, 1-12.
-/// year : int
-///     Delivery year.
-/// settlement_class : SifmaSettlementClass
-///     Class whose published date applies (classes settle on different days
-///     of the same delivery month). Required: there is no default class.
-///
-/// Returns
-/// -------
-/// datetime.date
-///     The maintained published Settlement date, unchanged.
-///
-/// Raises
-/// ------
-/// KeyError
-///     If the maintained SIFMA data has no published date for that month,
-///     year and class.
-/// ValueError
-///     If ``month`` is outside 1-12, or the stored date is invalid.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._sifma", "sifma_settlement_date")]
 #[pyfunction(name = "sifma_settlement_date")]
 #[pyo3(text_signature = "(month, year, settlement_class)")]
 fn py_sifma_settlement_date<'py>(
@@ -96,30 +58,7 @@ fn py_sifma_settlement_date<'py>(
     )
 }
 
-/// Next published SIFMA settlement date for a class strictly after `date`.
-///
-/// Parameters
-/// ----------
-/// date : datetime.date | str
-///     Reference date. A settlement on this date is not returned.
-/// settlement_class : SifmaSettlementClass
-///     Class whose published dates are searched. Required.
-///
-/// Returns
-/// -------
-/// datetime.date
-///     The current month's published date when it is later than ``date``,
-///     otherwise the following month's published date.
-///
-/// Raises
-/// ------
-/// KeyError
-///     If a required current- or following-month date is not in the
-///     maintained data (gaps are never skipped).
-/// TypeError
-///     If ``date`` is not date-like.
-/// ValueError
-///     If ``date`` is not a valid calendar date or has no later month.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._sifma", "next_sifma_settlement")]
 #[pyfunction(name = "next_sifma_settlement")]
 #[pyo3(text_signature = "(date, settlement_class)")]
 fn py_next_sifma_settlement<'py>(

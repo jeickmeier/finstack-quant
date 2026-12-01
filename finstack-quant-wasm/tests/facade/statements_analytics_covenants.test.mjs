@@ -1,20 +1,14 @@
-/**
- * Covenant evaluation and breach forecasting over statement results
- * (statements_analytics.evaluateCovenants / forecastBreaches).
- *
- * Requires the wasm-pack web build: npm run build (mise run wasm-build).
- */
-
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
-import init, { covenants, statements, statements_analytics } from '../../index.js';
+import init, { core, covenants, statements, statements_analytics } from '../../index.js';
 
 await init({
   module_or_path: readFileSync(new URL('../../pkg/finstack_quant_wasm_bg.wasm', import.meta.url)),
 });
 
+const CUTOFF = '2023-12-31';
 const QUARTERS = ['2024Q1', '2024Q2', '2024Q3', '2024Q4'];
 const PERIOD_STARTS = ['2024-01-01', '2024-04-01', '2024-07-01', '2024-10-01', '2025-01-01'];
 const values = (series) =>
@@ -51,9 +45,13 @@ const MODEL = JSON.stringify({
     }),
   },
   schema_version: 1,
+  source_snapshot: 'approved-forecast',
 });
 const evaluator = new statements.Evaluator();
-const RESULTS = evaluator.evaluate(MODEL);
+const market = new core.MarketContext();
+const RESULTS = evaluator.evaluateWithMarket(MODEL, market.toJson(), CUTOFF, CUTOFF);
+const SNAPSHOT = evaluator.evaluate(MODEL);
+market.free();
 evaluator.free();
 
 const spec = (covenantType, label, metricId) => ({
@@ -89,85 +87,72 @@ function withEngine(start, body) {
   }
 }
 
-test('a covenant window keeps early non-finite leverage out of the evaluation', () => {
-  const series = withEngine('2024-10-01', (engine) =>
-    statements_analytics.evaluateCovenants(engine, RESULTS)
+const request = (leverageNode = 'leverage') => ({
+  scope: 'maintenance',
+  covenant_ids: ['min_interest_coverage', 'max_debt_to_ebitda'],
+  periods: QUARTERS,
+  observed_through: CUTOFF,
+  bindings: {
+    interest_coverage: { node: 'interest_coverage', unit: { kind: 'ratio' } },
+    leverage: { node: leverageNode, unit: { kind: 'ratio' } },
+  },
+});
+const forecastConfig = { reference_date: CUTOFF };
+
+test('verified assessment retains inactive and incomplete periods', () => {
+  const report = withEngine('2024-07-01', (engine) =>
+    statements_analytics.assessStatementCovenants(engine, MODEL, RESULTS, request())
   );
+  assert.equal(report.provenance.run_id, RESULTS.provenance.run_id);
   assert.deepEqual(
-    series.map((row) => [row.as_of, Object.keys(row.reports)]),
+    report.periods.map((row) => [row.date, row.assessments[1].state]),
     [
-      ['2024-03-31', ['min_interest_coverage']],
-      ['2024-06-30', ['min_interest_coverage']],
-      ['2024-09-30', ['min_interest_coverage']],
-      ['2024-12-31', ['max_debt_to_ebitda', 'min_interest_coverage']],
+      ['2024-03-31', 'inactive'],
+      ['2024-06-30', 'inactive'],
+      ['2024-09-30', 'incomplete'],
+      ['2024-12-31', 'assessed'],
     ]
   );
-  assert.equal(series[3].reports.max_debt_to_ebitda.actual_value, 3);
-  assert.equal(series[3].reports.min_interest_coverage.passed, false);
-
-  // The same rows through the dated-row engine series give the same reports.
-  const rows = series.map((row) => ({
-    date: row.as_of,
-    metrics: Object.fromEntries(
-      Object.values(row.reports).map((report) => [
-        report.covenant_id === 'max_debt_to_ebitda' ? 'leverage' : 'interest_coverage',
-        report.actual_value,
-      ])
-    ),
-  }));
-  const viaRows = withEngine('2024-10-01', (engine) => engine.evaluateSeries(rows));
-  assert.deepEqual(viaRows, series);
+  assert.equal(report.periods[2].assessments[1].missing_metric, 'leverage');
+  assert.equal(report.periods[3].assessments[1].report.actual_value, 3);
 });
 
-test('a required non-finite or missing metric throws with the Rust error kind', () => {
+test('explicit bindings apply equally to verified assessment and forecast', () => {
   withEngine('2024-07-01', (engine) => {
-    assert.throws(
-      () => statements_analytics.evaluateCovenants(engine, RESULTS),
-      (error) => error.kind === 'validation' && /leverage/.test(error.message)
+    const modelRequest = request('interest_coverage');
+    const report = statements_analytics.assessStatementCovenants(
+      engine,
+      MODEL,
+      RESULTS,
+      modelRequest
     );
-    assert.throws(
-      () => statements_analytics.forecastBreaches(engine, RESULTS),
-      (error) => error.kind === 'validation' && /leverage/.test(error.message)
+    const forecast = statements_analytics.forecastStatementCovenants(
+      engine,
+      MODEL,
+      RESULTS,
+      modelRequest,
+      forecastConfig
     );
-  });
-  const dscr = covenants.CovenantEngine.fromJson(
-    JSON.stringify({ specs: [spec({ min_dscr: { threshold: 1.2 } }, 'min_dscr', 'dscr')] })
-  );
-  try {
-    assert.throws(
-      () => statements_analytics.evaluateCovenants(dscr, RESULTS),
-      (error) => error.kind === 'not_found' && /dscr/.test(error.message)
-    );
-  } finally {
-    dscr.free();
-  }
-});
-
-test('forecastBreaches reads every result period and defaults to a deterministic forecast', () => {
-  const breaches = withEngine('2024-10-01', (engine) =>
-    statements_analytics.forecastBreaches(engine, RESULTS)
-  );
-  assert.deepEqual(
-    breaches.map((breach) => [breach.covenant_id, breach.breach_date, breach.breach_probability]),
-    [['min_interest_coverage', '2024-12-31', 1]]
-  );
-  // It is a different export from covenants.forecastBreaches over dated rows.
-  assert.notEqual(statements_analytics.forecastBreaches, covenants.forecastBreaches);
-});
-
-test('one explicit node alias is shared by assessment and forecast', () => {
-  withEngine('2024-07-01', (engine) => {
-    const aliases = { leverage: 'interest_coverage' };
-    const reports = statements_analytics.evaluateCovenants(engine, RESULTS, aliases);
-    assert.equal(reports[2].reports.max_debt_to_ebitda.headroom_raw, -1.5);
-    assert.equal(reports[3].reports.max_debt_to_ebitda.headroom_raw, 1);
-    const breaches = statements_analytics.forecastBreaches(engine, RESULTS, undefined, aliases);
+    assert.deepEqual(forecast.assessment, report);
     assert.deepEqual(
-      breaches.map((breach) => [breach.covenant_id, breach.headroom_raw]),
+      forecast.breaches.map((breach) => [breach.covenant_id, breach.headroom_raw]),
       [
         ['max_debt_to_ebitda', -1.5],
         ['min_interest_coverage', -0.5],
       ]
+    );
+  });
+});
+
+test('full snapshot and a forecast without a reference date fail validation', () => {
+  withEngine('2024-10-01', (engine) => {
+    assert.throws(
+      () => statements_analytics.assessStatementCovenants(engine, MODEL, SNAPSHOT, request()),
+      (error) => error.kind === 'validation' && /elected cutoff/.test(error.message)
+    );
+    assert.throws(
+      () => statements_analytics.forecastStatementCovenants(engine, MODEL, RESULTS, request(), {}),
+      (error) => error.kind === 'validation' && /reference date/.test(error.message)
     );
   });
 });

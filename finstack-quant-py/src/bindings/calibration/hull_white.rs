@@ -15,17 +15,7 @@ use pyo3::prelude::*;
 use pyo3::types::PyList;
 use std::sync::Arc;
 
-/// Docstring for the `finstack_quant.calibration.hull_white` namespace.
-const MODULE_DOC: &str = "Direct Hull-White one-factor calibrators (swaptions, caps/floors, piecewise sigma).\n\nThese take a calibrated DiscountCurve and year-fraction quotes; the plan-level\nequivalents are the `hull_white` / `cap_floor_hull_white` calibration steps.\n\nExamples\n--------\n>>> from finstack_quant.calibration.hull_white import SwaptionQuote\n>>> SwaptionQuote(1.0, 5.0, 0.0065, True).expiry\n1.0\n";
-
-/// At-the-money swaption volatility quote in year fractions.
-///
-/// Examples
-/// --------
-/// >>> from finstack_quant.calibration.hull_white import SwaptionQuote
-/// >>> q = SwaptionQuote(1.0, 5.0, 0.0065, is_normal_vol=True)
-/// >>> (q.expiry, q.tenor, q.volatility, q.is_normal_vol)
-/// (1.0, 5.0, 0.0065, True)
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration.hull_white", "SwaptionQuote")]
 #[pyclass(
     name = "SwaptionQuote",
     module = "finstack_quant.calibration.hull_white",
@@ -39,54 +29,13 @@ pub struct PySwaptionQuote {
 
 #[pymethods]
 impl PySwaptionQuote {
-    /// Build a validated swaption quote.
-    ///
-    /// Parameters
-    /// ----------
-    /// expiry : float
-    ///     Option expiry in years (> 0).
-    /// tenor : float
-    ///     Underlying swap tenor in years (> 0).
-    /// volatility : float
-    ///     Normal (absolute, e.g. ``0.0065``) or lognormal (decimal) volatility (> 0).
-    /// is_normal_vol : bool
-    ///     ``True`` for a normal (Bachelier) quote, ``False`` for Black
-    ///     lognormal. Required: it decides the unit of ``volatility``.
-    ///
-    /// Raises
-    /// ------
-    /// ValueError
-    ///     If any input is not positive and finite.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration.hull_white", "SwaptionQuote.__init__")]
     #[new]
     #[pyo3(text_signature = "(expiry, tenor, volatility, is_normal_vol)")]
     fn new(expiry: f64, tenor: f64, volatility: f64, is_normal_vol: bool) -> PyResult<Self> {
         SwaptionQuote::new(expiry, tenor, volatility, is_normal_vol)
             .map(|inner| Self { inner })
             .map_err(core_to_py)
-    }
-
-    /// Option expiry in years.
-    #[getter]
-    fn expiry(&self) -> f64 {
-        self.inner.expiry
-    }
-
-    /// Underlying swap tenor in years.
-    #[getter]
-    fn tenor(&self) -> f64 {
-        self.inner.tenor
-    }
-
-    /// Quoted volatility.
-    #[getter]
-    fn volatility(&self) -> f64 {
-        self.inner.volatility
-    }
-
-    /// Whether the volatility is normal (``True``) or lognormal.
-    #[getter]
-    fn is_normal_vol(&self) -> bool {
-        self.inner.is_normal_vol
     }
 
     fn __repr__(&self) -> String {
@@ -104,16 +53,25 @@ impl PySwaptionQuote {
     }
 }
 
-wire_methods!(PySwaptionQuote, SwaptionQuote, "SwaptionQuote");
+crate::bindings::macros::py_getters!(PySwaptionQuote |s| {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration.hull_white", "SwaptionQuote.expiry")]
+    expiry -> f64 = s.inner.expiry;
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration.hull_white", "SwaptionQuote.tenor")]
+    tenor -> f64 = s.inner.tenor;
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration.hull_white", "SwaptionQuote.volatility")]
+    volatility -> f64 = s.inner.volatility;
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration.hull_white", "SwaptionQuote.is_normal_vol")]
+    is_normal_vol -> bool = s.inner.is_normal_vol;
+});
 
-/// Cap or floor volatility quote in year fractions.
-///
-/// Examples
-/// --------
-/// >>> from finstack_quant.calibration.hull_white import CapFloorQuote
-/// >>> q = CapFloorQuote(5.0, 0.04, 0.0070, True, True)
-/// >>> (q.maturity, q.strike, q.is_cap)
-/// (5.0, 0.04, True)
+wire_methods!(
+    PySwaptionQuote,
+    SwaptionQuote,
+    "SwaptionQuote",
+    module = "finstack_quant.calibration.hull_white"
+);
+
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration.hull_white", "CapFloorQuote")]
 #[pyclass(
     name = "CapFloorQuote",
     module = "finstack_quant.calibration.hull_white",
@@ -127,27 +85,7 @@ pub struct PyCapFloorQuote {
 
 #[pymethods]
 impl PyCapFloorQuote {
-    /// Build a validated cap/floor quote.
-    ///
-    /// Parameters
-    /// ----------
-    /// maturity : float
-    ///     Cap/floor maturity in years (> 0).
-    /// strike : float
-    ///     Strike rate as a decimal.
-    /// volatility : float
-    ///     Normal/Bachelier volatility in decimal rate units (> 0).
-    /// is_cap : bool
-    ///     ``True`` for a cap, ``False`` for a floor.
-    /// is_normal_vol : bool
-    ///     ``True`` for a normal (Bachelier) quote. Must be ``True``; lognormal
-    ///     cap/floor quotes are unsupported.
-    ///
-    /// Raises
-    /// ------
-    /// ValueError
-    ///     If the maturity or volatility is not positive and finite, or the
-    ///     strike is not finite, or ``is_normal_vol`` is ``False``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration.hull_white", "CapFloorQuote.__init__")]
     #[new]
     #[pyo3(text_signature = "(maturity, strike, volatility, is_cap, is_normal_vol)")]
     fn new(
@@ -160,36 +98,6 @@ impl PyCapFloorQuote {
         CapFloorQuote::new(maturity, strike, volatility, is_cap, is_normal_vol)
             .map(|inner| Self { inner })
             .map_err(core_to_py)
-    }
-
-    /// Maturity in years.
-    #[getter]
-    fn maturity(&self) -> f64 {
-        self.inner.maturity
-    }
-
-    /// Strike rate (decimal).
-    #[getter]
-    fn strike(&self) -> f64 {
-        self.inner.strike
-    }
-
-    /// Quoted volatility.
-    #[getter]
-    fn volatility(&self) -> f64 {
-        self.inner.volatility
-    }
-
-    /// ``True`` for a cap, ``False`` for a floor.
-    #[getter]
-    fn is_cap(&self) -> bool {
-        self.inner.is_cap
-    }
-
-    /// Whether the volatility is normal (``True``) or lognormal.
-    #[getter]
-    fn is_normal_vol(&self) -> bool {
-        self.inner.is_normal_vol
     }
 
     fn __repr__(&self) -> String {
@@ -208,16 +116,27 @@ impl PyCapFloorQuote {
     }
 }
 
-wire_methods!(PyCapFloorQuote, CapFloorQuote, "CapFloorQuote");
+crate::bindings::macros::py_getters!(PyCapFloorQuote |s| {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration.hull_white", "CapFloorQuote.maturity")]
+    maturity -> f64 = s.inner.maturity;
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration.hull_white", "CapFloorQuote.strike")]
+    strike -> f64 = s.inner.strike;
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration.hull_white", "CapFloorQuote.volatility")]
+    volatility -> f64 = s.inner.volatility;
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration.hull_white", "CapFloorQuote.is_cap")]
+    is_cap -> bool = s.inner.is_cap;
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration.hull_white", "CapFloorQuote.is_normal_vol")]
+    is_normal_vol -> bool = s.inner.is_normal_vol;
+});
 
-/// Scalar Hull-White one-factor parameters: mean reversion ``kappa`` and volatility ``sigma``.
-///
-/// Examples
-/// --------
-/// >>> from finstack_quant.calibration.hull_white import HullWhiteCalibrationParams
-/// >>> p = HullWhiteCalibrationParams(0.03, 0.01)
-/// >>> (p.kappa, p.sigma)
-/// (0.03, 0.01)
+wire_methods!(
+    PyCapFloorQuote,
+    CapFloorQuote,
+    "CapFloorQuote",
+    module = "finstack_quant.calibration.hull_white"
+);
+
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration.hull_white", "HullWhiteCalibrationParams")]
 #[pyclass(
     name = "HullWhiteCalibrationParams",
     module = "finstack_quant.calibration.hull_white",
@@ -232,37 +151,13 @@ pub struct PyHullWhiteCalibrationParams {
 
 #[pymethods]
 impl PyHullWhiteCalibrationParams {
-    /// Build validated scalar parameters.
-    ///
-    /// Parameters
-    /// ----------
-    /// kappa : float
-    ///     Mean-reversion speed (> 0, per year).
-    /// sigma : float
-    ///     Short-rate volatility (> 0, absolute annualized).
-    ///
-    /// Raises
-    /// ------
-    /// ValueError
-    ///     If either parameter is not positive and finite.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration.hull_white", "HullWhiteCalibrationParams.__init__")]
     #[new]
     #[pyo3(text_signature = "(kappa, sigma)")]
     fn new(kappa: f64, sigma: f64) -> PyResult<Self> {
         HullWhiteCalibrationParams::new(kappa, sigma)
             .map(|inner| Self { inner })
             .map_err(core_to_py)
-    }
-
-    /// Mean-reversion speed.
-    #[getter]
-    fn kappa(&self) -> f64 {
-        self.inner.kappa
-    }
-
-    /// Short-rate volatility.
-    #[getter]
-    fn sigma(&self) -> f64 {
-        self.inner.sigma
     }
 
     fn __repr__(&self) -> String {
@@ -273,20 +168,21 @@ impl PyHullWhiteCalibrationParams {
     }
 }
 
+crate::bindings::macros::py_getters!(PyHullWhiteCalibrationParams |s| {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration.hull_white", "HullWhiteCalibrationParams.kappa")]
+    kappa -> f64 = s.inner.kappa;
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration.hull_white", "HullWhiteCalibrationParams.sigma")]
+    sigma -> f64 = s.inner.sigma;
+});
+
 wire_methods!(
     PyHullWhiteCalibrationParams,
     HullWhiteCalibrationParams,
-    "HullWhiteCalibrationParams"
+    "HullWhiteCalibrationParams",
+    module = "finstack_quant.calibration.hull_white"
 );
 
-/// Settings for scalar Hull-White calibration to cap/floor quotes.
-///
-/// Examples
-/// --------
-/// >>> from finstack_quant.calibration.hull_white import CapFloorCalibrationConfig
-/// >>> cfg = CapFloorCalibrationConfig(1e-4, frequency="quarterly", fixed_kappa=0.05)
-/// >>> (cfg.frequency, cfg.fixed_kappa)
-/// ('quarterly', 0.05)
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration.hull_white", "CapFloorCalibrationConfig")]
 #[pyclass(
     name = "CapFloorCalibrationConfig",
     module = "finstack_quant.calibration.hull_white",
@@ -300,23 +196,7 @@ pub struct PyCapFloorCalibrationConfig {
 
 #[pymethods]
 impl PyCapFloorCalibrationConfig {
-    /// Build cap/floor calibration settings.
-    ///
-    /// Parameters
-    /// ----------
-    /// fit_tolerance : float
-    ///     Required positive maximum implied normal-vol quote error in decimal rate units.
-    /// frequency : str, default "semi_annual"
-    ///     Caplet payment frequency: ``"annual"``, ``"semi_annual"`` or ``"quarterly"``.
-    /// fixed_kappa : float | None, default None
-    ///     Hold mean reversion fixed at this value and solve sigma only.
-    /// initial_guess : HullWhiteCalibrationParams | None, default None
-    ///     Starting point for the two-parameter solve.
-    ///
-    /// Raises
-    /// ------
-    /// ValueError
-    ///     If ``frequency`` is not one of the accepted strings.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration.hull_white", "CapFloorCalibrationConfig.__init__")]
     #[new]
     #[pyo3(signature = (fit_tolerance, frequency = "semi_annual", fixed_kappa = None, initial_guess = None))]
     #[pyo3(
@@ -338,32 +218,6 @@ impl PyCapFloorCalibrationConfig {
         })
     }
 
-    /// Maximum accepted implied normal-vol quote error in decimal rate units.
-    #[getter]
-    fn fit_tolerance(&self) -> f64 {
-        self.inner.fit_tolerance
-    }
-
-    /// Caplet payment frequency name.
-    #[getter]
-    fn frequency(&self) -> String {
-        self.inner.frequency.to_string()
-    }
-
-    /// Fixed mean reversion, when set.
-    #[getter]
-    fn fixed_kappa(&self) -> Option<f64> {
-        self.inner.fixed_kappa
-    }
-
-    /// Initial guess, when set.
-    #[getter]
-    fn initial_guess(&self) -> Option<PyHullWhiteCalibrationParams> {
-        self.inner
-            .initial_guess
-            .map(|inner| PyHullWhiteCalibrationParams { inner })
-    }
-
     fn __repr__(&self) -> String {
         format!(
             "CapFloorCalibrationConfig(fit_tolerance={}, frequency={:?}, fixed_kappa={}, initial_guess={})",
@@ -378,20 +232,27 @@ impl PyCapFloorCalibrationConfig {
     }
 }
 
+crate::bindings::macros::py_getters!(PyCapFloorCalibrationConfig |s| {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration.hull_white", "CapFloorCalibrationConfig.fit_tolerance")]
+    fit_tolerance -> f64 = s.inner.fit_tolerance;
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration.hull_white", "CapFloorCalibrationConfig.frequency")]
+    frequency -> String = s.inner.frequency.to_string();
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration.hull_white", "CapFloorCalibrationConfig.fixed_kappa")]
+    fixed_kappa -> Option<f64> = s.inner.fixed_kappa;
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration.hull_white", "CapFloorCalibrationConfig.initial_guess")]
+    initial_guess -> Option<PyHullWhiteCalibrationParams> = s.inner
+        .initial_guess
+        .map(|inner| PyHullWhiteCalibrationParams { inner });
+});
+
 wire_methods!(
     PyCapFloorCalibrationConfig,
     CapFloorCalibrationConfig,
-    "CapFloorCalibrationConfig"
+    "CapFloorCalibrationConfig",
+    module = "finstack_quant.calibration.hull_white"
 );
 
-/// Settings for the piecewise-constant sigma bootstrap to cap/floor quotes.
-///
-/// Examples
-/// --------
-/// >>> from finstack_quant.calibration.hull_white import PiecewiseSigmaCalibrationConfig
-/// >>> cfg = PiecewiseSigmaCalibrationConfig(0.03, 1e-4, 0.1, 1e-4)
-/// >>> (cfg.fixed_kappa, cfg.frequency)
-/// (0.03, 'semi_annual')
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration.hull_white", "PiecewiseSigmaCalibrationConfig")]
 #[pyclass(
     name = "PiecewiseSigmaCalibrationConfig",
     module = "finstack_quant.calibration.hull_white",
@@ -405,29 +266,7 @@ pub struct PyPiecewiseSigmaCalibrationConfig {
 
 #[pymethods]
 impl PyPiecewiseSigmaCalibrationConfig {
-    /// Build piecewise-sigma bootstrap settings.
-    ///
-    /// Parameters
-    /// ----------
-    /// fixed_kappa : float
-    ///     Mean reversion held fixed during the bootstrap (> 0).
-    /// sigma_min : float
-    ///     Lower bracket for each interval's sigma (> 0).
-    /// sigma_max : float
-    ///     Upper bracket for each interval's sigma (> ``sigma_min``).
-    /// fit_tolerance : float
-    ///     Required positive maximum implied normal-vol quote error in decimal rate units.
-    /// frequency : str, default "semi_annual"
-    ///     Caplet payment frequency: ``"annual"``, ``"semi_annual"`` or ``"quarterly"``.
-    ///
-    /// Raises
-    /// ------
-    /// ValueError
-    ///     If ``frequency`` is not one of the accepted strings. Numeric bounds
-    ///     are validated when the bootstrap runs: ``fixed_kappa`` must be in
-    ///     [0.001, 1.0], sigma bounds must be finite and satisfy
-    ///     ``0 < sigma_min < sigma_max``, and ``fit_tolerance`` must be finite
-    ///     and positive.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration.hull_white", "PiecewiseSigmaCalibrationConfig.__init__")]
     #[new]
     #[pyo3(signature = (fixed_kappa, sigma_min, sigma_max, fit_tolerance, frequency = "semi_annual"))]
     #[pyo3(
@@ -451,36 +290,6 @@ impl PyPiecewiseSigmaCalibrationConfig {
         })
     }
 
-    /// Maximum accepted implied normal-vol quote error in decimal rate units.
-    #[getter]
-    fn fit_tolerance(&self) -> f64 {
-        self.inner.fit_tolerance
-    }
-
-    /// Fixed mean reversion.
-    #[getter]
-    fn fixed_kappa(&self) -> f64 {
-        self.inner.fixed_kappa
-    }
-
-    /// Lower sigma bracket.
-    #[getter]
-    fn sigma_min(&self) -> f64 {
-        self.inner.sigma_min
-    }
-
-    /// Upper sigma bracket.
-    #[getter]
-    fn sigma_max(&self) -> f64 {
-        self.inner.sigma_max
-    }
-
-    /// Caplet payment frequency name.
-    #[getter]
-    fn frequency(&self) -> String {
-        self.inner.frequency.to_string()
-    }
-
     fn __repr__(&self) -> String {
         format!(
             "PiecewiseSigmaCalibrationConfig(fixed_kappa={}, sigma_min={}, sigma_max={}, fit_tolerance={}, frequency={:?})",
@@ -493,10 +302,24 @@ impl PyPiecewiseSigmaCalibrationConfig {
     }
 }
 
+crate::bindings::macros::py_getters!(PyPiecewiseSigmaCalibrationConfig |s| {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration.hull_white", "PiecewiseSigmaCalibrationConfig.fit_tolerance")]
+    fit_tolerance -> f64 = s.inner.fit_tolerance;
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration.hull_white", "PiecewiseSigmaCalibrationConfig.fixed_kappa")]
+    fixed_kappa -> f64 = s.inner.fixed_kappa;
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration.hull_white", "PiecewiseSigmaCalibrationConfig.sigma_min")]
+    sigma_min -> f64 = s.inner.sigma_min;
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration.hull_white", "PiecewiseSigmaCalibrationConfig.sigma_max")]
+    sigma_max -> f64 = s.inner.sigma_max;
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration.hull_white", "PiecewiseSigmaCalibrationConfig.frequency")]
+    frequency -> String = s.inner.frequency.to_string();
+});
+
 wire_methods!(
     PyPiecewiseSigmaCalibrationConfig,
     PiecewiseSigmaCalibrationConfig,
-    "PiecewiseSigmaCalibrationConfig"
+    "PiecewiseSigmaCalibrationConfig",
+    module = "finstack_quant.calibration.hull_white"
 );
 
 fn curve_of(curve: &Bound<'_, PyAny>, label: &str) -> PyResult<Arc<DiscountCurve>> {
@@ -506,36 +329,7 @@ fn curve_of(curve: &Bound<'_, PyAny>, label: &str) -> PyResult<Arc<DiscountCurve
         .map_err(|_| value_error(format!("{label} must be a core.market_data.DiscountCurve")))
 }
 
-/// Fit scalar Hull-White (kappa, sigma) to at-the-money swaption quotes.
-///
-/// Parameters
-/// ----------
-/// discount : DiscountCurve
-///     Discount curve the swap annuities and forwards are read from.
-/// quotes : list[SwaptionQuote]
-///     At least two swaption quotes (two free parameters), with expiry and
-///     tenor in ACT/365F years from the discount curve's base date.
-/// fit_tolerance : float
-///     Required positive maximum reconstructed quote error: decimal rate volatility
-///     for normal quotes, relative volatility for Black quotes. Independent of solver tolerance.
-/// frequency : str | None, default None
-///     Fixed-leg payment frequency: ``"annual"``, ``"semi_annual"`` or ``"quarterly"``;
-///     ``None`` uses the Rust default (``"semi_annual"``).
-/// initial_guess : HullWhiteCalibrationParams | None, default None
-///     Starting point for the solver; Rust defaults when ``None``.
-///
-/// Returns
-/// -------
-/// tuple[HullWhiteCalibrationParams, CalibrationReport]
-///     Fitted parameters and the fit report (residuals per quote in volatility units).
-///
-/// Raises
-/// ------
-/// ValueError
-///     If fewer than two quotes are supplied, ``frequency`` is invalid, or
-///     ``discount`` is not a ``DiscountCurve``.
-/// RuntimeError
-///     If the solver fails to converge.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration.hull_white", "calibrate_hull_white_to_swaptions")]
 #[pyfunction]
 #[pyo3(signature = (discount, quotes, fit_tolerance, frequency = None, initial_guess = None))]
 #[pyo3(text_signature = "(discount, quotes, fit_tolerance, frequency=None, initial_guess=None)")]
@@ -572,36 +366,7 @@ fn calibrate_hull_white_to_swaptions(
     ))
 }
 
-/// Fit scalar Hull-White (kappa, sigma) to cap/floor quotes.
-///
-/// Uses regular numerical schedules from ``config.frequency`` and quote maturity,
-/// with no calendar or settlement adjustment. Use ``CalibrationStep.cap_floor_hull_white``
-/// with an ``index_id`` to calibrate convention-driven market contracts.
-///
-/// Parameters
-/// ----------
-/// discount : DiscountCurve
-///     Discounting curve.
-/// forward : DiscountCurve | None, default None
-///     Curve projecting the caplet forwards; ``discount`` when ``None``.
-/// quotes : list[CapFloorQuote]
-///     Normal/Bachelier cap/floor quotes in ACT/365F years from the discount
-///     curve's base date (one quote requires ``config.fixed_kappa``).
-/// config : CapFloorCalibrationConfig
-///     Required fit tolerance in normal-vol units, frequency, fixed kappa and initial guess.
-///
-/// Returns
-/// -------
-/// tuple[HullWhiteCalibrationParams, CalibrationReport]
-///     Fitted parameters and the fit report.
-///
-/// Raises
-/// ------
-/// ValueError
-///     If no quotes are supplied, a single quote is given without
-///     ``fixed_kappa``, or a curve argument is not a ``DiscountCurve``.
-/// RuntimeError
-///     If the solver fails to converge.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration.hull_white", "calibrate_hull_white_to_cap_floors")]
 #[pyfunction]
 #[pyo3(signature = (discount, quotes, config, forward = None))]
 #[pyo3(text_signature = "(discount, quotes, config, forward=None)")]
@@ -635,41 +400,7 @@ fn calibrate_hull_white_to_cap_floors(
     ))
 }
 
-/// Bootstrap a piecewise-constant Hull-White sigma schedule to cap/floor quotes.
-///
-/// Uses regular numerical schedules from ``config.frequency`` and quote maturity,
-/// with no calendar or settlement adjustment. Use ``CalibrationStep.cap_floor_hull_white``
-/// with an ``index_id`` to calibrate convention-driven market contracts.
-///
-/// Parameters
-/// ----------
-/// discount : DiscountCurve
-///     Discounting curve.
-/// quotes : list[CapFloorQuote]
-///     Normal/Bachelier cap/floor quotes with distinct maturities in ACT/365F
-///     years from the discount curve's base date. Rust sorts the quotes; each
-///     quote adds a sigma segment, with later segments starting at the previous
-///     quote's last caplet fixing. The final segment extends beyond the last quote.
-/// config : PiecewiseSigmaCalibrationConfig
-///     Fixed kappa, sigma brackets and payment frequency.
-/// forward : DiscountCurve | None, default None
-///     Curve projecting the caplet forwards; ``discount`` when ``None``.
-///
-/// Returns
-/// -------
-/// tuple[HullWhiteParams, CalibrationReport]
-///     Piecewise ``finstack_quant.models.rates.hull_white.HullWhiteParams``
-///     and the fit report.
-///
-/// Raises
-/// ------
-/// ValueError
-///     If quotes are empty or invalid, maturities or live fixing horizons are
-///     not distinct and increasing, numeric configuration is invalid, or curve
-///     arguments or discount factors are invalid. Also raised when an interval
-///     cannot be bracketed within the sigma bounds or reaches the upper bound.
-/// RuntimeError
-///     If an interval's sigma solve or implied normal-vol inversion fails to converge.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration.hull_white", "bootstrap_hull_white_sigma_schedule_to_cap_floors")]
 #[pyfunction]
 #[pyo3(signature = (discount, quotes, config, forward = None))]
 #[pyo3(text_signature = "(discount, quotes, config, forward=None)")]
@@ -706,7 +437,10 @@ fn bootstrap_hull_white_sigma_schedule_to_cap_floors(
 /// Register the `finstack_quant.calibration.hull_white` namespace.
 pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     let m = crate::bindings::module_utils::new_submodule(parent, "hull_white")?;
-    m.setattr("__doc__", MODULE_DOC)?;
+    m.setattr(
+        "__doc__",
+        crate::bindings::pydoc::pydoc!("finstack_quant.calibration.hull_white", "__module__"),
+    )?;
     m.add_class::<PyCapFloorCalibrationConfig>()?;
     m.add_class::<PyCapFloorQuote>()?;
     m.add_class::<PyHullWhiteCalibrationParams>()?;
@@ -740,10 +474,6 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             ],
         )?,
     )?;
-    crate::bindings::module_utils::attach_submodule(
-        parent,
-        &m,
-        crate::bindings::module_utils::Exposure::Compiled,
-    )?;
+    crate::bindings::module_utils::attach_submodule(parent, &m)?;
     Ok(())
 }

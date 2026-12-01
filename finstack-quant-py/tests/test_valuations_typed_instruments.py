@@ -12,7 +12,7 @@ from finstack_quant.core.currency import Currency
 from finstack_quant.core.dates import DayCount, StubKind, Tenor
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.money import Money
-from finstack_quant.core.types import Bps, Rate
+from finstack_quant.core.types import Rate
 from finstack_quant.valuations import ValuationResult
 from finstack_quant.valuations.instruments import (
     Bond,
@@ -125,8 +125,8 @@ class TestBondTyped:
         round_tripped = Bond.from_json(original).to_json()
         assert json.loads(round_tripped) == json.loads(original)
 
-    @pytest.mark.parametrize("spread", [Bps(200), Decimal("200.125")])
-    def test_floating_constructor(self, spread: Bps | Decimal) -> None:
+    @pytest.mark.parametrize("spread", ["200", Decimal("200.125")])
+    def test_floating_constructor(self, spread: str | Decimal) -> None:
         frn = Bond.floating({
             "id": "FRN-1",
             "notional": Money(1_000_000.0, Currency("USD")),
@@ -143,7 +143,7 @@ class TestBondTyped:
         assert payload["instrument"]["type"] == "bond"
         assert frn.id == "FRN-1"
         fields = payload["instrument"]["spec"]["cashflow_spec"]["floating"]["rate_spec"]
-        assert fields["spread_bp"] == ("200" if isinstance(spread, Bps) else str(spread))
+        assert fields["spread_bp"] == str(spread)
 
     def test_invalid_json_raises_value_error(self) -> None:
         with pytest.raises(ValueError, match="invalid instrument envelope JSON"):

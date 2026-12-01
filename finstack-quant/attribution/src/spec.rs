@@ -15,7 +15,6 @@ use finstack_quant_core::{
 use finstack_quant_factor::credit::hierarchy::CreditFactorModel;
 use finstack_quant_valuations::instruments::json_loader::InstrumentJson;
 use finstack_quant_valuations::metrics::MetricId;
-use finstack_quant_valuations::pricer::ParsedInstrument;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
@@ -75,16 +74,34 @@ impl AttributionEnvelope {
         })
     }
 
-    /// Execute the attribution and return the result envelope.
+    /// Serialize the attribution request in its canonical wire format.
     ///
     /// # Errors
     ///
-    /// Everything [`AttributionSpec::execute`] returns. Unsupported schema
-    /// markers are rejected during deserialization.
-    pub fn execute(&self) -> Result<AttributionResultEnvelope> {
-        let result = self.attribution.execute()?;
-        Ok(AttributionResultEnvelope::new(result))
+    /// Returns a validation error if the envelope cannot be represented as JSON.
+    pub fn to_json(&self) -> Result<String> {
+        serde_json::to_string(self).map_err(|error| {
+            finstack_quant_core::Error::Validation(format!(
+                "cannot serialize attribution envelope: {error}"
+            ))
+        })
     }
+}
+
+/// Execute a versioned attribution request and return its result envelope.
+///
+/// # Arguments
+///
+/// * `envelope` - Complete request containing the instrument, market snapshots,
+///   as-of dates and attribution method.
+///
+/// # Errors
+///
+/// Propagates the input, market and computation errors documented by
+/// [`AttributionSpec::execute`].
+pub fn attribute_pnl_envelope(envelope: &AttributionEnvelope) -> Result<AttributionResultEnvelope> {
+    let result = envelope.attribution.execute()?;
+    Ok(AttributionResultEnvelope::new(result))
 }
 
 /// Attribution specification for a single P&L attribution run.
@@ -92,12 +109,16 @@ impl AttributionEnvelope {
 /// Contains all data needed to perform attribution: instrument, market snapshots,
 /// dates, and methodology.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
+#[cfg_attr(
+    feature = "json-schema",
+    derive(schemars::JsonSchema),
+    schemars(deny_unknown_fields)
+)]
 pub struct AttributionSpec {
     /// Instrument payload to attribute, without its instrument envelope.
     pub instrument: InstrumentJson,
-    /// Shared markets, dates, method and execution options, flattened on the wire.
+    /// Shared markets, dates, method and execution options. This flattened
+    /// input receives every field other than `instrument` and rejects unknown ones.
     #[serde(flatten)]
     pub inputs: AttributionInputs,
 }
@@ -114,6 +135,16 @@ pub struct AttributionInputs {
     pub market_t0: MarketContextState,
     /// Market context at T₁
     pub market_t1: MarketContextState,
+    /// Dates, method and execution controls, flattened on the wire.
+    #[serde(flatten)]
+    pub options: AttributionOptions,
+}
+
+/// Dates, methodology and execution controls shared by both market representations.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct AttributionOptions {
     /// Valuation date at T₀
     #[cfg_attr(
         feature = "json-schema",
@@ -212,7 +243,27 @@ pub struct AttributionConfig {
     pub execution_policy: Option<ExecutionPolicy>,
 }
 
-impl AttributionInputs {
+impl AttributionOptions {
+    /// Create shared attribution options with the default optional controls.
+    ///
+    /// # Arguments
+    ///
+    /// * `as_of_t0` - Opening valuation date.
+    /// * `as_of_t1` - Closing valuation date, on or after the opening date.
+    /// * `method` - Factor decomposition to run for every instrument.
+    pub fn new(as_of_t0: Date, as_of_t1: Date, method: AttributionMethod) -> Self {
+        Self {
+            as_of_t0,
+            as_of_t1,
+            method,
+            model_params_t0: None,
+            config: None,
+            credit_factor_model: None,
+            credit_factor_detail_options: CreditFactorDetailOptions::default(),
+            full_cross_attribution: false,
+        }
+    }
+
     pub(crate) fn build_finstack_config(
         &self,
         instrument_currency: Option<Currency>,
@@ -238,42 +289,6 @@ impl AttributionInputs {
     }
 }
 
-/// Attribute many instruments using shared markets, dates and options.
-///
-/// Market contexts are reconstructed once. Results retain input order, and the
-/// first instrument failure aborts the batch. Empty batches return an empty list.
-/// Rust panics are converted to internal errors as on the single-run host path.
-///
-/// # Arguments
-///
-/// * `inputs` - Shared native-currency attribution settings. Rounding currency
-///   and optional reporting-currency translation are resolved per instrument.
-/// * `instruments` - Validated instruments in the requested output order.
-///
-/// # Errors
-///
-/// Returns market reconstruction, pricing, currency, configuration or method
-/// validation errors, or an internal error for a contained panic.
-pub fn attribute_pnl_many(
-    inputs: &AttributionInputs,
-    instruments: Vec<ParsedInstrument>,
-) -> Result<Vec<PnlAttribution>> {
-    if instruments.is_empty() {
-        return Ok(Vec::new());
-    }
-    crate::execution::contain_panic("execute", || {
-        let (market_t0, market_t1) = inputs.evaluation_markets()?;
-        instruments
-            .into_iter()
-            .map(|instrument| {
-                inputs
-                    .execute_instrument(instrument, &market_t0, &market_t1)
-                    .map(|result| result.attribution)
-            })
-            .collect()
-    })
-}
-
 /// Default set of metrics for metrics-based attribution.
 ///
 /// Delegates to [`AttributionMethod::required_metrics`] on the `MetricsBased` variant.
@@ -286,7 +301,7 @@ pub fn default_attribution_metrics() -> Vec<MetricId> {
 /// This is the canonical validation entry point shared by the Python and WASM
 /// bindings. It deserializes the input against the strict
 /// [`AttributionEnvelope`] schema (unknown fields denied), applies the same
-/// schema-version gate that [`AttributionEnvelope::execute`] relies on — so a
+/// schema-version gate that [`attribute_pnl_envelope`] relies on — so a
 /// payload that validates here cannot later be rejected at execution for a
 /// version mismatch — and re-serializes the envelope to compact canonical JSON.
 ///
@@ -416,14 +431,16 @@ mod tests {
                     vol_cubes: vec![],
                     hierarchy: None,
                 },
-                as_of_t0: create_date(2025, Month::January, 1).expect("Valid test date"),
-                as_of_t1: create_date(2025, Month::January, 2).expect("Valid test date"),
-                method: AttributionMethod::Parallel,
-                model_params_t0: None,
-                config: None,
-                credit_factor_model: None,
-                credit_factor_detail_options: CreditFactorDetailOptions::default(),
-                full_cross_attribution: false,
+                options: crate::AttributionOptions {
+                    as_of_t0: create_date(2025, Month::January, 1).expect("Valid test date"),
+                    as_of_t1: create_date(2025, Month::January, 2).expect("Valid test date"),
+                    method: AttributionMethod::Parallel,
+                    model_params_t0: None,
+                    config: None,
+                    credit_factor_model: None,
+                    credit_factor_detail_options: CreditFactorDetailOptions::default(),
+                    full_cross_attribution: false,
+                },
             },
         };
 
@@ -442,12 +459,12 @@ mod tests {
         assert!(serde_json::from_value::<AttributionInputs>(shared).is_err());
         assert_eq!(parsed.schema, AttributionSchema::Attribution);
         assert_eq!(
-            parsed.attribution.inputs.as_of_t0,
-            envelope.attribution.inputs.as_of_t0
+            parsed.attribution.inputs.options.as_of_t0,
+            envelope.attribution.inputs.options.as_of_t0
         );
         assert_eq!(
-            parsed.attribution.inputs.as_of_t1,
-            envelope.attribution.inputs.as_of_t1
+            parsed.attribution.inputs.options.as_of_t1,
+            envelope.attribution.inputs.options.as_of_t1
         );
     }
 
@@ -519,14 +536,16 @@ mod tests {
                     vol_cubes: vec![],
                     hierarchy: None,
                 },
-                as_of_t0: create_date(2025, Month::January, 1).expect("Valid test date"),
-                as_of_t1: create_date(2025, Month::January, 2).expect("Valid test date"),
-                method: AttributionMethod::Parallel,
-                model_params_t0: None,
-                config: None,
-                credit_factor_model: None,
-                credit_factor_detail_options: CreditFactorDetailOptions::default(),
-                full_cross_attribution: false,
+                options: crate::AttributionOptions {
+                    as_of_t0: create_date(2025, Month::January, 1).expect("Valid test date"),
+                    as_of_t1: create_date(2025, Month::January, 2).expect("Valid test date"),
+                    method: AttributionMethod::Parallel,
+                    model_params_t0: None,
+                    config: None,
+                    credit_factor_model: None,
+                    credit_factor_detail_options: CreditFactorDetailOptions::default(),
+                    full_cross_attribution: false,
+                },
             },
         };
 
@@ -540,8 +559,8 @@ mod tests {
             serde_json::from_str::<AttributionEnvelope>(&json).expect("from_json should succeed");
         assert_eq!(parsed.schema, AttributionSchema::Attribution);
         assert_eq!(
-            parsed.attribution.inputs.as_of_t0,
-            envelope.attribution.inputs.as_of_t0
+            parsed.attribution.inputs.options.as_of_t0,
+            envelope.attribution.inputs.options.as_of_t0
         );
 
         let reader = std::io::Cursor::new(json.as_bytes());
@@ -574,14 +593,16 @@ mod tests {
             inputs: crate::AttributionInputs {
                 market_t0: market.clone(),
                 market_t1: market,
-                as_of_t0: create_date(2025, Month::January, 1).expect("Valid test date"),
-                as_of_t1: create_date(2025, Month::January, 2).expect("Valid test date"),
-                method: AttributionMethod::Parallel,
-                model_params_t0: None,
-                config: None,
-                credit_factor_model: None,
-                credit_factor_detail_options: CreditFactorDetailOptions::default(),
-                full_cross_attribution: false,
+                options: crate::AttributionOptions {
+                    as_of_t0: create_date(2025, Month::January, 1).expect("Valid test date"),
+                    as_of_t1: create_date(2025, Month::January, 2).expect("Valid test date"),
+                    method: AttributionMethod::Parallel,
+                    model_params_t0: None,
+                    config: None,
+                    credit_factor_model: None,
+                    credit_factor_detail_options: CreditFactorDetailOptions::default(),
+                    full_cross_attribution: false,
+                },
             },
         };
         let envelope = AttributionEnvelope::new(spec);

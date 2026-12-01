@@ -15,6 +15,8 @@
 
 For example, a stored fiscal interval of `[2024-07-01, 2024-10-01)` with a period-end test is assessed on 2024-09-30. A ratio of 4.2× breaches an active maximum of 4×. A missing required ratio makes the assessment incomplete.
 
+The current statement APIs are `assess_statement_covenants` and `forecast_statement_covenants`. They take verified statement runs and report the covered dates and test states. The audited adapter below records the earlier implementation. [Verified statement covenant APIs](../../../../finstack-quant/statements-analytics/src/analysis/credit/verified_covenants.rs)
+
 ## Audited choice and rationale
 
 The statements adapter forwards computed scalar metrics and the model's actual period boundaries to the covenant engine. It owns period/date selection and delegation, not the covenant threshold or stochastic forecast algorithms themselves.
@@ -48,7 +50,7 @@ A forecast-only wrapper could filter periods but would alter historical/actual a
 
 ## Evidence
 
-[covenants.rs](../../../../finstack-quant/statements-analytics/src/analysis/credit/covenants.rs) and inline `fiscal_horizon_uses_model_boundaries`, `covenant_volatility_must_be_explicit`, partial-metric forecast tests establish adapter/date behavior. [analysis_covenants.rs](../../../../finstack-quant/statements-analytics/tests/analysis_covenants.rs) is integration evidence. Delegated owners are [covenant series](../../../../finstack-quant/covenants/src/series.rs) and [forward forecasting](../../../../finstack-quant/covenants/src/forward.rs); their algorithm inventory remains outside this 30-file scope.
+At the audit revision, inline `fiscal_horizon_uses_model_boundaries`, `covenant_volatility_must_be_explicit`, and partial-metric forecast tests established adapter and date behavior. Delegated owners are [covenant series](../../../../finstack-quant/covenants/src/series.rs) and [forward forecasting](../../../../finstack-quant/covenants/src/forward.rs).
 
 The separate [covenant catalogue](../covenants/README.md) records engine source coverage, including [dated series](../covenants/07-dated-series.md), [forecast composition](../covenants/08-forecast-composition.md) and [analytic](../covenants/09-analytic-probability.md)/[Monte Carlo](../covenants/10-monte-carlo.md) probabilities. Adapter coverage does not establish engine qualification.
 

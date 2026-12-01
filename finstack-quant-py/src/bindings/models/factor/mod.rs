@@ -43,11 +43,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
         ],
     )?;
     credit.setattr("__all__", credit_all)?;
-    crate::bindings::module_utils::attach_submodule(
-        &m,
-        &credit,
-        crate::bindings::module_utils::Exposure::Compiled,
-    )?;
+    crate::bindings::module_utils::attach_submodule(&m, &credit)?;
 
     let risk = crate::bindings::module_utils::new_submodule(&m, "risk")?;
     risk.setattr(
@@ -85,11 +81,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
         ],
     )?;
     risk.setattr("__all__", risk_all)?;
-    crate::bindings::module_utils::attach_submodule(
-        &m,
-        &risk,
-        crate::bindings::module_utils::Exposure::Compiled,
-    )?;
+    crate::bindings::module_utils::attach_submodule(&m, &risk)?;
 
     schema::register(py, &m)?;
 
@@ -104,8 +96,8 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
         py,
         [
             "FactorCovarianceMatrix",
-            "FactorModelConfig",
             "FactorDefinition",
+            "FactorModelConfig",
             "MarketMapping",
             "credit",
             "risk",
@@ -113,11 +105,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
         ],
     )?;
     m.setattr("__all__", all)?;
-    crate::bindings::module_utils::attach_submodule(
-        parent,
-        &m,
-        crate::bindings::module_utils::Exposure::Python,
-    )?;
+    crate::bindings::module_utils::attach_submodule(parent, &m)?;
 
     Ok(())
 }

@@ -165,48 +165,27 @@ test('priceInstrument returns readable measures without JSON.parse', () => {
   assert.equal(roundTripped.measures.moic, result.measures.moic);
 });
 
-test('priceInstrumentWithMarket / …WithMetricsAndMarket return objects too', () => {
+test('prepared pricing returns objects with and without metrics', () => {
   const market = core.MarketContext.fromJson(MARKET_JSON);
+  const instrument = new valuations.instruments.ParsedInstrument(bondInstrumentJson());
   assert.equal(valuations.Market, undefined, 'the handle lives in core only');
   try {
-    const priced = valuations.instruments.priceInstrumentWithMarket(
-      bondInstrumentJson(),
-      market,
-      '2024-01-01',
-      'discounting'
-    );
+    const priced = instrument.price(market, '2024-01-01', 'discounting');
     assert.equal(typeof priced, 'object');
     assert.ok(!(priced instanceof Map));
     assert.equal(priced.instrument_id, 'WASM-RETURN-FLOOR-BOND');
 
-    const withMetrics = valuations.instruments.priceInstrumentWithMarket(
-      bondInstrumentJson(),
-      market,
-      '2024-01-01',
-      'discounting',
-      ['moic'],
-      null
-    );
+    const withMetrics = instrument.price(market, '2024-01-01', 'discounting', ['moic'], null);
     assert.equal(typeof withMetrics, 'object');
     assert.equal(typeof withMetrics.measures.moic, 'number');
     assert.equal(JSON.parse(JSON.stringify(withMetrics)).measures.moic, withMetrics.measures.moic);
 
     // `model` is optional, like priceInstrument and Python price_instrument:
     // omitted and null both select the instrument-native default model.
-    const explicit = valuations.instruments.priceInstrumentWithMarket(
-      bondInstrumentJson(),
-      market,
-      '2024-01-01',
-      'default'
-    );
+    const explicit = instrument.price(market, '2024-01-01', 'default');
     for (const omitted of [
-      valuations.instruments.priceInstrumentWithMarket(bondInstrumentJson(), market, '2024-01-01'),
-      valuations.instruments.priceInstrumentWithMarket(
-        bondInstrumentJson(),
-        market,
-        '2024-01-01',
-        null
-      ),
+      instrument.price(market, '2024-01-01'),
+      instrument.price(market, '2024-01-01', null),
     ]) {
       assert.equal(omitted.value.amount, explicit.value.amount);
     }
@@ -217,6 +196,7 @@ test('priceInstrumentWithMarket / …WithMetricsAndMarket return objects too', (
     );
     assert.equal(core.MarketContext.fromJson(market.toJson()).toJson(), market.toJson());
   } finally {
+    instrument.free();
     market.free();
   }
 });

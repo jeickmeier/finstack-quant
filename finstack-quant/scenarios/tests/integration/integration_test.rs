@@ -11,7 +11,7 @@ use finstack_quant_core::market_data::term_structures::BaseCorrelationCurve;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::money::Money;
 use finstack_quant_scenarios::{
-    CurveKind, ExecutionContext, OperationSpec, ScenarioEngine, ScenarioSpec,
+    CurveKind, ExecutionContext, OperationSpec, ScenarioEngine, ScenarioSpec, compose_scenarios,
 };
 use finstack_quant_statements::types::FinancialModelSpec;
 use time::Month;
@@ -171,7 +171,7 @@ fn test_scenario_composition() {
 
     // Compose scenarios
 
-    let composed = ScenarioSpec::compose(vec![s1, s2]).expect("compose should succeed");
+    let composed = compose_scenarios(vec![s1, s2]).expect("compose should succeed");
 
     assert_eq!(composed.operations.len(), 2);
     assert_eq!(composed.id, "base+overlay");

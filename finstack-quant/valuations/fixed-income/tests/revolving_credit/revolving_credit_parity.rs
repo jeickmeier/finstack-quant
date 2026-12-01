@@ -18,7 +18,6 @@ mod tests {
     use finstack_quant_core::types::CurveId;
     use finstack_quant_valuations_core::instruments::Instrument;
     use finstack_quant_valuations_fixed_income::loan_terms::UpfrontFee;
-    use finstack_quant_valuations_fixed_income::revolving_credit::RevolvingCreditPricer;
     use finstack_quant_valuations_fixed_income::revolving_credit::{
         DrawRepayEvent, DrawRepaySpec, RevolvingCredit, RevolvingCreditFees,
         StochasticUtilizationSpec, UtilizationProcess,
@@ -191,8 +190,7 @@ mod tests {
         // Price both
         let pv_det = facility_det.value(&market, start).unwrap();
 
-        let result_stoch =
-            RevolvingCreditPricer::price_with_paths(&facility_stoch, &market, start).unwrap();
+        let result_stoch = facility_stoch.price_with_paths(&market, start).unwrap();
         let pv_stoch = result_stoch.mc_result.estimate.mean;
 
         // Assert parity within tight tolerance
@@ -300,8 +298,7 @@ mod tests {
         // Price both
         let pv_det = facility_det.value(&market, start).unwrap();
 
-        let result_stoch =
-            RevolvingCreditPricer::price_with_paths(&facility_stoch, &market, start).unwrap();
+        let result_stoch = facility_stoch.price_with_paths(&market, start).unwrap();
         let pv_stoch = result_stoch.mc_result.estimate.mean;
 
         // Assert parity
@@ -373,8 +370,7 @@ mod tests {
         // Price both
         let pv_det = facility_det.value(&market, start).unwrap();
 
-        let result_stoch =
-            RevolvingCreditPricer::price_with_paths(&facility_stoch, &market, start).unwrap();
+        let result_stoch = facility_stoch.price_with_paths(&market, start).unwrap();
         let pv_stoch = result_stoch.mc_result.estimate.mean;
 
         // Assert parity
@@ -491,8 +487,7 @@ mod tests {
             // Price both
             let pv_det = facility_det.value(&market, start).unwrap();
 
-            let result_stoch =
-                RevolvingCreditPricer::price_with_paths(&facility_stoch, &market, start).unwrap();
+            let result_stoch = facility_stoch.price_with_paths(&market, start).unwrap();
             let pv_stoch = result_stoch.mc_result.estimate.mean;
 
             // Assert parity
@@ -582,8 +577,7 @@ mod tests {
         // Price both
         let pv_det = facility_det.value(&market, start).unwrap();
 
-        let result_stoch =
-            RevolvingCreditPricer::price_with_paths(&facility_stoch, &market, start).unwrap();
+        let result_stoch = facility_stoch.price_with_paths(&market, start).unwrap();
         let pv_stoch = result_stoch.mc_result.estimate.mean;
 
         // Note: These won't match exactly because draw/repay events change utilization
@@ -666,8 +660,7 @@ mod tests {
             // Price both
             let pv_det = facility_det.value(&market, start).unwrap();
 
-            let result_stoch =
-                RevolvingCreditPricer::price_with_paths(&facility_stoch, &market, start).unwrap();
+            let result_stoch = facility_stoch.price_with_paths(&market, start).unwrap();
             let pv_stoch = result_stoch.mc_result.estimate.mean;
 
             // Assert parity

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime
+from collections.abc import Callable
 from typing import Literal
 from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.scenarios._operation_spec.spec import OperationSpec
@@ -253,6 +254,16 @@ class ScenarioSpec:
         """
         ...
 
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
+
 class TemplateMetadata(_FactoryOnly):
     """
     Discovery metadata for one built-in historical scenario template.
@@ -448,13 +459,23 @@ class TemplateMetadata(_FactoryOnly):
         """
         ...
 
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
+
 class ScenarioValidationReport(_FactoryOnly):
     """Structural scenario diagnostics produced without applying shocks.
 
     Examples
     --------
-    >>> from finstack_quant.scenarios import ScenarioSpec, validate_scenario_spec
-    >>> report = validate_scenario_spec(ScenarioSpec("base", []))
+    >>> from finstack_quant.scenarios import validate_scenario_spec_json
+    >>> report = validate_scenario_spec_json('{"id":"base","operations":[]}')
     >>> (report.valid, report.operation_count, report.errors)
     (True, 0, [])
     """
@@ -531,5 +552,63 @@ class ScenarioValidationReport(_FactoryOnly):
         Notes
         -----
         This accessor reads the stored result and does not raise.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> ScenarioValidationReport:
+        """Decode a stored structural validation report.
+
+        Parameters
+        ----------
+        json : str
+            Canonical JSON produced by ``to_json``. Unknown fields are rejected.
+
+        Returns
+        -------
+        ScenarioValidationReport
+            A report retaining the validity flag, ordered diagnostics and operation metadata.
+
+        Raises
+        ------
+        ValueError
+            If the document is malformed or does not match the report schema.
+
+        Examples
+        --------
+        >>> from finstack_quant.scenarios import ScenarioValidationReport, validate_scenario_spec_json
+        >>> report = validate_scenario_spec_json('{"id":"base","operations":[]}')
+        >>> ScenarioValidationReport.from_json(report.to_json()) == report
+        True
+        """
+        ...
+
+    def to_json(self) -> str:
+        """Serialize the stored validation diagnostics.
+
+        Returns
+        -------
+        str
+            Compact canonical JSON accepted by ``from_json``.
+
+        Raises
+        ------
+        ValueError
+            If the report cannot be serialized.
+        """
+        ...
+
+    def __reduce__(self) -> tuple[Callable[[str], ScenarioValidationReport], tuple[str]]:
+        """Reconstruct this report through its canonical JSON representation.
+
+        Returns
+        -------
+        tuple[Callable[[str], ScenarioValidationReport], tuple[str]]
+            The report's JSON loader and its single encoded argument.
+
+        Raises
+        ------
+        ValueError
+            If the report cannot be serialized.
         """
         ...

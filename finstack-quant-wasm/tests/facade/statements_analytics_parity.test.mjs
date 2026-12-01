@@ -57,7 +57,10 @@ function evaluatedCapitalStructure() {
 function lbo(commitment, exitMultiple) {
   const request = structuredClone(INPUTS.lbo_request);
   if (commitment !== undefined) {
-    request.funding.sponsor_commitment = { amount: commitment, currency: 'USD' };
+    request.funding.sponsor_commitment = {
+      amount: commitment,
+      currency: 'USD',
+    };
   }
   if (exitMultiple !== undefined) {
     request.exit.multiple = exitMultiple;
@@ -86,7 +89,7 @@ test('statements_analytics matches the cross-host golden', () => {
   );
 
   const rollBuilder = statements.ModelBuilder.fromSpec(MODEL);
-  sa.addRollForwardWithOpening(rollBuilder, 'debt', ['revenue'], ['cogs'], 10.0);
+  sa.addRollForward(rollBuilder, 'debt', ['revenue'], ['cogs'], 10.0);
   const rolled = rollBuilder.build();
   const vintageBuilder = statements.ModelBuilder.fromSpec(MODEL);
   sa.addVintageBuildup(vintageBuilder, 'book', 'revenue', [1.0, 0.5]);
@@ -113,15 +116,28 @@ test('statements_analytics matches the cross-host golden', () => {
     2026: { amount: '110', currency: 'USD' },
   });
   dcfBuilder.withMeta('currency', 'USD');
+  dcfBuilder.sourceSnapshot('qualified-dcf-forecast');
   const dcf = sa.evaluateDcf(dcfBuilder.build(), {
-    wacc: 0.1,
-    terminal_value: { type: 'gordon_growth', stable_growth_rate: 0.02 },
-    net_debt_override: 0.0,
+    cut: {
+      as_of: '2025-01-01',
+      observed_through: '2025-01-01',
+      currency: 'USD',
+    },
+    inputs: {
+      wacc: 0.1,
+      terminal_value: { type: 'gordon_growth', stable_growth_rate: 0.02 },
+      net_debt_override: 0.0,
+    },
+    projection: {
+      terminal_date: '2026-12-31',
+      normalized_annual_fcff: { kind: 'trailing_additive' },
+    },
+    options: {},
   });
 
   assert.throws(
     () => sa.runCorporateAnalysis(MODEL, { wacc: 0.1 }),
-    (e) => e.kind === 'validation' && /terminal_value is required/.test(e.message)
+    (e) => e.kind === 'validation' && /unknown field.*wacc/.test(e.message)
   );
   const corporate = sa.runCorporateAnalysis(MODEL);
 
@@ -187,9 +203,14 @@ test('statements_analytics matches the cross-host golden', () => {
     terminal_specs: [
       { type: 'gordon_growth', stable_growth_rate: 0.02 },
       { type: 'exit_multiple', multiple: 8.5 },
-      { type: 'h_model', high_growth_rate: 0.08, stable_growth_rate: 0.02, half_life_years: 5.0 },
+      {
+        type: 'h_model',
+        high_growth_rate: 0.08,
+        stable_growth_rate: 0.02,
+        half_life_years: 5.0,
+      },
     ],
-    scenario_diff: sa.scenarioDiff(scenarioSet, scenarioResults, 'base', 'down', ['profit'], [Q2]),
+    scenario_diff: sa.scenarioDiff(scenarioResults, 'base', 'down', ['profit'], [Q2]),
     variance_bridge: sa.varianceBridge(result, down, 'profit', Q2, ['revenue'], 'base', 'down'),
     scenario_get: [
       statements.statementResultGet(down, 'profit', Q2),
@@ -211,7 +232,12 @@ test('statements_analytics matches the cross-host golden', () => {
         ...INPUTS.sensitivity_config,
         parameters: [
           ...INPUTS.sensitivity_config.parameters,
-          { node_id: 'cogs', period_id: Q2, base_value: 50.0, perturbations: [45.0, 55.0] },
+          {
+            node_id: 'cogs',
+            period_id: Q2,
+            base_value: 50.0,
+            perturbations: [45.0, 55.0],
+          },
         ],
       },
       parameter_value: orNull(
@@ -272,23 +298,6 @@ test('statements_analytics matches the cross-host golden', () => {
         INPUTS.relative_value_subject,
         INPUTS.relative_value_universe,
         INPUTS.relative_value_partial_filter_config
-      ),
-    },
-    dcf_sensitivity: {
-      gordon_growth: sa.dcfSensitivity(
-        INPUTS.dcf_model,
-        0.1,
-        { type: 'gordon_growth', stable_growth_rate: 0.02 },
-        'ufcf',
-        0.0
-      ),
-      exit_multiple: sa.dcfSensitivity(
-        INPUTS.dcf_model,
-        0.1,
-        { type: 'exit_multiple', multiple: 8.0, terminal_metric: 999.0 },
-        'ufcf',
-        0.0,
-        { exit_multiple_metric_node: 'ebitda' }
       ),
     },
   };
@@ -432,8 +441,18 @@ test('relativeValueReport hands over the table, the scatter and the score', () =
 
   for (const config of [
     { period_basis: 'ltm', dimensions: [], multiples: [] },
-    { period_basis: 'ltm', dimensions: [], multiples: ['ev_ebitda'], guess: true },
-    { filter: { gics_sector: ['energy'] }, period_basis: 'ltm', dimensions: [], multiples: ['pe'] },
+    {
+      period_basis: 'ltm',
+      dimensions: [],
+      multiples: ['ev_ebitda'],
+      guess: true,
+    },
+    {
+      filter: { gics_sector: ['energy'] },
+      period_basis: 'ltm',
+      dimensions: [],
+      multiples: ['pe'],
+    },
     {
       period_basis: 'ltm',
       dimensions: [{ label: 'bad', y_extractor: { named: 'oas_bp' }, weight: -1 }],
@@ -489,6 +508,14 @@ test('addRollForward opens at zero and the templates reject bad inputs', () => {
   sa.addRollForward(rollBuilder, 'debt', ['revenue'], ['cogs']);
   const rolled = rollBuilder.build();
   assert.equal(valueOf(rolled, 'debt_end', Q1), 60);
+  const openingBuilder = statements.ModelBuilder.fromSpec(MODEL);
+  sa.addRollForward(openingBuilder, 'debt', ['revenue'], ['cogs'], 10);
+  assert.equal(valueOf(openingBuilder.build(), 'debt_end', Q1), 70);
+  const invalidBuilder = statements.ModelBuilder.fromSpec(MODEL);
+  assert.throws(
+    () => sa.addRollForward(invalidBuilder, 'debt', ['revenue'], ['cogs'], '10'),
+    (e) => e instanceof TypeError && e.kind === 'invalid_type'
+  );
   assert.throws(
     () => sa.addRentRoll(statements.ModelBuilder.fromSpec(MODEL), []),
     (e) => e.kind === 'validation'
@@ -592,13 +619,18 @@ test('dated DCF reuses matching statements for its grid and coherent sample path
         stable_growth_ceiling: 0.08,
       },
     };
-    const baseline = sa.evaluateDcfFromResults(model, results, request).enterprise_value;
+    const value = sa.evaluateDcfFromResults(model, results, request);
+    assert.deepEqual(sa.evaluateDcf(model, request, market), value);
+    const baseline = value.enterprise_value;
     assert.ok(Math.abs(Number(baseline.amount) - 1249.77910868) < 1e-7);
     const grid = sa.dcfSensitivityGrid(
       model,
       results,
       request,
-      sa.dcfSensitivityGridSpec({ wacc_values: [0.09, 0.1], terminal_values: [0.015, 0.02, 0.095] })
+      sa.dcfSensitivityGridSpec({
+        wacc_values: [0.09, 0.1],
+        terminal_values: [0.015, 0.02, 0.095],
+      })
     );
     assert.deepEqual(
       grid.cells.map((row) => row.length),
@@ -608,7 +640,10 @@ test('dated DCF reuses matching statements for its grid and coherent sample path
     assert.ok(grid.cells.every((row) => row[2].status === 'unavailable'));
     const shocks = sa.dcfSensitivityOnResults(model, results, request, {
       wacc: { low: '0.01', high: '0.02' },
-      terminal: { parameter: 'stable_growth', shocks: { low: '0.005', high: '0.07' } },
+      terminal: {
+        parameter: 'stable_growth',
+        shocks: { low: '0.005', high: '0.07' },
+      },
     });
     const growth = shocks.pairs.find((pair) => pair.parameter_id === 'terminal_growth');
     assert.equal(growth.low.status, 'priced');
@@ -616,7 +651,13 @@ test('dated DCF reuses matching statements for its grid and coherent sample path
     assert.ok(Math.abs(growth.high.level - 0.09) < 1e-12);
     const paths = evaluator.evaluateMonteCarlo(
       model,
-      { n_paths: 3, seed: '7', metrics: ['ufcf'], percentiles: [0.5], include_path_data: true },
+      {
+        n_paths: 3,
+        seed: '7',
+        metrics: ['ufcf'],
+        percentiles: [0.5],
+        include_path_data: true,
+      },
       market,
       day,
       day
@@ -630,7 +671,13 @@ test('dated DCF reuses matching statements for its grid and coherent sample path
     context.insertPrice('NEW-QUOTE', 0.03);
     const otherPaths = evaluator.evaluateMonteCarlo(
       model,
-      { n_paths: 3, seed: '7', metrics: ['ufcf'], percentiles: [0.5], include_path_data: true },
+      {
+        n_paths: 3,
+        seed: '7',
+        metrics: ['ufcf'],
+        percentiles: [0.5],
+        include_path_data: true,
+      },
       context.toJson(),
       day,
       day
@@ -690,11 +737,23 @@ test('computeImpairedEcl discounts dated recovery without a default curve', () =
       effective_interest_rate: '0.10',
       recovery_day_count: 'act_365f',
     },
-    { source_id: 'approved workout', amount: { amount: '88', currency: 'USD' }, date: '2026-01-01' }
+    {
+      source_id: 'approved workout',
+      amount: { amount: '88', currency: 'USD' },
+      date: '2026-01-01',
+    }
   );
   assert.equal(result.allowance.currency, 'USD');
   assert.ok(Math.abs(Number(result.allowance.amount) - 20) < 1e-10);
   assert.equal(result.recovery.source_id, 'approved workout');
+  const table = sa.impairedEclResultTable(result);
+  assert.equal(table.row_count, 1);
+  const columns = Object.fromEntries(table.columns.map(({ name, data }) => [name, data.values]));
+  assert.deepEqual(columns.currency, ['USD']);
+  assert.deepEqual(columns.recovery_source, ['approved workout']);
+  assert.deepEqual(columns.carrying_amount, [result.exposure.carrying_amount.amount]);
+  assert.deepEqual(columns.allowance, [result.allowance.amount]);
+  assert.deepEqual(columns.recovery_date, ['2026-01-01']);
 });
 
 test('weighted Stage 3 keeps measured recovery when another scenario is unavailable', () => {
@@ -729,4 +788,93 @@ test('weighted Stage 3 keeps measured recovery when another scenario is unavaila
     ['measured', 'unavailable', 'zero_weight']
   );
   assert.equal(Number(partial.outcomes[0].weighted_allowance.amount), 14);
+});
+
+test('computed statement analytics properties use the canonical Rust operations', () => {
+  assert.equal(
+    sa.equityBridgeNetAdjustment({
+      total_debt: 100,
+      cash: 20,
+      preferred_equity: 5,
+      minority_interest: 7,
+      non_operating_assets: 6,
+      other_adjustments: [['asset', 3]],
+    }),
+    83
+  );
+  assert.equal(
+    sa.peerSetPeerCount({
+      subject: { id: 'subject' },
+      peers: [{ id: 'first' }, { id: 'second' }],
+      period_basis: 'ltm',
+    }),
+    2
+  );
+  const flags = {
+    watchlist: true,
+    adverse_conditions: true,
+    custom: ['internal'],
+    bankruptcy: true,
+    cross_default: true,
+    other_default_evidence: ['workout'],
+  };
+  assert.deepEqual(sa.qualitativeFlagsActiveFlags(flags), [
+    'watchlist',
+    'adverse_conditions',
+    'internal',
+  ]);
+  assert.deepEqual(sa.qualitativeFlagsActiveDefaultEvidence(flags), [
+    'bankruptcy',
+    'cross_default',
+    'workout',
+  ]);
+  const dimension = {
+    label: 'Valuation',
+    weight: 1,
+    y_extractor: { multiple: 'p_fcf' },
+  };
+  assert.equal(sa.scoringDimensionY(dimension), 'multiple:p_fcf');
+  assert.equal(sa.scoringDimensionX(dimension), undefined);
+  assert.equal(
+    sa.scoringDimensionX({ ...dimension, x_extractor: { custom: 'portfolio_metric' } }),
+    'portfolio_metric'
+  );
+  const config = INPUTS.sensitivity_config;
+  assert.equal(sa.sensitivityConfigParameterCount(config), config.parameters.length);
+  assert.deepEqual(
+    sa.threeStatementMappingAllNodes({
+      assets_nodes: ['assets', 'cash'],
+      liabilities_nodes: ['liabilities'],
+      equity_nodes: ['equity'],
+      cash_node: 'cash',
+      retained_earnings_node: 'retained',
+      net_income_node: 'net_income',
+      cfo_node: 'operations',
+      debt_balance_nodes: [['debt', 'rate']],
+    }),
+    [
+      'assets',
+      'cash',
+      'liabilities',
+      'equity',
+      'cash',
+      'retained',
+      'net_income',
+      'operations',
+      'debt',
+      'rate',
+    ]
+  );
+  assert.equal(sa.tornadoEntrySwing({ parameter_id: 'wacc', downside: 8, upside: -5 }), -13);
+});
+
+test('scenario names preserve the original JSON order for numeric names', () => {
+  const scenarioSetJson = '{"scenarios":{"10":{},"2":{},"base":{}}}';
+  assert.deepEqual(sa.scenarioSetNames(scenarioSetJson), ['10', '2', 'base']);
+  assert.throws(() => sa.scenarioSetNames(JSON.parse(scenarioSetJson)), /string/i);
+
+  const statement = JSON.stringify(evaluate(MODEL));
+  const scenarioResultsJson = `{"10":${statement},"2":${statement},"base":${statement}}`;
+  assert.deepEqual(sa.scenarioResultsNames(scenarioResultsJson), ['10', '2', 'base']);
+  assert.throws(() => sa.scenarioResultsNames(JSON.parse(scenarioResultsJson)), /string/i);
 });

@@ -14,33 +14,12 @@ use pyo3::types::{PyAny, PyModule};
 
 use crate::bindings::core::market_data::curves::PyDiscountCurve;
 use crate::bindings::core::table::PyArrowTable;
+use crate::bindings::extract::extract_records;
 use crate::bindings::json_bridge::serde_to_py;
 use crate::bindings::macros::tabular_methods;
-use crate::bindings::table_builders::serde_rows_to_arrow_table;
-use crate::errors::{portfolio_to_py, serde_json_to_py};
+use crate::errors::{core_to_py, portfolio_to_py};
 
-/// Column schema for [`PyDurationCellTable::to_arrow_table`].
-const CELL_COLUMNS: &[(&str, &str)] = &[
-    ("label", "str"),
-    ("lower", "float64"),
-    ("upper", "float64"),
-    ("base_return", "float64"),
-    ("observed", "bool"),
-];
-
-/// Column schema for [`PyExcessReturnResult::to_arrow_table`].
-const POSITION_EXCESS_COLUMNS: &[(&str, &str)] = &[
-    ("id", "str"),
-    ("cell", "str"),
-    ("base_return", "float64"),
-    ("excess_return", "float64"),
-];
-
-/// Duration-cell base-return table.
-///
-/// Returned by :func:`cell_returns_from_reference` and
-/// :func:`cell_returns_from_curves`; consumed by :func:`excess_returns`
-/// (pass ``table.to_json()``).
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._excess_return", "DurationCellTable")]
 #[pyclass(
     name = "DurationCellTable",
     module = "finstack_quant.portfolio",
@@ -55,18 +34,19 @@ pub struct PyDurationCellTable {
 crate::bindings::macros::wire_methods!(
     PyDurationCellTable,
     finstack_quant_portfolio::excess_return::DurationCellTable,
-    "DurationCellTable"
+    "DurationCellTable",
+    module = "finstack_quant.portfolio._excess_return"
 );
 
 #[pymethods]
 impl PyDurationCellTable {
-    /// Label identifying the reference universe (e.g. ``"UST"``).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._excess_return", "DurationCellTable.base_label")]
     #[getter]
     fn base_label(&self) -> String {
         self.inner.base_label.clone()
     }
 
-    /// Cells as a list of dicts, in ascending duration order.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._excess_return", "DurationCellTable.cells")]
     #[getter]
     fn cells<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         serde_to_py(py, &self.inner.cells)
@@ -83,15 +63,17 @@ impl PyDurationCellTable {
 
 impl PyDurationCellTable {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        serde_rows_to_arrow_table(&self.inner.cells, CELL_COLUMNS)
+        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
     }
 }
 
-tabular_methods!(PyDurationCellTable);
+tabular_methods!(
+    PyDurationCellTable,
+    "DurationCellTable",
+    module = "finstack_quant.portfolio._excess_return"
+);
 
-/// Per-position and portfolio-level duration-matched credit excess returns.
-///
-/// Returned by :func:`excess_returns`.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._excess_return", "ExcessReturnResult")]
 #[pyclass(
     name = "ExcessReturnResult",
     module = "finstack_quant.portfolio",
@@ -106,36 +88,37 @@ pub struct PyExcessReturnResult {
 crate::bindings::macros::wire_methods!(
     PyExcessReturnResult,
     finstack_quant_portfolio::excess_return::ExcessReturnResult,
-    "ExcessReturnResult"
+    "ExcessReturnResult",
+    module = "finstack_quant.portfolio._excess_return"
 );
 
 #[pymethods]
 impl PyExcessReturnResult {
-    /// Label of the base curve the excess returns were measured against.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._excess_return", "ExcessReturnResult.base_label")]
     #[getter]
     fn base_label(&self) -> String {
         self.inner.base_label.clone()
     }
 
-    /// Per-position results as a list of dicts, in input order.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._excess_return", "ExcessReturnResult.positions")]
     #[getter]
     fn positions<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         serde_to_py(py, &self.inner.positions)
     }
 
-    /// Weight-weighted portfolio total return.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._excess_return", "ExcessReturnResult.portfolio_total_return")]
     #[getter]
     fn portfolio_total_return(&self) -> f64 {
         self.inner.portfolio_total_return
     }
 
-    /// Weight-weighted portfolio base return.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._excess_return", "ExcessReturnResult.portfolio_base_return")]
     #[getter]
     fn portfolio_base_return(&self) -> f64 {
         self.inner.portfolio_base_return
     }
 
-    /// Weight-weighted portfolio excess return.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._excess_return", "ExcessReturnResult.portfolio_excess_return")]
     #[getter]
     fn portfolio_excess_return(&self) -> f64 {
         self.inner.portfolio_excess_return
@@ -152,11 +135,15 @@ impl PyExcessReturnResult {
 
 impl PyExcessReturnResult {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        serde_rows_to_arrow_table(&self.inner.positions, POSITION_EXCESS_COLUMNS)
+        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
     }
 }
 
-tabular_methods!(PyExcessReturnResult);
+tabular_methods!(
+    PyExcessReturnResult,
+    "ExcessReturnResult",
+    module = "finstack_quant.portfolio._excess_return"
+);
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._excess_return", "cell_returns_from_reference")]
 #[pyfunction]
@@ -167,16 +154,11 @@ fn cell_returns_from_reference(
     base_label: &str,
     config: &Bound<'_, PyAny>,
 ) -> PyResult<PyDurationCellTable> {
-    let reference = crate::bindings::extract::extract_records_json(py, reference, "reference")?;
-    let config = crate::bindings::extract::extract_records_json(py, config, "config")?;
+    let reference: Vec<finstack_quant_portfolio::excess_return::ReferenceReturn> =
+        extract_records(py, reference, "reference")?;
+    let config = extract_records(py, config, "config")?;
     Ok(PyDurationCellTable {
         inner: py.detach(move || {
-            let reference: Vec<finstack_quant_portfolio::excess_return::ReferenceReturn> =
-                serde_json::from_str(&reference)
-                    .map_err(|err| serde_json_to_py(err, "invalid reference JSON"))?;
-            let config: finstack_quant_portfolio::excess_return::CellConfig =
-                serde_json::from_str(&config)
-                    .map_err(|err| serde_json_to_py(err, "invalid config JSON"))?;
             finstack_quant_portfolio::excess_return::cell_returns_from_reference(
                 &reference, base_label, &config,
             )
@@ -196,14 +178,11 @@ fn cell_returns_from_curves(
     base_label: &str,
     config: &Bound<'_, PyAny>,
 ) -> PyResult<PyDurationCellTable> {
-    let config = crate::bindings::extract::extract_records_json(py, config, "config")?;
+    let config = extract_records(py, config, "config")?;
     let start_curve = std::sync::Arc::clone(&start.inner);
     let end_curve = std::sync::Arc::clone(&end.inner);
     Ok(PyDurationCellTable {
         inner: py.detach(move || {
-            let config: finstack_quant_portfolio::excess_return::CellConfig =
-                serde_json::from_str(&config)
-                    .map_err(|err| serde_json_to_py(err, "invalid config JSON"))?;
             finstack_quant_portfolio::excess_return::cell_returns_from_curves(
                 &start_curve,
                 &end_curve,
@@ -224,29 +203,15 @@ fn excess_returns(
     positions: &Bound<'_, PyAny>,
     table: &Bound<'_, PyAny>,
 ) -> PyResult<PyExcessReturnResult> {
-    let positions = crate::bindings::extract::extract_records_json(py, positions, "positions")?;
-    let typed_table = table
-        .cast::<PyDurationCellTable>()
-        .ok()
-        .map(|tbl| tbl.borrow().inner.clone());
-    let table_json = if typed_table.is_none() {
-        Some(crate::bindings::extract::extract_records_json(
-            py, table, "table",
-        )?)
+    let positions: Vec<finstack_quant_portfolio::excess_return::ExcessReturnPosition> =
+        extract_records(py, positions, "positions")?;
+    let table = if let Ok(typed) = table.cast::<PyDurationCellTable>() {
+        typed.try_borrow()?.inner.clone()
     } else {
-        None
+        extract_records(py, table, "table")?
     };
     Ok(PyExcessReturnResult {
         inner: py.detach(move || {
-            let positions: Vec<finstack_quant_portfolio::excess_return::ExcessReturnPosition> =
-                serde_json::from_str(&positions)
-                    .map_err(|err| serde_json_to_py(err, "invalid positions JSON"))?;
-            let table: finstack_quant_portfolio::excess_return::DurationCellTable =
-                match typed_table {
-                    Some(tbl) => tbl,
-                    None => serde_json::from_str(table_json.as_deref().unwrap_or_default())
-                        .map_err(|err| serde_json_to_py(err, "invalid table JSON"))?,
-                };
             finstack_quant_portfolio::excess_return::excess_returns(&positions, &table)
                 .map_err(portfolio_to_py)
         })?,

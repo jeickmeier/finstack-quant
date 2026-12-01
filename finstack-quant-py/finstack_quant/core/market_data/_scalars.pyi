@@ -346,7 +346,15 @@ class ScalarTimeSeries:
         ...
 
     def __len__(self) -> int: ...
-    def __reduce__(self) -> tuple[Any, tuple[str]]: ...
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
     def __repr__(self) -> str: ...
     def _repr_html_(self) -> Optional[str]: ...
 
@@ -360,6 +368,66 @@ class InflationObservation:
     >>> observation.value
     300.0
     """
+
+    @staticmethod
+    def from_json(json: str) -> InflationObservation:
+        """Restore a monthly CPI fixing from canonical JSON.
+
+        The enclosing inflation snapshot validates chronology and its knowledge date.
+
+        Parameters
+        ----------
+        json : str
+            Compact JSON produced by :meth:`to_json`. Unknown fields are rejected.
+
+        Returns
+        -------
+        InflationObservation
+            Restored a monthly CPI fixing with its original units and conventions.
+
+        Raises
+        ------
+        ValueError
+            If the JSON is malformed or violates the wire contract.
+
+        Examples
+        --------
+        >>> from finstack_quant.core.market_data import InflationObservation
+        >>> observed = InflationObservation("2025-01-01", 300.0, "2025-02-12")
+        >>> InflationObservation.from_json(observed.to_json()).value
+        300.0
+        """
+        ...
+
+    def to_json(self) -> str:
+        """Serialize a monthly CPI fixing using the canonical wire representation.
+
+        Returns
+        -------
+        str
+            Compact JSON read by :meth:`from_json`.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be serialized.
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Provide the reconstruction recipe for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The class's JSON loader and its single encoded argument.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be serialized.
+        """
+        ...
 
     def __init__(self, reference_month: DateLike, value: Union[float, int, Decimal], available_on: DateLike) -> None:
         """Construct a fixing record without applying lag or interpolation.
@@ -438,6 +506,66 @@ class InflationExpectedRelease:
     >>> release.expected_release
     datetime.date(2025, 2, 12)
     """
+
+    @staticmethod
+    def from_json(json: str) -> InflationExpectedRelease:
+        """Restore an expected monthly CPI release from canonical JSON.
+
+        The enclosing inflation snapshot validates chronology and its knowledge date.
+
+        Parameters
+        ----------
+        json : str
+            Compact JSON produced by :meth:`to_json`. Unknown fields are rejected.
+
+        Returns
+        -------
+        InflationExpectedRelease
+            Restored an expected monthly CPI release with its original units and conventions.
+
+        Raises
+        ------
+        ValueError
+            If the JSON is malformed or violates the wire contract.
+
+        Examples
+        --------
+        >>> from finstack_quant.core.market_data import InflationExpectedRelease
+        >>> release = InflationExpectedRelease("2025-01-01", "2025-02-12", "2025-01-01")
+        >>> InflationExpectedRelease.from_json(release.to_json()).expected_release.isoformat()
+        '2025-02-12'
+        """
+        ...
+
+    def to_json(self) -> str:
+        """Serialize an expected monthly CPI release using the canonical wire representation.
+
+        Returns
+        -------
+        str
+            Compact JSON read by :meth:`from_json`.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be serialized.
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Provide the reconstruction recipe for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The class's JSON loader and its single encoded argument.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be serialized.
+        """
+        ...
 
     def __init__(self, reference_month: DateLike, expected_release: DateLike, known_on: DateLike) -> None:
         """Construct schedule metadata; attaching it to a snapshot validates the dates.

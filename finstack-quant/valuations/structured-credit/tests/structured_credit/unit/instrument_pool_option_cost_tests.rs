@@ -10,7 +10,6 @@ use finstack_quant_valuations_core::results::structured_credit::{
 };
 use finstack_quant_valuations_fixed_income::bond::Bond;
 use finstack_quant_valuations_fixed_income::revolving_credit::CreditSpreadProcessSpec;
-use finstack_quant_valuations_fixed_income::revolving_credit::RevolvingCreditPricer;
 use finstack_quant_valuations_structured_credit::structured_credit::{
     CoverageTestSpec, InstrumentCollateral, StructuredCredit,
 };
@@ -133,7 +132,8 @@ fn single_revolver_pool_matches_the_standalone_option_cost() {
     let spread = CreditSpreadProcessSpec::Constant(0.0);
     let facility = revolver("RCF-POOL", 1e-6, spread.clone(), 2);
     let market = market();
-    let standalone = RevolvingCreditPricer::price_with_paths(&facility, &market, CLOSING)
+    let standalone = facility
+        .price_with_paths(&market, CLOSING)
         .expect("standalone pricing")
         .draw_option_cost
         .mean
@@ -225,7 +225,8 @@ fn credit_risky_single_revolver_pool_matches_the_standalone_option_cost_in_expec
     let market = market()
         .try_insert(widening_hazard_curve())
         .expect("insert market curve");
-    let standalone = RevolvingCreditPricer::price_with_paths(&facility, &market, CLOSING)
+    let standalone = facility
+        .price_with_paths(&market, CLOSING)
         .expect("standalone pricing")
         .draw_option_cost;
 

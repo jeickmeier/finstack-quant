@@ -105,6 +105,19 @@ def _threshold_csa() -> CsaSpec:
     return CsaSpec.from_json(json.dumps(spec))
 
 
+def test_csa_arrow_preserves_optional_im_columns() -> None:
+    csa = json.loads(CsaSpec.usd_regulatory().to_json())
+    csa.pop("im_params")
+    table = CsaSpec.from_json(json.dumps(csa)).to_arrow().to_pyarrow()
+
+    assert all(field.nullable for field in table.schema)
+    assert str(table.schema.field("im_segregated").type) == "bool"
+    assert table["requires_im"].to_pylist() == [False]
+    assert table["im_segregated"].to_pylist() == [None]
+    assert table["im_mpor_days"].to_pylist() == [None]
+    assert table["im_threshold"].to_pylist() == [None]
+
+
 def _vm_result() -> VmResult:
     return VmCalculator(_threshold_csa()).calculate(1_000_000.0, 250_000.0, "USD", "2025-06-30")
 
@@ -445,6 +458,16 @@ def test_simm_sensitivities_credit_qualifying_carries_sector_label() -> None:
     assert row["issuer"] == "GOVT_A"
     assert row["tenor"] == "5Y"
     assert row["amount"] == pytest.approx(40_000.0)
+
+
+@pytest.mark.parametrize(
+    ("issuer", "expected"),
+    [(True, "True"), (2.0, "2"), (float(2**63), str(float(2**63))), (1e30, "1e+30")],
+)
+def test_simm_dataframe_preserves_issuer_labels_without_integer_saturation(issuer: object, expected: str) -> None:
+    frame = pd.DataFrame([{"risk_class": "equity", "kind": "delta", "issuer": issuer, "amount": 20.0}])
+    sensitivities = SimmSensitivities.from_dataframe(frame, "USD")
+    assert sensitivities.to_pandas()["issuer"].tolist() == [expected]
 
 
 def test_simm_sensitivities_row_order_ignores_the_insertion_order() -> None:

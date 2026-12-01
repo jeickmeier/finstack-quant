@@ -1,14 +1,58 @@
 //! Shared runtime types and solver contracts for market calibration.
 //!
+use finstack_quant_calibration::validation::CurveValidator;
 use finstack_quant_calibration::validation::ValidationConfig;
-use finstack_quant_calibration::validation::{
-    CurveValidator, validate_butterfly_spread, validate_calendar_spread, validate_surface,
-    validate_vol_bounds,
-};
 use finstack_quant_core::dates::{Date, DayCount};
+use finstack_quant_core::market_data::surfaces::VolSurface;
 use finstack_quant_core::math::Compounding;
 use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
+use finstack_quant_core::{Error, Result};
+use finstack_quant_models::volatility::arbitrage::{
+    ArbitrageCheckConfig, ArbitrageType, CalendarProbeScope, check_surface,
+};
 use time::Month;
+
+fn sampled_checks(
+    surface: &VolSurface,
+    config: &ValidationConfig,
+    forwards: Option<&[f64]>,
+    calendars: bool,
+    call_spreads: bool,
+    cap: bool,
+) -> Result<()> {
+    let report = check_surface(
+        surface,
+        &ArbitrageCheckConfig {
+            check_butterfly: false,
+            check_calendar_spread: calendars && config.check_arbitrage,
+            check_local_vol_density: false,
+            check_call_price_spreads: call_spreads && config.check_arbitrage,
+            calendar_probe_scope: CalendarProbeScope::LaterOverlap,
+            max_volatility: cap.then_some(config.max_volatility),
+            forward_prices: forwards.map(<[f64]>::to_vec),
+            tolerance: config.tolerance,
+            ..Default::default()
+        },
+    )?;
+    if report.passed {
+        return Ok(());
+    }
+    let details = report
+        .violations
+        .iter()
+        .map(|v| {
+            if v.violation_type == ArbitrageType::CalendarSpread {
+                format!(
+                    "Calendar spread arbitrage at fixed forward-moneyness: {}",
+                    v.description
+                )
+            } else {
+                v.description.clone()
+            }
+        })
+        .collect::<Vec<_>>();
+    Err(Error::Validation(details.join("; ")))
+}
 
 #[test]
 fn test_discount_curve_validation() {
@@ -296,8 +340,6 @@ fn discount_forward_floor_checks_knots_between_standard_sampling_tenors() {
 
 #[test]
 fn test_butterfly_arbitrage_detected_and_fails() {
-    use finstack_quant_core::market_data::surfaces::VolSurface;
-
     let expiries = vec![0.25, 0.5, 1.0];
     let strikes = vec![90.0, 100.0, 110.0];
     let vol_grid = vec![
@@ -323,7 +365,14 @@ fn test_butterfly_arbitrage_detected_and_fails() {
     .expect("should build vol surface for testing");
 
     let strict_config = ValidationConfig::default();
-    let result = validate_butterfly_spread(&surface, &strict_config, &[100.0; 3]);
+    let result = sampled_checks(
+        &surface,
+        &strict_config,
+        Some(&[100.0; 3]),
+        false,
+        true,
+        false,
+    );
     assert!(result.is_err());
 
     let err_msg = result.expect_err("Expected validation error").to_string();
@@ -333,13 +382,19 @@ fn test_butterfly_arbitrage_detected_and_fails() {
         check_arbitrage: false,
         ..Default::default()
     };
-    let disabled_result = validate_butterfly_spread(&surface, &disabled_config, &[100.0; 3]);
+    let disabled_result = sampled_checks(
+        &surface,
+        &disabled_config,
+        Some(&[100.0; 3]),
+        false,
+        true,
+        false,
+    );
     assert!(disabled_result.is_ok());
 }
 
 #[test]
 fn test_call_convexity_rejects_vertical_spread_above_strike_width() {
-    use finstack_quant_core::market_data::surfaces::VolSurface;
     use finstack_quant_models::closed_form::black_call;
 
     let strikes = [90.0, 100.0, 110.0];
@@ -367,8 +422,15 @@ fn test_call_convexity_rejects_vertical_spread_above_strike_width() {
             None,
         )
         .expect("surface should build");
-        let error = validate_butterfly_spread(&surface, &ValidationConfig::default(), &[100.0])
-            .expect_err("call spread must not cost more than its maximum payoff");
+        let error = sampled_checks(
+            &surface,
+            &ValidationConfig::default(),
+            Some(&[100.0]),
+            false,
+            true,
+            false,
+        )
+        .expect_err("call spread must not cost more than its maximum payoff");
         assert!(error.to_string().contains("Vertical spread"));
         assert!(error.to_string().contains("strike width"));
 
@@ -376,14 +438,22 @@ fn test_call_convexity_rejects_vertical_spread_above_strike_width() {
             check_arbitrage: false,
             ..Default::default()
         };
-        assert!(validate_butterfly_spread(&surface, &disabled_config, &[100.0]).is_ok());
+        assert!(
+            sampled_checks(
+                &surface,
+                &disabled_config,
+                Some(&[100.0]),
+                false,
+                true,
+                false
+            )
+            .is_ok()
+        );
     }
 }
 
 #[test]
 fn test_call_convexity_checks_two_strike_monotonicity() {
-    use finstack_quant_core::market_data::surfaces::VolSurface;
-
     let surface = VolSurface::from_grid(
         "TEST-NEGATIVE-VERTICAL-SPREAD",
         &[1.0],
@@ -398,15 +468,20 @@ fn test_call_convexity_checks_two_strike_monotonicity() {
         None,
     )
     .expect("surface should build");
-    let error = validate_butterfly_spread(&surface, &ValidationConfig::default(), &[100.0])
-        .expect_err("higher-strike call must not cost more than lower-strike call");
+    let error = sampled_checks(
+        &surface,
+        &ValidationConfig::default(),
+        Some(&[100.0]),
+        false,
+        true,
+        false,
+    )
+    .expect_err("higher-strike call must not cost more than lower-strike call");
     assert!(error.to_string().contains("Vertical spread"));
 }
 
 #[test]
 fn test_call_convexity_accepts_valid_two_strike_spreads() {
-    use finstack_quant_core::market_data::surfaces::VolSurface;
-
     // Zero volatility saturates the strike-width bound for two in-the-money
     // calls; a flat positive-volatility smile lies strictly within the bound.
     for vols in [[0.0, 0.0], [0.20, 0.20]] {
@@ -426,15 +501,21 @@ fn test_call_convexity_accepts_valid_two_strike_spreads() {
         )
         .expect("surface should build");
         assert!(
-            validate_butterfly_spread(&surface, &ValidationConfig::default(), &[100.0]).is_ok()
+            sampled_checks(
+                &surface,
+                &ValidationConfig::default(),
+                Some(&[100.0]),
+                false,
+                true,
+                false
+            )
+            .is_ok()
         );
     }
 }
 
 #[test]
 fn test_call_convexity_still_rejects_butterfly_with_valid_vertical_spreads() {
-    use finstack_quant_core::market_data::surfaces::VolSurface;
-
     let surface = VolSurface::from_grid(
         "TEST-CALL-BUTTERFLY",
         &[1.0],
@@ -449,8 +530,15 @@ fn test_call_convexity_still_rejects_butterfly_with_valid_vertical_spreads() {
         None,
     )
     .expect("surface should build");
-    let error = validate_butterfly_spread(&surface, &ValidationConfig::default(), &[100.0])
-        .expect_err("a middle call above its neighbors' chord violates convexity");
+    let error = sampled_checks(
+        &surface,
+        &ValidationConfig::default(),
+        Some(&[100.0]),
+        false,
+        true,
+        false,
+    )
+    .expect_err("a middle call above its neighbors' chord violates convexity");
     let message = error.to_string();
     assert!(message.contains("Butterfly"));
     assert!(!message.contains("Vertical spread"));
@@ -458,8 +546,6 @@ fn test_call_convexity_still_rejects_butterfly_with_valid_vertical_spreads() {
 
 #[test]
 fn test_calendar_arbitrage_detected_and_fails() {
-    use finstack_quant_core::market_data::surfaces::VolSurface;
-
     let expiries = vec![0.25, 0.5, 1.0];
     let strikes = vec![95.0, 100.0, 105.0];
     let vol_grid = vec![
@@ -485,7 +571,14 @@ fn test_calendar_arbitrage_detected_and_fails() {
     .expect("should build vol surface for testing");
 
     let strict_config = ValidationConfig::default();
-    let result = validate_calendar_spread(&surface, &strict_config, &[100.0; 3]);
+    let result = sampled_checks(
+        &surface,
+        &strict_config,
+        Some(&[100.0; 3]),
+        true,
+        false,
+        false,
+    );
     assert!(result.is_err());
 
     let err_msg = result.expect_err("Expected validation error").to_string();
@@ -495,14 +588,19 @@ fn test_calendar_arbitrage_detected_and_fails() {
         check_arbitrage: false,
         ..Default::default()
     };
-    let disabled_result = validate_calendar_spread(&surface, &disabled_config, &[100.0; 3]);
+    let disabled_result = sampled_checks(
+        &surface,
+        &disabled_config,
+        Some(&[100.0; 3]),
+        true,
+        false,
+        false,
+    );
     assert!(disabled_result.is_ok());
 }
 
 #[test]
 fn test_valid_surface_passes_arbitrage_checks() {
-    use finstack_quant_core::market_data::surfaces::VolSurface;
-
     let expiries = vec![0.25, 0.5, 1.0];
     let strikes = vec![90.0, 100.0, 110.0];
     let vol_grid = vec![
@@ -528,10 +626,10 @@ fn test_valid_surface_passes_arbitrage_checks() {
     .expect("should build valid vol surface");
 
     let config = ValidationConfig::default();
-    assert!(validate_calendar_spread(&surface, &config, &[100.0; 3]).is_ok());
-    assert!(validate_butterfly_spread(&surface, &config, &[100.0; 3]).is_ok());
-    assert!(validate_vol_bounds(&surface, &config).is_ok());
-    assert!(validate_surface(&surface, &config, &[100.0; 3]).is_ok());
+    assert!(sampled_checks(&surface, &config, Some(&[100.0; 3]), true, false, false).is_ok());
+    assert!(sampled_checks(&surface, &config, Some(&[100.0; 3]), false, true, false).is_ok());
+    assert!(sampled_checks(&surface, &config, None, false, false, true).is_ok());
+    assert!(sampled_checks(&surface, &config, Some(&[100.0; 3]), true, true, true).is_ok());
 }
 
 #[test]
@@ -603,8 +701,7 @@ fn test_inflation_curve_hyperinflation_rejected() {
 }
 
 #[test]
-fn surface_validators_require_valid_forwards_even_when_disabled() {
-    use finstack_quant_core::market_data::surfaces::VolSurface;
+fn sampled_checks_require_full_forward_vectors_and_can_check_bounds_independently() {
     let surface = VolSurface::from_grid(
         "INPUTS",
         &[1.0, 2.0],
@@ -619,36 +716,29 @@ fn surface_validators_require_valid_forwards_even_when_disabled() {
         None,
     )
     .expect("surface");
-    for enabled in [true, false] {
-        let config = ValidationConfig {
-            check_arbitrage: enabled,
-            ..Default::default()
-        };
-        for forwards in [
-            vec![],
-            vec![100.0],
-            vec![100.0, 0.0],
-            vec![100.0, -1.0],
-            vec![100.0, f64::NAN],
-            vec![100.0, f64::INFINITY],
-        ] {
-            assert!(validate_surface(&surface, &config, &forwards).is_err());
-            assert!(validate_calendar_spread(&surface, &config, &forwards).is_err());
-            assert!(validate_butterfly_spread(&surface, &config, &forwards).is_err());
-        }
-        let bounded = ValidationConfig {
-            max_volatility: 0.1,
-            ..config
-        };
-        let err = validate_surface(&surface, &bounded, &[100.0, 110.0])
-            .expect_err("bounds remain active");
-        assert!(err.to_string().contains("volatility"));
+    let enabled = ValidationConfig::default();
+    for forwards in [
+        vec![],
+        vec![100.0],
+        vec![100.0, 0.0],
+        vec![100.0, -1.0],
+        vec![100.0, f64::NAN],
+        vec![100.0, f64::INFINITY],
+    ] {
+        assert!(sampled_checks(&surface, &enabled, Some(&forwards), true, true, true).is_err());
     }
+    let bounded = ValidationConfig {
+        max_volatility: 0.1,
+        check_arbitrage: false,
+        ..enabled
+    };
+    let err = sampled_checks(&surface, &bounded, None, false, false, true)
+        .expect_err("bounds remain active without forwards");
+    assert!(err.to_string().contains("volatility"));
 }
 
 #[test]
 fn calendar_checks_fixed_forward_moneyness_and_respects_tolerance() {
-    use finstack_quant_core::market_data::surfaces::VolSurface;
     // Absolute-strike variances increase, but K=200 at T=2 maps to K=100 at T=1.
     let surface = VolSurface::from_grid(
         "FORWARD-MONEYNESS",
@@ -665,21 +755,35 @@ fn calendar_checks_fixed_forward_moneyness_and_respects_tolerance() {
     )
     .expect("surface");
     assert!(
-        validate_calendar_spread(&surface, &ValidationConfig::default(), &[100.0, 100.0]).is_ok()
+        sampled_checks(
+            &surface,
+            &ValidationConfig::default(),
+            Some(&[100.0, 100.0]),
+            true,
+            false,
+            false
+        )
+        .is_ok()
     );
-    let error = validate_calendar_spread(&surface, &ValidationConfig::default(), &[100.0, 200.0])
-        .expect_err("fixed moneyness violation");
+    let error = sampled_checks(
+        &surface,
+        &ValidationConfig::default(),
+        Some(&[100.0, 200.0]),
+        true,
+        false,
+        false,
+    )
+    .expect_err("fixed moneyness violation");
     assert!(error.to_string().contains("fixed forward-moneyness"));
     let config = ValidationConfig {
         tolerance: 0.09,
         ..Default::default()
     };
-    assert!(validate_calendar_spread(&surface, &config, &[100.0, 200.0]).is_ok());
+    assert!(sampled_checks(&surface, &config, Some(&[100.0, 200.0]), true, false, false).is_ok());
 }
 
 #[test]
 fn surface_evaluation_failure_is_an_error() {
-    use finstack_quant_core::market_data::surfaces::VolSurface;
     let surface = VolSurface::from_grid(
         "OVERFLOW",
         &[1.0, 2.0],
@@ -694,8 +798,15 @@ fn surface_evaluation_failure_is_an_error() {
         None,
     )
     .expect("finite input surface");
-    let error = validate_surface(&surface, &ValidationConfig::default(), &[100.0, 110.0])
-        .expect_err("nonfinite total variance must fail");
+    let error = sampled_checks(
+        &surface,
+        &ValidationConfig::default(),
+        Some(&[100.0, 110.0]),
+        true,
+        true,
+        true,
+    )
+    .expect_err("nonfinite total variance must fail");
     assert!(error.to_string().contains("evaluate finite"), "{error}");
 }
 
@@ -730,6 +841,13 @@ fn surface_validation_rejects_zero_expiry_and_preserves_small_positive_expiry_no
         None,
     )
     .expect("small positive-expiry surface");
-    validate_surface(&surface, &ValidationConfig::default(), &[100.0, 105.0])
-        .expect("small positive expiry preserves exact variance and call monotonicity");
+    sampled_checks(
+        &surface,
+        &ValidationConfig::default(),
+        Some(&[100.0, 105.0]),
+        true,
+        true,
+        true,
+    )
+    .expect("small positive expiry preserves exact variance and call monotonicity");
 }

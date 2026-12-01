@@ -134,6 +134,7 @@
       "attributePnlEnvelopeJson",
       "attributePnlJson",
       "attributePnlMany",
+      "attributePnlManyWithReport",
       "attributeReturnContribution",
       "attributeReturnContributionJson",
       "defaultAttributionMetrics",
@@ -175,6 +176,9 @@
     "kind": "function"
   },
   "attribution.attributePnlMany": {
+    "kind": "function"
+  },
+  "attribution.attributePnlManyWithReport": {
     "kind": "function"
   },
   "attribution.attributeReturnContribution": {
@@ -227,26 +231,17 @@
       "calibrateHullWhiteToSwaptions",
       "calibrationEnvelopeBumpQuotesBp",
       "calibrationEnvelopeContentHash",
-      "calibrationEnvelopeFromSteps",
-      "calibrationEnvelopeWithStep",
       "calibrationEnvelopeWithoutQuote",
+      "calibrationPlanStepIds",
       "calibrationReportQuoteRows",
+      "calibrationReportSolverMaxIterations",
+      "calibrationReportSolverTolerance",
       "calibrationResultContentHash",
+      "calibrationResultMarket",
+      "calibrationResultStepIds",
       "calibrationResultStepReport",
       "calibrationStep",
-      "calibrationStepBaseCorrelation",
-      "calibrationStepCapFloorHullWhite",
-      "calibrationStepDiscount",
-      "calibrationStepForward",
-      "calibrationStepHazard",
-      "calibrationStepHullWhite",
-      "calibrationStepInflation",
-      "calibrationStepParametric",
-      "calibrationStepStudentT",
-      "calibrationStepSviSurface",
-      "calibrationStepSwaptionVol",
-      "calibrationStepVolSurface",
-      "calibrationStepXccyBasis",
+      "calibrationValidationReportIsValid",
       "cdsQuoteParSpread",
       "cdsQuoteUpfront",
       "cdsTrancheQuote",
@@ -258,13 +253,10 @@
       "rateQuoteDeposit",
       "rateQuoteFra",
       "rateQuoteFutures",
+      "rateQuoteImpliedRate",
       "rateQuoteSwap",
       "schema",
-      "validateButterflySpread",
-      "validateCalendarSpread",
       "validateCalibration",
-      "validateSurface",
-      "validateVolBounds",
       "volQuoteCapFloorVol",
       "volQuoteOptionVol",
       "volQuoteSwaptionVol",
@@ -286,12 +278,6 @@
   "calibration.calibrationEnvelopeContentHash": {
     "kind": "function"
   },
-  "calibration.calibrationEnvelopeFromSteps": {
-    "kind": "function"
-  },
-  "calibration.calibrationEnvelopeWithStep": {
-    "kind": "function"
-  },
   "calibration.calibrationEnvelopeWithoutQuote": {
     "kind": "function"
   },
@@ -304,7 +290,28 @@
   "calibration.calibrationResultStepReport": {
     "kind": "function"
   },
+  "calibration.calibrationResultMarket": {
+    "kind": "function"
+  },
+  "calibration.calibrationResultStepIds": {
+    "kind": "function"
+  },
+  "calibration.calibrationPlanStepIds": {
+    "kind": "function"
+  },
   "calibration.calibrationReportQuoteRows": {
+    "kind": "function"
+  },
+  "calibration.calibrationReportSolverTolerance": {
+    "kind": "function"
+  },
+  "calibration.calibrationReportSolverMaxIterations": {
+    "kind": "function"
+  },
+  "calibration.calibrationValidationReportIsValid": {
+    "kind": "function"
+  },
+  "calibration.rateQuoteImpliedRate": {
     "kind": "function"
   },
   "calibration.rateQuoteDeposit": {
@@ -355,45 +362,6 @@
   "calibration.calibrationStep": {
     "kind": "function"
   },
-  "calibration.calibrationStepDiscount": {
-    "kind": "function"
-  },
-  "calibration.calibrationStepForward": {
-    "kind": "function"
-  },
-  "calibration.calibrationStepHazard": {
-    "kind": "function"
-  },
-  "calibration.calibrationStepInflation": {
-    "kind": "function"
-  },
-  "calibration.calibrationStepVolSurface": {
-    "kind": "function"
-  },
-  "calibration.calibrationStepSwaptionVol": {
-    "kind": "function"
-  },
-  "calibration.calibrationStepBaseCorrelation": {
-    "kind": "function"
-  },
-  "calibration.calibrationStepStudentT": {
-    "kind": "function"
-  },
-  "calibration.calibrationStepHullWhite": {
-    "kind": "function"
-  },
-  "calibration.calibrationStepCapFloorHullWhite": {
-    "kind": "function"
-  },
-  "calibration.calibrationStepSviSurface": {
-    "kind": "function"
-  },
-  "calibration.calibrationStepXccyBasis": {
-    "kind": "function"
-  },
-  "calibration.calibrationStepParametric": {
-    "kind": "function"
-  },
   "calibration.calibrateHullWhiteToSwaptions": {
     "kind": "function"
   },
@@ -401,18 +369,6 @@
     "kind": "function"
   },
   "calibration.bootstrapHullWhiteSigmaScheduleToCapFloors": {
-    "kind": "function"
-  },
-  "calibration.validateSurface": {
-    "kind": "function"
-  },
-  "calibration.validateCalendarSpread": {
-    "kind": "function"
-  },
-  "calibration.validateButterflySpread": {
-    "kind": "function"
-  },
-  "calibration.validateVolBounds": {
     "kind": "function"
   },
   "calibration.schema": {
@@ -442,6 +398,8 @@
       "buildCashflowSchedule",
       "buildCashflowScheduleJson",
       "calendarYearLadder",
+      "couponTypeGetCashFraction",
+      "couponTypeGetPikFraction",
       "datedFlows",
       "datedFlowsJson",
       "defaultModelSpecCumulativeDefaultFraction",
@@ -450,6 +408,8 @@
       "defaultModelSpecValidate",
       "exCouponRuleExDate",
       "exCouponRuleIsExCoupon",
+      "feeSpecGetAccrualBasis",
+      "feeSpecGetStub",
       "floatingLegCompoundingIsOvernight",
       "floatingLegCompoundingSofrObservationShift",
       "floatingLegCompoundingSoniaObservationShift",
@@ -565,6 +525,12 @@
   "cashflows.calendarYearLadder": {
     "kind": "function"
   },
+  "cashflows.couponTypeGetCashFraction": {
+    "kind": "function"
+  },
+  "cashflows.couponTypeGetPikFraction": {
+    "kind": "function"
+  },
   "cashflows.datedFlows": {
     "kind": "function"
   },
@@ -587,6 +553,12 @@
     "kind": "function"
   },
   "cashflows.exCouponRuleIsExCoupon": {
+    "kind": "function"
+  },
+  "cashflows.feeSpecGetAccrualBasis": {
+    "kind": "function"
+  },
+  "cashflows.feeSpecGetStub": {
     "kind": "function"
   },
   "cashflows.floatingLegCompoundingIsOvernight": {
@@ -754,10 +726,10 @@
       "cashFlowValidate",
       "cashFlowWithAccrual",
       "cashFlowWithPrincipal",
+      "cfKindFromName",
       "cfKindIsCashSettlement",
       "cfKindIsCoupon",
       "cfKindIsPrincipalLike",
-      "cfKindParse",
       "choleskyDecomposition",
       "choleskySolve",
       "correlation",
@@ -1057,7 +1029,7 @@
   },
   "core.CreditRating": {
     "kind": "class",
-    "constructor": true,
+    "constructor": false,
     "statics": [
       "a",
       "aMinus",
@@ -1082,6 +1054,7 @@
       "cccPlus",
       "d",
       "fromJson",
+      "fromName",
       "nr"
     ],
     "methods": [
@@ -1144,8 +1117,6 @@
       "patchExtension",
       "removeExtension",
       "setExtension",
-      "setIngestScale",
-      "setOutputScale",
       "toJson",
       "withIngestScale",
       "withOutputScale",
@@ -1809,7 +1780,7 @@
   "core.cfKindIsPrincipalLike": {
     "kind": "function"
   },
-  "core.cfKindParse": {
+  "core.cfKindFromName": {
     "kind": "function"
   },
   "core.schema": {
@@ -1833,6 +1804,10 @@
       "covenantSpecNew",
       "covenantSpecWithMetric",
       "covenantTemplate",
+      "covenantTypeBoundKind",
+      "covenantTypeDescriptionText",
+      "covenantTypeGetThreshold",
+      "covenantTypeId",
       "evaluateEngine",
       "forecastBreaches",
       "forecastCovenant",
@@ -1845,7 +1820,7 @@
   "covenants.CovenantEngine": {
     "kind": "class",
     "constructor": true,
-    "statics": ["fromJson", "fromSpecs", "fromTemplate"],
+    "statics": ["fromJson", "fromTemplate"],
     "methods": [
       "addSpec",
       "addWaiver",
@@ -1868,6 +1843,18 @@
     "kind": "function"
   },
   "covenants.covenantTemplate": {
+    "kind": "function"
+  },
+  "covenants.covenantTypeBoundKind": {
+    "kind": "function"
+  },
+  "covenants.covenantTypeDescriptionText": {
+    "kind": "function"
+  },
+  "covenants.covenantTypeId": {
+    "kind": "function"
+  },
+  "covenants.covenantTypeGetThreshold": {
     "kind": "function"
   },
   "covenants.evaluateEngine": {
@@ -1990,11 +1977,10 @@
       "csaSpecEurRegulatory",
       "csaSpecRegulatory",
       "csaSpecRegulatoryFromConfig",
+      "csaSpecRequiresIm",
       "csaSpecToBuilder",
       "csaSpecUsdRegulatory",
       "csaSpecValidate",
-      "csaSpecWithIm",
-      "csaSpecWithVmThreshold",
       "drcPosition",
       "eligibleCollateralScheduleBcbsStandard",
       "eligibleCollateralScheduleCashOnly",
@@ -2016,6 +2002,7 @@
       "imDecayProfileLinearToMaturity",
       "imDecayProfileSqrtTime",
       "imProfileFromSimm",
+      "imProfileTimes",
       "imProfileValidate",
       "imResultBreakdownAmount",
       "imResultBreakdownKeys",
@@ -2027,6 +2014,7 @@
       "marginUtilizationIsAdequate",
       "marginUtilizationRatio",
       "marginUtilizationShortfall",
+      "nettingSetIdCounterpartyId",
       "otcMarginSpecBilateralSchedule",
       "otcMarginSpecBilateralSimm",
       "otcMarginSpecCleared",
@@ -2209,16 +2197,13 @@
   "margin.csaSpecRegulatoryFromConfig": {
     "kind": "function"
   },
+  "margin.csaSpecRequiresIm": {
+    "kind": "function"
+  },
   "margin.csaSpecUsdRegulatory": {
     "kind": "function"
   },
   "margin.csaSpecValidate": {
-    "kind": "function"
-  },
-  "margin.csaSpecWithIm": {
-    "kind": "function"
-  },
-  "margin.csaSpecWithVmThreshold": {
     "kind": "function"
   },
   "margin.eligibleCollateralScheduleBcbsStandard": {
@@ -2281,6 +2266,9 @@
   "margin.imProfileFromSimm": {
     "kind": "function"
   },
+  "margin.imProfileTimes": {
+    "kind": "function"
+  },
   "margin.imProfileValidate": {
     "kind": "function"
   },
@@ -2312,6 +2300,9 @@
     "kind": "function"
   },
   "margin.marginUtilizationShortfall": {
+    "kind": "function"
+  },
+  "margin.nettingSetIdCounterpartyId": {
     "kind": "function"
   },
   "margin.saCcrNettingSetConfigMargined": {
@@ -2350,7 +2341,6 @@
       "bachelierPrice",
       "barrierOptionPrice",
       "black76Greeks",
-      "black76ImpliedVol",
       "black76Price",
       "blackShiftedPrice",
       "blackShiftedVega",
@@ -2463,8 +2453,8 @@
   "models.correlation.LatentFactorSpec": {
     "kind": "class",
     "constructor": false,
-    "statics": ["singleFactor", "twoFactor"],
-    "methods": ["build", "free"],
+    "statics": ["fromJson", "singleFactor", "twoFactor"],
+    "methods": ["build", "free", "toJson"],
     "getters": ["numFactors"]
   },
   "models.correlation.LatentFactorKind": {
@@ -3037,7 +3027,6 @@
     "keys": [
       "AlmgrenChrissModel",
       "KyleLambdaModel",
-      "almgrenChrissImpact",
       "amihudIlliquidity",
       "daysToLiquidate",
       "kyleLambda",
@@ -3080,9 +3069,6 @@
   "models.liquidity.lvarBangia": {
     "kind": "function"
   },
-  "models.liquidity.almgrenChrissImpact": {
-    "kind": "function"
-  },
   "models.liquidity.kyleLambda": {
     "kind": "function"
   },
@@ -3109,7 +3095,6 @@
       "PathDependentPricer",
       "finiteDiffDelta",
       "finiteDiffGamma",
-      "hestonSatisfiesFeller",
       "priceHeston",
       "relativeStderr",
       "simulatePaths"
@@ -3137,9 +3122,6 @@
     "getters": ["antithetic", "basis", "basisDegree", "numPaths", "seed", "useParallel"]
   },
   "models.monteCarlo.priceHeston": {
-    "kind": "function"
-  },
-  "models.monteCarlo.hestonSatisfiesFeller": {
     "kind": "function"
   },
   "models.monteCarlo.simulatePaths": {
@@ -3318,7 +3300,6 @@
     "statics": [],
     "methods": [
       "atmVol",
-      "checkNoArbitrage",
       "free",
       "generateSmile",
       "impliedVol",
@@ -3454,9 +3435,6 @@
   "models.bsImpliedVol": {
     "kind": "function"
   },
-  "models.black76ImpliedVol": {
-    "kind": "function"
-  },
   "models.black76Price": {
     "kind": "function"
   },
@@ -3526,6 +3504,7 @@
       "computePnlProfiles",
       "constraintExposureLimit",
       "constraintExposureMinimum",
+      "constraintLabel",
       "csrQuoteDelta",
       "excessReturns",
       "factorBrinsonAttribution",
@@ -3536,9 +3515,8 @@
       "instrumentExposureProfile",
       "mwrXirr",
       "netInCurrencyByDate",
-      "netInCurrencyByDateJson",
+      "optimizationStatusIsFeasible",
       "optimizePortfolio",
-      "parsePortfolioSpecJson",
       "portfolioAttributionExplainText",
       "portfolioAttributionPctOfTotalByBucket",
       "portfolioAttributionReconciliationCheck",
@@ -3641,9 +3619,6 @@
   "portfolio.portfolioMargin": {
     "kind": "function"
   },
-  "portfolio.parsePortfolioSpecJson": {
-    "kind": "function"
-  },
   "portfolio.brinsonFachler": {
     "kind": "function"
   },
@@ -3702,9 +3677,6 @@
     "kind": "function"
   },
   "portfolio.netInCurrencyByDate": {
-    "kind": "function"
-  },
-  "portfolio.netInCurrencyByDateJson": {
     "kind": "function"
   },
   "portfolio.collapseToBaseByDateKind": {
@@ -3789,6 +3761,9 @@
   "portfolio.portfolioOptimizationResultIsFeasible": {
     "kind": "function"
   },
+  "portfolio.optimizationStatusIsFeasible": {
+    "kind": "function"
+  },
   "portfolio.portfolioMetricsRequireTotal": {
     "kind": "function"
   },
@@ -3805,6 +3780,9 @@
     "kind": "function"
   },
   "portfolio.constraintExposureMinimum": {
+    "kind": "function"
+  },
+  "portfolio.constraintLabel": {
     "kind": "function"
   },
   "portfolio.schema": {
@@ -3824,13 +3802,17 @@
     "kind": "namespace",
     "keys": [
       "applicationReportEffectiveAsOf",
+      "applicationReportWarningCount",
+      "applyMarketScenario",
       "applyScenario",
       "buildFromTemplate",
       "buildTemplateComponent",
       "composeScenarios",
       "computeHorizonReturn",
+      "horizonResultAnnualizedReturn",
       "horizonResultExplainText",
       "horizonResultFactorContribution",
+      "horizonResultTotalReturn",
       "listBuiltinTemplateMetadata",
       "operationSpecMutatesInstruments",
       "operationSpecRequiresInstruments",
@@ -3842,7 +3824,7 @@
       "scenarioSpecMutatesInstruments",
       "scenarioSpecRequiresInstruments",
       "schema",
-      "validateScenarioSpec"
+      "validateScenarioSpecJson"
     ]
   },
   "scenarios.parseScenarioSpec": {
@@ -3851,7 +3833,7 @@
   "scenarios.composeScenarios": {
     "kind": "function"
   },
-  "scenarios.validateScenarioSpec": {
+  "scenarios.validateScenarioSpecJson": {
     "kind": "function"
   },
   "scenarios.listBuiltinTemplateMetadata": {
@@ -3864,6 +3846,9 @@
     "kind": "function"
   },
   "scenarios.applyScenario": {
+    "kind": "function"
+  },
+  "scenarios.applyMarketScenario": {
     "kind": "function"
   },
   "scenarios.computeHorizonReturn": {
@@ -3896,10 +3881,19 @@
   "scenarios.applicationReportEffectiveAsOf": {
     "kind": "function"
   },
+  "scenarios.applicationReportWarningCount": {
+    "kind": "function"
+  },
+  "scenarios.horizonResultAnnualizedReturn": {
+    "kind": "function"
+  },
   "scenarios.horizonResultExplainText": {
     "kind": "function"
   },
   "scenarios.horizonResultFactorContribution": {
+    "kind": "function"
+  },
+  "scenarios.horizonResultTotalReturn": {
     "kind": "function"
   },
   "scenarios.schema": {
@@ -3938,17 +3932,29 @@
       "MixedNodeBuilder",
       "ModelBuilder",
       "Registry",
+      "adjustmentHasCap",
       "applyModelEdits",
       "capitalStructureCashflowsGetComponent",
       "capitalStructureCashflowsGetMoney",
+      "capitalStructureCashflowsInstrumentIds",
+      "capitalStructureCashflowsPeriods",
       "checkConfigValidate",
+      "checkReportFindings",
       "checkReportFindingsBySeverity",
       "checkReportHasErrors",
       "checkReportHasWarnings",
+      "checkReportPassed",
+      "checkReportTotalFindings",
+      "checkSuiteSpecBuiltinCheckCount",
       "checkSuiteSpecBuiltinCheckNames",
+      "checkSuiteSpecFormulaCheckCount",
+      "financialModelActualPeriods",
       "financialModelContentHash",
+      "financialModelForecastPeriods",
       "financialModelGetNode",
       "financialModelHasNode",
+      "financialModelNodeCount",
+      "financialModelPeriodCount",
       "financialModelSpecToBuilder",
       "financialModelSpecWithCurrency",
       "financialModelSpecWithMeta",
@@ -3960,6 +3966,7 @@
       "nodeToDatedSchedule",
       "nodeToPricingFlows",
       "normalizationConfigAddAdjustment",
+      "normalizationConfigAdjustmentCount",
       "normalize",
       "parseAndCompile",
       "parseFormula",
@@ -3971,18 +3978,22 @@
       "statementResultGetMoney",
       "statementResultGetOr",
       "statementResultGetScalar",
+      "statementResultNodeCount",
       "statementResultNodeIds",
       "statementResultNumericSeries",
       "statementResultRollup",
       "statementResultToTableLong",
       "statementResultToTableWide",
+      "statementResultWarningCount",
       "validateCapitalStructureSpecJson",
       "validateCheckSuiteSpecJson",
       "validateEcfSweepSpecJson",
       "validateFinancialModelJson",
       "validateNormalizationConfigJson",
       "validatePikToggleSpecJson",
-      "validateWaterfallSpecJson"
+      "validateWaterfallSpecJson",
+      "waterfallSpecHasEcfSweep",
+      "waterfallSpecHasPikToggle"
     ]
   },
   "statements.Evaluator": {
@@ -4181,6 +4192,57 @@
   "statements.checkConfigValidate": {
     "kind": "function"
   },
+  "statements.adjustmentHasCap": {
+    "kind": "function"
+  },
+  "statements.capitalStructureCashflowsInstrumentIds": {
+    "kind": "function"
+  },
+  "statements.capitalStructureCashflowsPeriods": {
+    "kind": "function"
+  },
+  "statements.checkReportFindings": {
+    "kind": "function"
+  },
+  "statements.checkReportPassed": {
+    "kind": "function"
+  },
+  "statements.checkReportTotalFindings": {
+    "kind": "function"
+  },
+  "statements.checkSuiteSpecBuiltinCheckCount": {
+    "kind": "function"
+  },
+  "statements.checkSuiteSpecFormulaCheckCount": {
+    "kind": "function"
+  },
+  "statements.financialModelActualPeriods": {
+    "kind": "function"
+  },
+  "statements.financialModelForecastPeriods": {
+    "kind": "function"
+  },
+  "statements.financialModelNodeCount": {
+    "kind": "function"
+  },
+  "statements.financialModelPeriodCount": {
+    "kind": "function"
+  },
+  "statements.normalizationConfigAdjustmentCount": {
+    "kind": "function"
+  },
+  "statements.statementResultNodeCount": {
+    "kind": "function"
+  },
+  "statements.statementResultWarningCount": {
+    "kind": "function"
+  },
+  "statements.waterfallSpecHasEcfSweep": {
+    "kind": "function"
+  },
+  "statements.waterfallSpecHasPikToggle": {
+    "kind": "function"
+  },
   "statements.schema": {
     "kind": "namespace",
     "keys": ["get", "index", "validate"]
@@ -4205,7 +4267,6 @@
       "addPropertyOperatingStatement",
       "addRentRoll",
       "addRollForward",
-      "addRollForwardWithOpening",
       "addVintageBuildup",
       "assessStatementCovenants",
       "backtestForecast",
@@ -4219,37 +4280,40 @@
       "computeImpairedEclWeighted",
       "computeMultiple",
       "creditAssessment",
-      "creditAssessmentReportText",
+      "creditAssessmentToText",
       "dcfInputs",
       "dcfOptions",
-      "dcfSensitivity",
       "dcfSensitivityGrid",
       "dcfSensitivityGridSpec",
       "dcfSensitivityOnResults",
-      "evaluateCorporateDcf",
-      "evaluateCovenants",
+      "dcfShockReportToTable",
+      "equityBridgeNetAdjustment",
       "evaluateCreditContext",
       "evaluateDcf",
       "evaluateDcfFromResults",
       "evaluateDcfMonteCarlo",
+      "evaluateDcfWithSensitivity",
       "evaluateLbo",
       "evaluateScenarioSet",
-      "evaluateScenarioSetWithMarket",
       "explainFormula",
       "explainFormulaText",
       "explanationToText",
-      "forecastBreaches",
       "forecastMetricsSummaryText",
       "forecastStatementCovenants",
       "generateTornadoEntries",
       "goalSeek",
       "goalSeekSpec",
+      "impairedEclResultTable",
+      "lboResultTable",
       "peerFilterAccepts",
       "peerSetFromUniverse",
+      "peerSetPeerCount",
       "peerStats",
       "percentileRank",
       "plSummaryReport",
       "plSummaryReportText",
+      "qualitativeFlagsActiveDefaultEvidence",
+      "qualitativeFlagsActiveFlags",
       "regressionFairValue",
       "relativeValueReport",
       "relativeValueReportTable",
@@ -4264,12 +4328,20 @@
       "scenarioComparisonTable",
       "scenarioDiff",
       "scenarioResultsGet",
+      "scenarioResultsNames",
+      "scenarioSetNames",
       "scenarioSetTrace",
       "scoreRelativeValue",
       "scoreStatement",
       "scoreStatementSeries",
+      "scoringDimensionX",
+      "scoringDimensionY",
+      "sensitivityConfigParameterCount",
       "sensitivityResultGetParameterValue",
       "sensitivityResultGetValue",
+      "statementCovenantForecastTable",
+      "threeStatementMappingAllNodes",
+      "tornadoEntrySwing",
       "validateLeaseSpecJson",
       "validateRenewalSpecJson",
       "validateScorecardConfig",
@@ -4316,9 +4388,6 @@
   "statements_analytics.evaluateScenarioSet": {
     "kind": "function"
   },
-  "statements_analytics.evaluateScenarioSetWithMarket": {
-    "kind": "function"
-  },
   "statements_analytics.scenarioComparisonTable": {
     "kind": "function"
   },
@@ -4328,10 +4397,10 @@
   "statements_analytics.generateTornadoEntries": {
     "kind": "function"
   },
-  "statements_analytics.dcfSensitivity": {
+  "statements_analytics.evaluateLbo": {
     "kind": "function"
   },
-  "statements_analytics.evaluateLbo": {
+  "statements_analytics.lboResultTable": {
     "kind": "function"
   },
   "statements_analytics.wacc": {
@@ -4352,7 +4421,7 @@
   "statements_analytics.plSummaryReportText": {
     "kind": "function"
   },
-  "statements_analytics.creditAssessmentReportText": {
+  "statements_analytics.creditAssessmentToText": {
     "kind": "function"
   },
   "statements_analytics.evaluateCreditContext": {
@@ -4379,10 +4448,7 @@
   "statements_analytics.forecastStatementCovenants": {
     "kind": "function"
   },
-  "statements_analytics.evaluateCovenants": {
-    "kind": "function"
-  },
-  "statements_analytics.forecastBreaches": {
+  "statements_analytics.statementCovenantForecastTable": {
     "kind": "function"
   },
   "statements_analytics.runChecks": {
@@ -4436,6 +4502,9 @@
   "statements_analytics.computeImpairedEcl": {
     "kind": "function"
   },
+  "statements_analytics.impairedEclResultTable": {
+    "kind": "function"
+  },
   "statements_analytics.computeEcl": {
     "kind": "function"
   },
@@ -4446,9 +4515,6 @@
     "kind": "function"
   },
   "statements_analytics.addRollForward": {
-    "kind": "function"
-  },
-  "statements_analytics.addRollForwardWithOpening": {
     "kind": "function"
   },
   "statements_analytics.addNoiBuildup": {
@@ -4481,10 +4547,10 @@
   "statements_analytics.dcfSensitivityOnResults": {
     "kind": "function"
   },
-  "statements_analytics.dcfSensitivityGrid": {
+  "statements_analytics.dcfShockReportToTable": {
     "kind": "function"
   },
-  "statements_analytics.evaluateCorporateDcf": {
+  "statements_analytics.dcfSensitivityGrid": {
     "kind": "function"
   },
   "statements_analytics.evaluateDcfFromResults": {
@@ -4494,6 +4560,9 @@
     "kind": "function"
   },
   "statements_analytics.evaluateDcf": {
+    "kind": "function"
+  },
+  "statements_analytics.evaluateDcfWithSensitivity": {
     "kind": "function"
   },
   "statements_analytics.runCorporateAnalysis": {
@@ -4535,10 +4604,44 @@
   "statements_analytics.forecastMetricsSummaryText": {
     "kind": "function"
   },
+  "statements_analytics.equityBridgeNetAdjustment": {
+    "kind": "function"
+  },
+  "statements_analytics.peerSetPeerCount": {
+    "kind": "function"
+  },
+  "statements_analytics.qualitativeFlagsActiveFlags": {
+    "kind": "function"
+  },
+  "statements_analytics.qualitativeFlagsActiveDefaultEvidence": {
+    "kind": "function"
+  },
+  "statements_analytics.scoringDimensionX": {
+    "kind": "function"
+  },
+  "statements_analytics.scoringDimensionY": {
+    "kind": "function"
+  },
+  "statements_analytics.sensitivityConfigParameterCount": {
+    "kind": "function"
+  },
+  "statements_analytics.threeStatementMappingAllNodes": {
+    "kind": "function"
+  },
+  "statements_analytics.tornadoEntrySwing": {
+    "kind": "function"
+  },
+  "statements_analytics.scenarioSetNames": {
+    "kind": "function"
+  },
+  "statements_analytics.scenarioResultsNames": {
+    "kind": "function"
+  },
   "valuations": {
     "kind": "namespace",
     "keys": [
       "calculateSimm",
+      "calculateVar",
       "composite",
       "instruments",
       "market",
@@ -4554,10 +4657,12 @@
     "keys": [
       "compositeHistoryResultRowJson",
       "compositeLegSpecInstrumentDict",
+      "defaultModel",
       "executionTrades",
       "history",
       "historyFromSpec",
       "initialize",
+      "marketDependencies",
       "primitiveExposures",
       "rebalance",
       "rebalanceRuleCalendar",
@@ -4570,6 +4675,12 @@
     ]
   },
   "valuations.composite.initialize": {
+    "kind": "function"
+  },
+  "valuations.composite.marketDependencies": {
+    "kind": "function"
+  },
+  "valuations.composite.defaultModel": {
     "kind": "function"
   },
   "valuations.composite.rebalance": {
@@ -4738,6 +4849,7 @@
       "MertonMcConfig",
       "Ndf",
       "NdfBuilder",
+      "ParsedInstrument",
       "PrivateMarketsFund",
       "PrivateMarketsFundBuilder",
       "QuantoOption",
@@ -4791,7 +4903,6 @@
       "bondWorkoutLadder",
       "bondWorkoutLadderTable",
       "calculatePoolStats",
-      "calculateVar",
       "calendarYearLadderByCurrency",
       "cdsIndexParamsCdxNaHy",
       "cdsIndexParamsCdxNaIg",
@@ -4809,7 +4920,6 @@
       "futureOptionTerms",
       "futureOptionTermsExample",
       "instrumentCashflows",
-      "instrumentCashflowsWithMarket",
       "instrumentEnvelopeFromSpec",
       "liquidationSpecNetProceedsFraction",
       "listModels",
@@ -4832,13 +4942,12 @@
       "prepaymentPenaltyLockout",
       "prepaymentPenaltyStepDown",
       "prepaymentPenaltyYieldMaintenance",
-      "prettyInstrumentJson",
       "priceDriverFields",
       "priceInstrument",
-      "priceInstrumentWithMarket",
       "scenarioTableFieldUnits",
       "simulationFieldUnits",
       "standardDealFamilies",
+      "standardOptionGreeks",
       "trancheBreakevenCdr",
       "trancheBuilder",
       "trancheCashflowsTable",
@@ -4853,7 +4962,6 @@
       "trancheStructureFromBalances",
       "trancheStructureTotalSize",
       "validateInstrumentJson",
-      "validateTypedInstrumentJson",
       "waterfallCoverageTests"
     ]
   },
@@ -4954,11 +5062,11 @@
     "constructor": false,
     "statics": ["builder", "example", "fromJson"],
     "methods": [
-      "expectedCashflows",
       "free",
       "marketDependencies",
       "price",
       "priceWithPaths",
+      "rawCashflowSchedule",
       "toBuilder",
       "toDict",
       "toJson"
@@ -5011,6 +5119,7 @@
       "price",
       "project",
       "synthesizedDealJson",
+      "toBuilder",
       "toDict",
       "toJson"
     ],
@@ -5050,28 +5159,29 @@
       "undrawn"
     ]
   },
+  "valuations.instruments.ParsedInstrument": {
+    "kind": "class",
+    "constructor": true,
+    "statics": [],
+    "methods": ["cashflows", "free", "metricValues", "price"],
+    "getters": []
+  },
   "valuations.instruments.validateInstrumentJson": {
     "kind": "function"
   },
   "valuations.instruments.priceInstrument": {
     "kind": "function"
   },
-  "valuations.instruments.priceInstrumentWithMarket": {
+  "valuations.instruments.standardOptionGreeks": {
     "kind": "function"
   },
   "valuations.instruments.instrumentCashflows": {
-    "kind": "function"
-  },
-  "valuations.instruments.instrumentCashflowsWithMarket": {
     "kind": "function"
   },
   "valuations.instruments.calendarYearLadderByCurrency": {
     "kind": "function"
   },
   "valuations.instruments.trancheSolveFieldUnits": {
-    "kind": "function"
-  },
-  "valuations.instruments.calculateVar": {
     "kind": "function"
   },
   "valuations.instruments.listModels": {
@@ -5761,7 +5871,7 @@
     "kind": "class",
     "constructor": false,
     "statics": ["builder", "example", "fromJson"],
-    "methods": ["free", "marketDependencies", "price", "toDict", "toJson"],
+    "methods": ["free", "marketDependencies", "price", "toBuilder", "toDict", "toJson"],
     "getters": [
       "attributes",
       "convention",
@@ -5789,7 +5899,7 @@
     "kind": "class",
     "constructor": false,
     "statics": ["builder", "example", "fromJson", "fromPreset"],
-    "methods": ["free", "marketDependencies", "price", "toDict", "toJson"],
+    "methods": ["free", "marketDependencies", "price", "toBuilder", "toDict", "toJson"],
     "getters": [
       "attributes",
       "constituents",
@@ -5820,7 +5930,7 @@
     "kind": "class",
     "constructor": false,
     "statics": ["builder", "example", "fromJson", "standard"],
-    "methods": ["free", "marketDependencies", "price", "toDict", "toJson"],
+    "methods": ["free", "marketDependencies", "price", "toBuilder", "toDict", "toJson"],
     "getters": [
       "attachPct",
       "attributes",
@@ -5854,7 +5964,7 @@
     "kind": "class",
     "constructor": false,
     "statics": ["builder", "example", "fromJson"],
-    "methods": ["free", "marketDependencies", "price", "toDict", "toJson"],
+    "methods": ["free", "marketDependencies", "price", "toBuilder", "toDict", "toJson"],
     "getters": [
       "attributes",
       "couponBp",
@@ -5978,7 +6088,6 @@
     "statics": ["builder", "european", "example", "fromJson"],
     "methods": [
       "free",
-      "greeks",
       "impliedVol",
       "marketDependencies",
       "price",
@@ -8375,6 +8484,7 @@
       "price",
       "priceStochastic",
       "runSimulation",
+      "toBuilder",
       "toDict",
       "toJson",
       "withStandardFees"
@@ -8470,6 +8580,7 @@
       "marketDependencies",
       "marketForwardRate",
       "price",
+      "toBuilder",
       "toDict",
       "toJson",
       "withForwardPips",
@@ -8556,7 +8667,15 @@
     "kind": "class",
     "constructor": false,
     "statics": ["builder", "european", "example", "fromJson"],
-    "methods": ["free", "greeks", "impliedVol", "marketDependencies", "price", "toDict", "toJson"],
+    "methods": [
+      "free",
+      "impliedVol",
+      "marketDependencies",
+      "price",
+      "toBuilder",
+      "toDict",
+      "toJson"
+    ],
     "getters": [
       "attributes",
       "baseCurrency",
@@ -8583,7 +8702,7 @@
     "kind": "class",
     "constructor": false,
     "statics": ["builder", "example", "fromJson"],
-    "methods": ["free", "greeks", "marketDependencies", "price", "toBuilder", "toDict", "toJson"],
+    "methods": ["free", "marketDependencies", "price", "toBuilder", "toDict", "toJson"],
     "getters": [
       "attributes",
       "baseCurrency",
@@ -8609,7 +8728,7 @@
     "kind": "class",
     "constructor": false,
     "statics": ["builder", "example", "fromJson"],
-    "methods": ["free", "greeks", "marketDependencies", "price", "toBuilder", "toDict", "toJson"],
+    "methods": ["free", "marketDependencies", "price", "toBuilder", "toDict", "toJson"],
     "getters": [
       "attributes",
       "barrier",
@@ -8637,7 +8756,7 @@
     "kind": "class",
     "constructor": false,
     "statics": ["builder", "example", "fromJson"],
-    "methods": ["free", "greeks", "marketDependencies", "price", "toBuilder", "toDict", "toJson"],
+    "methods": ["free", "marketDependencies", "price", "toBuilder", "toDict", "toJson"],
     "getters": [
       "attributes",
       "barrier",
@@ -8709,7 +8828,7 @@
     "kind": "class",
     "constructor": false,
     "statics": ["builder", "example", "fromJson"],
-    "methods": ["free", "greeks", "marketDependencies", "price", "toBuilder", "toDict", "toJson"],
+    "methods": ["free", "marketDependencies", "price", "toBuilder", "toDict", "toJson"],
     "getters": [
       "attributes",
       "baseCurrency",
@@ -9263,6 +9382,7 @@
     "methods": [
       "attachPct",
       "attributes",
+      "balance",
       "build",
       "coupon",
       "currentBalance",
@@ -9276,7 +9396,6 @@
       "maturity",
       "nonDeferrable",
       "ocTrigger",
-      "originalBalance",
       "pikEnabled",
       "rating",
       "seniority"
@@ -9444,13 +9563,7 @@
   "valuations.instruments.cdsTrancheParamsMezzanineTranche": {
     "kind": "function"
   },
-  "valuations.instruments.validateTypedInstrumentJson": {
-    "kind": "function"
-  },
   "valuations.instruments.instrumentEnvelopeFromSpec": {
-    "kind": "function"
-  },
-  "valuations.instruments.prettyInstrumentJson": {
     "kind": "function"
   },
   "valuations.market": {
@@ -9478,14 +9591,7 @@
   },
   "valuations.schema": {
     "kind": "namespace",
-    "keys": [
-      "get",
-      "index",
-      "instrumentTypes",
-      "validate",
-      "validateInstrumentEnvelopeJson",
-      "validateInstrumentTypeJson"
-    ]
+    "keys": ["get", "index", "instrumentTypes", "validate"]
   },
   "valuations.schema.index": {
     "kind": "function"
@@ -9499,13 +9605,10 @@
   "valuations.schema.instrumentTypes": {
     "kind": "function"
   },
-  "valuations.schema.validateInstrumentEnvelopeJson": {
-    "kind": "function"
-  },
-  "valuations.schema.validateInstrumentTypeJson": {
-    "kind": "function"
-  },
   "valuations.calculateSimm": {
+    "kind": "function"
+  },
+  "valuations.calculateVar": {
     "kind": "function"
   },
   "valuations.valuationResultToJson": {

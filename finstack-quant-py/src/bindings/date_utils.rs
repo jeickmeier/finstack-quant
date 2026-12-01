@@ -66,7 +66,7 @@ pub(crate) fn py_to_date(obj: &Bound<'_, PyAny>) -> PyResult<finstack_quant_core
         return py_to_date(&day_obj);
     }
     if !(obj.hasattr("year")? && obj.hasattr("month")? && obj.hasattr("day")?) {
-        return Err(pyo3::exceptions::PyTypeError::new_err(format!(
+        return Err(crate::errors::type_error(format!(
             "expected a date-like object with year/month/day attributes \
              (datetime.date, datetime.datetime, pandas.Timestamp, numpy.datetime64) or an \
              ISO-8601 'YYYY-MM-DD' string, got {}",
@@ -119,12 +119,33 @@ pub(crate) fn extract_date_iso(obj: &Bound<'_, PyAny>) -> PyResult<String> {
     Ok(py_to_date(obj)?.to_string())
 }
 
+/// Convert Python dates to Rust dates in their supplied order.
+///
+/// # Arguments
+///
+/// * `dates` - Date-like values or ISO 8601 strings accepted by [`py_to_date`].
+pub(crate) fn dates_from_py(
+    dates: &[Bound<'_, PyAny>],
+) -> PyResult<Vec<finstack_quant_core::dates::Date>> {
+    dates.iter().map(py_to_date).collect()
+}
+
 /// Convert a slice of `finstack_quant_core::dates::Date` into a list of Python `datetime.date` objects.
 pub(crate) fn dates_to_pylist<'py>(
     py: Python<'py>,
     dates: &[finstack_quant_core::dates::Date],
 ) -> PyResult<Vec<Bound<'py, PyAny>>> {
     dates.iter().map(|&d| date_to_py(py, d)).collect()
+}
+
+/// Convert Python date-value pairs while preserving numeric values and row order.
+pub(crate) fn dated_values_from_py(
+    observations: &[(Bound<'_, PyAny>, f64)],
+) -> PyResult<Vec<(finstack_quant_core::dates::Date, f64)>> {
+    observations
+        .iter()
+        .map(|(date, value)| Ok((py_to_date(date)?, *value)))
+        .collect()
 }
 
 /// Convert dated numeric observations into Python date-value pairs.

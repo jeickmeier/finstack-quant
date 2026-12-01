@@ -40,38 +40,18 @@ const specs = [
     },
   },
 ];
-// The worker's ScenariosApi: validateScenarioSpec, then applyMarketScenario.
+// The worker's ScenariosApi: parseScenarioSpec, then applyMarketScenario.
 const canonical = (spec) =>
   JSON.stringify(native.parseScenarioSpec(JSON.stringify(spec)));
-function apply(scenarioJson) {
-  const applied = native.applyScenario(
-    scenarioJson,
-    base.marketJson,
-    base.asOf,
-    undefined,
-    native.scenarioSpecRequiresInstruments(scenarioJson)
-      ? `[${base.instrumentJson}]`
-      : undefined,
-  );
-  const market = native.MarketContext.fromJson(JSON.stringify(applied.market));
-  let marketJson;
-  try {
-    marketJson = market.toJson();
-  } finally {
-    market.free();
-  }
-  return {
-    report: applied.report,
-    marketJson,
-    asOf: native.applicationReportEffectiveAsOf(applied.report, base.asOf),
-    instrumentJson: native.scenarioSpecMutatesInstruments(scenarioJson)
-      ? JSON.stringify(applied.instruments[0])
-      : base.instrumentJson,
-  };
-}
 const cases = specs.map(({ name, spec }) => {
   const scenarioJson = canonical(spec);
-  const { report, marketJson, asOf, instrumentJson } = apply(scenarioJson);
+  const { report, marketJson, asOf, instrumentJson } =
+    native.applyMarketScenario(
+      scenarioJson,
+      base.marketJson,
+      base.asOf,
+      base.instrumentJson,
+    );
   const shocked = native.priceInstrument(
     instrumentJson,
     marketJson,

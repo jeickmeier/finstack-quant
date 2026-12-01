@@ -1,6 +1,9 @@
 //! Credit scorecard rating extension.
 
 use finstack_quant_core::rating_scales::{RatingScaleEntry, RatingScaleRegistry};
+use finstack_quant_core::table::{JsonColumnKind, TableColumn, TableColumnData, TableEnvelope};
+use finstack_quant_core::wire::serde_label;
+use finstack_quant_core::{Error as TableError, Result as TableResult};
 use finstack_quant_statements::Result;
 use finstack_quant_statements::evaluator::StatementResult;
 use finstack_quant_statements::types::FinancialModelSpec;
@@ -49,6 +52,99 @@ pub struct ScorecardConfig {
     /// only periods up to (and including) the rated period as history.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub period: Option<String>,
+}
+
+impl ScorecardConfig {
+    /// Validate this configuration against a registry without evaluating a model.
+    ///
+    /// # Arguments
+    /// * `registry` - Caller-supplied rating scales used to resolve the
+    ///   configured scale, threshold labels and minimum rating.
+    ///
+    /// # Errors
+    ///
+    /// Returns an invalid-input error for a scale id the registry does not
+    /// hold, a threshold or minimum-rating label the selected scale does not
+    /// hold or that repeats after outer trim and ASCII case folding,
+    /// negative/non-finite metric weights, implausible nonzero total weights,
+    /// or an invalid explicit period ID.
+    pub fn validate(&self, registry: &RatingScaleRegistry) -> Result<()> {
+        self.resolve(registry).map(|_| ())
+    }
+
+    /// Validate the configuration and resolve its scale snapshot, per-metric threshold
+    /// positions and minimum-rating position.
+    fn resolve(&self, registry: &RatingScaleRegistry) -> Result<Resolved> {
+        let invalid = |message: String| finstack_quant_statements::Error::invalid_input(message);
+        let scale = registry
+            .entry(&self.rating_scale)
+            .map_err(|e| invalid(format!("Unsupported rating_scale: {e}")))?
+            .clone();
+        let mut thresholds = Vec::with_capacity(self.metrics.len());
+        for metric in &self.metrics {
+            let mut positions = IndexMap::new();
+            for (label, bounds) in &metric.thresholds {
+                let position = scale.get_scale().level_position(label).map_err(|e| {
+                    invalid(format!("Scorecard metric '{}' threshold: {e}", metric.name))
+                })?;
+                if positions.insert(position, *bounds).is_some() {
+                    return Err(invalid(format!(
+                        "Scorecard metric '{}' repeats threshold label '{}'",
+                        metric.name,
+                        label.trim()
+                    )));
+                }
+            }
+            thresholds.push(positions);
+        }
+        let min_position = self
+            .min_rating
+            .as_deref()
+            .map(|label| {
+                scale
+                    .get_scale()
+                    .level_position(label)
+                    .map_err(|e| invalid(format!("Scorecard min_rating: {e}")))
+            })
+            .transpose()?;
+        self.validate_settings()?;
+        Ok(Resolved {
+            scale,
+            thresholds,
+            min_position,
+        })
+    }
+
+    fn validate_settings(&self) -> Result<()> {
+        for metric in &self.metrics {
+            if !metric.weight.is_finite() || metric.weight < 0.0 {
+                return Err(finstack_quant_statements::Error::invalid_input(format!(
+                    "Scorecard metric '{}' weight must be finite and non-negative, got {}",
+                    metric.name, metric.weight
+                )));
+            }
+        }
+
+        let total_weight: f64 = self.metrics.iter().map(|m| m.weight).sum();
+        if total_weight > 0.0 && !(0.01..=100.0).contains(&total_weight) {
+            return Err(finstack_quant_statements::Error::invalid_input(format!(
+                "Total metric weights ({}) should be between 0.01 and 100.0",
+                total_weight
+            )));
+        }
+
+        if let Some(period) = &self.period {
+            period
+                .parse::<finstack_quant_core::dates::PeriodId>()
+                .map_err(|e| {
+                    finstack_quant_statements::Error::invalid_input(format!(
+                        "Invalid scorecard period '{period}': {e}"
+                    ))
+                })?;
+        }
+
+        Ok(())
+    }
 }
 
 /// Definition of a scorecard metric.
@@ -115,6 +211,79 @@ pub struct ScorecardReport {
     pub errors: Vec<String>,
 }
 
+const RATING: &str = "rating";
+const RATING_SCALE: &str = "rating_scale";
+const PERIOD: &str = "period";
+const TOTAL_SCORE: &str = "total_score";
+const PARTIAL: &str = "partial";
+const WEIGHT_COVERAGE: &str = "weight_coverage";
+const METRIC_SCORES: &str = "metric_scores";
+
+impl ScorecardReport {
+    /// Export one row of rating, coverage and diagnostic counts.
+    ///
+    /// The score is in native rating-scale points and weight coverage is a
+    /// decimal fraction. Missing entries in the structured report remain null.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if a supplied summary value has an
+    /// incompatible type or a count exceeds the signed 64-bit range.
+    pub fn to_table(&self) -> TableResult<TableEnvelope> {
+        let text = |name, value| {
+            TableColumn::new(name, TableColumnData::NullableString(vec![Some(value)]))
+        };
+        let cell = |name, kind: JsonColumnKind| kind.to_column(name, [self.data.get(name)]);
+        let columns = vec![
+            text("status", serde_label(&self.status)?),
+            text("message", self.message.clone()),
+            cell(RATING, JsonColumnKind::Utf8)?,
+            cell(RATING_SCALE, JsonColumnKind::Utf8)?,
+            cell(PERIOD, JsonColumnKind::Utf8)?,
+            cell(TOTAL_SCORE, JsonColumnKind::Float64)?,
+            cell(PARTIAL, JsonColumnKind::Boolean)?,
+            cell(WEIGHT_COVERAGE, JsonColumnKind::Float64)?,
+            TableColumn::new("warning_count", diagnostic_count(self.warnings.len())?),
+            TableColumn::new("error_count", diagnostic_count(self.errors.len())?),
+        ];
+        TableEnvelope::new(columns, Default::default())
+    }
+
+    /// Export the scores and weights for each evaluated metric in report order.
+    ///
+    /// Raw values use the source metric's units, while scores and weighted
+    /// scores use rating-scale points. Weights are decimal fractions.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error for malformed metric-score rows or non-null
+    /// numeric fields that cannot be represented in the declared columns.
+    pub fn to_metric_scores_table(&self) -> TableResult<TableEnvelope> {
+        let rows = self
+            .data
+            .get(METRIC_SCORES)
+            .and_then(serde_json::Value::as_array)
+            .map(Vec::as_slice)
+            .unwrap_or_default();
+        TableEnvelope::from_json_rows(
+            rows,
+            &[
+                ("metric", JsonColumnKind::Utf8),
+                ("value", JsonColumnKind::Float64),
+                ("score", JsonColumnKind::Float64),
+                ("weight", JsonColumnKind::Float64),
+                ("weighted_score", JsonColumnKind::Float64),
+            ],
+        )
+    }
+}
+
+fn diagnostic_count(count: usize) -> TableResult<TableColumnData> {
+    let count = i64::try_from(count)
+        .map_err(|_| TableError::Validation("scorecard diagnostic count exceeds int64".into()))?;
+    Ok(TableColumnData::NullableInt64(vec![Some(count)]))
+}
+
 impl CreditScorecardExtension {
     /// Create a credit scorecard extension on a scale of the supplied registry.
     ///
@@ -129,14 +298,14 @@ impl CreditScorecardExtension {
     ///
     /// # Errors
     ///
-    /// Returns an invalid-input error if [`Self::validate_config`] rejects the
+    /// Returns an invalid-input error if [`ScorecardConfig::validate`] rejects the
     /// configuration.
     pub fn new(config: ScorecardConfig, registry: &RatingScaleRegistry) -> Result<Self> {
         let Resolved {
             scale,
             thresholds,
             min_position,
-        } = Self::resolve(&config, registry)?;
+        } = config.resolve(registry)?;
         Ok(Self {
             config,
             scale,
@@ -153,97 +322,6 @@ impl CreditScorecardExtension {
     /// Get the current configuration.
     pub fn config(&self) -> &ScorecardConfig {
         &self.config
-    }
-
-    /// Validate a configuration against a registry without executing.
-    ///
-    /// # Arguments
-    /// * `config` - Configuration to check
-    /// * `registry` - Caller-supplied rating-scale registry
-    ///
-    /// # Errors
-    ///
-    /// Returns an invalid-input error for a scale id the registry does not
-    /// hold, a threshold or minimum-rating label the selected scale does not
-    /// hold or that repeats after outer trim and ASCII case folding,
-    /// negative/non-finite metric weights, implausible nonzero total weights,
-    /// or an invalid explicit period ID.
-    pub fn validate_config(config: &ScorecardConfig, registry: &RatingScaleRegistry) -> Result<()> {
-        Self::resolve(config, registry).map(|_| ())
-    }
-
-    /// Validate `config` and resolve its scale snapshot, per-metric threshold
-    /// positions and minimum-rating position.
-    fn resolve(config: &ScorecardConfig, registry: &RatingScaleRegistry) -> Result<Resolved> {
-        let invalid = |message: String| finstack_quant_statements::Error::invalid_input(message);
-        let scale = registry
-            .entry(&config.rating_scale)
-            .map_err(|e| invalid(format!("Unsupported rating_scale: {e}")))?
-            .clone();
-        let mut thresholds = Vec::with_capacity(config.metrics.len());
-        for metric in &config.metrics {
-            let mut positions = IndexMap::new();
-            for (label, bounds) in &metric.thresholds {
-                let position = scale.get_scale().level_position(label).map_err(|e| {
-                    invalid(format!("Scorecard metric '{}' threshold: {e}", metric.name))
-                })?;
-                if positions.insert(position, *bounds).is_some() {
-                    return Err(invalid(format!(
-                        "Scorecard metric '{}' repeats threshold label '{}'",
-                        metric.name,
-                        label.trim()
-                    )));
-                }
-            }
-            thresholds.push(positions);
-        }
-        let min_position = config
-            .min_rating
-            .as_deref()
-            .map(|label| {
-                scale
-                    .get_scale()
-                    .level_position(label)
-                    .map_err(|e| invalid(format!("Scorecard min_rating: {e}")))
-            })
-            .transpose()?;
-        Self::validate_settings(config)?;
-        Ok(Resolved {
-            scale,
-            thresholds,
-            min_position,
-        })
-    }
-
-    fn validate_settings(config: &ScorecardConfig) -> Result<()> {
-        for metric in &config.metrics {
-            if !metric.weight.is_finite() || metric.weight < 0.0 {
-                return Err(finstack_quant_statements::Error::invalid_input(format!(
-                    "Scorecard metric '{}' weight must be finite and non-negative, got {}",
-                    metric.name, metric.weight
-                )));
-            }
-        }
-
-        let total_weight: f64 = config.metrics.iter().map(|m| m.weight).sum();
-        if total_weight > 0.0 && !(0.01..=100.0).contains(&total_weight) {
-            return Err(finstack_quant_statements::Error::invalid_input(format!(
-                "Total metric weights ({}) should be between 0.01 and 100.0",
-                total_weight
-            )));
-        }
-
-        if let Some(period) = &config.period {
-            period
-                .parse::<finstack_quant_core::dates::PeriodId>()
-                .map_err(|e| {
-                    finstack_quant_statements::Error::invalid_input(format!(
-                        "Invalid scorecard period '{period}': {e}"
-                    ))
-                })?;
-        }
-
-        Ok(())
     }
 
     /// Resolve the period to rate: explicit config period (must exist in the
@@ -373,11 +451,11 @@ impl CreditScorecardExtension {
         };
 
         let mut data = IndexMap::new();
-        data.insert("rating".into(), serde_json::json!(rating));
-        data.insert("total_score".into(), serde_json::json!(total_score));
+        data.insert(RATING.into(), serde_json::json!(rating));
+        data.insert(TOTAL_SCORE.into(), serde_json::json!(total_score));
         data.insert(
-            "metric_scores".into(),
-            serde_json::json!(
+            METRIC_SCORES.into(),
+            serde_json::Value::Array(
                 scores
                     .iter()
                     .map(|s| {
@@ -389,19 +467,16 @@ impl CreditScorecardExtension {
                             "weighted_score": s.score * s.weight,
                         })
                     })
-                    .collect::<Vec<_>>()
+                    .collect::<Vec<_>>(),
             ),
         );
-        data.insert(
-            "rating_scale".into(),
-            serde_json::json!(self.scale.get_id()),
-        );
+        data.insert(RATING_SCALE.into(), serde_json::json!(self.scale.get_id()));
         data.insert(
             "rating_scale_source".into(),
             serde_json::json!(self.scale.get_source()),
         );
         data.insert(
-            "period".into(),
+            PERIOD.into(),
             serde_json::json!(target_period.id.to_string()),
         );
 
@@ -416,8 +491,8 @@ impl CreditScorecardExtension {
         } else {
             0.0
         };
-        data.insert("partial".into(), serde_json::json!(partial));
-        data.insert("weight_coverage".into(), serde_json::json!(weight_coverage));
+        data.insert(PARTIAL.into(), serde_json::json!(partial));
+        data.insert(WEIGHT_COVERAGE.into(), serde_json::json!(weight_coverage));
 
         Ok(ScorecardReport {
             status,

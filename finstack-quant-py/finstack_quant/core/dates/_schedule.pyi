@@ -74,6 +74,15 @@ class StubKind(_FactoryOnly):
     def __hash__(self) -> int: ...
     def __eq__(self, other: object) -> bool: ...
     def __ne__(self, other: object) -> bool: ...
+    def __reduce__(self) -> tuple[object, tuple[type[StubKind], str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[type[StubKind], str]]
+            ``getattr``, the ``StubKind`` type, and the name of its class constant.
+        """
+        ...
 
 class GridMode(_FactoryOnly):
     """
@@ -135,6 +144,15 @@ class GridMode(_FactoryOnly):
     def __hash__(self) -> int: ...
     def __eq__(self, other: object) -> bool: ...
     def __ne__(self, other: object) -> bool: ...
+    def __reduce__(self) -> tuple[object, tuple[type[GridMode], str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[type[GridMode], str]]
+            ``getattr``, the ``GridMode`` type, and the name of its class constant.
+        """
+        ...
 
 class Schedule(_FactoryOnly):
     """
@@ -474,6 +492,15 @@ class Schedule(_FactoryOnly):
     def __repr__(self) -> str: ...
     def __eq__(self, other: object) -> bool: ...
     def __ne__(self, other: object) -> bool: ...
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
 
 class ScheduleBuilder(_FactoryOnly):
     """

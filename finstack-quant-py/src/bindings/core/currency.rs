@@ -10,7 +10,7 @@ use pyo3::prelude::*;
 use pyo3::types::{PyList, PyModule, PyType};
 use strum::IntoEnumIterator;
 
-/// Wrapper for [`Currency`] exposed to Python as `finstack_quant.core.currency.Currency`.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.currency", "Currency")]
 #[pyclass(
     name = "Currency",
     module = "finstack_quant.core.currency",
@@ -32,7 +32,7 @@ impl PyCurrency {
 
 #[pymethods]
 impl PyCurrency {
-    /// Parse an ISO-4217 alphabetic code (case-insensitive, not trimmed).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.currency", "Currency.__init__")]
     #[new]
     #[pyo3(text_signature = "(code)")]
     fn ctor(code: &str) -> PyResult<Self> {
@@ -41,42 +41,23 @@ impl PyCurrency {
             .map_err(crate::errors::core_to_py)
     }
 
-    /// Construct from an ISO-4217 numeric code (e.g. ``840`` for USD) with a
-    /// unique supported match; an unknown or shared numeric code raises
-    /// ``ValueError``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.currency", "Currency.from_numeric")]
     #[classmethod]
-    #[pyo3(text_signature = "(cls, code)")]
+    #[pyo3(text_signature = "($cls, code)")]
     fn from_numeric(_cls: &Bound<'_, PyType>, code: u16) -> PyResult<Self> {
         Currency::try_from(code)
             .map(Self::from_inner)
             .map_err(crate::errors::core_to_py)
     }
 
-    /// ISO-4217 numeric code metadata (not an identity; distinct currencies
-    /// may share it).
-    #[getter]
-    fn numeric(&self) -> u16 {
-        self.inner.numeric()
-    }
-
-    /// Typical number of decimal places (minor units) for this currency.
-    #[getter]
-    fn decimals(&self) -> u8 {
-        self.inner.decimals()
-    }
-
-    /// Return a debug-style representation.
     fn __repr__(&self) -> String {
         format!("Currency('{}')", self.inner)
     }
 
-    /// ISO alphabetic code.
     fn __str__(&self) -> String {
         self.inner.to_string()
     }
 
-    /// Hash of the alphabetic code, the currency identity (numeric codes may
-    /// be shared by distinct currencies).
     fn __hash__(&self) -> isize {
         self.inner
             .code()
@@ -84,7 +65,6 @@ impl PyCurrency {
             .fold(0_isize, |hash, byte| hash * 256 + isize::from(byte))
     }
 
-    /// Rich comparison; compares typed currency values; other types return NotImplemented.
     fn __richcmp__(
         &self,
         other: Bound<'_, PyAny>,
@@ -99,7 +79,19 @@ impl PyCurrency {
     }
 }
 
-wire_methods!(PyCurrency, Currency, "Currency");
+crate::bindings::macros::py_getters!(PyCurrency |s| {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.currency", "Currency.numeric")]
+    numeric -> u16 = s.inner.numeric();
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.currency", "Currency.decimals")]
+    decimals -> u8 = s.inner.decimals();
+});
+
+wire_methods!(
+    PyCurrency,
+    Currency,
+    "Currency",
+    module = "finstack_quant.core.currency"
+);
 
 typed_or_label!(
     pub(crate) fn extract_currency -> Currency,
@@ -113,7 +105,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     let module = crate::bindings::module_utils::new_submodule(parent, "currency")?;
     module.setattr(
         "__doc__",
-        "ISO-4217 currency bindings (finstack-quant-core).",
+        crate::bindings::pydoc::pydoc!("finstack_quant.core.currency", "__module__"),
     )?;
 
     module.add_class::<PyCurrency>()?;
@@ -131,11 +123,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     let all = PyList::new(py, &name_refs)?;
     module.setattr("__all__", all)?;
 
-    crate::bindings::module_utils::attach_submodule(
-        parent,
-        &module,
-        crate::bindings::module_utils::Exposure::Compiled,
-    )?;
+    crate::bindings::module_utils::attach_submodule(parent, &module)?;
 
     Ok(())
 }

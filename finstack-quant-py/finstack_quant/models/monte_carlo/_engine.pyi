@@ -163,48 +163,6 @@ def simulate_paths(spec: PathSimulationSpec) -> PathSummary:
     """
     ...
 
-def heston_satisfies_feller(kappa: float, theta: float, vol_of_vol: float) -> bool:
-    """
-    Test the inclusive Feller condition ``2 * kappa * theta >= vol_of_vol**2``.
-
-    This is the Monte Carlo engine's own predicate, so the answer at the
-    boundary matches :func:`price_heston`.
-    Inputs are not validated: non-finite values typically yield ``False``.
-
-    Parameters
-    ----------
-    kappa : float
-        Mean-reversion speed of the variance process per year.
-    theta : float
-        Long-run variance level in squared-volatility units.
-    vol_of_vol : float
-        Annualized volatility of the variance process.
-
-    Returns
-    -------
-    bool
-        ``True`` when ``2 * kappa * theta >= vol_of_vol**2``.
-
-    Sources
-    -------
-    - Heston (1993): see docs/REFERENCES.md#heston-1993
-
-    Notes
-    -----
-    This helper does not raise; non-finite inputs typically yield ``False``.
-
-    Examples
-    --------
-    >>> from finstack_quant.models.monte_carlo import heston_satisfies_feller
-    >>> heston_satisfies_feller(2.0, 0.04, 0.3)
-    True
-    >>> heston_satisfies_feller(1.0, 0.045, 0.3)
-    True
-    >>> heston_satisfies_feller(1.0, 0.04, 0.5)
-    False
-    """
-    ...
-
 def price_heston(
     contract: OptionContractParams | dict[str, Any],
     heston: HestonParams | dict[str, Any],

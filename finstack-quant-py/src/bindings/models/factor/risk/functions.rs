@@ -8,7 +8,7 @@ use crate::errors::{core_to_py, value_error};
 use super::super::config::PyFactorCovarianceMatrix;
 use super::contributions::{PyPositionRiskDecomposition, PyRiskDecomposition};
 use crate::bindings::matrix_input::{PositionPnlMatrix, extract_position_pnls};
-use crate::bindings::module_utils::py_to_serde;
+use crate::bindings::module_utils::extract_typed_or_serde;
 use crate::bindings::portfolio::sensitivity::PySensitivityMatrix;
 
 #[doc = pydoc!("finstack_quant.models.factor.risk._functions", "RiskMeasure")]
@@ -55,24 +55,26 @@ impl PyRiskMeasure {
             .map(|inner| Self { inner })
             .map_err(core_to_py)
     }
-
-    /// Return ``repr(self)``.
-    fn __repr__(&self) -> String {
-        crate::bindings::repr_support::enum_repr_from_serde("RiskMeasure", &self.inner)
-    }
 }
 
+crate::bindings::macros::serde_repr!(PyRiskMeasure, "RiskMeasure", enum_fields);
+
+crate::bindings::macros::wire_methods!(
+    PyRiskMeasure,
+    RiskMeasure,
+    "RiskMeasure",
+    module = "finstack_quant.models.factor.risk._functions"
+);
+
 pub(in crate::bindings::models::factor) fn extract_risk_measure(
-    py: Python<'_>,
     value: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<RiskMeasure> {
     let Some(value) = value else {
         return Ok(RiskMeasure::default());
     };
-    match value.cast::<PyRiskMeasure>() {
-        Ok(typed) => Ok(typed.borrow().inner),
-        Err(_) => py_to_serde(py, value, "risk_measure"),
-    }
+    extract_typed_or_serde(value, "risk_measure", |measure: &PyRiskMeasure| {
+        measure.inner
+    })
 }
 
 /// Resolve `position_ids` and the position × scenario P&L matrix.
@@ -134,11 +136,12 @@ pub(super) fn decompose_factors(
     covariance: &Bound<'_, PyAny>,
     risk_measure: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<PyRiskDecomposition> {
-    let covariance = match covariance.cast::<PyFactorCovarianceMatrix>() {
-        Ok(matrix) => matrix.borrow().inner.clone(),
-        Err(_) => crate::bindings::module_utils::py_to_serde(py, covariance, "covariance")?,
-    };
-    let measure = extract_risk_measure(py, risk_measure)?;
+    let covariance = extract_typed_or_serde(
+        covariance,
+        "covariance",
+        |matrix: &PyFactorCovarianceMatrix| matrix.inner.clone(),
+    )?;
+    let measure = extract_risk_measure(risk_measure)?;
 
     let matrix = sensitivities.inner.clone();
     py.detach(move || {

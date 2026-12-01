@@ -1,33 +1,21 @@
 //! Portfolio historical VaR / expected shortfall by full revaluation.
 //!
-//! Binds `finstack_quant_valuations::metrics::risk::var_calculator::calculate_var`
+//! Binds `finstack_quant_valuations::pricer::calculate_var`
 //! and its typed `VarResult`. The per-instrument `hvar` metric reprices one
 //! instrument; this entry point reprices a whole list under every scenario and
 //! takes the quantile of the summed P&L, so diversification is preserved.
 
-use super::pricing::PyMarketHistory;
+use super::instruments::pricing::PyMarketHistory;
 use crate::bindings::core::market_data::context::PyMarketContext;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::extract::{InstrumentArg, extract_instrument};
-use crate::bindings::module_utils::{opt_py_to_serde, py_to_serde};
-use crate::bindings::table_builders::TableBuilder;
+use crate::bindings::module_utils::{extract_typed_or_serde, opt_py_to_serde};
 use crate::errors::core_to_py;
-use finstack_quant_valuations::metrics::risk::var_calculator::{
-    VarResult, calculate_var as rust_calculate_var,
-};
-use finstack_quant_valuations::metrics::risk::{MarketHistory, VarConfig};
-use finstack_quant_valuations::pricer::PricingDispatch;
+use finstack_quant_valuations::metrics::risk::var_calculator::VarResult;
+use finstack_quant_valuations::pricer::calculate_var as rust_calculate_var;
 use pyo3::prelude::*;
 
-/// Coerce ``MarketHistory | dict`` into the Rust history.
-fn extract_history(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<MarketHistory> {
-    if let Ok(typed) = obj.cast::<PyMarketHistory>() {
-        return Ok(typed.borrow().inner.clone());
-    }
-    py_to_serde(py, obj, "MarketHistory")
-}
-
-#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._var", "calculate_var")]
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations._var", "calculate_var")]
 #[pyfunction]
 #[pyo3(signature = (instruments, market, history, as_of, config=None, model="default"))]
 #[pyo3(text_signature = "(instruments, market, history, as_of, config=None, model='default')")]
@@ -44,8 +32,10 @@ fn calculate_var(
         .iter()
         .map(extract_instrument)
         .collect::<PyResult<Vec<InstrumentArg>>>()?;
-    let history = extract_history(py, history)?;
-    let config: VarConfig = opt_py_to_serde(py, config, "VarConfig")?.unwrap_or_default();
+    let history = extract_typed_or_serde(history, "MarketHistory", |history: &PyMarketHistory| {
+        history.inner.clone()
+    })?;
+    let config = opt_py_to_serde(py, config, "VarConfig")?;
     let market = market.inner.clone();
     let as_of = crate::bindings::date_utils::py_to_date(as_of)?;
     let model = model.to_owned();
@@ -60,11 +50,8 @@ fn calculate_var(
             &market,
             &history,
             as_of,
-            &config,
-            PricingDispatch::from_model(
-                &model,
-                finstack_quant_valuations::pricer::STANDARD.shared_pricers(),
-            )?,
+            config,
+            Some(&model),
             finstack_quant_calibration::recalibration::pricing_options().recalibration_provider,
         )
     })
@@ -74,22 +61,21 @@ fn calculate_var(
 
 impl PyVarResult {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        TableBuilder::new()
-            .f64("pnl", self.inner.pnl_distribution.clone())?
-            .build()
+        let table = self.inner.to_table().map_err(core_to_py)?;
+        PyArrowTable::from_envelope(&table)
     }
 }
 
 crate::bindings::macros::tabular_methods!(
     PyVarResult,
     "VarResult",
-    module = "finstack_quant.valuations.instruments._var"
+    module = "finstack_quant.valuations._var"
 );
 
-#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._var", "VarResult")]
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations._var", "VarResult")]
 #[pyclass(
     name = "VarResult",
-    module = "finstack_quant.valuations.instruments",
+    module = "finstack_quant.valuations",
     frozen,
     eq,
     skip_from_py_object
@@ -103,7 +89,7 @@ crate::bindings::macros::wire_methods!(
     PyVarResult,
     VarResult,
     "VarResult",
-    module = "finstack_quant.valuations.instruments._var"
+    module = "finstack_quant.valuations._var"
 );
 
 #[pymethods]
@@ -120,28 +106,25 @@ impl PyVarResult {
 }
 
 crate::bindings::macros::py_getters!(PyVarResult |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._var", "VarResult.var")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations._var", "VarResult.var")]
     var -> f64 = s.inner.var;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._var", "VarResult.expected_shortfall")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations._var", "VarResult.expected_shortfall")]
     expected_shortfall -> f64 = s.inner.expected_shortfall;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._var", "VarResult.pnl_distribution")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations._var", "VarResult.pnl_distribution")]
     pnl_distribution -> Vec<f64> = s.inner.pnl_distribution.clone();
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._var", "VarResult.num_scenarios")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations._var", "VarResult.num_scenarios")]
     num_scenarios -> usize = s.inner.num_scenarios;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._var", "VarResult.confidence_level")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations._var", "VarResult.confidence_level")]
     confidence_level -> f64 = s.inner.confidence_level;
 });
 
-/// Register the VaR entry point and result type on the instruments submodule.
+/// Register the historical VaR entry point and result type.
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyVarResult>()?;
     m.add_function(pyo3::wrap_pyfunction!(calculate_var, m)?)?;
     Ok(())
 }
-
-/// Names this module contributes to `finstack_quant.valuations.instruments.__all__`.
-pub(crate) const EXPORTS: &[&str] = &["VarResult", "calculate_var"];

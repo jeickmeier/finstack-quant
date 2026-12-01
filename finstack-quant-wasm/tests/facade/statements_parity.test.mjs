@@ -492,6 +492,83 @@ test('Evaluator.evaluateWithMarket and evaluateMonteCarlo keep their Rust twins'
   evaluator.free();
 });
 
+test('statement properties read the canonical Rust model, result, and check values', () => {
+  assert.equal(statements.financialModelNodeCount(MODEL), 4);
+  assert.equal(statements.financialModelPeriodCount(MODEL), 2);
+  assert.deepEqual(statements.financialModelActualPeriods(MODEL), [Q1]);
+  assert.deepEqual(statements.financialModelForecastPeriods(JSON.stringify(MODEL)), [Q2]);
+
+  const result = evaluate(MODEL);
+  const warning = { division_by_zero: { node_id: 'revenue', period: Q1 } };
+  result.meta = { ...result.meta, num_nodes: 99, warnings: [warning] };
+  assert.equal(statements.statementResultNodeCount(result), 4);
+  assert.equal(statements.statementResultWarningCount(result), 1);
+  delete result.meta.warnings;
+  assert.equal(statements.statementResultWarningCount(result), 0);
+
+  assert.equal(statements.checkSuiteSpecBuiltinCheckCount(INPUTS.check_suite), 1);
+  assert.equal(statements.checkSuiteSpecFormulaCheckCount(INPUTS.check_suite), 1);
+  assert.equal(statements.checkSuiteSpecBuiltinCheckCount({ name: 'empty' }), 0);
+  assert.equal(statements.checkSuiteSpecFormulaCheckCount({ name: 'empty' }), 0);
+
+  const evaluator = new statements.Evaluator();
+  evaluator.withChecks(INPUTS.check_suite);
+  const report = evaluator.evaluate(MODEL).check_report;
+  evaluator.free();
+  assert.equal(statements.checkReportPassed(report), false);
+  assert.equal(statements.checkReportPassed({ ...report, outcome: 'incomplete' }), false);
+  assert.equal(statements.checkReportPassed({ ...report, outcome: 'pass' }), true);
+  const findings = report.results.flatMap((check) => check.findings ?? []);
+  assert.ok(findings.length > 0);
+  const modified = { ...report, summary: { ...report.summary, errors: 0 } };
+  assert.deepEqual(statements.checkReportFindings(modified), findings);
+  assert.equal(statements.checkReportTotalFindings(modified), findings.length);
+});
+
+test('statement spec predicates and ordered cashflow properties are Rust twins', () => {
+  const config = INPUTS.normalization_config;
+  const adjustment = config.adjustments[0];
+  const cap = { type: 'reference', base_node: 'revenue', fraction: 0.05 };
+  assert.equal(statements.adjustmentHasCap(adjustment), false);
+  assert.equal(statements.adjustmentHasCap({ ...adjustment, cap }), true);
+  assert.equal(statements.normalizationConfigAdjustmentCount(config), 2);
+
+  const spec = {
+    available_cash_node: 'cash',
+    priority_of_payments: ['fees', 'interest', 'amortization', 'equity'],
+  };
+  assert.equal(statements.waterfallSpecHasEcfSweep(spec), false);
+  assert.equal(statements.waterfallSpecHasPikToggle(spec), false);
+  const ecf_sweep = {
+    cash_measure: 'cash',
+    sweep_percentage: 0.5,
+    facilities: 'all_eligible',
+  };
+  const pik_toggle = {
+    liquidity_metric: 'cash',
+    threshold: 1,
+    elections: [{ instrument_id: '10', pik_fraction: '0.5' }],
+  };
+  assert.equal(
+    statements.waterfallSpecHasEcfSweep({
+      ...spec,
+      priority_of_payments: ['fees', 'interest', 'amortization', 'sweep', 'equity'],
+      ecf_sweep,
+    }),
+    true
+  );
+  assert.equal(statements.waterfallSpecHasPikToggle({ ...spec, pik_toggle }), true);
+
+  const breakdown = JSON.stringify(INPUTS.cs_cashflows.by_instrument['TL-A'][Q1]);
+  const json = `{"by_instrument":{"10":{"${Q2}":${breakdown}},"2":{"${Q1}":${breakdown}}}}`;
+  assert.deepEqual(statements.capitalStructureCashflowsInstrumentIds(json), ['10', '2']);
+  assert.deepEqual(statements.capitalStructureCashflowsPeriods(JSON.parse(json)), [Q1, Q2]);
+  assert.throws(
+    () => statements.capitalStructureCashflowsInstrumentIds(JSON.parse(json)),
+    (e) => e instanceof TypeError && e.kind === 'invalid_type'
+  );
+});
+
 test('statement accessors reject malformed inputs with a validation kind', () => {
   const result = evaluate(MODEL);
   assert.throws(

@@ -23,7 +23,6 @@ from finstack_quant.statements import (
 from finstack_quant.statements_analytics import (
     ScenarioSet,
     evaluate_scenario_set,
-    evaluate_scenario_set_with_market,
 )
 from finstack_quant.valuations.instruments import Bond
 
@@ -93,7 +92,7 @@ def test_scenarios_carry_capital_structure_cashflows() -> None:
     scenarios = ScenarioSet({"base": {}, "down": {"revenue": 900.0}})
 
     plain = evaluate_scenario_set(model, scenarios)
-    priced = evaluate_scenario_set_with_market(model, scenarios, MarketContext(), "2025-01-01", "full_snapshot")
+    priced = evaluate_scenario_set(model, scenarios, MarketContext(), "2025-01-01", "full_snapshot")
 
     for results in (plain, priced):
         for name in ("base", "down"):
@@ -116,24 +115,20 @@ def test_market_scenarios_keep_pricing_date_and_observation_cutoff_separate() ->
     builder.source_snapshot("quarterly-filings")
     builder.availability_dates("revenue", [("2025Q1", publication)])
     model = builder.build()
-    with pytest.raises(TypeError, match="observation_cutoff"):
-        evaluate_scenario_set_with_market(model, scenarios, market, as_of)
+    with pytest.raises(ValueError, match="must be supplied together"):
+        evaluate_scenario_set(model, scenarios, market, as_of)
     document = json.loads(model.to_json())
     snapshot = document.pop("source_snapshot")
     with pytest.raises(ValueError, match="source_snapshot"):
-        evaluate_scenario_set_with_market(
-            FinancialModelSpec.from_json(json.dumps(document)), scenarios, market, as_of, publication
-        )
+        evaluate_scenario_set(FinancialModelSpec.from_json(json.dumps(document)), scenarios, market, as_of, publication)
     document["source_snapshot"] = snapshot
     document["nodes"]["revenue"].pop("availability_dates")
     with pytest.raises(ValueError, match="availability date"):
-        evaluate_scenario_set_with_market(
-            FinancialModelSpec.from_json(json.dumps(document)), scenarios, market, as_of, publication
-        )
+        evaluate_scenario_set(FinancialModelSpec.from_json(json.dumps(document)), scenarios, market, as_of, publication)
 
-    before = evaluate_scenario_set_with_market(model, scenarios, market, as_of, "2025-04-24").get("base")
-    on = evaluate_scenario_set_with_market(model, scenarios, market, as_of, publication).get("base")
-    full = evaluate_scenario_set_with_market(model, scenarios, market, as_of, "full_snapshot").get("base")
+    before = evaluate_scenario_set(model, scenarios, market, as_of, "2025-04-24").get("base")
+    on = evaluate_scenario_set(model, scenarios, market, as_of, publication).get("base")
+    full = evaluate_scenario_set(model, scenarios, market, as_of, "full_snapshot").get("base")
 
     assert before.get("revenue", "2025Q1") is None
     assert on.get("revenue", "2025Q1") == full.get("revenue", "2025Q1") == 100.0
@@ -215,6 +210,7 @@ def test_formula_check_reports_insufficient_data_instead_of_failing() -> None:
 
     # The period could not be judged: the report is incomplete, not passed.
     assert report.outcome == "incomplete"
+    assert "passed=False" in repr(report)
     assert not report.passed
     assert report.total_findings == 1
     (finding,) = report.findings_by_severity("warning")

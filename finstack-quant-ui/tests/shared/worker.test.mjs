@@ -125,12 +125,12 @@ it("exposes exactly initialize plus every crate slice's methods", async () => {
     // CovenantsApi
     "covenantTemplate",
     "validateCovenantEngine",
-    "evaluateCovenants",
-    "forecastBreaches",
+    "assessStatementCovenants",
+    "forecastStatementCovenants",
     // ScenariosApi
     "applyMarketScenario",
     "horizonReturn",
-    "validateScenarioSpec",
+    "parseScenarioSpec",
     "listBuiltinTemplateMetadata",
     "buildFromTemplate",
     "buildTemplateComponent",
@@ -213,7 +213,6 @@ it("exposes exactly initialize plus every crate slice's methods", async () => {
     "statementResultToTableWide",
     "statementResultToTableLong",
     "evaluateDcf",
-    "dcfSensitivity",
     "evaluateLbo",
     "capitalStructureSummary",
     "relativeValueReport",
@@ -316,6 +315,44 @@ it("uses the exact native option registries and canonicalizes instrument text", 
     native.validateInstrumentJson(requests.bond.instrumentJson),
   );
   expect((await proxy.validate("{")).ok).toBe(false);
+});
+it("prepares and releases a single instrument for independent metric rows", async () => {
+  const metrics = ["dv01", "not_a_metric", "hvar", "dv01"];
+  const request = { ...requests.bond, marketHistory: history, metrics };
+  const expected = metrics.map((metric) => {
+    const outcome = direct({ ...request, metrics: [metric] });
+    return {
+      metric,
+      value: outcome.ok
+        ? { ok: true, value: outcome.value.measures[metric] }
+        : outcome,
+    };
+  });
+  const before = await proxy.resources();
+  expect(unwrap(await proxy.metricValues(request))).toEqual(expected);
+  const after = await proxy.resources();
+  expect(after.instrumentPreparations - before.instrumentPreparations).toBe(1);
+  expect(after.instrumentReleases - before.instrumentReleases).toBe(1);
+  expect(after.metricBatches - before.metricBatches).toBe(1);
+  expect(after.calls - before.calls).toBe(0);
+
+  const malformedHistory = { ...request, marketHistory: "{" };
+  const rows = unwrap(await proxy.metricValues(malformedHistory));
+  expect(rows).toMatchObject(
+    metrics.map((metric) => ({
+      metric,
+      value: {
+        ok: false,
+        error: {
+          kind: "validation",
+          message: expect.stringContaining("marketHistory"),
+        },
+      },
+    })),
+  );
+  expect(
+    unwrap(await proxy.metricValues({ ...malformedHistory, metrics: [] })),
+  ).toEqual([]);
 });
 it("keeps four native handles, refreshes recency, frees evictions until worker termination", async () => {
   const local = await startWorker();
@@ -452,9 +489,21 @@ it("keeps native instrument and override validation ahead of market errors", asy
   for (const request of [
     { ...requests.bond, instrumentJson: "{", marketJson: "{" },
     { ...requests.bond, instrumentJson: "{}", marketJson: "{" },
-    { ...requests.bond, metricPricingOverrides: "{", marketJson: "{" },
   ])
     same(await proxy.price(request), direct(request));
+  expect(
+    await proxy.price({
+      ...requests.bond,
+      metricPricingOverrides: "{",
+      marketJson: "{",
+    }),
+  ).toMatchObject({
+    ok: false,
+    error: {
+      kind: "validation",
+      message: expect.stringContaining("metricPricingOverrides"),
+    },
+  });
   const document = JSON.parse(requests.bond.instrumentJson);
   document.instrument.spec.metric_pricing_overrides = {
     theta_period: "invalid",

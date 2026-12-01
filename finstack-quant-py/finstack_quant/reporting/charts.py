@@ -14,6 +14,7 @@ Examples:
 
 from __future__ import annotations
 
+from collections.abc import Callable, Sequence
 import math
 from typing import Any
 
@@ -97,7 +98,7 @@ def nice_ticks(vmin: float, vmax: float, target: int = 4) -> list[float]:
     Notes:
     -----
     This helper does not raise; a degenerate range (empty, inverted, or narrower
-    than ``1e-9`` of its magnitude) is expanded to a unit interval.
+    than ``1e-9`` of its magnitude) is expanded before rounding.
 
     Examples:
     --------
@@ -108,7 +109,7 @@ def nice_ticks(vmin: float, vmax: float, target: int = 4) -> list[float]:
     # A range below float resolution of its values (a constant series that
     # rounding made non-constant) is degenerate too: its step would vanish.
     if vmax - vmin <= 1e-9 * max(1.0, abs(vmin), abs(vmax)):
-        vmax = vmin + 1.0
+        vmax = vmin + max(1.0, 1e-9 * abs(vmin))
     raw = (vmax - vmin) / target
     mag = 10 ** math.floor(math.log10(raw)) if raw > 0 else 1.0
     n = raw / mag
@@ -121,6 +122,46 @@ def nice_ticks(vmin: float, vmax: float, target: int = 4) -> list[float]:
         out.append(0.0 if abs(v) < 1e-9 else v)
         v += step
     return out
+
+
+def _axis_domain(lo: float, hi: float) -> tuple[float, float, list[float]]:
+    ticks = nice_ticks(lo, hi)
+    return ticks[0], ticks[-1], ticks
+
+
+def _y_gridlines(
+    ticks: list[float],
+    y: Callable[[float], float],
+    left: int,
+    right: int,
+    theme: Theme,
+    label: Callable[[float], str],
+    *,
+    font_size: float = 10,
+) -> list[str]:
+    parts: list[str] = []
+    font = _xml_attr(theme.font_num)
+    for tick in ticks:
+        yy = y(tick)
+        stroke = theme.grid if abs(tick) < 1e-9 else theme.faint
+        parts.append(f'<line x1="{left}" y1="{yy:.1f}" x2="{right}" y2="{yy:.1f}" stroke="{stroke}"/>')
+        parts.append(
+            f'<text x="{left - 6}" y="{yy + 3:.1f}" text-anchor="end" font-size="{font_size:g}" '
+            f'fill="{theme.muted}" font-family="{font}">{label(tick)}</text>'
+        )
+    return parts
+
+
+def _svg_wrap(height: int, parts: Sequence[str] = (), *, plot_bounds: tuple[int, int] | None = None) -> str:
+    body = "".join(parts)
+    if plot_bounds is not None:
+        top, bottom = plot_bounds
+        body += (
+            f'<line class="fq-cross" x1="0" x2="0" y1="{top}" y2="{bottom}" '
+            f'style="visibility:hidden" pointer-events="none"/>'
+            '<circle class="fq-mk" r="3.5" cx="0" cy="0" style="visibility:hidden" pointer-events="none"/>'
+        )
+    return f'<svg viewBox="0 0 {_W} {height}" xmlns="http://www.w3.org/2000/svg">{body}</svg>'
 
 
 def _year(d: Any) -> int:
@@ -288,19 +329,13 @@ def line_chart(
     n = len(values)
     valid = [(i, float(v)) for i, v in enumerate(values) if not fmt._missing(v)]
     if not valid:
-        return f'<svg viewBox="0 0 {_W} {height}" xmlns="http://www.w3.org/2000/svg"></svg>'
+        return _svg_wrap(height)
 
     lo = ymin if ymin is not None else min(v for _, v in valid)
     hi = ymax if ymax is not None else max(v for _, v in valid)
     if zero:
         lo, hi = min(lo, 0.0), max(hi, 0.0)
-    if lo == hi:
-        hi = lo + 1.0
-
-    ticks = nice_ticks(lo, hi, 4)
-    lo, hi = ticks[0], ticks[-1]
-    if lo == hi:
-        hi = lo + 1.0
+    lo, hi, ticks = _axis_domain(lo, hi)
 
     def x(i: int) -> float:
         return ml + (i / (n - 1) if n > 1 else 0) * pw
@@ -308,16 +343,7 @@ def line_chart(
     def y(v: float) -> float:
         return mt + (1 - (v - lo) / (hi - lo)) * ph
 
-    parts: list[str] = [f'<svg viewBox="0 0 {_W} {height}" xmlns="http://www.w3.org/2000/svg">']
-    # y gridlines + labels
-    for t in ticks:
-        yy = y(t)
-        stroke = theme.grid if abs(t) < 1e-9 else theme.faint
-        parts.append(f'<line x1="{ml}" y1="{yy:.1f}" x2="{_W - mr}" y2="{yy:.1f}" stroke="{stroke}"/>')
-        parts.append(
-            f'<text x="{ml - 6}" y="{yy + 3:.1f}" text-anchor="end" font-size="10" '
-            f'fill="{theme.muted}" font-family="{_xml_attr(theme.font_num)}">{_tick_label(t, y_pct)}</text>'
-        )
+    parts = _y_gridlines(ticks, y, ml, _W - mr, theme, lambda tick: _tick_label(tick, y_pct))
     # x ticks
     if x_numeric:
         parts.extend(_x_ticks_numeric(dates, n, height, mb, theme, x))
@@ -342,19 +368,14 @@ def line_chart(
         cx, cy = x(i), y(v)
         bx = max(ml, cx - band_w / 2)
         label = _x_label_numeric(float(dates[i])) if x_numeric else fmt.fmt_date(dates[i])
+        label = _xml_attr(label)
         val = _tip_val(v, y_pct)
         parts.append(
             f'<rect class="fq-hb" x="{bx:.1f}" y="{mt}" width="{band_w:.1f}" height="{ph}" '
             f'data-cx="{cx:.1f}" data-cy="{cy:.1f}" data-label="{label}" data-val="{val}">'
             f"<title>{label} · {val}</title></rect>"
         )
-    parts.append(
-        f'<line class="fq-cross" x1="0" x2="0" y1="{mt}" y2="{mt + ph}" '
-        f'style="visibility:hidden" pointer-events="none"/>'
-    )
-    parts.append('<circle class="fq-mk" r="3.5" cx="0" cy="0" style="visibility:hidden" pointer-events="none"/>')
-    parts.append("</svg>")
-    return "".join(parts)
+    return _svg_wrap(height, parts, plot_bounds=(mt, mt + ph))
 
 
 def cashflow_ladder(
@@ -414,15 +435,7 @@ def cashflow_ladder(
 
     gap = pw / max(len(periods), 1)
     bw = gap * 0.55
-    parts: list[str] = [f'<svg viewBox="0 0 {_W} {height}" xmlns="http://www.w3.org/2000/svg">']
-    for t in ticks:
-        yy = y(t)
-        stroke = theme.grid if abs(t) < 1e-9 else theme.faint
-        parts.append(f'<line x1="{ml}" y1="{yy:.1f}" x2="{_W - mr}" y2="{yy:.1f}" stroke="{stroke}"/>')
-        parts.append(
-            f'<text x="{ml - 6}" y="{yy + 3:.1f}" text-anchor="end" font-size="9.5" '
-            f'fill="{theme.muted}" font-family="{_xml_attr(theme.font_num)}">{t:,.0f}</text>'
-        )
+    parts = _y_gridlines(ticks, y, ml, _W - mr, theme, "{:,.0f}".format, font_size=9.5)
     for i, lab in enumerate(periods):
         cx = ml + i * gap + gap / 2
         yc0, yc1 = y(0.0), y(coupon[i])
@@ -452,12 +465,7 @@ def cashflow_ladder(
         parts.append(
             f'<polyline points="{pts}" fill="none" stroke="{theme.pos}" stroke-width="1.6" stroke-dasharray="4 3"/>'
         )
-    parts.append(
-        f'<line class="fq-cross" x1="0" x2="0" y1="{mt}" y2="{mt + ph}" style="visibility:hidden" pointer-events="none"/>'
-    )
-    parts.append('<circle class="fq-mk" r="3.5" cx="0" cy="0" style="visibility:hidden" pointer-events="none"/>')
-    parts.append("</svg>")
-    return "".join(parts)
+    return _svg_wrap(height, parts, plot_bounds=(mt, mt + ph))
 
 
 def waterfall_chart(
@@ -523,26 +531,12 @@ def waterfall_chart(
 
     levels = [*cum, 0.0, total]
     lo, hi = min(0.0, *levels), max(0.0, *levels)
-    if lo == hi:
-        hi = lo + 1.0
-    ticks = nice_ticks(lo, hi, 4)
-    lo, hi = ticks[0], ticks[-1]
-    if lo == hi:
-        hi = lo + 1.0
+    lo, hi, ticks = _axis_domain(lo, hi)
 
     def y(v: float) -> float:
         return mt + (1 - (v - lo) / (hi - lo)) * ph
 
-    parts: list[str] = [f'<svg viewBox="0 0 {_W} {height}" xmlns="http://www.w3.org/2000/svg">']
-
-    for t in ticks:
-        yy = y(t)
-        stroke = theme.grid if abs(t) < 1e-9 else theme.faint
-        parts.append(f'<line x1="{ml}" y1="{yy:.1f}" x2="{_W - mr}" y2="{yy:.1f}" stroke="{stroke}"/>')
-        parts.append(
-            f'<text x="{ml - 6}" y="{yy + 3:.1f}" text-anchor="end" font-size="10" '
-            f'fill="{theme.muted}" font-family="{_xml_attr(theme.font_num)}">{t:,.0f}</text>'
-        )
+    parts = _y_gridlines(ticks, y, ml, _W - mr, theme, "{:,.0f}".format)
 
     nbars = n + 1
     gap = pw / max(nbars, 1)
@@ -584,13 +578,7 @@ def waterfall_chart(
 
     _bar(n, total, 0.0, total, total_label, theme.ink, anchored=True)
 
-    parts.append(
-        f'<line class="fq-cross" x1="0" x2="0" y1="{mt}" y2="{mt + ph}" '
-        f'style="visibility:hidden" pointer-events="none"/>'
-    )
-    parts.append('<circle class="fq-mk" r="3.5" cx="0" cy="0" style="visibility:hidden" pointer-events="none"/>')
-    parts.append("</svg>")
-    return "".join(parts)
+    return _svg_wrap(height, parts, plot_bounds=(mt, mt + ph))
 
 
 def bar_chart(labels: list[str], values: list[Any], *, theme: Theme, y_pct: bool = False, height: int = 190) -> str:
@@ -629,26 +617,12 @@ def bar_chart(labels: list[str], values: list[Any], *, theme: Theme, y_pct: bool
     pw, ph = _W - ml - mr, height - mt - mb
     nums = [0.0 if fmt._missing(v) else float(v) for v in values]
     lo, hi = min(0.0, *nums), max(0.0, *nums)
-    if lo == hi:
-        hi = lo + 1.0
-
-    ticks = nice_ticks(lo, hi, 4)
-    lo, hi = ticks[0], ticks[-1]
-    if lo == hi:
-        hi = lo + 1.0
+    lo, hi, ticks = _axis_domain(lo, hi)
 
     def y(v: float) -> float:
         return mt + (1 - (v - lo) / (hi - lo)) * ph
 
-    parts: list[str] = [f'<svg viewBox="0 0 {_W} {height}" xmlns="http://www.w3.org/2000/svg">']
-    for t in ticks:
-        yy = y(t)
-        stroke = theme.grid if abs(t) < 1e-9 else theme.faint
-        parts.append(f'<line x1="{ml}" y1="{yy:.1f}" x2="{_W - mr}" y2="{yy:.1f}" stroke="{stroke}"/>')
-        parts.append(
-            f'<text x="{ml - 6}" y="{yy + 3:.1f}" text-anchor="end" font-size="10" '
-            f'fill="{theme.muted}" font-family="{_xml_attr(theme.font_num)}">{t:.0f}{"%" if y_pct else ""}</text>'
-        )
+    parts = _y_gridlines(ticks, y, ml, _W - mr, theme, "{:.0f}%".format if y_pct else "{:.0f}".format)
     gap = pw / max(len(labels), 1)
     bw = gap * 0.62
     for i, lab in enumerate(labels):
@@ -674,13 +648,7 @@ def bar_chart(labels: list[str], values: list[Any], *, theme: Theme, y_pct: bool
             f'<text x="{cx:.1f}" y="{vy:.1f}" text-anchor="middle" font-size="9.5" '
             f'fill="#23303f" font-family="{_xml_attr(theme.font_num)}">{vlabel}</text>'
         )
-    parts.append(
-        f'<line class="fq-cross" x1="0" x2="0" y1="{mt}" y2="{mt + ph}" '
-        f'style="visibility:hidden" pointer-events="none"/>'
-    )
-    parts.append('<circle class="fq-mk" r="3.5" cx="0" cy="0" style="visibility:hidden" pointer-events="none"/>')
-    parts.append("</svg>")
-    return "".join(parts)
+    return _svg_wrap(height, parts, plot_bounds=(mt, mt + ph))
 
 
 def tornado_chart(
@@ -733,18 +701,13 @@ def tornado_chart(
     ups = [0.0 if fmt._missing(u) else float(u) for _, _, u in entries]
     lo = min(0.0, *downs, *ups) if entries else 0.0
     hi = max(0.0, *downs, *ups) if entries else 1.0
-    if lo == hi:
-        hi = lo + 1.0
-    ticks = nice_ticks(lo, hi, 4)
-    lo, hi = ticks[0], ticks[-1]
-    if lo == hi:
-        hi = lo + 1.0
+    lo, hi, ticks = _axis_domain(lo, hi)
 
     def x(v: float) -> float:
         return ml + (v - lo) / (hi - lo) * pw
 
     x0 = x(0.0)
-    parts: list[str] = [f'<svg viewBox="0 0 {_W} {height}" xmlns="http://www.w3.org/2000/svg">']
+    parts: list[str] = []
     for t in ticks:
         xx = x(t)
         stroke = theme.grid if abs(t) < 1e-9 else theme.faint
@@ -774,13 +737,7 @@ def tornado_chart(
             )
 
     parts.append(f'<line x1="{x0:.1f}" y1="{mt}" x2="{x0:.1f}" y2="{mt + ph}" stroke="{theme.ink}"/>')
-    parts.append(
-        f'<line class="fq-cross" x1="0" x2="0" y1="{mt}" y2="{mt + ph}" '
-        f'style="visibility:hidden" pointer-events="none"/>'
-    )
-    parts.append('<circle class="fq-mk" r="3.5" cx="0" cy="0" style="visibility:hidden" pointer-events="none"/>')
-    parts.append("</svg>")
-    return "".join(parts)
+    return _svg_wrap(height, parts, plot_bounds=(mt, mt + ph))
 
 
 def fan_chart(
@@ -843,15 +800,10 @@ def fan_chart(
     n = len(periods)
     vals = [float(v) for v in (*p_low, *p_mid, *p_high) if not fmt._missing(v)]
     if not vals or n == 0:
-        return f'<svg viewBox="0 0 {_W} {height}" xmlns="http://www.w3.org/2000/svg"></svg>'
+        return _svg_wrap(height)
 
     lo, hi = min(vals), max(vals)
-    if lo == hi:
-        hi = lo + 1.0
-    ticks = nice_ticks(lo, hi, 4)
-    lo, hi = ticks[0], ticks[-1]
-    if lo == hi:
-        hi = lo + 1.0
+    lo, hi, ticks = _axis_domain(lo, hi)
 
     def x(i: int) -> float:
         return ml + (i / (n - 1) if n > 1 else 0) * pw
@@ -859,15 +811,7 @@ def fan_chart(
     def y(v: float) -> float:
         return mt + (1 - (v - lo) / (hi - lo)) * ph
 
-    parts: list[str] = [f'<svg viewBox="0 0 {_W} {height}" xmlns="http://www.w3.org/2000/svg">']
-    for t in ticks:
-        yy = y(t)
-        stroke = theme.grid if abs(t) < 1e-9 else theme.faint
-        parts.append(f'<line x1="{ml}" y1="{yy:.1f}" x2="{_W - mr}" y2="{yy:.1f}" stroke="{stroke}"/>')
-        parts.append(
-            f'<text x="{ml - 6}" y="{yy + 3:.1f}" text-anchor="end" font-size="10" '
-            f'fill="{theme.muted}" font-family="{_xml_attr(theme.font_num)}">{_tick_label(t, y_pct)}</text>'
-        )
+    parts = _y_gridlines(ticks, y, ml, _W - mr, theme, lambda tick: _tick_label(tick, y_pct))
     for i, lab in enumerate(periods):
         parts.append(
             f'<text x="{x(i):.1f}" y="{height - mb + 15}" text-anchor="middle" font-size="9.5" '
@@ -902,10 +846,4 @@ def fan_chart(
             f"<title>{_xml_attr(title)}</title></rect>"
         )
 
-    parts.append(
-        f'<line class="fq-cross" x1="0" x2="0" y1="{mt}" y2="{mt + ph}" '
-        f'style="visibility:hidden" pointer-events="none"/>'
-    )
-    parts.append('<circle class="fq-mk" r="3.5" cx="0" cy="0" style="visibility:hidden" pointer-events="none"/>')
-    parts.append("</svg>")
-    return "".join(parts)
+    return _svg_wrap(height, parts, plot_bounds=(mt, mt + ph))

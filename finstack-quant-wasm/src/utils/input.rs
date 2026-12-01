@@ -884,6 +884,20 @@ pub(crate) fn js_object_prop(obj: &js_sys::Object, prop: &str) -> Result<JsValue
     js_sys::Reflect::get(obj, &JsValue::from_str(prop))
 }
 
+pub(crate) fn js_set_object_prop(obj: &Object, prop: &str, value: &JsValue) -> Result<(), JsValue> {
+    use finstack_quant_core::Error;
+
+    match js_sys::Reflect::set(obj, &JsValue::from(prop), value) {
+        Ok(true) => Ok(()),
+        Ok(false) => Err(super::to_js_err(Error::Internal(format!(
+            "could not set JavaScript response property '{prop}'"
+        )))),
+        Err(error) => Err(super::to_js_err(Error::Internal(format!(
+            "could not set JavaScript response property '{prop}': {error:?}"
+        )))),
+    }
+}
+
 pub(crate) fn is_plain_object(value: &JsValue) -> bool {
     let Some(object) = value.dyn_ref::<Object>() else {
         return false;

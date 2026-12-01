@@ -134,7 +134,8 @@ class InflationCurve:
             If knots are invalid, the explicit origin or positive-time pillar
             is missing, a convention is unsupported, or the clock is invalid.
         TypeError
-            If required conventions are omitted or inputs have unsupported types.
+            If required conventions are omitted, inputs have unsupported types,
+            or a knot contains a boolean.
 
         Examples
         --------

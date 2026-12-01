@@ -5,12 +5,14 @@
 //! validating `Constraint` exposure shorthands return the constraint's wire
 //! object.
 
-use crate::utils::input::{from_js_json, js_f64, js_opt_string, js_string, js_uint};
+use crate::utils::input::{from_js_json, js_f64, js_json_value, js_opt_string, js_string, js_uint};
 use crate::utils::{to_js_err, to_js_value, to_js_value_with_bigints};
 use finstack_quant_factor::SensitivityMatrix;
 use finstack_quant_portfolio::attribution::PortfolioAttribution;
 use finstack_quant_portfolio::metrics::PortfolioMetrics;
-use finstack_quant_portfolio::optimization::{Constraint, PortfolioOptimizationResult};
+use finstack_quant_portfolio::optimization::{
+    Constraint, OptimizationStatus, PortfolioOptimizationResult,
+};
 use finstack_quant_portfolio::sensitivity::SensitivityMatrixJson;
 use finstack_quant_portfolio::valuation::PortfolioValuation;
 use wasm_bindgen::prelude::*;
@@ -327,6 +329,20 @@ pub fn portfolio_optimization_result_is_feasible(
     Ok(result.is_feasible())
 }
 
+/// Whether an optimization status allows downstream use of the solution.
+/// @param status - Canonical `OptimizationStatus` value, either a status label or a tagged solver error object.
+/// @returns True only for the optimal status, which carries a usable solution.
+/// @throws FinstackError for unrecognized status labels or malformed solver errors, or TypeError for non-JSON values.
+#[wasm_bindgen(js_name = optimizationStatusIsFeasible)]
+pub fn optimization_status_is_feasible(
+    #[wasm_bindgen(unchecked_param_type = "generated.portfolio.OptimizationStatus")]
+    status: JsValue,
+) -> Result<bool, JsValue> {
+    let status: OptimizationStatus =
+        serde_json::from_value(js_json_value(&status, "status")?).map_err(to_js_err)?;
+    Ok(status.is_feasible())
+}
+
 /// Rebuild the dense matrix from its wire object, validating its dimensions.
 fn sensitivity_matrix(matrix: &JsValue) -> Result<SensitivityMatrix, JsValue> {
     let wire: SensitivityMatrixJson = from_js_json(matrix, "matrix")?;
@@ -421,6 +437,19 @@ fn constraint_value(
         Some(label) => constraint.with_label(label),
         None => constraint,
     })
+}
+
+/// Resolve the label reported for an optimization constraint.
+/// @param constraint - Canonical `Constraint` wire object or JSON describing a budget, bound, or turnover limit.
+/// @returns The fixed `"budget"` label for budget constraints, the explicit label for another variant, or undefined when no label was provided.
+/// @throws FinstackError for malformed constraints, or TypeError for a non-JSON argument.
+#[wasm_bindgen(js_name = constraintLabel)]
+pub fn constraint_label(
+    #[wasm_bindgen(unchecked_param_type = "generated.portfolio.Constraint | string")]
+    constraint: JsValue,
+) -> Result<Option<String>, JsValue> {
+    let constraint: Constraint = from_js_json(&constraint, "constraint")?;
+    Ok(constraint.label().map(str::to_owned))
 }
 
 /// Build an attribute exposure cap: `sum w_i * I[attr == value] <= maxShare`.

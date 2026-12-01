@@ -7,31 +7,6 @@ export default [
     "title": "DcfOptions"
   },
   {
-    "path": "#/$defs/d_09ef0399dbbc6b8ae6ff",
-    "source": "https://finstack_quant.dev/schemas/statements_analytics/1/dcf_options.schema.json#/$defs/ExitMultipleBump",
-    "description": "Exit-multiple sensitivity shock shape.\n\nAbsolute bumps are in multiple-turn units (e.g. `Absolute(1.0)` is\n±1.0x). Relative bumps are decimal fractions of the base multiple\n(e.g. `Relative(0.10)` is ±10%)."
-  },
-  {
-    "path": "#/$defs/d_09ef0399dbbc6b8ae6ff/oneOf/0",
-    "source": "https://finstack_quant.dev/schemas/statements_analytics/1/dcf_options.schema.json#/$defs/ExitMultipleBump/oneOf/0",
-    "description": "Absolute bump in turns of the multiple."
-  },
-  {
-    "path": "#/$defs/d_09ef0399dbbc6b8ae6ff/oneOf/0/properties/absolute",
-    "source": "https://finstack_quant.dev/schemas/statements_analytics/1/dcf_options.schema.json#/$defs/ExitMultipleBump/oneOf/0/properties/absolute",
-    "format": "double"
-  },
-  {
-    "path": "#/$defs/d_09ef0399dbbc6b8ae6ff/oneOf/1",
-    "source": "https://finstack_quant.dev/schemas/statements_analytics/1/dcf_options.schema.json#/$defs/ExitMultipleBump/oneOf/1",
-    "description": "Proportional bump in decimal (0.10 = ±10%)."
-  },
-  {
-    "path": "#/$defs/d_09ef0399dbbc6b8ae6ff/oneOf/1/properties/relative",
-    "source": "https://finstack_quant.dev/schemas/statements_analytics/1/dcf_options.schema.json#/$defs/ExitMultipleBump/oneOf/1/properties/relative",
-    "format": "double"
-  },
-  {
     "path": "#/$defs/d_3b4153c0b4e198eb5a05",
     "source": "https://finstack_quant.dev/schemas/statements_analytics/1/dcf_options.schema.json#/$defs/EquityBridge",
     "description": "Structured equity bridge for converting Enterprise Value to Equity Value.\n\nStandard professional bridge:\n```text\nEquity = EV - Total Debt + Cash - Preferred Equity - Minority Interest\n         + Non-Operating Assets + Σ(other adjustments)\n```\n\nEvery [`DiscountedCashFlow`] carries one; a flat net-debt deduction is\nwritten as `EquityBridge { total_debt, cash, ..Default::default() }`."
@@ -129,27 +104,10 @@ export default [
     "source": "https://finstack_quant.dev/schemas/statements_analytics/1/dcf_options.schema.json#/properties/equity_bridge/anyOf/1"
   },
   {
-    "path": "#/properties/exit_multiple_bump",
-    "source": "https://finstack_quant.dev/schemas/statements_analytics/1/dcf_options.schema.json#/properties/exit_multiple_bump",
-    "default": {
-      "absolute": 1
-    },
-    "description": "Exit-multiple sensitivity bump (default: `ExitMultipleBump::Absolute(1.0)`).\n\nUse `ExitMultipleBump::Relative` for a proportional shock,\ne.g. `Relative(0.10)` for ±10% of the base multiple. Absolute\nbumps are clamped at zero on the downside.",
-    "ref": "#/$defs/ExitMultipleBump",
-    "resolvedRef": "https://finstack_quant.dev/schemas/statements_analytics/1/dcf_options.schema.json#/$defs/ExitMultipleBump"
-  },
-  {
     "path": "#/properties/exit_multiple_metric_node",
     "source": "https://finstack_quant.dev/schemas/statements_analytics/1/dcf_options.schema.json#/properties/exit_multiple_metric_node",
     "default": null,
     "description": "Statement flow node whose complete trailing calendar year supplies the\n[`TerminalValueSpec::ExitMultiple`] metric (default: `None`).\n\nWhen `Some`, sum contiguous actual and forecast periods over the year ending\nat the last forecast boundary. Values must be finite and monetary. Missing\nhistory or a partial boundary requires an explicit annual metric. When `None`, the\nspec's explicit `terminal_metric` is used. Ignored for Gordon\nGrowth and H-Model terminals."
-  },
-  {
-    "path": "#/properties/max_stable_growth_rate",
-    "source": "https://finstack_quant.dev/schemas/statements_analytics/1/dcf_options.schema.json#/properties/max_stable_growth_rate",
-    "default": 0.05,
-    "description": "Maximum perpetual stable growth rate accepted by Gordon Growth and the\nH-Model (default `0.05` = 5%).\n\nThis is a policy ceiling, not merely the mathematical `g < WACC`\nconstraint. Set it to the valuation's defensible long-run nominal\neconomy or risk-free growth assumption.",
-    "format": "double"
   },
   {
     "path": "#/properties/mid_year_convention",
@@ -179,19 +137,5 @@ export default [
   {
     "path": "#/properties/valuation_discounts/anyOf/1",
     "source": "https://finstack_quant.dev/schemas/statements_analytics/1/dcf_options.schema.json#/properties/valuation_discounts/anyOf/1"
-  },
-  {
-    "path": "#/properties/wacc_denominator_epsilon",
-    "source": "https://finstack_quant.dev/schemas/statements_analytics/1/dcf_options.schema.json#/properties/wacc_denominator_epsilon",
-    "default": 0.005,
-    "description": "Minimum spread between WACC-down and the Gordon / H-Model growth\nrate in the terminal-value formula (default `0.005` = 50 bp).\n\nWhen `wacc - bump < growth + epsilon`, the down-shock is clamped\nto `growth + epsilon` so the `1/(wacc - g)` denominator stays\nwell defined. The clamp is reported in the trace so the caller\nknows the bump was shortened.",
-    "format": "double"
-  },
-  {
-    "path": "#/properties/wacc_sensitivity_bump",
-    "source": "https://finstack_quant.dev/schemas/statements_analytics/1/dcf_options.schema.json#/properties/wacc_sensitivity_bump",
-    "default": 0.01,
-    "description": "WACC sensitivity bump, in decimal (default `0.01` = ±100 bp).\n\nThe down-shock is clamped so the terminal-value denominator\n`wacc - g` cannot collapse (the resulting EV would blow up and\nobscure the true sensitivity). See\n[`DcfOptions::wacc_denominator_epsilon`].",
-    "format": "double"
   }
 ];

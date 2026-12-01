@@ -34,6 +34,7 @@ use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::math::solver::BrentSolver;
 use finstack_quant_core::math::stats::mean_var;
+use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 use finstack_quant_models::monte_carlo::rng::philox::PhiloxRng;
 use finstack_quant_models::monte_carlo::traits::RandomStream;
 use finstack_quant_valuations_core::instruments::Instrument;
@@ -104,6 +105,38 @@ pub struct OasResult {
     pub num_paths: usize,
     /// Monte-Carlo standard error of the mean price (% of current balance).
     pub price_std_error: f64,
+}
+
+impl OasResult {
+    /// Export the option-adjusted spread, settlement prices and simulation diagnostics as one row.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the simulation path count cannot fit in an Arrow Int64 column.
+    pub fn to_table(&self) -> finstack_quant_core::Result<TableEnvelope> {
+        let num_paths = i64::try_from(self.num_paths).map_err(|_| {
+            finstack_quant_core::Error::Validation("num_paths overflows i64".into())
+        })?;
+        TableEnvelope::new(
+            vec![
+                TableColumn::new("oas", TableColumnData::Float64(vec![self.oas])),
+                TableColumn::new(
+                    "model_price",
+                    TableColumnData::Float64(vec![self.model_price]),
+                ),
+                TableColumn::new(
+                    "market_price",
+                    TableColumnData::Float64(vec![self.market_price]),
+                ),
+                TableColumn::new("num_paths", TableColumnData::Int64(vec![num_paths])),
+                TableColumn::new(
+                    "price_std_error",
+                    TableColumnData::Float64(vec![self.price_std_error]),
+                ),
+            ],
+            Default::default(),
+        )
+    }
 }
 
 /// Calculate the option-adjusted spread for a tranche.

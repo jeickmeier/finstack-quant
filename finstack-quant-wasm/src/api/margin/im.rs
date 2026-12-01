@@ -34,7 +34,7 @@ pub fn im_result_breakdown_keys(
     #[wasm_bindgen(unchecked_param_type = "ImResult | string")] result: JsValue,
 ) -> Result<Vec<String>, JsValue> {
     let result: fm::calculators::ImResult = from_js_json(&result, "result")?;
-    Ok(result.breakdown.keys().cloned().collect())
+    Ok(result.breakdown_keys().map(str::to_owned).collect())
 }
 
 /// Breakdown amount of an initial margin result for one component label.
@@ -52,7 +52,7 @@ pub fn im_result_breakdown_amount(
 ) -> Result<Option<f64>, JsValue> {
     let result: fm::calculators::ImResult = from_js_json(&result, "result")?;
     let key = js_string(&key, "key")?;
-    Ok(result.breakdown.get(&key).map(|money| money.amount()))
+    Ok(result.breakdown_amount(&key).map(|money| money.amount()))
 }
 
 // ---------------------------------------------------------------------------

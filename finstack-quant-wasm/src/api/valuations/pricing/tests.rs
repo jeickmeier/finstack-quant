@@ -5,7 +5,7 @@ use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::math::Compounding;
 use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
 use finstack_quant_valuations::metrics::risk::MarketHistory;
-use finstack_quant_valuations::pricer::PriceExtras;
+use finstack_quant_valuations::pricer::{PriceExtras, parse_boxed_instrument_from_json};
 use finstack_quant_valuations::results::ValuationResult;
 use wasm_bindgen::JsValue;
 
@@ -15,10 +15,12 @@ fn price_instrument_with_context(
     as_of: &str,
     model: &str,
     metrics: Vec<String>,
-    metric_pricing_overrides: Option<&str>,
+    metric_pricing_overrides: Option<&serde_json::Map<String, serde_json::Value>>,
     market_history: Option<&MarketHistory>,
 ) -> Result<String, JsValue> {
-    let instrument = parse_pricing_instrument_json(instrument_json, metric_pricing_overrides)?;
+    let instrument =
+        parse_boxed_instrument_from_json(instrument_json, metric_pricing_overrides, None)
+            .map_err(to_js_err)?;
     valuation_result_json(price_result_with_context(
         &instrument,
         market,
@@ -43,7 +45,8 @@ fn price_instrument_result(
     as_of: &str,
     model: Option<&str>,
 ) -> Result<ValuationResult, JsValue> {
-    let instrument = parse_pricing_instrument_json(instrument_json, None)?;
+    let instrument =
+        parse_boxed_instrument_from_json(instrument_json, None, None).map_err(to_js_err)?;
     let market: MarketContext = serde_json::from_str(market_json).map_err(to_js_err)?;
     price_result_with_context(
         &instrument,
@@ -113,7 +116,7 @@ fn parse_model_key_recognizes_standard_keys() {
 #[test]
 fn public_json_routes_validate_instrument_before_market_json() {
     assert!(not_a_market_request().instrument("{}").is_err());
-    assert!(parse_pricing_instrument_json("{}", None).is_err());
+    assert!(parse_boxed_instrument_from_json("{}", None, None).is_err());
 }
 
 pub(crate) fn bond_instrument_json() -> String {
@@ -562,16 +565,16 @@ fn amount_from_result(parsed: &serde_json::Value) -> f64 {
 #[test]
 fn validate_instrument_json_bond() {
     let json = bond_instrument_json();
-    let canonical =
-        finstack_quant_valuations::pricer::validate_instrument_json(&json, None).expect("validate");
+    let canonical = finstack_quant_valuations::pricer::validate_instrument_json(&json, None, None)
+        .expect("validate");
     assert!(!canonical.is_empty());
 }
 
 #[test]
 fn validate_instrument_json_bermudan_swaption() {
     let json = bermudan_swaption_json();
-    let canonical =
-        finstack_quant_valuations::pricer::validate_instrument_json(&json, None).expect("validate");
+    let canonical = finstack_quant_valuations::pricer::validate_instrument_json(&json, None, None)
+        .expect("validate");
     let parsed: serde_json::Value = serde_json::from_str(&canonical).expect("json");
     assert_eq!(parsed["instrument"]["type"], "bermudan_swaption");
 }
@@ -581,7 +584,8 @@ fn validate_revolving_credit_rejects_invalid_floating_rate_spec() {
     assert!(
         finstack_quant_valuations::pricer::validate_instrument_json(
             &revolving_credit_json(true, false),
-            None
+            None,
+            None,
         )
         .is_err()
     );
@@ -612,7 +616,7 @@ fn revolving_credit_metrics_and_cashflow_fail_closed_cross_wasm_context() {
     assert_eq!(parsed["measures"]["available_capacity"], 40_000_000.0);
 
     let credit_instrument =
-        parse_pricing_instrument_json(&revolving_credit_json(false, true), None)
+        parse_boxed_instrument_from_json(&revolving_credit_json(false, true), None, None)
             .expect("credit instrument");
     assert!(
         finstack_quant_valuations::instruments::cashflow_export::instrument_cashflows(
@@ -641,7 +645,8 @@ fn price_instrument_bond() {
 fn parsed_market_prices_and_exports_cashflows() {
     let inst = bond_instrument_json();
     let market = serde_json::from_str::<MarketContext>(&market_context_json()).expect("market");
-    let instrument = parse_pricing_instrument_json(&inst, None).expect("parsed instrument");
+    let instrument =
+        parse_boxed_instrument_from_json(&inst, None, None).expect("parsed instrument");
 
     let priced = price_result_with_context(
         &instrument,
@@ -845,8 +850,8 @@ fn return_floor_bond_moic_floor_validates_and_prices() {
     let inst = return_floor_bond_instrument_json(floor_spec);
 
     // Validate round-trips through the binding
-    let canonical =
-        finstack_quant_valuations::pricer::validate_instrument_json(&inst, None).expect("validate");
+    let canonical = finstack_quant_valuations::pricer::validate_instrument_json(&inst, None, None)
+        .expect("validate");
     assert!(
         canonical.contains("return_floor"),
         "return_floor survived round-trip"

@@ -5,33 +5,15 @@ use super::valuation::PyPortfolioValuation;
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::date_utils::date_to_py;
+use crate::bindings::extract::extract_records;
 use crate::bindings::json_bridge::serde_to_py;
 use crate::bindings::macros::tabular_methods;
 use crate::bindings::portfolio::container::PyPortfolio;
 use crate::bindings::pydoc::pydoc;
-use crate::bindings::table_builders::serde_rows_to_arrow_table;
-use crate::errors::{display_to_py, portfolio_to_py};
+use crate::errors::portfolio_to_py;
 use finstack_quant_portfolio::replay::{ReplayConfig, ReplayStep, ReplaySummary};
 use pyo3::prelude::*;
 use pyo3::types::PyAny;
-use serde::Serialize;
-
-/// Column schema for [`PyReplayResult::to_arrow_table`].
-const REPLAY_STEP_COLUMNS: &[(&str, &str)] = &[
-    ("date", "str"),
-    ("value", "float64"),
-    ("daily_mtm_pnl", "float64"),
-    ("cumulative_mtm_pnl", "float64"),
-];
-
-/// One row of the replay step ladder.
-#[derive(Serialize)]
-struct ReplayStepRow {
-    date: String,
-    value: f64,
-    daily_mtm_pnl: Option<f64>,
-    cumulative_mtm_pnl: Option<f64>,
-}
 
 #[doc = pydoc!("finstack_quant.portfolio._replay", "ReplayConfig")]
 #[pyclass(name = "ReplayConfig", module = "finstack_quant.portfolio", frozen)]
@@ -64,10 +46,10 @@ impl PyReplayConfig {
         };
         Ok(Self {
             inner: ReplayConfig {
-                mode: parse_label(mode)?,
-                attribution_method: parse_label(attribution_method)?,
+                mode: parse_label(mode, "mode")?,
+                attribution_method: parse_label(attribution_method, "attribution_method")?,
                 valuation_options,
-                on_error: parse_label(on_error)?,
+                on_error: parse_label(on_error, "on_error")?,
             },
         })
     }
@@ -75,14 +57,13 @@ impl PyReplayConfig {
     #[doc = pydoc!("finstack_quant.portfolio._replay", "ReplayConfig.mode")]
     #[getter]
     fn mode(&self) -> PyResult<String> {
-        finstack_quant_core::wire::serde_label(&self.inner.mode).map_err(crate::errors::core_to_py)
+        crate::bindings::extract::label(&self.inner.mode)
     }
 
     #[doc = pydoc!("finstack_quant.portfolio._replay", "ReplayConfig.attribution_method")]
     #[getter]
     fn attribution_method(&self) -> PyResult<String> {
-        finstack_quant_core::wire::serde_label(&self.inner.attribution_method)
-            .map_err(crate::errors::core_to_py)
+        crate::bindings::extract::label(&self.inner.attribution_method)
     }
 
     #[doc = pydoc!("finstack_quant.portfolio._replay", "ReplayConfig.valuation_options")]
@@ -94,8 +75,7 @@ impl PyReplayConfig {
     #[doc = pydoc!("finstack_quant.portfolio._replay", "ReplayConfig.on_error")]
     #[getter]
     fn on_error(&self) -> PyResult<String> {
-        finstack_quant_core::wire::serde_label(&self.inner.on_error)
-            .map_err(crate::errors::core_to_py)
+        crate::bindings::extract::label(&self.inner.on_error)
     }
 }
 
@@ -119,18 +99,6 @@ impl PyReplayStep {
     #[getter]
     fn valuation(&self) -> PyPortfolioValuation {
         PyPortfolioValuation::from_inner(self.inner.valuation.clone())
-    }
-
-    #[doc = pydoc!("finstack_quant.portfolio._replay", "ReplayStep.daily_mtm_pnl")]
-    #[getter]
-    fn daily_mtm_pnl(&self) -> Option<PyMoney> {
-        self.inner.daily_mtm_pnl.map(PyMoney::from_inner)
-    }
-
-    #[doc = pydoc!("finstack_quant.portfolio._replay", "ReplayStep.cumulative_mtm_pnl")]
-    #[getter]
-    fn cumulative_mtm_pnl(&self) -> Option<PyMoney> {
-        self.inner.cumulative_mtm_pnl.map(PyMoney::from_inner)
     }
 
     #[doc = pydoc!("finstack_quant.portfolio._replay", "ReplayStep.attribution")]
@@ -165,12 +133,6 @@ impl PyReplaySummary {
         date_to_py(py, self.inner.end_date)
     }
 
-    #[doc = pydoc!("finstack_quant.portfolio._replay", "ReplaySummary.num_steps")]
-    #[getter]
-    fn num_steps(&self) -> usize {
-        self.inner.num_steps
-    }
-
     #[doc = pydoc!("finstack_quant.portfolio._replay", "ReplaySummary.start_value")]
     #[getter]
     fn start_value(&self) -> PyMoney {
@@ -193,12 +155,6 @@ impl PyReplaySummary {
     #[getter]
     fn max_mtm_drawdown(&self) -> PyMoney {
         PyMoney::from_inner(self.inner.max_mtm_drawdown)
-    }
-
-    #[doc = pydoc!("finstack_quant.portfolio._replay", "ReplaySummary.max_mtm_drawdown_pct")]
-    #[getter]
-    fn max_mtm_drawdown_pct(&self) -> f64 {
-        self.inner.max_mtm_drawdown_pct
     }
 
     #[doc = pydoc!("finstack_quant.portfolio._replay", "ReplaySummary.max_mtm_drawdown_peak_date")]
@@ -238,9 +194,7 @@ impl PyReplaySummary {
     }
 }
 
-/// Full output of a historical replay run.
-///
-/// Returned by :func:`replay_portfolio`.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._replay", "ReplayResult")]
 #[pyclass(
     name = "ReplayResult",
     module = "finstack_quant.portfolio",
@@ -255,23 +209,9 @@ pub struct PyReplayResult {
 crate::bindings::macros::wire_methods!(
     PyReplayResult,
     finstack_quant_portfolio::replay::ReplayResult,
-    "ReplayResult"
+    "ReplayResult",
+    module = "finstack_quant.portfolio._replay"
 );
-
-impl PyReplayResult {
-    fn rows(&self) -> Vec<ReplayStepRow> {
-        self.inner
-            .steps
-            .iter()
-            .map(|step| ReplayStepRow {
-                date: step.date.to_string(),
-                value: step.valuation.total_base_currency.amount(),
-                daily_mtm_pnl: step.daily_mtm_pnl.map(|m| m.amount()),
-                cumulative_mtm_pnl: step.cumulative_mtm_pnl.map(|m| m.amount()),
-            })
-            .collect()
-    }
-}
 
 #[pymethods]
 impl PyReplayResult {
@@ -294,7 +234,7 @@ impl PyReplayResult {
         }
     }
 
-    /// Snapshots skipped in best-effort mode, as ``(date, reason)`` pairs.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._replay", "ReplayResult.skipped_dates")]
     #[getter]
     fn skipped_dates<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         serde_to_py(py, &self.inner.skipped_dates)
@@ -312,11 +252,16 @@ impl PyReplayResult {
 
 impl PyReplayResult {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        serde_rows_to_arrow_table(&self.rows(), REPLAY_STEP_COLUMNS)
+        let table = self.inner.to_table().map_err(crate::errors::core_to_py)?;
+        PyArrowTable::from_envelope(&table)
     }
 }
 
-tabular_methods!(PyReplayResult);
+tabular_methods!(
+    PyReplayResult,
+    "ReplayResult",
+    module = "finstack_quant.portfolio._replay"
+);
 
 /// Parse the replay configuration from ``config`` (a dict).
 fn extract_replay_config(
@@ -326,9 +271,7 @@ fn extract_replay_config(
     if let Ok(config) = config.extract::<PyRef<'_, PyReplayConfig>>() {
         return Ok(config.inner.clone());
     }
-    let json = crate::bindings::extract::extract_records_json(py, config, "replay config")?;
-    py.detach(move || serde_json::from_str(&json))
-        .map_err(display_to_py)
+    extract_records(py, config, "replay config")
 }
 
 /// Resolve the snapshot timeline from a list of ``{"date", "market"}``
@@ -347,7 +290,7 @@ fn extract_replay_timeline(
     if snapshots.is_instance_of::<pyo3::types::PyString>()
         || snapshots.is_instance_of::<pyo3::types::PyDict>()
     {
-        return Err(pyo3::exceptions::PyTypeError::new_err(
+        return Err(crate::errors::type_error(
             "replay snapshots must be a list of (date, market) tuples or a list of dicts",
         ));
     }
@@ -421,3 +364,38 @@ pub fn register(_py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(pyo3::wrap_pyfunction!(replay_portfolio, m)?)?;
     Ok(())
 }
+
+crate::bindings::macros::wire_methods!(
+    PyReplayConfig,
+    ReplayConfig,
+    "ReplayConfig",
+    module = "finstack_quant.portfolio._replay"
+);
+
+crate::bindings::macros::wire_methods!(
+    PyReplayStep,
+    ReplayStep,
+    "ReplayStep",
+    module = "finstack_quant.portfolio._replay"
+);
+
+crate::bindings::macros::wire_methods!(
+    PyReplaySummary,
+    ReplaySummary,
+    "ReplaySummary",
+    module = "finstack_quant.portfolio._replay"
+);
+
+crate::bindings::macros::py_getters!(PyReplayStep |item| {
+    #[doc = pydoc!("finstack_quant.portfolio._replay", "ReplayStep.daily_mtm_pnl")]
+    daily_mtm_pnl -> Option<PyMoney> = item.inner.daily_mtm_pnl.map(PyMoney::from_inner);
+    #[doc = pydoc!("finstack_quant.portfolio._replay", "ReplayStep.cumulative_mtm_pnl")]
+    cumulative_mtm_pnl -> Option<PyMoney> = item.inner.cumulative_mtm_pnl.map(PyMoney::from_inner);
+});
+
+crate::bindings::macros::py_getters!(PyReplaySummary |item| {
+    #[doc = pydoc!("finstack_quant.portfolio._replay", "ReplaySummary.num_steps")]
+    num_steps -> usize = item.inner.num_steps;
+    #[doc = pydoc!("finstack_quant.portfolio._replay", "ReplaySummary.max_mtm_drawdown_pct")]
+    max_mtm_drawdown_pct -> f64 = item.inner.max_mtm_drawdown_pct;
+});

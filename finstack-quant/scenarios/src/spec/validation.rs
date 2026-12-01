@@ -22,27 +22,42 @@ pub struct ScenarioValidationReport {
     pub operation_count: usize,
 }
 
-/// Check a scenario's structure and report diagnostics without applying shocks.
+/// Report structural diagnostics for a scenario without applying shocks.
 ///
 /// # Arguments
-/// * `spec` - Scenario whose identifiers, timing and operations are checked.
-///   Market and instrument lookups occur only when the scenario is applied.
-#[must_use]
-pub fn validate_scenario_spec(spec: &ScenarioSpec) -> ScenarioValidationReport {
-    let errors: Vec<_> = spec
-        .validation_errors()
-        .map(|error| error.to_string())
-        .collect();
-    ScenarioValidationReport {
-        valid: errors.is_empty(),
-        errors,
-        requires_instruments: spec.requires_instruments(),
-        mutates_instruments: spec.mutates_instruments(),
-        operation_count: spec.operations.len(),
-    }
+///
+/// * `json` - Canonical ScenarioSpec JSON whose identifiers, timing and
+///   operations are checked. Market and instrument lookups occur on application.
+///
+/// # Errors
+///
+/// Returns a validation error if the JSON is malformed or does not match the
+/// wire shape. Structural violations appear in the returned report.
+pub fn validate_scenario_spec_json(json: &str) -> crate::error::Result<ScenarioValidationReport> {
+    decode_spec(json).map(|spec| spec.validation_report())
+}
+
+fn decode_spec(json: &str) -> crate::error::Result<ScenarioSpec> {
+    serde_json::from_str(json).map_err(|error| {
+        crate::error::Error::Validation(format!("Failed to parse ScenarioSpec JSON: {error}"))
+    })
 }
 
 impl ScenarioSpec {
+    pub(crate) fn validation_report(&self) -> ScenarioValidationReport {
+        let errors: Vec<_> = self
+            .validation_errors()
+            .map(|error| error.to_string())
+            .collect();
+        ScenarioValidationReport {
+            valid: errors.is_empty(),
+            errors,
+            requires_instruments: self.requires_instruments(),
+            mutates_instruments: self.mutates_instruments(),
+            operation_count: self.operations.len(),
+        }
+    }
+
     /// Parse a scenario specification from JSON and validate it.
     ///
     /// The single ingest path for host bindings: strict serde decoding
@@ -68,9 +83,7 @@ impl ScenarioSpec {
     /// # Ok::<(), finstack_quant_scenarios::Error>(())
     /// ```
     pub fn from_json(json: &str) -> crate::error::Result<Self> {
-        let spec: Self = serde_json::from_str(json).map_err(|error| {
-            crate::error::Error::Validation(format!("Failed to parse ScenarioSpec JSON: {error}"))
-        })?;
+        let spec = decode_spec(json)?;
         spec.validate()?;
         Ok(spec)
     }

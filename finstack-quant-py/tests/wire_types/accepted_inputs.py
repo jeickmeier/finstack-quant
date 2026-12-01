@@ -15,14 +15,13 @@ from finstack_quant.cashflows.builder import FixedCouponSpec
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.dates import DayCount, Tenor
 from finstack_quant.core.money import Money
-from finstack_quant.core.types import Bps, Rate
 
 if TYPE_CHECKING:
     from finstack_quant._wire.valuations import (
         CashflowSpec,
         CdsTradeParams,
         ConventionSwapParams,
-        FloatingBondParamsInput,
+        FloatingBondParams,
         FxForwardTradeDateParams,
         FxOptionParams,
         InstrumentPricingOverrides,
@@ -142,7 +141,7 @@ CDS_INDEX_DOCUMENTED: CdsTradeParams = {
 }
 
 
-def _floating_bond(spread_bp: Decimal | Bps | Rate | int | float | str) -> FloatingBondParamsInput:
+def _floating_bond(spread_bp: Decimal | str) -> FloatingBondParams:
     """The documented example of `Bond.floating`, with the spread given in one of the kinds it accepts."""
     return {
         "id": "FRN",
@@ -158,11 +157,5 @@ def _floating_bond(spread_bp: Decimal | Bps | Rate | int | float | str) -> Float
     }
 
 
-# `Bond.floating` coerces `spread_bp` before serde (finstack-quant-py/wire_coerced_keys.toml), so its
-# parameter is the input variant of the type. One value per accepted kind; the first is the documented one.
-BOND_FLOATING_INT: FloatingBondParamsInput = _floating_bond(125)
-BOND_FLOATING_FLOAT: FloatingBondParamsInput = _floating_bond(125.0)
-BOND_FLOATING_DECIMAL: FloatingBondParamsInput = _floating_bond(Decimal("125"))
-BOND_FLOATING_TEXT: FloatingBondParamsInput = _floating_bond("125")
-BOND_FLOATING_BPS: FloatingBondParamsInput = _floating_bond(Bps(125))
-BOND_FLOATING_RATE: FloatingBondParamsInput = _floating_bond(Rate(0.0125))
+BOND_FLOATING_DECIMAL: FloatingBondParams = _floating_bond(Decimal("125"))
+BOND_FLOATING_TEXT: FloatingBondParams = _floating_bond("125")

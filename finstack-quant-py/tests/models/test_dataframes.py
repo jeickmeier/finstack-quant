@@ -102,6 +102,8 @@ def test_path_summary_to_dataframe_rejects_an_inconsistent_shape() -> None:
         inconsistent.to_pandas()
     with pytest.raises(ValueError, match="dimensions"):
         inconsistent.to_numpy()
+    with pytest.raises(ValueError, match="dimensions"):
+        inconsistent.terminal_values()
     assert inconsistent._repr_html_() is None
 
 

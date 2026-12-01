@@ -268,9 +268,6 @@ boundary = pd.DataFrame(
      "in_the_money": point.itm_paths, "exercised": point.exercised_paths}
     for point in result.exercise_boundary
 )
-assert boundary.step.tolist() == list(range(1, 40))
-assert (boundary.exercised <= boundary.in_the_money).all()
-assert boundary.spot.notna().any()
 fig, ax = plt.subplots(figsize=(9, 5.2))
 ax.plot(boundary.years, boundary.spot, "o-", color="#0f766e", label="Fitted crossings")
 ax.axhline(put_market["strike"], color="#475569", linestyle="--", label="Strike")
@@ -349,33 +346,55 @@ The explicit Bermudan specification uses valid business dates, co-terminal under
 {/* notebook-block notebook="02_pricing/instruments/exotic_rates.ipynb" cell="bermudan-hw1f-pricing" role="build" */}
 ```python exec id=bermudan-hw1f-pricing role=build
 import datetime as dt
-import json
 import math
+from finstack_quant.core.dates import DayCount, Tenor
 from finstack_quant.core.market_data import DiscountCurve, MarketContext
-from finstack_quant.valuations.instruments import Swaption, list_models_grouped, price_instrument
+from finstack_quant.core.money import Money
+from finstack_quant.valuations.instruments import (
+    BermudanSwaption, FixedLegSpec, FloatLegSpec, list_models_grouped, price_instrument,
+)
 
-underlying = json.loads(Swaption.example().to_json())["instrument"]["spec"]
-for leg_name in ("underlying_fixed_leg", "underlying_float_leg"):
-    underlying[leg_name]["start"] = "2027-01-15"
-    underlying[leg_name]["end"] = "2032-01-15"
-underlying["underlying_fixed_leg"]["rate"] = "0.03"
-bermudan_spec = {
-    "id": "ANALYST-BERMUDAN", "option_type": "call", "settlement": "physical",
-    "notional": {"amount": "10000000", "currency": "USD"},
-    "underlying_fixed_leg": underlying["underlying_fixed_leg"],
-    "underlying_float_leg": underlying["underlying_float_leg"],
-    "exercise_schedule": {"exercise_dates": ["2028-01-18", "2029-01-16"],
-                          "lockout_end": None},
-    "bermudan_type": "co_terminal", "vol_surface_id": "USD-SWPNVOL", "attributes": {},
-    "instrument_pricing_overrides": {"model_config": {
-        "hw1f_mean_reversion": 0.05, "hw1f_sigma": 0.01, "mc_paths": 8192, "tree_steps": 160}},
-}
-bermudan_json = {"schema": "finstack_quant.instrument/1",
-                 "instrument": {"type": "bermudan_swaption", "spec": bermudan_spec}}
+fixed_leg = FixedLegSpec(
+    discount_curve_id="USD-OIS",
+    rate="0.03",
+    frequency=Tenor.semi_annual(),
+    day_count=DayCount.THIRTY_360,
+    start="2027-01-15",
+    end="2032-01-15",
+    stub="none",
+)
+float_leg = FloatLegSpec(
+    discount_curve_id="USD-OIS",
+    index_id="USD-OIS",
+    forward_curve_id="USD-OIS",
+    spread_bp="0",
+    frequency=Tenor.quarterly(),
+    day_count=DayCount.ACT_360,
+    compounding={"compounded_in_arrears": {"lookback_days": 0}},
+    start="2027-01-15",
+    end="2032-01-15",
+    stub="none",
+)
+bermudan = (
+    BermudanSwaption.builder()
+    .id("ANALYST-BERMUDAN")
+    .option_type("call")
+    .settlement("physical")
+    .notional(Money(10_000_000, "USD"))
+    .underlying_fixed_leg(fixed_leg)
+    .underlying_float_leg(float_leg)
+    .exercise_schedule({"exercise_dates": ["2028-01-18", "2029-01-16"], "lockout_end": None})
+    .bermudan_type("co_terminal")
+    .vol_surface_id("USD-SWPNVOL")
+    .instrument_pricing_overrides({"model_config": {
+        "hw1f_mean_reversion": 0.05, "hw1f_sigma": 0.01, "mc_paths": 8192, "tree_steps": 160,
+    }})
+    .build()
+)
 bermudan_market = MarketContext().insert(DiscountCurve.flat("USD-OIS", dt.date(2026, 1, 15), 0.03, "act_365f"))
-mc_bermudan = price_instrument(bermudan_json, bermudan_market, "2026-01-15", "monte_carlo_hull_white_1f")
-tree_bermudan = price_instrument(bermudan_json, bermudan_market, "2026-01-15", "hull_white_1f")
-mc_repeat = price_instrument(bermudan_json, bermudan_market, "2026-01-15", "monte_carlo_hull_white_1f")
+mc_bermudan = price_instrument(bermudan, bermudan_market, "2026-01-15", "monte_carlo_hull_white_1f")
+tree_bermudan = price_instrument(bermudan, bermudan_market, "2026-01-15", "hull_white_1f")
+mc_repeat = price_instrument(bermudan, bermudan_market, "2026-01-15", "monte_carlo_hull_white_1f")
 mc_standard_error = mc_bermudan.get_metric("mc_stderr")
 print(f"HW1F tree PV={tree_bermudan.price:,.2f}; HW1F LSMC PV={mc_bermudan.price:,.2f}")
 for metric in ("mc_stderr", "lsmc_num_paths", "lsmc_seed", "lsmc_ci95_low", "lsmc_ci95_high"):

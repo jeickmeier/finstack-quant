@@ -45,7 +45,7 @@ class Theme:
     neg: str
     accent: str
     canvas: str
-    rule: str
+    secondary: str
     faint: str
     grid: str
 
@@ -142,7 +142,7 @@ INSTITUTIONAL = Theme(
     neg="#9b2335",
     accent="#7c2230",
     canvas="#fbfaf6",
-    rule="#10243f",
+    secondary="#3a5a82",
     faint="#e4e1d8",
     grid="#cfc8b8",
 )

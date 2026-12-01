@@ -14,6 +14,7 @@ use finstack_quant_core::Result;
 use finstack_quant_core::dates::{Date, PeriodId};
 use finstack_quant_core::math::random::{Pcg64Rng, RandomNumberGenerator};
 use finstack_quant_core::math::special_functions::norm_cdf;
+use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 use serde::{Deserialize, Serialize};
 
 /// Default RNG seed used when `random_seed` is `None` in Monte Carlo mode.
@@ -163,6 +164,49 @@ pub struct CovenantForecast {
     pub min_headroom_value: Option<f64>,
 }
 
+impl CovenantForecast {
+    /// Export one row per test date, preserving the ordering and metric units.
+    /// Missing observations and trailing values in shorter vectors are null.
+    ///
+    /// # Errors
+    /// Returns a validation error if the columns cannot form a table.
+    pub fn to_table(&self) -> Result<TableEnvelope> {
+        let rows = self.test_dates.len();
+        let floats = |values: &[f64]| {
+            TableColumnData::NullableFloat64(
+                (0..rows).map(|index| values.get(index).copied()).collect(),
+            )
+        };
+        let optional = |values: &[Option<f64>]| {
+            TableColumnData::NullableFloat64(
+                (0..rows)
+                    .map(|index| values.get(index).copied().flatten())
+                    .collect(),
+            )
+        };
+        TableEnvelope::new(
+            vec![
+                TableColumn::new(
+                    "test_date",
+                    TableColumnData::String(
+                        self.test_dates.iter().map(ToString::to_string).collect(),
+                    ),
+                ),
+                TableColumn::new("projected_value", optional(&self.projected_values)),
+                TableColumn::new("threshold", floats(&self.thresholds)),
+                TableColumn::new("headroom", optional(&self.headroom)),
+                TableColumn::new("headroom_raw", optional(&self.headroom_raw)),
+                TableColumn::new("breach_probability", floats(&self.breach_probability)),
+                TableColumn::new(
+                    "breach_probability_stderr",
+                    floats(&self.breach_probability_stderr),
+                ),
+            ],
+            Default::default(),
+        )
+    }
+}
+
 /// A projected covenant breach.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
@@ -189,6 +233,90 @@ pub struct FutureBreach {
     pub headroom_raw: Option<f64>,
     /// Probability of breach (if stochastic)
     pub breach_probability: f64,
+}
+
+impl FutureBreach {
+    /// Export breaches in input order, using ISO dates and native metric units.
+    ///
+    /// # Arguments
+    ///
+    /// * `breaches` - Ordered references to forecast breach records. An empty
+    ///   iterator returns the standard column schema with no rows.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if the resulting column names or lengths are inconsistent.
+    pub fn to_table<'a>(breaches: impl IntoIterator<Item = &'a Self>) -> Result<TableEnvelope> {
+        let breaches: Vec<_> = breaches.into_iter().collect();
+        TableEnvelope::new(
+            vec![
+                TableColumn::new(
+                    "covenant_id",
+                    TableColumnData::String(
+                        breaches
+                            .iter()
+                            .map(|breach| breach.covenant_id.clone())
+                            .collect(),
+                    ),
+                ),
+                TableColumn::new(
+                    "covenant_description",
+                    TableColumnData::String(
+                        breaches
+                            .iter()
+                            .map(|breach| breach.covenant_description.clone())
+                            .collect(),
+                    ),
+                ),
+                TableColumn::new(
+                    "breach_date",
+                    TableColumnData::String(
+                        breaches
+                            .iter()
+                            .map(|breach| breach.breach_date.to_string())
+                            .collect(),
+                    ),
+                ),
+                TableColumn::new(
+                    "projected_value",
+                    TableColumnData::NullableFloat64(
+                        breaches
+                            .iter()
+                            .map(|breach| breach.projected_value)
+                            .collect(),
+                    ),
+                ),
+                TableColumn::new(
+                    "threshold",
+                    TableColumnData::Float64(
+                        breaches.iter().map(|breach| breach.threshold).collect(),
+                    ),
+                ),
+                TableColumn::new(
+                    "headroom",
+                    TableColumnData::NullableFloat64(
+                        breaches.iter().map(|breach| breach.headroom).collect(),
+                    ),
+                ),
+                TableColumn::new(
+                    "headroom_raw",
+                    TableColumnData::NullableFloat64(
+                        breaches.iter().map(|breach| breach.headroom_raw).collect(),
+                    ),
+                ),
+                TableColumn::new(
+                    "breach_probability",
+                    TableColumnData::Float64(
+                        breaches
+                            .iter()
+                            .map(|breach| breach.breach_probability)
+                            .collect(),
+                    ),
+                ),
+            ],
+            Default::default(),
+        )
+    }
 }
 
 /// Minimal read-only adapter to query model time-series values and map periods to dates.
@@ -303,7 +431,7 @@ fn forecast_covenant_impl<MTS: ModelTimeSeries>(
     let base_threshold = covenant
         .covenant
         .covenant_type
-        .threshold_value()
+        .get_threshold()
         .ok_or_else(|| {
             Error::Validation(format!(
                 "covenant '{description}' has no threshold (non-numeric covenants cannot be forecasted)"
@@ -900,7 +1028,7 @@ mod tests {
             forecast_covenant_generic(&spec, &model, &[period], CovenantForecastConfig::default())
                 .expect_err("explicit missing metric");
         assert!(error.to_string().contains("adjusted_leverage"));
-        let mut engine = crate::CovenantEngine::new();
+        let mut engine = crate::CovenantEngine::default();
         engine.add_spec(spec);
         let metrics = crate::HashMapMetricSource::from_pairs([("debt_to_ebitda", 4.0)]);
         assert!(
@@ -1084,7 +1212,7 @@ mod tests {
     fn forecast_breaches_generic_rejects_nan_periods() {
         use crate::engine::CovenantEngine;
 
-        let mut engine = CovenantEngine::new();
+        let mut engine = CovenantEngine::default();
         engine.add_spec(CovenantSpec::with_metric(
             crate::engine::Covenant::new(
                 CovenantType::MaxDebtToEbitda { threshold: 4.0 },
@@ -1111,7 +1239,7 @@ mod tests {
     fn forecast_breaches_generic_rejects_uncovered_periods() {
         use crate::engine::CovenantEngine;
 
-        let mut engine = CovenantEngine::new();
+        let mut engine = CovenantEngine::default();
         engine.add_spec(CovenantSpec::with_metric(
             crate::engine::Covenant::new(
                 CovenantType::MaxDebtToEbitda { threshold: 4.0 },
@@ -1149,7 +1277,7 @@ mod tests {
         use crate::engine::CovenantEngine;
         use crate::templates::{CovenantTemplate, covenant_template};
 
-        let mut engine = CovenantEngine::new();
+        let mut engine = CovenantEngine::default();
         for spec in covenant_template(&CovenantTemplate::CovLite {
             max_leverage: 6.0,
             max_senior_leverage: 4.0,
@@ -1180,7 +1308,7 @@ mod tests {
     fn test_forecast_breaches_generic() {
         use crate::engine::CovenantEngine;
 
-        let mut engine = CovenantEngine::new();
+        let mut engine = CovenantEngine::default();
         let covenant = crate::engine::Covenant::new(
             crate::engine::CovenantType::MaxDebtToEbitda { threshold: 3.0 },
             finstack_quant_core::dates::Tenor::quarterly(),

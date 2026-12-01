@@ -372,7 +372,7 @@
       "finstack_quant.scenarios.compose_scenarios",
       "finstack_quant.scenarios.compute_horizon_return",
       "finstack_quant.scenarios.list_builtin_template_metadata",
-      "finstack_quant.scenarios.validate_scenario_spec"
+      "finstack_quant.scenarios.validate_scenario_spec_json"
     ],
     "models": [],
     "metrics": [],
@@ -382,7 +382,7 @@
     ],
     "expected_exceptions": [],
     "support_notes": [
-      "Fixed-hazard curve-space shocks use apply_scenario then value_portfolio(metrics=[]). Quote-space risk under changed discounting requires recalibration; preserving old hazard replay does not make that risk calculation consistent. validate_scenario_spec returns None on success."
+      "Fixed-hazard curve-space shocks use apply_scenario then value_portfolio(metrics=[]). Quote-space risk under changed discounting requires recalibration; preserving old hazard replay does not make that risk calculation consistent. validate_scenario_spec_json returns None on success."
     ]
   },
   {
@@ -608,8 +608,8 @@
       "finstack_quant.statements_analytics.ScenarioSet",
       "finstack_quant.statements_analytics.SensitivityConfig",
       "finstack_quant.statements_analytics.TerminalValueSpec",
-      "finstack_quant.statements_analytics.add_roll_forward_with_opening",
-      "finstack_quant.statements_analytics.dcf_sensitivity",
+      "finstack_quant.statements_analytics.add_roll_forward",
+      "finstack_quant.statements_analytics.dcf_sensitivity_on_results",
       "finstack_quant.statements_analytics.evaluate_dcf",
       "finstack_quant.statements_analytics.evaluate_lbo",
       "finstack_quant.statements_analytics.evaluate_scenario_set",
@@ -623,7 +623,7 @@
     "metrics": [],
     "returned_types": [
       "finstack_quant.statements_analytics.CorporateValuationResult",
-      "finstack_quant.statements_analytics.DcfSensitivityResult",
+      "finstack_quant.statements_analytics.DcfShockReport",
       "finstack_quant.statements_analytics.SensitivityResult",
       "finstack_quant.statements_analytics.ScenarioResults",
       "finstack_quant.statements_analytics.GoalSeekResult",
@@ -635,7 +635,7 @@
     "support_notes": [
       "The native shared borrower operating graph supplies UFCF; USD is stamped at the monetary DCF boundary and all original actuals and baseline UFCF values are preserved.",
       "WACC is 9.76875%; terminal flow is the annual trailing-four-quarter sum. Approximately 93.16% of EV is terminal PV, so this short teaching horizon is assumption-sensitive.",
-      "A native DCF grid and DcfSensitivityResult measure value effects; the separate operating tornado measures one-quarter UFCF and is labelled separately.",
+      "A native DCF grid and DcfShockReport measure value effects; the separate operating tornado measures one-quarter UFCF and is labelled separately.",
       "ScenarioSet changes forecast driver levels only; every native scenario UFCF path is repriced through evaluate_dcf, preserving the base result.",
       "The bounded native goal_seek changes only perpetual terminal growth and is validated by a native DCF reprice against the market-equity target.",
       "Native LBO sources/uses, debt roll-forward, after-tax cash feasibility and an independent equity-profit bridge are checked. All cash is reserved for operating liquidity, with no interim distributions or excess-cash credit; entry EBITDA is read at the actual period the dated request names.",
@@ -838,7 +838,7 @@
       "finstack_quant.analytics.Performance",
       "finstack_quant.models.factor.risk.evaluate_risk_budget",
       "finstack_quant.models.factor.risk.parametric_var_decomposition",
-      "finstack_quant.models.liquidity.almgren_chriss_impact",
+      "finstack_quant.models.liquidity.AlmgrenChrissModel.estimate_cost",
       "finstack_quant.models.liquidity.amihud_illiquidity",
       "finstack_quant.models.liquidity.kyle_lambda",
       "finstack_quant.models.liquidity.lvar_bangia",

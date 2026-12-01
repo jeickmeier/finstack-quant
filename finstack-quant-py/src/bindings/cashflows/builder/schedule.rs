@@ -67,7 +67,10 @@ impl PyCashFlowMeta {
                     .into_iter()
                     .map(|fixing| fixing.inner)
                     .collect(),
-                representation: parse_label::<CashflowRepresentation>(representation)?,
+                representation: parse_label::<CashflowRepresentation>(
+                    representation,
+                    "representation",
+                )?,
                 calendar_ids: calendar_ids.unwrap_or_default(),
                 commitment: commitment.map(|m| m.inner),
                 issue_date: issue_date.map(py_to_date).transpose()?,
@@ -87,12 +90,9 @@ impl PyCashFlowMeta {
     fn maturity<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
         self.inner.maturity.map(|d| date_to_py(py, d)).transpose()
     }
-
-    /// Python-style field summary.
-    fn __repr__(&self) -> String {
-        crate::bindings::repr_support::repr_from_serde("CashFlowMeta", &self.inner)
-    }
 }
+
+crate::bindings::macros::serde_repr!(PyCashFlowMeta, "CashFlowMeta");
 
 py_getters! { PyCashFlowMeta |s| {
     #[doc = pydoc!("finstack_quant.cashflows.builder._schedule", "CashFlowMeta.representation")]
@@ -268,7 +268,7 @@ pub(crate) fn extract_flows(obj: &Bound<'_, PyAny>) -> PyResult<Vec<CashFlow>> {
         }
         return Ok(flows);
     }
-    Err(pyo3::exceptions::PyTypeError::new_err(
+    Err(crate::errors::type_error(
         "expected list[CashFlow] or a pandas DataFrame with columns date, amount, currency, kind",
     ))
 }
@@ -305,21 +305,21 @@ impl PyCashFlowSchedule {
     }
 
     #[doc = pydoc!("finstack_quant.cashflows.builder._schedule", "CashFlowSchedule.with_representation")]
-    #[pyo3(text_signature = "(self, representation)")]
+    #[pyo3(text_signature = "($self, representation)")]
     fn with_representation(&self, representation: &str) -> PyResult<Self> {
         Ok(Self::from_inner(self.inner.clone().with_representation(
-            parse_label::<CashflowRepresentation>(representation)?,
+            parse_label::<CashflowRepresentation>(representation, "representation")?,
         )))
     }
 
     #[doc = pydoc!("finstack_quant.cashflows.builder._schedule", "CashFlowSchedule.with_notional")]
-    #[pyo3(text_signature = "(self, notional)")]
+    #[pyo3(text_signature = "($self, notional)")]
     fn with_notional(&self, notional: PyRef<'_, PyNotional>) -> Self {
         Self::from_inner(self.inner.clone().with_notional(notional.inner.clone()))
     }
 
     #[doc = pydoc!("finstack_quant.cashflows.builder._schedule", "CashFlowSchedule.get_flows")]
-    #[pyo3(text_signature = "(self)")]
+    #[pyo3(text_signature = "($self)")]
     fn get_flows(&self) -> Vec<PyCashFlow> {
         self.inner
             .get_flows()
@@ -329,7 +329,7 @@ impl PyCashFlowSchedule {
     }
 
     #[doc = pydoc!("finstack_quant.cashflows.builder._schedule", "CashFlowSchedule.coupons")]
-    #[pyo3(text_signature = "(self)")]
+    #[pyo3(text_signature = "($self)")]
     fn coupons(&self) -> Vec<PyCashFlow> {
         self.inner
             .coupons()
@@ -338,7 +338,7 @@ impl PyCashFlowSchedule {
     }
 
     #[doc = pydoc!("finstack_quant.cashflows.builder._schedule", "CashFlowSchedule.dates")]
-    #[pyo3(text_signature = "(self)")]
+    #[pyo3(text_signature = "($self)")]
     fn dates<'py>(&self, py: Python<'py>) -> PyResult<Vec<Bound<'py, PyAny>>> {
         self.inner
             .dates()
@@ -348,19 +348,19 @@ impl PyCashFlowSchedule {
     }
 
     #[doc = pydoc!("finstack_quant.cashflows.builder._schedule", "CashFlowSchedule.get_notional")]
-    #[pyo3(text_signature = "(self)")]
+    #[pyo3(text_signature = "($self)")]
     fn get_notional(&self) -> PyNotional {
         PyNotional::from_inner(self.inner.get_notional().clone())
     }
 
     #[doc = pydoc!("finstack_quant.cashflows.builder._schedule", "CashFlowSchedule.get_day_count")]
-    #[pyo3(text_signature = "(self)")]
+    #[pyo3(text_signature = "($self)")]
     fn get_day_count(&self) -> PyDayCount {
         PyDayCount::from_inner(self.inner.get_day_count())
     }
 
     #[doc = pydoc!("finstack_quant.cashflows.builder._schedule", "CashFlowSchedule.get_meta")]
-    #[pyo3(text_signature = "(self)")]
+    #[pyo3(text_signature = "($self)")]
     fn get_meta(&self) -> PyCashFlowMeta {
         PyCashFlowMeta {
             inner: self.inner.get_meta().clone(),
@@ -368,13 +368,13 @@ impl PyCashFlowSchedule {
     }
 
     #[doc = pydoc!("finstack_quant.cashflows.builder._schedule", "CashFlowSchedule.validate")]
-    #[pyo3(text_signature = "(self)")]
+    #[pyo3(text_signature = "($self)")]
     fn validate(&self) -> PyResult<()> {
         self.inner.validate().map_err(core_to_py)
     }
 
     #[doc = pydoc!("finstack_quant.cashflows.builder._schedule", "CashFlowSchedule.scale_amounts")]
-    #[pyo3(text_signature = "(self, scale)")]
+    #[pyo3(text_signature = "($self, scale)")]
     fn scale_amounts(&self, scale: f64) -> PyResult<Self> {
         self.inner
             .clone()
@@ -384,13 +384,13 @@ impl PyCashFlowSchedule {
     }
 
     #[doc = pydoc!("finstack_quant.cashflows.builder._schedule", "CashFlowSchedule.wal")]
-    #[pyo3(text_signature = "(self, as_of)")]
+    #[pyo3(text_signature = "($self, as_of)")]
     fn wal(&self, as_of: &Bound<'_, PyAny>) -> PyResult<f64> {
         self.inner.wal(py_to_date(as_of)?).map_err(core_to_py)
     }
 
     #[doc = pydoc!("finstack_quant.cashflows.builder._schedule", "CashFlowSchedule.outstanding_by_date")]
-    #[pyo3(text_signature = "(self)")]
+    #[pyo3(text_signature = "($self)")]
     fn outstanding_by_date<'py>(
         &self,
         py: Python<'py>,
@@ -399,10 +399,7 @@ impl PyCashFlowSchedule {
     }
 
     #[doc = pydoc!("finstack_quant.cashflows.builder._schedule", "CashFlowSchedule.pv_by_period")]
-    #[pyo3(
-        signature = (periods, market, disc_curve_id, base, credit_curve_id=None),
-        text_signature = "(self, periods, market, disc_curve_id, base, credit_curve_id=None)"
-    )]
+    #[pyo3(signature = (periods, market, disc_curve_id, base, credit_curve_id=None))]
     fn pv_by_period<'py>(
         &self,
         py: Python<'py>,
@@ -427,7 +424,7 @@ impl PyCashFlowSchedule {
     }
 
     #[doc = pydoc!("finstack_quant.cashflows.builder._schedule", "CashFlowSchedule.calendar_year_ladder")]
-    #[pyo3(text_signature = "(self, pvs)")]
+    #[pyo3(text_signature = "($self, pvs)")]
     fn calendar_year_ladder(&self, pvs: Vec<f64>) -> PyResult<PyArrowTable> {
         let rows = self.inner.calendar_year_ladder(&pvs).map_err(core_to_py)?;
         TableBuilder::new()
@@ -443,14 +440,14 @@ impl PyCashFlowSchedule {
 
     #[doc = pydoc!("finstack_quant.cashflows.builder._schedule", "CashFlowSchedule.to_arrow")]
     #[allow(clippy::wrong_self_convention)]
-    #[pyo3(signature = (outstanding=false), text_signature = "(self, outstanding=False)")]
+    #[pyo3(signature = (outstanding=false))]
     fn to_arrow(&self, outstanding: bool) -> PyResult<PyArrowTable> {
         self.build_arrow_table(outstanding)
     }
 
     #[doc = pydoc!("finstack_quant.cashflows.builder._schedule", "CashFlowSchedule.to_pandas")]
     #[allow(clippy::wrong_self_convention)]
-    #[pyo3(signature = (outstanding=false), text_signature = "(self, outstanding=False)")]
+    #[pyo3(signature = (outstanding=false))]
     fn to_pandas<'py>(&self, py: Python<'py>, outstanding: bool) -> PyResult<Bound<'py, PyAny>> {
         let table = Bound::new(py, self.build_arrow_table(outstanding)?)?;
         PyArrowTable::to_pandas(&table, py)
@@ -458,7 +455,7 @@ impl PyCashFlowSchedule {
 
     #[doc = pydoc!("finstack_quant.cashflows.builder._schedule", "CashFlowSchedule.to_polars")]
     #[allow(clippy::wrong_self_convention)]
-    #[pyo3(signature = (outstanding=false), text_signature = "(self, outstanding=False)")]
+    #[pyo3(signature = (outstanding=false))]
     fn to_polars<'py>(&self, py: Python<'py>, outstanding: bool) -> PyResult<Bound<'py, PyAny>> {
         let table = Bound::new(py, self.build_arrow_table(outstanding)?)?;
         PyArrowTable::to_polars(&table, py)
@@ -466,13 +463,12 @@ impl PyCashFlowSchedule {
 
     #[doc = pydoc!("finstack_quant.cashflows.builder._schedule", "CashFlowSchedule.to_pyarrow")]
     #[allow(clippy::wrong_self_convention)]
-    #[pyo3(signature = (outstanding=false), text_signature = "(self, outstanding=False)")]
+    #[pyo3(signature = (outstanding=false))]
     fn to_pyarrow<'py>(&self, py: Python<'py>, outstanding: bool) -> PyResult<Bound<'py, PyAny>> {
         let table = Bound::new(py, self.build_arrow_table(outstanding)?)?;
         PyArrowTable::to_pyarrow(&table, py)
     }
 
-    /// Export via the Arrow PyCapsule C-stream protocol (`arrow_array_stream`).
     #[pyo3(signature = (requested_schema = None))]
     fn __arrow_c_stream__<'py>(
         &self,
@@ -483,12 +479,10 @@ impl PyCashFlowSchedule {
         self.build_arrow_table(false)?.arrow_c_stream(py)
     }
 
-    /// Export the Arrow schema via the Arrow PyCapsule interface (`arrow_schema`).
     fn __arrow_c_schema__<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyCapsule>> {
         self.build_arrow_table(false)?.arrow_c_schema(py)
     }
 
-    /// Python-style summary.
     fn __repr__(&self) -> String {
         let notional = self.inner.get_notional();
         format!(
@@ -503,7 +497,6 @@ impl PyCashFlowSchedule {
         )
     }
 
-    /// Render as an HTML table preview in Jupyter notebooks.
     fn _repr_html_(&self) -> Option<String> {
         self.build_arrow_table(false)
             .ok()

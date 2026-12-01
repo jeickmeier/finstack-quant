@@ -1,6 +1,6 @@
 //! Checked-in JSON schemas owned by the calibration crate.
 
-use crate::api::schema::{CalibrationEnvelope, CalibrationResultEnvelope, StepWithQuotes};
+use crate::api::schema::{CalibrationEnvelope, CalibrationResultEnvelope};
 use crate::api::validate::CalibrationValidationReport;
 use crate::quotes::MarketQuote;
 use finstack_quant_core::schema::{SchemaArtifact, SchemaKind, example, example_from_json};
@@ -54,37 +54,6 @@ fn step_params_examples() -> finstack_quant_core::Result<Vec<Value>> {
     }))
 }
 
-/// Bootstrap the first USD discount-curve pillar from a one-month SOFR deposit.
-fn step_with_quotes_examples() -> finstack_quant_core::Result<Vec<Value>> {
-    use crate::api::market_datum::MarketDatum;
-    use crate::api::schema::{CalibrationStep, DiscountCurveParams, StepParams};
-    use finstack_quant_core::currency::Currency;
-    use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
-
-    let base_date =
-        time::Date::from_calendar_date(2025, time::Month::January, 15).map_err(|error| {
-            finstack_quant_core::Error::Internal(format!("example base date: {error}"))
-        })?;
-    example(&StepWithQuotes {
-        step: CalibrationStep {
-            id: "usd_discount".into(),
-            quote_set: "usd_deposits".into(),
-            params: StepParams::Discount(DiscountCurveParams {
-                curve_id: "USD-OIS".into(),
-                currency: Currency::USD,
-                base_date,
-                method: Default::default(),
-                interpolation: InterpStyle::LogLinear,
-                extrapolation: ExtrapolationPolicy::Extend,
-                pricing_discount_id: None,
-                pricing_forward_id: None,
-                conventions: Default::default(),
-            }),
-        },
-        quotes: vec![MarketDatum::RateQuote(rate_quote_example()?)],
-    })
-}
-
 /// A 5Y-into-5Y ATM swaption at 88 bp normal volatility.
 fn hull_white_swaption_quote_examples() -> finstack_quant_core::Result<Vec<Value>> {
     example(&crate::hull_white::SwaptionQuote::new(
@@ -125,6 +94,20 @@ fn cds_quote_examples() -> finstack_quant_core::Result<Vec<Value>> {
         "convention": {"currency": "USD", "doc_clause": "isda_na"},
         "pillar": {"tenor": {"count": 5, "unit": "years"}},
         "spread_bp": 120.0,
+        "recovery_rate": 0.4
+    }))
+}
+
+/// A 5Y North American single-name quote with a standard coupon and upfront payment.
+fn cds_upfront_params_examples() -> finstack_quant_core::Result<Vec<Value>> {
+    example_from_json::<crate::quotes::CdsUpfrontParams>(serde_json::json!({
+        "id": "ACME-CDS-5Y-UPFRONT",
+        "entity": "ACME",
+        "convention": {"currency": "USD", "doc_clause": "isda_na"},
+        "pillar": {"tenor": {"count": 5, "unit": "years"}},
+        "coupon_bp": 100.0,
+        "upfront_pct": 0.01,
+        "upfront_basis": "clean",
         "recovery_rate": 0.4
     }))
 }
@@ -204,17 +187,6 @@ pub fn artifacts() -> &'static [SchemaArtifact] {
 
 fn build_artifacts() -> Vec<SchemaArtifact> {
     vec![
-        finstack_quant_core::schema_artifact!(
-            StepWithQuotes,
-            "calibration",
-            "step_with_quotes",
-            Component,
-            "One typed calibration step with inline observations.",
-            title = "Step With Quotes"
-        )
-        .with_packager(finstack_quant_valuations_core::schema::package_valuations_schema)
-        .with_kind(SchemaKind::Input)
-        .with_examples(step_with_quotes_examples),
         finstack_quant_core::schema_artifact!(
     CalibrationEnvelope,
     "calibration",
@@ -308,6 +280,13 @@ fn build_artifacts() -> Vec<SchemaArtifact> {
             "Single-name CDS par-spread or upfront quote.",
         )
         .with_examples(cds_quote_examples),
+        component::<crate::quotes::CdsUpfrontParams>(
+            "schemas/market/1/cds_upfront_params.schema.json",
+            "https://finstack_quant.dev/schemas/market/1/cds_upfront_params.schema.json",
+            "CDS Upfront Quote Parameters",
+            "Typed authoring inputs for a single-name CDS quote with a standard running coupon and upfront amount.",
+        )
+        .with_examples(cds_upfront_params_examples),
         component::<crate::quotes::CdsTrancheQuote>(
             "schemas/market/1/cds_tranche_quote.schema.json",
             "https://finstack_quant.dev/schemas/market/1/cds_tranche_quote.schema.json",

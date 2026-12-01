@@ -85,6 +85,8 @@ const EXPORTED_KEYS = [
   'buildCashflowSchedule',
   'buildCashflowScheduleJson',
   'calendarYearLadder',
+  'couponTypeGetCashFraction',
+  'couponTypeGetPikFraction',
   'datedFlows',
   'datedFlowsJson',
   'defaultModelSpecCumulativeDefaultFraction',
@@ -93,6 +95,8 @@ const EXPORTED_KEYS = [
   'defaultModelSpecValidate',
   'exCouponRuleExDate',
   'exCouponRuleIsExCoupon',
+  'feeSpecGetAccrualBasis',
+  'feeSpecGetStub',
   'floatingLegCompoundingIsOvernight',
   'floatingLegCompoundingSofrObservationShift',
   'floatingLegCompoundingSoniaObservationShift',
@@ -127,6 +131,55 @@ const EXPORTED_KEYS = [
   'schema',
   'validateCashflowScheduleJson',
 ];
+
+test('coupon settlement getters expose exact quoted shares', () => {
+  assert.equal(cashflows.couponTypeGetCashFraction('cash'), '1');
+  assert.equal(cashflows.couponTypeGetPikFraction('cash'), '0');
+  assert.equal(cashflows.couponTypeGetCashFraction('"pik"'), '0');
+  assert.equal(cashflows.couponTypeGetPikFraction('"pik"'), '1');
+  const exact = {
+    split: {
+      cash_fraction: '0.1234567890123456789012345678',
+      pik_fraction: '0.8765432109876543210987654322',
+    },
+  };
+  assert.equal(cashflows.couponTypeGetCashFraction(exact), exact.split.cash_fraction);
+  assert.equal(cashflows.couponTypeGetPikFraction(JSON.stringify(exact)), exact.split.pik_fraction);
+
+  const quoted = { split: { cash_fraction: '1.2500', pik_fraction: '-0.25' } };
+  assert.equal(cashflows.couponTypeGetCashFraction(quoted), '1.25');
+  assert.equal(cashflows.couponTypeGetPikFraction(quoted), '-0.25');
+  assert.throws(
+    () =>
+      cashflows.couponTypeGetCashFraction({ split: { cash_fraction: 0.5, pik_fraction: '0.5' } }),
+    { kind: 'validation' }
+  );
+});
+
+test('fee getters hydrate Rust defaults and return null for one-time fees', () => {
+  const periodic = {
+    base: 'drawn',
+    bp: '50',
+    frequency: { count: 3, unit: 'months' },
+    day_count: 'act_360',
+    business_day_convention: 'modified_following',
+    calendar_id: 'weekends_only',
+  };
+  assert.equal(cashflows.feeSpecGetAccrualBasis({ periodic_bp: periodic }), 'point_in_time');
+  assert.equal(cashflows.feeSpecGetStub(JSON.stringify({ periodic_bp: periodic })), 'short_front');
+  const explicit = {
+    periodic_bp: { ...periodic, accrual_basis: 'time_weighted_average', stub: 'long_back' },
+  };
+  assert.equal(cashflows.feeSpecGetAccrualBasis(explicit), 'time_weighted_average');
+  assert.equal(cashflows.feeSpecGetStub(explicit), 'long_back');
+
+  const fixed = { fixed: { date: '2026-01-02', amount: { amount: '500', currency: 'USD' } } };
+  assert.equal(cashflows.feeSpecGetAccrualBasis(fixed), null);
+  assert.equal(cashflows.feeSpecGetStub(fixed), null);
+  assert.throws(() => cashflows.feeSpecGetStub({ periodic_bp: { ...periodic, stub: 'invalid' } }), {
+    kind: 'validation',
+  });
+});
 
 test('cashflows schedules have no generic CDS roll grid', () => {
   // Record CALIBRATION-FRAMEWORK-007 (O7): CDS products select their own date regime.

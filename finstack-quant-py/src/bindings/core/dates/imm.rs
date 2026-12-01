@@ -24,16 +24,7 @@ pub const EXPORTS: &[&str] = &[
     "next_third_friday",
 ];
 
-/// Third Wednesday of the given month — the IMM date convention.
-///
-/// # Arguments
-///
-/// * `month` - Gregorian month number from 1 through 12.
-/// * `year` - Calendar year; the selected date must fit Python years 1 through 9999.
-///
-/// # Errors
-///
-/// Returns `ValueError` for an invalid month or an unrepresentable year/date.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._imm", "third_wednesday")]
 #[pyfunction(name = "third_wednesday")]
 #[pyo3(text_signature = "(month, year)")]
 fn py_third_wednesday<'py>(py: Python<'py>, month: u8, year: i32) -> PyResult<Bound<'py, PyAny>> {
@@ -44,17 +35,7 @@ fn py_third_wednesday<'py>(py: Python<'py>, month: u8, year: i32) -> PyResult<Bo
     )
 }
 
-/// Third Friday of the given month — the listed-equity-option expiry
-/// convention.
-///
-/// # Arguments
-///
-/// * `month` - Gregorian month number from 1 through 12.
-/// * `year` - Calendar year; the selected date must fit Python years 1 through 9999.
-///
-/// # Errors
-///
-/// Returns `ValueError` for an invalid month or an unrepresentable year/date.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._imm", "third_friday")]
 #[pyfunction(name = "third_friday")]
 #[pyo3(text_signature = "(month, year)")]
 fn py_third_friday<'py>(py: Python<'py>, month: u8, year: i32) -> PyResult<Bound<'py, PyAny>> {
@@ -65,101 +46,42 @@ fn py_third_friday<'py>(py: Python<'py>, month: u8, year: i32) -> PyResult<Bound
     )
 }
 
-/// Next quarterly IMM date strictly after `date`.
-///
-/// # Arguments
-///
-/// * `date` - Reference calendar date (`datetime.date`, `datetime.datetime`,
-///   or any object with integer `year`/`month`/`day` attributes).
-///
-/// # Errors
-///
-/// Returns `TypeError` if `date` is not date-like, or `ValueError` if those
-/// attributes do not form a valid calendar date or no selected roll date is
-/// representable in Python years 1 through 9999.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._imm", "next_imm")]
 #[pyfunction(name = "next_imm")]
 #[pyo3(text_signature = "(date)")]
 fn py_next_imm<'py>(py: Python<'py>, date: &Bound<'_, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     date_to_py(py, next_imm(py_to_date(date)?).map_err(core_to_py)?)
 }
 
-/// True when `date` is a quarterly IMM date.
-///
-/// # Arguments
-///
-/// * `date` - Candidate calendar date (`datetime.date` or date-like).
-///
-/// # Errors
-///
-/// Returns `TypeError` if `date` is not date-like, or `ValueError` if those
-/// attributes do not form a valid calendar date.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._imm", "is_imm_date")]
 #[pyfunction(name = "is_imm_date")]
 #[pyo3(text_signature = "(date)")]
 fn py_is_imm_date(date: &Bound<'_, PyAny>) -> PyResult<bool> {
     Ok(is_imm_date(py_to_date(date)?))
 }
 
-/// True when `date` is a standard CDS roll date.
-///
-/// # Arguments
-///
-/// * `date` - Candidate calendar date (`datetime.date` or date-like).
-///
-/// # Errors
-///
-/// Returns `TypeError` if `date` is not date-like, or `ValueError` if those
-/// attributes do not form a valid calendar date.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._imm", "is_cds_date")]
 #[pyfunction(name = "is_cds_date")]
 #[pyo3(text_signature = "(date)")]
 fn py_is_cds_date(date: &Bound<'_, PyAny>) -> PyResult<bool> {
     Ok(is_cds_date(py_to_date(date)?))
 }
 
-/// Next standard CDS roll date strictly after `date`.
-///
-/// # Arguments
-///
-/// * `date` - Reference calendar date (`datetime.date` or date-like).
-///
-/// # Errors
-///
-/// Returns `TypeError` if `date` is not date-like, or `ValueError` if those
-/// attributes do not form a valid calendar date or no selected roll date is
-/// representable in Python years 1 through 9999.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._imm", "next_cds_date")]
 #[pyfunction(name = "next_cds_date")]
 #[pyo3(text_signature = "(date)")]
 fn py_next_cds_date<'py>(py: Python<'py>, date: &Bound<'_, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     date_to_py(py, next_cds_date(py_to_date(date)?).map_err(core_to_py)?)
 }
 
-/// Most recent standard CDS roll date strictly before `date`.
-///
-/// # Arguments
-///
-/// * `date` - Reference calendar date (`datetime.date` or date-like).
-///
-/// # Errors
-///
-/// Returns `TypeError` if `date` is not date-like, or `ValueError` if those
-/// attributes do not form a valid calendar date or no selected roll date is
-/// representable in Python years 1 through 9999.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._imm", "prev_cds_date")]
 #[pyfunction(name = "prev_cds_date")]
 #[pyo3(text_signature = "(date)")]
 fn py_prev_cds_date<'py>(py: Python<'py>, date: &Bound<'_, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     date_to_py(py, prev_cds_date(py_to_date(date)?).map_err(core_to_py)?)
 }
 
-/// Most recent semi-annual (March / September) CDS roll on or before `date`.
-///
-/// # Arguments
-///
-/// * `date` - Reference calendar date (`datetime.date` or date-like).
-///
-/// # Errors
-///
-/// Returns `TypeError` if `date` is not date-like, or `ValueError` if those
-/// attributes do not form a valid calendar date or no selected roll date is
-/// representable in Python years 1 through 9999.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._imm", "prev_cds_semiannual_roll")]
 #[pyfunction(name = "prev_cds_semiannual_roll")]
 #[pyo3(text_signature = "(date)")]
 fn py_prev_cds_semiannual_roll<'py>(
@@ -172,17 +94,7 @@ fn py_prev_cds_semiannual_roll<'py>(
     )
 }
 
-/// Next semi-annual CDS maturity date on or after `date`.
-///
-/// # Arguments
-///
-/// * `date` - Reference calendar date (`datetime.date` or date-like).
-///
-/// # Errors
-///
-/// Returns `TypeError` if `date` is not date-like, or `ValueError` if those
-/// attributes do not form a valid calendar date or no selected roll date is
-/// representable in Python years 1 through 9999.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._imm", "next_semiannual_cds_maturity")]
 #[pyfunction(name = "next_semiannual_cds_maturity")]
 #[pyo3(text_signature = "(date)")]
 fn py_next_semiannual_cds_maturity<'py>(
@@ -195,20 +107,7 @@ fn py_next_semiannual_cds_maturity<'py>(
     )
 }
 
-/// Next unadjusted monthly third Friday strictly after `date`.
-///
-/// Exchange holidays are not applied. This primitive does not determine a
-/// listed option's expiration or last trading date.
-///
-/// # Arguments
-///
-/// * `date` - Reference calendar date (`datetime.date` or date-like).
-///
-/// # Errors
-///
-/// Returns `TypeError` if `date` is not date-like, or `ValueError` if those
-/// attributes do not form a valid calendar date or no selected roll date is
-/// representable in Python years 1 through 9999.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._imm", "next_third_friday")]
 #[pyfunction(name = "next_third_friday")]
 #[pyo3(text_signature = "(date)")]
 fn py_next_third_friday<'py>(

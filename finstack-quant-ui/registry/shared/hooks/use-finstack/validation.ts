@@ -16,7 +16,7 @@ export function useNativeValidator<
     | "validateSimmSensitivities"
     | "validateCsa"
     | "validateMertonModel"
-    | "validateScenarioSpec"
+    | "parseScenarioSpec"
     | "validateCovenantEngine",
 >(operation: K, label: string) {
   const worker = useFinstack();

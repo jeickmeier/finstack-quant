@@ -14,15 +14,22 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { FinstackQueryProvider } from "@/hooks/shared/use-finstack/use-finstack";
 import {
-  forecastBreachesOptions,
-  useForecastBreaches,
-} from "@/hooks/covenants/use-forecast-breaches/use-forecast-breaches";
+  forecastStatementCovenantsOptions,
+  useForecastStatementCovenants,
+} from "@/hooks/covenants/use-forecast-statement-covenants/use-forecast-statement-covenants";
 import { CovenantBreachForecast } from "@/components/finstack/covenants/components/covenant-breach-forecast/covenant-breach-forecast";
 import type { FutureBreachWire } from "@/lib/finstack/generated/types/future_breach";
 import { unwrap } from "@/workers/finstack-contract";
 import { serializeHost } from "../../src/codec.mjs";
 import { useWorkerHarness } from "../shared/worker/use-worker-harness";
 import { budget } from "../shared/budget";
+import {
+  deterministicConfigJson,
+  evaluatedObservations,
+  forecastSpecJson,
+  modelJson,
+  specJson,
+} from "./observations.mjs";
 import captured from "../../src/fixtures/covenants/analyst-breach-forecast.json";
 
 const native = createRequire(import.meta.url)(
@@ -33,7 +40,6 @@ const read = (name: string) =>
     resolve(import.meta.dirname, "../../src/fixtures/", name),
     "utf8",
   );
-const resultsJson = read("statements/analyst-result.json");
 const engineJson = read("covenants/analyst-covenants.json");
 const tightJson = read("covenants/analyst-covenants-tight.json");
 const configJson = read("covenants/analyst-forecast-config.json");
@@ -50,7 +56,7 @@ type Resources = Record<
   "covenantEngineConstructed" | "covenantEngineFreed",
   number
 >;
-const harness = useWorkerHarness(["forecastBreaches"]);
+const harness = useWorkerHarness(["forecastStatementCovenants"]);
 const resources = () =>
   (harness.proxy as unknown as { resources(): Promise<Resources> }).resources();
 async function counted<T>(call: () => Promise<T>) {
@@ -69,23 +75,24 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
 });
-const request = (configJson?: string) => ({
+const request = (configJson = deterministicConfigJson) => ({
   engineJson: tightJson,
-  resultsJson,
-  ...(configJson === undefined ? {} : { configJson }),
+  modelJson,
+  specJson: forecastSpecJson,
+  configJson,
 });
 
 it("captures Rust's deterministic and stochastic breach forecasts of the tightened engine", () => {
-  const run = (config?: string) => {
+  const run = (config = deterministicConfigJson) => {
     const engine = native.CovenantEngine.fromJson(tightJson);
     try {
-      return config === undefined
-        ? native.statementsAnalyticsForecastBreaches(engine, resultsJson)
-        : native.statementsAnalyticsForecastBreaches(
-            engine,
-            resultsJson,
-            config,
-          );
+      return native.forecastStatementCovenants(
+        engine,
+        modelJson,
+        evaluatedObservations(),
+        forecastSpecJson,
+        config,
+      ).breaches;
     } finally {
       engine.free();
     }
@@ -101,13 +108,7 @@ it("captures Rust's deterministic and stochastic breach forecasts of the tighten
       row.covenant_id,
       row.breach_probability,
     ]),
-  ).toEqual([
-    ["2024-03-31", "min_interest_coverage", 1],
-    ["2024-06-30", "min_interest_coverage", 1],
-    ["2024-09-30", "min_interest_coverage", 1],
-    ["2024-12-31", "max_debt_to_ebitda", 1],
-    ["2025-03-31", "max_debt_to_ebitda", 1],
-  ]);
+  ).toEqual([["2025-06-30", "max_debt_to_ebitda", 1]]);
   // Stochastic: passing dates whose probability reaches the 0.25 threshold too.
   expect(forecast.stochastic.length).toBeGreaterThan(
     forecast.deterministic.length,
@@ -117,24 +118,30 @@ it("captures Rust's deterministic and stochastic breach forecasts of the tighten
     expect(row.breach_probability).toBeGreaterThanOrEqual(0.25);
 });
 
-it("forecasts through the worker with and without a config, freeing the engine", async () => {
+it("forecasts through the worker with deterministic and stochastic policy, freeing the engine", async () => {
   const plain = await counted(
-    async () => await harness.proxy.forecastBreaches(request()),
+    async () => await harness.proxy.forecastStatementCovenants(request()),
   );
-  expect(serializeHost(unwrap(plain.value))).toBe(
+  expect(serializeHost(unwrap(plain.value).breaches)).toBe(
     serializeHost(forecast.deterministic),
   );
   expect(plain.engine).toEqual([1, 1]);
   const stochastic = await counted(
-    async () => await harness.proxy.forecastBreaches(request(configJson)),
+    async () =>
+      await harness.proxy.forecastStatementCovenants(request(configJson)),
   );
-  expect(serializeHost(unwrap(stochastic.value))).toBe(
+  expect(serializeHost(unwrap(stochastic.value).breaches)).toBe(
     serializeHost(forecast.stochastic),
   );
   expect(stochastic.engine).toEqual([1, 1]);
   // The analyst engine passes every date: Rust forecasts no breach.
   expect(
-    unwrap(await harness.proxy.forecastBreaches({ ...request(), engineJson })),
+    unwrap(
+      await harness.proxy.forecastStatementCovenants({
+        ...request(),
+        engineJson,
+      }),
+    ).breaches,
   ).toEqual([]);
 });
 
@@ -142,53 +149,39 @@ it("keeps a uint64 seed exact and returns native config and metric errors, freei
   const seeded = (seed: string) =>
     configJson.replace('"random_seed": 7', `"random_seed": ${seed}`);
   expect(seeded("1")).not.toBe(configJson);
-  const max = await harness.proxy.forecastBreaches(
+  const max = await harness.proxy.forecastStatementCovenants(
     request(seeded("18446744073709551615")),
   );
   expect(max.ok).toBe(true);
   const over = await counted(
     async () =>
-      await harness.proxy.forecastBreaches(
+      await harness.proxy.forecastStatementCovenants(
         request(seeded("18446744073709551616")),
       ),
   );
   expect(over.value.ok).toBe(false);
   if (!over.value.ok) expect(over.value.error.kind).toBe("validation");
   expect(over.engine).toEqual([1, 1]);
-  // cov_lite is an incurrence package: the maintenance default forecasts
-  // nothing, an incurrence scope reads total_leverage, which the model lacks.
-  const covLite = JSON.stringify({
-    specs: native.covenantTemplate({
-      kind: "cov_lite",
-      max_leverage: 5,
-      max_senior_leverage: 3,
-    }),
+  const actualPeriods = await harness.proxy.forecastStatementCovenants({
+    ...request(),
+    specJson,
   });
-  expect(
-    unwrap(
-      await harness.proxy.forecastBreaches({
-        ...request(),
-        engineJson: covLite,
-      }),
-    ),
-  ).toEqual([]);
-  const incurrence = await harness.proxy.forecastBreaches({
-    ...request('{"scope":"incurrence"}'),
-    engineJson: covLite,
-  });
-  expect(incurrence.ok).toBe(false);
-  if (!incurrence.ok) {
-    expect(incurrence.error.kind).toBe("not_found");
-    expect(incurrence.error.message).toContain("total_leverage");
-  }
+  expect(actualPeriods.ok).toBe(false);
+  if (!actualPeriods.ok)
+    expect(actualPeriods.error.message).toContain("projected test dates");
 });
 
 it("keys the forecast on the worker session and the complete snapshotted request", () => {
   const value = request(configJson);
-  const options = forecastBreachesOptions(null, 5, value);
-  expect(options.queryKey).toEqual(["finstack", 5, "forecastBreaches", value]);
+  const options = forecastStatementCovenantsOptions(null, 5, value);
+  expect(options.queryKey).toEqual([
+    "finstack",
+    5,
+    "forecastStatementCovenants",
+    value,
+  ]);
   expect(options.queryKey[3]).not.toBe(value);
-  expect(forecastBreachesOptions(null, 5, null).enabled).toBe(false);
+  expect(forecastStatementCovenantsOptions(null, 5, null).enabled).toBe(false);
 });
 
 it("presents the returned breaches in supplied order with every digit, and the empty, loading and error states", () => {
@@ -202,16 +195,16 @@ it("presents the returned breaches in supplied order with every digit, and the e
     name: "Forecast covenant breaches",
   });
   const rows = within(table).getAllByRole("row").slice(1);
-  expect(rows).toHaveLength(5);
+  expect(rows).toHaveLength(1);
   expect(
     [...rows[0]!.querySelectorAll("th,td")].map((cell) => cell.textContent),
   ).toEqual([
-    "2024-03-31",
-    "min_interest_coverage",
-    "Interest Coverage >= 5.50x",
-    "4.500980666853461",
-    "5.5",
-    "-0.18163987875391624",
+    "2025-06-30",
+    "max_debt_to_ebitda",
+    "Debt/EBITDA <= 2.00x",
+    "2.0224928898239174",
+    "2",
+    "-0.011246444911958697",
     "1",
   ]);
   rerender(<CovenantBreachForecast onSubmit={() => {}} breaches={[]} />);
@@ -224,14 +217,14 @@ it("presents the returned breaches in supplied order with every digit, and the e
 
 function Connected() {
   const [config, setConfig] = useState<string | null>(null);
-  const breaches = useForecastBreaches(
+  const breaches = useForecastStatementCovenants(
     config === null ? null : { ...request(), configJson: config },
   );
   return (
     <CovenantBreachForecast
       defaultConfigJson={configJson}
       onSubmit={setConfig}
-      breaches={breaches.data ?? null}
+      breaches={breaches.data?.breaches ?? null}
       error={breaches.error?.message}
     />
   );

@@ -5,6 +5,7 @@ use crate::structured_credit::types::{Tranche, WaterfallDistribution};
 use finstack_quant_core::Result;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::money::Money;
+use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 
 /// One coverage test as the waterfall executor evaluated it in a period.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -346,11 +347,7 @@ impl SimulationDiagnostics {
     /// # Errors
     ///
     /// Returns an error if the projected columns fail table-envelope validation.
-    pub fn to_table(
-        &self,
-    ) -> finstack_quant_core::Result<finstack_quant_core::table::TableEnvelope> {
-        use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
-
+    pub fn to_table(&self) -> Result<TableEnvelope> {
         let float = |name: &str, read: &dyn Fn(&PeriodDiagnostics) -> f64| {
             TableColumn::new(
                 name,
@@ -400,6 +397,63 @@ impl SimulationDiagnostics {
                 p.servicer_advances_outstanding.amount()
             }),
             float("excess_spread", &|p| p.excess_spread),
+        ];
+        TableEnvelope::new(columns, Default::default())
+    }
+
+    /// Project coverage test observations in stored period and test order.
+    ///
+    /// Columns are `date` (ISO 8601 payment date), `test_id`, `ratio`,
+    /// `trigger_level`, `cushion` and `passing`. The ratios are decimal
+    /// multiples. Missing and non-finite numeric observations are null.
+    /// The columns remain nullable on an empty table.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the projected columns fail table-envelope validation.
+    pub fn coverage_tests_table(&self) -> Result<TableEnvelope> {
+        let tests = || {
+            self.periods.iter().flat_map(|period| {
+                period
+                    .coverage_tests
+                    .iter()
+                    .map(move |test| (period.payment_date, test))
+            })
+        };
+        let numeric = |name, read: fn(&CoverageTestDiagnostic) -> Option<f64>| {
+            TableColumn::new(
+                name,
+                TableColumnData::NullableFloat64(
+                    tests()
+                        .map(|(_, test)| read(test).filter(|value| value.is_finite()))
+                        .collect(),
+                ),
+            )
+        };
+        let columns = vec![
+            TableColumn::new(
+                "date",
+                TableColumnData::NullableString(
+                    tests().map(|(date, _)| Some(date.to_string())).collect(),
+                ),
+            ),
+            TableColumn::new(
+                "test_id",
+                TableColumnData::NullableString(
+                    tests()
+                        .map(|(_, test)| Some(test.test_id.clone()))
+                        .collect(),
+                ),
+            ),
+            numeric("ratio", |test| test.ratio),
+            numeric("trigger_level", |test| Some(test.trigger_level)),
+            numeric("cushion", |test| test.cushion),
+            TableColumn::new(
+                "passing",
+                TableColumnData::NullableBoolean(
+                    tests().map(|(_, test)| Some(test.passing)).collect(),
+                ),
+            ),
         ];
         TableEnvelope::new(columns, Default::default())
     }

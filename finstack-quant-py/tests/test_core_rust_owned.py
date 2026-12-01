@@ -147,6 +147,16 @@ def test_vol_cube_node_dicts_use_the_rust_serde_shape() -> None:
         VolCube("C", [1.0], [2.0], [{**node, "shfit": 0.01}], [0.03])
     with pytest.raises(ValueError, match=r"params_row_major\[0\]: missing field `nu`"):
         VolCube("C", [1.0], [2.0], [{"alpha": 0.02, "beta": 0.5, "rho": -0.2}], [0.03])
+    with pytest.raises(ValueError, match=r"params_row_major\[0\]: invalid type: boolean"):
+        VolCube("C", [1.0], [2.0], [{**node, "beta": True}], [0.03])
+
+
+def test_vol_cube_arrow_shift_distinguishes_unshifted_and_zero_shift() -> None:
+    node = {"alpha": 0.02, "beta": 0.5, "rho": -0.2, "nu": 0.3}
+    cube = VolCube("C", [1.0], [2.0, 3.0], [node, {**node, "shift": 0.0}], [0.03, 0.03])
+    table = cube.to_arrow()
+    assert ("shift", "Float64", True) in table.schema()
+    assert table.to_pyarrow()["shift"].to_pylist() == [None, 0.0]
 
 
 def test_hazard_curve_recovery_errors_come_from_the_rust_builder() -> None:
@@ -168,7 +178,7 @@ def test_discount_curve_requires_explicit_conventions_and_rejects_obsolete_flags
         day_count="act_365f",
     )
     assert curve.df(2.5) > 0.0
-    with pytest.raises(TypeError, match=r"missing .*required keyword.*argument: 'interp'"):
+    with pytest.raises(TypeError, match="missing required keyword-only argument 'interp'"):
         DiscountCurve("USD-OIS", "2025-01-01", knots, extrapolation="extend", day_count="act_365f")  # type: ignore[call-arg]
     with pytest.raises(TypeError, match="forward_floor"):
         DiscountCurve(

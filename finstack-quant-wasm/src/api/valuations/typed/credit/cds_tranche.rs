@@ -31,6 +31,12 @@ instrument_surface!(
     "generated.valuations.CdsTranche"
 );
 
+to_builder_method!(
+    /// Copy this CDS tranche into an independent editable builder.
+    /// @returns Builder seeded with the attachment and detachment points, index conventions and pricing overrides.
+    JsCdsTranche, "CdsTranche", JsCdsTrancheBuilder
+);
+
 getters!(JsCdsTranche, "CdsTranche", |i| {
         /// Canonical model key used when `model="default"` is passed to `price`.
         /// @returns Registered model key such as `"hazard_rate"` or `"black76"`.

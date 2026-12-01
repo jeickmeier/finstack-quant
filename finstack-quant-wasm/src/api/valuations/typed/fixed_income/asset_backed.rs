@@ -1,8 +1,8 @@
 //! Typed `AssetBackedFacility` and `AssetBackedFacilityBuilder` WASM bindings.
 
 use crate::api::core::dates::{JsDayCount, JsTenor};
+use crate::api::core::market_context::load_market;
 use crate::api::core::money::JsMoney;
-use crate::api::valuations::pricing::parse_market;
 use crate::utils::wire::js_date;
 use crate::utils::{to_js_err, to_js_value};
 use finstack_quant_valuations::instruments::Instrument;
@@ -59,7 +59,7 @@ impl JsAssetBackedFacility {
         market_json: JsValue,
         #[wasm_bindgen(js_name = "asOf", unchecked_param_type = "string")] as_of: JsValue,
     ) -> Result<JsValue, JsValue> {
-        let market = parse_market(&market_json)?;
+        let market = load_market(&market_json, "marketJson")?;
         let as_of = js_date(&as_of, "asOf")?;
         to_js_value(&self.inner.project(&market, as_of).map_err(to_js_err)?)
     }
@@ -109,6 +109,12 @@ instrument_surface!(
     "AssetBackedFacility",
     JsAssetBackedFacilityBuilder,
     "generated.valuations.AssetBackedFacility"
+);
+
+to_builder_method!(
+    /// Copy this asset-backed facility into an independent editable builder.
+    /// @returns Builder seeded with the collateral, borrowing-base rules, financing terms and pricing overrides.
+    JsAssetBackedFacility, "AssetBackedFacility", JsAssetBackedFacilityBuilder
 );
 
 getters!(JsAssetBackedFacility, "AssetBackedFacility", |i| {

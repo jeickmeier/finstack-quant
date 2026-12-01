@@ -71,7 +71,7 @@ it("returns the native templates, components and composition through the real wo
   ).toEqual(cases.composed);
   expect(
     unwrap(
-      await harness.proxy.validateScenarioSpec(JSON.stringify(cases.composed)),
+      await harness.proxy.parseScenarioSpec(JSON.stringify(cases.composed)),
     ),
   ).toBe(canonical(cases.composed));
   const unknown = await harness.proxy.buildFromTemplate("no_such_template");
@@ -299,7 +299,7 @@ it(
     );
     // The builder appended the operations as entered (no roll mode, leaving
     // Rust's default); only native validation reached the worker.
-    const appended = calls("validateScenarioSpec")
+    const appended = calls("parseScenarioSpec")
       .map(([, json]) => JSON.parse(json as string).operations)
       .filter(
         (operations) =>

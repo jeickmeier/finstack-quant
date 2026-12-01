@@ -24,11 +24,11 @@ True
 
 from __future__ import annotations
 
-from finstack_quant.valuations.instruments._instruments.bond import (
+from finstack_quant.valuations.instruments._bond import (
     Bond as Bond,
     BondBuilder as BondBuilder,
 )
-from finstack_quant.valuations.instruments._instruments.term_loan import (
+from finstack_quant.valuations.instruments._term_loan import (
     TermLoan as TermLoan,
     TermLoanBuilder as TermLoanBuilder,
 )
@@ -55,93 +55,93 @@ from finstack_quant.valuations.instruments._merton_mc import (
     PikMode as PikMode,
     PikSchedule as PikSchedule,
 )
-from finstack_quant.valuations.instruments._typed_legs import (
+from finstack_quant.valuations.instruments._legs import (
     FixedLegSpec as FixedLegSpec,
     FloatLegSpec as FloatLegSpec,
     PremiumLegSpec as PremiumLegSpec,
     ProtectionLegSpec as ProtectionLegSpec,
 )
-from finstack_quant.valuations.instruments._typed_interest_rate_future_option import (
+from finstack_quant.valuations.instruments._interest_rate_future_option import (
     InterestRateFutureOption as InterestRateFutureOption,
     InterestRateFutureOptionBuilder as InterestRateFutureOptionBuilder,
 )
-from finstack_quant.valuations.instruments._typed_equity_future_option import (
+from finstack_quant.valuations.instruments._equity_future_option import (
     EquityFutureOption as EquityFutureOption,
     EquityFutureOptionBuilder as EquityFutureOptionBuilder,
 )
-from finstack_quant.valuations.instruments._typed_fx_future_option import (
+from finstack_quant.valuations.instruments._fx_future_option import (
     FxFutureOption as FxFutureOption,
     FxFutureOptionBuilder as FxFutureOptionBuilder,
 )
-from finstack_quant.valuations.instruments._typed_volatility_index_future_option import (
+from finstack_quant.valuations.instruments._volatility_index_future_option import (
     VolatilityIndexFutureOption as VolatilityIndexFutureOption,
     VolatilityIndexFutureOptionBuilder as VolatilityIndexFutureOptionBuilder,
 )
-from finstack_quant.valuations.instruments._typed_interest_rate_future import (
+from finstack_quant.valuations.instruments._interest_rate_future import (
     InterestRateFuture as InterestRateFuture,
     InterestRateFutureBuilder as InterestRateFutureBuilder,
 )
-from finstack_quant.valuations.instruments._typed_equity_future import (
+from finstack_quant.valuations.instruments._equity_future import (
     EquityFuture as EquityFuture,
     EquityFutureBuilder as EquityFutureBuilder,
 )
-from finstack_quant.valuations.instruments._typed_fx_future import (
+from finstack_quant.valuations.instruments._fx_future import (
     FxFuture as FxFuture,
     FxFutureBuilder as FxFutureBuilder,
 )
-from finstack_quant.valuations.instruments._typed_volatility_index_future import (
+from finstack_quant.valuations.instruments._volatility_index_future import (
     VolatilityIndexFuture as VolatilityIndexFuture,
     VolatilityIndexFutureBuilder as VolatilityIndexFutureBuilder,
 )
-from finstack_quant.valuations.instruments._typed_bond_future import (
+from finstack_quant.valuations.instruments._bond_future import (
     BondFuture as BondFuture,
     BondFutureBuilder as BondFutureBuilder,
 )
-from finstack_quant.valuations.instruments._typed_listed import (
+from finstack_quant.valuations.instruments._listed import (
     FutureOptionTerms as FutureOptionTerms,
     ListedFutureTerms as ListedFutureTerms,
 )
-from finstack_quant.valuations.instruments._typed_inflation_bond import (
+from finstack_quant.valuations.instruments._inflation_bond import (
     InflationLinkedBond as InflationLinkedBond,
     InflationLinkedBondBuilder as InflationLinkedBondBuilder,
 )
-from finstack_quant.valuations.instruments._typed_deposit import Deposit as Deposit, DepositBuilder as DepositBuilder
-from finstack_quant.valuations.instruments._typed_rates.cap_floor import (
+from finstack_quant.valuations.instruments._deposit import Deposit as Deposit, DepositBuilder as DepositBuilder
+from finstack_quant.valuations.instruments._rates.cap_floor import (
     CapFloor as CapFloor,
     CapFloorBuilder as CapFloorBuilder,
 )
-from finstack_quant.valuations.instruments._typed_rates.swap import (
+from finstack_quant.valuations.instruments._rates.swap import (
     InterestRateSwap as InterestRateSwap,
     InterestRateSwapBuilder as InterestRateSwapBuilder,
 )
-from finstack_quant.valuations.instruments._typed_rates.swaption import (
+from finstack_quant.valuations.instruments._rates.swaption import (
     Swaption as Swaption,
     SwaptionBuilder as SwaptionBuilder,
 )
-from finstack_quant.valuations.instruments._typed_fra import (
+from finstack_quant.valuations.instruments._fra import (
     ForwardRateAgreement as ForwardRateAgreement,
     ForwardRateAgreementBuilder as ForwardRateAgreementBuilder,
 )
-from finstack_quant.valuations.instruments._typed_credit.cds import (
+from finstack_quant.valuations.instruments._credit.cds import (
     CreditDefaultSwap as CreditDefaultSwap,
     CreditDefaultSwapBuilder as CreditDefaultSwapBuilder,
 )
-from finstack_quant.valuations.instruments._typed_credit.cds_option import (
+from finstack_quant.valuations.instruments._credit.cds_option import (
     CdsOption as CdsOption,
     CdsOptionBuilder as CdsOptionBuilder,
 )
-from finstack_quant.valuations.instruments._typed_credit.cds_index import (
+from finstack_quant.valuations.instruments._credit.cds_index import (
     CdsIndex as CdsIndex,
     CdsIndexBuilder as CdsIndexBuilder,
     CdsIndexConstituent as CdsIndexConstituent,
     CdsIndexParams as CdsIndexParams,
 )
-from finstack_quant.valuations.instruments._typed_credit.cds_tranche import (
+from finstack_quant.valuations.instruments._credit.cds_tranche import (
     CdsTranche as CdsTranche,
     CdsTrancheBuilder as CdsTrancheBuilder,
     CdsTrancheParams as CdsTrancheParams,
 )
-from finstack_quant.valuations.instruments._typed_convertible import (
+from finstack_quant.valuations.instruments._convertible import (
     CallPutSchedule as CallPutSchedule,
     ConversionSpec as ConversionSpec,
     ConvertibleBond as ConvertibleBond,
@@ -152,258 +152,268 @@ from finstack_quant.valuations.instruments._convertible_spot_ladder import (
     ConvertibleSpotRow as ConvertibleSpotRow,
     convertible_spot_ladder as convertible_spot_ladder,
 )
-from finstack_quant.valuations.instruments._typed_fx import (
+from finstack_quant.valuations.instruments._fx import (
     FxForward as FxForward,
     FxForwardBuilder as FxForwardBuilder,
     FxOption as FxOption,
     FxOptionBuilder as FxOptionBuilder,
 )
-from finstack_quant.valuations.instruments._typed_repo import (
+from finstack_quant.valuations.instruments._repo import (
     Repo as Repo,
     RepoBuilder as RepoBuilder,
 )
-from finstack_quant.valuations.instruments._typed_fx_swap import (
+from finstack_quant.valuations.instruments._fx_swap import (
     FxSwap as FxSwap,
     FxSwapBuilder as FxSwapBuilder,
 )
-from finstack_quant.valuations.instruments._typed_ndf import (
+from finstack_quant.valuations.instruments._ndf import (
     Ndf as Ndf,
     NdfBuilder as NdfBuilder,
 )
-from finstack_quant.valuations.instruments._typed_quanto_option import (
+from finstack_quant.valuations.instruments._quanto_option import (
     QuantoOption as QuantoOption,
     QuantoOptionBuilder as QuantoOptionBuilder,
 )
-from finstack_quant.valuations.instruments._typed_fx_digital_option import (
+from finstack_quant.valuations.instruments._fx_digital_option import (
     FxDigitalOption as FxDigitalOption,
     FxDigitalOptionBuilder as FxDigitalOptionBuilder,
 )
-from finstack_quant.valuations.instruments._typed_fx_touch_option import (
+from finstack_quant.valuations.instruments._fx_touch_option import (
     FxTouchOption as FxTouchOption,
     FxTouchOptionBuilder as FxTouchOptionBuilder,
 )
-from finstack_quant.valuations.instruments._typed_fx_barrier_option import (
+from finstack_quant.valuations.instruments._fx_barrier_option import (
     FxBarrierOption as FxBarrierOption,
     FxBarrierOptionBuilder as FxBarrierOptionBuilder,
 )
-from finstack_quant.valuations.instruments._typed_equity_spot import (
+from finstack_quant.valuations.instruments._equity_spot import (
     Equity as Equity,
     EquityBuilder as EquityBuilder,
 )
-from finstack_quant.valuations.instruments._typed_fx_spot import (
+from finstack_quant.valuations.instruments._fx_spot import (
     FxSpot as FxSpot,
     FxSpotBuilder as FxSpotBuilder,
 )
-from finstack_quant.valuations.instruments._typed_commodity_forward import (
+from finstack_quant.valuations.instruments._commodity_forward import (
     CommodityForward as CommodityForward,
     CommodityForwardBuilder as CommodityForwardBuilder,
 )
-from finstack_quant.valuations.instruments._typed_commodity_future import (
+from finstack_quant.valuations.instruments._commodity_future import (
     CommodityFuture as CommodityFuture,
     CommodityFutureBuilder as CommodityFutureBuilder,
 )
-from finstack_quant.valuations.instruments._typed_commodity_asian_option import (
+from finstack_quant.valuations.instruments._commodity_asian_option import (
     CommodityAsianOption as CommodityAsianOption,
     CommodityAsianOptionBuilder as CommodityAsianOptionBuilder,
 )
-from finstack_quant.valuations.instruments._typed_commodity_spot_option import (
+from finstack_quant.valuations.instruments._commodity_spot_option import (
     CommoditySpotOption as CommoditySpotOption,
     CommoditySpotOptionBuilder as CommoditySpotOptionBuilder,
 )
-from finstack_quant.valuations.instruments._typed_commodity_spread_option import (
+from finstack_quant.valuations.instruments._commodity_spread_option import (
     CommoditySpreadOption as CommoditySpreadOption,
     CommoditySpreadOptionBuilder as CommoditySpreadOptionBuilder,
 )
-from finstack_quant.valuations.instruments._typed_commodity_swap import (
+from finstack_quant.valuations.instruments._commodity_swap import (
     CommoditySwap as CommoditySwap,
     CommoditySwapBuilder as CommoditySwapBuilder,
 )
-from finstack_quant.valuations.instruments._typed_commodity_swaption import (
+from finstack_quant.valuations.instruments._commodity_swaption import (
     CommoditySwaption as CommoditySwaption,
     CommoditySwaptionBuilder as CommoditySwaptionBuilder,
 )
-from finstack_quant.valuations.instruments._typed_fx_variance_swap import (
+from finstack_quant.valuations.instruments._fx_variance_swap import (
     FxVarianceSwap as FxVarianceSwap,
     FxVarianceSwapBuilder as FxVarianceSwapBuilder,
 )
-from finstack_quant.valuations.instruments._typed_variance_swap import (
+from finstack_quant.valuations.instruments._variance_swap import (
     VarianceSwap as VarianceSwap,
     VarianceSwapBuilder as VarianceSwapBuilder,
 )
-from finstack_quant.valuations.instruments._typed_equity_total_return_swap import (
+from finstack_quant.valuations.instruments._equity_total_return_swap import (
     EquityTotalReturnSwap as EquityTotalReturnSwap,
     EquityTotalReturnSwapBuilder as EquityTotalReturnSwapBuilder,
 )
-from finstack_quant.valuations.instruments._typed_equity_total_return_future import (
+from finstack_quant.valuations.instruments._equity_total_return_future import (
     EquityTotalReturnFuture as EquityTotalReturnFuture,
     EquityTotalReturnFutureBuilder as EquityTotalReturnFutureBuilder,
 )
-from finstack_quant.valuations.instruments._typed_fi_index_total_return_swap import (
+from finstack_quant.valuations.instruments._fi_index_total_return_swap import (
     FiIndexTotalReturnSwap as FiIndexTotalReturnSwap,
     FiIndexTotalReturnSwapBuilder as FiIndexTotalReturnSwapBuilder,
 )
-from finstack_quant.valuations.instruments._typed_commodity_future_option import (
+from finstack_quant.valuations.instruments._commodity_future_option import (
     CommodityFutureOption as CommodityFutureOption,
     CommodityFutureOptionBuilder as CommodityFutureOptionBuilder,
 )
-from finstack_quant.valuations.instruments._typed_basis_swap import (
+from finstack_quant.valuations.instruments._basis_swap import (
     BasisSwap as BasisSwap,
     BasisSwapBuilder as BasisSwapBuilder,
 )
-from finstack_quant.valuations.instruments._typed_xccy_swap import (
+from finstack_quant.valuations.instruments._xccy_swap import (
     XccySwap as XccySwap,
     XccySwapBuilder as XccySwapBuilder,
 )
-from finstack_quant.valuations.instruments._typed_cms_swap import (
+from finstack_quant.valuations.instruments._cms_swap import (
     CmsSwap as CmsSwap,
     CmsSwapBuilder as CmsSwapBuilder,
 )
-from finstack_quant.valuations.instruments._typed_cms_option import (
+from finstack_quant.valuations.instruments._cms_option import (
     CmsOption as CmsOption,
     CmsOptionBuilder as CmsOptionBuilder,
 )
-from finstack_quant.valuations.instruments._typed_cms_spread_option import (
+from finstack_quant.valuations.instruments._cms_spread_option import (
     CmsSpreadOption as CmsSpreadOption,
     CmsSpreadOptionBuilder as CmsSpreadOptionBuilder,
 )
-from finstack_quant.valuations.instruments._typed_inflation_swap import (
+from finstack_quant.valuations.instruments._inflation_swap import (
     InflationSwap as InflationSwap,
     InflationSwapBuilder as InflationSwapBuilder,
 )
-from finstack_quant.valuations.instruments._typed_yoy_inflation_swap import (
+from finstack_quant.valuations.instruments._yoy_inflation_swap import (
     YoYInflationSwap as YoYInflationSwap,
     YoYInflationSwapBuilder as YoYInflationSwapBuilder,
 )
-from finstack_quant.valuations.instruments._typed_inflation_cap_floor import (
+from finstack_quant.valuations.instruments._inflation_cap_floor import (
     InflationCapFloor as InflationCapFloor,
     InflationCapFloorBuilder as InflationCapFloorBuilder,
 )
-from finstack_quant.valuations.instruments._typed_bermudan_swaption import (
+from finstack_quant.valuations.instruments._bermudan_swaption import (
     BermudanSwaption as BermudanSwaption,
     BermudanSwaptionBuilder as BermudanSwaptionBuilder,
 )
-from finstack_quant.valuations.instruments._typed_autocallable import (
+from finstack_quant.valuations.instruments._autocallable import (
     Autocallable as Autocallable,
     AutocallableBuilder as AutocallableBuilder,
 )
-from finstack_quant.valuations.instruments._typed_cliquet_option import (
+from finstack_quant.valuations.instruments._cliquet_option import (
     CliquetOption as CliquetOption,
     CliquetOptionBuilder as CliquetOptionBuilder,
 )
-from finstack_quant.valuations.instruments._typed_private_markets_fund import (
+from finstack_quant.valuations.instruments._private_markets_fund import (
     PrivateMarketsFund as PrivateMarketsFund,
     PrivateMarketsFundBuilder as PrivateMarketsFundBuilder,
 )
-from finstack_quant.valuations.instruments._typed_asian_option import (
+from finstack_quant.valuations.instruments._asian_option import (
     AsianOption as AsianOption,
     AsianOptionBuilder as AsianOptionBuilder,
 )
-from finstack_quant.valuations.instruments._typed_barrier_option import (
+from finstack_quant.valuations.instruments._barrier_option import (
     BarrierOption as BarrierOption,
     BarrierOptionBuilder as BarrierOptionBuilder,
 )
-from finstack_quant.valuations.instruments._typed_lookback_option import (
+from finstack_quant.valuations.instruments._lookback_option import (
     LookbackOption as LookbackOption,
     LookbackOptionBuilder as LookbackOptionBuilder,
 )
-from finstack_quant.valuations.instruments._typed_range_accrual import (
+from finstack_quant.valuations.instruments._range_accrual import (
     RangeAccrual as RangeAccrual,
     RangeAccrualBuilder as RangeAccrualBuilder,
 )
-from finstack_quant.valuations.instruments._typed_tarn import (
+from finstack_quant.valuations.instruments._tarn import (
     Tarn as Tarn,
     TarnBuilder as TarnBuilder,
 )
-from finstack_quant.valuations.instruments._typed_snowball import (
+from finstack_quant.valuations.instruments._snowball import (
     Snowball as Snowball,
     SnowballBuilder as SnowballBuilder,
 )
-from finstack_quant.valuations.instruments._typed_callable_range_accrual import (
+from finstack_quant.valuations.instruments._callable_range_accrual import (
     CallableRangeAccrual as CallableRangeAccrual,
     CallableRangeAccrualBuilder as CallableRangeAccrualBuilder,
 )
-from finstack_quant.valuations.instruments._typed_agency_tba import (
+from finstack_quant.valuations.instruments._agency_tba import (
     AgencyTba as AgencyTba,
     AgencyTbaBuilder as AgencyTbaBuilder,
 )
-from finstack_quant.valuations.instruments._typed_agency_mbs_passthrough import (
+from finstack_quant.valuations.instruments._agency_mbs_passthrough import (
     AgencyMbsPassthrough as AgencyMbsPassthrough,
     AgencyMbsPassthroughBuilder as AgencyMbsPassthroughBuilder,
 )
-from finstack_quant.valuations.instruments._typed_dollar_roll import (
+from finstack_quant.valuations.instruments._dollar_roll import (
     DollarRoll as DollarRoll,
     DollarRollBuilder as DollarRollBuilder,
 )
-from finstack_quant.valuations.instruments._typed_agency_cmo import (
+from finstack_quant.valuations.instruments._agency_cmo import (
     AgencyCmo as AgencyCmo,
     AgencyCmoBuilder as AgencyCmoBuilder,
 )
-from finstack_quant.valuations.instruments._typed_basket import (
+from finstack_quant.valuations.instruments._basket import (
     Basket as Basket,
     BasketBuilder as BasketBuilder,
 )
-from finstack_quant.valuations.instruments._typed_real_estate_asset import (
+from finstack_quant.valuations.instruments._real_estate_asset import (
     RealEstateAsset as RealEstateAsset,
     RealEstateAssetBuilder as RealEstateAssetBuilder,
 )
-from finstack_quant.valuations.instruments._typed_levered_real_estate_equity import (
+from finstack_quant.valuations.instruments._levered_real_estate_equity import (
     LeveredRealEstateEquity as LeveredRealEstateEquity,
     LeveredRealEstateEquityBuilder as LeveredRealEstateEquityBuilder,
 )
-from finstack_quant.valuations.instruments._typed_equity import (
+from finstack_quant.valuations.instruments._equity import (
     EquityOption as EquityOption,
     EquityOptionBuilder as EquityOptionBuilder,
 )
-from finstack_quant.valuations.instruments._typed_structured_credit.structured_credit_tranche import (
+from finstack_quant.valuations.instruments._structured_credit.structured_credit_tranche import (
     StructuredCreditTranche as StructuredCreditTranche,
 )
-from finstack_quant.valuations.instruments._typed_structured_credit.rep_line import RepLine as RepLine
-from finstack_quant.valuations.instruments._typed_structured_credit.asset_pool import AssetPool as AssetPool
-from finstack_quant.valuations.instruments._typed_structured_credit.tranche import (
+from finstack_quant.valuations.instruments._structured_credit.rep_line import RepLine as RepLine
+from finstack_quant.valuations.instruments._structured_credit.asset_pool import AssetPool as AssetPool
+from finstack_quant.valuations.instruments._structured_credit.tranche import (
     Tranche as Tranche,
     TrancheBuilder as TrancheBuilder,
 )
-from finstack_quant.valuations.instruments._typed_structured_credit.tranche_structure import (
+from finstack_quant.valuations.instruments._structured_credit.tranche_structure import (
     TrancheStructure as TrancheStructure,
 )
-from finstack_quant.valuations.instruments._typed_structured_credit.pool_asset import PoolAsset as PoolAsset
-from finstack_quant.valuations.instruments._typed_structured_credit.call_assumption import (
+from finstack_quant.valuations.instruments._structured_credit.pool_asset import PoolAsset as PoolAsset
+from finstack_quant.valuations.instruments._structured_credit.call_assumption import (
     CallAssumption as CallAssumption,
 )
-from finstack_quant.valuations.instruments._typed_structured_credit.specs import (
+from finstack_quant.valuations.instruments._structured_credit.specs import (
     BalloonSpec as BalloonSpec,
     LiquidationSpec as LiquidationSpec,
     PrepaymentPenalty as PrepaymentPenalty,
     SpecialServicingSpec as SpecialServicingSpec,
 )
-from finstack_quant.valuations.instruments._typed_structured_credit.borrowing_base import (
+from finstack_quant.valuations.instruments._structured_credit.borrowing_base import (
     AdvanceRate as AdvanceRate,
     BorrowingBaseRules as BorrowingBaseRules,
     ConcentrationLimit as ConcentrationLimit,
     EligibilityRule as EligibilityRule,
 )
-from finstack_quant.valuations.instruments._typed_structured_credit.coverage_rules import CoverageRules as CoverageRules
-from finstack_quant.valuations.instruments._typed_structured_credit.hedge_swap import HedgeSwap as HedgeSwap
-from finstack_quant.valuations.instruments._typed_structured_credit.waterfall import Waterfall as Waterfall
-from finstack_quant.valuations.instruments._typed_structured_credit.tranche_cashflows import (
+from finstack_quant.valuations.instruments._structured_credit.coverage_rules import CoverageRules as CoverageRules
+from finstack_quant.valuations.instruments._structured_credit.hedge_swap import HedgeSwap as HedgeSwap
+from finstack_quant.valuations.instruments._structured_credit.waterfall import Waterfall as Waterfall
+from finstack_quant.valuations.instruments._structured_credit.tranche_cashflows import (
     TrancheCashflows as TrancheCashflows,
 )
-from finstack_quant.valuations.instruments._typed_structured_credit.equity_metrics import EquityMetrics as EquityMetrics
-from finstack_quant.valuations.instruments._typed_structured_credit.pool_report import (
+from finstack_quant.valuations.instruments._structured_credit.equity_metrics import EquityMetrics as EquityMetrics
+from finstack_quant.valuations.instruments._structured_credit.pool_report import (
     PoolConcentrationEntry as PoolConcentrationEntry,
     PoolReport as PoolReport,
     pool_report as pool_report,
 )
-from finstack_quant.valuations.instruments._typed_structured_credit.pool_stats import (
+from finstack_quant.valuations.instruments._structured_credit.pool_stats import (
     PoolStats as PoolStats,
     calculate_pool_stats as calculate_pool_stats,
 )
-from finstack_quant.valuations.instruments._typed_structured_credit.standard_deal_params import (
+from finstack_quant.valuations.instruments._structured_credit.standard_deal_params import (
     StandardDealParams as StandardDealParams,
 )
-from finstack_quant.valuations.instruments._typed_structured_credit.structured_credit import (
+from finstack_quant.valuations.instruments._structured_credit.deal import (
     StructuredCredit as StructuredCredit,
     StructuredCreditBuilder as StructuredCreditBuilder,
+)
+from finstack_quant.valuations.instruments._metadata import (
+    bond_quote_set_field_units as bond_quote_set_field_units,
+    equity_metrics_field_units as equity_metrics_field_units,
+    metric_metadata as metric_metadata,
+    pool_report_field_units as pool_report_field_units,
+    scenario_table_field_units as scenario_table_field_units,
+    simulation_field_units as simulation_field_units,
+    tranche_metric_field_units as tranche_metric_field_units,
+    tranche_solve_field_units as tranche_solve_field_units,
 )
 from finstack_quant.valuations.instruments._pricing import (
     InstrumentCashflowEnvelope as InstrumentCashflowEnvelope,
@@ -415,43 +425,36 @@ from finstack_quant.valuations.instruments._pricing import (
     list_models_grouped as list_models_grouped,
     list_standard_metrics as list_standard_metrics,
     list_standard_metrics_grouped as list_standard_metrics_grouped,
-    metric_metadata as metric_metadata,
     metrics_for_instrument as metrics_for_instrument,
     price_driver_fields as price_driver_fields,
     price_instrument as price_instrument,
-    pool_report_field_units as pool_report_field_units,
-    bond_quote_set_field_units as bond_quote_set_field_units,
     standard_deal_families as standard_deal_families,
-    scenario_table_field_units as scenario_table_field_units,
-    simulation_field_units as simulation_field_units,
-    equity_metrics_field_units as equity_metrics_field_units,
-    tranche_metric_field_units as tranche_metric_field_units,
-    tranche_solve_field_units as tranche_solve_field_units,
+    standard_option_greeks as standard_option_greeks,
 )
-from finstack_quant.valuations.instruments._typed_asset_backed_facility.facility_terms import (
+from finstack_quant.valuations.instruments._asset_backed_facility.facility_terms import (
     AmortizationEvent as AmortizationEvent,
     TermOutSpec as TermOutSpec,
 )
-from finstack_quant.valuations.instruments._typed_asset_backed_facility.facility import (
+from finstack_quant.valuations.instruments._asset_backed_facility.facility import (
     AssetBackedFacility as AssetBackedFacility,
     AssetBackedFacilityBuilder as AssetBackedFacilityBuilder,
     FacilityProjection as FacilityProjection,
 )
-from finstack_quant.valuations.instruments._typed_revolving_credit.revolving_credit import (
+from finstack_quant.valuations.instruments._revolving_credit.facility import (
     RevolvingCredit as RevolvingCredit,
     RevolvingCreditBuilder as RevolvingCreditBuilder,
 )
-from finstack_quant.valuations.instruments._typed_revolving_credit.results import (
+from finstack_quant.valuations.instruments._revolving_credit.results import (
     EnhancedMonteCarloResult as EnhancedMonteCarloResult,
 )
-from finstack_quant.valuations.instruments._typed_structured_credit.stochastic_result import (
+from finstack_quant.valuations.instruments._structured_credit.stochastic_result import (
     StochasticPricingResult as StochasticPricingResult,
 )
-from finstack_quant.valuations.instruments._typed_structured_credit.simulation_run import SimulationRun as SimulationRun
-from finstack_quant.valuations.instruments._typed_structured_credit.diagnostics import (
+from finstack_quant.valuations.instruments._structured_credit.simulation_run import SimulationRun as SimulationRun
+from finstack_quant.valuations.instruments._structured_credit.diagnostics import (
     SimulationDiagnostics as SimulationDiagnostics,
 )
-from finstack_quant.valuations.instruments._typed_structured_credit.tranche_analytics import (
+from finstack_quant.valuations.instruments._structured_credit.tranche_analytics import (
     OasResult as OasResult,
     ScenarioTable as ScenarioTable,
     TrancheMetrics as TrancheMetrics,
@@ -461,13 +464,10 @@ from finstack_quant.valuations.instruments._typed_structured_credit.tranche_anal
     tranche_oas as tranche_oas,
     tranche_scenario_table as tranche_scenario_table,
 )
-from finstack_quant.valuations.instruments._var import VarResult as VarResult, calculate_var as calculate_var
 
 from finstack_quant.valuations.instruments._json_validation import (
     validate_instrument_json as validate_instrument_json,
-    validate_typed_instrument_json as validate_typed_instrument_json,
     instrument_envelope_from_spec as instrument_envelope_from_spec,
-    pretty_instrument_json as pretty_instrument_json,
 )
 
 __all__ = [
@@ -686,13 +686,11 @@ __all__ = [
     "TrancheCashflows",
     "TrancheMetrics",
     "TrancheStructure",
-    "VarResult",
     "Waterfall",
     "bond_quote_set_field_units",
     "bond_breakeven_ladder",
     "bond_workout_ladder",
     "calculate_pool_stats",
-    "calculate_var",
     "compute_quotes",
     "convertible_spot_ladder",
     "instrument_cashflows",
@@ -706,10 +704,10 @@ __all__ = [
     "pool_report",
     "pool_report_field_units",
     "standard_deal_families",
+    "standard_option_greeks",
     "scenario_table_field_units",
     "simulation_field_units",
     "equity_metrics_field_units",
-    "pretty_instrument_json",
     "price_driver_fields",
     "price_instrument",
     "tranche_breakeven_cdr",
@@ -720,5 +718,4 @@ __all__ = [
     "tranche_scenario_table",
     "tranche_solve_field_units",
     "validate_instrument_json",
-    "validate_typed_instrument_json",
 ]

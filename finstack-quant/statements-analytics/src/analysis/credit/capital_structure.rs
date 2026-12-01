@@ -259,8 +259,7 @@ struct StackEntry<'a> {
 /// partially summed: LTM EBITDA and every ratio are `None`, and
 /// [`CapitalStructureSummary::ltm_periods_found`] says how many slots held. A
 /// zero or negative LTM EBITDA also gives `None` ratios, not a negative multiple.
-/// Interest is cash plus PIK, as in
-/// [`compute_credit_context`](crate::analysis::compute_credit_context). Where an
+/// Interest includes cash and PIK. Where an
 /// instrument has no cashflows in an earlier slot, its LTM interest and the
 /// coverage through its class and every class junior to it are `None`.
 ///

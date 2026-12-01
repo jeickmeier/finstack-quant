@@ -781,9 +781,13 @@ const CASES = {
       () => monteCarlo.simulatePaths(spec),
     ])
   ),
-  'monte_carlo.heston_satisfies_feller': () => [
-    monteCarlo.hestonSatisfiesFeller(2.0, 0.04, 0.3),
-    monteCarlo.hestonSatisfiesFeller(0.5, 0.04, 0.5),
+  'heston_params.satisfies_feller': () => [
+    models.hestonParamsSatisfiesFeller(
+      models.hestonParams({ v0: 0.04, kappa: 2, theta: 0.04, vol_of_vol: 0.3, rho: -0.7 })
+    ),
+    models.hestonParamsSatisfiesFeller(
+      models.hestonParams({ v0: 0.04, kappa: 0.5, theta: 0.04, vol_of_vol: 0.5, rho: -0.7 })
+    ),
   ],
   'monte_carlo.relative_stderr': () => {
     const estimate = new monteCarlo.EuropeanPricer(2000, 42, false).priceGbm(gbmMarket('call'));

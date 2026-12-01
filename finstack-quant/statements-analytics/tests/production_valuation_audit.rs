@@ -6,6 +6,8 @@ use finstack_quant_statements_analytics::analysis::{
 };
 use time::macros::date;
 
+use crate::dcf;
+
 #[test]
 fn discontinuous_objective_is_rejected_without_mutation() {
     let q = PeriodId::quarter(2025, 1).unwrap();
@@ -67,7 +69,7 @@ fn credit_reports_and_checks_reject_mixed_currency_ratios() {
     use finstack_quant_statements::checks::{Check, CheckContext};
     use finstack_quant_statements::evaluator::Evaluator;
     use finstack_quant_statements_analytics::analysis::{
-        CoverageFloorCheck, CreditAssessment, LeverageRangeCheck,
+        CoverageFloorCheck, LeverageRangeCheck, credit_assessment,
     };
     let period = PeriodId::annual(2025).expect("valid annual period");
     let model = {
@@ -92,7 +94,7 @@ fn credit_reports_and_checks_reject_mixed_currency_ratios() {
         model_builder.build().unwrap()
     };
     let mut results = Evaluator::new().evaluate(&model).unwrap();
-    let report = CreditAssessment::compute(&results, period).unwrap();
+    let report = credit_assessment(&results, period).unwrap();
     assert_eq!(report.leverage_ratio, None);
     assert_eq!(report.interest_coverage, None);
     let context = CheckContext::new(&model, &results);
@@ -111,7 +113,7 @@ fn credit_reports_and_checks_reject_mixed_currency_ratios() {
     assert!(leverage.execute(&context).is_err());
     assert!(coverage.execute(&context).is_err());
     results.node_value_types.clear();
-    let report = CreditAssessment::compute(&results, period).unwrap();
+    let report = credit_assessment(&results, period).unwrap();
     assert_eq!(report.leverage_ratio, None);
     assert_eq!(report.interest_coverage, None);
     let context = CheckContext::new(&model, &results);
@@ -161,7 +163,7 @@ fn credit_checks_reject_overflowing_ratios() {
 fn credit_reports_reject_contradictory_numeric_and_monetary_values() {
     use finstack_quant_core::{currency::Currency, money::Money};
     use finstack_quant_statements::evaluator::Evaluator;
-    use finstack_quant_statements_analytics::analysis::CreditAssessment;
+    use finstack_quant_statements_analytics::analysis::credit_assessment;
     let period = PeriodId::annual(2025).expect("valid annual period");
     let model = {
         let mut model_builder = ModelBuilder::new("contradictory monetary projection");
@@ -176,9 +178,7 @@ fn credit_reports_reject_contradictory_numeric_and_monetary_values() {
     };
     let mut results = Evaluator::new().evaluate(&model).unwrap();
     assert_eq!(
-        CreditAssessment::compute(&results, period)
-            .unwrap()
-            .leverage_ratio,
+        credit_assessment(&results, period).unwrap().leverage_ratio,
         Some(5.0)
     );
     results.cells.get_mut("ebitda").unwrap().insert(
@@ -186,9 +186,7 @@ fn credit_reports_reject_contradictory_numeric_and_monetary_values() {
         finstack_quant_statements::evaluator::ResultCell::scalar(1_000.0).expect("finite"),
     );
     assert_eq!(
-        CreditAssessment::compute(&results, period)
-            .unwrap()
-            .leverage_ratio,
+        credit_assessment(&results, period).unwrap().leverage_ratio,
         None
     );
     let precise = Money::from_decimal_str("100.12345", Currency::USD).unwrap();
@@ -198,9 +196,7 @@ fn credit_reports_reject_contradictory_numeric_and_monetary_values() {
         finstack_quant_statements::evaluator::ResultCell::money(precise),
     );
     assert_eq!(
-        CreditAssessment::compute(&results, period)
-            .unwrap()
-            .leverage_ratio,
+        credit_assessment(&results, period).unwrap().leverage_ratio,
         Some(500.0 / precise.amount())
     );
 }
@@ -278,19 +274,23 @@ fn growth_terminal_flow_rejects_missing_calendar_quarters() {
         model_builder.with_meta("currency", serde_json::json!("USD"));
         model_builder.build().unwrap()
     };
+    dcf::snapshot(&mut model);
     let terminal = TerminalValueSpec::GordonGrowth {
         stable_growth_rate: 0.02,
     };
     let valid = evaluate_dcf(
         &model,
-        &DcfInputs {
-            wacc: 0.10,
-            terminal_value: terminal.clone(),
-            ufcf_node: "ufcf".to_string(),
-            net_debt_override: Some(0.0),
-        },
-        &DcfOptions::default(),
-        None,
+        &dcf::request(
+            &model,
+            DcfInputs {
+                wacc: 0.10,
+                terminal_value: terminal.clone(),
+                ufcf_node: "ufcf".to_string(),
+                net_debt_override: Some(0.0),
+            },
+            DcfOptions::default(),
+            dcf::forecast_start(&model),
+        ),
         None,
     )
     .unwrap();
@@ -322,14 +322,17 @@ fn growth_terminal_flow_rejects_missing_calendar_quarters() {
     assert!(error.to_string().contains("contiguous"), "{error}");
     let error = evaluate_dcf(
         &model,
-        &DcfInputs {
-            wacc: 0.10,
-            terminal_value: terminal,
-            ufcf_node: "ufcf".to_string(),
-            net_debt_override: Some(0.0),
-        },
-        &DcfOptions::default(),
-        None,
+        &dcf::request(
+            &model,
+            DcfInputs {
+                wacc: 0.10,
+                terminal_value: terminal,
+                ufcf_node: "ufcf".to_string(),
+                net_debt_override: Some(0.0),
+            },
+            DcfOptions::default(),
+            dcf::forecast_start(&model),
+        ),
         None,
     )
     .unwrap_err();
@@ -349,7 +352,7 @@ fn growth_terminal_flow_rejects_partial_week_at_calendar_year_boundary() {
             )
         })
         .collect();
-    let model = {
+    let mut model = {
         let mut model_builder = ModelBuilder::new("unaligned weekly terminal year");
         model_builder.source_snapshot("goal-seek-fixture");
         model_builder.periods("2025W01..W52", None).unwrap();
@@ -357,18 +360,22 @@ fn growth_terminal_flow_rejects_partial_week_at_calendar_year_boundary() {
         model_builder.with_meta("currency", serde_json::json!("USD"));
         model_builder.build().unwrap()
     };
+    dcf::snapshot(&mut model);
     let error = evaluate_dcf(
         &model,
-        &DcfInputs {
-            wacc: 0.10,
-            terminal_value: TerminalValueSpec::GordonGrowth {
-                stable_growth_rate: 0.02,
+        &dcf::request(
+            &model,
+            DcfInputs {
+                wacc: 0.10,
+                terminal_value: TerminalValueSpec::GordonGrowth {
+                    stable_growth_rate: 0.02,
+                },
+                ufcf_node: "ufcf".to_string(),
+                net_debt_override: Some(0.0),
             },
-            ufcf_node: "ufcf".to_string(),
-            net_debt_override: Some(0.0),
-        },
-        &DcfOptions::default(),
-        None,
+            DcfOptions::default(),
+            dcf::forecast_start(&model),
+        ),
         None,
     )
     .unwrap_err();
@@ -398,7 +405,7 @@ fn growth_terminal_flow_uses_complete_year_across_half_year_periods() {
     use finstack_quant_valuations::instruments::equity::dcf_equity::TerminalValueSpec;
     let actual = PeriodId::half(2024, 2).expect("valid half-year period");
     let forecast = PeriodId::half(2025, 1).expect("valid half-year period");
-    let model = {
+    let mut model = {
         let mut model_builder = ModelBuilder::new("complete year across half-years");
         model_builder.source_snapshot("goal-seek-fixture");
         model_builder
@@ -414,18 +421,22 @@ fn growth_terminal_flow_uses_complete_year_across_half_year_periods() {
         model_builder.with_meta("currency", serde_json::json!("USD"));
         model_builder.build().unwrap()
     };
+    dcf::snapshot(&mut model);
     let result = evaluate_dcf(
         &model,
-        &DcfInputs {
-            wacc: 0.10,
-            terminal_value: TerminalValueSpec::GordonGrowth {
-                stable_growth_rate: 0.02,
+        &dcf::request(
+            &model,
+            DcfInputs {
+                wacc: 0.10,
+                terminal_value: TerminalValueSpec::GordonGrowth {
+                    stable_growth_rate: 0.02,
+                },
+                ufcf_node: "ufcf".to_string(),
+                net_debt_override: Some(0.0),
             },
-            ufcf_node: "ufcf".to_string(),
-            net_debt_override: Some(0.0),
-        },
-        &DcfOptions::default(),
-        None,
+            DcfOptions::default(),
+            dcf::forecast_start(&model),
+        ),
         None,
     )
     .unwrap();

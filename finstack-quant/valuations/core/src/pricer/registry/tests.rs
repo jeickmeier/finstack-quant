@@ -68,6 +68,7 @@ struct RawLifecycleInstrument {
     raw_value: f64,
     effective_as_of: finstack_quant_core::dates::Date,
     raw_calls: Arc<AtomicUsize>,
+    validation_calls: Arc<AtomicUsize>,
     scenario: crate::instruments::pricing_overrides::ScenarioPricingOverrides,
 }
 
@@ -88,6 +89,11 @@ impl Instrument for RawLifecycleInstrument {
     }
 
     crate::impl_instrument_base!(InstrumentType::Bond, *crate::pricer::Family::unregistered());
+
+    fn validate_invariants(&self) -> finstack_quant_core::Result<()> {
+        self.validation_calls.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    }
 
     fn resolve_pricing_as_of(
         &self,
@@ -280,12 +286,14 @@ fn raw_lifecycle_preserves_precision_resolves_date_and_applies_scenario_once() {
     let effective_as_of = date!(2025 - 01 - 17);
     let raw_value = 123.456_789_123;
     let raw_calls = Arc::new(AtomicUsize::new(0));
+    let validation_calls = Arc::new(AtomicUsize::new(0));
     let instrument = RawLifecycleInstrument {
         id: finstack_quant_core::types::InstrumentId::new("RAW-LIFECYCLE"),
         attributes: finstack_quant_core::types::Attributes::default(),
         raw_value,
         effective_as_of,
         raw_calls: Arc::clone(&raw_calls),
+        validation_calls: Arc::clone(&validation_calls),
         scenario: crate::instruments::pricing_overrides::ScenarioPricingOverrides::default()
             .with_scenario_price_shock_decimal(-0.10),
     };
@@ -319,6 +327,28 @@ fn raw_lifecycle_preserves_precision_resolves_date_and_applies_scenario_once() {
             crate::instruments::PricingOptions::default(),
         )
         .expect("registry money lifecycle");
+    let before_preparation = validation_calls.load(Ordering::SeqCst);
+    let prepared = crate::instruments::lifecycle::ValidatedPricingLifecycle::from_box(Box::new(
+        instrument.clone(),
+    )
+        as Box<dyn Instrument>)
+    .expect("prepare pricing lifecycle");
+    let prepared_result = registry
+        .price_validated_with_metrics(
+            prepared.borrowed(),
+            ModelKey::Discounting,
+            &market,
+            requested_as_of,
+            &[],
+            crate::instruments::PricingOptions::default(),
+        )
+        .expect("prepared money lifecycle");
+    assert_eq!(prepared_result.value, result.value);
+    assert_eq!(prepared_result.as_of, result.as_of);
+    assert_eq!(
+        validation_calls.load(Ordering::SeqCst),
+        before_preparation + 1
+    );
     let expected_money = result.value;
     let mut metric_context = crate::metrics::MetricContext::new(
         Arc::new(instrument),

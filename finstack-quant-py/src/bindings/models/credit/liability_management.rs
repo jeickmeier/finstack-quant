@@ -3,9 +3,9 @@
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::macros::{py_getters, tabular_methods, wire_methods};
 use crate::bindings::pydoc::pydoc;
+use crate::bindings::repr_support::py_bool;
 use crate::bindings::table_builders::TableBuilder;
 use crate::errors::core_to_py;
-use finstack_quant_core::wire::{serde_label, serde_parse};
 use finstack_quant_models::credit::liability_management::{
     self as lm, ExchangeOffer, ExchangeOfferAnalysis, ExchangeType, LeverageImpact, LmeAnalysis,
     LmeTerms, LmeType, TENDER_RECOMMENDATION_HURDLE,
@@ -35,14 +35,14 @@ impl PyExchangeOfferAnalysis {
             self.exchange_type()?,
             self.inner.tender_total,
             self.inner.delta_npv,
-            self.inner.tender_recommended
+            py_bool(self.inner.tender_recommended)
         ))
     }
 }
 
 py_getters!(PyExchangeOfferAnalysis |s| {
     #[doc = pydoc!("finstack_quant.models.credit.liability_management", "ExchangeOfferAnalysis.exchange_type")]
-    exchange_type -> PyResult<String> = serde_label(&s.inner.exchange_type).map_err(core_to_py);
+    exchange_type -> PyResult<String> = crate::bindings::extract::label(&s.inner.exchange_type);
     #[doc = pydoc!("finstack_quant.models.credit.liability_management", "ExchangeOfferAnalysis.old_npv")]
     old_npv -> f64 = s.inner.old_npv;
     #[doc = pydoc!("finstack_quant.models.credit.liability_management", "ExchangeOfferAnalysis.new_npv")]
@@ -180,7 +180,7 @@ impl PyLmeAnalysis {
 
 py_getters!(PyLmeAnalysis |s| {
     #[doc = pydoc!("finstack_quant.models.credit.liability_management", "LmeAnalysis.lme_type")]
-    lme_type -> PyResult<String> = serde_label(&s.inner.lme_type).map_err(core_to_py);
+    lme_type -> PyResult<String> = crate::bindings::extract::label(&s.inner.lme_type);
     #[doc = pydoc!("finstack_quant.models.credit.liability_management", "LmeAnalysis.cost")]
     cost -> f64 = s.inner.cost;
     #[doc = pydoc!("finstack_quant.models.credit.liability_management", "LmeAnalysis.notional_reduction")]
@@ -270,16 +270,20 @@ impl PyExchangeOffer {
                 new_pv,
                 consent_fee,
                 equity_sweetener_value,
-                exchange_type: serde_parse::<ExchangeType>(exchange_type).map_err(core_to_py)?,
+                exchange_type: crate::bindings::extract::parse_label::<ExchangeType>(
+                    exchange_type,
+                    "exchange_type",
+                )?,
             },
         })
     }
-
-    #[doc = pydoc!("finstack_quant.models.credit.liability_management", "ExchangeOffer.__repr__")]
-    fn __repr__(&self) -> String {
-        crate::bindings::repr_support::repr_from_serde("ExchangeOffer", &self.inner)
-    }
 }
+
+crate::bindings::macros::serde_repr!(
+    #[doc = pydoc!("finstack_quant.models.credit.liability_management", "ExchangeOffer.__repr__")]
+    PyExchangeOffer,
+    "ExchangeOffer"
+);
 
 py_getters!(PyExchangeOffer |s| {
     #[doc = pydoc!("finstack_quant.models.credit.liability_management", "ExchangeOffer.old_pv")]
@@ -291,7 +295,7 @@ py_getters!(PyExchangeOffer |s| {
     #[doc = pydoc!("finstack_quant.models.credit.liability_management", "ExchangeOffer.equity_sweetener_value")]
     equity_sweetener_value -> f64 = s.inner.equity_sweetener_value;
     #[doc = pydoc!("finstack_quant.models.credit.liability_management", "ExchangeOffer.exchange_type")]
-    exchange_type -> PyResult<String> = serde_label(&s.inner.exchange_type).map_err(core_to_py);
+    exchange_type -> PyResult<String> = crate::bindings::extract::label(&s.inner.exchange_type);
 });
 
 wire_methods!(
@@ -328,7 +332,7 @@ impl PyLmeTerms {
     ) -> PyResult<Self> {
         Ok(Self {
             inner: LmeTerms {
-                lme_type: serde_parse::<LmeType>(lme_type).map_err(core_to_py)?,
+                lme_type: crate::bindings::extract::parse_label::<LmeType>(lme_type, "lme_type")?,
                 notional,
                 repurchase_price_pct,
                 opt_acceptance_pct,
@@ -336,16 +340,17 @@ impl PyLmeTerms {
             },
         })
     }
-
-    #[doc = pydoc!("finstack_quant.models.credit.liability_management", "LmeTerms.__repr__")]
-    fn __repr__(&self) -> String {
-        crate::bindings::repr_support::repr_from_serde("LmeTerms", &self.inner)
-    }
 }
+
+crate::bindings::macros::serde_repr!(
+    #[doc = pydoc!("finstack_quant.models.credit.liability_management", "LmeTerms.__repr__")]
+    PyLmeTerms,
+    "LmeTerms"
+);
 
 py_getters!(PyLmeTerms |s| {
     #[doc = pydoc!("finstack_quant.models.credit.liability_management", "LmeTerms.lme_type")]
-    lme_type -> PyResult<String> = serde_label(&s.inner.lme_type).map_err(core_to_py);
+    lme_type -> PyResult<String> = crate::bindings::extract::label(&s.inner.lme_type);
     #[doc = pydoc!("finstack_quant.models.credit.liability_management", "LmeTerms.notional")]
     notional -> f64 = s.inner.notional;
     #[doc = pydoc!("finstack_quant.models.credit.liability_management", "LmeTerms.repurchase_price_pct")]
@@ -415,10 +420,6 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
         ],
     )?;
     m.setattr("__all__", all)?;
-    crate::bindings::module_utils::attach_submodule(
-        parent,
-        &m,
-        crate::bindings::module_utils::Exposure::Compiled,
-    )?;
+    crate::bindings::module_utils::attach_submodule(parent, &m)?;
     Ok(())
 }

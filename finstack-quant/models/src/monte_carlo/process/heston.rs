@@ -225,33 +225,9 @@ impl HestonProcessParams {
     }
 }
 
-/// Check the Feller condition `2κθ ≥ σ_v²` from raw variance-process parameters.
-///
-/// This is the predicate behind
-/// [`HestonParams::satisfies_feller`](crate::volatility::heston::HestonParams::satisfies_feller)
-/// and the host-language bindings, so all surfaces agree on the boundary
-/// case: it is **inclusive** — non-attainment of zero holds iff `2κθ ≥ σ_v²`
-/// (Feller 1951). `CirParams::satisfies_feller` calls it as well.
-///
-/// Inputs are not otherwise validated; non-finite inputs yield `false` except
-/// where IEEE comparison rules dictate otherwise (e.g. infinite `kappa`).
-///
-/// # Arguments
-///
-/// * `kappa` - Mean-reversion speed of the variance process
-/// * `theta` - Long-run variance level
-/// * `vol_of_vol` - Volatility of variance (vol-of-vol)
-///
-/// # Examples
-///
-/// ```
-/// use finstack_quant_models::monte_carlo::process::heston::heston_satisfies_feller;
-///
-/// assert!(heston_satisfies_feller(2.0, 0.04, 0.3)); // 0.16 >= 0.09
-/// assert!(!heston_satisfies_feller(0.5, 0.04, 0.5)); // 0.04 < 0.25
-/// ```
+/// Whether the square-root variance process satisfies the inclusive Feller condition.
 #[must_use]
-pub fn heston_satisfies_feller(kappa: f64, theta: f64, vol_of_vol: f64) -> bool {
+pub(crate) fn satisfies_feller(kappa: f64, theta: f64, vol_of_vol: f64) -> bool {
     2.0 * kappa * theta >= vol_of_vol * vol_of_vol
 }
 
@@ -413,9 +389,9 @@ mod tests {
     fn feller_condition_is_inclusive_at_the_boundary() {
         // 2κθ = 2 * 1.0 * 0.045 = 0.09 = σ_v² = 0.3² exactly: the boundary
         // case satisfies the condition (non-attainment holds iff 2κθ ≥ σ_v²).
-        assert!(heston_satisfies_feller(1.0, 0.045, 0.3));
+        assert!(satisfies_feller(1.0, 0.045, 0.3));
         // Just below the boundary it must fail.
-        assert!(!heston_satisfies_feller(1.0, 0.045 - 1e-12, 0.3));
+        assert!(!satisfies_feller(1.0, 0.045 - 1e-12, 0.3));
         // The params method delegates to the same predicate.
         let boundary =
             HestonProcessParams::new(0.05, 0.02, 1.0, 0.045, 0.3, -0.5, 0.04).expect("valid");

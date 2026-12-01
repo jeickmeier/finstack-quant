@@ -125,7 +125,15 @@ class RoundingMode(_FactoryOnly):
         """
         ...
 
-    def __reduce__(self) -> tuple[object, tuple[type[RoundingMode], str]]: ...
+    def __reduce__(self) -> tuple[object, tuple[type[RoundingMode], str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[type[RoundingMode], str]]
+            ``getattr``, the ``RoundingMode`` type, and the name of its class constant.
+        """
+        ...
     def __repr__(self) -> str:
         """Return a debug representation of this rounding mode.
 
@@ -277,7 +285,15 @@ class ToleranceConfig:
         """
         ...
 
-    def __reduce__(self) -> tuple[object, tuple[str]]: ...
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
 
 class FinstackConfig:
     """
@@ -316,7 +332,7 @@ class FinstackConfig:
     >>> FinstackConfig.from_json(config.to_json()).output_scale("USD")
     2
     >>> cfg = FinstackConfig(rounding_mode="floor")
-    >>> cfg.set_output_scale("JPY", 2)
+    >>> cfg = cfg.with_output_scale("JPY", 2)
     >>> (str(cfg.rounding_mode), cfg.output_scale("JPY"), cfg.output_scale_overrides())
     ('floor', 2, {'JPY': 2})
 
@@ -427,48 +443,6 @@ class FinstackConfig:
         """
         ...
 
-    def set_output_scale(self, currency: Union[Currency, str], scale: int) -> None:
-        """
-        Override the output decimal scale for a currency.
-
-        Parameters
-        ----------
-        currency : Currency | str
-            Currency object or ISO-4217 alphabetic code.
-        scale : int
-            Number of decimal places in the inclusive range ``0..28``.
-
-        Raises
-        ------
-        ValueError
-            If *currency* is not recognised or *scale* exceeds 28. The
-            configuration is unchanged when validation fails.
-        OverflowError
-            If *scale* is negative or exceeds the unsigned 32-bit integer range.
-        """
-        ...
-
-    def set_ingest_scale(self, currency: Union[Currency, str], scale: int) -> None:
-        """
-        Override the ingest decimal scale for a currency.
-
-        Parameters
-        ----------
-        currency : Currency | str
-            Currency object or ISO-4217 alphabetic code.
-        scale : int
-            Number of decimal places in the inclusive range ``0..28``.
-
-        Raises
-        ------
-        ValueError
-            If *currency* is not recognised or *scale* exceeds 28. The
-            configuration is unchanged when validation fails.
-        OverflowError
-            If *scale* is negative or exceeds the unsigned 32-bit integer range.
-        """
-        ...
-
     def with_rounding_mode(self, mode: RoundingMode | str | None) -> FinstackConfig:
         """Copy the configuration with a different rounding mode.
 
@@ -500,7 +474,8 @@ class FinstackConfig:
         currency : Currency or str
             Currency object or its ISO-4217 code.
         scale : int
-            Number of output decimal places from 0 through 28.
+            Integer from 0 through 28 giving the output decimal places.
+            Booleans are rejected.
 
         Returns
         -------
@@ -512,7 +487,7 @@ class FinstackConfig:
         ValueError
             If the currency code is unknown or the scale is outside 0 through 28.
         TypeError
-            If argument types are incompatible.
+            If an argument has an incompatible type or scale is a boolean.
         OverflowError
             If scale is outside the host's signed 64-bit integer range.
         """
@@ -526,8 +501,9 @@ class FinstackConfig:
         currency : Currency or str
             Currency object or its ISO-4217 code.
         scale : int
-            Number of ingest decimal places from 0 through 28. Applying this
-            override requires that the completed configuration selects a rounding mode.
+            Integer from 0 through 28 giving the ingest decimal places.
+            Booleans are rejected. Applying this override requires that the
+            completed configuration selects a rounding mode.
 
         Returns
         -------
@@ -539,7 +515,7 @@ class FinstackConfig:
         ValueError
             If the currency code is unknown or the scale is outside 0 through 28.
         TypeError
-            If argument types are incompatible.
+            If an argument has an incompatible type or scale is a boolean.
         OverflowError
             If scale is outside the host's signed 64-bit integer range.
         """
@@ -737,4 +713,12 @@ class FinstackConfig:
         bool
         """
         ...
-    def __reduce__(self) -> tuple[object, tuple[str]]: ...
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...

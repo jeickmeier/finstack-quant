@@ -95,10 +95,9 @@ pub(crate) struct ImMethodDefaults {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct TimingDefaults {
-    /// Standard bilateral timing defaults.
-    // Retained in the registry record for schema examples.
-    #[cfg_attr(not(feature = "json-schema"), allow(dead_code))]
-    pub(crate) standard: MarginCallTiming,
+    /// Standard bilateral timing defaults used by schema examples.
+    #[serde(rename = "standard")]
+    pub(crate) _standard: MarginCallTiming,
     /// Regulatory VM timing defaults.
     pub(crate) regulatory_vm: MarginCallTiming,
     /// Cleared or CCP timing defaults.

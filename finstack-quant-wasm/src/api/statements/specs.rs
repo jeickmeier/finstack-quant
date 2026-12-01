@@ -8,7 +8,8 @@ use super::JsModelBuilder;
 use crate::utils::input::{from_js_json, js_currency, js_string};
 use crate::utils::{to_js_err, to_js_value};
 use finstack_quant_statements::adjustments::{Adjustment, NormalizationConfig};
-use finstack_quant_statements::checks::{BuiltinCheckSpec, CheckConfig};
+use finstack_quant_statements::capital_structure::WaterfallSpec;
+use finstack_quant_statements::checks::{CheckConfig, CheckSuiteSpec};
 use finstack_quant_statements::evaluator::StatementResult;
 use wasm_bindgen::prelude::*;
 
@@ -77,6 +78,58 @@ pub fn financial_model_spec_with_reporting_currency(
     let model = super::load_model(&model, "model")?;
     let currency = js_currency(&currency, "currency")?;
     to_js_value(&model.with_reporting_currency(currency).map_err(to_js_err)?)
+}
+
+/// Read whether a normalization adjustment specifies a cap.
+/// @param adjustment - Adjustment object or its JSON text.
+/// @returns `true` when a fixed or reference-based cap is present.
+/// @throws `TypeError` when `adjustment` cannot represent JSON, or `FinstackError` with kind `validation` when its wire fields are malformed.
+#[wasm_bindgen(js_name = adjustmentHasCap)]
+pub fn adjustment_has_cap(
+    #[wasm_bindgen(unchecked_param_type = "generated.statements.Adjustment | string")]
+    adjustment: JsValue,
+) -> Result<bool, JsValue> {
+    let adjustment: Adjustment = from_js_json(&adjustment, "adjustment")?;
+    Ok(adjustment.has_cap())
+}
+
+/// Count the adjustments declared by a normalization configuration.
+/// @param config - NormalizationConfig object or its JSON text.
+/// @returns Number of adjustments, including adjustments with no value in a given period.
+/// @throws `TypeError` when `config` cannot represent JSON, or `FinstackError` with kind `validation` when its wire fields are malformed.
+#[wasm_bindgen(js_name = normalizationConfigAdjustmentCount)]
+pub fn normalization_config_adjustment_count(
+    #[wasm_bindgen(unchecked_param_type = "generated.statements.NormalizationConfig | string")]
+    config: JsValue,
+) -> Result<usize, JsValue> {
+    let config: NormalizationConfig = from_js_json(&config, "config")?;
+    Ok(config.adjustment_count())
+}
+
+/// Read whether a waterfall configures an excess-cash-flow sweep.
+/// @param spec - WaterfallSpec object or its JSON text.
+/// @returns `true` when an excess-cash-flow sweep specification is present.
+/// @throws `TypeError` when `spec` cannot represent JSON, or `FinstackError` with kind `validation` when its wire fields are malformed.
+#[wasm_bindgen(js_name = waterfallSpecHasEcfSweep)]
+pub fn waterfall_spec_has_ecf_sweep(
+    #[wasm_bindgen(unchecked_param_type = "generated.statements.WaterfallSpec | string")]
+    spec: JsValue,
+) -> Result<bool, JsValue> {
+    let spec: WaterfallSpec = from_js_json(&spec, "spec")?;
+    Ok(spec.has_ecf_sweep())
+}
+
+/// Read whether a waterfall configures a payment-in-kind toggle.
+/// @param spec - WaterfallSpec object or its JSON text.
+/// @returns `true` when a payment-in-kind toggle specification is present.
+/// @throws `TypeError` when `spec` cannot represent JSON, or `FinstackError` with kind `validation` when its wire fields are malformed.
+#[wasm_bindgen(js_name = waterfallSpecHasPikToggle)]
+pub fn waterfall_spec_has_pik_toggle(
+    #[wasm_bindgen(unchecked_param_type = "generated.statements.WaterfallSpec | string")]
+    spec: JsValue,
+) -> Result<bool, JsValue> {
+    let spec: WaterfallSpec = from_js_json(&spec, "spec")?;
+    Ok(spec.has_pik_toggle())
 }
 
 /// Copy of a normalization configuration with one more adjustment.
@@ -192,7 +245,7 @@ pub fn merge_into_results(
 /// Serde `type` tags of every built-in check a suite spec accepts.
 ///
 /// Free-function twin of Python `CheckSuiteSpec.builtin_check_names` (Rust
-/// `BuiltinCheckSpec::names`).
+/// `CheckSuiteSpec::builtin_check_names`).
 /// @returns Tags accepted by `builtin_checks[].type`, in declaration order.
 ///
 /// # Errors
@@ -200,7 +253,33 @@ pub fn merge_into_results(
 /// Throws only if the list cannot be converted to a JavaScript array.
 #[wasm_bindgen(js_name = checkSuiteSpecBuiltinCheckNames, unchecked_return_type = "string[]")]
 pub fn check_suite_spec_builtin_check_names() -> Result<JsValue, JsValue> {
-    to_js_value(&BuiltinCheckSpec::names())
+    to_js_value(&CheckSuiteSpec::builtin_check_names())
+}
+
+/// Count the built-in checks declared by a suite.
+/// @param suite - CheckSuiteSpec object or its JSON text.
+/// @returns Number of built-in checks, or zero when the list is omitted.
+/// @throws `TypeError` when `suite` cannot represent JSON, or `FinstackError` with kind `validation` when its wire fields are malformed.
+#[wasm_bindgen(js_name = checkSuiteSpecBuiltinCheckCount)]
+pub fn check_suite_spec_builtin_check_count(
+    #[wasm_bindgen(unchecked_param_type = "generated.statements.CheckSuiteSpec | string")]
+    suite: JsValue,
+) -> Result<usize, JsValue> {
+    let suite: CheckSuiteSpec = from_js_json(&suite, "suite")?;
+    Ok(suite.builtin_check_count())
+}
+
+/// Count the formula checks declared by a suite.
+/// @param suite - CheckSuiteSpec object or its JSON text.
+/// @returns Number of formula checks, or zero when the list is omitted.
+/// @throws `TypeError` when `suite` cannot represent JSON, or `FinstackError` with kind `validation` when its wire fields are malformed.
+#[wasm_bindgen(js_name = checkSuiteSpecFormulaCheckCount)]
+pub fn check_suite_spec_formula_check_count(
+    #[wasm_bindgen(unchecked_param_type = "generated.statements.CheckSuiteSpec | string")]
+    suite: JsValue,
+) -> Result<usize, JsValue> {
+    let suite: CheckSuiteSpec = from_js_json(&suite, "suite")?;
+    Ok(suite.formula_check_count())
 }
 
 /// Validate the tolerances and materiality thresholds of a check configuration.

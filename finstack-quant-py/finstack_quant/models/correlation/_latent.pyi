@@ -127,6 +127,67 @@ class LatentFactorSpec(_FactoryOnly):
         """
         ...
 
+    def to_json(self) -> str:
+        """Encode this latent-factor specification in its tagged Rust wire form.
+
+        Returns
+        -------
+        str
+            Compact JSON with a variant tag and the validated factor inputs.
+
+        Raises
+        ------
+        ValueError
+            If the stored specification cannot be serialized.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> LatentFactorSpec:
+        """Decode and validate a single-, two-, or multi-factor specification.
+
+        Parameters
+        ----------
+        json : str
+            Tagged JSON using ``single_factor``, ``two_factor``, or ``multi_factor``.
+            Volatilities are decimal values. A multi-factor correlation matrix
+            uses flat row-major order.
+
+        Returns
+        -------
+        LatentFactorSpec
+            Validated specification ready to construct its factor model.
+
+        Raises
+        ------
+        ValueError
+            If the JSON is malformed, a tag or field is unknown, or a numeric
+            or matrix input violates the constraints of the specified variant.
+
+        Examples
+        --------
+        >>> from finstack_quant.models.correlation import LatentFactorSpec
+        >>> spec = LatentFactorSpec.single_factor(0.2, 0.05)
+        >>> LatentFactorSpec.from_json(spec.to_json()).num_factors
+        1
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the pickle reconstruction tuple using the Rust wire form.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The validating ``from_json`` decoder with the tagged JSON to decode.
+
+        Raises
+        ------
+        ValueError
+            If the stored specification cannot be serialized.
+        """
+        ...
+
 class LatentFactorKind(_FactoryOnly):
     """
     Concrete factor model for correlated behavior.
@@ -279,6 +340,21 @@ class LatentSingleFactor:
         ------
         ValueError
             If a volatility or mean-reversion speed is negative or non-finite.
+        """
+        ...
+
+    def __reduce__(self) -> tuple[type[LatentSingleFactor], tuple[float, float]]:
+        """Return the pickle reconstruction tuple for this model.
+
+        Returns
+        -------
+        tuple[type[LatentSingleFactor], tuple[float, float]]
+            The validating constructor with the decimal factor volatility and
+            annual mean-reversion speed.
+
+        Notes
+        -----
+        This method does not raise; it returns the stored constructor arguments.
         """
         ...
 
@@ -510,6 +586,22 @@ class LatentTwoFactor:
         Notes
         -----
         This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    def __reduce__(self) -> tuple[type[LatentTwoFactor], tuple[float, float, float]]:
+        """Return the pickle reconstruction tuple for this model.
+
+        Returns
+        -------
+        tuple[type[LatentTwoFactor], tuple[float, float, float]]
+            The validating constructor with the decimal prepayment and credit
+            volatilities followed by their correlation. Reconstruction computes
+            the Cholesky entries from that correlation.
+
+        Notes
+        -----
+        This method does not raise; it returns the stored constructor arguments.
         """
         ...
 

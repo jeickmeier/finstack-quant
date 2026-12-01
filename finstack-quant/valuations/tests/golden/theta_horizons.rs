@@ -24,15 +24,13 @@ use finstack_quant_calibration::recalibration::CachedRecalibrationProvider;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_valuations::instruments::PricingOptions;
 use finstack_quant_valuations::pricer::{parse_boxed_instrument_from_json, price_instrument};
+use serde_json::{Map, Value, json};
 use std::path::PathBuf;
 use std::sync::Arc;
 
 /// Theta horizons as `(label, metric_pricing_overrides.theta_period)`.
-const HORIZONS: [(&str, &str); 3] = [
-    ("1D", r#"{"count":1,"unit":"days"}"#),
-    ("1M", r#"{"count":1,"unit":"months"}"#),
-    ("6M", r#"{"count":6,"unit":"months"}"#),
-];
+const HORIZONS: [(&str, u32, &str); 3] =
+    [("1D", 1, "days"), ("1M", 1, "months"), ("6M", 6, "months")];
 
 /// `(fixture, horizons, reason)` for theta runs that are expected to fail.
 /// A listed run that succeeds fails the test, so entries cannot go stale.
@@ -194,7 +192,11 @@ fn registry_cases() -> Vec<Case> {
         .collect()
 }
 
-fn price(case: &Case, metrics: &[String], overrides: Option<&str>) -> Result<Option<f64>, String> {
+fn price(
+    case: &Case,
+    metrics: &[String],
+    overrides: Option<&Map<String, Value>>,
+) -> Result<Option<f64>, String> {
     let instrument = parse_boxed_instrument_from_json(&case.instrument, overrides, None)
         .map_err(|e| format!("parse: {e}"))?;
     let result = price_instrument(
@@ -217,13 +219,13 @@ fn price(case: &Case, metrics: &[String], overrides: Option<&str>) -> Result<Opt
 /// the runs whose outcome contradicts [`EXPECTED_FAILURES`] (an unlisted
 /// failure, or a listed run that succeeded). A fixture whose base valuation
 /// fails is reported as `base-error` and not surveyed.
-fn survey(cases: &[Case], (label, period): (&str, &str)) -> (Vec<String>, Vec<String>) {
+fn survey(cases: &[Case], (label, count, unit): (&str, u32, &str)) -> (Vec<String>, Vec<String>) {
     let theta = ["theta".to_string()];
-    let overrides = format!(r#"{{"theta_period":{period}}}"#);
+    let overrides = json!({"theta_period": {"count":count,"unit":unit}});
     let mut report = Vec::new();
     let mut unexpected = Vec::new();
     for case in cases {
-        let outcome = match price(case, &theta, Some(&overrides)) {
+        let outcome = match price(case, &theta, overrides.as_object()) {
             Ok(Some(value)) if value.is_finite() => Ok(value),
             Ok(Some(value)) => Err(format!("non-finite theta {value}")),
             Ok(None) => Err("theta missing from result".to_string()),
@@ -261,7 +263,7 @@ fn survey(cases: &[Case], (label, period): (&str, &str)) -> (Vec<String>, Vec<St
 
 /// Runs the survey for one family at one horizon, writes the optional survey
 /// file and fails on any unexpected outcome.
-fn assert_theta_finite(family: &str, cases: &[Case], horizon: (&str, &str)) {
+fn assert_theta_finite(family: &str, cases: &[Case], horizon: (&str, u32, &str)) {
     let (report, unexpected) = survey(cases, horizon);
     if let Ok(prefix) = std::env::var("THETA_SURVEY_OUT") {
         let path = format!("{prefix}.{family}.{}", horizon.0);

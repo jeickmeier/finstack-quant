@@ -24,7 +24,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     let m = crate::bindings::module_utils::new_submodule(parent, "margin")?;
     m.setattr(
         "__doc__",
-        "Margin and collateral: VM/IM calculators, CSA specifications, XVA, metrics.",
+        crate::bindings::pydoc::pydoc!("finstack_quant.margin", "__module__"),
     )?;
 
     types::register(py, &m)?;
@@ -88,11 +88,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
         ],
     )?;
     m.setattr("__all__", all)?;
-    crate::bindings::module_utils::attach_submodule(
-        parent,
-        &m,
-        crate::bindings::module_utils::Exposure::Python,
-    )?;
+    crate::bindings::module_utils::attach_submodule(parent, &m)?;
 
     Ok(())
 }

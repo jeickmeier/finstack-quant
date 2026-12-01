@@ -104,6 +104,4 @@ pub use metrics::risk::spreads::{
     calculate_tranche_cs01, calculate_tranche_z_spread, tranche_discount_margin,
 };
 pub use metrics::scenario::{ScenarioCell, ScenarioGrid, ScenarioTable, tranche_scenario_table};
-pub use metrics::summary::{
-    EquityMetrics, TrancheMetrics, calculate_equity_metrics, tranche_metrics,
-};
+pub use metrics::summary::{EquityMetrics, TrancheMetrics, tranche_metrics};

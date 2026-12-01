@@ -238,6 +238,11 @@ def test_labeled_series_dtypes_and_empty() -> None:
 
     nf_series = LabeledSeries(["a", "b", "c"], [1.0, None, float("nan")], name="x")
     assert nf_series.to_arrow().schema() == [("label", "Utf8", False), ("x", "Float64", True)]
+    nullable_floats = nf_series.to_pandas()
+    assert nullable_floats.dtype == pd.Float64Dtype()
+    assert nullable_floats["b"] is pd.NA
+    assert math.isnan(nullable_floats["c"])
+    assert nullable_floats.isna().tolist() == [False, True, False]
 
     i_series = LabeledSeries(["a", "b", "c"], [10, None, -3], name="days")
     assert i_series.to_arrow().schema() == [("label", "Utf8", False), ("days", "Int64", True)]
@@ -313,7 +318,7 @@ def test_labeled_series_mapping_protocol_and_exports() -> None:
     assert pd_s.name == "calmar"
     assert list(pd_s.index) == ["FUND", "BENCH"]
     assert pd_s["FUND"] == 1.5
-    assert math.isnan(pd_s["BENCH"])
+    assert pd_s["BENCH"] is pd.NA
 
     pl_df = s.to_polars()
     assert isinstance(pl_df, pl.DataFrame)

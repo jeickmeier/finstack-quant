@@ -320,7 +320,7 @@ it("routes scenario sets, rollups and data-gap checks to WASM", async () => {
       }),
     ),
   ).toEqual(
-    native.evaluateScenarioSetWithMarket(
+    native.evaluateScenarioSet(
       canonical,
       scenarioSetJson,
       market,
@@ -336,6 +336,8 @@ it("routes scenario sets, rollups and data-gap checks to WASM", async () => {
     asOf,
   });
   expect(incomplete.ok).toBe(false);
+  if (!incomplete.ok)
+    expect(incomplete.error.message).toContain("must be supplied together");
 
   const dated = new native.ModelBuilder("dated-scenario");
   dated.periods("2025Q1..Q2", "2025Q1");

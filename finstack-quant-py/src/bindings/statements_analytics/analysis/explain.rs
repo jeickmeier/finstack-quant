@@ -6,31 +6,13 @@ use crate::bindings::macros::{tabular_methods, wire_methods};
 use crate::bindings::statements::evaluator::PyStatementResult;
 use crate::bindings::statements::parse_period_id;
 use crate::bindings::statements::types::PyFinancialModelSpec;
-use crate::bindings::table_builders::serde_rows_to_arrow_table;
-use crate::errors::{core_to_py, statements_to_py};
-use finstack_quant_statements_analytics::analysis::{DependencyTree, Explanation, ExplanationStep};
+use crate::errors::statements_to_py;
+use finstack_quant_statements_analytics::analysis::{
+    DependencyTracer, DependencyTree, Explanation, ExplanationStep,
+};
 use pyo3::prelude::*;
 
-/// Column schema for [`PyExplanation`] tabular exports.
-const EXPLANATION_COLUMNS: [(&str, &str); 3] = [
-    ("component", "str"),
-    ("value", "float64"),
-    ("operation", "str"),
-];
-
-/// Cached dependency tracer that builds the model graph once.
-///
-/// Construct from a ``FinancialModelSpec`` and reuse for
-/// multiple introspection queries without rebuilding the dependency graph.
-///
-/// Examples
-/// --------
-/// >>> from finstack_quant.statements import ModelBuilder
-/// >>> from finstack_quant.statements_analytics import DependencyTracer
-/// >>> b = ModelBuilder("m"); b.periods("2025Q1..Q1", None); b.value("revenue", [("2025Q1", 100.0)])
-/// >>> b.compute("profit", "revenue * 0.5")
-/// >>> DependencyTracer(b.build()).direct_dependencies("profit")
-/// ['revenue']
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.explain", "DependencyTracer")]
 #[pyclass(
     name = "DependencyTracer",
     module = "finstack_quant.statements_analytics",
@@ -41,139 +23,82 @@ pub(super) struct PyDependencyTracer {
     graph: finstack_quant_statements::evaluator::DependencyGraph,
 }
 
+impl PyDependencyTracer {
+    fn tracer(&self) -> DependencyTracer<'_> {
+        DependencyTracer::new(&self.model, &self.graph)
+    }
+}
+
 #[pymethods]
 impl PyDependencyTracer {
-    /// Build a tracer from a model.
-    ///
-    /// Raises
-    /// ------
-    /// ValueError
-    ///     If the graph contains a cycle.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.explain", "DependencyTracer.__init__")]
     #[new]
-    fn new(model: PyRef<'_, PyFinancialModelSpec>) -> PyResult<Self> {
-        let model = model.inner.clone();
-        let graph = finstack_quant_statements::evaluator::DependencyGraph::from_model(&model)
-            .map_err(statements_to_py)?;
-        Ok(Self { model, graph })
-    }
-
-    /// Dependency tree for a node (the Rust ``DependencyTracer::dependency_tree``).
-    ///
-    /// Returns
-    /// -------
-    /// DependencyTree
-    ///     Typed tree with ``node_id``, ``formula`` and ``children``; its
-    ///     ``to_json()`` matches the WASM ``DependencyTracer.dependencyTree`` result.
-    ///
-    /// Raises
-    /// ------
-    /// KeyError
-    ///     If ``node_id`` or a reachable dependency is not in the model.
-    fn dependency_tree(&self, node_id: &str) -> PyResult<PyDependencyTree> {
-        finstack_quant_statements_analytics::analysis::DependencyTracer::new(
-            &self.model,
-            &self.graph,
-        )
-        .dependency_tree(node_id)
-        .map(|inner| PyDependencyTree { inner })
+    fn new(py: Python<'_>, model: PyRef<'_, PyFinancialModelSpec>) -> PyResult<Self> {
+        let model = &model.inner;
+        py.detach(|| {
+            let graph = finstack_quant_statements::evaluator::DependencyGraph::from_model(model)?;
+            Ok(Self {
+                model: model.clone(),
+                graph,
+            })
+        })
         .map_err(statements_to_py)
     }
 
-    /// ASCII rendering of a node's dependency tree (the Rust
-    /// ``DependencyTracer::dependency_tree_text``).
-    ///
-    /// Returns
-    /// -------
-    /// str
-    ///     Root on the first line, then one line per dependency drawn with
-    ///     ``├──`` / ``└──`` connectors and indented by depth; identical to the
-    ///     WASM ``DependencyTracer.dependencyTreeText``.
-    ///
-    /// Raises
-    /// ------
-    /// KeyError
-    ///     If ``node_id`` or a reachable dependency is not in the model.
-    fn dependency_tree_text(&self, node_id: &str) -> PyResult<String> {
-        finstack_quant_statements_analytics::analysis::DependencyTracer::new(
-            &self.model,
-            &self.graph,
-        )
-        .dependency_tree_text(node_id)
-        .map_err(statements_to_py)
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.explain", "DependencyTracer.dependency_tree")]
+    fn dependency_tree(&self, py: Python<'_>, node_id: &str) -> PyResult<PyDependencyTree> {
+        py.detach(|| self.tracer().dependency_tree(node_id))
+            .map(|inner| PyDependencyTree { inner })
+            .map_err(statements_to_py)
     }
 
-    /// ASCII tree with node values for a given period.
-    ///
-    /// Raises
-    /// ------
-    /// KeyError
-    ///     If ``node_id`` is not in the model.
-    /// ValueError
-    ///     If ``period`` does not parse.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.explain", "DependencyTracer.dependency_tree_text")]
+    fn dependency_tree_text(&self, py: Python<'_>, node_id: &str) -> PyResult<String> {
+        py.detach(|| self.tracer().dependency_tree_text(node_id))
+            .map_err(statements_to_py)
+    }
+
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.explain", "DependencyTracer.dependency_tree_detailed")]
     fn dependency_tree_detailed(
         &self,
+        py: Python<'_>,
         results: PyRef<'_, PyStatementResult>,
         node_id: &str,
         period: &str,
     ) -> PyResult<String> {
         let results = &results.inner;
         let pid = parse_period_id(period)?;
-        let tracer = finstack_quant_statements_analytics::analysis::DependencyTracer::new(
-            &self.model,
-            &self.graph,
-        );
-        let tree = tracer.dependency_tree(node_id).map_err(statements_to_py)?;
-        Ok(
-            finstack_quant_statements_analytics::analysis::render_tree_detailed(
-                &tree, results, &pid,
-            ),
-        )
+        py.detach(|| {
+            self.tracer()
+                .dependency_tree_detailed(results, node_id, &pid)
+        })
+        .map_err(statements_to_py)
     }
 
-    /// Direct dependency node IDs.
-    ///
-    /// Raises
-    /// ------
-    /// KeyError
-    ///     If ``node_id`` is not in the model.
-    fn direct_dependencies(&self, node_id: &str) -> PyResult<Vec<String>> {
-        let tracer = finstack_quant_statements_analytics::analysis::DependencyTracer::new(
-            &self.model,
-            &self.graph,
-        );
-        let deps = tracer
-            .direct_dependencies(node_id)
-            .map_err(statements_to_py)?;
-        Ok(deps.into_iter().map(String::from).collect())
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.explain", "DependencyTracer.direct_dependencies")]
+    fn direct_dependencies(&self, py: Python<'_>, node_id: &str) -> PyResult<Vec<String>> {
+        py.detach(|| {
+            self.tracer()
+                .direct_dependencies(node_id)
+                .map(|deps| deps.into_iter().map(String::from).collect())
+        })
+        .map_err(statements_to_py)
     }
 
-    /// All transitive dependency node IDs in dependency order.
-    ///
-    /// Raises
-    /// ------
-    /// KeyError
-    ///     If ``node_id`` is not in the model.
-    fn all_dependencies(&self, node_id: &str) -> PyResult<Vec<String>> {
-        let tracer = finstack_quant_statements_analytics::analysis::DependencyTracer::new(
-            &self.model,
-            &self.graph,
-        );
-        tracer.all_dependencies(node_id).map_err(statements_to_py)
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.explain", "DependencyTracer.all_dependencies")]
+    fn all_dependencies(&self, py: Python<'_>, node_id: &str) -> PyResult<Vec<String>> {
+        py.detach(|| self.tracer().all_dependencies(node_id))
+            .map_err(statements_to_py)
     }
 
-    /// Node IDs that depend on this node.
-    ///
-    /// Raises
-    /// ------
-    /// KeyError
-    ///     If ``node_id`` is not in the model.
-    fn dependents(&self, node_id: &str) -> PyResult<Vec<String>> {
-        let tracer = finstack_quant_statements_analytics::analysis::DependencyTracer::new(
-            &self.model,
-            &self.graph,
-        );
-        let deps = tracer.dependents(node_id).map_err(statements_to_py)?;
-        Ok(deps.into_iter().map(String::from).collect())
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.explain", "DependencyTracer.dependents")]
+    fn dependents(&self, py: Python<'_>, node_id: &str) -> PyResult<Vec<String>> {
+        py.detach(|| {
+            self.tracer()
+                .dependents(node_id)
+                .map(|deps| deps.into_iter().map(String::from).collect())
+        })
+        .map_err(statements_to_py)
     }
 
     fn __repr__(&self) -> String {
@@ -181,16 +106,7 @@ impl PyDependencyTracer {
     }
 }
 
-/// Dependency tree of one statement node (the Rust ``DependencyTree``).
-///
-/// Examples
-/// --------
-/// >>> from finstack_quant.statements_analytics import DependencyTree
-/// >>> tree = DependencyTree.from_json(
-/// ...     '{"node_id":"profit","formula":"revenue * 0.5","children":'
-/// ...     '[{"node_id":"revenue","formula":null,"children":[]}]}')
-/// >>> tree.node_id, tree.formula, [child.node_id for child in tree.children]
-/// ('profit', 'revenue * 0.5', ['revenue'])
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.explain", "DependencyTree")]
 #[pyclass(
     name = "DependencyTree",
     module = "finstack_quant.statements_analytics",
@@ -204,20 +120,19 @@ pub struct PyDependencyTree {
 
 #[pymethods]
 impl PyDependencyTree {
-    /// Node identifier; a dependency already on the current path appears as
-    /// a leaf named ``"<id> (cycle)"``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.explain", "DependencyTree.node_id")]
     #[getter]
     fn node_id(&self) -> &str {
         &self.inner.node_id
     }
 
-    /// Formula text when the node is calculated, ``None`` for a value node.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.explain", "DependencyTree.formula")]
     #[getter]
     fn formula(&self) -> Option<&str> {
         self.inner.formula.as_deref()
     }
 
-    /// One tree per direct dependency, in formula reference order.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.explain", "DependencyTree.children")]
     #[getter]
     fn children(&self) -> Vec<PyDependencyTree> {
         self.inner
@@ -237,9 +152,14 @@ impl PyDependencyTree {
     }
 }
 
-wire_methods!(PyDependencyTree, DependencyTree, "DependencyTree");
+wire_methods!(
+    PyDependencyTree,
+    DependencyTree,
+    "DependencyTree",
+    module = "finstack_quant.statements_analytics._analysis.explain"
+);
 
-/// One component of a formula explanation.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.explain", "ExplanationStep")]
 #[pyclass(
     name = "ExplanationStep",
     module = "finstack_quant.statements_analytics",
@@ -251,41 +171,36 @@ pub struct PyExplanationStep {
     pub(crate) inner: ExplanationStep,
 }
 
+crate::bindings::macros::serde_repr!(PyExplanationStep, "ExplanationStep");
+crate::bindings::macros::wire_methods!(
+    PyExplanationStep,
+    ExplanationStep,
+    "ExplanationStep",
+    module = "finstack_quant.statements_analytics._analysis.explain"
+);
+
 #[pymethods]
 impl PyExplanationStep {
-    /// Component node id or literal text.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.explain", "ExplanationStep.component")]
     #[getter]
     fn component(&self) -> &str {
         &self.inner.component
     }
 
-    /// Component value at the explained period.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.explain", "ExplanationStep.value")]
     #[getter]
     fn value(&self) -> f64 {
         self.inner.value
     }
 
-    /// Sign with which the component enters the formula (``"+"`` or ``"-"``)
-    /// when the formula is a pure sum/difference of references, else ``None``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.explain", "ExplanationStep.operation")]
     #[getter]
     fn operation(&self) -> Option<&str> {
         self.inner.operation.as_deref()
     }
-
-    fn __repr__(&self) -> String {
-        crate::bindings::repr_support::repr_from_serde("ExplanationStep", &self.inner)
-    }
 }
 
-/// Explanation of how a node's value was derived at one period.
-///
-/// Examples
-/// --------
-/// >>> from finstack_quant.statements_analytics import Explanation
-/// >>> e = Explanation.from_json('{"node_id":"profit","period_id":"2025Q1","final_value":50.0,'
-/// ...     '"node_type":"calculated","formula_text":"revenue * 0.5","breakdown":[]}')
-/// >>> e.node_id, e.final_value
-/// ('profit', 50.0)
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.explain", "Explanation")]
 #[pyclass(
     name = "Explanation",
     module = "finstack_quant.statements_analytics",
@@ -296,42 +211,41 @@ pub struct PyExplanation {
     pub(crate) inner: Explanation,
 }
 
+crate::bindings::macros::serde_repr!(PyExplanation, "Explanation", field_order);
+
 #[pymethods]
 impl PyExplanation {
-    /// Explained node id.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.explain", "Explanation.node_id")]
     #[getter]
     fn node_id(&self) -> &str {
         &self.inner.node_id
     }
 
-    /// Period-id string of the explanation.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.explain", "Explanation.period_id")]
     #[getter]
     fn period_id(&self) -> String {
         self.inner.period_id.to_string()
     }
 
-    /// Node value at the period.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.explain", "Explanation.final_value")]
     #[getter]
     fn final_value(&self) -> f64 {
         self.inner.final_value
     }
 
-    /// Node type serde name (e.g. ``"calculated"``, ``"input"``).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.explain", "Explanation.node_type")]
     #[getter]
     fn node_type(&self) -> PyResult<String> {
-        finstack_quant_core::wire::serde_label(&self.inner.node_type).map_err(core_to_py)
+        crate::bindings::extract::label(&self.inner.node_type)
     }
 
-    /// Value source selected for the cell: ``"value"``, ``"forecast"`` or
-    /// ``"formula"``; ``None`` for a masked or missing cell and when the
-    /// results carry no cell source.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.explain", "Explanation.source")]
     #[getter]
     fn source(&self) -> Option<&'static str> {
         self.inner.source.map(|source| source.as_str())
     }
 
-    /// The node's forecast spec as ``{"method": ..., "params": {...}}`` when
-    /// ``source`` is ``"forecast"``, else ``None``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.explain", "Explanation.forecast")]
     #[getter]
     fn forecast<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
         self.inner
@@ -341,14 +255,13 @@ impl PyExplanation {
             .transpose()
     }
 
-    /// Formula text, or ``None`` for non-formula nodes.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.explain", "Explanation.formula_text")]
     #[getter]
     fn formula_text(&self) -> Option<&str> {
         self.inner.formula_text.as_deref()
     }
 
-    /// Formula components with the values they resolved to (formula order);
-    /// empty when the value did not come from the formula.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.explain", "Explanation.breakdown")]
     #[getter]
     fn breakdown(&self) -> Vec<PyExplanationStep> {
         self.inner
@@ -359,76 +272,35 @@ impl PyExplanation {
             .collect()
     }
 
-    /// Human-readable multi-line explanation.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.explain", "Explanation.to_text")]
     fn to_text(&self) -> String {
         self.inner.to_text()
     }
-
-    fn __repr__(&self) -> String {
-        crate::bindings::repr_support::repr_from_serde("Explanation", &self.inner)
-    }
 }
 
-wire_methods!(PyExplanation, Explanation, "Explanation");
+wire_methods!(
+    PyExplanation,
+    Explanation,
+    "Explanation",
+    module = "finstack_quant.statements_analytics._analysis.explain"
+);
 
 impl PyExplanation {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let rows: Vec<serde_json::Value> = self
-            .inner
-            .breakdown
-            .iter()
-            .map(|step| {
-                serde_json::json!({
-                    "component": step.component,
-                    "value": step.value,
-                    "operation": step.operation,
-                })
-            })
-            .collect();
-        serde_rows_to_arrow_table(&rows, &EXPLANATION_COLUMNS)
+        PyArrowTable::from_envelope(&self.inner.to_table())
     }
 }
 
-tabular_methods!(PyExplanation);
+tabular_methods!(
+    PyExplanation,
+    "Explanation",
+    module = "finstack_quant.statements_analytics._analysis.explain"
+);
 
-/// Explain a formula for a specific node and period.
-///
-/// Parameters
-/// ----------
-/// model : FinancialModelSpec
-///     A ``FinancialModelSpec``.
-/// results : StatementResult
-///     A ``StatementResult``.
-/// node_id : str
-///     Node whose formula to explain.
-/// period : str
-///     Period string.
-///
-/// Returns
-/// -------
-/// Explanation
-///     Typed explanation with the cell ``source``, the ``forecast`` spec of a
-///     forecast cell, ``breakdown`` steps, ``to_text()``, ``to_arrow()``,
-///     and ``to_pandas()``; ``to_json()`` matches the WASM ``explainFormula``.
-///
-/// Raises
-/// ------
-/// KeyError
-///     If ``node_id`` is not in the model or has no value at ``period``.
-/// ValueError
-///     If ``period`` does not parse.
-///
-/// Examples
-/// --------
-/// >>> from finstack_quant.statements import ModelBuilder, Evaluator
-/// >>> from finstack_quant.statements_analytics import explain_formula
-/// >>> b = ModelBuilder("m"); b.periods("2025Q1..Q1", None); b.value("revenue", [("2025Q1", 100.0)])
-/// >>> b.compute("profit", "revenue * 0.5")
-/// >>> model = b.build()
-/// >>> explain_formula(model, Evaluator().evaluate(model), "profit", "2025Q1").final_value
-/// 50.0
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.explain", "explain_formula")]
 #[pyfunction]
 pub(super) fn explain_formula(
+    py: Python<'_>,
     model: PyRef<'_, PyFinancialModelSpec>,
     results: PyRef<'_, PyStatementResult>,
     node_id: &str,
@@ -438,9 +310,12 @@ pub(super) fn explain_formula(
     let results = &results.inner;
     let pid = parse_period_id(period)?;
 
-    let inner = finstack_quant_statements_analytics::analysis::explain_formula(
-        model, results, node_id, &pid,
-    )
-    .map_err(statements_to_py)?;
+    let inner = py
+        .detach(|| {
+            finstack_quant_statements_analytics::analysis::explain_formula(
+                model, results, node_id, &pid,
+            )
+        })
+        .map_err(statements_to_py)?;
     Ok(PyExplanation { inner })
 }

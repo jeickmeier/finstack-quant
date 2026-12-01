@@ -76,27 +76,42 @@ fn lvar_bangia_returns_the_python_dict_shape() {
 }
 
 #[wasm_bindgen_test]
-fn almgren_chriss_impact_preserves_fields_and_price_scaling() {
-    let unit = almgren_chriss_impact(
-        JsValue::from(10_000.0),
-        JsValue::from(1_000_000.0),
-        JsValue::from(0.02),
-        JsValue::from(1.0),
-        JsValue::from(0.0),
-        JsValue::from(0.01),
-        None,
-    )
-    .unwrap();
-    let priced = almgren_chriss_impact(
-        JsValue::from(10_000.0),
-        JsValue::from(1_000_000.0),
-        JsValue::from(0.02),
-        JsValue::from(1.0),
-        JsValue::from(0.0),
-        JsValue::from(0.01),
-        Some(JsValue::from(100.0)),
-    )
-    .unwrap();
+fn almgren_chriss_model_preserves_fields_and_price_scaling() {
+    let estimate = |mid: f64| {
+        let profile = serde_json::json!({
+            "instrument_id": "AC",
+            "mid": mid,
+            "bid": mid * 0.999,
+            "ask": mid * 1.001,
+            "avg_daily_volume": 1_000_000,
+            "avg_trade_size": 1,
+            "spread_volatility": 0,
+            "spread_volatility_kind": "relative",
+            "observation_days": 20,
+        });
+        let calibrated = JsAlmgrenChrissModel::from_profile(
+            JsValue::from_str(&profile.to_string()),
+            JsValue::from(0.02),
+        )
+        .expect("calibrated model");
+        let model = JsAlmgrenChrissModel::new(
+            JsValue::from(0.0),
+            JsValue::from(0.01 * calibrated.eta()),
+            JsValue::from(0.5),
+        )
+        .expect("scaled model");
+        let trade = serde_json::json!({
+            "quantity": 10_000,
+            "horizon_days": 1,
+            "daily_volatility": 0.02,
+            "profile": profile,
+        });
+        model
+            .estimate_cost(JsValue::from_str(&trade.to_string()))
+            .expect("estimate")
+    };
+    let unit = estimate(1.0);
+    let priced = estimate(100.0);
 
     let object = as_json(&priced);
     assert_eq!(object.as_object().expect("impact object").len(), 5);

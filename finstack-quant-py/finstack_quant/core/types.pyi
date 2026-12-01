@@ -26,6 +26,7 @@ True
 from __future__ import annotations
 
 from typing import Optional, Union
+from finstack_quant._factory_only import _FactoryOnly
 
 __all__ = [
     "Rate",
@@ -324,7 +325,15 @@ class Rate:
     def __rmul__(self, lhs: float) -> Rate: ...
     def __truediv__(self, rhs: float) -> Rate: ...
     def __neg__(self) -> Rate: ...
-    def __reduce__(self) -> tuple[object, tuple[str]]: ...
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
 
 class Bps:
     """
@@ -585,9 +594,17 @@ class Bps:
     def __rmul__(self, lhs: int) -> Bps: ...
     def __truediv__(self, rhs: int) -> Bps: ...
     def __neg__(self) -> Bps: ...
-    def __reduce__(self) -> tuple[object, tuple[str]]: ...
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
 
-class CreditRating:
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
+
+class CreditRating(_FactoryOnly):
     """
     Generic long-term credit rating: the rated ladder ``AAA`` (0) through ``C``
     (20) and ``D`` (21), plus ``NR`` (unrated status, off the ladder).
@@ -599,27 +616,13 @@ class CreditRating:
     between ``NR`` and a rated value raise ``TypeError``. ``NR`` is neither
     investment nor speculative grade. Equality and ordering compare
     ``CreditRating`` instances; parse string labels explicitly with
-    ``CreditRating(label)``. Serializes as the quoted canonical label and is
+    ``CreditRating.from_name(label)``. Serializes as the quoted canonical label and is
     picklable.
-
-    Parameters
-    ----------
-    name : str
-        Canonical generic label (``"BBB+"``), Moody's-style long-term spelling
-        (``"Baa1"``, ``"Ca"``) or status alias (``"NR"``, ``"not rated"``,
-        ``"unrated"``, ``"D"``, ``"default"``), ASCII case-insensitive after
-        trimming. Bare ``"Baa"``/``"Ba"``/``"Caa"``, ``"AAA+"``, ``"SD"`` and
-        modifiers are rejected.
-
-    Raises
-    ------
-    ValueError
-        If *name* is not a recognised rating.
 
     Examples
     --------
     >>> from finstack_quant.core.types import CreditRating
-    >>> CreditRating("Baa1") == CreditRating.BBB_PLUS
+    >>> CreditRating.from_name("Baa1") == CreditRating.BBB_PLUS
     True
     >>> CreditRating.BBB.notches_to(CreditRating.BB)
     3
@@ -674,24 +677,33 @@ class CreditRating:
     NR: CreditRating
     """Not rated: explicit unrated status, outside the rated ladder."""
 
-    def __init__(self, name: str) -> None:
+    @classmethod
+    def from_name(cls, name: str) -> CreditRating:
         """
         Parse a rating string (case-insensitive, S&P/Fitch or Moody's notation).
 
         Parameters
         ----------
         name : str
-            Rating string (e.g. ``"BBB"``, ``"bbb+"``, ``"Baa1"``).
+            Canonical generic label (such as ``"BBB+"``), Moody's long-term
+            spelling (such as ``"Baa1"``), or a status alias (``"unrated"``,
+            ``"default"``). Outer whitespace and ASCII case are ignored.
+
+        Returns
+        -------
+        CreditRating
+            The rating corresponding to the supplied label.
 
         Raises
         ------
         ValueError
-            If *name* cannot be parsed.
+            If ``name`` is not supported. Bare Moody's rating families,
+            internal spaces in a rated label, and rating modifiers are rejected.
 
         Examples
         --------
         >>> from finstack_quant.core.types import CreditRating
-        >>> str(CreditRating("bbb+"))
+        >>> str(CreditRating.from_name("bbb+"))
         'BBB+'
         """
         ...
@@ -834,7 +846,15 @@ class CreditRating:
     def __le__(self, other: CreditRating) -> bool: ...
     def __gt__(self, other: CreditRating) -> bool: ...
     def __ge__(self, other: CreditRating) -> bool: ...
-    def __reduce__(self) -> tuple[object, tuple[type[CreditRating], str]]: ...
+    def __reduce__(self) -> tuple[object, tuple[type[CreditRating], str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[type[CreditRating], str]]
+            ``getattr``, the ``CreditRating`` type, and the name of its class constant.
+        """
+        ...
 
 class Attributes:
     """
@@ -1121,4 +1141,12 @@ class Attributes:
         int
         """
         ...
-    def __reduce__(self) -> tuple[object, tuple[str]]: ...
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...

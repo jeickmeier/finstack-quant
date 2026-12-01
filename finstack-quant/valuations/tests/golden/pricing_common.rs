@@ -18,11 +18,9 @@ fn price_instrument_from_json(
     as_of: &str,
     model: &str,
     metrics: &[String],
-    metric_pricing_overrides_json: Option<&str>,
     market_history: Option<&finstack_quant_valuations::metrics::risk::MarketHistory>,
 ) -> finstack_quant_core::Result<finstack_quant_valuations::results::ValuationResult> {
-    let instrument =
-        parse_boxed_instrument_from_json(instrument_json, metric_pricing_overrides_json, None)?;
+    let instrument = parse_boxed_instrument_from_json(instrument_json, None, None)?;
     price_instrument(
         &instrument,
         market,
@@ -100,7 +98,6 @@ pub(crate) fn run_pricing_fixture(
         &fixture.metadata.valuation_date,
         &pricing.model,
         &metrics,
-        None,
         None,
     )
     .map_err(|err| format!("price instrument JSON: {err}"))?;
@@ -207,7 +204,6 @@ mod tests {
                 &pricing.model,
                 &["implied_vol".to_string()],
                 None,
-                None,
             )
             .unwrap_or_else(|err| panic!("{path}: {err}"));
             let implied_vol = result.measures["implied_vol"];
@@ -286,7 +282,6 @@ mod tests {
             &fixture.metadata.valuation_date,
             &pricing.model,
             &["asw_market".to_string()],
-            None,
             None,
         )
         .expect("price IBM ASW");
@@ -369,7 +364,6 @@ mod tests {
             &fixture.metadata.valuation_date,
             &pricing.model,
             &[],
-            None,
             None,
         )
         .expect("structured-credit fixture should price");
@@ -665,7 +659,6 @@ mod tests {
                 &pricing.model,
                 &["cs01".to_string(), "z_spread".to_string()],
                 None,
-                None,
             )
             .unwrap();
             assert_close_relative(result.value.amount(), npv, 2e-10);
@@ -716,7 +709,6 @@ mod tests {
             &fixture.metadata.valuation_date,
             &pricing.model,
             &["dv01".to_string()],
-            None,
             None,
         )
         .expect("registry DV01 should price");

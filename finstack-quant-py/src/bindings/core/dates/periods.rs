@@ -6,7 +6,8 @@ use crate::bindings::pydoc::pydoc;
 use crate::bindings::table_builders::TableBuilder;
 use crate::errors::core_to_py;
 use finstack_quant_core::dates::{
-    FiscalConfig, Period, PeriodId, PeriodKind, PeriodPlan, build_fiscal_periods, build_periods,
+    FiscalConfig, Period, PeriodCalendar, PeriodId, PeriodKind, PeriodPlan, build_fiscal_periods,
+    build_periods,
 };
 use pyo3::prelude::*;
 use pyo3::types::{PyIterator, PyList, PyModule, PyType};
@@ -33,18 +34,12 @@ impl PyPeriodKind {
     }
 }
 
-label_enum!(PyPeriodKind, PeriodKind, "PeriodKind", {
-    /// Daily periods (252 trading days per year).
+label_enum!(PyPeriodKind, PeriodKind, "PeriodKind", module = "finstack_quant.core.dates._periods", {
     DAILY => Daily,
-    /// Weekly periods.
     WEEKLY => Weekly,
-    /// Monthly periods.
     MONTHLY => Monthly,
-    /// Quarterly periods.
     QUARTERLY => Quarterly,
-    /// Semi-annual periods.
     SEMI_ANNUAL => SemiAnnual,
-    /// Annual periods.
     ANNUAL => Annual,
 });
 
@@ -52,37 +47,22 @@ label_enum!(PyPeriodKind, PeriodKind, "PeriodKind", {
 impl PyPeriodKind {
     #[doc = pydoc!("finstack_quant.core.dates._periods", "PeriodKind.from_name")]
     #[classmethod]
-    #[pyo3(text_signature = "(cls, name)")]
+    #[pyo3(text_signature = "($cls, name)")]
     fn from_name(_cls: &Bound<'_, PyType>, name: &str) -> PyResult<Self> {
         name.parse::<PeriodKind>()
             .map(Self::from_inner)
             .map_err(core_to_py)
     }
-
-    #[doc = pydoc!("finstack_quant.core.dates._periods", "PeriodKind.annualization_factor")]
-    #[getter]
-    fn annualization_factor(&self) -> u16 {
-        self.inner.annualization_factor()
-    }
-
-    #[doc = pydoc!("finstack_quant.core.dates._periods", "PeriodKind.slots_per_year")]
-    #[getter]
-    fn slots_per_year(&self) -> Option<u16> {
-        self.inner.slots_per_year()
-    }
 }
 
-/// A period identifier such as ``2025Q1`` or ``2025M03``.
-///
-/// Immutable, hashable, totally ordered value type (chronological within one
-/// kind, then by kind granularity), so identifiers sort and compare with
-/// ``<``/``>`` directly.
-///
-/// Examples
-/// --------
-/// >>> from finstack_quant.core.dates import PeriodId
-/// >>> (str(PeriodId.parse("2025Q2")), PeriodId.parse("2025Q2") < PeriodId.parse("2025Q3"))
-/// ('2025Q2', True)
+crate::bindings::macros::py_getters!(PyPeriodKind |s| {
+    #[doc = pydoc!("finstack_quant.core.dates._periods", "PeriodKind.annualization_factor")]
+    annualization_factor -> u16 = s.inner.annualization_factor();
+    #[doc = pydoc!("finstack_quant.core.dates._periods", "PeriodKind.slots_per_year")]
+    slots_per_year -> Option<u16> = s.inner.slots_per_year();
+});
+
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._periods", "PeriodId")]
 #[pyclass(
     name = "PeriodId",
     module = "finstack_quant.core.dates",
@@ -107,113 +87,84 @@ impl PyPeriodId {
 
 #[pymethods]
 impl PyPeriodId {
-    /// Parse a period code string (e.g. ``"2025Q1"`` or fiscal ``"FY2025W53"``).
-    ///
-    /// Raises ``ValueError`` naming the offending value and the accepted
-    /// grammar (``2024``, ``2024Q1``, ``2024M01``, ``2024H1``, ``2024W05``,
-    /// ``2024D100``, ``FY2024Q1``).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._periods", "PeriodId.parse")]
     #[classmethod]
-    #[pyo3(text_signature = "(cls, code)")]
+    #[pyo3(text_signature = "($cls, code)")]
     fn parse(_cls: &Bound<'_, PyType>, code: &str) -> PyResult<Self> {
         code.parse::<PeriodId>()
             .map(Self::from_inner)
             .map_err(core_to_py)
     }
 
-    /// Build a monthly period identifier (``month`` in 1-12).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._periods", "PeriodId.month")]
     #[classmethod]
-    #[pyo3(text_signature = "(cls, year, month)")]
+    #[pyo3(text_signature = "($cls, year, month)")]
     fn month(_cls: &Bound<'_, PyType>, year: i32, month: u8) -> PyResult<Self> {
         PeriodId::month(year, month)
             .map(Self::from_inner)
             .map_err(core_to_py)
     }
 
-    /// Build a quarterly period identifier (``quarter`` in 1-4).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._periods", "PeriodId.quarter")]
     #[classmethod]
-    #[pyo3(text_signature = "(cls, year, quarter)")]
+    #[pyo3(text_signature = "($cls, year, quarter)")]
     fn quarter(_cls: &Bound<'_, PyType>, year: i32, quarter: u8) -> PyResult<Self> {
         PeriodId::quarter(year, quarter)
             .map(Self::from_inner)
             .map_err(core_to_py)
     }
 
-    /// Build a Gregorian annual period identifier. Raises ``ValueError`` when
-    /// the year's bounds are outside the supported date range.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._periods", "PeriodId.annual")]
     #[classmethod]
-    #[pyo3(text_signature = "(cls, year)")]
+    #[pyo3(text_signature = "($cls, year)")]
     fn annual(_cls: &Bound<'_, PyType>, year: i32) -> PyResult<Self> {
         PeriodId::annual(year)
             .map(Self::from_inner)
             .map_err(core_to_py)
     }
 
-    /// Build a semi-annual period identifier (``half`` is 1 or 2).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._periods", "PeriodId.half")]
     #[classmethod]
-    #[pyo3(text_signature = "(cls, year, half)")]
+    #[pyo3(text_signature = "($cls, year, half)")]
     fn half(_cls: &Bound<'_, PyType>, year: i32, half: u8) -> PyResult<Self> {
         PeriodId::half(year, half)
             .map(Self::from_inner)
             .map_err(core_to_py)
     }
 
-    /// Build a weekly period identifier (ISO ``week`` in 1-52/53).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._periods", "PeriodId.week")]
     #[classmethod]
-    #[pyo3(text_signature = "(cls, year, week)")]
+    #[pyo3(text_signature = "($cls, year, week)")]
     fn week(_cls: &Bound<'_, PyType>, year: i32, week: u8) -> PyResult<Self> {
         PeriodId::week(year, week)
             .map(Self::from_inner)
             .map_err(core_to_py)
     }
 
-    /// Build a daily period identifier from an ordinal day (1-365/366).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._periods", "PeriodId.day")]
     #[classmethod]
-    #[pyo3(text_signature = "(cls, year, ordinal)")]
+    #[pyo3(text_signature = "($cls, year, ordinal)")]
     fn day(_cls: &Bound<'_, PyType>, year: i32, ordinal: u16) -> PyResult<Self> {
         PeriodId::day(year, ordinal)
             .map(Self::from_inner)
             .map_err(core_to_py)
     }
 
-    /// Gregorian or fiscal year label.
-    #[getter]
-    fn year(&self) -> i32 {
-        self.inner.year()
-    }
-
-    /// Ordinal index within the year.
-    #[getter]
-    fn index(&self) -> u16 {
-        self.inner.index()
-    }
-
-    /// Kind (frequency) of this period.
-    #[getter]
-    fn kind(&self) -> PyPeriodKind {
-        PyPeriodKind::from_inner(self.inner.kind())
-    }
-
-    /// Whether this identifier uses fiscal-year (``FY...``) semantics.
-    #[getter]
-    fn is_fiscal(&self) -> bool {
-        self.inner.is_fiscal()
-    }
-
-    /// Move by ``periods`` periods of the same kind in ``calendar`` (negative
-    /// moves back). ``calendar`` is the serde form of the identifier's
-    /// calendar context: ``"gregorian"`` or
-    /// ``{"fiscal": {"start_month": m, "start_day": d}}``.
-    #[pyo3(text_signature = "(self, periods, calendar)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._periods", "PeriodId.shift")]
+    #[pyo3(text_signature = "($self, periods, calendar)")]
     fn shift(&self, py: Python<'_>, periods: i32, calendar: &Bound<'_, PyAny>) -> PyResult<Self> {
-        let calendar: finstack_quant_core::dates::PeriodCalendar =
-            crate::bindings::module_utils::py_to_serde(py, calendar, "calendar")?;
+        let calendar = if let Ok(config) = calendar.cast::<PyFiscalConfig>() {
+            PeriodCalendar::Fiscal(config.get().inner)
+        } else {
+            crate::bindings::module_utils::py_to_serde(py, calendar, "calendar")?
+        };
         self.inner
             .shift(periods, calendar)
             .map(Self::from_inner)
             .map_err(core_to_py)
     }
 
-    /// Support ``pickle`` by reconstructing through ``PeriodId.parse``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._periods", "PeriodId.__reduce__")]
     fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<(Bound<'py, PyAny>, (String,))> {
         let parse = py.get_type::<Self>().getattr("parse")?;
         Ok((parse, (self.inner.to_string(),)))
@@ -228,14 +179,18 @@ impl PyPeriodId {
     }
 }
 
-/// A concrete period with start/end dates and an actual/forecast flag.
-///
-/// Examples
-/// --------
-/// >>> from finstack_quant.core.dates import build_periods
-/// >>> period = build_periods("2024Q1..Q1").periods[0]
-/// >>> (str(period.id), period.start.isoformat(), period.end.isoformat(), period.is_actual)
-/// ('2024Q1', '2024-01-01', '2024-04-01', False)
+crate::bindings::macros::py_getters!(PyPeriodId |s| {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._periods", "PeriodId.year")]
+    year -> i32 = s.inner.year();
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._periods", "PeriodId.index")]
+    index -> u16 = s.inner.index();
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._periods", "PeriodId.kind")]
+    kind -> PyPeriodKind = PyPeriodKind::from_inner(s.inner.kind());
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._periods", "PeriodId.is_fiscal")]
+    is_fiscal -> bool = s.inner.is_fiscal();
+});
+
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._periods", "Period")]
 #[pyclass(
     name = "Period",
     module = "finstack_quant.core.dates",
@@ -258,28 +213,16 @@ impl PyPeriod {
 
 #[pymethods]
 impl PyPeriod {
-    /// Period identifier.
-    #[getter]
-    fn id(&self) -> PyPeriodId {
-        PyPeriodId::from_inner(self.inner.id)
-    }
-
-    /// Inclusive start date as ``datetime.date``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._periods", "Period.start")]
     #[getter]
     fn start<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         date_to_py(py, self.inner.start)
     }
 
-    /// Exclusive end date as ``datetime.date``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._periods", "Period.end")]
     #[getter]
     fn end<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         date_to_py(py, self.inner.end)
-    }
-
-    /// Whether this period is an actual (vs forecast).
-    #[getter]
-    fn is_actual(&self) -> bool {
-        self.inner.is_actual
     }
 
     fn __repr__(&self) -> String {
@@ -301,18 +244,21 @@ impl PyPeriod {
     }
 }
 
-wire_methods!(PyPeriod, Period, "Period");
+crate::bindings::macros::py_getters!(PyPeriod |s| {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._periods", "Period.id")]
+    id -> PyPeriodId = PyPeriodId::from_inner(s.inner.id);
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._periods", "Period.is_actual")]
+    is_actual -> bool = s.inner.is_actual;
+});
 
-/// A plan containing a contiguous sequence of periods.
-///
-/// Returned by ``build_periods`` and ``build_fiscal_periods``. Iterating a
-/// plan yields its ``Period`` values in ascending order.
-///
-/// Examples
-/// --------
-/// >>> from finstack_quant.core.dates import build_periods
-/// >>> [str(period.id) for period in build_periods("2024Q1..Q2")]
-/// ['2024Q1', '2024Q2']
+wire_methods!(
+    PyPeriod,
+    Period,
+    "Period",
+    module = "finstack_quant.core.dates._periods"
+);
+
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._periods", "PeriodPlan")]
 #[pyclass(
     name = "PeriodPlan",
     module = "finstack_quant.core.dates",
@@ -335,14 +281,13 @@ impl PyPeriodPlan {
 
 #[pymethods]
 impl PyPeriodPlan {
-    /// Calendar context of the plan in serde form: ``"gregorian"`` or
-    /// ``{"fiscal": {"start_month": m, "start_day": d}}``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._periods", "PeriodPlan.calendar")]
     #[getter]
     fn calendar<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         crate::bindings::json_bridge::serde_to_py(py, &self.inner.get_calendar())
     }
 
-    /// List of periods in ascending order.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._periods", "PeriodPlan.periods")]
     #[getter]
     fn periods(&self) -> Vec<PyPeriod> {
         self.inner
@@ -351,12 +296,10 @@ impl PyPeriodPlan {
             .collect()
     }
 
-    /// Iterate over the periods in ascending order.
     fn __iter__<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyIterator>> {
         PyList::new(py, self.periods())?.into_any().try_iter()
     }
 
-    /// Number of periods.
     fn __len__(&self) -> usize {
         self.inner.len()
     }
@@ -391,29 +334,19 @@ impl PyPeriodPlan {
     }
 }
 
-tabular_methods!(PyPeriodPlan);
-wire_methods!(PyPeriodPlan, PeriodPlan, "PeriodPlan");
+tabular_methods!(
+    PyPeriodPlan,
+    "PeriodPlan",
+    module = "finstack_quant.core.dates._periods"
+);
+wire_methods!(
+    PyPeriodPlan,
+    PeriodPlan,
+    "PeriodPlan",
+    module = "finstack_quant.core.dates._periods"
+);
 
-/// Fiscal year configuration (the month and day the fiscal year starts).
-///
-/// Parameters
-/// ----------
-/// start_month : int
-///     Month (1-12) in which the fiscal year starts.
-/// start_day : int
-///     Day of that month (1-31); a day past the month's end (e.g. 30 February)
-///     clamps to the last day when applied to a concrete year.
-///
-/// Raises
-/// ------
-/// ValueError
-///     If ``start_month`` is outside 1-12 or ``start_day`` outside 1-31.
-///
-/// Examples
-/// --------
-/// >>> from finstack_quant.core.dates import FiscalConfig
-/// >>> FiscalConfig(10, 1).start_month
-/// 10
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._periods", "FiscalConfig")]
 #[pyclass(
     name = "FiscalConfig",
     module = "finstack_quant.core.dates",
@@ -437,7 +370,7 @@ impl PyFiscalConfig {
 
 #[pymethods]
 impl PyFiscalConfig {
-    /// Create a fiscal configuration from a start month and day.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._periods", "FiscalConfig.__init__")]
     #[new]
     #[pyo3(text_signature = "(start_month, start_day)")]
     fn new(start_month: u8, start_day: u8) -> PyResult<Self> {
@@ -446,25 +379,13 @@ impl PyFiscalConfig {
             .map_err(core_to_py)
     }
 
-    /// Standard calendar year (January 1).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._periods", "FiscalConfig.calendar_year")]
     #[classmethod]
     fn calendar_year(_cls: &Bound<'_, PyType>) -> Self {
         Self::from_inner(FiscalConfig::calendar_year())
     }
 
-    /// Month when the fiscal year starts (1-12).
-    #[getter]
-    fn start_month(&self) -> u8 {
-        self.inner.start_month()
-    }
-
-    /// Day when the fiscal year starts (1-31).
-    #[getter]
-    fn start_day(&self) -> u8 {
-        self.inner.start_day()
-    }
-
-    /// Support ``pickle`` by reconstructing through ``FiscalConfig(start_month, start_day)``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._periods", "FiscalConfig.__reduce__")]
     fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<(Bound<'py, PyAny>, (u8, u8))> {
         Ok((
             py.get_type::<Self>().into_any(),
@@ -481,30 +402,14 @@ impl PyFiscalConfig {
     }
 }
 
-/// Build periods from a range expression (e.g. ``"2025Q1..Q4"``).
-///
-/// Parameters
-/// ----------
-/// spec : str
-///     Range in the period grammar: ``2024Q1..Q4``, ``2024M01..2025M12``,
-///     ``2024..2026``, ``2025W01..W52``, ``FY2024Q1..Q4``.
-/// actuals_cutoff : str | None
-///     Period code up to and including which periods are flagged
-///     ``is_actual``; must match the range's period kind and calendar.
-///     ``None`` marks every period as forecast.
-///
-/// Returns
-/// -------
-/// PeriodPlan
-///     Contiguous periods in ascending order.
-///
-/// Raises
-/// ------
-/// ValueError
-///     If ``spec`` or ``actuals_cutoff`` is malformed; the message names the
-///     offending value and the accepted grammar. Also raised for incompatible
-///     endpoint/cutoff identifiers, dates outside the supported range, or more than
-///     100,000 periods. The period list is allocated only after these checks.
+crate::bindings::macros::py_getters!(PyFiscalConfig |s| {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._periods", "FiscalConfig.start_month")]
+    start_month -> u8 = s.inner.start_month();
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._periods", "FiscalConfig.start_day")]
+    start_day -> u8 = s.inner.start_day();
+});
+
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._periods", "build_periods")]
 #[pyfunction]
 #[pyo3(
     name = "build_periods",
@@ -516,31 +421,7 @@ fn py_build_periods(spec: &str, actuals_cutoff: Option<&str>) -> PyResult<PyPeri
     Ok(PyPeriodPlan::from_inner(plan))
 }
 
-/// Build fiscal periods with a custom fiscal year configuration.
-///
-/// Parameters
-/// ----------
-/// spec : str
-///     Range in the period grammar (``FY2025Q1..Q4``); unprefixed ids are
-///     interpreted as fiscal under ``fiscal_config``.
-/// fiscal_config : FiscalConfig
-///     Fiscal-year start used to bound each period.
-/// actuals_cutoff : str | None
-///     Period code up to and including which periods are flagged ``is_actual``;
-///     must match the range's period kind. Unprefixed codes are fiscal.
-///
-/// Returns
-/// -------
-/// PeriodPlan
-///     Contiguous fiscal periods in ascending order.
-///
-/// Raises
-/// ------
-/// ValueError
-///     If ``spec`` or ``actuals_cutoff`` is malformed or uses different period
-///     kinds, fiscal boundaries are
-///     outside the supported date range, or the range exceeds 100,000 periods.
-///     The period list is allocated only after these checks.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._periods", "build_fiscal_periods")]
 #[pyfunction]
 #[pyo3(
     name = "build_fiscal_periods",

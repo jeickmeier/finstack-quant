@@ -19,7 +19,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     let m = crate::bindings::module_utils::new_submodule(parent, "dates")?;
     m.setattr(
         "__doc__",
-        "Date, calendar, and schedule utilities from finstack-quant-core.",
+        crate::bindings::pydoc::pydoc!("finstack_quant.core.dates", "__module__"),
     )?;
 
     daycount::register(&m)?;
@@ -49,11 +49,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     let all = PyList::new(py, &all_names)?;
     m.setattr("__all__", all)?;
 
-    crate::bindings::module_utils::attach_submodule(
-        parent,
-        &m,
-        crate::bindings::module_utils::Exposure::Compiled,
-    )?;
+    crate::bindings::module_utils::attach_submodule(parent, &m)?;
 
     Ok(())
 }

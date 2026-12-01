@@ -235,7 +235,7 @@ stability rules.
   aggregation, fixing and rate-conversion functions over plain wire objects;
   and the JSON bridge (`buildCashflowScheduleJson`,
   `validateCashflowScheduleJson`, `datedFlowsJson`). The `CFKind` and
-  `CashFlow` helpers (`cfKindParse`, `cashFlowValidate`, …) are in `core`.
+  `CashFlow` helpers (`cfKindFromName`, `cashFlowValidate`, …) are in `core`.
 
 The authoritative contract, including the deliberately Rust-only surface, is
 [`parity_contract.toml`](../../finstack-quant-py/parity_contract.toml)

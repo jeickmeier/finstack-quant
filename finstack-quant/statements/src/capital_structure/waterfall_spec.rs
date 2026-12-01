@@ -120,6 +120,18 @@ pub fn default_priority_of_payments() -> Vec<PaymentPriority> {
 }
 
 impl WaterfallSpec {
+    /// Whether an excess-cash-flow sweep is configured.
+    #[must_use]
+    pub fn has_ecf_sweep(&self) -> bool {
+        self.ecf_sweep.is_some()
+    }
+
+    /// Whether a payment-in-kind toggle is configured.
+    #[must_use]
+    pub fn has_pik_toggle(&self) -> bool {
+        self.pik_toggle.is_some()
+    }
+
     /// Validate that the spec represents an economically consistent waterfall.
     ///
     /// Enforces:

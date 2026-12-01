@@ -27,6 +27,8 @@ pub struct JsLatentFactorSpec {
     inner: LatentFactorSpec,
 }
 
+json_round_trip!(JsLatentFactorSpec, LatentFactorSpec);
+
 #[wasm_bindgen(js_class = LatentFactorSpec)]
 impl JsLatentFactorSpec {
     /// One mean-reverting systematic factor.

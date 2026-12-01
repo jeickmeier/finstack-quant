@@ -11,121 +11,39 @@ use crate::bindings::statements_analytics::typed::{
     PySensitivityResult, PyTornadoEntry, PyVarianceConfig, PyVarianceReport,
 };
 use crate::errors::{serde_json_to_py, statements_to_py};
-use finstack_quant_statements_analytics::analysis::{ForecastMetrics, GoalSeekResult};
+use finstack_quant_statements_analytics::analysis::{self, ForecastMetrics, GoalSeekResult};
 use pyo3::prelude::*;
 
-/// Run sensitivity analysis on a financial model.
-///
-/// Each perturbation replaces its node's value in its one forecast period
-/// (Value > Forecast > Formula). It does not re-anchor the node's own
-/// forecast: later periods of a growth, seasonal or stochastic forecast keep
-/// their unshocked base. Formula nodes that read the shocked cell move, in
-/// its period and in later periods reached through ``lag``, ``ttm`` or
-/// ``cumsum``. Add one parameter per period to shock a whole forecast path.
-///
-/// Parameters
-/// ----------
-/// model : FinancialModelSpec
-///     A ``FinancialModelSpec``.
-/// config : SensitivityConfig
-///     The configuration.
-///
-/// Returns
-/// -------
-/// SensitivityResult
-///     Typed sensitivity result with per-scenario outputs, ``baseline`` and
-///     DataFrame exits.
-///
-/// Raises
-/// ------
-/// ValueError
-///     If the configuration is malformed, has duplicate parameters or
-///     non-finite values, exceeds 128 parameters, 10,000 scenarios or
-///     10 million model node-period evaluation cells, references a missing
-///     perturbed parameter or target metric, or a scenario fails.
-/// KeyError
-///     If model evaluation cannot find required data or a formula reference.
-///
-/// Examples
-/// --------
-/// >>> from finstack_quant.statements import ModelBuilder
-/// >>> from finstack_quant.statements_analytics import ParameterSpec, SensitivityConfig, run_sensitivity
-/// >>> b = ModelBuilder("m"); b.periods("2025Q1..Q2", None)
-/// >>> b.value("revenue", [("2025Q1", 100.0), ("2025Q2", 110.0)]); b.compute("profit", "revenue * 0.5")
-/// >>> cfg = SensitivityConfig("diagonal", [ParameterSpec.with_percentages("revenue", "2025Q2", 110.0, [-10.0, 10.0])], ["profit"])
-/// >>> len(run_sensitivity(b.build(), cfg))
-/// 2
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.runners", "run_sensitivity")]
 #[pyfunction]
 pub(super) fn run_sensitivity(
     py: Python<'_>,
     model: PyRef<'_, PyFinancialModelSpec>,
     config: PyRef<'_, PySensitivityConfig>,
 ) -> PyResult<PySensitivityResult> {
-    let model = model.inner.clone();
-    let config = config.inner.clone();
+    let model = &model.inner;
+    let config = &config.inner;
     py.detach(move || {
-        let inner = finstack_quant_statements_analytics::analysis::run_sensitivity(&model, &config)
+        let inner = finstack_quant_statements_analytics::analysis::run_sensitivity(model, config)
             .map_err(statements_to_py)?;
         Ok(PySensitivityResult { inner })
     })
 }
 
-/// Generate tornado chart entries for a sensitivity result.
-///
-/// Parameters
-/// ----------
-/// result : SensitivityResult
-///     The sensitivity result.
-/// metric_node : str
-///     Node to extract tornado entries for.
-/// period : str
-///     Period at which the metric is read in the baseline and every scenario
-///     (e.g. ``"2025Q4"``). Required: a shock replaces one forecast cell, so
-///     the metric moves only in the shocked period and in later periods whose
-///     formulas read it.
-///
-/// Returns
-/// -------
-/// list[TornadoEntry] or None
-///     Typed entries sorted by descending absolute swing, with parameter IDs
-///     preserving the perturbed ``node@period`` key; ``None`` for a full-grid
-///     run, whose scenarios combine parameters and cannot be ranked.
-///
-/// Raises
-/// ------
-/// ValueError
-///     If ``period`` does not parse, a
-///     one-at-a-time run's scenario does not contain exactly one perturbed
-///     parameter, its unperturbed baseline is absent, the target metric/period
-///     is missing, or a metric value or impact is non-finite.
-///
-/// Examples
-/// --------
-/// >>> from finstack_quant.statements import ModelBuilder
-/// >>> from finstack_quant.statements_analytics import ParameterSpec, SensitivityConfig, generate_tornado_entries, run_sensitivity
-/// >>> b = ModelBuilder("m")
-/// >>> _ = b.periods("2025Q1..Q2", None)
-/// >>> _ = b.value("revenue", [("2025Q1", 100.0), ("2025Q2", 110.0)])
-/// >>> _ = b.compute("profit", "revenue * 0.5")
-/// >>> cfg = SensitivityConfig("diagonal", [ParameterSpec.with_percentages("revenue", "2025Q2", 110.0, [-10.0, 10.0])], ["profit"])
-/// >>> entries = generate_tornado_entries(run_sensitivity(b.build(), cfg), "profit", "2025Q2")
-/// >>> [entry.parameter_id for entry in entries]
-/// ['revenue@2025Q2']
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.runners", "generate_tornado_entries")]
 #[pyfunction]
 #[pyo3(text_signature = "(result, metric_node, period)")]
 pub(super) fn generate_tornado_entries(
+    py: Python<'_>,
     result: PyRef<'_, PySensitivityResult>,
     metric_node: &str,
     period: &str,
 ) -> PyResult<Option<Vec<PyTornadoEntry>>> {
-    let result = result.inner.clone();
+    let result = &result.inner;
     let period_id = parse_period_id(period)?;
-    let entries = finstack_quant_statements_analytics::analysis::generate_tornado_entries(
-        &result,
-        metric_node,
-        period_id,
-    )
-    .map_err(statements_to_py)?;
+    let entries = py
+        .detach(|| analysis::generate_tornado_entries(result, metric_node, period_id))
+        .map_err(statements_to_py)?;
     Ok(entries.map(|entries| {
         entries
             .into_iter()
@@ -134,40 +52,7 @@ pub(super) fn generate_tornado_entries(
     }))
 }
 
-/// Run variance analysis comparing two statement results.
-///
-/// Parameters
-/// ----------
-/// base : StatementResult
-///     A ``StatementResult``.
-/// comparison : StatementResult
-///     A ``StatementResult``.
-/// config : VarianceConfig
-///     The configuration.
-///
-/// Returns
-/// -------
-/// VarianceReport
-///     Per-metric, per-period variance rows.
-///
-/// Raises
-/// ------
-/// ValueError
-///     If the configuration is malformed.
-/// KeyError
-///     If a configured metric is missing at a configured period.
-///
-/// Examples
-/// --------
-/// >>> from finstack_quant.statements import Evaluator, ModelBuilder
-/// >>> from finstack_quant.statements_analytics import VarianceConfig, run_variance
-/// >>> def model(revenue):
-/// ...     b = ModelBuilder("m"); b.periods("2025Q1..Q1", None)
-/// ...     b.value("revenue", [("2025Q1", revenue)]); b.compute("profit", "revenue * 0.5")
-/// ...     return Evaluator().evaluate(b.build())
-/// >>> cfg = VarianceConfig("base", "actual", ["profit"], ["2025Q1"])
-/// >>> run_variance(model(100.0), model(120.0), cfg).rows[0].abs_var
-/// 10.0
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.runners", "run_variance")]
 #[pyfunction]
 pub(super) fn run_variance(
     py: Python<'_>,
@@ -175,216 +60,67 @@ pub(super) fn run_variance(
     comparison: PyRef<'_, PyStatementResult>,
     config: PyRef<'_, PyVarianceConfig>,
 ) -> PyResult<PyVarianceReport> {
-    let base = base.inner.clone();
-    let comparison = comparison.inner.clone();
-    let config = config.inner.clone();
+    let base = &base.inner;
+    let comparison = &comparison.inner;
+    let config = &config.inner;
     py.detach(move || {
-        let inner = finstack_quant_statements_analytics::analysis::run_variance(
-            &base,
-            &comparison,
-            &config,
-        )
-        .map_err(statements_to_py)?;
+        let inner =
+            finstack_quant_statements_analytics::analysis::run_variance(base, comparison, config)
+                .map_err(statements_to_py)?;
         Ok(PyVarianceReport { inner })
     })
 }
 
-/// Evaluate all scenarios in a scenario set.
-///
-/// Like ``Evaluator.evaluate``, a capital structure is evaluated from an
-/// empty market, which serves fixed-rate instruments; use
-/// ``evaluate_scenario_set_with_market`` for instruments that need market
-/// data.
-///
-/// Parameters
-/// ----------
-/// model : FinancialModelSpec
-///     A ``FinancialModelSpec``.
-/// scenario_set : ScenarioSet
-///     The scenario set.
-///
-/// Returns
-/// -------
-/// ScenarioResults
-///     Typed mapping of scenario names to statement results.
-///
-/// Raises
-/// ------
-/// ValueError
-///     If the set is empty, a parent chain cycles, an override is
-///     incompatible with its node, a forecast override has invalid
-///     parameters, or evaluation fails.
-/// KeyError
-///     If an override names a node missing from the model, or a
-///     capital-structure instrument needs market data.
-/// RuntimeError
-///     If capital-structure cashflow generation or the waterfall fails.
-///
-/// Examples
-/// --------
-/// >>> from finstack_quant.statements import ModelBuilder
-/// >>> from finstack_quant.statements_analytics import ScenarioSet, evaluate_scenario_set
-/// >>> b = ModelBuilder("m"); b.periods("2025Q1..Q2", None); b.value("revenue", [("2025Q1", 100.0), ("2025Q2", 110.0)])
-/// >>> results = evaluate_scenario_set(b.build(), ScenarioSet({"base": {}, "down": {"revenue": 90.0}}))
-/// >>> results.names
-/// ['base', 'down']
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.runners", "evaluate_scenario_set")]
 #[pyfunction]
+#[pyo3(signature = (model, scenario_set, market=None, as_of=None, observation_cutoff=None))]
 pub(super) fn evaluate_scenario_set(
     py: Python<'_>,
     model: PyRef<'_, PyFinancialModelSpec>,
     scenario_set: PyRef<'_, PyScenarioSet>,
+    market: Option<PyRef<'_, PyMarketContext>>,
+    as_of: Option<&Bound<'_, PyAny>>,
+    observation_cutoff: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<PyScenarioResults> {
-    let model = model.inner.clone();
-    let scenario_set = scenario_set.inner.clone();
-    py.detach(move || {
-        let inner = scenario_set
-            .evaluate_all(&model)
-            .map_err(statements_to_py)?;
-        Ok(PyScenarioResults { inner })
-    })
-}
-
-#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.runners", "evaluate_scenario_set_with_market")]
-#[pyfunction]
-#[pyo3(text_signature = "(model, scenario_set, market, as_of, observation_cutoff)")]
-pub(super) fn evaluate_scenario_set_with_market(
-    py: Python<'_>,
-    model: PyRef<'_, PyFinancialModelSpec>,
-    scenario_set: PyRef<'_, PyScenarioSet>,
-    market: PyRef<'_, PyMarketContext>,
-    as_of: &Bound<'_, PyAny>,
-    observation_cutoff: &Bound<'_, PyAny>,
-) -> PyResult<PyScenarioResults> {
-    let as_of = crate::bindings::date_utils::py_to_date(as_of)?;
-    let cutoff =
-        crate::bindings::statements::evaluator::extract_observation_cutoff(observation_cutoff)?;
+    let as_of = as_of
+        .map(crate::bindings::date_utils::py_to_date)
+        .transpose()?;
+    let cutoff = observation_cutoff
+        .map(crate::bindings::statements::evaluator::extract_observation_cutoff)
+        .transpose()?;
     let model = &model.inner;
-    let market = &market.inner;
-    let scenario_set = scenario_set.inner.clone();
-    let model_inner: &finstack_quant_statements::types::FinancialModelSpec = model;
-    let market_inner: &finstack_quant_core::market_data::context::MarketContext = market;
+    let scenario_set = &scenario_set.inner;
+    let market = market.as_ref().map(|market| &market.inner);
     let inner = py
-        .detach(|| scenario_set.evaluate_all_with_market(model_inner, market_inner, as_of, cutoff))
+        .detach(|| analysis::evaluate_scenario_set(model, scenario_set, market, as_of, cutoff))
         .map_err(statements_to_py)?;
     Ok(PyScenarioResults { inner })
 }
 
-/// Compare two evaluated scenarios metric-by-metric.
-///
-/// Parameters
-/// ----------
-/// scenario_set : ScenarioSet
-///     The scenario set.
-/// results : ScenarioResults
-///     Output of ``evaluate_scenario_set`` for the same scenario set.
-/// baseline : str
-///     Name of the scenario to treat as the baseline.
-/// comparison : str
-///     Name of the scenario to compare against the baseline.
-/// metrics : list[str]
-///     Node identifiers to compare. Must be non-empty.
-/// periods : list[str]
-///     Period identifiers (e.g. ``"2025Q1"``). Must be non-empty.
-///
-/// Returns
-/// -------
-/// ScenarioDiff
-///     Baseline and comparison names alongside the variance report.
-///
-/// Raises
-/// ------
-/// ValueError
-///     If ``metrics`` or ``periods`` is empty, a scenario name is unknown, or
-///     a period fails to parse.
-/// KeyError
-///     If a metric is missing at a period in either scenario.
-///
-/// Examples
-/// --------
-/// >>> from finstack_quant.statements import ModelBuilder
-/// >>> from finstack_quant.statements_analytics import ScenarioSet, evaluate_scenario_set, scenario_diff
-/// >>> b = ModelBuilder("m")
-/// >>> _ = b.periods("2025Q1..Q1", None)
-/// >>> _ = b.value("revenue", [("2025Q1", 100.0)])
-/// >>> _ = b.compute("profit", "revenue * 0.5")
-/// >>> model = b.build()
-/// >>> scenarios = ScenarioSet({"base": {}, "down": {"revenue": 90.0}})
-/// >>> results = evaluate_scenario_set(model, scenarios)
-/// >>> scenario_diff(scenarios, results, "base", "down", ["profit"], ["2025Q1"]).variance.rows[0].abs_var
-/// -5.0
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.runners", "scenario_diff")]
 #[pyfunction]
-#[pyo3(text_signature = "(scenario_set, results, baseline, comparison, metrics, periods)")]
+#[pyo3(text_signature = "(results, baseline, comparison, metrics, periods)")]
 pub(super) fn scenario_diff(
     py: Python<'_>,
-    scenario_set: PyRef<'_, PyScenarioSet>,
     results: PyRef<'_, PyScenarioResults>,
     baseline: &str,
     comparison: &str,
     metrics: Vec<String>,
     periods: Vec<String>,
 ) -> PyResult<PyScenarioDiff> {
-    let scenario_set = scenario_set.inner.clone();
-    let results = results.inner.clone();
+    let results = &results.inner;
     let periods = periods
         .iter()
         .map(|period| parse_period_id(period))
         .collect::<PyResult<Vec<_>>>()?;
-    let baseline = baseline.to_string();
-    let comparison = comparison.to_string();
     py.detach(move || {
-        let inner = scenario_set
-            .diff(&results, &baseline, &comparison, &metrics, &periods)
+        let inner = analysis::scenario_diff(results, baseline, comparison, &metrics, &periods)
             .map_err(statements_to_py)?;
         Ok(PyScenarioDiff { inner })
     })
 }
 
-/// Decompose a metric's scenario variance across named drivers.
-///
-/// Driver contributions are raw deltas in *driver* units rather than
-/// sensitivities of the target metric, so they generally do not sum to the
-/// target variance. The gap is reported in ``BridgeChart.unexplained``.
-///
-/// Parameters
-/// ----------
-/// base : StatementResult
-///     Baseline evaluated statement result.
-/// comparison : StatementResult
-///     Comparison evaluated statement result.
-/// target_metric : str
-///     Node identifier whose variance is being explained.
-/// period : str
-///     Period identifier (e.g. ``"2025Q4"``).
-/// drivers : list[str]
-///     Node identifiers treated as explanatory drivers.
-/// baseline_label : str
-///     Display label for the baseline column.
-/// comparison_label : str
-///     Display label for the comparison column.
-///
-/// Returns
-/// -------
-/// BridgeChart
-///     Ordered driver contributions plus the unexplained residual.
-///
-/// Raises
-/// ------
-/// ValueError
-///     If the period fails to parse.
-/// KeyError
-///     If the target or any driver is missing from either result at ``period``.
-///
-/// Examples
-/// --------
-/// >>> from finstack_quant.statements import Evaluator, ModelBuilder
-/// >>> from finstack_quant.statements_analytics import variance_bridge
-/// >>> def model(revenue):
-/// ...     b = ModelBuilder("m"); b.periods("2025Q1..Q1", None)
-/// ...     b.value("revenue", [("2025Q1", revenue)]); b.compute("profit", "revenue * 0.5")
-/// ...     return Evaluator().evaluate(b.build())
-/// >>> chart = variance_bridge(model(100.0), model(120.0), "profit", "2025Q1", ["revenue"], "base", "actual")
-/// >>> [(step.driver, step.contribution) for step in chart.steps], chart.unexplained
-/// ([('revenue', 20.0)], -10.0)
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.runners", "variance_bridge")]
 #[pyfunction]
 #[pyo3(
     text_signature = "(base, comparison, target_metric, period, drivers, baseline_label, comparison_label)"
@@ -399,36 +135,26 @@ pub(super) fn variance_bridge(
     comparison_label: &str,
 ) -> PyResult<PyBridgeChart> {
     let py = base.py();
-    let base = base.inner.clone();
-    let comparison = comparison.inner.clone();
+    let base = &base.inner;
+    let comparison = &comparison.inner;
     let period = parse_period_id(period)?;
-    let target_metric = target_metric.to_string();
-    let baseline_label = baseline_label.to_string();
-    let comparison_label = comparison_label.to_string();
-    py.detach(move || {
+    py.detach(|| {
         let driver_refs: Vec<&str> = drivers.iter().map(String::as_str).collect();
-        let inner = finstack_quant_statements_analytics::analysis::variance_bridge(
-            &base,
-            &comparison,
-            &target_metric,
+        let inner = analysis::variance_bridge(
+            base,
+            comparison,
+            target_metric,
             period,
             &driver_refs,
-            &baseline_label,
-            &comparison_label,
+            baseline_label,
+            comparison_label,
         )
         .map_err(statements_to_py)?;
         Ok(PyBridgeChart { inner })
     })
 }
 
-/// Forecast accuracy metrics (MAE, MAPE, sMAPE, RMSE).
-///
-/// Examples
-/// --------
-/// >>> from finstack_quant.statements_analytics import backtest_forecast
-/// >>> metrics = backtest_forecast([100.0, 110.0], [98.0, 112.0])
-/// >>> metrics.n, metrics.mae
-/// (2, 2.0)
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.runners", "ForecastMetrics")]
 #[pyclass(
     name = "ForecastMetrics",
     module = "finstack_quant.statements_analytics",
@@ -441,56 +167,52 @@ pub struct PyForecastMetrics {
     pub(crate) inner: ForecastMetrics,
 }
 
+crate::bindings::macros::serde_repr!(PyForecastMetrics, "ForecastMetrics", field_order);
+
 #[pymethods]
 impl PyForecastMetrics {
-    /// Mean absolute error in data units.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.runners", "ForecastMetrics.mae")]
     #[getter]
     fn mae(&self) -> f64 {
         self.inner.mae
     }
 
-    /// Mean absolute percentage error in percent (``5.0`` = 5%); ``None``
-    /// when every absolute actual is below ``1e-10`` and excluded from MAPE.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.runners", "ForecastMetrics.mape")]
     #[getter]
     fn mape(&self) -> Option<f64> {
         self.inner.mape
     }
 
-    /// Number of observations with a non-zero actual used by ``mape``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.runners", "ForecastMetrics.mape_effective_n")]
     #[getter]
     fn mape_effective_n(&self) -> usize {
         self.inner.mape_effective_n
     }
 
-    /// Symmetric MAPE in percent, or ``None`` when every denominator
-    /// ``(abs(actual) + abs(forecast)) / 2`` is below ``1e-10``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.runners", "ForecastMetrics.smape")]
     #[getter]
     fn smape(&self) -> Option<f64> {
         self.inner.smape
     }
 
-    /// Root mean squared error in data units.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.runners", "ForecastMetrics.rmse")]
     #[getter]
     fn rmse(&self) -> f64 {
         self.inner.rmse
     }
 
-    /// Number of observations.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.runners", "ForecastMetrics.n")]
     #[getter]
     fn n(&self) -> usize {
         self.inner.n
     }
 
-    /// One-line human-readable summary (Rust ``ForecastMetrics::summary``).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.runners", "ForecastMetrics.summary")]
     fn summary(&self) -> String {
         self.inner.summary()
     }
 
-    /// Export as a ``LabeledSeries`` indexed by metric name.
-    ///
-    /// Index: ``mae``, ``mape``, ``mape_effective_n``, ``smape``, ``rmse``,
-    /// ``n``; counts are represented as floats and unavailable percentages
-    /// become null (``NaN`` in ``to_pandas()``).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.runners", "ForecastMetrics.to_series")]
     fn to_series(&self) -> PyResult<PyLabeledSeries> {
         let labels: Vec<String> = ["mae", "mape", "mape_effective_n", "smape", "rmse", "n"]
             .iter()
@@ -509,49 +231,26 @@ impl PyForecastMetrics {
                 .with_index_name("metric"),
         )
     }
-
-    fn __repr__(&self) -> String {
-        crate::bindings::repr_support::repr_from_serde("ForecastMetrics", &self.inner)
-    }
 }
 
-wire_methods!(PyForecastMetrics, ForecastMetrics, "ForecastMetrics");
+wire_methods!(
+    PyForecastMetrics,
+    ForecastMetrics,
+    "ForecastMetrics",
+    module = "finstack_quant.statements_analytics._analysis.runners"
+);
 
-/// Compute forecast accuracy metrics (MAE, MAPE, sMAPE, RMSE).
-///
-/// Parameters
-/// ----------
-/// actual : list[float]
-///     Finite observed values in consistent units; negative values are accepted.
-/// forecast : list[float]
-///     Finite forecast values in the same units and aligned with ``actual``.
-///
-/// Returns
-/// -------
-/// ForecastMetrics
-///     Typed metrics with ``summary()`` and ``to_series()``. ``mape`` and
-///     ``smape`` are ``None`` when no denominator contributes; JSON emits ``null``.
-///
-/// Raises
-/// ------
-/// ValueError
-///     If the sequences are empty, of different lengths, contain a non-finite
-///     value, or metric arithmetic overflows.
-///
-/// Examples
-/// --------
-/// >>> from finstack_quant.statements_analytics import backtest_forecast
-/// >>> backtest_forecast([1.0, 2.0], [1.0, 2.5]).n
-/// 2
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.runners", "backtest_forecast")]
 #[pyfunction]
 #[pyo3(text_signature = "(actual, forecast)")]
 pub(super) fn backtest_forecast(
+    py: Python<'_>,
     actual: Vec<f64>,
     forecast: Vec<f64>,
 ) -> PyResult<PyForecastMetrics> {
-    let inner =
-        finstack_quant_statements_analytics::analysis::backtest_forecast(&actual, &forecast)
-            .map_err(statements_to_py)?;
+    let inner = py
+        .detach(|| analysis::backtest_forecast(&actual, &forecast))
+        .map_err(statements_to_py)?;
     Ok(PyForecastMetrics { inner })
 }
 
@@ -568,6 +267,67 @@ pub(super) struct PyGoalSeekSpec {
 }
 
 crate::bindings::macros::serde_repr!(PyGoalSeekSpec, "GoalSeekSpec");
+
+crate::bindings::macros::py_getters!(PyGoalSeekSpec |s| {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.runners", "GoalSeekSpec.driver_tolerance")]
+    driver_tolerance -> f64 = s.inner.driver_tolerance;
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.runners", "GoalSeekSpec.max_iterations")]
+    max_iterations -> u32 = s.inner.max_iterations;
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.runners", "GoalSeekSpec.update_model")]
+    update_model -> bool = s.inner.update_model;
+});
+
+#[pymethods]
+impl PyGoalSeekSpec {
+    #[getter]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.runners", "GoalSeekSpec.driver")]
+    fn driver<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        crate::bindings::json_bridge::serde_to_py(py, &self.inner.driver)
+    }
+
+    #[getter]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.runners", "GoalSeekSpec.target")]
+    fn target<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        crate::bindings::json_bridge::serde_to_py(py, &self.inner.target)
+    }
+
+    #[getter]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.runners", "GoalSeekSpec.target_value")]
+    fn target_value<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        goal_value_to_py(py, self.inner.target_value)
+    }
+
+    #[getter]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.runners", "GoalSeekSpec.target_tolerance")]
+    fn target_tolerance<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        goal_value_to_py(py, self.inner.target_tolerance)
+    }
+
+    #[getter]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.runners", "GoalSeekSpec.search")]
+    fn search<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        crate::bindings::json_bridge::serde_to_py(py, &self.inner.search)
+    }
+
+    #[getter]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.runners", "GoalSeekSpec.as_of")]
+    fn as_of<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        crate::bindings::date_utils::date_to_py(py, self.inner.as_of)
+    }
+
+    #[getter]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.runners", "GoalSeekSpec.observed_through")]
+    fn observed_through<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        crate::bindings::date_utils::date_to_py(py, self.inner.observed_through)
+    }
+}
+crate::bindings::macros::wire_methods!(
+    PyGoalSeekSpec,
+    finstack_quant_statements_analytics::analysis::GoalSeekSpec,
+    "GoalSeekSpec",
+    module = "finstack_quant.statements_analytics._analysis.runners",
+    validate_with = statements_to_py
+);
 
 #[pymethods]
 impl PyGoalSeekSpec {
@@ -684,23 +444,28 @@ impl PyGoalSeekResult {
             .clone()
             .map(PyFinancialModelSpec::from_inner)
     }
+}
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.runners", "GoalSeekResult.to_json")]
-    fn to_json(&self) -> PyResult<String> {
-        serde_json::to_string(&self.inner)
+impl PyGoalSeekResult {
+    fn encode_json(&self, py: Python<'_>) -> PyResult<String> {
+        py.detach(|| serde_json::to_string(&self.inner))
             .map_err(|error| serde_json_to_py(error, "GoalSeekResult"))
     }
 
-    #[staticmethod]
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.runners", "GoalSeekResult.from_json")]
-    fn from_json(json: &str) -> PyResult<Self> {
-        GoalSeekResult::from_json(json)
+    fn decode_json(py: Python<'_>, json: &str) -> PyResult<Self> {
+        py.detach(|| GoalSeekResult::from_json(json))
             .map(|inner| Self { inner })
             .map_err(statements_to_py)
     }
 }
 
-crate::bindings::macros::wire_methods!(@reduce PyGoalSeekResult, crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.runners", "GoalSeekResult.__reduce__"));
+wire_methods!(
+    PyGoalSeekResult,
+    "GoalSeekResult",
+    module = "finstack_quant.statements_analytics._analysis.runners",
+    encode = encode_json,
+    decode = decode_json
+);
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.runners", "goal_seek")]
 #[pyfunction]
@@ -711,14 +476,19 @@ pub(super) fn goal_seek(
     spec: &PyGoalSeekSpec,
     market: Option<PyRef<'_, PyMarketContext>>,
 ) -> PyResult<PyGoalSeekResult> {
-    let model = model.inner.clone();
-    let spec = spec.inner.clone();
-    let market = market
-        .map(|market| market.inner.clone())
-        .unwrap_or_default();
+    let model = &model.inner;
+    let spec = &spec.inner;
+    let empty_market;
+    let market = match market.as_ref() {
+        Some(context) => &context.inner,
+        None => {
+            empty_market = finstack_quant_core::market_data::context::MarketContext::default();
+            &empty_market
+        }
+    };
     let inner = py
         .detach(move || {
-            finstack_quant_statements_analytics::analysis::goal_seek(&model, &spec, &market)
+            finstack_quant_statements_analytics::analysis::goal_seek(model, spec, market)
         })
         .map_err(statements_to_py)?;
     Ok(PyGoalSeekResult { inner })

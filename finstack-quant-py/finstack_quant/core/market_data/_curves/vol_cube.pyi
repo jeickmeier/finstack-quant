@@ -179,7 +179,15 @@ class SabrParameterData:
         ...
 
     def __eq__(self, other: object) -> bool: ...
-    def __reduce__(self) -> tuple[Any, tuple[str]]: ...
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
     def __repr__(self) -> str: ...
 
 class VolCube:
@@ -349,7 +357,7 @@ class VolCube:
         -------
         ArrowTable
             Columns ``expiry``, ``tenor``, ``alpha``, ``beta``, ``rho``, ``nu``,
-            ``shift`` (``NaN`` when absent) and ``forward``.
+            nullable ``shift`` and ``forward``.
 
         Raises
         ------
@@ -522,6 +530,14 @@ class VolCube:
         ...
 
     def __eq__(self, other: object) -> bool: ...
-    def __reduce__(self) -> tuple[Any, tuple[str]]: ...
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
     def __repr__(self) -> str: ...
     def _repr_html_(self) -> Optional[str]: ...

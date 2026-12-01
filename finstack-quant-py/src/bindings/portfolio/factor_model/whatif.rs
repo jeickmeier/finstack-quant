@@ -6,7 +6,7 @@ use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::macros::tabular_methods;
 use crate::bindings::models::factor::risk::PyRiskDecomposition;
 use crate::bindings::module_utils::py_to_serde;
-use crate::bindings::table_builders::TableBuilder;
+use crate::errors::core_to_py;
 use finstack_quant_portfolio::factor_model as fm;
 use finstack_quant_portfolio::factor_model::FactorContributionDelta;
 use finstack_quant_portfolio::factor_model::StressPnl;
@@ -23,7 +23,7 @@ pub(super) fn parse_position_changes(
     py_to_serde(py, changes, "position changes")
 }
 
-/// Per-factor contribution change between a baseline and a scenario.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.whatif", "FactorContributionDelta")]
 #[pyclass(
     name = "FactorContributionDelta",
     module = "finstack_quant.portfolio",
@@ -43,21 +43,19 @@ impl PyFactorContributionDelta {
 
 #[pymethods]
 impl PyFactorContributionDelta {
-    /// Identifier of the factor whose contribution changed.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.whatif", "FactorContributionDelta.factor_id")]
     #[getter]
     fn factor_id(&self) -> String {
         self.inner.factor_id.as_str().to_owned()
     }
 
-    /// ``after - before`` change in the factor's absolute risk contribution, in
-    /// the units of the decomposition's risk measure.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.whatif", "FactorContributionDelta.absolute_change")]
     #[getter]
     fn absolute_change(&self) -> f64 {
         self.inner.absolute_change
     }
 
-    /// ``after - before`` change in the factor's relative (fractional) risk
-    /// contribution; dimensionless, not a percentage.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.whatif", "FactorContributionDelta.relative_change")]
     #[getter]
     fn relative_change(&self) -> f64 {
         self.inner.relative_change
@@ -75,10 +73,11 @@ impl PyFactorContributionDelta {
 crate::bindings::macros::wire_methods!(
     PyFactorContributionDelta,
     FactorContributionDelta,
-    "FactorContributionDelta"
+    "FactorContributionDelta",
+    module = "finstack_quant.portfolio._factor_model.whatif"
 );
 
-/// Result of a position what-if scenario.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.whatif", "WhatIfResult")]
 #[pyclass(
     name = "WhatIfResult",
     module = "finstack_quant.portfolio",
@@ -98,22 +97,19 @@ impl PyWhatIfResult {
 
 #[pymethods]
 impl PyWhatIfResult {
-    /// Baseline risk decomposition used as the comparison point.
-    ///
-    /// Use its own table accessors (:meth:`RiskDecomposition.to_factor_table`
-    /// and friends) for a tabular view of the baseline.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.whatif", "WhatIfResult.before")]
     #[getter]
     fn before(&self) -> PyRiskDecomposition {
         PyRiskDecomposition::from_inner(self.inner.before.clone())
     }
 
-    /// Risk decomposition after applying the requested position changes.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.whatif", "WhatIfResult.after")]
     #[getter]
     fn after(&self) -> PyRiskDecomposition {
         PyRiskDecomposition::from_inner(self.inner.after.clone())
     }
 
-    /// Per-factor ``after - before`` contribution changes.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.whatif", "WhatIfResult.delta")]
     #[getter]
     fn delta(&self) -> Vec<PyFactorContributionDelta> {
         self.inner
@@ -133,25 +129,33 @@ impl PyWhatIfResult {
         )
     }
 }
-crate::bindings::macros::wire_methods!(PyWhatIfResult, WhatIfResult, "WhatIfResult");
+crate::bindings::macros::wire_methods!(
+    PyWhatIfResult,
+    WhatIfResult,
+    "WhatIfResult",
+    module = "finstack_quant.portfolio._factor_model.whatif"
+);
 
 impl PyWhatIfResult {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let rows = &self.inner.delta;
-        let factor_ids: Vec<String> = rows.iter().map(|d| d.factor_id.to_string()).collect();
-        let absolute_change: Vec<f64> = rows.iter().map(|d| d.absolute_change).collect();
-        let relative_change: Vec<f64> = rows.iter().map(|d| d.relative_change).collect();
-        TableBuilder::new()
-            .utf8("factor_id", factor_ids)?
-            .f64("absolute_change", absolute_change)?
-            .f64("relative_change", relative_change)?
-            .build()
+        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
     }
 }
 
-tabular_methods!(PyWhatIfResult);
+tabular_methods!(
+    PyWhatIfResult,
+    "WhatIfResult",
+    module = "finstack_quant.portfolio._factor_model.whatif"
+);
 
-/// Result of a factor-stress scenario.
+fn stress_pnl_rows(result: &StressPnl) -> impl Iterator<Item = (String, f64)> + '_ {
+    result
+        .position_pnl
+        .iter()
+        .map(|(id, pnl)| (id.as_str().to_owned(), *pnl))
+}
+
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.whatif", "StressResult")]
 #[pyclass(
     name = "StressResult",
     module = "finstack_quant.portfolio",
@@ -171,29 +175,19 @@ impl PyStressResult {
 
 #[pymethods]
 impl PyStressResult {
-    /// Total portfolio P&L under the stressed market.
-    ///
-    /// Returns
-    /// -------
-    /// float
-    ///     Portfolio-currency amount; a loss is **negative**.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.whatif", "StressResult.total_pnl")]
     #[getter]
     fn total_pnl(&self) -> f64 {
         self.inner.pnl.total_pnl
     }
 
-    /// Per-position ``(position_id, pnl)`` entries.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.whatif", "StressResult.position_pnl")]
     #[getter]
     fn position_pnl(&self) -> Vec<(String, f64)> {
-        self.inner
-            .pnl
-            .position_pnl
-            .iter()
-            .map(|(id, pnl)| (id.as_str().to_owned(), *pnl))
-            .collect()
+        stress_pnl_rows(&self.inner.pnl).collect()
     }
 
-    /// Risk decomposition recomputed under the stressed market.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.whatif", "StressResult.stressed_decomposition")]
     #[getter]
     fn stressed_decomposition(&self) -> PyRiskDecomposition {
         PyRiskDecomposition::from_inner(self.inner.stressed_decomposition.clone())
@@ -208,28 +202,26 @@ impl PyStressResult {
         )
     }
 }
-crate::bindings::macros::wire_methods!(PyStressResult, StressResult, "StressResult");
+crate::bindings::macros::wire_methods!(
+    PyStressResult,
+    StressResult,
+    "StressResult",
+    module = "finstack_quant.portfolio._factor_model.whatif"
+);
 
 impl PyStressResult {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let rows = &self.inner.pnl.position_pnl;
-        let position_ids: Vec<String> = rows.iter().map(|(id, _)| id.as_str().to_owned()).collect();
-        let pnl: Vec<f64> = rows.iter().map(|(_, pnl)| *pnl).collect();
-        TableBuilder::new()
-            .utf8("position_id", position_ids)?
-            .f64("pnl", pnl)?
-            .build()
+        PyArrowTable::from_envelope(&self.inner.pnl.to_table().map_err(core_to_py)?)
     }
 }
 
-tabular_methods!(PyStressResult);
+tabular_methods!(
+    PyStressResult,
+    "StressResult",
+    module = "finstack_quant.portfolio._factor_model.whatif"
+);
 
-/// P&L-only result of a factor-stress scenario.
-///
-/// Stressed-minus-base present value without a risk decomposition on the
-/// shocked market. Produced by :meth:`FactorModel.factor_stress_pnl`; use
-/// :meth:`FactorModel.factor_stress` when the stressed decomposition is also
-/// needed.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.whatif", "StressPnl")]
 #[pyclass(
     name = "StressPnl",
     module = "finstack_quant.portfolio",
@@ -249,25 +241,16 @@ impl PyStressPnl {
 
 #[pymethods]
 impl PyStressPnl {
-    /// Total portfolio P&L under the stressed market.
-    ///
-    /// Returns
-    /// -------
-    /// float
-    ///     Portfolio base-currency amount; a loss is **negative**.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.whatif", "StressPnl.total_pnl")]
     #[getter]
     fn total_pnl(&self) -> f64 {
         self.inner.total_pnl
     }
 
-    /// Per-position ``(position_id, pnl)`` entries in portfolio order.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.whatif", "StressPnl.position_pnl")]
     #[getter]
     fn position_pnl(&self) -> Vec<(String, f64)> {
-        self.inner
-            .position_pnl
-            .iter()
-            .map(|(id, pnl)| (id.as_str().to_owned(), *pnl))
-            .collect()
+        stress_pnl_rows(&self.inner).collect()
     }
 
     fn __repr__(&self) -> String {
@@ -278,18 +261,21 @@ impl PyStressPnl {
         )
     }
 }
-crate::bindings::macros::wire_methods!(PyStressPnl, StressPnl, "StressPnl");
+crate::bindings::macros::wire_methods!(
+    PyStressPnl,
+    StressPnl,
+    "StressPnl",
+    module = "finstack_quant.portfolio._factor_model.whatif"
+);
 
 impl PyStressPnl {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let rows = &self.inner.position_pnl;
-        let position_ids: Vec<String> = rows.iter().map(|(id, _)| id.as_str().to_owned()).collect();
-        let pnl: Vec<f64> = rows.iter().map(|(_, pnl)| *pnl).collect();
-        TableBuilder::new()
-            .utf8("position_id", position_ids)?
-            .f64("pnl", pnl)?
-            .build()
+        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
     }
 }
 
-tabular_methods!(PyStressPnl);
+tabular_methods!(
+    PyStressPnl,
+    "StressPnl",
+    module = "finstack_quant.portfolio._factor_model.whatif"
+);

@@ -10,41 +10,27 @@ use pyo3::prelude::*;
 use pyo3::types::{PyList, PyModule};
 
 use crate::bindings::pydoc::pydoc;
-use crate::errors::core_to_py;
+use crate::bindings::schema_registry::{get_json, index_json, validate_json};
 
 #[doc = pydoc!("finstack_quant.schema", "index")]
 #[pyfunction]
 #[pyo3(text_signature = "()")]
-fn index() -> PyResult<String> {
-    let value = finstack_quant::schema::index().map_err(core_to_py)?;
-    serde_json::to_string_pretty(&value).map_err(|error| {
-        pyo3::exceptions::PyValueError::new_err(format!("serialize index: {error}"))
-    })
+fn index(py: Python<'_>) -> PyResult<String> {
+    index_json(py, None)
 }
 
 #[doc = pydoc!("finstack_quant.schema", "get")]
 #[pyfunction]
 #[pyo3(signature = (selector, profile = "canonical"), text_signature = "(selector, profile='canonical')")]
-fn get(selector: &str, profile: &str) -> PyResult<String> {
-    let artifact = finstack_quant::schema::find(selector).map_err(core_to_py)?;
-    let value = finstack_quant::schema::render_profile(artifact, profile).map_err(core_to_py)?;
-    serde_json::to_string_pretty(&value).map_err(|error| {
-        pyo3::exceptions::PyValueError::new_err(format!("serialize schema: {error}"))
-    })
+fn get(py: Python<'_>, selector: &str, profile: &str) -> PyResult<String> {
+    get_json(py, None, selector, profile)
 }
 
 #[doc = pydoc!("finstack_quant.schema", "validate")]
 #[pyfunction]
 #[pyo3(text_signature = "(selector, payload)")]
-fn validate(selector: &str, payload: &str) -> PyResult<String> {
-    let artifact = finstack_quant::schema::find(selector).map_err(core_to_py)?;
-    let parsed: serde_json::Value = serde_json::from_str(payload).map_err(|error| {
-        pyo3::exceptions::PyValueError::new_err(format!("payload is not JSON: {error}"))
-    })?;
-    let failures = finstack_quant::schema::validate(artifact, &parsed).map_err(core_to_py)?;
-    serde_json::to_string_pretty(&failures).map_err(|error| {
-        pyo3::exceptions::PyValueError::new_err(format!("serialize report: {error}"))
-    })
+fn validate(py: Python<'_>, selector: &str, payload: &str) -> PyResult<String> {
+    validate_json(py, None, selector, payload)
 }
 
 #[doc = pydoc!("finstack_quant.schema", "domains")]
@@ -71,11 +57,6 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     let exports = ["domains", "get", "index", "validate"];
     m.setattr("__all__", PyList::new(py, exports)?)?;
 
-    // `finstack_quant/schema.py` re-exports this module and owns its import path.
-    crate::bindings::module_utils::attach_submodule(
-        parent,
-        &m,
-        crate::bindings::module_utils::Exposure::Python,
-    )?;
+    crate::bindings::module_utils::attach_submodule(parent, &m)?;
     Ok(())
 }

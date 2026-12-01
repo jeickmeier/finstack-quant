@@ -43,6 +43,68 @@ class ExposureCashVm:
     >>> vm = ExposureCashVm(terms=CsaSpec.usd_regulatory(), opening_settled=Money(0, "USD"))
     """
 
+    @staticmethod
+    def from_json(json: str) -> ExposureCashVm:
+        """Restore cash VM terms and the opening settled balance from canonical JSON.
+
+        The exposure calculation validates the agreement, cash currency and call schedule.
+
+        Parameters
+        ----------
+        json : str
+            Compact JSON produced by :meth:`to_json`.
+
+        Returns
+        -------
+        ExposureCashVm
+            Restored cash VM terms and the opening settled balance with its original units and conventions.
+
+        Raises
+        ------
+        ValueError
+            If the JSON is malformed or violates the wire contract.
+
+        Examples
+        --------
+        >>> from finstack_quant.portfolio import ExposureCashVm
+        >>> from finstack_quant.core.money import Money
+        >>> from finstack_quant.margin import CsaSpec
+        >>> vm = ExposureCashVm(terms=CsaSpec.usd_regulatory(), opening_settled=Money(-200, "USD"))
+        >>> ExposureCashVm.from_json(vm.to_json()).to_json() == vm.to_json()
+        True
+        """
+        ...
+
+    def to_json(self) -> str:
+        """Serialize cash VM terms and the opening settled balance using the canonical wire representation.
+
+        Returns
+        -------
+        str
+            Compact JSON read by :meth:`from_json`.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be serialized.
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Provide the reconstruction recipe for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The class's JSON loader and its single encoded argument.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be serialized.
+        """
+        ...
+
     def __init__(self, *, terms: CsaSpec, opening_settled: Money) -> None:
         """Supply cash terms before the first scheduled path observation.
 
@@ -84,6 +146,80 @@ class ExposureSimulationConfig:
     ...     },
     ... )
     """
+
+    @staticmethod
+    def from_json(json: str) -> ExposureSimulationConfig:
+        """Restore the scoped simulation inputs from canonical JSON.
+
+        The exposure calculation checks the admitted positions, process state and dated grid.
+
+        Parameters
+        ----------
+        json : str
+            Compact JSON produced by :meth:`to_json`.
+
+        Returns
+        -------
+        ExposureSimulationConfig
+            Restored the scoped simulation inputs with its original units and conventions.
+
+        Raises
+        ------
+        ValueError
+            If the JSON is malformed or violates the wire contract.
+
+        Examples
+        --------
+        >>> from finstack_quant.portfolio import ExposureSimulationConfig
+        >>> from finstack_quant.margin import NettingSetId
+        >>> spec = ExposureSimulationConfig(
+        ...     netting_set=NettingSetId.bilateral("DEALER", "AGREEMENT"),
+        ...     netting_source_id="admitted-trades",
+        ...     position_ids=["equity"],
+        ...     dates=["2025-01-02", "2025-02-01"],
+        ...     factors=[{"kind": "equity", "state": 0, "price_id": "AAPL-SPOT"}],
+        ...     simulation={
+        ...         "process": {"type": "gbm", "r": 0.03, "q": 0.0, "sigma": 0.2},
+        ...         "initial_state": [100.0],
+        ...         "time_grid": {"type": "times", "times": [0.0, 30 / 365]},
+        ...         "num_paths": 4,
+        ...         "seed": 22,
+        ...     },
+        ... )
+        >>> ExposureSimulationConfig.from_json(spec.to_json()).to_json() == spec.to_json()
+        True
+        """
+        ...
+
+    def to_json(self) -> str:
+        """Serialize the scoped simulation inputs using the canonical wire representation.
+
+        Returns
+        -------
+        str
+            Compact JSON read by :meth:`from_json`.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be serialized.
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Provide the reconstruction recipe for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The class's JSON loader and its single encoded argument.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be serialized.
+        """
+        ...
 
     def __init__(
         self,

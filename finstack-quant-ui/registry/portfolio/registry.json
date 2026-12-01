@@ -201,7 +201,7 @@
       "type": "registry:hook",
       "title": "usePortfolioSpecValidator",
       "description": "Validates and canonicalizes portfolio spec JSON through the WASM worker, for schema-form.",
-      "docs": "Native PortfolioSpec validation using the existing FinstackProvider worker: portfolio.parsePortfolioSpecJson rejects malformed JSON and schema mismatches, then Portfolio.fromSpec (through the shared handle cache, which keeps the built book for the next valuation) rejects invalid positions, duplicate identifiers and unknown entity references. Returns canonical JSON and rejects superseded revisions.",
+      "docs": "Portfolio.fromSpec in the FinstackProvider worker rejects malformed specifications, invalid positions, duplicate identifiers and unknown entity references. The shared cache keeps the validated portfolio for the next valuation. The hook returns canonical JSON and rejects superseded revisions.",
       "files": [
         {
           "path": "hooks/use-portfolio-spec-validator/use-portfolio-spec-validator.ts",

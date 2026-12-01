@@ -94,6 +94,22 @@ pub struct MarketQuoteOverrides {
     pub cds_quote_bp: Option<f64>,
 }
 
+/// Wire names of the mutually exclusive price-driving fields.
+///
+/// [`MarketQuoteOverrides::validate`] rejects more than one of these being set, so a host
+/// editor can clear the others when one is entered.
+///
+/// # Returns
+///
+/// The field names as they appear on the wire, in precedence order.
+pub fn price_driver_fields() -> Vec<&'static str> {
+    MarketQuoteOverrides::default()
+        .price_drivers()
+        .iter()
+        .map(|(name, _)| *name)
+        .collect()
+}
+
 impl MarketQuoteOverrides {
     /// Return whether no market quote override is configured.
     pub fn is_empty(&self) -> bool {
@@ -143,22 +159,6 @@ impl MarketQuoteOverrides {
                 self.quoted_japanese_simple_yield,
             ),
         ]
-    }
-
-    /// Wire names of the mutually exclusive price-driving fields.
-    ///
-    /// [`Self::validate`] rejects more than one of these being set, so a host
-    /// editor can clear the others when one is entered.
-    ///
-    /// # Returns
-    ///
-    /// The field names as they appear on the wire, in precedence order.
-    pub fn price_driver_fields() -> Vec<&'static str> {
-        Self::default()
-            .price_drivers()
-            .iter()
-            .map(|(name, _)| *name)
-            .collect()
     }
 
     /// Return the number of price-driving fields that are currently set.

@@ -47,28 +47,7 @@ fn extract_overrides(value: &Bound<'_, PyAny>) -> PyResult<ScenarioDefinition> {
     Ok(definition)
 }
 
-/// One parameter to vary in a sensitivity run.
-///
-/// Each perturbation replaces the node's value in ``period`` only; it does
-/// not re-anchor the node's forecast in later periods (see
-/// ``run_sensitivity``).
-///
-/// Parameters
-/// ----------
-/// node_id : str
-///     Node identifier to perturb.
-/// period : str
-///     Period-id string of the perturbed value (e.g. ``"2025Q2"``).
-/// base_value : float
-///     Unperturbed value, recorded for reference.
-/// perturbations : list[float]
-///     Absolute replacement values applied one at a time.
-///
-/// Examples
-/// --------
-/// >>> from finstack_quant.statements_analytics import ParameterSpec
-/// >>> ParameterSpec.with_percentages("revenue", "2025Q2", 100.0, [-10.0, 10.0]).perturbations
-/// [90.0, 110.0]
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.config", "ParameterSpec")]
 #[pyclass(
     name = "ParameterSpec",
     module = "finstack_quant.statements_analytics",
@@ -79,6 +58,8 @@ fn extract_overrides(value: &Bound<'_, PyAny>) -> PyResult<ScenarioDefinition> {
 pub struct PyParameterSpec {
     pub(crate) inner: RustParameterSpec,
 }
+
+crate::bindings::macros::serde_repr!(PyParameterSpec, "ParameterSpec", field_order);
 
 #[pymethods]
 impl PyParameterSpec {
@@ -100,24 +81,7 @@ impl PyParameterSpec {
         })
     }
 
-    /// Build a spec whose perturbations are ``base_value * (1 + pct / 100)``.
-    ///
-    /// Parameters
-    /// ----------
-    /// node_id : str
-    ///     Node identifier to perturb.
-    /// period : str
-    ///     Period-id string of the perturbed value.
-    /// base_value : float
-    ///     Unperturbed value the percentages are applied to.
-    /// pct_range : list[float]
-    ///     Percentage bumps (``[-10.0, 0.0, 10.0]`` = -10%, 0%, +10%).
-    ///
-    /// Raises
-    /// ------
-    /// ValueError
-    ///     If ``period`` does not parse, ``base_value`` or a percentage is not
-    ///     finite (``NaN`` or infinite), or a converted shock overflows.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.config", "ParameterSpec.with_percentages")]
     #[staticmethod]
     #[pyo3(text_signature = "(node_id, period, base_value, pct_range)")]
     fn with_percentages(
@@ -137,36 +101,37 @@ impl PyParameterSpec {
         })
     }
 
-    /// Node identifier to perturb.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.config", "ParameterSpec.node_id")]
     #[getter]
     fn node_id(&self) -> &str {
         &self.inner.node_id
     }
 
-    /// Period-id string of the perturbed value.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.config", "ParameterSpec.period")]
     #[getter]
     fn period(&self) -> String {
         self.inner.period_id.to_string()
     }
 
-    /// Unperturbed value.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.config", "ParameterSpec.base_value")]
     #[getter]
     fn base_value(&self) -> f64 {
         self.inner.base_value
     }
 
-    /// Absolute replacement values applied one at a time.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.config", "ParameterSpec.perturbations")]
     #[getter]
     fn perturbations(&self) -> Vec<f64> {
         self.inner.perturbations.clone()
     }
-
-    fn __repr__(&self) -> String {
-        crate::bindings::repr_support::repr_from_serde("ParameterSpec", &self.inner)
-    }
 }
 
-wire_methods!(PyParameterSpec, RustParameterSpec, "ParameterSpec");
+wire_methods!(
+    PyParameterSpec,
+    RustParameterSpec,
+    "ParameterSpec",
+    module = "finstack_quant.statements_analytics._typed.config"
+);
 
 fn extract_parameter_spec(value: &Bound<'_, PyAny>) -> PyResult<RustParameterSpec> {
     if let Ok(spec) = value.extract::<PyRef<'_, PyParameterSpec>>() {
@@ -186,25 +151,7 @@ fn extract_parameter_spec(value: &Bound<'_, PyAny>) -> PyResult<RustParameterSpe
     ))
 }
 
-/// Configuration for statement sensitivity analysis.
-///
-/// Parameters
-/// ----------
-/// mode : str
-///     ``"diagonal"`` (one-at-a-time), ``"full_grid"`` or ``"tornado"``.
-/// parameters : list[ParameterSpec | tuple[str, str, float, list[float]]]
-///     Parameters to vary; tuples are ``(node_id, period, base_value,
-///     perturbations)`` with absolute replacement values.
-/// target_metrics : list[str]
-///     Node identifiers tracked across scenarios.
-///
-/// Examples
-/// --------
-/// >>> from finstack_quant.statements_analytics import ParameterSpec, SensitivityConfig
-/// >>> cfg = SensitivityConfig("diagonal", target_metrics=["profit"])
-/// >>> cfg.add_parameter("revenue", "2025Q2", 100.0, pct=[-10.0, 10.0])
-/// >>> cfg.parameters[0].perturbations
-/// [90.0, 110.0]
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.config", "SensitivityConfig")]
 #[pyclass(
     name = "SensitivityConfig",
     module = "finstack_quant.statements_analytics",
@@ -214,6 +161,8 @@ fn extract_parameter_spec(value: &Bound<'_, PyAny>) -> PyResult<RustParameterSpe
 pub struct PySensitivityConfig {
     pub(crate) inner: RustSensitivityConfig,
 }
+
+crate::bindings::macros::serde_repr!(PySensitivityConfig, "SensitivityConfig", field_order);
 
 #[pymethods]
 impl PySensitivityConfig {
@@ -230,36 +179,14 @@ impl PySensitivityConfig {
             .collect::<PyResult<Vec<_>>>()?;
         Ok(Self {
             inner: RustSensitivityConfig {
-                mode: parse_label::<SensitivityMode>(mode)?,
+                mode: parse_label::<SensitivityMode>(mode, "mode")?,
                 parameters,
                 target_metrics,
             },
         })
     }
 
-    /// Append a parameter to vary.
-    ///
-    /// Parameters
-    /// ----------
-    /// node_id : str
-    ///     Node identifier to perturb.
-    /// period : str
-    ///     Period-id string of the perturbed value.
-    /// base_value : float
-    ///     Unperturbed value.
-    /// perturbations : list[float] | None
-    ///     Absolute replacement values.
-    /// pct : list[float] | None
-    ///     Percentage bumps applied to ``base_value`` (``[-10.0, 10.0]`` =
-    ///     -10% / +10%). Exactly one of ``perturbations`` and ``pct`` must be
-    ///     given.
-    ///
-    /// Raises
-    /// ------
-    /// ValueError
-    ///     If ``period`` does not parse, neither/both of ``perturbations``
-    ///     and ``pct`` are supplied, or ``pct`` is given with a non-finite
-    ///     ``base_value`` or percentage or a shock that overflows.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.config", "SensitivityConfig.add_parameter")]
     #[pyo3(signature = (node_id, period, base_value, perturbations=None, pct=None))]
     fn add_parameter(
         &mut self,
@@ -290,7 +217,7 @@ impl PySensitivityConfig {
         Ok(())
     }
 
-    /// Configured parameters in insertion order.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.config", "SensitivityConfig.parameters")]
     #[getter]
     fn parameters(&self) -> Vec<PyParameterSpec> {
         self.inner
@@ -301,42 +228,33 @@ impl PySensitivityConfig {
             .collect()
     }
 
-    /// Analysis mode: ``"diagonal"``, ``"full_grid"``, or ``"tornado"`` (the
-    /// serde name, identical to ``to_json``).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.config", "SensitivityConfig.mode")]
     #[getter]
     fn mode(&self) -> PyResult<String> {
         label(&self.inner.mode)
     }
 
-    /// Node identifiers of the statement metrics tracked across scenarios.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.config", "SensitivityConfig.target_metrics")]
     #[getter]
     fn target_metrics(&self) -> Vec<String> {
         self.inner.target_metrics.clone()
     }
 
-    /// Number of configured parameters (one `ParameterSpec` per entry).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.config", "SensitivityConfig.parameter_count")]
     #[getter]
     fn parameter_count(&self) -> usize {
-        self.inner.parameters.len()
-    }
-
-    /// Identify this value in notebooks and logs.
-    ///
-    /// Rendered from the wire representation, so the fields shown are the
-    /// fields `to_json()` names. Collections are summarised by length; use
-    /// `to_json()` or a DataFrame exit when the contents matter.
-    fn __repr__(&self) -> String {
-        crate::bindings::repr_support::repr_from_serde("SensitivityConfig", &self.inner)
+        self.inner.parameter_count()
     }
 }
 
 wire_methods!(
     PySensitivityConfig,
     RustSensitivityConfig,
-    "SensitivityConfig"
+    "SensitivityConfig",
+    module = "finstack_quant.statements_analytics._typed.config"
 );
 
-/// Configuration for comparing two statement results.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.config", "VarianceConfig")]
 #[pyclass(
     name = "VarianceConfig",
     module = "finstack_quant.statements_analytics",
@@ -346,6 +264,8 @@ wire_methods!(
 pub struct PyVarianceConfig {
     pub(crate) inner: RustVarianceConfig,
 }
+
+crate::bindings::macros::serde_repr!(PyVarianceConfig, "VarianceConfig", field_order);
 
 #[pymethods]
 impl PyVarianceConfig {
@@ -365,72 +285,39 @@ impl PyVarianceConfig {
         })
     }
 
-    /// Label for the baseline scenario (e.g. ``"management_case"``).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.config", "VarianceConfig.baseline_label")]
     #[getter]
     fn baseline_label(&self) -> &str {
         &self.inner.baseline_label
     }
 
-    /// Label for the comparison scenario (e.g. ``"bank_case"``).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.config", "VarianceConfig.comparison_label")]
     #[getter]
     fn comparison_label(&self) -> &str {
         &self.inner.comparison_label
     }
 
-    /// Node identifiers of the metrics compared between the two scenarios.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.config", "VarianceConfig.metrics")]
     #[getter]
     fn metrics(&self) -> Vec<String> {
         self.inner.metrics.clone()
     }
 
-    /// Periods to compare, as period-id strings (e.g. ``"2025Q1"``).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.config", "VarianceConfig.periods")]
     #[getter]
     fn periods(&self) -> Vec<String> {
         self.inner.periods.iter().map(ToString::to_string).collect()
     }
-
-    /// Identify this value in notebooks and logs.
-    ///
-    /// Rendered from the wire representation, so the fields shown are the
-    /// fields `to_json()` names. Collections are summarised by length; use
-    /// `to_json()` or a DataFrame exit when the contents matter.
-    fn __repr__(&self) -> String {
-        crate::bindings::repr_support::repr_from_serde("VarianceConfig", &self.inner)
-    }
 }
 
-wire_methods!(PyVarianceConfig, RustVarianceConfig, "VarianceConfig");
+wire_methods!(
+    PyVarianceConfig,
+    RustVarianceConfig,
+    "VarianceConfig",
+    module = "finstack_quant.statements_analytics._typed.config"
+);
 
-/// Named scenario definitions for statement-model evaluation.
-///
-/// Parameters
-/// ----------
-/// scenarios : dict[str, dict[str, float | Money | dict[str, float | Money] | ForecastSpec]]
-///     Scenario name to overrides. Each override value is a model-wide value
-///     applied to every forecast period (``{"revenue": 90.0}``), a
-///     ``{period: value}`` dict applied to the named forecast periods only
-///     (``{"growth": {"2025Q3": 0.02}}``), or a ``ForecastSpec`` that
-///     replaces the node's forecast (``{"revenue": ForecastSpec.growth(0.02)}``):
-///     its method and every parameter, such as curves, seeds and
-///     volatilities. Per-period values win over a model-wide value for that
-///     period, and explicit values win over the forecast.
-/// parents : dict[str, str] | None
-///     Optional scenario name to parent scenario name for inheritance.
-///
-/// Raises
-/// ------
-/// ValueError
-///     If a period id is malformed or an override value is not a number,
-///     ``Money``, period dict or ``ForecastSpec``.
-///
-/// Examples
-/// --------
-/// >>> from finstack_quant.statements import ForecastSpec
-/// >>> from finstack_quant.statements_analytics import ScenarioSet
-/// >>> ScenarioSet({"base": {}, "down": {"revenue": {"2025Q2": 90.0}}}, parents={"down": "base"}).names
-/// ['base', 'down']
-/// >>> ScenarioSet({"slow": {"revenue": ForecastSpec.growth(0.01)}}).names
-/// ['slow']
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.config", "ScenarioSet")]
 #[pyclass(
     name = "ScenarioSet",
     module = "finstack_quant.statements_analytics",
@@ -440,6 +327,8 @@ wire_methods!(PyVarianceConfig, RustVarianceConfig, "VarianceConfig");
 pub struct PyScenarioSet {
     pub(crate) inner: RustScenarioSet,
 }
+
+crate::bindings::macros::serde_repr!(PyScenarioSet, "ScenarioSet", field_order);
 
 #[pymethods]
 impl PyScenarioSet {
@@ -464,43 +353,23 @@ impl PyScenarioSet {
         })
     }
 
-    /// Scenario names in definition (insertion) order.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.config", "ScenarioSet.names")]
     #[getter]
     fn names(&self) -> Vec<String> {
-        self.inner.scenarios.keys().cloned().collect()
+        self.inner.names()
     }
 
-    /// Resolve a scenario's inheritance lineage, root-first.
-    ///
-    /// Parameters
-    /// ----------
-    /// scenario : str
-    ///     Name of the scenario to trace.
-    ///
-    /// Returns
-    /// -------
-    /// list[str]
-    ///     Scenario names from the root ancestor through to `scenario`.
-    ///
-    /// Raises
-    /// ------
-    /// ValueError
-    ///     If the scenario is unknown or its parent chain contains a cycle.
-    #[pyo3(text_signature = "(scenario)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.config", "ScenarioSet.trace")]
     fn trace(&self, scenario: &str) -> PyResult<Vec<String>> {
         self.inner
             .trace(scenario)
             .map_err(crate::errors::statements_to_py)
     }
-
-    /// Identify this value in notebooks and logs.
-    ///
-    /// Rendered from the wire representation, so the fields shown are the
-    /// fields `to_json()` names. Collections are summarised by length; use
-    /// `to_json()` or a DataFrame exit when the contents matter.
-    fn __repr__(&self) -> String {
-        crate::bindings::repr_support::repr_from_serde("ScenarioSet", &self.inner)
-    }
 }
 
-wire_methods!(PyScenarioSet, RustScenarioSet, "ScenarioSet");
+wire_methods!(
+    PyScenarioSet,
+    RustScenarioSet,
+    "ScenarioSet",
+    module = "finstack_quant.statements_analytics._typed.config"
+);

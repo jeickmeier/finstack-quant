@@ -871,7 +871,8 @@ export interface ProjectedFixing {
    * currency for an FX fixing series. The series identifier fixes orientation.
    * `None` records an observation for which the coupon's fallback policy
    * masked a missing projection dependency; a time roll must supply an
-   * existing fixing or fail explicitly when crossing that date.
+   * existing fixing or fail explicitly when crossing that date. Serialization
+   * rejects non-finite values so they cannot be mistaken for an unavailable fixing.
    */
   value?: number | null;
 }

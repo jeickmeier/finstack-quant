@@ -200,7 +200,7 @@ fn covenant_breach_roundtrip() {
 
 #[test]
 fn covenant_engine_roundtrip() {
-    let mut engine = CovenantEngine::new();
+    let mut engine = CovenantEngine::default();
 
     engine.add_spec(CovenantSpec::with_metric(
         Covenant::new(
@@ -453,7 +453,7 @@ fn threshold_schedule_deserialization_uses_constructor_validation() {
 
 #[test]
 fn complex_covenant_package_roundtrip() {
-    let mut engine = CovenantEngine::new();
+    let mut engine = CovenantEngine::default();
 
     // Leverage covenant with step-downs implied via multiple specs
     engine.add_spec(CovenantSpec::with_metric(

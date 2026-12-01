@@ -102,7 +102,7 @@ impl FactorModel {
     /// * `portfolio` - Portfolio whose position P&L is evaluated.
     /// * `market` - Baseline market snapshot to shock.
     /// * `as_of` - Valuation date used for both endpoints.
-    /// * `stresses` - Factor IDs and shock magnitudes in each factor's
+    /// * `stresses` - Factor IDs and finite shock magnitudes in each factor's
     ///   configured market-mapping convention.
     ///
     /// # Returns
@@ -112,8 +112,8 @@ impl FactorModel {
     ///
     /// # Errors
     ///
-    /// Propagates unknown-factor, market-bump, valuation, and
-    /// currency-validation failures.
+    /// Rejects unknown factors and non-finite shocks. Propagates market-bump,
+    /// valuation, and currency-validation failures.
     pub fn factor_stress_pnl(
         &self,
         portfolio: &Portfolio,
@@ -353,7 +353,7 @@ impl FactorModel {
     /// * `market` - Baseline market snapshot to shock.
     /// * `as_of` - Valuation date used for both endpoints and stressed
     ///   sensitivities.
-    /// * `stresses` - Factor IDs and shock magnitudes in each factor's
+    /// * `stresses` - Factor IDs and finite shock magnitudes in each factor's
     ///   configured market-mapping convention.
     ///
     /// # Returns
@@ -363,8 +363,8 @@ impl FactorModel {
     ///
     /// # Errors
     ///
-    /// Propagates unknown-factor, market-bump, valuation, currency-validation,
-    /// sensitivity, and decomposition failures.
+    /// Rejects unknown factors and non-finite shocks. Propagates market-bump,
+    /// valuation, currency-validation, sensitivity, and decomposition failures.
     pub fn factor_stress(
         &self,
         portfolio: &Portfolio,

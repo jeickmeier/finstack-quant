@@ -6,6 +6,7 @@ use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, PeriodId};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
+use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 use finstack_quant_statements::evaluator::{Evaluator, StatementResult};
 use finstack_quant_statements::types::FinancialModelSpec;
 use finstack_quant_statements::{Error, Result};
@@ -100,6 +101,55 @@ pub struct CorporateValuationResult {
     pub dcf_instrument: Option<DiscountedCashFlow>,
 }
 
+impl CorporateValuationResult {
+    /// Export the model currency and headline DCF values in one row.
+    ///
+    /// Monetary columns are floats in the reported currency. Missing or
+    /// non-finite optional values are null.
+    ///
+    /// # Errors
+    ///
+    /// Returns a table validation error if the export schema is invalid.
+    pub fn to_table(&self) -> finstack_quant_core::Result<TableEnvelope> {
+        let cell = |name, value: Option<f64>| {
+            TableColumn::new(
+                name,
+                TableColumnData::NullableFloat64(vec![value.filter(|item| item.is_finite())]),
+            )
+        };
+        let amount = |name, money: Money| cell(name, Some(money.amount()));
+        let bridge = self.equity_bridge.as_ref();
+        TableEnvelope::new(
+            vec![
+                TableColumn::new(
+                    "currency",
+                    TableColumnData::NullableString(vec![Some(
+                        self.equity_value.currency().to_string(),
+                    )]),
+                ),
+                amount("equity_value", self.equity_value),
+                amount("enterprise_value", self.enterprise_value),
+                amount("net_debt", self.net_debt),
+                amount("other_equity_claims", self.other_equity_claims),
+                amount("valuation_discount", self.valuation_discount),
+                amount("terminal_value_pv", self.terminal_value_pv),
+                cell("equity_value_per_share", self.equity_value_per_share),
+                cell("diluted_shares", self.diluted_shares),
+                cell("wacc", self.wacc),
+                cell("pv_explicit", self.pv_explicit.map(|money| money.amount())),
+                cell(
+                    "terminal_value",
+                    self.terminal_value.map(|money| money.amount()),
+                ),
+                cell("total_debt", bridge.map(|bridge| bridge.total_debt)),
+                cell("cash", bridge.map(|bridge| bridge.cash)),
+                cell("terminal_discount_years", self.terminal_discount_years),
+            ],
+            Default::default(),
+        )
+    }
+}
+
 /// One explicit forecast period of a DCF: the flow and how it was discounted.
 ///
 /// Amounts are unrounded `f64` values in the model currency of the owning
@@ -132,9 +182,7 @@ pub struct DcfPeriodRow {
 /// Node id the DCF entry points read unlevered free cash flow from when the
 /// caller names none (`"ufcf"`).
 ///
-/// The `dcf` step of [`CorporateAnalysisBuilder`](crate::analysis::CorporateAnalysisBuilder)
-/// reads this node, and the host bindings use it as the default `ufcf_node`
-/// of `dcf_sensitivity` / `evaluate_dcf`.
+/// The same default applies when an input document omits [`DcfInputs::ufcf_node`].
 pub const DEFAULT_UFCF_NODE: &str = "ufcf";
 
 /// Serde default of [`DcfInputs::ufcf_node`]: [`DEFAULT_UFCF_NODE`].
@@ -197,13 +245,9 @@ impl DcfInputs {
 /// Optional configuration for DCF valuation beyond the core WACC/terminal parameters.
 ///
 /// Percentage-style inputs use decimal form, so `0.10` means `10%`.
-/// [`Default`] caps perpetual stable growth at 5%.
-///
-/// The serde form is the host input for DCF options: every field is optional
-/// and a missing field takes its [`Default`] value, while an unknown field is
-/// rejected. For example `{"exit_multiple_bump": {"relative": 0.10}}` keeps
-/// every other default and shocks the exit multiple by ±10%.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+/// Every field is optional. Missing fields take their defaults and unknown
+/// fields are rejected. Elect a stable-growth ceiling in [`DcfProjection`].
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 pub struct DcfOptions {
@@ -220,34 +264,6 @@ pub struct DcfOptions {
     /// enterprise value remains pre-discount and will not reconcile to
     /// discounted equity value plus net debt when discounts are present.
     pub valuation_discounts: Option<ValuationDiscounts>,
-    /// WACC sensitivity bump, in decimal (default `0.01` = ±100 bp).
-    ///
-    /// The down-shock is clamped so the terminal-value denominator
-    /// `wacc - g` cannot collapse (the resulting EV would blow up and
-    /// obscure the true sensitivity). See
-    /// [`DcfOptions::wacc_denominator_epsilon`].
-    pub wacc_sensitivity_bump: f64,
-    /// Minimum spread between WACC-down and the Gordon / H-Model growth
-    /// rate in the terminal-value formula (default `0.005` = 50 bp).
-    ///
-    /// When `wacc - bump < growth + epsilon`, the down-shock is clamped
-    /// to `growth + epsilon` so the `1/(wacc - g)` denominator stays
-    /// well defined. The clamp is reported in the trace so the caller
-    /// knows the bump was shortened.
-    pub wacc_denominator_epsilon: f64,
-    /// Maximum perpetual stable growth rate accepted by Gordon Growth and the
-    /// H-Model (default `0.05` = 5%).
-    ///
-    /// This is a policy ceiling, not merely the mathematical `g < WACC`
-    /// constraint. Set it to the valuation's defensible long-run nominal
-    /// economy or risk-free growth assumption.
-    pub max_stable_growth_rate: f64,
-    /// Exit-multiple sensitivity bump (default: `ExitMultipleBump::Absolute(1.0)`).
-    ///
-    /// Use `ExitMultipleBump::Relative` for a proportional shock,
-    /// e.g. `Relative(0.10)` for ±10% of the base multiple. Absolute
-    /// bumps are clamped at zero on the downside.
-    pub exit_multiple_bump: ExitMultipleBump,
     /// Statement flow node whose complete trailing calendar year supplies the
     /// [`TerminalValueSpec::ExitMultiple`] metric (default: `None`).
     ///
@@ -257,50 +273,6 @@ pub struct DcfOptions {
     /// spec's explicit `terminal_metric` is used. Ignored for Gordon
     /// Growth and H-Model terminals.
     pub exit_multiple_metric_node: Option<String>,
-}
-
-impl Default for DcfOptions {
-    fn default() -> Self {
-        Self {
-            mid_year_convention: false,
-            equity_bridge: None,
-            shares_outstanding: None,
-            valuation_discounts: None,
-            wacc_sensitivity_bump: 0.01,
-            wacc_denominator_epsilon: 0.005,
-            max_stable_growth_rate: 0.05,
-            exit_multiple_bump: ExitMultipleBump::default(),
-            exit_multiple_metric_node: None,
-        }
-    }
-}
-
-/// Exit-multiple sensitivity shock shape.
-///
-/// Absolute bumps are in multiple-turn units (e.g. `Absolute(1.0)` is
-/// ±1.0x). Relative bumps are decimal fractions of the base multiple
-/// (e.g. `Relative(0.10)` is ±10%).
-#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "snake_case")]
-pub enum ExitMultipleBump {
-    /// Absolute bump in turns of the multiple.
-    Absolute(f64),
-    /// Proportional bump in decimal (0.10 = ±10%).
-    Relative(f64),
-}
-
-impl Default for ExitMultipleBump {
-    fn default() -> Self {
-        ExitMultipleBump::Absolute(1.0)
-    }
-}
-
-#[derive(Clone, Copy)]
-pub(crate) struct DcfEvalContext<'a> {
-    pub(crate) net_debt_override: Option<f64>,
-    pub(crate) options: &'a DcfOptions,
-    pub(crate) projection: Option<&'a DcfProjection>,
 }
 
 /// Explicit timing basis for a point-in-time corporate valuation.

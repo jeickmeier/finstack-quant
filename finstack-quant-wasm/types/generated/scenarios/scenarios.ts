@@ -1,4 +1,5 @@
 // Generated from the finstack-quant-scenarios JSON schemas by scripts/generate-contract-types.mjs. Do not edit.
+import type * as statements from '../statements/index.js';
 
 /**
  * Generic accrual method usable across instruments.
@@ -6077,11 +6078,9 @@ export interface ApplicationEnvelope {
     [k: string]: unknown;
   };
   /**
-   * Mutated financial model, when a model was supplied.
+   * Mutated financial model in declaration order, when a model was supplied.
    */
-  model?: {
-    [k: string]: unknown;
-  };
+  model?: statements.FinancialModelSpec | null;
   /**
    * Canonical application counters, change manifest, warnings and policy stamp.
    */
@@ -6999,7 +6998,8 @@ export interface ProjectedFixing {
    * currency for an FX fixing series. The series identifier fixes orientation.
    * `None` records an observation for which the coupon's fallback policy
    * masked a missing projection dependency; a time roll must supply an
-   * existing fixing or fail explicitly when crossing that date.
+   * existing fixing or fail explicitly when crossing that date. Serialization
+   * rejects non-finite values so they cannot be mistaken for an unavailable fixing.
    */
   value?: number | null;
 }
@@ -20159,7 +20159,7 @@ export interface ScenarioEnvelope {
  * - `name`: Optional display name for UI or logs.
  * - `description`: Optional text describing the intent of the scenario.
  * - `operations`: Ordered list of [`OperationSpec`] values to execute.
- * - `priority`: Used by [`ScenarioSpec::compose`](crate::spec::ScenarioSpec::compose)
+ * - `priority`: Used by [`compose_scenarios`]
  *   to determine merge ordering (lower numbers run first).
  * - `resolution_mode`: Controls how hierarchy-targeted shocks at multiple tree
  *   levels combine for a single curve. Defaults to [`ResolutionMode::MostSpecificWins`].

@@ -26,6 +26,16 @@ class PrincipalExchange(_FactoryOnly):
     INITIAL_AND_FINAL: PrincipalExchange
     """Emit issue funding and maturity redemption (default)."""
 
+    def __reduce__(self) -> tuple[object, tuple[type[PrincipalExchange], str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[type[PrincipalExchange], str]]
+            ``getattr``, followed by ``PrincipalExchange`` and the name of this variant's class constant.
+        """
+        ...
+
 class RollRule(_FactoryOnly):
     """
     Roll-date rule applied when generating schedule anchors.
@@ -55,6 +65,16 @@ class RollRule(_FactoryOnly):
     produces one stub over the full horizon. ACT/ACT ICMA is rejected because
     this third-Wednesday grid has no supported nominal reference grid.
     """
+
+    def __reduce__(self) -> tuple[object, tuple[type[RollRule], str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[type[RollRule], str]]
+            ``getattr``, followed by ``RollRule`` and the name of this variant's class constant.
+        """
+        ...
 
 class ScheduleParams:
     """

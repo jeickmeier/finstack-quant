@@ -128,7 +128,7 @@ def validate_covenant_engine_json(engine_json: str) -> str:
     >>> import json
     >>> from finstack_quant.covenants import CovenantEngine, CovenantTemplate, covenant_template
     >>> from finstack_quant.covenants import validate_covenant_engine_json
-    >>> engine = CovenantEngine.from_specs(covenant_template(CovenantTemplate.cov_lite(7.0, 4.5)))
+    >>> engine = CovenantEngine(covenant_template(CovenantTemplate.cov_lite(7.0, 4.5)))
     >>> list(json.loads(validate_covenant_engine_json(engine.to_json())))
     ['breach_history', 'specs', 'waivers', 'windows']
     """

@@ -2,14 +2,13 @@
 
 use super::paths::PySimulatedPaths;
 use super::pd;
-use super::toggle::variant_repr;
 use crate::bindings::core::dates::daycount::extract_day_count;
 use crate::bindings::core::market_data::curves::PyHazardCurve;
 use crate::bindings::core::table::{PyArrowTable, PyLabeledSeries};
 use crate::bindings::date_utils::py_to_date;
 use crate::bindings::macros::{py_getters, tabular_methods, wire_methods};
 use crate::bindings::pydoc::pydoc;
-use crate::bindings::table_builders::{TableBuilder, serde_object_to_single_row_arrow_table};
+use crate::bindings::table_builders::TableBuilder;
 use crate::errors::core_to_py;
 use finstack_quant_models::credit::{
     AssetDynamics, MertonBarrierType, MertonModel, MertonReport, MertonReportRequest,
@@ -56,11 +55,9 @@ impl PyBarrierType {
             },
         }
     }
-
-    fn __repr__(&self) -> String {
-        variant_repr("MertonBarrierType", &self.inner)
-    }
 }
+
+crate::bindings::macros::serde_repr!(PyBarrierType, "MertonBarrierType", variant);
 
 wire_methods!(
     PyBarrierType,
@@ -120,11 +117,9 @@ impl PyAssetDynamics {
             },
         }
     }
-
-    fn __repr__(&self) -> String {
-        variant_repr("AssetDynamics", &self.inner)
-    }
 }
+
+crate::bindings::macros::serde_repr!(PyAssetDynamics, "AssetDynamics", variant);
 
 wire_methods!(
     PyAssetDynamics,
@@ -359,23 +354,24 @@ impl PyMertonModel {
     #[pyo3(text_signature = "($self, num_paths, num_steps, horizon, seed, antithetic)")]
     fn simulate_paths(
         &self,
+        py: Python<'_>,
         num_paths: usize,
         num_steps: usize,
         horizon: f64,
         seed: u64,
         antithetic: bool,
     ) -> PyResult<PySimulatedPaths> {
-        let paths = self
-            .inner
-            .simulate_paths(num_paths, num_steps, horizon, seed, antithetic)
+        let paths = py
+            .detach(|| {
+                self.inner
+                    .simulate_paths(num_paths, num_steps, horizon, seed, antithetic)
+            })
             .map_err(core_to_py)?;
         Ok(PySimulatedPaths::from_inner(paths))
     }
-
-    fn __repr__(&self) -> String {
-        crate::bindings::repr_support::repr_from_serde("MertonModel", &self.inner)
-    }
 }
+
+crate::bindings::macros::serde_repr!(PyMertonModel, "MertonModel");
 
 py_getters!(PyMertonModel |s| {
     #[doc = pydoc!("finstack_quant.models.credit._merton", "MertonModel.asset_value")]
@@ -396,18 +392,7 @@ py_getters!(PyMertonModel |s| {
 
 impl PyMertonModel {
     fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        serde_object_to_single_row_arrow_table(
-            &self.inner,
-            &[
-                ("asset_value", "float64"),
-                ("asset_vol", "float64"),
-                ("debt_barrier", "float64"),
-                ("risk_free_rate", "float64"),
-                ("payout_rate", "float64"),
-                ("barrier_type", "str"),
-                ("dynamics", "str"),
-            ],
-        )
+        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
     }
 }
 
@@ -435,13 +420,11 @@ pub(crate) struct PyMertonReport {
     pub(crate) inner: MertonReport,
 }
 
-#[pymethods]
-impl PyMertonReport {
+crate::bindings::macros::serde_repr!(
     #[doc = pydoc!("finstack_quant.models.credit._merton", "MertonReport.__repr__")]
-    fn __repr__(&self) -> String {
-        crate::bindings::repr_support::repr_from_serde("MertonReport", &self.inner)
-    }
-}
+    PyMertonReport,
+    "MertonReport"
+);
 
 py_getters!(PyMertonReport |s| {
     #[doc = pydoc!("finstack_quant.models.credit._merton", "MertonReport.model")]

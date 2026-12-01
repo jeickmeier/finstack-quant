@@ -17,6 +17,4 @@ import { domainSchema } from '../domainSchema.js';
 export const schema = {
   ...domainSchema('valuations'),
   instrumentTypes: wasm.instrumentTypes,
-  validateInstrumentEnvelopeJson: wasm.validateInstrumentEnvelopeJson,
-  validateInstrumentTypeJson: wasm.validateInstrumentTypeJson,
 };

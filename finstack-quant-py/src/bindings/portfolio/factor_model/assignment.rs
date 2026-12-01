@@ -9,14 +9,9 @@ use crate::bindings::macros::tabular_methods;
 use crate::bindings::table_builders::TableBuilder;
 use crate::errors::display_to_py;
 
-use crate::bindings::json_bridge::serialize_json;
+use crate::bindings::json_bridge::serde_to_py;
 
-/// Matched factor assignments for a single portfolio position.
-///
-/// The `mappings` field carries ``(MarketDependency, FactorId, beta)`` triples whose
-/// dependency variant tree is wide enough that the binding exposes it as a
-/// JSON-serialized vector via :meth:`mappings_json` rather than a fully
-/// structured Python type.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.assignment", "PositionAssignment")]
 #[pyclass(
     name = "PositionAssignment",
     module = "finstack_quant.portfolio",
@@ -36,25 +31,31 @@ impl PyPositionAssignment {
 
 #[pymethods]
 impl PyPositionAssignment {
-    /// Portfolio position identifier.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.assignment", "PositionAssignment.position_id")]
     #[getter]
     fn position_id(&self) -> String {
         self.inner.position_id.as_str().to_owned()
     }
 
-    /// Number of matched ``(dependency, factor_id, beta)`` triples.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.assignment", "PositionAssignment.n_mappings")]
     #[getter]
     fn n_mappings(&self) -> usize {
         self.inner.mappings.len()
     }
 
-    /// Matched ``(dependency, factor_id, beta)`` triples as a JSON string.
-    #[pyo3(text_signature = "(self)")]
-    fn mappings_json(&self) -> PyResult<String> {
-        serialize_json(&self.inner.mappings)
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.assignment", "PositionAssignment.mappings")]
+    #[getter]
+    fn mappings<'py>(&self, py: Python<'py>) -> PyResult<Vec<(Bound<'py, PyAny>, String, f64)>> {
+        self.inner
+            .mappings
+            .iter()
+            .map(|(dependency, factor_id, beta)| {
+                Ok((serde_to_py(py, dependency)?, factor_id.to_string(), *beta))
+            })
+            .collect()
     }
 
-    /// Matched factor identifiers (in mapping order).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.assignment", "PositionAssignment.factor_ids")]
     #[getter]
     fn factor_ids(&self) -> Vec<String> {
         self.inner
@@ -75,10 +76,11 @@ impl PyPositionAssignment {
 crate::bindings::macros::wire_methods!(
     PyPositionAssignment,
     PositionAssignment,
-    "PositionAssignment"
+    "PositionAssignment",
+    module = "finstack_quant.portfolio._factor_model.assignment"
 );
 
-/// Single unmatched dependency surfaced during assignment.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.assignment", "UnmatchedEntry")]
 #[pyclass(
     name = "UnmatchedEntry",
     module = "finstack_quant.portfolio",
@@ -98,16 +100,16 @@ impl PyUnmatchedEntry {
 
 #[pymethods]
 impl PyUnmatchedEntry {
-    /// Portfolio position identifier that owns the unmatched dependency.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.assignment", "UnmatchedEntry.position_id")]
     #[getter]
     fn position_id(&self) -> String {
         self.inner.position_id.as_str().to_owned()
     }
 
-    /// Unmatched dependency as a JSON string.
-    #[pyo3(text_signature = "(self)")]
-    fn dependency_json(&self) -> PyResult<String> {
-        serialize_json(&self.inner.dependency)
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.assignment", "UnmatchedEntry.dependency")]
+    #[getter]
+    fn dependency<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        serde_to_py(py, &self.inner.dependency)
     }
 
     fn __repr__(&self) -> String {
@@ -117,9 +119,14 @@ impl PyUnmatchedEntry {
         )
     }
 }
-crate::bindings::macros::wire_methods!(PyUnmatchedEntry, UnmatchedEntry, "UnmatchedEntry");
+crate::bindings::macros::wire_methods!(
+    PyUnmatchedEntry,
+    UnmatchedEntry,
+    "UnmatchedEntry",
+    module = "finstack_quant.portfolio._factor_model.assignment"
+);
 
-/// Assignment results for a portfolio-level factor mapping pass.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.assignment", "FactorAssignmentReport")]
 #[pyclass(
     name = "FactorAssignmentReport",
     module = "finstack_quant.portfolio",
@@ -139,7 +146,7 @@ impl PyFactorAssignmentReport {
 
 #[pymethods]
 impl PyFactorAssignmentReport {
-    /// Per-position matched dependencies and factor identifiers.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.assignment", "FactorAssignmentReport.assignments")]
     #[getter]
     fn assignments(&self) -> Vec<PyPositionAssignment> {
         self.inner
@@ -150,7 +157,7 @@ impl PyFactorAssignmentReport {
             .collect()
     }
 
-    /// Dependencies that did not match any configured factor.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.assignment", "FactorAssignmentReport.unmatched")]
     #[getter]
     fn unmatched(&self) -> Vec<PyUnmatchedEntry> {
         self.inner
@@ -161,22 +168,8 @@ impl PyFactorAssignmentReport {
             .collect()
     }
 
-    /// Export the matched assignments as a long-format pandas ``DataFrame``.
-    ///
-    /// Export the unmatched dependencies as an
-    /// :class:`~finstack_quant.core.table.ArrowTable`.
-    ///
-    /// One row per entry of :attr:`unmatched`; a zero-row table (columns still
-    /// present) means every dependency matched a configured factor.
-    ///
-    /// Columns: ``position_id``, ``dependency_json`` (the unmatched
-    /// ``MarketDependency`` as a JSON string).
-    ///
-    /// Raises
-    /// ------
-    /// ValueError
-    ///     If a market dependency cannot be serialized to JSON.
-    #[pyo3(text_signature = "(self)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.assignment", "FactorAssignmentReport.to_unmatched_table")]
+    #[pyo3(text_signature = "($self)")]
     fn to_unmatched_table(&self) -> PyResult<PyArrowTable> {
         let rows = &self.inner.unmatched;
         let position_ids: Vec<String> = rows
@@ -204,7 +197,8 @@ impl PyFactorAssignmentReport {
 crate::bindings::macros::wire_methods!(
     PyFactorAssignmentReport,
     FactorAssignmentReport,
-    "FactorAssignmentReport"
+    "FactorAssignmentReport",
+    module = "finstack_quant.portfolio._factor_model.assignment"
 );
 
 impl PyFactorAssignmentReport {
@@ -230,4 +224,8 @@ impl PyFactorAssignmentReport {
     }
 }
 
-tabular_methods!(PyFactorAssignmentReport);
+tabular_methods!(
+    PyFactorAssignmentReport,
+    "FactorAssignmentReport",
+    module = "finstack_quant.portfolio._factor_model.assignment"
+);

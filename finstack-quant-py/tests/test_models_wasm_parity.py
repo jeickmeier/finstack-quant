@@ -737,9 +737,9 @@ def _monte_carlo_cases() -> dict[str, Callable[[], Any]]:
             )
             for name, spec in PATH_SPECS.items()
         },
-        "monte_carlo.heston_satisfies_feller": lambda: [
-            monte_carlo.heston_satisfies_feller(2.0, 0.04, 0.3),
-            monte_carlo.heston_satisfies_feller(0.5, 0.04, 0.5),
+        "heston_params.satisfies_feller": lambda: [
+            models.HestonParams(v0=0.04, kappa=2.0, theta=0.04, vol_of_vol=0.3, rho=-0.7).satisfies_feller(),
+            models.HestonParams(v0=0.04, kappa=0.5, theta=0.04, vol_of_vol=0.5, rho=-0.7).satisfies_feller(),
         ],
         "monte_carlo.relative_stderr": lambda: [
             european().price_gbm(_gbm("call")).relative_stderr(),
@@ -1123,3 +1123,10 @@ def test_bs_batch_pairs_strided_axes_and_broadcasts_scalar() -> None:
     ]
     with pytest.raises(ValueError, match="equal lengths"):
         bs_price_many(market, spots, strikes[:2])
+    np.testing.assert_array_equal(
+        bs_price_many(market, np.array(71.0), 115.0),
+        [bs_price({**market, "spot": 71.0, "strike": 115.0})],
+    )
+    for invalid_spots in (True, [True, 100.0], np.array(True), np.array([True]), ["100"]):
+        with pytest.raises(TypeError, match="spots"):
+            bs_price_many(market, invalid_spots)  # type: ignore[arg-type]

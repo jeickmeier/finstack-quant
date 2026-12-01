@@ -3,29 +3,23 @@
 use super::super::envelope::from_value;
 use super::rates_vol::{PyCdsQuote, PyRateQuote, PyVolQuote, extract_pillar};
 use crate::bindings::core::currency::extract_currency;
-use crate::bindings::core::market_data::scalars::{extract_market_scalar, market_scalar_to_py};
+use crate::bindings::core::market_data::scalars::extract_market_scalar;
+use crate::bindings::core::money::decimal_to_py;
 use crate::bindings::date_utils::{date_to_py, py_to_date};
 use crate::bindings::extract::extract_basis_points;
 use crate::bindings::json_bridge::serde_to_py;
 use crate::bindings::macros::wire_methods;
 use crate::bindings::module_utils::{py_to_json_value, py_to_serde};
 use crate::bindings::pydoc::pydoc;
-use crate::bindings::repr_support::repr_from_serde;
 use crate::errors::core_to_py;
 use finstack_quant_calibration::api::market_datum::{FxSpotDatum, MarketDatum, PriceDatum};
 use finstack_quant_calibration::quotes::CdsTrancheQuote;
 use finstack_quant_calibration::quotes::InflationQuote;
 use finstack_quant_calibration::quotes::XccyQuote;
+use pyo3::IntoPyObjectExt;
 use pyo3::prelude::*;
 
-/// Inflation-swap quote (zero-coupon or year-on-year) for inflation-curve calibration.
-///
-/// Examples
-/// --------
-/// >>> from finstack_quant.calibration import InflationQuote
-/// >>> q = InflationQuote.inflation_swap("USCPI-ZC-5Y", "2031-05-08", 0.025, "USA-CPI-U", "USD")
-/// >>> q.id, q.type, q.rate
-/// ('USCPI-ZC-5Y', 'inflation_swap', 0.025)
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.market", "InflationQuote")]
 #[pyclass(
     name = "InflationQuote",
     module = "finstack_quant.calibration",
@@ -45,25 +39,7 @@ impl PyInflationQuote {
 
 #[pymethods]
 impl PyInflationQuote {
-    /// Zero-coupon inflation swap quote.
-    ///
-    /// Parameters
-    /// ----------
-    /// id : str
-    ///     Unique quote identifier.
-    /// maturity : datetime.date | str
-    ///     Swap maturity date (ISO string or ``date``).
-    /// rate : float
-    ///     Fixed zero-coupon swap rate as a decimal (``0.025`` = 2.5%).
-    /// index : str
-    ///     Inflation index identifier (e.g. ``"USA-CPI-U"``).
-    /// convention : str
-    ///     Inflation-swap convention identifier (e.g. ``"USD"``).
-    ///
-    /// Raises
-    /// ------
-    /// ValueError
-    ///     If the date cannot be parsed or the rate is not finite.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.market", "InflationQuote.inflation_swap")]
     #[staticmethod]
     #[pyo3(text_signature = "(id, maturity, rate, index, convention)")]
     fn inflation_swap(
@@ -78,27 +54,7 @@ impl PyInflationQuote {
             .map_err(core_to_py)
     }
 
-    /// Year-on-year inflation swap quote.
-    ///
-    /// Parameters
-    /// ----------
-    /// id : str
-    ///     Unique quote identifier.
-    /// maturity : datetime.date | str
-    ///     Swap maturity date (ISO string or ``date``).
-    /// rate : float
-    ///     Fixed year-on-year swap rate as a decimal.
-    /// index : str
-    ///     Inflation index identifier (e.g. ``"USA-CPI-U"``).
-    /// frequency : str
-    ///     Payment frequency tenor (e.g. ``"1Y"``).
-    /// convention : str
-    ///     Inflation-swap convention identifier (e.g. ``"USD"``).
-    ///
-    /// Raises
-    /// ------
-    /// ValueError
-    ///     If the date or frequency cannot be parsed or the rate is not finite.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.market", "InflationQuote.yoy_inflation_swap")]
     #[staticmethod]
     #[pyo3(text_signature = "(id, maturity, rate, index, frequency, convention)")]
     fn yoy_inflation_swap(
@@ -121,13 +77,7 @@ impl PyInflationQuote {
         .map_err(core_to_py)
     }
 
-    /// Unique quote identifier.
-    #[getter]
-    fn id(&self) -> String {
-        self.inner.id().as_str().to_string()
-    }
-
-    /// Quote type: ``"inflation_swap"`` or ``"yoy_inflation_swap"``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.market", "InflationQuote.type")]
     #[getter]
     #[pyo3(name = "type")]
     fn quote_type(&self) -> &'static str {
@@ -137,25 +87,13 @@ impl PyInflationQuote {
         }
     }
 
-    /// Swap maturity date.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.market", "InflationQuote.maturity")]
     #[getter]
     fn maturity<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         date_to_py(py, self.inner.maturity())
     }
 
-    /// Fixed swap rate as a decimal.
-    #[getter]
-    fn rate(&self) -> f64 {
-        self.inner.rate()
-    }
-
-    /// Inflation index identifier.
-    #[getter]
-    fn index(&self) -> String {
-        self.inner.index().to_string()
-    }
-
-    /// Payment frequency tenor of a year-on-year quote; ``None`` for zero-coupon.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.market", "InflationQuote.frequency")]
     #[getter]
     fn frequency(&self) -> Option<String> {
         match &self.inner {
@@ -163,28 +101,30 @@ impl PyInflationQuote {
             InflationQuote::YoYInflationSwap { frequency, .. } => Some(frequency.to_string()),
         }
     }
-
-    /// Inflation-swap convention identifier.
-    #[getter]
-    fn convention(&self) -> String {
-        self.inner.convention().to_string()
-    }
-
-    fn __repr__(&self) -> String {
-        repr_from_serde("InflationQuote", &self.inner)
-    }
 }
 
-wire_methods!(PyInflationQuote, InflationQuote, "InflationQuote", validate);
+crate::bindings::macros::py_getters!(PyInflationQuote |s| {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.market", "InflationQuote.id")]
+    id -> String = s.inner.id().as_str().to_string();
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.market", "InflationQuote.rate")]
+    rate -> f64 = s.inner.rate();
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.market", "InflationQuote.index")]
+    index -> String = s.inner.index().to_string();
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.market", "InflationQuote.convention")]
+    convention -> String = s.inner.convention().to_string();
+});
 
-/// Cross-currency basis-swap quote for ``xccy_basis`` calibration steps.
-///
-/// Examples
-/// --------
-/// >>> from finstack_quant.calibration import XccyQuote
-/// >>> q = XccyQuote("EURUSD-XCCY-5Y", "EUR-USD", "5Y", -12.5)
-/// >>> q.id, q.basis_spread_bp, q.spot_fx is None
-/// ('EURUSD-XCCY-5Y', -12.5, True)
+crate::bindings::macros::serde_repr!(PyInflationQuote, "InflationQuote");
+
+wire_methods!(
+    PyInflationQuote,
+    InflationQuote,
+    "InflationQuote",
+    module = "finstack_quant.calibration._quotes.market",
+    validate
+);
+
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.market", "XccyQuote")]
 #[pyclass(
     name = "XccyQuote",
     module = "finstack_quant.calibration",
@@ -198,27 +138,7 @@ pub struct PyXccyQuote {
 
 #[pymethods]
 impl PyXccyQuote {
-    /// Build a validated cross-currency basis-swap quote.
-    ///
-    /// Parameters
-    /// ----------
-    /// id : str
-    ///     Unique quote identifier.
-    /// convention : str
-    ///     Cross-currency swap convention identifier (e.g. ``"EUR-USD"``).
-    /// far_pillar : str | datetime.date | dict
-    ///     Swap maturity pillar (tenor string such as ``"5Y"``, date, or mapping).
-    /// basis_spread_bp : float | Bps
-    ///     Basis spread in basis points.
-    /// spot_fx : float | None, default None
-    ///     Spot FX rate override (quote currency per base currency, > 0);
-    ///     ``None`` uses the market FX.
-    ///
-    /// Raises
-    /// ------
-    /// ValueError
-    ///     If the pillar cannot be parsed, the spread is not finite, or
-    ///     ``spot_fx`` is not positive.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.market", "XccyQuote.__init__")]
     #[new]
     #[pyo3(signature = (id, convention, far_pillar, basis_spread_bp, spot_fx = None))]
     #[pyo3(text_signature = "(id, convention, far_pillar, basis_spread_bp, spot_fx=None)")]
@@ -241,56 +161,35 @@ impl PyXccyQuote {
         .map_err(core_to_py)
     }
 
-    /// Unique quote identifier.
-    #[getter]
-    fn id(&self) -> String {
-        self.inner.id.as_str().to_string()
-    }
-
-    /// Cross-currency swap convention identifier.
-    #[getter]
-    fn convention(&self) -> String {
-        self.inner.convention.to_string()
-    }
-
-    /// Maturity pillar as its wire mapping (``{"tenor": ...}`` or ``{"date": ...}``).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.market", "XccyQuote.far_pillar")]
     #[getter]
     fn far_pillar<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         serde_to_py(py, &self.inner.far_pillar)
     }
-
-    /// Basis spread in basis points.
-    #[getter]
-    fn basis_spread_bp(&self) -> f64 {
-        self.inner.basis_spread_bp
-    }
-
-    /// Spot FX rate override, when set.
-    #[getter]
-    fn spot_fx(&self) -> Option<f64> {
-        self.inner.spot_fx
-    }
-
-    fn __repr__(&self) -> String {
-        repr_from_serde("XccyQuote", &self.inner)
-    }
 }
 
-wire_methods!(PyXccyQuote, XccyQuote, "XccyQuote", validate);
+crate::bindings::macros::py_getters!(PyXccyQuote |s| {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.market", "XccyQuote.id")]
+    id -> String = s.inner.id.as_str().to_string();
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.market", "XccyQuote.convention")]
+    convention -> String = s.inner.convention.to_string();
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.market", "XccyQuote.basis_spread_bp")]
+    basis_spread_bp -> f64 = s.inner.basis_spread_bp;
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.market", "XccyQuote.spot_fx")]
+    spot_fx -> Option<f64> = s.inner.spot_fx;
+});
 
-/// CDS index tranche quote for ``base_correlation`` calibration steps.
-///
-/// Examples
-/// --------
-/// >>> from finstack_quant.calibration import CdsTrancheQuote
-/// >>> q = CdsTrancheQuote({
-/// ...     "id": "IG-3-7", "index": "CDX.NA.IG", "series": 42,
-/// ...     "attachment": 0.03, "detachment": 0.07, "maturity": "2031-06-20",
-/// ...     "upfront_pct": 0.01, "coupon_bp": 100.0,
-/// ...     "convention": {"currency": "USD", "doc_clause": "isda_na"},
-/// ... })
-/// >>> q.id, q.attachment, q.detachment
-/// ('IG-3-7', 0.03, 0.07)
+crate::bindings::macros::serde_repr!(PyXccyQuote, "XccyQuote");
+
+wire_methods!(
+    PyXccyQuote,
+    XccyQuote,
+    "XccyQuote",
+    module = "finstack_quant.calibration._quotes.market",
+    validate
+);
+
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.market", "CdsTrancheQuote")]
 #[pyclass(
     name = "CdsTrancheQuote",
     module = "finstack_quant.calibration",
@@ -313,82 +212,47 @@ impl PyCdsTrancheQuote {
         Ok(Self { inner })
     }
 
-    /// Unique quote identifier.
-    #[getter]
-    fn id(&self) -> String {
-        self.inner.id.as_str().to_string()
-    }
-
-    /// Credit index name.
-    #[getter]
-    fn index(&self) -> String {
-        self.inner.index.clone()
-    }
-
-    /// Index series number.
-    #[getter]
-    fn series(&self) -> u16 {
-        self.inner.series
-    }
-
-    /// Attachment point as a decimal loss fraction.
-    #[getter]
-    fn attachment(&self) -> f64 {
-        self.inner.attachment
-    }
-
-    /// Detachment point as a decimal loss fraction.
-    #[getter]
-    fn detachment(&self) -> f64 {
-        self.inner.detachment
-    }
-
-    /// Tranche maturity date.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.market", "CdsTrancheQuote.maturity")]
     #[getter]
     fn maturity<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         date_to_py(py, self.inner.maturity)
     }
 
-    /// Upfront payment as a decimal fraction of notional.
-    #[getter]
-    fn upfront_pct(&self) -> f64 {
-        self.inner.upfront_pct
-    }
-
-    /// Running coupon in basis points.
-    #[getter]
-    fn coupon_bp(&self) -> f64 {
-        self.inner.coupon_bp
-    }
-
-    /// CDS convention as ``{"currency": ..., "doc_clause": ...}``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.market", "CdsTrancheQuote.convention")]
     #[getter]
     fn convention<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         serde_to_py(py, &self.inner.convention)
     }
-
-    fn __repr__(&self) -> String {
-        repr_from_serde("CdsTrancheQuote", &self.inner)
-    }
 }
+
+crate::bindings::macros::py_getters!(PyCdsTrancheQuote |s| {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.market", "CdsTrancheQuote.id")]
+    id -> String = s.inner.id.as_str().to_string();
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.market", "CdsTrancheQuote.index")]
+    index -> String = s.inner.index.clone();
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.market", "CdsTrancheQuote.series")]
+    series -> u16 = s.inner.series;
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.market", "CdsTrancheQuote.attachment")]
+    attachment -> f64 = s.inner.attachment;
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.market", "CdsTrancheQuote.detachment")]
+    detachment -> f64 = s.inner.detachment;
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.market", "CdsTrancheQuote.upfront_pct")]
+    upfront_pct -> f64 = s.inner.upfront_pct;
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.market", "CdsTrancheQuote.coupon_bp")]
+    coupon_bp -> f64 = s.inner.coupon_bp;
+});
+
+crate::bindings::macros::serde_repr!(PyCdsTrancheQuote, "CdsTrancheQuote");
 
 wire_methods!(
     PyCdsTrancheQuote,
     CdsTrancheQuote,
     "CdsTrancheQuote",
+    module = "finstack_quant.calibration._quotes.market",
     validate
 );
 
-/// FX spot rate market datum (``kind == "fx_spot"``).
-///
-/// ``from_`` carries the Rust ``from`` field: ``from`` is a Python keyword.
-///
-/// Examples
-/// --------
-/// >>> from finstack_quant.calibration import FxSpotDatum
-/// >>> d = FxSpotDatum("EURUSD", "EUR", "USD", 1.1)
-/// >>> d.from_, d.to, d.rate
-/// ('EUR', 'USD', 1.1)
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.market", "FxSpotDatum")]
 #[pyclass(
     name = "FxSpotDatum",
     module = "finstack_quant.calibration",
@@ -402,26 +266,7 @@ pub struct PyFxSpotDatum {
 
 #[pymethods]
 impl PyFxSpotDatum {
-    /// Build an FX spot datum.
-    ///
-    /// Parameters
-    /// ----------
-    /// id : str
-    ///     Stable datum identifier (e.g. ``"EURUSD"``).
-    /// from_ : str | Currency
-    ///     Base currency (``EUR`` in ``EUR/USD``); the Rust ``from`` field.
-    /// to : str | Currency
-    ///     Quote currency (``USD`` in ``EUR/USD``).
-    /// rate : float
-    ///     Units of ``to`` per one unit of ``from_``.
-    ///
-    /// Raises
-    /// ------
-    /// ValueError
-    ///     If a code is unknown, the pair is identical, or the rate is nonpositive
-    ///     or non-finite.
-    /// TypeError
-    ///     If the rate is not a real number.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.market", "FxSpotDatum.__init__")]
     #[new]
     #[pyo3(text_signature = "(id, from_, to, rate)")]
     fn new(
@@ -437,46 +282,29 @@ impl PyFxSpotDatum {
             inner: FxSpotDatum::new(id, from, to, rate).map_err(core_to_py)?,
         })
     }
-
-    /// Stable datum identifier.
-    #[getter]
-    fn id(&self) -> String {
-        self.inner.id.clone()
-    }
-
-    /// Base currency code (the Rust ``from`` field).
-    #[getter]
-    fn from_(&self) -> String {
-        self.inner.from.to_string()
-    }
-
-    /// Quote currency code.
-    #[getter]
-    fn to(&self) -> String {
-        self.inner.to.to_string()
-    }
-
-    /// Units of ``to`` per one unit of ``from_``.
-    #[getter]
-    fn rate(&self) -> f64 {
-        self.inner.rate
-    }
-
-    fn __repr__(&self) -> String {
-        repr_from_serde("FxSpotDatum", &self.inner)
-    }
 }
 
-wire_methods!(PyFxSpotDatum, FxSpotDatum, "FxSpotDatum");
+crate::bindings::macros::py_getters!(PyFxSpotDatum |s| {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.market", "FxSpotDatum.id")]
+    id -> String = s.inner.id.clone();
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.market", "FxSpotDatum.from_")]
+    from_ -> String = s.inner.from.to_string();
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.market", "FxSpotDatum.to")]
+    to -> String = s.inner.to.to_string();
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.market", "FxSpotDatum.rate")]
+    rate -> f64 = s.inner.rate;
+});
 
-/// Single-asset spot price market datum (``kind == "price"``).
-///
-/// Examples
-/// --------
-/// >>> from finstack_quant.calibration import PriceDatum
-/// >>> d = PriceDatum("AAPL", 187.5)
-/// >>> d.id, d.value, d.currency
-/// ('AAPL', 187.5, None)
+crate::bindings::macros::serde_repr!(PyFxSpotDatum, "FxSpotDatum");
+
+wire_methods!(
+    PyFxSpotDatum,
+    FxSpotDatum,
+    "FxSpotDatum",
+    module = "finstack_quant.calibration._quotes.market"
+);
+
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.market", "PriceDatum")]
 #[pyclass(
     name = "PriceDatum",
     module = "finstack_quant.calibration",
@@ -490,25 +318,7 @@ pub struct PyPriceDatum {
 
 #[pymethods]
 impl PyPriceDatum {
-    /// Build a spot price datum.
-    ///
-    /// Parameters
-    /// ----------
-    /// id : str
-    ///     Stable datum identifier (e.g. the asset ticker).
-    /// value : float | int | str | decimal.Decimal | Money
-    ///     Spot value. Money supplies its exact amount and currency. A decimal
-    ///     string requires a currency. Other values without a currency are unitless.
-    /// currency : str | Currency | None, default None
-    ///     ISO currency for a monetary price. Must match the currency of Money.
-    ///
-    /// Raises
-    /// ------
-    /// ValueError
-    ///     If the value is non-finite, the currency is unknown, or the supplied
-    ///     currency conflicts with the currency of Money.
-    /// TypeError
-    ///     If the value is a Boolean or an unsupported type.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.market", "PriceDatum.__init__")]
     #[new]
     #[pyo3(signature = (id, value, currency = None))]
     #[pyo3(text_signature = "(id, value, currency=None)")]
@@ -526,19 +336,19 @@ impl PyPriceDatum {
         })
     }
 
-    /// Stable datum identifier.
-    #[getter]
-    fn id(&self) -> String {
-        self.inner.id.clone()
-    }
-
-    /// Spot value: ``float`` when unitless, lossless ``Decimal`` for a monetary price.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.market", "PriceDatum.value")]
     #[getter]
     fn value(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
-        market_scalar_to_py(py, &self.inner.scalar).map(|(value, _)| value)
+        use finstack_quant_core::market_data::scalars::MarketScalarKind;
+        match self.inner.scalar.get_kind() {
+            MarketScalarKind::Unitless(value) => value.into_py_any(py),
+            MarketScalarKind::Price(money) => {
+                Ok(decimal_to_py(py, money.amount_decimal())?.unbind())
+            }
+        }
     }
 
-    /// Currency code of a monetary price; ``None`` when unitless.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.market", "PriceDatum.currency")]
     #[getter]
     fn currency(&self) -> Option<String> {
         self.inner
@@ -546,13 +356,21 @@ impl PyPriceDatum {
             .get_price()
             .map(|money| money.currency().to_string())
     }
-
-    fn __repr__(&self) -> String {
-        repr_from_serde("PriceDatum", &self.inner)
-    }
 }
 
-wire_methods!(PyPriceDatum, PriceDatum, "PriceDatum");
+crate::bindings::macros::py_getters!(PyPriceDatum |s| {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.market", "PriceDatum.id")]
+    id -> String = s.inner.id.clone();
+});
+
+crate::bindings::macros::serde_repr!(PyPriceDatum, "PriceDatum");
+
+wire_methods!(
+    PyPriceDatum,
+    PriceDatum,
+    "PriceDatum",
+    module = "finstack_quant.calibration._quotes.market"
+);
 
 /// Convert one market-data entry (typed quote or datum, or dict) into a `MarketDatum`.
 pub(crate) fn extract_market_datum(

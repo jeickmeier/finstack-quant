@@ -1,5 +1,6 @@
 //! Python bindings for scenario application and scenario P&L.
 
+use crate::bindings::attribution::extract_attribution_method;
 use crate::bindings::core::market_data::context::PyMarketContext;
 use crate::bindings::core::table::{PyArrowTable, PyLabeledSeries};
 use crate::bindings::macros::tabular_methods;
@@ -7,13 +8,11 @@ use crate::bindings::portfolio::container::PyPortfolio;
 use crate::bindings::portfolio::valuation::PyPortfolioValuation;
 use crate::bindings::scenarios::engine::PyApplicationReport;
 use crate::bindings::scenarios::spec::PyScenarioSpec;
-use crate::bindings::table_builders::serde_rows_to_arrow_table;
 use crate::errors::portfolio_to_py;
 use pyo3::prelude::*;
 use pyo3::types::PyAny;
 use pyo3::types::PyDict;
 use pyo3::types::PyModule;
-use serde::Serialize;
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._scenarios", "ScenarioRevalueView")]
 #[pyclass(
@@ -145,9 +144,9 @@ fn attribute_scenario_pnl(
     let portfolio = &portfolio.inner;
     let scenario = scenario.inner.clone();
     let market = &market.inner;
-    let method: finstack_quant_attribution::AttributionMethod = method
+    let method = method
         .filter(|value| !value.is_none())
-        .map(|value| crate::bindings::module_utils::py_to_serde(py, value, "method"))
+        .map(|value| extract_attribution_method(value, "method"))
         .transpose()?
         .unwrap_or_default();
     let portfolio_ref: &finstack_quant_portfolio::Portfolio = portfolio;
@@ -166,37 +165,7 @@ fn attribute_scenario_pnl(
     .map_err(portfolio_to_py)
 }
 
-/// Compute the P&L of each scenario, valuing the unstressed portfolio once.
-///
-/// Parameters
-/// ----------
-/// portfolio : Portfolio
-///     A built :class:`Portfolio`. The Rust engine values its unstressed base
-///     leg once for the complete request.
-/// scenarios : list[ScenarioSpec]
-///     One or more ``ScenarioSpec`` objects, in a list. Output order matches
-///     input order. An empty list returns ``[]`` without a valuation. Load
-///     JSON text with ``ScenarioSpec.from_json``.
-/// market : MarketContext
-///     The unshocked market snapshot.
-///
-/// Returns
-/// -------
-/// list[ScenarioPnlBatchItem]
-///     One ordered item per input scenario, each carrying ``scenario_id``,
-///     a typed ``pnl`` (:class:`ScenarioPnl`, base-currency ``total`` plus
-///     ``by_position``) and ``report``
-///     (:class:`~finstack_quant.scenarios.ApplicationReport`); each item's
-///     ``to_json()`` gives its wire form.
-///
-/// Raises
-/// ------
-/// TypeError
-///     If ``scenarios`` is not a list of ``ScenarioSpec`` objects. A single
-///     ``ScenarioSpec`` goes in a list of one.
-/// PortfolioError
-///     If scenario application, valuation, or base-currency P&L differencing
-///     fails. The error identifies the earliest failing input scenario.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._scenarios", "scenario_pnl")]
 #[pyfunction]
 #[pyo3(text_signature = "(portfolio, scenarios, market)")]
 fn scenario_pnl(
@@ -233,21 +202,7 @@ fn scenario_pnl(
         .collect())
 }
 
-/// Column schema for [`PyScenarioPnl::to_arrow_table`].
-///
-/// Pinned so an empty ladder keeps the same dtypes as a populated one.
-const PNL_ROW_COLUMNS: &[(&str, &str)] = &[("position_id", "str"), ("pnl", "float64")];
-
-#[derive(Serialize)]
-struct PnlRow<'a> {
-    position_id: &'a str,
-    pnl: f64,
-}
-
-/// Scenario-attributable profit and loss, in the portfolio base currency.
-///
-/// Returned by :func:`scenario_pnl` alongside the scenario
-/// :class:`ApplicationReport`.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._scenarios", "ScenarioPnl")]
 #[pyclass(
     name = "ScenarioPnl",
     module = "finstack_quant.portfolio",
@@ -262,41 +217,13 @@ pub struct PyScenarioPnl {
 crate::bindings::macros::wire_methods!(
     PyScenarioPnl,
     finstack_quant_portfolio::scenarios::ScenarioPnl,
-    "ScenarioPnl"
+    "ScenarioPnl",
+    module = "finstack_quant.portfolio._scenarios"
 );
-
-impl PyScenarioPnl {
-    fn rows(&self) -> Vec<PnlRow<'_>> {
-        self.inner
-            .by_position
-            .iter()
-            .map(|(id, money)| PnlRow {
-                position_id: id.as_str(),
-                pnl: money.amount(),
-            })
-            .collect()
-    }
-}
 
 #[pymethods]
 impl PyScenarioPnl {
-    /// Total scenario P&L in the portfolio base currency.
-    #[getter]
-    fn total(&self) -> f64 {
-        self.inner.total.amount()
-    }
-
-    /// Base currency the P&L is denominated in.
-    #[getter]
-    fn currency(&self) -> String {
-        self.inner.total.currency().to_string()
-    }
-
-    /// Per-position scenario P&L, keyed by position id.
-    ///
-    /// The dict preserves the canonical Rust ``IndexMap`` iteration order
-    /// (stressed positions first, then base-only positions), matching
-    /// :meth:`to_arrow`, :meth:`to_series`, and :meth:`to_json`.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._scenarios", "ScenarioPnl.by_position")]
     #[getter]
     fn by_position<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
         let out = PyDict::new(py);
@@ -306,8 +233,7 @@ impl PyScenarioPnl {
         Ok(out)
     }
 
-    /// Per-position P&L as a :class:`~finstack_quant.core.table.LabeledSeries`
-    /// indexed by position id.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._scenarios", "ScenarioPnl.to_series")]
     fn to_series(&self) -> PyResult<PyLabeledSeries> {
         let labels: Vec<String> = self
             .inner
@@ -323,46 +249,22 @@ impl PyScenarioPnl {
             .collect();
         PyLabeledSeries::from_f64("pnl", labels, values).map(|s| s.with_index_name("position_id"))
     }
-
-    /// Identify this value in notebooks and logs.
-    ///
-    /// Rendered from the wire representation, so the fields shown are the
-    /// fields `to_json()` names. Collections are summarised by length; use
-    /// `to_json()` or a table export when the contents matter.
-    fn __repr__(&self) -> String {
-        crate::bindings::repr_support::repr_from_serde("ScenarioPnl", &self.inner)
-    }
 }
 
 impl PyScenarioPnl {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        serde_rows_to_arrow_table(&self.rows(), PNL_ROW_COLUMNS)
+        let table = self.inner.to_table().map_err(crate::errors::core_to_py)?;
+        PyArrowTable::from_envelope(&table)
     }
 }
 
-tabular_methods!(PyScenarioPnl);
+tabular_methods!(
+    PyScenarioPnl,
+    "ScenarioPnl",
+    module = "finstack_quant.portfolio._scenarios"
+);
 
-/// Column schema for [`PyScenarioPnlBatchItem::to_arrow_table`].
-///
-/// The per-position ladder columns, prefixed with the owning scenario id so
-/// tables from a batch can be concatenated directly.
-const BATCH_PNL_ROW_COLUMNS: &[(&str, &str)] = &[
-    ("scenario_id", "str"),
-    ("position_id", "str"),
-    ("pnl", "float64"),
-];
-
-#[derive(Serialize)]
-struct BatchPnlRow<'a> {
-    scenario_id: &'a str,
-    position_id: &'a str,
-    pnl: f64,
-}
-
-/// One ordered result from :func:`scenario_pnl`.
-///
-/// Carries the scenario identifier, its typed :class:`ScenarioPnl` ladder,
-/// and the scenario :class:`~finstack_quant.scenarios.ApplicationReport`.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._scenarios", "ScenarioPnlBatchItem")]
 #[pyclass(
     name = "ScenarioPnlBatchItem",
     module = "finstack_quant.portfolio",
@@ -377,33 +279,13 @@ pub struct PyScenarioPnlBatchItem {
 crate::bindings::macros::wire_methods!(
     PyScenarioPnlBatchItem,
     finstack_quant_portfolio::scenarios::ScenarioPnlBatchItem,
-    "ScenarioPnlBatchItem"
+    "ScenarioPnlBatchItem",
+    module = "finstack_quant.portfolio._scenarios"
 );
-
-impl PyScenarioPnlBatchItem {
-    fn rows(&self) -> Vec<BatchPnlRow<'_>> {
-        self.inner
-            .pnl
-            .by_position
-            .iter()
-            .map(|(id, money)| BatchPnlRow {
-                scenario_id: &self.inner.scenario_id,
-                position_id: id.as_str(),
-                pnl: money.amount(),
-            })
-            .collect()
-    }
-}
 
 #[pymethods]
 impl PyScenarioPnlBatchItem {
-    /// Identifier copied from the input scenario.
-    #[getter]
-    fn scenario_id(&self) -> String {
-        self.inner.scenario_id.clone()
-    }
-
-    /// Scenario-attributable portfolio P&L ladder.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._scenarios", "ScenarioPnlBatchItem.pnl")]
     #[getter]
     fn pnl(&self) -> PyScenarioPnl {
         PyScenarioPnl {
@@ -411,7 +293,7 @@ impl PyScenarioPnlBatchItem {
         }
     }
 
-    /// Application provenance and warnings for this scenario.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._scenarios", "ScenarioPnlBatchItem.report")]
     #[getter]
     fn report(&self) -> crate::bindings::scenarios::engine::PyApplicationReport {
         crate::bindings::scenarios::engine::PyApplicationReport {
@@ -430,11 +312,16 @@ impl PyScenarioPnlBatchItem {
 
 impl PyScenarioPnlBatchItem {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        serde_rows_to_arrow_table(&self.rows(), BATCH_PNL_ROW_COLUMNS)
+        let table = self.inner.to_table().map_err(crate::errors::core_to_py)?;
+        PyArrowTable::from_envelope(&table)
     }
 }
 
-tabular_methods!(PyScenarioPnlBatchItem);
+tabular_methods!(
+    PyScenarioPnlBatchItem,
+    "ScenarioPnlBatchItem",
+    module = "finstack_quant.portfolio._scenarios"
+);
 
 /// Register the scenarios bindings on the portfolio submodule.
 pub fn register(_py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
@@ -447,3 +334,31 @@ pub fn register(_py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(pyo3::wrap_pyfunction!(scenario_pnl, m)?)?;
     Ok(())
 }
+
+crate::bindings::macros::wire_methods!(
+    PyScenarioRevalueView,
+    finstack_quant_portfolio::scenarios::ScenarioRevalueView,
+    "ScenarioRevalueView",
+    module = "finstack_quant.portfolio._scenarios"
+);
+
+crate::bindings::macros::wire_methods!(
+    PyScenarioAttributionView,
+    finstack_quant_portfolio::scenarios::ScenarioAttributionView,
+    "ScenarioAttributionView",
+    module = "finstack_quant.portfolio._scenarios"
+);
+
+crate::bindings::macros::py_getters!(PyScenarioPnl |item| {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._scenarios", "ScenarioPnl.total")]
+    total -> f64 = item.inner.total.amount();
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._scenarios", "ScenarioPnl.currency")]
+    currency -> String = item.inner.total.currency().to_string();
+});
+
+crate::bindings::macros::py_getters!(PyScenarioPnlBatchItem |item| {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._scenarios", "ScenarioPnlBatchItem.scenario_id")]
+    scenario_id -> String = item.inner.scenario_id.clone();
+});
+
+crate::bindings::macros::serde_repr!(PyScenarioPnl, "ScenarioPnl");

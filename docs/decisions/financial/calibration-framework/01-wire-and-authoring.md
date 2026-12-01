@@ -84,7 +84,7 @@
 
 ## Observed choice and rationale
 
-The request is a typed, versioned envelope rather than an executable untyped map. `CalibrationStep::from_wire_fields` fills missing or null output IDs from the step ID for six curve and three surface kinds, defaults `quote_set` to the step ID, chooses senior hazard debt and the NS parametric variant, then deserializes the typed step. It overwrites caller map fields `kind`, `id`, and `quote_set`. This centralizes host-language authoring; historical adoption rationale is not established.
+The request is a typed, versioned envelope. `CalibrationStep::new` uses the step ID for omitted output IDs across six curve and three surface kinds and for an omitted quote-set ID. Typed hazard parameters default to senior unsecured debt, and parametric parameters default to Nelson–Siegel. Persisted steps carry all resolved identifiers and parameter values explicitly.
 
 ## Input domain and ordered behavior
 

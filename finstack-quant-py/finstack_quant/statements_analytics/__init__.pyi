@@ -23,7 +23,6 @@ from finstack_quant.statements_analytics._analysis.runners import (
     GoalSeekSpec as GoalSeekSpec,
     backtest_forecast as backtest_forecast,
     evaluate_scenario_set as evaluate_scenario_set,
-    evaluate_scenario_set_with_market as evaluate_scenario_set_with_market,
     generate_tornado_entries as generate_tornado_entries,
     goal_seek as goal_seek,
     run_sensitivity as run_sensitivity,
@@ -37,8 +36,6 @@ from finstack_quant.statements_analytics._covenants import (
     StatementCovenantForecast as StatementCovenantForecast,
     assess_statement_covenants as assess_statement_covenants,
     forecast_statement_covenants as forecast_statement_covenants,
-    evaluate_covenants as evaluate_covenants,
-    forecast_breaches as forecast_breaches,
 )
 from finstack_quant.statements_analytics._scorecards import (
     CreditScorecardExtension as CreditScorecardExtension,
@@ -56,7 +53,6 @@ from finstack_quant.statements_analytics._corkscrew import (
 from finstack_quant.statements_analytics._templates_vintage import add_vintage_buildup as add_vintage_buildup
 from finstack_quant.statements_analytics._templates_roll_forward import (
     add_roll_forward as add_roll_forward,
-    add_roll_forward_with_opening as add_roll_forward_with_opening,
 )
 from finstack_quant.statements_analytics._templates_real_estate import (
     FreeRentWindowSpec as FreeRentWindowSpec,
@@ -120,7 +116,6 @@ from finstack_quant.statements_analytics._lbo import (
 from finstack_quant.statements_analytics._credit_context import (
     CreditContextSpec as CreditContextSpec,
     CreditContextReport as CreditContextReport,
-    CreditContextMetrics as CreditContextMetrics,
     CreditMeasureRow as CreditMeasureRow,
     evaluate_credit_context as evaluate_credit_context,
 )
@@ -133,8 +128,6 @@ from finstack_quant.statements_analytics._scoring import (
 from finstack_quant.statements_analytics._valuation.corporate import (
     CorporateAnalysis as CorporateAnalysis,
     LboCheckMappings as LboCheckMappings,
-    dcf_sensitivity as dcf_sensitivity,
-    evaluate_dcf as evaluate_dcf,
     run_corporate_analysis as run_corporate_analysis,
     WaccInputs as WaccInputs,
     wacc as wacc,
@@ -149,12 +142,14 @@ from finstack_quant.statements_analytics._valuation.inputs import (
     TerminalFcffBasis as TerminalFcffBasis,
     DcfProjection as DcfProjection,
     CorporateDcfRequest as CorporateDcfRequest,
-    evaluate_corporate_dcf as evaluate_corporate_dcf,
+    evaluate_dcf as evaluate_dcf,
     evaluate_dcf_from_results as evaluate_dcf_from_results,
 )
 from finstack_quant.statements_analytics._valuation.sensitivity import (
     CorporateValuationResult as CorporateValuationResult,
-    DcfSensitivityResult as DcfSensitivityResult,
+    DcfSensitivityEndpoint as DcfSensitivityEndpoint,
+    DcfSensitivityPair as DcfSensitivityPair,
+    DcfShockReport as DcfShockReport,
     DcfSensitivityGridSpec as DcfSensitivityGridSpec,
     DcfSensitivityGridResult as DcfSensitivityGridResult,
     dcf_sensitivity_grid as dcf_sensitivity_grid,
@@ -181,7 +176,6 @@ from finstack_quant.statements_analytics._reports import (
     CreditAssessmentPoint as CreditAssessmentPoint,
     PLSummaryReport as PLSummaryReport,
     credit_assessment as credit_assessment,
-    credit_assessment_report_text as credit_assessment_report_text,
     pl_summary_report as pl_summary_report,
 )
 from finstack_quant.statements_analytics._checks import (
@@ -235,7 +229,6 @@ __all__ = [
     "CorporateValuationResult",
     "CreditContextSpec",
     "CreditContextReport",
-    "CreditContextMetrics",
     "CreditMeasureRow",
     "evaluate_credit_context",
     "StatementScoringMapping",
@@ -246,7 +239,9 @@ __all__ = [
     "CreditAssessmentPoint",
     "CreditMapping",
     "CreditScorecardExtension",
-    "DcfSensitivityResult",
+    "DcfSensitivityEndpoint",
+    "DcfSensitivityPair",
+    "DcfShockReport",
     "DependencyTracer",
     "DependencyTree",
     "DimensionScore",
@@ -317,7 +312,6 @@ __all__ = [
     "add_property_operating_statement",
     "add_rent_roll",
     "add_roll_forward",
-    "add_roll_forward_with_opening",
     "add_vintage_buildup",
     "backtest_forecast",
     "capital_structure_summary",
@@ -326,14 +320,11 @@ __all__ = [
     "compute_ecl_weighted",
     "compute_multiple",
     "credit_assessment",
-    "credit_assessment_report_text",
-    "dcf_sensitivity",
     "StatementCovenantSpec",
     "StatementCovenantAssessment",
     "StatementCovenantForecast",
     "assess_statement_covenants",
     "forecast_statement_covenants",
-    "evaluate_covenants",
     "DcfInputs",
     "DcfOptions",
     "StatementValuationCut",
@@ -342,7 +333,6 @@ __all__ = [
     "CorporateDcfRequest",
     "DcfSensitivityGridSpec",
     "DcfSensitivityGridResult",
-    "evaluate_corporate_dcf",
     "evaluate_dcf_from_results",
     "dcf_sensitivity_grid",
     "dcf_sensitivity_on_results",
@@ -358,9 +348,7 @@ __all__ = [
     "LboResult",
     "evaluate_lbo",
     "evaluate_scenario_set",
-    "evaluate_scenario_set_with_market",
     "explain_formula",
-    "forecast_breaches",
     "generate_tornado_entries",
     "goal_seek",
     "peer_stats",

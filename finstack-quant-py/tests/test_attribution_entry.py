@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from datetime import date, datetime
 import json
+import pickle
 
 import pandas as pd
 import pytest
@@ -81,9 +82,8 @@ def _market_json(as_of: str, shift: float = 0.0) -> str:
     return mc.to_json()
 
 
-def _market_state(as_of: str, shift: float = 0.0) -> dict:
-    """The ``_market_json`` snapshot as the serde dict ``AttributionInputs`` takes."""
-    return json.loads(_market_json(as_of, shift))
+def _market(as_of: str, shift: float = 0.0) -> MarketContext:
+    return MarketContext.from_json(_market_json(as_of, shift))
 
 
 def test_attribute_pnl_accepts_bare_method_strings() -> None:
@@ -95,13 +95,13 @@ def test_attribute_pnl_accepts_bare_method_strings() -> None:
     """
     attr = attribute_pnl(
         _bond_json(),
-        {
-            "market_t0": _market_state(AS_OF_T0),
-            "market_t1": _market_state(AS_OF_T1, shift=0.002),
-            "as_of_t0": AS_OF_T0,
-            "as_of_t1": AS_OF_T1,
-            "method": "parallel",
-        },
+        AttributionInputs(
+            market_t0=_market(AS_OF_T0),
+            market_t1=_market(AS_OF_T1, shift=0.002),
+            as_of_t0=AS_OF_T0,
+            as_of_t1=AS_OF_T1,
+            method="parallel",
+        ),
     )
     assert isinstance(attr, PnlAttribution)
     assert attr.method == "parallel"
@@ -114,18 +114,19 @@ def test_attribution_inputs_use_local_calendar_dates_without_mutation() -> None:
     opening = pd.Timestamp("2025-01-15T23:30:00", tz="America/Toronto")
     closing = datetime(2025, 1, 16, 17, 30)
     inputs = {
-        "market_t0": _market_state(AS_OF_T0),
-        "market_t1": _market_state(AS_OF_T1, shift=0.002),
+        "market_t0": _market(AS_OF_T0),
+        "market_t1": _market(AS_OF_T1, shift=0.002),
         "as_of_t0": opening,
         "as_of_t1": closing,
         "method": "parallel",
     }
     instrument = _bond_json()
-    expected = attribute_pnl(instrument, {**inputs, "as_of_t0": AS_OF_T0, "as_of_t1": AS_OF_T1})
-    actual = attribute_pnl(instrument, inputs)
+    expected = attribute_pnl(instrument, AttributionInputs(**{**inputs, "as_of_t0": AS_OF_T0, "as_of_t1": AS_OF_T1}))
+    authored = AttributionInputs(**inputs)
+    actual = attribute_pnl(instrument, authored)
     assert (str(actual.t0), str(actual.t1)) == (AS_OF_T0, AS_OF_T1)
     assert actual.total_pnl == expected.total_pnl
-    assert len(attribute_pnl_many(inputs, [instrument])) == 1
+    assert len(attribute_pnl_many(authored, [instrument])) == 1
     assert inputs["as_of_t0"] is opening
     assert inputs["as_of_t1"] is closing
 
@@ -134,13 +135,13 @@ def test_attribution_rejects_legacy_pascal_case_method() -> None:
     with pytest.raises(ValueError, match="unknown variant"):
         attribute_pnl(
             _bond_json(),
-            {
-                "market_t0": _market_state(AS_OF_T0),
-                "market_t1": _market_state(AS_OF_T1),
-                "as_of_t0": AS_OF_T0,
-                "as_of_t1": AS_OF_T1,
-                "method": "Parallel",
-            },
+            AttributionInputs(
+                market_t0=_market(AS_OF_T0),
+                market_t1=_market(AS_OF_T1),
+                as_of_t0=AS_OF_T0,
+                as_of_t1=AS_OF_T1,
+                method="Parallel",
+            ),
         )
 
 
@@ -161,13 +162,13 @@ def test_default_waterfall_order_uses_canonical_factor_names() -> None:
 def test_attribute_pnl_accepts_dict_method_forms() -> None:
     attr = attribute_pnl(
         _bond_json(),
-        {
-            "market_t0": _market_state(AS_OF_T0),
-            "market_t1": _market_state(AS_OF_T1, shift=0.002),
-            "as_of_t0": AS_OF_T0,
-            "as_of_t1": AS_OF_T1,
-            "method": {"waterfall": ["carry", "rates_curves"]},
-        },
+        AttributionInputs(
+            market_t0=_market(AS_OF_T0),
+            market_t1=_market(AS_OF_T1, shift=0.002),
+            as_of_t0=AS_OF_T0,
+            as_of_t1=AS_OF_T1,
+            method={"waterfall": ["carry", "rates_curves"]},
+        ),
     )
     assert attr.rates_curves_pnl != 0.0
 
@@ -184,13 +185,13 @@ def test_attribute_pnl_missing_market_data_raises_key_error() -> None:
     with pytest.raises(KeyError):
         attribute_pnl(
             _bond_json(),
-            {
-                "market_t0": empty_market,
-                "market_t1": empty_market,
-                "as_of_t0": AS_OF_T0,
-                "as_of_t1": AS_OF_T1,
-                "method": "parallel",
-            },
+            AttributionInputs(
+                market_t0=empty_market,
+                market_t1=empty_market,
+                as_of_t0=AS_OF_T0,
+                as_of_t1=AS_OF_T1,
+                method="parallel",
+            ),
         )
 
 
@@ -223,13 +224,13 @@ def test_empty_detail_dataframes_keep_schema_columns() -> None:
     """
     attr = attribute_pnl(
         _bond_json(),
-        {
-            "market_t0": _market_state(AS_OF_T0),
-            "market_t1": _market_state(AS_OF_T1),
-            "as_of_t0": AS_OF_T0,
-            "as_of_t1": AS_OF_T1,
-            "method": "parallel",
-        },
+        AttributionInputs(
+            market_t0=_market(AS_OF_T0),
+            market_t1=_market(AS_OF_T1),
+            as_of_t0=AS_OF_T0,
+            as_of_t1=AS_OF_T1,
+            method="parallel",
+        ),
     )
     expected_columns = ["kind", "factor", "sub", "key_a", "key_b", "amount", "currency"]
     for table in (
@@ -248,26 +249,26 @@ def test_attribute_pnl_typed_inputs_many_and_bridge() -> None:
     market_t1 = MarketContext.from_json(_market_json(AS_OF_T1, shift=0.002))
     attr = attribute_pnl(
         _bond_json(),
-        {
-            "market_t0": market_t0,
-            "market_t1": market_t1,
-            "as_of_t0": date.fromisoformat(AS_OF_T0),
-            "as_of_t1": date.fromisoformat(AS_OF_T1),
-            "method": "parallel",
-        },
+        AttributionInputs(
+            market_t0=market_t0,
+            market_t1=market_t1,
+            as_of_t0=date.fromisoformat(AS_OF_T0),
+            as_of_t1=date.fromisoformat(AS_OF_T1),
+            method="parallel",
+        ),
     )
     assert attr.t0 == date.fromisoformat(AS_OF_T0)
     assert attr.required_metrics() == []
     assert "sub" in attr.to_long_table().column_names()
 
     table_arrow = attribute_pnl_many(
-        {
-            "market_t0": market_t0,
-            "market_t1": market_t1,
-            "as_of_t0": AS_OF_T0,
-            "as_of_t1": AS_OF_T1,
-            "method": "parallel",
-        },
+        AttributionInputs(
+            market_t0=market_t0,
+            market_t1=market_t1,
+            as_of_t0=AS_OF_T0,
+            as_of_t1=AS_OF_T1,
+            method="parallel",
+        ),
         [_bond_json(), _bond_json()],
     )
     assert table_arrow.num_rows == 2
@@ -362,16 +363,16 @@ def test_principal_redemption_is_total_return_without_coupon_income(method: obje
     instrument = _bond_json()
     instrument["instrument"]["spec"]["maturity"] = "2025-01-15"
     instrument["instrument"]["spec"]["cashflow_spec"]["fixed"]["rate"] = "0.0"
-    market = _market_state("2025-01-14")
+    market = _market("2025-01-14")
     result = attribute_pnl(
         instrument,
-        {
-            "market_t0": market,
-            "market_t1": market,
-            "as_of_t0": "2025-01-14",
-            "as_of_t1": "2025-01-16",
-            "method": method,
-        },
+        AttributionInputs(
+            market_t0=market,
+            market_t1=market,
+            as_of_t0="2025-01-14",
+            as_of_t1="2025-01-16",
+            method=method,
+        ),
     )
     payload = json.loads(result.to_json())
     detail = payload["carry_detail"]
@@ -398,16 +399,16 @@ def test_deposit_principal_redemption_is_not_coupon_income() -> None:
             },
         },
     }
-    market = _market_state("2025-01-14")
+    market = _market("2025-01-14")
     result = attribute_pnl(
         instrument,
-        {
-            "market_t0": market,
-            "market_t1": market,
-            "as_of_t0": "2025-01-14",
-            "as_of_t1": "2025-01-16",
-            "method": "parallel",
-        },
+        AttributionInputs(
+            market_t0=market,
+            market_t1=market,
+            as_of_t0="2025-01-14",
+            as_of_t1="2025-01-16",
+            method="parallel",
+        ),
     )
     payload = json.loads(result.to_json())
     assert float(payload["carry_detail"]["coupon_income"]["total"]["amount"]) == 0.0
@@ -420,14 +421,14 @@ def test_requested_reporting_currency_requires_fx() -> None:
     with pytest.raises(KeyError, match="fx"):
         attribute_pnl(
             _bond_json(),
-            {
-                "market_t0": _market_state(AS_OF_T0),
-                "market_t1": _market_state(AS_OF_T1),
-                "as_of_t0": AS_OF_T0,
-                "as_of_t1": AS_OF_T1,
-                "method": "parallel",
-                "config": {"target_currency": "EUR"},
-            },
+            AttributionInputs(
+                market_t0=_market(AS_OF_T0),
+                market_t1=_market(AS_OF_T1),
+                as_of_t0=AS_OF_T0,
+                as_of_t1=AS_OF_T1,
+                method="parallel",
+                config={"target_currency": "EUR"},
+            ),
         )
 
 
@@ -435,14 +436,14 @@ def test_requested_reporting_currency_requires_fx() -> None:
 def test_spec_methods_preserve_configured_rounding(method: object) -> None:
     attr = attribute_pnl(
         _bond_json(),
-        {
-            "market_t0": _market_state(AS_OF_T0),
-            "market_t1": _market_state(AS_OF_T1),
-            "as_of_t0": AS_OF_T0,
-            "as_of_t1": AS_OF_T1,
-            "method": method,
-            "config": {"rounding_scale": 4, "metrics": ["dv01"]},
-        },
+        AttributionInputs(
+            market_t0=_market(AS_OF_T0),
+            market_t1=_market(AS_OF_T1),
+            as_of_t0=AS_OF_T0,
+            as_of_t1=AS_OF_T1,
+            method=method,
+            config={"rounding_scale": 4, "metrics": ["dv01"]},
+        ),
     )
     assert json.loads(attr.to_json())["meta"]["rounding"]["output_scale_by_currency"]["USD"] == 4
 
@@ -543,17 +544,23 @@ def test_return_contribution_dataframe_keeps_missing_benchmarks_absent() -> None
     assert result.benchmark_relative is None
 
 
+def test_return_contribution_dataframe_rejects_boolean_weight() -> None:
+    frame = pd.DataFrame([{"id": "A", "weight": True, "return": 0.02}])
+    with pytest.raises(ValueError, match=r"weight.*bool"):
+        attribute_return_contribution(frame, as_of="2026-01-02")
+
+
 def test_waterfall_steps_chain_from_pv_t0_and_rebuild_buckets() -> None:
     """The exported step chain reproduces every waterfall bucket."""
     attr = attribute_pnl(
         _bond_json(),
-        {
-            "market_t0": _market_state(AS_OF_T0),
-            "market_t1": _market_state(AS_OF_T1, shift=0.002),
-            "as_of_t0": AS_OF_T0,
-            "as_of_t1": AS_OF_T1,
-            "method": {"waterfall": ["carry", "rates_curves"]},
-        },
+        AttributionInputs(
+            market_t0=_market(AS_OF_T0),
+            market_t1=_market(AS_OF_T1, shift=0.002),
+            as_of_t0=AS_OF_T0,
+            as_of_t1=AS_OF_T1,
+            method={"waterfall": ["carry", "rates_curves"]},
+        ),
     )
     assert attr.pv_t0 is not None
     assert attr.pv_t1 is not None
@@ -590,13 +597,13 @@ def test_taylor_sensitivity_steps_rebuild_rates_bucket() -> None:
     """Per-tenor sensitivity × observed move reproduces the Taylor rates P&L."""
     attr = attribute_pnl(
         _bond_json(),
-        {
-            "market_t0": _market_state(AS_OF_T0),
-            "market_t1": _market_state(AS_OF_T1, shift=0.002),
-            "as_of_t0": AS_OF_T0,
-            "as_of_t1": AS_OF_T1,
-            "method": {"taylor": {"include_gamma": True}},
-        },
+        AttributionInputs(
+            market_t0=_market(AS_OF_T0),
+            market_t1=_market(AS_OF_T1, shift=0.002),
+            as_of_t0=AS_OF_T0,
+            as_of_t1=AS_OF_T1,
+            method={"taylor": {"include_gamma": True}},
+        ),
     )
     assert attr.waterfall_steps == []
     assert attr.to_waterfall_steps_table().num_rows == 0
@@ -651,12 +658,62 @@ def test_typed_attribution_reuses_snapshots_in_single_and_batch_calls() -> None:
         "method": {"waterfall": default_waterfall_order()},
     }
     inputs = AttributionInputs(opening, closing, date.fromisoformat(AS_OF_T0), AS_OF_T1, wire["method"])
-    expected = attribute_pnl(instrument, wire)
+    restored = AttributionInputs.from_json(inputs.to_json())
+    assert restored.as_of_t0 == date.fromisoformat(AS_OF_T0)
+    assert restored.method == wire["method"]
+    with pytest.raises(TypeError):
+        attribute_pnl(instrument, wire)
+    expected = attribute_pnl(instrument, restored)
     assert attribute_pnl(instrument, inputs).to_json() == expected.to_json()
-    assert attribute_pnl_many(inputs, [instrument]).to_records() == attribute_pnl_many(wire, [instrument]).to_records()
+    assert (
+        attribute_pnl_many(inputs, [instrument]).to_records() == attribute_pnl_many(restored, [instrument]).to_records()
+    )
     pd.testing.assert_frame_equal(
         attribute_pnl_many(inputs, [instrument]).to_pandas(),
-        attribute_pnl_many(wire, [instrument]).to_pandas(),
+        attribute_pnl_many(restored, [instrument]).to_pandas(),
     )
     closing.insert(DiscountCurve.flat("USD-OIS", AS_OF_T1, 0.08, "act_365f"))
     assert attribute_pnl(instrument, inputs).to_json() == expected.to_json()
+
+
+def test_attribution_inputs_json_and_pickle_preserve_snapshots() -> None:
+    opening = MarketContext.from_json(_market_json(AS_OF_T0))
+    closing = MarketContext.from_json(_market_json(AS_OF_T1, shift=0.002))
+    inputs = AttributionInputs(opening, closing, AS_OF_T0, AS_OF_T1, "parallel")
+    wire = inputs.to_json()
+    restored = AttributionInputs.from_json(wire)
+    assert restored.to_json() == wire
+    unpickled = pickle.loads(pickle.dumps(inputs))  # noqa: S301
+    assert unpickled.to_json() == wire
+    assert attribute_pnl(_bond_json(), restored).total_pnl == pytest.approx(
+        attribute_pnl(_bond_json(), inputs).total_pnl
+    )
+    with pytest.raises(ValueError, match="unknown field"):
+        AttributionInputs.from_json(json.dumps(dict(json.loads(wire), unexpected=True)))
+
+
+def test_attribution_inputs_capture_native_markets_without_json(monkeypatch: pytest.MonkeyPatch) -> None:
+    opening = _market(AS_OF_T0)
+    closing = _market(AS_OF_T1, shift=0.002)
+
+    def unexpected_json(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("Capturing native market snapshots should not use Python JSON")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(json, "loads", unexpected_json)
+        patch.setattr(json, "dumps", unexpected_json)
+        inputs = AttributionInputs(
+            opening,
+            closing,
+            AS_OF_T0,
+            AS_OF_T1,
+            "parallel",
+            credit_factor_detail_options=None,
+            full_cross_attribution=True,
+        )
+        with pytest.raises(ValueError, match=r"unknown field.*unexpected"):
+            AttributionInputs(opening, closing, AS_OF_T0, AS_OF_T1, "parallel", unexpected=True)
+
+    assert inputs.market_t0.to_json() == opening.to_json()
+    assert inputs.market_t1.to_json() == closing.to_json()
+    assert inputs.full_cross_attribution

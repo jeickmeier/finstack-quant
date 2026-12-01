@@ -4,6 +4,7 @@ use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::dates::PeriodId;
 use finstack_quant_core::market_data::context::MarketContext;
+use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 use finstack_quant_core::wire::DecimalWire;
 use finstack_quant_statements::checks::CheckReport;
 use finstack_quant_statements::evaluator::StatementResult;
@@ -467,6 +468,125 @@ pub struct LboResult {
     pub exit: LboExitBridge,
     /// Verdict and evidence from the elected statement checks.
     pub checks: Option<CheckReport>,
+}
+
+impl LboResult {
+    /// Export the dated entry funding and exit value bridge as one row per measure.
+    ///
+    /// Monetary columns keep exact decimal text and currency. Exit multiples
+    /// are reported in turns. An unavailable amount or multiple is null.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if table columns have inconsistent lengths
+    /// or invalid names.
+    pub fn to_table(&self) -> finstack_quant_core::Result<TableEnvelope> {
+        let entry = self.entry_date.to_string();
+        let exit = self.exit_valuation_date.to_string();
+        let rows = [
+            (&entry, "entry_earnings", Some(self.entry_earnings), None),
+            (
+                &entry,
+                "entry_enterprise_value",
+                Some(self.entry_enterprise_value),
+                None,
+            ),
+            (&entry, "cash_uses", Some(self.funding.cash_uses), None),
+            (
+                &entry,
+                "debt_cash_proceeds",
+                Some(self.funding.debt_cash_proceeds),
+                None,
+            ),
+            (
+                &entry,
+                "opening_debt_face",
+                Some(self.funding.opening_debt_face),
+                None,
+            ),
+            (
+                &entry,
+                "required_sponsor_cash",
+                Some(self.funding.required_sponsor_cash),
+                None,
+            ),
+            (
+                &entry,
+                "committed_cash_sources",
+                self.funding.committed_cash_sources,
+                None,
+            ),
+            (&entry, "funding_gap", self.funding.funding_gap, None),
+            (&exit, "exit_earnings", Some(self.exit_earnings), None),
+            (
+                &exit,
+                "exit_enterprise_value",
+                Some(self.exit.enterprise_value),
+                None,
+            ),
+            (&exit, "net_debt", Some(self.exit.net_debt), None),
+            (&exit, "other_claims", Some(self.exit.other_claims), None),
+            (
+                &exit,
+                "common_equity_residual",
+                Some(self.exit.common_equity_residual),
+                None,
+            ),
+            (
+                &exit,
+                "sponsor_proceeds",
+                Some(self.exit.sponsor_proceeds),
+                None,
+            ),
+            (&exit, "sized_moic", None, self.exit.sized_moic),
+            (&exit, "funded_moic", None, self.exit.funded_moic),
+        ];
+        TableEnvelope::new(
+            vec![
+                TableColumn::new(
+                    "date",
+                    TableColumnData::String(
+                        rows.iter().map(|(date, _, _, _)| (*date).clone()).collect(),
+                    ),
+                ),
+                TableColumn::new(
+                    "measure",
+                    TableColumnData::String(
+                        rows.iter()
+                            .map(|(_, measure, _, _)| (*measure).to_owned())
+                            .collect(),
+                    ),
+                ),
+                TableColumn::new(
+                    "amount",
+                    TableColumnData::NullableString(
+                        rows.iter()
+                            .map(|(_, _, amount, _)| {
+                                amount.map(|money| money.amount_decimal().to_string())
+                            })
+                            .collect(),
+                    ),
+                ),
+                TableColumn::new(
+                    "currency",
+                    TableColumnData::NullableString(
+                        rows.iter()
+                            .map(|(_, _, amount, _)| {
+                                amount.map(|money| money.currency().to_string())
+                            })
+                            .collect(),
+                    ),
+                ),
+                TableColumn::new(
+                    "multiple",
+                    TableColumnData::NullableFloat64(
+                        rows.iter().map(|(_, _, _, multiple)| *multiple).collect(),
+                    ),
+                ),
+            ],
+            Default::default(),
+        )
+    }
 }
 
 /// Evaluate dated LBO acquisition and exit economics on one verified statement cut.

@@ -1,7 +1,7 @@
 //! Rate-binding spec wrapper.
 
 use crate::bindings::core::dates::daycount::PyDayCount;
-use crate::errors::{display_to_py, scenarios_to_py};
+use crate::errors::scenarios_to_py;
 use finstack_quant_core::types::CurveId;
 use finstack_quant_scenarios::RateBindingSpec;
 use finstack_quant_statements::types::NodeId;
@@ -10,37 +10,7 @@ use pyo3::prelude::*;
 use super::helpers::extract_compounding;
 use super::kinds::PyCompounding;
 
-/// Configuration linking a statement rate node to a market curve.
-///
-/// Parameters
-/// ----------
-/// node_id : str
-///     Statement node identifier to receive the extracted rate.
-/// curve_id : str
-///     Market curve identifier.
-/// tenor : str
-///     Tenor at which to sample the curve (e.g. ``"1Y"``).
-/// compounding : Compounding | str, optional
-///     Output compounding convention (typed or wire label). Defaults to
-///     ``Compounding.continuous()``. The extracted rate is a decimal
-///     annualized rate; only the compounding basis changes.
-/// day_count : DayCount, optional
-///     Output quote day count. ``None`` uses the curve's native day count.
-///     Maturity dates and curve-implied accumulation factors are preserved.
-///
-/// Raises
-/// ------
-/// ValueError
-///     If ``compounding`` is not an accepted label.
-///
-/// Examples
-/// --------
-/// >>> from finstack_quant.scenarios import RateBindingSpec
-/// >>> binding = RateBindingSpec("interest_rate", "USD-OIS", "1Y", compounding="periodic(1)")
-/// >>> binding.validate() is None
-/// True
-/// >>> binding == RateBindingSpec.from_json(binding.to_json())
-/// True
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._operation_spec.rate_binding", "RateBindingSpec")]
 #[pyclass(
     name = "RateBindingSpec",
     module = "finstack_quant.scenarios",
@@ -55,6 +25,7 @@ pub struct PyRateBindingSpec {
 
 #[pymethods]
 impl PyRateBindingSpec {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._operation_spec.rate_binding", "RateBindingSpec.__init__")]
     #[new]
     #[pyo3(signature = (node_id, curve_id, tenor, compounding=None, day_count=None))]
     fn new(
@@ -64,82 +35,21 @@ impl PyRateBindingSpec {
         compounding: Option<&Bound<'_, PyAny>>,
         day_count: Option<PyRef<'_, PyDayCount>>,
     ) -> PyResult<Self> {
-        let compounding = compounding
-            .map(extract_compounding)
-            .transpose()?
-            .unwrap_or(finstack_quant_core::math::Compounding::Continuous);
+        let compounding = compounding.map(extract_compounding).transpose()?;
         Ok(Self {
-            inner: RateBindingSpec {
-                node_id: NodeId::from(node_id),
-                curve_id: CurveId::from(curve_id),
-                tenor: tenor.to_string(),
+            inner: RateBindingSpec::new(
+                NodeId::from(node_id),
+                CurveId::from(curve_id),
+                tenor.to_string(),
                 compounding,
-                day_count: day_count.map(|value| value.inner),
-            },
+                day_count.map(|value| value.inner),
+            ),
         })
     }
 
-    /// Statement node identifier receiving the extracted rate.
-    #[getter]
-    fn node_id(&self) -> String {
-        self.inner.node_id.as_str().to_string()
-    }
-
-    /// Market curve identifier sampled for the rate.
-    #[getter]
-    fn curve_id(&self) -> String {
-        self.inner.curve_id.as_str().to_string()
-    }
-
-    /// Tenor string at which the curve is sampled.
-    #[getter]
-    fn tenor(&self) -> String {
-        self.inner.tenor.clone()
-    }
-
-    /// Output compounding convention.
-    #[getter]
-    fn compounding(&self) -> PyCompounding {
-        PyCompounding {
-            inner: self.inner.compounding,
-        }
-    }
-
-    /// Typed day-count override, or ``None`` for the curve's native day count.
-    #[getter]
-    fn day_count(&self) -> Option<PyDayCount> {
-        self.inner.day_count.map(PyDayCount::from_inner)
-    }
-
-    /// Validate identifiers and eagerly parse the tenor.
-    ///
-    /// Raises
-    /// ------
-    /// ValueError
-    ///     If ``node_id`` or ``curve_id`` is blank, or ``tenor`` is not a
-    ///     valid tenor string.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._operation_spec.rate_binding", "RateBindingSpec.validate")]
     fn validate(&self) -> PyResult<()> {
         self.inner.validate().map_err(scenarios_to_py)
-    }
-
-    /// Serialize to JSON.
-    fn to_json(&self) -> PyResult<String> {
-        serde_json::to_string(&self.inner).map_err(display_to_py)
-    }
-
-    /// Deserialize a `RateBindingSpec` from JSON.
-    ///
-    /// Raises
-    /// ------
-    /// ValueError
-    ///     If the JSON does not match the ``RateBindingSpec`` contract.
-    #[staticmethod]
-    #[pyo3(text_signature = "(json)")]
-    fn from_json(json: &str) -> PyResult<Self> {
-        let inner: RateBindingSpec = serde_json::from_str(json).map_err(|e| {
-            crate::errors::value_error(format!("Invalid RateBindingSpec JSON: {e}"))
-        })?;
-        Ok(Self { inner })
     }
 
     fn __repr__(&self) -> String {
@@ -152,4 +62,24 @@ impl PyRateBindingSpec {
     }
 }
 
-crate::bindings::macros::wire_methods!(@reduce PyRateBindingSpec, "Support `pickle` (and therefore `multiprocessing`, `joblib`, `dask`).");
+crate::bindings::macros::py_getters!(PyRateBindingSpec |s| {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._operation_spec.rate_binding", "RateBindingSpec.node_id")]
+    node_id -> String = s.inner.node_id.as_str().to_string();
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._operation_spec.rate_binding", "RateBindingSpec.curve_id")]
+    curve_id -> String = s.inner.curve_id.as_str().to_string();
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._operation_spec.rate_binding", "RateBindingSpec.tenor")]
+    tenor -> String = s.inner.tenor.clone();
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._operation_spec.rate_binding", "RateBindingSpec.compounding")]
+    compounding -> PyCompounding = PyCompounding {
+            inner: s.inner.compounding,
+        };
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._operation_spec.rate_binding", "RateBindingSpec.day_count")]
+    day_count -> Option<PyDayCount> = s.inner.day_count.map(PyDayCount::from_inner);
+});
+
+crate::bindings::macros::wire_methods!(
+    PyRateBindingSpec,
+    RateBindingSpec,
+    "RateBindingSpec",
+    module = "finstack_quant.scenarios._operation_spec.rate_binding"
+);

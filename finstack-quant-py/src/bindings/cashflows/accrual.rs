@@ -13,7 +13,7 @@ use crate::bindings::cashflows::builder::schedule::PyCashFlowSchedule;
 use crate::bindings::core::dates::tenor::{PyTenor, extract_tenor};
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::date_utils::{date_to_py, py_to_date};
-use crate::bindings::macros::{py_getters, wire_methods};
+use crate::bindings::macros::{label_enum, py_getters, wire_methods};
 use crate::errors::core_to_py;
 
 #[doc = pydoc!("finstack_quant.cashflows.accrual", "AccrualMethod")]
@@ -31,28 +31,18 @@ pub struct PyAccrualMethod {
     pub(crate) inner: AccrualMethod,
 }
 
-#[pymethods]
-impl PyAccrualMethod {
-    /// Linear accrual: ``Accrued = Coupon × (elapsed / period)`` (default; ICMA 251.1).
-    #[classattr]
-    const LINEAR: Self = Self {
-        inner: AccrualMethod::Linear,
-    };
-
-    /// Compounded accrual: ``Accrued = N × [(1 + r)^f − 1]`` (not ICMA-style).
-    #[classattr]
-    const COMPOUNDED: Self = Self {
-        inner: AccrualMethod::Compounded,
-    };
-
-    /// Python-style representation (``AccrualMethod.LINEAR``).
-    fn __repr__(&self) -> String {
-        match self.inner {
-            AccrualMethod::Linear => "AccrualMethod.LINEAR".to_string(),
-            AccrualMethod::Compounded => "AccrualMethod.COMPOUNDED".to_string(),
-        }
+label_enum!(
+    PyAccrualMethod,
+    AccrualMethod,
+    "AccrualMethod",
+    module = "finstack_quant.cashflows.accrual",
+    variants = constants,
+    repr = |_inner, name| Ok(format!("AccrualMethod.{name}")),
+    {
+        LINEAR => Linear,
+        COMPOUNDED => Compounded,
     }
-}
+);
 
 py_getters!(PyAccrualMethod |s| {
     #[doc = pydoc!("finstack_quant.cashflows.accrual", "AccrualMethod.name")]
@@ -93,7 +83,7 @@ impl PyExCouponRule {
     }
 
     #[doc = pydoc!("finstack_quant.cashflows.accrual", "ExCouponRule.ex_date")]
-    #[pyo3(text_signature = "(self, payment_date)")]
+    #[pyo3(text_signature = "($self, payment_date)")]
     fn ex_date<'py>(
         &self,
         py: Python<'py>,
@@ -107,7 +97,7 @@ impl PyExCouponRule {
     }
 
     #[doc = pydoc!("finstack_quant.cashflows.accrual", "ExCouponRule.is_ex_coupon")]
-    #[pyo3(text_signature = "(self, payment_date, settlement_date)")]
+    #[pyo3(text_signature = "($self, payment_date, settlement_date)")]
     fn is_ex_coupon(
         &self,
         payment_date: &Bound<'_, PyAny>,
@@ -117,12 +107,9 @@ impl PyExCouponRule {
             .is_ex_coupon(py_to_date(payment_date)?, py_to_date(settlement_date)?)
             .map_err(core_to_py)
     }
-
-    /// Python-style field summary.
-    fn __repr__(&self) -> String {
-        crate::bindings::repr_support::repr_from_serde("ExCouponRule", &self.inner)
-    }
 }
+
+crate::bindings::macros::serde_repr!(PyExCouponRule, "ExCouponRule");
 
 wire_methods!(
     PyExCouponRule,
@@ -177,12 +164,9 @@ impl PyAccrualConfig {
             },
         })
     }
-
-    /// Python-style field summary.
-    fn __repr__(&self) -> String {
-        crate::bindings::repr_support::repr_from_serde("AccrualConfig", &self.inner)
-    }
 }
+
+crate::bindings::macros::serde_repr!(PyAccrualConfig, "AccrualConfig");
 
 wire_methods!(
     PyAccrualConfig,
@@ -227,10 +211,7 @@ pub struct PyAccrualIndex {
 impl PyAccrualIndex {
     #[doc = pydoc!("finstack_quant.cashflows.accrual", "AccrualIndex.build")]
     #[classmethod]
-    #[pyo3(
-        signature = (schedule, config=None),
-        text_signature = "(cls, schedule, config=None)"
-    )]
+    #[pyo3(signature = (schedule, config=None))]
     fn build(
         _cls: &Bound<'_, PyType>,
         py: Python<'_>,
@@ -245,13 +226,13 @@ impl PyAccrualIndex {
     }
 
     #[doc = pydoc!("finstack_quant.cashflows.accrual", "AccrualIndex.get_currency")]
-    #[pyo3(text_signature = "(self)")]
+    #[pyo3(text_signature = "($self)")]
     fn get_currency(&self) -> PyCurrency {
         PyCurrency::from_inner(self.inner.get_currency())
     }
 
     #[doc = pydoc!("finstack_quant.cashflows.accrual", "AccrualIndex.accrued_at")]
-    #[pyo3(text_signature = "(self, as_of)")]
+    #[pyo3(text_signature = "($self, as_of)")]
     fn accrued_at(&self, as_of: &Bound<'_, PyAny>) -> PyResult<PyMoney> {
         self.inner
             .accrued_at(py_to_date(as_of)?)
@@ -259,7 +240,6 @@ impl PyAccrualIndex {
             .map_err(core_to_py)
     }
 
-    /// Python-style summary.
     fn __repr__(&self) -> String {
         format!("AccrualIndex(currency='{}')", self.inner.get_currency())
     }
@@ -310,10 +290,6 @@ pub(crate) fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult
     )?;
     module.setattr("__all__", all)?;
 
-    crate::bindings::module_utils::attach_submodule(
-        parent,
-        &module,
-        crate::bindings::module_utils::Exposure::Compiled,
-    )?;
+    crate::bindings::module_utils::attach_submodule(parent, &module)?;
     Ok(())
 }

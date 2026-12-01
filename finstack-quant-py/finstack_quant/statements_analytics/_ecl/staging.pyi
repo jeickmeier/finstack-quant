@@ -79,6 +79,16 @@ class Stage(_FactoryOnly):
             Serde name used in JSON and accepted by ``compute_ecl(stage=...)``.
         """
 
+    def __reduce__(self) -> tuple[object, tuple[type[Stage], str]]:
+        """Return the reconstruction callable and class-member lookup for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[type[Stage], str]]
+            The ``getattr`` callable, the ``Stage`` class, and this member's name.
+        """
+        ...
+
 class QualitativeFlags:
     """
     Qualitative SICR and default-evidence flags for staging (IFRS 9 B5.5.17 / B5.5.37).
@@ -297,6 +307,16 @@ class QualitativeFlags:
         Traceback (most recent call last):
         ValueError: ...
         """
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
 
 class StagingConfig:
     """
@@ -531,6 +551,16 @@ class StagingConfig:
         ValueError: ...
         """
 
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
+
 class StageResult(_FactoryOnly):
     """Outcome of IFRS 9 stage classification with its trigger audit trail.
 
@@ -555,15 +585,15 @@ class StageResult(_FactoryOnly):
     @property
     def triggers(self) -> list[str]:
         """
-                Ordered trigger audit trail rendered by the canonical Rust display
+        Ordered trigger audit trail rendered by the canonical Rust display
         (``["no_trigger"]`` for a clean Stage 1).
 
-                This property does not raise.
+        This property does not raise.
 
-                Returns
-                -------
-                list[str]
-                    Ordered trigger audit trail rendered by the canonical Rust display (``["no_trigger"]`` for a clean Stage 1).
+        Returns
+        -------
+        list[str]
+            Ordered trigger audit trail rendered by the canonical Rust display (``["no_trigger"]`` for a clean Stage 1).
         """
     @property
     def cured(self) -> bool:
@@ -621,7 +651,19 @@ class StageResult(_FactoryOnly):
         ValueError: ...
         """
 
-def classify_stage(exposure: Exposure, config: StagingConfig | None = None) -> StageResult:
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
+
+def classify_stage(
+    exposure: Exposure, current_pd: float, origination_pd: float, config: StagingConfig | None = None
+) -> StageResult:
     """Classify an exposure into an IFRS 9 stage.
 
     Runs the full Rust staging waterfall: the Stage 3 days-past-due backstop,
@@ -636,6 +678,14 @@ def classify_stage(exposure: Exposure, config: StagingConfig | None = None) -> S
     ----------
     exposure : Exposure
         The credit exposure; ``ead``, ``lgd`` and ``eir`` do not affect staging.
+    current_pd : float
+        Reporting-date probability of default over the capped remaining window,
+        a decimal in ``[0, 1]``.
+    origination_pd : float
+        Initial-recognition expected probability in ``[0, 1]`` over the same
+        window, conditional on survival to reporting. For original cumulative
+        probabilities ``F``, elapsed years ``a`` and capped horizon ``h``, use
+        ``(F(a + h) - F(a)) / (1 - F(a))``.
     config : StagingConfig | None
         Staging policy. ``None`` uses the canonical Rust defaults
         (1pp absolute PD delta, 30/90 DPD backstops, qualitative triggers on).
@@ -648,6 +698,8 @@ def classify_stage(exposure: Exposure, config: StagingConfig | None = None) -> S
 
     Raises
     ------
+    TypeError
+        If either PD is not a real numeric value.
     ValueError
         If PDs are non-finite or outside [0, 1], maturity or staging thresholds
         are invalid, or an enabled relative PD ratio is not finite. Zero
@@ -663,10 +715,8 @@ def classify_stage(exposure: Exposure, config: StagingConfig | None = None) -> S
     ...     lgd=0.45,
     ...     eir=0.06,
     ...     remaining_maturity_years=3.0,
-    ...     current_pd=0.02,
-    ...     origination_pd=0.015,
     ...     days_past_due=35,
     ... )
-    >>> classify_stage(exp).stage.value
+    >>> classify_stage(exp, current_pd=0.02, origination_pd=0.015).stage.value
     'stage2'
     """

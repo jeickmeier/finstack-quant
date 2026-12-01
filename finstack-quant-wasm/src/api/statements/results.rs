@@ -4,7 +4,7 @@
 //! `StatementResult`, `CapitalStructureCashflows`, `CheckReport` and
 //! `FinancialModelSpec` is a function taking the object (or its JSON).
 
-use crate::utils::input::{from_js_json, js_f64, js_string};
+use crate::utils::input::{from_js_json, invalid_type, js_f64, js_string};
 use crate::utils::wire::js_wire;
 use crate::utils::{to_js_err, to_js_value};
 use finstack_quant_core::dates::{PeriodId, PeriodKind};
@@ -319,6 +319,38 @@ pub fn statement_result_node_ids(
     to_js_value(&ids)
 }
 
+/// Count the nodes present in evaluated statement cells.
+/// @param resultJson - Statement result object or its JSON text.
+/// @returns Number of node identifiers in `cells`.
+/// @throws `TypeError` when `resultJson` cannot represent JSON, or `FinstackError` with kind `validation` when its wire fields are malformed.
+#[wasm_bindgen(js_name = statementResultNodeCount)]
+pub fn statement_result_node_count(
+    #[wasm_bindgen(
+        js_name = "resultJson",
+        unchecked_param_type = "StatementResult | string"
+    )]
+    result_json: JsValue,
+) -> Result<usize, JsValue> {
+    let result: StatementResult = from_js_json(&result_json, "resultJson")?;
+    Ok(result.node_count())
+}
+
+/// Count the warnings recorded during statement evaluation.
+/// @param resultJson - Statement result object or its JSON text.
+/// @returns Number of recorded warnings, or zero when the list is omitted.
+/// @throws `TypeError` when `resultJson` cannot represent JSON, or `FinstackError` with kind `validation` when its wire fields are malformed.
+#[wasm_bindgen(js_name = statementResultWarningCount)]
+pub fn statement_result_warning_count(
+    #[wasm_bindgen(
+        js_name = "resultJson",
+        unchecked_param_type = "StatementResult | string"
+    )]
+    result_json: JsValue,
+) -> Result<usize, JsValue> {
+    let result: StatementResult = from_js_json(&result_json, "resultJson")?;
+    Ok(result.warning_count())
+}
+
 /// Whether a model declares a node.
 ///
 /// Free-function twin of Python `FinancialModelSpec.has_node` (Rust
@@ -362,6 +394,118 @@ pub fn financial_model_get_node(
         Some(node) => to_js_value(node),
         None => Ok(JsValue::UNDEFINED),
     }
+}
+
+/// Count the declared model nodes.
+/// @param modelJson - Financial model object or its JSON text.
+/// @returns Number of node definitions.
+/// @throws `TypeError` when `modelJson` cannot represent JSON, or `FinstackError` with kind `validation` when the model fails its wire contract or semantic checks.
+#[wasm_bindgen(js_name = financialModelNodeCount)]
+pub fn financial_model_node_count(
+    #[wasm_bindgen(
+        js_name = "modelJson",
+        unchecked_param_type = "generated.statements.FinancialModelSpec | string"
+    )]
+    model_json: JsValue,
+) -> Result<usize, JsValue> {
+    let model = super::load_model(&model_json, "modelJson")?;
+    Ok(model.node_count())
+}
+
+/// Count the periods in the model timeline.
+/// @param modelJson - Financial model object or its JSON text.
+/// @returns Number of actual and forecast periods together.
+/// @throws `TypeError` when `modelJson` cannot represent JSON, or `FinstackError` with kind `validation` when the model fails its wire contract or semantic checks.
+#[wasm_bindgen(js_name = financialModelPeriodCount)]
+pub fn financial_model_period_count(
+    #[wasm_bindgen(
+        js_name = "modelJson",
+        unchecked_param_type = "generated.statements.FinancialModelSpec | string"
+    )]
+    model_json: JsValue,
+) -> Result<usize, JsValue> {
+    let model = super::load_model(&model_json, "modelJson")?;
+    Ok(model.period_count())
+}
+
+/// List the historical periods in the model timeline.
+/// @param modelJson - Financial model object or its JSON text.
+/// @returns Historical period identifiers in timeline order.
+/// @throws `TypeError` when `modelJson` cannot represent JSON, or `FinstackError` with kind `validation` when the model fails its wire contract or semantic checks.
+#[wasm_bindgen(js_name = financialModelActualPeriods, unchecked_return_type = "string[]")]
+pub fn financial_model_actual_periods(
+    #[wasm_bindgen(
+        js_name = "modelJson",
+        unchecked_param_type = "generated.statements.FinancialModelSpec | string"
+    )]
+    model_json: JsValue,
+) -> Result<JsValue, JsValue> {
+    let model = super::load_model(&model_json, "modelJson")?;
+    let periods: Vec<_> = model
+        .actual_periods()
+        .map(|period| period.to_string())
+        .collect();
+    to_js_value(&periods)
+}
+
+/// List the forecast periods in the model timeline.
+/// @param modelJson - Financial model object or its JSON text.
+/// @returns Forecast period identifiers in timeline order.
+/// @throws `TypeError` when `modelJson` cannot represent JSON, or `FinstackError` with kind `validation` when the model fails its wire contract or semantic checks.
+#[wasm_bindgen(js_name = financialModelForecastPeriods, unchecked_return_type = "string[]")]
+pub fn financial_model_forecast_periods(
+    #[wasm_bindgen(
+        js_name = "modelJson",
+        unchecked_param_type = "generated.statements.FinancialModelSpec | string"
+    )]
+    model_json: JsValue,
+) -> Result<JsValue, JsValue> {
+    let model = super::load_model(&model_json, "modelJson")?;
+    let periods: Vec<_> = model
+        .forecast_periods()
+        .map(|period| period.to_string())
+        .collect();
+    to_js_value(&periods)
+}
+
+/// List every retained finding in a check report.
+/// @param reportJson - Check report object or its JSON text.
+/// @returns Findings in check declaration order, then in their reported order within each check.
+/// @throws `TypeError` when `reportJson` cannot represent JSON, or `FinstackError` with kind `validation` when its wire fields are malformed.
+#[wasm_bindgen(js_name = checkReportFindings, unchecked_return_type = "CheckFinding[]")]
+pub fn check_report_findings(
+    #[wasm_bindgen(js_name = "reportJson", unchecked_param_type = "CheckReport | string")]
+    report_json: JsValue,
+) -> Result<JsValue, JsValue> {
+    let report: CheckReport = from_js_json(&report_json, "reportJson")?;
+    let findings: Vec<_> = report.findings().collect();
+    to_js_value(&findings)
+}
+
+/// Read whether the check suite recorded a passing verdict.
+/// @param reportJson - Check report object or its JSON text.
+/// @returns `true` for a `pass` verdict. Failed, incomplete, and unevaluated reports return `false`.
+/// @throws `TypeError` when `reportJson` cannot represent JSON, or `FinstackError` with kind `validation` when its wire fields are malformed.
+#[wasm_bindgen(js_name = checkReportPassed)]
+pub fn check_report_passed(
+    #[wasm_bindgen(js_name = "reportJson", unchecked_param_type = "CheckReport | string")]
+    report_json: JsValue,
+) -> Result<bool, JsValue> {
+    let report: CheckReport = from_js_json(&report_json, "reportJson")?;
+    Ok(report.passed())
+}
+
+/// Count the findings retained by the check suite's reporting filters.
+/// @param reportJson - Check report object or its JSON text.
+/// @returns Number of findings in individual results, including every retained severity.
+/// @throws `TypeError` when `reportJson` cannot represent JSON, or `FinstackError` with kind `validation` when its wire fields are malformed.
+#[wasm_bindgen(js_name = checkReportTotalFindings)]
+pub fn check_report_total_findings(
+    #[wasm_bindgen(js_name = "reportJson", unchecked_param_type = "CheckReport | string")]
+    report_json: JsValue,
+) -> Result<usize, JsValue> {
+    let report: CheckReport = from_js_json(&report_json, "reportJson")?;
+    Ok(report.total_findings())
 }
 
 /// Whether a check report holds at least one error-severity finding.
@@ -423,6 +567,44 @@ pub fn check_report_findings_by_severity(
     let report: CheckReport = from_js_json(&report_json, "reportJson")?;
     let severity: Severity = crate::utils::wire::js_wire(&severity, "severity")?;
     to_js_value(&report.findings_by_severity(severity))
+}
+
+/// List the instrument identifiers in a capital-structure cashflow schedule.
+/// @param cashflowsJson - Original capital-structure cashflows JSON text. Passing through a JavaScript object can reorder array-index keys.
+/// @returns Instrument identifiers in the serialized order of the `by_instrument` map.
+/// @throws `TypeError` when `cashflowsJson` is not a string, or `FinstackError` with kind `validation` when it is malformed.
+#[wasm_bindgen(js_name = capitalStructureCashflowsInstrumentIds, unchecked_return_type = "string[]")]
+pub fn capital_structure_cashflows_instrument_ids(
+    #[wasm_bindgen(js_name = "cashflowsJson", unchecked_param_type = "string")]
+    cashflows_json: JsValue,
+) -> Result<JsValue, JsValue> {
+    if !cashflows_json.is_string() {
+        return Err(invalid_type("cashflowsJson", "expected original JSON text"));
+    }
+    let cashflows: CapitalStructureCashflows = from_js_json(&cashflows_json, "cashflowsJson")?;
+    let ids: Vec<_> = cashflows.instrument_ids().collect();
+    to_js_value(&ids)
+}
+
+/// List the periods covered by capital-structure cashflows.
+/// @param cashflowsJson - Capital-structure cashflows object or its JSON text.
+/// @returns Distinct period identifiers from instrument flows and totals, in ascending Rust period order.
+/// @throws `TypeError` when `cashflowsJson` cannot represent JSON, or `FinstackError` with kind `validation` when its wire fields are malformed.
+#[wasm_bindgen(js_name = capitalStructureCashflowsPeriods, unchecked_return_type = "string[]")]
+pub fn capital_structure_cashflows_periods(
+    #[wasm_bindgen(
+        js_name = "cashflowsJson",
+        unchecked_param_type = "generated.statements.CapitalStructureCashflows | string"
+    )]
+    cashflows_json: JsValue,
+) -> Result<JsValue, JsValue> {
+    let cashflows: CapitalStructureCashflows = from_js_json(&cashflows_json, "cashflowsJson")?;
+    let periods: Vec<_> = cashflows
+        .periods()
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    to_js_value(&periods)
 }
 
 /// Read one capital-structure component for an instrument or reporting total.

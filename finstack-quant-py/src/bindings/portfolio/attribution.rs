@@ -1,27 +1,18 @@
 //! Portfolio-level P&L attribution bindings.
 
-use crate::bindings::attribution::pnl_attribution::{PyPnlAttribution, WIDE_COLUMNS};
+use crate::bindings::attribution::{extract_attribution_method, pnl_attribution::PyPnlAttribution};
+use crate::bindings::core::config::PyFinstackConfig;
 use crate::bindings::core::market_data::context::PyMarketContext;
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::macros::tabular_methods;
-use crate::bindings::module_utils::py_to_json_string;
+use crate::bindings::module_utils::extract_typed_or_serde;
 use crate::bindings::portfolio::container::PyPortfolio;
-use crate::bindings::table_builders::{
-    serde_object_to_single_row_arrow_table, serde_rows_to_arrow_table,
-};
-use crate::errors::{portfolio_to_py, serde_json_to_py};
+use crate::errors::portfolio_to_py;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
-/// Reconciliation of an attribution's effect buckets against its total.
-///
-/// Returned by :meth:`PortfolioAttribution.reconciliation_check`, where the
-/// residual is ``total_pnl - (sum of factor buckets + fx_translation_pnl)`` in
-/// the portfolio base currency and ``is_reconciled`` is forced ``False`` when
-/// the attribution was flagged invalid, and by
-/// :meth:`FiAttributionResult.reconciliation_check`, where it is
-/// ``active_return`` minus the five Campisi effect totals in return units.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._attribution", "ReconciliationReport")]
 #[pyclass(
     name = "ReconciliationReport",
     module = "finstack_quant.portfolio",
@@ -36,26 +27,25 @@ pub(crate) struct PyReconciliationReport {
 crate::bindings::macros::wire_methods!(
     PyReconciliationReport,
     finstack_quant_portfolio::attribution::ReconciliationReport,
-    "ReconciliationReport"
+    "ReconciliationReport",
+    module = "finstack_quant.portfolio._attribution"
 );
 
 #[pymethods]
 impl PyReconciliationReport {
-    /// Unexplained amount after all buckets are summed (base currency for P&L
-    /// attribution, return units for Campisi attribution).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._attribution", "ReconciliationReport.total_residual")]
     #[getter]
     fn total_residual(&self) -> f64 {
         self.inner.total_residual
     }
 
-    /// Whether ``abs(total_residual) <= tolerance`` (and, for P&L attribution,
-    /// the attribution is valid).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._attribution", "ReconciliationReport.is_reconciled")]
     #[getter]
     fn is_reconciled(&self) -> bool {
         self.inner.is_reconciled
     }
 
-    /// Absolute tolerance used for the check, in the units of ``total_residual``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._attribution", "ReconciliationReport.tolerance")]
     #[getter]
     fn tolerance(&self) -> f64 {
         self.inner.tolerance
@@ -77,25 +67,18 @@ impl PyReconciliationReport {
 
 impl PyReconciliationReport {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        serde_object_to_single_row_arrow_table(
-            &self.inner,
-            &[
-                ("total_residual", "float64"),
-                ("is_reconciled", "bool"),
-                ("tolerance", "float64"),
-            ],
-        )
+        let table = self.inner.to_table().map_err(crate::errors::core_to_py)?;
+        PyArrowTable::from_envelope(&table)
     }
 }
 
-tabular_methods!(PyReconciliationReport);
+tabular_methods!(
+    PyReconciliationReport,
+    "ReconciliationReport",
+    module = "finstack_quant.portfolio._attribution"
+);
 
-/// Portfolio-level P&L attribution result.
-///
-/// Aggregate fields are currency-tagged :class:`~finstack_quant.core.money.Money`
-/// values computed by Rust. Per-position attributions are typed
-/// ``PnlAttribution`` objects (:attr:`by_position`); the aggregate detail
-/// blocks are exposed through the ``*_detail`` getters.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._attribution", "PortfolioAttribution")]
 #[pyclass(
     name = "PortfolioAttribution",
     module = "finstack_quant.portfolio",
@@ -110,7 +93,8 @@ pub(crate) struct PyPortfolioAttribution {
 crate::bindings::macros::wire_methods!(
     PyPortfolioAttribution,
     finstack_quant_portfolio::attribution::PortfolioAttribution,
-    "PortfolioAttribution"
+    "PortfolioAttribution",
+    module = "finstack_quant.portfolio._attribution"
 );
 
 impl PyPortfolioAttribution {
@@ -123,31 +107,15 @@ impl PyPortfolioAttribution {
 
 #[pymethods]
 impl PyPortfolioAttribution {
-    /// Check that aggregate factor P&L reconciles to total P&L.
-    ///
-    /// Parameters
-    /// ----------
-    /// tolerance : float
-    ///     Absolute tolerance in base-currency units (``0.01`` for one cent).
-    ///
-    /// Returns
-    /// -------
-    /// ReconciliationReport
-    ///     Typed report with ``total_residual``, ``is_reconciled`` and
-    ///     ``tolerance``.
-    #[pyo3(text_signature = "(self, tolerance)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._attribution", "PortfolioAttribution.reconciliation_check")]
+    #[pyo3(text_signature = "($self, tolerance)")]
     fn reconciliation_check(&self, tolerance: f64) -> PyReconciliationReport {
         PyReconciliationReport {
             inner: self.inner.reconciliation_check(tolerance),
         }
     }
 
-    /// Per-position attributions in each instrument's native currency, keyed
-    /// by position id in canonical order.
-    ///
-    /// Values are typed :class:`~finstack_quant.attribution.PnlAttribution`
-    /// objects; they exclude FX translation, so they do not sum to the
-    /// base-currency portfolio aggregates.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._attribution", "PortfolioAttribution.by_position")]
     #[getter]
     fn by_position<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
         let out = PyDict::new(py);
@@ -162,50 +130,15 @@ impl PyPortfolioAttribution {
         Ok(out)
     }
 
-    /// Export the per-position native-currency attributions as a pandas
-    /// Export per-position attributions as an :class:`~finstack_quant.core.table.ArrowTable`,
-    /// one row per position.
-    ///
-    /// Each row is ``position_id`` followed by the canonical Rust wide row
-    /// (``finstack_quant_attribution::long_rows::pnl_attribution_wide_row``) of
-    /// that position's attribution, the same columns as
-    /// :meth:`finstack_quant.attribution.PnlAttribution.to_arrow`:
-    /// ``instrument_id``, ``method``, ``t0``, ``t1``, ``currency`` (native),
-    /// ``total_pnl``, ``mark_to_market_pnl``, ``pv_t0``, ``pv_t1``, ``carry``,
-    /// ``rates_curves_pnl``, ``credit_curves_pnl``, ``inflation_curves_pnl``,
-    /// ``correlations_pnl``, ``fx_pnl``, ``fx_translation_pnl``, ``vol_pnl``,
-    /// ``cross_factor_pnl``, ``model_params_pnl``, ``market_scalars_pnl``,
-    /// ``residual``, ``residual_pct``, ``num_repricings``, ``result_invalid``.
-    ///
-    /// Raises
-    /// ------
-    /// ValueError
-    ///     If a position attribution mixes currencies across its factors.
-    #[pyo3(text_signature = "(self)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._attribution", "PortfolioAttribution.to_position_table")]
+    #[pyo3(text_signature = "($self)")]
     fn to_position_table(&self) -> PyResult<PyArrowTable> {
-        #[derive(serde::Serialize)]
-        struct PositionRow<'a> {
-            position_id: &'a str,
-            #[serde(flatten)]
-            row: finstack_quant_attribution::long_rows::PnlAttributionWideRow,
-        }
-        let rows =
-            self.inner
-                .by_position
-                .iter()
-                .map(|(id, attribution)| {
-                    finstack_quant_attribution::long_rows::pnl_attribution_wide_row(attribution)
-                        .map(|row| PositionRow {
-                            position_id: id.as_str(),
-                            row,
-                        })
-                })
-                .collect::<Result<Vec<_>, _>>()
-                .map_err(crate::errors::core_to_py)?;
-        let columns: Vec<(&str, &str)> = std::iter::once(("position_id", "str"))
-            .chain(WIDE_COLUMNS.iter().copied())
-            .collect();
-        serde_rows_to_arrow_table(&rows, &columns)
+        PyArrowTable::from_envelope(
+            &self
+                .inner
+                .to_position_table()
+                .map_err(crate::errors::core_to_py)?,
+        )
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._attribution", "PortfolioAttribution.pct_of_total_by_bucket")]
@@ -214,109 +147,91 @@ impl PyPortfolioAttribution {
         crate::bindings::json_bridge::serde_to_py(py, &self.inner.pct_of_total_by_bucket())
     }
 
-    /// Human-readable explanation tree of the portfolio-level buckets with
-    /// each bucket's share of ``total_pnl`` (mirrors the Rust ``explain``).
-    #[pyo3(text_signature = "(self)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._attribution", "PortfolioAttribution.explain")]
+    #[pyo3(text_signature = "($self)")]
     fn explain(&self) -> String {
         self.inner.explain()
     }
 
-    /// Total portfolio P&L between the two market snapshots.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._attribution", "PortfolioAttribution.total_pnl")]
     #[getter]
     fn total_pnl(&self) -> PyMoney {
         PyMoney::from_inner(self.inner.total_pnl)
     }
 
-    /// Carry (time-decay plus coupon/dividend income) component of total P&L.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._attribution", "PortfolioAttribution.carry")]
     #[getter]
     fn carry(&self) -> PyMoney {
         PyMoney::from_inner(self.inner.carry)
     }
 
-    /// P&L attributed to interest-rate (discount and forward) curve moves.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._attribution", "PortfolioAttribution.rates_curves_pnl")]
     #[getter]
     fn rates_curves_pnl(&self) -> PyMoney {
         PyMoney::from_inner(self.inner.rates_curves_pnl)
     }
 
-    /// P&L attributed to credit-spread / hazard-rate curve moves.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._attribution", "PortfolioAttribution.credit_curves_pnl")]
     #[getter]
     fn credit_curves_pnl(&self) -> PyMoney {
         PyMoney::from_inner(self.inner.credit_curves_pnl)
     }
 
-    /// P&L attributed to inflation curve moves.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._attribution", "PortfolioAttribution.inflation_curves_pnl")]
     #[getter]
     fn inflation_curves_pnl(&self) -> PyMoney {
         PyMoney::from_inner(self.inner.inflation_curves_pnl)
     }
 
-    /// P&L attributed to correlation-input moves.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._attribution", "PortfolioAttribution.correlations_pnl")]
     #[getter]
     fn correlations_pnl(&self) -> PyMoney {
         PyMoney::from_inner(self.inner.correlations_pnl)
     }
 
-    /// P&L attributed to FX spot/forward moves on FX-sensitive instruments.
-    ///
-    /// Distinct from :attr:`fx_translation_pnl`, which covers restating
-    /// unchanged foreign-currency values into the base currency.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._attribution", "PortfolioAttribution.fx_pnl")]
     #[getter]
     fn fx_pnl(&self) -> PyMoney {
         PyMoney::from_inner(self.inner.fx_pnl)
     }
 
-    /// P&L from translating non-base-currency position values into the base
-    /// currency at the new FX rates.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._attribution", "PortfolioAttribution.fx_translation_pnl")]
     #[getter]
     fn fx_translation_pnl(&self) -> PyMoney {
         PyMoney::from_inner(self.inner.fx_translation_pnl)
     }
 
-    /// Second-order P&L from joint moves of two or more factors.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._attribution", "PortfolioAttribution.cross_factor_pnl")]
     #[getter]
     fn cross_factor_pnl(&self) -> PyMoney {
         PyMoney::from_inner(self.inner.cross_factor_pnl)
     }
 
-    /// P&L attributed to implied-volatility surface moves.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._attribution", "PortfolioAttribution.vol_pnl")]
     #[getter]
     fn vol_pnl(&self) -> PyMoney {
         PyMoney::from_inner(self.inner.vol_pnl)
     }
 
-    /// P&L attributed to changes in calibrated model parameters.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._attribution", "PortfolioAttribution.model_params_pnl")]
     #[getter]
     fn model_params_pnl(&self) -> PyMoney {
         PyMoney::from_inner(self.inner.model_params_pnl)
     }
 
-    /// P&L attributed to scalar market inputs (spots, dividends, recovery rates).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._attribution", "PortfolioAttribution.market_scalars_pnl")]
     #[getter]
     fn market_scalars_pnl(&self) -> PyMoney {
         PyMoney::from_inner(self.inner.market_scalars_pnl)
     }
 
-    /// Unexplained P&L left after every factor has been attributed.
-    ///
-    /// Returns
-    /// -------
-    /// Money
-    ///     ``total_pnl`` less the sum of all factor components. Check it
-    ///     against a tolerance with :meth:`reconciliation_check`.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._attribution", "PortfolioAttribution.residual")]
     #[getter]
     fn residual(&self) -> PyMoney {
         PyMoney::from_inner(self.inner.residual)
     }
 
-    /// Whether Rust flagged the attribution as unusable.
-    ///
-    /// Returns
-    /// -------
-    /// bool
-    ///     ``True`` when at least one position produced non-finite
-    ///     sensitivities or failed residual computation. Aggregating an
-    ///     invalid result across instruments is not meaningful.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._attribution", "PortfolioAttribution.result_invalid")]
     #[getter]
     fn result_invalid(&self) -> bool {
         self.inner.result_invalid
@@ -334,56 +249,18 @@ impl PyPortfolioAttribution {
 
 impl PyPortfolioAttribution {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let row = serde_json::json!({
-            "currency": self.inner.total_pnl.currency().to_string(),
-            "total_pnl": self.inner.total_pnl.amount(),
-            "carry": self.inner.carry.amount(),
-            "rates_curves_pnl": self.inner.rates_curves_pnl.amount(),
-            "credit_curves_pnl": self.inner.credit_curves_pnl.amount(),
-            "inflation_curves_pnl": self.inner.inflation_curves_pnl.amount(),
-            "correlations_pnl": self.inner.correlations_pnl.amount(),
-            "fx_pnl": self.inner.fx_pnl.amount(),
-            "fx_translation_pnl": self.inner.fx_translation_pnl.amount(),
-            "cross_factor_pnl": self.inner.cross_factor_pnl.amount(),
-            "vol_pnl": self.inner.vol_pnl.amount(),
-            "model_params_pnl": self.inner.model_params_pnl.amount(),
-            "market_scalars_pnl": self.inner.market_scalars_pnl.amount(),
-            "residual": self.inner.residual.amount(),
-            "result_invalid": self.inner.result_invalid,
-        });
-        serde_object_to_single_row_arrow_table(
-            &row,
-            &[
-                ("currency", "str"),
-                ("total_pnl", "float64"),
-                ("carry", "float64"),
-                ("rates_curves_pnl", "float64"),
-                ("credit_curves_pnl", "float64"),
-                ("inflation_curves_pnl", "float64"),
-                ("correlations_pnl", "float64"),
-                ("fx_pnl", "float64"),
-                ("fx_translation_pnl", "float64"),
-                ("cross_factor_pnl", "float64"),
-                ("vol_pnl", "float64"),
-                ("model_params_pnl", "float64"),
-                ("market_scalars_pnl", "float64"),
-                ("residual", "float64"),
-                ("result_invalid", "bool"),
-            ],
-        )
+        let table = self.inner.to_table().map_err(crate::errors::core_to_py)?;
+        PyArrowTable::from_envelope(&table)
     }
 }
 
-tabular_methods!(PyPortfolioAttribution);
+tabular_methods!(
+    PyPortfolioAttribution,
+    "PortfolioAttribution",
+    module = "finstack_quant.portfolio._attribution"
+);
 
-/// Attribute portfolio P&L between two market snapshots.
-///
-/// ``portfolio`` and both markets are typed objects. ``method`` uses the same serde shape as
-/// instrument attribution (for example ``"parallel"`` or
-/// ``{"waterfall": ["carry", "rates_curves"]}``). ``config`` is an optional
-/// canonical ``FinstackConfig`` dictionary. ``as_of_t0`` and
-/// ``as_of_t1`` are the two snapshot dates, each either a date-like object
-/// (``datetime.date``, ``pandas.Timestamp``) or an ISO 8601 string.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._attribution", "attribute_portfolio_pnl")]
 #[pyfunction]
 #[pyo3(signature = (portfolio, market_t0, market_t1, as_of_t0, as_of_t1, method, config=None))]
 fn attribute_portfolio_pnl(
@@ -402,25 +279,16 @@ fn attribute_portfolio_pnl(
     let as_of_t0 = crate::bindings::date_utils::py_to_date(as_of_t0)?;
     let as_of_t1 = crate::bindings::date_utils::py_to_date(as_of_t1)?;
 
-    let method_json = py_to_json_string(py, method, "method")?;
-    let config_json = config
-        .map(|value| py_to_json_string(py, value, "config"))
-        .transpose()?;
-    let (method, config): (
-        finstack_quant_attribution::AttributionMethod,
-        finstack_quant_core::config::FinstackConfig,
-    ) = py.detach(move || {
-        let method = serde_json::from_str(&method_json)
-            .map_err(|error| serde_json_to_py(error, "invalid attribution method"))?;
-        let config = config_json
-            .map(|json| {
-                serde_json::from_str(&json)
-                    .map_err(|error| serde_json_to_py(error, "invalid finstack config"))
+    let method = extract_attribution_method(method, "attribution method")?;
+    let config = config
+        .filter(|config| !config.is_none())
+        .map(|config| {
+            extract_typed_or_serde(config, "finstack config", |config: &PyFinstackConfig| {
+                config.inner.clone()
             })
-            .transpose()?
-            .unwrap_or_default();
-        Ok::<_, PyErr>((method, config))
-    })?;
+        })
+        .transpose()?
+        .unwrap_or_default();
 
     let portfolio_ref: &finstack_quant_portfolio::Portfolio = portfolio;
     let market_t0_ref: &finstack_quant_core::market_data::context::MarketContext = market_t0;

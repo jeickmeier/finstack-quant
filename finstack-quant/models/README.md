@@ -498,12 +498,12 @@ via `max_event_step()` so grid mismatches are caught up front.
 
 - **Python** — `finstack_quant.models.monte_carlo` exposes `EuropeanPricer`,
   `PathDependentPricer`, `LsmcPricer`, `MoneyEstimate`, `Estimate`, `LrmGreeks`,
-  `PathSummary`, `simulate_paths`, `price_heston`, `heston_satisfies_feller`,
+  `PathSummary`, `simulate_paths`, `price_heston`,
   `finite_diff_delta`, and `finite_diff_gamma`. Built-in process and time-grid
   choices are plain-data simulation specifications.
 - **WASM** — the `models.monteCarlo` namespace in
   [`exports/models/monteCarlo.js`](../../finstack-quant-wasm/exports/models/monteCarlo.js)
-  exposes `simulatePaths`, `priceHeston`, `hestonSatisfiesFeller`,
+  exposes `simulatePaths`, `priceHeston`,
   `finiteDiffDelta`, `finiteDiffGamma`, and `relativeStderr`, with convenience
   pricing methods on `EuropeanPricer`, `PathDependentPricer`, and `LsmcPricer`.
 

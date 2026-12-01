@@ -5,7 +5,7 @@
 
 use finstack_quant_attribution::{
     AttributionEnvelope, AttributionMethod, AttributionSpec, PnlAttribution,
-    TaylorAttributionConfig, default_waterfall_order,
+    TaylorAttributionConfig, attribute_pnl_envelope, default_waterfall_order,
 };
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::create_date;
@@ -77,19 +77,20 @@ fn run_attribution(method: AttributionMethod) -> PnlAttribution {
         inputs: finstack_quant_attribution::AttributionInputs {
             market_t0: make_market_state(as_of_t0, 0.04),
             market_t1: make_market_state(as_of_t1, 0.0401), // 1 bp shift
-            as_of_t0,
-            as_of_t1,
-            method,
-            config: None,
-            model_params_t0: None,
-            credit_factor_model: None,
-            credit_factor_detail_options: Default::default(),
-            full_cross_attribution: false,
+            options: finstack_quant_attribution::AttributionOptions {
+                as_of_t0,
+                as_of_t1,
+                method,
+                config: None,
+                model_params_t0: None,
+                credit_factor_model: None,
+                credit_factor_detail_options: Default::default(),
+                full_cross_attribution: false,
+            },
         },
     };
 
-    AttributionEnvelope::new(spec)
-        .execute()
+    attribute_pnl_envelope(&AttributionEnvelope::new(spec))
         .expect("attribution should succeed")
         .result
         .attribution

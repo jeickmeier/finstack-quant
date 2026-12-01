@@ -81,15 +81,15 @@ def _inflation() -> InflationCurve:
 
 
 def _price() -> PriceCurve:
-    return PriceCurve({
-        "id": "WTI",
-        "base_date": "2025-01-02",
-        "knots": [(0.0, 72.0), (1.0, 70.5)],
-        "kind": "price",
-        "day_count": "act_365f",
-        "interp": "linear",
-        "extrapolation": "flat",
-    })
+    return PriceCurve(
+        id="WTI",
+        base_date="2025-01-02",
+        knots=[(0.0, 72.0), (1.0, 70.5)],
+        kind="price",
+        day_count="act_365f",
+        interp="linear",
+        extrapolation="flat",
+    )
 
 
 def _base_correlation() -> BaseCorrelationCurve:
@@ -199,7 +199,7 @@ def _schedule() -> dates.Schedule:
 
 def _config() -> config.FinstackConfig:
     cfg = config.FinstackConfig("midpoint_away_from_zero")
-    cfg.set_output_scale("JPY", 2)
+    cfg = cfg.with_output_scale("JPY", 2)
     cfg.set_extension("core.example.v1", {"flag": True, "levels": [1, 2]})
     return cfg
 
@@ -301,7 +301,7 @@ CASES: dict[str, Callable[[], Any]] = {
     "period_id": lambda: [
         str(dates.PeriodId.parse("2025M12").shift(1, "gregorian")),
         str(dates.PeriodId.quarter(2025, 1).shift(-1, "gregorian")),
-        str(dates.PeriodId.parse("FY2025Q4").shift(1, {"fiscal": {"start_month": 10, "start_day": 1}})),
+        str(dates.PeriodId.parse("FY2025Q4").shift(1, dates.FiscalConfig(10, 1))),
         dates.PeriodId.week(2025, 5).kind.annualization_factor,
         dates.PeriodId.week(2025, 5).kind.slots_per_year,
     ],
@@ -369,7 +369,7 @@ CASES: dict[str, Callable[[], Any]] = {
         "from_config": rating_scales.registry_from_config(_registry_config()).scale_ids(),
     },
     "credit_rating": lambda: [
-        str(types.CreditRating("Baa3")),
+        str(types.CreditRating.from_name("Baa3")),
         types.CreditRating.BBB.notches_to("BB"),
         types.CreditRating.AA_PLUS.to_moodys_string(),
         types.CreditRating.BB_PLUS.is_investment_grade(),
@@ -560,15 +560,15 @@ def test_unknown_names_raise_the_rust_error_kind() -> None:
     with pytest.raises(KeyError):
         _market().get_discount("missing")
     with pytest.raises(ValueError, match="Invalid price curve kind"):
-        PriceCurve({
-            "id": "X",
-            "base_date": "2025-01-02",
-            "knots": [(0.0, 1.0), (1.0, 2.0)],
-            "kind": "Price",
-            "day_count": "act_365f",
-            "interp": "linear",
-            "extrapolation": "flat",
-        })
+        PriceCurve(
+            id="X",
+            base_date="2025-01-02",
+            knots=[(0.0, 1.0), (1.0, 2.0)],
+            kind="Price",
+            day_count="act_365f",
+            interp="linear",
+            extrapolation="flat",
+        )
     with pytest.raises(ValueError, match="monthly index must be in 1"):
         dates.PeriodId.month(2025, 13)
     with pytest.raises(ValueError, match="std_dev must be finite and positive"):

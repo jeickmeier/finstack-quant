@@ -10,11 +10,7 @@ use finstack_quant_statements::adjustments::{
 };
 use pyo3::prelude::*;
 
-/// One add-back or deduction applied while normalizing a target metric.
-///
-/// Build with :meth:`fixed` (explicit per-period amounts) or
-/// :meth:`percentage` (a fraction of another node), then optionally cap it
-/// with :meth:`with_cap`.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._adjustments", "Adjustment")]
 #[pyclass(
     name = "Adjustment",
     module = "finstack_quant.statements",
@@ -26,7 +22,12 @@ pub struct PyAdjustment {
     pub(super) inner: Adjustment,
 }
 
-wire_methods!(PyAdjustment, Adjustment, "Adjustment");
+wire_methods!(
+    PyAdjustment,
+    Adjustment,
+    "Adjustment",
+    module = "finstack_quant.statements._adjustments"
+);
 
 #[pymethods]
 impl PyAdjustment {
@@ -40,19 +41,7 @@ impl PyAdjustment {
         })
     }
 
-    /// Adjustment sized as a fraction of another node's value each period.
-    ///
-    /// Parameters
-    /// ----------
-    /// id : str
-    ///     Unique adjustment identifier within a configuration.
-    /// name : str
-    ///     Human-readable name.
-    /// node_id : str
-    ///     Reference node (``"revenue"``) whose per-period value is scaled.
-    /// percentage : float
-    ///     Fraction as a **decimal** (``0.05`` = 5%), signed: negative for a
-    ///     deduction.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._adjustments", "Adjustment.percentage")]
     #[staticmethod]
     #[pyo3(text_signature = "(id, name, node_id, percentage)")]
     fn percentage(id: &str, name: &str, node_id: &str, percentage: f64) -> Self {
@@ -71,7 +60,7 @@ impl PyAdjustment {
         })
     }
 
-    /// Return a copy with a grouping category (``"one_time"``, ``"run_rate"``).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._adjustments", "Adjustment.with_category")]
     #[pyo3(text_signature = "($self, category)")]
     fn with_category(&self, category: &str) -> Self {
         Self {
@@ -79,25 +68,25 @@ impl PyAdjustment {
         }
     }
 
-    /// Adjustment identifier.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._adjustments", "Adjustment.id")]
     #[getter]
     fn id(&self) -> &str {
         &self.inner.id
     }
 
-    /// Human-readable name.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._adjustments", "Adjustment.name")]
     #[getter]
     fn name(&self) -> &str {
         &self.inner.name
     }
 
-    /// Grouping category, or ``None``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._adjustments", "Adjustment.category")]
     #[getter]
     fn category(&self) -> Option<&str> {
         self.inner.category.as_deref()
     }
 
-    /// How the amount is derived: ``"fixed"`` or ``"percentage_of_node"``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._adjustments", "Adjustment.value_type")]
     #[getter]
     fn value_type(&self) -> &'static str {
         match self.inner.value {
@@ -106,10 +95,10 @@ impl PyAdjustment {
         }
     }
 
-    /// Whether a cap is configured.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._adjustments", "Adjustment.has_cap")]
     #[getter]
     fn has_cap(&self) -> bool {
-        self.inner.cap.is_some()
+        self.inner.has_cap()
     }
 
     #[doc = pydoc!("finstack_quant.statements._adjustments", "Adjustment.cap")]
@@ -122,7 +111,6 @@ impl PyAdjustment {
             .transpose()
     }
 
-    /// Return ``Adjustment(id=..., name=..., value_type=..., has_cap=...)``.
     fn __repr__(&self) -> String {
         format!(
             "Adjustment(id={:?}, name={:?}, value_type={:?}, has_cap={})",
@@ -138,7 +126,7 @@ impl PyAdjustment {
     }
 }
 
-/// One adjustment applied while normalizing a statement metric.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._adjustments", "AppliedAdjustment")]
 #[pyclass(
     name = "AppliedAdjustment",
     module = "finstack_quant.statements",
@@ -150,23 +138,28 @@ pub struct PyAppliedAdjustment {
     inner: AppliedAdjustment,
 }
 
-wire_methods!(PyAppliedAdjustment, AppliedAdjustment, "AppliedAdjustment");
+wire_methods!(
+    PyAppliedAdjustment,
+    AppliedAdjustment,
+    "AppliedAdjustment",
+    module = "finstack_quant.statements._adjustments"
+);
 
 #[pymethods]
 impl PyAppliedAdjustment {
-    /// Stable adjustment identifier.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._adjustments", "AppliedAdjustment.adjustment_id")]
     #[getter]
     fn adjustment_id(&self) -> &str {
         &self.inner.adjustment_id
     }
 
-    /// Human-readable adjustment name.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._adjustments", "AppliedAdjustment.name")]
     #[getter]
     fn name(&self) -> &str {
         &self.inner.name
     }
 
-    /// Signed amount before applying a cap, as a float.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._adjustments", "AppliedAdjustment.raw_amount")]
     #[getter]
     fn raw_amount(&self) -> f64 {
         self.inner.raw_amount.value()
@@ -184,13 +177,13 @@ impl PyAppliedAdjustment {
         self.inner.cap_limit.map(|amount| amount.value())
     }
 
-    /// Signed amount applied after any cap, as a float.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._adjustments", "AppliedAdjustment.capped_amount")]
     #[getter]
     fn capped_amount(&self) -> f64 {
         self.inner.capped_amount.value()
     }
 
-    /// Whether a cap changed the calculated amount.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._adjustments", "AppliedAdjustment.is_capped")]
     #[getter]
     fn is_capped(&self) -> bool {
         self.inner.is_capped
@@ -202,7 +195,6 @@ impl PyAppliedAdjustment {
         self.inner.adjusted_value.value()
     }
 
-    /// Return a concise diagnostic representation.
     fn __repr__(&self) -> String {
         format!(
             "AppliedAdjustment(id={:?}, raw_amount={}, capped_amount={}, is_capped={})",
@@ -218,7 +210,7 @@ impl PyAppliedAdjustment {
     }
 }
 
-/// Normalized metric result for one reporting period.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._adjustments", "NormalizationResult")]
 #[pyclass(
     name = "NormalizationResult",
     module = "finstack_quant.statements",
@@ -233,18 +225,19 @@ pub struct PyNormalizationResult {
 wire_methods!(
     PyNormalizationResult,
     NormalizationResult,
-    "NormalizationResult"
+    "NormalizationResult",
+    module = "finstack_quant.statements._adjustments"
 );
 
 #[pymethods]
 impl PyNormalizationResult {
-    /// Reporting period identifier such as ``"2025Q1"``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._adjustments", "NormalizationResult.period")]
     #[getter]
     fn period(&self) -> String {
         self.inner.period.to_string()
     }
 
-    /// Unit classification of the base, adjustments, and final value.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._adjustments", "NormalizationResult.value_type")]
     #[getter]
     fn value_type(&self) -> &'static str {
         match self.inner.value_type {
@@ -253,7 +246,7 @@ impl PyNormalizationResult {
         }
     }
 
-    /// ISO currency of every amount in this normalization result, or None for scalars.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._adjustments", "NormalizationResult.currency")]
     #[getter]
     fn currency(&self) -> Option<String> {
         match self.inner.value_type {
@@ -270,7 +263,7 @@ impl PyNormalizationResult {
         self.inner.base_value.map(|amount| amount.value())
     }
 
-    /// Applied adjustments in declaration order.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._adjustments", "NormalizationResult.adjustments")]
     #[getter]
     fn adjustments(&self) -> Vec<PyAppliedAdjustment> {
         self.inner
@@ -293,7 +286,6 @@ impl PyNormalizationResult {
         self.inner.unavailable.map(|reason| reason.as_str())
     }
 
-    /// Return a concise diagnostic representation.
     fn __repr__(&self) -> String {
         format!(
             "NormalizationResult(period={:?}, base_value={:?}, final_value={:?}, adjustments={})",
@@ -305,7 +297,7 @@ impl PyNormalizationResult {
     }
 }
 
-/// Configuration for normalizing a financial metric.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._adjustments", "NormalizationConfig")]
 #[pyclass(
     name = "NormalizationConfig",
     module = "finstack_quant.statements",
@@ -320,7 +312,8 @@ pub struct PyNormalizationConfig {
 wire_methods!(
     PyNormalizationConfig,
     NormalizationConfig,
-    "NormalizationConfig"
+    "NormalizationConfig",
+    module = "finstack_quant.statements._adjustments"
 );
 
 #[pymethods]
@@ -334,27 +327,7 @@ impl PyNormalizationConfig {
         }
     }
 
-    /// Append an adjustment, returning this configuration for chaining.
-    ///
-    /// Order matters for progressive self-referential caps, so adjustments
-    /// are applied in the order added.
-    ///
-    /// Parameters
-    /// ----------
-    /// adjustment : Adjustment
-    ///     Add-back or deduction; its ``id`` must be unique within the
-    ///     configuration.
-    ///
-    /// Returns
-    /// -------
-    /// NormalizationConfig
-    ///     This configuration, for chaining.
-    ///
-    /// Raises
-    /// ------
-    /// ValueError
-    ///     If another adjustment already uses the same ``id`` (which would
-    ///     double-count it).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._adjustments", "NormalizationConfig.add_adjustment")]
     #[pyo3(text_signature = "($self, adjustment)")]
     fn add_adjustment<'py>(
         mut slf: PyRefMut<'py, Self>,
@@ -369,33 +342,25 @@ impl PyNormalizationConfig {
         Ok(slf)
     }
 
-    /// Check that the configuration holds no duplicate adjustment ids.
-    ///
-    /// ``normalize`` runs this itself; call it directly to reject a config
-    /// loaded from JSON before it reaches a pipeline.
-    ///
-    /// Raises
-    /// ------
-    /// ValueError
-    ///     Naming the first adjustment id that appears more than once.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._adjustments", "NormalizationConfig.validate")]
     #[pyo3(text_signature = "($self)")]
     fn validate(&self) -> PyResult<()> {
         self.inner.validate().map_err(statements_to_py)
     }
 
-    /// Node identifier of the metric being normalized (e.g. ``"ebitda"``).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._adjustments", "NormalizationConfig.target_node")]
     #[getter]
     fn target_node(&self) -> &str {
         &self.inner.target_node
     }
 
-    /// New node the adjusted metric is published under (e.g. ``"adjusted_ebitda"``).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._adjustments", "NormalizationConfig.output_node")]
     #[getter]
     fn output_node(&self) -> &str {
         &self.inner.output_node
     }
 
-    /// Configured adjustments in application order.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._adjustments", "NormalizationConfig.adjustments")]
     #[getter]
     fn adjustments(&self) -> Vec<PyAdjustment> {
         self.inner
@@ -406,13 +371,12 @@ impl PyNormalizationConfig {
             .collect()
     }
 
-    /// Number of add-back / deduction adjustments configured.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._adjustments", "NormalizationConfig.adjustment_count")]
     #[getter]
     fn adjustment_count(&self) -> usize {
-        self.inner.adjustments.len()
+        self.inner.adjustment_count()
     }
 
-    /// Return the representation with the target node and adjustment count.
     fn __repr__(&self) -> String {
         format!(
             "NormalizationConfig(target={:?}, output={:?}, adjustments={})",

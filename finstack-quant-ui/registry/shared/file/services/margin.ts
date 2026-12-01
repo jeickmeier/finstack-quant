@@ -11,7 +11,6 @@ export type MarginNative = {
     | "csaSpecUsdRegulatory"
     | "csaSpecEurRegulatory"
     | "csaSpecRegulatory"
-    | "csaSpecValidate"
     | "vmResultRequiresCall"
     | "vmResultNetMargin"
   >;
@@ -38,7 +37,6 @@ export function createMarginService(
       return context.result(() => {
         const sensitivities = native.margin.SimmSensitivities.fromJson(json);
         try {
-          sensitivities.validate();
           return sensitivities.toJson();
         } finally {
           sensitivities.free();
@@ -94,13 +92,9 @@ export function createMarginService(
       });
     },
     validateCsa(json) {
-      return context.result(() => {
-        native.margin.csaSpecValidate(json);
-        // The calculator's CSA is the Rust-serialized canonical form.
-        return withCalculator(json, (calculator) =>
-          JSON.stringify(calculator.csa),
-        );
-      });
+      return context.result(() =>
+        withCalculator(json, (calculator) => JSON.stringify(calculator.csa)),
+      );
     },
     vm(request) {
       return context.result(() =>

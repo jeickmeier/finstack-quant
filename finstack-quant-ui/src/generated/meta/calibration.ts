@@ -555,7 +555,7 @@ export default [
   {
     "path": "#/$defs/d_08aea844abd10cb00e40/oneOf/12/properties/model",
     "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/CalibrationStep/oneOf/12/properties/model",
-    "description": "Nelson-Siegel variant (NS or NSS).",
+    "description": "Nelson-Siegel variant (NS or NSS). Authoring defaults to NS.",
     "ref": "#/$defs/NsVariant",
     "resolvedRef": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/NsVariant"
   },
@@ -646,7 +646,7 @@ export default [
   {
     "path": "#/$defs/d_08aea844abd10cb00e40/oneOf/2/properties/seniority",
     "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/CalibrationStep/oneOf/2/properties/seniority",
-    "description": "Seniority of the debt.",
+    "description": "Seniority of the debt. Authoring defaults to senior unsecured.",
     "ref": "#/$defs/Seniority",
     "resolvedRef": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/Seniority"
   },

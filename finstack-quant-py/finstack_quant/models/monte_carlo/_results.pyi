@@ -30,6 +30,65 @@ class ExerciseBoundaryPoint(_FactoryOnly):
     1
     """
 
+    @staticmethod
+    def from_json(json: str) -> ExerciseBoundaryPoint:
+        """Restore one LSMC exercise-boundary point from its canonical JSON.
+
+        Parameters
+        ----------
+        json : str
+            Canonical JSON document produced by :meth:`to_json`. Unknown fields are rejected.
+
+        Returns
+        -------
+        ExerciseBoundaryPoint
+            The restored value with its original fields and units.
+
+        Raises
+        ------
+        ValueError
+            If the document is malformed or violates the wire contract.
+
+        Examples
+        --------
+        >>> from finstack_quant.models.monte_carlo import ExerciseBoundaryPoint
+        >>> ExerciseBoundaryPoint.from_json(
+        ...     '{"step":1,"time":0.5,"critical_spot":null,"itm_paths":0,"exercised_paths":0,"continuation_coeffs":[]}'
+        ... ).time
+        0.5
+        """
+        ...
+
+    def to_json(self) -> str:
+        """Serialize one LSMC exercise-boundary point to its canonical JSON document.
+
+        Returns
+        -------
+        str
+            Compact JSON accepted by :meth:`from_json`.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be serialized.
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Supply the reconstruction recipe for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The class's JSON loader and the encoded arguments it accepts.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be serialized.
+        """
+        ...
+
     @property
     def step(self) -> int:
         """Read the exercise step.
@@ -138,6 +197,64 @@ class LsmcResult(_FactoryOnly):
     >>> result.estimate.num_paths
     128
     """
+
+    @staticmethod
+    def from_json(json: str) -> LsmcResult:
+        """Restore an LSMC valuation from its canonical JSON.
+
+        Parameters
+        ----------
+        json : str
+            Canonical JSON document produced by :meth:`to_json`. Unknown fields are rejected.
+
+        Returns
+        -------
+        LsmcResult
+            The restored value with its original fields and units.
+
+        Raises
+        ------
+        ValueError
+            If the document is malformed or violates the wire contract.
+
+        Examples
+        --------
+        >>> from finstack_quant.models.monte_carlo import LsmcResult
+        >>> LsmcResult.from_json("{}")
+        Traceback (most recent call last):
+        ValueError: ...
+        """
+        ...
+
+    def to_json(self) -> str:
+        """Serialize an LSMC valuation to its canonical JSON document.
+
+        Returns
+        -------
+        str
+            Compact JSON accepted by :meth:`from_json`.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be serialized.
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Supply the reconstruction recipe for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The class's JSON loader and the encoded arguments it accepts.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be serialized.
+        """
+        ...
 
     @property
     def estimate(self) -> MoneyEstimate:

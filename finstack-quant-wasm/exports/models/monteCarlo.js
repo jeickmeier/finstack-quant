@@ -20,7 +20,6 @@ export const monteCarlo = {
   PathDependentPricer: wasm.PathDependentPricer,
   LsmcPricer: wasm.LsmcPricer,
   priceHeston: wasm.priceHeston,
-  hestonSatisfiesFeller: wasm.hestonSatisfiesFeller,
   simulatePaths: wasm.simulatePaths,
   finiteDiffDelta: wasm.finiteDiffDelta,
   finiteDiffGamma: wasm.finiteDiffGamma,

@@ -1,15 +1,15 @@
 //! Pricing-override JSON patching, validation, and envelope decoding.
 
 use crate::instruments::Instrument;
-use crate::instruments::envelope::{MAX_JSON_BYTES, instrument_load_error};
+use crate::instruments::envelope::instrument_load_error;
 use crate::instruments::json_loader::InstrumentEnvelope;
 use crate::instruments::pricing_overrides::{InstrumentPricingOverrides, MetricPricingOverrides};
 use finstack_quant_core::Error;
-use finstack_quant_core::contract::{LoadLimits, parse_json_value};
-use serde_json::Value;
+use finstack_quant_core::contract::LoadLimits;
+use serde_json::{Map, Value};
 
 /// Suffix `[instrument=<id>]` to an error message when an id is known.
-pub(super) fn with_id_suffix(message: String, id: Option<&str>) -> String {
+fn with_id_suffix(message: String, id: Option<&str>) -> String {
     match id {
         Some(id) => format!("{message} [instrument={id}]"),
         None => message,
@@ -19,19 +19,12 @@ pub(super) fn with_id_suffix(message: String, id: Option<&str>) -> String {
 /// Validate a JSON override patch as an object matching `T`'s schema without
 /// materializing absent defaults into the patch (key presence determines which
 /// stored fields are replaced).
-pub(super) fn validate_override_patch<T: serde::de::DeserializeOwned>(
-    patch: &Value,
+fn validate_override_patch<T: serde::de::DeserializeOwned>(
+    patch: &Map<String, Value>,
     field_name: &str,
-    label: &str,
     id: Option<&str>,
 ) -> finstack_quant_core::Result<()> {
-    if !patch.is_object() {
-        return Err(Error::Validation(with_id_suffix(
-            format!("{label} must be an object"),
-            id,
-        )));
-    }
-    let _: T = serde_json::from_value(patch.clone()).map_err(|error| {
+    let _: T = T::deserialize(patch).map_err(|error| {
         Error::Validation(with_id_suffix(
             format!("invalid {field_name} JSON: {error}"),
             id,
@@ -40,31 +33,19 @@ pub(super) fn validate_override_patch<T: serde::de::DeserializeOwned>(
     Ok(())
 }
 
-pub(super) fn parse_metric_patch(
-    overrides_json: &str,
+fn validate_metric_patch(
+    patch: &Map<String, Value>,
     id: Option<&str>,
-) -> finstack_quant_core::Result<Value> {
-    let patch: Value = serde_json::from_str(overrides_json).map_err(|error| {
-        Error::Validation(with_id_suffix(
-            format!("invalid metric_pricing_overrides JSON: {error}"),
-            id,
-        ))
-    })?;
-    validate_override_patch::<MetricPricingOverrides>(
-        &patch,
-        "metric_pricing_overrides",
-        "metric pricing overrides",
-        id,
-    )?;
-    Ok(patch)
+) -> finstack_quant_core::Result<()> {
+    validate_override_patch::<MetricPricingOverrides>(patch, "metric_pricing_overrides", id)
 }
 
-pub(super) fn apply_validated_override_patch<T>(
+fn apply_validated_override_patch<T>(
     current: &mut T,
-    patch: &Value,
+    patch: &Map<String, Value>,
     field_name: &str,
     id: &str,
-    merge: fn(&mut Value, &Value),
+    merge: fn(&mut Value, &Map<String, Value>),
 ) -> finstack_quant_core::Result<()>
 where
     T: serde::Serialize + serde::de::DeserializeOwned,
@@ -83,15 +64,15 @@ where
 
 pub(super) fn apply_metric_pricing_overrides(
     instrument: &mut dyn Instrument,
-    overrides_json: &str,
+    patch: &Map<String, Value>,
 ) -> finstack_quant_core::Result<()> {
-    let patch = parse_metric_patch(overrides_json, Some(instrument.id()))?;
-    apply_metric_pricing_overrides_value(instrument, &patch)
+    validate_metric_patch(patch, Some(instrument.id()))?;
+    apply_validated_metric_patch(instrument, patch)
 }
 
-pub(super) fn apply_metric_pricing_overrides_value(
+fn apply_validated_metric_patch(
     instrument: &mut dyn Instrument,
-    patch: &Value,
+    patch: &Map<String, Value>,
 ) -> finstack_quant_core::Result<()> {
     let id = instrument.id().to_owned();
     let current = instrument
@@ -124,10 +105,15 @@ pub(super) fn apply_instrument_pricing_overrides(
                 Some(&id),
             ))
         })?;
+    let patch = patch.as_object().ok_or_else(|| {
+        Error::Validation(with_id_suffix(
+            "instrument pricing overrides must be an object".into(),
+            Some(&id),
+        ))
+    })?;
     validate_override_patch::<InstrumentPricingOverrides>(
         patch,
         "instrument_pricing_overrides",
-        "instrument pricing overrides",
         Some(&id),
     )?;
     apply_validated_override_patch(
@@ -139,35 +125,40 @@ pub(super) fn apply_instrument_pricing_overrides(
     )
 }
 
-pub(super) fn merge_metric_override_values(current: &mut Value, patch: &Value) {
-    let (Some(current), Some(patch)) = (current.as_object_mut(), patch.as_object()) else {
-        *current = patch.clone();
+fn merge_metric_override_values(current: &mut Value, patch: &Map<String, Value>) {
+    let Some(current) = current.as_object_mut() else {
+        *current = Value::Object(patch.clone());
         return;
     };
     for (key, value) in patch {
         if key == "bump_config"
-            && value.is_object()
+            && let Some(bump) = value.as_object()
             && let Some(existing) = current.get_mut(key)
             && existing.is_object()
         {
-            merge_override_values(existing, value);
+            merge_override_values(existing, bump);
         } else {
             current.insert(key.clone(), value.clone());
         }
     }
 }
 
-pub(super) fn merge_override_values(current: &mut Value, patch: &Value) {
-    if let (Some(current), Some(patch)) = (current.as_object_mut(), patch.as_object()) {
-        for (key, value) in patch {
-            merge_override_values(current.entry(key.clone()).or_insert(Value::Null), value);
+fn merge_override_values(current: &mut Value, patch: &Map<String, Value>) {
+    let Some(current) = current.as_object_mut() else {
+        *current = Value::Object(patch.clone());
+        return;
+    };
+    for (key, value) in patch {
+        let existing = current.entry(key.clone()).or_insert(Value::Null);
+        if let Some(object) = value.as_object() {
+            merge_override_values(existing, object);
+        } else {
+            *existing = value.clone();
         }
-    } else {
-        *current = patch.clone();
     }
 }
 
-pub(super) fn raw_metric_overrides_mut(document: &mut Value) -> Option<&mut Value> {
+fn raw_metric_overrides_mut(document: &mut Value) -> Option<&mut Value> {
     let pointer = if document.pointer("/instrument/type").and_then(Value::as_str)
         == Some("structured_credit_tranche")
     {
@@ -179,21 +170,18 @@ pub(super) fn raw_metric_overrides_mut(document: &mut Value) -> Option<&mut Valu
 }
 
 pub(super) fn decode_envelope_with_metric_overrides(
-    json: &str,
-    metric_pricing_overrides: Option<&str>,
+    mut document: Value,
+    limits: &LoadLimits,
+    metric_pricing_overrides: Option<&Map<String, Value>>,
 ) -> finstack_quant_core::Result<InstrumentEnvelope> {
-    let limits = LoadLimits::default().with_max_bytes(MAX_JSON_BYTES);
-    let Some(patch_str) = metric_pricing_overrides else {
-        return InstrumentEnvelope::decode_bytes(json.as_bytes(), &limits)
-            .map_err(instrument_load_error);
+    let Some(patch) = metric_pricing_overrides else {
+        return InstrumentEnvelope::decode_value(document, limits).map_err(instrument_load_error);
     };
 
-    let mut document = parse_json_value(json.as_bytes(), &limits).map_err(instrument_load_error)?;
     let id = document
         .pointer("/instrument/spec/id")
-        .and_then(Value::as_str)
-        .map(ToOwned::to_owned);
-    let patch = parse_metric_patch(patch_str, id.as_deref())?;
+        .and_then(Value::as_str);
+    validate_metric_patch(patch, id)?;
 
     // If the wire envelope carries an un-deserializable or invalid stored
     // `metric_pricing_overrides` object that the caller's patch repairs before
@@ -204,11 +192,11 @@ pub(super) fn decode_envelope_with_metric_overrides(
         && serde_json::from_value::<MetricPricingOverrides>(existing.clone())
             .map_or(true, |overrides| overrides.validate().is_err())
     {
-        merge_metric_override_values(existing, &patch);
+        merge_metric_override_values(existing, patch);
     }
 
     let mut envelope =
-        InstrumentEnvelope::decode_value(document, &limits).map_err(instrument_load_error)?;
-    apply_metric_pricing_overrides_value(envelope.instrument.as_dyn_instrument_mut(), &patch)?;
+        InstrumentEnvelope::decode_value(document, limits).map_err(instrument_load_error)?;
+    apply_validated_metric_patch(envelope.instrument.as_dyn_instrument_mut(), patch)?;
     Ok(envelope)
 }

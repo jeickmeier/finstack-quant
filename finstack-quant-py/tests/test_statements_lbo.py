@@ -318,3 +318,25 @@ def test_the_check_suite_choice_must_be_tagged(suite: dict[str, Any], message: s
     document["checks"] = {"suite": suite, "required": False}
     with pytest.raises(ValueError, match=message):
         LboRequest.from_json(json.dumps(document))
+
+
+def test_lbo_tables_and_nested_inputs_preserve_exact_wire_evidence() -> None:
+    request = _request()
+    assert request.cut.as_of == dt.date(2025, 12, 31)
+    assert request.entry.multiple == 8
+    assert [debt.opening_face.amount_decimal for debt in request.funding.debt] == [420, 100]
+
+    result = evaluate_lbo(_model(), request)
+    rows = {row["measure"]: row for row in result.to_pyarrow().to_pylist()}
+    assert rows["required_sponsor_cash"] == {
+        "date": "2025-12-31",
+        "measure": "required_sponsor_cash",
+        "amount": str(result.funding.required_sponsor_cash.amount_decimal),
+        "currency": "USD",
+        "multiple": None,
+    }
+    assert rows["funding_gap"]["amount"] is None
+    assert rows["funded_moic"]["multiple"] is None
+    assert rows["sized_moic"]["multiple"] == 2.125
+    restored = pickle.loads(pickle.dumps(result.funding))  # noqa: S301 - own serialized result
+    assert restored.to_json() == result.funding.to_json()

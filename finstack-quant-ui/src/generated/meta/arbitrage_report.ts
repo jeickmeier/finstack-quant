@@ -55,7 +55,7 @@ export default [
   {
     "path": "#/$defs/d_2676c704a7c0666bbef7/properties/strike",
     "source": "https://finstack_quant.dev/schemas/models/1/arbitrage_report.schema.json#/$defs/ViolationLocation/properties/strike",
-    "description": "Strike or log-moneyness at which the violation occurs.",
+    "description": "Strike, log-moneyness, or the secondary-axis coordinate of a volatility bound violation.",
     "format": "double"
   },
   {
@@ -78,7 +78,7 @@ export default [
   {
     "path": "#/$defs/d_c4c223a1e980936b4f94/properties/magnitude",
     "source": "https://finstack_quant.dev/schemas/models/1/arbitrage_report.schema.json#/$defs/ArbitrageViolation/properties/magnitude",
-    "description": "Magnitude of the violation in total-variance units.\nFor butterfly: the negative second derivative value.\nFor calendar spread: the variance decrease (w1 - w2) where w2 < w1.\nFor local vol density: the negative local variance value.",
+    "description": "Magnitude in the units checked. For a SABR smile this is discounted premium;\nfor a surface this is annual volatility, undiscounted premium, total variance,\nor the relevant density measure, according to the check.\nFor butterfly: the negative second derivative value.\nFor calendar spread: the variance decrease (w1 - w2) where w2 < w1.\nFor local vol density: the negative local variance value.",
     "format": "double"
   },
   {
@@ -115,30 +115,42 @@ export default [
   {
     "path": "#/$defs/d_e733ce8a81fd1f831a29/oneOf/1",
     "source": "https://finstack_quant.dev/schemas/models/1/arbitrage_report.schema.json#/$defs/ArbitrageType/oneOf/1",
-    "const": "calendar_spread",
-    "description": "Option value decreases with maturity at fixed strike:\nw(k, T2) < w(k, T1) for T2 > T1."
+    "const": "vertical_spread",
+    "description": "Adjacent call prices increase with strike or exceed vertical-spread payoff bounds."
   },
   {
     "path": "#/$defs/d_e733ce8a81fd1f831a29/oneOf/2",
     "source": "https://finstack_quant.dev/schemas/models/1/arbitrage_report.schema.json#/$defs/ArbitrageType/oneOf/2",
-    "const": "local_vol_density",
-    "description": "Dupire local variance is non-positive: sigma^2_local(K, T) <= 0.\nThis is the definitive no-arbitrage condition for a vol surface."
+    "const": "volatility_bounds",
+    "description": "A sampled grid volatility falls outside the selected positive-volatility bounds."
   },
   {
     "path": "#/$defs/d_e733ce8a81fd1f831a29/oneOf/3",
     "source": "https://finstack_quant.dev/schemas/models/1/arbitrage_report.schema.json#/$defs/ArbitrageType/oneOf/3",
-    "const": "svi_moment_bound",
-    "description": "SVI-specific: Roger Lee moment formula violated.\nWing slope |dw/dk| > 2 at extreme strikes."
+    "const": "calendar_spread",
+    "description": "Option value decreases with maturity at fixed strike:\nw(k, T2) < w(k, T1) for T2 > T1."
   },
   {
     "path": "#/$defs/d_e733ce8a81fd1f831a29/oneOf/4",
     "source": "https://finstack_quant.dev/schemas/models/1/arbitrage_report.schema.json#/$defs/ArbitrageType/oneOf/4",
-    "const": "svi_butterfly_condition",
-    "description": "SVI-specific: Gatheral-Jacquier sufficient conditions for\nbutterfly-free SVI not satisfied (density g(k) < 0)."
+    "const": "local_vol_density",
+    "description": "Dupire local variance is non-positive: sigma^2_local(K, T) <= 0.\nThis is the definitive no-arbitrage condition for a vol surface."
   },
   {
     "path": "#/$defs/d_e733ce8a81fd1f831a29/oneOf/5",
     "source": "https://finstack_quant.dev/schemas/models/1/arbitrage_report.schema.json#/$defs/ArbitrageType/oneOf/5",
+    "const": "svi_moment_bound",
+    "description": "SVI-specific: Roger Lee moment formula violated.\nWing slope |dw/dk| > 2 at extreme strikes."
+  },
+  {
+    "path": "#/$defs/d_e733ce8a81fd1f831a29/oneOf/6",
+    "source": "https://finstack_quant.dev/schemas/models/1/arbitrage_report.schema.json#/$defs/ArbitrageType/oneOf/6",
+    "const": "svi_butterfly_condition",
+    "description": "SVI-specific: Gatheral-Jacquier sufficient conditions for\nbutterfly-free SVI not satisfied (density g(k) < 0)."
+  },
+  {
+    "path": "#/$defs/d_e733ce8a81fd1f831a29/oneOf/7",
+    "source": "https://finstack_quant.dev/schemas/models/1/arbitrage_report.schema.json#/$defs/ArbitrageType/oneOf/7",
     "const": "svi_calendar_spread",
     "description": "SVI-specific: cross-slice total variance ordering violated\n(calendar spread between SVI slices)."
   },
@@ -183,6 +195,6 @@ export default [
   {
     "path": "#/properties/vol_surface_id",
     "source": "https://finstack_quant.dev/schemas/models/1/arbitrage_report.schema.json#/properties/vol_surface_id",
-    "description": "Identifier of the volatility surface that was checked."
+    "description": "Identifier of the volatility surface checked; anonymous SABR smiles use `sabr-smile`."
   }
 ];

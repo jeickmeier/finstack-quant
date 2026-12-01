@@ -1,6 +1,7 @@
 //! Attribution spec execution dispatch.
 
-use crate::spec::{AttributionInputs, AttributionResult, AttributionSpec};
+use crate::PnlAttribution;
+use crate::spec::{AttributionInputs, AttributionOptions, AttributionResult, AttributionSpec};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::{Error, Result, currency::Currency, dates::Date, money::Money};
 use finstack_quant_valuations::instruments::Instrument;
@@ -126,19 +127,102 @@ impl AttributionInputs {
     ) -> Result<AttributionResult> {
         contain_panic("execute", || {
             let (market_t0, market_t1) = self.evaluation_markets()?;
-            self.execute_instrument(prepare()?, &market_t0, &market_t1)
+            self.options
+                .execute_instrument(prepare()?, &market_t0, &market_t1)
         })
     }
 
-    pub(crate) fn evaluation_markets(&self) -> Result<(MarketContext, MarketContext)> {
-        crate::pnl_support::validate_attribution_period(self.as_of_t0, self.as_of_t1)?;
+    fn evaluation_markets(&self) -> Result<(MarketContext, MarketContext)> {
+        self.options.validate_period()?;
         Ok((
             MarketContext::try_from(self.market_t0.clone())?,
             MarketContext::try_from(self.market_t1.clone())?,
         ))
     }
+}
 
-    pub(crate) fn execute_instrument(
+/// Attribute many instruments using shared market snapshots, dates and options.
+///
+/// Market contexts are reconstructed once. Results retain input order, and the
+/// first instrument failure aborts the batch. Empty batches return an empty list.
+/// Rust panics are converted to internal errors as on the single-run host path.
+///
+/// # Arguments
+///
+/// * `inputs` - Shared market snapshots and attribution options. Rounding
+///   currency and optional reporting-currency translation are resolved per instrument.
+/// * `instruments` - Validated instruments in the requested output order.
+///
+/// # Errors
+///
+/// Returns market reconstruction, pricing, currency, configuration or method
+/// validation errors, or an internal error for a contained panic.
+pub fn attribute_pnl_many(
+    inputs: &AttributionInputs,
+    instruments: Vec<ParsedInstrument>,
+) -> Result<Vec<PnlAttribution>> {
+    if instruments.is_empty() {
+        return Ok(Vec::new());
+    }
+    contain_panic("execute", || {
+        let (market_t0, market_t1) = inputs.evaluation_markets()?;
+        inputs
+            .options
+            .execute_many(instruments, &market_t0, &market_t1)
+    })
+}
+
+/// Attribute an ordered instrument batch with existing native markets.
+///
+/// # Arguments
+///
+/// * `options` - Shared valuation dates, attribution method and optional
+///   execution controls. Rounding and reporting currency are resolved per instrument.
+/// * `market_t0` - Opening market supplying prices, curves, fixings and FX for T₀.
+/// * `market_t1` - Closing market supplying prices, curves, fixings and FX for T₁.
+/// * `instruments` - Validated instrument envelopes in the requested output order.
+///   An empty batch returns an empty list.
+///
+/// # Errors
+///
+/// Returns the first period, pricing, currency, configuration or method error
+/// encountered, or an internal error for a contained panic.
+pub fn attribute_pnl_many_with_markets(
+    options: &AttributionOptions,
+    market_t0: &MarketContext,
+    market_t1: &MarketContext,
+    instruments: Vec<ParsedInstrument>,
+) -> Result<Vec<PnlAttribution>> {
+    if instruments.is_empty() {
+        return Ok(Vec::new());
+    }
+    contain_panic("execute", || {
+        options.validate_period()?;
+        options.execute_many(instruments, market_t0, market_t1)
+    })
+}
+
+impl AttributionOptions {
+    fn validate_period(&self) -> Result<()> {
+        crate::pnl_support::validate_attribution_period(self.as_of_t0, self.as_of_t1)
+    }
+
+    fn execute_many(
+        &self,
+        instruments: Vec<ParsedInstrument>,
+        market_t0: &MarketContext,
+        market_t1: &MarketContext,
+    ) -> Result<Vec<PnlAttribution>> {
+        instruments
+            .into_iter()
+            .map(|instrument| {
+                self.execute_instrument(instrument, market_t0, market_t1)
+                    .map(|result| result.attribution)
+            })
+            .collect()
+    }
+
+    fn execute_instrument(
         &self,
         instrument: ParsedInstrument,
         market_t0: &MarketContext,
@@ -354,14 +438,16 @@ mod tests {
             inputs: crate::AttributionInputs {
                 market_t0: market.clone(),
                 market_t1: market,
-                as_of_t0: date!(2025 - 01 - 01),
-                as_of_t1: date!(2025 - 01 - 02),
-                method: AttributionMethod::Parallel,
-                model_params_t0: None,
-                config: Some(config),
-                credit_factor_model: None,
-                credit_factor_detail_options: Default::default(),
-                full_cross_attribution: false,
+                options: crate::AttributionOptions {
+                    as_of_t0: date!(2025 - 01 - 01),
+                    as_of_t1: date!(2025 - 01 - 02),
+                    method: AttributionMethod::Parallel,
+                    model_params_t0: None,
+                    config: Some(config),
+                    credit_factor_model: None,
+                    credit_factor_detail_options: Default::default(),
+                    full_cross_attribution: false,
+                },
             },
         }
     }
@@ -388,6 +474,7 @@ mod tests {
             .expect("valid probe_rounding_currency fixture");
         let finstack_config = spec_with_config(config(Some(6), None))
             .inputs
+            .options
             .build_finstack_config(probe.currency)
             .expect("rounding config should build");
 

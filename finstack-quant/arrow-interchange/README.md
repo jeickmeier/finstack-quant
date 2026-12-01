@@ -62,9 +62,12 @@ column-scoped or table-scoped message.
 | `Int64` | `Int64` | no |
 | `NullableInt64` | `Int64` | yes |
 | `Boolean` | `Boolean` | no |
+| `NullableBoolean` | `Boolean` | yes |
+| `Date` | `Date32` | no |
+| `NullableDate` | `Date32` | yes |
 
-`to_record_batch` always emits the plain types above (`Utf8`, `Float64`,
-`UInt32`, `Int64`, `Boolean`). Nullability is schema-driven: a nullable envelope column
+`Date32` values are signed civil days since 1970-01-01.
+Nullability is schema-driven: a nullable envelope column
 becomes a nullable Arrow field even when the column contains no nulls, and
 `None` entries become validity-bitmap nulls. Non-finite floats (`NaN`, `±∞`)
 are preserved. Column order and names are preserved exactly.
@@ -148,7 +151,7 @@ Producers that return an `ArrowTable`:
 | `to_arrow_long()`, `to_arrow_wide()` | `finstack_quant.statements.StatementResult` |
 | `to_arrow_positions()` | `finstack_quant.portfolio.PortfolioValuation` |
 | `to_arrow(...)` | `finstack_quant.analytics.Performance` |
-| `to_comparison_table(metrics)` | `finstack_quant.statements_analytics.ScenarioResults` |
+| `to_arrow(metrics)` | `finstack_quant.statements_analytics.ScenarioResults` |
 
 Parity note: `finstack-quant-py/parity_contract.toml` marks `core.table` as
 Python-only (no WASM), and records `ArrowTable` as a binding-level host-interop

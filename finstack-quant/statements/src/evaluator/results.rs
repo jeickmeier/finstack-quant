@@ -592,6 +592,18 @@ impl Default for StatementResult {
 }
 
 impl StatementResult {
+    /// Number of node identifiers present in the result cells.
+    #[must_use]
+    pub fn node_count(&self) -> usize {
+        self.cells.len()
+    }
+
+    /// Number of warnings recorded during evaluation.
+    #[must_use]
+    pub fn warning_count(&self) -> usize {
+        self.meta.warnings.len()
+    }
+
     /// Create empty results.
     ///
     /// Useful in tests or when you need a placeholder structure before running

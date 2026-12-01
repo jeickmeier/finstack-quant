@@ -5,8 +5,6 @@ use std::sync::Arc;
 
 use finstack_quant_core::contract::LoadLimits;
 use finstack_quant_core::market_data::context::{ConvertedMoney, MarketContext};
-use finstack_quant_core::market_data::scalars::MarketScalarKind;
-use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
 use pyo3::types::PyModule;
 
@@ -15,7 +13,7 @@ use crate::bindings::core::money::PyMoney;
 use crate::bindings::date_utils::py_to_date;
 use crate::bindings::macros::{tabular_methods, wire_methods};
 use crate::bindings::table_builders::TableBuilder;
-use crate::errors::core_to_py;
+use crate::errors::{core_to_py, type_error};
 
 use super::curves::{
     PyBaseCorrelationCurve, PyCreditIndexData, PyDiscountCurve, PyForwardCurve,
@@ -26,18 +24,7 @@ use super::scalars::{
     PyInflationIndex, PyScalarTimeSeries, extract_market_scalar, market_scalar_to_py,
 };
 
-/// Unified market data container for curves, surfaces, scalars and FX.
-///
-/// Curves are stored behind shared handles, so getters are cheap and the
-/// context is cheap to clone. Every ``insert_*`` method returns ``self`` for
-/// fluent chaining. ``id in context`` and ``len(context)`` are supported.
-///
-/// Example
-/// -------
-/// >>> from finstack_quant.core.market_data import DiscountCurve, MarketContext
-/// >>> ctx = MarketContext().insert(DiscountCurve.flat("USD-OIS", "2025-01-01", 0.05, "act_365f"))
-/// >>> "USD-OIS" in ctx, len(ctx)
-/// (True, 1)
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._context", "MarketContext")]
 #[pyclass(
     name = "MarketContext",
     module = "finstack_quant.core.market_data",
@@ -54,7 +41,52 @@ impl PyMarketContext {
     pub(crate) fn from_inner(inner: MarketContext) -> Self {
         Self { inner }
     }
+
+    fn decode_json(py: Python<'_>, json: &str) -> PyResult<Self> {
+        load_market_json(py, json).map(Self::from_inner)
+    }
+
+    fn encode_json(&self, _py: Python<'_>) -> PyResult<String> {
+        crate::bindings::json_bridge::serialize_json_with_context(
+            &self.inner,
+            "failed to serialize MarketContext",
+        )
+    }
 }
+
+/// Expose lookups which already return the shared Rust value.
+macro_rules! market_getters {
+    ($($name:ident => $wrapper:ident),+ $(,)?) => {
+        #[pymethods]
+        impl PyMarketContext {
+            $(
+                #[doc = crate::bindings::pydoc::pydoc!(
+                    "finstack_quant.core.market_data._context",
+                    concat!("MarketContext.", stringify!($name))
+                )]
+                #[pyo3(text_signature = "($self, id)")]
+                fn $name(&self, id: &str) -> PyResult<$wrapper> {
+                    self.inner.$name(id).map($wrapper::from_inner).map_err(core_to_py)
+                }
+            )+
+        }
+    };
+}
+
+market_getters!(
+    get_discount => PyDiscountCurve,
+    get_forward => PyForwardCurve,
+    get_hazard => PyHazardCurve,
+    get_base_correlation => PyBaseCorrelationCurve,
+    get_inflation_curve => PyInflationCurve,
+    get_price_curve => PyPriceCurve,
+    get_vol_index_curve => PyPriceCurve,
+    get_inflation_index => PyInflationIndex,
+    get_surface => PyVolSurface,
+    get_fx_delta_vol_surface => PyFxDeltaVolSurface,
+    get_vol_cube => PyVolCube,
+    get_credit_index => PyCreditIndexData,
+);
 
 /// Render a list of identifiers Python-style: ``['A', 'B']``.
 fn ids_repr(ids: &[&str]) -> String {
@@ -64,13 +96,7 @@ fn ids_repr(ids: &[&str]) -> String {
 
 #[pymethods]
 impl PyMarketContext {
-    /// Create an empty market context.
-    ///
-    /// Example
-    /// -------
-    /// >>> from finstack_quant.core.market_data import MarketContext
-    /// >>> MarketContext().is_empty()
-    /// True
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._context", "MarketContext.__init__")]
     #[new]
     fn new() -> Self {
         Self {
@@ -78,132 +104,52 @@ impl PyMarketContext {
         }
     }
 
-    /// Insert a curve or surface (fluent, returns ``self``).
-    ///
-    /// Parameters
-    /// ----------
-    /// curve : DiscountCurve | ForwardCurve | HazardCurve | InflationCurve | PriceCurve | BaseCorrelationCurve | VolSurface | FxDeltaVolSurface | VolCube
-    ///     Object stored under its own ``id``. A ``PriceCurve`` with
-    ///     ``kind="vol_index"`` is stored as a vol-index curve.
-    ///
-    /// Returns
-    /// -------
-    /// MarketContext
-    ///     ``self``.
-    ///
-    /// Raises
-    /// ------
-    /// TypeError
-    ///     If ``curve`` is not one of the supported types.
-    /// ValueError
-    ///     If a curve or surface ``id`` is empty or blank, replacing a curve
-    ///     changes its curve family, or replacing a curve invalidates a bound
-    ///     credit index.
-    #[pyo3(text_signature = "(self, curve)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._context", "MarketContext.insert")]
+    #[pyo3(text_signature = "($self, curve)")]
     fn insert<'py>(
         mut slf: PyRefMut<'py, Self>,
         curve: &Bound<'py, PyAny>,
     ) -> PyResult<PyRefMut<'py, Self>> {
-        if let Ok(discount_curve) = curve.extract::<PyRef<'_, PyDiscountCurve>>() {
-            slf.inner
-                .try_insert_mut(Arc::clone(&discount_curve.inner))
-                .map_err(core_to_py)?;
-            return Ok(slf);
+        macro_rules! insert {
+            (try $wrapper:ident) => {
+                if let Ok(value) = curve.extract::<PyRef<'_, $wrapper>>() {
+                    slf.inner
+                        .try_insert_mut(Arc::clone(&value.inner))
+                        .map_err(core_to_py)?;
+                    return Ok(slf);
+                }
+            };
+            ($wrapper:ident, $method:ident) => {
+                if let Ok(value) = curve.extract::<PyRef<'_, $wrapper>>() {
+                    slf.inner.$method(Arc::clone(&value.inner));
+                    return Ok(slf);
+                }
+            };
         }
-        if let Ok(fc) = curve.extract::<PyRef<'_, PyForwardCurve>>() {
-            slf.inner
-                .try_insert_mut(Arc::clone(&fc.inner))
-                .map_err(core_to_py)?;
-            return Ok(slf);
-        }
-        if let Ok(hc) = curve.extract::<PyRef<'_, PyHazardCurve>>() {
-            slf.inner
-                .try_insert_mut(Arc::clone(&hc.inner))
-                .map_err(core_to_py)?;
-            return Ok(slf);
-        }
-        if let Ok(ic) = curve.extract::<PyRef<'_, PyInflationCurve>>() {
-            slf.inner
-                .try_insert_mut(Arc::clone(&ic.inner))
-                .map_err(core_to_py)?;
-            return Ok(slf);
-        }
-        if let Ok(pc) = curve.extract::<PyRef<'_, PyPriceCurve>>() {
-            slf.inner
-                .try_insert_mut(Arc::clone(&pc.inner))
-                .map_err(core_to_py)?;
-            return Ok(slf);
-        }
-        if let Ok(bc) = curve.extract::<PyRef<'_, PyBaseCorrelationCurve>>() {
-            slf.inner
-                .try_insert_mut(Arc::clone(&bc.inner))
-                .map_err(core_to_py)?;
-            return Ok(slf);
-        }
-        if let Ok(vs) = curve.extract::<PyRef<'_, PyVolSurface>>() {
-            slf.inner.insert_surface_mut(Arc::clone(&vs.inner));
-            return Ok(slf);
-        }
-        if let Ok(fxd) = curve.extract::<PyRef<'_, PyFxDeltaVolSurface>>() {
-            slf.inner
-                .insert_fx_delta_vol_surface_mut(Arc::clone(&fxd.inner));
-            return Ok(slf);
-        }
-        if let Ok(vc) = curve.extract::<PyRef<'_, PyVolCube>>() {
-            slf.inner.insert_vol_cube_mut(Arc::clone(&vc.inner));
-            return Ok(slf);
-        }
-        Err(PyTypeError::new_err(
+
+        insert!(try PyDiscountCurve);
+        insert!(try PyForwardCurve);
+        insert!(try PyHazardCurve);
+        insert!(try PyInflationCurve);
+        insert!(try PyPriceCurve);
+        insert!(try PyBaseCorrelationCurve);
+        insert!(PyVolSurface, insert_surface_mut);
+        insert!(PyFxDeltaVolSurface, insert_fx_delta_vol_surface_mut);
+        insert!(PyVolCube, insert_vol_cube_mut);
+        Err(type_error(
             "insert() expects a DiscountCurve, ForwardCurve, HazardCurve, InflationCurve, PriceCurve, BaseCorrelationCurve, VolSurface, FxDeltaVolSurface, or VolCube",
         ))
     }
 
-    /// Attach an FX matrix (fluent, returns ``self``).
-    ///
-    /// Parameters
-    /// ----------
-    /// fx : FxMatrix
-    ///     Matrix shared by reference; later quote updates are visible here.
-    ///
-    /// Returns
-    /// -------
-    /// MarketContext
-    ///     ``self``.
-    #[pyo3(text_signature = "(self, fx)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._context", "MarketContext.insert_fx")]
+    #[pyo3(text_signature = "($self, fx)")]
     fn insert_fx<'py>(mut slf: PyRefMut<'py, Self>, fx: &PyFxMatrix) -> PyRefMut<'py, Self> {
         slf.inner.insert_fx_mut(Arc::clone(&fx.inner));
         slf
     }
 
-    /// Insert a scalar market price (fluent, returns ``self``).
-    ///
-    /// Parameters
-    /// ----------
-    /// id : str
-    ///     Identifier for the scalar.
-    /// value : float | int | str | decimal.Decimal | Money
-    ///     Price or unitless value. A ``Money`` value carries its own currency
-    ///     and exact ``Decimal`` amount; monetary ``int``, ``str`` and
-    ///     ``Decimal`` values keep full precision; unitless scalars convert to
-    ///     ``float`` (``bool`` is rejected).
-    /// currency : Currency | str, optional
-    ///     When given, the scalar is a monetary price in this currency (if
-    ///     ``value`` is ``Money``, ``currency`` must match its currency);
-    ///     otherwise a numeric ``value`` is stored as unitless.
-    ///
-    /// Returns
-    /// -------
-    /// MarketContext
-    ///     ``self``.
-    ///
-    /// Raises
-    /// ------
-    /// ValueError
-    ///     If ``value`` is non-finite, cannot be parsed as a decimal price, or
-    ///     ``currency`` conflicts with a ``Money`` ``value``.
-    /// TypeError
-    ///     If ``value`` is a ``bool`` or unsupported type.
-    #[pyo3(signature = (id, value, currency=None), text_signature = "(self, id, value, currency=None)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._context", "MarketContext.insert_price")]
+    #[pyo3(signature = (id, value, currency=None))]
     fn insert_price<'py>(
         mut slf: PyRefMut<'py, Self>,
         id: &str,
@@ -215,31 +161,8 @@ impl PyMarketContext {
         Ok(slf)
     }
 
-    /// Insert credit index data under ``id`` (fluent, returns ``self``).
-    ///
-    /// Parameters
-    /// ----------
-    /// id : str
-    ///     Identifier for the index bundle (e.g. ``"CDX-IG"``); the bundle
-    ///     carries no id of its own, so it must be supplied.
-    /// data : CreditIndexData
-    ///     Bundle whose hazard, base-correlation, and issuer curve IDs resolve
-    ///     to curves already inserted in this context. Canonical context curves
-    ///     replace the bundle's embedded references.
-    ///
-    /// Returns
-    /// -------
-    /// MarketContext
-    ///     ``self``.
-    ///
-    /// Raises
-    /// ------
-    /// KeyError
-    ///     If a referenced curve is absent; the context is unchanged.
-    /// ValueError
-    ///     If constituent count, recovery, or issuer data is invalid, or a
-    ///     referenced ID resolves to the wrong curve type.
-    #[pyo3(text_signature = "(self, id, data)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._context", "MarketContext.insert_credit_index")]
+    #[pyo3(text_signature = "($self, id, data)")]
     fn insert_credit_index<'py>(
         mut slf: PyRefMut<'py, Self>,
         id: &str,
@@ -252,18 +175,8 @@ impl PyMarketContext {
         Ok(slf)
     }
 
-    /// Insert a scalar time series under its own id (fluent, returns ``self``).
-    ///
-    /// Parameters
-    /// ----------
-    /// series : ScalarTimeSeries
-    ///     Series to store.
-    ///
-    /// Returns
-    /// -------
-    /// MarketContext
-    ///     ``self``.
-    #[pyo3(text_signature = "(self, series)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._context", "MarketContext.insert_series")]
+    #[pyo3(text_signature = "($self, series)")]
     fn insert_series<'py>(
         mut slf: PyRefMut<'py, Self>,
         series: &PyScalarTimeSeries,
@@ -284,18 +197,8 @@ impl PyMarketContext {
         Ok(slf)
     }
 
-    /// Insert an inflation index under its own id (fluent, returns ``self``).
-    ///
-    /// Parameters
-    /// ----------
-    /// index : InflationIndex
-    ///     Index to store.
-    ///
-    /// Returns
-    /// -------
-    /// MarketContext
-    ///     ``self``.
-    #[pyo3(text_signature = "(self, index)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._context", "MarketContext.insert_inflation_index")]
+    #[pyo3(text_signature = "($self, index)")]
     fn insert_inflation_index<'py>(
         mut slf: PyRefMut<'py, Self>,
         index: &PyInflationIndex,
@@ -303,69 +206,6 @@ impl PyMarketContext {
         slf.inner
             .insert_inflation_index_mut(Arc::clone(&index.inner));
         slf
-    }
-
-    /// Retrieve a discount curve by identifier.
-    ///
-    /// Raises ``KeyError`` if the curve does not exist, ``ValueError`` if it is not a discount curve.
-    #[pyo3(text_signature = "(self, id)")]
-    fn get_discount(&self, id: &str) -> PyResult<PyDiscountCurve> {
-        let arc = self.inner.get_discount(id).map_err(core_to_py)?;
-        Ok(PyDiscountCurve::from_inner(arc))
-    }
-
-    /// Retrieve a forward curve by identifier.
-    ///
-    /// Raises ``KeyError`` if the curve does not exist, ``ValueError`` if it is not a forward curve.
-    #[pyo3(text_signature = "(self, id)")]
-    fn get_forward(&self, id: &str) -> PyResult<PyForwardCurve> {
-        let arc = self.inner.get_forward(id).map_err(core_to_py)?;
-        Ok(PyForwardCurve::from_inner(arc))
-    }
-
-    /// Retrieve a hazard curve by identifier.
-    ///
-    /// Raises ``KeyError`` if the curve does not exist, ``ValueError`` if it is not a hazard curve.
-    #[pyo3(text_signature = "(self, id)")]
-    fn get_hazard(&self, id: &str) -> PyResult<PyHazardCurve> {
-        let arc = self.inner.get_hazard(id).map_err(core_to_py)?;
-        Ok(PyHazardCurve::from_inner(arc))
-    }
-
-    /// Retrieve a base-correlation curve by identifier.
-    ///
-    /// Raises ``KeyError`` if the curve does not exist, ``ValueError`` if it is not a base-correlation curve.
-    #[pyo3(text_signature = "(self, id)")]
-    fn get_base_correlation(&self, id: &str) -> PyResult<PyBaseCorrelationCurve> {
-        let arc = self.inner.get_base_correlation(id).map_err(core_to_py)?;
-        Ok(PyBaseCorrelationCurve::from_inner(arc))
-    }
-
-    /// Retrieve an inflation curve by identifier.
-    ///
-    /// Raises ``KeyError`` if the curve does not exist, ``ValueError`` if it is not an inflation curve.
-    #[pyo3(text_signature = "(self, id)")]
-    fn get_inflation_curve(&self, id: &str) -> PyResult<PyInflationCurve> {
-        let arc = self.inner.get_inflation_curve(id).map_err(core_to_py)?;
-        Ok(PyInflationCurve::from_inner(arc))
-    }
-
-    /// Retrieve a price curve (``kind="price"``) by identifier.
-    ///
-    /// Raises ``KeyError`` if the curve does not exist, ``ValueError`` if it is not a price curve.
-    #[pyo3(text_signature = "(self, id)")]
-    fn get_price_curve(&self, id: &str) -> PyResult<PyPriceCurve> {
-        let arc = self.inner.get_price_curve(id).map_err(core_to_py)?;
-        Ok(PyPriceCurve::from_inner(arc))
-    }
-
-    /// Retrieve a volatility-index curve (``PriceCurve`` with ``kind="vol_index"``) by identifier.
-    ///
-    /// Raises ``KeyError`` if the curve does not exist, ``ValueError`` if it is not a vol-index curve.
-    #[pyo3(text_signature = "(self, id)")]
-    fn get_vol_index_curve(&self, id: &str) -> PyResult<PyPriceCurve> {
-        let arc = self.inner.get_vol_index_curve(id).map_err(core_to_py)?;
-        Ok(PyPriceCurve::from_inner(arc))
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._context", "MarketContext.copy")]
@@ -376,33 +216,21 @@ impl PyMarketContext {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._context", "MarketContext.prices")]
     fn prices<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, pyo3::types::PyDict>> {
         let prices = pyo3::types::PyDict::new(py);
-        for (id, scalar) in self.inner.prices_iter() {
-            match scalar.get_kind() {
-                MarketScalarKind::Price(money) => {
-                    prices.set_item(id.as_str(), PyMoney::from_inner(money))?;
-                }
-                MarketScalarKind::Unitless(value) => prices.set_item(id.as_str(), value)?,
-            }
+        for (id, scalar) in self.inner.prices() {
+            prices.set_item(id.as_str(), market_scalar_to_py(py, scalar)?)?;
         }
         Ok(prices)
     }
 
-    /// Retrieve a scalar market price as ``(value, currency)``.
-    ///
-    /// Currency-tagged values return a lossless Python ``Decimal`` and ISO
-    /// currency code. Unitless values return a ``float`` and ``None``.
-    ///
-    /// Raises ``KeyError`` if no scalar is stored under ``id``.
-    #[pyo3(text_signature = "(self, id)")]
-    fn get_price(&self, py: Python<'_>, id: &str) -> PyResult<(Py<PyAny>, Option<String>)> {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._context", "MarketContext.get_price")]
+    #[pyo3(text_signature = "($self, id)")]
+    fn get_price(&self, py: Python<'_>, id: &str) -> PyResult<Py<PyAny>> {
         let scalar = self.inner.get_price(id).map_err(core_to_py)?;
         market_scalar_to_py(py, scalar)
     }
 
-    /// Retrieve a scalar time series by identifier.
-    ///
-    /// Raises ``KeyError`` if no series is stored under ``id``.
-    #[pyo3(text_signature = "(self, id)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._context", "MarketContext.get_series")]
+    #[pyo3(text_signature = "($self, id)")]
     fn get_series(&self, id: &str) -> PyResult<PyScalarTimeSeries> {
         self.inner
             .get_series(id)
@@ -411,73 +239,8 @@ impl PyMarketContext {
             .map_err(core_to_py)
     }
 
-    /// Retrieve an inflation index by identifier.
-    ///
-    /// Raises ``KeyError`` if no index is stored under ``id``.
-    #[pyo3(text_signature = "(self, id)")]
-    fn get_inflation_index(&self, id: &str) -> PyResult<PyInflationIndex> {
-        let arc = self.inner.get_inflation_index(id).map_err(core_to_py)?;
-        Ok(PyInflationIndex::from_inner(arc))
-    }
-
-    /// Retrieve a vol surface by identifier.
-    ///
-    /// Raises ``KeyError`` if the surface does not exist.
-    #[pyo3(text_signature = "(self, id)")]
-    fn get_surface(&self, id: &str) -> PyResult<PyVolSurface> {
-        let arc = self.inner.get_surface(id).map_err(core_to_py)?;
-        Ok(PyVolSurface::from_inner(arc))
-    }
-
-    /// Retrieve a delta-quoted FX vol surface by identifier.
-    ///
-    /// Raises ``KeyError`` if the surface does not exist.
-    #[pyo3(text_signature = "(self, id)")]
-    fn get_fx_delta_vol_surface(&self, id: &str) -> PyResult<PyFxDeltaVolSurface> {
-        let arc = self
-            .inner
-            .get_fx_delta_vol_surface(id)
-            .map_err(core_to_py)?;
-        Ok(PyFxDeltaVolSurface::from_inner(arc))
-    }
-
-    /// Retrieve a vol cube by identifier.
-    ///
-    /// Raises ``KeyError`` if the cube does not exist.
-    #[pyo3(text_signature = "(self, id)")]
-    fn get_vol_cube(&self, id: &str) -> PyResult<PyVolCube> {
-        let arc = self.inner.get_vol_cube(id).map_err(core_to_py)?;
-        Ok(PyVolCube::from_inner(arc))
-    }
-
-    /// Retrieve credit-index data by identifier.
-    ///
-    /// Raises ``KeyError`` if no bundle is stored under ``id``.
-    #[pyo3(text_signature = "(self, id)")]
-    fn get_credit_index(&self, id: &str) -> PyResult<PyCreditIndexData> {
-        let arc = self.inner.get_credit_index(id).map_err(core_to_py)?;
-        Ok(PyCreditIndexData::from_inner(arc))
-    }
-
-    /// Access the FX matrix (``None`` if not set).
-    #[getter]
-    fn fx(&self) -> Option<PyFxMatrix> {
-        self.inner.fx().map(|arc_fx| PyFxMatrix {
-            inner: Arc::clone(arc_fx),
-        })
-    }
-
-    /// Access the FX matrix, raising if none is attached.
-    ///
-    /// Returns
-    /// -------
-    /// FxMatrix
-    ///
-    /// Raises
-    /// ------
-    /// KeyError
-    ///     If no FX matrix has been inserted.
-    #[pyo3(text_signature = "(self)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._context", "MarketContext.fx_required")]
+    #[pyo3(text_signature = "($self)")]
     fn fx_required(&self) -> PyResult<PyFxMatrix> {
         self.inner
             .fx_required()
@@ -487,34 +250,8 @@ impl PyMarketContext {
             .map_err(core_to_py)
     }
 
-    /// Convert a monetary amount into another currency with the attached FX matrix.
-    ///
-    /// Same-currency amounts are returned unchanged without consulting FX.
-    ///
-    /// Parameters
-    /// ----------
-    /// amount : Money
-    ///     Amount to convert.
-    /// target_currency : Currency | str
-    ///     Destination currency.
-    /// as_of : datetime.date | str
-    ///     Date used for the FX rate lookup.
-    /// policy : FxConversionPolicy | str
-    ///     Required FX conversion policy (e.g. ``"cashflow_date"`` or
-    ///     ``FxConversionPolicy.CASHFLOW_DATE``; no default).
-    ///
-    /// Returns
-    /// -------
-    /// ConvertedMoney
-    ///     The converted ``amount`` and the applied FX ``rate`` lookup
-    ///     (``None`` for a same-currency input), so callers can record whether
-    ///     the rate was triangulated.
-    ///
-    /// Raises
-    /// ------
-    /// KeyError
-    ///     If no FX matrix is attached or the pair cannot be resolved.
-    #[pyo3(text_signature = "(self, amount, target_currency, as_of, policy)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._context", "MarketContext.convert_money")]
+    #[pyo3(text_signature = "($self, amount, target_currency, as_of, policy)")]
     fn convert_money(
         &self,
         amount: &PyMoney,
@@ -533,18 +270,8 @@ impl PyMarketContext {
             .map_err(core_to_py)
     }
 
-    /// Whether any object (curve, surface, scalar, series, index, credit index)
-    /// is stored under ``id``.
-    ///
-    /// Parameters
-    /// ----------
-    /// id : str
-    ///     Identifier to look up.
-    ///
-    /// Returns
-    /// -------
-    /// bool
-    #[pyo3(text_signature = "(self, id)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._context", "MarketContext.contains")]
+    #[pyo3(text_signature = "($self, id)")]
     fn contains(&self, id: &str) -> bool {
         self.inner.contains(id)
     }
@@ -553,12 +280,8 @@ impl PyMarketContext {
         self.inner.contains(id)
     }
 
-    /// Identifiers of all stored term-structure curves, sorted.
-    ///
-    /// Returns
-    /// -------
-    /// list[str]
-    #[pyo3(text_signature = "(self)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._context", "MarketContext.curve_ids")]
+    #[pyo3(text_signature = "($self)")]
     fn curve_ids(&self) -> Vec<String> {
         self.inner
             .curve_ids()
@@ -567,54 +290,20 @@ impl PyMarketContext {
             .collect()
     }
 
-    /// Whether nothing has been inserted (``len(ctx) == 0``): no curves,
-    /// surfaces, scalars, series, indices, dividends or FX.
-    ///
-    /// Returns
-    /// -------
-    /// bool
-    #[pyo3(text_signature = "(self)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._context", "MarketContext.is_empty")]
+    #[pyo3(text_signature = "($self)")]
     fn is_empty(&self) -> bool {
         self.inner.is_empty()
     }
 
-    /// Counts of stored objects by category.
-    ///
-    /// Returns
-    /// -------
-    /// dict
-    ///     Keys: ``curve_counts`` (dict of curve type to count), ``total_curves``,
-    ///     ``has_fx``, ``surface_count``, ``vol_cube_count``, ``price_count``,
-    ///     ``series_count``, ``inflation_index_count``, ``credit_index_count``,
-    ///     ``dividend_schedule_count``, ``fx_delta_vol_surface_count``.
-    #[pyo3(text_signature = "(self)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._context", "MarketContext.stats")]
+    #[pyo3(text_signature = "($self)")]
     fn stats<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         crate::bindings::json_bridge::serde_to_py(py, &self.inner.stats())
     }
 
-    /// Condition dated term structures in this context to ``reference_date``.
-    ///
-    /// Re-anchors discount, forward, hazard and parametric curves onto
-    /// ``reference_date`` while keeping frozen inflation/price/basis/correlation
-    /// curves, FX matrices, surfaces, scalars, series and indices intact.
-    ///
-    /// Parameters
-    /// ----------
-    /// reference_date : datetime.date | str
-    ///     Target valuation anchor date for conditioned curves.
-    ///
-    /// Returns
-    /// -------
-    /// MarketContext
-    ///     New context; ``self`` is unchanged.
-    ///
-    /// Raises
-    /// ------
-    /// ValueError
-    ///     If ``reference_date`` cannot be parsed, a curve rejects the anchor
-    ///     or cannot normalize under its extrapolation policy, or a bound
-    ///     credit index fails to rebind.
-    #[pyo3(text_signature = "(self, reference_date)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._context", "MarketContext.condition")]
+    #[pyo3(text_signature = "($self, reference_date)")]
     fn condition(&self, reference_date: &Bound<'_, PyAny>) -> PyResult<Self> {
         self.inner
             .condition(py_to_date(reference_date)?)
@@ -622,63 +311,12 @@ impl PyMarketContext {
             .map_err(core_to_py)
     }
 
-    /// Number of stored market-data objects (Rust ``MarketContext::len``).
-    ///
-    /// Counts curves, surfaces, cubes, scalars, series, inflation and credit
-    /// indices, dividend schedules, FX delta-vol surfaces, plus one for an
-    /// attached FX matrix.
     fn __len__(&self) -> usize {
         self.inner.len()
     }
 
-    /// ``True`` when anything has been inserted (``not is_empty()``), so an
-    /// FX-only context is truthy.
     fn __bool__(&self) -> bool {
         !self.inner.is_empty()
-    }
-
-    /// Strictly load a persisted market context from its canonical state JSON.
-    ///
-    /// Uses the Rust ``MarketContext::from_state_slice`` contract loader with
-    /// the default ``LoadLimits`` (64 MiB of input, 96 nested JSON containers),
-    /// exactly as WASM ``core.MarketContext.fromJson`` does.
-    ///
-    /// Parameters
-    /// ----------
-    /// json : str
-    ///     Canonical MarketContext JSON produced by :meth:`to_json` or by the
-    ///     calibration pipeline, carrying ``schema_version: 1``. Unknown fields
-    ///     are rejected.
-    ///
-    /// Returns
-    /// -------
-    /// MarketContext
-    ///     The restored context.
-    ///
-    /// Raises
-    /// ------
-    /// ContractValidationError
-    ///     If the JSON is malformed, ``schema_version`` is missing or
-    ///     unsupported, or the state has unknown fields, invalid market
-    ///     objects, duplicate ids or unresolved curve references; the
-    ///     ``report`` attribute lists the diagnostics. Subclass of ``ValueError``.
-    /// ContractLimitExceededError
-    ///     If the JSON exceeds the canonical input-size or nesting-depth limit.
-    #[staticmethod]
-    #[pyo3(text_signature = "(json)")]
-    fn from_json(py: Python<'_>, json: &str) -> PyResult<Self> {
-        load_market_json(py, json).map(Self::from_inner)
-    }
-
-    /// Serialize this market context to compact JSON (round-trips with pricers).
-    ///
-    /// Raises ``ValueError`` if the FX provider cannot supply a coherent
-    /// snapshot or serialization fails.
-    #[pyo3(text_signature = "(self)")]
-    fn to_json(&self) -> PyResult<String> {
-        serde_json::to_string(&self.inner).map_err(|e| {
-            crate::errors::value_error(format!("failed to serialize MarketContext: {e}"))
-        })
     }
 
     fn __repr__(&self) -> String {
@@ -723,10 +361,7 @@ impl PyMarketContext {
         );
         push_ids(
             "prices",
-            self.inner
-                .prices_iter()
-                .map(|(id, _)| id.as_str())
-                .collect(),
+            self.inner.prices().map(|(id, _)| id.as_str()).collect(),
         );
         push_ids(
             "series",
@@ -754,25 +389,22 @@ impl PyMarketContext {
     }
 }
 
-crate::bindings::macros::wire_methods!(@reduce PyMarketContext, "Support `pickle` (and therefore `multiprocessing`, `joblib`, `dask`).\n\nReconstruction goes through the same strict serde round-trip as\n`to_json` / `from_json`, so an unpickled value is exactly what the wire\nformat defines — there is no second state format that can drift.");
+crate::bindings::macros::py_getters!(PyMarketContext |s| {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._context", "MarketContext.fx")]
+    fx -> Option<PyFxMatrix> = s.inner.fx().map(|arc_fx| PyFxMatrix {
+            inner: Arc::clone(arc_fx),
+        });
+});
 
-/// Result of ``MarketContext.convert_money``: the converted amount and the FX
-/// rate lookup it used.
-///
-/// ``rate`` is ``None`` when the input was already in the target currency;
-/// otherwise its ``triangulated`` flag records whether the rate was derived
-/// through a pivot currency.
-///
-/// Example
-/// -------
-/// >>> from finstack_quant.core.market_data import FxMatrix, MarketContext
-/// >>> from finstack_quant.core.money import Money
-/// >>> fx = FxMatrix()
-/// >>> fx.set_quotes([("EUR", "USD", 1.1)])
-/// >>> ctx = MarketContext().insert_fx(fx)
-/// >>> converted = ctx.convert_money(Money(100.0, "EUR"), "USD", "2025-01-02", "cashflow_date")
-/// >>> (round(converted.amount.amount, 6), converted.rate.triangulated)
-/// (110.0, False)
+wire_methods!(
+    PyMarketContext,
+    "MarketContext",
+    module = "finstack_quant.core.market_data._context",
+    encode = encode_json,
+    decode = decode_json
+);
+
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._context", "ConvertedMoney")]
 #[pyclass(
     name = "ConvertedMoney",
     module = "finstack_quant.core.market_data",
@@ -788,14 +420,7 @@ pub struct PyConvertedMoney {
 
 #[pymethods]
 impl PyConvertedMoney {
-    /// The amount in the target currency.
-    #[getter]
-    fn amount(&self) -> PyMoney {
-        PyMoney::from_inner(self.inner.amount)
-    }
-
-    /// The FX rate lookup behind the conversion; ``None`` for a
-    /// same-currency input.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._context", "ConvertedMoney.rate")]
     #[getter]
     fn rate(&self) -> Option<PyFxRateResult> {
         self.inner
@@ -823,6 +448,11 @@ impl PyConvertedMoney {
     }
 }
 
+crate::bindings::macros::py_getters!(PyConvertedMoney |s| {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._context", "ConvertedMoney.amount")]
+    amount -> PyMoney = PyMoney::from_inner(s.inner.amount);
+});
+
 impl PyConvertedMoney {
     pub(crate) fn to_arrow_table(&self) -> PyResult<crate::bindings::core::table::PyArrowTable> {
         TableBuilder::new()
@@ -837,8 +467,17 @@ impl PyConvertedMoney {
     }
 }
 
-tabular_methods!(PyConvertedMoney);
-wire_methods!(PyConvertedMoney, ConvertedMoney, "ConvertedMoney");
+tabular_methods!(
+    PyConvertedMoney,
+    "ConvertedMoney",
+    module = "finstack_quant.core.market_data._context"
+);
+wire_methods!(
+    PyConvertedMoney,
+    ConvertedMoney,
+    "ConvertedMoney",
+    module = "finstack_quant.core.market_data._context"
+);
 
 /// Strictly load canonical `MarketContext` state JSON through the Rust
 /// contract loader (`from_state_slice` with the default `LoadLimits`),

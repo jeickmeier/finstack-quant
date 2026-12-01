@@ -118,13 +118,13 @@ class OptimizationStatus(_FactoryOnly):
         ...
 
     @staticmethod
-    def from_json(json_str: str) -> OptimizationStatus:
+    def from_json(json: str) -> OptimizationStatus:
         """
         Deserialize an optimization status from canonical JSON.
 
         Parameters
         ----------
-        json_str : str
+        json : str
             Canonical serialized solver status, normally produced by
             ``OptimizationStatus.to_json``.
 
@@ -237,6 +237,16 @@ class OptimizationStatus(_FactoryOnly):
         """
         ...
 
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
+
 class TradeSpec(_FactoryOnly):
     """
     Trade specification for a single position.
@@ -254,13 +264,13 @@ class TradeSpec(_FactoryOnly):
     """
 
     @staticmethod
-    def from_json(json_str: str) -> TradeSpec:
+    def from_json(json: str) -> TradeSpec:
         """
         Deserialize a trade specification from canonical JSON.
 
         Parameters
         ----------
-        json_str : str
+        json : str
             Canonical serialized trade recommendation, normally produced by
             ``TradeSpec.to_json``.
 
@@ -524,5 +534,15 @@ class TradeSpec(_FactoryOnly):
         Returns
         -------
         str
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
         """
         ...

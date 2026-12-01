@@ -18,17 +18,15 @@ class Exposure:
     """
     A single credit exposure at a reporting date.
 
-    Wraps the Rust ``Exposure`` and carries the two remaining-window PDs the
-    simplified SICR test compares. ``classify_stage`` reads days past due,
+    Wraps the Rust ``Exposure`` used for staging and loss measurement.
+    ``classify_stage`` takes the two remaining-window PDs explicitly and reads days past due,
     qualitative flags, rating labels, previous stage and performing periods
     (``ead``, ``lgd`` and ``eir`` do not affect staging); ``compute_ecl`` prices
     ``ead + undrawn * ccf`` with ``lgd``, ``eir``, ``remaining_maturity_years`` and
     any ``ead_schedule``.
 
-    Every parameter is keyword-only. ``current_pd`` and ``origination_pd`` are
-    held by the Python object; Rust reads the other keywords as its serde
-    ``Exposure``, supplying the defaults and rejecting unknown keywords. Keywords
-    and properties carry the Rust field names.
+    Every parameter is keyword-only. Rust supplies its serde defaults and
+    rejects unknown keywords.
 
     Parameters
     ----------
@@ -45,15 +43,6 @@ class Exposure:
         discount rate.
     remaining_maturity_years : float
         Remaining maturity in years.
-    current_pd : float
-        Current probability of default from reporting over
-        ``h = min(remaining_maturity_years, 30.0)`` years, as a decimal in ``[0, 1]``.
-    origination_pd : float
-        Initial-recognition expected PD for that same remaining window,
-        conditional on survival to the reporting date, as a decimal in ``[0, 1]``.
-        For original cumulative curve ``F``, elapsed years ``a`` and the capped
-        horizon ``h = min(remaining_maturity_years, 30.0)``, supply
-        ``(F(a + h) - F(a)) / (1 - F(a))``.
     days_past_due : int
         Days past due. Default ``0`` (performing).
     undrawn : float
@@ -99,8 +88,6 @@ class Exposure:
     ...     lgd=0.45,
     ...     eir=0.06,
     ...     remaining_maturity_years=3.0,
-    ...     current_pd=0.02,
-    ...     origination_pd=0.015,
     ... ).days_past_due
     0
     """
@@ -112,8 +99,6 @@ class Exposure:
         lgd: float,
         eir: float,
         remaining_maturity_years: float,
-        current_pd: float,
-        origination_pd: float,
         days_past_due: int = 0,
         undrawn: float = 0.0,
         ccf: float = 0.75,
@@ -125,57 +110,6 @@ class Exposure:
         ead_schedule: list[tuple[float, float]] | None = None,
         segments: list[str] = ...,
     ) -> None: ...
-    @property
-    def current_pd(self) -> float:
-        """Current reporting-date PD over the capped SICR window.
-
-        This property does not raise.
-
-        Returns
-        -------
-        float
-            Decimal probability in ``[0, 1]`` over
-            ``min(remaining_maturity_years, 30.0)`` years, covering the same window
-            as ``origination_pd``; validated when staging runs.
-        """
-    @current_pd.setter
-    def current_pd(self, value: float) -> None:
-        """Replace the current PD used by subsequent staging calls.
-
-        Parameters
-        ----------
-        value : float
-            Decimal PD from reporting over ``min(remaining_maturity_years, 30.0)`` years.
-            Staging rejects non-finite values or probabilities outside ``[0, 1]``.
-
-        This setter stores the value, does not raise, and leaves validation to staging.
-        """
-    @property
-    def origination_pd(self) -> float:
-        """Initial-recognition expected PD for the same capped SICR window.
-
-        This property does not raise.
-
-        Returns
-        -------
-        float
-            Decimal PD conditional on survival to reporting. For original
-            cumulative curve ``F``, age ``a`` and
-            ``h = min(remaining_maturity_years, 30.0)``, this is
-            ``(F(a + h) - F(a)) / (1 - F(a))``.
-        """
-    @origination_pd.setter
-    def origination_pd(self, value: float) -> None:
-        """Replace the original expected PD used by subsequent staging calls.
-
-        Parameters
-        ----------
-        value : float
-            Decimal PD over the same capped SICR window as ``current_pd``,
-            conditional on survival to reporting, in ``[0, 1]``.
-
-        This setter stores the value, does not raise, and leaves validation to staging.
-        """
     @property
     def id(self) -> str:
         """
@@ -361,9 +295,9 @@ class Exposure:
         Export the exposure as a single-row ``ArrowTable``.
 
         Columns: ``id``, ``ead``, ``undrawn``, ``ccf``, ``lgd``, ``eir``,
-        ``remaining_maturity_years``, ``current_pd``, ``origination_pd``, ``days_past_due``,
+        ``remaining_maturity_years``, ``days_past_due``,
         ``current_rating``, ``origination_rating``. Amounts are in the
-        exposure's base currency; ``ccf``, ``lgd`` and the PDs are decimal
+        exposure's base currency; ``ccf`` and ``lgd`` are decimal
         fractions; ``eir`` is a decimal annual rate; ``remaining_maturity_years`` is
         in years; ``days_past_due`` is whole days.
 
@@ -430,6 +364,59 @@ class Exposure:
     def __arrow_c_stream__(self, requested_schema: object | None = None) -> object: ...
     def __arrow_c_schema__(self) -> object: ...
     def _repr_html_(self) -> str | None: ...
+    def to_json(self) -> str:
+        """
+        Serialize to canonical JSON.
+
+        Returns
+        -------
+        str
+            Canonical JSON encoding of this value, accepted by
+            :meth:`from_json`.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be serialized to JSON.
+        """
+    @staticmethod
+    def from_json(json: str) -> Exposure:
+        """
+        Deserialize from canonical JSON.
+
+        Parameters
+        ----------
+        json : str
+            JSON document produced by :meth:`to_json`, in this type's
+            canonical wire schema.
+
+        Returns
+        -------
+        Exposure
+            The value decoded from the supplied JSON document.
+
+        Raises
+        ------
+        ValueError
+            If ``json`` is not a valid ``Exposure`` document.
+
+        Examples
+        --------
+        >>> from finstack_quant.statements_analytics import Exposure
+        >>> Exposure.from_json("{")
+        Traceback (most recent call last):
+        ValueError: ...
+        """
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
 
 class EclBucket(_FactoryOnly):
     """
@@ -525,6 +512,55 @@ class EclBucket(_FactoryOnly):
         float
             Bucket ECL contribution in base currency.
         """
+
+    def to_json(self) -> str:
+        """Serialize the default-loss integration bucket in the canonical Rust wire format.
+
+        Returns
+        -------
+        str
+            Compact JSON accepted by ``EclBucket.from_json``.
+
+        Raises
+        ------
+        ValueError
+            If a field cannot be represented in the JSON wire format.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> EclBucket:
+        """Load the default-loss integration bucket from the canonical Rust wire format.
+
+        Parameters
+        ----------
+        json : str
+            JSON object with the fields of ``EclBucket`` and their native units.
+
+        Returns
+        -------
+        EclBucket
+            The value decoded from the native wire record.
+
+        Raises
+        ------
+        ValueError
+            If the JSON is malformed or a field cannot be decoded.
+
+        Examples
+        --------
+        >>> from finstack_quant.statements_analytics import EclBucket
+        >>> try:
+        ...     EclBucket.from_json("null")
+        ... except ValueError:
+        ...     print("A record is required")
+        A record is required
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Reconstruct this record for pickle using its canonical JSON."""
+        ...
 
 class EclResult(_FactoryOnly):
     """
@@ -724,6 +760,16 @@ class EclResult(_FactoryOnly):
         ValueError: ...
         """
 
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
+
 class EclScenario:
     """Named cumulative-PD curve and optional scenario-specific LGD.
 
@@ -770,6 +816,107 @@ class EclScenario:
         TypeError
             If the weight or schedule is given in an unsupported host type.
         """
+        ...
+
+    @property
+    def id(self) -> str:
+        """Return the authored economic scenario identifier.
+
+        This property does not raise.
+
+        Returns
+        -------
+        str
+            Unique name used for this scenario in the result.
+        """
+        ...
+
+    @property
+    def weight(self) -> Decimal:
+        """Return the elected scenario probability.
+
+        This property does not raise.
+
+        Returns
+        -------
+        Decimal
+            Exact decimal probability in [0, 1], without normalization.
+        """
+        ...
+
+    @property
+    def pd_schedule(self) -> list[tuple[float, float]] | None:
+        """Return the authored cumulative default schedule.
+
+        This property does not raise.
+
+        Returns
+        -------
+        list[tuple[float, float]] | None
+            Ordered year and cumulative default probability pairs, or None when absent.
+        """
+        ...
+
+    @property
+    def lgd_override(self) -> float | None:
+        """Return the scenario-specific loss fraction.
+
+        This property does not raise.
+
+        Returns
+        -------
+        float | None
+            Decimal loss fraction in [0, 1], or None to use the exposure's LGD.
+        """
+        ...
+
+    def to_json(self) -> str:
+        """Serialize the authored economic scenario in the canonical Rust wire format.
+
+        Returns
+        -------
+        str
+            Compact JSON accepted by ``EclScenario.from_json``.
+
+        Raises
+        ------
+        ValueError
+            If a field cannot be represented in the JSON wire format.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> EclScenario:
+        """Load the authored economic scenario from the canonical Rust wire format.
+
+        Parameters
+        ----------
+        json : str
+            JSON object with the fields of ``EclScenario`` and their native units.
+
+        Returns
+        -------
+        EclScenario
+            The value decoded from the native wire record.
+
+        Raises
+        ------
+        ValueError
+            If the JSON is malformed or a field cannot be decoded.
+
+        Examples
+        --------
+        >>> from finstack_quant.statements_analytics import EclScenario
+        >>> try:
+        ...     EclScenario.from_json("null")
+        ... except ValueError:
+        ...     print("A record is required")
+        A record is required
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Reconstruct this record for pickle using its canonical JSON."""
         ...
 
 class EclScenarioOutcome(_FactoryOnly):
@@ -876,6 +1023,55 @@ class EclScenarioOutcome(_FactoryOnly):
         """
         ...
 
+    def to_json(self) -> str:
+        """Serialize the scenario weight and allowance evidence in the canonical Rust wire format.
+
+        Returns
+        -------
+        str
+            Compact JSON accepted by ``EclScenarioOutcome.from_json``.
+
+        Raises
+        ------
+        ValueError
+            If a field cannot be represented in the JSON wire format.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> EclScenarioOutcome:
+        """Load the scenario weight and allowance evidence from the canonical Rust wire format.
+
+        Parameters
+        ----------
+        json : str
+            JSON object with the fields of ``EclScenarioOutcome`` and their native units.
+
+        Returns
+        -------
+        EclScenarioOutcome
+            The value decoded from the native wire record.
+
+        Raises
+        ------
+        ValueError
+            If the JSON is malformed or a field cannot be decoded.
+
+        Examples
+        --------
+        >>> from finstack_quant.statements_analytics import EclScenarioOutcome
+        >>> try:
+        ...     EclScenarioOutcome.from_json("null")
+        ... except ValueError:
+        ...     print("A record is required")
+        A record is required
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Reconstruct this record for pickle using its canonical JSON."""
+        ...
+
 class WeightedEclResult(_FactoryOnly):
     """Probability-weighted ECL across macro scenarios with the per-scenario
     audit trail.
@@ -889,8 +1085,6 @@ class WeightedEclResult(_FactoryOnly):
     ...     lgd=0.45,
     ...     eir=0.06,
     ...     remaining_maturity_years=3.0,
-    ...     current_pd=0.02,
-    ...     origination_pd=0.015,
     ... )
     >>> result = compute_ecl(exp, [(1.0, 0.02), (3.0, 0.06)], stage="stage2")
     >>> result.stage.value
@@ -1074,6 +1268,16 @@ class WeightedEclResult(_FactoryOnly):
         ValueError: ...
         """
 
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
+
 def compute_ecl(
     exposure: Exposure,
     pd_schedule: list[tuple[float, float]],
@@ -1121,10 +1325,8 @@ def compute_ecl(
     ...     lgd=0.45,
     ...     eir=0.06,
     ...     remaining_maturity_years=3.0,
-    ...     current_pd=0.02,
-    ...     origination_pd=0.015,
     ... )
-    >>> stage = classify_stage(exp).stage
+    >>> stage = classify_stage(exp, 0.02, 0.015).stage
     >>> compute_ecl(exp, [(1.0, 0.02), (3.0, 0.06)], stage).ecl > 0
     True
     """
@@ -1172,8 +1374,6 @@ def compute_ecl_weighted(
     ...     lgd=0.45,
     ...     eir=0.06,
     ...     remaining_maturity_years=1.0,
-    ...     current_pd=0.02,
-    ...     origination_pd=0.015,
     ... )
     >>> scenarios = [
     ...     EclScenario(id="base", weight="0.7", pd_schedule=[(0.0, 0.0), (1.0, 0.02)]),

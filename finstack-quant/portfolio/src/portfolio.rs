@@ -176,6 +176,18 @@ impl Portfolio {
         &self.positions
     }
 
+    /// Iterate over entity identifiers in registration order.
+    pub fn get_entity_ids(&self) -> impl ExactSizeIterator<Item = &EntityId> {
+        self.entities.keys()
+    }
+
+    /// Iterate over position identifiers in position insertion order.
+    pub fn get_position_ids(&self) -> impl ExactSizeIterator<Item = &PositionId> {
+        self.positions()
+            .iter()
+            .map(|position| &position.position_id)
+    }
+
     /// Append a position and incrementally update derived indices.
     ///
     /// This is O(k) where k is the number of market dependencies for the

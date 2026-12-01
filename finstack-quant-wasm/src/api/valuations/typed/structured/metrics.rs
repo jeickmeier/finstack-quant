@@ -2,7 +2,7 @@
 
 use super::deal::JsStructuredCredit;
 
-use crate::api::valuations::pricing::parse_market;
+use crate::api::core::market_context::load_market;
 use crate::utils::input::{from_js_json, js_f64, js_opt_f64, js_opt_string_seq, js_string};
 use crate::utils::wire::js_date;
 use crate::utils::{to_js_err, to_js_value};
@@ -38,7 +38,7 @@ pub fn tranche_discount_margin(
 ) -> Result<f64, JsValue> {
     let market_price_pct = js_f64(&market_price_pct, "marketPricePct")?;
     let tranche_id: &str = &js_string(&tranche_id, "trancheId")?;
-    let market = parse_market(&market_json)?;
+    let market = load_market(&market_json, "marketJson")?;
     let as_of = js_date(&as_of, "asOf")?;
     sc::tranche_discount_margin(&deal.inner, tranche_id, &market, as_of, market_price_pct)
         .map_err(to_js_err)
@@ -66,7 +66,7 @@ pub fn tranche_breakeven_cdr(
     #[wasm_bindgen(js_name = "asOf", unchecked_param_type = "string")] as_of: JsValue,
 ) -> Result<f64, JsValue> {
     let tranche_id: &str = &js_string(&tranche_id, "trancheId")?;
-    let market = parse_market(&market_json)?;
+    let market = load_market(&market_json, "marketJson")?;
     let as_of = js_date(&as_of, "asOf")?;
     sc::tranche_breakeven_cdr(&deal.inner, tranche_id, &market, as_of).map_err(to_js_err)
 }
@@ -115,7 +115,7 @@ pub fn tranche_oas(
 ) -> Result<JsValue, JsValue> {
     let market_price_pct = js_f64(&market_price_pct, "marketPricePct")?;
     let tranche_id: &str = &js_string(&tranche_id, "trancheId")?;
-    let market = parse_market(&market_json)?;
+    let market = load_market(&market_json, "marketJson")?;
     let as_of = js_date(&as_of, "asOf")?;
     let config: OasConfig = match config_json.as_ref() {
         Some(value) if !(value.is_null() || value.is_undefined()) => {
@@ -168,7 +168,7 @@ pub fn tranche_scenario_table(
     #[wasm_bindgen(js_name = "gridJson", unchecked_param_type = "string")] grid_json: JsValue,
 ) -> Result<JsValue, JsValue> {
     let tranche_id: &str = &js_string(&tranche_id, "trancheId")?;
-    let market = parse_market(&market_json)?;
+    let market = load_market(&market_json, "marketJson")?;
     let as_of = js_date(&as_of, "asOf")?;
     let grid: ScenarioGrid = from_js_json(&grid_json, "scenario grid")?;
     let result = sc::tranche_scenario_table(&deal.inner, tranche_id, &market, as_of, &grid)
@@ -229,7 +229,7 @@ pub fn tranche_metrics(
         .collect::<finstack_quant_core::Result<Vec<_>>>()
         .map_err(to_js_err)?;
     let tranche_id: &str = &js_string(&tranche_id, "trancheId")?;
-    let market = parse_market(&market_json)?;
+    let market = load_market(&market_json, "marketJson")?;
     let as_of = js_date(&as_of, "asOf")?;
     let result = sc::tranche_metrics(
         &deal.inner,

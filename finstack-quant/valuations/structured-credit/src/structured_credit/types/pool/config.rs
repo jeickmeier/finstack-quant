@@ -3,6 +3,7 @@
 use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_core::math::units::BASIS_POINTS_PER_UNIT;
 use finstack_quant_core::money::Money;
+use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 use serde::{Deserialize, Serialize};
 
 use super::super::enums::AssetType;
@@ -128,6 +129,50 @@ pub struct PoolStats {
     /// (`commitment − balance`, performing assets only).
     #[serde(default)]
     pub undrawn_commitment: f64,
+}
+
+impl PoolStats {
+    /// Export the pool statistics as one row, preserving unavailable numeric fields as null.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if an obligor or industry count cannot fit in an Arrow Int64 column.
+    pub fn to_table(&self) -> finstack_quant_core::Result<TableEnvelope> {
+        let obligors = i64::try_from(self.num_obligors).map_err(|_| {
+            finstack_quant_core::Error::Validation("num_obligors overflows i64".into())
+        })?;
+        let industries = i64::try_from(self.num_industries).map_err(|_| {
+            finstack_quant_core::Error::Validation("num_industries overflows i64".into())
+        })?;
+        TableEnvelope::new(
+            vec![
+                TableColumn::new("wac", TableColumnData::NullableFloat64(vec![self.wac])),
+                TableColumn::new(
+                    "weighted_avg_spread_bp",
+                    TableColumnData::NullableFloat64(vec![self.weighted_avg_spread_bp]),
+                ),
+                TableColumn::new(
+                    "weighted_avg_maturity",
+                    TableColumnData::NullableFloat64(vec![self.weighted_avg_maturity]),
+                ),
+                TableColumn::new(
+                    "diversity_score",
+                    TableColumnData::NullableFloat64(vec![self.diversity_score]),
+                ),
+                TableColumn::new("num_obligors", TableColumnData::Int64(vec![obligors])),
+                TableColumn::new("num_industries", TableColumnData::Int64(vec![industries])),
+                TableColumn::new(
+                    "defaulted_balance_pct",
+                    TableColumnData::Float64(vec![self.defaulted_balance_pct]),
+                ),
+                TableColumn::new(
+                    "undrawn_commitment",
+                    TableColumnData::Float64(vec![self.undrawn_commitment]),
+                ),
+            ],
+            Default::default(),
+        )
+    }
 }
 
 /// Representative line for aggregated pool modeling

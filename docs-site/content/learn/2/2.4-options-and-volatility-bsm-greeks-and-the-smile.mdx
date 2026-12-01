@@ -115,9 +115,9 @@ The complete calculation compares native notional-scaled price, analytic price, 
 {/* notebook-block notebook="02_pricing/instruments/equity_and_options.ipynb" cell="option-proof" role="build" */}
 ```python exec id=option-proof role=build
 from datetime import date
-import json, math
+import math
 from finstack_quant.models import bs_price, bs_greeks, bs_implied_vol, bs_cos_price
-from finstack_quant.valuations.instruments import EquityOption, price_instrument
+from finstack_quant.valuations.instruments import price_instrument
 from _shared.analyst_book import build_market, instruments
 AS_OF = date(2025, 1, 15)
 
@@ -131,9 +131,8 @@ print({'options_stage_added': sorted(set(option_inputs) - rates_ids),
                         ['id', 'underlying_ticker', 'strike', 'option_type', 'expiry',
                          'discount_curve_id', 'spot_id', 'vol_surface_id', 'div_yield_id']},
        'contract_units': (option_terms['quantity'], option_terms['currency'])})
-option = EquityOption.from_json(json.dumps(option_wire))
-priced = price_instrument(option, market, AS_OF, metrics=['delta', 'gamma', 'vega', 'theta'])
-expiry = (option.expiry - AS_OF).days / 365.0
+priced = price_instrument(option_wire, market, AS_OF, metrics=['delta', 'gamma', 'vega', 'theta'])
+expiry = (date.fromisoformat(option_terms["expiry"]) - AS_OF).days / 365.0
 r = market.get_discount('USD-OIS').zero_rate(expiry, 'continuous')
 spot, strike, q, vol = 5200.0, 5200.0, 0.015, 0.20
 analytical = bs_price(dict(spot=spot, strike=strike, rate=r, dividend_yield=q, volatility=vol, time_to_expiry=expiry, option_type="call"))
@@ -339,16 +338,17 @@ The baseline is reconstructed for this exercise; it does not inherit cash from a
 {/* notebook-block notebook="02_pricing/instruments/equity_and_options.ipynb" cell="exercise-financed-delta-hedge" role="exercise" */}
 ```python exec id=exercise-financed-delta-hedge role=exercise
 from datetime import date
-import json, math
+import math
 from finstack_quant.models import bs_price, bs_greeks, bs_implied_vol, bs_cos_price
-from finstack_quant.valuations.instruments import EquityOption, price_instrument
+from finstack_quant.valuations.instruments import price_instrument
 from _shared.analyst_book import build_market, instruments
 AS_OF = date(2025, 1, 15)
 
 market = build_market('options')
-option = EquityOption.from_json(json.dumps(instruments('options')['SPX-CALL']))
+option = instruments('options')['SPX-CALL']
 priced = price_instrument(option, market, AS_OF, metrics=['delta', 'gamma', 'vega', 'theta'])
-expiry = (option.expiry - AS_OF).days / 365.0
+expiry_date = date.fromisoformat(option["instrument"]["spec"]["expiry"])
+expiry = (expiry_date - AS_OF).days / 365.0
 r = market.get_discount('USD-OIS').zero_rate(expiry, 'continuous')
 spot, strike, q, vol = 5200.0, 5200.0, 0.015, 0.20
 analytical = bs_price(dict(spot=spot, strike=strike, rate=r, dividend_yield=q, volatility=vol, time_to_expiry=expiry, option_type="call"))
@@ -421,14 +421,12 @@ rd=-math.log(market.get_discount('USD-OIS').df_between_dates(AS_OF,expiry))/t
 rf=-math.log(market.get_discount('EUR-OIS').df_between_dates(AS_OF,expiry))/t
 spot=1.08;strike=1.12;forward=spot*math.exp((rd-rf)*t)
 vol=get_fx_delta_vol(market.get_fx_delta_vol_surface('EURUSD-VOL'),t,strike,forward)
-option=(FxOption.builder().id('EURUSD-GK').base_currency(Currency('EUR')).quote_currency(Currency('USD'))
+option=(FxOption.builder().spot_basis({'type':'cash'}).delivery({'type':'cash_at_expiry'}).id('EURUSD-GK').base_currency(Currency('EUR')).quote_currency(Currency('USD'))
  .strike(strike).option_type('call').delta_convention({'kind':'forward','premium_currency':'USD','venue':'generic_interbank'})
  .expiry(expiry).notional(Money(1_000_000,'EUR')).domestic_discount_curve_id('USD-OIS')
- .foreign_discount_curve_id('EUR-OIS').vol_surface_id('EURUSD-VOL').build())
-import json
-wire=json.loads(option.to_json())
-wire['instrument']['spec']['instrument_pricing_overrides']={'market_quotes':{'implied_volatility':vol}}
-native=price_instrument(wire,market,AS_OF).price
+ .foreign_discount_curve_id('EUR-OIS').vol_surface_id('EURUSD-VOL')
+ .instrument_pricing_overrides({'market_quotes': {'implied_volatility': vol}}).build())
+native=price_instrument(option,market,AS_OF).price
 manual=1_000_000*bs_price(dict(spot=spot, strike=strike, rate=rd, dividend_yield=rf, volatility=vol, time_to_expiry=t, option_type="call"))
 print({'USD_rate':rd,'EUR_rate':rf,'EURUSD_forward':forward,'smile_vol':vol,'native_USD_price':native,'GK_USD_price':manual})
 ```

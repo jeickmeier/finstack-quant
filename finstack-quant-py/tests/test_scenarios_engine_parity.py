@@ -20,6 +20,7 @@ from finstack_quant.core.config import FinstackConfig
 from finstack_quant.core.dates import DayCount, Tenor
 from finstack_quant.core.market_data import DiscountCurve, MarketContext
 from finstack_quant.core.money import Money
+from finstack_quant.portfolio import ContractValidationError
 from finstack_quant.scenarios import (
     ApplicationReport,
     ApplicationResult,
@@ -35,9 +36,9 @@ from finstack_quant.scenarios import (
     apply_scenario,
     compute_horizon_return,
     parallel_bp_many,
-    validate_scenario_spec,
+    validate_scenario_spec_json,
 )
-from finstack_quant.statements import FinancialModelSpec
+from finstack_quant.statements import FinancialModelSpec, ModelBuilder
 from finstack_quant.valuations.instruments import Bond, price_instrument
 from tests.tests_typed_helpers import projection_curve
 
@@ -126,6 +127,16 @@ def test_apply_scenario_rejects_non_spec_scenario_argument() -> None:
         ScenarioSpec.from_json("{not json")
 
 
+def test_validation_report_round_trips_through_its_wire_format() -> None:
+    report = validate_scenario_spec_json('{"id":"","operations":[]}')
+    restored = type(report).from_json(report.to_json())
+    unpickled = pickle.loads(pickle.dumps(report))  # noqa: S301
+    assert restored == unpickled == report
+    invalid = json.loads(report.to_json()) | {"unexpected": True}
+    with pytest.raises(ValueError, match="unknown field"):
+        type(report).from_json(json.dumps(invalid))
+
+
 # ---------------------------------------------------------------------------
 # Error mapping
 # ---------------------------------------------------------------------------
@@ -139,7 +150,7 @@ def test_missing_curve_raises_key_error() -> None:
 
 def test_validation_report_lists_semantic_errors_without_running_market_effects() -> None:
     bad_json = json.dumps({"id": "", "operations": []})
-    report = validate_scenario_spec(bad_json)
+    report = validate_scenario_spec_json(bad_json)
     assert report.valid is False
     assert report.operation_count == 0
     assert not hasattr(report, "warnings")
@@ -149,9 +160,12 @@ def test_validation_report_lists_semantic_errors_without_running_market_effects(
     with pytest.raises(ValueError, match=r"Scenario ID cannot be empty"):
         ScenarioSpec.from_json(bad_json)
     with pytest.raises(ValueError, match="Failed to parse"):
-        validate_scenario_spec("{")
-    assert validate_scenario_spec(ScenarioSpec("base", [])).valid
-    multiple = validate_scenario_spec(
+        validate_scenario_spec_json("{")
+    typed = ScenarioSpec("base", [])
+    with pytest.raises(TypeError):
+        validate_scenario_spec_json(typed)
+    assert validate_scenario_spec_json(typed.to_json()).valid
+    multiple = validate_scenario_spec_json(
         json.dumps({
             "id": "",
             "operations": [
@@ -187,7 +201,11 @@ def test_bare_instrument_payloads_use_the_shared_envelope_loader() -> None:
 
 
 def test_time_roll_without_instruments_still_rolls_market() -> None:
-    spec = ScenarioSpec("roll", [OperationSpec.time_roll_forward("1M", roll_mode="calendar_days")])
+    operation = OperationSpec.time_roll_forward("1M", roll_mode="calendar_days")
+    assert json.loads(operation.to_json())["apply_shocks"] is True
+    assert operation.to_json() == OperationSpec.time_roll_forward("1M", None, "calendar_days").to_json()
+    assert json.loads(OperationSpec.time_roll_forward("1M", False).to_json())["apply_shocks"] is False
+    spec = ScenarioSpec("roll", [operation])
     assert spec.requires_instruments()
     assert not spec.mutates_instruments()
     result = apply_scenario(spec, _market(), AS_OF)
@@ -275,6 +293,25 @@ def test_application_result_json_roundtrip_and_pickle() -> None:
     assert restored.market.to_json() == result.market.to_json()
     unpickled = pickle.loads(pickle.dumps(result))  # noqa: S301
     assert unpickled.report.operations_applied == result.report.operations_applied
+
+
+def test_application_result_preserves_statement_node_order_and_contract() -> None:
+    builder = ModelBuilder("statement")
+    builder.periods("2025Q1..Q1", None)
+    builder.value("z", [("2025Q1", 2.0)])
+    builder.value("a", [("2025Q1", 1.0)])
+    result = apply_scenario(ScenarioSpec("noop", []), _market(), AS_OF, builder.build())
+    encoded = result.to_json()
+    assert list(json.loads(encoded)["model"]["nodes"]) == ["z", "a"]
+    restored = ApplicationResult.from_json(encoded)
+    assert restored.model is not None
+    assert restored.model.node_ids() == ["z", "a"]
+
+    duplicate = encoded.replace('"id":"statement"', '"id":"statement","id":"other"', 1)
+    assert duplicate != encoded
+    with pytest.raises(ContractValidationError) as raised:
+        ApplicationResult.from_json(duplicate)
+    assert raised.value.report[0]["pointer"] == "/id"
 
 
 # ---------------------------------------------------------------------------
@@ -390,7 +427,7 @@ def test_floating_horizons_preserve_opening_and_crossed_fixings(method: str, iss
         "id": "HORIZON-FRN",
         "notional": Money(1_000_000.0, "USD"),
         "forward_curve_id": "USD-SOFR-3M",
-        "spread_bp": 150,
+        "spread_bp": "150",
         "issue_date": issue_date,
         "maturity": "2026-01-03",
         "frequency": Tenor.quarterly(),
@@ -440,6 +477,24 @@ def test_compute_horizon_return_config_and_method_handling() -> None:
         compute_horizon_return(_deposit_json(), _market(), AS_OF, spec, method="bogus")
     with pytest.raises(KeyError, match="not-a-calendar"):
         compute_horizon_return(_deposit_json(), _market(), AS_OF, spec, calendar_id="not-a-calendar")
+
+
+def test_scenario_attribution_accepts_method_labels_without_json(monkeypatch: pytest.MonkeyPatch) -> None:
+    from finstack_quant.portfolio import Portfolio, attribute_scenario_pnl
+    from finstack_quant.valuations.instruments import Equity
+
+    instrument = Equity.example()
+    market = MarketContext()
+    market.insert_price(instrument.spot_id, 100.0, "USD")
+    scenario = ScenarioSpec("base", [])
+    portfolio = Portfolio.builder("base", "USD", AS_OF).build()
+
+    def reject_json(*_args: object, **_kwargs: object) -> str:
+        raise AssertionError("a method label should be decoded directly")
+
+    monkeypatch.setattr(json, "dumps", reject_json)
+    assert compute_horizon_return(instrument, market, AS_OF, scenario, method="parallel").total_return == 0.0
+    assert attribute_scenario_pnl(portfolio, scenario, market, method="parallel").total_pnl.amount == 0.0
 
 
 def test_compute_horizon_return_matches_the_wasm_summary() -> None:

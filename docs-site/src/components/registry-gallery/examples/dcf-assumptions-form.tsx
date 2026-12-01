@@ -4,7 +4,6 @@ import type { ExampleProps } from "./props";
 import {
   DcfAssumptionsForm,
   type DcfAssumptions,
-  type DcfAssumptionsSubmission,
 } from "@/components/finstack/statements/components/dcf-assumptions-form/dcf-assumptions-form";
 import data from "../data.json";
 
@@ -14,9 +13,7 @@ const assumptions = data.statementDcfAssumptions as DcfAssumptions;
 const nodeIds = Object.keys(data.statementModel.nodes);
 
 export function Example({ density = "compact" }: ExampleProps) {
-  const [submitted, setSubmitted] = useState<DcfAssumptionsSubmission | null>(
-    null,
-  );
+  const [submitted, setSubmitted] = useState<DcfAssumptions | null>(null);
   return (
     <div className="space-y-3">
       <DcfAssumptionsForm

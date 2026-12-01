@@ -16,11 +16,12 @@ Examples:
 from __future__ import annotations
 
 import datetime as dt
+import math
 from typing import Any
 
 from . import charts, format as fmt, tables
-from .document import KPI, Section, TearSheet, _resolve_sections
-from .statements_common import json_or_dict
+from .document import KPI, Section, TearSheet, _render_sections, _resolve_sections
+from .statements_common import _is_native_result, json_or_dict
 from .theme import INSTITUTIONAL, Theme
 
 __all__ = [
@@ -30,10 +31,6 @@ __all__ = [
 
 ALL_SECTIONS = ["contributions", "es", "budget"]
 _TOP_N = 12
-
-
-def _pct(x: Any) -> str:
-    return fmt.pct(x * 100) if isinstance(x, (int, float)) else "·"
 
 
 def _section_contributions(decomp: dict[str, Any], theme: Theme) -> Section | None:
@@ -51,7 +48,7 @@ def _section_contributions(decomp: dict[str, Any], theme: Theme) -> Section | No
         {
             "Position": c.get("position_id") or "·",
             "Component VaR": fmt.money(c.get("component_var")),
-            "% of Total": _pct(c.get("relative_var")),
+            "% of Total": fmt._decimal_pct(c.get("relative_var")),
             "Marginal": fmt.money(c.get("marginal_var")),
             "Incremental": fmt.money(c.get("incremental_var")),
         }
@@ -77,7 +74,7 @@ def _section_es(es: dict[str, Any] | None) -> Section | None:
         {
             "Position": c.get("position_id") or "·",
             "Component ES": fmt.money(c.get("component_es")),
-            "% of Total": _pct(c.get("relative_es")),
+            "% of Total": fmt._decimal_pct(c.get("relative_es")),
         }
         for c in contribs
     ]
@@ -93,9 +90,9 @@ def _section_budget(budget: dict[str, Any] | None) -> Section | None:
             "Position": p.get("position_id") or "·",
             "Actual": fmt.money(p.get("actual_component_var")),
             "Target": fmt.money(p.get("target_component_var")),
-            "Utilization": _pct(p.get("utilization")),
+            "Utilization": fmt._decimal_pct(p.get("utilization")),
             "Excess": fmt.money(p.get("excess")),
-            "Status": "Breach" if p.get("breach") else "OK",
+            "Status": "Breach" if p["breach"] else "OK",
         }
         for p in positions
     ]
@@ -127,13 +124,14 @@ def portfolio_risk_tearsheet(
         dict); its ``var_contributions`` and ``es_contributions`` feed the
         VaR and ES sections.
     budget : RiskBudgetResult | dict, optional
-        An ``evaluate_risk_budget`` result; enables the risk-budget section.
+        An ``evaluate_risk_budget`` result or its canonical mapping. Each
+        position supplies the breach status at the evaluated threshold.
     title : str, optional
         Optional main report heading for the portfolio-risk summary.
     subtitle : str, optional
         Optional secondary heading shown below ``title``.
     sections : list[str], optional
-        Subset of :data:`ALL_SECTIONS` (default: all).
+        Subset of :data:`ALL_SECTIONS` in the desired order (default: all).
     theme : Theme
         Visual theme.
     generated : datetime.date, optional
@@ -144,7 +142,9 @@ def portfolio_risk_tearsheet(
     ValueError
         If ``sections`` contains an unknown section name.
     TypeError
-        If ``decomposition`` is neither a typed result nor a dict.
+        If ``decomposition`` or a supplied ``budget`` uses an unsupported input type.
+    KeyError
+        If a position in a supplied budget dict is missing its ``breach`` field.
 
     Returns:
     -------
@@ -159,16 +159,51 @@ def portfolio_risk_tearsheet(
     """
     wanted = _resolve_sections(sections, ALL_SECTIONS)
 
-    decomp = json_or_dict(decomposition, noun="decomposition")
-    budget_d = json_or_dict(budget, noun="budget") if budget is not None else None
+    if _is_native_result(decomposition, "finstack_quant.models.factor.risk", "PositionRiskDecomposition"):
+        var_fields = ("position_id", "component_var", "relative_var", "marginal_var", "incremental_var")
+        es_fields = ("position_id", "component_es", "relative_es")
+        decomp = {
+            "portfolio_var": decomposition.portfolio_var,
+            "portfolio_es": decomposition.portfolio_es,
+            "confidence": decomposition.confidence,
+            "method": decomposition.method,
+            "n_positions": decomposition.n_positions,
+            "var_contributions": [
+                {field: getattr(row, field) for field in var_fields} for row in decomposition.var_contributions
+            ],
+            "es_contributions": [
+                {field: getattr(row, field) for field in es_fields} for row in decomposition.es_contributions
+            ],
+        }
+    else:
+        decomp = json_or_dict(decomposition, noun="decomposition")
+    if _is_native_result(budget, "finstack_quant.models.factor.risk", "RiskBudgetResult"):
+        budget = {
+            "positions": [
+                {
+                    "position_id": row.position_id,
+                    "actual_component_var": row.actual_component_var,
+                    "target_component_var": row.target_component_var,
+                    "utilization": row.utilization if math.isfinite(row.utilization) else None,
+                    "excess": row.excess,
+                    "breach": row.breach,
+                }
+                for row in budget.positions
+            ],
+            "has_breach": budget.has_breach,
+            "total_overbudget": budget.total_overbudget,
+        }
+    elif budget is not None and not isinstance(budget, dict):
+        raise TypeError("budget must be a RiskBudgetResult or a dict")
 
-    secs: list[Section] = []
-    if "contributions" in wanted and (s := _section_contributions(decomp, theme)) is not None:
-        secs.append(s)
-    if "es" in wanted and (s := _section_es(decomp)) is not None:
-        secs.append(s)
-    if "budget" in wanted and (s := _section_budget(budget_d)) is not None:
-        secs.append(s)
+    secs = _render_sections(
+        wanted,
+        {
+            "contributions": lambda: _section_contributions(decomp, theme),
+            "es": lambda: _section_es(decomp),
+            "budget": lambda: _section_budget(budget),
+        },
+    )
 
     conf = decomp.get("confidence")
     method = decomp.get("method")
@@ -176,7 +211,7 @@ def portfolio_risk_tearsheet(
     kpis = [
         KPI("Portfolio VaR", fmt.money(decomp.get("portfolio_var")), ""),
         KPI("Portfolio ES", fmt.money(decomp.get("portfolio_es")), ""),
-        KPI("Confidence", _pct(conf), ""),
+        KPI("Confidence", fmt._decimal_pct(conf), ""),
         KPI(
             "Method" if method else "Positions",
             str(method) if method else (str(npos) if npos is not None else "·"),
@@ -190,7 +225,7 @@ def portfolio_risk_tearsheet(
         title=title or "Portfolio Risk",
         subtitle=subtitle
         if subtitle is not None
-        else (f"{_pct(conf)} confidence" if isinstance(conf, (int, float)) else None),
+        else (f"{fmt._decimal_pct(conf)} confidence" if isinstance(conf, (int, float)) else None),
         meta_lines=["Euler VaR/ES decomposition"],
         kpis=kpis,
         sections=secs,

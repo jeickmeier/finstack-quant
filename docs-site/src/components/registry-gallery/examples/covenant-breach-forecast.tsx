@@ -4,8 +4,8 @@ import { CovenantBreachForecast } from "@/components/finstack/covenants/componen
 import data from "../data.json";
 import { covenantBreachForecast } from "../fixtures";
 
-// Captured native statements_analytics.forecastBreaches of a tightened analyst
-// engine (interest coverage 5.5x, leverage 2.1x) under the stochastic config
+// Captured native statements_analytics.forecastStatementCovenants of a tightened analyst
+// engine (interest coverage 5.5x, leverage 2.0x) under the stochastic config
 // shown (tests/covenants/generate.mjs); this item needs no worker.
 const configJson = JSON.stringify(data.covenantForecastConfig);
 const breaches = covenantBreachForecast.stochastic;

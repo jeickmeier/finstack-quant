@@ -235,8 +235,11 @@ test('horizonResultExplainText and horizonResultFactorContribution match Python'
   const { as_of, market, instrument, scenario, explain, factor_contribution, bad_factor_error } =
     GOLDEN.horizon;
   const report = scenarios.computeHorizonReturn(instrument, market, as_of, scenario);
+  assert.equal(report.explain, explain);
   assert.equal(scenarios.horizonResultExplainText(report), explain);
   const { summary, ...result } = report;
+  delete result.explain;
+  delete result.attributionBuckets;
   assert.equal(scenarios.horizonResultExplainText(result), explain);
   assert.equal(scenarios.horizonResultExplainText(JSON.stringify(result)), explain);
   for (const [factor, expected] of Object.entries(factor_contribution)) {
@@ -247,12 +250,59 @@ test('horizonResultExplainText and horizonResultFactorContribution match Python'
   assert.equal(bad_factor_error.exception, 'ValueError');
   assert.throws(
     () => scenarios.horizonResultFactorContribution(report, 'nope'),
-    (error) => error.kind === 'validation' && /nope/.test(error.message)
+    (error) => error.kind === 'validation' && error.message === bad_factor_error.message
   );
   assert.throws(
     () => scenarios.horizonResultExplainText({ horizon_days: 3 }),
     (error) => error.kind === 'validation'
   );
+});
+
+test('horizon return accessors evaluate raw results and preserve undefined cases', () => {
+  const { as_of, market, instrument, scenario } = GOLDEN.horizon;
+  const { summary, ...result } = scenarios.computeHorizonReturn(
+    instrument,
+    market,
+    as_of,
+    scenario
+  );
+  delete result.explain;
+  delete result.attributionBuckets;
+  assert.equal(
+    scenarios.horizonResultTotalReturn({ ...result, summary: {} }),
+    summary.total_return
+  );
+  assert.equal(
+    scenarios.horizonResultAnnualizedReturn(JSON.stringify(result)),
+    summary.annualized_return
+  );
+  assert.equal(scenarios.horizonResultAnnualizedReturn({ ...result, horizon_days: 0 }), undefined);
+
+  const noCapital = {
+    ...result,
+    initial_value: { ...result.initial_value, amount: '0' },
+  };
+  assert.ok(Number.isNaN(scenarios.horizonResultTotalReturn(noCapital)));
+  assert.equal(scenarios.horizonResultAnnualizedReturn(noCapital), undefined);
+});
+
+test('applicationReportWarningCount counts every warning', () => {
+  const { as_of, market, instrument, scenario } = GOLDEN.horizon;
+  const { scenario_report: report } = scenarios.computeHorizonReturn(
+    instrument,
+    market,
+    as_of,
+    scenario
+  );
+  assert.equal(scenarios.applicationReportWarningCount(report), report.warnings.length);
+  const twoWarnings = {
+    ...report,
+    warnings: [
+      { kind: 'equity_not_found', id: 'MISSING_A' },
+      { kind: 'equity_not_found', id: 'MISSING_B' },
+    ],
+  };
+  assert.equal(scenarios.applicationReportWarningCount(JSON.stringify(twoWarnings)), 2);
 });
 
 test('annual compounding uses only periodic one on the wire', () => {

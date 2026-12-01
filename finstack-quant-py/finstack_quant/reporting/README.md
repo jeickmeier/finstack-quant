@@ -136,14 +136,9 @@ or `dict` rather than re-parsing a `ValuationResult`.
   `.iloc`, `.tolist()` (and `Section.from_dataframe` / `credit_tearsheet` also
   accept `ArrowTable`, `polars.DataFrame`, or `pyarrow.Table`). Keep it that way — it is what lets `format._dates_of` accept
   both a `DatetimeIndex` and a plain list.
-- **Cross-namespace imports are the exception.** Three modules import from other
-  `finstack_quant` namespaces, and each does so to *read* a canonical helper
-  rather than to recompute one: `instrument.py`
-  (`cashflows.aggregation.calendar_year_ladder`, `valuations.vanilla_expiry_payoff`)
-  and `portfolio.py` (`core.dates.Tenor`, `portfolio.PortfolioMetrics`,
-  `portfolio.net_in_currency_by_date_json`) at module scope, and `attribution.py`
-  (`attribution.PnlAttribution`) inside the function body, so the import is paid
-  only on the `str`/`dict` re-parse path.
+- **Compiled imports are deferred.** Importing `finstack_quant.reporting` leaves
+  the Rust extension unloaded. Report builders import compiled types and
+  helpers when they need to parse a typed payload or render its results.
 
 ## Adding a tear sheet
 

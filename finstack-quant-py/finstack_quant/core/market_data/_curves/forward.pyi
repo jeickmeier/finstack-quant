@@ -3,23 +3,13 @@
 from __future__ import annotations
 
 import datetime
-from typing import Any, Literal, NotRequired, Optional, Sequence, TypedDict, Union
+from typing import Any, Literal, Optional, Sequence, Union
 import pandas as pd
 import polars as pl
 from finstack_quant.core.dates import DayCount, Tenor
 from finstack_quant.core.market_data import DateLike, TimeOrDate
 from finstack_quant.core.market_data._curves.discount import DiscountCurve
 from finstack_quant.core.table import ArrowTable
-
-class _ForwardCurveOptions(TypedDict):
-    id: str
-    base_date: DateLike
-    knots: Sequence[tuple[float, float]]
-    interp: str
-    extrapolation: str
-    day_count: Union[DayCount, str]
-    calendar_id: NotRequired[Optional[str]]
-    index_tenor: NotRequired[Optional[Union[Tenor, str]]]
 
 class ForwardCurve:
     """
@@ -37,15 +27,15 @@ class ForwardCurve:
     --------
     >>> import math
     >>> from finstack_quant.core.market_data import ForwardCurve
-    >>> curve = ForwardCurve({
-    ...     "id": "USD-SOFR-3M",
-    ...     "base_date": "2025-01-01",
-    ...     "knots": [(0.0, 1.0), (1.0, math.exp(-0.04))],
-    ...     "interp": "log_linear",
-    ...     "extrapolation": "extend",
-    ...     "day_count": "act_360",
-    ...     "index_tenor": "3M",
-    ... })
+    >>> curve = ForwardCurve(
+    ...     id="USD-SOFR-3M",
+    ...     base_date="2025-01-01",
+    ...     knots=[(0.0, 1.0), (1.0, math.exp(-0.04))],
+    ...     interp="log_linear",
+    ...     extrapolation="extend",
+    ...     day_count="act_360",
+    ...     index_tenor="3M",
+    ... )
     >>> round(curve.rate_between(0.0, 0.25, 0.25), 6)
     0.040201
     >>> str(curve.index_tenor)
@@ -53,30 +43,49 @@ class ForwardCurve:
 
     """
 
-    def __init__(self, options: _ForwardCurveOptions) -> None:
+    def __init__(
+        self,
+        id: str,
+        base_date: DateLike,
+        knots: Sequence[tuple[float, float]],
+        *,
+        interp: Literal["linear", "log_linear", "monotone_convex", "cubic_hermite", "piecewise_quadratic_forward"],
+        extrapolation: Literal["flat", "extend", "error"],
+        day_count: Union[DayCount, str],
+        calendar_id: Optional[str] = None,
+        index_tenor: Optional[Union[Tenor, str]] = None,
+    ) -> None:
         """
-        Construct a projection-factor curve from a dictionary of explicit options.
+        Construct a projection-factor curve from dated knots and explicit conventions.
 
         Parameters
         ----------
-        options : dict
-            Supply a unique ``id``, a ``base_date`` as a date or ISO string,
-            strictly ascending ``knots`` of finite ``(time_years, factor)``
-            pairs, an ``interp`` style, an ``extrapolation`` policy and a
-            ``day_count`` convention or label. Factors must be positive. A
-            zero-time factor must equal one, and ``(0.0, 1.0)`` is prepended
-            when absent. Supported interpolation styles are ``"log_linear"``,
-            ``"linear"``, ``"monotone_convex"``, ``"cubic_hermite"`` and
-            ``"piecewise_quadratic_forward"``. Tail policies are ``"flat"``,
-            ``"extend"`` and ``"error"``. Optional ``calendar_id`` is a registered ID
-            or a ``+``-joined union and is required for ``"bus_252"``. Optional
-            ``index_tenor`` accepts a ``Tenor`` or label such as ``"3M"``. It
-            supplies index accrual metadata used by term-rate consumers.
+        id : str
+            Stable identifier for the projection curve.
+        base_date : datetime.date or str
+            Date anchoring ``t = 0``, as a date or an ISO-8601 date.
+        knots : Sequence[tuple[float, float]]
+            Strictly increasing ``(time_years, projection_factor)`` pairs with
+            finite, positive factors. A zero-time factor must be one; the
+            anchor ``(0.0, 1.0)`` is prepended when absent.
+        interp : str
+            Interpolation between the knots. Use ``"log_linear"``, ``"linear"``,
+            ``"monotone_convex"``, ``"cubic_hermite"`` or
+            ``"piecewise_quadratic_forward"``.
+        extrapolation : str
+            Tail policy ``"flat"``, ``"extend"`` or ``"error"``.
+        day_count : DayCount or str
+            Day-count convention for converting calendar dates to curve years.
+        calendar_id : str, optional
+            Registered calendar ID or ``+``-joined union. Required for ``"bus_252"``.
+        index_tenor : Tenor or str, optional
+            Index accrual tenor, such as ``"3M"``, for term-rate consumers.
 
         Raises
         ------
         TypeError
-            If a key is missing or unknown or an option has the wrong type.
+            If a key is missing or unknown, an option has the wrong type,
+            or a knot contains a boolean or another nonnumeric value.
         ValueError
             If the knots are invalid, a convention label is unknown, or
             the day count requires an omitted holiday calendar.
@@ -739,6 +748,14 @@ class ForwardCurve:
         ...
 
     def __eq__(self, other: object) -> bool: ...
-    def __reduce__(self) -> tuple[Any, tuple[str]]: ...
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
     def __repr__(self) -> str: ...
     def _repr_html_(self) -> Optional[str]: ...

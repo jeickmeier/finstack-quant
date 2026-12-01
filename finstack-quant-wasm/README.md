@@ -158,12 +158,13 @@ const instruments = ['2030-01-01', '2035-01-01'].map((maturity) =>
 );
 
 for (const instrumentJson of instruments) {
-  const result = valuations.instruments.priceInstrumentWithMarket(
-    instrumentJson,
-    market,
-    '2025-06-15'
-  );
-  console.log(result.instrument_id, result.value);
+  const instrument = new valuations.instruments.ParsedInstrument(instrumentJson);
+  try {
+    const result = instrument.price(market, '2025-06-15');
+    console.log(result.instrument_id, result.value);
+  } finally {
+    instrument.free();
+  }
 }
 ```
 
@@ -207,8 +208,9 @@ bite JavaScript callers specifically:
 structured JavaScript values, `*Json`-suffixed exports return JSON strings,
 `*Text`-suffixed exports return prose, and numeric vectors cross as `Float64Array`.
 The declaration surface pins each return shape explicitly. Wire entry points use
-the `*Json` suffix, including `attributePnlEnvelopeJson`, `transformPanelJson`, and
-`instrumentCashflowsWithMarket`; read `index.d.ts` for the authoritative type.
+the `*Json` suffix, including `attributePnlEnvelopeJson` and `transformPanelJson`.
+`ParsedInstrument.cashflows` returns a structured cashflow envelope. Read
+`index.d.ts` for the authoritative types.
 
 Map-shaped results are plain objects, never ES2015 `Map`s — bindings must serialize
 through `crate::utils::to_js_value`, never `serde_wasm_bindgen::to_value`, whose

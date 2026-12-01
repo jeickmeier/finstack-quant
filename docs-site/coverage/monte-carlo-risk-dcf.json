@@ -544,7 +544,7 @@
     "financial_and_api_decisions": [
       "The native shared borrower operating graph supplies UFCF; USD is stamped at the monetary DCF boundary and all original actuals and baseline UFCF values are preserved.",
       "WACC is 9.76875%; terminal flow is the annual trailing-four-quarter sum. Approximately 93.16% of EV is terminal PV, so this short teaching horizon is assumption-sensitive.",
-      "A native DCF grid and DcfSensitivityResult measure value effects; the separate operating tornado measures one-quarter UFCF and is labelled separately.",
+      "A native DCF grid and DcfShockReport measure value effects; the separate operating tornado measures one-quarter UFCF and is labelled separately.",
       "ScenarioSet changes forecast driver levels only; every native scenario UFCF path is repriced through evaluate_dcf, preserving the base result.",
       "The bounded native goal_seek changes only perpetual terminal growth and is validated by a native DCF reprice against the market-equity target.",
       "Native LBO sources/uses, debt roll-forward, after-tax cash feasibility and an independent equity-profit bridge are checked. All cash is reserved for operating liquidity, with no interim distributions or excess-cash credit; entry EBITDA is read at the actual period the dated request names.",

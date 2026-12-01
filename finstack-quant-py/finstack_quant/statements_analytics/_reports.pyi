@@ -89,6 +89,25 @@ class CreditAssessment(_FactoryOnly):
         list[CreditAssessmentPoint]
             Ascending per-period points up to and including ``period``.
         """
+    def to_text(self) -> str:
+        """Format this period's available headline credit metrics.
+
+        Ratios use multiples (for example, 3.00x). Free cash flow is shown in
+        millions. Unavailable metrics are omitted. This method does not raise.
+
+        Returns
+        -------
+        str
+            Multiline text headed by the assessment's period.
+
+        Examples
+        --------
+        >>> from finstack_quant.statements_analytics import CreditAssessment
+        >>> CreditAssessment.from_json('{"period":"2025Q4","series":[]}').to_text().splitlines()[0]
+        'Credit Assessment as of 2025Q4'
+        """
+        ...
+
     def to_arrow(self) -> ArrowTable:
         """
         Export the per-period series as an ``ArrowTable``.
@@ -205,6 +224,16 @@ class CreditAssessment(_FactoryOnly):
         ValueError: ...
         """
 
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
+
 class CreditAssessmentPoint(_FactoryOnly):
     """
     One period's structured credit metrics.
@@ -263,6 +292,55 @@ class CreditAssessmentPoint(_FactoryOnly):
         float | None
             Free cash flow at the period in model units, or ``None``.
         """
+
+    def to_json(self) -> str:
+        """Serialize this CreditAssessmentPoint to its native JSON representation.
+
+        Returns
+        -------
+        str
+            Compact JSON accepted by ``from_json``.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be represented as JSON.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> CreditAssessmentPoint:
+        """Read a CreditAssessmentPoint from its native JSON representation.
+
+        Parameters
+        ----------
+        json : str
+            Canonical JSON with field names and types from ``to_json``.
+
+        Returns
+        -------
+        CreditAssessmentPoint
+            The restored typed value.
+
+        Raises
+        ------
+        ValueError
+            If the JSON is malformed or does not meet the CreditAssessmentPoint contract.
+
+        Examples
+        --------
+        >>> from finstack_quant.statements_analytics import CreditAssessmentPoint
+        >>> try:
+        ...     CreditAssessmentPoint.from_json("!")
+        ... except ValueError:
+        ...     print("Invalid JSON")
+        Invalid JSON
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the restoration callable and JSON arguments used by pickle."""
+        ...
 
 class PLSummaryReport(_FactoryOnly):
     """P&L summary of selected line items across periods.
@@ -433,40 +511,6 @@ def credit_assessment(results: StatementResult, period: str) -> CreditAssessment
     >>> _ = b.value("total_debt", [(f"2025Q{q}", 300.0) for q in range(1, 5)])
     >>> credit_assessment(Evaluator().evaluate(b.build()), "2025Q4").leverage_ratio
     3.0
-    """
-
-def credit_assessment_report_text(results: StatementResult, period: str) -> str:
-    """Generate a credit assessment report as formatted text.
-
-    Parameters
-    ----------
-    results : StatementResult
-        A ``StatementResult`` with a reporting period plan.
-    period : str
-        Period identifier from the results' plan, in the model's frequency.
-
-    Returns
-    -------
-    str
-        Formatted credit assessment report text. Trailing-year ratios step
-        through the results' period plan and are omitted when the twelve
-        months are incomplete; a daily plan needs every calendar day.
-
-    Raises
-    ------
-    ValueError
-        If ``period`` is invalid or absent from the results' period plan,
-        or a ratio requires a twelve-month window on a weekly plan.
-
-    Examples
-    --------
-    >>> from finstack_quant.statements import ModelBuilder, Evaluator
-    >>> from finstack_quant.statements_analytics import credit_assessment_report_text
-    >>> b = ModelBuilder("m")
-    >>> _ = b.periods("2025Q1..Q2", None)
-    >>> _ = b.value("revenue", [("2025Q1", 1.0), ("2025Q2", 2.0)])
-    >>> credit_assessment_report_text(Evaluator().evaluate(b.build()), "2025Q2").startswith("Credit Assessment")
-    True
     """
 
 def pl_summary_report(results: StatementResult, line_items: list[str], periods: list[str]) -> PLSummaryReport:

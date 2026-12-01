@@ -7,10 +7,12 @@
 //! `generated_schema` produces only the raw derived document and drifts from
 //! the checked-in bytes.
 
-use crate::AttributionInputs;
 use finstack_quant_core::schema::SchemaArtifact;
 
-use crate::{AttributionEnvelope, AttributionResultEnvelope, PnlBucketShare};
+use crate::{
+    AttributionEnvelope, AttributionInputs, AttributionOptions, AttributionResultEnvelope,
+    PnlBucketShare,
+};
 
 /// A canonical attribution result: a small carry-only P&L decomposition.
 ///
@@ -81,23 +83,24 @@ fn attribution_inputs() -> finstack_quant_core::Result<AttributionInputs> {
         })
     };
     let market = MarketContextState::try_from(&MarketContext::new())?;
-    Ok(crate::AttributionInputs {
+    Ok(AttributionInputs {
         market_t0: market.clone(),
         market_t1: market,
-        as_of_t0: date(time::Month::January, 1)?,
-        as_of_t1: date(time::Month::February, 1)?,
-        method: crate::AttributionMethod::default(),
-        model_params_t0: None,
-        config: None,
-        credit_factor_model: None,
-        credit_factor_detail_options: crate::CreditFactorDetailOptions::default(),
-        full_cross_attribution: false,
+        options: AttributionOptions::new(
+            date(time::Month::January, 1)?,
+            date(time::Month::February, 1)?,
+            crate::AttributionMethod::default(),
+        ),
     })
 }
 
 /// The shared attribution inputs on their own, without an instrument payload.
 fn attribution_inputs_examples() -> finstack_quant_core::Result<Vec<serde_json::Value>> {
     finstack_quant_core::schema::example(&attribution_inputs()?)
+}
+
+fn attribution_options_examples() -> finstack_quant_core::Result<Vec<serde_json::Value>> {
+    finstack_quant_core::schema::example(&attribution_inputs()?.options)
 }
 
 /// A minimal but complete attribution run, built from public constructors.
@@ -120,7 +123,7 @@ fn attribution_examples() -> finstack_quant_core::Result<Vec<serde_json::Value>>
     let deposit = Deposit::builder()
         .id("DEP_3M".into())
         .notional(Money::from((1000000_i64, Currency::USD)))
-        .start_date(inputs.as_of_t0)
+        .start_date(inputs.options.as_of_t0)
         .maturity(maturity)
         .day_count(finstack_quant_core::dates::DayCount::Act360)
         .discount_curve_id("USD-OIS".into())
@@ -162,6 +165,16 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
     )
     .with_summary("Shared attribution settings without an instrument payload.")
     .with_examples(attribution_inputs_examples),
+    finstack_quant_core::schema_artifact!(
+        AttributionOptions,
+        "attribution",
+        "attribution_options",
+        Input,
+        "Shared valuation dates, attribution method and options when native markets are supplied separately",
+        title = "Finstack Quant Attribution Options"
+    )
+    .with_summary("Shared settings for attributing a batch against two existing market contexts.")
+    .with_examples(attribution_options_examples),
     finstack_quant_core::schema_artifact!(
         AttributionResultEnvelope,
         "attribution",

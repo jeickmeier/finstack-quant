@@ -18,7 +18,6 @@ Rates and volatilities are decimals; tranche attachment points are percentages.
 from __future__ import annotations
 
 from datetime import date, timedelta
-import json
 import math
 from typing import Any
 
@@ -93,8 +92,8 @@ def credit_extension() -> dict[str, dict[str, Any]]:
         "usage_fee_tiers": [{"threshold": "0", "bp": "0"}, {"threshold": "0.5", "bp": "25"}],
         "facility_fee_bp": 0.0,
     }
-    convert = json.loads(ConvertibleBond.example().to_json())
-    convert["instrument"]["spec"].update({
+    convert = ConvertibleBond.example().to_dict()
+    convert.update({
         "id": "ANALYST-CONVERT",
         "notional": {"amount": "1000000", "currency": "USD"},
         "issue_date": AS_OF.isoformat(),
@@ -106,12 +105,12 @@ def credit_extension() -> dict[str, dict[str, Any]]:
         "div_yield_id": "CONVERT-DIVYIELD",
         "recovery_rate": 0.0,
     })
-    convert["instrument"]["spec"]["conversion"]["ratio"] = 10_000.0
+    convert["conversion"]["ratio"] = 10_000.0
     return {
         "ANALYST-PIK-CALLABLE": complex_bond(),
         "ANALYST-REVOLVER": instrument_envelope(facility),
         "CDX-PAYER": credit_index_inputs()["CDX-PAYER"],
-        "ANALYST-CONVERT": convert,
+        "ANALYST-CONVERT": instrument_envelope({"type": "convertible_bond", "spec": convert}),
     }
 
 
@@ -424,7 +423,7 @@ def clo_deal(*, one_period: bool = False, oc_trigger: float | None = None) -> di
             .builder()
             .id(iid)
             .seniority(seniority)
-            .original_balance(Money(amount, "USD"))
+            .balance(Money(amount, "USD"))
             .coupon({"fixed": {"rate": coupon}})
             .maturity(maturity)
             .day_count(DayCount.ACT_360)
@@ -444,8 +443,7 @@ def clo_deal(*, one_period: bool = False, oc_trigger: float | None = None) -> di
             discount_curve_id="USD-OIS",
         ),
     )
-    payload = json.loads(deal.to_json())
-    spec = payload["instrument"]["spec"]
+    spec = deal.to_dict()
     spec.update({
         "first_payment_date": "2025-04-15",
         "calendar_id": "weekends_only",
@@ -468,7 +466,7 @@ def clo_deal(*, one_period: bool = False, oc_trigger: float | None = None) -> di
         "default_spec": {"cdr": 0.0, "curve": "constant"},
         "recovery_spec": {"rate": 0.4, "recovery_lag": 0},
     })
-    return payload
+    return instrument_envelope({"type": "structured_credit", "spec": spec})
 
 
 def clo_bbb_holding() -> dict[str, Any]:
@@ -1036,15 +1034,15 @@ def build_market(stage: str, as_of: date = AS_OF, *, core_stage: str | None = No
                 )
             )
         market.insert(
-            PriceCurve({
-                "id": "VIX",
-                "base_date": as_of,
-                "knots": [(0.0, 20.0), (0.25, 22.0), (0.5, 23.0), (1.0, 24.0)],
-                "kind": "vol_index",
-                "day_count": "act_365f",
-                "interp": "linear",
-                "extrapolation": "flat",
-            })
+            PriceCurve(
+                id="VIX",
+                base_date=as_of,
+                knots=[(0.0, 20.0), (0.25, 22.0), (0.5, 23.0), (1.0, 24.0)],
+                kind="vol_index",
+                day_count="act_365f",
+                interp="linear",
+                extrapolation="flat",
+            )
         )
         for ticker, prices, sigma in (
             ("WTI", (75.0, 74.0, 72.0, 70.0), 0.30),
@@ -1052,15 +1050,15 @@ def build_market(stage: str, as_of: date = AS_OF, *, core_stage: str | None = No
             ("NG", (3.0, 3.3, 3.1, 3.5), 0.45),
         ):
             market.insert(
-                PriceCurve({
-                    "id": f"{ticker}-FORWARD",
-                    "base_date": as_of,
-                    "knots": list(zip((0.0, 0.5, 1.0, 2.0), prices, strict=True)),
-                    "kind": "price",
-                    "day_count": "act_365f",
-                    "interp": "linear",
-                    "extrapolation": "flat",
-                })
+                PriceCurve(
+                    id=f"{ticker}-FORWARD",
+                    base_date=as_of,
+                    knots=list(zip((0.0, 0.5, 1.0, 2.0), prices, strict=True)),
+                    kind="price",
+                    day_count="act_365f",
+                    interp="linear",
+                    extrapolation="flat",
+                )
             )
             strikes = [1.0, 3.0, 6.0] if ticker == "NG" else [20.0, 75.0, 150.0]
             market.insert(

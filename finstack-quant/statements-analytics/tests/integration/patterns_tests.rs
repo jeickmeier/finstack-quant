@@ -54,7 +54,7 @@ fn test_roll_forward_pattern_arr() -> Result<()> {
             ),
         ],
     );
-    roll_forward::add_roll_forward(&mut builder, "arr", &["new_arr"], &["churn_arr"]);
+    roll_forward::add_roll_forward(&mut builder, "arr", &["new_arr"], &["churn_arr"], 0.0);
     let model = builder.build()?;
 
     let mut evaluator = Evaluator::new();

@@ -1,22 +1,8 @@
-"""Tests for the shared ``FinstackError`` exception base and its compatibility guarantees.
+"""Tests for the shared ``FinstackError`` exception base.
 
-``FinstackError`` lets a caller write ``except FinstackError`` instead of
-enumerating every named exception the library defines. Because it was inserted
-*above* pre-existing classes rather than replacing their bases, the tests below
-also pin the backward-compatibility invariant that matters most: everything that
-``except ValueError`` used to catch, it still catches.
-
-``pyo3::create_exception!`` accepts a single base type, so one named exception
-stays outside the tree: ``CalibrationEnvelopeError`` derives from
-``RuntimeError``, which cannot also be a ``ValueError`` without multiple
-inheritance. ``CholeskyError`` *has* been folded in, and the tests below assert
-that rather than only its older ``ValueError`` ancestry.
-
-The ``issubclass`` assertions pin the class *tree*; they cannot pin the error
-*mapping*, because an exception the test raises itself proves nothing about what
-the extension raises. ``TestRealFailuresRaiseTheMappedClass`` therefore drives
-each family to a genuine library failure and asserts the class that comes back,
-plus the ``except ValueError`` invariant on that same real failure.
+The hierarchy checks assert the base class of every named error.
+``TestRealFailuresRaiseTheMappedClass`` also checks exception mapping for
+representative failures raised by the extension.
 """
 
 from __future__ import annotations
@@ -48,6 +34,7 @@ from finstack_quant.portfolio import (
 
 REPARENTED_ERRORS = [
     AnalyticsError,
+    CalibrationEnvelopeError,
     PortfolioError,
     ContractValidationError,
     UnsupportedContractVersionError,
@@ -166,12 +153,7 @@ class TestFinstackErrorBase:
             raise FinstackError("boom")
 
     def test_derives_from_value_error(self) -> None:
-        """The base derives from ``ValueError`` so reparenting broke no caller.
-
-        ``create_exception!`` allows only one base class, so ``FinstackError``
-        could not be spliced in as a second base. Deriving it from ``ValueError``
-        instead keeps ``ValueError`` in every subclass's MRO.
-        """
+        """The shared base puts ``ValueError`` in every named exception's MRO."""
         assert issubclass(FinstackError, ValueError)
 
     @pytest.mark.parametrize("error_type", REPARENTED_ERRORS, ids=lambda t: t.__name__)
@@ -337,29 +319,6 @@ class TestBackwardCompatibility:
         with pytest.raises(ValueError, match=r"(?i)currency|mismatch") as exc_info:
             Money(100.0, Currency("USD")) + Money(50.0, Currency("EUR"))
         assert not isinstance(exc_info.value, FinstackError)
-
-
-class TestErrorsOutsideTheTree:
-    """Exceptions that could not join the tree keep their documented ancestry."""
-
-    def test_calibration_envelope_error_is_runtime_error(self) -> None:
-        """``CalibrationEnvelopeError`` derives from ``RuntimeError``.
-
-        It cannot also derive from ``FinstackError`` (a ``ValueError``) without
-        multiple inheritance, which ``create_exception!`` cannot express, so it
-        is the one named exception that stays outside the tree.
-        """
-        assert issubclass(CalibrationEnvelopeError, RuntimeError)
-        assert not issubclass(CalibrationEnvelopeError, FinstackError)
-
-    def test_cholesky_error_was_folded_into_the_tree(self) -> None:
-        """``CholeskyError`` is a ``FinstackError``, not merely a ``ValueError``.
-
-        Asserting only ``ValueError`` here would keep passing if the reparenting
-        were reverted, which is exactly the regression this file exists to catch.
-        """
-        assert issubclass(linalg.CholeskyError, FinstackError)
-        assert issubclass(linalg.CholeskyError, ValueError)
 
 
 class TestResultAccessors:

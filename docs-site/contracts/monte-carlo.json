@@ -22,7 +22,7 @@
       "finstack_quant.models.monte_carlo.LsmcPricer",
       "finstack_quant.models.monte_carlo.finite_diff_delta",
       "finstack_quant.models.monte_carlo.finite_diff_gamma",
-      "finstack_quant.models.monte_carlo.heston_satisfies_feller",
+      "finstack_quant.models.HestonParams.satisfies_feller",
       "finstack_quant.models.monte_carlo.price_heston",
       "finstack_quant.models.monte_carlo.simulate_paths"
     ],

@@ -319,8 +319,8 @@ test('SABR parameters, smile and calibrator expose the Rust members', () => {
   assert.ok(smile.strikeFromDelta(0.25, true) > 100);
   assert.ok(smile.strikeFromDelta(0.25, false) < 100);
   const strikes = [80, 90, 100, 110, 120];
-  assert.equal(smile.checkNoArbitrage(strikes, 0), undefined);
-  assert.throws(() => smile.checkNoArbitrage([120, 100, 80], 0), { kind: 'validation' });
+  assert.equal(smile.validateNoArbitrage(strikes, 0).passed, true);
+  assert.throws(() => smile.validateNoArbitrage([120, 100, 80], 0), { kind: 'validation' });
   assert.deepEqual(
     Array.from(smile.repairArbitrage(strikes, 0, 10)),
     Array.from(smile.generateSmile(strikes))

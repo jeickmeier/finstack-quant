@@ -5,11 +5,11 @@
 //! - [`crate::analysis::credit::credit_context`] — coverage ratios (cash / total / fee-inclusive DSCR, interest coverage, LTV path) from statement data
 
 pub(crate) mod capital_structure;
-pub(crate) mod covenants;
 pub(crate) mod credit_context;
 pub(crate) mod scoring_bridge;
 pub(crate) mod verified_covenants;
 
 pub(crate) use credit_context::{
-    CreditContextMetrics, CreditNumeratorNodes, compute_credit_context,
+    CreditContextReport, CreditContextSpec, CreditMeasure, CreditReferenceValue, credit_rows_table,
+    evaluate_credit_context,
 };

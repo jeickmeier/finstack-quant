@@ -76,7 +76,7 @@ import numpy as np
 import pandas as pd
 from _shared import analyst_tracks as tracks
 from finstack_quant.valuations.instruments import price_instrument
-from finstack_quant.valuations.instruments import Bond,validate_instrument_json
+from finstack_quant.valuations.instruments import Bond,instrument_envelope_from_spec,validate_instrument_json
 AS_OF = date(2025, 1, 15)
 credit_extension=tracks.credit_extension()
 complex_payload=tracks.complex_bond()
@@ -100,9 +100,10 @@ print(pd.Series({'as_of':AS_OF.isoformat(),'id':complex_terms['id'],
     'first_call_start':first_call['start'],'first_call_price_pct':first_call['price_pct_of_par']}))
 complex_json=json.dumps(complex_payload)
 validate_instrument_json(complex_json)
-roundtrip=Bond.from_json(complex_json).to_json()
+complex_bond=Bond.from_json(complex_json)
+roundtrip=complex_bond.to_json()
 credit_market=tracks.build_market("credit")
-callable_value=price_instrument(complex_payload,credit_market,AS_OF).value.amount
+callable_value=price_instrument(complex_bond,credit_market,AS_OF).value.amount
 print(pd.Series({"id":"ANALYST-PIK-CALLABLE","model_value_usd":callable_value}))
 ```
 {/* /notebook-block */}
@@ -120,7 +121,7 @@ contractual=deepcopy(complex_payload)
 contractual["instrument"]["spec"]["call_put"]=None
 contractual["instrument"]["spec"]["id"]="PIK-CONTRACTUAL-TWIN"
 flow_envelope=instrument_cashflows(contractual,credit_market,AS_OF,"discounting")
-flows=flow_envelope.to_dataframe()
+flows=flow_envelope.to_pandas()
 coupons=flows.loc[flows["kind"]=="fixed"].copy()
 first_cash=1_000_000*.06*.25
 first_pik=1_000_000*.02*.25
@@ -232,10 +233,9 @@ The reconstruction preserves the published contract conventions. It compares the
 
 {/* notebook-block notebook="02_pricing/instruments/complex_cashflows.ipynb" cell="c1-exercise-contract" role="exercise" */}
 ```python exec id=c1-exercise-contract role=exercise
-# Start from the typed fixed-bond envelope and write every complex economic term.
-answer=json.loads(Bond.fixed("ANALYST-PIK-CALLABLE",Money(1_000_000.,"USD"),.08,AS_OF,date(2033,1,15),
-                            "short_front","USD-OIS").to_json())
-a=answer["instrument"]["spec"]
+# Start from the typed fixed-bond specification and write every complex economic term.
+a=Bond.fixed("ANALYST-PIK-CALLABLE",Money(1_000_000.,"USD"),.08,AS_OF,date(2033,1,15),
+             "short_front","USD-OIS").to_dict()
 coupon=a["cashflow_spec"]["fixed"];coupon.pop("rate")
 coupon.update({"initial_rate":"0.08","step_schedule":[["2029-01-15","0.0825"]],
     "frequency":{"count":3,"unit":"months"},"day_count":"30_360",
@@ -251,11 +251,12 @@ a["call_put"]={"puts":[],"calls":[{"start":f"{year}-01-15",
     "price_pct_of_par":call_price} for year,call_price in [(2028,103.),(2029,102.),(2030,101.),(2031,100.),(2032,100.)]]}
 a["settlement_days"]=1
 a["instrument_pricing_overrides"]={"model_config":{"hw1f_mean_reversion":.03,"hw1f_sigma":.01}}
-answer_json=json.loads(validate_instrument_json(json.dumps(answer)))
-answer_price=price_instrument(answer_json,credit_market,AS_OF).value.amount
+answer=instrument_envelope_from_spec("bond",a)
+answer_price=price_instrument(answer,credit_market,AS_OF).value.amount
 # Quote price and model value answer different questions.
 a["instrument_pricing_overrides"]["market_quotes"]={"quoted_clean_price_pct":100.}
-answer_yields=price_instrument(answer,credit_market,AS_OF,metrics=["ytm","ytw","oas"])
+quoted_answer=instrument_envelope_from_spec("bond",a)
+answer_yields=price_instrument(quoted_answer,credit_market,AS_OF,metrics=["ytm","ytw","oas"])
 print({"model_value":answer_price,**answer_yields.metrics})
 ```
 {/* /notebook-block */}
@@ -291,7 +292,7 @@ The weaker issuer crosses the chosen threshold more often. The negative test req
 ```python exec id=c1-exercise-toggle role=exercise
 merton_rejection = None
 try:
-    Bond.from_json(complex_json).price_merton_mc(config,.04,AS_OF)
+    complex_bond.price_merton_mc(config,.04,AS_OF)
 except ValueError as exc:
     merton_rejection = str(exc)
 print("ValueError", merton_rejection)

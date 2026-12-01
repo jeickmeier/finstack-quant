@@ -11,6 +11,7 @@ use finstack_quant_core::Result;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
+use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 use finstack_quant_valuations_core::instruments::Instrument;
 use serde::{Deserialize, Serialize};
 
@@ -67,6 +68,60 @@ pub struct ScenarioTable {
     pub currency: Currency,
     /// Evaluated cells, in CPR-major, then CDR, then severity order.
     pub cells: Vec<ScenarioCell>,
+}
+
+impl ScenarioTable {
+    /// Export the evaluated cells in their existing scenario order.
+    ///
+    /// Every column remains present when the grid has no cells. Nonfinite
+    /// values in manually constructed cells are represented as null.
+    #[must_use]
+    pub fn to_table(&self) -> TableEnvelope {
+        let values = |field: fn(&ScenarioCell) -> f64| {
+            self.cells
+                .iter()
+                .map(field)
+                .map(|value| value.is_finite().then_some(value))
+                .collect()
+        };
+        TableEnvelope {
+            row_count: self.cells.len(),
+            columns: vec![
+                TableColumn::new(
+                    "tranche_id",
+                    TableColumnData::NullableString(vec![
+                        Some(self.tranche_id.clone());
+                        self.cells.len()
+                    ]),
+                ),
+                TableColumn::new(
+                    "cpr",
+                    TableColumnData::NullableFloat64(values(|cell| cell.cpr)),
+                ),
+                TableColumn::new(
+                    "cdr",
+                    TableColumnData::NullableFloat64(values(|cell| cell.cdr)),
+                ),
+                TableColumn::new(
+                    "severity",
+                    TableColumnData::NullableFloat64(values(|cell| cell.severity)),
+                ),
+                TableColumn::new(
+                    "price",
+                    TableColumnData::NullableFloat64(values(|cell| cell.price)),
+                ),
+                TableColumn::new(
+                    "wal",
+                    TableColumnData::NullableFloat64(values(|cell| cell.wal)),
+                ),
+                TableColumn::new(
+                    "writedown",
+                    TableColumnData::NullableFloat64(values(|cell| cell.writedown)),
+                ),
+            ],
+            metadata: Default::default(),
+        }
+    }
 }
 
 /// Build a scenario table for one tranche across a CPR × CDR × severity grid.

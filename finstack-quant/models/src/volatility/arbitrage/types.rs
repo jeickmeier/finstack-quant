@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct ViolationLocation {
-    /// Strike or log-moneyness at which the violation occurs.
+    /// Strike, log-moneyness, or the secondary-axis coordinate of a volatility bound violation.
     pub strike: f64,
     /// Expiry (years) at which the violation occurs.
     pub expiry: f64,
@@ -28,6 +28,10 @@ pub enum ArbitrageType {
     /// Call prices not convex in strike: C(K-d) - 2C(K) + C(K+d) < 0.
     /// Equivalently, implied density is negative at this strike.
     Butterfly,
+    /// Adjacent call prices increase with strike or exceed vertical-spread payoff bounds.
+    VerticalSpread,
+    /// A sampled grid volatility falls outside the selected positive-volatility bounds.
+    VolatilityBounds,
     /// Option value decreases with maturity at fixed strike:
     /// w(k, T2) < w(k, T1) for T2 > T1.
     CalendarSpread,
@@ -93,7 +97,9 @@ pub struct ArbitrageViolation {
     pub location: ViolationLocation,
     /// Categorical severity.
     pub severity: ArbitrageSeverity,
-    /// Magnitude of the violation in total-variance units.
+    /// Magnitude in the units checked. For a SABR smile this is discounted premium;
+    /// for a surface this is annual volatility, undiscounted premium, total variance,
+    /// or the relevant density measure, according to the check.
     /// For butterfly: the negative second derivative value.
     /// For calendar spread: the variance decrease (w1 - w2) where w2 < w1.
     /// For local vol density: the negative local variance value.
@@ -110,7 +116,7 @@ pub struct ArbitrageViolation {
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct ArbitrageReport {
-    /// Identifier of the volatility surface that was checked.
+    /// Identifier of the volatility surface checked; anonymous SABR smiles use `sabr-smile`.
     pub vol_surface_id: String,
     /// All violations found, sorted by severity (critical first).
     pub violations: Vec<ArbitrageViolation>,
@@ -120,4 +126,33 @@ pub struct ArbitrageReport {
     pub counts_by_type: BTreeMap<ArbitrageType, usize>,
     /// Count of violations by severity.
     pub counts_by_severity: BTreeMap<ArbitrageSeverity, usize>,
+}
+
+impl ArbitrageReport {
+    pub(crate) fn from_violations(
+        vol_surface_id: String,
+        mut violations: Vec<ArbitrageViolation>,
+        min_severity: ArbitrageSeverity,
+    ) -> Self {
+        violations.retain(|violation| violation.severity >= min_severity);
+        violations.sort_by_key(|violation| std::cmp::Reverse(violation.severity));
+
+        let mut counts_by_type = BTreeMap::new();
+        let mut counts_by_severity = BTreeMap::new();
+        for violation in &violations {
+            *counts_by_type.entry(violation.violation_type).or_default() += 1;
+            *counts_by_severity.entry(violation.severity).or_default() += 1;
+        }
+        let passed = !violations
+            .iter()
+            .any(|violation| violation.severity > ArbitrageSeverity::Negligible);
+
+        Self {
+            vol_surface_id,
+            violations,
+            passed,
+            counts_by_type,
+            counts_by_severity,
+        }
+    }
 }

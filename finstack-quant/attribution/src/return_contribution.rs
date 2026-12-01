@@ -1,6 +1,7 @@
 //! Single-period return-contribution attribution.
 
 use finstack_quant_core::math::summation::NeumaierAccumulator;
+use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 use finstack_quant_core::{Error, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -105,6 +106,46 @@ pub struct ReturnContributionResult {
     /// return substitutions). Omitted from JSON when empty (additive schema).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub warnings: Vec<String>,
+}
+
+impl ReturnContributionResult {
+    /// Project contributions to the nullable dimension, key, and contribution columns.
+    ///
+    /// Dimensions are ordered lexicographically. Buckets retain their order
+    /// within each dimension. The contribution is a decimal return. A
+    /// non-finite value in an externally constructed result produces a null.
+    ///
+    /// # Errors
+    ///
+    /// Returns a table validation error if the column data cannot form an envelope.
+    pub fn to_group_table(&self) -> Result<TableEnvelope> {
+        let mut dimensions = Vec::new();
+        let mut keys = Vec::new();
+        let mut contributions = Vec::new();
+        for (dimension, buckets) in &self.group_contribution {
+            for bucket in buckets {
+                dimensions.push(Some(dimension.clone()));
+                keys.push(Some(bucket.key.clone()));
+                contributions.push(
+                    bucket
+                        .contribution
+                        .is_finite()
+                        .then_some(bucket.contribution),
+                );
+            }
+        }
+        TableEnvelope::new(
+            vec![
+                TableColumn::new("dimension", TableColumnData::NullableString(dimensions)),
+                TableColumn::new("key", TableColumnData::NullableString(keys)),
+                TableColumn::new(
+                    "contribution",
+                    TableColumnData::NullableFloat64(contributions),
+                ),
+            ],
+            Default::default(),
+        )
+    }
 }
 
 /// Per-instrument contribution output row.

@@ -35,41 +35,43 @@ class CovenantForecastConfig:
 
     def __init__(
         self,
-        stochastic: bool = False,
-        num_paths: int = 0,
+        stochastic: bool | None = None,
+        num_paths: int | None = None,
         volatility: float | None = None,
         random_seed: int | None = None,
-        antithetic: bool = False,
+        antithetic: bool | None = None,
         reference_date: DateLike | None = None,
-        breach_probability_threshold: float = 0.05,
+        breach_probability_threshold: float | None = None,
     ) -> None:
         """
         Create a forecast configuration.
 
         Parameters
         ----------
-        stochastic : bool
+        stochastic : bool | None
             Use the lognormal stochastic overlay instead of deterministic
-            pass/fail probabilities.
-        num_paths : int
+            pass/fail probabilities. ``None`` uses Rust's deterministic default.
+        num_paths : int | None
             Monte Carlo path count; ``0`` selects analytic mode. MC requires at
-            least two independent samples, or two antithetic pairs.
+            least two independent samples, or two antithetic pairs. ``None``
+            uses the Rust default of zero paths.
         volatility : float | None
             Annualized lognormal volatility of the metric; required when
             ``stochastic`` is true.
         random_seed : int | None
             Seed for Monte Carlo mode; ``None`` uses the crate default ``0``.
-        antithetic : bool
+        antithetic : bool | None
             Simulate Monte Carlo paths in ``(Z, -Z)`` pairs; requires
-            ``num_paths > 0``.
+            ``num_paths > 0``. ``None`` uses Rust's unpaired default.
         reference_date : datetime.date | str | None
             Anchor for ``sqrt(T)`` horizon scaling, typically the day before
             the first reporting period starts. Required for a stochastic
             :func:`forecast_covenant` / :func:`forecast_breaches`, which
             raise ``ValueError`` without it.
-        breach_probability_threshold : float
+        breach_probability_threshold : float | None
             Minimum breach probability (decimal) for :func:`forecast_breaches`
-            to report a date; must lie in ``[0, 1]``.
+            to report a date; must lie in ``[0, 1]``. ``None`` uses Rust's
+            ``0.05`` default.
 
         Raises
         ------
@@ -247,6 +249,15 @@ class CovenantForecastConfig:
         """
 
     def __eq__(self, other: object) -> bool: ...
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
 
 class CovenantForecast(_FactoryOnly):
     """
@@ -560,6 +571,15 @@ class CovenantForecast(_FactoryOnly):
 
     def __len__(self) -> int: ...
     def __eq__(self, other: object) -> bool: ...
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
 
 class FutureBreach(_FactoryOnly):
     """
@@ -575,7 +595,7 @@ class FutureBreach(_FactoryOnly):
     ...     covenant_template,
     ...     forecast_breaches,
     ... )
-    >>> engine = CovenantEngine.from_specs(covenant_template(CovenantTemplate.cov_lite(7.0, 4.5)))
+    >>> engine = CovenantEngine(covenant_template(CovenantTemplate.cov_lite(7.0, 4.5)))
     >>> frame = pd.DataFrame(
     ...     {"total_leverage": [6.0, 7.5], "senior_leverage": [3.0, 3.5]},
     ...     index=pd.to_datetime(["2026-03-31", "2026-06-30"]),
@@ -735,6 +755,15 @@ class FutureBreach(_FactoryOnly):
         """
 
     def __eq__(self, other: object) -> bool: ...
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
 
 def forecast_covenant(
     spec: CovenantSpec,
@@ -862,7 +891,7 @@ def forecast_breaches(
     ...     covenant_template,
     ...     forecast_breaches,
     ... )
-    >>> engine = CovenantEngine.from_specs(covenant_template(CovenantTemplate.cov_lite(7.0, 4.5)))
+    >>> engine = CovenantEngine(covenant_template(CovenantTemplate.cov_lite(7.0, 4.5)))
     >>> frame = pd.DataFrame(
     ...     {"total_leverage": [6.0, 7.5], "senior_leverage": [3.0, 5.0]},
     ...     index=pd.to_datetime(["2026-03-31", "2026-06-30"]),

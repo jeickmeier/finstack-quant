@@ -24,16 +24,11 @@
 //! ```
 
 use finstack_quant_core::schema::diagnostics::Failure;
-use finstack_quant_core::schema::{
-    SchemaArtifact, ValidatorCache, format_validation_result, reachable_resource_ids,
-};
+use finstack_quant_core::schema::{SchemaArtifact, ValidatorCache, reachable_resource_ids};
 use finstack_quant_core::{Error, Result};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
-
-const INSTRUMENT_ENVELOPE_PATH: &str = "schemas/instruments/1/instrument.schema.json";
-const INSTRUMENT_SCHEMA_PREFIX: &str = "schemas/instruments/1/";
 
 /// Every domain registry, labelled with its Python/WASM namespace name.
 ///
@@ -374,115 +369,10 @@ pub fn validate(artifact: &SchemaArtifact, payload: &Value) -> Result<Vec<Failur
     validator_cache().validate_artifact(artifact, payload)
 }
 
-fn valuations_artifact_by_path(relative_path: &str) -> Result<&'static SchemaArtifact> {
-    finstack_quant_valuations::schema::artifacts_slice()
-        .iter()
-        .find(|artifact| artifact.relative_path == relative_path)
-        .ok_or_else(|| {
-            Error::Internal(format!(
-                "schema artifact missing from valuations registry: {relative_path}"
-            ))
-        })
-}
-
-fn instrument_artifacts() -> &'static BTreeMap<&'static str, &'static SchemaArtifact> {
-    static MAP: OnceLock<BTreeMap<&'static str, &'static SchemaArtifact>> = OnceLock::new();
-    MAP.get_or_init(|| {
-        finstack_quant_valuations::schema::artifacts_slice()
-            .iter()
-            .filter(|artifact| {
-                artifact.relative_path.starts_with(INSTRUMENT_SCHEMA_PREFIX)
-                    && artifact.relative_path != INSTRUMENT_ENVELOPE_PATH
-            })
-            .map(|artifact| (artifact.title, artifact))
-            .collect()
-    })
-}
-
-fn instrument_artifact(instrument_type: &str) -> Result<&'static SchemaArtifact> {
-    instrument_artifacts()
-        .get(instrument_type)
-        .copied()
-        .ok_or_else(|| {
-            finstack_quant_core::InputError::NotFound {
-                id: format!(
-                    "unknown instrument type '{instrument_type}'; call instrument_types() for the valid set"
-                ),
-            }
-            .into()
-        })
-}
-
 /// Return every canonical tagged-instrument discriminator, in registry order.
 #[must_use]
 pub fn instrument_types() -> &'static [&'static str] {
     finstack_quant_valuations::schema::instrument_types()
-}
-
-/// Validate a parsed instrument envelope against the canonical envelope and
-/// selected per-type instrument schemas using the workspace-wide validator cache.
-///
-/// # Arguments
-///
-/// * `instance` - Parsed JSON instrument envelope (`finstack_quant.instrument/1`)
-///   to validate against the envelope schema and its `instrument.type` schema.
-///
-/// # Errors
-///
-/// Returns [`Error::Validation`] listing every violation when `instance` fails
-/// validation, or [`Error::Internal`] if a schema cannot be rendered or compiled.
-pub fn validate_instrument_envelope_json(instance: &Value) -> Result<()> {
-    let envelope_artifact = valuations_artifact_by_path(INSTRUMENT_ENVELOPE_PATH)?;
-    let cache = validator_cache();
-    let envelope_validator = cache.validator(envelope_artifact.id)?.ok_or_else(|| {
-        Error::Internal(format!(
-            "{} missing from validator cache",
-            envelope_artifact.id
-        ))
-    })?;
-    let envelope_valid = envelope_validator.is_valid(instance);
-
-    let instrument_type = instance.pointer("/instrument/type").and_then(Value::as_str);
-
-    if !envelope_valid {
-        if let Some(ty) = instrument_type
-            && instrument_types().contains(&ty)
-        {
-            validate_instrument_type_json(ty, instance)?;
-        }
-        let envelope_schema = cached_document(envelope_artifact)?;
-        let failures = cache.collect_failures(envelope_validator, envelope_schema, instance);
-        return format_validation_result(&failures, "instrument envelope");
-    }
-
-    let instrument_type = instrument_type.ok_or_else(|| {
-        Error::Validation(
-            "instrument envelope validation passed but instrument.type is missing".to_string(),
-        )
-    })?;
-
-    validate_instrument_type_json(instrument_type, instance)
-}
-
-/// Validate a parsed JSON value against one registered instrument type's schema
-/// using the workspace-wide validator cache.
-///
-/// # Arguments
-///
-/// * `instrument_type` - Canonical registered tagged-instrument discriminator
-///   from [`instrument_types`] (for example `"bond"`).
-/// * `instance` - Parsed JSON payload to check against that type's schema.
-///
-/// # Errors
-///
-/// Returns [`Error::Input`] ([`InputError::NotFound`](finstack_quant_core::InputError::NotFound))
-/// when `instrument_type` is not registered, [`Error::Validation`] listing
-/// every violation when `instance` does not conform, or [`Error::Internal`] if
-/// the schema cannot be rendered or compiled.
-pub fn validate_instrument_type_json(instrument_type: &str, instance: &Value) -> Result<()> {
-    let artifact = instrument_artifact(instrument_type)?;
-    let failures = validator_cache().validate_artifact(artifact, instance)?;
-    format_validation_result(&failures, instrument_type)
 }
 
 #[cfg(test)]
@@ -753,32 +643,32 @@ mod tests {
             assert_eq!(rendered["title"], title);
         }
 
+        let envelope_artifact = find("instrument.schema.json").expect("instrument envelope");
         let valid = bond_example();
-        validate_instrument_envelope_json(&valid).expect("valid envelope");
-        validate_instrument_type_json("bond", &valid).expect("valid typed");
+        assert!(
+            validate(envelope_artifact, &valid)
+                .expect("valid envelope")
+                .is_empty()
+        );
+        assert!(
+            validate(bond_artifact, &valid)
+                .expect("valid typed")
+                .is_empty()
+        );
 
         let mut bad_date = valid;
         bad_date["instrument"]["spec"]["maturity"] = json!("01/15/2034");
-        let envelope_err = validate_instrument_envelope_json(&bad_date)
-            .expect_err("malformed date must fail envelope validation")
-            .to_string();
+        let envelope_failures = validate(envelope_artifact, &bad_date).expect("envelope report");
         assert!(
-            envelope_err.contains("bond validation failed")
-                && envelope_err.contains("/instrument/spec/maturity"),
-            "unexpected envelope error: {envelope_err}"
+            envelope_failures
+                .iter()
+                .any(|failure| failure.pointer == "/instrument/spec/maturity"),
+            "unexpected envelope report: {envelope_failures:?}"
         );
-        let typed_err = validate_instrument_type_json("bond", &bad_date)
-            .expect_err("malformed date must fail typed validation")
-            .to_string();
-        assert_eq!(envelope_err, typed_err);
-
-        let unknown_validate =
-            validate_instrument_type_json("not_a_type", &json!({})).expect_err("unknown type");
         assert_eq!(
-            unknown_validate.kind(),
-            finstack_quant_core::ErrorKind::NotFound
+            validate(bond_artifact, &bad_date).expect("typed report"),
+            envelope_failures
         );
-        assert!(unknown_validate.to_string().contains("instrument_types()"));
     }
 
     #[test]

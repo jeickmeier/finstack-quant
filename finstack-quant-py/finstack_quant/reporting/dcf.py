@@ -2,8 +2,8 @@
 
 EV→equity bridge, UFCF projection, sensitivity tornado, and a forecast summary.
 
-Pure presentation — reads the ``evaluate_dcf`` result dict, statement nodes, and
-a caller-supplied tornado-entries list. The bridge steps (enterprise value, net
+Reads the DCF result, statement nodes, and the Rust report of repriced discount
+rate and terminal assumptions. The bridge steps (enterprise value, net
 debt, valuation discount) and its equity-value total are the Rust result's own
 figures; the only value transform is negating the downward steps (a
 display-direction sign).
@@ -18,13 +18,16 @@ Examples:
 from __future__ import annotations
 
 import datetime as dt
-import math
-from typing import Any
+from html import escape
+from typing import TYPE_CHECKING, Any
 
 from . import charts, format as fmt
-from .document import KPI, Section, TearSheet, _resolve_sections
-from .statements_common import StatementView, json_or_dict, parse_statement, pl_matrix_table, tornado_entries
+from .document import KPI, Section, TearSheet, _render_sections, _resolve_sections
+from .statements_common import StatementView, _is_native_result, _section_pl, json_or_dict, parse_statement
 from .theme import INSTITUTIONAL, Theme
+
+if TYPE_CHECKING:
+    from finstack_quant.statements_analytics import DcfShockReport
 
 __all__ = [
     "ALL_SECTIONS",
@@ -42,24 +45,14 @@ _PL_ROWS: list[tuple[str, str, Any]] = [
 ]
 
 
-def _money_parts(value: Any) -> tuple[float | None, str | None]:
-    """Split a ``Money`` wire object ``{"amount", "currency"}`` into ``(float, code)``.
-
-    Returns ``(None, None)`` when the value is missing.
-    """
-    if not isinstance(value, dict) or value.get("amount") is None:
-        return None, None
-    return float(value["amount"]), value.get("currency")
-
-
 def _section_bridge(val: dict[str, Any], theme: Theme) -> Section | None:
-    ev, _ = _money_parts(val.get("enterprise_value"))
-    nd, _ = _money_parts(val.get("net_debt"))
-    eq, _ = _money_parts(val.get("equity_value"))
+    ev, _ = fmt._money_parts(val.get("enterprise_value"))
+    nd, _ = fmt._money_parts(val.get("net_debt"))
+    eq, _ = fmt._money_parts(val.get("equity_value"))
     if ev is None or nd is None:
         return None
-    claims, _ = _money_parts(val.get("other_equity_claims"))
-    discount, _ = _money_parts(val.get("valuation_discount"))
+    claims, _ = fmt._money_parts(val.get("other_equity_claims"))
+    discount, _ = fmt._money_parts(val.get("valuation_discount"))
     labels, deltas = ["Enterprise Value", "− Net Debt"], [ev, -nd]  # noqa: RUF001
     if claims:
         labels.append("− Other Equity Claims")  # noqa: RUF001
@@ -78,38 +71,50 @@ def _section_ufcf(view: StatementView | None, ufcf_node: str, theme: Theme) -> S
         return None
     periods = view.periods()
     vals = [view.get(ufcf_node, p) for p in periods]
-    if all(v is None or (isinstance(v, float) and math.isnan(v)) for v in vals):
+    if all(fmt._missing(v) for v in vals):
         return None
     return Section("Unlevered Free Cash Flow", charts.bar_chart(periods, vals, theme=theme))
 
 
-def _section_sensitivity(sensitivity: Any, theme: Theme) -> Section | None:
-    if not sensitivity:
+def _section_sensitivity(report: DcfShockReport | None, theme: Theme) -> Section | None:
+    if report is None:
         return None
-    entries = tornado_entries(sensitivity, noun="sensitivity")
-    # Rows keep the Rust order (``generate_tornado_entries`` ranks by |swing|).
+    from finstack_quant.statements_analytics import DcfShockReport
+
+    if not isinstance(report, DcfShockReport):
+        raise TypeError("sensitivity must be a DcfShockReport")
+    pairs = report.pairs
+    if not pairs:
+        return None
+    currency = str(report.baseline_enterprise_value.currency)
+    entries = []
+    incomplete = []
+    for pair in pairs:
+        low, high = pair.low.change, pair.high.change
+        if low is not None and high is not None:
+            entries.append((pair.parameter_id, low.amount, high.amount))
+            continue
+        for direction, endpoint in (("low", pair.low), ("high", pair.high)):
+            change = endpoint.change
+            detail = fmt.money(change.amount, currency) if change is not None else endpoint.reason or "Unavailable"
+            incomplete.append(
+                f"<li>{escape(pair.parameter_id)} {direction} ({endpoint.level:g}): {escape(detail)}</li>"
+            )
+    body = charts.tornado_chart(entries, theme=theme) if entries else ""
+    if incomplete:
+        body += "<ul>" + "".join(incomplete) + "</ul>"
     return Section(
-        "Equity Value Sensitivity",
-        charts.tornado_chart(entries, theme=theme),
-        subtitle="Impact on equity value of low/high parameter shifts.",
+        "Enterprise Value Sensitivity",
+        body,
+        subtitle=f"Change in enterprise value ({currency}) at each requested parameter level.",
     )
-
-
-def _section_pl(view: StatementView | None) -> Section | None:
-    if view is None:
-        return None
-    present = set(view.node_ids())
-    rows = [row for row in _PL_ROWS if row[1] in present]
-    if not rows:
-        return None
-    return Section("Forecast Summary", pl_matrix_table(view, rows, view.periods()))
 
 
 def dcf_tearsheet(
     valuation: Any,
     *,
     results: Any = None,
-    sensitivity: Any = None,
+    sensitivity: DcfShockReport | None = None,
     ufcf_node: str = "ufcf",
     title: str | None = None,
     subtitle: str | None = None,
@@ -128,10 +133,10 @@ def dcf_tearsheet(
         ``equity_value_per_share`` is a plain float.
     results : StatementResult | dict, optional
         Statement results for the UFCF and forecast-summary sections.
-    sensitivity : DcfSensitivityResult | list[TornadoEntry | dict], optional
-        A typed DCF sensitivity result or a list of tornado entries (typed or dicts
-        with ``parameter_id``/``downside``/``upside``) for the
-        sensitivity tornado, drawn in the given (Rust swing) order.
+    sensitivity : DcfShockReport, optional
+        Rust's priced enterprise-value differences in their supplied ranking
+        order. An unavailable endpoint is shown with its requested level and
+        reason.
     ufcf_node : str, default "ufcf"
         Node id holding unlevered free cash flow.
     title : str, optional
@@ -139,8 +144,7 @@ def dcf_tearsheet(
     subtitle : str, optional
         Optional secondary heading shown below ``title``.
     sections : list[str], optional
-        Subset of :data:`ALL_SECTIONS` (default: all). ``sections`` controls
-        which sections are included, not their order (order is fixed).
+        Subset of :data:`ALL_SECTIONS` (default: all), in rendering order.
     theme : Theme
         Visual theme.
     generated : datetime.date, optional
@@ -152,7 +156,7 @@ def dcf_tearsheet(
         If ``sections`` contains an unknown section name.
     TypeError
         If ``valuation`` is neither a typed result nor a dict, or
-        ``sensitivity`` does not supply tornado entries.
+        ``sensitivity`` is supplied and is not a ``DcfShockReport``.
 
     Returns:
     -------
@@ -167,22 +171,32 @@ def dcf_tearsheet(
     """
     wanted = _resolve_sections(sections, ALL_SECTIONS)
 
-    val = json_or_dict(valuation, noun="valuation")
+    if _is_native_result(valuation, "finstack_quant.statements_analytics", "CorporateValuationResult"):
+        val = {
+            "enterprise_value": valuation.enterprise_value,
+            "equity_value": valuation.equity_value,
+            "net_debt": valuation.net_debt,
+            "equity_value_per_share": valuation.equity_value_per_share,
+            "other_equity_claims": valuation.other_equity_claims,
+            "valuation_discount": valuation.valuation_discount,
+        }
+    else:
+        val = json_or_dict(valuation, noun="valuation")
     view = parse_statement(results) if results is not None else None
 
-    secs: list[Section] = []
-    if "bridge" in wanted and (s := _section_bridge(val, theme)) is not None:
-        secs.append(s)
-    if "ufcf" in wanted and (s := _section_ufcf(view, ufcf_node, theme)) is not None:
-        secs.append(s)
-    if "sensitivity" in wanted and (s := _section_sensitivity(sensitivity, theme)) is not None:
-        secs.append(s)
-    if "pl" in wanted and (s := _section_pl(view)) is not None:
-        secs.append(s)
+    secs = _render_sections(
+        wanted,
+        {
+            "bridge": lambda: _section_bridge(val, theme),
+            "ufcf": lambda: _section_ufcf(view, ufcf_node, theme),
+            "sensitivity": lambda: _section_sensitivity(sensitivity, theme),
+            "pl": lambda: _section_pl(view, _PL_ROWS, "Forecast Summary"),
+        },
+    )
 
-    ev, ccy = _money_parts(val.get("enterprise_value"))
-    eq, equity_currency = _money_parts(val.get("equity_value"))
-    nd, _ = _money_parts(val.get("net_debt"))
+    ev, ccy = fmt._money_parts(val.get("enterprise_value"))
+    eq, equity_currency = fmt._money_parts(val.get("equity_value"))
+    nd, _ = fmt._money_parts(val.get("net_debt"))
     ccy = ccy or equity_currency
     per_share = val.get("equity_value_per_share")
     kpis = [

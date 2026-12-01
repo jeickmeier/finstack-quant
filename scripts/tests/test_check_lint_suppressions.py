@@ -47,6 +47,76 @@ def test_ignores_test_only_items_and_test_files(tmp_path: Path) -> None:
     assert _MODULE.suppression_findings(tmp_path) == []
 
 
+def test_rejects_multiline_attributes_after_test_only_items(tmp_path: Path) -> None:
+    """Report an attribute at its opening line and ignore reasons and comments."""
+    _write(
+        tmp_path / "finstack-quant-py/src/lib.rs",
+        "#[cfg(test)]\n"
+        "#[allow(\n"
+        "    dead_code,\n"
+        ")]\n"
+        "fn test_only() {}\n"
+        "#[expect(\n"
+        "    clippy /* note */ :: too_many_arguments,\n"
+        "    unused_imports, // Note [in brackets].\n"
+        '    reason = "reason [with punctuation], missing_docs, not a lint"\n'
+        ")]\n"
+        "fn production() {}\n",
+    )
+    assert _MODULE.suppression_findings(tmp_path) == [
+        "finstack-quant-py/src/lib.rs:6: suppresses clippy::too_many_arguments",
+        "finstack-quant-py/src/lib.rs:6: suppresses unused_imports",
+    ]
+
+
+def test_lexes_stacked_and_conditional_attributes(tmp_path: Path) -> None:
+    """Find real attributes when comments and literals contain lookalikes."""
+    _write(
+        tmp_path / "finstack-quant-py/src/lib.rs",
+        """const EXAMPLE: &str = r#"
+#[allow(missing_docs)]
+"#;
+/* A nested /* #[allow(clippy::expect_used)] */ comment. */
+#[inline] #[allow(/* brackets [ ] */ dead_code)] fn unused() {}
+#[cfg_attr(
+    any(test, feature = "parallel"),
+    cfg_attr(not(test), expect(clippy::unwrap_used, reason = r#"contains [ ] , )"#)),
+    allow(unused_imports),
+)]
+use crate::X;
+""",
+    )
+    assert _MODULE.suppression_findings(tmp_path) == [
+        "finstack-quant-py/src/lib.rs:5: suppresses dead_code",
+        "finstack-quant-py/src/lib.rs:6: suppresses clippy::unwrap_used",
+        "finstack-quant-py/src/lib.rs:6: suppresses unused_imports",
+    ]
+
+
+def test_excludes_only_attributes_and_items_requiring_tests(tmp_path: Path) -> None:
+    """Apply test exclusions to the exact attribute, item or module they guard."""
+    _write(
+        tmp_path / "finstack-quant-py/src/lib.rs",
+        """#[cfg_attr(all(test, unix), allow(dead_code))]
+#[allow(unused_imports)]
+use crate::X;
+#[allow(missing_docs)] #[cfg(all(
+    test, feature = "nightly"
+))]
+mod checks { #[allow(clippy::unwrap_used)] fn fixture() {} }
+mod fixtures {
+    #![cfg(test)] #![allow(missing_docs)]
+    #[allow(dead_code)] fn fixture() {}
+}
+#[cfg(test)] mod ignored {} #[allow(dead_code)] fn unused() {}
+""",
+    )
+    assert _MODULE.suppression_findings(tmp_path) == [
+        "finstack-quant-py/src/lib.rs:2: suppresses unused_imports",
+        "finstack-quant-py/src/lib.rs:12: suppresses dead_code",
+    ]
+
+
 def test_rejects_sibling_test_files_other_than_tests_rs(tmp_path: Path) -> None:
     """`foo_tests.rs` under `src/` fails; `tests.rs` and `tests/` do not."""
     _write(tmp_path / "finstack-quant/core/src/money/types_tests.rs", "fn t() {}\n")

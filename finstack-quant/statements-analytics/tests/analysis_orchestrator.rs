@@ -12,7 +12,11 @@ use finstack_quant_statements::checks::CheckSuite;
 use finstack_quant_statements::checks::builtins::NonFiniteCheck;
 use finstack_quant_statements::evaluator::Evaluator;
 use finstack_quant_statements::types::AmountOrScalar;
-use finstack_quant_statements_analytics::analysis::CorporateAnalysisBuilder;
+use finstack_quant_statements_analytics::analysis::{
+    CorporateAnalysisBuilder, CorporateCreditRequest, CorporateDcfRequest, CreditMeasure,
+    CreditMeasureValue, CreditReferenceValue, DcfInputs, DcfOptions, DcfProjection,
+    StatementValuationCut, TerminalFcffBasis,
+};
 use finstack_quant_valuations::instruments::equity::dcf_equity::TerminalValueSpec;
 
 fn flat_discount_curve(rate: f64, base_date: Date, curve_id: &str) -> DiscountCurve {
@@ -46,11 +50,12 @@ fn non_finite_suite() -> CheckSuite {
 }
 
 #[test]
-fn test_full_lbo_analysis() {
+fn corporate_analysis_reuses_verified_statement_run_for_equity_and_credit() {
     // Build a simple LBO model:
     // Revenue -> EBITDA -> UFCF with a bond in capital structure
     let model = {
         let mut model_builder = ModelBuilder::new("lbo-test");
+        model_builder.source_snapshot("credit-and-equity-fixture");
         model_builder
             .periods("2025Q1..Q4", None)
             .expect("valid periods");
@@ -96,20 +101,66 @@ fn test_full_lbo_analysis() {
         model_builder.build().expect("valid model")
     };
 
-    let market = MarketContext::new();
-
-    let analysis = CorporateAnalysisBuilder::new(model)
-        .market(market)
-        .as_of(time::macros::date!(2025 - 01 - 01))
-        .dcf(
-            0.10,
-            TerminalValueSpec::GordonGrowth {
+    let as_of = time::macros::date!(2025 - 01 - 01);
+    let q1 = PeriodId::quarter(2025, 1).expect("first quarter");
+    let q2 = PeriodId::quarter(2025, 2).expect("second quarter");
+    let cut = StatementValuationCut {
+        as_of,
+        observed_through: as_of,
+        currency: Currency::USD,
+    };
+    let dcf = CorporateDcfRequest {
+        cut: cut.clone(),
+        inputs: DcfInputs {
+            wacc: 0.10,
+            terminal_value: TerminalValueSpec::GordonGrowth {
                 stable_growth_rate: 0.02,
             },
-        )
-        .net_debt_override(20_000_000.0)
-        .cfads_node("ufcf")
-        .interest_coverage_node("ebitda")
+            ufcf_node: "ufcf".to_owned(),
+            net_debt_override: Some(20_000_000.0),
+        },
+        projection: DcfProjection {
+            terminal_date: time::macros::date!(2025 - 12 - 31),
+            normalized_annual_fcff: Some(TerminalFcffBasis::TrailingAdditive),
+            forward_remainder_node: None,
+            stable_growth_ceiling: Some(0.05),
+        },
+        options: DcfOptions::default(),
+    };
+    let credit = CorporateCreditRequest {
+        borrowing_id: "SENIOR-BOND".to_owned(),
+        periods: vec![q1, q2],
+        measures: vec![CreditMeasure::LoanToValue],
+        cfads_node: None,
+        earnings_node: None,
+        recognized_interest_node: None,
+        cash_fees_node: None,
+        reference_values: vec![CreditReferenceValue {
+            measure: CreditMeasure::LoanToValue,
+            date: time::macros::date!(2025 - 03 - 31),
+            amount: Money::from((40_000_000_i64, Currency::USD)),
+            source_id: "matched-appraisal".to_owned(),
+        }],
+    };
+    let conflict = CorporateAnalysisBuilder::new(model.clone())
+        .dcf(dcf.clone())
+        .cut(StatementValuationCut {
+            observed_through: time::macros::date!(2024 - 12 - 31),
+            ..cut
+        })
+        .analyze()
+        .expect_err("different cuts must fail");
+    assert!(conflict.to_string().contains("must agree"));
+    let unchecked = CorporateAnalysisBuilder::new(model.clone())
+        .dcf(dcf.clone())
+        .analyze()
+        .expect_err("financial checks are required");
+    assert!(unchecked.to_string().contains("NonFiniteCheck"));
+
+    let analysis = CorporateAnalysisBuilder::new(model)
+        .market(MarketContext::new())
+        .dcf(dcf)
+        .credit(credit)
         .checks(non_finite_suite())
         .analyze()
         .expect("analysis should succeed");
@@ -135,23 +186,30 @@ fn test_full_lbo_analysis() {
     );
     assert_eq!(equity.equity_value.currency(), Currency::USD);
 
-    // Credit populated (bond should have coverage metrics)
-    if !analysis.credit.is_empty() {
-        let bond_analysis = analysis.credit.get("SENIOR-BOND");
-        assert!(
-            bond_analysis.is_some(),
-            "SENIOR-BOND should be in credit results"
-        );
-        let bond = bond_analysis.expect("bond analysis");
-        // DSCR uses UFCF/CFADS rather than EBITDA.
-        if !bond.dscr.is_empty() {
-            assert!(
-                bond.dscr[0].1 > 0.0,
-                "DSCR should be positive, got {}",
-                bond.dscr[0].1
-            );
-        }
-    }
+    let report = analysis
+        .credit
+        .get("SENIOR-BOND")
+        .expect("borrowing credit");
+    let run = analysis
+        .statement
+        .provenance
+        .as_ref()
+        .expect("statement run");
+    assert_eq!(report.run.run_id, run.run_id);
+    assert_eq!(report.rows.len(), 2);
+    assert_eq!(
+        report.rows[0].reference_source_id.as_deref(),
+        Some("matched-appraisal")
+    );
+    assert!(
+        matches!(report.rows[0].value, CreditMeasureValue::Measured { ratio, .. } if (ratio - 0.5).abs() < 1e-12)
+    );
+    assert!(matches!(
+        report.rows[1].value,
+        CreditMeasureValue::Unavailable { .. }
+    ));
+    assert_eq!(report.coverage[0].full_path_minimum, None);
+    assert_eq!(analysis.to_table().expect("credit rows").row_count, 2);
 }
 
 #[test]

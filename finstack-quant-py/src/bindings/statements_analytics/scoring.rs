@@ -28,6 +28,35 @@ pub(super) struct PyStatementScoringMapping {
 
 crate::bindings::macros::serde_repr!(PyStatementScoringMapping, "StatementScoringMapping");
 
+crate::bindings::macros::py_getters!(PyStatementScoringMapping |s| {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._scoring", "StatementScoringMapping.total_assets")]
+    total_assets -> String = s.inner.total_assets.clone();
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._scoring", "StatementScoringMapping.total_liabilities")]
+    total_liabilities -> String = s.inner.total_liabilities.clone();
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._scoring", "StatementScoringMapping.working_capital")]
+    working_capital -> Option<String> = s.inner.working_capital.clone();
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._scoring", "StatementScoringMapping.retained_earnings")]
+    retained_earnings -> Option<String> = s.inner.retained_earnings.clone();
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._scoring", "StatementScoringMapping.ebit")]
+    ebit -> Option<String> = s.inner.ebit.clone();
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._scoring", "StatementScoringMapping.sales")]
+    sales -> Option<String> = s.inner.sales.clone();
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._scoring", "StatementScoringMapping.book_equity")]
+    book_equity -> Option<String> = s.inner.book_equity.clone();
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._scoring", "StatementScoringMapping.current_assets")]
+    current_assets -> Option<String> = s.inner.current_assets.clone();
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._scoring", "StatementScoringMapping.current_liabilities")]
+    current_liabilities -> Option<String> = s.inner.current_liabilities.clone();
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._scoring", "StatementScoringMapping.net_income")]
+    net_income -> Option<String> = s.inner.net_income.clone();
+});
+crate::bindings::macros::wire_methods!(
+    PyStatementScoringMapping,
+    StatementScoringMapping,
+    "StatementScoringMapping",
+    module = "finstack_quant.statements_analytics._scoring"
+);
+
 #[pymethods]
 impl PyStatementScoringMapping {
     #[new]
@@ -56,6 +85,12 @@ pub(super) struct PyCreditScoringModel {
 }
 
 crate::bindings::macros::serde_repr!(PyCreditScoringModel, "CreditScoringModel");
+crate::bindings::macros::wire_methods!(
+    PyCreditScoringModel,
+    CreditScoringModel,
+    "CreditScoringModel",
+    module = "finstack_quant.statements_analytics._scoring"
+);
 
 #[pymethods]
 impl PyCreditScoringModel {

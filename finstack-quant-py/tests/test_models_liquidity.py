@@ -11,24 +11,26 @@ from finstack_quant.models.liquidity import (
     LiquidityProfile,
     LvarBangiaScalar,
     TradeParams,
-    almgren_chriss_impact,
     kyle_lambda,
     liquidity_tier,
     lvar_bangia,
 )
 
 
-def test_almgren_chriss_impact_returns_typed_estimate() -> None:
+def test_almgren_chriss_model_returns_typed_estimate() -> None:
     """The Python projection exposes the canonical ``ImpactEstimate`` fields."""
-    result = almgren_chriss_impact(
-        position_size=10_000.0,
+    profile = LiquidityProfile(
+        instrument_id="AC",
+        mid=100.0,
+        bid=99.9,
+        ask=100.1,
         avg_daily_volume=1_000_000.0,
-        volatility=0.02,
-        execution_horizon_days=1.0,
-        permanent_impact_coef=0.0,
-        temporary_impact_coef=0.01,
-        reference_price=100.0,
+        avg_trade_size=1.0,
+        spread_volatility=0.0,
     )
+    calibrated = AlmgrenChrissModel.from_profile(profile, 0.02)
+    model = AlmgrenChrissModel(0.0, 0.01 * calibrated.eta, 0.5)
+    result = model.estimate_cost(TradeParams(10_000.0, 1.0, 0.02, profile))
 
     assert isinstance(result, ImpactEstimate)
     assert result.to_series().index == [
@@ -115,5 +117,5 @@ def test_liquidity_moved_without_portfolio_aliases() -> None:
     """Liquidity APIs exist only under the models-owned namespace."""
     from finstack_quant import portfolio
 
-    assert not hasattr(portfolio, "almgren_chriss_impact")
+    assert not hasattr(portfolio, "AlmgrenChrissModel")
     assert not hasattr(portfolio, "kyle_lambda")

@@ -11,13 +11,15 @@ from finstack_quant.core.dates import (
     PeriodKind,
     Tenor,
 )
+from finstack_quant.core.types import CreditRating
 
 
 def test_canonical_parsers_normalize_case_and_outer_whitespace() -> None:
     assert str(DayCount.from_name(" ACT_360 ")) == "act_360"
     assert str(BusinessDayConvention.from_name(" MODIFIED_FOLLOWING ")) == "modified_following"
     assert str(PeriodKind.from_name("quarterly")) == "quarterly"
-    assert CFKind.parse(" FIXED ") == CFKind.FIXED
+    assert CFKind.from_name(" FIXED ") == CFKind.FIXED
+    assert CreditRating.from_name(" bAa3 ") == CreditRating.BBB_MINUS
     assert str(Tenor.parse(" 3m ")) == "3M"
 
 
@@ -50,7 +52,13 @@ def test_tenor_rejects_noncanonical_tokens(name: str) -> None:
 @pytest.mark.parametrize("name", ["coupon", "principal", "float-reset"])
 def test_cashflow_kind_rejects_aliases(name: str) -> None:
     with pytest.raises(ValueError, match="cashflow kind"):
-        CFKind.parse(name)
+        CFKind.from_name(name)
+
+
+@pytest.mark.parametrize("name", ["AAA+", "Baa", "SD"])
+def test_credit_rating_rejects_unsupported_labels(name: str) -> None:
+    with pytest.raises(ValueError, match="rating"):
+        CreditRating.from_name(name)
 
 
 def _period_stats_payload() -> dict[str, object]:

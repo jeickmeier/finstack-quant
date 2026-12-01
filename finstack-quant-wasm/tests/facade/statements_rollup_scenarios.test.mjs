@@ -122,7 +122,7 @@ test('statements_analytics scenario forecast overrides replace the forecast spec
     },
   };
   const plain = sa.evaluateScenarioSet(model, scenarioSet);
-  const priced = sa.evaluateScenarioSetWithMarket(
+  const priced = sa.evaluateScenarioSet(
     model,
     scenarioSet,
     EMPTY_MARKET,
@@ -136,14 +136,7 @@ test('statements_analytics scenario forecast overrides replace the forecast spec
     assert.ok(Math.abs(results.base.cells.revenue['2025Q4'].value - 100 * 1.05 ** 3) < 1e-9);
   }
   assert.throws(
-    () =>
-      sa.evaluateScenarioSetWithMarket(
-        model,
-        scenarioSet,
-        EMPTY_MARKET,
-        'not-a-date',
-        'full_snapshot'
-      ),
+    () => sa.evaluateScenarioSet(model, scenarioSet, EMPTY_MARKET, 'not-a-date', 'full_snapshot'),
     (e) => e instanceof Error
   );
 });
@@ -163,9 +156,9 @@ test('market scenario evaluation honors its separate observation cutoff', () => 
   const scenarioSet = { scenarios: { base: {} } };
   const asOf = '2025-06-30';
   const evaluate = (cutoff) =>
-    sa.evaluateScenarioSetWithMarket(model, scenarioSet, EMPTY_MARKET, asOf, cutoff).base;
+    sa.evaluateScenarioSet(model, scenarioSet, EMPTY_MARKET, asOf, cutoff).base;
 
-  assert.throws(() => evaluate(undefined), /observationCutoff/);
+  assert.throws(() => evaluate(undefined), /must be supplied together/);
   assert.throws(() => evaluate('2025-04-25'), /source_snapshot/);
   model.source_snapshot = 'quarterly-filings';
   const before = evaluate('2025-04-24');

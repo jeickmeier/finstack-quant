@@ -9,14 +9,14 @@ use crate::results::ValuationResult;
 use finstack_quant_core::Error;
 use finstack_quant_core::contract::LoadLimits;
 use finstack_quant_core::market_data::context::MarketContext;
-use serde_json::Value;
+use serde_json::{Map, Value, json};
 use std::sync::Arc;
 
 fn instrument_json_for_pricing(
     instrument_json: &str,
-    metric_pricing_overrides: Option<&str>,
+    metric_pricing_overrides: Option<&Map<String, Value>>,
 ) -> finstack_quant_core::Result<String> {
-    validate_instrument_json(instrument_json, metric_pricing_overrides)
+    validate_instrument_json(instrument_json, metric_pricing_overrides, None)
 }
 use crate::instruments::commodity::commodity_spot_option::CommoditySpotOption;
 use crate::instruments::credit_derivatives::cds_option::CdsOption;
@@ -45,11 +45,11 @@ fn price_instrument_from_json(
     as_of: &str,
     model: &str,
     metrics: &[String],
-    metric_pricing_overrides_json: Option<&str>,
+    metric_pricing_overrides: Option<&Map<String, Value>>,
     market_history: Option<&MarketHistory>,
 ) -> finstack_quant_core::Result<ValuationResult> {
     let instrument =
-        parse_boxed_instrument_from_json(instrument_json, metric_pricing_overrides_json, None)?;
+        parse_boxed_instrument_from_json(instrument_json, metric_pricing_overrides, None)?;
     price_instrument(
         &instrument,
         market,
@@ -241,12 +241,12 @@ fn instrument_envelope_from_spec_rejects_tagged_payload() {
 }
 
 #[test]
-fn validate_typed_instrument_json_rejects_other_envelope_type() {
+fn validate_instrument_json_rejects_other_envelope_type() {
     let fx_spot = serde_json::to_string(
         &instrument_envelope_from_spec("fx_spot", fx_spot_spec_value()).expect("canonical fx spot"),
     )
     .expect("json");
-    let err = validate_typed_instrument_json("fx_forward", &fx_spot)
+    let err = validate_instrument_json(&fx_spot, None, Some("fx_forward"))
         .expect_err("wrong envelope type should be rejected");
     assert!(
         err.to_string()
@@ -275,10 +275,9 @@ fn parse_typed_instrument_json_returns_the_concrete_type() {
 
 #[test]
 fn instrument_json_for_pricing_error_includes_instrument_id() {
-    // Malformed metric_pricing_overrides on a well-formed instrument JSON.
     let json = bond_instrument_json();
-    let err = instrument_json_for_pricing(&json, Some("not-valid-json"))
-        .expect_err("malformed metric_pricing_overrides must error");
+    let err = instrument_json_for_pricing(&json, json!({"unrecognized_control": 1}).as_object())
+        .expect_err("invalid metric_pricing_overrides must error");
     let msg = err.to_string();
     assert!(
         msg.contains("invalid metric_pricing_overrides JSON"),
@@ -295,7 +294,7 @@ fn instrument_json_for_pricing_error_without_id_when_json_unparseable() {
     // Instrument JSON itself is malformed, so id cannot be extracted; the
     // error message should still be useful but without an [instrument=...]
     // suffix.
-    let err = instrument_json_for_pricing("{not-json", Some("{}"))
+    let err = instrument_json_for_pricing("{not-json", Some(&Map::new()))
         .expect_err("malformed instrument JSON must error");
     let msg = err.to_string();
     assert!(
@@ -309,9 +308,11 @@ fn instrument_json_for_pricing_merges_metric_overrides() {
     let json = bond_instrument_json();
     let merged = instrument_json_for_pricing(
         &json,
-        Some(
-            r#"{"theta_period":{"count":1,"unit":"days"},"breakeven_config":{"target":"z_spread","mode":"linear"}}"#,
-        ),
+        json!({
+            "theta_period": {"count":1,"unit":"days"},
+            "breakeven_config": {"target":"z_spread","mode":"linear"}
+        })
+        .as_object(),
     )
     .expect("merge");
     let parsed: Value = serde_json::from_str(&merged).expect("json");
@@ -333,8 +334,8 @@ fn partial_metric_patch_preserves_absent_fields_and_nested_bumps() {
         "bump_config": {"rate_bump_bp": 2.0, "vol_bump_decimal": 0.02, "adaptive_bumps": true}
     });
     let json = document.to_string();
-    for patch in ["{}", r#"{"theta_day_basis":"trading_252"}"#] {
-        let merged = instrument_json_for_pricing(&json, Some(patch)).expect("merge");
+    for patch in [json!({}), json!({"theta_day_basis": "trading_252"})] {
+        let merged = instrument_json_for_pricing(&json, patch.as_object()).expect("merge");
         let parsed: Value = serde_json::from_str(&merged).expect("json");
         let overrides = &parsed["instrument"]["spec"]["metric_pricing_overrides"];
         assert_eq!(
@@ -349,7 +350,7 @@ fn partial_metric_patch_preserves_absent_fields_and_nested_bumps() {
 
     let merged = instrument_json_for_pricing(
         &json,
-        Some(r#"{"bump_config":{"rate_bump_bp":3.0},"theta_period":null}"#),
+        json!({"bump_config": {"rate_bump_bp":3.0}, "theta_period": null}).as_object(),
     )
     .expect("merge");
     let parsed: Value = serde_json::from_str(&merged).expect("json");
@@ -367,7 +368,7 @@ fn composite_metric_pricing_overrides_merge_into_root() {
     let json = envelope_json(InstrumentJson::Composite(Box::new(composite)));
     let merged = instrument_json_for_pricing(
         &json,
-        Some(r#"{"theta_period":{"count":1,"unit":"months"}}"#),
+        json!({"theta_period": {"count":1,"unit":"months"}}).as_object(),
     )
     .expect("merge");
     let envelope: crate::instruments::json_loader::InstrumentEnvelope =
@@ -392,9 +393,11 @@ fn structured_credit_tranche_metric_overrides_merge_via_typed_path() {
         .bump_config
         .vol_bump_decimal = Some(0.02);
     let json = envelope_json(InstrumentJson::StructuredCreditTranche(Box::new(tranche)));
-    let patch = r#"{"theta_period":{"count":1,"unit":"weeks"},"bump_config":{"rate_bump_bp":3.0}}"#;
+    let patch =
+        json!({"theta_period": {"count":1,"unit":"weeks"}, "bump_config": {"rate_bump_bp":3.0}});
+    let patch = patch.as_object();
 
-    let validated = validate_instrument_json(&json, Some(patch)).expect("validate tranche");
+    let validated = validate_instrument_json(&json, patch, None).expect("validate tranche");
     let envelope: InstrumentEnvelope =
         serde_json::from_str(&validated).expect("parse validated tranche");
     let InstrumentJson::StructuredCreditTranche(parsed_tranche) = envelope.instrument else {
@@ -421,7 +424,7 @@ fn structured_credit_tranche_metric_overrides_merge_via_typed_path() {
         Some(0.02)
     );
 
-    let boxed = parse_boxed_instrument_from_json(&json, Some(patch), None).expect("parse boxed");
+    let boxed = parse_boxed_instrument_from_json(&json, patch, None).expect("parse boxed");
     let controls = boxed
         .as_instrument()
         .get_metric_pricing_overrides()
@@ -446,10 +449,11 @@ fn structured_credit_tranche_corrupt_wire_metric_overrides_repaired_by_patch() {
     });
     let json = document.to_string();
 
-    assert!(validate_instrument_json(&json, None).is_err());
+    assert!(validate_instrument_json(&json, None, None).is_err());
 
-    let patch = r#"{"theta_period":{"count":1,"unit":"weeks"}}"#;
-    let validated = validate_instrument_json(&json, Some(patch))
+    let patch = json!({"theta_period": {"count":1,"unit":"weeks"}});
+    let patch = patch.as_object();
+    let validated = validate_instrument_json(&json, patch, None)
         .expect("call-time patch should repair corrupt tranche deal metric overrides");
     let parsed: Value = serde_json::from_str(&validated).expect("canonical tranche json");
     assert_eq!(
@@ -461,7 +465,7 @@ fn structured_credit_tranche_corrupt_wire_metric_overrides_repaired_by_patch() {
         0.02
     );
 
-    let boxed = parse_boxed_instrument_from_json(&json, Some(patch), None)
+    let boxed = parse_boxed_instrument_from_json(&json, patch, None)
         .expect("parse_boxed should repair corrupt tranche deal metric overrides");
     let controls = boxed
         .as_instrument()
@@ -476,8 +480,9 @@ fn structured_credit_tranche_corrupt_wire_metric_overrides_repaired_by_patch() {
 
 #[test]
 fn validate_instrument_json_rejects_invalid_pricing_overrides() {
-    let err = validate_instrument_json(&equity_option_json_with_negative_vol_override(), None)
-        .expect_err("negative implied volatility override must be rejected");
+    let err =
+        validate_instrument_json(&equity_option_json_with_negative_vol_override(), None, None)
+            .expect_err("negative implied volatility override must be rejected");
     assert!(
         err.to_string().contains("NegativeValue") || err.to_string().contains("negative"),
         "unexpected error: {err}"
@@ -501,7 +506,7 @@ fn parse_boxed_instrument_from_json_rejects_invalid_pricing_overrides() {
 
 #[test]
 fn validate_instrument_json_rejects_domain_invariants() {
-    let err = validate_instrument_json(&equity_option_json_with_invalid_strike(), None)
+    let err = validate_instrument_json(&equity_option_json_with_invalid_strike(), None, None)
         .expect_err("negative equity-option strike must be rejected");
     assert!(
         err.to_string().contains("strike") && err.to_string().contains("positive"),
@@ -515,7 +520,7 @@ fn validate_instrument_json_rejects_credit_and_convertible_invariants() {
     cds_option.exercise_settlement_date = Some(cds_option.expiry - time::Duration::days(1));
     let json = envelope_json(InstrumentJson::CdsOption(cds_option));
     assert!(
-        validate_instrument_json(&json, None)
+        validate_instrument_json(&json, None, None)
             .expect_err("exercise settlement before expiry must fail")
             .to_string()
             .contains("on or after legal expiry")
@@ -526,7 +531,7 @@ fn validate_instrument_json_rejects_credit_and_convertible_invariants() {
     convertible.conversion.price = None;
     let json = envelope_json(InstrumentJson::ConvertibleBond(convertible));
     assert!(
-        validate_instrument_json(&json, None)
+        validate_instrument_json(&json, None, None)
             .expect_err("missing conversion terms must fail")
             .to_string()
             .contains("conversion.ratio")
@@ -546,7 +551,7 @@ fn validate_instrument_json_rejects_invalid_revolving_credit_path() {
         ]);
     let json = envelope_json(InstrumentJson::RevolvingCredit(facility));
     assert!(
-        validate_instrument_json(&json, None)
+        validate_instrument_json(&json, None, None)
             .expect_err("post-maturity draw must fail")
             .to_string()
             .contains("maturity")
@@ -560,7 +565,7 @@ fn validate_instrument_json_rejects_rates_and_securitized_invariants() {
     future.vol_surface_id = None;
     let json = envelope_json(InstrumentJson::InterestRateFuture(future));
     assert!(
-        validate_instrument_json(&json, None)
+        validate_instrument_json(&json, None, None)
             .expect_err("missing convexity source must fail")
             .to_string()
             .contains("convexity_adjustment")
@@ -570,7 +575,7 @@ fn validate_instrument_json_rejects_rates_and_securitized_invariants() {
     cmo.reference_tranche_id = "MISSING".to_string();
     let json = envelope_json(InstrumentJson::AgencyCmo(cmo));
     assert!(
-        validate_instrument_json(&json, None)
+        validate_instrument_json(&json, None, None)
             .expect_err("unknown reference tranche must fail")
             .to_string()
             .contains("reference tranche")
@@ -583,7 +588,7 @@ fn validate_instrument_json_rejects_invalid_term_loan_notional() {
     loan.notional_limit = Money::from((-1_i64, Currency::USD));
     let json = envelope_json(InstrumentJson::TermLoan(loan));
     assert!(
-        validate_instrument_json(&json, None)
+        validate_instrument_json(&json, None, None)
             .expect_err("negative notional must fail")
             .to_string()
             .contains("notional_limit")
@@ -598,7 +603,7 @@ fn validate_instrument_json_rejects_non_conserving_waterfall() {
         Value::from(0.6);
     let json = serde_json::to_string(&json).expect("json");
 
-    validate_instrument_json(&json, None)
+    validate_instrument_json(&json, None, None)
         .expect_err("LP and GP shares above 100% must be rejected");
 }
 
@@ -608,7 +613,7 @@ fn validate_instrument_json_rejects_invalid_cleanup_call_threshold() {
     deal.cleanup_call_decimal = Some(-0.5);
     let json = envelope_json(InstrumentJson::StructuredCredit(Box::new(deal)));
 
-    let err = validate_instrument_json(&json, None)
+    let err = validate_instrument_json(&json, None, None)
         .expect_err("cleanup-call threshold outside (0, 1) must be rejected");
     assert!(err.to_string().contains("cleanup_call_decimal"));
 }
@@ -630,7 +635,7 @@ fn validate_instrument_json_accepts_versioned_envelope() {
     let envelope = InstrumentEnvelope::new(InstrumentJson::Bond(bond));
     let json = serde_json::to_string(&envelope).expect("envelope json");
 
-    let canonical = validate_instrument_json(&json, None).expect("valid envelope");
+    let canonical = validate_instrument_json(&json, None, None).expect("valid envelope");
     let value: Value = serde_json::from_str(&canonical).expect("canonical json");
     assert_eq!(
         value["schema"],
@@ -646,10 +651,11 @@ fn validate_instrument_json_merges_overrides_before_validation() {
         serde_json::json!({ "theta_period": "invalid" });
     let json = document.to_string();
 
-    assert!(validate_instrument_json(&json, None).is_err());
+    assert!(validate_instrument_json(&json, None, None).is_err());
     let prepared = validate_instrument_json(
         &json,
-        Some(r#"{"theta_period":{"count":1,"unit":"weeks"}}"#),
+        json!({"theta_period": {"count":1,"unit":"weeks"}}).as_object(),
+        Some("bond"),
     )
     .expect("merged before validation");
     let value: Value = serde_json::from_str(&prepared).expect("canonical");
@@ -658,11 +664,11 @@ fn validate_instrument_json_merges_overrides_before_validation() {
         serde_json::json!({"count": 1, "unit": "weeks"})
     );
     assert_eq!(
-        validate_instrument_json(&prepared, None).expect("valid"),
+        validate_instrument_json(&prepared, None, None).expect("valid"),
         prepared
     );
     assert!(
-        validate_instrument_json(&json, Some("{"))
+        validate_instrument_json(&json, json!({"theta_period": "invalid"}).as_object(), None)
             .expect_err("bad options")
             .to_string()
             .contains("invalid metric_pricing_overrides JSON")
@@ -684,11 +690,12 @@ fn native_and_wire_preparation_merge_and_validate_identically() {
     .expect("stored controls");
     assert!(ParsedInstrument::from_instrument(Box::new(bond.clone()), None, None).is_err());
     let wire = envelope_json(InstrumentJson::Bond(bond.clone()));
-    let patch = r#"{"bump_config":{"rate_bump_bp":3.0},"theta_period":null}"#;
-    let native = ParsedInstrument::from_instrument(Box::new(bond), Some(patch), None)
+    let patch = json!({"bump_config": {"rate_bump_bp":3.0}, "theta_period": null});
+    let patch = patch.as_object();
+    let native = ParsedInstrument::from_instrument(Box::new(bond), patch, None)
         .expect("repair before validation");
     let decoded =
-        parse_boxed_instrument_from_json(&wire, Some(patch), None).expect("same wire preparation");
+        parse_boxed_instrument_from_json(&wire, patch, None).expect("same wire preparation");
     let native_controls = native
         .as_instrument()
         .get_metric_pricing_overrides()
@@ -904,7 +911,7 @@ fn price_instrument_from_json_accepts_metric_pricing_overrides() {
         "2024-01-01",
         "discounting",
         &["dirty_price".to_string()],
-        Some(r#"{"theta_period":{"count":1,"unit":"days"}}"#),
+        json!({"theta_period": {"count":1,"unit":"days"}}).as_object(),
         None,
     )
     .expect("price");
@@ -954,8 +961,8 @@ fn revolving_credit_custom_metrics_use_as_of_drawn_balance() {
     )
     .expect("registered revolving-credit metrics must cross the JSON boundary");
 
-    assert_eq!(result.metric_str("utilization_rate"), Some(0.20));
-    assert_eq!(result.metric_str("available_capacity"), Some(40_000_000.0));
+    assert_eq!(result.get_metric("utilization_rate"), Some(0.20));
+    assert_eq!(result.get_metric("available_capacity"), Some(40_000_000.0));
 }
 
 #[test]
@@ -1051,8 +1058,8 @@ fn price_instrument_returns_requested_present_metrics() {
     )
     .expect("metrics");
     let dirty_price = result
-        .metric_str("dirty_price")
+        .get_metric("dirty_price")
         .expect("requested metric is present");
     assert!(dirty_price.is_finite());
-    assert_eq!(result.metric_str("vega"), Some(0.0));
+    assert_eq!(result.get_metric("vega"), Some(0.0));
 }

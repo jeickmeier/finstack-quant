@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import math
+import pickle
 
 import pytest
 
@@ -110,6 +111,13 @@ def test_mva_result_to_dataframe_and_json_round_trip() -> None:
     assert list(df.columns) == ["date", "im"]
     back = MvaResult.from_json(result.to_json())
     assert back.mva == pytest.approx(result.mva)
+    restored = pickle.loads(pickle.dumps(result))  # noqa: S301
+    assert restored.to_json() == result.to_json()
+    rows = restored.to_arrow().to_records()
+    assert [row["start_date"] for row in rows] == ["2025-01-01", "2026-01-01"]
+    assert rows[-1]["end_expected_im"] == pytest.approx(500_000.0)
+    assert [row["start_spread_bp"] for row in rows] == [50.0, 50.0]
+    assert sum(row["contribution"] for row in rows) == pytest.approx(result.mva)
 
 
 def test_compute_mva_validation_errors() -> None:
@@ -229,6 +237,17 @@ def test_xva_result_funding_legs_are_optional_but_total_is_required() -> None:
 
     assert result.mva is None
     assert result.total_xva == pytest.approx(100.0)
+    assert result.to_arrow().to_records() == [
+        {
+            "cva": 100.0,
+            "dva": None,
+            "fva": None,
+            "mva": None,
+            "total_xva": 100.0,
+            "max_epe": 10.0,
+            "effective_epe": 10.0,
+        }
+    ]
 
 
 def flat_hazard_curve(lam: float) -> HazardCurve:

@@ -33,7 +33,7 @@ impl PyRecoverySpec {
 impl PyRecoverySpec {
     #[doc = pydoc!("finstack_quant.models.correlation._recovery", "RecoverySpec.constant")]
     #[classmethod]
-    #[pyo3(text_signature = "(cls, rate)")]
+    #[pyo3(text_signature = "($cls, rate)")]
     fn constant(_cls: &Bound<'_, PyType>, rate: f64) -> PyResult<Self> {
         RecoverySpec::constant(rate)
             .map(Self::from_inner)
@@ -42,7 +42,7 @@ impl PyRecoverySpec {
 
     #[doc = pydoc!("finstack_quant.models.correlation._recovery", "RecoverySpec.market_correlated")]
     #[classmethod]
-    #[pyo3(text_signature = "(cls, mean, vol, correlation)")]
+    #[pyo3(text_signature = "($cls, mean, vol, correlation)")]
     fn market_correlated(
         _cls: &Bound<'_, PyType>,
         mean: f64,
@@ -69,12 +69,13 @@ impl PyRecoverySpec {
             .map(|inner| PyRecoveryModel { inner })
             .map_err(correlation_to_py)
     }
-
-    #[doc = pydoc!("finstack_quant.models.correlation._recovery", "RecoverySpec.__repr__")]
-    fn __repr__(&self) -> String {
-        crate::bindings::repr_support::repr_from_serde("RecoverySpec", &self.inner)
-    }
 }
+
+crate::bindings::macros::serde_repr!(
+    #[doc = pydoc!("finstack_quant.models.correlation._recovery", "RecoverySpec.__repr__")]
+    PyRecoverySpec,
+    "RecoverySpec"
+);
 
 wire_methods!(
     PyRecoverySpec,
@@ -97,7 +98,7 @@ pub struct PyRecoveryModel {
 #[pymethods]
 impl PyRecoveryModel {
     #[doc = pydoc!("finstack_quant.models.correlation._recovery", "RecoveryModel.conditional_recovery")]
-    #[pyo3(text_signature = "(self, market_factor)")]
+    #[pyo3(text_signature = "($self, market_factor)")]
     fn conditional_recovery(&self, market_factor: f64) -> PyResult<f64> {
         self.inner
             .conditional_recovery(market_factor)
@@ -105,7 +106,7 @@ impl PyRecoveryModel {
     }
 
     #[doc = pydoc!("finstack_quant.models.correlation._recovery", "RecoveryModel.conditional_lgd")]
-    #[pyo3(text_signature = "(self, market_factor)")]
+    #[pyo3(text_signature = "($self, market_factor)")]
     fn conditional_lgd(&self, market_factor: f64) -> PyResult<f64> {
         self.inner
             .conditional_lgd(market_factor)
@@ -113,7 +114,7 @@ impl PyRecoveryModel {
     }
 
     #[doc = pydoc!("finstack_quant.models.correlation._recovery", "RecoveryModel.sample_recovery")]
-    #[pyo3(text_signature = "(self, market_factor, idiosyncratic_normal)")]
+    #[pyo3(text_signature = "($self, market_factor, idiosyncratic_normal)")]
     fn sample_recovery(&self, market_factor: f64, idiosyncratic_normal: f64) -> PyResult<f64> {
         self.inner
             .sample_recovery(market_factor, idiosyncratic_normal)

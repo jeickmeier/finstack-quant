@@ -57,7 +57,7 @@ impl JsPosition {
         let unit = if let Some(label) = unit.as_ref().and_then(JsValue::as_string) {
             label.parse::<PositionUnit>().map_err(to_js_err)?
         } else {
-            opt_from_js_json(unit.as_ref(), "unit")?.unwrap_or(PositionUnit::Units)
+            opt_from_js_json(unit.as_ref(), "unit")?.unwrap_or_default()
         };
         let entity_id = js_opt_string(entity_id.as_ref(), "entityId")?;
         let mut inner = Position::new(

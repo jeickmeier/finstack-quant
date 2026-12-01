@@ -33,6 +33,7 @@ from finstack_quant.valuations.instruments import (
     AssetPool,
     RepLine,
     StructuredCredit,
+    StructuredCreditTranche,
     Tranche,
     TrancheStructure,
     tranche_metrics,
@@ -147,6 +148,29 @@ def test_composite_reprs_and_spec_getters() -> None:
     assert isinstance(CompositeInstrument.from_json(resolved.to_json()), CompositeInstrument)
 
 
+def test_builderless_instruments_preserve_canonical_envelopes() -> None:
+    composite = _fixed_spec().initialize(MarketContext(), dt.date(2025, 1, 1)).instrument
+    note = StructuredCreditTranche.example()
+    for instrument, tag in ((composite, "composite"), (note, "structured_credit_tranche")):
+        wire = instrument.to_json()
+        payload = json.loads(wire)
+        assert payload["schema"] == "finstack_quant.instrument/1"
+        assert payload["instrument"]["type"] == tag
+        assert instrument.to_dict() == payload["instrument"]["spec"]
+        assert type(instrument).from_json(wire).to_json() == wire
+        assert pickle.loads(pickle.dumps(instrument)).to_json() == wire  # noqa: S301
+        assert not hasattr(instrument, "builder")
+        assert not hasattr(instrument, "to_builder")
+
+    with pytest.raises(ValueError, match="expected instrument type `composite`"):
+        CompositeInstrument.from_json(note.to_json())
+    with pytest.raises(ValueError, match="expected instrument type `structured_credit_tranche`"):
+        StructuredCreditTranche.from_json(composite.to_json())
+    assert composite.default_model == "discounting"
+    assert composite.attributes.tags == []
+    assert composite.market_dependencies()["curves"]["discount_curves"] == ["USD"]
+
+
 @pytest.mark.parametrize("kind", ["state", "rebalance", "exposure", "leg", "weighting", "rebalance_rule", "spec"])
 def test_composite_wire_methods_preserve_bytes_errors_and_pickle(kind: str) -> None:
     spec = _fixed_spec()
@@ -194,7 +218,7 @@ def _tranche(id_: str, attach: float, detach: float, seniority: str, balance: fl
         .attach_pct(attach)
         .detach_pct(detach)
         .seniority(seniority)
-        .original_balance(Money(balance, Currency("USD")))
+        .balance(Money(balance, Currency("USD")))
         .coupon({"fixed": {"rate": 0.05}})
         .maturity("2031-01-15")
         .build()

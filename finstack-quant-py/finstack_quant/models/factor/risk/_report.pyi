@@ -18,6 +18,66 @@ class PositionRiskSource(_FactoryOnly):
     """
 
     @staticmethod
+    def from_json(json: str) -> PositionRiskSource:
+        """Restore a parametric or historical position-risk source from canonical JSON.
+
+        The report checks scenario or matrix dimensions against the position IDs.
+
+        Parameters
+        ----------
+        json : str
+            Compact JSON produced by :meth:`to_json`. Unknown fields are rejected.
+
+        Returns
+        -------
+        PositionRiskSource
+            Restored a parametric or historical position-risk source with its original units and conventions.
+
+        Raises
+        ------
+        ValueError
+            If the JSON is malformed or violates the wire contract.
+
+        Examples
+        --------
+        >>> from finstack_quant.models.factor.risk import PositionRiskSource
+        >>> source = PositionRiskSource.parametric([100.0], [[0.04]])
+        >>> PositionRiskSource.from_json(source.to_json()).to_json() == source.to_json()
+        True
+        """
+        ...
+
+    def to_json(self) -> str:
+        """Serialize a parametric or historical position-risk source using the canonical wire representation.
+
+        Returns
+        -------
+        str
+            Compact JSON read by :meth:`from_json`.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be serialized.
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Provide the reconstruction recipe for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The class's JSON loader and its single encoded argument.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be serialized.
+        """
+        ...
+
+    @staticmethod
     def parametric(
         weights: list[float], covariance: list[list[float]], *, compute_incremental: bool = False
     ) -> PositionRiskSource:
@@ -86,6 +146,66 @@ class PositionRiskBudget:
     >>> budget = PositionRiskBudget([0.6, 0.4], utilization_threshold=1.2)
     """
 
+    @staticmethod
+    def from_json(json: str) -> PositionRiskBudget:
+        """Restore position VaR budget targets from canonical JSON.
+
+        The report checks the target shares and utilization threshold.
+
+        Parameters
+        ----------
+        json : str
+            Compact JSON produced by :meth:`to_json`. Unknown fields are rejected.
+
+        Returns
+        -------
+        PositionRiskBudget
+            Restored position VaR budget targets with its original units and conventions.
+
+        Raises
+        ------
+        ValueError
+            If the JSON is malformed or violates the wire contract.
+
+        Examples
+        --------
+        >>> from finstack_quant.models.factor.risk import PositionRiskBudget
+        >>> budget = PositionRiskBudget([0.6, 0.4], utilization_threshold=1.2)
+        >>> PositionRiskBudget.from_json(budget.to_json()).to_json() == budget.to_json()
+        True
+        """
+        ...
+
+    def to_json(self) -> str:
+        """Serialize position VaR budget targets using the canonical wire representation.
+
+        Returns
+        -------
+        str
+            Compact JSON read by :meth:`from_json`.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be serialized.
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Provide the reconstruction recipe for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The class's JSON loader and its single encoded argument.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be serialized.
+        """
+        ...
+
     def __init__(self, targets: list[float], *, utilization_threshold: float | None = None) -> None:
         """Store VaR contribution targets and an optional breach threshold.
 
@@ -115,6 +235,68 @@ class PositionRiskRequest:
     >>> position_risk_report(request).decomposition.portfolio_var < 0
     True
     """
+
+    @staticmethod
+    def from_json(json: str) -> PositionRiskRequest:
+        """Restore a position risk report request from canonical JSON.
+
+        The report validates position order, the loss distribution and optional budget.
+
+        Parameters
+        ----------
+        json : str
+            Compact JSON produced by :meth:`to_json`. Unknown fields are rejected.
+
+        Returns
+        -------
+        PositionRiskRequest
+            Restored a position risk report request with its original units and conventions.
+
+        Raises
+        ------
+        ValueError
+            If the JSON is malformed or violates the wire contract.
+
+        Examples
+        --------
+        >>> from finstack_quant.models.factor.risk import PositionRiskRequest
+        >>> from finstack_quant.models.factor.risk import PositionRiskSource, position_risk_report
+        >>> request = PositionRiskRequest(["bond"], PositionRiskSource.parametric([100.0], [[0.04]]))
+        >>> loaded = PositionRiskRequest.from_json(request.to_json())
+        >>> position_risk_report(loaded).decomposition.portfolio_var < 0
+        True
+        """
+        ...
+
+    def to_json(self) -> str:
+        """Serialize a position risk report request using the canonical wire representation.
+
+        Returns
+        -------
+        str
+            Compact JSON read by :meth:`from_json`.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be serialized.
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Provide the reconstruction recipe for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The class's JSON loader and its single encoded argument.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be serialized.
+        """
+        ...
 
     def __init__(
         self,

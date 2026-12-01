@@ -161,6 +161,16 @@ class ParameterSpec:
         ValueError: ...
         """
 
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
+
 class SensitivityConfig:
     """
     Configuration for statement sensitivity analysis.
@@ -281,15 +291,15 @@ class SensitivityConfig:
     @property
     def mode(self) -> str:
         """
-                Analysis mode: ``"diagonal"``, ``"full_grid"``, or ``"tornado"`` (the
+        Analysis mode: ``"diagonal"``, ``"full_grid"``, or ``"tornado"`` (the
         serde name, identical to ``to_json``).
 
-                This property does not raise.
+        This property does not raise.
 
-                Returns
-                -------
-                str
-                    Analysis mode: ``"diagonal"``, ``"full_grid"``, or ``"tornado"`` (the serde name, identical to ``to_json``).
+        Returns
+        -------
+        str
+            Analysis mode: ``"diagonal"``, ``"full_grid"``, or ``"tornado"`` (the serde name, identical to ``to_json``).
         """
     @property
     def target_metrics(self) -> list[str]:
@@ -315,6 +325,16 @@ class SensitivityConfig:
         int
             Number of configured parameters (one `ParameterSpec` per entry).
         """
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
 
 class VarianceConfig:
     """
@@ -433,6 +453,16 @@ class VarianceConfig:
             Periods to compare, as period-id strings (e.g. ``"2025Q1"``).
         """
 
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
+
 class ScenarioSet:
     """
     Named scenario definitions for statement-model evaluation.
@@ -540,3 +570,13 @@ class ScenarioSet:
         ValueError
             If the scenario is unknown or its parent chain contains a cycle.
         """
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
