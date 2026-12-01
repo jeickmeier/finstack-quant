@@ -138,7 +138,7 @@ impl PyForwardCurve {
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.forward", "ForwardCurve.from_dates")]
     #[staticmethod]
-    #[pyo3(text_signature = "(id, base_date, points, day_count, interp, extrapolation)")]
+    #[pyo3(signature = (id, base_date, points, *, day_count, interp, extrapolation, calendar_id=None))]
     fn from_dates(
         id: &str,
         base_date: &Bound<'_, PyAny>,
@@ -146,6 +146,7 @@ impl PyForwardCurve {
         day_count: &Bound<'_, PyAny>,
         interp: &str,
         extrapolation: &str,
+        calendar_id: Option<&str>,
     ) -> PyResult<Self> {
         let points = dated_values_from_py(&points)?;
         ForwardCurve::from_dates(
@@ -157,6 +158,7 @@ impl PyForwardCurve {
             extrapolation
                 .parse::<ExtrapolationPolicy>()
                 .map_err(core_to_py)?,
+            calendar_id,
         )
         .map(|curve| Self::from_inner(Arc::new(curve)))
         .map_err(core_to_py)
@@ -219,7 +221,7 @@ py_getters!(PyForwardCurve("ForwardCurve", module = "finstack_quant.core.market_
     knots -> Vec<f64> = s.inner.knots().to_vec();
     factors -> Vec<f64> = s.inner.factors().to_vec();
     day_count -> PyDayCount = PyDayCount::from_inner(s.inner.day_count());
-    calendar_id -> Option<String> = s.inner.calendar_id().map(str::to_owned);
+    calendar_id -> Option<&str> = s.inner.calendar_id();
     interp_style -> String = s.inner.interp_style().to_string();
     extrapolation -> String = s.inner.extrapolation().to_string();
 });

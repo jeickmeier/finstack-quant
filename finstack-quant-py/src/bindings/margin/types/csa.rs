@@ -3,6 +3,7 @@
 use super::enums::{PyImCollateralResult, PyImMethodology, PyMarginTenor, extract_asset_class};
 use crate::bindings::core::config::PyFinstackConfig;
 use crate::bindings::core::currency::extract_currency;
+use crate::bindings::core::money::PyMoney;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::json_bridge::extract_typed_or_serde;
 use crate::bindings::macros::{
@@ -57,10 +58,10 @@ py_getters!(PyCsaSpec("CsaSpec", module = "finstack_quant.margin._types.csa") |s
     collateral_curve_id -> &str = s.inner.collateral_curve_id.as_str();
     base_currency -> String = s.inner.base_currency.to_string();
     requires_im -> bool = s.inner.requires_im();
-    vm_threshold -> f64 = s.inner.vm_threshold().amount();
-    vm_mta -> f64 = s.inner.vm_params.mta.amount();
-    vm_rounding -> f64 = s.inner.vm_params.rounding.amount();
-    vm_independent_amount -> f64 = s.inner.vm_params.independent_amount.amount();
+    vm_threshold -> PyMoney = PyMoney::from_inner(*s.inner.vm_threshold());
+    vm_mta -> PyMoney = PyMoney::from_inner(s.inner.vm_params.mta);
+    vm_rounding -> PyMoney = PyMoney::from_inner(s.inner.vm_params.rounding);
+    vm_independent_amount -> PyMoney = PyMoney::from_inner(s.inner.vm_params.independent_amount);
     vm_frequency -> PyMarginTenor = PyMarginTenor {
         inner: s.inner.vm_params.frequency,
     };
@@ -69,8 +70,8 @@ py_getters!(PyCsaSpec("CsaSpec", module = "finstack_quant.margin._types.csa") |s
         inner: p.methodology,
     });
     im_mpor_days -> Option<u32> = s.inner.im_params.as_ref().map(|p| p.mpor_days);
-    im_threshold -> Option<f64> = s.inner.im_threshold().map(Money::amount);
-    im_mta -> Option<f64> = s.inner.im_params.as_ref().map(|p| p.mta.amount());
+    im_threshold -> Option<PyMoney> = s.inner.im_threshold().copied().map(PyMoney::from_inner);
+    im_mta -> Option<PyMoney> = s.inner.im_params.as_ref().map(|p| PyMoney::from_inner(p.mta));
     im_segregated -> Option<bool> = s.inner.im_params.as_ref().map(|p| p.segregated);
     eligible_collateral -> PyEligibleCollateralSchedule = PyEligibleCollateralSchedule {
         inner: s.inner.eligible_collateral.clone(),

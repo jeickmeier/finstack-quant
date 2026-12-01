@@ -267,6 +267,9 @@ class YieldPanel:
     def to_pandas(self) -> pd.DataFrame:
         """Return the panel as a pandas ``DataFrame`` with one column per tenor.
 
+        Column names are formatted tenor strings matching :meth:`to_arrow` and
+        :meth:`to_polars`.
+
         Returns
         -------
         pandas.DataFrame

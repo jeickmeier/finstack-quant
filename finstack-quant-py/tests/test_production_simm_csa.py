@@ -14,21 +14,21 @@ def test_ir_currency_weights(currency: str, weight: float) -> None:
     sensitivities = SimmSensitivities("USD")
     sensitivities.add_ir_delta(currency, "5Y", 100.0)
     result = SimmCalculator().calculate_from_sensitivities(sensitivities, "USD", "2025-01-15")
-    assert result.amount == pytest.approx(100.0 * weight)
+    assert result.amount.amount == pytest.approx(100.0 * weight)
 
 
 def test_cq_raw_concentration() -> None:
     sensitivities = SimmSensitivities("USD")
     sensitivities.add_credit_qualifying_delta("financial", "BANK", "5Y", 100_000.0)
     result = SimmCalculator().calculate_from_sensitivities(sensitivities, "USD", "2025-01-15")
-    assert result.amount == pytest.approx(9_000_000.0)
+    assert result.amount.amount == pytest.approx(9_000_000.0)
 
 
 def test_fx_percent_risk_and_raw_concentration() -> None:
     sensitivities = SimmSensitivities("USD")
     sensitivities.add_fx_delta("EUR", 10_000_000.0)
     result = SimmCalculator().calculate_from_sensitivities(sensitivities, "USD", "2025-01-15")
-    assert result.amount == pytest.approx(74_000_000.0)
+    assert result.amount.amount == pytest.approx(74_000_000.0)
 
 
 def test_girr_vega_underlying_decay() -> None:
@@ -56,7 +56,7 @@ def test_curvature_scales_expiries_before_netting() -> None:
     sensitivities = SimmSensitivities.from_json(json.dumps({"base_currency": "USD", "curvature": inputs}))
     result = SimmCalculator().calculate_from_sensitivities(sensitivities, "USD", "2025-01-15")
     expected = (0.5 * 1000.0 - 7.0 / 365.0 * 1000.0) * 2.5758293035489004**2
-    assert result.amount == pytest.approx(expected)
+    assert result.amount.amount == pytest.approx(expected)
 
 
 def test_csa_im_collateral_terms_preserve_gross_and_apply_signed_mta() -> None:
@@ -69,17 +69,17 @@ def test_csa_im_collateral_terms_preserve_gross_and_apply_signed_mta() -> None:
     }
     csa = CsaSpec.usd_regulatory().to_builder().im_params(im_params).build()
     result = csa.apply_im_terms(24_000.0, 13_000.0)
-    assert result.gross_initial_margin == 24_000.0
-    assert result.required_collateral == 14_000.0
-    assert result.current_collateral == 13_000.0
-    assert result.transfer == 0.0
+    assert result.gross_initial_margin == Money(24_000, "USD")
+    assert result.required_collateral == Money(14_000, "USD")
+    assert result.current_collateral == Money(13_000, "USD")
+    assert result.transfer == Money(0, "USD")
     assert result.segregated
-    assert result.currency == "USD"
+    assert str(result.gross_initial_margin.currency) == "USD"
     # IM is already MPOR-adjusted. Applying contract terms must not scale it again.
     boundary = csa.to_builder().im_params(im_params | {"mta": Money(1000, "USD"), "segregated": False}).build()
-    assert boundary.apply_im_terms(24_000.0, 13_000.0).transfer == 1_000.0
+    assert boundary.apply_im_terms(24_000.0, 13_000.0).transfer == Money(1_000, "USD")
     returned = boundary.apply_im_terms(24_000.0, 16_000.0)
-    assert returned.transfer == -2_000.0
+    assert returned.transfer == Money(-2_000, "USD")
     assert not returned.segregated
     for invalid in [-1.0, float("nan"), float("inf")]:
         with pytest.raises(ValueError, match=r"finite|nonnegative|non-negative"):

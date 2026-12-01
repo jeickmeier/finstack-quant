@@ -46,9 +46,9 @@ def test_margin_enums_pickle_through_variant_factory(
 def test_csa_explicit_terms_and_independent_edit() -> None:
     regulatory = CsaSpec.usd_regulatory()
     updated = regulatory.to_builder().vm_threshold(Money(250_000, "USD"), Money(50_000, "USD")).im_params(None).build()
-    assert updated.vm_threshold == 250_000
+    assert updated.vm_threshold == Money(250_000, "USD")
     assert not updated.requires_im
-    assert regulatory.vm_threshold == 0
+    assert regulatory.vm_threshold == Money(0, "USD")
     assert regulatory.requires_im
 
     with pytest.raises(ValueError, match="calendar_id"):
@@ -73,9 +73,9 @@ def test_threshold_edit_preserves_custom_vm_terms() -> None:
         .build()
     )
     modified = original.to_builder().vm_threshold(Money(2_000, "USD"), Money(750, "USD")).build()
-    assert (modified.vm_threshold, modified.vm_mta) == (2_000.0, 750.0)
-    assert modified.vm_rounding == original.vm_rounding == 250.0
-    assert modified.vm_independent_amount == original.vm_independent_amount == 50_000.0
+    assert (modified.vm_threshold, modified.vm_mta) == (Money(2_000, "USD"), Money(750, "USD"))
+    assert modified.vm_rounding == original.vm_rounding == Money(250, "USD")
+    assert modified.vm_independent_amount == original.vm_independent_amount == Money(50_000, "USD")
 
 
 def test_typed_otc_spec_attaches_to_existing_rates_trade() -> None:

@@ -81,6 +81,7 @@ fn act365l_balance_segments_preserve_the_full_coupon_denominator() {
                 DayCount::Act365F,
                 finstack_quant_core::math::interp::InterpStyle::LogLinear,
                 finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+                None,
             )
             .expect("flat term curve");
             let market = MarketContext::new()

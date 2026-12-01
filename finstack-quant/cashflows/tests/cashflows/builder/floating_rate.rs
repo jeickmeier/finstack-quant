@@ -511,6 +511,7 @@ fn make_exact_quarterly_market(
         DayCount::Act360,
         InterpStyle::LogLinear,
         ExtrapolationPolicy::Extend,
+        None,
     )
     .expect("Exact quarterly ForwardCurve should succeed");
     MarketContext::new()
@@ -2628,6 +2629,7 @@ fn overnight_projection_is_invariant_to_the_curve_day_count_clock() {
             curve_day_count,
             finstack_quant_core::math::interp::InterpStyle::LogLinear,
             finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+            None,
         )
         .expect("same dated curve in either clock");
         let market = MarketContext::new()

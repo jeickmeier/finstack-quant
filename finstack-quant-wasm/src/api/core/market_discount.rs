@@ -277,6 +277,7 @@ impl JsDiscountCurve {
     /// * `day_count` - Day count that converts each date to curve time.
     /// * `interp` - Explicit interpolation style label.
     /// * `extrapolation` - Explicit tail extrapolation policy label.
+    /// * `calendar_id` - Optional registered holiday calendar identifier required for calendar-dependent day counts (for example `bus_252`).
     ///
     /// @returns Curve with one pillar per dated point.
     /// @throws `TypeError` for a mistyped argument; `FinstackError` (kind
@@ -288,6 +289,7 @@ impl JsDiscountCurve {
     /// @param dayCount - Explicit day count that converts each date to curve time.
     /// @param interp - Explicit interpolation style label.
     /// @param extrapolation - Explicit tail extrapolation policy label.
+    /// @param calendarId - Optional holiday calendar identifier, required for calendar-dependent day counts.
     #[wasm_bindgen(js_name = fromDates)]
     pub fn from_dates(
         #[wasm_bindgen(unchecked_param_type = "string")] id: JsValue,
@@ -297,6 +299,8 @@ impl JsDiscountCurve {
         #[wasm_bindgen(js_name = "dayCount", unchecked_param_type = "string")] day_count: JsValue,
         #[wasm_bindgen(unchecked_param_type = "string")] interp: JsValue,
         #[wasm_bindgen(unchecked_param_type = "string")] extrapolation: JsValue,
+        #[wasm_bindgen(js_name = "calendarId", unchecked_optional_param_type = "string")]
+        calendar_id: Option<JsValue>,
     ) -> Result<JsDiscountCurve, JsValue> {
         let id = js_string(&id, "id")?;
         let base_date = js_date(&base_date, "baseDate")?;
@@ -313,9 +317,21 @@ impl JsDiscountCurve {
         let extrapolation = js_string(&extrapolation, "extrapolation")?
             .parse::<ExtrapolationPolicy>()
             .map_err(to_js_err)?;
-        RustDiscountCurve::from_dates(id, base_date, &points, day_count, interp, extrapolation)
-            .map(Self::from_inner)
-            .map_err(to_js_err)
+        let calendar_id = calendar_id
+            .as_ref()
+            .map(|cal| js_string(cal, "calendarId"))
+            .transpose()?;
+        RustDiscountCurve::from_dates(
+            id,
+            base_date,
+            &points,
+            day_count,
+            interp,
+            extrapolation,
+            calendar_id.as_deref(),
+        )
+        .map(Self::from_inner)
+        .map_err(to_js_err)
     }
 
     /// Zero rate at year fraction `t` or on an ISO-8601 date under an explicit

@@ -17,8 +17,8 @@ def test_surface_report_keys_match_stub_contract() -> None:
     assert report.passed is True
     assert report.total_violations == 0
     # The count maps are the sparse Rust `counts_by_*` maps: a clean surface has none.
-    assert report.by_severity == {}
-    assert report.by_type == {}
+    assert report.counts_by_severity == {}
+    assert report.counts_by_type == {}
 
     # Violation rows are the serde form of the Rust `ArbitrageViolation`.
     expected_violation_keys = {
@@ -67,8 +67,8 @@ def test_check_surface_reports_a_butterfly_violation() -> None:
     )
 
     assert report.passed is False
-    assert report.by_type.get("butterfly", 0) > 0
-    assert set(report.by_type) == {"butterfly"}
+    assert report.counts_by_type.get("butterfly", 0) > 0
+    assert set(report.counts_by_type) == {"butterfly"}
 
 
 def test_check_surface_rejects_missing_forwards_normal_quotes_and_unknown_fields() -> None:

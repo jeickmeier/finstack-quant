@@ -764,7 +764,7 @@ const CASES = {
     );
     return [
       money(lsmc.priceAmerican(gbmMarket('put')).estimate),
-      money(lsmc.priceAmerican(gbmMarket('call'), undefined, 10, 'polynomial', 2).estimate),
+      money(lsmc.priceAmerican(gbmMarket('call'), 10, undefined, 'polynomial', 2).estimate),
       money(lsmc.priceAmericanUnbiased(gbmMarket('put'), 99).estimate),
       money(lsmc.priceAmericanUnbiased(gbmMarket('call'), 99).estimate),
       lsmc.basis,

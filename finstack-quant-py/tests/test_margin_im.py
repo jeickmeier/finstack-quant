@@ -37,8 +37,8 @@ def test_simm_calculator_from_sensitivities() -> None:
     )
 
     assert isinstance(result, ImResult)
-    assert result.amount > 0.0
-    assert result.currency == "USD"
+    assert result.amount.amount > 0.0
+    assert str(result.amount.currency) == "USD"
     assert str(result.methodology) == "simm"
     assert result.mpor_days == 10
     assert result.as_of == dt.date(2025, 1, 15)
@@ -85,16 +85,20 @@ def test_schedule_im_gross_and_ngr_paths() -> None:
         dt.date(2025, 1, 15),
     )
 
-    assert gross.amount > 0.0
-    assert gross.currency == "USD"
+    assert gross.amount.amount > 0.0
+    assert str(gross.amount.currency) == "USD"
     assert str(gross.methodology) == "schedule"
     assert gross.as_of == dt.date(2025, 1, 15)
-    assert gross.breakdown_amount("interest_rate") == pytest.approx(gross.amount)
+    gross_ir = gross.breakdown_amount("interest_rate")
+    assert gross_ir is not None
+    assert gross_ir.amount == pytest.approx(gross.amount.amount)
 
     assert netted is not None
-    assert netted.amount > 0.0
-    assert netted.amount < gross.amount * 2.0
-    assert netted.breakdown_amount("interest_rate_ngr") == pytest.approx(netted.amount)
+    assert netted.amount.amount > 0.0
+    assert netted.amount.amount < gross.amount.amount * 2.0
+    netted_ir = netted.breakdown_amount("interest_rate_ngr")
+    assert netted_ir is not None
+    assert netted_ir.amount == pytest.approx(netted.amount.amount)
 
 
 def test_haircut_im_calculator_applies_fx_addon() -> None:
@@ -117,9 +121,11 @@ def test_haircut_im_calculator_applies_fx_addon() -> None:
     )
 
     assert str(no_fx.methodology) == "haircut"
-    assert no_fx.amount == pytest.approx(0.0)
-    assert with_fx.amount > no_fx.amount
-    assert with_fx.breakdown_amount(str(cash)) == pytest.approx(with_fx.amount)
+    assert no_fx.amount.amount == pytest.approx(0.0)
+    assert with_fx.amount.amount > no_fx.amount.amount
+    cash_breakdown = with_fx.breakdown_amount(str(cash))
+    assert cash_breakdown is not None
+    assert cash_breakdown.amount == pytest.approx(with_fx.amount.amount)
 
 
 def test_simm_rejects_unknown_tenor_instead_of_pricing_zero() -> None:

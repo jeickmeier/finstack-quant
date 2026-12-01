@@ -1,6 +1,6 @@
 //! Price curve bindings.
 
-use finstack_quant_core::market_data::term_structures::{PriceCurve, PriceCurveKind};
+use finstack_quant_core::market_data::term_structures::PriceCurve;
 
 use std::sync::Arc;
 
@@ -10,7 +10,7 @@ use super::helpers::{
     CurveOptions, InterpolatedCurveOptions, TimePoint, columns_to_arrow_table, extract_knots,
     extract_time_point, parse_option,
 };
-use crate::bindings::core::dates::daycount::{PyDayCount, extract_day_count};
+use crate::bindings::core::dates::daycount::PyDayCount;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::date_utils::{date_to_py, dated_values_from_py, py_to_date};
 use crate::bindings::macros::{
@@ -18,7 +18,6 @@ use crate::bindings::macros::{
 };
 use crate::bindings::pydoc::pydoc;
 use crate::errors::core_to_py;
-use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
 
 #[doc = pydoc!("finstack_quant.core.market_data._curves.price", "PriceCurve")]
 #[pyclass(
@@ -44,29 +43,32 @@ impl PyPriceCurve {
 impl PyPriceCurve {
     #[doc = pydoc!("finstack_quant.core.market_data._curves.price", "PriceCurve.from_dates")]
     #[staticmethod]
+    #[pyo3(
+        signature = (id, base_date, points, **options),
+        text_signature = "(id, base_date, points, *, kind, day_count, interp, extrapolation, calendar_id=None)"
+    )]
     fn from_dates(
         id: &str,
         base_date: &Bound<'_, PyAny>,
         points: Vec<(Bound<'_, PyAny>, Bound<'_, PyAny>)>,
-        kind: &str,
-        day_count: &Bound<'_, PyAny>,
-        interp: &str,
-        extrapolation: &str,
+        options: Option<&Bound<'_, pyo3::types::PyDict>>,
     ) -> PyResult<Self> {
+        let options = CurveOptions::new("PriceCurve.from_dates", options)?;
+        let source = InterpolatedCurveOptions::extract(&options)?;
+        let kind = options.required("kind", parse_option)?;
+        options.finish()?;
         let points = dated_values_from_py(&points)?;
-        PriceCurve::from_dates(
-            id,
-            py_to_date(base_date)?,
-            &points,
-            kind.parse::<PriceCurveKind>().map_err(core_to_py)?,
-            extract_day_count(day_count)?,
-            interp.parse::<InterpStyle>().map_err(core_to_py)?,
-            extrapolation
-                .parse::<ExtrapolationPolicy>()
-                .map_err(core_to_py)?,
-        )
-        .map(|curve| Self::from_inner(Arc::new(curve)))
-        .map_err(core_to_py)
+        PriceCurve::builder(id)
+            .base_date(py_to_date(base_date)?)
+            .dated_points(points)
+            .kind(kind)
+            .day_count(source.day_count)
+            .calendar_id_opt(source.calendar_id)
+            .interp(source.interp)
+            .extrapolation(source.extrapolation)
+            .build()
+            .map(|curve| Self::from_inner(Arc::new(curve)))
+            .map_err(core_to_py)
     }
 
     #[doc = pydoc!("finstack_quant.core.market_data._curves.price", "PriceCurve.__init__")]
@@ -121,7 +123,7 @@ serde_repr!(PyPriceCurve, "PriceCurve", arc);
 py_getters!(PyPriceCurve("PriceCurve", module = "finstack_quant.core.market_data._curves.price") |s| {
     id -> &str = s.inner.id().as_str();
     kind -> &'static str = s.inner.kind().as_str();
-    calendar_id -> Option<String> = s.inner.calendar_id().map(str::to_owned);
+    calendar_id -> Option<&str> = s.inner.calendar_id();
     knots -> Vec<f64> = s.inner.knots().to_vec();
     prices -> Vec<f64> = s.inner.prices().to_vec();
     day_count -> PyDayCount = PyDayCount::from_inner(s.inner.day_count());

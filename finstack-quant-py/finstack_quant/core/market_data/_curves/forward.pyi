@@ -249,9 +249,11 @@ class ForwardCurve:
         id: str,
         base_date: DateLike,
         points: Sequence[tuple[DateLike, float]],
+        *,
         day_count: Union[DayCount, str],
         interp: Literal["linear", "log_linear", "monotone_convex", "cubic_hermite", "piecewise_quadratic_forward"],
         extrapolation: Literal["flat", "extend", "error"],
+        calendar_id: Optional[str] = None,
     ) -> ForwardCurve:
         """
         Construct a forward curve from dated projection-factor pillars.
@@ -272,6 +274,9 @@ class ForwardCurve:
         extrapolation : str
             Explicit tail extrapolation policy (``"flat"``, ``"extend"``, or
             ``"error"``).
+        calendar_id : str, optional
+            Registered holiday calendar identifier required when ``day_count``
+            depends on business days (for example ``"bus_252"``).
 
         Returns
         -------
@@ -291,9 +296,9 @@ class ForwardCurve:
         ...     "USD-SOFR-3M",
         ...     "2025-01-01",
         ...     [("2026-01-01", 0.96)],
-        ...     "act_360",
-        ...     "log_linear",
-        ...     "extend",
+        ...     day_count="act_360",
+        ...     interp="log_linear",
+        ...     extrapolation="extend",
         ... )
         >>> round(curve.df("2026-01-01"), 4)
         0.96

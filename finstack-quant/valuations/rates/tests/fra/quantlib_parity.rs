@@ -83,6 +83,7 @@ fn create_flat_forward_curve(
         DayCount::Act360,
         InterpStyle::LogLinear,
         finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+        None,
     )
     .unwrap()
 }

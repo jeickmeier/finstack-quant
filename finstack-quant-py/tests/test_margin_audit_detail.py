@@ -55,22 +55,25 @@ def test_vm_result_exposes_every_step_of_the_call(
 ) -> None:
     result = VmCalculator(_csa()).calculate(exposure, collateral, "USD", "2025-06-30")
 
-    assert result.threshold == pytest.approx(300_000.0)
-    assert result.independent_amount == pytest.approx(100_000.0)
-    assert result.mta == pytest.approx(50_000.0)
-    assert result.rounding_increment == pytest.approx(10_000.0)
-    assert result.collateral_balance == pytest.approx(collateral)
+    assert result.threshold.amount == pytest.approx(300_000.0)
+    assert result.independent_amount.amount == pytest.approx(100_000.0)
+    assert result.mta.amount == pytest.approx(50_000.0)
+    assert result.rounding_increment.amount == pytest.approx(10_000.0)
+    assert result.collateral_balance.amount == pytest.approx(collateral)
 
-    excess = math.copysign(max(abs(result.gross_exposure) - result.threshold, 0.0), result.gross_exposure)
-    assert result.net_exposure == pytest.approx(excess + result.independent_amount)
-    assert result.unrounded_call == pytest.approx(result.net_exposure - result.collateral_balance)
-    assert result.unrounded_call == pytest.approx(expected_unrounded)
-    assert result.collect_amount - result.post_amount == pytest.approx(expected_call)
+    excess = math.copysign(
+        max(abs(result.gross_exposure.amount) - result.threshold.amount, 0.0),
+        result.gross_exposure.amount,
+    )
+    assert result.net_exposure.amount == pytest.approx(excess + result.independent_amount.amount)
+    assert result.unrounded_call.amount == pytest.approx(result.net_exposure.amount - result.collateral_balance.amount)
+    assert result.unrounded_call.amount == pytest.approx(expected_unrounded)
+    assert (result.collect_amount - result.post_amount).amount == pytest.approx(expected_call)
 
     row = result.to_pandas().iloc[0]
     for column in ("threshold", "independent_amount", "collateral_balance", "unrounded_call", "mta"):
-        assert row[column] == pytest.approx(getattr(result, column))
-    assert row["rounding_increment"] == pytest.approx(result.rounding_increment)
+        assert row[column] == pytest.approx(getattr(result, column).amount)
+    assert row["rounding_increment"] == pytest.approx(result.rounding_increment.amount)
 
 
 def _simm_result() -> ImResult:
@@ -91,7 +94,9 @@ def test_simm_detail_rebuilds_the_breakdown() -> None:
     components = {c["component"]: c for c in detail["components"]}
     assert sorted(components) == result.breakdown_keys()
     for label, component in components.items():
-        assert component["margin"] * detail["mpor_scale"] == pytest.approx(result.breakdown_amount(label))
+        breakdown = result.breakdown_amount(label)
+        assert breakdown is not None
+        assert component["margin"] * detail["mpor_scale"] == pytest.approx(breakdown.amount)
         for bucket in component["buckets"]:
             total = 0.0
             for row in bucket["weighted_sensitivities"]:

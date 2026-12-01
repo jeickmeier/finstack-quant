@@ -1295,6 +1295,7 @@ fn ois_control_act365l_preserves_full_coupon_context() {
                         DayCount::Act365F,
                         InterpStyle::LogLinear,
                         finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+                        None,
                     )
                     .unwrap(),
                 )

@@ -42,12 +42,12 @@ def test_standalone_simm_nets_trades_and_rejects_unsupported_inputs() -> None:
     receiver["instrument"]["spec"]["id"] = "RECEIVER"
     receiver["instrument"]["spec"]["side"] = "receive"
     single = calculate_simm([payer], market, as_of)
-    assert single.amount > 0.0
+    assert single.amount.amount > 0.0
     assert single.approximation
     assert calculate_simm([json.loads(payer.to_json())], market, as_of).amount == single.amount
     with pytest.raises(TypeError, match="typed instrument instance or a canonical instrument envelope dict"):
         calculate_simm([payer.to_json()], market, as_of)
-    assert calculate_simm([payer, receiver], market, as_of).amount == pytest.approx(0.0, abs=1e-5)
+    assert calculate_simm([payer, receiver], market, as_of).amount.amount == pytest.approx(0.0, abs=1e-5)
     with pytest.raises(ValueError, match="does not support SIMM"):
         calculate_simm([Deposit.example()], market, as_of)
     with pytest.raises(KeyError, match="USD-"):

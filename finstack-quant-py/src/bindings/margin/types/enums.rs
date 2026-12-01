@@ -1,5 +1,6 @@
 //! Margin methodology, tenor, call type, clearing, asset class, and netting-set bindings.
 
+use crate::bindings::core::money::PyMoney;
 use crate::bindings::macros::{label_enum, py_getters, typed_or_label, wire_methods};
 use crate::errors::core_to_py;
 use finstack_quant_margin as fm;
@@ -26,11 +27,10 @@ wire_methods!(
 );
 
 py_getters!(PyImCollateralResult("ImCollateralResult", module = "finstack_quant.margin._types.enums") |s| {
-    gross_initial_margin -> f64 = s.inner.gross_initial_margin.amount();
-    required_collateral -> f64 = s.inner.required_collateral.amount();
-    current_collateral -> f64 = s.inner.current_collateral.amount();
-    transfer -> f64 = s.inner.transfer.amount();
-    currency -> String = s.inner.gross_initial_margin.currency().to_string();
+    gross_initial_margin -> PyMoney = PyMoney::from_inner(s.inner.gross_initial_margin);
+    required_collateral -> PyMoney = PyMoney::from_inner(s.inner.required_collateral);
+    current_collateral -> PyMoney = PyMoney::from_inner(s.inner.current_collateral);
+    transfer -> PyMoney = PyMoney::from_inner(s.inner.transfer);
     segregated -> bool = s.inner.segregated;
 });
 

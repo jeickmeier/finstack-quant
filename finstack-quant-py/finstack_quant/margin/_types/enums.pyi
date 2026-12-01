@@ -31,7 +31,7 @@ class ImCollateralResult(_FactoryOnly):
     ... }
     >>> csa = CsaSpec.usd_regulatory().to_builder().im_params(terms).build()
     >>> result = csa.apply_im_terms(2000.0, 950.0)
-    >>> result.required_collateral, result.transfer, result.segregated
+    >>> result.required_collateral.amount, result.transfer.amount, result.segregated
     (1000.0, 0.0, True)
     """
 
@@ -59,7 +59,7 @@ class ImCollateralResult(_FactoryOnly):
         >>> from finstack_quant.margin import ImCollateralResult
         >>> from finstack_quant.margin import CsaSpec
         >>> result = CsaSpec.usd_regulatory().apply_im_terms(2000.0, 950.0)
-        >>> ImCollateralResult.from_json(result.to_json()).currency
+        >>> str(ImCollateralResult.from_json(result.to_json()).gross_initial_margin.currency)
         'USD'
         """
         ...
@@ -95,13 +95,13 @@ class ImCollateralResult(_FactoryOnly):
         ...
 
     @property
-    def gross_initial_margin(self) -> float:
-        """Gross model IM before terms, in major units of currency.
+    def gross_initial_margin(self) -> Money:
+        """Exact gross model IM before terms.
 
         Returns
         -------
-        float
-            Gross model IM before terms, in major units of currency.
+        Money
+            Exact gross model IM before terms.
 
         Notes
         -----
@@ -110,13 +110,13 @@ class ImCollateralResult(_FactoryOnly):
         ...
 
     @property
-    def required_collateral(self) -> float:
-        """Target balance after the CSA threshold, in major units of currency.
+    def required_collateral(self) -> Money:
+        """Exact target balance after the CSA threshold.
 
         Returns
         -------
-        float
-            Target balance after the CSA threshold, in major units of currency.
+        Money
+            Exact target balance after the CSA threshold.
 
         Notes
         -----
@@ -125,13 +125,13 @@ class ImCollateralResult(_FactoryOnly):
         ...
 
     @property
-    def current_collateral(self) -> float:
-        """Existing IM balance, in major units of currency.
+    def current_collateral(self) -> Money:
+        """Exact existing IM balance.
 
         Returns
         -------
-        float
-            Existing IM balance, in major units of currency.
+        Money
+            Exact existing IM balance.
 
         Notes
         -----
@@ -140,28 +140,13 @@ class ImCollateralResult(_FactoryOnly):
         ...
 
     @property
-    def transfer(self) -> float:
-        """Signed transfer in major units of currency: positive posts, negative returns; zero below MTA.
+    def transfer(self) -> Money:
+        """Exact signed transfer: positive posts, negative returns; zero below MTA.
 
         Returns
         -------
-        float
-            Signed transfer in major units of currency: positive posts, negative returns; zero below MTA.
-
-        Notes
-        -----
-        This accessor does not raise; it returns the stored value.
-        """
-        ...
-
-    @property
-    def currency(self) -> str:
-        """ISO currency shared by all account amounts.
-
-        Returns
-        -------
-        str
-            ISO currency shared by all account amounts.
+        Money
+            Exact signed transfer: positive posts, negative returns; zero below MTA.
 
         Notes
         -----

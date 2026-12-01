@@ -88,24 +88,14 @@ impl PyCalendarMetadata {
 
 #[pymethods]
 impl PyCalendarMetadata {
-    #[staticmethod]
-    fn _from_id(id: &str) -> PyResult<Self> {
-        if id.contains('+') {
-            return Err(crate::errors::value_error(
-                "Joint calendars have no calendar metadata",
-            ));
-        }
-        calendar_by_id_strict(id)
-            .map_err(core_to_py)?
-            .metadata()
-            .map(Self::from_inner)
-            .ok_or_else(|| crate::errors::value_error(format!("calendar {id:?} has no metadata")))
-    }
-
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._calendar", "CalendarMetadata.__reduce__")]
-    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<(Bound<'py, PyAny>, (&'static str,))> {
-        let restore = py.get_type::<Self>().getattr("_from_id")?;
-        Ok((restore, (self.inner.id,)))
+    fn __reduce__<'py>(
+        &self,
+        py: Python<'py>,
+    ) -> PyResult<(Bound<'py, PyAny>, (PyHolidayCalendar, &'static str))> {
+        let getattr = py.import("builtins")?.getattr("getattr")?;
+        let calendar = PyHolidayCalendar::new(self.inner.id)?;
+        Ok((getattr, (calendar, "metadata")))
     }
 
     fn __repr__(&self) -> String {

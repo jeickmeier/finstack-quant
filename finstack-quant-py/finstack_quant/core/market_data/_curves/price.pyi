@@ -170,10 +170,12 @@ class PriceCurve:
         id: str,
         base_date: DateLike,
         points: Sequence[tuple[DateLike, float]],
+        *,
         kind: Literal["price", "vol_index"],
         day_count: DayCount | str,
         interp: Literal["linear", "log_linear", "monotone_convex", "cubic_hermite", "piecewise_quadratic_forward"],
         extrapolation: Literal["flat", "extend", "error"],
+        calendar_id: Optional[str] = None,
     ) -> PriceCurve:
         """Construct a curve directly from dated forward prices or index levels.
 
@@ -189,13 +191,16 @@ class PriceCurve:
             Use "price" for signed commodity prices or "vol_index" for
             nonnegative index levels.
         day_count : DayCount or str
-            Date-to-time convention such as "act_365f"; must work without a
-            holiday calendar.
+            Date-to-time convention such as "act_365f". Calendar-dependent day
+            counts such as ``"bus_252"`` also require ``calendar_id``.
         interp : str
             Native level interpolation such as "linear". Log-linear
             interpolation requires positive levels.
         extrapolation : str
             Outside-grid policy, such as "flat".
+        calendar_id : str, optional
+            Registered holiday calendar identifier retained for dated queries.
+            Required for ``"bus_252"``.
 
         Returns
         -------
@@ -216,10 +221,10 @@ class PriceCurve:
         ...     "WTI",
         ...     "2024-01-02",
         ...     [("2024-01-02", -5.0), ("2024-04-02", 40.0)],
-        ...     "price",
-        ...     "act_365f",
-        ...     "linear",
-        ...     "flat",
+        ...     kind="price",
+        ...     day_count="act_365f",
+        ...     interp="linear",
+        ...     extrapolation="flat",
         ... )
         >>> curve.price("2024-01-02")
         -5.0

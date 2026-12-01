@@ -98,6 +98,7 @@ fn act365l_financing_coupons_preserve_actual_periods_and_the_pv_spread_identity(
                     DayCount::Act365F,
                     finstack_quant_core::math::interp::InterpStyle::LogLinear,
                     finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+                    None,
                 )
                 .expect("flat term forward")
             } else {
@@ -120,6 +121,7 @@ fn act365l_financing_coupons_preserve_actual_periods_and_the_pv_spread_identity(
                     DayCount::Act365F,
                     finstack_quant_core::math::interp::InterpStyle::LogLinear,
                     finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+                    None,
                 )
                 .expect("flat overnight forward")
             };

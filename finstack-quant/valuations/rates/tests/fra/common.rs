@@ -47,6 +47,7 @@ pub fn build_flat_forward_curve(rate: f64, base_date: Date, curve_id: &str) -> F
         DayCount::Act360,
         InterpStyle::LogLinear,
         ExtrapolationPolicy::Extend,
+        None,
     )
     .unwrap()
 }

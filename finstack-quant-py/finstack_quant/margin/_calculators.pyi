@@ -9,6 +9,7 @@ import pandas as pd
 import polars as pl
 from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.currency import Currency
+from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.margin._types.csa import CsaSpec
 from finstack_quant.margin._types.enums import ImMethodology
@@ -20,7 +21,8 @@ class VmResult(_FactoryOnly):
     Sign convention: ``gross_exposure`` is the signed mark-to-market from our
     side (positive = the counterparty owes us). ``post_amount`` is what we
     post and ``collect_amount`` what we receive back; at most one is non-zero.
-    Amounts are floats in the CSA base currency (``currency``).
+    Monetary fields are exact :class:`~finstack_quant.core.money.Money` values
+    in the CSA base currency.
 
     Parameters
     ----------
@@ -33,8 +35,9 @@ class VmResult(_FactoryOnly):
 
     Examples
     --------
+    >>> from finstack_quant.core.money import Money
     >>> r = VmCalculator(CsaSpec.usd_regulatory()).calculate(1e6, 0.0, "USD", "2024-06-15")
-    >>> isinstance(r.net_margin, float)
+    >>> isinstance(r.net_margin, Money)
     True
     """
 
@@ -138,35 +141,14 @@ class VmResult(_FactoryOnly):
         ...
 
     @property
-    def currency(self) -> str:
-        """
-        CSA base currency of every amount.
-
-        Returns
-        -------
-        str
-            ISO-4217 code.
-
-        Notes
-        -----
-        This accessor does not raise; it returns the stored value.
-
-        Examples
-        --------
-        >>> VmCalculator(CsaSpec.usd_regulatory()).calculate(1e6, 0.0, "USD", "2024-06-15").currency
-        'USD'
-        """
-        ...
-
-    @property
-    def gross_exposure(self) -> float:
+    def gross_exposure(self) -> Money:
         """
         Gross mark-to-market exposure (positive = counterparty owes us).
 
         Returns
         -------
-        float
-            Gross exposure.
+        Money
+            Exact gross exposure in the CSA base currency.
 
         Notes
         -----
@@ -175,20 +157,20 @@ class VmResult(_FactoryOnly):
         Examples
         --------
         >>> r = VmCalculator(CsaSpec.usd_regulatory()).calculate(1e6, 0.0, "USD", "2024-06-15")
-        >>> r.gross_exposure >= 0
+        >>> r.gross_exposure.amount >= 0
         True
         """
         ...
 
     @property
-    def net_exposure(self) -> float:
+    def net_exposure(self) -> Money:
         """
         Net exposure after threshold and independent amount.
 
         Returns
         -------
-        float
-            Net exposure.
+        Money
+            Exact net exposure in the CSA base currency.
 
         Notes
         -----
@@ -196,21 +178,22 @@ class VmResult(_FactoryOnly):
 
         Examples
         --------
+        >>> from finstack_quant.core.money import Money
         >>> r = VmCalculator(CsaSpec.usd_regulatory()).calculate(1e6, 0.0, "USD", "2024-06-15")
-        >>> isinstance(r.net_exposure, float)
+        >>> isinstance(r.net_exposure, Money)
         True
         """
         ...
 
     @property
-    def post_amount(self) -> float:
+    def post_amount(self) -> Money:
         """
         Amount paid by the desk, including new postings and collateral returns.
 
         Returns
         -------
-        float
-            Delivery amount.
+        Money
+            Exact delivery amount in the CSA base currency.
 
         Notes
         -----
@@ -219,20 +202,20 @@ class VmResult(_FactoryOnly):
         Examples
         --------
         >>> r = VmCalculator(CsaSpec.usd_regulatory()).calculate(1e6, 0.0, "USD", "2024-06-15")
-        >>> r.post_amount >= 0
+        >>> r.post_amount.amount >= 0
         True
         """
         ...
 
     @property
-    def collect_amount(self) -> float:
+    def collect_amount(self) -> Money:
         """
         Amount received by the desk, including new collections and collateral returns.
 
         Returns
         -------
-        float
-            Return amount.
+        Money
+            Exact return amount in the CSA base currency.
 
         Notes
         -----
@@ -241,20 +224,20 @@ class VmResult(_FactoryOnly):
         Examples
         --------
         >>> r = VmCalculator(CsaSpec.usd_regulatory()).calculate(1e6, 0.0, "USD", "2024-06-15")
-        >>> r.collect_amount >= 0
+        >>> r.collect_amount.amount >= 0
         True
         """
         ...
 
     @property
-    def net_margin(self) -> float:
+    def net_margin(self) -> Money:
         """
         Net desk cash outflow (post minus collect).
 
         Returns
         -------
-        float
-            Net margin.
+        Money
+            Exact net margin in the CSA base currency.
 
         Notes
         -----
@@ -262,8 +245,9 @@ class VmResult(_FactoryOnly):
 
         Examples
         --------
+        >>> from finstack_quant.core.money import Money
         >>> r = VmCalculator(CsaSpec.usd_regulatory()).calculate(1e6, 0.0, "USD", "2024-06-15")
-        >>> isinstance(r.net_margin, float)
+        >>> isinstance(r.net_margin, Money)
         True
         """
         ...
@@ -291,13 +275,13 @@ class VmResult(_FactoryOnly):
         ...
 
     @property
-    def threshold(self) -> float:
+    def threshold(self) -> Money:
         """
         CSA threshold applied symmetrically to ``abs(gross_exposure)``.
 
         Returns
         -------
-        float
+        Money
             Non-negative threshold in the CSA base currency. Exposure inside
             the threshold needs no collateral.
 
@@ -308,19 +292,19 @@ class VmResult(_FactoryOnly):
         Examples
         --------
         >>> r = VmCalculator(CsaSpec.usd_regulatory()).calculate(1e6, 0.0, "USD", "2024-06-15")
-        >>> r.threshold >= 0
+        >>> r.threshold.amount >= 0
         True
         """
         ...
 
     @property
-    def independent_amount(self) -> float:
+    def independent_amount(self) -> Money:
         """
         CSA independent amount added to the threshold-adjusted exposure.
 
         Returns
         -------
-        float
+        Money
             Independent amount in the CSA base currency;
             ``net_exposure`` is the threshold-adjusted exposure plus this.
 
@@ -331,19 +315,19 @@ class VmResult(_FactoryOnly):
         Examples
         --------
         >>> r = VmCalculator(CsaSpec.usd_regulatory()).calculate(1e6, 0.0, "USD", "2024-06-15")
-        >>> r.independent_amount >= 0
+        >>> r.independent_amount.amount >= 0
         True
         """
         ...
 
     @property
-    def collateral_balance(self) -> float:
+    def collateral_balance(self) -> Money:
         """
         Signed collateral balance netted against ``net_exposure``.
 
         Returns
         -------
-        float
+        Money
             The balance passed to the calculator, in the CSA base currency:
             positive when we hold collateral, negative when we have posted it.
 
@@ -354,19 +338,19 @@ class VmResult(_FactoryOnly):
         Examples
         --------
         >>> r = VmCalculator(CsaSpec.usd_regulatory()).calculate(1e6, 0.0, "USD", "2024-06-15")
-        >>> r.collateral_balance
+        >>> r.collateral_balance.amount
         0.0
         """
         ...
 
     @property
-    def unrounded_call(self) -> float:
+    def unrounded_call(self) -> Money:
         """
         Signed call before the minimum-transfer test and rounding.
 
         Returns
         -------
-        float
+        Money
             ``net_exposure - collateral_balance`` in the CSA base currency;
             positive means collect, negative means we pay (post or return).
 
@@ -383,13 +367,13 @@ class VmResult(_FactoryOnly):
         ...
 
     @property
-    def mta(self) -> float:
+    def mta(self) -> Money:
         """
         CSA minimum transfer amount.
 
         Returns
         -------
-        float
+        Money
             Minimum transfer amount in the CSA base currency. When
             ``abs(unrounded_call) < mta`` no transfer is made.
 
@@ -400,19 +384,19 @@ class VmResult(_FactoryOnly):
         Examples
         --------
         >>> r = VmCalculator(CsaSpec.usd_regulatory()).calculate(1e6, 0.0, "USD", "2024-06-15")
-        >>> r.mta >= 0
+        >>> r.mta.amount >= 0
         True
         """
         ...
 
     @property
-    def rounding_increment(self) -> float:
+    def rounding_increment(self) -> Money:
         """
         CSA rounding increment applied to the transfer.
 
         Returns
         -------
-        float
+        Money
             Increment in the CSA base currency. A transfer that passes the MTA
             test is rounded to a multiple of it: up for a delivery, down for
             a return. Zero disables rounding.
@@ -424,7 +408,7 @@ class VmResult(_FactoryOnly):
         Examples
         --------
         >>> r = VmCalculator(CsaSpec.usd_regulatory()).calculate(1e6, 0.0, "USD", "2024-06-15")
-        >>> r.rounding_increment >= 0
+        >>> r.rounding_increment.amount >= 0
         True
         """
         ...
@@ -616,7 +600,13 @@ class VmCalculator:
         Examples
         --------
         >>> vm = VmCalculator(CsaSpec.usd_regulatory()).calculate(1e6, 0.0, "USD", "2024-06-17")
-        >>> (vm.date.isoformat(), vm.post_amount, vm.collect_amount, vm.requires_call, vm.settlement_date.isoformat())
+        >>> (
+        ...     vm.date.isoformat(),
+        ...     vm.post_amount.amount,
+        ...     vm.collect_amount.amount,
+        ...     vm.requires_call,
+        ...     vm.settlement_date.isoformat(),
+        ... )
         ('2024-06-17', 0.0, 1000000.0, True, '2024-06-18')
         """
         ...
@@ -728,7 +718,7 @@ class ImResult(_FactoryOnly):
     --------
     >>> calc = ScheduleImCalculator.from_registry_id("bcbs_iosco")
     >>> result = calc.calculate_for_notional(1_000_000, "USD", "interest_rate", 5.0, "2025-01-15")
-    >>> (result.amount, result.breakdown_keys())
+    >>> (result.amount.amount, result.breakdown_keys())
     (40000.0, ['interest_rate'])
     """
 
@@ -794,30 +784,14 @@ class ImResult(_FactoryOnly):
         ...
 
     @property
-    def amount(self) -> float:
+    def amount(self) -> Money:
         """
         Calculated initial margin amount.
 
         Returns
         -------
-        float
-            IM notional.
-
-        Notes
-        -----
-        This accessor does not raise; it returns the stored value.
-        """
-        ...
-
-    @property
-    def currency(self) -> str:
-        """
-        Currency of the IM amount.
-
-        Returns
-        -------
-        str
-            ISO currency.
+        Money
+            Exact IM amount with its currency.
 
         Notes
         -----
@@ -944,7 +918,7 @@ class ImResult(_FactoryOnly):
         """
         ...
 
-    def breakdown_amount(self, key: str) -> float | None:
+    def breakdown_amount(self, key: str) -> Money | None:
         """
         Get breakdown amount for a risk class.
 
@@ -956,8 +930,8 @@ class ImResult(_FactoryOnly):
 
         Returns
         -------
-        float or None
-            Amount in ``currency`` if present.
+        Money or None
+            Exact component amount if present.
 
         Notes
         -----

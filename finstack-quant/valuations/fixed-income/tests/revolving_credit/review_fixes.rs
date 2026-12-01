@@ -318,6 +318,7 @@ fn intra_period_resets_refix_the_coupon_in_both_engines() {
         DayCount::Act360,
         finstack_quant_core::math::interp::InterpStyle::LogLinear,
         finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+        None,
     )
     .expect("forward curve");
     let market = MarketContext::new()

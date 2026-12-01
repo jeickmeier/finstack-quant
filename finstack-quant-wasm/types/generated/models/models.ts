@@ -5808,6 +5808,15 @@ export interface RatingPath {
   [k: string]: unknown;
 }
 /**
+ * Batch of simulated rating migration paths produced by MigrationSimulator::simulate.
+ */
+export interface RatingPaths {
+  /**
+   * Simulated rating paths in simulation order.
+   */
+  paths: RatingPath[];
+}
+/**
  * Recovery allocated to one claim.
  */
 export interface RecoveryAllocation {

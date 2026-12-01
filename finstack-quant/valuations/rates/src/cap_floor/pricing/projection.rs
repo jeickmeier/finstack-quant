@@ -644,6 +644,7 @@ mod tests {
                     DayCount::Act360,
                     finstack_quant_core::math::interp::InterpStyle::LogLinear,
                     finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+                    None,
                 )
                 .expect("forward")
             })

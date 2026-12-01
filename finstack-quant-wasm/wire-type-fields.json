@@ -5233,6 +5233,7 @@
   "RatingFactorTable": ["agency", "default_factor", "factors", "methodology"],
   "RatingLevel": ["min_score", "name", "score"],
   "RatingPath": ["horizon", "scale", "transitions"],
+  "RatingPaths": ["paths"],
   "RatingPdMap": ["curves"],
   "RatingScale": ["default_state", "index_map", "labels"],
   "RatingScaleEntry": ["id", "scale", "source"],

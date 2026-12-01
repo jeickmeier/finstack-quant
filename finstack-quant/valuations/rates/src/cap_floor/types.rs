@@ -1486,6 +1486,7 @@ mod tests {
                     DayCount::Act365F,
                     finstack_quant_core::math::interp::InterpStyle::LogLinear,
                     finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+                    None,
                 )
                 .expect("flat overnight curve")
             };

@@ -225,8 +225,8 @@ impl PyCalibrationEnvelope {
     }
 
     #[doc = pydoc!("finstack_quant.calibration._envelope", "CalibrationEnvelope.bump_quotes_bp")]
-    #[pyo3(signature=(bp, *, quote_set=None))]
-    fn bump_quotes_bp(&self, bp: f64, quote_set: Option<&str>) -> PyResult<Self> {
+    #[pyo3(signature=(quote_set, bp))]
+    fn bump_quotes_bp(&self, quote_set: Option<&str>, bp: f64) -> PyResult<Self> {
         self.inner
             .bump_quotes_bp(quote_set, bp)
             .map(Self::from_inner)

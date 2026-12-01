@@ -223,6 +223,7 @@ fn test_from_dates_uses_day_count_for_pillar_times() {
         DayCount::Act365F,
         InterpStyle::LogLinear,
         ExtrapolationPolicy::Extend,
+        None,
     )
     .expect("valid dated curve");
     assert_eq!(curve.day_count(), DayCount::Act365F);
@@ -238,6 +239,7 @@ fn test_from_dates_uses_day_count_for_pillar_times() {
             DayCount::Act365F,
             InterpStyle::LogLinear,
             ExtrapolationPolicy::Extend,
+            None,
         )
         .is_err()
     );

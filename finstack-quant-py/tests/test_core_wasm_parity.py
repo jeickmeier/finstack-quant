@@ -415,9 +415,9 @@ CASES: dict[str, Callable[[], Any]] = {
             "USD-OIS",
             "2025-01-02",
             [("2026-01-02", 0.96), ("2030-01-02", 0.8)],
-            "act_365f",
-            "monotone_convex",
-            "extend",
+            day_count="act_365f",
+            interp="monotone_convex",
+            extrapolation="extend",
         ).to_json()
     ),
     "inflation_curve": lambda: json.loads(_inflation().to_json()),

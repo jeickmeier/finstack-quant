@@ -500,8 +500,8 @@ impl JsLsmcPricer {
     ///
     /// Throws a `validation` error if an input is out of range, the basis name or currency code is unknown, or the regression is ill-conditioned.
     /// @param market - `OptionMarketParams` object or JSON text, every key required: `spot` (spot level at time 0), `strike` (same units as `spot`), `rate` (continuously compounded risk-free rate, decimal), `dividend_yield` (continuous dividend yield, decimal), `volatility` (annualized GBM volatility, decimal), `time_to_expiry` (years) and `option_type` (`"call"` or `"put"`).
-    /// @param currency - Optional ISO-4217 code stamped on the estimate; omitted uses the registry default.
     /// @param numSteps - Optional exercise dates for this call; omitted keeps the pricer's value.
+    /// @param currency - Optional ISO-4217 code stamped on the estimate; omitted uses the registry default.
     /// @param basis - Optional regression basis for this call; omitted keeps the pricer's basis.
     /// @param basisDegree - Optional basis degree for this call; omitted keeps the pricer's degree.
     /// @returns The `LsmcResult` object with the price estimate and diagnostics of the fitted training policy.
@@ -510,16 +510,16 @@ impl JsLsmcPricer {
         &self,
         #[wasm_bindgen(unchecked_param_type = "generated.models.OptionMarketParams | string")]
         market: JsValue,
-        #[wasm_bindgen(unchecked_optional_param_type = "string")] currency: Option<JsValue>,
         #[wasm_bindgen(js_name = "numSteps", unchecked_optional_param_type = "number")]
         num_steps: Option<JsValue>,
+        #[wasm_bindgen(unchecked_optional_param_type = "string")] currency: Option<JsValue>,
         #[wasm_bindgen(unchecked_optional_param_type = "string")] basis: Option<JsValue>,
         #[wasm_bindgen(js_name = "basisDegree", unchecked_optional_param_type = "number")]
         basis_degree: Option<JsValue>,
     ) -> Result<JsValue, JsValue> {
         let market: OptionMarketParams = from_js_json(&market, "market")?;
-        let currency = js_opt_currency(currency.as_ref(), "currency")?;
         let num_steps = js_opt_uint(num_steps.as_ref(), "numSteps")?;
+        let currency = js_opt_currency(currency.as_ref(), "currency")?;
         let basis = js_opt_string(basis.as_ref(), "basis")?;
         let basis_degree = js_opt_uint(basis_degree.as_ref(), "basisDegree")?;
         let estimate = self
@@ -538,8 +538,8 @@ impl JsLsmcPricer {
     /// Throws a `validation` error if an input is out of range, the basis name or currency code is unknown, or `pricingSeed` equals the training seed.
     /// @param market - `OptionMarketParams` object or JSON text, every key required: `spot` (spot level at time 0), `strike` (same units as `spot`), `rate` (continuously compounded risk-free rate, decimal), `dividend_yield` (continuous dividend yield, decimal), `volatility` (annualized GBM volatility, decimal), `time_to_expiry` (years) and `option_type` (`"call"` or `"put"`).
     /// @param pricingSeed - Seed of the independent pricing paths, as a safe integer or `bigint`; must differ from the pricer's seed.
-    /// @param currency - Optional ISO-4217 code stamped on the estimate; omitted uses the registry default.
     /// @param numSteps - Optional exercise dates for this call; omitted keeps the pricer's value.
+    /// @param currency - Optional ISO-4217 code stamped on the estimate; omitted uses the registry default.
     /// @param basis - Optional regression basis for this call; omitted keeps the pricer's basis.
     /// @param basisDegree - Optional basis degree for this call; omitted keeps the pricer's degree.
     /// @returns The `LsmcResult` object with the price estimate and diagnostics of the fitted training policy.
@@ -550,28 +550,28 @@ impl JsLsmcPricer {
         market: JsValue,
         #[wasm_bindgen(js_name = "pricingSeed", unchecked_param_type = "number | bigint")]
         pricing_seed: JsValue,
-        #[wasm_bindgen(unchecked_optional_param_type = "string")] currency: Option<JsValue>,
         #[wasm_bindgen(js_name = "numSteps", unchecked_optional_param_type = "number")]
         num_steps: Option<JsValue>,
+        #[wasm_bindgen(unchecked_optional_param_type = "string")] currency: Option<JsValue>,
         #[wasm_bindgen(unchecked_optional_param_type = "string")] basis: Option<JsValue>,
         #[wasm_bindgen(js_name = "basisDegree", unchecked_optional_param_type = "number")]
         basis_degree: Option<JsValue>,
     ) -> Result<JsValue, JsValue> {
         let market: OptionMarketParams = from_js_json(&market, "market")?;
         let pricing_seed = js_u64(&pricing_seed, "pricingSeed")?;
-        let currency = js_opt_currency(currency.as_ref(), "currency")?;
         let num_steps = js_opt_uint(num_steps.as_ref(), "numSteps")?;
+        let currency = js_opt_currency(currency.as_ref(), "currency")?;
         let basis = js_opt_string(basis.as_ref(), "basis")?;
         let basis_degree = js_opt_uint(basis_degree.as_ref(), "basisDegree")?;
         let estimate = self
             .inner
             .price_american_unbiased(
                 &market,
+                pricing_seed,
                 num_steps,
                 currency,
                 basis.as_deref(),
                 basis_degree,
-                pricing_seed,
             )
             .map_err(to_js_err)?;
         to_js_value(&estimate)

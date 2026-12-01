@@ -48,6 +48,7 @@ fn overnight_projection_preserves_index_rates_across_curve_clocks() {
                 curve_day_count,
                 finstack_quant_core::math::interp::InterpStyle::LogLinear,
                 finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+                None,
             )
             .expect("forward curve")
         };
@@ -300,6 +301,7 @@ fn compounded_coupon_parallel_sensitivity_matches_finite_difference() {
             DayCount::Act360,
             finstack_quant_core::math::interp::InterpStyle::LogLinear,
             finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+            None,
         )
         .expect("forward curve")
     };

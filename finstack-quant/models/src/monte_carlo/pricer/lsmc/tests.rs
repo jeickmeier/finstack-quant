@@ -838,11 +838,11 @@ fn gbm_american_prices_match_independent_lsmc() {
                 volatility: vol,
                 time_to_expiry: expiry,
             },
+            99,
             Some(num_steps),
             Some(currency),
             Some("laguerre"),
             Some(3),
-            99,
         ),
         pricer.price_american_unbiased(
             &OptionMarketParams {
@@ -854,11 +854,11 @@ fn gbm_american_prices_match_independent_lsmc() {
                 volatility: vol,
                 time_to_expiry: expiry,
             },
+            99,
             Some(num_steps),
             Some(currency),
             Some("polynomial"),
             Some(2),
-            99,
         ),
     ];
     for (estimate, (price, stderr)) in estimates.into_iter().zip(expected) {

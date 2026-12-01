@@ -55,4 +55,4 @@ pub use generator::GeneratorMatrix;
 pub use matrix::TransitionMatrix;
 pub use projection::project;
 pub use scale::RatingScale;
-pub use simulation::{MigrationSimulator, RatingPath, default_rate};
+pub use simulation::{MigrationSimulator, RatingPath, RatingPaths, default_rate};

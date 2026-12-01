@@ -338,14 +338,14 @@ def test_model_surface_checks_distinguish_findings_from_invalid_inputs() -> None
     inverted = _surface([[0.30, 0.30, 0.30], [0.10, 0.10, 0.10]])
     report = check_surface(inverted, config)
     assert not report.passed
-    assert report.by_type["calendar_spread"] > 0
+    assert report.counts_by_type["calendar_spread"] > 0
     bounds = {
         "check_butterfly": False,
         "check_calendar_spread": False,
         "check_local_vol_density": False,
         "max_volatility": 0.1,
     }
-    assert check_surface(clean, bounds).by_type == {"volatility_bounds": 6}
+    assert check_surface(clean, bounds).counts_by_type == {"volatility_bounds": 6}
 
 
 @pytest.mark.parametrize(
@@ -487,7 +487,7 @@ def test_surface_calendar_uses_forward_moneyness() -> None:
     drift = _overlap_checks([100.0, 200.0])
     report = check_surface(surface, drift)
     assert not report.passed
-    assert report.by_type["calendar_spread"] > 0
+    assert report.counts_by_type["calendar_spread"] > 0
     assert check_surface(surface, drift | {"tolerance": 0.09}).passed
 
 
@@ -511,7 +511,7 @@ def test_calibration_plan_preserves_shared_quote_inputs_and_derives_quote_shocks
     assert len(envelope.market_data) == 1
     assert calibrate(envelope).success
 
-    bumped = envelope.bump_quotes_bp(2.5, quote_set="deposits")
+    bumped = envelope.bump_quotes_bp("deposits", 2.5)
     shifted = RateQuote.deposit(quote.id, "USD-SOFR-OIS", "3M", 0.04025)
     assert bumped.content_hash() == CalibrationEnvelope(plan, [shifted]).content_hash()
     assert envelope.market_data[0]["rate"] == 0.04
@@ -519,7 +519,7 @@ def test_calibration_plan_preserves_shared_quote_inputs_and_derives_quote_shocks
     assert removed.plan.quote_sets == {"deposits": []}
     assert not removed.market_data
     with pytest.raises(ValueError, match="bump must be finite"):
-        envelope.bump_quotes_bp(float("nan"))
+        envelope.bump_quotes_bp(None, float("nan"))
     with pytest.raises(CalibrationEnvelopeError, match="duplicate"):
         validate_calibration(CalibrationEnvelope(plan, [quote, quote]))
 

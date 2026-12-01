@@ -1163,8 +1163,7 @@ note = "Typed rates/fixed-income instruments (Bond, Deposit, ForwardRateAgreemen
 # sensitivity in R0 * (1 - sensitivity * (N / N0 - 1)), bounded by floor and R0.
 # EndogenousHazardSpec.tabular accepts one or more points in both hosts.
 #   - MigrationSimulator::simulate / empirical_matrix with a caller-supplied
-#     RNG (hosts always use the seeded canonical Pcg64); RatingPaths is a
-#     host-side collection over Vec<RatingPath>, not a Rust type
+#     RNG (hosts always use the seeded canonical Pcg64)
 # WASM binds the same typed handles under `models.credit` (MertonModel, the
 # PIK specifications, ToggleExerciseModel, RatingFactorTable) and nests the
 # submodules like Rust and Python (`models.credit.{lgd, liabilityManagement,
@@ -2009,9 +2008,6 @@ backlog_ceiling = { modules = 0, members = 0 }
 "finstack_quant.models.credit.ToggleExerciseModel.kind" = "serde tag of the Rust enum variant"
 "finstack_quant.models.credit.ToggleExerciseModel.params" = "the Rust enum variant's payload as a dict"
 "finstack_quant.models.credit.lgd.DownturnLgd.params" = "serde form of the Rust `method()` enum"
-"finstack_quant.models.credit.migration.RatingPaths" = "host collection over the Rust `Vec<RatingPath>` returned by `MigrationSimulator::simulate`; Rust has no named type"
-"finstack_quant.models.credit.migration.RatingPaths.default_rate" = "share of the Rust paths that end in the default state"
-"finstack_quant.models.credit.migration.RatingPaths.paths" = "the Rust `Vec<RatingPath>`"
 "finstack_quant.models.factor.FactorCovarianceMatrix.data" = "Rust `as_slice()` (row-major values)"
 "finstack_quant.models.monte_carlo.PathSummary.to_numpy" = "NumPy representation of stored path values"
 "finstack_quant.models.credit.SimulatedPaths.to_numpy" = "NumPy representation of stored asset values"
@@ -2053,8 +2049,6 @@ backlog_ceiling = { modules = 0, members = 0 }
 "finstack_quant.models.rates.dtsm.FactorTimeSeries.curvature" = "column 2 of the Rust `factors` matrix"
 "finstack_quant.models.rates.dtsm.YieldPanel.to_numpy" = "Python NumPy copy of the native yield matrix, with date rows and tenor columns"
 "finstack_quant.models.rates.dtsm.YieldPcaView.num_components" = "length of the Rust `eigenvalues` field"
-"finstack_quant.models.volatility.ArbitrageReport.by_severity" = "Rust `counts_by_severity` field"
-"finstack_quant.models.volatility.ArbitrageReport.by_type" = "Rust `counts_by_type` field"
 "finstack_quant.models.volatility.ArbitrageReport.total_violations" = "length of the Rust `violations` field"
 "finstack_quant.statements_analytics.PLSummaryReport.line_items" = "The owned host wrapper exposes the original line_items argument of Rust PLSummaryReport::new."
 "finstack_quant.statements_analytics.PLSummaryReport.periods" = "The owned host wrapper exposes the original periods argument of Rust PLSummaryReport::new as formatted PeriodId strings."
@@ -2793,8 +2787,6 @@ num_components = "literal"
 to_scores_table = "arrow"
 
 [parity.members."finstack_quant.models.volatility.ArbitrageReport".excluded]
-by_severity = "literal"
-by_type = "literal"
 total_violations = "literal"
 
 [parity.members."finstack_quant.models.volatility.LocalVolSurface".excluded]
@@ -3101,11 +3093,7 @@ renames = { delta = { js = "models.factor.sensitivityMatrixDelta", reason = "WAS
 excluded = { all_positions = "literal", allow_shorting_candidates = "literal", filtered = "literal", with_candidate = "literal" }
 
 [parity.members."finstack_quant.margin.VmResult"]
-excluded = { currency = "literal" }
 renames = { net_margin = { js = "margin.vmResultNetMargin", reason = "Rust calculates signed post minus collect margin" }, requires_call = { js = "margin.vmResultRequiresCall", reason = "Rust decides whether either direction requires a margin call" } }
-
-[parity.members."finstack_quant.margin.ImCollateralResult"]
-excluded = { currency = "literal" }
 
 [parity.members."finstack_quant.margin.ClearingStatus"]
 excluded = { bilateral = "literal", cleared = "literal", is_bilateral = "literal", is_cleared = "literal" }
@@ -3148,7 +3136,7 @@ renames = { validate = { js = "margin.imProfileValidate", reason = "WASM ImProfi
 excluded = { flat = "literal", dated = "literal" }
 
 [parity.members."finstack_quant.margin.ImResult"]
-excluded = { to_breakdown_table = "arrow", currency = "literal" }
+excluded = { to_breakdown_table = "arrow" }
 renames = { breakdown_amount = { js = "margin.imResultBreakdownAmount", reason = "WASM ImResult values are plain objects; the Rust ImResult::breakdown_amount accessor is a free function taking the object" }, breakdown_keys = { js = "margin.imResultBreakdownKeys", reason = "WASM ImResult values are plain objects; the Rust ImResult::breakdown_keys accessor is a free function taking the object" } }
 
 [parity.members."finstack_quant.margin.XvaResult"]

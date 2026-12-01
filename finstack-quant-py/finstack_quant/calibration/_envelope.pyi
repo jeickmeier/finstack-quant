@@ -394,17 +394,17 @@ class CalibrationEnvelope:
             If the ID is unknown or names a non-quote market observation.
         """
         ...
-    def bump_quotes_bp(self, bp: float, *, quote_set: str | None = None) -> CalibrationEnvelope:
+    def bump_quotes_bp(self, quote_set: str | None, bp: float) -> CalibrationEnvelope:
         """Apply signed basis points to rates and spreads in a derived envelope.
 
         Parameters
         ----------
+        quote_set : str | None
+            Exact name of a quote set, or ``None`` to select all quotes once.
         bp : float
             Finite shock in basis points. A positive basis point adds 0.0001
             to a decimal rate, subtracts 0.01 from a rate-futures price, or
             adds one to a spread already quoted in basis points.
-        quote_set : str, optional
-            Exact name of a quote set. The default selects all quotes once.
 
         Returns
         -------

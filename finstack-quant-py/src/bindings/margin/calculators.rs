@@ -2,6 +2,7 @@
 
 use super::types::{PyCsaSpec, PyImMethodology};
 use crate::bindings::core::currency::extract_currency;
+use crate::bindings::core::money::PyMoney;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::date_utils::{date_to_py, py_to_date};
 use crate::bindings::macros::{
@@ -32,18 +33,17 @@ wire_methods!(
     module = "finstack_quant.margin._calculators"
 );
 py_getters!(PyVmResult("VmResult", module = "finstack_quant.margin._calculators") |s| {
-    gross_exposure -> f64 = s.inner.gross_exposure.amount();
-    net_exposure -> f64 = s.inner.net_exposure.amount();
-    post_amount -> f64 = s.inner.post_amount.amount();
-    collect_amount -> f64 = s.inner.collect_amount.amount();
-    net_margin -> f64 = s.inner.net_margin().amount();
-    threshold -> f64 = s.inner.threshold.amount();
-    independent_amount -> f64 = s.inner.independent_amount.amount();
-    collateral_balance -> f64 = s.inner.collateral_balance.amount();
-    unrounded_call -> f64 = s.inner.unrounded_call.amount();
-    mta -> f64 = s.inner.mta.amount();
-    rounding_increment -> f64 = s.inner.rounding_increment.amount();
-    currency -> String = s.inner.gross_exposure.currency().to_string();
+    gross_exposure -> PyMoney = PyMoney::from_inner(s.inner.gross_exposure);
+    net_exposure -> PyMoney = PyMoney::from_inner(s.inner.net_exposure);
+    post_amount -> PyMoney = PyMoney::from_inner(s.inner.post_amount);
+    collect_amount -> PyMoney = PyMoney::from_inner(s.inner.collect_amount);
+    net_margin -> PyMoney = PyMoney::from_inner(s.inner.net_margin());
+    threshold -> PyMoney = PyMoney::from_inner(s.inner.threshold);
+    independent_amount -> PyMoney = PyMoney::from_inner(s.inner.independent_amount);
+    collateral_balance -> PyMoney = PyMoney::from_inner(s.inner.collateral_balance);
+    unrounded_call -> PyMoney = PyMoney::from_inner(s.inner.unrounded_call);
+    mta -> PyMoney = PyMoney::from_inner(s.inner.mta);
+    rounding_increment -> PyMoney = PyMoney::from_inner(s.inner.rounding_increment);
     requires_call -> bool = s.inner.requires_call();
 });
 py_py_getters!(PyVmResult("VmResult", module = "finstack_quant.margin._calculators") |s, py, 'py| {
@@ -191,8 +191,7 @@ wire_methods!(
     module = "finstack_quant.margin._calculators"
 );
 py_getters!(PyImResult("ImResult", module = "finstack_quant.margin._calculators") |s| {
-    amount -> f64 = s.inner.amount.amount();
-    currency -> String = s.inner.amount.currency().to_string();
+    amount -> PyMoney = PyMoney::from_inner(s.inner.amount);
     methodology -> PyImMethodology = PyImMethodology { inner: s.inner.methodology };
     mpor_days -> u32 = s.inner.mpor_days;
     approximation -> bool = s.inner.approximation;
@@ -214,8 +213,8 @@ impl PyImResult {
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._calculators", "ImResult.breakdown_amount")]
-    fn breakdown_amount(&self, key: &str) -> Option<f64> {
-        self.inner.breakdown_amount(key).map(|money| money.amount())
+    fn breakdown_amount(&self, key: &str) -> Option<PyMoney> {
+        self.inner.breakdown_amount(key).map(PyMoney::from_inner)
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._calculators", "ImResult.to_breakdown_table")]

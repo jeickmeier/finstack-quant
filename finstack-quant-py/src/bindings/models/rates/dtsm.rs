@@ -24,7 +24,7 @@ use finstack_quant_models::rates::dtsm::{
 };
 use numpy::{IntoPyArray, PyArray2, ndarray::Array2};
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyList, PyModule, PyType};
+use pyo3::types::{PyList, PyModule, PyType};
 
 fn extract_dates(
     dates: Option<&Bound<'_, PyAny>>,
@@ -48,6 +48,24 @@ fn dates_to_py<'py>(
 
 fn component_labels(count: usize) -> Vec<String> {
     (1..=count).map(|k| format!("PC{k}")).collect()
+}
+
+fn dated_arrow_to_pandas<'py>(
+    py: Python<'py>,
+    table: PyArrowTable,
+    has_dates: bool,
+) -> PyResult<Bound<'py, PyAny>> {
+    let bound = Bound::new(py, table)?;
+    let frame = PyArrowTable::to_pandas(&bound, py)?;
+    if has_dates {
+        let dates_col = frame.call_method1("pop", ("date",))?;
+        let index = py
+            .import("pandas")?
+            .getattr("DatetimeIndex")?
+            .call1((dates_col,))?;
+        frame.setattr("index", index)?;
+    }
+    Ok(frame)
 }
 
 #[doc = pydoc!("finstack_quant.models.rates.dtsm", "YieldPanel")]
@@ -192,24 +210,7 @@ impl PyYieldPanel {
     #[doc = pydoc!("finstack_quant.models.rates.dtsm", "YieldPanel.to_pandas")]
     #[pyo3(text_signature = "($self)")]
     fn to_pandas<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        let data = PyDict::new(py);
-        for (j, tenor) in self.inner.tenors.iter().enumerate() {
-            let column: Vec<f64> = (0..self.inner.num_dates())
-                .map(|i| self.inner.yields[(i, j)])
-                .collect();
-            data.set_item(*tenor, column)?;
-        }
-        let pd = py.import("pandas")?;
-        let kwargs = PyDict::new(py);
-        if let Some(dates) = &self.inner.dates {
-            let py_dates = dates
-                .iter()
-                .map(|&d| date_to_py(py, d))
-                .collect::<PyResult<Vec<_>>>()?;
-            let index = pd.getattr("DatetimeIndex")?.call1((py_dates,))?;
-            kwargs.set_item("index", index)?;
-        }
-        pd.getattr("DataFrame")?.call((data,), Some(&kwargs))
+        dated_arrow_to_pandas(py, self.to_arrow_table()?, self.inner.dates.is_some())
     }
 }
 
@@ -301,17 +302,7 @@ impl PyFactorTimeSeries {
     #[doc = pydoc!("finstack_quant.models.rates.dtsm", "FactorTimeSeries.to_pandas")]
     #[pyo3(text_signature = "($self)")]
     fn to_pandas<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        let bound = Bound::new(py, self.to_arrow_table()?)?;
-        let frame = PyArrowTable::to_pandas(&bound, py)?;
-        if self.inner.dates.is_some() {
-            let dates_col = frame.call_method1("pop", ("date",))?;
-            let index = py
-                .import("pandas")?
-                .getattr("DatetimeIndex")?
-                .call1((dates_col,))?;
-            frame.setattr("index", index)?;
-        }
-        Ok(frame)
+        dated_arrow_to_pandas(py, self.to_arrow_table()?, self.inner.dates.is_some())
     }
 }
 

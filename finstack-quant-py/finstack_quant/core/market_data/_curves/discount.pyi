@@ -234,9 +234,11 @@ class DiscountCurve:
         id: str,
         base_date: DateLike,
         points: Sequence[tuple[DateLike, float]],
+        *,
         day_count: Union[DayCount, str],
         interp: Literal["linear", "log_linear", "monotone_convex", "cubic_hermite", "piecewise_quadratic_forward"],
         extrapolation: Literal["flat", "extend", "error"],
+        calendar_id: Optional[str] = None,
     ) -> DiscountCurve:
         """
         Construct a discount curve from dated discount-factor pillars.
@@ -256,6 +258,9 @@ class DiscountCurve:
         extrapolation : str
             Explicit tail extrapolation policy (``"flat"``, ``"extend"``, or
             ``"error"``).
+        calendar_id : str, optional
+            Registered holiday calendar identifier required when ``day_count``
+            depends on business days (for example ``"bus_252"``).
 
         Returns
         -------
@@ -275,9 +280,9 @@ class DiscountCurve:
         ...     "USD-OIS",
         ...     "2025-01-01",
         ...     [("2026-01-01", 0.95)],
-        ...     "act_365f",
-        ...     "monotone_convex",
-        ...     "extend",
+        ...     day_count="act_365f",
+        ...     interp="monotone_convex",
+        ...     extrapolation="extend",
         ... )
         >>> round(curve.df("2026-01-01"), 4)
         0.95

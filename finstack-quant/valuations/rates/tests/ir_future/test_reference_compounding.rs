@@ -229,6 +229,7 @@ fn realized_arithmetic_observations_drop_out_of_forward_risk() {
             DayCount::Act360,
             finstack_quant_core::math::interp::InterpStyle::LogLinear,
             finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+            None,
         )
         .expect("simple forward curve")
     };

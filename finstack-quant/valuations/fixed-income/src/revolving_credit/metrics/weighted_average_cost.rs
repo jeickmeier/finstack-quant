@@ -176,6 +176,7 @@ mod tests {
                 day_count,
                 finstack_quant_core::math::interp::InterpStyle::LogLinear,
                 finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+                None,
             )
             .expect("forward curve");
             let projected = average_forward_rate(&curve, &facility, as_of).expect("average rate");

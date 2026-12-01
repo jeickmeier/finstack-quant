@@ -35,7 +35,7 @@ def test_yield_panel_dates_and_dataframe_round_trip() -> None:
     assert panel.dates == DATES
     frame = panel.to_pandas()
     assert isinstance(frame.index, pd.DatetimeIndex)
-    assert frame.columns.tolist() == TENORS
+    assert frame.columns.tolist() == ["1", "2", "5", "10"]
     rebuilt = YieldPanel.from_dataframe(frame)
     assert rebuilt.dates == DATES
     assert rebuilt.yields == panel.yields

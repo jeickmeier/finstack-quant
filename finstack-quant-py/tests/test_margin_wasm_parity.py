@@ -101,11 +101,11 @@ def _wire(obj: Any) -> Any:
 
 def _im_collateral(result: Any) -> dict[str, Any]:
     return {
-        "gross_initial_margin": result.gross_initial_margin,
-        "required_collateral": result.required_collateral,
-        "current_collateral": result.current_collateral,
-        "transfer": result.transfer,
-        "currency": result.currency,
+        "gross_initial_margin": result.gross_initial_margin.amount,
+        "required_collateral": result.required_collateral.amount,
+        "current_collateral": result.current_collateral.amount,
+        "transfer": result.transfer.amount,
+        "currency": str(result.gross_initial_margin.currency),
         "segregated": result.segregated,
     }
 
@@ -361,7 +361,7 @@ def compute() -> dict[str, Any]:
             "wire": _wire(utilization),
             "ratio": utilization.ratio,
             "is_adequate": utilization.is_adequate(),
-            "shortfall": utilization.shortfall(),
+            "shortfall": utilization.shortfall().amount,
         },
         "excess": {
             "wire": _wire(excess),
@@ -372,7 +372,7 @@ def compute() -> dict[str, Any]:
         "funding_cost": {
             "wire": _wire(funding_cost),
             "spread": funding_cost.spread_rate(),
-            "cost_for_period": funding_cost.cost_for_period(0.25),
+            "cost_for_period": funding_cost.cost_for_period(0.25).amount,
         },
         "haircut01": {"wire": _wire(haircut01), "haircut_bp": haircut01.haircut_bp()},
     }
@@ -416,7 +416,7 @@ def compute() -> dict[str, Any]:
         "calculator_mpor_override": SimmCalculator("v2_6", 5).mpor_days,
         "im": _wire(im),
         "breakdown_keys": im.breakdown_keys(),
-        "breakdown_ir_delta": im.breakdown_amount("IR_Delta"),
+        "breakdown_ir_delta": ir_delta.amount if (ir_delta := im.breakdown_amount("IR_Delta")) is not None else None,
         "breakdown_missing": im.breakdown_amount("nope"),
     }
 
@@ -477,7 +477,7 @@ def compute() -> dict[str, Any]:
     out["vm"] = {
         "csa_id": vm.csa.id,
         "result": _wire(vm_result),
-        "net_margin": vm_result.net_margin,
+        "net_margin": vm_result.net_margin.amount,
         "requires_call": vm_result.requires_call,
         "calls": calls.to_records(),
         "call_dates": [d.isoformat() for d in vm.margin_call_dates("2024-06-17", "2024-06-21")],

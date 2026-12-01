@@ -4,9 +4,10 @@ use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::macros::{py_getters, serde_repr, tabular_methods, wire_methods};
 use crate::bindings::pydoc::pydoc;
 use crate::bindings::table_builders::TableBuilder;
-use crate::errors::{kinded_to_py, value_error};
+use crate::errors::{core_to_py, kinded_to_py, value_error};
 use finstack_quant_models::credit::migration::{
-    self, GeneratorMatrix, MigrationSimulator, RatingPath, RatingScale, TransitionMatrix,
+    self, GeneratorMatrix, MigrationSimulator, RatingPath, RatingPaths, RatingScale,
+    TransitionMatrix,
 };
 use pyo3::prelude::*;
 use pyo3::types::{PyList, PyModule};
@@ -508,7 +509,7 @@ wire_methods!(
 )]
 #[derive(Clone)]
 pub(crate) struct PyRatingPaths {
-    pub(crate) inner: Vec<RatingPath>,
+    pub(crate) inner: RatingPaths,
 }
 
 #[pymethods]
@@ -542,7 +543,7 @@ impl PyRatingPaths {
         format!(
             "RatingPaths(n_paths={}, default_rate={})",
             self.inner.len(),
-            migration::default_rate(&self.inner)
+            self.inner.default_rate()
         )
     }
 }
@@ -550,37 +551,18 @@ impl PyRatingPaths {
 py_getters!(PyRatingPaths("RatingPaths", module = "finstack_quant.models.credit.migration") |s| {
     paths -> Vec<PyRatingPath> = s
         .inner
+        .paths()
         .iter()
         .cloned()
         .map(PyRatingPath::from_inner)
         .collect();
-    default_rate -> f64 = migration::default_rate(&s.inner);
+    default_rate -> f64 = s.inner.default_rate();
 });
 
 impl PyRatingPaths {
     fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let mut path_col: Vec<i64> = Vec::new();
-        let mut time_col: Vec<f64> = Vec::new();
-        let mut state_col: Vec<i64> = Vec::new();
-        let mut label_col: Vec<String> = Vec::new();
-        for (index, path) in self.inner.iter().enumerate() {
-            let path_i64 = i64::try_from(index)
-                .map_err(|e| value_error(format!("path index overflow: {e}")))?;
-            for (time, state) in path.transitions() {
-                let state_i64 = i64::try_from(*state)
-                    .map_err(|e| value_error(format!("state index overflow: {e}")))?;
-                path_col.push(path_i64);
-                time_col.push(*time);
-                state_col.push(state_i64);
-                label_col.push(path.scale().label_of(*state).unwrap_or_default().to_owned());
-            }
-        }
-        TableBuilder::new()
-            .i64("path", path_col)?
-            .f64("time", time_col)?
-            .i64("state", state_col)?
-            .utf8("label", label_col)?
-            .build()
+        let table = self.inner.to_table().map_err(core_to_py)?;
+        PyArrowTable::from_envelope(&table)
     }
 }
 
@@ -591,7 +573,7 @@ tabular_methods!(
 );
 wire_methods!(
     PyRatingPaths,
-    Vec<RatingPath>,
+    RatingPaths,
     "RatingPaths",
     module = "finstack_quant.models.credit.migration"
 );

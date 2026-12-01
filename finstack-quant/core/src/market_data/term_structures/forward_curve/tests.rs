@@ -46,6 +46,7 @@ fn flat_and_zero_rate_and_dated_builders_construct_positive_factors() {
         DayCount::Act365F,
         InterpStyle::Linear,
         ExtrapolationPolicy::Flat,
+        None,
     )
     .expect("from_dates");
     assert!((dated.df_on_date(d(2025, Month::July, 2)).expect("df") - 0.98).abs() < 1e-12);

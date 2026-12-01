@@ -51,8 +51,8 @@ serde_getters!(
     ) | s
         | {
             violations = &s.inner.violations;
-            by_severity = &s.inner.counts_by_severity;
-            by_type = &s.inner.counts_by_type;
+            counts_by_severity = &s.inner.counts_by_severity;
+            counts_by_type = &s.inner.counts_by_type;
         }
 );
 

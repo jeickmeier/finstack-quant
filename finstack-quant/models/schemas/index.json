@@ -766,6 +766,15 @@
       "type_name": "RatingPath"
     },
     {
+      "$id": "https://finstack_quant.dev/schemas/models/1/rating_paths.schema.json",
+      "bytes": 3345,
+      "kind": "output",
+      "path": "schemas/models/1/rating_paths.schema.json",
+      "summary": "Batch of simulated rating migration paths produced by MigrationSimulator::simulate.",
+      "title": "RatingPaths",
+      "type_name": "RatingPaths"
+    },
+    {
       "$id": "https://finstack_quant.dev/schemas/models/1/recovery_claim.schema.json",
       "bytes": 1589,
       "kind": "component",

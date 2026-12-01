@@ -23,9 +23,11 @@
 //!   Rating Drift with Continuous Observations." *Journal of Banking & Finance*,
 //!   26(2-3), 423-444. `docs/REFERENCES.md#lando-skodeberg-2002`
 
+use std::ops::{Deref, Index};
 use std::sync::Arc;
 
 use finstack_quant_core::math::random::{Pcg64Rng, RandomNumberGenerator};
+use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 use serde::{Deserialize, Serialize};
 
 use super::{
@@ -224,6 +226,149 @@ impl TryFrom<MigrationSimulatorWire> for MigrationSimulator {
     }
 }
 
+/// Batch of simulated rating trajectories produced by [`MigrationSimulator::simulate`].
+///
+/// Wraps the simulated [`RatingPath`] values in simulation order and exposes
+/// summary statistics (`default_rate`) and canonical tabular export (`to_table`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct RatingPaths {
+    /// Simulated rating paths in simulation order.
+    pub paths: Vec<RatingPath>,
+}
+
+impl RatingPaths {
+    /// Wrap a vector of simulated paths into a [`RatingPaths`] batch.
+    ///
+    /// # Arguments
+    ///
+    /// * `paths` - Simulated rating trajectories in simulation order.
+    #[must_use]
+    pub fn new(paths: Vec<RatingPath>) -> Self {
+        Self { paths }
+    }
+
+    /// Borrow the underlying slice of simulated paths.
+    #[must_use]
+    pub fn paths(&self) -> &[RatingPath] {
+        &self.paths
+    }
+
+    /// Number of simulated paths in the batch.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.paths.len()
+    }
+
+    /// Whether the batch contains no paths.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.paths.is_empty()
+    }
+
+    /// Return the path at zero-based `index`, or `None` if out of bounds.
+    ///
+    /// # Arguments
+    ///
+    /// * `index` - Zero-based path index in simulation order.
+    #[must_use]
+    pub fn get(&self, index: usize) -> Option<&RatingPath> {
+        self.paths.get(index)
+    }
+
+    /// Iterate over the simulated paths in simulation order.
+    pub fn iter(&self) -> std::slice::Iter<'_, RatingPath> {
+        self.paths.iter()
+    }
+
+    /// Fraction of simulated paths that end in default (`0.0` when empty).
+    #[must_use]
+    pub fn default_rate(&self) -> f64 {
+        default_rate(&self.paths)
+    }
+
+    /// Export every transition event across all paths as a canonical long table.
+    ///
+    /// Columns: `path` (`Int64`, zero-based path index), `time` (`Float64`,
+    /// transition time in years), `state` (`Int64`, zero-based state index),
+    /// and `label` (`Utf8`, rating label on the path's scale).
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if any path or state index exceeds `i64::MAX` or if
+    /// table construction fails.
+    pub fn to_table(&self) -> finstack_quant_core::Result<TableEnvelope> {
+        let mut path_col: Vec<i64> = Vec::new();
+        let mut time_col: Vec<f64> = Vec::new();
+        let mut state_col: Vec<i64> = Vec::new();
+        let mut label_col: Vec<String> = Vec::new();
+        for (index, path) in self.paths.iter().enumerate() {
+            let path_i64 = i64::try_from(index).map_err(|err| {
+                finstack_quant_core::Error::Validation(format!("path index overflow: {err}"))
+            })?;
+            for &(time, state) in path.transitions() {
+                let state_i64 = i64::try_from(state).map_err(|err| {
+                    finstack_quant_core::Error::Validation(format!("state index overflow: {err}"))
+                })?;
+                path_col.push(path_i64);
+                time_col.push(time);
+                state_col.push(state_i64);
+                label_col.push(path.scale().label_of(state).unwrap_or_default().to_owned());
+            }
+        }
+        TableEnvelope::new(
+            vec![
+                TableColumn::new("path", TableColumnData::Int64(path_col)),
+                TableColumn::new("time", TableColumnData::Float64(time_col)),
+                TableColumn::new("state", TableColumnData::Int64(state_col)),
+                TableColumn::new("label", TableColumnData::String(label_col)),
+            ],
+            Default::default(),
+        )
+    }
+}
+
+impl Deref for RatingPaths {
+    type Target = [RatingPath];
+
+    fn deref(&self) -> &Self::Target {
+        &self.paths
+    }
+}
+
+impl AsRef<[RatingPath]> for RatingPaths {
+    fn as_ref(&self) -> &[RatingPath] {
+        &self.paths
+    }
+}
+
+impl Index<usize> for RatingPaths {
+    type Output = RatingPath;
+
+    fn index(&self, index: usize) -> &Self::Output {
+        &self.paths[index]
+    }
+}
+
+impl IntoIterator for RatingPaths {
+    type Item = RatingPath;
+    type IntoIter = std::vec::IntoIter<RatingPath>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.paths.into_iter()
+    }
+}
+
+impl<'a> IntoIterator for &'a RatingPaths {
+    type Item = &'a RatingPath;
+    type IntoIter = std::slice::Iter<'a, RatingPath>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.paths.iter()
+    }
+}
+
 /// Fraction of simulated paths that end in default.
 ///
 /// # Arguments
@@ -273,7 +418,7 @@ impl MigrationSimulator {
         initial_state: usize,
         n_paths: usize,
         seed: u64,
-    ) -> Result<Vec<RatingPath>, MigrationError> {
+    ) -> Result<RatingPaths, MigrationError> {
         let n_states = self.generator.n_states();
         if initial_state >= n_states {
             return Err(MigrationError::InvalidState {
@@ -283,17 +428,19 @@ impl MigrationSimulator {
         }
         let mut rng = Pcg64Rng::new(seed, 0);
         let scale = Arc::new(self.generator.scale.clone());
-        Ok((0..n_paths)
-            .map(|_| {
-                simulate_path(
-                    &self.generator,
-                    &scale,
-                    initial_state,
-                    self.horizon,
-                    &mut rng,
-                )
-            })
-            .collect())
+        Ok(RatingPaths::new(
+            (0..n_paths)
+                .map(|_| {
+                    simulate_path(
+                        &self.generator,
+                        &scale,
+                        initial_state,
+                        self.horizon,
+                        &mut rng,
+                    )
+                })
+                .collect(),
+        ))
     }
 
     /// Estimate the transition matrix by simulation with a seeded PCG64

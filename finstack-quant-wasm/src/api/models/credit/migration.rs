@@ -10,7 +10,8 @@ use crate::utils::input::{
 use crate::utils::{to_js_err, to_js_value};
 use finstack_quant_core::math::linalg::flatten_square_matrix;
 use finstack_quant_models::credit::migration::{
-    self, GeneratorMatrix, MigrationSimulator, RatingPath, RatingScale, TransitionMatrix,
+    self, GeneratorMatrix, MigrationSimulator, RatingPath, RatingPaths, RatingScale,
+    TransitionMatrix,
 };
 use wasm_bindgen::prelude::*;
 
@@ -618,7 +619,7 @@ wasm_getters!(JsRatingPath, RatingPath |s| {
 /// ```
 #[wasm_bindgen(js_name = RatingPaths)]
 pub struct JsRatingPaths {
-    pub(crate) inner: Vec<RatingPath>,
+    pub(crate) inner: RatingPaths,
 }
 
 json_round_trip!(JsRatingPaths, RatingPaths);
@@ -627,12 +628,13 @@ wasm_getters!(JsRatingPaths, RatingPaths |s| {
     /// The simulated paths, in simulation order.
     paths -> Vec<JsRatingPath> = s
         .inner
+        .paths()
         .iter()
         .cloned()
         .map(|inner| JsRatingPath { inner })
         .collect();
     /// Fraction of paths that ended in default (0 for an empty batch).
-    default_rate as defaultRate -> f64 = migration::default_rate(&s.inner);
+    default_rate as defaultRate -> f64 = s.inner.default_rate();
     /// Number of paths in the batch (twin of Python `len(paths)`).
     length -> usize = s.inner.len();
 });

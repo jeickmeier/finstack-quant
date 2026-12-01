@@ -124,6 +124,9 @@ impl DiscountCurve {
     /// * `day_count` - Explicit supported curve day-count convention.
     /// * `style` - Explicit interpolation strategy.
     /// * `extrapolation` - Explicit out-of-range tail policy.
+    /// * `calendar_id` - Optional registered holiday calendar identifier
+    ///   required when `day_count` depends on business days (for example
+    ///   `Bus252`).
     ///
     /// # Errors
     ///
@@ -137,9 +140,10 @@ impl DiscountCurve {
         day_count: DayCount,
         style: InterpStyle,
         extrapolation: ExtrapolationPolicy,
+        calendar_id: Option<&str>,
     ) -> crate::Result<Self> {
         let id: CurveId = id.into();
-        let calendar = validate_curve_clock("DiscountCurve", id.as_str(), day_count, None)?;
+        let calendar = validate_curve_clock("DiscountCurve", id.as_str(), day_count, calendar_id)?;
         let knots = dated_points_to_knots(
             "DiscountCurve",
             base_date,
@@ -150,6 +154,7 @@ impl DiscountCurve {
         Self::builder(id)
             .base_date(base_date)
             .day_count(day_count)
+            .calendar_id_opt(calendar_id.map(str::to_owned))
             .knots(knots)
             .interp(style)
             .extrapolation(extrapolation)

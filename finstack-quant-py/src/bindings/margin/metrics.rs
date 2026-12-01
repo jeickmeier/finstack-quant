@@ -6,6 +6,7 @@
 //! compute-on-construct value objects).
 
 use crate::bindings::core::currency::extract_currency;
+use crate::bindings::core::money::PyMoney;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::macros::{py_getters, serde_repr, tabular_methods, wire_methods};
 use crate::errors::core_to_py;
@@ -35,8 +36,8 @@ wire_methods!(
     module = "finstack_quant.margin._metrics"
 );
 py_getters!(PyMarginUtilization("MarginUtilization", module = "finstack_quant.margin._metrics") |s| {
-    posted -> f64 = s.inner.posted.amount();
-    required -> f64 = s.inner.required.amount();
+    posted -> PyMoney = PyMoney::from_inner(s.inner.posted);
+    required -> PyMoney = PyMoney::from_inner(s.inner.required);
     ratio -> f64 = s.inner.ratio;
 });
 
@@ -64,8 +65,11 @@ impl PyMarginUtilization {
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._metrics", "MarginUtilization.shortfall")]
-    fn shortfall(&self) -> PyResult<f64> {
-        Ok(self.inner.shortfall().map_err(core_to_py)?.amount())
+    fn shortfall(&self) -> PyResult<PyMoney> {
+        self.inner
+            .shortfall()
+            .map(PyMoney::from_inner)
+            .map_err(core_to_py)
     }
 }
 
@@ -101,9 +105,9 @@ wire_methods!(
     module = "finstack_quant.margin._metrics"
 );
 py_getters!(PyExcessCollateral("ExcessCollateral", module = "finstack_quant.margin._metrics") |s| {
-    collateral_value -> f64 = s.inner.collateral_value.amount();
-    required_value -> f64 = s.inner.required_value.amount();
-    excess -> f64 = s.inner.excess.amount();
+    collateral_value -> PyMoney = PyMoney::from_inner(s.inner.collateral_value);
+    required_value -> PyMoney = PyMoney::from_inner(s.inner.required_value);
+    excess -> PyMoney = PyMoney::from_inner(s.inner.excess);
 });
 
 #[pymethods]
@@ -172,10 +176,10 @@ wire_methods!(
     module = "finstack_quant.margin._metrics"
 );
 py_getters!(PyMarginFundingCost("MarginFundingCost", module = "finstack_quant.margin._metrics") |s| {
-    margin_posted -> f64 = s.inner.margin_posted.amount();
+    margin_posted -> PyMoney = PyMoney::from_inner(s.inner.margin_posted);
     funding_rate -> f64 = s.inner.funding_rate;
     collateral_rate -> f64 = s.inner.collateral_rate;
-    annual_cost -> f64 = s.inner.annual_cost.amount();
+    annual_cost -> PyMoney = PyMoney::from_inner(s.inner.annual_cost);
 });
 
 #[pymethods]
@@ -209,10 +213,10 @@ impl PyMarginFundingCost {
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._metrics", "MarginFundingCost.cost_for_period")]
-    fn cost_for_period(&self, year_fraction: f64) -> PyResult<f64> {
+    fn cost_for_period(&self, year_fraction: f64) -> PyResult<PyMoney> {
         self.inner
             .cost_for_period(year_fraction)
-            .map(|cost| cost.amount())
+            .map(PyMoney::from_inner)
             .map_err(core_to_py)
     }
 }
@@ -249,9 +253,9 @@ wire_methods!(
     module = "finstack_quant.margin._metrics"
 );
 py_getters!(PyHaircut01("Haircut01", module = "finstack_quant.margin._metrics") |s| {
-    collateral_value -> f64 = s.inner.collateral_value.amount();
+    collateral_value -> PyMoney = PyMoney::from_inner(s.inner.collateral_value);
     current_haircut -> f64 = s.inner.current_haircut;
-    pv_change -> f64 = s.inner.pv_change.amount();
+    pv_change -> PyMoney = PyMoney::from_inner(s.inner.pv_change);
 });
 
 #[pymethods]

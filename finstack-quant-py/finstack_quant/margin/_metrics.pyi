@@ -6,6 +6,7 @@ from typing import Any
 import pandas as pd
 import polars as pl
 from finstack_quant.core.currency import Currency
+from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable
 
 class MarginUtilization:
@@ -118,14 +119,14 @@ class MarginUtilization:
         ...
 
     @property
-    def posted(self) -> float:
+    def posted(self) -> Money:
         """
         Margin amount actually posted, in the CSA currency.
 
         Returns
         -------
-        float
-            Posted amount.
+        Money
+            Exact posted amount.
 
         Notes
         -----
@@ -133,20 +134,20 @@ class MarginUtilization:
 
         Examples
         --------
-        >>> MarginUtilization(10.0, 20.0, "USD").posted
+        >>> MarginUtilization(10.0, 20.0, "USD").posted.amount
         10.0
         """
         ...
 
     @property
-    def required(self) -> float:
+    def required(self) -> Money:
         """
         Margin amount required by the CSA calculation, in the CSA currency.
 
         Returns
         -------
-        float
-            Required amount.
+        Money
+            Exact required amount.
 
         Notes
         -----
@@ -154,7 +155,7 @@ class MarginUtilization:
 
         Examples
         --------
-        >>> MarginUtilization(10.0, 20.0, "USD").required
+        >>> MarginUtilization(10.0, 20.0, "USD").required.amount
         20.0
         """
         ...
@@ -202,14 +203,14 @@ class MarginUtilization:
         """
         ...
 
-    def shortfall(self) -> float:
+    def shortfall(self) -> Money:
         """
         Shortfall amount (if any).
 
         Returns
         -------
-        float
-            Shortfall in currency units.
+        Money
+            Exact shortfall in the utilization currency.
 
         Notes
         -----
@@ -217,7 +218,7 @@ class MarginUtilization:
 
         Examples
         --------
-        >>> MarginUtilization(0.0, 100.0, "USD").shortfall() >= 0
+        >>> MarginUtilization(0.0, 100.0, "USD").shortfall().amount >= 0
         True
         """
         ...
@@ -408,14 +409,14 @@ class ExcessCollateral:
         ...
 
     @property
-    def collateral_value(self) -> float:
+    def collateral_value(self) -> Money:
         """
         Market value of posted collateral in the CSA currency.
 
         Returns
         -------
-        float
-            Collateral mark.
+        Money
+            Exact collateral mark.
 
         Notes
         -----
@@ -423,20 +424,20 @@ class ExcessCollateral:
 
         Examples
         --------
-        >>> ExcessCollateral(10.0, 5.0, "USD").collateral_value
+        >>> ExcessCollateral(10.0, 5.0, "USD").collateral_value.amount
         10.0
         """
         ...
 
     @property
-    def required_value(self) -> float:
+    def required_value(self) -> Money:
         """
         Required collateral amount in the same currency as the mark.
 
         Returns
         -------
-        float
-            Requirement.
+        Money
+            Exact requirement.
 
         Notes
         -----
@@ -444,20 +445,20 @@ class ExcessCollateral:
 
         Examples
         --------
-        >>> ExcessCollateral(10.0, 5.0, "USD").required_value
+        >>> ExcessCollateral(10.0, 5.0, "USD").required_value.amount
         5.0
         """
         ...
 
     @property
-    def excess(self) -> float:
+    def excess(self) -> Money:
         """
         Excess amount (positive) or shortfall (negative).
 
         Returns
         -------
-        float
-            Net excess.
+        Money
+            Exact net excess.
 
         Notes
         -----
@@ -465,7 +466,7 @@ class ExcessCollateral:
 
         Examples
         --------
-        >>> ExcessCollateral(10.0, 5.0, "USD").excess > 0
+        >>> ExcessCollateral(10.0, 5.0, "USD").excess.amount > 0
         True
         """
         ...
@@ -724,14 +725,14 @@ class MarginFundingCost:
         ...
 
     @property
-    def margin_posted(self) -> float:
+    def margin_posted(self) -> Money:
         """
         Margin amount actually posted, in the CSA currency.
 
         Returns
         -------
-        float
-            Margin posted.
+        Money
+            Exact margin posted.
 
         Notes
         -----
@@ -739,7 +740,7 @@ class MarginFundingCost:
 
         Examples
         --------
-        >>> MarginFundingCost(1.0, 0.1, 0.0, "USD").margin_posted
+        >>> MarginFundingCost(1.0, 0.1, 0.0, "USD").margin_posted.amount
         1.0
         """
         ...
@@ -787,14 +788,14 @@ class MarginFundingCost:
         ...
 
     @property
-    def annual_cost(self) -> float:
+    def annual_cost(self) -> Money:
         """
         Annualized funding cost.
 
         Returns
         -------
-        float
-            Annual cost amount.
+        Money
+            Exact annual cost amount.
 
         Notes
         -----
@@ -802,7 +803,7 @@ class MarginFundingCost:
 
         Examples
         --------
-        >>> MarginFundingCost(1e6, 0.05, 0.0, "USD").annual_cost > 0
+        >>> MarginFundingCost(1e6, 0.05, 0.0, "USD").annual_cost.amount > 0
         True
         """
         ...
@@ -847,7 +848,7 @@ class MarginFundingCost:
         """
         ...
 
-    def cost_for_period(self, year_fraction: float) -> float:
+    def cost_for_period(self, year_fraction: float) -> Money:
         """
         Cost for a specific period.
 
@@ -858,8 +859,8 @@ class MarginFundingCost:
 
         Returns
         -------
-        float
-            Cost over the period.
+        Money
+            Exact cost over the period.
 
         Raises
         ------
@@ -869,7 +870,7 @@ class MarginFundingCost:
 
         Examples
         --------
-        >>> MarginFundingCost(1e6, 0.04, 0.0, "USD").cost_for_period(0.5) >= 0
+        >>> MarginFundingCost(1e6, 0.04, 0.0, "USD").cost_for_period(0.5).amount >= 0
         True
         """
         ...
@@ -976,8 +977,9 @@ class Haircut01:
 
     Examples
     --------
+    >>> from finstack_quant.core.money import Money
     >>> h = Haircut01(1e6, 0.05, "USD")
-    >>> isinstance(h.pv_change, float)
+    >>> isinstance(h.pv_change, Money)
     True
     """
 
@@ -1061,14 +1063,14 @@ class Haircut01:
         ...
 
     @property
-    def collateral_value(self) -> float:
+    def collateral_value(self) -> Money:
         """
         Market value of posted collateral in the CSA currency.
 
         Returns
         -------
-        float
-            Collateral mark.
+        Money
+            Exact collateral mark.
 
         Notes
         -----
@@ -1076,7 +1078,7 @@ class Haircut01:
 
         Examples
         --------
-        >>> Haircut01(100.0, 0.1, "USD").collateral_value
+        >>> Haircut01(100.0, 0.1, "USD").collateral_value.amount
         100.0
         """
         ...
@@ -1105,14 +1107,14 @@ class Haircut01:
         ...
 
     @property
-    def pv_change(self) -> float:
+    def pv_change(self) -> Money:
         """
         PV change for +1bp haircut.
 
         Returns
         -------
-        float
-            Sensitivity amount.
+        Money
+            Exact sensitivity amount.
 
         Notes
         -----
@@ -1120,7 +1122,8 @@ class Haircut01:
 
         Examples
         --------
-        >>> isinstance(Haircut01(1e6, 0.05, "USD").pv_change, float)
+        >>> from finstack_quant.core.money import Money
+        >>> isinstance(Haircut01(1e6, 0.05, "USD").pv_change, Money)
         True
         """
         ...

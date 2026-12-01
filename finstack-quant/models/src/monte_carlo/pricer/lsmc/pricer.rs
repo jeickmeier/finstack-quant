@@ -225,14 +225,14 @@ impl LsmcPricer {
     ///
     /// * `params` - Call/put direction, positive spot/strike, decimal annual rate,
     ///   carry and volatility, and expiry in years; see [`OptionMarketParams`].
+    /// * `pricing_seed` - Seed for the out-of-sample pricing paths; must differ
+    ///   from the configured training seed.
     /// * `num_steps` - Time-grid steps between `0` and `expiry`; `None` keeps the construction-time grid.
     /// * `currency` - Currency stamped on the returned estimate; `None` uses the
     ///   registry default `convenience.default_currency`.
     /// * `basis` - Regression basis name (`laguerre`, `polynomial`, or `normalized_polynomial`); `None` keeps the construction-time family.
     /// * `basis_degree` - Optional basis degree; `None` keeps the construction-time degree. It must be positive (`laguerre` also
     ///   requires the degree in `[1, 4]`).
-    /// * `pricing_seed` - Seed for the out-of-sample pricing paths; must differ
-    ///   from the configured training seed.
     ///
     /// # Errors
     ///
@@ -241,11 +241,11 @@ impl LsmcPricer {
     pub fn price_american_unbiased(
         &self,
         params: &OptionMarketParams,
+        pricing_seed: u64,
         num_steps: Option<usize>,
         currency: Option<Currency>,
         basis: Option<&str>,
         basis_degree: Option<usize>,
-        pricing_seed: u64,
     ) -> Result<LsmcResult> {
         let &OptionMarketParams {
             option_type,

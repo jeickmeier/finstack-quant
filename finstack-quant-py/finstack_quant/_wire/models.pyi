@@ -50,6 +50,7 @@ from finstack_quant.models.credit.liability_management import LmeTerms as _host_
 from finstack_quant.models.credit.migration import GeneratorMatrix as _host_GeneratorMatrix
 from finstack_quant.models.credit.migration import MigrationSimulator as _host_MigrationSimulator
 from finstack_quant.models.credit.migration import RatingPath as _host_RatingPath
+from finstack_quant.models.credit.migration import RatingPaths as _host_RatingPaths
 from finstack_quant.models.credit.migration import RatingScale as _host_RatingScale
 from finstack_quant.models.credit.migration import TransitionMatrix as _host_TransitionMatrix
 from finstack_quant.models.credit.pd import MasterScale as _host_MasterScale
@@ -6820,6 +6821,16 @@ class RatingPathDict(TypedDict):
     Transition events as (time, state_index) pairs, starting with (0.0, s₀).
     """
 
+class RatingPathsDict(TypedDict):
+    """
+    Batch of simulated rating migration paths produced by MigrationSimulator::simulate.
+    """
+
+    paths: list[RatingPath]
+    """
+    Simulated rating paths in simulation order.
+    """
+
 class RiskBudgetResultDict(TypedDict):
     """
     Result of comparing actual risk decomposition against a risk budget.
@@ -7698,6 +7709,8 @@ RatingFactorTable: TypeAlias = _host_RatingFactorTable | RatingFactorTableDict
 
 RatingPath: TypeAlias = _host_RatingPath | RatingPathDict
 
+RatingPaths: TypeAlias = _host_RatingPaths | RatingPathsDict
+
 RatingScale: TypeAlias = _host_RatingScale | RatingScaleDict
 
 RecoveryAllocation: TypeAlias = _host_RecoveryAllocation | RecoveryAllocationDict
@@ -7942,6 +7955,7 @@ __all__ = [
     "ProcessSpec",
     "RatingFactorTable",
     "RatingPath",
+    "RatingPaths",
     "RatingScale",
     "RecoveryAllocation",
     "RecoveryClaim",

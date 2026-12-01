@@ -135,14 +135,14 @@ def test_vm_result_to_dataframe_is_one_row() -> None:
     assert result.date == dt.date(2025, 6, 30)
     assert row["settlement_date"] == result.settlement_date.isoformat()
     assert result.settlement_date > result.date
-    assert row["gross_exposure"] == pytest.approx(result.gross_exposure) == pytest.approx(1_000_000.0)
+    assert row["gross_exposure"] == pytest.approx(result.gross_exposure.amount) == pytest.approx(1_000_000.0)
     # 1,000,000 - 300,000 threshold + 100,000 IA: distinct from the gross.
-    assert row["net_exposure"] == pytest.approx(result.net_exposure) == pytest.approx(800_000.0)
+    assert row["net_exposure"] == pytest.approx(result.net_exposure.amount) == pytest.approx(800_000.0)
     assert row["net_exposure"] != row["gross_exposure"]
     # 800,000 required against 250,000 posted.
-    assert row["collect_amount"] == pytest.approx(result.collect_amount) == pytest.approx(550_000.0)
-    assert row["post_amount"] == pytest.approx(result.post_amount) == pytest.approx(0.0)
-    assert row["net_margin"] == pytest.approx(result.net_margin) == pytest.approx(-550_000.0)
+    assert row["collect_amount"] == pytest.approx(result.collect_amount.amount) == pytest.approx(550_000.0)
+    assert row["post_amount"] == pytest.approx(result.post_amount.amount) == pytest.approx(0.0)
+    assert row["net_margin"] == pytest.approx(result.net_margin.amount) == pytest.approx(-550_000.0)
     assert bool(row["requires_call"]) == result.requires_call is True
 
 
@@ -191,7 +191,7 @@ def test_im_result_to_dataframe_is_one_row() -> None:
         "approximation",
     ]
     row = df.iloc[0]
-    assert row["amount"] == pytest.approx(result.amount)
+    assert row["amount"] == pytest.approx(result.amount.amount)
     assert row["currency"] == "USD"
     assert row["as_of"] == "2025-06-30"
     assert row["mpor_days"] == result.mpor_days
@@ -213,7 +213,7 @@ def test_im_result_breakdown_dataframe_is_sorted_by_risk_class() -> None:
     assert set(risk_classes) == set(result.breakdown_keys())
     # Every row against its own key, and the three amounts are three different
     # numbers, so a frame that repeated one amount would fail here.
-    amounts = [result.breakdown_amount(name) for name in risk_classes]
+    amounts = [item.amount for name in risk_classes if (item := result.breakdown_amount(name)) is not None]
     assert list(df["amount"]) == pytest.approx(amounts)
     assert len(set(amounts)) == 3
     assert set(df["currency"]) == {"USD"}
@@ -230,7 +230,7 @@ def test_im_result_breakdown_dataframe_keeps_schema_when_empty() -> None:
     result = SimmCalculator("v2_6").calculate_from_sensitivities(SimmSensitivities("USD"), "USD", "2025-06-30")
 
     assert result.breakdown_keys() == []
-    assert result.amount == pytest.approx(0.0)
+    assert result.amount.amount == pytest.approx(0.0)
 
     df = result.to_breakdown_table().to_pandas()
     assert isinstance(df, pd.DataFrame)
@@ -247,8 +247,10 @@ def test_schedule_im_breakdown_dataframe_has_one_row_per_asset_class() -> None:
 
     assert list(df.columns) == ["risk_class", "amount", "currency"]
     assert list(df["risk_class"]) == result.breakdown_keys() == ["interest_rate"]
-    assert df.iloc[0]["amount"] == pytest.approx(result.breakdown_amount("interest_rate"))
-    assert df.iloc[0]["amount"] == pytest.approx(result.amount)
+    ir_breakdown = result.breakdown_amount("interest_rate")
+    assert ir_breakdown is not None
+    assert df.iloc[0]["amount"] == pytest.approx(ir_breakdown.amount)
+    assert df.iloc[0]["amount"] == pytest.approx(result.amount.amount)
     assert df.iloc[0]["currency"] == "USD"
 
 

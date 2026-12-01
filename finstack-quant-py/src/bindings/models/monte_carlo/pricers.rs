@@ -212,13 +212,13 @@ impl PyLsmcPricer {
     }
 
     #[doc = pydoc!("finstack_quant.models.monte_carlo._pricers", "LsmcPricer.price_american")]
-    #[pyo3(signature = (market, currency=None, num_steps=None, basis=None, basis_degree=None))]
+    #[pyo3(signature = (market, num_steps=None, currency=None, basis=None, basis_degree=None))]
     fn price_american(
         &self,
         py: Python<'_>,
         market: &Bound<'_, PyAny>,
-        currency: Option<&Bound<'_, PyAny>>,
         num_steps: Option<usize>,
+        currency: Option<&Bound<'_, PyAny>>,
         basis: Option<&str>,
         basis_degree: Option<usize>,
     ) -> PyResult<PyLsmcResult> {
@@ -234,14 +234,14 @@ impl PyLsmcPricer {
 
     #[doc = pydoc!("finstack_quant.models.monte_carlo._pricers", "LsmcPricer.price_american_unbiased")]
     #[pyo3(signature = (
-        market, pricing_seed, currency=None, num_steps=None, basis=None, basis_degree=None,
+        market, pricing_seed, num_steps=None, currency=None, basis=None, basis_degree=None,
     ))]
     fn price_american_unbiased(
         slf: PyRef<'_, Self>,
         market: &Bound<'_, PyAny>,
         pricing_seed: u64,
-        currency: Option<&Bound<'_, PyAny>>,
         num_steps: Option<usize>,
+        currency: Option<&Bound<'_, PyAny>>,
         basis: Option<&str>,
         basis_degree: Option<usize>,
     ) -> PyResult<PyLsmcResult> {
@@ -252,11 +252,11 @@ impl PyLsmcPricer {
             .detach(|| {
                 pricer.price_american_unbiased(
                     &market,
+                    pricing_seed,
                     num_steps,
                     currency,
                     basis,
                     basis_degree,
-                    pricing_seed,
                 )
             })
             .map(PyLsmcResult::from_inner)

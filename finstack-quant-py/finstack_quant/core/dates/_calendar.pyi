@@ -97,13 +97,13 @@ class CalendarMetadata(_FactoryOnly):
 
     """
 
-    def __reduce__(self) -> tuple[object, tuple[str]]:
+    def __reduce__(self) -> tuple[object, tuple[HolidayCalendar, str]]:
         """Provide the registry-based reconstruction recipe for pickle.
 
         Returns
         -------
-        tuple[object, tuple[str]]
-            The private calendar lookup and canonical built-in calendar identifier.
+        tuple[object, tuple[HolidayCalendar, str]]
+            ``getattr``, the built-in :class:`HolidayCalendar`, and ``"metadata"``.
             Loading the pickle resolves the metadata of that calendar in the
             installed registry.
         """

@@ -116,7 +116,7 @@ class ArbitrageReport(_FactoryOnly):
         ...
 
     @property
-    def by_severity(self) -> dict[Literal["negligible", "minor", "major", "critical"], int]:
+    def counts_by_severity(self) -> dict[Literal["negligible", "minor", "major", "critical"], int]:
         """
         Violation counts keyed by severity name; only severities that occur.
 
@@ -132,7 +132,7 @@ class ArbitrageReport(_FactoryOnly):
         ...
 
     @property
-    def by_type(self) -> dict[_ArbitrageTypeName, int]:
+    def counts_by_type(self) -> dict[_ArbitrageTypeName, int]:
         """
         Violation counts keyed by check type; only check types that occur.
 
@@ -462,7 +462,7 @@ def check_surface(surface: VolSurface, config: ArbitrageCheckConfig) -> Arbitrag
     -------
     ArbitrageReport
         Typed report carrying the surface id in ``vol_surface_id``, with
-        ``passed``, ``total_violations``, ``by_severity``, ``by_type``,
+        ``passed``, ``total_violations``, ``counts_by_severity``, ``counts_by_type``,
         ``violations`` and ``to_pandas()`` / ``to_arrow()``.
 
     Raises
@@ -521,8 +521,8 @@ def check_surface_grid(
     Returns
     -------
     ArbitrageReport
-        Typed report with ``total_violations``, ``passed``, ``by_severity``,
-        ``by_type``, ``violations`` and ``to_pandas()`` / ``to_arrow()``.
+        Typed report with ``total_violations``, ``passed``, ``counts_by_severity``,
+        ``counts_by_type``, ``violations`` and ``to_pandas()`` / ``to_arrow()``.
 
     Raises
     ------

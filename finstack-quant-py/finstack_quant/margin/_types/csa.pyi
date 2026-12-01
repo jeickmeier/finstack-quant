@@ -20,8 +20,8 @@ class CsaSpec(_FactoryOnly):
     Build from a registry preset (``usd_regulatory``, ``eur_regulatory``,
     ``regulatory(currency, id, collateral_curve)``) then adjust
     bilateral terms with :meth:`to_builder`. Every commercial
-    term is readable through typed getters; amounts are floats in
-    ``base_currency``.
+    term is readable through typed getters; monetary terms are exact
+    :class:`~finstack_quant.core.money.Money` values in ``base_currency``.
 
     Parameters
     ----------
@@ -160,7 +160,7 @@ class CsaSpec(_FactoryOnly):
         Examples
         --------
         >>> csa = CsaSpec.regulatory("GBP", "GBP-CSA", "GBP-SONIA")
-        >>> (csa.base_currency, csa.vm_threshold, csa.collateral_curve_id)
+        >>> (csa.base_currency, csa.vm_threshold.amount, csa.collateral_curve_id)
         ('GBP', 0.0, 'GBP-SONIA')
         """
         ...
@@ -205,7 +205,7 @@ class CsaSpec(_FactoryOnly):
         >>> from finstack_quant.core.config import FinstackConfig
         >>> config = FinstackConfig()
         >>> config.set_extension("margin.registry.v1", {"defaults": {"defaults": {"vm": {"mta": 250_000.0}}}})
-        >>> CsaSpec.regulatory_from_config(config, "USD", "CSA-1", "USD-OIS").vm_mta
+        >>> CsaSpec.regulatory_from_config(config, "USD", "CSA-1", "USD-OIS").vm_mta.amount
         250000.0
         """
         ...
@@ -368,14 +368,14 @@ class CsaSpec(_FactoryOnly):
         ...
 
     @property
-    def vm_threshold(self) -> float:
+    def vm_threshold(self) -> Money:
         """
         VM threshold in ``base_currency`` below which no margin is exchanged.
 
         Returns
         -------
-        float
-            Threshold amount (zero for regulatory CSAs).
+        Money
+            Exact threshold amount (zero for regulatory CSAs).
 
         Notes
         -----
@@ -383,20 +383,20 @@ class CsaSpec(_FactoryOnly):
 
         Examples
         --------
-        >>> CsaSpec.usd_regulatory().vm_threshold
+        >>> CsaSpec.usd_regulatory().vm_threshold.amount
         0.0
         """
         ...
 
     @property
-    def vm_mta(self) -> float:
+    def vm_mta(self) -> Money:
         """
         VM minimum transfer amount in ``base_currency``.
 
         Returns
         -------
-        float
-            MTA amount.
+        Money
+            Exact MTA amount.
 
         Notes
         -----
@@ -404,20 +404,20 @@ class CsaSpec(_FactoryOnly):
 
         Examples
         --------
-        >>> CsaSpec.usd_regulatory().vm_mta >= 0.0
+        >>> CsaSpec.usd_regulatory().vm_mta.amount >= 0.0
         True
         """
         ...
 
     @property
-    def vm_rounding(self) -> float:
+    def vm_rounding(self) -> Money:
         """
         VM transfer rounding increment in ``base_currency``.
 
         Returns
         -------
-        float
-            Rounding increment.
+        Money
+            Exact rounding increment.
 
         Notes
         -----
@@ -425,20 +425,20 @@ class CsaSpec(_FactoryOnly):
 
         Examples
         --------
-        >>> CsaSpec.usd_regulatory().vm_rounding > 0.0
+        >>> CsaSpec.usd_regulatory().vm_rounding.amount > 0.0
         True
         """
         ...
 
     @property
-    def vm_independent_amount(self) -> float:
+    def vm_independent_amount(self) -> Money:
         """
         VM independent amount in ``base_currency``.
 
         Returns
         -------
-        float
-            Independent amount (zero for regulatory CSAs).
+        Money
+            Exact independent amount (zero for regulatory CSAs).
 
         Notes
         -----
@@ -446,7 +446,7 @@ class CsaSpec(_FactoryOnly):
 
         Examples
         --------
-        >>> CsaSpec.usd_regulatory().vm_independent_amount
+        >>> CsaSpec.usd_regulatory().vm_independent_amount.amount
         0.0
         """
         ...
@@ -536,14 +536,14 @@ class CsaSpec(_FactoryOnly):
         ...
 
     @property
-    def im_threshold(self) -> float | None:
+    def im_threshold(self) -> Money | None:
         """
         IM threshold in ``base_currency``, or ``None`` without IM.
 
         Returns
         -------
-        float | None
-            IM threshold, or ``None``.
+        Money | None
+            Exact IM threshold, or ``None``.
 
         Notes
         -----
@@ -557,14 +557,14 @@ class CsaSpec(_FactoryOnly):
         ...
 
     @property
-    def im_mta(self) -> float | None:
+    def im_mta(self) -> Money | None:
         """
         IM minimum transfer amount in ``base_currency``, or ``None`` without IM.
 
         Returns
         -------
-        float | None
-            IM MTA, or ``None``.
+        Money | None
+            Exact IM MTA, or ``None``.
 
         Notes
         -----

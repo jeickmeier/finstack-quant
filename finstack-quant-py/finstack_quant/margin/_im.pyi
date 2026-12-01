@@ -895,7 +895,7 @@ class SimmCalculator:
         >>> sens = SimmSensitivities("USD")
         >>> sens.add_ir_delta("USD", "5Y", 50_000.0)
         >>> result = SimmCalculator("v2_6").calculate_from_sensitivities(sens, "USD", "2025-01-15")
-        >>> (result.amount > 0.0, result.breakdown_keys())
+        >>> (result.amount.amount > 0.0, result.breakdown_keys())
         (True, ['IR_Delta'])
         """
         ...
@@ -1065,7 +1065,7 @@ class ScheduleImCalculator(_FactoryOnly):
         Examples
         --------
         >>> calc = ScheduleImCalculator.from_registry_id("bcbs_iosco")
-        >>> calc.calculate_for_notional(1_000_000, "USD", "interest_rate", 5.0, "2025-01-15").amount
+        >>> calc.calculate_for_notional(1_000_000, "USD", "interest_rate", 5.0, "2025-01-15").amount.amount
         40000.0
         """
         ...
@@ -1305,7 +1305,7 @@ class HaircutImCalculator(_FactoryOnly):
         Examples
         --------
         >>> calc = HaircutImCalculator.from_schedule(EligibleCollateralSchedule.bcbs_standard())
-        >>> calc.calculate_for_collateral(1e7, "USD", "cash", True, "2025-01-15").amount
+        >>> calc.calculate_for_collateral(1e7, "USD", "cash", True, "2025-01-15").amount.amount
         800000.0
         """
         ...

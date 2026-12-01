@@ -254,6 +254,7 @@ fn act365l_slices_preserve_actual_coupon_denominators_in_both_engines() {
                 DayCount::Act365F,
                 finstack_quant_core::math::interp::InterpStyle::LogLinear,
                 finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+                None,
             )
             .expect("flat term curve");
             let observations =

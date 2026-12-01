@@ -681,8 +681,8 @@ class LsmcPricer:
     def price_american(
         self,
         market: OptionMarketParams | dict[str, Any],
-        currency: Currency | str | None = None,
         num_steps: int | None = None,
+        currency: Currency | str | None = None,
         basis: Literal["laguerre", "polynomial", "normalized_polynomial"] | None = None,
         basis_degree: int | None = None,
     ) -> LsmcResult:
@@ -703,12 +703,12 @@ class LsmcPricer:
             yield, decimal); ``volatility`` (annualized GBM volatility,
             decimal); ``time_to_expiry`` (years); ``option_type`` (``"call"``
             or ``"put"``).
-        currency : Currency | str | None, optional
-            Currency instance or ISO currency code. Defaults to USD.
         num_steps : int, optional
             Per-call exercise-grid override in ``[1, 100_000]``; defaults to
             the instance ``num_steps``. Subject to the retained-storage limit
             described by :class:`LsmcPricer`.
+        currency : Currency | str | None, optional
+            Currency instance or ISO currency code. Defaults to USD.
         basis : str, optional
             Per-call override of the regression basis family; defaults to
             the instance ``basis``.
@@ -755,8 +755,8 @@ class LsmcPricer:
         self,
         market: OptionMarketParams | dict[str, Any],
         pricing_seed: int,
-        currency: Currency | str | None = None,
         num_steps: int | None = None,
+        currency: Currency | str | None = None,
         basis: str | None = None,
         basis_degree: int | None = None,
     ) -> LsmcResult:
@@ -781,12 +781,12 @@ class LsmcPricer:
             Seed for the pricing pass; must differ from the pricer's training
             seed (passing the same value reintroduces the in-sample bias and
             is rejected).
-        currency : Currency | str | None, optional
-            Currency instance or ISO currency code. Defaults to USD.
         num_steps : int, optional
             Per-call exercise-grid override in ``[1, 100_000]``; defaults to
             the instance ``num_steps``. Subject to the retained-storage limit
             described by :class:`LsmcPricer`.
+        currency : Currency | str | None, optional
+            Currency instance or ISO currency code. Defaults to USD.
         basis : str, optional
             Per-call override of the regression basis family; defaults to
             the instance ``basis``.

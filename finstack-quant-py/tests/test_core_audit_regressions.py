@@ -154,9 +154,9 @@ def test_curve_constructors_accept_daycount_objects_and_normalized_names(day_cou
                 "D",
                 "2025-01-01",
                 [("2026-01-01", 0.95)],
-                dc,
-                "monotone_convex",
-                "extend",
+                day_count=dc,
+                interp="monotone_convex",
+                extrapolation="extend",
             ).day_count
             == DayCount.ACT_360
         )
