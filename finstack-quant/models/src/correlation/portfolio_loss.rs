@@ -408,13 +408,13 @@ pub fn simulate_portfolio_loss(
     recovery: Option<&RecoverySpec>,
 ) -> Result<PortfolioLossResult> {
     let recovery = recovery.map(RecoverySpec::build).transpose()?;
-    simulate(exposures, config, recovery.as_deref())
+    simulate(exposures, config, recovery.as_ref())
 }
 
 fn simulate(
     exposures: &[CreditExposure],
     config: &PortfolioLossConfig,
-    recovery: Option<&dyn RecoveryModel>,
+    recovery: Option<&RecoveryModel>,
 ) -> Result<PortfolioLossResult> {
     let validated = ValidatedSimulation::new(exposures, config, recovery.is_some())?;
     let simulate_path =
@@ -510,7 +510,7 @@ impl ValidatedSimulation {
         exposures: &[CreditExposure],
         seed: u64,
         path_index: usize,
-        recovery: Option<&dyn RecoveryModel>,
+        recovery: Option<&RecoveryModel>,
     ) -> Result<f64> {
         let mut rng = PhiloxRng::with_stream(seed, path_index as u64);
         let mixing = if self.is_student_t {

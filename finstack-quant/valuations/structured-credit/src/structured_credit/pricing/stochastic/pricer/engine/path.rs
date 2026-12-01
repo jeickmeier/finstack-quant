@@ -111,14 +111,14 @@ impl StochasticPricer {
                     Arc::clone(simulator),
                     self.config.pool_granularity,
                     rng,
-                    Arc::clone(&prepared.recovery_model),
+                    prepared.recovery_model,
                 )
             } else {
                 PerNameDefaultEngine::new(
                     Arc::clone(simulator),
                     self.config.pool_granularity,
                     rng,
-                    Arc::clone(&prepared.recovery_model),
+                    prepared.recovery_model,
                 )
             }
         } else {
@@ -127,7 +127,7 @@ impl StochasticPricer {
                 Arc::clone(simulator),
                 self.config.pool_granularity,
                 rng,
-                Arc::clone(&prepared.recovery_model),
+                prepared.recovery_model,
             )
         }
     }

@@ -1,13 +1,21 @@
-//! Recovery model trait, specification enum, and input validation.
+//! Recovery model enum, specification enum, and input validation.
 
 use super::{ConstantRecovery, CorrelatedRecovery};
 use crate::correlation::{Error, Result};
 
-/// Recovery rate model for credit portfolio pricing.
+/// Concrete recovery rate model for credit portfolio pricing.
 ///
-/// Implementations provide both unconditional expected recovery
-/// and recovery conditional on market state.
-pub trait RecoveryModel: Send + Sync + std::fmt::Debug {
+/// Provides both unconditional expected recovery and recovery conditional on
+/// the systematic market factor without heap allocation or virtual dispatch.
+#[derive(Debug, Clone, Copy)]
+pub enum RecoveryModel {
+    /// Fixed recovery rate invariant to market state.
+    Constant(ConstantRecovery),
+    /// Logistic-normal recovery correlated with the systematic factor.
+    Correlated(CorrelatedRecovery),
+}
+
+impl RecoveryModel {
     /// Expected (unconditional) recovery rate.
     ///
     /// This is the average recovery used for simple calculations
@@ -16,16 +24,17 @@ pub trait RecoveryModel: Send + Sync + std::fmt::Debug {
     /// # Returns
     ///
     /// The unconditional recovery rate in decimal form.
-    fn expected_recovery(&self) -> f64;
+    pub fn expected_recovery(&self) -> f64 {
+        match self {
+            Self::Constant(model) => model.expected_recovery(),
+            Self::Correlated(model) => model.expected_recovery(),
+        }
+    }
 
     /// Recovery rate conditional on the systematic market factor.
     ///
     /// For stochastic models, recovery varies with the supplied latent-factor
-    /// realization. The sign convention is model-dependent: callers should treat
-    /// positive and negative factor values as abstract states unless the concrete
-    /// implementation documents a market interpretation.
-    ///
-    /// For constant models, this equals [`Self::expected_recovery`].
+    /// realization. For constant models, this equals [`Self::expected_recovery`].
     ///
     /// # Arguments
     ///
@@ -39,7 +48,12 @@ pub trait RecoveryModel: Send + Sync + std::fmt::Debug {
     ///
     /// Returns a validation error for a non-finite factor, or a core computation
     /// error if conditional integration fails.
-    fn conditional_recovery(&self, market_factor: f64) -> Result<f64>;
+    pub fn conditional_recovery(&self, market_factor: f64) -> Result<f64> {
+        match self {
+            Self::Constant(model) => model.conditional_recovery(market_factor),
+            Self::Correlated(model) => model.conditional_recovery(market_factor),
+        }
+    }
 
     /// Sample the canonical bounded recovery law for one obligor.
     ///
@@ -53,19 +67,29 @@ pub trait RecoveryModel: Send + Sync + std::fmt::Debug {
     /// # Errors
     ///
     /// Returns a validation error if either factor is non-finite.
-    fn sample_recovery(&self, market_factor: f64, idiosyncratic_normal: f64) -> Result<f64>;
+    pub fn sample_recovery(&self, market_factor: f64, idiosyncratic_normal: f64) -> Result<f64> {
+        match self {
+            Self::Constant(model) => model.sample_recovery(market_factor, idiosyncratic_normal),
+            Self::Correlated(model) => model.sample_recovery(market_factor, idiosyncratic_normal),
+        }
+    }
 
     /// Whether sampling needs an independent obligor recovery draw.
     ///
     /// False for constant distributions and perfect systematic correlation.
-    fn has_idiosyncratic_dispersion(&self) -> bool;
+    pub fn has_idiosyncratic_dispersion(&self) -> bool {
+        match self {
+            Self::Constant(model) => model.has_idiosyncratic_dispersion(),
+            Self::Correlated(model) => model.has_idiosyncratic_dispersion(),
+        }
+    }
 
     /// Loss given default = 1 - recovery.
     ///
     /// # Returns
     ///
     /// The unconditional LGD in decimal form.
-    fn lgd(&self) -> f64 {
+    pub fn lgd(&self) -> f64 {
         1.0 - self.expected_recovery()
     }
 
@@ -82,7 +106,7 @@ pub trait RecoveryModel: Send + Sync + std::fmt::Debug {
     /// # Errors
     ///
     /// Propagates validation and computation errors from conditional recovery.
-    fn conditional_lgd(&self, market_factor: f64) -> Result<f64> {
+    pub fn conditional_lgd(&self, market_factor: f64) -> Result<f64> {
         Ok(1.0 - self.conditional_recovery(market_factor)?)
     }
 
@@ -93,14 +117,24 @@ pub trait RecoveryModel: Send + Sync + std::fmt::Debug {
     /// # Returns
     ///
     /// The recovery-volatility scale in decimal form.
-    fn recovery_volatility(&self) -> f64;
+    pub fn recovery_volatility(&self) -> f64 {
+        match self {
+            Self::Constant(model) => model.recovery_volatility(),
+            Self::Correlated(model) => model.recovery_volatility(),
+        }
+    }
 
     /// Model name for diagnostics.
     ///
     /// # Returns
     ///
     /// A static human-readable model name.
-    fn model_name(&self) -> &'static str;
+    pub fn model_name(&self) -> &'static str {
+        match self {
+            Self::Constant(model) => model.model_name(),
+            Self::Correlated(model) => model.model_name(),
+        }
+    }
 
     /// Whether the recovery distribution is nonconstant.
     ///
@@ -108,8 +142,11 @@ pub trait RecoveryModel: Send + Sync + std::fmt::Debug {
     ///
     /// Constant models return false; correlated endpoint locations and zero
     /// scales are constant even if configured with a non-zero local scale.
-    fn is_stochastic(&self) -> bool {
-        self.recovery_volatility() > 0.0
+    pub fn is_stochastic(&self) -> bool {
+        match self {
+            Self::Constant(model) => model.is_stochastic(),
+            Self::Correlated(model) => model.is_stochastic(),
+        }
     }
 }
 
@@ -285,7 +322,7 @@ impl RecoverySpec {
     ///
     /// # Returns
     ///
-    /// A boxed [`RecoveryModel`] implementation matching the specification.
+    /// A concrete [`RecoveryModel`] matching the specification.
     ///
     /// # Errors
     ///
@@ -295,22 +332,22 @@ impl RecoverySpec {
     /// # Examples
     ///
     /// ```rust
-    /// use finstack_quant_models::correlation::{RecoveryModel, RecoverySpec};
+    /// use finstack_quant_models::correlation::RecoverySpec;
     ///
     /// let model = RecoverySpec::constant(0.40)?.build()?;
     /// assert_eq!(model.expected_recovery(), 0.40);
     /// # Ok::<(), finstack_quant_models::correlation::Error>(())
     /// ```
-    pub fn build(&self) -> Result<Box<dyn RecoveryModel>> {
+    pub fn build(&self) -> Result<RecoveryModel> {
         Ok(match self {
             RecoverySpec::Constant { rate } => {
-                Box::new(ConstantRecovery::new(*rate)?) as Box<dyn RecoveryModel>
+                RecoveryModel::Constant(ConstantRecovery::new(*rate)?)
             }
             RecoverySpec::MarketCorrelated {
                 mean_recovery,
                 recovery_volatility,
                 factor_correlation,
-            } => Box::new(CorrelatedRecovery::new(
+            } => RecoveryModel::Correlated(CorrelatedRecovery::new(
                 *mean_recovery,
                 *recovery_volatility,
                 *factor_correlation,

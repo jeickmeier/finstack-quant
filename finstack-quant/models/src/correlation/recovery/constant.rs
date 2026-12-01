@@ -15,7 +15,7 @@
 //! - Recovery-rate empirical context: `docs/REFERENCES.md#altman-et-al-2005-recovery`
 //!
 
-use super::{RecoveryModel, Result, validate_finite_recovery_input, validate_recovery_input};
+use super::{Result, validate_finite_recovery_input, validate_recovery_input};
 
 /// Constant recovery rate model.
 ///
@@ -25,7 +25,7 @@ use super::{RecoveryModel, Result, validate_finite_recovery_input, validate_reco
 /// # References
 ///
 /// - `docs/REFERENCES.md#altman-et-al-2005-recovery`
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Copy)]
 pub struct ConstantRecovery {
     /// Fixed recovery rate ∈ [0, 1]
     rate: f64,
@@ -48,7 +48,7 @@ impl ConstantRecovery {
     /// # Examples
     ///
     /// ```rust
-    /// use finstack_quant_models::correlation::{ConstantRecovery, RecoveryModel};
+    /// use finstack_quant_models::correlation::ConstantRecovery;
     ///
     /// let model = ConstantRecovery::new(0.40).expect("valid model inputs");
     /// assert_eq!(model.expected_recovery(), 0.40);
@@ -58,34 +58,81 @@ impl ConstantRecovery {
         validate_recovery_input("rate", rate, 0.0, 1.0)?;
         Ok(Self { rate })
     }
-}
 
-impl RecoveryModel for ConstantRecovery {
-    fn expected_recovery(&self) -> f64 {
+    /// Expected (unconditional) recovery rate in decimal form.
+    pub fn expected_recovery(&self) -> f64 {
         self.rate
     }
 
-    fn conditional_recovery(&self, market_factor: f64) -> Result<f64> {
+    /// Recovery rate conditional on the systematic market factor.
+    ///
+    /// For constant models this always equals [`Self::expected_recovery`].
+    ///
+    /// # Arguments
+    ///
+    /// * `market_factor` - Finite latent-factor realization supplied by the caller.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if `market_factor` is non-finite.
+    pub fn conditional_recovery(&self, market_factor: f64) -> Result<f64> {
         validate_finite_recovery_input("market_factor", market_factor)?;
         Ok(self.rate)
     }
 
-    fn sample_recovery(&self, market_factor: f64, idiosyncratic_normal: f64) -> Result<f64> {
+    /// Sample recovery for one obligor.
+    ///
+    /// # Arguments
+    ///
+    /// * `market_factor` - Finite systematic standard-normal realization.
+    /// * `idiosyncratic_normal` - Finite independent obligor standard-normal
+    ///   realization (ignored by constant recovery).
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if either factor is non-finite.
+    pub fn sample_recovery(&self, market_factor: f64, idiosyncratic_normal: f64) -> Result<f64> {
         validate_finite_recovery_input("market_factor", market_factor)?;
         validate_finite_recovery_input("idiosyncratic_normal", idiosyncratic_normal)?;
         Ok(self.rate)
     }
 
-    fn has_idiosyncratic_dispersion(&self) -> bool {
+    /// Whether sampling needs an independent obligor recovery draw (`false` for constant models).
+    pub fn has_idiosyncratic_dispersion(&self) -> bool {
         false
     }
 
-    fn recovery_volatility(&self) -> f64 {
+    /// Unconditional loss given default (`1 - expected_recovery`).
+    pub fn lgd(&self) -> f64 {
+        1.0 - self.expected_recovery()
+    }
+
+    /// Conditional LGD given market factor.
+    ///
+    /// # Arguments
+    ///
+    /// * `market_factor` - Finite latent-factor realization supplied by the caller.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if `market_factor` is non-finite.
+    pub fn conditional_lgd(&self, market_factor: f64) -> Result<f64> {
+        Ok(1.0 - self.conditional_recovery(market_factor)?)
+    }
+
+    /// Recovery-rate volatility scale (`0.0` for constant models).
+    pub fn recovery_volatility(&self) -> f64 {
         0.0
     }
 
-    fn model_name(&self) -> &'static str {
+    /// Model name for diagnostics.
+    pub fn model_name(&self) -> &'static str {
         "Constant Recovery"
+    }
+
+    /// Whether the recovery distribution is nonconstant (`false` for constant models).
+    pub fn is_stochastic(&self) -> bool {
+        false
     }
 }
 

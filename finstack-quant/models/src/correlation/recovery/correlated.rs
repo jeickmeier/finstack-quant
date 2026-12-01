@@ -3,7 +3,7 @@
 //! The location `m` is the recovery at zero total shock. The local scale
 //! `sigma` is not the standard deviation of the bounded recovery distribution.
 
-use super::{RecoveryModel, Result, validate_correlated_inputs, validate_finite_recovery_input};
+use super::{Result, validate_correlated_inputs, validate_finite_recovery_input};
 use finstack_quant_core::math::{
     integration::adaptive_simpson,
     special_functions::{norm_cdf, norm_cdf_unchecked, norm_pdf_unchecked},
@@ -22,7 +22,7 @@ const RECOVERY_EXPECTATION_MAX_EVALS: usize = 100_000;
 /// recovery in low-factor credit stress. Conditional recovery is `E_e[R(z,e)]`;
 /// unconditional recovery integrates both normals and is independent of `rho`.
 /// Locations zero and one, and zero scale, give exact constant distributions.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Copy)]
 pub struct CorrelatedRecovery {
     mean_recovery: f64,
     recovery_volatility: f64,
@@ -53,7 +53,7 @@ impl CorrelatedRecovery {
     /// # Examples
     ///
     /// ```rust
-    /// use finstack_quant_models::correlation::{CorrelatedRecovery, RecoveryModel};
+    /// use finstack_quant_models::correlation::CorrelatedRecovery;
     /// let model = CorrelatedRecovery::new(0.4, 0.25, 0.4)?;
     /// assert_eq!(model.sample_recovery(0.0, 0.0)?, 0.4);
     /// assert!(model.conditional_recovery(-2.0)? < model.conditional_recovery(2.0)?);
@@ -153,12 +153,24 @@ fn sigmoid(value: f64) -> f64 {
     }
 }
 
-impl RecoveryModel for CorrelatedRecovery {
-    fn expected_recovery(&self) -> f64 {
+impl CorrelatedRecovery {
+    /// Expected (unconditional) recovery rate in decimal form.
+    pub fn expected_recovery(&self) -> f64 {
         self.unconditional_expected_recovery
     }
 
-    fn conditional_recovery(&self, market_factor: f64) -> Result<f64> {
+    /// Expected recovery rate conditional on the systematic market factor.
+    ///
+    /// # Arguments
+    ///
+    /// * `market_factor` - Finite systematic standard-normal realization; low
+    ///   values represent credit stress.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error for a non-finite factor, or a core computation
+    /// error if conditional integration fails.
+    pub fn conditional_recovery(&self, market_factor: f64) -> Result<f64> {
         validate_finite_recovery_input("market_factor", market_factor)?;
         if self.factor_correlation == 0.0 {
             return Ok(self.unconditional_expected_recovery);
@@ -169,7 +181,19 @@ impl RecoveryModel for CorrelatedRecovery {
         )
     }
 
-    fn sample_recovery(&self, market_factor: f64, idiosyncratic_normal: f64) -> Result<f64> {
+    /// Sample bounded recovery from the canonical logistic-normal law for one obligor.
+    ///
+    /// # Arguments
+    ///
+    /// * `market_factor` - Finite systematic standard-normal realization; low
+    ///   values represent credit stress.
+    /// * `idiosyncratic_normal` - Finite independent obligor standard-normal
+    ///   realization (ignored when `|rho| = 1` or the distribution is degenerate).
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if either factor is non-finite.
+    pub fn sample_recovery(&self, market_factor: f64, idiosyncratic_normal: f64) -> Result<f64> {
         validate_finite_recovery_input("market_factor", market_factor)?;
         validate_finite_recovery_input("idiosyncratic_normal", idiosyncratic_normal)?;
         Ok(self.sample_unchecked(
@@ -177,19 +201,41 @@ impl RecoveryModel for CorrelatedRecovery {
         ))
     }
 
-    fn has_idiosyncratic_dispersion(&self) -> bool {
+    /// Whether sampling needs an independent obligor recovery draw.
+    pub fn has_idiosyncratic_dispersion(&self) -> bool {
         self.is_stochastic() && self.factor_correlation.abs() < 1.0
     }
 
-    fn is_stochastic(&self) -> bool {
+    /// Unconditional loss given default (`1 - expected_recovery`).
+    pub fn lgd(&self) -> f64 {
+        1.0 - self.expected_recovery()
+    }
+
+    /// Conditional LGD given the systematic market factor.
+    ///
+    /// # Arguments
+    ///
+    /// * `market_factor` - Finite systematic standard-normal realization.
+    ///
+    /// # Errors
+    ///
+    /// Propagates validation and computation errors from [`Self::conditional_recovery`].
+    pub fn conditional_lgd(&self, market_factor: f64) -> Result<f64> {
+        Ok(1.0 - self.conditional_recovery(market_factor)?)
+    }
+
+    /// Whether the recovery distribution is nonconstant.
+    pub fn is_stochastic(&self) -> bool {
         self.recovery_volatility > 0.0 && self.mean_recovery > 0.0 && self.mean_recovery < 1.0
     }
 
-    fn recovery_volatility(&self) -> f64 {
+    /// Local recovery shock scale in decimal form.
+    pub fn recovery_volatility(&self) -> f64 {
         self.recovery_volatility
     }
 
-    fn model_name(&self) -> &'static str {
+    /// Model name for diagnostics.
+    pub fn model_name(&self) -> &'static str {
         "Market-Correlated Stochastic Recovery"
     }
 }
