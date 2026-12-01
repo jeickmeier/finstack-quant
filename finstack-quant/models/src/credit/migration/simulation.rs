@@ -26,7 +26,7 @@
 use std::ops::{Deref, Index};
 use std::sync::Arc;
 
-use finstack_quant_core::math::random::{Pcg64Rng, RandomNumberGenerator};
+use finstack_quant_core::math::random::Pcg64Rng;
 use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 use serde::{Deserialize, Serialize};
 
@@ -511,11 +511,11 @@ impl MigrationSimulator {
 ///
 /// `on_transition` receives each `(time, new_state)` transition. Both path
 /// recording and terminal-only simulation use this loop and RNG draw order.
-fn simulate_gillespie<R: RandomNumberGenerator + ?Sized>(
+fn simulate_gillespie(
     r#gen: &GeneratorMatrix,
     initial_state: usize,
     horizon: f64,
-    rng: &mut R,
+    rng: &mut Pcg64Rng,
     mut on_transition: impl FnMut(f64, usize),
 ) -> usize {
     let mut t = 0.0;
@@ -541,12 +541,12 @@ fn simulate_gillespie<R: RandomNumberGenerator + ?Sized>(
 /// Exp(lambda) holding time would carry the path past `horizon`. Draws one
 /// uniform for the holding time and, when the jump lands inside the horizon,
 /// one for the destination.
-fn next_jump<R: RandomNumberGenerator + ?Sized>(
+fn next_jump(
     r#gen: &GeneratorMatrix,
     state: usize,
     t: f64,
     horizon: f64,
-    rng: &mut R,
+    rng: &mut Pcg64Rng,
 ) -> Option<(f64, usize)> {
     let n = r#gen.n_states();
     let lambda: f64 = (0..n)
@@ -584,12 +584,12 @@ fn next_jump<R: RandomNumberGenerator + ?Sized>(
 }
 
 /// Simulate a single rating path using Gillespie's competing exponentials.
-fn simulate_path<R: RandomNumberGenerator + ?Sized>(
+fn simulate_path(
     r#gen: &GeneratorMatrix,
     scale: &Arc<RatingScale>,
     initial_state: usize,
     horizon: f64,
-    rng: &mut R,
+    rng: &mut Pcg64Rng,
 ) -> RatingPath {
     let mut transitions = Vec::with_capacity(8);
     transitions.push((0.0, initial_state));
@@ -605,11 +605,11 @@ fn simulate_path<R: RandomNumberGenerator + ?Sized>(
 }
 
 /// Simulate one path without allocating a transition history.
-fn simulate_terminal_state<R: RandomNumberGenerator + ?Sized>(
+fn simulate_terminal_state(
     r#gen: &GeneratorMatrix,
     initial_state: usize,
     horizon: f64,
-    rng: &mut R,
+    rng: &mut Pcg64Rng,
 ) -> usize {
     simulate_gillespie(r#gen, initial_state, horizon, rng, |_, _| {})
 }

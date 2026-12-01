@@ -1539,7 +1539,7 @@ mod extrapolation_policy_tests {
 
 mod monotone_convex_interval_averages {
     use super::*;
-    use finstack_quant_core::math::random::{Pcg64Rng, RandomNumberGenerator};
+    use finstack_quant_core::math::random::Pcg64Rng;
 
     #[test]
     fn interval_average_forwards_are_preserved_across_rate_regimes() {
@@ -1636,7 +1636,7 @@ mod monotone_convex_interval_averages {
 
 mod monotone_convex_negative_rates {
     use super::*;
-    use finstack_quant_core::math::random::{Pcg64Rng, RandomNumberGenerator};
+    use finstack_quant_core::math::random::Pcg64Rng;
 
     /// Sample the instantaneous forward f(t) = -DF'(t)/DF(t).
     fn fwd_at(interp: &Interpolator<MonotoneConvexStrategy>, t: f64) -> f64 {

@@ -90,7 +90,7 @@ want it; domain-specific numerics (stochastic processes, payoffs) belong in
 | `math::interp` | `Interpolator`, `InterpStyle`, `ExtrapolationPolicy` and the strategies (`LinearStrategy`, `LogLinearStrategy`, `CubicHermiteStrategy`, `MonotoneConvexStrategy`, `PiecewiseQuadraticForwardStrategy`). |
 | `math::solver` / `math::solver_multi` | `BrentSolver` and `LevenbergMarquardtSolver` for root finding and least-squares calibration. |
 | `math::integration` | Gauss-Legendre (fixed, composite, adaptive), Gauss-Hermite. |
-| `math::random` | `Pcg64Rng`, `RandomNumberGenerator`, `SobolRng` (up to `MAX_SOBOL_DIMENSION` = 40), `BrownianBridge`, Poisson inversion, `box_muller`. |
+| `math::random` | `Pcg64Rng`, `SobolRng` (up to `MAX_SOBOL_DIMENSION` = 40), `BrownianBridge`, Poisson inversion, `box_muller`. |
 | `math::distributions` / `math::probability` | Binomial and chi-squared helpers, `CorrelatedBernoulli`, `correlation_bounds`. |
 | `math::Compounding` | `Compounding` conversions between simple, periodic, and continuous rates. |
 | `math::{time_grid, piecewise, fractional}` | `TimeGrid` with `map_date_to_step`/`map_exercise_dates_to_steps`; validated left-continuous piecewise-constant curves; `HurstExponent` and fractional-Brownian-motion increment covariances (scalar and matrix). |

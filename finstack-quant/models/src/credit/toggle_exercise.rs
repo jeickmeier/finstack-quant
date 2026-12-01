@@ -26,7 +26,7 @@
 //! # Ok::<(), finstack_quant_core::Error>(())
 //! ```
 
-use finstack_quant_core::math::random::{Pcg64Rng, RandomNumberGenerator};
+use finstack_quant_core::math::random::Pcg64Rng;
 use finstack_quant_core::{Error, Result};
 use serde::{Deserialize, Serialize};
 

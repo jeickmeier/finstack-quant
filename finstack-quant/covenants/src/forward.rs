@@ -12,7 +12,7 @@ use finstack_quant_core::Error;
 use finstack_quant_core::InputError;
 use finstack_quant_core::Result;
 use finstack_quant_core::dates::{Date, PeriodId};
-use finstack_quant_core::math::random::{Pcg64Rng, RandomNumberGenerator};
+use finstack_quant_core::math::random::Pcg64Rng;
 use finstack_quant_core::math::special_functions::norm_cdf;
 use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 use serde::{Deserialize, Serialize};

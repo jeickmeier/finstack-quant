@@ -1,22 +1,4 @@
-//! Core [`RandomNumberGenerator`] trait, [`Pcg64Rng`], and [`box_muller`] sampling.
-
-/// Random number generator trait for statistical sampling.
-///
-/// This trait provides the basic interface needed for Monte Carlo simulations
-/// and stochastic sampling algorithms.
-pub trait RandomNumberGenerator: Send + Sync {
-    /// Generate uniform random number in [0, 1)
-    fn uniform(&mut self) -> f64;
-
-    /// Draw a normal variate or return a domain or numerical error.
-    ///
-    /// # Arguments
-    ///
-    /// * `mean` - Finite location in the caller's units.
-    /// * `std_dev` - Finite nonnegative standard deviation in the same units.
-    ///   Zero returns the mean and consumes no random variate.
-    fn normal(&mut self, mean: f64, std_dev: f64) -> crate::Result<f64>;
-}
+//! [`Pcg64Rng`] deterministic generator and [`box_muller`] sampling.
 
 use rand::RngCore;
 use rand_pcg::Pcg64;
@@ -43,9 +25,46 @@ impl Pcg64Rng {
             cached_normal: None,
         }
     }
-}
 
-impl Pcg64Rng {
+    /// Generate a uniform random number in `[0, 1)`.
+    #[inline]
+    pub fn uniform(&mut self) -> f64 {
+        (self.inner.next_u64() >> 11) as f64 * (1.0 / (1_u64 << 53) as f64)
+    }
+
+    /// Draw a normal variate or return a domain or numerical error.
+    ///
+    /// # Arguments
+    ///
+    /// * `mean` - Finite location in the caller's units.
+    /// * `std_dev` - Finite nonnegative standard deviation in the same units.
+    ///   Zero returns the mean and consumes no random variate.
+    pub fn normal(&mut self, mean: f64, std_dev: f64) -> crate::Result<f64> {
+        if !mean.is_finite() || !std_dev.is_finite() || std_dev < 0.0 {
+            return Err(crate::Error::Validation(
+                "normal draws require finite mean and nonnegative finite standard deviation".into(),
+            ));
+        }
+        if std_dev == 0.0 {
+            return Ok(mean);
+        }
+        let z = match self.cached_normal.take() {
+            Some(spare) => spare,
+            None => {
+                let (first, spare) = box_muller(self.uniform(), self.uniform())?;
+                self.cached_normal = Some(spare);
+                first
+            }
+        };
+        let value = std_dev.mul_add(z, mean);
+        if !value.is_finite() {
+            return Err(crate::Error::Internal(
+                "normal draw exceeds the finite range".into(),
+            ));
+        }
+        Ok(value)
+    }
+
     /// Draw an index uniformly from `0..len` without modulo or rounding bias.
     ///
     /// Takes 64-bit words from the generator and rejects those in the
@@ -81,39 +100,6 @@ impl Pcg64Rng {
                 return (word % len) as usize;
             }
         }
-    }
-}
-
-impl RandomNumberGenerator for Pcg64Rng {
-    #[inline]
-    fn uniform(&mut self) -> f64 {
-        (self.inner.next_u64() >> 11) as f64 * (1.0 / (1_u64 << 53) as f64)
-    }
-
-    fn normal(&mut self, mean: f64, std_dev: f64) -> crate::Result<f64> {
-        if !mean.is_finite() || !std_dev.is_finite() || std_dev < 0.0 {
-            return Err(crate::Error::Validation(
-                "normal draws require finite mean and nonnegative finite standard deviation".into(),
-            ));
-        }
-        if std_dev == 0.0 {
-            return Ok(mean);
-        }
-        let z = match self.cached_normal.take() {
-            Some(spare) => spare,
-            None => {
-                let (first, spare) = box_muller(self.uniform(), self.uniform())?;
-                self.cached_normal = Some(spare);
-                first
-            }
-        };
-        let value = std_dev.mul_add(z, mean);
-        if !value.is_finite() {
-            return Err(crate::Error::Internal(
-                "normal draw exceeds the finite range".into(),
-            ));
-        }
-        Ok(value)
     }
 }
 

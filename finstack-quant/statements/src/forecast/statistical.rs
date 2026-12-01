@@ -12,7 +12,7 @@ use crate::types::{
     NodeId,
 };
 use finstack_quant_core::dates::PeriodId;
-use finstack_quant_core::math::random::{Pcg64Rng, RandomNumberGenerator};
+use finstack_quant_core::math::random::Pcg64Rng;
 use indexmap::IndexMap;
 
 /// Optional Monte Carlo correlation pair: `(peer_node_id, rho)`.

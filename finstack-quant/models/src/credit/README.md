@@ -13,7 +13,7 @@ bootstrapping from a structural fit).
 ## Position in the stack
 
 Depends on `finstack_quant_core` for `HazardCurve`, `math::random`
-(`RandomNumberGenerator`, `Pcg64Rng`, `poisson_inverse_cdf`),
+(`Pcg64Rng`, `poisson_inverse_cdf`),
 `math::solver::BrentSolver`, `math::special_functions`, and `InputError`.
 Nothing here reads a `MarketContext`.
 
@@ -413,7 +413,7 @@ assert!((avg_hazard - 0.03).abs() < 1e-12);
   `InputError` variants or `Error::Validation`.
 - Recovery is clamped to `[0, base_recovery]`; hazard to
   `[0, MAX_HAZARD_RATE]`.
-- Simulation is deterministic given the seed: the same `RandomNumberGenerator`
+- Simulation is deterministic given the seed: the same `Pcg64Rng`
   seed reproduces the same paths and the same toggle decisions.
 - These are `f64` analytics, not `Money` — see
   [INVARIANTS.md](../../../../../INVARIANTS.md) §1.

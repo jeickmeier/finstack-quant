@@ -85,7 +85,6 @@ impl StreamKey<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use finstack_quant_core::math::random::RandomNumberGenerator;
 
     fn key(seed: u64, node_id: &str, path: Option<PathId>) -> StreamKey<'_> {
         StreamKey {

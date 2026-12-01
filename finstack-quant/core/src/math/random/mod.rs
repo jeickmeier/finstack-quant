@@ -1,11 +1,10 @@
 //! Random number generation for Monte Carlo simulations.
 //!
-//! Provides a small RNG trait, a deterministic PCG64 implementation, Sobol
+//! Provides a deterministic PCG64 generator, Sobol
 //! utilities, and sampling helpers used by simulation code.
 //!
 //! # Components
 //!
-//! - [`RandomNumberGenerator`]: Trait for pluggable RNG implementations
 //! - [`Pcg64Rng`]: Deterministic PCG64 generator
 //! - [`box_muller`]: Normal variate generation from uniform samples
 //! - [`SobolRng`]: Sobol low-discrepancy sequence with optional prefix hash scrambling
@@ -15,7 +14,7 @@
 //! # Quick Start
 //!
 //! ```rust
-//! use finstack_quant_core::math::random::{Pcg64Rng, RandomNumberGenerator};
+//! use finstack_quant_core::math::random::Pcg64Rng;
 //!
 //! // Create RNG with seed for reproducibility
 //! let mut rng = Pcg64Rng::new(42, 0);
@@ -63,6 +62,6 @@ mod sobol;
 mod tests;
 
 pub use brownian_bridge::BrownianBridge;
-pub use pcg::{Pcg64Rng, RandomNumberGenerator, box_muller};
+pub use pcg::{Pcg64Rng, box_muller};
 pub use poisson::poisson_inverse_cdf;
 pub use sobol::{MAX_SOBOL_DIMENSION, SOBOL_PERIOD, SobolRng};

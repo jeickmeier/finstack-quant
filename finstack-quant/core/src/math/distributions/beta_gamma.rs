@@ -1,16 +1,22 @@
 //! Beta sampling from independent unit-scale Gamma draws.
 
-use crate::math::random::RandomNumberGenerator;
+use crate::math::random::Pcg64Rng;
 use crate::math::summation::neumaier_sum;
 use crate::{Error, Result};
 
 const GAMMA_MAX_ATTEMPTS: usize = 100_000;
 
+#[derive(Clone, Copy)]
+enum DrawKind {
+    Uniform,
+    StandardNormal,
+}
+
 /// Draw a dimensionless Beta variate from independent unit-scale Gamma proposals.
 ///
 /// # Arguments
 ///
-/// * `rng` - Source of independent uniforms in `[0, 1)` and standard normal draws.
+/// * `rng` - Deterministic [`Pcg64Rng`] supplying uniform draws in `[0, 1)` and standard normal draws.
 /// * `alpha` - Finite, strictly positive first shape parameter.
 /// * `beta` - Finite, strictly positive second shape parameter.
 ///
@@ -29,15 +35,26 @@ const GAMMA_MAX_ATTEMPTS: usize = 100_000;
 ///
 /// Marsaglia and Tsang (2000), *A Simple Method for Generating Gamma Variables*.
 /// Devroye (1986), *Non-Uniform Random Variate Generation*, chapter IX.
-pub fn sample_beta(rng: &mut dyn RandomNumberGenerator, alpha: f64, beta: f64) -> Result<f64> {
+pub fn sample_beta(rng: &mut Pcg64Rng, alpha: f64, beta: f64) -> Result<f64> {
+    sample_beta_with(alpha, beta, &mut |kind| match kind {
+        DrawKind::Uniform => Ok(rng.uniform()),
+        DrawKind::StandardNormal => rng.normal(0.0, 1.0),
+    })
+}
+
+fn sample_beta_with(
+    alpha: f64,
+    beta: f64,
+    draw: &mut impl FnMut(DrawKind) -> Result<f64>,
+) -> Result<f64> {
     for shape in [alpha, beta] {
         validate_shape(shape)?;
     }
     if alpha.to_bits() == 1.0_f64.to_bits() && beta.to_bits() == 1.0_f64.to_bits() {
-        return uniform(rng, "Beta(1,1)");
+        return uniform(draw, "Beta(1,1)");
     }
-    let x = draw_gamma(rng, alpha, GAMMA_MAX_ATTEMPTS)?;
-    let y = draw_gamma(rng, beta, GAMMA_MAX_ATTEMPTS)?;
+    let x = draw_gamma(draw, alpha, GAMMA_MAX_ATTEMPTS)?;
+    let y = draw_gamma(draw, beta, GAMMA_MAX_ATTEMPTS)?;
     gamma_ratio(x, y)
 }
 
@@ -51,8 +68,8 @@ fn validate_shape(shape: f64) -> Result<()> {
     }
 }
 
-fn uniform(rng: &mut dyn RandomNumberGenerator, stage: &str) -> Result<f64> {
-    let u = rng.uniform();
+fn uniform(draw: &mut impl FnMut(DrawKind) -> Result<f64>, stage: &str) -> Result<f64> {
+    let u = draw(DrawKind::Uniform)?;
     if (0.0..1.0).contains(&u) {
         Ok(u)
     } else {
@@ -78,13 +95,13 @@ struct Boost {
 }
 
 fn draw_gamma(
-    rng: &mut dyn RandomNumberGenerator,
+    draw: &mut impl FnMut(DrawKind) -> Result<f64>,
     shape: f64,
     attempts: usize,
 ) -> Result<GammaDraw> {
     let boost = if shape < 1.0 {
         Some(Boost {
-            uniform: uniform(rng, "Gamma augmentation")?,
+            uniform: uniform(draw, "Gamma augmentation")?,
             shape,
         })
     } else {
@@ -94,7 +111,7 @@ fn draw_gamma(
     let d = base_shape - 1.0 / 3.0;
     let c = (1.0 / d.sqrt()) / 3.0;
     for attempt in 1..=attempts {
-        let x = rng.normal(0.0, 1.0).map_err(|err| {
+        let x = draw(DrawKind::StandardNormal).map_err(|err| {
             Error::Internal(format!(
                 "Gamma normal draw for shape {shape}, proposal {attempt}: {err}"
             ))
@@ -109,7 +126,7 @@ fn draw_gamma(
         if base <= 0.0 {
             continue;
         }
-        let u = uniform(rng, "Gamma rejection test")?;
+        let u = uniform(draw, "Gamma rejection test")?;
         // Outside |x| < 3 the squeeze cannot accept. The restricted power
         // stays bounded even for a generator returning extreme finite normals.
         if u == 0.0
@@ -230,9 +247,16 @@ mod tests {
     use super::*;
 
     // Restore a standalone unit-scale Gamma only for these bulk moment checks.
-    fn sample_gamma(rng: &mut dyn RandomNumberGenerator, shape: f64) -> Result<f64> {
+    fn sample_gamma(rng: &mut Pcg64Rng, shape: f64) -> Result<f64> {
         validate_shape(shape)?;
-        let g = draw_gamma(rng, shape, GAMMA_MAX_ATTEMPTS)?;
+        let g = draw_gamma(
+            &mut |kind| match kind {
+                DrawKind::Uniform => Ok(rng.uniform()),
+                DrawKind::StandardNormal => rng.normal(0.0, 1.0),
+            },
+            shape,
+            GAMMA_MAX_ATTEMPTS,
+        )?;
         let boost = g.boost.map_or(0.0, |b| b.uniform.ln() / b.shape);
         Ok((g.d.ln() + 3.0 * g.base.ln() + boost).exp())
     }
@@ -245,26 +269,20 @@ mod tests {
 
     struct Script(std::collections::VecDeque<Draw>);
 
-    impl RandomNumberGenerator for Script {
-        fn normal(&mut self, mean: f64, std_dev: f64) -> Result<f64> {
-            assert_eq!((mean, std_dev), (0.0, 1.0));
-            match self.0.pop_front() {
-                Some(Draw::Normal(x)) => Ok(x),
-                _ => panic!("unexpected normal request"),
-            }
-        }
-
-        fn uniform(&mut self) -> f64 {
-            match self.0.pop_front() {
-                Some(Draw::Uniform(u)) => u,
-                _ => panic!("unexpected uniform request"),
+    impl Script {
+        fn next(&mut self, kind: DrawKind) -> Result<f64> {
+            match (kind, self.0.pop_front()) {
+                (DrawKind::StandardNormal, Some(Draw::Normal(x))) => Ok(x),
+                (DrawKind::Uniform, Some(Draw::Uniform(u))) => Ok(u),
+                (DrawKind::StandardNormal, _) => panic!("unexpected normal request"),
+                (DrawKind::Uniform, _) => panic!("unexpected uniform request"),
             }
         }
     }
 
     fn scripted(alpha: f64, beta: f64, draws: &[Draw]) -> Result<f64> {
         let mut script = Script(draws.iter().copied().collect());
-        let result = sample_beta(&mut script, alpha, beta);
+        let result = sample_beta_with(alpha, beta, &mut |kind| script.next(kind));
         assert!(
             script.0.is_empty(),
             "sampler did not consume the expected sequence"
@@ -366,7 +384,7 @@ mod tests {
         assert_eq!(c * x, -1.0);
         assert!(c.mul_add(x, 1.0) > 0.0);
         let mut script = Script([Normal(x), Uniform(0.0)].into());
-        let draw = draw_gamma(&mut script, 1.0, 1).unwrap();
+        let draw = draw_gamma(&mut |kind| script.next(kind), 1.0, 1).unwrap();
         assert_eq!(draw.base, c.mul_add(x, 1.0));
         assert!(script.0.is_empty());
     }
@@ -379,7 +397,7 @@ mod tests {
         let t = (1.0 / d.sqrt()) / 3.0 * x;
         assert!((log_acceptance(d, t, 1.0 + t).unwrap() + 0.00925925925925926).abs() < 1e-16);
         let mut script = Script([Normal(x), Uniform(0.999), Normal(0.0), Uniform(0.1)].into());
-        let g = draw_gamma(&mut script, d, 2).unwrap();
+        let g = draw_gamma(&mut |kind| script.next(kind), d, 2).unwrap();
         assert_eq!(g.t, 0.0);
         assert!(script.0.is_empty());
         for t in [-0.5000000001_f64, -0.5, 0.5, 0.5000000001] {
@@ -409,23 +427,19 @@ mod tests {
         }
     }
 
-    struct RejectingRng;
-
-    impl RandomNumberGenerator for RejectingRng {
-        fn uniform(&mut self) -> f64 {
-            0.5
-        }
-
-        fn normal(&mut self, _mean: f64, _std_dev: f64) -> crate::Result<f64> {
-            Ok(-10.0)
-        }
-    }
-
     #[test]
     fn gamma_rejection_loop_has_a_hard_limit() {
-        let mut rng = RejectingRng;
-        let error =
-            draw_gamma(&mut rng, 1.0, 3).expect_err("deterministic rejection must terminate");
+        let error = draw_gamma(
+            &mut |kind| {
+                Ok(match kind {
+                    DrawKind::Uniform => 0.5,
+                    DrawKind::StandardNormal => -10.0,
+                })
+            },
+            1.0,
+            3,
+        )
+        .expect_err("deterministic rejection must terminate");
         assert!(error.to_string().contains("attempt"));
     }
 
@@ -436,16 +450,12 @@ mod tests {
         let mut rng = Pcg64Rng::new(42, 0);
 
         // Test uniform case (alpha=1, beta=1)
-        let uniform_sample = sample_beta(&mut rng as &mut dyn RandomNumberGenerator, 1.0, 1.0)
-            .expect("Beta(1,1) should succeed");
+        let uniform_sample = sample_beta(&mut rng, 1.0, 1.0).expect("Beta(1,1) should succeed");
         assert!((0.0..=1.0).contains(&uniform_sample));
 
         // Test that samples are in [0, 1]
         let samples: Vec<f64> = (0..100)
-            .map(|_| {
-                sample_beta(&mut rng as &mut dyn RandomNumberGenerator, 2.0, 2.0)
-                    .expect("Beta(2,2) should succeed")
-            })
+            .map(|_| sample_beta(&mut rng, 2.0, 2.0).expect("Beta(2,2) should succeed"))
             .collect();
         for sample in samples {
             assert!((0.0..=1.0).contains(&sample));
@@ -467,14 +477,7 @@ mod tests {
             (alpha * beta_param) / ((alpha + beta_param).powi(2) * (alpha + beta_param + 1.0));
 
         let samples: Vec<f64> = (0..n_samples)
-            .map(|_| {
-                sample_beta(
-                    &mut rng as &mut dyn RandomNumberGenerator,
-                    alpha,
-                    beta_param,
-                )
-                .expect("Beta(4,2) should succeed")
-            })
+            .map(|_| sample_beta(&mut rng, alpha, beta_param).expect("Beta(4,2) should succeed"))
             .collect();
 
         let sample_mean = samples.iter().sum::<f64>() / n_samples as f64;
@@ -508,10 +511,7 @@ mod tests {
         // Test with shape parameters < 1 (uses shape augmentation)
         let mut rng = Pcg64Rng::new(9999, 0);
         let samples: Vec<f64> = (0..1000)
-            .map(|_| {
-                sample_beta(&mut rng as &mut dyn RandomNumberGenerator, 0.5, 0.5)
-                    .expect("Beta(0.5,0.5) should succeed")
-            })
+            .map(|_| sample_beta(&mut rng, 0.5, 0.5).expect("Beta(0.5,0.5) should succeed"))
             .collect();
 
         // All samples should be in [0, 1]
@@ -539,12 +539,12 @@ mod tests {
         let mut rng = Pcg64Rng::new(42, 0);
 
         // Invalid alpha
-        assert!(sample_beta(&mut rng as &mut dyn RandomNumberGenerator, 0.0, 1.0).is_err());
-        assert!(sample_beta(&mut rng as &mut dyn RandomNumberGenerator, -1.0, 1.0).is_err());
+        assert!(sample_beta(&mut rng, 0.0, 1.0).is_err());
+        assert!(sample_beta(&mut rng, -1.0, 1.0).is_err());
 
         // Invalid beta
-        assert!(sample_beta(&mut rng as &mut dyn RandomNumberGenerator, 1.0, 0.0).is_err());
-        assert!(sample_beta(&mut rng as &mut dyn RandomNumberGenerator, 1.0, -1.0).is_err());
+        assert!(sample_beta(&mut rng, 1.0, 0.0).is_err());
+        assert!(sample_beta(&mut rng, 1.0, -1.0).is_err());
     }
 
     // Gamma Distribution Tests
@@ -557,8 +557,7 @@ mod tests {
 
         // All samples should be non-negative
         for _ in 0..100 {
-            let x = sample_gamma(&mut rng as &mut dyn RandomNumberGenerator, 2.0)
-                .expect("Gamma(2.0) should succeed");
+            let x = sample_gamma(&mut rng, 2.0).expect("Gamma(2.0) should succeed");
             assert!(x >= 0.0, "Gamma sample should be non-negative, got {}", x);
         }
     }
@@ -571,8 +570,7 @@ mod tests {
         let mut rng = Pcg64Rng::new(42, 0);
 
         for _ in 0..100 {
-            let x = sample_gamma(&mut rng as &mut dyn RandomNumberGenerator, 0.5)
-                .expect("Gamma(0.5) should succeed");
+            let x = sample_gamma(&mut rng, 0.5).expect("Gamma(0.5) should succeed");
             assert!(
                 x >= 0.0,
                 "Gamma(0.5) sample should be non-negative, got {}",
@@ -590,10 +588,7 @@ mod tests {
         let n_samples = 10_000;
 
         let samples: Vec<f64> = (0..n_samples)
-            .map(|_| {
-                sample_gamma(&mut rng as &mut dyn RandomNumberGenerator, shape)
-                    .expect("Gamma(3.0) should succeed")
-            })
+            .map(|_| sample_gamma(&mut rng, shape).expect("Gamma(3.0) should succeed"))
             .collect();
 
         let sample_mean = samples.iter().sum::<f64>() / n_samples as f64;
@@ -615,8 +610,8 @@ mod tests {
         let mut rng = Pcg64Rng::new(42, 0);
 
         // Invalid shape
-        assert!(sample_gamma(&mut rng as &mut dyn RandomNumberGenerator, 0.0).is_err());
-        assert!(sample_gamma(&mut rng as &mut dyn RandomNumberGenerator, -1.0).is_err());
+        assert!(sample_gamma(&mut rng, 0.0).is_err());
+        assert!(sample_gamma(&mut rng, -1.0).is_err());
         for invalid in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
             assert!(sample_gamma(&mut rng, invalid).is_err());
             assert!(sample_beta(&mut rng, invalid, 1.0).is_err());

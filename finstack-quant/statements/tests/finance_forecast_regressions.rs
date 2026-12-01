@@ -805,7 +805,7 @@ fn stochastic_kernels_match_closed_form_moments() {
 /// with no access to the key derivation.
 #[test]
 fn a_single_run_replays_from_its_recorded_stream() {
-    use finstack_quant_core::math::random::{Pcg64Rng, RandomNumberGenerator};
+    use finstack_quant_core::math::random::Pcg64Rng;
     let seed = 9_007_199_254_740_993;
     let result = Evaluator::new()
         .evaluate(&growth_model(
