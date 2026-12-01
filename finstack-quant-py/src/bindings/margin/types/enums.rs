@@ -53,16 +53,13 @@ label_enum!(
     fm::types::ImMethodology,
     "ImMethodology",
     module = "finstack_quant.margin._types.enums",
-    variants = static_methods,
-    label = |inner| Ok(inner.to_string()),
-    repr = |inner, _name| Ok(format!("ImMethodology({inner})")),
-    from_str(s) => s.parse::<fm::types::ImMethodology>().map_err(crate::errors::value_error),
+    from_name(name) => name.parse::<fm::types::ImMethodology>().map_err(crate::errors::value_error),
     {
-        haircut => Haircut,
-        simm => Simm,
-        schedule => Schedule,
-        internal_model => InternalModel,
-        clearing_house => ClearingHouse,
+        HAIRCUT => Haircut,
+        SIMM => Simm,
+        SCHEDULE => Schedule,
+        INTERNAL_MODEL => InternalModel,
+        CLEARING_HOUSE => ClearingHouse,
     }
 );
 
@@ -85,15 +82,12 @@ label_enum!(
     fm::types::MarginTenor,
     "MarginTenor",
     module = "finstack_quant.margin._types.enums",
-    variants = static_methods,
-    label = |inner| Ok(inner.to_string()),
-    repr = |inner, _name| Ok(format!("MarginTenor({inner})")),
-    from_str(s) => s.parse::<fm::types::MarginTenor>().map_err(crate::errors::value_error),
+    from_name(name) => name.parse::<fm::types::MarginTenor>().map_err(crate::errors::value_error),
     {
-        daily => Daily,
-        weekly => Weekly,
-        monthly => Monthly,
-        on_demand => OnDemand,
+        DAILY => Daily,
+        WEEKLY => Weekly,
+        MONTHLY => Monthly,
+        ON_DEMAND => OnDemand,
     }
 );
 
@@ -116,16 +110,13 @@ label_enum!(
     fm::types::MarginCallType,
     "MarginCallType",
     module = "finstack_quant.margin._types.enums",
-    variants = static_methods,
-    label = |inner| Ok(inner.to_string()),
-    repr = |inner, _name| Ok(format!("MarginCallType({inner})")),
-    from_str(s) => s.parse::<fm::types::MarginCallType>().map_err(crate::errors::value_error),
+    from_name(name) => name.parse::<fm::types::MarginCallType>().map_err(crate::errors::value_error),
     {
-        initial_margin => InitialMargin,
-        variation_margin_post => VariationMarginPost,
-        variation_margin_collect => VariationMarginCollect,
-        top_up => TopUp,
-        substitution => Substitution,
+        INITIAL_MARGIN => InitialMargin,
+        VARIATION_MARGIN_POST => VariationMarginPost,
+        VARIATION_MARGIN_COLLECT => VariationMarginCollect,
+        TOP_UP => TopUp,
+        SUBSTITUTION => Substitution,
     }
 );
 
@@ -203,19 +194,16 @@ label_enum!(
     fm::types::CollateralAssetClass,
     "CollateralAssetClass",
     module = "finstack_quant.margin._types.enums",
-    variants = static_methods,
-    label = |inner| Ok(inner.to_string()),
-    repr = |inner, _name| Ok(format!("CollateralAssetClass({inner})")),
-    from_str(s) => s.parse::<fm::types::CollateralAssetClass>().map_err(crate::errors::value_error),
+    from_name(name) => name.parse::<fm::types::CollateralAssetClass>().map_err(crate::errors::value_error),
     {
-        cash => Cash,
-        government_bonds => GovernmentBonds,
-        agency_bonds => AgencyBonds,
-        covered_bonds => CoveredBonds,
-        corporate_bonds => CorporateBonds,
-        equity => Equity,
-        gold => Gold,
-        mutual_funds => MutualFunds,
+        CASH => Cash,
+        GOVERNMENT_BONDS => GovernmentBonds,
+        AGENCY_BONDS => AgencyBonds,
+        COVERED_BONDS => CoveredBonds,
+        CORPORATE_BONDS => CorporateBonds,
+        EQUITY => Equity,
+        GOLD => Gold,
+        MUTUAL_FUNDS => MutualFunds,
     }
 );
 

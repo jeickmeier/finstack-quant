@@ -19,12 +19,12 @@ from finstack_quant.attribution import default_waterfall_order
 from finstack_quant.core.config import FinstackConfig
 from finstack_quant.core.dates import DayCount, Tenor
 from finstack_quant.core.market_data import DiscountCurve, MarketContext
+from finstack_quant.core.math import Compounding
 from finstack_quant.core.money import Money
 from finstack_quant.portfolio import ContractValidationError
 from finstack_quant.scenarios import (
     ApplicationReport,
     ApplicationResult,
-    Compounding,
     CurveKind,
     HierarchyTarget,
     HorizonResult,
@@ -324,7 +324,7 @@ def test_compute_horizon_return_typed_inputs_and_result_surface() -> None:
         "hold_1m_up25",
         [
             OperationSpec.time_roll_forward("1M", roll_mode="calendar_days"),
-            OperationSpec.curve_parallel_bp(CurveKind.discount(), "USD-OIS", 25.0),
+            OperationSpec.curve_parallel_bp(CurveKind.DISCOUNT, "USD-OIS", 25.0),
         ],
     )
     result = compute_horizon_return(_deposit_json(), _market(), AS_OF, spec)
@@ -504,7 +504,7 @@ def test_compute_horizon_return_matches_the_wasm_summary() -> None:
         "hold_1m_up25",
         [
             OperationSpec.time_roll_forward("1M", roll_mode="calendar_days"),
-            OperationSpec.curve_parallel_bp(CurveKind.discount(), "USD-OIS", 25.0),
+            OperationSpec.curve_parallel_bp(CurveKind.DISCOUNT, "USD-OIS", 25.0),
         ],
     )
     result = compute_horizon_return(_deposit_json(), _market(), AS_OF, spec)
@@ -554,20 +554,20 @@ def test_compute_horizon_return_missing_curve_is_key_error() -> None:
 
 
 def test_enum_wrappers_construct_from_labels_and_hash() -> None:
-    assert CurveKind("par_cds") == CurveKind.par_cds()
-    assert TenorMatchMode("interpolate") == TenorMatchMode.interpolate()
-    assert TimeRollMode("approximate") == TimeRollMode.approximate()
+    assert CurveKind.from_name("par_cds") == CurveKind.PAR_CDS
+    assert TenorMatchMode.from_name("interpolate") == TenorMatchMode.INTERPOLATE
+    assert TimeRollMode.from_name("approximate") == TimeRollMode.APPROXIMATE
     assert Compounding("semi_annual") == Compounding.semi_annual()
-    assert {CurveKind("discount"): 1}[CurveKind.discount()] == 1
+    assert {CurveKind.from_name("discount"): 1}[CurveKind.DISCOUNT] == 1
     with pytest.raises(ValueError, match="zero"):
-        CurveKind("zero")
+        CurveKind.from_name("zero")
     with pytest.raises(ValueError, match="whenever"):
         OperationSpec.time_roll_forward("1M", roll_mode="whenever")
 
 
 def test_operation_spec_equality_repr_and_validation() -> None:
     op = OperationSpec.curve_parallel_bp("discount", "USD-OIS", 25.0)
-    assert op == OperationSpec.curve_parallel_bp(CurveKind.discount(), "USD-OIS", 25.0)
+    assert op == OperationSpec.curve_parallel_bp(CurveKind.DISCOUNT, "USD-OIS", 25.0)
     assert op != OperationSpec.curve_parallel_bp("discount", "USD-OIS", 10.0)
     assert op == OperationSpec.from_json(op.to_json())
     text = repr(op)
@@ -592,7 +592,7 @@ def test_parallel_bp_many_expands_curve_ids() -> None:
         OperationSpec.curve_parallel_bp("discount", 5, 25.0)
     with pytest.raises(TypeError, match="curve_id"):
         OperationSpec.curve_parallel_bp("discount", ["USD-OIS"], 25.0)
-    assert parallel_bp_many(CurveKind.discount(), [], 25.0) == []
+    assert parallel_bp_many(CurveKind.DISCOUNT, [], 25.0) == []
 
 
 def test_attr_operations_accept_mapping_or_pairs() -> None:
@@ -617,7 +617,7 @@ def test_hierarchy_target_pyclass_roundtrip() -> None:
     assert HierarchyTarget.from_json(target.to_json()) == target
     typed = OperationSpec.hierarchy_curve_parallel_bp("par_cds", target, 50.0)
     from_json = OperationSpec.hierarchy_curve_parallel_bp(
-        CurveKind.par_cds(), HierarchyTarget.from_json(target.to_json()), 50.0
+        CurveKind.PAR_CDS, HierarchyTarget.from_json(target.to_json()), 50.0
     )
     assert typed == from_json
     assert OperationSpec.hierarchy_equity_price_pct(HierarchyTarget(["Equity"]), -5.0).kind == (
@@ -697,7 +697,7 @@ def test_empty_inventory_is_distinct_from_absent_inventory() -> None:
 
 
 def test_annual_compounding_requires_periodic_one() -> None:
-    assert not hasattr(Compounding, "annual")
+    assert Compounding.annual() == Compounding.periodic(1) == Compounding("periodic(1)")
     with pytest.raises(ValueError, match="unknown compounding"):
         Compounding("annual")
     with pytest.raises(ValueError, match="unknown variant"):
@@ -727,8 +727,8 @@ def test_base_correlation_bucket_uses_percent_coordinates_and_preserves_failed_m
 def test_scenario_add_uses_existing_priority_and_leaves_specs_unchanged() -> None:
     from finstack_quant.scenarios import CurveKind, OperationSpec, ScenarioSpec, compose_scenarios
 
-    later = ScenarioSpec("rates", [OperationSpec.curve_parallel_bp(CurveKind.discount(), "USD-OIS", 11.0)])
-    earlier = ScenarioSpec("vol", [OperationSpec.curve_parallel_bp(CurveKind.discount(), "USD-OIS", -7.0)], priority=-1)
+    later = ScenarioSpec("rates", [OperationSpec.curve_parallel_bp(CurveKind.DISCOUNT, "USD-OIS", 11.0)])
+    earlier = ScenarioSpec("vol", [OperationSpec.curve_parallel_bp(CurveKind.DISCOUNT, "USD-OIS", -7.0)], priority=-1)
     snapshot = (later.to_json(), earlier.to_json())
     assert later + earlier == compose_scenarios([later, earlier])
     assert (later + earlier).id == "vol+rates"
@@ -736,7 +736,7 @@ def test_scenario_add_uses_existing_priority_and_leaves_specs_unchanged() -> Non
 
 
 def test_rate_shocks_reject_the_commodity_curve_kind() -> None:
-    commodity = CurveKind.commodity()
+    commodity = CurveKind.COMMODITY
     with pytest.raises(ValueError, match="commodity_curve_parallel_pct"):
         OperationSpec.curve_parallel_bp(commodity, "WTI", 15).validate()
     with pytest.raises(ValueError, match="commodity_curve_node_pct"):

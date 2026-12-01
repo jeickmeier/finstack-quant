@@ -7,7 +7,7 @@
 
 pub(crate) mod engine;
 mod horizon;
-mod operation_spec;
+pub(crate) mod operation_spec;
 mod schema;
 pub(crate) mod spec;
 mod templates;
@@ -47,7 +47,6 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
         [
             "ApplicationReport",
             "ApplicationResult",
-            "Compounding",
             "CurveKind",
             "HierarchyTarget",
             "HorizonResult",

@@ -16,37 +16,35 @@ from finstack_quant.statements_analytics._ecl.model import Exposure, compute_ecl
 class Stage(_FactoryOnly):
     """IFRS 9 impairment stage.
 
-    ``Stage.Stage1`` measures a 12-month ECL; ``Stage.Stage2`` and
-    ``Stage.Stage3`` measure lifetime ECL (Stage 3 is credit-impaired).
-    ``value`` is the serde name (``"stage1"``, ``"stage2"``, ``"stage3"``)
+    ``Stage.STAGE_1`` measures a 12-month ECL; ``Stage.STAGE_2`` and
+    ``Stage.STAGE_3`` measure lifetime ECL (Stage 3 is credit-impaired).
+    ``str(stage)`` returns the serde name (``"stage1"``, ``"stage2"``, ``"stage3"``)
     accepted wherever a stage string is taken.
 
     Examples
     --------
     >>> from finstack_quant.statements_analytics import Stage
-    >>> Stage.from_str("stage2").value
+    >>> str(Stage.from_name("stage2"))
     'stage2'
-    >>> Stage.Stage2 == Stage.from_str("stage2")
+    >>> Stage.STAGE_2 == Stage.from_name("stage2")
     True
     """
 
-    Stage1: ClassVar[Stage]
-    """Performing: 12-month ECL.
-    """
-    Stage2: ClassVar[Stage]
-    """Significant increase in credit risk: lifetime ECL.
-    """
-    Stage3: ClassVar[Stage]
-    """Credit-impaired: lifetime ECL with PD = 1.
-    """
-    @staticmethod
-    def from_str(value: str) -> Stage:
+    STAGE_1: ClassVar[Stage]
+    """Performing: 12-month ECL."""
+    STAGE_2: ClassVar[Stage]
+    """Significant increase in credit risk: lifetime ECL."""
+    STAGE_3: ClassVar[Stage]
+    """Credit-impaired: lifetime ECL with PD = 1."""
+
+    @classmethod
+    def from_name(cls, name: str) -> Stage:
         """
         Parse the serde name (``"stage1"``, ``"stage2"`` or ``"stage3"``).
 
         Parameters
         ----------
-        value : str
+        name : str
             Serde stage name; one of ``"stage1"``, ``"stage2"`` or
             ``"stage3"``, matching the wire representation exactly.
 
@@ -58,26 +56,23 @@ class Stage(_FactoryOnly):
         Raises
         ------
         ValueError
-            If ``value`` is not one of the three serde names.
+            If ``name`` is not one of the three serde names.
 
         Examples
         --------
         >>> from finstack_quant.statements_analytics import Stage
-        >>> Stage.from_str("stage2").value
+        >>> str(Stage.from_name("stage2"))
         'stage2'
         """
-    @property
-    def value(self) -> str:
-        """
-        Serde name used in JSON and accepted by ``compute_ecl(stage=...)``.
+        ...
 
-        This property does not raise.
+    def __str__(self) -> str:
+        """Serde name used in JSON and accepted by ``compute_ecl(stage=...)``."""
+        ...
 
-        Returns
-        -------
-        str
-            Serde name used in JSON and accepted by ``compute_ecl(stage=...)``.
-        """
+    def __repr__(self) -> str:
+        """Return a debug representation such as ``"Stage.STAGE_1"``."""
+        ...
 
     def __reduce__(self) -> tuple[object, tuple[type[Stage], str]]:
         """Return the reconstruction callable and class-member lookup for pickle.
@@ -567,7 +562,7 @@ class StageResult(_FactoryOnly):
     Examples
     --------
     >>> from finstack_quant.statements_analytics import StageResult
-    >>> StageResult.from_json('{"stage":"stage1","triggers":["no_trigger"],"cured":false}').stage.value
+    >>> str(StageResult.from_json('{"stage":"stage1","triggers":["no_trigger"],"cured":false}').stage)
     'stage1'
     """
     @property
@@ -717,6 +712,6 @@ def classify_stage(
     ...     remaining_maturity_years=3.0,
     ...     days_past_due=35,
     ... )
-    >>> classify_stage(exp, current_pd=0.02, origination_pd=0.015).stage.value
+    >>> str(classify_stage(exp, current_pd=0.02, origination_pd=0.015).stage)
     'stage2'
     """

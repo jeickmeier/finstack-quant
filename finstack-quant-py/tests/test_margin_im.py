@@ -99,7 +99,7 @@ def test_schedule_im_gross_and_ngr_paths() -> None:
 
 def test_haircut_im_calculator_applies_fx_addon() -> None:
     calc = HaircutImCalculator.from_schedule(EligibleCollateralSchedule.bcbs_standard())
-    cash = CollateralAssetClass.cash()
+    cash = CollateralAssetClass.CASH
 
     no_fx = calc.calculate_for_collateral(
         10_000_000.0,

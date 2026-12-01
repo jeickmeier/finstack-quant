@@ -188,128 +188,34 @@ class ImMethodology(_FactoryOnly):
     """
     Initial margin calculation methodology.
 
-    Immutable, hashable enum-style type. Constructed via class methods;
-    not directly instantiated.
+    Immutable, hashable enum-style type with ``UPPER_CASE`` class constants
+    and :meth:`from_name`.
 
     Examples
     --------
-    >>> ImMethodology.from_str("simm")
-    ImMethodology(simm)
+    >>> ImMethodology.from_name("simm")
+    ImMethodology.SIMM
     """
 
-    @staticmethod
-    def haircut() -> ImMethodology:
-        """
-        Haircut-based IM (repos and securities financing).
+    HAIRCUT: ImMethodology
+    """Haircut-based IM (repos and securities financing)."""
+    SIMM: ImMethodology
+    """ISDA SIMM (sensitivities-based, OTC derivatives)."""
+    SCHEDULE: ImMethodology
+    """BCBS-IOSCO regulatory schedule approach."""
+    INTERNAL_MODEL: ImMethodology
+    """Internal model approved by regulator."""
+    CLEARING_HOUSE: ImMethodology
+    """Clearing house (CCP-specific) methodology."""
 
-        Returns
-        -------
-        ImMethodology
-            Haircut methodology.
-
-        Notes
-        -----
-        This method does not raise; it returns a fixed instance.
-
-        Examples
-        --------
-        >>> ImMethodology.haircut()
-        ImMethodology(haircut)
-        """
-        ...
-
-    @staticmethod
-    def simm() -> ImMethodology:
-        """
-        ISDA SIMM (sensitivities-based, OTC derivatives).
-
-        Returns
-        -------
-        ImMethodology
-            SIMM methodology.
-
-        Notes
-        -----
-        This method does not raise; it returns a fixed instance.
-
-        Examples
-        --------
-        >>> ImMethodology.simm()
-        ImMethodology(simm)
-        """
-        ...
-
-    @staticmethod
-    def schedule() -> ImMethodology:
-        """
-        BCBS-IOSCO regulatory schedule approach.
-
-        Returns
-        -------
-        ImMethodology
-            Schedule methodology.
-
-        Notes
-        -----
-        This method does not raise; it returns a fixed instance.
-
-        Examples
-        --------
-        >>> ImMethodology.schedule()
-        ImMethodology(schedule)
-        """
-        ...
-
-    @staticmethod
-    def internal_model() -> ImMethodology:
-        """
-        Internal model approved by regulator.
-
-        Returns
-        -------
-        ImMethodology
-            Internal model methodology.
-
-        Notes
-        -----
-        This method does not raise; it returns a fixed instance.
-
-        Examples
-        --------
-        >>> ImMethodology.internal_model()
-        ImMethodology(internal_model)
-        """
-        ...
-
-    @staticmethod
-    def clearing_house() -> ImMethodology:
-        """
-        Clearing house (CCP-specific) methodology.
-
-        Returns
-        -------
-        ImMethodology
-            CCP methodology.
-
-        Notes
-        -----
-        This method does not raise; it returns a fixed instance.
-
-        Examples
-        --------
-        >>> ImMethodology.clearing_house()
-        ImMethodology(clearing_house)
-        """
-        ...
-
-    @staticmethod
-    def from_str(s: str) -> ImMethodology:
+    @classmethod
+    def from_name(cls, name: str) -> ImMethodology:
         """
         Parse the lower-case wire label (e.g. ``"simm"``, ``"schedule"``).
 
         Parameters
         ----------
-        s : str
+        name : str
             Lower-case wire label: ``"simm"``, ``"schedule"``, ``"haircut"``,
             ``"internal_model"`` or ``"clearing_house"``. Other spellings
             such as ``"SIMM"`` are rejected.
@@ -326,21 +232,22 @@ class ImMethodology(_FactoryOnly):
 
         Examples
         --------
-        >>> ImMethodology.from_str("schedule")
-        ImMethodology(schedule)
+        >>> ImMethodology.from_name("schedule")
+        ImMethodology.SCHEDULE
         """
         ...
 
     def __eq__(self, other: object) -> bool: ...
+    def __hash__(self) -> int: ...
     def __repr__(self) -> str: ...
     def __str__(self) -> str: ...
-    def __reduce__(self) -> tuple[object, tuple[()]]:
+    def __reduce__(self) -> tuple[object, tuple[type[ImMethodology], str]]:
         """Return the reconstruction callable and its arguments for pickle.
 
         Returns
         -------
-        tuple[object, tuple[()]]
-            The ``ImMethodology`` factory for this variant and an empty argument tuple.
+        tuple[object, tuple[type[ImMethodology], str]]
+            ``getattr``, ``ImMethodology``, and the constant name for this variant.
         """
         ...
 
@@ -348,113 +255,31 @@ class MarginTenor(_FactoryOnly):
     """
     How often variation margin is exchanged under the CSA.
 
-    Parameters
-    ----------
-    (Constructed via class methods; not directly instantiated.)
-
-    Returns
-    -------
-    MarginTenor
-        Tenor for margin calls.
-
     Examples
     --------
-    >>> MarginTenor.daily()
-    MarginTenor(daily)
+    >>> MarginTenor.DAILY
+    MarginTenor.DAILY
+    >>> str(MarginTenor.DAILY)
+    'daily'
     """
 
-    @staticmethod
-    def daily() -> MarginTenor:
-        """
-        Daily margin calls (standard for OTC derivatives post-2016).
+    DAILY: MarginTenor
+    """Daily margin calls (standard for OTC derivatives post-2016)."""
+    WEEKLY: MarginTenor
+    """Weekly variation-margin call frequency."""
+    MONTHLY: MarginTenor
+    """Monthly variation-margin call frequency."""
+    ON_DEMAND: MarginTenor
+    """Margin calls issued when a threshold breach is observed, not on a calendar."""
 
-        Returns
-        -------
-        MarginTenor
-            Daily tenor.
-
-        Notes
-        -----
-        This method does not raise; it returns a fixed instance.
-
-        Examples
-        --------
-        >>> str(MarginTenor.daily())
-        'daily'
-        """
-        ...
-
-    @staticmethod
-    def weekly() -> MarginTenor:
-        """
-        Weekly variation-margin call frequency.
-
-        Returns
-        -------
-        MarginTenor
-            Weekly tenor.
-
-        Notes
-        -----
-        This method does not raise; it returns a fixed instance.
-
-        Examples
-        --------
-        >>> MarginTenor.weekly()
-        MarginTenor(weekly)
-        """
-        ...
-
-    @staticmethod
-    def monthly() -> MarginTenor:
-        """
-        Monthly variation-margin call frequency.
-
-        Returns
-        -------
-        MarginTenor
-            Monthly tenor.
-
-        Notes
-        -----
-        This method does not raise; it returns a fixed instance.
-
-        Examples
-        --------
-        >>> MarginTenor.monthly()
-        MarginTenor(monthly)
-        """
-        ...
-
-    @staticmethod
-    def on_demand() -> MarginTenor:
-        """
-        Margin calls issued when a threshold breach is observed, not on a calendar.
-
-        Returns
-        -------
-        MarginTenor
-            On-demand tenor.
-
-        Notes
-        -----
-        This method does not raise; it returns a fixed instance.
-
-        Examples
-        --------
-        >>> MarginTenor.on_demand()
-        MarginTenor(on_demand)
-        """
-        ...
-
-    @staticmethod
-    def from_str(s: str) -> MarginTenor:
+    @classmethod
+    def from_name(cls, name: str) -> MarginTenor:
         """
         Parse this variant from its canonical name string.
 
         Parameters
         ----------
-        s : str
+        name : str
             Lower-case wire label: ``"daily"``, ``"weekly"``, ``"monthly"``
             or ``"on_demand"``. Other spellings are rejected.
 
@@ -470,21 +295,22 @@ class MarginTenor(_FactoryOnly):
 
         Examples
         --------
-        >>> MarginTenor.from_str("daily")
-        MarginTenor(daily)
+        >>> MarginTenor.from_name("daily")
+        MarginTenor.DAILY
         """
         ...
 
     def __eq__(self, other: object) -> bool: ...
+    def __hash__(self) -> int: ...
     def __repr__(self) -> str: ...
     def __str__(self) -> str: ...
-    def __reduce__(self) -> tuple[object, tuple[()]]:
+    def __reduce__(self) -> tuple[object, tuple[type[MarginTenor], str]]:
         """Return the reconstruction callable and its arguments for pickle.
 
         Returns
         -------
-        tuple[object, tuple[()]]
-            The ``MarginTenor`` factory for this variant and an empty argument tuple.
+        tuple[object, tuple[type[MarginTenor], str]]
+            ``getattr``, ``MarginTenor``, and the constant name for this variant.
         """
         ...
 
@@ -493,136 +319,33 @@ class MarginCallType(_FactoryOnly):
     Kind of margin call (initial margin, VM post/collect, top-up, substitution).
 
     This is the ``call_type`` column of ``VmCalculator.generate_margin_calls``.
-    ``from_str`` parses the lower-case wire label and ``str()`` renders it.
-
-    Parameters
-    ----------
-    (Constructed via class methods.)
-
-    Returns
-    -------
-    MarginCallType
-        Kind of margin call.
+    :meth:`from_name` parses the lower-case wire label and ``str()`` renders it.
 
     Examples
     --------
-    >>> MarginCallType.initial_margin()
-    MarginCallType(initial_margin)
+    >>> MarginCallType.INITIAL_MARGIN
+    MarginCallType.INITIAL_MARGIN
     """
 
-    @staticmethod
-    def initial_margin() -> MarginCallType:
-        """
-        Initial margin posting requirement.
+    INITIAL_MARGIN: MarginCallType
+    """Initial margin posting requirement."""
+    VARIATION_MARGIN_POST: MarginCallType
+    """Variation margin paid by the desk, including collateral returned."""
+    VARIATION_MARGIN_COLLECT: MarginCallType
+    """Variation margin received by the desk, including collateral returned to it."""
+    TOP_UP: MarginCallType
+    """Margin call that posts additional collateral to restore the threshold."""
+    SUBSTITUTION: MarginCallType
+    """Collateral substitution request."""
 
-        Returns
-        -------
-        MarginCallType
-            Initial margin call type.
-
-        Notes
-        -----
-        This method does not raise; it returns a fixed instance.
-
-        Examples
-        --------
-        >>> MarginCallType.initial_margin()
-        MarginCallType(initial_margin)
-        """
-        ...
-
-    @staticmethod
-    def variation_margin_post() -> MarginCallType:
-        """
-        Variation margin paid by the desk, including collateral returned.
-
-        Returns
-        -------
-        MarginCallType
-            VM payment type.
-
-        Notes
-        -----
-        This method does not raise; it returns a fixed instance.
-
-        Examples
-        --------
-        >>> MarginCallType.variation_margin_post()
-        MarginCallType(variation_margin_post)
-        """
-        ...
-
-    @staticmethod
-    def variation_margin_collect() -> MarginCallType:
-        """
-        Variation margin received by the desk, including collateral returned to it.
-
-        Returns
-        -------
-        MarginCallType
-            VM collection type.
-
-        Notes
-        -----
-        This method does not raise; it returns a fixed instance.
-
-        Examples
-        --------
-        >>> MarginCallType.variation_margin_collect()
-        MarginCallType(variation_margin_collect)
-        """
-        ...
-
-    @staticmethod
-    def top_up() -> MarginCallType:
-        """
-        Margin call that posts additional collateral to restore the threshold.
-
-        Returns
-        -------
-        MarginCallType
-            Top-up type.
-
-        Notes
-        -----
-        This method does not raise; it returns a fixed instance.
-
-        Examples
-        --------
-        >>> MarginCallType.top_up()
-        MarginCallType(top_up)
-        """
-        ...
-
-    @staticmethod
-    def substitution() -> MarginCallType:
-        """
-        Collateral substitution request.
-
-        Returns
-        -------
-        MarginCallType
-            Substitution type.
-
-        Notes
-        -----
-        This method does not raise; it returns a fixed instance.
-
-        Examples
-        --------
-        >>> MarginCallType.substitution()
-        MarginCallType(substitution)
-        """
-        ...
-
-    @staticmethod
-    def from_str(s: str) -> MarginCallType:
+    @classmethod
+    def from_name(cls, name: str) -> MarginCallType:
         """
         Parse the lower-case wire label.
 
         Parameters
         ----------
-        s : str
+        name : str
             ``"initial_margin"``, ``"variation_margin_post"``,
             ``"variation_margin_collect"``, ``"top_up"`` or
             ``"substitution"``. Other spellings are rejected.
@@ -639,8 +362,8 @@ class MarginCallType(_FactoryOnly):
 
         Examples
         --------
-        >>> MarginCallType.from_str("top_up")
-        MarginCallType(top_up)
+        >>> MarginCallType.from_name("top_up")
+        MarginCallType.TOP_UP
         """
         ...
 
@@ -648,13 +371,13 @@ class MarginCallType(_FactoryOnly):
     def __hash__(self) -> int: ...
     def __repr__(self) -> str: ...
     def __str__(self) -> str: ...
-    def __reduce__(self) -> tuple[object, tuple[()]]:
+    def __reduce__(self) -> tuple[object, tuple[type[MarginCallType], str]]:
         """Return the reconstruction callable and its arguments for pickle.
 
         Returns
         -------
-        tuple[object, tuple[()]]
-            The ``MarginCallType`` factory for this variant and an empty argument tuple.
+        tuple[object, tuple[type[MarginCallType], str]]
+            ``getattr``, ``MarginCallType``, and the constant name for this variant.
         """
         ...
 
@@ -835,197 +558,37 @@ class CollateralAssetClass(_FactoryOnly):
     """
     Collateral asset class per BCBS-IOSCO standards.
 
-    Parameters
-    ----------
-    (Use class factories or ``from_str``.)
-
-    Returns
-    -------
-    CollateralAssetClass
-        Asset class for haircuts and eligibility.
-
     Examples
     --------
-    >>> CollateralAssetClass.cash().standard_haircut()
+    >>> CollateralAssetClass.CASH.standard_haircut()
     0.0
     """
 
-    @staticmethod
-    def cash() -> CollateralAssetClass:
-        """
-        Eligible-collateral class for cash balances.
+    CASH: CollateralAssetClass
+    """Eligible-collateral class for cash balances."""
+    GOVERNMENT_BONDS: CollateralAssetClass
+    """Eligible-collateral class for government bonds."""
+    AGENCY_BONDS: CollateralAssetClass
+    """Eligible-collateral class for agency (GSE) bonds."""
+    COVERED_BONDS: CollateralAssetClass
+    """Eligible-collateral class for covered bonds."""
+    CORPORATE_BONDS: CollateralAssetClass
+    """Eligible-collateral class for corporate bonds."""
+    EQUITY: CollateralAssetClass
+    """Eligible-collateral class for listed equity."""
+    GOLD: CollateralAssetClass
+    """Eligible-collateral class for allocated gold."""
+    MUTUAL_FUNDS: CollateralAssetClass
+    """Eligible-collateral class for mutual-fund shares."""
 
-        Returns
-        -------
-        CollateralAssetClass
-            Cash.
-
-        Notes
-        -----
-        This factory does not raise; it returns a new instance with the documented defaults.
-
-        Examples
-        --------
-        >>> CollateralAssetClass.cash()
-        CollateralAssetClass(cash)
-        """
-        ...
-
-    @staticmethod
-    def government_bonds() -> CollateralAssetClass:
-        """
-        Eligible-collateral class for government bonds.
-
-        Returns
-        -------
-        CollateralAssetClass
-            Government bonds.
-
-        Notes
-        -----
-        This method does not raise; it returns a fixed instance.
-
-        Examples
-        --------
-        >>> CollateralAssetClass.government_bonds()
-        CollateralAssetClass(government_bonds)
-        """
-        ...
-
-    @staticmethod
-    def agency_bonds() -> CollateralAssetClass:
-        """
-        Eligible-collateral class for agency (GSE) bonds.
-
-        Returns
-        -------
-        CollateralAssetClass
-            Agency bonds.
-
-        Notes
-        -----
-        This method does not raise; it returns a fixed instance.
-
-        Examples
-        --------
-        >>> CollateralAssetClass.agency_bonds()
-        CollateralAssetClass(agency_bonds)
-        """
-        ...
-
-    @staticmethod
-    def covered_bonds() -> CollateralAssetClass:
-        """
-        Eligible-collateral class for covered bonds.
-
-        Returns
-        -------
-        CollateralAssetClass
-            Covered bonds.
-
-        Notes
-        -----
-        This method does not raise; it returns a fixed instance.
-
-        Examples
-        --------
-        >>> CollateralAssetClass.covered_bonds()
-        CollateralAssetClass(covered_bonds)
-        """
-        ...
-
-    @staticmethod
-    def corporate_bonds() -> CollateralAssetClass:
-        """
-        Eligible-collateral class for corporate bonds.
-
-        Returns
-        -------
-        CollateralAssetClass
-            Corporate bonds.
-
-        Notes
-        -----
-        This method does not raise; it returns a fixed instance.
-
-        Examples
-        --------
-        >>> CollateralAssetClass.corporate_bonds()
-        CollateralAssetClass(corporate_bonds)
-        """
-        ...
-
-    @staticmethod
-    def equity() -> CollateralAssetClass:
-        """
-        Eligible-collateral class for listed equity.
-
-        Returns
-        -------
-        CollateralAssetClass
-            Equity.
-
-        Notes
-        -----
-        This method does not raise; it returns a fixed instance.
-
-        Examples
-        --------
-        >>> CollateralAssetClass.equity()
-        CollateralAssetClass(equity)
-        """
-        ...
-
-    @staticmethod
-    def gold() -> CollateralAssetClass:
-        """
-        Eligible-collateral class for allocated gold.
-
-        Returns
-        -------
-        CollateralAssetClass
-            Gold.
-
-        Notes
-        -----
-        This method does not raise; it returns a fixed instance.
-
-        Examples
-        --------
-        >>> CollateralAssetClass.gold()
-        CollateralAssetClass(gold)
-        """
-        ...
-
-    @staticmethod
-    def mutual_funds() -> CollateralAssetClass:
-        """
-        Eligible-collateral class for mutual-fund shares.
-
-        Returns
-        -------
-        CollateralAssetClass
-            Mutual funds.
-
-        Notes
-        -----
-        This method does not raise; it returns a fixed instance.
-
-        Examples
-        --------
-        >>> CollateralAssetClass.mutual_funds()
-        CollateralAssetClass(mutual_funds)
-        """
-        ...
-
-    @staticmethod
-    def from_str(s: str) -> CollateralAssetClass:
+    @classmethod
+    def from_name(cls, name: str) -> CollateralAssetClass:
         """
         Parse this variant from its canonical name string.
 
         Parameters
         ----------
-        s : str
+        name : str
             Lower-case wire label: ``"cash"``, ``"government_bonds"``,
             ``"agency_bonds"``, ``"covered_bonds"``, ``"corporate_bonds"``,
             ``"equity"``, ``"gold"`` or ``"mutual_funds"``.
@@ -1042,8 +605,8 @@ class CollateralAssetClass(_FactoryOnly):
 
         Examples
         --------
-        >>> CollateralAssetClass.from_str("cash")
-        CollateralAssetClass(cash)
+        >>> CollateralAssetClass.from_name("cash")
+        CollateralAssetClass.CASH
         """
         ...
 
@@ -1063,7 +626,7 @@ class CollateralAssetClass(_FactoryOnly):
 
         Examples
         --------
-        >>> CollateralAssetClass.cash().standard_haircut()
+        >>> CollateralAssetClass.CASH.standard_haircut()
         0.0
         """
         ...
@@ -1084,21 +647,22 @@ class CollateralAssetClass(_FactoryOnly):
 
         Examples
         --------
-        >>> isinstance(CollateralAssetClass.cash().fx_addon(), float)
+        >>> isinstance(CollateralAssetClass.CASH.fx_addon(), float)
         True
         """
         ...
 
     def __eq__(self, other: object) -> bool: ...
+    def __hash__(self) -> int: ...
     def __repr__(self) -> str: ...
     def __str__(self) -> str: ...
-    def __reduce__(self) -> tuple[object, tuple[()]]:
+    def __reduce__(self) -> tuple[object, tuple[type[CollateralAssetClass], str]]:
         """Return the reconstruction callable and its arguments for pickle.
 
         Returns
         -------
-        tuple[object, tuple[()]]
-            The ``CollateralAssetClass`` factory for this variant and an empty argument tuple.
+        tuple[object, tuple[type[CollateralAssetClass], str]]
+            ``getattr``, ``CollateralAssetClass``, and the constant name for this variant.
         """
         ...
 

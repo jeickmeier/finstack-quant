@@ -16,59 +16,14 @@ class BarrierCrossing(_FactoryOnly):
     Examples
     --------
     >>> from finstack_quant.valuations.instruments import BarrierCrossing
-    >>> BarrierCrossing.brownian_bridge().to_json()
+    >>> BarrierCrossing.BROWNIAN_BRIDGE.to_json()
     '"brownian_bridge"'
     """
 
-    @staticmethod
-    def discrete() -> BarrierCrossing:
-        """
-        Discrete monitoring at simulation grid points.
-
-        Returns
-        -------
-        BarrierCrossing
-            Discrete policy: default is declared only when an asset value
-            sampled on the simulation grid sits below the barrier. Fast, but it
-            misses excursions between steps and so understates default risk on
-            coarse grids. The default for terminal-barrier models.
-
-        Notes
-        -----
-        This method does not raise; it returns a fixed instance.
-
-        Examples
-        --------
-        >>> from finstack_quant.valuations.instruments import BarrierCrossing
-        >>> BarrierCrossing.discrete().to_json()
-        '"discrete"'
-        """
-        ...
-
-    @staticmethod
-    def brownian_bridge() -> BarrierCrossing:
-        """
-        Brownian-bridge correction for continuous monitoring.
-
-        Returns
-        -------
-        BarrierCrossing
-            Brownian-bridge policy: between two surviving grid points it draws
-            against the analytic crossing probability, which removes the
-            discretisation bias. The default for first-passage models and the
-            more expensive of the two.
-
-        Notes
-        -----
-        This method does not raise; it returns a fixed instance.
-
-        Examples
-        --------
-        >>> from finstack_quant.valuations.instruments import BarrierCrossing
-        >>> BarrierCrossing.brownian_bridge().to_json()
-        '"brownian_bridge"'
-        """
-        ...
+    DISCRETE: BarrierCrossing
+    """Discrete monitoring at simulation grid points."""
+    BROWNIAN_BRIDGE: BarrierCrossing
+    """Brownian-bridge correction for continuous monitoring between grid points."""
 
     @staticmethod
     def from_json(json: str) -> BarrierCrossing:
@@ -120,7 +75,7 @@ class BarrierCrossing(_FactoryOnly):
         Returns
         -------
         str
-            ``BarrierCrossing.brownian_bridge()`` text.
+            ``BarrierCrossing.BROWNIAN_BRIDGE`` text.
         """
         ...
 
@@ -744,7 +699,7 @@ class MertonMcResult(_FactoryOnly):
     >>> config = (
     ...     MertonMcConfig(MertonModel(100.0, 0.25, 60.0, 0.04), 0.40)
     ...     .pik_schedule(PikSchedule.uniform(PikMode.pik()))
-    ...     .barrier_crossing(BarrierCrossing.discrete())
+    ...     .barrier_crossing(BarrierCrossing.DISCRETE)
     ... )
     >>> bond = Bond.fixed(
     ...     "PIK-1",
@@ -1106,7 +1061,7 @@ class PathStatistics(_FactoryOnly):
     >>> config = (
     ...     MertonMcConfig(MertonModel(100.0, 0.25, 60.0, 0.04), 0.40)
     ...     .pik_schedule(PikSchedule.uniform(PikMode.pik()))
-    ...     .barrier_crossing(BarrierCrossing.discrete())
+    ...     .barrier_crossing(BarrierCrossing.DISCRETE)
     ... )
     >>> bond = Bond.fixed(
     ...     "PIK-1",

@@ -1045,8 +1045,8 @@ def _optimization_result() -> PortfolioOptimizationResult:
     spec = (
         PortfolioOptimizationSpec(Portfolio.from_json(_two_position_portfolio_json()), objective)
         .with_constraint(Constraint.weight_bounds(PositionFilter.all(), 0.0, 1.0, label="position_limits"))
-        .with_weighting(WeightingScheme.value_weight())
-        .with_missing_metric_policy(MissingMetricPolicy.zero())
+        .with_weighting(WeightingScheme.VALUE_WEIGHT)
+        .with_missing_metric_policy(MissingMetricPolicy.ZERO)
         .with_label("dataframe_exits")
     )
     return optimize_portfolio(spec, _market())
@@ -1151,8 +1151,8 @@ def test_portfolio_optimization_trade_dataframe_keeps_schema_when_no_trades() ->
     spec = (
         PortfolioOptimizationSpec(Portfolio.from_json(_portfolio_json()), objective)
         .with_constraint(Constraint.weight_bounds(PositionFilter.all(), 0.0, 1.0, label="position_limits"))
-        .with_weighting(WeightingScheme.value_weight())
-        .with_missing_metric_policy(MissingMetricPolicy.zero())
+        .with_weighting(WeightingScheme.VALUE_WEIGHT)
+        .with_missing_metric_policy(MissingMetricPolicy.ZERO)
         .with_label("already_optimal")
     )
     result = optimize_portfolio(spec, _market())

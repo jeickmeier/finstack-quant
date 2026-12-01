@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from decimal import Decimal
 from finstack_quant.attribution import PnlAttribution as _host_PnlAttribution
+from finstack_quant.cashflows.accrual import AccrualMethod as _host_AccrualMethod
 from finstack_quant.cashflows.builder import AmortizationSpec as _host_AmortizationSpec
 from finstack_quant.cashflows.builder import CashFlowMeta as _host_CashFlowMeta
 from finstack_quant.cashflows.builder import CashFlowSchedule as _host_CashFlowSchedule
@@ -28,6 +29,7 @@ from finstack_quant.cashflows.builder import RollRule as _host_RollRule
 from finstack_quant.cashflows.builder import ScheduleParams as _host_ScheduleParams
 from finstack_quant.cashflows.builder import StepUpCouponSpec as _host_StepUpCouponSpec
 from finstack_quant.cashflows.fixings import ProjectedFixing as _host_ProjectedFixing
+from finstack_quant.core.cashflow import CFKind as _host_CFKind
 from finstack_quant.core.cashflow import CashFlow as _host_CashFlow
 from finstack_quant.core.cashflow import CashFlowAccrual as _host_CashFlowAccrual
 from finstack_quant.core.config import RoundingMode as _host_RoundingMode
@@ -37,12 +39,18 @@ from finstack_quant.core.dates import BusinessDayConvention as _host_BusinessDay
 from finstack_quant.core.dates import DayCount as _host_DayCount
 from finstack_quant.core.dates import StubKind as _host_StubKind
 from finstack_quant.core.dates import Tenor as _host_Tenor
+from finstack_quant.core.dates import TenorUnit as _host_TenorUnit
+from finstack_quant.core.market_data import FxConversionPolicy as _host_FxConversionPolicy
+from finstack_quant.core.math import Compounding as _host_Compounding
 from finstack_quant.core.money import Money as _host_Money
 from finstack_quant.core.types import Attributes as _host_Attributes
 from finstack_quant.core.types import CreditRating as _host_CreditRating
 from finstack_quant.margin import ClearingStatus as _host_ClearingStatus
+from finstack_quant.margin import CollateralAssetClass as _host_CollateralAssetClass
 from finstack_quant.margin import CsaSpec as _host_CsaSpec
 from finstack_quant.margin import EligibleCollateralSchedule as _host_EligibleCollateralSchedule
+from finstack_quant.margin import ImMethodology as _host_ImMethodology
+from finstack_quant.margin import MarginTenor as _host_MarginTenor
 from finstack_quant.margin import OtcMarginSpec as _host_OtcMarginSpec
 from finstack_quant.margin import SimmCreditClassification as _host_SimmCreditClassification
 from finstack_quant.models.correlation import CopulaSpec as _host_CopulaSpec
@@ -55,7 +63,7 @@ from finstack_quant.models.credit import MertonModel as _host_MertonModel
 from finstack_quant.models.credit import ToggleExerciseModel as _host_ToggleExerciseModel
 from finstack_quant.models.volatility import SabrParameters as _host_SabrParameters
 from finstack_quant.scenarios import ApplicationReport as _host_ApplicationReport
-from finstack_quant.scenarios import Compounding as _host_Compounding
+from finstack_quant.scenarios import CurveKind as _host_CurveKind
 from finstack_quant.scenarios import HierarchyTarget as _host_HierarchyTarget
 from finstack_quant.scenarios import HorizonResult as _host_HorizonResult
 from finstack_quant.scenarios import OperationSpec as _host_OperationSpec
@@ -63,6 +71,8 @@ from finstack_quant.scenarios import RateBindingSpec as _host_RateBindingSpec
 from finstack_quant.scenarios import ScenarioSpec as _host_ScenarioSpec
 from finstack_quant.scenarios import ScenarioValidationReport as _host_ScenarioValidationReport
 from finstack_quant.scenarios import TemplateMetadata as _host_TemplateMetadata
+from finstack_quant.scenarios import TenorMatchMode as _host_TenorMatchMode
+from finstack_quant.scenarios import TimeRollMode as _host_TimeRollMode
 from finstack_quant.statements_analytics import EquityBridge as _host_EquityBridge
 from finstack_quant.statements_analytics import TerminalValueSpec as _host_TerminalValueSpec
 from finstack_quant.statements_analytics import ValuationDiscounts as _host_ValuationDiscounts
@@ -190,7 +200,7 @@ from typing import Any, Literal, NotRequired, TypedDict
 
 from finstack_quant._wire.statements import FinancialModelSpec
 
-AccrualMethod: TypeAlias = Literal["linear", "compounded"]
+AccrualMethod: TypeAlias = _host_AccrualMethod | Literal["linear", "compounded"]
 """
 Generic accrual method usable across instruments.
 
@@ -1137,36 +1147,39 @@ markets for determining payment dates, fixing dates, and maturity dates.
 - **ISO 20022**: Business Day Convention codes
 """
 
-CFKind: TypeAlias = Literal[
-    "fixed",
-    "floating",
-    "inflation_coupon",
-    "fee",
-    "commitment_fee",
-    "usage_fee",
-    "facility_fee",
-    "lc_fee",
-    "fronting_fee",
-    "notional",
-    "pik",
-    "amortization",
-    "pre_payment",
-    "revolving_draw",
-    "revolving_repayment",
-    "defaulted_notional",
-    "recovery",
-    "accrued_on_default",
-    "protection_payment",
-    "stub",
-    "initial_margin_post",
-    "initial_margin_return",
-    "variation_margin_receive",
-    "variation_margin_pay",
-    "margin_interest",
-    "collateral_substitution_in",
-    "collateral_substitution_out",
-    "derivative_settlement",
-]
+CFKind: TypeAlias = (
+    _host_CFKind
+    | Literal[
+        "fixed",
+        "floating",
+        "inflation_coupon",
+        "fee",
+        "commitment_fee",
+        "usage_fee",
+        "facility_fee",
+        "lc_fee",
+        "fronting_fee",
+        "notional",
+        "pik",
+        "amortization",
+        "pre_payment",
+        "revolving_draw",
+        "revolving_repayment",
+        "defaulted_notional",
+        "recovery",
+        "accrued_on_default",
+        "protection_payment",
+        "stub",
+        "initial_margin_post",
+        "initial_margin_return",
+        "variation_margin_receive",
+        "variation_margin_pay",
+        "margin_interest",
+        "collateral_substitution_in",
+        "collateral_substitution_out",
+        "derivative_settlement",
+    ]
+)
 """
 Enumeration of cash-flow kinds for classification and ordering.
 
@@ -1447,16 +1460,19 @@ CmoTrancheType: TypeAlias = Literal["sequential", "pac", "support", "interest_on
 CMO tranche type enumeration.
 """
 
-CollateralAssetClass: TypeAlias = Literal[
-    "cash",
-    "government_bonds",
-    "agency_bonds",
-    "covered_bonds",
-    "corporate_bonds",
-    "equity",
-    "gold",
-    "mutual_funds",
-]
+CollateralAssetClass: TypeAlias = (
+    _host_CollateralAssetClass
+    | Literal[
+        "cash",
+        "government_bonds",
+        "agency_bonds",
+        "covered_bonds",
+        "corporate_bonds",
+        "equity",
+        "gold",
+        "mutual_funds",
+    ]
+)
 """
 Collateral asset classes per BCBS-IOSCO standards.
 
@@ -1992,7 +2008,7 @@ Currency: TypeAlias = (
 ISO 4217 currency enumeration
 """
 
-CurveKind: TypeAlias = Literal["discount", "forward", "par_cds", "inflation", "commodity"]
+CurveKind: TypeAlias = _host_CurveKind | Literal["discount", "forward", "par_cds", "inflation", "commodity"]
 """
 Identifies which family of curve an operation targets.
 
@@ -3039,7 +3055,7 @@ FutureOptionSettlement: TypeAlias = FutureOptionSettlementCash | FutureOptionSet
 Settlement delivered by exercise or assignment.
 """
 
-FxConversionPolicy: TypeAlias = Literal["cashflow_date", "period_end"]
+FxConversionPolicy: TypeAlias = _host_FxConversionPolicy | Literal["cashflow_date", "period_end"]
 """
 Provider-selection purpose of a point-date FX query (record
 CORE-CONVENTIONS-013 #1/#2).
@@ -3175,7 +3191,9 @@ cannot be compared or mixed accidentally, preventing entire classes of bugs.
 safely share and clone IDs with minimal synchronization overhead.
 """
 
-ImMethodology: TypeAlias = Literal["haircut", "simm", "schedule", "internal_model", "clearing_house"]
+ImMethodology: TypeAlias = (
+    _host_ImMethodology | Literal["haircut", "simm", "schedule", "internal_model", "clearing_house"]
+)
 """
 Initial margin calculation methodology.
 
@@ -3641,7 +3659,7 @@ class MarginStep(TypedDict):
     Change in margin, in basis points (`100` = 1%); negative steps down.
     """
 
-MarginTenor: TypeAlias = Literal["daily", "weekly", "monthly", "on_demand"]
+MarginTenor: TypeAlias = _host_MarginTenor | Literal["daily", "weekly", "monthly", "on_demand"]
 """
 Margin call frequency.
 
@@ -6860,7 +6878,7 @@ logic. Registries and UIs can use it to group historical events by the
 magnitude of the modeled dislocation.
 """
 
-TenorMatchMode: TypeAlias = Literal["exact", "interpolate"]
+TenorMatchMode: TypeAlias = _host_TenorMatchMode | Literal["exact", "interpolate"]
 """
 Strategy for aligning requested tenor bumps with curve pillars.
 
@@ -6877,7 +6895,7 @@ solve-to-par recalibration, which still emits
 [`Warning::InterpolatedNodeBumpFirstOrder`](crate::warning::Warning::InterpolatedNodeBumpFirstOrder).
 """
 
-TenorUnit: TypeAlias = Literal["days", "weeks", "months", "years"]
+TenorUnit: TypeAlias = _host_TenorUnit | Literal["days", "weeks", "months", "years"]
 """
 Unit of a tenor period.
 """
@@ -6991,7 +7009,7 @@ class ThresholdToggle(TypedDict):
     Threshold value.
     """
 
-TimeRollMode: TypeAlias = Literal["business_days", "calendar_days", "approximate"]
+TimeRollMode: TypeAlias = _host_TimeRollMode | Literal["business_days", "calendar_days", "approximate"]
 """
 Controls how time roll-forward periods are interpreted.
 

@@ -143,7 +143,7 @@ def test_relative_staging_keeps_both_zero_pds_in_stage_one() -> None:
         eir=0.06,
         remaining_maturity_years=3.0,
     )
-    assert classify_stage(exposure, 0.0, 0.0).stage is Stage.Stage1
+    assert classify_stage(exposure, 0.0, 0.0).stage == Stage.STAGE_1
 
 
 def test_disabled_relative_staging_uses_absolute_trigger_from_zero_origination() -> None:
@@ -155,9 +155,9 @@ def test_disabled_relative_staging_uses_absolute_trigger_from_zero_origination()
         remaining_maturity_years=3.0,
     )
     config = StagingConfig(pd_delta_relative=None)
-    assert classify_stage(exposure, 0.005, 0.0, config).stage is Stage.Stage1
+    assert classify_stage(exposure, 0.005, 0.0, config).stage == Stage.STAGE_1
     config = StagingConfig(pd_delta_absolute=0.001, pd_delta_relative=None)
-    assert classify_stage(exposure, 0.005, 0.0, config).stage is Stage.Stage2
+    assert classify_stage(exposure, 0.005, 0.0, config).stage == Stage.STAGE_2
 
 
 def test_growth_terminal_rejects_annual_identifier_with_stub_dates() -> None:

@@ -12,6 +12,7 @@ from finstack_quant.core.config import ToleranceConfig as _host_ToleranceConfig
 from finstack_quant.core.currency import Currency as _host_Currency
 from finstack_quant.core.dates import DayCount as _host_DayCount
 from finstack_quant.core.dates import Tenor as _host_Tenor
+from finstack_quant.core.dates import TenorUnit as _host_TenorUnit
 from finstack_quant.core.money import Money as _host_Money
 from finstack_quant.core.types import Attributes as _host_Attributes
 from finstack_quant.covenants import Covenant as _host_Covenant
@@ -3043,7 +3044,7 @@ class StatementValuationCutDict(TypedDict):
     Latest publication date eligible for the statement run, inclusive.
     """
 
-TenorUnit: TypeAlias = Literal["days", "weeks", "months", "years"]
+TenorUnit: TypeAlias = _host_TenorUnit | Literal["days", "weeks", "months", "years"]
 """
 Unit of a tenor period.
 """

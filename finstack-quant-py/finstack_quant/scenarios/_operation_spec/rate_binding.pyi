@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from finstack_quant.core.dates import DayCount
-from finstack_quant.scenarios._operation_spec.kinds import Compounding
+from finstack_quant.core.math import Compounding
 
 class RateBindingSpec:
     """
@@ -11,9 +11,10 @@ class RateBindingSpec:
 
     Examples
     --------
-    >>> from finstack_quant.scenarios import RateBindingSpec, Compounding
+    >>> from finstack_quant.core.math import Compounding
+    >>> from finstack_quant.scenarios import RateBindingSpec
     >>> spec = RateBindingSpec("node_1", "USD-OIS", "5Y", Compounding.continuous())
-    >>> (spec.curve_id, spec.tenor, spec.compounding.value)
+    >>> (spec.curve_id, spec.tenor, str(spec.compounding))
     ('USD-OIS', '5Y', 'continuous')
     >>> spec == RateBindingSpec("node_1", "USD-OIS", "5Y", "continuous")
     True

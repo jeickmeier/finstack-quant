@@ -17,7 +17,7 @@ Example::
     ...     accrual_factor=0.5,
     ...     rate=0.05,
     ... )
-    >>> cf.kind.name
+    >>> str(cf.kind)
     'fixed'
 
 Examples
@@ -51,7 +51,7 @@ class CFKind(_FactoryOnly):
     Examples
     --------
     >>> from finstack_quant.core.cashflow import CFKind
-    >>> CFKind.FIXED.name
+    >>> str(CFKind.FIXED)
     'fixed'
     >>> CFKind.from_name("amortization") == CFKind.AMORTIZATION
     True
@@ -123,7 +123,7 @@ class CFKind(_FactoryOnly):
         ----------
         name : str
             Snake_case label such as ``"fixed"``, ``"floating"``, or
-            ``"pre_payment"``; the same string as :attr:`name` and the
+            ``"pre_payment"``; the same string as ``str(kind)`` and the
             ``kind`` field of serialized cashflows. Surrounding whitespace and
             ASCII case are normalized; aliases are rejected.
 
@@ -142,23 +142,6 @@ class CFKind(_FactoryOnly):
         >>> from finstack_quant.core.cashflow import CFKind
         >>> CFKind.from_name("fixed") == CFKind.FIXED
         True
-        """
-        ...
-
-    @property
-    def name(self) -> str:
-        """
-        Canonical snake_case label of this kind.
-
-        Returns
-        -------
-        str
-            The Rust ``Display`` label, such as ``"floating"`` or
-            ``"defaulted_notional"``.
-
-        Notes
-        -----
-        This accessor does not raise; it returns the stored value.
         """
         ...
 

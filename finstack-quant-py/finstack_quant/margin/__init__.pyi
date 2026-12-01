@@ -8,7 +8,7 @@ and results, and margin analytics helpers.
 Examples
 --------
 >>> from finstack_quant.margin import CollateralAssetClass
->>> CollateralAssetClass.cash().standard_haircut()
+>>> CollateralAssetClass.CASH.standard_haircut()
 0.0
 """
 

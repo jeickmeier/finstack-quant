@@ -8,15 +8,20 @@ from __future__ import annotations
 
 from decimal import Decimal
 from finstack_quant.attribution import PnlAttribution as _host_PnlAttribution
+from finstack_quant.core.cashflow import CFKind as _host_CFKind
 from finstack_quant.core.config import RoundingMode as _host_RoundingMode
 from finstack_quant.core.config import ToleranceConfig as _host_ToleranceConfig
 from finstack_quant.core.currency import Currency as _host_Currency
+from finstack_quant.core.market_data import FxConversionPolicy as _host_FxConversionPolicy
 from finstack_quant.core.money import Money as _host_Money
+from finstack_quant.margin import CollateralAssetClass as _host_CollateralAssetClass
 from finstack_quant.margin import CsaSpec as _host_CsaSpec
 from finstack_quant.margin import DrcPosition as _host_DrcPosition
 from finstack_quant.margin import EligibleCollateralSchedule as _host_EligibleCollateralSchedule
 from finstack_quant.margin import FrtbSensitivities as _host_FrtbSensitivities
 from finstack_quant.margin import ImCollateralResult as _host_ImCollateralResult
+from finstack_quant.margin import ImMethodology as _host_ImMethodology
+from finstack_quant.margin import MarginTenor as _host_MarginTenor
 from finstack_quant.margin import NettingSetId as _host_NettingSetId
 from finstack_quant.margin import SimmCurvatureSensitivity as _host_SimmCurvatureSensitivity
 from finstack_quant.models.factor.risk import FactorContribution as _host_FactorContribution
@@ -51,10 +56,12 @@ from finstack_quant.portfolio import GirrQuoteDelta as _host_GirrQuoteDelta
 from finstack_quant.portfolio import GirrQuoteTarget as _host_GirrQuoteTarget
 from finstack_quant.portfolio import GridAttributionResult as _host_GridAttributionResult
 from finstack_quant.portfolio import GridCarinoLinkedResult as _host_GridCarinoLinkedResult
+from finstack_quant.portfolio import Inequality as _host_Inequality
 from finstack_quant.portfolio import LevelVolContribution as _host_LevelVolContribution
 from finstack_quant.portfolio import LinkedReturn as _host_LinkedReturn
 from finstack_quant.portfolio import MaterializationReport as _host_MaterializationReport
 from finstack_quant.portfolio import MetricExpr as _host_MetricExpr
+from finstack_quant.portfolio import MissingMetricPolicy as _host_MissingMetricPolicy
 from finstack_quant.portfolio import NettingSetMargin as _host_NettingSetMargin
 from finstack_quant.portfolio import Objective as _host_Objective
 from finstack_quant.portfolio import OptimizationStatus as _host_OptimizationStatus
@@ -86,13 +93,17 @@ from finstack_quant.portfolio import ScenarioRevalueView as _host_ScenarioRevalu
 from finstack_quant.portfolio import StrategyAllocationInput as _host_StrategyAllocationInput
 from finstack_quant.portfolio import StressPnl as _host_StressPnl
 from finstack_quant.portfolio import StressResult as _host_StressResult
+from finstack_quant.portfolio import TradeDirection as _host_TradeDirection
 from finstack_quant.portfolio import TradeSpec as _host_TradeSpec
+from finstack_quant.portfolio import TradeType as _host_TradeType
 from finstack_quant.portfolio import TradeUniverse as _host_TradeUniverse
 from finstack_quant.portfolio import UnmatchedEntry as _host_UnmatchedEntry
 from finstack_quant.portfolio import WeightAllocationResult as _host_WeightAllocationResult
 from finstack_quant.portfolio import WeightAllocationSpec as _host_WeightAllocationSpec
+from finstack_quant.portfolio import WeightingScheme as _host_WeightingScheme
 from finstack_quant.portfolio import WhatIfResult as _host_WhatIfResult
 from finstack_quant.scenarios import ApplicationReport as _host_ApplicationReport
+from finstack_quant.scenarios import CurveKind as _host_CurveKind
 from typing import TypeAlias
 import datetime
 
@@ -273,36 +284,39 @@ the amplitude at the left endpoint of each step and squares it for the
 variance-state drift.
 """
 
-CFKind: TypeAlias = Literal[
-    "fixed",
-    "floating",
-    "inflation_coupon",
-    "fee",
-    "commitment_fee",
-    "usage_fee",
-    "facility_fee",
-    "lc_fee",
-    "fronting_fee",
-    "notional",
-    "pik",
-    "amortization",
-    "pre_payment",
-    "revolving_draw",
-    "revolving_repayment",
-    "defaulted_notional",
-    "recovery",
-    "accrued_on_default",
-    "protection_payment",
-    "stub",
-    "initial_margin_post",
-    "initial_margin_return",
-    "variation_margin_receive",
-    "variation_margin_pay",
-    "margin_interest",
-    "collateral_substitution_in",
-    "collateral_substitution_out",
-    "derivative_settlement",
-]
+CFKind: TypeAlias = (
+    _host_CFKind
+    | Literal[
+        "fixed",
+        "floating",
+        "inflation_coupon",
+        "fee",
+        "commitment_fee",
+        "usage_fee",
+        "facility_fee",
+        "lc_fee",
+        "fronting_fee",
+        "notional",
+        "pik",
+        "amortization",
+        "pre_payment",
+        "revolving_draw",
+        "revolving_repayment",
+        "defaulted_notional",
+        "recovery",
+        "accrued_on_default",
+        "protection_payment",
+        "stub",
+        "initial_margin_post",
+        "initial_margin_return",
+        "variation_margin_receive",
+        "variation_margin_pay",
+        "margin_interest",
+        "collateral_substitution_in",
+        "collateral_substitution_out",
+        "derivative_settlement",
+    ]
+)
 """
 Enumeration of cash-flow kinds for classification and ordering.
 
@@ -449,16 +463,19 @@ class CirParams(TypedDict):
     Long-term mean (θ)
     """
 
-CollateralAssetClass: TypeAlias = Literal[
-    "cash",
-    "government_bonds",
-    "agency_bonds",
-    "covered_bonds",
-    "corporate_bonds",
-    "equity",
-    "gold",
-    "mutual_funds",
-]
+CollateralAssetClass: TypeAlias = (
+    _host_CollateralAssetClass
+    | Literal[
+        "cash",
+        "government_bonds",
+        "agency_bonds",
+        "covered_bonds",
+        "corporate_bonds",
+        "equity",
+        "gold",
+        "mutual_funds",
+    ]
+)
 """
 Collateral asset classes per BCBS-IOSCO standards.
 
@@ -681,7 +698,7 @@ Currency: TypeAlias = (
 ISO 4217 currency enumeration
 """
 
-CurveKind: TypeAlias = Literal["discount", "forward", "par_cds", "inflation", "commodity"]
+CurveKind: TypeAlias = _host_CurveKind | Literal["discount", "forward", "par_cds", "inflation", "commodity"]
 """
 Identifies which family of curve an operation targets.
 
@@ -1217,7 +1234,7 @@ EquityRepoDeltaItem: TypeAlias = int
 
 EquityVegaItem: TypeAlias = int
 
-FxConversionPolicy: TypeAlias = Literal["cashflow_date", "period_end"]
+FxConversionPolicy: TypeAlias = _host_FxConversionPolicy | Literal["cashflow_date", "period_end"]
 """
 Provider-selection purpose of a point-date FX query (record
 CORE-CONVENTIONS-013 #1/#2).
@@ -1391,7 +1408,9 @@ cannot be compared or mixed accidentally, preventing entire classes of bugs.
 safely share and clone IDs with minimal synchronization overhead.
 """
 
-ImMethodology: TypeAlias = Literal["haircut", "simm", "schedule", "internal_model", "clearing_house"]
+ImMethodology: TypeAlias = (
+    _host_ImMethodology | Literal["haircut", "simm", "schedule", "internal_model", "clearing_house"]
+)
 """
 Initial margin calculation methodology.
 
@@ -1405,7 +1424,7 @@ schedule approach may be used. SIMM is the industry standard for large
 dealers due to its risk-sensitivity.
 """
 
-Inequality: TypeAlias = Literal["le", "ge", "eq"]
+Inequality: TypeAlias = _host_Inequality | Literal["le", "ge", "eq"]
 """
 Inequality/equality operator.
 """
@@ -1647,7 +1666,7 @@ class MarginCallTiming(TypedDict):
     Response deadline (hours after notification)
     """
 
-MarginTenor: TypeAlias = Literal["daily", "weekly", "monthly", "on_demand"]
+MarginTenor: TypeAlias = _host_MarginTenor | Literal["daily", "weekly", "monthly", "on_demand"]
 """
 Margin call frequency.
 
@@ -1886,7 +1905,7 @@ when metric names change. Covers bond, IRS, deposit, and risk metrics.
 See unit tests and `examples/` for usage.
 """
 
-MissingMetricPolicy: TypeAlias = Literal["zero", "exclude", "strict"]
+MissingMetricPolicy: TypeAlias = _host_MissingMetricPolicy | Literal["zero", "exclude", "strict"]
 """
 How to handle missing metrics for a position.
 """
@@ -3918,12 +3937,12 @@ class ToleranceConfigDict(TypedDict):
     Used for general numerical comparisons where higher tolerance is acceptable.
     """
 
-TradeDirection: TypeAlias = Literal["buy", "sell", "hold"]
+TradeDirection: TypeAlias = _host_TradeDirection | Literal["buy", "sell", "hold"]
 """
 Direction of a trade.
 """
 
-TradeType: TypeAlias = Literal["existing", "new_position", "close_out"]
+TradeType: TypeAlias = _host_TradeType | Literal["existing", "new_position", "close_out"]
 """
 Whether a trade is for an existing position or a new candidate.
 """
@@ -4424,7 +4443,7 @@ class WeightAllocationSpecDict(TypedDict):
     retain this sign and sum to the total rounded at `money_decimal_places`.
     """
 
-WeightingScheme: TypeAlias = Literal["value_weight", "notional_weight", "unit_scaling"]
+WeightingScheme: TypeAlias = _host_WeightingScheme | Literal["value_weight", "notional_weight", "unit_scaling"]
 """
 How optimization weights are defined.
 

@@ -4,6 +4,7 @@ use super::macros::py_py_getters;
 use super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrument};
 use crate::bindings::core::dates::daycount::extract_day_count;
 use crate::bindings::core::dates::schedule::extract_stub_kind_or;
+use crate::bindings::core::math::compounding::{PyCompounding, extract_compounding};
 use crate::bindings::extract::label;
 use crate::bindings::extract::parse_label;
 use finstack_quant_core::dates::StubKind;
@@ -64,7 +65,7 @@ py_instrument_getters!(PyTermLoan("TermLoan", module = "finstack_quant.valuation
 
     frequency -> PyTenor = PyTenor::from_inner(s.inner.frequency);
 
-    quote_compounding -> String = s.inner.quote_compounding.to_string();
+    quote_compounding -> PyCompounding = PyCompounding::from_inner(s.inner.quote_compounding);
 
     day_count -> PyDayCount = PyDayCount::from_inner(s.inner.day_count);
 
@@ -104,9 +105,8 @@ py_builder_setters!(PyTermLoanBuilder("TermLoanBuilder", module = "finstack_quan
     frequency(value: &Bound<'_, PyAny>) {
         let tenor = crate::bindings::core::dates::tenor::extract_tenor(value)?;
     } => |b| b.frequency(tenor);
-    quote_compounding(value: &str) {
-        let compounding: finstack_quant_core::math::Compounding =
-            value.parse().map_err(crate::errors::core_to_py)?;
+    quote_compounding(value: &Bound<'_, PyAny>) {
+        let compounding = extract_compounding(value)?;
     } => |b| b.quote_compounding(compounding);
     day_count(value: &Bound<'_, PyAny>) {
         let day_count = extract_day_count(value)?;

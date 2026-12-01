@@ -215,8 +215,8 @@ def test_result_getters_reconcile_with_netting_set_rows() -> None:
     assert bilateral.netting_set_id == bilateral_id
     assert not bilateral.is_cleared
     assert cleared.is_cleared
-    assert bilateral.im_methodology == ImMethodology.schedule()
-    assert cleared.im_methodology == ImMethodology.clearing_house()
+    assert bilateral.im_methodology == ImMethodology.SCHEDULE
+    assert cleared.im_methodology == ImMethodology.CLEARING_HOUSE
     assert bilateral.as_of == date.fromisoformat(AS_OF)
     assert bilateral.csa_id is None
     assert bilateral.sensitivities is None

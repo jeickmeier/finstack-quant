@@ -862,7 +862,7 @@ class CashFlowSchedule(_FactoryOnly):
         >>> from finstack_quant.core.dates import DayCount
         >>> from finstack_quant.core.money import Money
         >>> flow = CashFlow(datetime.date(2025, 6, 15), Money(100.0, "USD"), CFKind.FIXED, 0.0)
-        >>> CashFlowSchedule.from_flows([flow], Notional.par(1_000.0, "USD"), DayCount.ACT_360).get_flows()[0].kind.name
+        >>> str(CashFlowSchedule.from_flows([flow], Notional.par(1_000.0, "USD"), DayCount.ACT_360).get_flows()[0].kind)
         'fixed'
         """
         ...

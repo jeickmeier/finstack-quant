@@ -14,7 +14,7 @@ from finstack_quant.models.factor.risk import RiskDecomposition
 from finstack_quant.portfolio._container import Portfolio
 from finstack_quant.portfolio._factor_model.assignment import FactorAssignmentReport
 from finstack_quant.portfolio._factor_model.whatif import StressPnl, StressResult, WhatIfResult
-from finstack_quant.portfolio._sensitivity import SensitivityMatrix
+from finstack_quant.models.factor import SensitivityMatrix
 
 class FactorModel(_FactoryOnly):
     """

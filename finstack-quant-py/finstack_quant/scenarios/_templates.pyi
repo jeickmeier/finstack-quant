@@ -5,7 +5,7 @@ from __future__ import annotations
 from finstack_quant.scenarios._spec import ScenarioSpec, ScenarioValidationReport, TemplateMetadata
 from finstack_quant.scenarios._engine import ApplicationReport, ApplicationResult, apply_scenario
 from finstack_quant.scenarios._horizon import HorizonResult, compute_horizon_return
-from finstack_quant.scenarios._operation_spec.kinds import Compounding, CurveKind, TenorMatchMode, TimeRollMode
+from finstack_quant.scenarios._operation_spec.kinds import CurveKind, TenorMatchMode, TimeRollMode
 from finstack_quant.scenarios._operation_spec.rate_binding import RateBindingSpec
 from finstack_quant.scenarios._operation_spec.hierarchy import HierarchyTarget
 from finstack_quant.scenarios._operation_spec.spec import OperationSpec

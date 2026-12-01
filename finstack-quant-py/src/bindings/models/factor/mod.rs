@@ -13,6 +13,7 @@ pub(crate) mod credit;
 pub(crate) mod definitions;
 pub(crate) mod risk;
 mod schema;
+pub(crate) mod sensitivity;
 
 /// Register the `models.factor` Python domain.
 pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
@@ -91,6 +92,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<config::PyFactorModelConfig>()?;
     m.add_class::<definitions::PyFactorDefinition>()?;
     m.add_class::<definitions::PyMarketMapping>()?;
+    m.add_class::<sensitivity::PySensitivityMatrix>()?;
 
     let all = PyList::new(
         py,
@@ -99,6 +101,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "FactorDefinition",
             "FactorModelConfig",
             "MarketMapping",
+            "SensitivityMatrix",
             "credit",
             "risk",
             "schema",

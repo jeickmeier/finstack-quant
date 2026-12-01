@@ -1133,7 +1133,7 @@ class HaircutImCalculator(_FactoryOnly):
     --------
     >>> from finstack_quant.margin import CollateralAssetClass, EligibleCollateralSchedule, HaircutImCalculator
     >>> HaircutImCalculator.from_schedule(EligibleCollateralSchedule.bcbs_standard()).haircut_for(
-    ...     CollateralAssetClass.cash()
+    ...     CollateralAssetClass.CASH
     ... )
     0.0
     """
@@ -1161,7 +1161,7 @@ class HaircutImCalculator(_FactoryOnly):
         --------
         >>> from finstack_quant.margin import CollateralAssetClass, EligibleCollateralSchedule, HaircutImCalculator
         >>> schedule = EligibleCollateralSchedule.cash_only()
-        >>> HaircutImCalculator.from_schedule(schedule).haircut_for(CollateralAssetClass.cash())
+        >>> HaircutImCalculator.from_schedule(schedule).haircut_for(CollateralAssetClass.CASH)
         0.0
         """
         ...

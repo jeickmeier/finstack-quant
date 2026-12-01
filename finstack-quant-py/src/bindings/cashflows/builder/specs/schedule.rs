@@ -31,8 +31,7 @@ label_enum!(
     RollRule,
     "RollRule",
     module = "finstack_quant.cashflows.builder._specs.schedule",
-    variants = constants,
-    repr = |_inner, name| Ok(format!("RollRule.{name}")),
+    serde_label,
     {
         NONE => None,
         IMM => Imm,
@@ -59,8 +58,7 @@ label_enum!(
     PrincipalExchange,
     "PrincipalExchange",
     module = "finstack_quant.cashflows.builder._specs.schedule",
-    variants = constants,
-    repr = |_inner, name| Ok(format!("PrincipalExchange.{name}")),
+    serde_label,
     {
         NONE => None,
         INITIAL_AND_FINAL => InitialAndFinal,

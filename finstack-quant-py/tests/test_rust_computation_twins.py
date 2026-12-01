@@ -188,7 +188,7 @@ def test_rebalance_from_spec_works_on_a_result_rebuilt_from_json() -> None:
             Portfolio.from_json(json.dumps(_book())),
             Objective.maximize(MetricExpr.weighted_sum(PerPositionMetric.constant(1.0))),
         )
-        .with_weighting(WeightingScheme.notional_weight())
+        .with_weighting(WeightingScheme.NOTIONAL_WEIGHT)
         .with_constraint(Constraint.budget(1.0))
     )
     result = PortfolioOptimizationResult.from_json(optimize_portfolio(spec, market).to_json())
@@ -221,7 +221,7 @@ def test_portfolio_input_errors_keep_their_rust_kind() -> None:
         with pytest.raises(PortfolioError, match=needle):
             optimize_portfolio(spec, market)
     # UnitScaling never gets a synthesized budget (MO-9).
-    unit_spec = PortfolioOptimizationSpec(portfolio, objective).with_weighting(WeightingScheme.unit_scaling())
+    unit_spec = PortfolioOptimizationSpec(portfolio, objective).with_weighting(WeightingScheme.UNIT_SCALING)
     with pytest.raises(PortfolioError, match="MO-9"):
         optimize_portfolio(unit_spec, market)
     with pytest.raises(PortfolioError, match="max_share"):
@@ -247,7 +247,7 @@ def test_infeasible_rebalance_raises_portfolio_error() -> None:
             Portfolio.from_json(json.dumps(_book())),
             Objective.maximize(MetricExpr.weighted_sum(PerPositionMetric.constant(1.0))),
         )
-        .with_weighting(WeightingScheme.notional_weight())
+        .with_weighting(WeightingScheme.NOTIONAL_WEIGHT)
         .with_constraint(Constraint.budget(1.0))
         .with_constraint(Constraint.weight_bounds(filter=PositionFilter.all(), min=0.0, max=0.1))
     )
@@ -265,7 +265,7 @@ def test_rebalanced_portfolio_is_identical_after_result_reconstruction() -> None
             Portfolio.from_json(json.dumps(_book())),
             Objective.maximize(MetricExpr.weighted_sum(PerPositionMetric.constant(1.0))),
         )
-        .with_weighting(WeightingScheme.notional_weight())
+        .with_weighting(WeightingScheme.NOTIONAL_WEIGHT)
         .with_constraint(Constraint.budget(1.0))
     )
     result = optimize_portfolio(spec, market)

@@ -2,25 +2,52 @@
 
 from __future__ import annotations
 
-class TimeSeriesOp:
+from finstack_quant._factory_only import _FactoryOnly
+
+class TimeSeriesOp(_FactoryOnly):
     """
     Time-series (per-entity, backward-looking) operation selector.
 
-    Accepts the snake_case name (``TimeSeriesOp("returns")``) or an
-    ``UPPER_SNAKE`` member (``TimeSeriesOp["RETURNS"]``). ``values()``
-    lists every accepted name; ``param_keys`` lists the JSON ``params`` keys the
+    Use an ``UPPER_CASE`` class constant (``TimeSeriesOp.RETURNS``) or parse
+    from its snake_case name via :meth:`from_name`. :meth:`values` lists every
+    accepted name; :attr:`param_keys` lists the JSON ``params`` keys the
     operation reads (any other key is rejected).
 
     Examples
     --------
     >>> from finstack_quant.features import TimeSeriesOp
-    >>> TimeSeriesOp("returns").param_keys
+    >>> TimeSeriesOp.RETURNS.param_keys
     ['periods']
+    >>> TimeSeriesOp.from_name("returns") == TimeSeriesOp.RETURNS
+    True
     """
 
-    __members__: dict[str, TimeSeriesOp]
+    RETURNS: TimeSeriesOp
+    LOG_RETURNS: TimeSeriesOp
+    DIFF: TimeSeriesOp
+    LAG: TimeSeriesOp
+    ROLLING_MEAN: TimeSeriesOp
+    ROLLING_SUM: TimeSeriesOp
+    ROLLING_STD: TimeSeriesOp
+    ROLLING_MIN: TimeSeriesOp
+    ROLLING_MAX: TimeSeriesOp
+    ROLLING_ZSCORE: TimeSeriesOp
+    ROLLING_RANK: TimeSeriesOp
+    ROLLING_QUANTILE: TimeSeriesOp
+    ROLLING_SKEW: TimeSeriesOp
+    ROLLING_KURTOSIS: TimeSeriesOp
+    ROLLING_SLOPE: TimeSeriesOp
+    ROLLING_SHARPE: TimeSeriesOp
+    ROLLING_WINSORIZE: TimeSeriesOp
+    DRAWDOWN: TimeSeriesOp
+    HAMPEL_FILTER: TimeSeriesOp
+    EXPONENTIAL_DECAY_WEIGHTS: TimeSeriesOp
+    EWMA_MEAN: TimeSeriesOp
+    EWMA_VOL: TimeSeriesOp
+    EWMA_ZSCORE: TimeSeriesOp
 
-    def __init__(self, name: str) -> None:
+    @classmethod
+    def from_name(cls, name: str) -> TimeSeriesOp:
         """
         Parse an operation from its snake_case name.
 
@@ -28,6 +55,11 @@ class TimeSeriesOp:
         ----------
         name : str
             Canonical operation name; see :meth:`values`.
+
+        Returns
+        -------
+        TimeSeriesOp
+            Matching time-series operation.
 
         Raises
         ------
@@ -37,7 +69,7 @@ class TimeSeriesOp:
         Examples
         --------
         >>> from finstack_quant.features import TimeSeriesOp
-        >>> TimeSeriesOp("returns").name
+        >>> TimeSeriesOp.from_name("returns").name
         'returns'
         """
         ...
@@ -96,39 +128,18 @@ class TimeSeriesOp:
         """
         ...
 
-    def __class_getitem__(cls, key: str) -> TimeSeriesOp:
-        """
-        Look up an operation by ``UPPER_SNAKE`` member name.
-
-        Parameters
-        ----------
-        key : str
-            Member name such as ``"RETURNS"``.
-
-        Returns
-        -------
-        TimeSeriesOp
-            The matching operation.
-
-        Raises
-        ------
-        KeyError
-            If ``key`` is not a member.
-        """
-        ...
-
     def __eq__(self, other: object) -> bool: ...
     def __hash__(self) -> int: ...
     def __str__(self) -> str: ...
     def __repr__(self) -> str: ...
-    def __reduce__(self) -> tuple[type[TimeSeriesOp], tuple[str]]:
+    def __reduce__(self) -> tuple[object, tuple[type[TimeSeriesOp], str]]:
         """
-        Support ``pickle`` by reconstructing the operation from its name.
+        Support ``pickle`` by reconstructing the operation via ``getattr``.
 
         Returns
         -------
-        tuple[type[TimeSeriesOp], tuple[str]]
-            The operation class and its canonical snake_case name as the sole argument.
+        tuple[object, tuple[type[TimeSeriesOp], str]]
+            ``getattr``, followed by ``TimeSeriesOp`` and its constant name.
 
         Notes
         -----
@@ -136,25 +147,43 @@ class TimeSeriesOp:
         """
         ...
 
-class CrossSectionalOp:
+class CrossSectionalOp(_FactoryOnly):
     """
     Cross-sectional (per-timestamp) operation selector.
 
-    Accepts the snake_case name (``CrossSectionalOp("winsorize")``) or an
-    ``UPPER_SNAKE`` member (``CrossSectionalOp["WINSORIZE"]``). ``values()``
-    lists every accepted name; ``param_keys`` lists the JSON ``params`` keys the
+    Use an ``UPPER_CASE`` class constant (``CrossSectionalOp.WINSORIZE``) or
+    parse from its snake_case name via :meth:`from_name`. :meth:`values` lists
+    every accepted name; :attr:`param_keys` lists the JSON ``params`` keys the
     operation reads (any other key is rejected).
 
     Examples
     --------
     >>> from finstack_quant.features import CrossSectionalOp
-    >>> CrossSectionalOp("winsorize").param_keys
+    >>> CrossSectionalOp.WINSORIZE.param_keys
     ['lower', 'upper']
+    >>> CrossSectionalOp.from_name("winsorize") == CrossSectionalOp.WINSORIZE
+    True
     """
 
-    __members__: dict[str, CrossSectionalOp]
+    ZSCORE: CrossSectionalOp
+    RANK: CrossSectionalOp
+    PERCENTILE_RANK: CrossSectionalOp
+    QUANTILE_BUCKET: CrossSectionalOp
+    DEMEAN: CrossSectionalOp
+    ROBUST_ZSCORE: CrossSectionalOp
+    MINMAX_SCALE: CrossSectionalOp
+    CLIP: CrossSectionalOp
+    CLIP_BY_SIGMA: CrossSectionalOp
+    NORMAL_SCORE_TRANSFORM: CrossSectionalOp
+    LONG_SHORT_WEIGHTS: CrossSectionalOp
+    CAP_WEIGHTS: CrossSectionalOp
+    FILL_MISSING: CrossSectionalOp
+    IS_FINITE: CrossSectionalOp
+    NAN_MASK: CrossSectionalOp
+    WINSORIZE: CrossSectionalOp
 
-    def __init__(self, name: str) -> None:
+    @classmethod
+    def from_name(cls, name: str) -> CrossSectionalOp:
         """
         Parse an operation from its snake_case name.
 
@@ -162,6 +191,11 @@ class CrossSectionalOp:
         ----------
         name : str
             Canonical operation name; see :meth:`values`.
+
+        Returns
+        -------
+        CrossSectionalOp
+            Matching cross-sectional operation.
 
         Raises
         ------
@@ -171,7 +205,7 @@ class CrossSectionalOp:
         Examples
         --------
         >>> from finstack_quant.features import CrossSectionalOp
-        >>> CrossSectionalOp("winsorize").name
+        >>> CrossSectionalOp.from_name("winsorize").name
         'winsorize'
         """
         ...
@@ -230,39 +264,18 @@ class CrossSectionalOp:
         """
         ...
 
-    def __class_getitem__(cls, key: str) -> CrossSectionalOp:
-        """
-        Look up an operation by ``UPPER_SNAKE`` member name.
-
-        Parameters
-        ----------
-        key : str
-            Member name such as ``"WINSORIZE"``.
-
-        Returns
-        -------
-        CrossSectionalOp
-            The matching operation.
-
-        Raises
-        ------
-        KeyError
-            If ``key`` is not a member.
-        """
-        ...
-
     def __eq__(self, other: object) -> bool: ...
     def __hash__(self) -> int: ...
     def __str__(self) -> str: ...
     def __repr__(self) -> str: ...
-    def __reduce__(self) -> tuple[type[CrossSectionalOp], tuple[str]]:
+    def __reduce__(self) -> tuple[object, tuple[type[CrossSectionalOp], str]]:
         """
-        Support ``pickle`` by reconstructing the operation from its name.
+        Support ``pickle`` by reconstructing the operation via ``getattr``.
 
         Returns
         -------
-        tuple[type[CrossSectionalOp], tuple[str]]
-            The operation class and its canonical snake_case name as the sole argument.
+        tuple[object, tuple[type[CrossSectionalOp], str]]
+            ``getattr``, followed by ``CrossSectionalOp`` and its constant name.
 
         Notes
         -----
@@ -270,25 +283,30 @@ class CrossSectionalOp:
         """
         ...
 
-class PairwiseOp:
+class PairwiseOp(_FactoryOnly):
     """
     Pairwise rolling operation selector (cov / corr / beta).
 
-    Accepts the snake_case name (``PairwiseOp("rolling_beta")``) or an
-    ``UPPER_SNAKE`` member (``PairwiseOp["ROLLING_BETA"]``). ``values()``
-    lists every accepted name; ``param_keys`` lists the JSON ``params`` keys the
+    Use an ``UPPER_CASE`` class constant (``PairwiseOp.ROLLING_BETA``) or parse
+    from its snake_case name via :meth:`from_name`. :meth:`values` lists every
+    accepted name; :attr:`param_keys` lists the JSON ``params`` keys the
     operation reads (any other key is rejected).
 
     Examples
     --------
     >>> from finstack_quant.features import PairwiseOp
-    >>> PairwiseOp("rolling_beta").param_keys
+    >>> PairwiseOp.ROLLING_BETA.param_keys
     ['window', 'min_periods']
+    >>> PairwiseOp.from_name("rolling_beta") == PairwiseOp.ROLLING_BETA
+    True
     """
 
-    __members__: dict[str, PairwiseOp]
+    ROLLING_COV: PairwiseOp
+    ROLLING_CORR: PairwiseOp
+    ROLLING_BETA: PairwiseOp
 
-    def __init__(self, name: str) -> None:
+    @classmethod
+    def from_name(cls, name: str) -> PairwiseOp:
         """
         Parse an operation from its snake_case name.
 
@@ -296,6 +314,11 @@ class PairwiseOp:
         ----------
         name : str
             Canonical operation name; see :meth:`values`.
+
+        Returns
+        -------
+        PairwiseOp
+            Matching pairwise operation.
 
         Raises
         ------
@@ -305,7 +328,7 @@ class PairwiseOp:
         Examples
         --------
         >>> from finstack_quant.features import PairwiseOp
-        >>> PairwiseOp("rolling_beta").name
+        >>> PairwiseOp.from_name("rolling_beta").name
         'rolling_beta'
         """
         ...
@@ -364,39 +387,18 @@ class PairwiseOp:
         """
         ...
 
-    def __class_getitem__(cls, key: str) -> PairwiseOp:
-        """
-        Look up an operation by ``UPPER_SNAKE`` member name.
-
-        Parameters
-        ----------
-        key : str
-            Member name such as ``"ROLLING_BETA"``.
-
-        Returns
-        -------
-        PairwiseOp
-            The matching operation.
-
-        Raises
-        ------
-        KeyError
-            If ``key`` is not a member.
-        """
-        ...
-
     def __eq__(self, other: object) -> bool: ...
     def __hash__(self) -> int: ...
     def __str__(self) -> str: ...
     def __repr__(self) -> str: ...
-    def __reduce__(self) -> tuple[type[PairwiseOp], tuple[str]]:
+    def __reduce__(self) -> tuple[object, tuple[type[PairwiseOp], str]]:
         """
-        Support ``pickle`` by reconstructing the operation from its name.
+        Support ``pickle`` by reconstructing the operation via ``getattr``.
 
         Returns
         -------
-        tuple[type[PairwiseOp], tuple[str]]
-            The operation class and its canonical snake_case name as the sole argument.
+        tuple[object, tuple[type[PairwiseOp], str]]
+            ``getattr``, followed by ``PairwiseOp`` and its constant name.
 
         Notes
         -----

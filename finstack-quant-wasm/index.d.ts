@@ -1578,6 +1578,27 @@ export interface CoreNamespace {
    */
   readonly neumaierSum: typeof wasm.neumaierSum;
   /**
+   * Construct a periodic compounding convention (`{ periodic: periodsPerYear }`).
+   *
+   * Twin of Python `Compounding.periodic` (Rust `Compounding::Periodic`).
+   * Validates that `periodsPerYear` is a strictly positive 32-bit integer before
+   * returning the canonical `Compounding` wire object.
+   *
+   * # Arguments
+   *
+   * * `periods_per_year` - Number of compounding periods per year (strictly positive integer, e.g. `1`, `2`, `4`, `12`).
+   *
+   * # Errors
+   *
+   * Throws a `TypeError` (kind `invalid_type`) if `periodsPerYear` is not a
+   * non-negative 32-bit integer, and a `FinstackError` (kind `validation`) if
+   * `periodsPerYear` is `0`.
+   * @param periodsPerYear - Number of compounding periods per year (strictly positive integer, e.g. `1`, `2`, `4`, `12`).
+   * @returns The canonical `Compounding` wire object `{ periodic: periodsPerYear }`.
+   * @throws `TypeError` (kind `invalid_type`) if `periodsPerYear` is not a non-negative 32-bit integer, and `FinstackError` (kind `validation`) if `periodsPerYear` is `0`.
+   */
+  readonly compoundingPeriodic: typeof wasm.compoundingPeriodic;
+  /**
    * Date on which a principal row changes the outstanding balance.
    *
    * Mirrors Rust `CashFlow::get_balance_date`: the flow's explicit
@@ -4805,6 +4826,76 @@ export interface ModelsFactorNamespace {
    * Throws a `validation` error naming the first inconsistency.
    */
   readonly validateFactorModelConfig: typeof wasm.validateFactorModelConfig;
+  /**
+   * Read one position-by-factor sensitivity.
+   *
+   * Twin of Python `SensitivityMatrix.delta` (Rust `SensitivityMatrix::delta`).
+   *
+   * # Arguments
+   *
+   * * `matrix` - Sensitivity-matrix object or JSON `{ base_currency, position_ids, factor_ids, data }` from `computeFactorSensitivities`.
+   * * `position_idx` - Zero-based row index into `position_ids`.
+   * * `factor_idx` - Zero-based column index into `factor_ids`.
+   *
+   * # Errors
+   *
+   * Throws a `TypeError` (kind `invalid_type`) if `matrix` is not a JSON string
+   * or plain object or an index is not a non-negative integer, and a
+   * `FinstackError` (kind `validation`) if `matrix` does not match the schema,
+   * its rows do not match its axes, or an index is out of bounds.
+   * @param matrix - Sensitivity-matrix object or JSON `{ base_currency, position_ids, factor_ids, data }` from `computeFactorSensitivities`.
+   * @param positionIdx - Zero-based row index into `position_ids`.
+   * @param factorIdx - Zero-based column index into `factor_ids`.
+   * @returns The sensitivity in base-currency PV change per factor bump.
+   * @throws `TypeError` (kind `invalid_type`) if `matrix` is not a JSON string or plain object or an index is not a non-negative integer, and `FinstackError` (kind `validation`) if `matrix` does not match the schema, its rows do not match its axes, or an index is out of bounds.
+   */
+  readonly sensitivityMatrixDelta: typeof wasm.sensitivityMatrixDelta;
+  /**
+   * Sensitivities of one position to every factor.
+   *
+   * Twin of Python `SensitivityMatrix.position_deltas` (Rust
+   * `SensitivityMatrix::position_deltas`).
+   *
+   * # Arguments
+   *
+   * * `matrix` - Sensitivity-matrix object or JSON from `computeFactorSensitivities`.
+   * * `position_idx` - Zero-based row index into `position_ids`.
+   *
+   * # Errors
+   *
+   * Throws a `TypeError` (kind `invalid_type`) if `matrix` is not a JSON string
+   * or plain object or `positionIdx` is not a non-negative integer, and a
+   * `FinstackError` (kind `validation`) if `matrix` does not match the schema,
+   * its rows do not match its axes, or `positionIdx` is out of bounds.
+   * @param matrix - Sensitivity-matrix object or JSON from `computeFactorSensitivities`.
+   * @param positionIdx - Zero-based row index into `position_ids`.
+   * @returns One value per factor, in `factor_ids` order.
+   * @throws `TypeError` (kind `invalid_type`) if `matrix` is not a JSON string or plain object or `positionIdx` is not a non-negative integer, and `FinstackError` (kind `validation`) if `matrix` does not match the schema, its rows do not match its axes, or `positionIdx` is out of bounds.
+   */
+  readonly sensitivityMatrixPositionDeltas: typeof wasm.sensitivityMatrixPositionDeltas;
+  /**
+   * Sensitivities of every position to one factor.
+   *
+   * Twin of Python `SensitivityMatrix.factor_deltas` (Rust
+   * `SensitivityMatrix::factor_deltas`).
+   *
+   * # Arguments
+   *
+   * * `matrix` - Sensitivity-matrix object or JSON from `computeFactorSensitivities`.
+   * * `factor_idx` - Zero-based column index into `factor_ids`.
+   *
+   * # Errors
+   *
+   * Throws a `TypeError` (kind `invalid_type`) if `matrix` is not a JSON string
+   * or plain object or `factorIdx` is not a non-negative integer, and a
+   * `FinstackError` (kind `validation`) if `matrix` does not match the schema,
+   * its rows do not match its axes, or `factorIdx` is out of bounds.
+   * @param matrix - Sensitivity-matrix object or JSON from `computeFactorSensitivities`.
+   * @param factorIdx - Zero-based column index into `factor_ids`.
+   * @returns One value per position, in `position_ids` order.
+   * @throws `TypeError` (kind `invalid_type`) if `matrix` is not a JSON string or plain object or `factorIdx` is not a non-negative integer, and `FinstackError` (kind `validation`) if `matrix` does not match the schema, its rows do not match its axes, or `factorIdx` is out of bounds.
+   */
+  readonly sensitivityMatrixFactorDeltas: typeof wasm.sensitivityMatrixFactorDeltas;
   readonly credit: ModelsFactorCreditNamespace;
   readonly risk: ModelsFactorRiskNamespace;
   readonly schema: ModelsFactorSchemaNamespace;
@@ -11882,57 +11973,6 @@ export interface PortfolioNamespace {
    * was not aggregated.
    */
   readonly portfolioMetricsRequireTotal: typeof wasm.portfolioMetricsRequireTotal;
-  /**
-   * Read one position-by-factor sensitivity.
-   *
-   * Twin of Python `SensitivityMatrix.delta` (Rust `SensitivityMatrix::delta`).
-   * @param matrix - Sensitivity-matrix object or JSON `{ base_currency, position_ids, factor_ids, data }` from `computeFactorSensitivities`.
-   * @param positionIdx - Zero-based row index into `position_ids`.
-   * @param factorIdx - Zero-based column index into `factor_ids`.
-   * @returns The sensitivity in base-currency PV change per factor bump.
-   *
-   * # Errors
-   *
-   * Throws a `TypeError` (kind `invalid_type`) if `matrix` is not a JSON string
-   * or plain object or an index is not a non-negative integer, and a
-   * `FinstackError` (kind `validation`) if `matrix` does not match the schema,
-   * its rows do not match its axes, or an index is out of bounds.
-   */
-  readonly sensitivityMatrixDelta: typeof wasm.sensitivityMatrixDelta;
-  /**
-   * Sensitivities of one position to every factor.
-   *
-   * Twin of Python `SensitivityMatrix.position_deltas` (Rust
-   * `SensitivityMatrix::position_deltas`).
-   * @param matrix - Sensitivity-matrix object or JSON from `computeFactorSensitivities`.
-   * @param positionIdx - Zero-based row index into `position_ids`.
-   * @returns One value per factor, in `factor_ids` order.
-   *
-   * # Errors
-   *
-   * Throws a `TypeError` (kind `invalid_type`) if `matrix` is not a JSON string
-   * or plain object or `positionIdx` is not a non-negative integer, and a
-   * `FinstackError` (kind `validation`) if `matrix` does not match the schema,
-   * its rows do not match its axes, or `positionIdx` is out of bounds.
-   */
-  readonly sensitivityMatrixPositionDeltas: typeof wasm.sensitivityMatrixPositionDeltas;
-  /**
-   * Sensitivities of every position to one factor.
-   *
-   * Twin of Python `SensitivityMatrix.factor_deltas` (Rust
-   * `SensitivityMatrix::factor_deltas`).
-   * @param matrix - Sensitivity-matrix object or JSON from `computeFactorSensitivities`.
-   * @param factorIdx - Zero-based column index into `factor_ids`.
-   * @returns One value per position, in `position_ids` order.
-   *
-   * # Errors
-   *
-   * Throws a `TypeError` (kind `invalid_type`) if `matrix` is not a JSON string
-   * or plain object or `factorIdx` is not a non-negative integer, and a
-   * `FinstackError` (kind `validation`) if `matrix` does not match the schema,
-   * its rows do not match its axes, or `factorIdx` is out of bounds.
-   */
-  readonly sensitivityMatrixFactorDeltas: typeof wasm.sensitivityMatrixFactorDeltas;
   /**
    * Build an attribute exposure cap: `sum w_i * I[attr == value] <= maxShare`.
    *

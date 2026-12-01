@@ -721,6 +721,7 @@
       "cfKindIsPrincipalLike",
       "choleskyDecomposition",
       "choleskySolve",
+      "compoundingPeriodic",
       "correlation",
       "covariance",
       "createDate",
@@ -1746,6 +1747,9 @@
     "kind": "function"
   },
   "core.neumaierSum": {
+    "kind": "function"
+  },
+  "core.compoundingPeriodic": {
     "kind": "function"
   },
   "core.cashFlowGetBalanceDate": {
@@ -2865,6 +2869,9 @@
       "factorVariance",
       "risk",
       "schema",
+      "sensitivityMatrixDelta",
+      "sensitivityMatrixFactorDeltas",
+      "sensitivityMatrixPositionDeltas",
       "validateFactorModelConfig"
     ]
   },
@@ -2881,6 +2888,15 @@
     "kind": "function"
   },
   "models.factor.validateFactorModelConfig": {
+    "kind": "function"
+  },
+  "models.factor.sensitivityMatrixDelta": {
+    "kind": "function"
+  },
+  "models.factor.sensitivityMatrixPositionDeltas": {
+    "kind": "function"
+  },
+  "models.factor.sensitivityMatrixFactorDeltas": {
     "kind": "function"
   },
   "models.factor.credit": {
@@ -3535,9 +3551,6 @@
       "replayPortfolio",
       "scenarioPnl",
       "schema",
-      "sensitivityMatrixDelta",
-      "sensitivityMatrixFactorDeltas",
-      "sensitivityMatrixPositionDeltas",
       "twrrLinked",
       "twrrModifiedDietz",
       "valuePortfolio",
@@ -3774,15 +3787,6 @@
     "kind": "function"
   },
   "portfolio.portfolioMetricsRequireTotal": {
-    "kind": "function"
-  },
-  "portfolio.sensitivityMatrixDelta": {
-    "kind": "function"
-  },
-  "portfolio.sensitivityMatrixPositionDeltas": {
-    "kind": "function"
-  },
-  "portfolio.sensitivityMatrixFactorDeltas": {
     "kind": "function"
   },
   "portfolio.constraintExposureLimit": {

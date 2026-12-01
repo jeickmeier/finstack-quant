@@ -32,12 +32,12 @@ impl PyTenorUnit {
 
 label_enum!(
     PyTenorUnit, TenorUnit, "TenorUnit", module = "finstack_quant.core.dates._tenor", from_name,
-    label = |unit| unit.designator().to_string(),
+    label = |unit| Ok(unit.designator().to_string()),
     {
-    DAYS => Days,
-    WEEKS => Weeks,
-    MONTHS => Months,
-    YEARS => Years,
+        DAYS => Days,
+        WEEKS => Weeks,
+        MONTHS => Months,
+        YEARS => Years,
     }
 );
 

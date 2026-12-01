@@ -7,6 +7,7 @@ Names listed in ``__all__`` are Rust type names.
 from __future__ import annotations
 
 from finstack_quant.cashflows.accrual import AccrualConfig as _host_AccrualConfig
+from finstack_quant.cashflows.accrual import AccrualMethod as _host_AccrualMethod
 from finstack_quant.cashflows.accrual import ExCouponRule as _host_ExCouponRule
 from finstack_quant.cashflows.aggregation import PeriodAggregation as _host_PeriodAggregation
 from finstack_quant.cashflows.builder import AmortizationSpec as _host_AmortizationSpec
@@ -27,11 +28,13 @@ from finstack_quant.cashflows.builder import (
     OvernightIndexConstraintApplication as _host_OvernightIndexConstraintApplication,
 )
 from finstack_quant.cashflows.builder import PrepaymentModelSpec as _host_PrepaymentModelSpec
+from finstack_quant.cashflows.builder import PrincipalExchange as _host_PrincipalExchange
 from finstack_quant.cashflows.builder import RecoveryModelSpec as _host_RecoveryModelSpec
 from finstack_quant.cashflows.builder import RollRule as _host_RollRule
 from finstack_quant.cashflows.builder import ScheduleParams as _host_ScheduleParams
 from finstack_quant.cashflows.builder import StepUpCouponSpec as _host_StepUpCouponSpec
 from finstack_quant.cashflows.fixings import ProjectedFixing as _host_ProjectedFixing
+from finstack_quant.core.cashflow import CFKind as _host_CFKind
 from finstack_quant.core.cashflow import CashFlow as _host_CashFlow
 from finstack_quant.core.cashflow import CashFlowAccrual as _host_CashFlowAccrual
 from finstack_quant.core.dates import StubKind as _host_StubKind
@@ -49,7 +52,7 @@ from finstack_quant._wire.valuations import (
     Tenor,
 )
 
-AccrualMethod: TypeAlias = Literal["linear", "compounded"]
+AccrualMethod: TypeAlias = _host_AccrualMethod | Literal["linear", "compounded"]
 """
 Generic accrual method usable across instruments.
 
@@ -177,36 +180,39 @@ AmortizationSpec: TypeAlias = (
 Cashflow amortization specification.
 """
 
-CFKind: TypeAlias = Literal[
-    "fixed",
-    "floating",
-    "inflation_coupon",
-    "fee",
-    "commitment_fee",
-    "usage_fee",
-    "facility_fee",
-    "lc_fee",
-    "fronting_fee",
-    "notional",
-    "pik",
-    "amortization",
-    "pre_payment",
-    "revolving_draw",
-    "revolving_repayment",
-    "defaulted_notional",
-    "recovery",
-    "accrued_on_default",
-    "protection_payment",
-    "stub",
-    "initial_margin_post",
-    "initial_margin_return",
-    "variation_margin_receive",
-    "variation_margin_pay",
-    "margin_interest",
-    "collateral_substitution_in",
-    "collateral_substitution_out",
-    "derivative_settlement",
-]
+CFKind: TypeAlias = (
+    _host_CFKind
+    | Literal[
+        "fixed",
+        "floating",
+        "inflation_coupon",
+        "fee",
+        "commitment_fee",
+        "usage_fee",
+        "facility_fee",
+        "lc_fee",
+        "fronting_fee",
+        "notional",
+        "pik",
+        "amortization",
+        "pre_payment",
+        "revolving_draw",
+        "revolving_repayment",
+        "defaulted_notional",
+        "recovery",
+        "accrued_on_default",
+        "protection_payment",
+        "stub",
+        "initial_margin_post",
+        "initial_margin_return",
+        "variation_margin_receive",
+        "variation_margin_pay",
+        "margin_interest",
+        "collateral_substitution_in",
+        "collateral_substitution_out",
+        "derivative_settlement",
+    ]
+)
 """
 Enumeration of cash-flow kinds for classification and ordering.
 
@@ -777,7 +783,7 @@ class PrincipalEventSpec(TypedDict):
     Cash settlement date, independently adjusted from the economic event date.
     """
 
-PrincipalExchange: TypeAlias = Literal["none", "initial_and_final"]
+PrincipalExchange: TypeAlias = _host_PrincipalExchange | Literal["none", "initial_and_final"]
 """
 Whether the builder emits issue-funding and maturity-redemption notionals.
 

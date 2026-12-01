@@ -1,15 +1,13 @@
 //! Rate-binding spec wrapper.
 
 use crate::bindings::core::dates::daycount::PyDayCount;
+use crate::bindings::core::math::compounding::{PyCompounding, extract_compounding};
 use crate::bindings::macros::{py_getters, serde_repr, wire_methods};
 use crate::errors::scenarios_to_py;
 use finstack_quant_core::types::CurveId;
 use finstack_quant_scenarios::RateBindingSpec;
 use finstack_quant_statements::types::NodeId;
 use pyo3::prelude::*;
-
-use super::helpers::extract_compounding;
-use super::kinds::PyCompounding;
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._operation_spec.rate_binding", "RateBindingSpec")]
 #[pyclass(

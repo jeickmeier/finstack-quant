@@ -5,6 +5,7 @@ use super::super::macros::{py_builder_setters, py_instrument_getters, py_typed_i
 use crate::bindings::core::dates::calendar::extract_business_day_convention;
 use crate::bindings::core::dates::daycount::extract_day_count;
 use crate::bindings::core::dates::schedule::extract_stub_kind_or;
+use crate::bindings::core::math::compounding::{PyCompounding, extract_compounding};
 use crate::bindings::extract::label;
 use crate::bindings::extract::parse_label;
 use finstack_quant_core::dates::StubKind;
@@ -90,7 +91,7 @@ py_instrument_getters!(PyRevolvingCredit("RevolvingCredit", module = "finstack_q
 
     frequency -> PyTenor = PyTenor::from_inner(s.inner.frequency);
 
-    quote_compounding -> String = s.inner.quote_compounding.to_string();
+    quote_compounding -> PyCompounding = PyCompounding::from_inner(s.inner.quote_compounding);
 
     is_stochastic -> bool = s.inner.is_stochastic();
 
@@ -133,9 +134,8 @@ py_builder_setters!(PyRevolvingCreditBuilder("RevolvingCreditBuilder", module = 
     yield_basis(value: &str) {
         let basis = parse_label(value, "yield_basis")?;
     } => |b| b.yield_basis(basis);
-    quote_compounding(value: &str) {
-        let compounding: finstack_quant_core::math::Compounding =
-            value.parse().map_err(crate::errors::core_to_py)?;
+    quote_compounding(value: &Bound<'_, PyAny>) {
+        let compounding = extract_compounding(value)?;
     } => |b| b.quote_compounding(compounding);
     frequency(value: &Bound<'_, PyAny>) {
         let tenor = crate::bindings::core::dates::tenor::extract_tenor(value)?;

@@ -3,6 +3,7 @@
 use super::macros::py_py_getters;
 use super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrument};
 use crate::bindings::core::dates::schedule::extract_stub_kind_or;
+use crate::bindings::core::math::compounding::{PyCompounding, extract_compounding};
 use crate::bindings::extract::label;
 use crate::bindings::extract::parse_label;
 use finstack_quant_core::dates::StubKind;
@@ -41,11 +42,11 @@ impl PyBond {
     fn from_cashflows(
         id: &str,
         schedule: &crate::bindings::cashflows::builder::schedule::PyCashFlowSchedule,
-        quote_compounding: &str,
+        quote_compounding: &Bound<'_, PyAny>,
         discount_curve_id: &str,
         quoted_clean_price_pct: Option<f64>,
     ) -> PyResult<Self> {
-        let quote_compounding = quote_compounding.parse().map_err(core_to_py)?;
+        let quote_compounding = extract_compounding(quote_compounding)?;
         finstack_quant_valuations::instruments::fixed_income::bond::Bond::from_cashflows(
             id,
             schedule.inner.clone(),
@@ -162,7 +163,7 @@ impl PyBond {
         notional: &PyMoney,
         issue_date: &Bound<'_, PyAny>,
         maturity: &Bound<'_, PyAny>,
-        quote_compounding: &str,
+        quote_compounding: &Bound<'_, PyAny>,
         discount_curve_id: &str,
     ) -> PyResult<Self> {
         let inner = finstack_quant_valuations::instruments::fixed_income::bond::Bond::zero_coupon(
@@ -170,9 +171,7 @@ impl PyBond {
             notional.inner,
             py_to_date(issue_date)?,
             py_to_date(maturity)?,
-            quote_compounding
-                .parse::<finstack_quant_core::math::Compounding>()
-                .map_err(core_to_py)?,
+            extract_compounding(quote_compounding)?,
             discount_curve_id,
         )
         .map_err(core_to_py)?;
@@ -245,7 +244,7 @@ impl PyBond {
 py_instrument_getters!(PyBond("Bond", module = "finstack_quant.valuations.instruments._bond") |s| {
     notional -> PyMoney = PyMoney::from_inner(s.inner.notional);
 
-    quote_compounding -> String = s.inner.quote_compounding.to_string();
+    quote_compounding -> PyCompounding = PyCompounding::from_inner(s.inner.quote_compounding);
 
     discount_curve_id -> String = s.inner.discount_curve_id.to_string();
 
@@ -278,9 +277,8 @@ py_builder_setters!(PyBondBuilder("BondBuilder", module = "finstack_quant.valuat
         let spec: finstack_quant_valuations::instruments::fixed_income::bond::CashflowSpec =
             py_to_serde(py, value, "cashflow_spec")?;
     } => |b| b.cashflow_spec(spec);
-    quote_compounding(value: &str) {
-        let compounding: finstack_quant_core::math::Compounding =
-            value.parse().map_err(crate::errors::core_to_py)?;
+    quote_compounding(value: &Bound<'_, PyAny>) {
+        let compounding = extract_compounding(value)?;
     } => |b| b.quote_compounding(compounding);
     discount_curve_id(value: &str) => |b| b.discount_curve_id(CurveId::new(value.to_string()));
     credit_curve_id(value: &str) => |b| b.credit_curve_id(CurveId::new(value.to_string()));

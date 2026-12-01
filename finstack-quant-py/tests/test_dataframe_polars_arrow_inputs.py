@@ -856,14 +856,16 @@ def test_statements_attribution_and_cashflows_polars_and_arrow_inputs() -> None:
         "accrual_factor": [0.0],
     })
     assert (
-        CashFlowSchedule.from_flows(cf_pl, Notional.par(1_000.0, "USD"), DayCount.ACT_360).get_flows()[0].kind.name
+        str(CashFlowSchedule.from_flows(cf_pl, Notional.par(1_000.0, "USD"), DayCount.ACT_360).get_flows()[0].kind)
         == "fixed"
     )
     assert (
-        CashFlowSchedule
-        .from_flows(cf_pl.to_arrow(), Notional.par(1_000.0, "USD"), DayCount.ACT_360)
-        .get_flows()[0]
-        .kind.name
+        str(
+            CashFlowSchedule
+            .from_flows(cf_pl.to_arrow(), Notional.par(1_000.0, "USD"), DayCount.ACT_360)
+            .get_flows()[0]
+            .kind
+        )
         == "fixed"
     )
     cashflows = CashFlowSchedule.from_flows(

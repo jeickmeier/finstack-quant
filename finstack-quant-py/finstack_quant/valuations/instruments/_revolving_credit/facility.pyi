@@ -9,6 +9,7 @@ from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.cashflows.builder import CashFlowSchedule
 from finstack_quant.core.dates import BusinessDayConvention, DayCount, StubKind, Tenor
 from finstack_quant.core.market_data import MarketContext
+from finstack_quant.core.math import Compounding
 from finstack_quant.core.money import Money
 from finstack_quant.core.types import Attributes, Bps, Rate
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
@@ -404,7 +405,7 @@ class RevolvingCredit(_FactoryOnly):
         """
         ...
     @property
-    def quote_compounding(self) -> str:
+    def quote_compounding(self) -> Compounding:
         """
         Quote compounding of the discount margin and z-spread.
 
@@ -413,9 +414,8 @@ class RevolvingCredit(_FactoryOnly):
 
         Returns
         -------
-        str
-            ``"continuous"``, ``"simple"``, ``"semi_annual"``, ``"quarterly"``,
-            ``"monthly"`` or ``"periodic(n)"``.
+        Compounding
+            Typed compounding convention for the facility's spread quotes.
 
         Notes
         -----
@@ -1005,16 +1005,16 @@ class RevolvingCreditBuilder(_FactoryOnly):
             consumed by ``build()``.
         """
         ...
-    def quote_compounding(self, value: str) -> RevolvingCreditBuilder:
+    def quote_compounding(self, value: Compounding | str) -> RevolvingCreditBuilder:
         """
         Set the quote compounding of the discount margin and z-spread (required).
 
         Parameters
         ----------
-        value : str
-            ``"continuous"``, ``"simple"``, ``"semi_annual"``, ``"quarterly"``,
-            ``"monthly"`` or ``"periodic(n)"``; stated independently of the
-            payment frequency.
+        value : Compounding | str
+            :class:`Compounding` instance or label (``"continuous"``,
+            ``"simple"``, ``"semi_annual"``, ``"quarterly"``, ``"monthly"`` or
+            ``"periodic(n)"``); stated independently of the payment frequency.
 
         Returns
         -------

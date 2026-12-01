@@ -262,6 +262,7 @@ export const core = {
   lnGamma: wasm.lnGamma,
   kahanSum: wasm.kahanSum,
   neumaierSum: wasm.neumaierSum,
+  compoundingPeriodic: wasm.compoundingPeriodic,
   cashFlowGetBalanceDate: wasm.cashFlowGetBalanceDate,
   cashFlowValidate: wasm.cashFlowValidate,
   cashFlowWithAccrual: wasm.cashFlowWithAccrual,

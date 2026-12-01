@@ -18,5 +18,6 @@ from finstack_quant.core.math import linalg as linalg
 from finstack_quant.core.math import special_functions as special_functions
 from finstack_quant.core.math import stats as stats
 from finstack_quant.core.math import summation as summation
+from finstack_quant.core.math._compounding import Compounding as Compounding
 
-__all__ = ["linalg", "special_functions", "stats", "summation"]
+__all__ = ["Compounding", "linalg", "special_functions", "stats", "summation"]

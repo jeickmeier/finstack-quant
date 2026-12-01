@@ -530,7 +530,7 @@ class PortfolioOptimizationSpec:
         ... )
         >>> objective = Objective.maximize(MetricExpr.weighted_sum(PerPositionMetric.pv_base()))
         >>> spec_json = '{"id":"empty","base_currency":"USD","as_of":"2025-01-01","entities":{},"positions":[]}'
-        >>> PortfolioOptimizationSpec(Portfolio.from_json(spec_json), objective).weighting.label
+        >>> str(PortfolioOptimizationSpec(Portfolio.from_json(spec_json), objective).weighting)
         'value_weight'
         """
         ...

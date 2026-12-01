@@ -9,6 +9,7 @@ from __future__ import annotations
 from finstack_quant.core.config import RoundingMode as _host_RoundingMode
 from finstack_quant.core.config import ToleranceConfig as _host_ToleranceConfig
 from finstack_quant.core.dates import Tenor as _host_Tenor
+from finstack_quant.core.dates import TenorUnit as _host_TenorUnit
 from finstack_quant.covenants import Covenant as _host_Covenant
 from finstack_quant.covenants import CovenantBreach as _host_CovenantBreach
 from finstack_quant.covenants import CovenantConsequence as _host_CovenantConsequence
@@ -459,7 +460,7 @@ Rounding modes supported by the library (record CORE-CONVENTIONS-012 #8).
 There is no default mode: every financial rounding names one explicitly.
 """
 
-TenorUnit: TypeAlias = Literal["days", "weeks", "months", "years"]
+TenorUnit: TypeAlias = _host_TenorUnit | Literal["days", "weeks", "months", "years"]
 """
 Unit of a tenor period.
 """

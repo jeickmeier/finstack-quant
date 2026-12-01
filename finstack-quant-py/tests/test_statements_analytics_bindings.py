@@ -213,7 +213,7 @@ class TestCorkscrewAccount:
     def test_decreases_default_empty_and_round_trip(self) -> None:
         account = CorkscrewAccount(
             "inventory_end",
-            AccountType.Asset,
+            AccountType.ASSET,
             ["purchases"],
             ["disposals"],
         )
@@ -221,7 +221,7 @@ class TestCorkscrewAccount:
         assert account.decreases == ["disposals"]
         restored = CorkscrewAccount.from_json(account.to_json())
         assert restored.decreases == ["disposals"]
-        assert CorkscrewAccount("cash", AccountType.Asset, ["cash_change"]).decreases == []
+        assert CorkscrewAccount("cash", AccountType.ASSET, ["cash_change"]).decreases == []
 
 
 class TestScorecardConfig:

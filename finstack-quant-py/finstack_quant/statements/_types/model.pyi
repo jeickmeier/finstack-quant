@@ -21,117 +21,43 @@ class NodeType(_FactoryOnly):
     Examples
     --------
     >>> from finstack_quant.statements import NodeType
-    >>> NodeType.calculated() == NodeType.calculated()
+    >>> str(NodeType.CALCULATED)
+    'calculated'
+    >>> NodeType.CALCULATED == NodeType.CALCULATED
     True
 
     """
 
-    @staticmethod
-    def value() -> NodeType:
-        """
-        Value node: explicit per-period values only (actuals, assumptions).
-
-        The node has no formula and no forecast, so periods without an
-        explicit value stay unset.
-
-        Returns
-        -------
-        NodeType
-            Value-only node type.
-
-        Notes
-        -----
-        This accessor does not raise; it returns the stored value.
-
-        Examples
-        --------
-        >>> from finstack_quant.statements import NodeType
-        >>> NodeType.value() == NodeType.value()
-        True
-        """
-        ...
-
-    @staticmethod
-    def calculated() -> NodeType:
-        """
-        Calculated node: derived from its formula in every period.
-
-        Returns
-        -------
-        NodeType
-            Calculated node type.
-
-        Notes
-        -----
-        This method does not raise; it returns a fixed instance.
-
-        Examples
-        --------
-        >>> from finstack_quant.statements import NodeType
-        >>> NodeType.calculated() == NodeType.calculated()
-        True
-        """
-        ...
-
-    @staticmethod
-    def mixed() -> NodeType:
-        """
-        Mixed node: explicit value, else forecast, else formula.
-
-        This is the crate's core precedence invariant — **Value > Forecast >
-        Formula** — resolved independently for each period, so a node can be
-        an actual in historical periods, a forecast in projected periods, and
-        a formula wherever neither is supplied.
-
-        Returns
-        -------
-        NodeType
-            Mixed node type.
-
-        Notes
-        -----
-        This method does not raise; it returns a fixed instance.
-
-        Examples
-        --------
-        >>> from finstack_quant.statements import NodeType
-        >>> NodeType.mixed() == NodeType.mixed()
-        True
-        """
-        ...
-
-    @property
-    def kind(self) -> str:
-        """
-        Canonical snake-case wire discriminant for this node type.
-
-        Returns
-        -------
-        str
-            ``"value"``, ``"calculated"``, or ``"mixed"``, matching the JSON
-            schema rename for :class:`NodeType`.
-
-        Raises
-        ------
-        RuntimeError
-            If the stored enum cannot be rendered as its canonical Rust wire label.
-        """
-        ...
+    VALUE: NodeType
+    """Explicit per-period values only (actuals, assumptions)."""
+    CALCULATED: NodeType
+    """Derived from its formula in every period."""
+    MIXED: NodeType
+    """Explicit value, else forecast, else formula (**Value > Forecast > Formula**)."""
 
     def __eq__(self, other: object) -> bool:
         """Return whether two node type tokens are equal."""
         ...
 
+    def __hash__(self) -> int:
+        """Return a hash consistent with ``__eq__``."""
+        ...
+
+    def __str__(self) -> str:
+        """Return the canonical snake-case wire discriminant (``"value"``, ``"calculated"``, or ``"mixed"``)."""
+        ...
+
     def __repr__(self) -> str:
         """Return a debug representation of this node type.
+
         Returns
         -------
         str
         """
         ...
 
-    def __reduce__(self) -> tuple[object, tuple[()]]:
-        """Return the zero-argument native variant factory and its pickle arguments."""
+    def __reduce__(self) -> tuple[object, tuple[type[NodeType], str]]:
+        """Return the reconstruction callable and class-constant lookup for pickle."""
         ...
 
 class NodeId:
@@ -259,47 +185,39 @@ class NumericMode(_FactoryOnly):
     Examples
     --------
     >>> from finstack_quant.statements import NumericMode
-    >>> NumericMode.float64() == NumericMode.float64()
+    >>> str(NumericMode.FLOAT64)
+    'float64'
+    >>> NumericMode.FLOAT64 == NumericMode.FLOAT64
     True
 
     """
 
-    @staticmethod
-    def float64() -> NumericMode:
-        """
-        Use 64-bit floating point arithmetic.
-
-        Returns
-        -------
-        NumericMode
-            IEEE-754 double-precision mode.
-
-        Notes
-        -----
-        This method does not raise; it returns a fixed instance.
-
-        Examples
-        --------
-        >>> from finstack_quant.statements import NumericMode
-        >>> NumericMode.float64() == NumericMode.float64()
-        True
-        """
-        ...
+    FLOAT64: NumericMode
+    """IEEE-754 double-precision (64-bit floating-point) arithmetic mode."""
 
     def __eq__(self, other: object) -> bool:
         """Return whether two numeric mode tokens are equal."""
         ...
 
+    def __hash__(self) -> int:
+        """Return a hash consistent with ``__eq__``."""
+        ...
+
+    def __str__(self) -> str:
+        """Return the canonical snake-case wire label (``"float64"``)."""
+        ...
+
     def __repr__(self) -> str:
         """Return a debug representation of this numeric mode.
+
         Returns
         -------
         str
         """
         ...
 
-    def __reduce__(self) -> tuple[object, tuple[()]]:
-        """Return the zero-argument native variant factory and its pickle arguments."""
+    def __reduce__(self) -> tuple[object, tuple[type[NumericMode], str]]:
+        """Return the reconstruction callable and class-constant lookup for pickle."""
         ...
 
 class NodeSpec:
@@ -311,7 +229,7 @@ class NodeSpec:
     >>> b = ModelBuilder("demo")
     >>> _ = b.periods("2025Q1..Q2", "2025Q1")
     >>> _ = b.value("revenue", [("2025Q1", 100.0)])
-    >>> b.build().get_node("revenue").node_type.kind
+    >>> str(b.build().get_node("revenue").node_type)
     'value'
 
     """
@@ -343,7 +261,7 @@ class NodeSpec:
         node_id : str
             Node identifier; must not use a reserved prefix, DSL keyword, or the export timeline name ``period_id``.
         node_type : NodeType | str
-            ``NodeType.value()``, ``NodeType.calculated()`` or ``NodeType.mixed()``,
+            ``NodeType.VALUE``, ``NodeType.CALCULATED`` or ``NodeType.MIXED``,
             or the serde name ``"value"`` / ``"calculated"`` / ``"mixed"``.
         name : str, optional
             Human-readable label.
@@ -384,7 +302,7 @@ class NodeSpec:
         Examples
         --------
         >>> from finstack_quant.statements import NodeSpec, NodeType
-        >>> node = NodeSpec(node_id="revenue", node_type=NodeType.value(), values={"2025Q1": 100.0}, rollup="sum")
+        >>> node = NodeSpec(node_id="revenue", node_type=NodeType.VALUE, values={"2025Q1": 100.0}, rollup="sum")
         >>> (node.node_id, node.values, node.rollup)
         ('revenue', {'2025Q1': 100.0}, 'sum')
 

@@ -82,7 +82,7 @@ public = ["Money"]
 note = "Subset scope: the Rust money module's FormatOpts struct is not bound as a host type — Python Money.format_with(decimals, show_currency, group, rounding) and WASM Money.formatWith(decimals, showCurrency, group, rounding) map its fields onto Money::format_with and reject precision above Decimal's scale ceiling of 28 — while Python Money.from_decimal (decimal.Decimal) and WASM Money.fromDecimalStr (exact decimal text, Rust from_decimal_str) are each host's one exact-decimal constructor. The fx submodule types beyond the bound FxMatrix/FxConversionPolicy/FxRateResult/FxPairConvention helpers (FxProvider, FxConfig, FxQuery, SimpleFxProvider), and rounding helpers remain Rust-only; hosts convert via convert_at_rate or MarketContext-level FX. Python Money takes float/int amounts and Money.from_decimal takes decimal.Decimal, each with a config= kwarg (new_with_config / from_decimal_with_config), plus __abs__/__float__, the explicit round(scale, mode) and Money / Money -> float."
 
 [crates.core.module_symbols.math]
-public = ["linalg", "special_functions", "stats", "summation"]
+public = ["Compounding", "linalg", "special_functions", "stats", "summation"]
 note = "Subset scope: 11 Rust-only math submodules are deliberately unbound (distributions, fractional, integration, interp, piecewise, probability, random, solver, solver_multi, time_grid, units) — they are engine internals consumed by the domain crates, not host-facing numerics. Per-submodule subsets of the bound modules: `stats` binds mean, variance, population_variance, std_dev, mean_var, median, finite_min, finite_max, finite_count, correlation, covariance, quantile, expected_shortfall, OlsResult/ols, log_returns, realized_variance and realized_variance_ohlc (RealizedVarMethod passed as its snake_case name) — OnlineStats/OnlineCovariance stay Rust-only; `linalg` binds cholesky_decomposition, cholesky_solve, apply_lower_triangular, apply_lower_triangular_many, symmetric_eigen and ledoit_wolf_shrinkage (LedoitWolfResult returned as a (covariance, shrinkage) tuple) — CorrelationFactor stays Rust-only, and cholesky_correlation and the correlation validators are bound under models.correlation (cholesky_correlation, validate_correlation_matrix, nearest_correlation); `special_functions` binds erf, ln_gamma, log_norm_cdf, norm_cdf, norm_pdf, norm_cdf_with_params, norm_pdf_with_params, standard_normal_inv_cdf, student_t_cdf, student_t_inv_cdf; `summation` binds kahan_sum and neumaier_sum."
 
 [crates.core.module_symbols.dates]
@@ -140,6 +140,7 @@ public = [
     "FactorModelConfig",
     "FactorDefinition",
     "MarketMapping",
+    "SensitivityMatrix",
 ]
 note = "Generic factor-model types are exported at the Rust crate root. Credit hierarchy and forecast APIs live under finstack_quant.models.factor.credit; pure covariance, decomposition, position-risk, stress-attribution, and risk-budget kernels live under finstack_quant.models.factor.risk."
 
@@ -1714,7 +1715,6 @@ public = [
     "ScenarioAttributionView",
     "ScenarioPnl",
     "ScenarioPnlBatchItem",
-    "SensitivityMatrix",
     "StrategyAllocationInput",
     "StressPnl",
     "StressResult",
@@ -1847,7 +1847,6 @@ python_package = "finstack_quant.scenarios"
 public = [
     "ApplicationReport",
     "ApplicationResult",
-    "Compounding",
     "CurveKind",
     "HierarchyTarget",
     "HorizonResult",
@@ -2155,6 +2154,10 @@ js = "core"
 types = { SabrParameterData = "SabrParameterData", InflationObservation = "InflationObservation", InflationExpectedRelease = "InflationExpectedRelease" }
 constructors = { SabrParameterData = "core.sabrParameterDataNew" }
 
+[parity.modules."finstack_quant.core.math"]
+js = "core"
+types = { Compounding = "Compounding" }
+
 [parity.modules."finstack_quant.core.math.linalg"]
 js = "core"
 # WASM throws a `FinstackError` (kind `validation`) for a Cholesky failure.
@@ -2250,7 +2253,7 @@ types = { AltmanZDoublePrimeInput = "AltmanZDoublePrimeInput", AltmanZPrimeInput
 
 [parity.modules."finstack_quant.models.factor"]
 js = "models.factor"
-types = { FactorDefinition = "FactorDefinition", MarketMapping = "MarketMapping", FactorCovarianceMatrix = "FactorCovarianceMatrix", FactorModelConfig = "FactorModelConfig" }
+types = { FactorDefinition = "FactorDefinition", MarketMapping = "MarketMapping", FactorCovarianceMatrix = "FactorCovarianceMatrix", FactorModelConfig = "FactorModelConfig", SensitivityMatrix = "SensitivityMatrixJson" }
 
 [parity.modules."finstack_quant.models.factor.credit"]
 js = "models.factor.credit"
@@ -2292,7 +2295,7 @@ js = "portfolio"
 # Error classes: WASM throws `FinstackError` for portfolio failures and one
 # `ContractValidationError` (told apart by `code` and the `report` diagnostics)
 # for every persisted-contract failure, so the Python subclasses map to those.
-types = { FiAttributionConfig = "FiAttributionConfig", FiPositionSnapshot = "FiPositionSnapshot", FiQuote = "FiQuote", FiQuoteLeg = "FiQuoteLeg", FiReportingBasis = "FiReportingBasis", CsrQuoteClassification = "CsrQuoteClassification", CsrQuoteSource = "CsrQuoteSource", CsrQuoteDelta = "CsrQuoteDelta", ExposureCashVm = "ExposureCashVm", ExposureSimulationConfig = "ExposureSimulationConfig", PortfolioFrtbConfig = "PortfolioFrtbConfig", PortfolioFrtbSensitivitiesResult = "PortfolioFrtbSensitivitiesResult", GirrQuoteTarget = "GirrQuoteTarget", GirrQuoteDelta = "GirrQuoteDelta", ScenarioAttributionView = "ScenarioAttributionView", BrinsonPeriodResult = "BrinsonPeriodResult", CandidatePosition = "CandidatePosition", CarinoLinkedAttribution = "CarinoLinkedAttribution", Constraint = "Constraint", ContractLimitExceededError = "ContractValidationError", ContractValidationError = "ContractValidationError", CreditVolReport = "CreditVolReport", DurationCellTable = "DurationCellTable", ExcessReturnResult = "ExcessReturnResult", FactorAssignmentReport = "FactorAssignmentReport", FactorBrinsonResult = "FactorBrinsonResult", FactorContributionDelta = "FactorContributionDelta", FactorPnlProfile = "FactorPnlProfile", FiAttributionResult = "FiAttributionResult", FiCarinoLinkedResult = "FiCarinoLinkedResult", GridAttributionResult = "GridAttributionResult", GridCarinoLinkedResult = "GridCarinoLinkedResult", Inequality = "Inequality", LevelVolContribution = "LevelVolContribution", LinkedReturn = "LinkedReturn", MalformedContractSchemaError = "ContractValidationError", MaterializationReport = "MaterializationReport", MetricExpr = "MetricExpr", MissingContractVersionError = "ContractValidationError", MissingMetricPolicy = "MissingMetricPolicy", NettingSetMargin = "NettingSetMargin", Objective = "Objective", OptimizationStatus = "OptimizationStatus", PerPositionMetric = "PerPositionMetric", PortfolioAttribution = "PortfolioAttribution", PortfolioCashflowPositionSummary = "PortfolioCashflowPositionSummary", PortfolioCashflows = "PortfolioCashflows", PortfolioError = "FinstackError", PortfolioMarginResult = "PortfolioMarginResult", PortfolioMetrics = "PortfolioMetrics", PortfolioOptimizationResult = "PortfolioOptimizationResult", PortfolioOptimizationSpec = "PortfolioOptimizationSpec", PortfolioPrimitiveExposureReport = "PortfolioPrimitiveExposureReport", PortfolioResult = "PortfolioResult", PortfolioValuation = "PortfolioValuation", PositionAssignment = "PositionAssignment", PositionFilter = "PositionFilter", PositionValue = "PositionValue", PositionVolContribution = "PositionVolContribution", ReconciliationReport = "ReconciliationReport", ReplayConfig = "ReplayConfig", ReplayResult = "ReplayResult", ReplayStep = "ReplayStep", ReplaySummary = "ReplaySummary", ScenarioPnl = "ScenarioPnl", ScenarioPnlBatchItem = "ScenarioPnlBatchItem", ScenarioRevalueView = "ScenarioRevalueView", SensitivityMatrix = "SensitivityMatrixJson", StressPnl = "StressPnl", StressResult = "StressResult", TradeDirection = "TradeDirection", TradeSpec = "TradeSpec", TradeType = "TradeType", TradeUniverse = "TradeUniverse", UnmatchedEntry = "UnmatchedEntry", UnsupportedContractVersionError = "ContractValidationError", StrategyAllocationInput = "StrategyAllocationInput", WeightAllocationSpec = "WeightAllocationSpec", WeightAllocationResult = "WeightAllocationResult", WeightingScheme = "WeightingScheme", WhatIfResult = "WhatIfResult" }
+types = { FiAttributionConfig = "FiAttributionConfig", FiPositionSnapshot = "FiPositionSnapshot", FiQuote = "FiQuote", FiQuoteLeg = "FiQuoteLeg", FiReportingBasis = "FiReportingBasis", CsrQuoteClassification = "CsrQuoteClassification", CsrQuoteSource = "CsrQuoteSource", CsrQuoteDelta = "CsrQuoteDelta", ExposureCashVm = "ExposureCashVm", ExposureSimulationConfig = "ExposureSimulationConfig", PortfolioFrtbConfig = "PortfolioFrtbConfig", PortfolioFrtbSensitivitiesResult = "PortfolioFrtbSensitivitiesResult", GirrQuoteTarget = "GirrQuoteTarget", GirrQuoteDelta = "GirrQuoteDelta", ScenarioAttributionView = "ScenarioAttributionView", BrinsonPeriodResult = "BrinsonPeriodResult", CandidatePosition = "CandidatePosition", CarinoLinkedAttribution = "CarinoLinkedAttribution", Constraint = "Constraint", ContractLimitExceededError = "ContractValidationError", ContractValidationError = "ContractValidationError", CreditVolReport = "CreditVolReport", DurationCellTable = "DurationCellTable", ExcessReturnResult = "ExcessReturnResult", FactorAssignmentReport = "FactorAssignmentReport", FactorBrinsonResult = "FactorBrinsonResult", FactorContributionDelta = "FactorContributionDelta", FactorPnlProfile = "FactorPnlProfile", FiAttributionResult = "FiAttributionResult", FiCarinoLinkedResult = "FiCarinoLinkedResult", GridAttributionResult = "GridAttributionResult", GridCarinoLinkedResult = "GridCarinoLinkedResult", Inequality = "Inequality", LevelVolContribution = "LevelVolContribution", LinkedReturn = "LinkedReturn", MalformedContractSchemaError = "ContractValidationError", MaterializationReport = "MaterializationReport", MetricExpr = "MetricExpr", MissingContractVersionError = "ContractValidationError", MissingMetricPolicy = "MissingMetricPolicy", NettingSetMargin = "NettingSetMargin", Objective = "Objective", OptimizationStatus = "OptimizationStatus", PerPositionMetric = "PerPositionMetric", PortfolioAttribution = "PortfolioAttribution", PortfolioCashflowPositionSummary = "PortfolioCashflowPositionSummary", PortfolioCashflows = "PortfolioCashflows", PortfolioError = "FinstackError", PortfolioMarginResult = "PortfolioMarginResult", PortfolioMetrics = "PortfolioMetrics", PortfolioOptimizationResult = "PortfolioOptimizationResult", PortfolioOptimizationSpec = "PortfolioOptimizationSpec", PortfolioPrimitiveExposureReport = "PortfolioPrimitiveExposureReport", PortfolioResult = "PortfolioResult", PortfolioValuation = "PortfolioValuation", PositionAssignment = "PositionAssignment", PositionFilter = "PositionFilter", PositionValue = "PositionValue", PositionVolContribution = "PositionVolContribution", ReconciliationReport = "ReconciliationReport", ReplayConfig = "ReplayConfig", ReplayResult = "ReplayResult", ReplayStep = "ReplayStep", ReplaySummary = "ReplaySummary", ScenarioPnl = "ScenarioPnl", ScenarioPnlBatchItem = "ScenarioPnlBatchItem", ScenarioRevalueView = "ScenarioRevalueView", StressPnl = "StressPnl", StressResult = "StressResult", TradeDirection = "TradeDirection", TradeSpec = "TradeSpec", TradeType = "TradeType", TradeUniverse = "TradeUniverse", UnmatchedEntry = "UnmatchedEntry", UnsupportedContractVersionError = "ContractValidationError", StrategyAllocationInput = "StrategyAllocationInput", WeightAllocationSpec = "WeightAllocationSpec", WeightAllocationResult = "WeightAllocationResult", WeightingScheme = "WeightingScheme", WhatIfResult = "WhatIfResult" }
 
 [parity.modules."finstack_quant.portfolio.schema"]
 js = "portfolio.schema"
@@ -2302,7 +2305,7 @@ excluded = { "INSTITUTIONAL" = "pure-python", "KPI" = "pure-python", "Section" =
 
 [parity.modules."finstack_quant.scenarios"]
 js = "scenarios"
-types = { ApplicationReport = "ApplicationReport", ApplicationResult = "ApplicationEnvelope", Compounding = "Compounding", CurveKind = "CurveKind", HierarchyTarget = "HierarchyTarget", HorizonResult = "HorizonResult", OperationSpec = "OperationSpec", RateBindingSpec = "RateBindingSpec", ScenarioSpec = "ScenarioSpec", ScenarioValidationReport = "ScenarioValidationReport", TemplateMetadata = "TemplateMetadata", TenorMatchMode = "TenorMatchMode", TimeRollMode = "TimeRollMode" }
+types = { ApplicationReport = "ApplicationReport", ApplicationResult = "ApplicationEnvelope", CurveKind = "CurveKind", HierarchyTarget = "HierarchyTarget", HorizonResult = "HorizonResult", OperationSpec = "OperationSpec", RateBindingSpec = "RateBindingSpec", ScenarioSpec = "ScenarioSpec", ScenarioValidationReport = "ScenarioValidationReport", TemplateMetadata = "TemplateMetadata", TenorMatchMode = "TenorMatchMode", TimeRollMode = "TimeRollMode" }
 constructors = { ScenarioSpec = "scenarios.parseScenarioSpec" }
 
 [parity.modules."finstack_quant.scenarios.schema"]
@@ -2488,9 +2491,6 @@ excluded = { uniform = "literal", stepped = "literal" }
 [parity.members."finstack_quant.valuations.instruments.PikMode"]
 excluded = { cash = "literal", pik = "literal", split = "literal", toggle = "literal" }
 
-[parity.members."finstack_quant.valuations.instruments.BarrierCrossing"]
-excluded = { discrete = "literal", brownian_bridge = "literal" }
-
 [parity.members."finstack_quant.valuations.ValuationResult"]
 excluded = { currency = "literal", metrics = "literal", price = "literal", concat = "arrow", metric_series_table = "arrow", to_long_table = "arrow" }
 renames = { metric_series = { js = "valuations.valuationResultMetricSeries", reason = "WASM valuation results are plain objects; the Rust ValuationResult method is a free function taking the result" }, get_metric = { js = "valuations.valuationResultGetMetric", reason = "WASM valuation results are plain objects; the Rust ValuationResult method is a free function taking the result" }, metric_units = { js = "valuations.valuationResultMetricUnits", reason = "WASM valuation results are plain objects; the Rust ValuationResult method is a free function taking the result" } }
@@ -2537,9 +2537,6 @@ wasm_only = { parse = "Rust Rate::from_str; twin of the Python Rate(text) constr
 
 [parity.members."finstack_quant.cashflows.accrual.ExCouponRule"]
 renames = { ex_date = { js = "cashflows.exCouponRuleExDate", reason = "WASM ExCouponRule values are plain objects; the Rust ExCouponRule::ex_date function is a free function over the wire value" }, is_ex_coupon = { js = "cashflows.exCouponRuleIsExCoupon", reason = "WASM ExCouponRule values are plain objects; the Rust ExCouponRule::is_ex_coupon function is a free function over the wire value" } }
-
-[parity.members."finstack_quant.cashflows.accrual.AccrualMethod"]
-excluded = { name = "literal" }
 
 [parity.members."finstack_quant.cashflows.aggregation.PeriodAggregation"]
 renames = { get_amount = { js = "cashflows.periodAggregationGetAmount", reason = "WASM aggregation values are plain objects; Rust owns the period and currency lookup" }, get_period = { js = "cashflows.periodAggregationGetPeriod", reason = "WASM aggregation values are plain objects; Rust owns exact period-label lookup" } }
@@ -2598,8 +2595,11 @@ excluded = { schedule = "literal" }
 renames = { annual_actact = { js = "cashflows.scheduleParamsAnnualActact", reason = "WASM ScheduleParams values are plain objects; the Rust ScheduleParams::annual_actact function is a free function over the wire value" }, eur_estr_swap = { js = "cashflows.scheduleParamsEurEstrSwap", reason = "WASM ScheduleParams values are plain objects; the Rust ScheduleParams::eur_estr_swap function is a free function over the wire value" }, eur_gov_bond = { js = "cashflows.scheduleParamsEurGovBond", reason = "WASM ScheduleParams values are plain objects; the Rust ScheduleParams::eur_gov_bond function is a free function over the wire value" }, gbp_sonia_swap = { js = "cashflows.scheduleParamsGbpSoniaSwap", reason = "WASM ScheduleParams values are plain objects; the Rust ScheduleParams::gbp_sonia_swap function is a free function over the wire value" }, jpy_tona_swap = { js = "cashflows.scheduleParamsJpyTonaSwap", reason = "WASM ScheduleParams values are plain objects; the Rust ScheduleParams::jpy_tona_swap function is a free function over the wire value" }, quarterly_act360 = { js = "cashflows.scheduleParamsQuarterlyAct360", reason = "WASM ScheduleParams values are plain objects; the Rust ScheduleParams::quarterly_act360 function is a free function over the wire value" }, semiannual_30360 = { js = "cashflows.scheduleParamsSemiannual30360", reason = "WASM ScheduleParams values are plain objects; the Rust ScheduleParams::semiannual_30360 function is a free function over the wire value" }, usd_corporate_bond = { js = "cashflows.scheduleParamsUsdCorporateBond", reason = "WASM ScheduleParams values are plain objects; the Rust ScheduleParams::usd_corporate_bond function is a free function over the wire value" }, usd_sofr_swap = { js = "cashflows.scheduleParamsUsdSofrSwap", reason = "WASM ScheduleParams values are plain objects; the Rust ScheduleParams::usd_sofr_swap function is a free function over the wire value" }, usd_treasury = { js = "cashflows.scheduleParamsUsdTreasury", reason = "WASM ScheduleParams values are plain objects; the Rust ScheduleParams::usd_treasury function is a free function over the wire value" }, validate = { js = "cashflows.scheduleParamsValidate", reason = "WASM ScheduleParams values are plain objects; the Rust ScheduleParams::validate function is a free function over the wire value" } }
 
 [parity.members."finstack_quant.core.cashflow.CFKind"]
-excluded = { name = "literal" }
 renames = { is_cash_settlement = { js = "core.cfKindIsCashSettlement", reason = "WASM CFKind values are plain objects; the Rust CFKind::is_cash_settlement function is a free function over the wire value" }, is_coupon = { js = "core.cfKindIsCoupon", reason = "WASM CFKind values are plain objects; the Rust CFKind::is_coupon function is a free function over the wire value" }, is_principal_like = { js = "core.cfKindIsPrincipalLike", reason = "WASM CFKind values are plain objects; the Rust CFKind::is_principal_like function is a free function over the wire value" }, from_name = { js = "core.cfKindFromName", reason = "WASM CFKind values are plain objects; the Rust CFKind::from_name label parser is a free function returning the wire value" } }
+
+[parity.members."finstack_quant.core.math.Compounding"]
+excluded = { annual = "literal", continuous = "literal", monthly = "literal", quarterly = "literal", semi_annual = "literal", simple = "literal" }
+renames = { periodic = { js = "core.compoundingPeriodic", reason = "WASM Compounding values are plain objects; Rust validates positive periods_per_year in core.compoundingPeriodic" } }
 
 [parity.members."finstack_quant.core.cashflow.CashFlow"]
 renames = { balance_date = { js = "core.cashFlowGetBalanceDate", reason = "WASM CashFlow values are plain objects; the Rust CashFlow::get_balance_date function is a free function over the wire value" }, validate = { js = "core.cashFlowValidate", reason = "WASM CashFlow values are plain objects; the Rust CashFlow::validate function is a free function over the wire value" }, with_accrual = { js = "core.cashFlowWithAccrual", reason = "WASM CashFlow values are plain objects; the Rust CashFlow::with_accrual validated update is a free function over the wire value" }, with_principal = { js = "core.cashFlowWithPrincipal", reason = "WASM CashFlow values are plain objects; the Rust CashFlow::with_principal validated update is a free function over the wire value" } }
@@ -2832,11 +2832,11 @@ relative_stderr = { js = "models.monteCarlo.relativeStderr", reason = "free-func
 wasm_only = { length = "twin of Python len(paths) (__len__)" }
 
 [parity.members."finstack_quant.features.CrossSectionalOp"]
-excluded = { name = "literal" }
+excluded = { from_name = "literal", name = "literal" }
 renames = { values = { js = "features.crossSectionalOpValues", reason = "WASM CrossSectionalOp is its snake_case name; the Rust CrossSectionalOp::names list is a free function" }, param_keys = { js = "features.crossSectionalOpParamKeys", reason = "Rust CrossSectionalOp::param_keys takes the operation label carried by the TypeScript value" } }
 
 [parity.members."finstack_quant.features.PairwiseOp"]
-excluded = { name = "literal" }
+excluded = { from_name = "literal", name = "literal" }
 renames = { values = { js = "features.pairwiseOpValues", reason = "WASM PairwiseOp is its snake_case name; the Rust PairwiseOp::names list is a free function" }, param_keys = { js = "features.pairwiseOpParamKeys", reason = "Rust PairwiseOp::param_keys takes the operation label carried by the TypeScript value" } }
 
 # Every PanelOperation wire variant carries its output `name`.
@@ -2847,18 +2847,15 @@ excluded = { operation_names = "literal" }
 renames = { get_column = { js = "features.panelTransformResultGetColumn", reason = "WASM panel results are plain objects; Rust PanelTransformResult::get_column is a free function taking the object" } }
 
 [parity.members."finstack_quant.features.TimeSeriesOp"]
-excluded = { name = "literal" }
+excluded = { from_name = "literal", name = "literal" }
 renames = { values = { js = "features.timeSeriesOpValues", reason = "WASM TimeSeriesOp is its snake_case name; the Rust TimeSeriesOp::names list is a free function" }, param_keys = { js = "features.timeSeriesOpParamKeys", reason = "Rust TimeSeriesOp::param_keys takes the operation label carried by the TypeScript value" } }
 
 [parity.members."finstack_quant.scenarios.ApplicationReport"]
 excluded = { to_carry_table = "arrow", to_changes_table = "arrow" }
 renames = { effective_as_of = { js = "scenarios.applicationReportEffectiveAsOf", reason = "WASM application reports are plain objects; the Rust ApplicationReport::effective_as_of method is a free function taking the object" }, warning_count = { js = "scenarios.applicationReportWarningCount", reason = "Rust ApplicationReport::warning_count counts the warnings in the wire report" } }
 
-[parity.members."finstack_quant.scenarios.Compounding"]
-excluded = { continuous = "literal", monthly = "literal", quarterly = "literal", semi_annual = "literal", simple = "literal", value = "literal" }
-
 [parity.members."finstack_quant.scenarios.CurveKind"]
-excluded = { commodity = "literal", discount = "literal", forward = "literal", inflation = "literal", par_cds = "literal", name = "literal", value = "literal" }
+excluded = { from_name = "literal" }
 
 [parity.members."finstack_quant.scenarios.HorizonResult"]
 excluded = { currency = "literal", warnings = "literal" }
@@ -2875,10 +2872,10 @@ renames = { validate = { js = "scenarios.rateBindingSpecValidate", reason = "WAS
 renames = { mutates_instruments = { js = "scenarios.scenarioSpecMutatesInstruments", reason = "WASM scenario specs are plain objects; Rust ScenarioSpec::mutates_instruments is a free function taking the object" }, requires_instruments = { js = "scenarios.scenarioSpecRequiresInstruments", reason = "WASM scenario specs are plain objects; Rust ScenarioSpec::requires_instruments is a free function taking the object" } }
 
 [parity.members."finstack_quant.scenarios.TenorMatchMode"]
-excluded = { exact = "literal", interpolate = "literal", name = "literal", value = "literal" }
+excluded = { from_name = "literal" }
 
 [parity.members."finstack_quant.scenarios.TimeRollMode"]
-excluded = { approximate = "literal", business_days = "literal", calendar_days = "literal", name = "literal", value = "literal" }
+excluded = { from_name = "literal" }
 
 [parity.members."finstack_quant.statements.Adjustment"]
 # Wire projections. `value_type` reads `value.type`.
@@ -3032,13 +3029,10 @@ renames = { exposure_limit = { js = "portfolio.constraintExposureLimit", reason 
 renames = { reconciliation_check = { js = "portfolio.fiAttributionResultReconciliationCheck", reason = "WASM results are plain objects; the Rust FiAttributionResult::reconciliation_check method is a free function taking the object" } }
 
 [parity.members."finstack_quant.portfolio.Inequality"]
-excluded = { eq = "literal", ge = "literal", le = "literal", label = "literal" }
+excluded = { from_name = "literal" }
 
 [parity.members."finstack_quant.portfolio.MetricExpr"]
 excluded = { value_weighted_average = "literal", weighted_sum = "literal", kind = "literal" }
-
-[parity.members."finstack_quant.portfolio.MissingMetricPolicy"]
-excluded = { exclude = "literal", strict = "literal", zero = "literal", label = "literal" }
 
 [parity.members."finstack_quant.portfolio.Objective"]
 excluded = { maximize = "literal", minimize = "literal", direction = "literal", expr = "literal" }
@@ -3099,21 +3093,12 @@ excluded = { factor_ids = "literal", n_mappings = "literal" }
 [parity.members."finstack_quant.portfolio.PositionFilter"]
 excluded = { all = "literal", and_ = "literal", by_attribute = "literal", by_entity_id = "literal", by_position_ids = "literal", not_ = "literal", or_ = "literal", kind = "literal" }
 
-[parity.members."finstack_quant.portfolio.SensitivityMatrix"]
+[parity.members."finstack_quant.models.factor.SensitivityMatrix"]
 excluded = { n_factors = "literal", n_positions = "literal" }
-renames = { delta = { js = "portfolio.sensitivityMatrixDelta", reason = "WASM results are plain objects; the Rust SensitivityMatrix::delta method is a free function taking the object and numeric indices; Python also resolves exact axis identifiers" }, factor_deltas = { js = "portfolio.sensitivityMatrixFactorDeltas", reason = "WASM results are plain objects; the Rust SensitivityMatrix::factor_deltas method is a free function taking the object" }, position_deltas = { js = "portfolio.sensitivityMatrixPositionDeltas", reason = "WASM results are plain objects; the Rust SensitivityMatrix::position_deltas method is a free function taking the object" } }
-
-[parity.members."finstack_quant.portfolio.TradeDirection"]
-excluded = { buy = "literal", hold = "literal", sell = "literal", label = "literal" }
-
-[parity.members."finstack_quant.portfolio.TradeType"]
-excluded = { close_out = "literal", existing = "literal", new_position = "literal", label = "literal" }
+renames = { delta = { js = "models.factor.sensitivityMatrixDelta", reason = "WASM results are plain objects; the Rust SensitivityMatrix::delta method is a free function taking the object and numeric indices; Python also resolves exact axis identifiers" }, factor_deltas = { js = "models.factor.sensitivityMatrixFactorDeltas", reason = "WASM results are plain objects; the Rust SensitivityMatrix::factor_deltas method is a free function taking the object" }, position_deltas = { js = "models.factor.sensitivityMatrixPositionDeltas", reason = "WASM results are plain objects; the Rust SensitivityMatrix::position_deltas method is a free function taking the object" } }
 
 [parity.members."finstack_quant.portfolio.TradeUniverse"]
 excluded = { all_positions = "literal", allow_shorting_candidates = "literal", filtered = "literal", with_candidate = "literal" }
-
-[parity.members."finstack_quant.portfolio.WeightingScheme"]
-excluded = { notional_weight = "literal", unit_scaling = "literal", value_weight = "literal", label = "literal" }
 
 [parity.members."finstack_quant.margin.VmResult"]
 excluded = { currency = "literal" }
@@ -3126,7 +3111,7 @@ excluded = { currency = "literal" }
 excluded = { bilateral = "literal", cleared = "literal", is_bilateral = "literal", is_cleared = "literal" }
 
 [parity.members."finstack_quant.margin.CollateralAssetClass"]
-excluded = { agency_bonds = "literal", cash = "literal", corporate_bonds = "literal", covered_bonds = "literal", equity = "literal", from_str = "literal", gold = "literal", government_bonds = "literal", mutual_funds = "literal" }
+excluded = { from_name = "literal" }
 renames = { fx_addon = { js = "margin.collateralAssetClassFxAddon", reason = "WASM CollateralAssetClass values are plain objects; the Rust CollateralAssetClass::fx_addon method is a free function taking the object" }, standard_haircut = { js = "margin.collateralAssetClassStandardHaircut", reason = "WASM CollateralAssetClass values are plain objects; the Rust CollateralAssetClass::standard_haircut method is a free function taking the object" } }
 
 [parity.members."finstack_quant.margin.CsaSpec"]
@@ -3154,7 +3139,7 @@ excluded = { constant = "literal" }
 renames = { factor = { js = "margin.imDecayProfileFactor", reason = "WASM ImDecayProfile values are plain objects; the Rust ImDecayProfile::factor method is a free function taking the object" }, linear_to_maturity = { js = "margin.imDecayProfileLinearToMaturity", reason = "WASM ImDecayProfile values are plain objects; the Rust ImDecayProfile::linear_to_maturity constructor is a free function returning the object" }, sqrt_time = { js = "margin.imDecayProfileSqrtTime", reason = "WASM ImDecayProfile values are plain objects; the Rust ImDecayProfile::sqrt_time constructor is a free function returning the object" } }
 
 [parity.members."finstack_quant.margin.ImMethodology"]
-excluded = { clearing_house = "literal", from_str = "literal", haircut = "literal", internal_model = "literal", schedule = "literal", simm = "literal" }
+excluded = { from_name = "literal" }
 
 [parity.members."finstack_quant.margin.ImProfile"]
 renames = { validate = { js = "margin.imProfileValidate", reason = "WASM ImProfile values are plain objects; the Rust ImProfile::validate method is a free function taking the object" }, times = { js = "margin.imProfileTimes", reason = "Rust derives elapsed ACT/365 Fixed years from the dated profile" } }
@@ -3176,13 +3161,13 @@ excluded = { to_breakdown_table = "arrow", to_scenario_table = "arrow" }
 excluded = { to_add_on_table = "arrow" }
 
 [parity.members."finstack_quant.margin.MarginCallType"]
-excluded = { from_str = "literal", initial_margin = "literal", substitution = "literal", top_up = "literal", variation_margin_collect = "literal", variation_margin_post = "literal" }
+excluded = { from_name = "literal" }
 
 [parity.members."finstack_quant.margin.MarginFundingCost"]
 renames = { cost_for_period = { js = "margin.marginFundingCostCostForPeriod", reason = "WASM MarginFundingCost values are plain objects; the Rust MarginFundingCost::cost_for_period method is a free function taking the object" }, spread_rate = { js = "margin.marginFundingCostSpreadRate", reason = "WASM MarginFundingCost is a plain value; the decimal-rate accessor takes it as an argument" }, spread_bp = { js = "margin.marginFundingCostSpreadBp", reason = "WASM MarginFundingCost is a plain value; the basis-point accessor takes it as an argument" } }
 
 [parity.members."finstack_quant.margin.MarginTenor"]
-excluded = { daily = "literal", from_str = "literal", monthly = "literal", on_demand = "literal", weekly = "literal" }
+excluded = { from_name = "literal" }
 
 [parity.members."finstack_quant.margin.MarginUtilization"]
 renames = { is_adequate = { js = "margin.marginUtilizationIsAdequate", reason = "WASM MarginUtilization values are plain objects; the Rust MarginUtilization::is_adequate method is a free function taking the object" }, shortfall = { js = "margin.marginUtilizationShortfall", reason = "WASM MarginUtilization values are plain objects; the Rust MarginUtilization::shortfall method is a free function taking the object" }, ratio = { js = "margin.marginUtilizationRatio", reason = "Rust derives utilization from required and posted margin" } }
@@ -3194,37 +3179,26 @@ excluded = { bilateral = "literal", cleared = "literal", ccp_id = "literal", csa
 [parity.members."finstack_quant.margin.SaCcrNettingSetConfig"]
 renames = { margined = { js = "margin.saCcrNettingSetConfigMargined", reason = "WASM SaCcrNettingSetConfig values are plain objects; the Rust SaCcrNettingSetConfig::margined constructor is a free function returning the object" }, unmargined = { js = "margin.saCcrNettingSetConfigUnmargined", reason = "WASM SaCcrNettingSetConfig values are plain objects; the Rust SaCcrNettingSetConfig::unmargined constructor is a free function returning the object" }, validate = { js = "margin.saCcrNettingSetConfigValidate", reason = "WASM SaCcrNettingSetConfig values are plain objects; the Rust SaCcrNettingSetConfig::validate method is a free function taking the object" } }
 
-[parity.members."finstack_quant.statements.ForecastMethod"]
-# The `kind` accessor exposes the entire serialized label.
-excluded = { bootstrap = "literal", curve_pct = "literal", fade_to_target = "literal", forward_fill = "literal", growth_pct = "literal", log_normal = "literal", mean_reverting = "literal", normal = "literal", override = "literal", seasonal = "literal", time_series = "literal", kind = "literal" }
-
 [parity.members."finstack_quant.statements.NodeId"]
 excluded = { as_str = "literal" }
 
-[parity.members."finstack_quant.statements.NodeType"]
-# The `kind` accessor exposes the entire serialized label.
-excluded = { calculated = "literal", mixed = "literal", value = "literal", kind = "literal" }
-
-[parity.members."finstack_quant.statements.NumericMode"]
-excluded = { float64 = "literal" }
-
 [parity.members."finstack_quant.statements_analytics.AccountType"]
-excluded = { from_str = "literal", value = "literal" }
+excluded = { from_name = "literal" }
 
 [parity.members."finstack_quant.statements_analytics.CorkscrewReport"]
 excluded = { to_validations_table = "arrow" }
 
 [parity.members."finstack_quant.statements_analytics.LeaseGrowthConvention"]
-excluded = { from_str = "literal", value = "literal" }
+excluded = { from_name = "literal" }
 
 [parity.members."finstack_quant.statements_analytics.ManagementFeeBase"]
-excluded = { from_str = "literal", value = "literal" }
+excluded = { from_name = "literal" }
 
 [parity.members."finstack_quant.statements_analytics.ScorecardReport"]
 excluded = { to_metric_scores_table = "arrow" }
 
 [parity.members."finstack_quant.statements_analytics.Stage"]
-excluded = { from_str = "literal", value = "literal" }
+excluded = { from_name = "literal" }
 
 [parity.members."finstack_quant.models.monte_carlo.PathSummary"]
 excluded = { to_numpy = "numpy", terminal_values = "numpy" }

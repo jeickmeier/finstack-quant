@@ -292,7 +292,7 @@ class TradeSpec(_FactoryOnly):
         ...     '"direction":"buy","current_quantity":1.0,"target_quantity":2.0,'
         ...     '"delta_quantity":1.0,"current_weight":0.1,"target_weight":0.2}'
         ... )
-        >>> TradeSpec.from_json(doc).direction.label
+        >>> str(TradeSpec.from_json(doc).direction)
         'buy'
         """
         ...

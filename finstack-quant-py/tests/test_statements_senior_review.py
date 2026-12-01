@@ -17,7 +17,7 @@ from tests.tests_typed_helpers import projection_curve
 
 def test_canonical_forecast_and_registry_names() -> None:
     assert not hasattr(s.ForecastSpec, "override")
-    assert s.ForecastSpec.overrides({"2025Q2": 120.0}).method.kind == "override"
+    assert str(s.ForecastSpec.overrides({"2025Q2": 120.0}).method) == "override"
     registry = s.Registry.with_builtins()
     assert not hasattr(registry, "dependencies")
     assert "fin.gross_profit" in registry.get_dependencies("fin.gross_margin")
@@ -49,7 +49,7 @@ def test_check_suite_json_validates_config_thresholds(field: str) -> None:
 
 
 def test_forecast_spec_uses_canonical_log_normal_name() -> None:
-    assert s.ForecastSpec.log_normal(0.01, 0.1, 42).method.kind == "log_normal"
+    assert str(s.ForecastSpec.log_normal(0.01, 0.1, 42).method) == "log_normal"
     assert not hasattr(s.ForecastSpec, "lognormal")
 
 

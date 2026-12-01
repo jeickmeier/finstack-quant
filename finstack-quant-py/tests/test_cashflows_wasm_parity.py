@@ -332,7 +332,7 @@ def _primitives() -> Any:
         DayCountContext(end_is_termination_date=False),
     )
     return {
-        "parse": [CFKind.from_name(name).name for name in ("fixed", "pre_payment", "collateral_substitution_out")],
+        "parse": [str(CFKind.from_name(name)) for name in ("fixed", "pre_payment", "collateral_substitution_out")],
         "interest_like": [CFKind.from_name(kind).is_coupon() for kind in ("fixed", "floating", "fee", "notional")],
         "principal_like": [
             CFKind.from_name(kind).is_principal_like() for kind in ("fixed", "pik", "amortization", "recovery")

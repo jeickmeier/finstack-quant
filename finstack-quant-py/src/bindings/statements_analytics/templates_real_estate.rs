@@ -8,7 +8,7 @@
 //! mutates a `ModelBuilder` in place via the canonical Rust helper.
 
 use crate::bindings::core::table::PyArrowTable;
-use crate::bindings::extract::{label, parse_label};
+use crate::bindings::extract::parse_label;
 use crate::bindings::macros::{label_enum, py_getters, serde_repr, tabular_methods, wire_methods};
 use crate::bindings::pydoc::pydoc;
 use crate::bindings::statements::parse_period_id;
@@ -189,18 +189,13 @@ label_enum!(
     rust_re::LeaseGrowthConvention,
     "LeaseGrowthConvention",
     module = "finstack_quant.statements_analytics._templates_real_estate",
-    variants = constants,
-    repr = |_inner, name| Ok(format!("LeaseGrowthConvention.{name}")),
-    from_str(value) => parse_label(value, "lease growth convention"),
+    serde_label,
+    from_name(name) => parse_label(name, "lease growth convention"),
     {
-        PER_PERIOD as "PerPeriod" => PerPeriod,
-        ANNUAL_ESCALATOR as "AnnualEscalator" => AnnualEscalator,
+        PER_PERIOD => PerPeriod,
+        ANNUAL_ESCALATOR => AnnualEscalator,
     }
 );
-
-py_getters!(PyLeaseGrowthConvention("LeaseGrowthConvention", module = "finstack_quant.statements_analytics._templates_real_estate") |s| {
-    value -> PyResult<String> = label(&s.inner);
-});
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._templates_real_estate", "LeaseSpec")]
 #[pyclass(
@@ -381,18 +376,13 @@ label_enum!(
     rust_re::ManagementFeeBase,
     "ManagementFeeBase",
     module = "finstack_quant.statements_analytics._templates_real_estate",
-    variants = constants,
-    repr = |_inner, name| Ok(format!("ManagementFeeBase.{name}")),
-    from_str(value) => parse_label(value, "management fee base"),
+    serde_label,
+    from_name(name) => parse_label(name, "management fee base"),
     {
-        EGI as "Egi" => Egi,
-        EFFECTIVE_RENT as "EffectiveRent" => EffectiveRent,
+        EGI => Egi,
+        EFFECTIVE_RENT => EffectiveRent,
     }
 );
-
-py_getters!(PyManagementFeeBase("ManagementFeeBase", module = "finstack_quant.statements_analytics._templates_real_estate") |s| {
-    value -> PyResult<String> = label(&s.inner);
-});
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._templates_real_estate", "ManagementFeeSpec")]
 #[pyclass(

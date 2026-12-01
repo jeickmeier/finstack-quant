@@ -35,21 +35,12 @@ label_enum!(
     AccrualMethod,
     "AccrualMethod",
     module = "finstack_quant.cashflows.accrual",
-    variants = constants,
-    repr = |_inner, name| Ok(format!("AccrualMethod.{name}")),
+    serde_label,
     {
         LINEAR => Linear,
         COMPOUNDED => Compounded,
     }
 );
-
-py_getters!(PyAccrualMethod |s| {
-    #[doc = pydoc!("finstack_quant.cashflows.accrual", "AccrualMethod.name")]
-    name -> &'static str = match s.inner {
-        AccrualMethod::Linear => "linear",
-        AccrualMethod::Compounded => "compounded",
-    };
-});
 
 #[doc = pydoc!("finstack_quant.cashflows.accrual", "ExCouponRule")]
 #[pyclass(

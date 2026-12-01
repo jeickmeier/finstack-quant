@@ -556,23 +556,25 @@ class LeaseGrowthConvention(_FactoryOnly):
     Examples
     --------
     >>> from finstack_quant.statements_analytics import LeaseGrowthConvention
-    >>> LeaseGrowthConvention.PerPeriod.value
+    >>> str(LeaseGrowthConvention.PER_PERIOD)
     'per_period'
 
     """
 
-    PerPeriod: LeaseGrowthConvention
-    AnnualEscalator: LeaseGrowthConvention
+    PER_PERIOD: LeaseGrowthConvention
+    """Compound lease rent growth once per model period."""
+    ANNUAL_ESCALATOR: LeaseGrowthConvention
+    """Step lease rent growth on annual escalators."""
 
-    @staticmethod
-    def from_str(value: str) -> LeaseGrowthConvention:
+    @classmethod
+    def from_name(cls, name: str) -> LeaseGrowthConvention:
         """
         Parse a lease rent-growth compounding convention.
 
         Parameters
         ----------
-        value : str
-            Case-insensitive ``"per_period"`` or ``"annual_escalator"`` value.
+        name : str
+            Canonical ``"per_period"`` or ``"annual_escalator"`` value.
 
         Returns
         -------
@@ -582,31 +584,23 @@ class LeaseGrowthConvention(_FactoryOnly):
         Raises
         ------
         ValueError
-            If value is not per_period or annual_escalator.
+            If ``name`` is not ``"per_period"`` or ``"annual_escalator"``.
 
         Examples
         --------
         >>> from finstack_quant.statements_analytics import LeaseGrowthConvention
-        >>> LeaseGrowthConvention.from_str("annual_escalator").value
+        >>> str(LeaseGrowthConvention.from_name("annual_escalator"))
         'annual_escalator'
 
         """
         ...
-    @property
-    def value(self) -> str:
-        """
-        Return the canonical snake-case identifier for this variant.
 
-        Returns
-        -------
-        str
-            Exact JSON identifier, either ``"per_period"`` or
-            ``"annual_escalator"``.
+    def __str__(self) -> str:
+        """Return the canonical snake-case wire label (``"per_period"`` or ``"annual_escalator"``)."""
+        ...
 
-        Notes
-        -----
-        This accessor does not raise; it returns the stored value.
-        """
+    def __repr__(self) -> str:
+        """Return a debug representation such as ``"LeaseGrowthConvention.PER_PERIOD"``."""
         ...
 
     def __reduce__(self) -> tuple[object, tuple[type[LeaseGrowthConvention], str]]:
@@ -659,7 +653,7 @@ class LeaseSpec:
     --------
     >>> from finstack_quant.statements_analytics import LeaseSpec
     >>> lease = LeaseSpec(node_id="lease_a", start="2025Q1", base_rent=100.0, end="2025Q4")
-    >>> (lease.node_id, lease.base_rent, lease.growth_convention.value)
+    >>> (lease.node_id, lease.base_rent, str(lease.growth_convention))
     ('lease_a', 100.0, 'annual_escalator')
 
     """
@@ -1307,23 +1301,25 @@ class ManagementFeeBase(_FactoryOnly):
     Examples
     --------
     >>> from finstack_quant.statements_analytics import ManagementFeeBase
-    >>> ManagementFeeBase.Egi.value
+    >>> str(ManagementFeeBase.EGI)
     'egi'
 
     """
 
-    Egi: ManagementFeeBase
-    EffectiveRent: ManagementFeeBase
+    EGI: ManagementFeeBase
+    """Effective gross income (EGI) fee base."""
+    EFFECTIVE_RENT: ManagementFeeBase
+    """Effective rent fee base."""
 
-    @staticmethod
-    def from_str(value: str) -> ManagementFeeBase:
+    @classmethod
+    def from_name(cls, name: str) -> ManagementFeeBase:
         """
         Parse a management-fee calculation basis.
 
         Parameters
         ----------
-        value : str
-            Case-insensitive ``"egi"`` or ``"effective_rent"`` basis value.
+        name : str
+            Canonical ``"egi"`` or ``"effective_rent"`` basis value.
 
         Returns
         -------
@@ -1333,30 +1329,23 @@ class ManagementFeeBase(_FactoryOnly):
         Raises
         ------
         ValueError
-            If value is not egi or effective_rent.
+            If ``name`` is not ``"egi"`` or ``"effective_rent"``.
 
         Examples
         --------
         >>> from finstack_quant.statements_analytics import ManagementFeeBase
-        >>> ManagementFeeBase.from_str("effective_rent").value
+        >>> str(ManagementFeeBase.from_name("effective_rent"))
         'effective_rent'
 
         """
         ...
-    @property
-    def value(self) -> str:
-        """
-        Return the canonical snake-case identifier for this variant.
 
-        Returns
-        -------
-        str
-            Exact JSON identifier, either ``"egi"`` or ``"effective_rent"``.
+    def __str__(self) -> str:
+        """Return the canonical snake-case wire label (``"egi"`` or ``"effective_rent"``)."""
+        ...
 
-        Notes
-        -----
-        This accessor does not raise; it returns the stored value.
-        """
+    def __repr__(self) -> str:
+        """Return a debug representation such as ``"ManagementFeeBase.EGI"``."""
         ...
 
     def __reduce__(self) -> tuple[object, tuple[type[ManagementFeeBase], str]]:
@@ -1384,8 +1373,8 @@ class ManagementFeeSpec:
     Examples
     --------
     >>> from finstack_quant.statements_analytics import ManagementFeeBase, ManagementFeeSpec
-    >>> fee = ManagementFeeSpec(0.03, ManagementFeeBase.Egi)
-    >>> (fee.rate, fee.base.value)
+    >>> fee = ManagementFeeSpec(0.03, ManagementFeeBase.EGI)
+    >>> (fee.rate, str(fee.base))
     (0.03, 'egi')
 
     """
@@ -1400,7 +1389,7 @@ class ManagementFeeSpec:
             Decimal fee rate, such as ``0.03`` for a 3% management fee.
         base : ManagementFeeBase | None, optional
             Effective-rent or EGI base used to calculate the fee; ``None`` uses
-            the Rust default (``ManagementFeeBase.Egi``).
+            the Rust default (``ManagementFeeBase.EGI``).
 
         Notes
         -----

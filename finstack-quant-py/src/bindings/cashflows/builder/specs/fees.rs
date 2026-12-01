@@ -35,8 +35,7 @@ label_enum!(
     FeeAccrualBasis,
     "FeeAccrualBasis",
     module = "finstack_quant.cashflows.builder._specs.fees",
-    variants = constants,
-    repr = |_inner, name| Ok(format!("FeeAccrualBasis.{name}")),
+    serde_label,
     {
         POINT_IN_TIME => PointInTime,
         TIME_WEIGHTED_AVERAGE => TimeWeightedAverage,

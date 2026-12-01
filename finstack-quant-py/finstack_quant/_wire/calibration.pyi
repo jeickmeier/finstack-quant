@@ -35,6 +35,7 @@ from finstack_quant.cashflows.builder import FloatingLegCompounding as _host_Flo
 from finstack_quant.core.config import RoundingMode as _host_RoundingMode
 from finstack_quant.core.config import ToleranceConfig as _host_ToleranceConfig
 from finstack_quant.core.dates import VolatilityClock as _host_VolatilityClock
+from finstack_quant.core.market_data import FxConversionPolicy as _host_FxConversionPolicy
 from finstack_quant.core.market_data import FxDeltaVolSurface as _host_FxDeltaVolSurface
 from finstack_quant.core.market_data import InflationExpectedRelease as _host_InflationExpectedRelease
 from finstack_quant.core.market_data import InflationIndex as _host_InflationIndex
@@ -834,7 +835,7 @@ class FxConfig(TypedDict):
     another currency needs its direct quote seeded explicitly.
     """
 
-FxConversionPolicy: TypeAlias = Literal["cashflow_date", "period_end"]
+FxConversionPolicy: TypeAlias = _host_FxConversionPolicy | Literal["cashflow_date", "period_end"]
 """
 Provider-selection purpose of a point-date FX query (record
 CORE-CONVENTIONS-013 #1/#2).

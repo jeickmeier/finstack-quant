@@ -5,8 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 from finstack_quant._factory_only import _FactoryOnly
-from finstack_quant.portfolio import SensitivityMatrix
-from finstack_quant.models.factor import FactorCovarianceMatrix
+from finstack_quant.models.factor import FactorCovarianceMatrix, SensitivityMatrix
 from finstack_quant.models.factor.risk._contributions import PositionRiskDecomposition, RiskDecomposition
 
 def position_component_var(
@@ -263,7 +262,7 @@ def decompose_factors(
     sensitivities : SensitivityMatrix
         Weighted position x factor sensitivity matrix, as returned by
         :func:`finstack_quant.portfolio.compute_factor_sensitivities` or
-        :meth:`finstack_quant.portfolio.SensitivityMatrix.from_json`.
+        :meth:`finstack_quant.models.factor.SensitivityMatrix.from_json`.
         Sensitivities are in the matrix's base currency per factor bump unit.
     covariance : FactorCovarianceMatrix or Mapping[str, Any]
         Typed factor covariance or its wire form
@@ -293,7 +292,7 @@ def decompose_factors(
     --------
     >>> from finstack_quant.models.factor import FactorCovarianceMatrix
     >>> from finstack_quant.models.factor.risk import decompose_factors
-    >>> from finstack_quant.portfolio import SensitivityMatrix
+    >>> from finstack_quant.models.factor import SensitivityMatrix
     >>> matrix = SensitivityMatrix.from_json(
     ...     '{"base_currency":"USD","position_ids":["P"],"factor_ids":["F"],"data":[[2.0]]}'
     ... )

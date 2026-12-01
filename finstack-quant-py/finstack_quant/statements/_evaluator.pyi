@@ -729,7 +729,7 @@ class StatementResult(_FactoryOnly):
         Returns
         -------
         NumericMode
-            Always ``NumericMode.float64()`` today; the reserved decimal mode
+            Always ``NumericMode.FLOAT64`` today; the reserved decimal mode
             exists only so persisted payloads can evolve.
 
         Notes

@@ -40,8 +40,7 @@ def test_cashflow_enums_pickle_through_class_constants() -> None:
         for name, value in constants.items():
             reduce = value.__reduce__()
             assert reduce == (getattr, (cls, name))
-            if cls is not CFKind:
-                assert str(value) == repr(value) == f"{cls.__name__}.{name}"
+            assert repr(value) == f"{cls.__name__}.{name}"
             assert pickle.loads(pickle.dumps(value)) is value  # noqa: S301 - locally generated pickle
 
 
@@ -50,7 +49,7 @@ class TestPrimitives:
         from finstack_quant.core.cashflow import CFKind
 
         assert CFKind.from_name("fixed") == CFKind.FIXED
-        assert CFKind.FLOATING.name == "floating"
+        assert str(CFKind.FLOATING) == "floating"
         assert str(CFKind.AMORTIZATION) == "amortization"
         assert CFKind.PIK != CFKind.FIXED
         assert CFKind.FIXED.is_coupon()
@@ -60,7 +59,7 @@ class TestPrimitives:
         assert CFKind.from_name("lc_fee") == CFKind.LC_FEE
         assert CFKind.from_name("fronting_fee") == CFKind.FRONTING_FEE
         assert CFKind.from_name("pre_payment") == CFKind.PRE_PAYMENT
-        assert CFKind.PRE_PAYMENT.name == "pre_payment"
+        assert str(CFKind.PRE_PAYMENT) == "pre_payment"
         with pytest.raises(ValueError, match="unknown cashflow kind"):
             CFKind.from_name("amort")
         with pytest.raises(ValueError, match="unknown cashflow kind"):

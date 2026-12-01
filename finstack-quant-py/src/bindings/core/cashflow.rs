@@ -2,7 +2,7 @@
 
 use finstack_quant_core::cashflow::{CFKind, CashFlow, CashFlowAccrual, CashFlowParams};
 use pyo3::prelude::*;
-use pyo3::types::{PyList, PyModule, PyType};
+use pyo3::types::{PyList, PyModule};
 
 use crate::bindings::core::dates::daycount::{PyDayCount, PyDayCountContext};
 use crate::bindings::core::money::PyMoney;
@@ -37,9 +37,7 @@ label_enum!(
     CFKind,
     "CFKind",
     module = "finstack_quant.core.cashflow",
-    variants = constants,
-    label = |inner| Ok(inner.to_string()),
-    repr = |inner, _name| Ok(format!("CFKind('{inner}')")),
+    from_name(name) => CFKind::from_name(name).map_err(core_to_py),
     {
         FIXED => Fixed,
         FLOATING => Floating,
@@ -74,14 +72,6 @@ label_enum!(
 
 #[pymethods]
 impl PyCFKind {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.cashflow", "CFKind.from_name")]
-    #[classmethod]
-    fn from_name(_cls: &Bound<'_, PyType>, name: &str) -> PyResult<Self> {
-        CFKind::from_name(name)
-            .map(Self::from_inner)
-            .map_err(core_to_py)
-    }
-
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.cashflow", "CFKind.is_coupon")]
     fn is_coupon(&self) -> bool {
         self.inner.is_coupon()
@@ -97,10 +87,6 @@ impl PyCFKind {
         self.inner.is_cash_settlement()
     }
 }
-
-py_getters!(PyCFKind("CFKind", module = "finstack_quant.core.cashflow") |s| {
-    name -> String = s.inner.to_string();
-});
 
 crate::bindings::macros::typed_or_label!(
     pub(crate) fn extract_cf_kind -> CFKind,

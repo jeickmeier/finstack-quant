@@ -24,12 +24,12 @@ class OperationSpec(_FactoryOnly):
       (``0.02`` = +0.02, not percentage points).
 
     Every enum-valued argument accepts the typed wrapper or its snake-case
-    label (``CurveKind.discount()`` or ``"discount"``).
+    label (``CurveKind.DISCOUNT`` or ``"discount"``).
 
     Examples
     --------
     >>> from finstack_quant.scenarios import OperationSpec, CurveKind
-    >>> op = OperationSpec.curve_parallel_bp(CurveKind.discount(), "USD-OIS", 10.0)
+    >>> op = OperationSpec.curve_parallel_bp(CurveKind.DISCOUNT, "USD-OIS", 10.0)
     >>> op.kind
     'curve_parallel_bp'
     >>> op == OperationSpec.curve_parallel_bp("discount", "USD-OIS", 10.0)
@@ -172,7 +172,7 @@ class OperationSpec(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.scenarios import CurveKind, OperationSpec
-        >>> OperationSpec.curve_parallel_bp(CurveKind.discount(), "USD-OIS", 10.0).kind
+        >>> OperationSpec.curve_parallel_bp(CurveKind.DISCOUNT, "USD-OIS", 10.0).kind
         'curve_parallel_bp'
         """
         ...
@@ -216,7 +216,7 @@ class OperationSpec(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.scenarios import CurveKind, OperationSpec
-        >>> OperationSpec.curve_node_bp(CurveKind.discount(), "USD-OIS", [("5Y", 10.0)]).kind
+        >>> OperationSpec.curve_node_bp(CurveKind.DISCOUNT, "USD-OIS", [("5Y", 10.0)]).kind
         'curve_node_bp'
         """
         ...
@@ -767,7 +767,7 @@ class OperationSpec(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.scenarios import CurveKind, HierarchyTarget, OperationSpec
-        >>> OperationSpec.hierarchy_curve_parallel_bp(CurveKind.discount(), HierarchyTarget(["Credit"]), 10.0).kind
+        >>> OperationSpec.hierarchy_curve_parallel_bp(CurveKind.DISCOUNT, HierarchyTarget(["Credit"]), 10.0).kind
         'hierarchy_curve_parallel_bp'
         """
         ...

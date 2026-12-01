@@ -36,6 +36,12 @@ def test_statements_class_members_match_published_stub() -> None:
             item.name
             for item in node.body
             if isinstance(item, ast.FunctionDef) and (not item.name.startswith("_") or item.name == "__init__")
+        } | {
+            item.target.id
+            for item in node.body
+            if isinstance(item, ast.AnnAssign)
+            and isinstance(item.target, ast.Name)
+            and not item.target.id.startswith("_")
         }
         runtime = {name for name in dir(runtime_class) if not name.startswith("_")}
         if runtime_class.__text_signature__ is not None:

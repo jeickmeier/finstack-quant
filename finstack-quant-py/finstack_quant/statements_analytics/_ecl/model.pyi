@@ -1087,7 +1087,7 @@ class WeightedEclResult(_FactoryOnly):
     ...     remaining_maturity_years=3.0,
     ... )
     >>> result = compute_ecl(exp, [(1.0, 0.02), (3.0, 0.06)], stage="stage2")
-    >>> result.stage.value
+    >>> str(result.stage)
     'stage2'
     >>> list(result.to_pandas().columns)[:2]
     ['scenario', 'weight']

@@ -13,12 +13,15 @@ from finstack_quant.core.config import ToleranceConfig as _host_ToleranceConfig
 from finstack_quant.core.currency import Currency as _host_Currency
 from finstack_quant.core.dates import BusinessDayConvention as _host_BusinessDayConvention
 from finstack_quant.core.dates import DayCount as _host_DayCount
+from finstack_quant.core.dates import GridMode as _host_GridMode
 from finstack_quant.core.dates import Period as _host_Period
 from finstack_quant.core.dates import PeriodPlan as _host_PeriodPlan
 from finstack_quant.core.dates import Schedule as _host_Schedule
 from finstack_quant.core.dates import StubKind as _host_StubKind
 from finstack_quant.core.dates import Tenor as _host_Tenor
+from finstack_quant.core.dates import TenorUnit as _host_TenorUnit
 from finstack_quant.core.dates import VolatilityClock as _host_VolatilityClock
+from finstack_quant.core.market_data import FxConversionPolicy as _host_FxConversionPolicy
 from finstack_quant.core.market_data import FxDeltaVolSurface as _host_FxDeltaVolSurface
 from finstack_quant.core.market_data import InflationExpectedRelease as _host_InflationExpectedRelease
 from finstack_quant.core.market_data import InflationIndex as _host_InflationIndex
@@ -564,7 +567,7 @@ class FxConfig(TypedDict):
     another currency needs its direct quote seeded explicitly.
     """
 
-FxConversionPolicy: TypeAlias = Literal["cashflow_date", "period_end"]
+FxConversionPolicy: TypeAlias = _host_FxConversionPolicy | Literal["cashflow_date", "period_end"]
 """
 Provider-selection purpose of a point-date FX query (record
 CORE-CONVENTIONS-013 #1/#2).
@@ -622,7 +625,7 @@ FxSurfaceDeltaConvention: TypeAlias = Literal["forward_unadjusted"]
 Delta convention governing how [`FxDeltaVolSurface`] maps wing deltas onto strikes.
 """
 
-GridMode: TypeAlias = Literal["natural", "end_of_month", "quarterly_imm"]
+GridMode: TypeAlias = _host_GridMode | Literal["natural", "end_of_month", "quarterly_imm"]
 """
 Regular-grid selection for schedule generation (record
 CORE-CONVENTIONS-008 #2, #5, #6).
@@ -1508,7 +1511,7 @@ TableColumnRole: TypeAlias = Literal["dimension", "index", "measure", "attribute
 Optional semantic hint for a column.
 """
 
-TenorUnit: TypeAlias = Literal["days", "weeks", "months", "years"]
+TenorUnit: TypeAlias = _host_TenorUnit | Literal["days", "weeks", "months", "years"]
 """
 Unit of a tenor period.
 """

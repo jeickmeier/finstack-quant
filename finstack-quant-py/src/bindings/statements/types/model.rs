@@ -32,19 +32,13 @@ crate::bindings::macros::label_enum!(
     finstack_quant_statements::types::NodeType,
     "NodeType",
     module = "finstack_quant.statements._types.model",
-    variants = static_methods,
-    label = |inner| crate::bindings::extract::label(inner),
-    repr = |inner, _variant| Ok(format!("NodeType({:?})", crate::bindings::extract::label(inner)?)),
+    serde_label,
     {
-        value => Value,
-        calculated => Calculated,
-        mixed => Mixed,
+        VALUE => Value,
+        CALCULATED => Calculated,
+        MIXED => Mixed,
     }
 );
-
-py_getters!(PyNodeType("NodeType", module = "finstack_quant.statements._types.model") |s| {
-    kind -> PyResult<String> = crate::bindings::extract::label(&s.inner);
-});
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._types.model", "NodeId")]
 #[pyclass(
@@ -112,10 +106,9 @@ crate::bindings::macros::label_enum!(
     finstack_quant_statements::evaluator::NumericMode,
     "NumericMode",
     module = "finstack_quant.statements._types.model",
-    variants = static_methods,
-    repr = |inner, _variant| Ok(format!("NumericMode({:?})", crate::bindings::extract::label(inner)?)),
+    serde_label,
     {
-        float64 => Float64,
+        FLOAT64 => Float64,
     }
 );
 

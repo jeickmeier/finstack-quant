@@ -191,8 +191,7 @@ label_enum!(
     OvernightIndexConstraintApplication,
     "OvernightIndexConstraintApplication",
     module = "finstack_quant.cashflows.builder._specs.coupon",
-    variants = constants,
-    repr = |_inner, name| Ok(format!("OvernightIndexConstraintApplication.{name}")),
+    serde_label,
     {
         DAILY => Daily,
         PERIOD => Period,

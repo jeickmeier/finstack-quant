@@ -304,16 +304,16 @@ def test_percentage_parameter_spec_rejects_non_finite_base(base_value: float) ->
 @pytest.mark.parametrize(
     ("member", "label", "display"),
     [
-        (AccountType.Asset, "asset", "AccountType.Asset"),
-        (AccountType.Liability, "liability", "AccountType.Liability"),
-        (AccountType.Equity, "equity", "AccountType.Equity"),
-        (Stage.Stage1, "stage1", "Stage.Stage1"),
-        (Stage.Stage2, "stage2", "Stage.Stage2"),
-        (Stage.Stage3, "stage3", "Stage.Stage3"),
-        (LeaseGrowthConvention.PerPeriod, "per_period", "LeaseGrowthConvention.PerPeriod"),
-        (LeaseGrowthConvention.AnnualEscalator, "annual_escalator", "LeaseGrowthConvention.AnnualEscalator"),
-        (ManagementFeeBase.Egi, "egi", "ManagementFeeBase.Egi"),
-        (ManagementFeeBase.EffectiveRent, "effective_rent", "ManagementFeeBase.EffectiveRent"),
+        (AccountType.ASSET, "asset", "AccountType.ASSET"),
+        (AccountType.LIABILITY, "liability", "AccountType.LIABILITY"),
+        (AccountType.EQUITY, "equity", "AccountType.EQUITY"),
+        (Stage.STAGE_1, "stage1", "Stage.STAGE_1"),
+        (Stage.STAGE_2, "stage2", "Stage.STAGE_2"),
+        (Stage.STAGE_3, "stage3", "Stage.STAGE_3"),
+        (LeaseGrowthConvention.PER_PERIOD, "per_period", "LeaseGrowthConvention.PER_PERIOD"),
+        (LeaseGrowthConvention.ANNUAL_ESCALATOR, "annual_escalator", "LeaseGrowthConvention.ANNUAL_ESCALATOR"),
+        (ManagementFeeBase.EGI, "egi", "ManagementFeeBase.EGI"),
+        (ManagementFeeBase.EFFECTIVE_RENT, "effective_rent", "ManagementFeeBase.EFFECTIVE_RENT"),
     ],
 )
 def test_enum_round_trip(
@@ -322,9 +322,9 @@ def test_enum_round_trip(
     display: str,
 ) -> None:
     """Retain the public member, display, wire label, and hash through pickle."""
-    assert type(member).from_str(label) == member
-    assert member.value == label
-    assert str(member) == repr(member) == display
+    assert type(member).from_name(label) == member
+    assert str(member) == label
+    assert repr(member) == display
     reconstructed = pickle.loads(pickle.dumps(member))  # noqa: S301 - locally serialized enum fixture
     assert reconstructed == member
     assert hash(reconstructed) == hash(member)

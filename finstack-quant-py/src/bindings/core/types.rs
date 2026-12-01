@@ -333,49 +333,41 @@ pub struct PyCreditRating {
     pub(crate) inner: CreditRating,
 }
 
-impl PyCreditRating {
-    /// Build a Python wrapper from a Rust [`CreditRating`].
-    pub(crate) fn from_inner(inner: CreditRating) -> Self {
-        Self { inner }
+label_enum!(
+    PyCreditRating,
+    CreditRating,
+    "CreditRating",
+    module = "finstack_quant.core.types",
+    from_name(name) => CreditRating::from_name(name).map_err(core_to_py),
+    {
+        AAA => AAA,
+        AA_PLUS => AAPlus,
+        AA => AA,
+        AA_MINUS => AAMinus,
+        A_PLUS => APlus,
+        A => A,
+        A_MINUS => AMinus,
+        BBB_PLUS => BBBPlus,
+        BBB => BBB,
+        BBB_MINUS => BBBMinus,
+        BB_PLUS => BBPlus,
+        BB => BB,
+        BB_MINUS => BBMinus,
+        B_PLUS => BPlus,
+        B => B,
+        B_MINUS => BMinus,
+        CCC_PLUS => CCCPlus,
+        CCC => CCC,
+        CCC_MINUS => CCCMinus,
+        CC => CC,
+        C => C,
+        D => D,
+        NR => NR,
     }
-}
-
-label_enum!(PyCreditRating, CreditRating, "CreditRating", module = "finstack_quant.core.types", {
-    AAA => AAA,
-    AA_PLUS => AAPlus,
-    AA => AA,
-    AA_MINUS => AAMinus,
-    A_PLUS => APlus,
-    A => A,
-    A_MINUS => AMinus,
-    BBB_PLUS => BBBPlus,
-    BBB => BBB,
-    BBB_MINUS => BBBMinus,
-    BB_PLUS => BBPlus,
-    BB => BB,
-    BB_MINUS => BBMinus,
-    B_PLUS => BPlus,
-    B => B,
-    B_MINUS => BMinus,
-    CCC_PLUS => CCCPlus,
-    CCC => CCC,
-    CCC_MINUS => CCCMinus,
-    CC => CC,
-    C => C,
-    D => D,
-    NR => NR,
-});
+);
 
 #[pymethods]
 impl PyCreditRating {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.types", "CreditRating.from_name")]
-    #[classmethod]
-    fn from_name(_cls: &Bound<'_, PyType>, name: &str) -> PyResult<Self> {
-        CreditRating::from_name(name)
-            .map(Self::from_inner)
-            .map_err(core_to_py)
-    }
-
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.types", "CreditRating.is_investment_grade")]
     #[pyo3(text_signature = "($self)")]
     fn is_investment_grade(&self) -> bool {

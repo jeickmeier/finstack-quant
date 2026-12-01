@@ -25,27 +25,21 @@ crate::bindings::macros::label_enum!(
     finstack_quant_statements::types::ForecastMethod,
     "ForecastMethod",
     module = "finstack_quant.statements._types.forecast",
-    variants = static_methods,
-    label = |inner| crate::bindings::extract::label(inner),
-    repr = |inner, _variant| Ok(format!("ForecastMethod({:?})", crate::bindings::extract::label(inner)?)),
+    serde_label,
     {
-        forward_fill => ForwardFill,
-        growth_pct => GrowthPct,
-        curve_pct => CurvePct,
-        normal => Normal,
-        log_normal => LogNormal,
-        override_ as "override" => Override,
-        time_series => TimeSeries,
-        seasonal => Seasonal,
-        fade_to_target => FadeToTarget,
-        mean_reverting => MeanReverting,
-        bootstrap => Bootstrap,
+        FORWARD_FILL => ForwardFill,
+        GROWTH_PCT => GrowthPct,
+        CURVE_PCT => CurvePct,
+        NORMAL => Normal,
+        LOG_NORMAL => LogNormal,
+        OVERRIDE => Override,
+        TIME_SERIES => TimeSeries,
+        SEASONAL => Seasonal,
+        FADE_TO_TARGET => FadeToTarget,
+        MEAN_REVERTING => MeanReverting,
+        BOOTSTRAP => Bootstrap,
     }
 );
-
-py_getters!(PyForecastMethod("ForecastMethod", module = "finstack_quant.statements._types.forecast") |s| {
-    kind -> PyResult<String> = crate::bindings::extract::label(&s.inner);
-});
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._types.forecast", "ForecastSpec")]
 #[pyclass(

@@ -85,22 +85,6 @@ class AccrualMethod(_FactoryOnly):
     ``AccrualMethod.LINEAR`` for bond markets that follow ICMA Rule 251.1.
     """
 
-    @property
-    def name(self) -> str:
-        """
-        Canonical snake_case label (``"linear"`` / ``"compounded"``).
-
-        Returns
-        -------
-        str
-            Canonical snake_case label (``"linear"`` / ``"compounded"``).
-
-        Notes
-        -----
-        This accessor does not raise.
-        """
-        ...
-
     def __reduce__(self) -> tuple[object, tuple[type[AccrualMethod], str]]:
         """Return the reconstruction callable and its arguments for pickle.
 

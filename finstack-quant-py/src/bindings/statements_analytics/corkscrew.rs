@@ -38,19 +38,14 @@ label_enum!(
     rust_corkscrew::AccountType,
     "AccountType",
     module = "finstack_quant.statements_analytics._corkscrew",
-    variants = constants,
-    repr = |_inner, name| Ok(format!("AccountType.{name}")),
-    from_str(value) => parse_label(value, "account type"),
+    serde_label,
+    from_name(name) => parse_label(name, "account type"),
     {
-        ASSET as "Asset" => Asset,
-        LIABILITY as "Liability" => Liability,
-        EQUITY as "Equity" => Equity,
+        ASSET => Asset,
+        LIABILITY => Liability,
+        EQUITY => Equity,
     }
 );
-
-py_getters!(PyAccountType("AccountType", module = "finstack_quant.statements_analytics._corkscrew") |s| {
-    value -> PyResult<String> = label(&s.inner);
-});
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._corkscrew", "CorkscrewAccount")]
 #[pyclass(

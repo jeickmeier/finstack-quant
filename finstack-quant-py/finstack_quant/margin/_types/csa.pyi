@@ -468,7 +468,7 @@ class CsaSpec(_FactoryOnly):
         Examples
         --------
         >>> CsaSpec.usd_regulatory().vm_frequency
-        MarginTenor(daily)
+        MarginTenor.DAILY
         """
         ...
 
@@ -510,7 +510,7 @@ class CsaSpec(_FactoryOnly):
         Examples
         --------
         >>> CsaSpec.usd_regulatory().im_methodology
-        ImMethodology(simm)
+        ImMethodology.SIMM
         """
         ...
 
@@ -1204,7 +1204,7 @@ class EligibleCollateralSchedule(_FactoryOnly):
         Examples
         --------
         >>> s = EligibleCollateralSchedule.cash_only()
-        >>> s.is_eligible(CollateralAssetClass.cash())
+        >>> s.is_eligible(CollateralAssetClass.CASH)
         True
         """
         ...
@@ -1233,7 +1233,7 @@ class EligibleCollateralSchedule(_FactoryOnly):
         Examples
         --------
         >>> s = EligibleCollateralSchedule.cash_only()
-        >>> s.haircut_for(CollateralAssetClass.cash()) is not None
+        >>> s.haircut_for(CollateralAssetClass.CASH) is not None
         True
         """
         ...

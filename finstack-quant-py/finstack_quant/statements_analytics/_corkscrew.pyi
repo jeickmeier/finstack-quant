@@ -18,23 +18,26 @@ class AccountType(_FactoryOnly):
     Examples
     --------
     >>> from finstack_quant.statements_analytics import AccountType
-    >>> AccountType.Asset.value
+    >>> str(AccountType.ASSET)
     'asset'
 
     """
 
-    Asset: AccountType
-    Liability: AccountType
-    Equity: AccountType
+    ASSET: AccountType
+    """Asset balance-sheet account."""
+    LIABILITY: AccountType
+    """Liability balance-sheet account."""
+    EQUITY: AccountType
+    """Equity balance-sheet account."""
 
-    @staticmethod
-    def from_str(value: str) -> AccountType:
+    @classmethod
+    def from_name(cls, name: str) -> AccountType:
         """
         Parse a balance-sheet account classification.
 
         Parameters
         ----------
-        value : str
+        name : str
             Exact snake-case label: ``"asset"``, ``"liability"``, or ``"equity"``.
 
         Returns
@@ -45,30 +48,23 @@ class AccountType(_FactoryOnly):
         Raises
         ------
         ValueError
-            If value is not asset, liability, or equity.
+            If ``name`` is not ``"asset"``, ``"liability"``, or ``"equity"``.
 
         Examples
         --------
         >>> from finstack_quant.statements_analytics import AccountType
-        >>> AccountType.from_str("liability").value
+        >>> str(AccountType.from_name("liability"))
         'liability'
 
         """
         ...
-    @property
-    def value(self) -> str:
-        """
-        Return the canonical snake-case identifier for this variant.
 
-        Returns
-        -------
-        str
-            Exact JSON identifier: ``"asset"``, ``"liability"``, or ``"equity"``.
+    def __str__(self) -> str:
+        """Return the canonical snake-case wire label (``"asset"``, ``"liability"``, or ``"equity"``)."""
+        ...
 
-        Notes
-        -----
-        This accessor does not raise; it returns the stored value.
-        """
+    def __repr__(self) -> str:
+        """Return a debug representation such as ``"AccountType.ASSET"``."""
         ...
 
     def __reduce__(self) -> tuple[object, tuple[type[AccountType], str]]:
@@ -109,7 +105,7 @@ class CorkscrewAccount:
     Examples
     --------
     >>> from finstack_quant.statements_analytics import AccountType, CorkscrewAccount
-    >>> account = CorkscrewAccount("inventory_end", AccountType.Asset, ["purchases"], ["disposals"])
+    >>> account = CorkscrewAccount("inventory_end", AccountType.ASSET, ["purchases"], ["disposals"])
     >>> (account.node_id, account.changes, account.decreases)
     ('inventory_end', ['purchases'], ['disposals'])
 
@@ -266,8 +262,8 @@ class CorkscrewAccount:
         Examples
         --------
         >>> from finstack_quant.statements_analytics import AccountType, CorkscrewAccount
-        >>> account = CorkscrewAccount("cash", AccountType.Asset, ["cash_change"])
-        >>> CorkscrewAccount.from_json(account.to_json()).account_type.value
+        >>> account = CorkscrewAccount("cash", AccountType.ASSET, ["cash_change"])
+        >>> str(CorkscrewAccount.from_json(account.to_json()).account_type)
         'asset'
 
         """

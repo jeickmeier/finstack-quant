@@ -171,11 +171,10 @@ crate::bindings::macros::label_enum!(
     BarrierCrossing,
     "BarrierCrossing",
     module = "finstack_quant.valuations.instruments._merton_mc",
-    variants = static_methods,
-    repr = |_v, name| Ok(format!("BarrierCrossing.{name}()")),
+    serde_label,
     {
-        discrete => Discrete,
-        brownian_bridge => BrownianBridge,
+        DISCRETE => Discrete,
+        BROWNIAN_BRIDGE => BrownianBridge,
     }
 );
 

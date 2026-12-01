@@ -9,6 +9,7 @@ from __future__ import annotations
 from finstack_quant.core.config import RoundingMode as _host_RoundingMode
 from finstack_quant.core.config import ToleranceConfig as _host_ToleranceConfig
 from finstack_quant.margin import ClearingStatus as _host_ClearingStatus
+from finstack_quant.margin import CollateralAssetClass as _host_CollateralAssetClass
 from finstack_quant.margin import CsaSpec as _host_CsaSpec
 from finstack_quant.margin import DrcPosition as _host_DrcPosition
 from finstack_quant.margin import EadResult as _host_EadResult
@@ -22,11 +23,14 @@ from finstack_quant.margin import FundingConfig as _host_FundingConfig
 from finstack_quant.margin import Haircut01 as _host_Haircut01
 from finstack_quant.margin import ImCollateralResult as _host_ImCollateralResult
 from finstack_quant.margin import ImDecayProfile as _host_ImDecayProfile
+from finstack_quant.margin import ImMethodology as _host_ImMethodology
 from finstack_quant.margin import ImProfile as _host_ImProfile
 from finstack_quant.margin import ImProjectionSpec as _host_ImProjectionSpec
 from finstack_quant.margin import ImResult as _host_ImResult
+from finstack_quant.margin import MarginCallType as _host_MarginCallType
 from finstack_quant.margin import MarginFundingCost as _host_MarginFundingCost
 from finstack_quant.margin import MarginFundingSpread as _host_MarginFundingSpread
+from finstack_quant.margin import MarginTenor as _host_MarginTenor
 from finstack_quant.margin import MarginUtilization as _host_MarginUtilization
 from finstack_quant.margin import MvaResult as _host_MvaResult
 from finstack_quant.margin import NettingSetId as _host_NettingSetId
@@ -86,16 +90,19 @@ Determines whether a trade is cleared through a CCP or remains bilateral
 under a CSA agreement.
 """
 
-CollateralAssetClass: TypeAlias = Literal[
-    "cash",
-    "government_bonds",
-    "agency_bonds",
-    "covered_bonds",
-    "corporate_bonds",
-    "equity",
-    "gold",
-    "mutual_funds",
-]
+CollateralAssetClass: TypeAlias = (
+    _host_CollateralAssetClass
+    | Literal[
+        "cash",
+        "government_bonds",
+        "agency_bonds",
+        "covered_bonds",
+        "corporate_bonds",
+        "equity",
+        "gold",
+        "mutual_funds",
+    ]
+)
 """
 Collateral asset classes per BCBS-IOSCO standards.
 
@@ -556,7 +563,9 @@ remaining risk runs off.
 | `SqrtTime` | `sqrt(max(1 − t/T, 0))` | DV01-style risk ∝ √(remaining time) |
 """
 
-ImMethodology: TypeAlias = Literal["haircut", "simm", "schedule", "internal_model", "clearing_house"]
+ImMethodology: TypeAlias = (
+    _host_ImMethodology | Literal["haircut", "simm", "schedule", "internal_model", "clearing_house"]
+)
 """
 Initial margin calculation methodology.
 
@@ -643,13 +652,16 @@ class MarginCallTiming(TypedDict):
     Response deadline (hours after notification)
     """
 
-MarginCallType: TypeAlias = Literal[
-    "initial_margin",
-    "variation_margin_post",
-    "variation_margin_collect",
-    "top_up",
-    "substitution",
-]
+MarginCallType: TypeAlias = (
+    _host_MarginCallType
+    | Literal[
+        "initial_margin",
+        "variation_margin_post",
+        "variation_margin_collect",
+        "top_up",
+        "substitution",
+    ]
+)
 """
 Type of margin call.
 
@@ -712,7 +724,7 @@ MarginSchema: TypeAlias = Literal["finstack_quant.margin/1"]
 Typed value of the required margin schema marker.
 """
 
-MarginTenor: TypeAlias = Literal["daily", "weekly", "monthly", "on_demand"]
+MarginTenor: TypeAlias = _host_MarginTenor | Literal["daily", "weekly", "monthly", "on_demand"]
 """
 Margin call frequency.
 

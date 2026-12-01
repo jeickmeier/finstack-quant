@@ -72,7 +72,7 @@ def build_cashflow_schedule(
     ...         }
     ...     ],
     ... }
-    >>> build_cashflow_schedule(spec).get_flows()[0].kind.name
+    >>> str(build_cashflow_schedule(spec).get_flows()[0].kind)
     'notional'
     """
     ...

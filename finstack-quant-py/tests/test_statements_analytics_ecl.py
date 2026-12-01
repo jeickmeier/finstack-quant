@@ -38,23 +38,23 @@ def test_classify_stage_uses_canonical_defaults_and_backstop_toggles() -> None:
     assert exposure.ccf == 0.75
 
     clean = classify_stage(exposure, 0.02, 0.015)
-    assert clean.stage is Stage.Stage1
-    assert Stage.from_str("stage1") is clean.stage
-    assert clean.stage.value == "stage1"
+    assert clean.stage == Stage.STAGE_1
+    assert Stage.from_name("stage1") == clean.stage
+    assert str(clean.stage) == "stage1"
     assert clean.triggers == ["no_trigger"]
 
     with pytest.raises(AttributeError):
         exposure.days_past_due = 30  # type: ignore[misc]
 
     dpd30 = _exposure(ead=100.0, lgd=0.4, eir=0.05, remaining_maturity_years=5.0, days_past_due=30)
-    assert classify_stage(dpd30, 0.02, 0.015).stage is Stage.Stage2
+    assert classify_stage(dpd30, 0.02, 0.015).stage == Stage.STAGE_2
 
     no_dpd = StagingConfig(dpd_stage2_threshold=2**32 - 1, dpd_stage3_threshold=2**32 - 1)
-    assert classify_stage(dpd30, 0.02, 0.015, no_dpd).stage is Stage.Stage1
+    assert classify_stage(dpd30, 0.02, 0.015, no_dpd).stage == Stage.STAGE_1
 
     dpd91 = _exposure(ead=100.0, lgd=0.4, eir=0.05, remaining_maturity_years=5.0, days_past_due=91)
-    assert classify_stage(dpd91, 0.02, 0.015).stage is Stage.Stage3
-    assert classify_stage(dpd91, 0.02, 0.015, no_dpd).stage is Stage.Stage1
+    assert classify_stage(dpd91, 0.02, 0.015).stage == Stage.STAGE_3
+    assert classify_stage(dpd91, 0.02, 0.015, no_dpd).stage == Stage.STAGE_1
 
 
 def test_classify_stage_uses_default_or_explicit_pd_threshold() -> None:
@@ -62,10 +62,10 @@ def test_classify_stage_uses_default_or_explicit_pd_threshold() -> None:
     from finstack_quant.statements_analytics import Stage, StagingConfig, classify_stage
 
     exposure = _exposure(ead=100.0, lgd=0.4, eir=0.05, remaining_maturity_years=5.0)
-    assert classify_stage(exposure, 0.026, 0.015).stage is Stage.Stage2
+    assert classify_stage(exposure, 0.026, 0.015).stage == Stage.STAGE_2
 
     relaxed = StagingConfig(pd_delta_absolute=0.02)
-    assert classify_stage(exposure, 0.026, 0.015, relaxed).stage is Stage.Stage1
+    assert classify_stage(exposure, 0.026, 0.015, relaxed).stage == Stage.STAGE_1
 
 
 def test_classify_stage_result_round_trips_through_json() -> None:
@@ -73,7 +73,7 @@ def test_classify_stage_result_round_trips_through_json() -> None:
     from finstack_quant.statements_analytics import StageResult, classify_stage
 
     result = classify_stage(_exposure(), 0.02, 0.015)
-    assert StageResult.from_json(result.to_json()).stage is result.stage
+    assert StageResult.from_json(result.to_json()).stage == result.stage
     assert result.cured is False
 
 
@@ -84,10 +84,10 @@ def test_classify_then_measure_workflow() -> None:
     exposure = _exposure(remaining_maturity_years=5.0)
     stage = classify_stage(exposure, 0.02, 0.015).stage
     result = compute_ecl(exposure, [(0.0, 0.0), (5.0, 0.10)], stage=stage)
-    assert result.stage is stage
+    assert result.stage == stage
     assert result.ecl > 0.0
     # The serde name is accepted interchangeably with the enum.
-    assert compute_ecl(exposure, [(0.0, 0.0), (5.0, 0.10)], stage=stage.value).ecl == pytest.approx(result.ecl)
+    assert compute_ecl(exposure, [(0.0, 0.0), (5.0, 0.10)], stage=str(stage)).ecl == pytest.approx(result.ecl)
 
 
 def test_compute_ecl_weighted_validates_scenario_weights() -> None:
@@ -308,7 +308,7 @@ def test_same_rating_pd_deterioration_reaches_stage_two() -> None:
     from finstack_quant.statements_analytics import Stage, classify_stage
 
     exposure = _exposure(current_rating="BBB", origination_rating="BBB")
-    assert classify_stage(exposure, 0.20, 0.01).stage == Stage.Stage2
+    assert classify_stage(exposure, 0.20, 0.01).stage == Stage.STAGE_2
 
 
 def test_performing_ecl_rejects_stage_three_and_invalid_buckets() -> None:
@@ -316,12 +316,12 @@ def test_performing_ecl_rejects_stage_three_and_invalid_buckets() -> None:
 
     exposure = _exposure(ead=100.0, lgd=1.0, eir=0.1)
     with pytest.raises(ValueError, match="dated carrying and recovery"):
-        compute_ecl(exposure, [(1.0, 0.1)], stage=Stage.Stage3)
+        compute_ecl(exposure, [(1.0, 0.1)], stage=Stage.STAGE_3)
     for invalid in [float("nan"), float("inf")]:
         with pytest.raises(ValueError, match="bucket_width_years"):
-            compute_ecl(exposure, [(1.0, 0.1)], stage=Stage.Stage2, bucket_width_years=invalid)
+            compute_ecl(exposure, [(1.0, 0.1)], stage=Stage.STAGE_2, bucket_width_years=invalid)
         with pytest.raises(ValueError, match=r"(?i)knot"):
-            compute_ecl(exposure, [(0.0, 0.0), (invalid, 0.1)], stage=Stage.Stage2)
+            compute_ecl(exposure, [(0.0, 0.0), (invalid, 0.1)], stage=Stage.STAGE_2)
 
 
 def test_compute_ecl_requires_stage_and_honours_custom_staging_policy() -> None:
@@ -348,11 +348,11 @@ def test_compute_ecl_requires_stage_and_honours_custom_staging_policy() -> None:
     with pytest.raises(TypeError):
         compute_ecl_weighted(exposure, [EclScenario(id="base", weight="1", pd_schedule=[(0.0, 0.0), *schedule])])  # type: ignore[call-arg]
 
-    assert classify_stage(exposure, 0.03, 0.015).stage is Stage.Stage2
+    assert classify_stage(exposure, 0.03, 0.015).stage == Stage.STAGE_2
     stage = classify_stage(exposure, 0.03, 0.015, lenient).stage
-    assert stage is Stage.Stage1
+    assert stage == Stage.STAGE_1
     lenient_ecl = compute_ecl(exposure, schedule, stage)
-    assert lenient_ecl.stage is Stage.Stage1
+    assert lenient_ecl.stage == Stage.STAGE_1
     assert lenient_ecl.ecl == pytest.approx(8742.732176751271, rel=1e-12)
     assert compute_ecl_weighted(
         exposure, [EclScenario(id="base", weight="1", pd_schedule=[(0.0, 0.0), *schedule])], stage
@@ -381,7 +381,7 @@ def test_exposure_wire_and_pickle_use_the_rust_shape() -> None:
     assert restored.to_json() == exposure.to_json()
     round_trip = pickle.loads(pickle.dumps(exposure))  # noqa: S301 - trusted in-process payload
     assert round_trip.to_json() == exposure.to_json()
-    assert classify_stage(restored, 0.20, 0.01).stage is Stage.Stage2
+    assert classify_stage(restored, 0.20, 0.01).stage == Stage.STAGE_2
 
     document["current_pd"] = 0.20
     with pytest.raises(ValueError, match="unknown field"):

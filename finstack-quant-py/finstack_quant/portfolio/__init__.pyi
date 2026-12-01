@@ -179,7 +179,6 @@ from finstack_quant.portfolio._optimization.optimize import (
 )
 from finstack_quant.portfolio._sensitivity import (
     FactorPnlProfile as FactorPnlProfile,
-    SensitivityMatrix as SensitivityMatrix,
     compute_factor_sensitivities as compute_factor_sensitivities,
     compute_pnl_profiles as compute_pnl_profiles,
 )
@@ -262,7 +261,6 @@ __all__ = [
     "ScenarioPnl",
     "ScenarioPnlBatchItem",
     "ScenarioRevalueView",
-    "SensitivityMatrix",
     "StrategyAllocationInput",
     "StressPnl",
     "StressResult",

@@ -18,8 +18,8 @@ from typing import Any
 import pytest
 
 from finstack_quant.core.market_data import MarketContext
+from finstack_quant.core.math import Compounding
 from finstack_quant.scenarios import (
-    Compounding,
     CurveKind,
     HierarchyTarget,
     OperationSpec,
@@ -98,7 +98,7 @@ def test_enum_classmethods_match_the_shared_wire_values() -> None:
                 )
                 assert json.loads(binding.to_json())["compounding"] == expected
             else:
-                assert getattr(ENUMS[type_name], variant)().value == expected
+                assert str(getattr(ENUMS[type_name], variant.upper())) == expected
 
 
 @pytest.mark.parametrize("case", GOLDEN["invalid_bindings"], ids=lambda case: case["binding"]["tenor"])

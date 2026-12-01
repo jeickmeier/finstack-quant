@@ -54,7 +54,7 @@ def test_scenario_spec_exposes_resolution_mode() -> None:
 
 
 def test_scenario_spec_preserves_typed_operations() -> None:
-    operation = OperationSpec.curve_parallel_bp(CurveKind.discount(), "USD-OIS", 25.0)
+    operation = OperationSpec.curve_parallel_bp(CurveKind.DISCOUNT, "USD-OIS", 25.0)
     spec = ScenarioSpec("rates", [operation])
 
     assert len(spec.operations) == 1

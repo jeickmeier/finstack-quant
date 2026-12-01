@@ -17,354 +17,64 @@ class ForecastMethod(_FactoryOnly):
     """
     Available forecast methods for projecting node values.
 
-    Immutable, hashable enum-style type. Construct variants via static
-    factory methods (e.g. ``growth_pct()``).
+    Immutable, hashable enum-style type with ``UPPER_CASE`` class constants.
 
     Examples
     --------
     >>> from finstack_quant.statements import ForecastMethod
-    >>> ForecastMethod.forward_fill() == ForecastMethod.forward_fill()
+    >>> str(ForecastMethod.FORWARD_FILL)
+    'forward_fill'
+    >>> ForecastMethod.GROWTH_PCT == ForecastMethod.GROWTH_PCT
     True
 
     """
 
-    @staticmethod
-    def forward_fill() -> ForecastMethod:
-        """
-        Carry the last observed value forward unchanged: ``v[t] = v[t-1]``.
-
-        Takes no parameters and never changes the level, so it is the safe
-        default for stock-like nodes (balances) that should hold flat when no
-        explicit assumption is supplied.
-
-        Returns
-        -------
-        ForecastMethod
-            Forward-fill forecast method.
-
-        Notes
-        -----
-        This method does not raise; it returns a fixed instance.
-
-        Examples
-        --------
-        >>> from finstack_quant.statements import ForecastMethod
-        >>> ForecastMethod.forward_fill() == ForecastMethod.forward_fill()
-        True
-        """
-        ...
-
-    @staticmethod
-    def growth_pct() -> ForecastMethod:
-        """
-        Compound growth at a single rate: ``v[t] = v[t-1] * (1 + rate)``.
-
-        ``rate`` is a **decimal fraction per period**, not a percentage — 0.05
-        means 5% growth per period, and the period is whatever cadence the
-        model's period list uses (quarters, months, years). Rates above 100%
-        per period raise an evaluation warning.
-
-        Returns
-        -------
-        ForecastMethod
-            Growth-percentage forecast method.
-
-        Notes
-        -----
-        This method does not raise; it returns a fixed instance.
-
-        Examples
-        --------
-        >>> from finstack_quant.statements import ForecastMethod
-        >>> ForecastMethod.growth_pct() == ForecastMethod.growth_pct()
-        True
-        """
-        ...
-
-    @staticmethod
-    def curve_pct() -> ForecastMethod:
-        """
-        Period-specific compound growth: ``v[t] = v[t-1] * (1 + curve[t])``.
-
-        ``curve`` supplies one growth rate per forecast period, each a decimal
-        fraction per period (0.05 = 5%), consumed in forecast-period order.
-
-        Returns
-        -------
-        ForecastMethod
-            Curve-percentage forecast method.
-
-        Notes
-        -----
-        This method does not raise; it returns a fixed instance.
-
-        Examples
-        --------
-        >>> from finstack_quant.statements import ForecastMethod
-        >>> ForecastMethod.curve_pct() == ForecastMethod.curve_pct()
-        True
-        """
-        ...
-
-    @staticmethod
-    def normal() -> ForecastMethod:
-        """
-        Additive normal random walk: ``v[t] = v[t-1] + mean + std_dev * z[t]``.
-
-        ``mean`` and ``std_dev`` are per-period **level** quantities in the
-        node's own units (currency amounts for ``Money`` nodes, unitless for
-        scalar nodes), not rates. ``z[t]`` is a deterministic standard-normal
-        draw derived from the configured seed, so runs are reproducible.
-        ``std_dev`` must be non-negative.
-
-        Returns
-        -------
-        ForecastMethod
-            Normal distribution forecast method.
-
-        Notes
-        -----
-        This factory does not raise; it returns a new instance with the documented defaults.
-
-        Examples
-        --------
-        >>> from finstack_quant.statements import ForecastMethod
-        >>> ForecastMethod.normal() == ForecastMethod.normal()
-        True
-        """
-        ...
-
-    @staticmethod
-    def log_normal() -> ForecastMethod:
-        """
-        Multiplicative log-normal path:
-        ``v[t] = v[t-1] * exp(mean - 0.5 * std_dev**2 + std_dev * z[t])``.
-
-        ``mean`` is the per-period continuously compounded expected-growth
-        drift: the expected growth factor is ``exp(mean)``, while the expected
-        log increment is ``mean - 0.5 * std_dev**2``. ``std_dev`` is log-return
-        volatility, expressed as a decimal fraction per period. Evaluation
-        requires a finite, strictly positive base; zero and negative bases
-        raise ``ValueError``. Use an additive normal forecast for those series.
-
-        Returns
-        -------
-        ForecastMethod
-            Log-normal forecast method.
-
-        Notes
-        -----
-        This method does not raise; it returns a fixed instance.
-
-        Examples
-        --------
-        >>> from finstack_quant.statements import ForecastMethod
-        >>> ForecastMethod.log_normal() == ForecastMethod.log_normal()
-        True
-        """
-        ...
-
-    @staticmethod
-    def override() -> ForecastMethod:
-        """
-        Explicit per-period overrides, forward-filling the periods in between.
-
-        The method reads an ``overrides`` parameter mapping period-identifier
-        strings (e.g. ``"2025Q2"``) to values; any forecast period without an
-        entry inherits the most recent value. Mirrors the Rust ``Override``
-        variant; the wire form is ``"override"``.
-
-        Returns
-        -------
-        ForecastMethod
-            Override forecast method.
-
-        Notes
-        -----
-        This method does not raise; it returns a fixed instance.
-
-        Examples
-        --------
-        >>> from finstack_quant.statements import ForecastMethod
-        >>> ForecastMethod.override() == ForecastMethod.override()
-        True
-        """
-        ...
-
-    @staticmethod
-    def time_series() -> ForecastMethod:
-        """
-        Project an externally supplied historical series forward with trend
-        detection.
-
-        The history is passed through the spec's parameters rather than read
-        from the model graph, so the same series can drive several nodes.
-
-        Returns
-        -------
-        ForecastMethod
-            External time-series forecast method.
-
-        Notes
-        -----
-        This method does not raise; it returns a fixed instance.
-
-        Examples
-        --------
-        >>> from finstack_quant.statements import ForecastMethod
-        >>> ForecastMethod.time_series() == ForecastMethod.time_series()
-        True
-        """
-        ...
-
-    @staticmethod
-    def seasonal() -> ForecastMethod:
-        """
-        Seasonal decomposition forecast (additive or multiplicative).
-
-        Requires a ``season_length`` parameter counted in **periods** (4 for a
-        quarterly model, 12 for monthly) and at least two full seasonal cycles
-        of history. Use additive mode when seasonal swings are constant in
-        absolute terms and multiplicative when they scale with the level;
-        prefer additive for series that cross zero.
-
-        Returns
-        -------
-        ForecastMethod
-            Seasonal forecast method.
-
-        Notes
-        -----
-        This method does not raise; it returns a fixed instance.
-
-        Examples
-        --------
-        >>> from finstack_quant.statements import ForecastMethod
-        >>> ForecastMethod.seasonal() == ForecastMethod.seasonal()
-        True
-        """
-        ...
-
-    @staticmethod
-    def fade_to_target() -> ForecastMethod:
-        """
-        Glide from the base value to a ``target`` level over the forecast
-        horizon.
-
-        Shapes (``shape`` parameter, default ``"linear"``): ``"linear"``
-        reaches the target exactly at the final period; ``"geometric"`` is
-        constant compound growth (CAGR-to-terminal, requires base and target
-        non-zero with the same sign); ``"exponential"`` decays the remaining
-        gap by half every ``half_life`` periods and never quite reaches the
-        target. The workhorse for fading margins/ratios to a long-run
-        assumption (NIM normalization, cost-income convergence, ROE fade).
-
-        Returns
-        -------
-        ForecastMethod
-            Fade-to-target forecast method.
-
-        Notes
-        -----
-        This method does not raise; it returns a fixed instance.
-
-        Examples
-        --------
-        >>> from finstack_quant.statements import ForecastMethod
-        >>> ForecastMethod.fade_to_target() == ForecastMethod.fade_to_target()
-        True
-        """
-        ...
-
-    @staticmethod
-    def mean_reverting() -> ForecastMethod:
-        """
-        Mean-reverting AR(1) path:
-        ``v[t] = v[t-1] + reversion_speed * (long_run_mean - v[t-1]) + std_dev * z[t]``.
-
-        ``long_run_mean`` and ``std_dev`` are in the node's own units;
-        ``reversion_speed`` is the fraction of the gap closed each period, in
-        ``(0, 1]``. ``z[t]`` is a deterministic standard-normal draw derived
-        from the configured seed. Use for autocorrelated series that revert
-        toward a through-the-cycle level (spreads, charge-off rates, NIM).
-
-        Returns
-        -------
-        ForecastMethod
-            Mean-reverting forecast method.
-
-        Notes
-        -----
-        This method does not raise; it returns a fixed instance.
-
-        Examples
-        --------
-        >>> from finstack_quant.statements import ForecastMethod
-        >>> ForecastMethod.mean_reverting() == ForecastMethod.mean_reverting()
-        True
-        """
-        ...
-
-    @staticmethod
-    def bootstrap() -> ForecastMethod:
-        """
-        Historical bootstrap: resample observed per-period changes with
-        replacement (deterministic with seed).
-
-        ``mode = "growth"`` (default) resamples period-over-period growth
-        rates from a strictly positive ``historical`` series and compounds
-        them; ``mode = "diff"`` resamples additive level changes and works
-        for series that cross zero. Reproduces the empirical distribution of
-        changes — including fat tails — without a normality assumption.
-
-        Returns
-        -------
-        ForecastMethod
-            Bootstrap forecast method.
-
-        Notes
-        -----
-        This method does not raise; it returns a fixed instance.
-
-        Examples
-        --------
-        >>> from finstack_quant.statements import ForecastMethod
-        >>> ForecastMethod.bootstrap() == ForecastMethod.bootstrap()
-        True
-        """
-        ...
+    FORWARD_FILL: ForecastMethod
+    """Carry the last observed value forward unchanged: ``v[t] = v[t-1]``."""
+    GROWTH_PCT: ForecastMethod
+    """Compound growth at a single rate: ``v[t] = v[t-1] * (1 + rate)``."""
+    CURVE_PCT: ForecastMethod
+    """Period-specific compound growth: ``v[t] = v[t-1] * (1 + curve[t])``."""
+    NORMAL: ForecastMethod
+    """Additive normal random walk: ``v[t] = v[t-1] + mean + std_dev * z[t]``."""
+    LOG_NORMAL: ForecastMethod
+    """Multiplicative log-normal path using continuously compounded drift and log-return volatility."""
+    OVERRIDE: ForecastMethod
+    """Explicit per-period overrides, forward-filling the periods in between."""
+    TIME_SERIES: ForecastMethod
+    """Project an externally supplied historical series forward with trend detection."""
+    SEASONAL: ForecastMethod
+    """Seasonal decomposition forecast (additive or multiplicative)."""
+    FADE_TO_TARGET: ForecastMethod
+    """Glide from the base value to a target level over the forecast horizon."""
+    MEAN_REVERTING: ForecastMethod
+    """Mean-reverting AR(1) path toward a long-run mean."""
+    BOOTSTRAP: ForecastMethod
+    """Historical bootstrap resampling observed per-period changes with replacement."""
 
     def __eq__(self, other: object) -> bool:
         """Return whether two forecast method tokens are equal."""
         ...
 
+    def __hash__(self) -> int:
+        """Return a hash consistent with ``__eq__``."""
+        ...
+
+    def __str__(self) -> str:
+        """Return the canonical snake_case forecast discriminant (e.g. ``"growth_pct"``)."""
+        ...
+
     def __repr__(self) -> str:
-        """Return a debug representation of this forecast method.
+        """Return a debug representation of this forecast method (e.g. ``"ForecastMethod.GROWTH_PCT"``).
+
         Returns
         -------
         str
         """
         ...
 
-    @property
-    def kind(self) -> str:
-        """
-        Return the canonical snake_case forecast discriminant.
-
-        Returns
-        -------
-        str
-            Wire method name, such as "growth_pct" or "log_normal".
-
-        Raises
-        ------
-        RuntimeError
-            If the stored enum cannot be rendered as its canonical Rust wire label.
-        """
-        ...
-
-    def __reduce__(self) -> tuple[object, tuple[()]]:
-        """Return the zero-argument native variant factory and its pickle arguments."""
+    def __reduce__(self) -> tuple[object, tuple[type[ForecastMethod], str]]:
+        """Return the reconstruction callable and class-constant lookup for pickle."""
         ...
 
 class ForecastSpec(_FactoryOnly):
@@ -769,7 +479,7 @@ class ForecastSpec(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.statements import ForecastSpec
-        >>> ForecastSpec.overrides({"2025Q2": 120.0}).method.kind
+        >>> str(ForecastSpec.overrides({"2025Q2": 120.0}).method)
         'override'
         """
         ...
@@ -804,7 +514,7 @@ class ForecastSpec(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.statements import ForecastSpec
-        >>> ForecastSpec.seasonal([10.0, 12.0, 11.0, 13.0], 2, "additive").method.kind
+        >>> str(ForecastSpec.seasonal([10.0, 12.0, 11.0, 13.0], 2, "additive").method)
         'seasonal'
         """
         ...
@@ -838,7 +548,7 @@ class ForecastSpec(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.statements import ForecastSpec
-        >>> ForecastSpec.time_series([100.0, 105.0, 110.0], "linear").method.kind
+        >>> str(ForecastSpec.time_series([100.0, 105.0, 110.0], "linear").method)
         'time_series'
         """
         ...

@@ -104,7 +104,7 @@ def test_statement_tearsheet_renders_typed_variance_report() -> None:
 def test_statement_tearsheet_stamps_the_results_own_numeric_mode() -> None:
     """PYPY-008: provenance is read from the result, never asserted."""
     results = _results()
-    assert str(results.numeric_mode) == 'NumericMode("float64")'
+    assert str(results.numeric_mode) == "float64"
     sheet = statement_tearsheet(results, sections=[])
     assert sheet.meta_lines == ["Numeric: float64"]
     assert "Decimal mode" not in sheet.to_html()

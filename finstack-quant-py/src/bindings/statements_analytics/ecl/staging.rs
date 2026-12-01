@@ -2,8 +2,8 @@
 
 use super::model::PyExposure;
 use crate::bindings::dataframe_utils::extract_real_f64;
-use crate::bindings::extract::{label, parse_label};
-use crate::bindings::macros::{label_enum, py_getters, py_py_getters, serde_repr, wire_methods};
+use crate::bindings::extract::parse_label;
+use crate::bindings::macros::{label_enum, py_getters, serde_repr, wire_methods};
 use crate::bindings::pydoc::pydoc;
 use crate::errors::core_to_py;
 use finstack_quant_statements_analytics::analysis as rust_ecl;
@@ -29,35 +29,18 @@ label_enum!(
     rust_ecl::Stage,
     "Stage",
     module = "finstack_quant.statements_analytics._ecl.staging",
-    variants = constants,
-    repr = |_inner, name| Ok(format!("Stage.{name}")),
+    serde_label,
+    from_name(name) => parse_label(name, "stage"),
     {
-        STAGE_1 as "Stage1" => Stage1,
-        STAGE_2 as "Stage2" => Stage2,
-        STAGE_3 as "Stage3" => Stage3,
+        STAGE_1 => Stage1,
+        STAGE_2 => Stage2,
+        STAGE_3 => Stage3,
     }
 );
 
-#[pymethods]
 impl PyStage {
-    #[doc = pydoc!("finstack_quant.statements_analytics._ecl.staging", "Stage.from_str")]
-    #[staticmethod]
-    fn from_str<'py>(py: Python<'py>, value: &str) -> PyResult<Bound<'py, Self>> {
-        Self::from_inner(py, parse_label(value, "stage")?)
-    }
-}
-
-py_getters!(PyStage("Stage", module = "finstack_quant.statements_analytics._ecl.staging") |s| {
-    value -> PyResult<String> = label(&s.inner);
-});
-
-impl PyStage {
-    pub(super) fn from_inner<'py>(
-        py: Python<'py>,
-        inner: rust_ecl::Stage,
-    ) -> PyResult<Bound<'py, Self>> {
-        let name = Self { inner }.variant_name()?;
-        Ok(py.get_type::<Self>().getattr(name)?.cast_into()?)
+    pub(super) const fn from_inner(inner: rust_ecl::Stage) -> Self {
+        Self { inner }
     }
 }
 
@@ -176,12 +159,9 @@ pub struct PyStageResult {
 }
 
 py_getters!(PyStageResult("StageResult", module = "finstack_quant.statements_analytics._ecl.staging") |s| {
+    stage -> PyStage = PyStage::from_inner(s.inner.stage);
     triggers -> Vec<String> = s.inner.triggers.iter().map(ToString::to_string).collect();
     cured -> bool = s.inner.cured;
-});
-
-py_py_getters!(PyStageResult("StageResult", module = "finstack_quant.statements_analytics._ecl.staging") |s, py, 'py| {
-    stage -> PyResult<Bound<'py, PyStage>> = PyStage::from_inner(py, s.inner.stage);
 });
 
 serde_repr!(PyStageResult, "StageResult");

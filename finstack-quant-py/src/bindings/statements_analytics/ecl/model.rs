@@ -53,14 +53,7 @@ py_getters!(PyExposure("Exposure", module = "finstack_quant.statements_analytics
     consecutive_performing_periods -> u32 = s.inner.consecutive_performing_periods;
     ead_schedule -> Option<Vec<(f64, f64)>> = s.inner.ead_schedule.clone();
     segments -> Vec<String> = s.inner.segments.clone();
-});
-
-py_py_getters!(PyExposure("Exposure", module = "finstack_quant.statements_analytics._ecl.model") |s, py, 'py| {
-    previous_stage -> PyResult<Option<Bound<'py, PyStage>>> = s
-        .inner
-        .previous_stage
-        .map(|stage| PyStage::from_inner(py, stage))
-        .transpose();
+    previous_stage -> Option<PyStage> = s.inner.previous_stage.map(PyStage::from_inner);
 });
 
 serde_repr!(PyExposure, "Exposure");
@@ -129,6 +122,7 @@ pub struct PyEclResult {
 
 py_getters!(PyEclResult("EclResult", module = "finstack_quant.statements_analytics._ecl.model") |s| {
     exposure_id -> &str = &s.inner.exposure_id;
+    stage -> PyStage = PyStage::from_inner(s.inner.stage);
     ecl -> f64 = s.inner.ecl;
     horizon -> f64 = s.inner.horizon;
     buckets -> Vec<PyEclBucket> = s
@@ -138,10 +132,6 @@ py_getters!(PyEclResult("EclResult", module = "finstack_quant.statements_analyti
         .cloned()
         .map(|inner| PyEclBucket { inner })
         .collect();
-});
-
-py_py_getters!(PyEclResult("EclResult", module = "finstack_quant.statements_analytics._ecl.model") |s, py, 'py| {
-    stage -> PyResult<Bound<'py, PyStage>> = PyStage::from_inner(py, s.inner.stage);
 });
 
 serde_getters!(
@@ -292,6 +282,7 @@ pub struct PyWeightedEclResult {
 
 py_getters!(PyWeightedEclResult("WeightedEclResult", module = "finstack_quant.statements_analytics._ecl.model") |s| {
     exposure_id -> &str = &s.inner.exposure_id;
+    stage -> PyStage = PyStage::from_inner(s.inner.stage);
     ecl -> Option<f64> = s.inner.ecl;
     scenario_breakdown -> Vec<PyEclScenarioOutcome> = s
         .inner
@@ -300,10 +291,6 @@ py_getters!(PyWeightedEclResult("WeightedEclResult", module = "finstack_quant.st
         .cloned()
         .map(|inner| PyEclScenarioOutcome { inner })
         .collect();
-});
-
-py_py_getters!(PyWeightedEclResult("WeightedEclResult", module = "finstack_quant.statements_analytics._ecl.model") |s, py, 'py| {
-    stage -> PyResult<Bound<'py, PyStage>> = PyStage::from_inner(py, s.inner.stage);
 });
 
 serde_getters!(

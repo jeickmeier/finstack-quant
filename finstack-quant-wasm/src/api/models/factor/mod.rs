@@ -6,7 +6,9 @@
 //!   forecasts (`models.factor.credit`).
 //! - [`risk`] — product-independent position risk decomposition, risk
 //!   budgeting and stress attribution (`models.factor.risk`).
+//! - [`sensitivity`] — position-by-factor sensitivity matrix accessors (`models.factor`).
 
 pub mod config;
 pub mod credit;
 pub mod risk;
+pub mod sensitivity;

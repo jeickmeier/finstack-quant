@@ -105,20 +105,32 @@ pub(crate) fn opt_serde_to_py<'py, T: Serialize + Sync>(
 // JSON serializable`.
 #[pyfunction]
 fn json_default<'py>(py: Python<'py>, obj: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+    use crate::bindings::cashflows::accrual::PyAccrualMethod;
     use crate::bindings::cashflows::builder::specs::{
         PyFeeAccrualBasis, PyFloatingLegCompounding, PyFloatingRateFallback,
-        PyOvernightIndexConstraintApplication, PyRollRule,
+        PyOvernightIndexConstraintApplication, PyPrincipalExchange, PyRollRule,
     };
-    use crate::bindings::core::cashflow::PyCashFlowAccrual;
+    use crate::bindings::core::cashflow::{PyCFKind, PyCashFlowAccrual};
     use crate::bindings::core::dates::calendar::PyBusinessDayConvention;
     use crate::bindings::core::dates::daycount::PyDayCount;
-    use crate::bindings::core::dates::schedule::PyStubKind;
-    use crate::bindings::core::dates::tenor::PyTenor;
+    use crate::bindings::core::dates::periods::PyPeriodKind;
+    use crate::bindings::core::dates::schedule::{PyGridMode, PyStubKind};
+    use crate::bindings::core::dates::tenor::{PyTenor, PyTenorUnit};
+    use crate::bindings::core::market_data::fx::PyFxConversionPolicy;
     use crate::bindings::core::money::{PyMoney, is_python_decimal};
     use crate::bindings::core::table::{PyArrowTable, PyLabeledSeries};
     use crate::bindings::dataframe_utils::{
         is_pandas_dataframe, is_pandas_series, is_polars_dataframe, is_polars_series,
         table_to_py_records,
+    };
+    use crate::bindings::margin::types::{
+        PyCollateralAssetClass, PyImMethodology, PyMarginCallType, PyMarginTenor,
+    };
+    use crate::bindings::portfolio::optimization::{
+        PyInequality, PyMissingMetricPolicy, PyTradeDirection, PyTradeType, PyWeightingScheme,
+    };
+    use crate::bindings::scenarios::operation_spec::{
+        PyCurveKind, PyTenorMatchMode, PyTimeRollMode,
     };
     use crate::bindings::statements::types::{PyForecastMethod, PyNodeType, PyNumericMode};
     use crate::bindings::statements_analytics::corkscrew::PyAccountType;
@@ -138,17 +150,36 @@ fn json_default<'py>(py: Python<'py>, obj: &Bound<'py, PyAny>) -> PyResult<Bound
         };
     }
     wire_of_wrapper!(
+        PyAccrualMethod,
+        PyCFKind,
         PyCashFlowAccrual,
         PyMoney,
         PyTenor,
+        PyTenorUnit,
         PyDayCount,
         PyBusinessDayConvention,
+        PyPeriodKind,
         PyStubKind,
+        PyGridMode,
+        PyFxConversionPolicy,
         PyRollRule,
+        PyPrincipalExchange,
         PyFloatingLegCompounding,
         PyOvernightIndexConstraintApplication,
         PyFloatingRateFallback,
         PyFeeAccrualBasis,
+        PyImMethodology,
+        PyMarginTenor,
+        PyMarginCallType,
+        PyCollateralAssetClass,
+        PyWeightingScheme,
+        PyMissingMetricPolicy,
+        PyInequality,
+        PyTradeDirection,
+        PyTradeType,
+        PyCurveKind,
+        PyTenorMatchMode,
+        PyTimeRollMode,
         PyNodeType,
         PyForecastMethod,
         PyNumericMode,

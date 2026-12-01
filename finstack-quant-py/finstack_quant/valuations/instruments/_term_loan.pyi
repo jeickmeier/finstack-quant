@@ -8,6 +8,7 @@ from typing import Any, Literal
 import pandas as pd
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.dates import DayCount, StubKind, Tenor
+from finstack_quant.core.math import Compounding
 from finstack_quant.core.money import Money
 from finstack_quant.core.types import Attributes, Rate
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
@@ -334,7 +335,7 @@ class TermLoan(_FactoryOnly):
         """
         ...
     @property
-    def quote_compounding(self) -> str:
+    def quote_compounding(self) -> Compounding:
         """
         Quote compounding of the discount margin and z-spread.
 
@@ -343,9 +344,8 @@ class TermLoan(_FactoryOnly):
 
         Returns
         -------
-        str
-            ``"continuous"``, ``"simple"``, ``"semi_annual"``, ``"quarterly"``,
-            ``"monthly"`` or ``"periodic(n)"``.
+        Compounding
+            Typed compounding convention for the loan's spread quotes.
 
         Notes
         -----
@@ -861,16 +861,16 @@ class TermLoanBuilder(_FactoryOnly):
             If ``value`` has an unsupported type.
         """
         ...
-    def quote_compounding(self, value: str) -> TermLoanBuilder:
+    def quote_compounding(self, value: Compounding | str) -> TermLoanBuilder:
         """
         Set the quote compounding of the discount margin and z-spread (required).
 
         Parameters
         ----------
-        value : str
-            ``"continuous"``, ``"simple"``, ``"semi_annual"``, ``"quarterly"``,
-            ``"monthly"`` or ``"periodic(n)"``; stated independently of the
-            payment frequency.
+        value : Compounding | str
+            :class:`Compounding` instance or label (``"continuous"``,
+            ``"simple"``, ``"semi_annual"``, ``"quarterly"``, ``"monthly"`` or
+            ``"periodic(n)"``); stated independently of the payment frequency.
 
         Returns
         -------

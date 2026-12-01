@@ -16,12 +16,13 @@ import pytest
 
 from finstack_quant.core.dates import Schedule
 from finstack_quant.core.market_data import DiscountCurve, MarketContext
+from finstack_quant.core.math import Compounding
+from finstack_quant.models.factor import SensitivityMatrix
 from finstack_quant.portfolio import (
     Constraint,
     Portfolio,
     PortfolioMetrics,
     PositionFilter,
-    SensitivityMatrix,
 )
 
 # Shared with host_behaviour_parity.test.mjs.
@@ -63,6 +64,16 @@ def test_market_context_inserts_update_the_context_in_place_and_return_it() -> N
     assert market.insert(curve) is market
     assert market.insert_price("SPX", 5900.0).insert_price("SPOT", 185.25, "USD") is market
     assert "USD-OIS" in market.curve_ids()
+
+
+def test_compounding_periodic_validates_positive_integers() -> None:
+    assert json.loads(Compounding.periodic(2).to_json()) == {"periodic": 2}
+    assert json.loads(Compounding.periodic(12).to_json()) == {"periodic": 12}
+    assert Compounding.annual() == Compounding.periodic(1)
+    with pytest.raises(ValueError, match="strictly positive"):
+        Compounding.periodic(0)
+    with pytest.raises(OverflowError):
+        Compounding.periodic(-1)
 
 
 def test_sensitivity_matrix_accessors_reject_out_of_range_indices() -> None:

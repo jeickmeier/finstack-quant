@@ -22,7 +22,7 @@ from typing import Any
 import pytest
 
 from finstack_quant.core.market_data import DiscountCurve, MarketContext
-from finstack_quant.models.factor import FactorModelConfig
+from finstack_quant.models.factor import FactorModelConfig, SensitivityMatrix
 from finstack_quant.models.factor.credit import CreditFactorModel
 from finstack_quant.models.factor.risk import RiskDecomposition
 from finstack_quant.portfolio import (
@@ -31,7 +31,6 @@ from finstack_quant.portfolio import (
     Portfolio,
     PortfolioError,
     Position,
-    SensitivityMatrix,
     StressPnl,
     aggregate_metrics,
     allocate_weights,

@@ -10,7 +10,7 @@ use finstack_quant_factor::{FactorId, FactorModelConfig};
 use finstack_quant_portfolio::factor_model::FactorModel;
 
 use crate::bindings::models::factor::config::PyFactorModelConfig;
-use crate::bindings::portfolio::sensitivity::PySensitivityMatrix;
+use crate::bindings::models::factor::sensitivity::PySensitivityMatrix;
 use crate::errors::portfolio_to_py;
 
 use super::assignment::PyFactorAssignmentReport;

@@ -9,6 +9,7 @@ import polars as pl
 from finstack_quant.core.dates import DayCount, Tenor
 from finstack_quant.core.market_data import DateLike, TimeOrDate
 from finstack_quant.core.market_data._curves.discount import DiscountCurve
+from finstack_quant.core.math import Compounding
 from finstack_quant.core.table import ArrowTable
 
 class ForwardCurve:
@@ -184,7 +185,7 @@ class ForwardCurve:
         id: str,
         base_date: DateLike,
         points: Sequence[tuple[float, float]],
-        compounding: str,
+        compounding: Compounding | str,
         day_count: Union[DayCount, str],
         interp: Literal["linear", "log_linear", "monotone_convex", "cubic_hermite", "piecewise_quadratic_forward"],
         extrapolation: Literal["flat", "extend", "error"],
@@ -202,9 +203,10 @@ class ForwardCurve:
             Strictly ascending ``(time_years, zero_rate)`` pillars with rates
             as decimals. A ``(0, 1.0)`` factor anchor is added when no ``t = 0``
             pillar is given.
-        compounding : str
-            ``"continuous"``, ``"simple"``, ``"periodic(1)"``,
-            ``"semi_annual"``, ``"quarterly"`` or ``"monthly"``.
+        compounding : Compounding | str
+            ``Compounding`` instance or label (``"continuous"``, ``"simple"``,
+            ``"periodic(1)"``, ``"semi_annual"``, ``"quarterly"`` or
+            ``"monthly"``).
         day_count : DayCount or str
             Explicit curve day-count convention.
         interp : str

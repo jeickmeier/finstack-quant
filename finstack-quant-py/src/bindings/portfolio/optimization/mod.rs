@@ -27,7 +27,7 @@ mod status_trade;
 
 use pyo3::prelude::*;
 
-use enums::{
+pub(crate) use enums::{
     PyInequality, PyMissingMetricPolicy, PyTradeDirection, PyTradeType, PyWeightingScheme,
 };
 use expressions::{PyConstraint, PyMetricExpr, PyObjective, PyPerPositionMetric, PyPositionFilter};

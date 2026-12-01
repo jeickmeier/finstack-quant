@@ -924,7 +924,7 @@ class Constraint(_FactoryOnly):
         --------
         >>> from finstack_quant.portfolio import Constraint, Inequality, MetricExpr, PerPositionMetric
         >>> expr = MetricExpr.weighted_sum(PerPositionMetric.pv_base())
-        >>> Constraint.metric_bound(expr, Inequality.le(), 1.0).kind
+        >>> Constraint.metric_bound(expr, Inequality.LE, 1.0).kind
         'metric_bound'
         """
         ...

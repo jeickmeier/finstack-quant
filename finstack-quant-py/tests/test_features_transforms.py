@@ -218,19 +218,18 @@ def test_unknown_params_and_ops_are_rejected_with_listings() -> None:
 def test_op_enums_and_key_coercion() -> None:
     from finstack_quant.features import CrossSectionalOp, PairwiseOp, TimeSeriesOp
 
-    assert TimeSeriesOp("returns") == TimeSeriesOp["RETURNS"]
-    assert "RETURNS" in TimeSeriesOp.__members__
+    assert TimeSeriesOp.from_name("returns") == TimeSeriesOp.RETURNS
     assert TimeSeriesOp.values()[0] == "returns"
-    assert CrossSectionalOp("winsorize").param_keys == ["lower", "upper"]
+    assert CrossSectionalOp.WINSORIZE.param_keys == ["lower", "upper"]
     assert PairwiseOp.values() == ["rolling_cov", "rolling_corr", "rolling_beta"]
-    assert repr(TimeSeriesOp("ewma_vol")) == "TimeSeriesOp.EWMA_VOL"
+    assert repr(TimeSeriesOp.from_name("ewma_vol")) == "TimeSeriesOp.EWMA_VOL"
     with pytest.raises(ValueError, match="accepted ops"):
-        TimeSeriesOp("bogus")
+        TimeSeriesOp.from_name("bogus")
     out = transform_timeseries(
         [100.0, 102.0],
         ["A", "A"],
         [datetime.date(2026, 1, 1), datetime.date(2026, 1, 2)],
-        TimeSeriesOp("returns"),
+        TimeSeriesOp.RETURNS,
     )
     assert out[0] is None
     assert out[1] == pytest.approx(0.02)
@@ -241,7 +240,7 @@ def test_op_enums_hash_and_pickle_by_value() -> None:
 
     for cls in (CrossSectionalOp, PairwiseOp, TimeSeriesOp):
         for name in cls.values():
-            op = cls(name)
+            op = cls.from_name(name)
             restored = pickle.loads(pickle.dumps(op))  # noqa: S301 - trusted in-process round trip
             assert type(restored) is cls
             assert {op: name}[restored] == name
@@ -352,23 +351,23 @@ def test_operation_enum_families_match_their_string_inputs() -> None:
         (
             transform_timeseries,
             ([1.0, 3.0], ["A"] * 2, ["1", "2"]),
-            TimeSeriesOp("diff"),
-            CrossSectionalOp("rank"),
+            TimeSeriesOp.DIFF,
+            CrossSectionalOp.RANK,
             None,
         ),
-        (transform_cross_sectional, ([1.0, 3.0], ["d"] * 2), CrossSectionalOp("rank"), TimeSeriesOp("diff"), None),
+        (transform_cross_sectional, ([1.0, 3.0], ["d"] * 2), CrossSectionalOp.RANK, TimeSeriesOp.DIFF, None),
         (
             transform_cross_sectional_grouped,
             ([1.0, 3.0], ["d"] * 2, ["g"] * 2),
-            CrossSectionalOp("rank"),
-            PairwiseOp("rolling_corr"),
+            CrossSectionalOp.RANK,
+            PairwiseOp.ROLLING_CORR,
             None,
         ),
         (
             transform_timeseries_pairwise,
             ([1.0, 3.0], [2.0, 6.0], ["A"] * 2, ["1", "2"]),
-            PairwiseOp("rolling_corr"),
-            TimeSeriesOp("diff"),
+            PairwiseOp.ROLLING_CORR,
+            TimeSeriesOp.DIFF,
             {"window": 2},
         ),
     ]

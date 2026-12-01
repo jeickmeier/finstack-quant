@@ -6,7 +6,6 @@
 
 use std::str::FromStr;
 
-use finstack_quant_core::math::Compounding;
 use finstack_quant_scenarios::{CurveKind, TenorMatchMode, TimeRollMode};
 use finstack_quant_valuations::pricer::InstrumentType;
 use indexmap::IndexMap;
@@ -15,7 +14,7 @@ use pyo3::types::PyDict;
 
 use crate::bindings::macros::typed_or_label;
 
-use super::kinds::{PyCompounding, PyCurveKind, PyTenorMatchMode, PyTimeRollMode};
+use super::kinds::{PyCurveKind, PyTenorMatchMode, PyTimeRollMode};
 
 fn parse_instrument_type(name: &str) -> PyResult<InstrumentType> {
     InstrumentType::from_str(name)
@@ -43,12 +42,6 @@ typed_or_label!(
     PyTimeRollMode,
     "TimeRollMode or canonical string",
     |label| crate::bindings::extract::parse_label(label, "time_roll_mode")
-);
-typed_or_label!(
-    pub(super) fn extract_compounding -> Compounding,
-    PyCompounding,
-    "Compounding or canonical string",
-    |label| label.parse().map_err(crate::errors::core_to_py)
 );
 
 /// Accept `Mapping[str, str]` or `Sequence[tuple[str, str]]`, preserving

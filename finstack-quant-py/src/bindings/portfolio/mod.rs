@@ -19,7 +19,7 @@ mod grid_attribution;
 mod margin;
 mod materialization;
 mod metrics;
-mod optimization;
+pub(crate) mod optimization;
 mod performance;
 mod primitive;
 mod replay;
@@ -157,7 +157,6 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
         "twrr_modified_dietz",
         "twrr_linked",
         "mwr_xirr",
-        "SensitivityMatrix",
         "FactorPnlProfile",
         "compute_factor_sensitivities",
         "compute_pnl_profiles",

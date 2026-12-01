@@ -222,10 +222,10 @@ def _declared_model() -> object:
     builder = ModelBuilder("declared")
     builder.periods("2025Q1..Q4", None)
     for node_id, node_type, rollup, tags, formula in [
-        ("revenue", NodeType.value(), "sum", ["income_statement"], None),
-        ("cash", NodeType.value(), "period_end", [], None),
-        ("tagged_balance", NodeType.value(), "sum", ["balance_sheet"], None),
-        ("margin", NodeType.calculated(), "formula", [], "cash / revenue"),
+        ("revenue", NodeType.VALUE, "sum", ["income_statement"], None),
+        ("cash", NodeType.VALUE, "period_end", [], None),
+        ("tagged_balance", NodeType.VALUE, "sum", ["balance_sheet"], None),
+        ("margin", NodeType.CALCULATED, "formula", [], "cash / revenue"),
     ]:
         values = None
         if formula is None:
@@ -301,7 +301,7 @@ def test_rollup_rejects_a_declared_formula_without_a_formula() -> None:
     builder.insert_node(
         NodeSpec(
             node_id="revenue",
-            node_type=NodeType.value(),
+            node_type=NodeType.VALUE,
             values=dict(zip(QUARTERS, [1.0, 2.0, 3.0, 4.0], strict=True)),
             rollup="formula",
         )
@@ -310,4 +310,4 @@ def test_rollup_rejects_a_declared_formula_without_a_formula() -> None:
     with pytest.raises(ValueError, match="'revenue'"):
         Evaluator().evaluate(model).rollup(model, RollupSpec("annual"))
     with pytest.raises(ValueError, match="closing"):
-        NodeSpec(node_id="revenue", node_type=NodeType.value(), rollup="closing")
+        NodeSpec(node_id="revenue", node_type=NodeType.VALUE, rollup="closing")

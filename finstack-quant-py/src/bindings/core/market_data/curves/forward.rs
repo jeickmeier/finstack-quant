@@ -4,7 +4,6 @@ use finstack_quant_core::market_data::term_structures::ForwardCurve;
 
 use std::sync::Arc;
 
-use finstack_quant_core::math::Compounding;
 use finstack_quant_core::math::interp::ExtrapolationPolicy;
 use finstack_quant_core::math::interp::InterpStyle;
 use pyo3::prelude::*;
@@ -16,6 +15,7 @@ use super::helpers::{
 };
 use crate::bindings::core::dates::daycount::{PyDayCount, extract_day_count};
 use crate::bindings::core::dates::tenor::{PyTenor, extract_tenor};
+use crate::bindings::core::math::compounding::extract_compounding;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::date_utils::{date_to_py, dated_values_from_py, py_to_date};
 use crate::bindings::macros::{
@@ -116,7 +116,7 @@ impl PyForwardCurve {
         id: &str,
         base_date: &Bound<'_, PyAny>,
         points: Vec<(f64, f64)>,
-        compounding: &str,
+        compounding: &Bound<'_, PyAny>,
         day_count: &Bound<'_, PyAny>,
         interp: &str,
         extrapolation: &str,
@@ -125,7 +125,7 @@ impl PyForwardCurve {
             id,
             py_to_date(base_date)?,
             &points,
-            compounding.parse::<Compounding>().map_err(core_to_py)?,
+            extract_compounding(compounding)?,
             extract_day_count(day_count)?,
             interp.parse::<InterpStyle>().map_err(core_to_py)?,
             extrapolation

@@ -8,6 +8,7 @@ import datetime
 from typing import Any, Literal
 import pandas as pd
 from finstack_quant.core.dates import StubKind
+from finstack_quant.core.math import Compounding
 from finstack_quant.core.money import Money
 from finstack_quant.core.types import Attributes, Rate
 from finstack_quant.valuations.instruments._convertible import CallPutSchedule
@@ -60,7 +61,7 @@ class Bond(_FactoryOnly):
     def from_cashflows(
         id: str,
         schedule: _CashFlowSchedule,
-        quote_compounding: str,
+        quote_compounding: Compounding | str,
         discount_curve_id: str,
         quoted_clean_price_pct: float | None = None,
     ) -> Bond:
@@ -72,10 +73,11 @@ class Bond(_FactoryOnly):
             Stable bond identifier used for pricing and metric keys.
         schedule : CashFlowSchedule
             Validated principal and coupon schedule, copied into the bond.
-        quote_compounding : str
-            Compounding of spread quotes. Use continuous, simple, semi_annual,
-            quarterly, monthly, or periodic(n). Supply it independently of
-            coupon frequency.
+        quote_compounding : Compounding | str
+            Compounding of spread quotes as a :class:`Compounding` instance or
+            label (``"continuous"``, ``"simple"``, ``"semi_annual"``,
+            ``"quarterly"``, ``"monthly"``, or ``"periodic(n)"``). Supply it
+            independently of coupon frequency.
         discount_curve_id : str
             Market discount curve used to value the scheduled cashflows.
         quoted_clean_price_pct : float or None
@@ -443,7 +445,7 @@ class Bond(_FactoryOnly):
         notional: Money,
         issue_date: datetime.date | datetime.datetime | pd.Timestamp | str,
         maturity: datetime.date | datetime.datetime | pd.Timestamp | str,
-        quote_compounding: str,
+        quote_compounding: Compounding | str,
         discount_curve_id: str,
     ) -> Bond:
         """
@@ -461,10 +463,11 @@ class Bond(_FactoryOnly):
             Issue date.
         maturity : datetime.date | datetime.datetime | pd.Timestamp | str
             Maturity (redemption) date.
-        quote_compounding : str
-            Compounding of the bond's z-spread quotes: ``"continuous"``,
-            ``"simple"``, ``"semi_annual"``, ``"quarterly"``, ``"monthly"`` or
-            ``"periodic(n)"``. Required; never derived from the coupon grid.
+        quote_compounding : Compounding | str
+            Compounding of the bond's z-spread quotes as a :class:`Compounding`
+            instance or label (``"continuous"``, ``"simple"``, ``"semi_annual"``,
+            ``"quarterly"``, ``"monthly"`` or ``"periodic(n)"``). Required; never
+            derived from the coupon grid.
         discount_curve_id : str
             Discount curve identifier used for pricing.
 
@@ -795,7 +798,7 @@ class Bond(_FactoryOnly):
         """
         ...
     @property
-    def quote_compounding(self) -> str:
+    def quote_compounding(self) -> Compounding:
         """
         Quote compounding of the z-spread.
 
@@ -804,9 +807,8 @@ class Bond(_FactoryOnly):
 
         Returns
         -------
-        str
-            ``"continuous"``, ``"simple"``, ``"semi_annual"``, ``"quarterly"``,
-            ``"monthly"`` or ``"periodic(n)"``.
+        Compounding
+            Typed compounding convention for the bond's spread quotes.
 
         Notes
         -----
@@ -1290,16 +1292,16 @@ class BondBuilder(_FactoryOnly):
             If the builder was already consumed by ``build()`` or ``value`` does not deserialize as a ``CashflowSpec``.
         """
         ...
-    def quote_compounding(self, value: str) -> BondBuilder:
+    def quote_compounding(self, value: Compounding | str) -> BondBuilder:
         """
         Set the quote compounding of the z-spread (required).
 
         Parameters
         ----------
-        value : str
-            ``"continuous"``, ``"simple"``, ``"semi_annual"``, ``"quarterly"``,
-            ``"monthly"`` or ``"periodic(n)"``; stated independently of the
-            coupon frequency.
+        value : Compounding | str
+            :class:`Compounding` instance or label (``"continuous"``,
+            ``"simple"``, ``"semi_annual"``, ``"quarterly"``, ``"monthly"`` or
+            ``"periodic(n)"``); stated independently of the coupon frequency.
 
         Returns
         -------

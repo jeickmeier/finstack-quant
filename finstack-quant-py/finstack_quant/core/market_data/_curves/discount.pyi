@@ -8,6 +8,7 @@ import pandas as pd
 import polars as pl
 from finstack_quant.core.dates import DayCount
 from finstack_quant.core.market_data import DateLike, TimeOrDate
+from finstack_quant.core.math import Compounding
 from finstack_quant.core.table import ArrowTable
 
 # Curves
@@ -169,7 +170,7 @@ class DiscountCurve:
         id: str,
         base_date: DateLike,
         points: Sequence[tuple[float, float]],
-        compounding: str,
+        compounding: Compounding | str,
         day_count: Union[DayCount, str],
         interp: Literal["linear", "log_linear", "monotone_convex", "cubic_hermite", "piecewise_quadratic_forward"],
         extrapolation: Literal["flat", "extend", "error"],
@@ -187,9 +188,10 @@ class DiscountCurve:
             ``(time_years, zero_rate)`` pillars with rates as decimals. A
             ``(0, 1.0)`` discount-factor anchor is added when no ``t = 0``
             pillar is given.
-        compounding : str
-            ``"continuous"``, ``"simple"``, ``"periodic(1)"``,
-            ``"semi_annual"``, ``"quarterly"`` or ``"monthly"``.
+        compounding : Compounding | str
+            ``Compounding`` instance or label (``"continuous"``, ``"simple"``,
+            ``"periodic(1)"``, ``"semi_annual"``, ``"quarterly"`` or
+            ``"monthly"``).
         day_count : DayCount | str
             Explicit curve day-count convention.
         interp : str
@@ -354,7 +356,7 @@ class DiscountCurve:
         """
         ...
 
-    def zero_rate(self, t: TimeOrDate, compounding: str) -> float:
+    def zero_rate(self, t: TimeOrDate, compounding: Compounding | str) -> float:
         """
         Zero rate at a year fraction or date under an explicit compounding convention.
 
@@ -365,9 +367,10 @@ class DiscountCurve:
             strictly after ``base_date``. For a date, the horizon is the
             difference between its source-clock year fraction and the base
             date’s source-clock year fraction.
-        compounding : str
-            ``"continuous"``, ``"simple"``, ``"periodic(1)"``,
-            ``"semi_annual"``, ``"quarterly"`` or ``"monthly"``.
+        compounding : Compounding | str
+            ``Compounding`` instance or label (``"continuous"``, ``"simple"``,
+            ``"periodic(1)"``, ``"semi_annual"``, ``"quarterly"`` or
+            ``"monthly"``).
 
         Returns
         -------

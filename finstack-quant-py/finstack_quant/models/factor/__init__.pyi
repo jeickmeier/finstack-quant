@@ -29,12 +29,14 @@ from finstack_quant.models.factor._definitions import (
     FactorDefinition as FactorDefinition,
     MarketMapping as MarketMapping,
 )
+from finstack_quant.models.factor._sensitivity import SensitivityMatrix as SensitivityMatrix
 
 __all__ = [
     "FactorCovarianceMatrix",
     "FactorModelConfig",
     "FactorDefinition",
     "MarketMapping",
+    "SensitivityMatrix",
     "credit",
     "risk",
     "schema",

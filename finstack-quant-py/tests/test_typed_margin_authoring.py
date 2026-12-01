@@ -20,21 +20,22 @@ from finstack_quant.valuations.instruments import InterestRateSwap
 
 
 @pytest.mark.parametrize(
-    ("value", "factory_name"),
+    ("value", "constant_name", "wire_label"),
     [
-        (ImMethodology.simm(), "simm"),
-        (MarginTenor.daily(), "daily"),
-        (MarginCallType.initial_margin(), "initial_margin"),
-        (CollateralAssetClass.cash(), "cash"),
+        (ImMethodology.SIMM, "SIMM", "simm"),
+        (MarginTenor.DAILY, "DAILY", "daily"),
+        (MarginCallType.INITIAL_MARGIN, "INITIAL_MARGIN", "initial_margin"),
+        (CollateralAssetClass.CASH, "CASH", "cash"),
     ],
 )
 def test_margin_enums_pickle_through_variant_factory(
     value: ImMethodology | MarginTenor | MarginCallType | CollateralAssetClass,
-    factory_name: str,
+    constant_name: str,
+    wire_label: str,
 ) -> None:
-    assert value.__reduce__() == (getattr(type(value), factory_name), ())
-    assert str(value) == factory_name
-    assert repr(value) == f"{type(value).__name__}({factory_name})"
+    assert value.__reduce__() == (getattr, (type(value), constant_name))
+    assert str(value) == wire_label
+    assert repr(value) == f"{type(value).__name__}.{constant_name}"
     restored = pickle.loads(pickle.dumps(value))  # noqa: S301 - locally generated pickle
     assert restored == value
     assert repr(restored) == repr(value)

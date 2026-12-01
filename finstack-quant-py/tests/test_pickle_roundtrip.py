@@ -170,7 +170,7 @@ class TestRoundTrips:
         assert json.loads(restored.to_json()) == json.loads(obj.to_json())
 
     def test_method_enum_round_trips(self) -> None:
-        """Every method-backed enum variant reconstructs through pickle."""
+        """Every unit-enum constant reconstructs through pickle."""
         from finstack_quant.portfolio import (
             Inequality,
             MissingMetricPolicy,
@@ -180,40 +180,40 @@ class TestRoundTrips:
         )
         from finstack_quant.scenarios import CurveKind, TenorMatchMode, TimeRollMode
 
-        factories = (
-            CurveKind.discount,
-            CurveKind.forward,
-            CurveKind.par_cds,
-            CurveKind.inflation,
-            CurveKind.commodity,
-            TenorMatchMode.exact,
-            TenorMatchMode.interpolate,
-            TimeRollMode.business_days,
-            TimeRollMode.calendar_days,
-            TimeRollMode.approximate,
-            WeightingScheme.value_weight,
-            WeightingScheme.notional_weight,
-            WeightingScheme.unit_scaling,
-            MissingMetricPolicy.zero,
-            MissingMetricPolicy.exclude,
-            MissingMetricPolicy.strict,
-            Inequality.le,
-            Inequality.ge,
-            Inequality.eq,
-            TradeDirection.buy,
-            TradeDirection.sell,
-            TradeDirection.hold,
-            TradeType.existing,
-            TradeType.new_position,
-            TradeType.close_out,
+        variants = (
+            CurveKind.DISCOUNT,
+            CurveKind.FORWARD,
+            CurveKind.PAR_CDS,
+            CurveKind.INFLATION,
+            CurveKind.COMMODITY,
+            TenorMatchMode.EXACT,
+            TenorMatchMode.INTERPOLATE,
+            TimeRollMode.BUSINESS_DAYS,
+            TimeRollMode.CALENDAR_DAYS,
+            TimeRollMode.APPROXIMATE,
+            WeightingScheme.VALUE_WEIGHT,
+            WeightingScheme.NOTIONAL_WEIGHT,
+            WeightingScheme.UNIT_SCALING,
+            MissingMetricPolicy.ZERO,
+            MissingMetricPolicy.EXCLUDE,
+            MissingMetricPolicy.STRICT,
+            Inequality.LE,
+            Inequality.GE,
+            Inequality.EQ,
+            TradeDirection.BUY,
+            TradeDirection.SELL,
+            TradeDirection.HOLD,
+            TradeType.EXISTING,
+            TradeType.NEW_POSITION,
+            TradeType.CLOSE_OUT,
         )
-        for factory in factories:
-            original = factory()
+        for original in variants:
             restored = pickle.loads(pickle.dumps(original))  # noqa: S301
             assert type(restored) is type(original)
             assert restored == original
             assert hash(restored) == hash(original)
-            assert str(restored) == repr(original)
+            assert str(restored) == str(original)
+            assert repr(restored) == repr(original)
 
     def test_fx_pair_convention_reconstructs_ordered_pair(self) -> None:
         """Preserve base/quote orientation and the resulting forward-point conversion."""
@@ -398,15 +398,15 @@ def _double_money(m: Any) -> Any:
 def test_statement_enum_pickle_uses_the_public_variant_factory() -> None:
     from finstack_quant.statements import ForecastMethod, NodeType, NumericMode
 
-    for value in (ForecastMethod.override(), ForecastMethod.seasonal(), NodeType.mixed(), NumericMode.float64()):
+    for value in (ForecastMethod.OVERRIDE, ForecastMethod.SEASONAL, NodeType.MIXED, NumericMode.FLOAT64):
         restored = pickle.loads(pickle.dumps(value))  # noqa: S301
         assert type(restored) is type(value)
         assert restored == value
 
 
 def test_small_wire_values_pickle_preserves_native_payloads() -> None:
+    from finstack_quant.core.math import Compounding
     from finstack_quant.core.money import Money
-    from finstack_quant.scenarios import Compounding
     from finstack_quant.statements import NodeId
     from finstack_quant.valuations.instruments import CdsIndexParams, CdsTrancheParams, PriceExtras
 

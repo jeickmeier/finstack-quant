@@ -35,7 +35,7 @@ class ScenarioSpec:
     Examples
     --------
     >>> from finstack_quant.scenarios import CurveKind, OperationSpec, ScenarioSpec
-    >>> operation = OperationSpec.curve_parallel_bp(CurveKind.discount(), "USD-OIS", 25.0)
+    >>> operation = OperationSpec.curve_parallel_bp(CurveKind.DISCOUNT, "USD-OIS", 25.0)
     >>> spec = ScenarioSpec("rates_up", [operation])
     >>> spec.id
     'rates_up'

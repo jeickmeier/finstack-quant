@@ -471,7 +471,7 @@ def build_cases() -> dict[str, Any]:
         ins
         .MertonMcConfig(merton, 0.40)
         .pik_schedule(ins.PikSchedule.uniform(ins.PikMode.pik()))
-        .barrier_crossing(ins.BarrierCrossing.discrete())
+        .barrier_crossing(ins.BarrierCrossing.DISCRETE)
         .steps_per_year(12)
     )
     bond = _merton_bond()
@@ -533,7 +533,7 @@ def build_cases() -> dict[str, Any]:
     }
     index_params = ins.CdsIndexParams.cdx_na_hy(42, 1, Bps(500.0))
     cases["data"] = {
-        "barrier_crossing": [_json(ins.BarrierCrossing.discrete()), _json(ins.BarrierCrossing.brownian_bridge())],
+        "barrier_crossing": [_json(ins.BarrierCrossing.DISCRETE), _json(ins.BarrierCrossing.BROWNIAN_BRIDGE)],
         "pik_mode": [
             _json(ins.PikMode.cash()),
             _json(ins.PikMode.pik()),

@@ -216,38 +216,38 @@ def compute() -> dict[str, Any]:
 
     out["labels"] = {
         "im_methodology": [
-            str(ImMethodology.haircut()),
-            str(ImMethodology.simm()),
-            str(ImMethodology.schedule()),
-            str(ImMethodology.internal_model()),
-            str(ImMethodology.clearing_house()),
-            str(ImMethodology.from_str("simm")),
+            str(ImMethodology.HAIRCUT),
+            str(ImMethodology.SIMM),
+            str(ImMethodology.SCHEDULE),
+            str(ImMethodology.INTERNAL_MODEL),
+            str(ImMethodology.CLEARING_HOUSE),
+            str(ImMethodology.from_name("simm")),
         ],
         "margin_tenor": [
-            str(MarginTenor.daily()),
-            str(MarginTenor.weekly()),
-            str(MarginTenor.monthly()),
-            str(MarginTenor.on_demand()),
-            str(MarginTenor.from_str("weekly")),
+            str(MarginTenor.DAILY),
+            str(MarginTenor.WEEKLY),
+            str(MarginTenor.MONTHLY),
+            str(MarginTenor.ON_DEMAND),
+            str(MarginTenor.from_name("weekly")),
         ],
         "margin_call_type": [
-            str(MarginCallType.initial_margin()),
-            str(MarginCallType.variation_margin_post()),
-            str(MarginCallType.variation_margin_collect()),
-            str(MarginCallType.top_up()),
-            str(MarginCallType.substitution()),
-            str(MarginCallType.from_str("top_up")),
+            str(MarginCallType.INITIAL_MARGIN),
+            str(MarginCallType.VARIATION_MARGIN_POST),
+            str(MarginCallType.VARIATION_MARGIN_COLLECT),
+            str(MarginCallType.TOP_UP),
+            str(MarginCallType.SUBSTITUTION),
+            str(MarginCallType.from_name("top_up")),
         ],
         "collateral_asset_class": [
-            str(CollateralAssetClass.cash()),
-            str(CollateralAssetClass.government_bonds()),
-            str(CollateralAssetClass.agency_bonds()),
-            str(CollateralAssetClass.covered_bonds()),
-            str(CollateralAssetClass.corporate_bonds()),
-            str(CollateralAssetClass.equity()),
-            str(CollateralAssetClass.gold()),
-            str(CollateralAssetClass.mutual_funds()),
-            str(CollateralAssetClass.from_str("gold")),
+            str(CollateralAssetClass.CASH),
+            str(CollateralAssetClass.GOVERNMENT_BONDS),
+            str(CollateralAssetClass.AGENCY_BONDS),
+            str(CollateralAssetClass.COVERED_BONDS),
+            str(CollateralAssetClass.CORPORATE_BONDS),
+            str(CollateralAssetClass.EQUITY),
+            str(CollateralAssetClass.GOLD),
+            str(CollateralAssetClass.MUTUAL_FUNDS),
+            str(CollateralAssetClass.from_name("gold")),
         ],
         "clearing_status": [
             ClearingStatus.bilateral().is_bilateral,
@@ -255,8 +255,10 @@ def compute() -> dict[str, Any]:
         ],
     }
     out["collateral_asset_class"] = {
-        "standard_haircut": {label: CollateralAssetClass.from_str(label).standard_haircut() for label in ASSET_CLASSES},
-        "fx_addon": {label: CollateralAssetClass.from_str(label).fx_addon() for label in ASSET_CLASSES},
+        "standard_haircut": {
+            label: CollateralAssetClass.from_name(label).standard_haircut() for label in ASSET_CLASSES
+        },
+        "fx_addon": {label: CollateralAssetClass.from_name(label).fx_addon() for label in ASSET_CLASSES},
     }
     out["netting_set_id"] = {
         "bilateral": _wire(NettingSetId.bilateral("CPTY", "CSA")),

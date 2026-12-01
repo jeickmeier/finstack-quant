@@ -60,6 +60,6 @@ def test_operation_selectors_match_the_shared_golden(type_name: str) -> None:
     op_type = OPS[type_name]
     golden = GOLDEN["ops"][type_name]
     assert op_type.values() == golden["values"]
-    assert {name: op_type(name).param_keys for name in op_type.values()} == golden["param_keys"]
+    assert {name: op_type.from_name(name).param_keys for name in op_type.values()} == golden["param_keys"]
     with pytest.raises(ValueError, match=exact(golden["unknown_error"]["message"])):
-        op_type("nope")
+        op_type.from_name("nope")

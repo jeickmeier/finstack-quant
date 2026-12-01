@@ -5,7 +5,7 @@ pub(crate) mod config;
 pub(crate) mod currency;
 pub mod dates;
 pub mod market_data;
-mod math;
+pub(crate) mod math;
 pub(crate) mod money;
 pub(crate) mod rating_scales;
 mod schema;

@@ -13,12 +13,11 @@ import pickle
 import pytest
 
 from finstack_quant.core.market_data import DiscountCurve, MarketContext
-from finstack_quant.models.factor import FactorModelConfig
+from finstack_quant.models.factor import FactorModelConfig, SensitivityMatrix
 from finstack_quant.models.factor.risk import decompose_factors
 from finstack_quant.portfolio import (
     FactorModel,
     Portfolio,
-    SensitivityMatrix,
     compute_factor_sensitivities,
     compute_pnl_profiles,
 )

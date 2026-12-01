@@ -48,7 +48,7 @@ def test_merton_mc_bond_price_smoke() -> None:
     config = (
         MertonMcConfig(merton, 0.40)
         .pik_schedule(PikSchedule.uniform(PikMode.pik()))
-        .barrier_crossing(BarrierCrossing.discrete())
+        .barrier_crossing(BarrierCrossing.DISCRETE)
     )
     bond = Bond.fixed(
         "PIK-1",

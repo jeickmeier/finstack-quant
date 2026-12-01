@@ -278,7 +278,7 @@ def parse_statement(results: Any) -> StatementView:
         from finstack_quant.statements import NumericMode
 
         native_nodes = {node_id: results.numeric_series(node_id) or {} for node_id in results.node_ids()}
-        numeric_mode = "float64" if results.numeric_mode == NumericMode.float64() else None
+        numeric_mode = "float64" if results.numeric_mode == NumericMode.FLOAT64 else None
         return StatementView(native_nodes, numeric_mode=numeric_mode)
 
     data = json_or_dict(results, noun="results")

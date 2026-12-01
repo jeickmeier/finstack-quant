@@ -5,7 +5,6 @@ use finstack_quant_core::market_data::traits::Discounting;
 
 use std::sync::Arc;
 
-use finstack_quant_core::math::Compounding;
 use finstack_quant_core::math::interp::ExtrapolationPolicy;
 use finstack_quant_core::math::interp::InterpStyle;
 use pyo3::prelude::*;
@@ -15,6 +14,7 @@ use super::helpers::{
     extract_time_point,
 };
 use crate::bindings::core::dates::daycount::{PyDayCount, extract_day_count};
+use crate::bindings::core::math::compounding::extract_compounding;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::date_utils::{date_to_py, dated_values_from_py, py_to_date};
 use crate::bindings::macros::{
@@ -99,7 +99,7 @@ impl PyDiscountCurve {
         id: &str,
         base_date: &Bound<'_, PyAny>,
         points: Vec<(f64, f64)>,
-        compounding: &str,
+        compounding: &Bound<'_, PyAny>,
         day_count: &Bound<'_, PyAny>,
         interp: &str,
         extrapolation: &str,
@@ -108,7 +108,7 @@ impl PyDiscountCurve {
             id,
             py_to_date(base_date)?,
             &points,
-            compounding.parse::<Compounding>().map_err(core_to_py)?,
+            extract_compounding(compounding)?,
             extract_day_count(day_count)?,
             interp.parse::<InterpStyle>().map_err(core_to_py)?,
             extrapolation
@@ -156,8 +156,8 @@ impl PyDiscountCurve {
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.discount", "DiscountCurve.zero_rate")]
     #[pyo3(text_signature = "($self, t, compounding)")]
-    fn zero_rate(&self, t: &Bound<'_, PyAny>, compounding: &str) -> PyResult<f64> {
-        let comp = compounding.parse::<Compounding>().map_err(core_to_py)?;
+    fn zero_rate(&self, t: &Bound<'_, PyAny>, compounding: &Bound<'_, PyAny>) -> PyResult<f64> {
+        let comp = extract_compounding(compounding)?;
         match extract_time_point(t)? {
             TimePoint::Years(t) => self.inner.zero_rate(t, comp).map_err(core_to_py),
             TimePoint::Date(d) => self.inner.zero_rate_on_date(d, comp).map_err(core_to_py),

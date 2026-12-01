@@ -1,9 +1,11 @@
 //! WASM bindings for `finstack_quant_core::math` — linear algebra, statistics,
 //! special functions, and compensated summation.
 
+use std::num::NonZeroU32;
+
 use crate::utils::input::{js_f64, js_f64_seq, js_opt_f64, js_opt_string, js_uint};
-use crate::utils::to_js_err;
-use finstack_quant_core::math::{linalg, special_functions, stats, summation};
+use crate::utils::{to_js_err, to_js_value};
+use finstack_quant_core::math::{Compounding, linalg, special_functions, stats, summation};
 use wasm_bindgen::prelude::*;
 
 /// Cholesky decomposition for a flat row-major matrix.
@@ -788,4 +790,36 @@ pub fn student_t_inv_cdf(
     #[wasm_bindgen(unchecked_param_type = "number")] df: JsValue,
 ) -> Result<f64, JsValue> {
     special_functions::student_t_inv_cdf(js_f64(&p, "p")?, js_f64(&df, "df")?).map_err(to_js_err)
+}
+
+/// Construct a periodic compounding convention (`{ periodic: periodsPerYear }`).
+///
+/// Twin of Python `Compounding.periodic` (Rust `Compounding::Periodic`).
+/// Validates that `periodsPerYear` is a strictly positive 32-bit integer before
+/// returning the canonical `Compounding` wire object.
+///
+/// # Arguments
+///
+/// * `periods_per_year` - Number of compounding periods per year (strictly positive integer, e.g. `1`, `2`, `4`, `12`).
+///
+/// # Errors
+///
+/// Throws a `TypeError` (kind `invalid_type`) if `periodsPerYear` is not a
+/// non-negative 32-bit integer, and a `FinstackError` (kind `validation`) if
+/// `periodsPerYear` is `0`.
+/// @param periodsPerYear - Number of compounding periods per year (strictly positive integer, e.g. `1`, `2`, `4`, `12`).
+/// @returns The canonical `Compounding` wire object `{ periodic: periodsPerYear }`.
+/// @throws `TypeError` (kind `invalid_type`) if `periodsPerYear` is not a non-negative 32-bit integer, and `FinstackError` (kind `validation`) if `periodsPerYear` is `0`.
+#[wasm_bindgen(js_name = compoundingPeriodic, unchecked_return_type = "Compounding")]
+pub fn compounding_periodic(
+    #[wasm_bindgen(js_name = "periodsPerYear", unchecked_param_type = "number")]
+    periods_per_year: JsValue,
+) -> Result<JsValue, JsValue> {
+    let n: u32 = js_uint(&periods_per_year, "periodsPerYear")?;
+    let count = NonZeroU32::new(n).ok_or_else(|| {
+        to_js_err(finstack_quant_core::Error::Validation(
+            "compounding periodsPerYear must be a strictly positive integer".to_owned(),
+        ))
+    })?;
+    to_js_value(&Compounding::Periodic(count))
 }

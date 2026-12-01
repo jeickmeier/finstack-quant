@@ -1,7 +1,6 @@
 //! Value wrappers for portfolio optimization enums.
 
-use crate::bindings::extract::tag;
-use crate::bindings::macros::{label_enum, py_getters};
+use crate::bindings::macros::label_enum;
 use crate::bindings::pydoc::pydoc;
 use finstack_quant_portfolio::optimization::{
     Inequality, MissingMetricPolicy, TradeDirection, TradeType, WeightingScheme,
@@ -18,7 +17,7 @@ use pyo3::prelude::*;
     from_py_object
 )]
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub(super) struct PyWeightingScheme {
+pub(crate) struct PyWeightingScheme {
     pub(crate) inner: WeightingScheme,
 }
 
@@ -27,18 +26,13 @@ label_enum!(
     WeightingScheme,
     "WeightingScheme",
     module = "finstack_quant.portfolio._optimization.enums",
-    variants = class_methods,
-    repr = |inner, _name| Ok(format!("WeightingScheme.{}()", tag(inner)?)),
+    serde_label,
     {
-        value_weight => ValueWeight,
-        notional_weight => NotionalWeight,
-        unit_scaling => UnitScaling,
+        VALUE_WEIGHT => ValueWeight,
+        NOTIONAL_WEIGHT => NotionalWeight,
+        UNIT_SCALING => UnitScaling,
     }
 );
-
-py_getters!(PyWeightingScheme("WeightingScheme", module = "finstack_quant.portfolio._optimization.enums") |s| {
-    label -> PyResult<String> = tag(&s.inner);
-});
 
 #[doc = pydoc!("finstack_quant.portfolio._optimization.enums", "MissingMetricPolicy")]
 #[pyclass(
@@ -50,7 +44,7 @@ py_getters!(PyWeightingScheme("WeightingScheme", module = "finstack_quant.portfo
     from_py_object
 )]
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub(super) struct PyMissingMetricPolicy {
+pub(crate) struct PyMissingMetricPolicy {
     pub(crate) inner: MissingMetricPolicy,
 }
 
@@ -59,18 +53,13 @@ label_enum!(
     MissingMetricPolicy,
     "MissingMetricPolicy",
     module = "finstack_quant.portfolio._optimization.enums",
-    variants = class_methods,
-    repr = |inner, _name| Ok(format!("MissingMetricPolicy.{}()", tag(inner)?)),
+    serde_label,
     {
-        zero => Zero,
-        exclude => Exclude,
-        strict => Strict,
+        ZERO => Zero,
+        EXCLUDE => Exclude,
+        STRICT => Strict,
     }
 );
-
-py_getters!(PyMissingMetricPolicy("MissingMetricPolicy", module = "finstack_quant.portfolio._optimization.enums") |s| {
-    label -> PyResult<String> = tag(&s.inner);
-});
 
 #[doc = pydoc!("finstack_quant.portfolio._optimization.enums", "Inequality")]
 #[pyclass(
@@ -82,7 +71,7 @@ py_getters!(PyMissingMetricPolicy("MissingMetricPolicy", module = "finstack_quan
     from_py_object
 )]
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub(super) struct PyInequality {
+pub(crate) struct PyInequality {
     pub(crate) inner: Inequality,
 }
 
@@ -91,19 +80,14 @@ label_enum!(
     Inequality,
     "Inequality",
     module = "finstack_quant.portfolio._optimization.enums",
-    variants = class_methods,
-    repr = |inner, _name| Ok(format!("Inequality.{}()", tag(inner)?)),
-    new(op) => op.parse().map_err(crate::errors::portfolio_to_py),
+    serde_label,
+    from_name(name) => name.parse().map_err(crate::errors::portfolio_to_py),
     {
-        le => Le,
-        ge => Ge,
-        eq => Eq,
+        LE => Le,
+        GE => Ge,
+        EQ => Eq,
     }
 );
-
-py_getters!(PyInequality("Inequality", module = "finstack_quant.portfolio._optimization.enums") |s| {
-    label -> PyResult<String> = tag(&s.inner);
-});
 
 #[doc = pydoc!("finstack_quant.portfolio._optimization.enums", "TradeDirection")]
 #[pyclass(
@@ -115,7 +99,7 @@ py_getters!(PyInequality("Inequality", module = "finstack_quant.portfolio._optim
     from_py_object
 )]
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub(super) struct PyTradeDirection {
+pub(crate) struct PyTradeDirection {
     pub(crate) inner: TradeDirection,
 }
 
@@ -124,18 +108,13 @@ label_enum!(
     TradeDirection,
     "TradeDirection",
     module = "finstack_quant.portfolio._optimization.enums",
-    variants = class_methods,
-    repr = |inner, _name| Ok(format!("TradeDirection.{}()", tag(inner)?)),
+    serde_label,
     {
-        buy => Buy,
-        sell => Sell,
-        hold => Hold,
+        BUY => Buy,
+        SELL => Sell,
+        HOLD => Hold,
     }
 );
-
-py_getters!(PyTradeDirection("TradeDirection", module = "finstack_quant.portfolio._optimization.enums") |s| {
-    label -> PyResult<String> = tag(&s.inner);
-});
 
 #[doc = pydoc!("finstack_quant.portfolio._optimization.enums", "TradeType")]
 #[pyclass(
@@ -147,7 +126,7 @@ py_getters!(PyTradeDirection("TradeDirection", module = "finstack_quant.portfoli
     from_py_object
 )]
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub(super) struct PyTradeType {
+pub(crate) struct PyTradeType {
     pub(crate) inner: TradeType,
 }
 
@@ -156,15 +135,10 @@ label_enum!(
     TradeType,
     "TradeType",
     module = "finstack_quant.portfolio._optimization.enums",
-    variants = class_methods,
-    repr = |inner, _name| Ok(format!("TradeType.{}()", tag(inner)?)),
+    serde_label,
     {
-        existing => Existing,
-        new_position => NewPosition,
-        close_out => CloseOut,
+        EXISTING => Existing,
+        NEW_POSITION => NewPosition,
+        CLOSE_OUT => CloseOut,
     }
 );
-
-py_getters!(PyTradeType("TradeType", module = "finstack_quant.portfolio._optimization.enums") |s| {
-    label -> PyResult<String> = tag(&s.inner);
-});

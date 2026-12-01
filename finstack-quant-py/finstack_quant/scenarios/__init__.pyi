@@ -26,7 +26,6 @@ from finstack_quant.scenarios._horizon import (
     compute_horizon_return as compute_horizon_return,
 )
 from finstack_quant.scenarios._operation_spec.kinds import (
-    Compounding as Compounding,
     CurveKind as CurveKind,
     TenorMatchMode as TenorMatchMode,
     TimeRollMode as TimeRollMode,
@@ -65,6 +64,5 @@ __all__ = [
     "CurveKind",
     "TenorMatchMode",
     "TimeRollMode",
-    "Compounding",
     "schema",
 ]

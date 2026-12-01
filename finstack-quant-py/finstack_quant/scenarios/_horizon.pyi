@@ -428,7 +428,7 @@ def compute_horizon_return(
         attribution pricing; ``None`` uses the default.
     calendar_id : str, optional
         Holiday calendar used to business-day adjust ``time_roll_forward``
-        targets under ``TimeRollMode.business_days`` (e.g. ``"nyse"``,
+        targets under ``TimeRollMode.BUSINESS_DAYS`` (e.g. ``"nyse"``,
         ``"target"``). Defaults to a weekends-only calendar, so business-day
         rolls always avoid weekends but not market holidays. Raises
         ``KeyError`` if the identifier is not a built-in calendar.

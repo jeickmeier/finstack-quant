@@ -72,7 +72,7 @@ from finstack_quant.covenants import (
 from finstack_quant.features import PanelTransformSpec, transform_panel
 from finstack_quant.margin import CsaSpec, OtcMarginSpec
 from finstack_quant.models import HestonParams, bs_price, heston_price
-from finstack_quant.models.factor import FactorCovarianceMatrix, FactorModelConfig
+from finstack_quant.models.factor import FactorCovarianceMatrix, FactorModelConfig, SensitivityMatrix
 from finstack_quant.models.factor.risk import decompose_factors, position_risk_report
 from finstack_quant.portfolio import (
     DurationCellTable,
@@ -86,7 +86,6 @@ from finstack_quant.portfolio import (
     PortfolioOptimizationSpec,
     PortfolioValuation,
     Position,
-    SensitivityMatrix,
     aggregate_full_cashflows,
     aggregate_metrics,
     allocate_weights,

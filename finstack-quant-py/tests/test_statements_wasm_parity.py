@@ -374,7 +374,7 @@ def analytics_cases() -> dict[str, Any]:
             "property.noi": [evaluated(property_model, "noi", Q1), evaluated(property_model, "noi", Q2)],
         },
         "ecl": {
-            "stage": sa.classify_stage(exposure, 0.03, 0.02).stage.value,
+            "stage": str(sa.classify_stage(exposure, 0.03, 0.02).stage),
             "single": sa.compute_ecl(exposure, schedule, stage="stage1").ecl,
             "lifetime": sa.compute_ecl(exposure, schedule, stage="stage2").ecl,
             "weighted": sa.compute_ecl_weighted(

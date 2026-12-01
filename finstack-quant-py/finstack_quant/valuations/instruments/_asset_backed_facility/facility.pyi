@@ -10,6 +10,7 @@ from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.cashflows.builder import DefaultModelSpec, PrepaymentModelSpec, RecoveryModelSpec
 from finstack_quant.core.dates import DayCount, Tenor
 from finstack_quant.core.market_data import MarketContext
+from finstack_quant.core.math import Compounding
 from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.core.types import Attributes, Bps, Rate
@@ -513,7 +514,7 @@ class AssetBackedFacility(_FactoryOnly):
         """
         ...
     @property
-    def quote_compounding(self) -> str:
+    def quote_compounding(self) -> Compounding:
         """
         Quote compounding of the facility's spread (z-spread CS01).
 
@@ -521,9 +522,8 @@ class AssetBackedFacility(_FactoryOnly):
 
         Returns
         -------
-        str
-            ``"continuous"``, ``"simple"``, ``"semi_annual"``, ``"quarterly"``,
-            ``"monthly"`` or ``"periodic(n)"``.
+        Compounding
+            Typed compounding convention for the facility's spread quotes.
 
         Notes
         -----
@@ -1073,16 +1073,16 @@ class AssetBackedFacilityBuilder(_FactoryOnly):
             If the date is invalid or the builder was already consumed.
         """
         ...
-    def quote_compounding(self, value: str) -> AssetBackedFacilityBuilder:
+    def quote_compounding(self, value: Compounding | str) -> AssetBackedFacilityBuilder:
         """
         Set the quote compounding of the facility's spread (required).
 
         Parameters
         ----------
-        value : str
-            ``"continuous"``, ``"simple"``, ``"semi_annual"``, ``"quarterly"``,
-            ``"monthly"`` or ``"periodic(n)"``; stated independently of the
-            payment frequency.
+        value : Compounding | str
+            :class:`Compounding` instance or label (``"continuous"``,
+            ``"simple"``, ``"semi_annual"``, ``"quarterly"``, ``"monthly"`` or
+            ``"periodic(n)"``); stated independently of the payment frequency.
 
         Returns
         -------

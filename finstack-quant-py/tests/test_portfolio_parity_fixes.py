@@ -176,7 +176,7 @@ class TestScenarioInputs:
         assert scenario_pnl(pf, [], mkt) == []
 
     def test_pv_only_revaluation_uses_options_and_keeps_market_unchanged(self) -> None:
-        shock = OperationSpec.curve_parallel_bp(CurveKind.discount(), "USD-OIS", 37.0)
+        shock = OperationSpec.curve_parallel_bp(CurveKind.DISCOUNT, "USD-OIS", 37.0)
         spec = ScenarioSpec("rates-up", [shock])
         pf, market = _portfolio(), _market()
         snapshot = market.to_json()
@@ -248,13 +248,13 @@ class TestCashflows:
 
 class TestOptimizationInputs:
     def test_inequality_strings(self) -> None:
-        assert Inequality("<=") == Inequality.le()
-        assert Inequality("ge") == Inequality.ge()
+        assert Inequality.from_name("<=") == Inequality.LE
+        assert Inequality.from_name("ge") == Inequality.GE
         with pytest.raises(ValueError, match=r"Unknown inequality"):
-            Inequality("=>")
+            Inequality.from_name("=>")
         expr = MetricExpr.weighted_sum(PerPositionMetric.pv_base())
         constraint = Constraint.metric_bound(expr, "<=", 1.0)
-        assert constraint.to_json() == Constraint.metric_bound(expr, Inequality.le(), 1.0).to_json()
+        assert constraint.to_json() == Constraint.metric_bound(expr, Inequality.LE, 1.0).to_json()
 
     def test_comparison_op_symbols(self) -> None:
         by_symbol = PositionFilter.by_attribute("rating", ">=", number=3.0)

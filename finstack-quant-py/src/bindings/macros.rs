@@ -269,99 +269,112 @@ macro_rules! serde_repr {
 }
 pub(crate) use serde_repr;
 
-/// Generate the Python variants, display and pickle protocol of a unit enum.
+/// Generate the Python `UPPER_CASE` variants, string formatting, pickle protocol,
+/// and optional `from_name` parser of a unit enum.
 ///
-/// The constants form exposes `Name.CONST`; `variants = static_methods`
-/// and `variants = class_methods` expose no-argument factories instead.
-/// A member can specify a Python spelling with `rust_name as "PythonName"`. All
-/// callable documentation is read from the owning stub. Type-specific
-/// properties live in the wrapper's own `#[pymethods]` block.
+/// Every unit enum wrapper in `finstack-quant-py` follows one canonical convention:
+/// - `UPPER_CASE` class attributes (`ClassName.VARIANT`) for every variant
+/// - `__repr__` returning `"ClassName.VARIANT"`
+/// - `__str__` returning the canonical wire/display label
+/// - `__reduce__` returning `(builtins.getattr, (ClassName, "VARIANT"))`
+/// - Optional `from_name(cls, name: str) -> Self` classmethod
 ///
-/// Explicit forms supply the existing repr and, when distinct, string
-/// formatting. Use `from_str(parameter)` or `new(parameter)` when the type
-/// parses a label through a static method or a constructor. Use `from_name`
-/// on the constants shorthand to parse via the native `FromStr` impl.
-/// Use `members = variants` for a copyable enum whose existing Python surface
-/// exposes a member dictionary and reconstructs values through the constructor.
+/// Forms:
+/// - `label_enum!(PyType, RustType, "Name", module = "...", { VAR => Variant, ... });`
+/// - `serde_label,` uses `extract::label` for `__str__`; `label = |v| expr,` supplies a custom `__str__` expression returning `PyResult<String>`; omitted uses `Display::to_string`.
+/// - `from_name,` parses via `FromStr` + `core_to_py`; `from_name(param) => expr,` supplies custom parsing returning `PyResult<RustType>`.
 macro_rules! label_enum {
     (
-        $py_type:ident, $name:literal, module = $module:literal,
-        members = $members:expr_2021,
-        label = |$value:ident| $label:expr_2021,
-        new($parameter:ident) => $parse:expr_2021 $(,)?
+        $py_type:ident, $rust_type:path, $name:literal, module = $module:literal,
+        { $( $(#[$meta:meta])* $member:ident => $variant:ident ),+ $(,)? }
     ) => {
         $crate::bindings::macros::label_enum!(
-            @parse $py_type, $name, $module, new($parameter) => $parse
-        );
-
-        impl $py_type {
-            fn enum_label(&self) -> String {
-                let $value = &self.inner;
-                $label
-            }
-        }
-
-        #[::pyo3::pymethods]
-        impl $py_type {
-            #[classattr]
-            fn __members__(py: ::pyo3::Python<'_>) -> ::pyo3::PyResult<::pyo3::Bound<'_, ::pyo3::types::PyDict>> {
-                use ::pyo3::types::PyDictMethods as _;
-                let members = ::pyo3::types::PyDict::new(py);
-                for inner in $members {
-                    let member = Self { inner: *inner };
-                    members.set_item(member.enum_label().to_ascii_uppercase(), member)?;
-                }
-                Ok(members)
-            }
-
-            #[doc = $crate::bindings::pydoc::pydoc!($module, concat!($name, ".__class_getitem__"))]
-            #[classmethod]
-            fn __class_getitem__(
-                cls: &::pyo3::Bound<'_, ::pyo3::types::PyType>,
-                key: &str,
-            ) -> ::pyo3::PyResult<Self> {
-                use ::pyo3::types::PyAnyMethods as _;
-                let members = cls.getattr("__members__")?;
-                Ok(*members.get_item(key)?.extract::<::pyo3::PyRef<'_, Self>>()?)
-            }
-
-            fn __str__(&self) -> String {
-                self.enum_label()
-            }
-
-            fn __repr__(&self) -> String {
-                format!(concat!($name, ".{}"), self.enum_label().to_ascii_uppercase())
-            }
-
-            #[doc = $crate::bindings::pydoc::pydoc!($module, concat!($name, ".__reduce__"))]
-            fn __reduce__<'py>(
-                &self,
-                py: ::pyo3::Python<'py>,
-            ) -> (::pyo3::Bound<'py, ::pyo3::types::PyType>, (String,)) {
-                (py.get_type::<Self>(), (self.enum_label(),))
-            }
-        }
-    };
-    ($py_type:ident, $rust_type:path, $name:literal, module = $module:literal, { $($pairs:tt)+ }) => {
-        $crate::bindings::macros::label_enum!(
-            $py_type, $rust_type, $name, module = $module,
-            variants = constants,
-            label = |value| Ok(::std::string::ToString::to_string(value)),
-            repr = |_value, variant| Ok(format!(concat!($name, ".{}"), variant)),
-            { $($pairs)+ }
+            @emit $py_type, $rust_type, $name, $module,
+            |value| Ok(::std::string::ToString::to_string(value)),
+            { $( $(#[$meta])* $member => $variant ),+ }
         );
     };
     (
-        $py_type:ident, $rust_type:path, $name:literal, module = $module:literal, from_name,
-        $(label = |$v:ident| $label:expr_2021, )?
-        { $($pairs:tt)+ }
+        $py_type:ident, $rust_type:path, $name:literal, module = $module:literal,
+        serde_label,
+        { $( $(#[$meta:meta])* $member:ident => $variant:ident ),+ $(,)? }
+    ) => {
+        $crate::bindings::macros::label_enum!(
+            @emit $py_type, $rust_type, $name, $module,
+            |value| $crate::bindings::extract::label(value),
+            { $( $(#[$meta])* $member => $variant ),+ }
+        );
+    };
+    (
+        $py_type:ident, $rust_type:path, $name:literal, module = $module:literal,
+        label = |$v:ident| $label:expr_2021,
+        { $( $(#[$meta:meta])* $member:ident => $variant:ident ),+ $(,)? }
+    ) => {
+        $crate::bindings::macros::label_enum!(
+            @emit $py_type, $rust_type, $name, $module,
+            |$v| $label,
+            { $( $(#[$meta])* $member => $variant ),+ }
+        );
+    };
+    (
+        $py_type:ident, $rust_type:path, $name:literal, module = $module:literal,
+        from_name,
+        { $( $(#[$meta:meta])* $member:ident => $variant:ident ),+ $(,)? }
     ) => {
         $crate::bindings::macros::label_enum!(
             $py_type, $rust_type, $name, module = $module,
-            variants = constants,
-            label = |value| $crate::bindings::macros::label_enum!(@display value $(, |$v| $label)?),
-            repr = |_value, variant| Ok(format!(concat!($name, ".{}"), variant)),
-            { $($pairs)+ }
+            from_name(name) => name.parse::<$rust_type>().map_err($crate::errors::core_to_py),
+            { $( $(#[$meta])* $member => $variant ),+ }
+        );
+    };
+    (
+        $py_type:ident, $rust_type:path, $name:literal, module = $module:literal,
+        from_name,
+        label = |$v:ident| $label:expr_2021,
+        { $( $(#[$meta:meta])* $member:ident => $variant:ident ),+ $(,)? }
+    ) => {
+        $crate::bindings::macros::label_enum!(
+            $py_type, $rust_type, $name, module = $module,
+            label = |$v| $label,
+            from_name(name) => name.parse::<$rust_type>().map_err($crate::errors::core_to_py),
+            { $( $(#[$meta])* $member => $variant ),+ }
+        );
+    };
+    (
+        $py_type:ident, $rust_type:path, $name:literal, module = $module:literal,
+        serde_label,
+        from_name($parameter:ident) => $parse:expr_2021,
+        { $( $(#[$meta:meta])* $member:ident => $variant:ident ),+ $(,)? }
+    ) => {
+        $crate::bindings::macros::label_enum!(
+            $py_type, $rust_type, $name, module = $module,
+            label = |value| $crate::bindings::extract::label(value),
+            from_name($parameter) => $parse,
+            { $( $(#[$meta])* $member => $variant ),+ }
+        );
+    };
+    (
+        $py_type:ident, $rust_type:path, $name:literal, module = $module:literal,
+        from_name($parameter:ident) => $parse:expr_2021,
+        { $( $(#[$meta:meta])* $member:ident => $variant:ident ),+ $(,)? }
+    ) => {
+        $crate::bindings::macros::label_enum!(
+            $py_type, $rust_type, $name, module = $module,
+            label = |value| Ok(::std::string::ToString::to_string(value)),
+            from_name($parameter) => $parse,
+            { $( $(#[$meta])* $member => $variant ),+ }
+        );
+    };
+    (
+        $py_type:ident, $rust_type:path, $name:literal, module = $module:literal,
+        label = |$v:ident| $label:expr_2021,
+        from_name($parameter:ident) => $parse:expr_2021,
+        { $( $(#[$meta:meta])* $member:ident => $variant:ident ),+ $(,)? }
+    ) => {
+        $crate::bindings::macros::label_enum!(
+            @emit $py_type, $rust_type, $name, $module,
+            |$v| $label,
+            { $( $(#[$meta])* $member => $variant ),+ }
         );
         #[::pyo3::pymethods]
         impl $py_type {
@@ -369,41 +382,21 @@ macro_rules! label_enum {
             #[classmethod]
             fn from_name(
                 _cls: &::pyo3::Bound<'_, ::pyo3::types::PyType>,
-                name: &str,
+                $parameter: &str,
             ) -> ::pyo3::PyResult<Self> {
-                name.parse::<$rust_type>()
-                    .map(|inner| Self { inner })
-                    .map_err($crate::errors::core_to_py)
+                $parse.map(|inner| Self { inner })
             }
         }
     };
     (
-        $py_type:ident, $rust_type:path, $name:literal, module = $module:literal,
-        variants = $style:ident,
-        $(label = |$value:ident| $label:expr_2021, )?
-        repr = |$repr_value:ident, $repr_name:ident| $repr:expr_2021,
-        $($parser:ident($parameter:ident) => $parse:expr_2021, )?
-        { $( $(#[$meta:meta])* $member:ident $(as $alias:literal)? => $variant:ident ),+ $(,)? }
+        @emit $py_type:ident, $rust_type:path, $name:literal, $module:literal,
+        |$value:ident| $label:expr_2021,
+        { $( $(#[$meta:meta])* $member:ident => $variant:ident ),+ }
     ) => {
-        $crate::bindings::macros::label_enum!(
-            @variants $style, $py_type, $rust_type, $name, $module,
-            { $( $(#[$meta])* $member $(as $alias)? => $variant ),+ }
-        );
-        $(
-            $crate::bindings::macros::label_enum!(
-                @parse $py_type, $name, $module, $parser($parameter) => $parse
-            );
-        )?
-
         impl $py_type {
-            /// Python member that exposes this Rust variant.
+            /// Python `UPPER_CASE` constant that exposes this Rust variant.
             fn variant_name(&self) -> ::pyo3::PyResult<&'static str> {
-                [$(
-                    (
-                        $crate::bindings::macros::label_enum!(@member_name $member $(as $alias)?),
-                        <$rust_type>::$variant,
-                    )
-                ),+]
+                [$((stringify!($member), <$rust_type>::$variant)),+]
                     .into_iter()
                     .find(|(_, variant)| *variant == self.inner)
                     .map(|(member, _)| member)
@@ -415,14 +408,19 @@ macro_rules! label_enum {
 
         #[::pyo3::pymethods]
         impl $py_type {
+            $(
+                $(#[$meta])*
+                #[classattr]
+                const $member: Self = Self { inner: <$rust_type>::$variant };
+            )+
+
             fn __repr__(&self) -> ::pyo3::PyResult<String> {
-                let $repr_value = &self.inner;
-                let $repr_name = self.variant_name()?;
-                $repr
+                Ok(format!(concat!($name, ".{}"), self.variant_name()?))
             }
 
             fn __str__(&self) -> ::pyo3::PyResult<String> {
-                $crate::bindings::macros::label_enum!(@string self $(, |$value| $label)?)
+                let $value = &self.inner;
+                $label
             }
 
             #[doc = $crate::bindings::pydoc::pydoc!($module, concat!($name, ".__reduce__"))]
@@ -433,115 +431,16 @@ macro_rules! label_enum {
                 ::pyo3::Bound<'py, ::pyo3::PyAny>,
                 ::pyo3::Bound<'py, ::pyo3::types::PyTuple>,
             )> {
-                $crate::bindings::macros::label_enum!(
-                    @pickle $style, py, py.get_type::<Self>(), self.variant_name()?
-                )
+                use ::pyo3::types::PyAnyMethods as _;
+                let getattr = py.import("builtins")?.getattr("getattr")?;
+                let args = ::pyo3::IntoPyObject::into_pyobject(
+                    (py.get_type::<Self>(), self.variant_name()?),
+                    py,
+                )?;
+                Ok((getattr, args))
             }
         }
     };
-    (@display $value:ident) => {
-        Ok(::std::string::ToString::to_string($value))
-    };
-    (@display $value:ident, |$param:ident| $label:expr_2021) => {{
-        let $param = $value;
-        Ok($label)
-    }};
-    (@string $self:ident) => {
-        $self.__repr__()
-    };
-    (@string $self:ident, |$value:ident| $label:expr_2021) => {{
-        let $value = &$self.inner;
-        $label
-    }};
-    (@member_name $member:ident) => {
-        stringify!($member)
-    };
-    (@member_name $member:ident as $alias:literal) => {
-        $alias
-    };
-    (
-        @variants constants, $py_type:ident, $rust_type:path, $name:literal, $module:literal,
-        { $( $(#[$meta:meta])* $member:ident $(as $alias:literal)? => $variant:ident ),+ }
-    ) => {
-        #[::pyo3::pymethods]
-        impl $py_type {
-            $(
-                $(#[$meta])*
-                #[classattr]
-                $(#[pyo3(name = $alias)])?
-                const $member: Self = Self { inner: <$rust_type>::$variant };
-            )+
-        }
-    };
-    (
-        @variants static_methods, $py_type:ident, $rust_type:path, $name:literal, $module:literal,
-        $pairs:tt
-    ) => {
-        $crate::bindings::macros::label_enum!(
-            @methods $py_type, $rust_type, $name, $module, staticmethod, (), $pairs
-        );
-    };
-    (
-        @variants class_methods, $py_type:ident, $rust_type:path, $name:literal, $module:literal,
-        $pairs:tt
-    ) => {
-        $crate::bindings::macros::label_enum!(
-            @methods $py_type, $rust_type, $name, $module, classmethod,
-            (_cls: &::pyo3::Bound<'_, ::pyo3::types::PyType>), $pairs
-        );
-    };
-    (
-        @methods $py_type:ident, $rust_type:path, $name:literal, $module:literal,
-        $method_attr:ident, $parameters:tt,
-        { $( $(#[$meta:meta])* $member:ident $(as $alias:literal)? => $variant:ident ),+ }
-    ) => {
-        #[::pyo3::pymethods]
-        impl $py_type {
-            $(
-                $(#[$meta])*
-                #[doc = $crate::bindings::pydoc::pydoc!(
-                    $module,
-                    concat!($name, ".", $crate::bindings::macros::label_enum!(@member_name $member $(as $alias)?))
-                )]
-                #[$method_attr]
-                $(#[pyo3(name = $alias)])?
-                fn $member $parameters -> Self {
-                    Self { inner: <$rust_type>::$variant }
-                }
-            )+
-        }
-    };
-    (@parse $py_type:ident, $name:literal, $module:literal, new($parameter:ident) => $parse:expr_2021) => {
-        #[::pyo3::pymethods]
-        impl $py_type {
-            #[doc = $crate::bindings::pydoc::pydoc!($module, concat!($name, ".__init__"))]
-            #[new]
-            fn new($parameter: &str) -> ::pyo3::PyResult<Self> {
-                $parse.map(|inner| Self { inner })
-            }
-        }
-    };
-    (@parse $py_type:ident, $name:literal, $module:literal, $method:ident($parameter:ident) => $parse:expr_2021) => {
-        #[::pyo3::pymethods]
-        impl $py_type {
-            #[doc = $crate::bindings::pydoc::pydoc!($module, concat!($name, ".", stringify!($method)))]
-            #[staticmethod]
-            fn $method($parameter: &str) -> ::pyo3::PyResult<Self> {
-                $parse.map(|inner| Self { inner })
-            }
-        }
-    };
-    (@pickle constants, $py:ident, $class:expr_2021, $name:expr_2021) => {{
-        use ::pyo3::types::PyAnyMethods as _;
-        let getattr = $py.import("builtins")?.getattr("getattr")?;
-        let args = ::pyo3::IntoPyObject::into_pyobject(($class, $name), $py)?;
-        Ok((getattr, args))
-    }};
-    (@pickle $style:ident, $py:ident, $class:expr_2021, $name:expr_2021) => {{
-        use ::pyo3::types::PyAnyMethods as _;
-        let factory = $class.getattr($name)?;
-        Ok((factory, ::pyo3::types::PyTuple::empty($py)))
-    }};
 }
 pub(crate) use label_enum;
 

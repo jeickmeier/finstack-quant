@@ -18,6 +18,7 @@ from finstack_quant.analytics import Performance as _host_Performance
 from finstack_quant.analytics import PeriodStats as _host_PeriodStats
 from finstack_quant.analytics import RollingGreeks as _host_RollingGreeks
 from finstack_quant.core.dates import DayCount as _host_DayCount
+from finstack_quant.core.dates import PeriodKind as _host_PeriodKind
 from typing import TypeAlias
 import datetime
 
@@ -250,7 +251,7 @@ PanelSeriesKind: TypeAlias = Literal["prices", "returns"]
 Whether a panel's series are prices or simple returns.
 """
 
-PeriodKind: TypeAlias = Literal["daily", "quarterly", "monthly", "weekly", "semi_annual", "annual"]
+PeriodKind: TypeAlias = _host_PeriodKind | Literal["daily", "quarterly", "monthly", "weekly", "semi_annual", "annual"]
 """
 Period frequency type.
 

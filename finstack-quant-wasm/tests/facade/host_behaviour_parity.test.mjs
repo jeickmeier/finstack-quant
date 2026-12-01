@@ -8,7 +8,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import init, { core, portfolio } from '../../index.js';
+import init, { core, models, portfolio } from '../../index.js';
 
 await init({
   module_or_path: readFileSync(new URL('../../pkg/finstack_quant_wasm_bg.wasm', import.meta.url)),
@@ -67,27 +67,34 @@ test('MarketContext inserts update the context in place and return it', () => {
   throwsKind(() => market.insertPrice(5, 1.0), 'invalid_type');
 });
 
+test('compoundingPeriodic validates positive integers and emits wire form', () => {
+  assert.deepEqual(core.compoundingPeriodic(2), { periodic: 2 });
+  assert.deepEqual(core.compoundingPeriodic(12), { periodic: 12 });
+  throwsKind(() => core.compoundingPeriodic(0), 'validation');
+  throwsKind(() => core.compoundingPeriodic(-1), 'invalid_type');
+});
+
 test('sensitivityMatrix accessors read the wire matrix and reject out-of-range indices', () => {
-  assert.equal(portfolio.sensitivityMatrixDelta(MATRIX, 1, 2), 6.0);
-  assert.equal(portfolio.sensitivityMatrixDelta(JSON.stringify(MATRIX), 0, 1), 2.0);
-  assert.deepEqual([...portfolio.sensitivityMatrixPositionDeltas(MATRIX, 1)], [4.0, 5.0, 6.0]);
-  assert.deepEqual([...portfolio.sensitivityMatrixFactorDeltas(MATRIX, 1)], [2.0, 5.0]);
+  assert.equal(models.factor.sensitivityMatrixDelta(MATRIX, 1, 2), 6.0);
+  assert.equal(models.factor.sensitivityMatrixDelta(JSON.stringify(MATRIX), 0, 1), 2.0);
+  assert.deepEqual([...models.factor.sensitivityMatrixPositionDeltas(MATRIX, 1)], [4.0, 5.0, 6.0]);
+  assert.deepEqual([...models.factor.sensitivityMatrixFactorDeltas(MATRIX, 1)], [2.0, 5.0]);
   // Row-major storage: (0, 3) would read (1, 0) without the Rust bounds check.
   throwsKind(
-    () => portfolio.sensitivityMatrixDelta(MATRIX, 0, 3),
+    () => models.factor.sensitivityMatrixDelta(MATRIX, 0, 3),
     'validation',
     /factor_idx 3 out of bounds for 3 factors/
   );
   throwsKind(
-    () => portfolio.sensitivityMatrixDelta(MATRIX, 2, 0),
+    () => models.factor.sensitivityMatrixDelta(MATRIX, 2, 0),
     'validation',
     /position_idx 2 out of bounds for 2 positions/
   );
-  throwsKind(() => portfolio.sensitivityMatrixPositionDeltas(MATRIX, 2), 'validation');
-  throwsKind(() => portfolio.sensitivityMatrixFactorDeltas(MATRIX, 3), 'validation');
-  throwsKind(() => portfolio.sensitivityMatrixDelta(MATRIX, -1, 0), 'invalid_type');
+  throwsKind(() => models.factor.sensitivityMatrixPositionDeltas(MATRIX, 2), 'validation');
+  throwsKind(() => models.factor.sensitivityMatrixFactorDeltas(MATRIX, 3), 'validation');
+  throwsKind(() => models.factor.sensitivityMatrixDelta(MATRIX, -1, 0), 'invalid_type');
   throwsKind(
-    () => portfolio.sensitivityMatrixDelta({ ...MATRIX, data: [[1.0]] }, 0, 0),
+    () => models.factor.sensitivityMatrixDelta({ ...MATRIX, data: [[1.0]] }, 0, 0),
     'validation'
   );
 });
