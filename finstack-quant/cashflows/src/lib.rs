@@ -22,7 +22,7 @@
 //! [`builder`] creates currency-tagged [`builder::CashFlowSchedule`] values;
 //! [`accrual`] and [`aggregation`] provide schedule-level calculations;
 //! [`CashflowProvider`] integrates instrument cashflow providers; and
-//! [`build_cashflow_schedule_json`] plus [`schema`] expose serde and schema
+//! [`CashflowScheduleBuildSpec`] plus [`schema`] expose serde and schema
 //! boundaries. Instrument pricing belongs in the valuation crates.
 //!
 //! # Conventions
