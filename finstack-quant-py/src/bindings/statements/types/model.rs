@@ -1,6 +1,7 @@
 //! Statement node and financial model specification Python bindings.
 
 use super::forecast::PyForecastSpec;
+use crate::bindings::core::money::PyMoney;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::date_utils::date_to_py;
 use crate::bindings::macros::{
@@ -8,7 +9,7 @@ use crate::bindings::macros::{
 };
 use crate::bindings::pydoc::pydoc;
 use crate::errors::{core_to_py, statements_to_py};
-use finstack_quant_statements::types::{NodeSpec, NodeValueType};
+use finstack_quant_statements::types::{AmountOrScalar, NodeSpec, NodeValueType};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
@@ -188,7 +189,14 @@ py_py_getters!(PyNodeSpec("NodeSpec", module = "finstack_quant.statements._types
         };
         let dict = PyDict::new(py);
         for (period, value) in values {
-            dict.set_item(period.to_string(), value.value())?;
+            match value {
+                AmountOrScalar::Amount(money) => {
+                    dict.set_item(period.to_string(), PyMoney::from_inner(*money))?;
+                }
+                AmountOrScalar::Scalar(scalar) => {
+                    dict.set_item(period.to_string(), *scalar)?;
+                }
+            }
         }
         Ok(Some(dict))
     };

@@ -448,12 +448,12 @@ class Snowball(_FactoryOnly):
         ...
 
     @property
-    def index_tenor(self) -> dict[str, object] | Tenor:
+    def index_tenor(self) -> Tenor:
         """Read the contract's index tenor.
 
         Returns
         -------
-        dict[str, object] | Tenor
+        Tenor
             Contractual tenor of the observed floating index (must match the forward curve tenor).
 
         Notes
@@ -771,12 +771,12 @@ class SnowballBuilder(_FactoryOnly):
         """
         ...
 
-    def index_tenor(self, value: dict[str, object] | Tenor) -> SnowballBuilder:
+    def index_tenor(self, value: Tenor | str) -> SnowballBuilder:
         """Set the contract's index tenor.
 
         Parameters
         ----------
-        value : dict[str, object] | Tenor
+        value : Tenor | str
             Contractual tenor of the observed floating index (must match the forward curve tenor).
 
         Returns

@@ -3,6 +3,7 @@
 use super::macros::py_py_getters;
 use super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrument};
 use crate::bindings::core::dates::daycount::extract_day_count;
+use crate::bindings::core::dates::tenor::{PyTenor, extract_tenor};
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::extract::label;
 use crate::bindings::json_bridge::py_to_serde;
@@ -45,6 +46,8 @@ py_instrument_getters!(PyFxVarianceSwap("FxVarianceSwap", module = "finstack_qua
         label(&s.inner.observation_business_day_convention);
 
     observation_end_of_month -> bool = s.inner.observation_end_of_month;
+
+    observation_frequency -> PyTenor = PyTenor::from_inner(s.inner.observation_frequency);
 
     trading_days_per_year -> f64 = s.inner.trading_days_per_year;
 
@@ -93,7 +96,7 @@ py_builder_setters!(PyFxVarianceSwapBuilder("FxVarianceSwapBuilder", module = "f
         let value = crate::bindings::date_utils::opt_py_to_date(value)?;
     } => |b| b.settlement_date_opt(value);
     observation_frequency(value: &Bound<'_, PyAny>) {
-        let value = py_to_serde(value.py(), value, "observation_frequency")?;
+        let value = extract_tenor(value)?;
     } => |b| b.observation_frequency(value);
     base_calendar_id(value: &str) {
         let value = value.into();
@@ -151,7 +154,6 @@ py_py_getters!(PyFxVarianceSwap("FxVarianceSwap", module = "finstack_quant.valua
         crate::bindings::date_utils::opt_date_to_py(py, s.inner
             .settlement_date)
     };
-    observation_frequency -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.observation_frequency);
     realized_var_method -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.realized_var_method);
     previous_close_date -> PyResult<Option<Bound<'py, PyAny>>> = {
         crate::bindings::date_utils::opt_date_to_py(py, s.inner

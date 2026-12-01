@@ -10,8 +10,8 @@ use super::helpers::{
     CurveOptions, TimePoint, columns_to_arrow_table, extract_knots, extract_time_point,
     parse_option,
 };
-use crate::bindings::core::currency::{PyCurrency, extract_currency};
-use crate::bindings::core::dates::daycount::extract_day_count;
+use crate::bindings::core::currency::extract_currency;
+use crate::bindings::core::dates::daycount::{PyDayCount, extract_day_count};
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::dataframe_utils::extract_real_f64;
 use crate::bindings::date_utils::{date_to_py, dated_values_from_py, dates_from_py, py_to_date};
@@ -209,9 +209,9 @@ py_getters!(PyHazardCurve("HazardCurve", module = "finstack_quant.core.market_da
     recovery_rate -> f64 = wrapper.inner.recovery_rate();
     knots -> Vec<f64> = wrapper.inner.knots().to_vec();
     hazard_rates -> Vec<f64> = wrapper.inner.hazard_rates().to_vec();
-    day_count -> String = wrapper.inner.day_count().to_string();
+    day_count -> PyDayCount = PyDayCount::from_inner(wrapper.inner.day_count());
     calendar_id -> Option<String> = wrapper.inner.calendar_id().map(str::to_owned);
-    currency -> Option<PyCurrency> = wrapper.inner.currency().map(PyCurrency::from_inner);
+    currency -> Option<String> = wrapper.inner.currency().map(|c| c.to_string());
     issuer -> Option<String> = wrapper.inner.issuer().map(str::to_owned);
     seniority -> Option<String> = wrapper.inner.seniority().map(|s| s.to_string());
 });

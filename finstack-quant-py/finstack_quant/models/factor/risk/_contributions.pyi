@@ -8,6 +8,7 @@ import polars as pl
 
 from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.table import ArrowTable
+from finstack_quant.models.factor.risk._functions import RiskMeasure
 
 class FactorContribution(_FactoryOnly):
     """
@@ -691,7 +692,7 @@ class RiskDecomposition(_FactoryOnly):
         --------
         >>> from finstack_quant.models.factor.risk import RiskDecomposition
         >>> doc = '{"total_risk":1.0,"measure":"variance","factor_contributions":[],"residual_risk":1.0,"position_factor_contributions":[],"position_residual_contributions":[]}'
-        >>> RiskDecomposition.from_json(doc).measure
+        >>> RiskDecomposition.from_json(doc).measure.kind
         'variance'
         """
         ...
@@ -743,16 +744,15 @@ class RiskDecomposition(_FactoryOnly):
         ...
 
     @property
-    def measure(self) -> str | dict[str, Any]:
+    def measure(self) -> RiskMeasure:
         """
-        Risk measure used for aggregation, as its canonical Python value.
+        Risk measure used for aggregation.
 
         Returns
         -------
-        str | dict[str, Any]
-            ``"variance"``, ``"volatility"``, ``{"var": {"confidence": c}}`` or
-            ``{"expected_shortfall": {"confidence": c}}`` — the same shape as
-            ``FactorModelConfig.risk_measure``.
+        RiskMeasure
+            Typed aggregation measure (variance, volatility, VaR, or expected
+            shortfall) — the same type as ``FactorModelConfig.risk_measure``.
 
         Notes
         -----

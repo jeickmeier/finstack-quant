@@ -3,8 +3,8 @@
 use super::macros::py_py_getters;
 use super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrument};
 use crate::bindings::core::dates::daycount::extract_day_count;
+use crate::bindings::core::dates::tenor::{PyTenor, extract_tenor};
 use crate::bindings::core::money::PyMoney;
-use crate::bindings::json_bridge::py_to_serde;
 use finstack_quant_core::types::InstrumentId;
 use finstack_quant_valuations::instruments::rates::cms_spread_option::{
     CmsSpreadOption, CmsSpreadOptionBuilder,
@@ -25,6 +25,8 @@ py_typed_instrument!(
 
 py_instrument_getters!(PyCmsSpreadOption("CmsSpreadOption", module = "finstack_quant.valuations.instruments._cms_spread_option") |s| {
     notional -> PyMoney = PyMoney::from_inner(s.inner.notional);
+    long_cms_tenor -> PyTenor = PyTenor::from_inner(s.inner.long_cms_tenor);
+    short_cms_tenor -> PyTenor = PyTenor::from_inner(s.inner.short_cms_tenor);
     long_vol_surface_id -> String = s.inner.long_vol_surface_id.to_string();
     short_vol_surface_id -> String = s.inner.short_vol_surface_id.to_string();
     discount_curve_id -> String = s.inner.discount_curve_id.to_string();
@@ -34,6 +36,8 @@ py_instrument_getters!(PyCmsSpreadOption("CmsSpreadOption", module = "finstack_q
     index_id -> Option<String> = s.inner.index_id.as_ref().map(ToString::to_string);
     long_cms_fixing_index_id -> Option<String> = s.inner.long_cms_fixing_index_id.as_ref().map(ToString::to_string);
     short_cms_fixing_index_id -> Option<String> = s.inner.short_cms_fixing_index_id.as_ref().map(ToString::to_string);
+    swap_fixed_frequency -> Option<PyTenor> = s.inner.swap_fixed_frequency.map(PyTenor::from_inner);
+    swap_float_frequency -> Option<PyTenor> = s.inner.swap_float_frequency.map(PyTenor::from_inner);
     swap_fixed_day_count -> Option<crate::bindings::core::dates::daycount::PyDayCount> = s.inner.swap_fixed_day_count.map(crate::bindings::core::dates::daycount::PyDayCount::from_inner);
     swap_float_day_count -> Option<crate::bindings::core::dates::daycount::PyDayCount> = s.inner.swap_float_day_count.map(crate::bindings::core::dates::daycount::PyDayCount::from_inner);
     option_type -> PyResult<String> = crate::bindings::extract::label(&s.inner.option_type);
@@ -45,10 +49,10 @@ py_builder_setters!(PyCmsSpreadOptionBuilder("CmsSpreadOptionBuilder", module = 
         let value = InstrumentId::new(value);
     } => |b| b.id(value);
     long_cms_tenor(value: &Bound<'_, PyAny>) {
-        let value = py_to_serde(value.py(), value, "long_cms_tenor")?;
+        let value = extract_tenor(value)?;
     } => |b| b.long_cms_tenor(value);
     short_cms_tenor(value: &Bound<'_, PyAny>) {
-        let value = py_to_serde(value.py(), value, "short_cms_tenor")?;
+        let value = extract_tenor(value)?;
     } => |b| b.short_cms_tenor(value);
     strike(value: &Bound<'_, PyAny>) {
         let value = crate::bindings::core::money::decimal_from_py(value)?;
@@ -88,11 +92,11 @@ py_builder_setters!(PyCmsSpreadOptionBuilder("CmsSpreadOptionBuilder", module = 
     short_cms_fixing_index_id(value: Option<&str>) {
         let value = value.map(Into::into);
     } => |b| b.short_cms_fixing_index_id_opt(value);
-    swap_fixed_frequency(value: &Bound<'_, PyAny>) {
-        let value = py_to_serde(value.py(), value, "swap_fixed_frequency")?;
+    swap_fixed_frequency(value: Option<&Bound<'_, PyAny>>) {
+        let value = value.map(extract_tenor).transpose()?;
     } => |b| b.swap_fixed_frequency_opt(value);
-    swap_float_frequency(value: &Bound<'_, PyAny>) {
-        let value = py_to_serde(value.py(), value, "swap_float_frequency")?;
+    swap_float_frequency(value: Option<&Bound<'_, PyAny>>) {
+        let value = value.map(extract_tenor).transpose()?;
     } => |b| b.swap_float_frequency_opt(value);
     swap_fixed_day_count(value: Option<&Bound<'_, PyAny>>) {
         let value = value.map(|term| extract_day_count(term)).transpose()?;
@@ -106,11 +110,7 @@ py_builder_setters!(PyCmsSpreadOptionBuilder("CmsSpreadOptionBuilder", module = 
 });
 
 py_py_getters!(PyCmsSpreadOption("CmsSpreadOption", module = "finstack_quant.valuations.instruments._cms_spread_option") |s, py, 'py| {
-    long_cms_tenor -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.long_cms_tenor);
-    short_cms_tenor -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.short_cms_tenor);
     strike -> PyResult<Bound<'py, PyAny>> = crate::bindings::core::money::decimal_to_py(py, s.inner.strike);
     expiry -> PyResult<Bound<'py, PyAny>> = crate::bindings::date_utils::date_to_py(py, s.inner.expiry);
     payment_date -> PyResult<Bound<'py, PyAny>> = crate::bindings::date_utils::date_to_py(py, s.inner.payment_date);
-    swap_fixed_frequency -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.swap_fixed_frequency);
-    swap_float_frequency -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.swap_float_frequency);
 });

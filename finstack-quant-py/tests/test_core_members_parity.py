@@ -104,7 +104,7 @@ def test_hazard_curve_json_round_trip() -> None:
     assert HazardCurve.from_json(curve.to_json()).to_json() == curve.to_json()
     assert curve.knots == [1.0, 5.0]
     assert curve.hazard_rates == [0.02, 0.03]
-    assert curve.day_count == "act_365f"
+    assert curve.day_count == DayCount.ACT_365F
     assert curve.calendar_id is None
 
 

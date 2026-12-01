@@ -212,6 +212,39 @@ class RiskMeasure(_FactoryOnly):
         """
         ...
 
+    @property
+    def kind(self) -> str:
+        """Return the canonical risk-measure discriminator.
+
+        Returns
+        -------
+        str
+            One of ``"variance"``, ``"volatility"``, ``"var"``, or
+            ``"expected_shortfall"``.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored variant label.
+        """
+        ...
+
+    @property
+    def confidence(self) -> float | None:
+        """Return the one-sided confidence level for VaR or expected shortfall.
+
+        Returns
+        -------
+        float | None
+            Decimal confidence in ``(0.5, 1)`` for ``"var"`` and
+            ``"expected_shortfall"``, or ``None`` for ``"variance"`` and
+            ``"volatility"``.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
 def decompose_factors(
     sensitivities: SensitivityMatrix,
     covariance: FactorCovarianceMatrix | Mapping[str, Any],

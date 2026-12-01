@@ -212,6 +212,22 @@ class MarketMapping(_FactoryOnly):
         """
         ...
 
+    @property
+    def kind(self) -> str:
+        """Return the canonical mapping-variant discriminator.
+
+        Returns
+        -------
+        str
+            One of ``"curve_parallel"``, ``"curve_bucketed"``,
+            ``"equity_spot"``, ``"fx_rate"``, or ``"vol_shift"``.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored variant label.
+        """
+        ...
+
     def __reduce__(self) -> tuple[Any, tuple[str]]:
         """Return the native JSON reconstruction tuple for pickle.
 
@@ -312,6 +328,69 @@ class FactorDefinition:
         ------
         ValueError
             If serialization fails.
+        """
+        ...
+
+    @property
+    def id(self) -> str:
+        """Return the case-sensitive factor identifier.
+
+        Returns
+        -------
+        str
+            Canonical factor identifier used on sensitivity and covariance axes.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def factor_type(self) -> str | dict[str, Any]:
+        """Return the canonical factor-type classification.
+
+        Returns
+        -------
+        str | dict[str, Any]
+            Broad class label (such as ``"rates"`` or ``"equity"``) or a tagged
+            custom classification dictionary.
+
+        Raises
+        ------
+        ValueError
+            If the stored classification cannot be converted to Python values.
+        """
+        ...
+
+    @property
+    def market_mapping(self) -> MarketMapping:
+        """Return the market-data perturbation mapping bound to this factor.
+
+        Returns
+        -------
+        MarketMapping
+            Typed market mapping specifying the curves, spots, FX pair, or
+            volatility surfaces bumped by this factor.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def description(self) -> str | None:
+        """Return the optional human-readable description.
+
+        Returns
+        -------
+        str | None
+            Presentation description, or ``None`` when omitted.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
         """
         ...
 

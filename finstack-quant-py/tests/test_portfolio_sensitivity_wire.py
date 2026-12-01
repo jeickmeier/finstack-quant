@@ -37,19 +37,26 @@ def test_wire_round_trips_exactly_and_decomposes_like_wasm() -> None:
     assert decompose_factors(matrix, covariance=typed_covariance).to_json() == variance.to_json()
     # exposures e = [4, 1]; e' S e = 16*0.04 + 2*4*0.01 + 0.09 = 0.81
     assert variance.total_risk == pytest.approx(0.81, abs=1e-12)
-    assert variance.measure == "variance"
+    assert variance.measure.kind == "variance"
+    assert variance.measure.confidence is None
     assert len(variance.position_factor_contributions) == 4
     assert variance.position_residual_contributions == []
 
 
 @pytest.mark.parametrize(
-    "measure",
-    [{"var": {"confidence": 0.99}}, {"expected_shortfall": {"confidence": 0.975}}, "volatility"],
+    ("measure", "expected_kind", "expected_confidence"),
+    [
+        ({"var": {"confidence": 0.99}}, "var", 0.99),
+        ({"expected_shortfall": {"confidence": 0.975}}, "expected_shortfall", 0.975),
+        ("volatility", "volatility", None),
+    ],
 )
-def test_measure_keeps_its_serde_form(measure: object) -> None:
+def test_measure_keeps_its_serde_form(measure: object, expected_kind: str, expected_confidence: float | None) -> None:
     matrix = SensitivityMatrix.from_json(json.dumps(SENSITIVITY_WIRE))
     decomposition = decompose_factors(matrix, SENSITIVITY_COVARIANCE, measure)
-    assert decomposition.measure == measure
+    assert decomposition.measure.kind == expected_kind
+    assert decomposition.measure.confidence == expected_confidence
+    assert json.loads(decomposition.measure.to_json()) == measure
     assert json.loads(decomposition.to_json())["measure"] == measure
 
 

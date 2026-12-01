@@ -6,7 +6,6 @@ use pyo3::prelude::*;
 use finstack_quant_portfolio::primitive::PortfolioPrimitiveExposureReport;
 use finstack_quant_valuations::metrics::MetricId;
 
-use crate::bindings::core::currency::PyCurrency;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::macros::{py_getters, serde_repr, tabular_methods, wire_methods};
 use crate::errors::{core_to_py, portfolio_to_py};
@@ -33,7 +32,7 @@ wire_methods!(
     module = "finstack_quant.portfolio._primitive"
 );
 py_getters!(PyPortfolioPrimitiveExposureReport("PortfolioPrimitiveExposureReport", module = "finstack_quant.portfolio._primitive") |s| {
-    base_currency -> PyCurrency = PyCurrency::from_inner(s.inner.base_currency);
+    base_currency -> String = s.inner.base_currency.to_string();
     path_count -> usize = s.inner.paths.len();
     aggregate_count -> usize = s.inner.aggregates.len();
 });

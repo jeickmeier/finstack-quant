@@ -432,12 +432,12 @@ class VarianceSwap(_FactoryOnly):
         ...
 
     @property
-    def observation_frequency(self) -> dict[str, object] | Tenor:
+    def observation_frequency(self) -> Tenor:
         """Read the contract's observation frequency.
 
         Returns
         -------
-        dict[str, object] | Tenor
+        Tenor
             Observation frequency
 
         Notes
@@ -885,12 +885,12 @@ class VarianceSwapBuilder(_FactoryOnly):
         """
         ...
 
-    def observation_frequency(self, value: dict[str, object] | Tenor) -> VarianceSwapBuilder:
+    def observation_frequency(self, value: Tenor | str) -> VarianceSwapBuilder:
         """Set the contract's observation frequency.
 
         Parameters
         ----------
-        value : dict[str, object] | Tenor
+        value : Tenor | str
             Observation frequency
 
         Returns

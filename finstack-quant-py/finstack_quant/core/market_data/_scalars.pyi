@@ -250,13 +250,13 @@ class ScalarTimeSeries:
         ...
 
     @property
-    def currency(self) -> Optional[Currency]:
+    def currency(self) -> Optional[str]:
         """
         Currency the observations are denominated in.
 
         Returns
         -------
-        Optional[Currency]
+        Optional[str]
             ISO-4217 currency code, or ``None`` for a unitless series such as an index level or a ratio.
 
         Notes
@@ -948,13 +948,13 @@ class InflationIndex:
         ...
 
     @property
-    def currency(self) -> Currency:
+    def currency(self) -> str:
         """
         Currency the index is published for.
 
         Returns
         -------
-        Currency
+        str
             ISO-4217 currency code of the economy the price index measures.
 
         Notes

@@ -746,6 +746,7 @@ class CreditScorecardExtension:
         This accessor does not raise; it returns the stored value.
         """
         ...
+    @property
     def config(self) -> ScorecardConfig:
         """
         Return the configuration this extension runs with.
@@ -757,7 +758,7 @@ class CreditScorecardExtension:
 
         Notes
         -----
-        This method does not raise.
+        This accessor does not raise.
         """
         ...
     def execute(self, model: FinancialModelSpec, results: StatementResult) -> ScorecardReport:

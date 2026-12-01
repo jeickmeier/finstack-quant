@@ -10,11 +10,12 @@ import pandas as pd
 from finstack_quant.core.dates import StubKind
 from finstack_quant.core.money import Money
 from finstack_quant.core.types import Attributes, Rate
+from finstack_quant.valuations.instruments._convertible import CallPutSchedule
 from finstack_quant.valuations.instruments._merton_mc import MertonMcConfig, MertonMcResult
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
 from finstack_quant._wire.valuations import (
     BondSettlementConvention,
-    CallPutSchedule,
+    CallPutSchedule as CallPutScheduleWire,
     CashFlowSchedule,
     CashflowSpec,
     FloatingBondParams,
@@ -858,14 +859,14 @@ class Bond(_FactoryOnly):
         """
         ...
     @property
-    def call_put(self) -> dict[str, object] | None:
+    def call_put(self) -> CallPutSchedule | None:
         """
-        Call/put schedule in serde form.
+        Call/put schedule.
 
         Returns
         -------
-        dict[str, object] | None
-            ``{"calls": [...], "puts": [...]}`` or ``None`` for a bullet bond.
+        CallPutSchedule | None
+            Typed call/put schedule, or ``None`` for a bullet bond.
 
         Notes
         -----
@@ -1371,14 +1372,14 @@ class BondBuilder(_FactoryOnly):
             If the builder was already consumed by ``build()``.
         """
         ...
-    def call_put(self, value: CallPutSchedule) -> BondBuilder:
+    def call_put(self, value: CallPutSchedule | CallPutScheduleWire) -> BondBuilder:
         """
         Set the call/put schedule.
 
         Parameters
         ----------
-        value : CallPutSchedule
-            Rust ``CallPutSchedule`` in serde form (a ``dict``), e.g. ``{"calls": [{"start": "2027-01-15", "end": "2029-01-15", "price_pct_of_par": 100.0}], "puts": []}``.
+        value : CallPutSchedule | CallPutScheduleWire
+            Typed :class:`CallPutSchedule` or its serde ``dict``, e.g. ``{"calls": [{"start": "2027-01-15", "end": "2029-01-15", "price_pct_of_par": 100.0}], "puts": []}``.
 
         Returns
         -------

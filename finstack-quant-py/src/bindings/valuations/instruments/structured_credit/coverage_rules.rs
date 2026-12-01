@@ -2,7 +2,8 @@
 
 use pyo3::prelude::*;
 
-use crate::bindings::json_bridge::serde_to_py;
+use super::borrowing_base::PyBorrowingBaseRules;
+use crate::bindings::json_bridge::{extract_typed_or_serde, serde_to_py};
 use crate::errors::core_to_py;
 use finstack_quant_valuations::instruments::fixed_income::structured_credit::CoverageRules;
 
@@ -66,10 +67,10 @@ impl PyCoverageRules {
             )?);
         }
         if let Some(value) = borrowing_base {
-            inner.borrowing_base = Some(crate::bindings::json_bridge::py_to_serde(
-                py,
+            inner.borrowing_base = Some(extract_typed_or_serde(
                 value,
                 "borrowing_base",
+                |rules: &PyBorrowingBaseRules| rules.inner.clone(),
             )?);
         }
         inner.validate().map_err(core_to_py)?;
@@ -111,8 +112,11 @@ impl PyCoverageRules {
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.coverage_rules", "CoverageRules.borrowing_base")]
     #[getter]
-    fn borrowing_base<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
-        crate::bindings::json_bridge::opt_serde_to_py(py, self.inner.borrowing_base.as_ref())
+    fn borrowing_base(&self) -> Option<PyBorrowingBaseRules> {
+        self.inner
+            .borrowing_base
+            .clone()
+            .map(|inner| PyBorrowingBaseRules { inner })
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.coverage_rules", "CoverageRules.validate")]

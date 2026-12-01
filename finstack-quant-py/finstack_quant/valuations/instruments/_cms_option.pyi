@@ -313,12 +313,12 @@ class CmsOption(_FactoryOnly):
         ...
 
     @property
-    def cms_tenor(self) -> dict[str, object] | Tenor:
+    def cms_tenor(self) -> Tenor:
         """Read the contract's cms tenor.
 
         Returns
         -------
-        dict[str, object] | Tenor
+        Tenor
             Tenor of the CMS reference swap (e.g. 10Y); must be month- or year-based.
 
         Notes
@@ -448,12 +448,12 @@ class CmsOption(_FactoryOnly):
         ...
 
     @property
-    def swap_fixed_frequency(self) -> dict[str, object] | Tenor | None:
+    def swap_fixed_frequency(self) -> Tenor | None:
         """Read the contract's swap fixed frequency.
 
         Returns
         -------
-        dict[str, object] | Tenor | None
+        Tenor | None
             Fixed leg frequency of the underlying swap (overrides convention if set)
 
         Notes
@@ -463,12 +463,12 @@ class CmsOption(_FactoryOnly):
         ...
 
     @property
-    def swap_float_frequency(self) -> dict[str, object] | Tenor | None:
+    def swap_float_frequency(self) -> Tenor | None:
         """Read the contract's swap float frequency.
 
         Returns
         -------
-        dict[str, object] | Tenor | None
+        Tenor | None
             Floating leg frequency of the underlying swap (overrides convention if set)
 
         Notes
@@ -621,12 +621,12 @@ class CmsOptionBuilder(_FactoryOnly):
         """
         ...
 
-    def cms_tenor(self, value: dict[str, object] | Tenor) -> CmsOptionBuilder:
+    def cms_tenor(self, value: Tenor | str) -> CmsOptionBuilder:
         """Set the contract's cms tenor.
 
         Parameters
         ----------
-        value : dict[str, object] | Tenor
+        value : Tenor | str
             Tenor of the CMS reference swap (e.g. 10Y); must be month- or year-based.
 
         Returns
@@ -801,12 +801,12 @@ class CmsOptionBuilder(_FactoryOnly):
         """
         ...
 
-    def swap_fixed_frequency(self, value: dict[str, object] | Tenor | None) -> CmsOptionBuilder:
+    def swap_fixed_frequency(self, value: Tenor | str | None) -> CmsOptionBuilder:
         """Set the contract's swap fixed frequency.
 
         Parameters
         ----------
-        value : dict[str, object] | Tenor | None
+        value : Tenor | str | None
             Fixed leg frequency of the underlying swap (overrides convention if set)
 
         Returns
@@ -821,12 +821,12 @@ class CmsOptionBuilder(_FactoryOnly):
         """
         ...
 
-    def swap_float_frequency(self, value: dict[str, object] | Tenor | None) -> CmsOptionBuilder:
+    def swap_float_frequency(self, value: Tenor | str | None) -> CmsOptionBuilder:
         """Set the contract's swap float frequency.
 
         Parameters
         ----------
-        value : dict[str, object] | Tenor | None
+        value : Tenor | str | None
             Floating leg frequency of the underlying swap (overrides convention if set)
 
         Returns

@@ -10,14 +10,15 @@ use pyo3::prelude::*;
 
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::date_utils::{date_to_py, py_to_date};
-use crate::bindings::json_bridge::py_to_serde;
-use crate::bindings::json_bridge::serde_to_py;
+use crate::bindings::json_bridge::{
+    extract_typed_or_serde, opt_serde_to_py, py_to_serde, serde_to_py,
+};
+use crate::bindings::valuations::instruments::convertible::PyCallPutSchedule;
 use crate::bindings::valuations::instruments::merton_mc::{PyMertonMcConfig, PyMertonMcResult};
 use crate::errors::core_to_py;
 use finstack_quant_core::types::{CurveId, InstrumentId};
 
 use super::super::convert::{attributes_from_py, rate_from_py};
-use crate::bindings::json_bridge::opt_serde_to_py;
 
 use finstack_quant_valuations::instruments::fixed_income::bond::BondBuilder;
 
@@ -252,6 +253,9 @@ py_instrument_getters!(PyBond("Bond", module = "finstack_quant.valuations.instru
 
     repo_curve_id -> Option<String> = s.inner.repo_curve_id.as_ref().map(ToString::to_string);
 
+    call_put -> Option<PyCallPutSchedule> =
+        s.inner.call_put.as_ref().map(|inner| PyCallPutSchedule { inner: inner.clone() });
+
     accrual_method -> PyResult<String> = label(&s.inner.accrual_method);
 
     settlement_days -> Option<u32> = s.inner.settlement_days();
@@ -281,9 +285,11 @@ py_builder_setters!(PyBondBuilder("BondBuilder", module = "finstack_quant.valuat
     discount_curve_id(value: &str) => |b| b.discount_curve_id(CurveId::new(value.to_string()));
     credit_curve_id(value: &str) => |b| b.credit_curve_id(CurveId::new(value.to_string()));
     repo_curve_id(value: &str) => |b| b.repo_curve_id(CurveId::new(value.to_string()));
-    call_put(py: Python<'py>, value: &Bound<'_, PyAny>) {
+    call_put(value: &Bound<'_, PyAny>) {
         let spec: finstack_quant_valuations::instruments::fixed_income::bond::CallPutSchedule =
-            py_to_serde(py, value, "call_put")?;
+            extract_typed_or_serde(value, "call_put", |schedule: &PyCallPutSchedule| {
+                schedule.inner.clone()
+            })?;
     } => |b| b.call_put(spec);
     return_floor(py: Python<'py>, value: &Bound<'_, PyAny>) {
         let spec: finstack_quant_valuations::instruments::fixed_income::bond::ReturnFloorSpec =
@@ -310,7 +316,6 @@ py_py_getters!(PyBond("Bond", module = "finstack_quant.valuations.instruments._b
     issue_date -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.issue_date);
     maturity -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.maturity);
     cashflow_spec -> PyResult<Bound<'py, PyAny>> = serde_to_py(py, &s.inner.cashflow_spec);
-    call_put -> PyResult<Option<Bound<'py, PyAny>>> = opt_serde_to_py(py, s.inner.call_put.as_ref());
     return_floor -> PyResult<Option<Bound<'py, PyAny>>> = opt_serde_to_py(py, s.inner.return_floor.as_ref());
     custom_cashflows -> PyResult<Option<Bound<'py, PyAny>>> = opt_serde_to_py(py, s.inner.custom_cashflows.as_ref());
     settlement_convention -> PyResult<Option<Bound<'py, PyAny>>> = opt_serde_to_py(py, s.inner.settlement_convention.as_ref());

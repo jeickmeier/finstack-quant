@@ -77,6 +77,22 @@ class PositionRiskSource(_FactoryOnly):
         """
         ...
 
+    @property
+    def kind(self) -> str:
+        """Return the canonical position-risk source discriminator.
+
+        Returns
+        -------
+        str
+            ``"parametric"`` for a covariance source or ``"historical"`` for a
+            scenario P&L matrix source.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored variant label.
+        """
+        ...
+
     @staticmethod
     def parametric(
         weights: list[float], covariance: list[list[float]], *, compute_incremental: bool = False
@@ -225,6 +241,37 @@ class PositionRiskBudget:
         """
         ...
 
+    @property
+    def targets(self) -> list[float]:
+        """Return the position-ordered target VaR contribution shares.
+
+        Returns
+        -------
+        list[float]
+            Decimal fractions in ``[0, 1]`` aligned to ``position_ids``.
+
+        Notes
+        -----
+        This accessor does not raise; it returns a copy of the stored targets.
+        """
+        ...
+
+    @property
+    def utilization_threshold(self) -> float | None:
+        """Return the actual-to-target utilization ratio breach threshold.
+
+        Returns
+        -------
+        float | None
+            Configured breach threshold, or ``None`` when the native default
+            applies.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
 class PositionRiskRequest:
     """Prepared inputs for a single position risk calculation.
 
@@ -325,6 +372,68 @@ class PositionRiskRequest:
         TypeError
             If an argument has an incompatible Python type. The report
             validates the financial inputs when it prices the loss distribution.
+        """
+        ...
+
+    @property
+    def position_ids(self) -> list[str]:
+        """Return the ordered position identifiers aligned to the source rows.
+
+        Returns
+        -------
+        list[str]
+            Copy of the position identifiers in matrix row order.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored identifiers.
+        """
+        ...
+
+    @property
+    def source(self) -> PositionRiskSource:
+        """Return the parametric or historical loss-distribution source.
+
+        Returns
+        -------
+        PositionRiskSource
+            Typed source carrying exposures and covariance or scenario P&Ls.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored source.
+        """
+        ...
+
+    @property
+    def confidence(self) -> float | None:
+        """Return the optional one-sided loss confidence level.
+
+        Returns
+        -------
+        float | None
+            Decimal confidence strictly inside ``(0.5, 1)``, or ``None`` when
+            the native default (``0.95``) applies.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def budget(self) -> PositionRiskBudget | None:
+        """Return the optional position VaR budget specification.
+
+        Returns
+        -------
+        PositionRiskBudget | None
+            Target contribution fractions and breach threshold, or ``None``
+            when budget evaluation is skipped.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored budget.
         """
         ...
 

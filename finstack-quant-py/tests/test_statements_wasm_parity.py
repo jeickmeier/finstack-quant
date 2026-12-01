@@ -356,11 +356,11 @@ def analytics_cases() -> dict[str, Any]:
             "detailed": tracer.dependency_tree_detailed(result, "margin", Q1),
         },
         "corkscrew": {
-            "config": doc(corkscrew.config()),
+            "config": doc(corkscrew.config),
             "report": doc(corkscrew.execute(cork_spec, cork_result)),
         },
         "scorecard": {
-            "config": doc(scorecard.config()),
+            "config": doc(scorecard.config),
             "report": doc(scorecard.execute(MODEL, result)),
         },
         "templates": {

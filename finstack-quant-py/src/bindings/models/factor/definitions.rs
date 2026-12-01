@@ -2,7 +2,7 @@
 
 use crate::bindings::core::currency::extract_currency;
 use crate::bindings::json_bridge::py_to_serde;
-use crate::bindings::macros::wire_methods;
+use crate::bindings::macros::{py_getters, serde_getters, wire_methods};
 use crate::bindings::pydoc::pydoc;
 use finstack_quant_core::types::CurveId;
 use finstack_quant_factor::{FactorDefinition, FactorId, MarketMapping};
@@ -83,6 +83,16 @@ wire_methods!(
     module = "finstack_quant.models.factor._definitions"
 );
 
+py_getters!(PyMarketMapping("MarketMapping", module = "finstack_quant.models.factor._definitions") |s| {
+    kind -> &'static str = match s.inner {
+        MarketMapping::CurveParallel { .. } => "curve_parallel",
+        MarketMapping::CurveBucketed { .. } => "curve_bucketed",
+        MarketMapping::EquitySpot { .. } => "equity_spot",
+        MarketMapping::FxRate { .. } => "fx_rate",
+        MarketMapping::VolShift { .. } => "vol_shift",
+    };
+});
+
 #[doc = pydoc!("finstack_quant.models.factor._definitions", "FactorDefinition")]
 #[pyclass(
     name = "FactorDefinition",
@@ -124,4 +134,22 @@ wire_methods!(
     FactorDefinition,
     "FactorDefinition",
     module = "finstack_quant.models.factor._definitions"
+);
+
+py_getters!(PyFactorDefinition("FactorDefinition", module = "finstack_quant.models.factor._definitions") |s| {
+    id -> String = s.inner.id.as_str().to_owned();
+    market_mapping -> PyMarketMapping = PyMarketMapping {
+        inner: s.inner.market_mapping.clone(),
+    };
+    description -> Option<&str> = s.inner.description.as_deref();
+});
+
+serde_getters!(
+    PyFactorDefinition(
+        "FactorDefinition",
+        module = "finstack_quant.models.factor._definitions"
+    ) | s
+        | {
+            factor_type = &s.inner.factor_type;
+        }
 );

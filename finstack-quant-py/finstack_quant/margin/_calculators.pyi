@@ -615,8 +615,9 @@ class VmCalculator:
 
         Examples
         --------
-        >>> VmCalculator(CsaSpec.usd_regulatory()).calculate(1e6, 0.0, "USD", "2024-06-17")
-        VmResult(date=2024-06-17, post=0.00, collect=1000000.00, requires_call=True, settlement_date=2024-06-18)
+        >>> vm = VmCalculator(CsaSpec.usd_regulatory()).calculate(1e6, 0.0, "USD", "2024-06-17")
+        >>> (vm.date.isoformat(), vm.post_amount, vm.collect_amount, vm.requires_call, vm.settlement_date.isoformat())
+        ('2024-06-17', 0.0, 1000000.0, True, '2024-06-18')
         """
         ...
 

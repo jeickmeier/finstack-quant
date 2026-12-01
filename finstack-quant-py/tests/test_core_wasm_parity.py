@@ -404,7 +404,7 @@ CASES: dict[str, Callable[[], Any]] = {
         _discount().df("2027-01-02"),
         _discount().df_between_dates("2026-01-02", "2027-01-02"),
         ForwardCurve.from_discount_curve("USD-FWD", _discount(), "3M").rate_between(1.0, 1.25, 0.25),
-        _discount().day_count,
+        str(_discount().day_count),
         _discount().interp_style,
         _discount().extrapolation,
         list(_discount().knots),

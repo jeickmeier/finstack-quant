@@ -12,6 +12,7 @@ use pyo3::prelude::*;
 
 use super::super::convert::attributes_from_py;
 use crate::bindings::core::dates::calendar::extract_business_day_convention;
+use crate::bindings::core::dates::tenor::{PyTenor, extract_tenor};
 
 py_typed_instrument!(
     PyCommoditySwap("CommoditySwap"),
@@ -36,6 +37,8 @@ py_instrument_getters!(PyCommoditySwap("CommoditySwap", module = "finstack_quant
     business_day_convention -> PyResult<String> = label(&s.inner.business_day_convention);
 
     discount_curve_id -> String = s.inner.discount_curve_id.to_string();
+
+    frequency -> PyTenor = PyTenor::from_inner(s.inner.frequency);
 
     index_lag_days -> Option<i32> = s.inner.index_lag_days;
     side -> PyResult<String> = crate::bindings::extract::label(&s.inner.side);
@@ -64,7 +67,7 @@ py_builder_setters!(PyCommoditySwapBuilder("CommoditySwapBuilder", module = "fin
         let value = crate::bindings::date_utils::py_to_date(value)?;
     } => |b| b.maturity(value);
     frequency(value: &Bound<'_, PyAny>) {
-        let value = py_to_serde(value.py(), value, "frequency")?;
+        let value = extract_tenor(value)?;
     } => |b| b.frequency(value);
     calendar_id(value: Option<&str>) {
         let value = value.map(Into::into);
@@ -88,6 +91,5 @@ py_py_getters!(PyCommoditySwap("CommoditySwap", module = "finstack_quant.valuati
     underlying -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.underlying);
     start_date -> PyResult<Bound<'py, PyAny>> = crate::bindings::date_utils::date_to_py(py, s.inner.start_date);
     maturity -> PyResult<Bound<'py, PyAny>> = crate::bindings::date_utils::date_to_py(py, s.inner.maturity);
-    frequency -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.frequency);
     past_fixings -> PyResult<Vec<(Bound<'py, PyAny>, f64)>> = crate::bindings::date_utils::dated_values_to_py(py, &s.inner.past_fixings);
 });

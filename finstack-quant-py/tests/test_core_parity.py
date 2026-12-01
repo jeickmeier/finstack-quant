@@ -1130,7 +1130,7 @@ class TestMarketContextParity:
         retrieved = mc.get_series("EQUITY-HISTORY")
 
         assert retrieved.id == "EQUITY-HISTORY"
-        assert retrieved.currency == Currency("USD")
+        assert retrieved.currency == "USD"
         assert retrieved.interpolation == "linear"
         assert retrieved.extrapolation == "error"
         assert retrieved.observations == observations
@@ -1190,7 +1190,7 @@ class TestMarketContextParity:
         restored_directly = InflationIndex.from_json(index.to_json())
 
         assert restored.id == "US-CPI"
-        assert restored.currency == Currency("USD")
+        assert restored.currency == "USD"
         assert restored.knowledge_date == date(2024, 4, 1)
         assert [obs.value for obs in restored.observations] == [300.0, 301.5]
         assert restored.get_observation("2024-01-01").available_on == date(2024, 2, 13)

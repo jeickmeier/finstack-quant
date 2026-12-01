@@ -3,6 +3,8 @@
 use super::macros::py_py_getters;
 use super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrument};
 use crate::bindings::core::dates::daycount::extract_day_count;
+use crate::bindings::core::dates::schedule::{PyStubKind, extract_stub_kind};
+use crate::bindings::core::dates::tenor::{PyTenor, extract_tenor};
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::extract::label;
 use crate::bindings::json_bridge::py_to_serde;
@@ -30,7 +32,9 @@ py_instrument_getters!(PyInflationCapFloor("InflationCapFloor", module = "finsta
     business_day_convention -> PyResult<String> = label(&s.inner.business_day_convention);
 
     notional -> PyMoney = PyMoney::from_inner(s.inner.notional);
+    frequency -> PyTenor = PyTenor::from_inner(s.inner.frequency);
     day_count -> crate::bindings::core::dates::daycount::PyDayCount = crate::bindings::core::dates::daycount::PyDayCount::from_inner(s.inner.day_count);
+    stub -> PyStubKind = PyStubKind::from_inner(s.inner.stub);
     calendar_id -> Option<String> = s.inner.calendar_id.as_ref().map(ToString::to_string);
     inflation_index_id -> String = s.inner.inflation_index_id.to_string();
     discount_curve_id -> String = s.inner.discount_curve_id.to_string();
@@ -57,13 +61,13 @@ py_builder_setters!(PyInflationCapFloorBuilder("InflationCapFloorBuilder", modul
         let value = crate::bindings::date_utils::py_to_date(value)?;
     } => |b| b.maturity(value);
     frequency(value: &Bound<'_, PyAny>) {
-        let value = py_to_serde(value.py(), value, "frequency")?;
+        let value = extract_tenor(value)?;
     } => |b| b.frequency(value);
     day_count(value: &Bound<'_, PyAny>) {
         let value = extract_day_count(value)?;
     } => |b| b.day_count(value);
     stub(value: &Bound<'_, PyAny>) {
-        let value = py_to_serde(value.py(), value, "stub")?;
+        let value = extract_stub_kind(value)?;
     } => |b| b.stub(value);
     business_day_convention(value: &Bound<'_, PyAny>) {
         let value = extract_business_day_convention(value)?;
@@ -98,8 +102,6 @@ py_py_getters!(PyInflationCapFloor("InflationCapFloor", module = "finstack_quant
     strike -> PyResult<Bound<'py, PyAny>> = crate::bindings::core::money::decimal_to_py(py, s.inner.strike);
     start_date -> PyResult<Bound<'py, PyAny>> = crate::bindings::date_utils::date_to_py(py, s.inner.start_date);
     maturity -> PyResult<Bound<'py, PyAny>> = crate::bindings::date_utils::date_to_py(py, s.inner.maturity);
-    frequency -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.frequency);
-    stub -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.stub);
     lag -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.lag);
     interpolation -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.interpolation);
     volatility_expiry -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.volatility_expiry);

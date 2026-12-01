@@ -43,15 +43,18 @@ def test_classify_stage_uses_canonical_defaults_and_backstop_toggles() -> None:
     assert clean.stage.value == "stage1"
     assert clean.triggers == ["no_trigger"]
 
-    exposure.days_past_due = 30
-    assert classify_stage(exposure, 0.02, 0.015).stage is Stage.Stage2
+    with pytest.raises(AttributeError):
+        exposure.days_past_due = 30  # type: ignore[misc]
+
+    dpd30 = _exposure(ead=100.0, lgd=0.4, eir=0.05, remaining_maturity_years=5.0, days_past_due=30)
+    assert classify_stage(dpd30, 0.02, 0.015).stage is Stage.Stage2
 
     no_dpd = StagingConfig(dpd_stage2_threshold=2**32 - 1, dpd_stage3_threshold=2**32 - 1)
-    assert classify_stage(exposure, 0.02, 0.015, no_dpd).stage is Stage.Stage1
+    assert classify_stage(dpd30, 0.02, 0.015, no_dpd).stage is Stage.Stage1
 
-    exposure.days_past_due = 91
-    assert classify_stage(exposure, 0.02, 0.015).stage is Stage.Stage3
-    assert classify_stage(exposure, 0.02, 0.015, no_dpd).stage is Stage.Stage1
+    dpd91 = _exposure(ead=100.0, lgd=0.4, eir=0.05, remaining_maturity_years=5.0, days_past_due=91)
+    assert classify_stage(dpd91, 0.02, 0.015).stage is Stage.Stage3
+    assert classify_stage(dpd91, 0.02, 0.015, no_dpd).stage is Stage.Stage1
 
 
 def test_classify_stage_uses_default_or_explicit_pd_threshold() -> None:

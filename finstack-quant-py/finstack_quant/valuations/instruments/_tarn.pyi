@@ -388,12 +388,12 @@ class Tarn(_FactoryOnly):
         ...
 
     @property
-    def index_tenor(self) -> dict[str, object] | Tenor:
+    def index_tenor(self) -> Tenor:
         """Read the contract's index tenor.
 
         Returns
         -------
-        dict[str, object] | Tenor
+        Tenor
             Contractual tenor of the observed floating index (e.g. 3M, 6M); must match the forward curve tenor.
 
         Notes
@@ -631,12 +631,12 @@ class TarnBuilder(_FactoryOnly):
         """
         ...
 
-    def index_tenor(self, value: dict[str, object] | Tenor) -> TarnBuilder:
+    def index_tenor(self, value: Tenor | str) -> TarnBuilder:
         """Set the contract's index tenor.
 
         Parameters
         ----------
-        value : dict[str, object] | Tenor
+        value : Tenor | str
             Contractual tenor of the observed floating index (e.g. 3M, 6M); must match the forward curve tenor.
 
         Returns

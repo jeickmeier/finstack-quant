@@ -44,8 +44,7 @@ impl PyCreditContextSpec {
 py_getters!(PyCreditContextSpec("CreditContextSpec", module = "finstack_quant.statements_analytics._credit_context") |s| {
     borrowing_id -> String = s.inner.borrowing_id.clone();
     run_id -> String = s.inner.run_id.clone();
-    currency -> crate::bindings::core::currency::PyCurrency =
-        crate::bindings::core::currency::PyCurrency::from_inner(s.inner.currency);
+    currency -> String = s.inner.currency.to_string();
     periods -> Vec<String> = s.inner.periods.iter().map(ToString::to_string).collect();
     measures -> PyResult<Vec<String>> = s.inner.measures.iter().map(crate::bindings::extract::label).collect();
     cfads_node -> Option<String> = s.inner.cfads_node.clone();
@@ -105,6 +104,7 @@ impl PyCreditContextReport {
 
 py_getters!(PyCreditContextReport("CreditContextReport", module = "finstack_quant.statements_analytics._credit_context") |s| {
     borrowing_id -> &str = &s.inner.borrowing_id;
+    currency -> String = s.inner.currency.to_string();
     rows -> Vec<PyCreditMeasureRow> = s
         .inner
         .rows
@@ -113,6 +113,17 @@ py_getters!(PyCreditContextReport("CreditContextReport", module = "finstack_quan
         .map(|inner| PyCreditMeasureRow { inner })
         .collect();
 });
+
+serde_getters!(
+    PyCreditContextReport(
+        "CreditContextReport",
+        module = "finstack_quant.statements_analytics._credit_context"
+    ) | s
+        | {
+            run = &s.inner.run;
+            coverage = &s.inner.coverage;
+        }
+);
 
 impl PyCreditContextReport {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {

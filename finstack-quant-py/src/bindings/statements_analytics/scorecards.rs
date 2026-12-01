@@ -247,6 +247,7 @@ impl PyCreditScorecardExtension {
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._scorecards", "CreditScorecardExtension.config")]
+    #[getter]
     fn config(&self) -> PyScorecardConfig {
         PyScorecardConfig {
             inner: self.inner.config().clone(),

@@ -152,6 +152,37 @@ class DcfSensitivityGridResult(_FactoryOnly):
         """
         ...
 
+    @property
+    def axes(self) -> DcfSensitivityGridSpec:
+        """Return the WACC and terminal-parameter axes defining this grid.
+
+        Returns
+        -------
+        DcfSensitivityGridSpec
+            Row WACC levels and column terminal growth rates or exit multiples.
+
+        Notes
+        -----
+        This accessor does not raise; it returns a copy of the stored axes.
+        """
+        ...
+
+    @property
+    def cells(self) -> list[list[DcfSensitivityEndpoint]]:
+        """Return the rectangular matrix of repriced DCF grid endpoints.
+
+        Returns
+        -------
+        list[list[DcfSensitivityEndpoint]]
+            Rows aligned to ``axes.wacc_values`` and columns aligned to
+            ``axes.terminal_values``, with availability and signed EV changes.
+
+        Notes
+        -----
+        This accessor does not raise; it returns copies of the stored endpoints.
+        """
+        ...
+
     def to_arrow(self) -> ArrowTable:
         """Present enterprise value as WACC rows and terminal-level columns as an ``ArrowTable``.
 
@@ -416,6 +447,55 @@ class DcfDistributionResult(_FactoryOnly):
     >>> hasattr(DcfDistributionResult, "quantiles_to_table")
     True
     """
+
+    @property
+    def provenance(self) -> dict[str, Any]:
+        """Return source model, statement run, and simulation provenance metadata.
+
+        Returns
+        -------
+        dict[str, Any]
+            Wire-form provenance record linking the distribution to its input
+            statement run and Monte Carlo sample set.
+
+        Raises
+        ------
+        ValueError
+            If provenance metadata cannot be converted to Python values.
+        """
+        ...
+
+    @property
+    def paths(self) -> list[dict[str, Any]]:
+        """Return per-path enterprise and equity valuations in original sample order.
+
+        Returns
+        -------
+        list[dict[str, Any]]
+            Wire-form valuation records for each retained Monte Carlo path.
+
+        Raises
+        ------
+        ValueError
+            If path records cannot be converted to Python values.
+        """
+        ...
+
+    @property
+    def quantiles(self) -> list[dict[str, Any]]:
+        """Return R-7 sample quantiles of enterprise and common-equity value.
+
+        Returns
+        -------
+        list[dict[str, Any]]
+            Ordered quantile records matching the requested probabilities.
+
+        Raises
+        ------
+        ValueError
+            If quantile records cannot be converted to Python values.
+        """
+        ...
 
     def to_arrow(self) -> ArrowTable:
         """Present one enterprise and equity valuation per retained path as an ``ArrowTable``.

@@ -434,14 +434,14 @@ class PriceCurve:
         ...
 
     @property
-    def day_count(self) -> str:
+    def day_count(self) -> DayCount:
         """
         Day-count convention converting calendar dates to curve time.
 
         Returns
         -------
-        str
-            Lower-case ISDA day-count label such as ``"act_365f"`` or ``"act_360"``.
+        DayCount
+            ISDA day-count convention such as ``DayCount.ACT_365F`` or ``DayCount.ACT_360``.
 
         Notes
         -----

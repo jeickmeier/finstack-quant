@@ -711,7 +711,7 @@ class CorkscrewExtension:
     Examples
     --------
     >>> from finstack_quant.statements_analytics import CorkscrewConfig, CorkscrewExtension
-    >>> CorkscrewExtension(CorkscrewConfig()).config().tolerance
+    >>> CorkscrewExtension(CorkscrewConfig()).config.tolerance
     0.01
 
     """
@@ -744,6 +744,7 @@ class CorkscrewExtension:
         Construction does not raise; arguments are stored as supplied.
         """
         ...
+    @property
     def config(self) -> CorkscrewConfig:
         """
         Return the configuration this extension runs with.
@@ -755,7 +756,7 @@ class CorkscrewExtension:
 
         Notes
         -----
-        This method does not raise.
+        This accessor does not raise.
         """
         ...
     def execute(self, model: FinancialModelSpec, results: StatementResult) -> CorkscrewReport:

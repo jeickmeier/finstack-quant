@@ -6,7 +6,7 @@ use crate::bindings::pydoc::pydoc;
 use finstack_quant_cashflows::builder::{AmortizationSpec, Notional};
 use pyo3::prelude::*;
 
-use crate::bindings::core::currency::{PyCurrency, extract_currency};
+use crate::bindings::core::currency::extract_currency;
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::date_utils::{date_to_py, py_to_date};
 use crate::bindings::repr_support::enum_repr_from_serde as enum_repr;
@@ -215,8 +215,8 @@ impl PyNotional {
 
     #[doc = pydoc!("finstack_quant.cashflows.builder._specs.amortization", "Notional.currency")]
     #[pyo3(text_signature = "($self)")]
-    fn currency(&self) -> PyCurrency {
-        PyCurrency::from_inner(self.inner.currency())
+    fn currency(&self) -> String {
+        self.inner.currency().to_string()
     }
 
     #[doc = pydoc!("finstack_quant.cashflows.builder._specs.amortization", "Notional.validate")]

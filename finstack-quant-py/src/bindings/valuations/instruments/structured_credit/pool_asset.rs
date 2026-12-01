@@ -3,6 +3,7 @@
 use crate::bindings::extract::label;
 use pyo3::prelude::*;
 
+use super::specs::{PyBalloonSpec, PyLiquidationSpec, PyPrepaymentPenalty, PySpecialServicingSpec};
 use crate::bindings::core::dates::daycount::PyDayCount;
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::date_utils::{date_to_py, py_to_date};
@@ -127,30 +128,6 @@ impl PyPoolAsset {
         crate::bindings::date_utils::opt_date_to_py(py, self.inner.origination_date)
     }
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.pool_asset", "PoolAsset.balloon")]
-    #[getter]
-    fn balloon<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
-        crate::bindings::json_bridge::opt_serde_to_py(py, self.inner.balloon.as_ref())
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.pool_asset", "PoolAsset.prepayment_penalty")]
-    #[getter]
-    fn prepayment_penalty<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
-        crate::bindings::json_bridge::opt_serde_to_py(py, self.inner.prepayment_penalty.as_ref())
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.pool_asset", "PoolAsset.special_servicing")]
-    #[getter]
-    fn special_servicing<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
-        crate::bindings::json_bridge::opt_serde_to_py(py, self.inner.special_servicing.as_ref())
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.pool_asset", "PoolAsset.liquidation")]
-    #[getter]
-    fn liquidation<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
-        crate::bindings::json_bridge::opt_serde_to_py(py, self.inner.liquidation.as_ref())
-    }
-
     fn __repr__(&self) -> String {
         format!(
             "PoolAsset(id={:?}, balance={}, rate={}, maturity={})",
@@ -234,4 +211,26 @@ crate::bindings::macros::py_getters!(PyPoolAsset |s| {
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.pool_asset", "PoolAsset.noi")]
     noi -> Option<PyMoney> = s.inner.noi.map(PyMoney::from_inner);
+
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.pool_asset", "PoolAsset.balloon")]
+    balloon -> Option<PyBalloonSpec> = s.inner.balloon.map(|inner| PyBalloonSpec { inner });
+
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.pool_asset", "PoolAsset.prepayment_penalty")]
+    prepayment_penalty -> Option<PyPrepaymentPenalty> = s
+        .inner
+        .prepayment_penalty
+        .clone()
+        .map(|inner| PyPrepaymentPenalty { inner });
+
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.pool_asset", "PoolAsset.special_servicing")]
+    special_servicing -> Option<PySpecialServicingSpec> = s
+        .inner
+        .special_servicing
+        .map(|inner| PySpecialServicingSpec { inner });
+
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.pool_asset", "PoolAsset.liquidation")]
+    liquidation -> Option<PyLiquidationSpec> = s
+        .inner
+        .liquidation
+        .map(|inner| PyLiquidationSpec { inner });
 });

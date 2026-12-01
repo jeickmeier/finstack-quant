@@ -502,10 +502,12 @@ def test_factor_covariance_forecast_factor_model_at_runs() -> None:
     config = fcf.factor_model_at("one_step", "variance")
     assert isinstance(config, FactorModelConfig)
     assert config.factor_ids == config.covariance.factor_ids
-    assert config.risk_measure == "variance"
+    assert config.risk_measure.kind == "variance"
+    assert config.risk_measure.confidence is None
     var_config = fcf.factor_model_at(VolHorizon.n_steps(2), {"var": {"confidence": 0.99}})
-    assert var_config.risk_measure == {"var": {"confidence": 0.99}}
-    assert fcf.factor_model_at("one_step").risk_measure == "variance"
+    assert var_config.risk_measure.kind == "var"
+    assert var_config.risk_measure.confidence == pytest.approx(0.99)
+    assert fcf.factor_model_at("one_step").risk_measure.kind == "variance"
     assert FactorModelConfig.from_json(config.to_json()).factor_ids == config.factor_ids
 
 

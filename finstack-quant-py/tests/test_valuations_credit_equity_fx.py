@@ -662,8 +662,8 @@ class TestEquityOption:
 class TestFxForward:
     def test_example_prices_and_market_forward(self) -> None:
         fwd = FxForward.example()
-        assert fwd.base_currency == EUR
-        assert fwd.quote_currency == USD
+        assert fwd.base_currency == "EUR"
+        assert fwd.quote_currency == "USD"
         assert fwd.contract_rate == 1.12
         assert fwd.maturity == datetime.date(2025, 6, 15)
         assert fwd.quoted_spot is None

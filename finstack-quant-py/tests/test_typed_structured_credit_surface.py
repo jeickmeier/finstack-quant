@@ -181,23 +181,23 @@ def test_pool_asset_rows_round_trip_through_the_typed_pool() -> None:
         },
     )
     assert loan.rating == "B"
-    assert loan.liquidation == {
-        "months_to_resolution": 24,
-        "proceeds_pct": 55.0,
-        "carry_cost_pct": 5.0,
-        "reperformance_prob": 0.2,
-    }
+    assert loan.liquidation is not None
+    assert loan.liquidation.months_to_resolution == 24
+    assert loan.liquidation.proceeds_pct == 55.0
+    assert loan.liquidation.carry_cost_pct == 5.0
+    assert loan.liquidation.reperformance_prob == 0.2
     assert loan.day_count == DayCount.THIRTY_360
-    assert loan.balloon == {
-        "extension_prob": 0.3,
-        "extension_months": 24,
-        "extension_rate": 0.07,
-        "loss_prob": 0.0,
-        "severity_pct": 0.0,
-        "workout_months": 0,
-    }
-    assert loan.prepayment_penalty["through"] == "2026-01-01"
-    assert loan.special_servicing == {"appraisal_reduction_pct": 40.0}
+    assert loan.balloon is not None
+    assert loan.balloon.extension_prob == 0.3
+    assert loan.balloon.extension_months == 24
+    assert loan.balloon.extension_rate == 0.07
+    assert loan.balloon.loss_prob == 0.0
+    assert loan.balloon.severity_pct == 0.0
+    assert loan.balloon.workout_months == 0
+    assert loan.prepayment_penalty is not None
+    assert loan.prepayment_penalty.through == datetime.date(2026, 1, 1)
+    assert loan.special_servicing is not None
+    assert loan.special_servicing.appraisal_reduction_pct == 40.0
     assert loan.noi == usd(1_200_000.0)
     assert PoolAsset.from_json(loan.to_json()).to_json() == loan.to_json()
     assert pickle.loads(pickle.dumps(loan)).to_json() == loan.to_json()  # noqa: S301
@@ -250,7 +250,8 @@ def test_npl_liquidation_terms_replace_the_default_flag() -> None:
             calendar_id="nyse",
         ),
     )
-    assert deal.pool.assets[0].liquidation["modified_rate"] == 0.04
+    assert deal.pool.assets[0].liquidation is not None
+    assert deal.pool.assets[0].liquidation.modified_rate == 0.04
     periods = deal.run_simulation(_market(), CLOSE).diagnostics.periods
     resolved = next(period for period in periods if period["payment_date"] >= "2026-01-01")
     assert float(resolved["defaults"]["amount"]) == pytest.approx(80_000_000.0)

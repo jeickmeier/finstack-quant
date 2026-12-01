@@ -580,14 +580,14 @@ class HazardCurve:
         ...
 
     @property
-    def day_count(self) -> str:
+    def day_count(self) -> DayCount:
         """
         Day-count convention converting calendar dates to curve time.
 
         Returns
         -------
-        str
-            Lower-case ISDA day-count label such as ``"act_365f"`` or ``"act_360"``.
+        DayCount
+            ISDA day-count convention such as ``DayCount.ACT_365F`` or ``DayCount.ACT_360``.
 
         Notes
         -----
@@ -613,13 +613,13 @@ class HazardCurve:
         ...
 
     @property
-    def currency(self) -> Optional[Currency]:
+    def currency(self) -> Optional[str]:
         """
         Settlement currency recorded for the credit.
 
         Returns
         -------
-        Optional[Currency]
+        Optional[str]
             ISO-4217 currency code of the protection leg, or ``None`` when the curve carries no currency metadata.
 
         Notes

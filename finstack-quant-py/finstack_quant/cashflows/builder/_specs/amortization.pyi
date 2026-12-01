@@ -480,14 +480,14 @@ class Notional:
         """
         ...
 
-    def currency(self) -> Currency:
+    def currency(self) -> str:
         """
         Currency of the notional.
 
         Returns
         -------
-        Currency
-            The currency of the initial notional amount.
+        str
+            ISO-4217 currency code of the initial notional amount.
 
         Notes
         -----

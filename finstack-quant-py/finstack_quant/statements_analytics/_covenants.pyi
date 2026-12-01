@@ -217,6 +217,23 @@ class StatementCovenantAssessment(_FactoryOnly):
     """
 
     @property
+    def scope(self) -> Literal["maintenance", "incurrence"]:
+        """Return the contractual testing scope evaluated in this assessment.
+
+        Returns
+        -------
+        Literal['maintenance', 'incurrence']
+            The wire label ``maintenance`` for recurring tests or
+            ``incurrence`` for event-triggered tests.
+
+        Raises
+        ------
+        ValueError
+            If the stored variant cannot be represented by its canonical label.
+        """
+        ...
+
+    @property
     def provenance(self) -> dict[str, Any]:
         """Return source identity and dates for the admitted statement evaluation.
 
@@ -229,6 +246,23 @@ class StatementCovenantAssessment(_FactoryOnly):
         ------
         ValueError
             If run metadata cannot be converted to Python.
+        """
+        ...
+
+    @property
+    def periods(self) -> list[dict[str, Any]]:
+        """Return dated covenant assessment evidence for every selected period.
+
+        Returns
+        -------
+        list[dict[str, Any]]
+            Ordered period records containing reporting dates, observations,
+            effective terms, and per-covenant pass/fail outcomes.
+
+        Raises
+        ------
+        ValueError
+            If period assessment records cannot be converted to Python.
         """
         ...
 

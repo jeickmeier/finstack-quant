@@ -6,7 +6,6 @@ from typing import Any
 import pandas as pd
 import polars as pl
 from finstack_quant._factory_only import _FactoryOnly
-from finstack_quant.core.currency import Currency
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.portfolio._container import Portfolio
@@ -74,14 +73,14 @@ class PortfolioPrimitiveExposureReport(_FactoryOnly):
         ...
 
     @property
-    def base_currency(self) -> Currency:
+    def base_currency(self) -> str:
         """
         Portfolio reporting currency of every value and risk amount.
 
         Returns
         -------
-        Currency
-            The portfolio base currency.
+        str
+            ISO-4217 code of the portfolio base currency.
 
         Notes
         -----

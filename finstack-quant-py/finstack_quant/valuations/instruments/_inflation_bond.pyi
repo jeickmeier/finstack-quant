@@ -6,7 +6,7 @@ import datetime
 from decimal import Decimal
 from typing import Any
 from finstack_quant._factory_only import _FactoryOnly
-from finstack_quant.core.dates import DayCount, Tenor
+from finstack_quant.core.dates import DayCount, StubKind, Tenor
 from finstack_quant.core.money import Money
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
@@ -491,12 +491,12 @@ class InflationLinkedBond(_FactoryOnly):
         ...
 
     @property
-    def stub(self) -> str:
+    def stub(self) -> StubKind:
         """Read the bond's stub.
 
         Returns
         -------
-        str
+        StubKind
             Coupon stub convention. Omit the setter to use short_front.
 
         Notes
@@ -885,12 +885,12 @@ class InflationLinkedBondBuilder(_FactoryOnly):
         """
         ...
 
-    def stub(self, value: str) -> InflationLinkedBondBuilder:
+    def stub(self, value: StubKind | str) -> InflationLinkedBondBuilder:
         """Set the bond's stub.
 
         Parameters
         ----------
-        value : str
+        value : StubKind | str
             Coupon stub convention. Omit the setter to use short_front.
 
         Returns

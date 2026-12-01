@@ -3,6 +3,7 @@
 use super::macros::py_py_getters;
 use super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrument};
 use crate::bindings::core::dates::daycount::extract_day_count;
+use crate::bindings::core::dates::tenor::{PyTenor, extract_tenor};
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::json_bridge::py_to_serde;
 use crate::bindings::pydoc::pydoc;
@@ -42,11 +43,14 @@ impl PyCmsSwap {
 
 py_instrument_getters!(PyCmsSwap("CmsSwap", module = "finstack_quant.valuations.instruments._cms_swap") |s| {
     notional -> PyMoney = PyMoney::from_inner(s.inner.notional);
+    cms_tenor -> PyTenor = PyTenor::from_inner(s.inner.cms_tenor);
     day_count -> crate::bindings::core::dates::daycount::PyDayCount = crate::bindings::core::dates::daycount::PyDayCount::from_inner(s.inner.day_count);
     cms_cap -> Option<f64> = s.inner.cms_cap;
     cms_floor -> Option<f64> = s.inner.cms_floor;
     index_id -> Option<String> = s.inner.index_id.as_ref().map(ToString::to_string);
     cms_fixing_index_id -> Option<String> = s.inner.cms_fixing_index_id.as_ref().map(ToString::to_string);
+    swap_fixed_frequency -> Option<PyTenor> = s.inner.swap_fixed_frequency.map(PyTenor::from_inner);
+    swap_float_frequency -> Option<PyTenor> = s.inner.swap_float_frequency.map(PyTenor::from_inner);
     swap_fixed_day_count -> Option<crate::bindings::core::dates::daycount::PyDayCount> = s.inner.swap_fixed_day_count.map(crate::bindings::core::dates::daycount::PyDayCount::from_inner);
     swap_float_day_count -> Option<crate::bindings::core::dates::daycount::PyDayCount> = s.inner.swap_float_day_count.map(crate::bindings::core::dates::daycount::PyDayCount::from_inner);
     discount_curve_id -> String = s.inner.discount_curve_id.to_string();
@@ -65,7 +69,7 @@ py_builder_setters!(PyCmsSwapBuilder("CmsSwapBuilder", module = "finstack_quant.
         let value = crate::bindings::extract::parse_label(value, "side")?;
     } => |b| b.side(value);
     cms_tenor(value: &Bound<'_, PyAny>) {
-        let value = py_to_serde(value.py(), value, "cms_tenor")?;
+        let value = extract_tenor(value)?;
     } => |b| b.cms_tenor(value);
     fixing_dates(value: Vec<Bound<'_, PyAny>>) {
         let value = crate::bindings::date_utils::dates_from_py(&value)?;
@@ -90,11 +94,11 @@ py_builder_setters!(PyCmsSwapBuilder("CmsSwapBuilder", module = "finstack_quant.
     cms_fixing_index_id(value: Option<&str>) {
         let value = value.map(Into::into);
     } => |b| b.cms_fixing_index_id_opt(value);
-    swap_fixed_frequency(value: &Bound<'_, PyAny>) {
-        let value = py_to_serde(value.py(), value, "swap_fixed_frequency")?;
+    swap_fixed_frequency(value: Option<&Bound<'_, PyAny>>) {
+        let value = value.map(extract_tenor).transpose()?;
     } => |b| b.swap_fixed_frequency_opt(value);
-    swap_float_frequency(value: &Bound<'_, PyAny>) {
-        let value = py_to_serde(value.py(), value, "swap_float_frequency")?;
+    swap_float_frequency(value: Option<&Bound<'_, PyAny>>) {
+        let value = value.map(extract_tenor).transpose()?;
     } => |b| b.swap_float_frequency_opt(value);
     swap_fixed_day_count(value: Option<&Bound<'_, PyAny>>) {
         let value = value.map(|term| extract_day_count(term)).transpose()?;
@@ -120,12 +124,9 @@ py_builder_setters!(PyCmsSwapBuilder("CmsSwapBuilder", module = "finstack_quant.
 });
 
 py_py_getters!(PyCmsSwap("CmsSwap", module = "finstack_quant.valuations.instruments._cms_swap") |s, py, 'py| {
-    cms_tenor -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.cms_tenor);
     fixing_dates -> PyResult<Vec<Bound<'py, PyAny>>> = crate::bindings::date_utils::dates_to_pylist(py, &s.inner.fixing_dates);
     payment_dates -> PyResult<Vec<Bound<'py, PyAny>>> = crate::bindings::date_utils::dates_to_pylist(py, &s.inner.payment_dates);
     accrual_fractions -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.accrual_fractions);
     cms_spread_bp -> PyResult<Bound<'py, PyAny>> = crate::bindings::core::money::decimal_to_py(py, s.inner.cms_spread_bp);
-    swap_fixed_frequency -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.swap_fixed_frequency);
-    swap_float_frequency -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.swap_float_frequency);
     funding_leg -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.funding_leg);
 });

@@ -3,6 +3,7 @@
 use super::macros::py_py_getters;
 use super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrument};
 use crate::bindings::core::dates::daycount::{PyDayCount, extract_day_count};
+use crate::bindings::core::dates::schedule::{PyStubKind, extract_stub_kind};
 use crate::bindings::core::dates::tenor::{PyTenor, extract_tenor};
 use crate::bindings::core::money::{PyMoney, decimal_from_py, decimal_to_py};
 use crate::bindings::date_utils::{date_to_py, py_to_date};
@@ -33,7 +34,7 @@ py_instrument_getters!(PyInflationLinkedBond("InflationLinkedBond", module = "fi
     indexation_method -> PyResult<String> = label(&s.inner.indexation_method);
     deflation_protection -> PyResult<String> = label(&s.inner.deflation_protection);
     business_day_convention -> PyResult<String> = label(&s.inner.business_day_convention);
-    stub -> PyResult<String> = label(&s.inner.stub);
+    stub -> PyStubKind = PyStubKind::from_inner(s.inner.stub);
 
     notional -> PyMoney = PyMoney::from_inner(s.inner.notional);
     frequency -> PyTenor = PyTenor::from_inner(s.inner.frequency);
@@ -85,8 +86,8 @@ py_builder_setters!(PyInflationLinkedBondBuilder("InflationLinkedBondBuilder", m
     business_day_convention(value: &str) {
         let value = parse_label(value, "business_day_convention")?;
     } => |b| b.business_day_convention(value);
-    stub(value: &str) {
-        let value = parse_label(value, "stub")?;
+    stub(value: &Bound<'_, PyAny>) {
+        let value = extract_stub_kind(value)?;
     } => |b| b.stub(value);
     calendar_id(value: &str) {
         let value = CalendarId::new(value);

@@ -82,6 +82,10 @@ struct PyStatementCovenantAssessment {
 
 serde_repr!(PyStatementCovenantAssessment, "StatementCovenantAssessment");
 
+py_getters!(PyStatementCovenantAssessment("StatementCovenantAssessment", module = "finstack_quant.statements_analytics._covenants") |s| {
+    scope -> PyResult<String> = crate::bindings::extract::label(&s.inner.scope);
+});
+
 serde_getters!(
     PyStatementCovenantAssessment(
         "StatementCovenantAssessment",
@@ -89,6 +93,7 @@ serde_getters!(
     ) | s
         | {
             provenance = &s.inner.provenance;
+            periods = &s.inner.periods;
         }
 );
 

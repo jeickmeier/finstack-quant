@@ -295,14 +295,14 @@ class FxPairConvention:
         ...
 
     @property
-    def base(self) -> Currency:
+    def base(self) -> str:
         """
         Base currency of the ordered pair.
 
         Returns
         -------
-        Currency
-            The base currency.
+        str
+            ISO-4217 code of the base currency.
 
         Notes
         -----
@@ -311,14 +311,14 @@ class FxPairConvention:
         ...
 
     @property
-    def quote(self) -> Currency:
+    def quote(self) -> str:
         """
         Quote currency of the ordered pair.
 
         Returns
         -------
-        Currency
-            The quote currency.
+        str
+            ISO-4217 code of the quote currency.
 
         Notes
         -----

@@ -18,8 +18,15 @@ use crate::bindings::portfolio::sensitivity::PySensitivityMatrix;
     frozen,
     skip_from_py_object
 )]
+#[derive(Clone, Copy)]
 pub(in crate::bindings::models::factor) struct PyRiskMeasure {
     inner: RiskMeasure,
+}
+
+impl PyRiskMeasure {
+    pub(in crate::bindings::models::factor) fn from_inner(inner: RiskMeasure) -> Self {
+        Self { inner }
+    }
 }
 
 #[pymethods]
@@ -56,6 +63,22 @@ impl PyRiskMeasure {
             .map_err(core_to_py)
     }
 }
+
+crate::bindings::macros::py_getters!(PyRiskMeasure("RiskMeasure", module = "finstack_quant.models.factor.risk._functions") |s| {
+    kind -> &'static str = match s.inner {
+        RiskMeasure::Variance => "variance",
+        RiskMeasure::Volatility => "volatility",
+        RiskMeasure::VaR { .. } => "var",
+        RiskMeasure::ExpectedShortfall { .. } => "expected_shortfall",
+        _ => "unknown",
+    };
+    confidence -> Option<f64> = match s.inner {
+        RiskMeasure::VaR { confidence } | RiskMeasure::ExpectedShortfall { confidence } => {
+            Some(confidence)
+        }
+        _ => None,
+    };
+});
 
 crate::bindings::macros::serde_repr!(PyRiskMeasure, "RiskMeasure", enum_fields);
 

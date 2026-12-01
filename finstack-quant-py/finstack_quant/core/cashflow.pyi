@@ -610,7 +610,8 @@ class CashFlow:
         """
         ...
 
-    def get_balance_date(self) -> datetime.date | None:
+    @property
+    def balance_date(self) -> datetime.date | None:
         """Return the explicit balance-effective date of a principal row.
 
         Returns

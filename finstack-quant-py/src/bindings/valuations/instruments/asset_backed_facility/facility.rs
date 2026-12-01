@@ -5,6 +5,7 @@ use super::super::macros::{py_builder_setters, py_instrument_getters, py_typed_i
 use crate::bindings::core::dates::daycount::extract_day_count;
 use pyo3::prelude::*;
 
+use super::facility_terms::{PyAmortizationEvent, PyTermOutSpec};
 use crate::bindings::cashflows::builder::specs::{
     PyDefaultModelSpec, PyPrepaymentModelSpec, PyRecoveryModelSpec,
 };
@@ -16,7 +17,8 @@ use crate::bindings::json_bridge::extract_typed_or_serde;
 use crate::bindings::json_bridge::serde_to_py;
 use crate::bindings::valuations::convert::attributes_from_py;
 use crate::bindings::valuations::instruments::structured_credit::{
-    PyAssetPool, PySimulationDiagnostics, PyStructuredCredit, PyTrancheCashflows,
+    PyAssetPool, PyBorrowingBaseRules, PySimulationDiagnostics, PyStructuredCredit,
+    PyTrancheCashflows,
 };
 use crate::errors::{core_to_py, value_error};
 use finstack_quant_core::types::{CurveId, InstrumentId};
@@ -124,6 +126,22 @@ py_instrument_getters!(PyAssetBackedFacility("AssetBackedFacility", module = "fi
 
     recovery_spec -> PyRecoveryModelSpec =
         PyRecoveryModelSpec { inner: s.inner.credit_model.recovery_spec.clone() };
+
+    borrowing_base_rules -> PyBorrowingBaseRules =
+        PyBorrowingBaseRules { inner: s.inner.borrowing_base_rules.clone() };
+
+    amortization_events -> Vec<PyAmortizationEvent> = s
+        .inner
+        .amortization_events
+        .iter()
+        .cloned()
+        .map(|inner| PyAmortizationEvent { inner })
+        .collect();
+
+    term_out -> Option<PyTermOutSpec> = s
+        .inner
+        .term_out
+        .map(|inner| PyTermOutSpec { inner });
 });
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._asset_backed_facility.facility", "FacilityProjection")]
@@ -210,9 +228,11 @@ py_builder_setters!(PyAssetBackedFacilityBuilder("AssetBackedFacilityBuilder", m
         let converted = InstrumentId::new(value.to_string());
     } => |b| b.id(converted);
     collateral(value: PyRef<'_, PyAssetPool>) => |b| b.collateral(value.inner.clone());
-    borrowing_base_rules(py: Python<'_>, value: &Bound<'_, PyAny>) {
+    borrowing_base_rules(value: &Bound<'_, PyAny>) {
         let rules: BorrowingBaseRules =
-            crate::bindings::json_bridge::py_to_serde(py, value, "borrowing_base_rules")?;
+            extract_typed_or_serde(value, "borrowing_base_rules", |rules: &PyBorrowingBaseRules| {
+                rules.inner.clone()
+            })?;
     } => |b| b.borrowing_base_rules(rules);
     commitment(value: &PyMoney) => |b| b.commitment(value.inner);
     drawn(value: &PyMoney) => |b| b.drawn(value.inner);
@@ -250,7 +270,6 @@ py_builder_setters!(PyAssetBackedFacilityBuilder("AssetBackedFacilityBuilder", m
             crate::bindings::json_bridge::py_to_serde(py, value, "amortization_events")?;
     } => |b| b.amortization_events(events);
     term_out(py: Python<'_>, value: &Bound<'_, PyAny>) {
-        use super::facility_terms::PyTermOutSpec;
         let converted: TermOutSpec = if let Ok(spec) = value.cast::<PyTermOutSpec>() {
             spec.borrow().inner
         } else if value.is_instance_of::<pyo3::types::PyDict>() {
@@ -298,19 +317,12 @@ py_builder_setters!(PyAssetBackedFacilityBuilder("AssetBackedFacilityBuilder", m
 });
 
 py_py_getters!(PyAssetBackedFacility("AssetBackedFacility", module = "finstack_quant.valuations.instruments._asset_backed_facility.facility") |s, py, 'py| {
-    borrowing_base_rules -> PyResult<Bound<'py, PyAny>> = serde_to_py(py, &s.inner.borrowing_base_rules);
     rate -> PyResult<Bound<'py, PyAny>> = serde_to_py(py, &s.inner.rate);
     closing_date -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.closing_date);
     revolving_end -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.revolving_end);
     effective_revolving_end -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.effective_revolving_end());
     repayment_date -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.repayment_date().map_err(core_to_py)?);
     maturity -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.maturity);
-    amortization_events -> PyResult<Bound<'py, PyAny>> = serde_to_py(py, &s.inner.amortization_events);
-    term_out -> PyResult<Option<Bound<'py, PyAny>>> = {
-        crate::bindings::json_bridge::opt_serde_to_py(py, s.inner
-            .term_out
-            .as_ref())
-    };
     fees -> PyResult<Option<Bound<'py, PyAny>>> = {
         crate::bindings::json_bridge::opt_serde_to_py(py, s.inner
             .fees

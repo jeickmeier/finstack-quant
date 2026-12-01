@@ -434,15 +434,17 @@ class NodeSpec:
         ...
 
     @property
-    def values(self) -> dict[str, float] | None:
+    def values(self) -> dict[str, Money | float] | None:
         """
         Explicit observations keyed by period id, or ``None``.
 
+        Monetary entries are returned as :class:`Money` preserving exact
+        ``Decimal`` precision and currency; scalar entries are ``float``.
         This property does not raise.
 
         Returns
         -------
-        dict[str, float] | None
+        dict[str, Money | float] | None
             Explicit observations keyed by period id, or ``None``.
         """
         ...

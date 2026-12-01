@@ -10,7 +10,7 @@ use super::helpers::{
     CurveOptions, InterpolatedCurveOptions, TimePoint, columns_to_arrow_table, extract_knots,
     extract_time_point,
 };
-use crate::bindings::core::dates::daycount::extract_day_count;
+use crate::bindings::core::dates::daycount::{PyDayCount, extract_day_count};
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::date_utils::{date_to_py, dated_values_from_py, py_to_date};
 use crate::bindings::macros::{
@@ -112,7 +112,7 @@ serde_repr!(PyInflationCurve, "InflationCurve", arc);
 
 py_getters!(PyInflationCurve("InflationCurve", module = "finstack_quant.core.market_data._curves.inflation") |s| {
     id -> &str = s.inner.id().as_str();
-    day_count -> String = s.inner.day_count().to_string();
+    day_count -> PyDayCount = PyDayCount::from_inner(s.inner.day_count());
     calendar_id -> Option<&str> = s.inner.calendar_id();
     base_cpi -> f64 = s.inner.base_cpi();
     knots -> Vec<f64> = s.inner.knots().to_vec();

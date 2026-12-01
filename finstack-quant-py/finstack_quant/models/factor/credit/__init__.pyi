@@ -1418,7 +1418,7 @@ class FactorCovarianceForecast:
         ... }
         >>> model = CreditCalibrator(config).calibrate(inputs)
         >>> FactorCovarianceForecast(model).factor_model_at("one_step", {"var": {"confidence": 0.99}}).risk_measure
-        {'var': {'confidence': 0.99}}
+        RiskMeasure.var(confidence=0.99)
         """
         ...
 

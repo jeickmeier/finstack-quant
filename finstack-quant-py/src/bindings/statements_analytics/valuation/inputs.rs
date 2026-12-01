@@ -342,8 +342,7 @@ impl PyStatementValuationCut {
 }
 
 py_getters!(PyStatementValuationCut("StatementValuationCut", module = "finstack_quant.statements_analytics._valuation.inputs") |s| {
-    currency -> crate::bindings::core::currency::PyCurrency =
-        crate::bindings::core::currency::PyCurrency::from_inner(s.inner.currency);
+    currency -> String = s.inner.currency.to_string();
 });
 
 py_py_getters!(PyStatementValuationCut("StatementValuationCut", module = "finstack_quant.statements_analytics._valuation.inputs") |s, py, 'py| {

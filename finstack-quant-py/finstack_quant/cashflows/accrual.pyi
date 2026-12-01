@@ -37,7 +37,6 @@ from typing import Any
 
 from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.cashflows.builder import CashFlowSchedule
-from finstack_quant.core.currency import Currency
 from finstack_quant.core.dates import Tenor
 from finstack_quant.core.money import Money
 
@@ -587,14 +586,14 @@ class AccrualIndex(_FactoryOnly):
         """
         ...
 
-    def get_currency(self) -> Currency:
+    def get_currency(self) -> str:
         """
         Return the currency of accrued interest returned by :meth:`accrued_at`.
 
         Returns
         -------
-        Currency
-            Currency of the indexed coupon flows (falling back to the
+        str
+            ISO-4217 currency code of the indexed coupon flows (falling back to the
             schedule's notional currency when no matching coupon flows exist).
 
         Notes

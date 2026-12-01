@@ -10,7 +10,7 @@ use pyo3::prelude::*;
 use pyo3::types::{PyModule, PyType};
 use pyo3::wrap_pyfunction;
 
-use crate::bindings::core::currency::{PyCurrency, extract_currency};
+use crate::bindings::core::currency::extract_currency;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::dataframe_utils::extract_real_f64;
 use crate::bindings::date_utils::py_to_date;
@@ -330,8 +330,8 @@ impl PyFxPairConvention {
 }
 
 py_getters!(PyFxPairConvention("FxPairConvention", module = "finstack_quant.core.market_data._fx") |s| {
-    base -> PyCurrency = PyCurrency::from_inner(s.inner.get_base());
-    quote -> PyCurrency = PyCurrency::from_inner(s.inner.get_quote());
+    base -> String = s.inner.get_base().to_string();
+    quote -> String = s.inner.get_quote().to_string();
     pip_size -> f64 = s.inner.get_pip_size();
 });
 

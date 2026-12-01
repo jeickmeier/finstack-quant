@@ -3,6 +3,7 @@
 use super::macros::py_py_getters;
 use super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrument};
 use crate::bindings::core::dates::daycount::extract_day_count;
+use crate::bindings::core::dates::tenor::{PyTenor, extract_tenor};
 use crate::bindings::extract::label;
 use crate::bindings::json_bridge::py_to_serde;
 use finstack_quant_core::types::InstrumentId;
@@ -39,6 +40,8 @@ py_instrument_getters!(PyCommoditySwaption("CommoditySwaption", module = "finsta
 
     business_day_convention -> PyResult<String> = label(&s.inner.business_day_convention);
 
+    swap_frequency -> PyTenor = PyTenor::from_inner(s.inner.swap_frequency);
+
     day_count -> crate::bindings::core::dates::daycount::PyDayCount = crate::bindings::core::dates::daycount::PyDayCount::from_inner(s.inner.day_count);
     option_type -> PyResult<String> = crate::bindings::extract::label(&s.inner.option_type);
 
@@ -64,7 +67,7 @@ py_builder_setters!(PyCommoditySwaptionBuilder("CommoditySwaptionBuilder", modul
         let value = crate::bindings::date_utils::py_to_date(value)?;
     } => |b| b.underlying_maturity(value);
     swap_frequency(value: &Bound<'_, PyAny>) {
-        let value = py_to_serde(value.py(), value, "swap_frequency")?;
+        let value = extract_tenor(value)?;
     } => |b| b.swap_frequency(value);
     fixed_price(value: f64) => |b| b.fixed_price(value);
     quantity(value: f64) => |b| b.quantity(value);
@@ -96,5 +99,4 @@ py_py_getters!(PyCommoditySwaption("CommoditySwaption", module = "finstack_quant
     expiry -> PyResult<Bound<'py, PyAny>> = crate::bindings::date_utils::date_to_py(py, s.inner.expiry);
     underlying_start_date -> PyResult<Bound<'py, PyAny>> = crate::bindings::date_utils::date_to_py(py, s.inner.underlying_start_date);
     underlying_maturity -> PyResult<Bound<'py, PyAny>> = crate::bindings::date_utils::date_to_py(py, s.inner.underlying_maturity);
-    swap_frequency -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.swap_frequency);
 });

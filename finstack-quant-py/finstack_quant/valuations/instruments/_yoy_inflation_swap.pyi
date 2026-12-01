@@ -358,12 +358,12 @@ class YoYInflationSwap(_FactoryOnly):
         ...
 
     @property
-    def frequency(self) -> dict[str, object] | Tenor:
+    def frequency(self) -> Tenor:
         """Read the contract's frequency.
 
         Returns
         -------
-        dict[str, object] | Tenor
+        Tenor
             Payment frequency
 
         Notes
@@ -636,12 +636,12 @@ class YoYInflationSwapBuilder(_FactoryOnly):
         """
         ...
 
-    def frequency(self, value: dict[str, object] | Tenor) -> YoYInflationSwapBuilder:
+    def frequency(self, value: Tenor | str) -> YoYInflationSwapBuilder:
         """Set the contract's frequency.
 
         Parameters
         ----------
-        value : dict[str, object] | Tenor
+        value : Tenor | str
             Payment frequency
 
         Returns

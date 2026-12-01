@@ -2602,7 +2602,7 @@ excluded = { name = "literal" }
 renames = { is_cash_settlement = { js = "core.cfKindIsCashSettlement", reason = "WASM CFKind values are plain objects; the Rust CFKind::is_cash_settlement function is a free function over the wire value" }, is_coupon = { js = "core.cfKindIsCoupon", reason = "WASM CFKind values are plain objects; the Rust CFKind::is_coupon function is a free function over the wire value" }, is_principal_like = { js = "core.cfKindIsPrincipalLike", reason = "WASM CFKind values are plain objects; the Rust CFKind::is_principal_like function is a free function over the wire value" }, from_name = { js = "core.cfKindFromName", reason = "WASM CFKind values are plain objects; the Rust CFKind::from_name label parser is a free function returning the wire value" } }
 
 [parity.members."finstack_quant.core.cashflow.CashFlow"]
-renames = { get_balance_date = { js = "core.cashFlowGetBalanceDate", reason = "WASM CashFlow values are plain objects; the Rust CashFlow::get_balance_date function is a free function over the wire value" }, validate = { js = "core.cashFlowValidate", reason = "WASM CashFlow values are plain objects; the Rust CashFlow::validate function is a free function over the wire value" }, with_accrual = { js = "core.cashFlowWithAccrual", reason = "WASM CashFlow values are plain objects; the Rust CashFlow::with_accrual validated update is a free function over the wire value" }, with_principal = { js = "core.cashFlowWithPrincipal", reason = "WASM CashFlow values are plain objects; the Rust CashFlow::with_principal validated update is a free function over the wire value" } }
+renames = { balance_date = { js = "core.cashFlowGetBalanceDate", reason = "WASM CashFlow values are plain objects; the Rust CashFlow::get_balance_date function is a free function over the wire value" }, validate = { js = "core.cashFlowValidate", reason = "WASM CashFlow values are plain objects; the Rust CashFlow::validate function is a free function over the wire value" }, with_accrual = { js = "core.cashFlowWithAccrual", reason = "WASM CashFlow values are plain objects; the Rust CashFlow::with_accrual validated update is a free function over the wire value" }, with_principal = { js = "core.cashFlowWithPrincipal", reason = "WASM CashFlow values are plain objects; the Rust CashFlow::with_principal validated update is a free function over the wire value" } }
 
 [parity.members."finstack_quant.covenants.Covenant".renames]
 description = { js = "covenants.covenantTypeDescriptionText", reason = "Rust Covenant::description formats its covenant_type; pass that same wire field to the shared display function" }
@@ -2727,12 +2727,15 @@ curve_parallel = "literal"
 curve_bucketed = "literal"
 equity_spot = "literal"
 fx_rate = "literal"
+kind = "literal"
 vol_shift = "literal"
 
 [parity.members."finstack_quant.models.factor.risk.RiskMeasure"]
 renames = { var = { js = "models.factor.risk.riskMeasureVar", reason = "Rust RiskMeasure::var returns a validated literal in WASM" }, expected_shortfall = { js = "models.factor.risk.riskMeasureExpectedShortfall", reason = "Rust RiskMeasure::expected_shortfall returns a validated literal in WASM" } }
 
 [parity.members."finstack_quant.models.factor.risk.RiskMeasure".excluded]
+confidence = "literal"
+kind = "literal"
 variance = "literal"
 volatility = "literal"
 

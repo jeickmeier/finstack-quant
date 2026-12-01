@@ -453,14 +453,14 @@ class FxForward(_FactoryOnly):
         """
         ...
     @property
-    def base_currency(self) -> Currency:
+    def base_currency(self) -> str:
         """
         Base (foreign) currency; the notional currency.
 
         Returns
         -------
-        Currency
-            The base currency.
+        str
+            ISO-4217 code of the base currency.
 
         Notes
         -----
@@ -468,14 +468,14 @@ class FxForward(_FactoryOnly):
         """
         ...
     @property
-    def quote_currency(self) -> Currency:
+    def quote_currency(self) -> str:
         """
         Quote (domestic) currency; the PV currency.
 
         Returns
         -------
-        Currency
-            The quote currency.
+        str
+            ISO-4217 code of the quote currency.
 
         Notes
         -----

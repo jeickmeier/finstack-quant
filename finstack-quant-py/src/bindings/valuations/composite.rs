@@ -5,7 +5,7 @@
 //! ``initialize_fixed`` is not wrapped because that path also resolves
 //! ``fixed_quantity`` without historical observations.
 
-use crate::bindings::core::currency::{PyCurrency, extract_currency};
+use crate::bindings::core::currency::extract_currency;
 use crate::bindings::core::market_data::context::PyMarketContext;
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::core::table::PyArrowTable;
@@ -383,7 +383,7 @@ crate::bindings::macros::py_getters!(PyCompositeSpec |s| {
     id -> String = s.inner.id.to_string();
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.composite", "CompositeSpec.reporting_currency")]
-    reporting_currency -> PyCurrency = PyCurrency::from_inner(s.inner.reporting_currency);
+    reporting_currency -> String = s.inner.reporting_currency.to_string();
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.composite", "CompositeSpec.capital")]
     capital -> PyMoney = PyMoney { inner: s.inner.capital };
@@ -659,7 +659,7 @@ crate::bindings::macros::tabular_methods!(
 
 crate::bindings::macros::py_getters!(PyCompositeExposureReport |s| {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.composite", "CompositeExposureReport.reporting_currency")]
-    reporting_currency -> PyCurrency = PyCurrency::from_inner(s.inner.reporting_currency);
+    reporting_currency -> String = s.inner.reporting_currency.to_string();
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.composite", "CompositeExposureReport.path_count")]
     path_count -> usize = s.inner.paths.len();

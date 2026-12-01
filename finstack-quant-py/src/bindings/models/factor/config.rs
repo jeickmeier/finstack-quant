@@ -1,5 +1,7 @@
 //! Factor-model covariance matrix and configuration wrappers.
 
+use super::definitions::PyFactorDefinition;
+use super::risk::functions::PyRiskMeasure;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::dataframe_utils::{LabeledSquareMatrix, extract_labeled_square_dataframe};
 use crate::bindings::macros::{
@@ -176,6 +178,14 @@ py_getters!(PyFactorModelConfig("FactorModelConfig", module = "finstack_quant.mo
         .collect();
     covariance -> PyFactorCovarianceMatrix =
         PyFactorCovarianceMatrix::from_inner(s.inner.covariance.clone());
+    factors -> Vec<PyFactorDefinition> = s
+        .inner
+        .factors
+        .iter()
+        .cloned()
+        .map(|inner| PyFactorDefinition { inner })
+        .collect();
+    risk_measure -> PyRiskMeasure = PyRiskMeasure::from_inner(s.inner.risk_measure);
     unmatched_policy -> Option<String> =
         s.inner.unmatched_policy.map(|policy| policy.to_string());
 });
@@ -186,9 +196,7 @@ serde_getters!(
         module = "finstack_quant.models.factor._config"
     ) | s
         | {
-            factors = &s.inner.factors;
             matching = &s.inner.matching;
-            risk_measure = &s.inner.risk_measure;
         }
 );
 

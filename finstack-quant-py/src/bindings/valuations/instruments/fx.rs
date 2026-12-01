@@ -7,7 +7,6 @@ use crate::bindings::extract::label;
 use crate::bindings::extract::parse_label;
 use pyo3::prelude::*;
 
-use crate::bindings::core::currency::PyCurrency;
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::date_utils::{date_to_py, py_to_date};
 use crate::errors::core_to_py;
@@ -86,9 +85,9 @@ impl PyFxForward {
 }
 
 py_instrument_getters!(PyFxForward("FxForward", module = "finstack_quant.valuations.instruments._fx") |s| {
-    base_currency -> PyCurrency = PyCurrency::from_inner(s.inner.base_currency);
+    base_currency -> String = s.inner.base_currency.to_string();
 
-    quote_currency -> PyCurrency = PyCurrency::from_inner(s.inner.quote_currency);
+    quote_currency -> String = s.inner.quote_currency.to_string();
 
     notional -> PyMoney = PyMoney::from_inner(s.inner.notional);
 
@@ -147,9 +146,9 @@ impl PyFxOption {
 }
 
 py_instrument_getters!(PyFxOption("FxOption", module = "finstack_quant.valuations.instruments._fx") |s| {
-    base_currency -> PyCurrency = PyCurrency::from_inner(s.inner.base_currency);
+    base_currency -> String = s.inner.base_currency.to_string();
 
-    quote_currency -> PyCurrency = PyCurrency::from_inner(s.inner.quote_currency);
+    quote_currency -> String = s.inner.quote_currency.to_string();
 
     strike -> f64 = s.inner.strike;
 

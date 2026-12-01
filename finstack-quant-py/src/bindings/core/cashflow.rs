@@ -243,11 +243,6 @@ impl PyCashFlow {
         Ok(Self::from_inner(params.build().map_err(core_to_py)?))
     }
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.cashflow", "CashFlow.get_balance_date")]
-    fn get_balance_date<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
-        crate::bindings::date_utils::opt_date_to_py(py, self.inner.get_balance_date())
-    }
-
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.cashflow", "CashFlow.with_principal")]
     fn with_principal(&self, delta: PyMoney, date: &Bound<'_, PyAny>) -> PyResult<Self> {
         let date = py_to_date(date)?;
@@ -290,6 +285,9 @@ py_py_getters!(PyCashFlow("CashFlow", module = "finstack_quant.core.cashflow") |
     reset_date -> PyResult<Option<Bound<'py, PyAny>>> = crate::bindings::date_utils::opt_date_to_py(py, s
         .inner
         .get_reset_date());
+    balance_date -> PyResult<Option<Bound<'py, PyAny>>> = crate::bindings::date_utils::opt_date_to_py(py, s
+        .inner
+        .get_balance_date());
 });
 
 wire_methods!(

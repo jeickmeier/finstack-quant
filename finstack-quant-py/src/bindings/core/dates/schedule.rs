@@ -43,7 +43,7 @@ label_enum!(PyStubKind, StubKind, "StubKind", module = "finstack_quant.core.date
 });
 
 typed_or_label!(
-    fn extract_stub_kind -> StubKind,
+    pub(crate) fn extract_stub_kind -> StubKind,
     PyStubKind,
     "StubKind or str",
     |label| label.parse().map_err(core_to_py)

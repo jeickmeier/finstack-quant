@@ -169,8 +169,8 @@ def _variance_decomposition():  # noqa: ANN202
 
 def test_decompose_factors_measure_is_canonical_serde_form() -> None:
     decomp = _variance_decomposition()
-    assert decomp.measure == "variance"
-    assert json.loads(decomp.to_json())["measure"] == decomp.measure
+    assert decomp.measure.kind == "variance"
+    assert json.loads(decomp.to_json())["measure"] == json.loads(decomp.measure.to_json())
 
 
 # MD5: position_residual_contributions exposed on RiskDecomposition
@@ -476,3 +476,92 @@ def test_pillar_nat_surrogate_json_duplicate_subject_and_unknown_parent() -> Non
     paths = MigrationSimulator(gen, 1.0).simulate(0, 4, 1)
     with pytest.raises(IndexError, match="out of range"):
         _ = paths[-(1 << 63)]
+
+
+# Slice 18: H3 Money/Decimal preservation in NodeSpec.values & typed getter surface
+
+
+def test_node_spec_values_preserves_exact_money_and_scalar_distinction() -> None:
+    from decimal import Decimal
+
+    from finstack_quant.core.money import Money
+    from finstack_quant.statements import ModelBuilder
+
+    exact = Decimal("10000000000000000.01")
+    model = (
+        ModelBuilder("h3-precision")
+        .periods("2025Q1..Q1")
+        .currency("USD")
+        .value_money("revenue", [("2025Q1", Money.from_decimal(exact, "USD"))])
+        .value_scalar("ratio", [("2025Q1", 1.25)])
+        .build()
+    )
+    rev_values = model.get_node("revenue").values
+    assert rev_values is not None
+    rev_q1 = rev_values["2025Q1"]
+    assert isinstance(rev_q1, Money)
+    assert rev_q1.amount_decimal == exact
+    assert str(rev_q1.currency) == "USD"
+
+    ratio_values = model.get_node("ratio").values
+    assert ratio_values is not None
+    assert isinstance(ratio_values["2025Q1"], float)
+    assert ratio_values["2025Q1"] == pytest.approx(1.25)
+
+
+def test_slice18_typed_getters_and_representations() -> None:
+    from finstack_quant.core.dates import StubKind, Tenor
+    from finstack_quant.models.factor import FactorDefinition, MarketMapping
+    from finstack_quant.models.factor.risk import (
+        PositionRiskBudget,
+        PositionRiskRequest,
+        PositionRiskSource,
+        RiskMeasure,
+    )
+    from finstack_quant.statements_analytics import FreeRentWindowSpec, LeaseSpec, RentStepSpec
+    from finstack_quant.valuations.instruments import (
+        CmsOption,
+        InflationLinkedBond,
+        Tarn,
+        VarianceSwap,
+    )
+
+    mapping = MarketMapping.curve_parallel(["USD-OIS"], "rate_bp")
+    assert mapping.kind == "curve_parallel"
+    factor = FactorDefinition("rates_usd", "rates", mapping, description="USD OIS")
+    assert factor.id == "rates_usd"
+    assert factor.factor_type == "rates"
+    assert factor.market_mapping.kind == "curve_parallel"
+    assert factor.description == "USD OIS"
+
+    var_measure = RiskMeasure.var(0.99)
+    assert var_measure.kind == "var"
+    assert var_measure.confidence == pytest.approx(0.99)
+    assert RiskMeasure.volatility().confidence is None
+
+    source = PositionRiskSource.parametric([100.0], [[0.04]])
+    budget = PositionRiskBudget([1.0], utilization_threshold=1.1)
+    req = PositionRiskRequest(["P1"], source, confidence=0.95, budget=budget)
+    assert source.kind == "parametric"
+    assert budget.targets == [1.0]
+    assert budget.utilization_threshold == pytest.approx(1.1)
+    assert req.position_ids == ["P1"]
+    assert req.source.kind == "parametric"
+    assert req.confidence == pytest.approx(0.95)
+    assert req.budget is not None
+    assert req.budget.targets == [1.0]
+
+    lease = LeaseSpec(
+        node_id="lease_a",
+        start="2025Q1",
+        base_rent=100.0,
+        rent_steps=[RentStepSpec("2026Q1", 120.0)],
+        free_rent_windows=[FreeRentWindowSpec("2025Q2", 1)],
+    )
+    assert [step.rent for step in lease.rent_steps] == [120.0]
+    assert [window.periods for window in lease.free_rent_windows] == [1]
+
+    assert isinstance(CmsOption.example().cms_tenor, Tenor)
+    assert isinstance(InflationLinkedBond.example().stub, StubKind)
+    assert isinstance(Tarn.example().index_tenor, Tenor)
+    assert isinstance(VarianceSwap.example().observation_frequency, Tenor)

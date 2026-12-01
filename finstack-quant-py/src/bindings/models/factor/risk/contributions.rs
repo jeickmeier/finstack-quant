@@ -1,7 +1,6 @@
+use super::functions::PyRiskMeasure;
 use crate::bindings::core::table::PyArrowTable;
-use crate::bindings::macros::{
-    py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
-};
+use crate::bindings::macros::{py_getters, serde_repr, tabular_methods, wire_methods};
 use crate::bindings::pydoc::pydoc;
 use crate::errors::core_to_py;
 use finstack_quant_factor::risk::{
@@ -201,6 +200,7 @@ wire_methods!(
 py_getters!(PyRiskDecomposition("RiskDecomposition", module = "finstack_quant.models.factor.risk._contributions") |s| {
     total_risk -> f64 = s.inner.total_risk;
     residual_risk -> f64 = s.inner.residual_risk;
+    measure -> PyRiskMeasure = PyRiskMeasure::from_inner(s.inner.measure);
     factor_contributions -> Vec<PyFactorContribution> = s
         .inner
         .factor_contributions
@@ -223,16 +223,6 @@ py_getters!(PyRiskDecomposition("RiskDecomposition", module = "finstack_quant.mo
         .map(PyPositionResidualContribution::from_inner)
         .collect();
 });
-
-serde_getters!(
-    PyRiskDecomposition(
-        "RiskDecomposition",
-        module = "finstack_quant.models.factor.risk._contributions"
-    ) | s
-        | {
-            measure = &s.inner.measure;
-        }
-);
 
 serde_repr!(
     #[doc = pydoc!("finstack_quant.models.factor.risk._contributions", "RiskDecomposition.__repr__")]

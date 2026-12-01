@@ -658,14 +658,14 @@ class ForwardCurve:
         ...
 
     @property
-    def day_count(self) -> str:
+    def day_count(self) -> DayCount:
         """
         Day-count convention converting calendar dates to curve time.
 
         Returns
         -------
-        str
-            Lower-case ISDA day-count label such as ``"act_360"`` or ``"act_365f"``.
+        DayCount
+            ISDA day-count convention such as ``DayCount.ACT_360`` or ``DayCount.ACT_365F``.
 
         Notes
         -----

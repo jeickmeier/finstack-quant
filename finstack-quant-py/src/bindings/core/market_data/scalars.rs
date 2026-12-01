@@ -11,7 +11,7 @@ use pyo3::IntoPyObjectExt;
 use pyo3::prelude::*;
 use pyo3::types::PyModule;
 
-use crate::bindings::core::currency::{PyCurrency, extract_currency};
+use crate::bindings::core::currency::extract_currency;
 use crate::bindings::core::money::{PyMoney, money_from_amount};
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::dataframe_utils::is_bool_scalar;
@@ -155,7 +155,7 @@ serde_repr!(PyScalarTimeSeries, "ScalarTimeSeries");
 
 py_getters!(PyScalarTimeSeries("ScalarTimeSeries", module = "finstack_quant.core.market_data._scalars") |s| {
     id -> &str = s.inner.id().as_str();
-    currency -> Option<PyCurrency> = s.inner.currency().map(PyCurrency::from_inner);
+    currency -> Option<String> = s.inner.currency().map(|c| c.to_string());
     interpolation -> String = s.inner.interpolation().to_string();
     extrapolation -> String = s.inner.extrapolation().to_string();
 });
@@ -404,7 +404,7 @@ serde_repr!(PyInflationIndex, "InflationIndex", arc);
 
 py_getters!(PyInflationIndex("InflationIndex", module = "finstack_quant.core.market_data._scalars") |s| {
     id -> &str = s.inner.id();
-    currency -> PyCurrency = PyCurrency::from_inner(s.inner.currency());
+    currency -> String = s.inner.currency().to_string();
     observations -> Vec<PyInflationObservation> = s
         .inner
         .observations()

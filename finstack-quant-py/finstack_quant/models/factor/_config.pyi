@@ -11,6 +11,8 @@ import polars as pl
 
 from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.table import ArrowTable
+from finstack_quant.models.factor._definitions import FactorDefinition
+from finstack_quant.models.factor.risk._functions import RiskMeasure
 
 class FactorCovarianceMatrix:
     """
@@ -454,18 +456,18 @@ class FactorModelConfig(_FactoryOnly):
         ...
 
     @property
-    def factors(self) -> list[dict[str, Any]]:
-        """Return structured factor definitions.
+    def factors(self) -> list[FactorDefinition]:
+        """Return typed factor definitions in canonical order.
 
         Returns
         -------
-        list[dict[str, Any]]
-            Independent Python representation of canonical factor-definition fields.
+        list[FactorDefinition]
+            Ordered factor definitions aligned to covariance axes.
 
         Raises
         ------
-        ValueError
-            If conversion to Python values fails.
+        None
+            This property does not raise.
         """
         ...
 
@@ -502,18 +504,18 @@ class FactorModelConfig(_FactoryOnly):
         ...
 
     @property
-    def risk_measure(self) -> str | dict[str, Any]:
-        """Return the canonical risk-measure value.
+    def risk_measure(self) -> RiskMeasure:
+        """Return the typed portfolio risk measure.
 
         Returns
         -------
-        str or dict[str, Any]
-            Scalar label for variance/volatility or structured VaR/ES parameters.
+        RiskMeasure
+            Variance, volatility, VaR, or expected-shortfall aggregation measure.
 
         Raises
         ------
-        ValueError
-            If conversion to Python values fails.
+        None
+            This property does not raise.
         """
         ...
 

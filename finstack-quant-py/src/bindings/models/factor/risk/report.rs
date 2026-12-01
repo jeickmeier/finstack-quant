@@ -20,6 +20,7 @@ use crate::errors::core_to_py;
     frozen,
     skip_from_py_object
 )]
+#[derive(Clone)]
 pub(super) struct PyPositionRiskSource {
     inner: PositionRiskSource,
 }
@@ -31,6 +32,13 @@ crate::bindings::macros::wire_methods!(
     "PositionRiskSource",
     module = "finstack_quant.models.factor.risk._report"
 );
+
+py_getters!(PyPositionRiskSource("PositionRiskSource", module = "finstack_quant.models.factor.risk._report") |s| {
+    kind -> &'static str = match s.inner {
+        PositionRiskSource::Parametric { .. } => "parametric",
+        PositionRiskSource::Historical { .. } => "historical",
+    };
+});
 
 #[pymethods]
 impl PyPositionRiskSource {
@@ -63,6 +71,7 @@ impl PyPositionRiskSource {
     frozen,
     skip_from_py_object
 )]
+#[derive(Clone)]
 pub(super) struct PyPositionRiskBudget {
     inner: PositionRiskBudget,
 }
@@ -74,6 +83,11 @@ crate::bindings::macros::wire_methods!(
     "PositionRiskBudget",
     module = "finstack_quant.models.factor.risk._report"
 );
+
+py_getters!(PyPositionRiskBudget("PositionRiskBudget", module = "finstack_quant.models.factor.risk._report") |s| {
+    targets -> Vec<f64> = s.inner.targets.clone();
+    utilization_threshold -> Option<f64> = s.inner.utilization_threshold;
+});
 
 #[pymethods]
 impl PyPositionRiskBudget {
@@ -108,6 +122,19 @@ crate::bindings::macros::wire_methods!(
     "PositionRiskRequest",
     module = "finstack_quant.models.factor.risk._report"
 );
+
+py_getters!(PyPositionRiskRequest("PositionRiskRequest", module = "finstack_quant.models.factor.risk._report") |s| {
+    position_ids -> Vec<String> = s.inner.position_ids.clone();
+    source -> PyPositionRiskSource = PyPositionRiskSource {
+        inner: s.inner.source.clone(),
+    };
+    confidence -> Option<f64> = s.inner.confidence;
+    budget -> Option<PyPositionRiskBudget> = s
+        .inner
+        .budget
+        .clone()
+        .map(|inner| PyPositionRiskBudget { inner });
+});
 
 #[pymethods]
 impl PyPositionRiskRequest {

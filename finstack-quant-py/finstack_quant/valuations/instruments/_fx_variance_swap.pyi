@@ -881,12 +881,12 @@ class FxVarianceSwapBuilder(_FactoryOnly):
         """
         ...
 
-    def observation_frequency(self, value: dict[str, object] | Tenor) -> FxVarianceSwapBuilder:
+    def observation_frequency(self, value: Tenor | str) -> FxVarianceSwapBuilder:
         """Set the contract's observation frequency.
 
         Parameters
         ----------
-        value : dict[str, object] | Tenor
+        value : Tenor | str
             Observation frequency
 
         Returns

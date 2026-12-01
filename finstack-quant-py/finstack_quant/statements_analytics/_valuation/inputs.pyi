@@ -871,15 +871,15 @@ class StatementValuationCut:
         ...
 
     @property
-    def currency(self) -> Currency:
+    def currency(self) -> str:
         """Return the transaction reporting currency.
 
         Reading this property never raises.
 
         Returns
         -------
-        Currency
-            The ISO currency applied to admitted cash flows and the reported valuation.
+        str
+            The ISO-4217 currency code applied to admitted cash flows and the reported valuation.
         """
         ...
 

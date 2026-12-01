@@ -147,7 +147,7 @@ def test_curve_constructors_accept_daycount_objects_and_normalized_names(day_cou
                 extrapolation="extend",
                 day_count=dc,
             ).day_count
-            == "act_360"
+            == DayCount.ACT_360
         )
         assert (
             DiscountCurve.from_dates(
@@ -158,7 +158,7 @@ def test_curve_constructors_accept_daycount_objects_and_normalized_names(day_cou
                 "monotone_convex",
                 "extend",
             ).day_count
-            == "act_360"
+            == DayCount.ACT_360
         )
         fwd = ForwardCurve(
             id="F",
@@ -168,13 +168,13 @@ def test_curve_constructors_accept_daycount_objects_and_normalized_names(day_cou
             extrapolation="extend",
             day_count=dc,
         )
-        assert fwd.day_count == "act_360"
+        assert fwd.day_count == DayCount.ACT_360
         hz = HazardCurve("H", "2025-01-01", [(1.0, 0.02)], recovery_rate=0.4, day_count=dc)
-        assert hz.day_count == "act_360"
+        assert hz.day_count == DayCount.ACT_360
         cpi = InflationCurve(
             "CPI", "2025-01-01", [(0.0, 300.0), (1.0, 306.0)], day_count=dc, interp="log_linear", extrapolation="error"
         )
-        assert cpi.day_count == "act_360"
+        assert cpi.day_count == DayCount.ACT_360
         price = PriceCurve(
             id="P",
             base_date="2025-01-01",
@@ -184,9 +184,9 @@ def test_curve_constructors_accept_daycount_objects_and_normalized_names(day_cou
             interp="linear",
             extrapolation="flat",
         )
-        assert price.day_count == "act_360"
+        assert price.day_count == DayCount.ACT_360
         merton = MertonModel(100.0, 0.2, 80.0, 0.03)
-        assert merton.to_hazard_curve("M", "2025-01-01", [1.0, 2.0], 0.4, dc).day_count == "act_360"
+        assert merton.to_hazard_curve("M", "2025-01-01", [1.0, 2.0], 0.4, dc).day_count == DayCount.ACT_360
 
 
 def test_curve_day_count_rejects_non_daycount_types() -> None:

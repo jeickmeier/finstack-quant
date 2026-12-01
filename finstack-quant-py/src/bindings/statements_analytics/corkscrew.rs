@@ -251,6 +251,7 @@ impl PyCorkscrewExtension {
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._corkscrew", "CorkscrewExtension.config")]
+    #[getter]
     fn config(&self) -> PyCorkscrewConfig {
         PyCorkscrewConfig {
             inner: self.inner.config().clone(),

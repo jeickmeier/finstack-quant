@@ -1707,7 +1707,7 @@ def test_cashflow_metadata_dataframe_roundtrip() -> None:
     draw.validate()
     assert CashFlow.from_json(draw.to_json()).principal_delta.amount == 100
     delayed = draw.with_principal(Money(100, "USD"), "2025-01-31")
-    assert draw.get_balance_date() == dt.date(2025, 2, 1)
+    assert draw.balance_date == dt.date(2025, 2, 1)
     # Record CORE-CONVENTIONS-015 #10: an invalid row or update never exists.
     with pytest.raises(ValueError, match="requires an explicit principal_delta"):
         CashFlow("2025-02-01", Money(-98, "USD"), CFKind.NOTIONAL, 0.0)
@@ -1716,9 +1716,9 @@ def test_cashflow_metadata_dataframe_roundtrip() -> None:
     with pytest.raises(ValueError, match=r"(?i)currency"):
         draw.with_principal(Money(1, "EUR"), "2025-02-01")
     assert delayed.date == dt.date(2025, 2, 1)
-    assert delayed.get_balance_date() == dt.date(2025, 1, 31)
+    assert delayed.balance_date == dt.date(2025, 1, 31)
     assert json.loads(delayed.to_json())["principal_date"] == "2025-01-31"
-    assert CashFlow.from_json(delayed.to_json()).get_balance_date() == dt.date(2025, 1, 31)
+    assert CashFlow.from_json(delayed.to_json()).balance_date == dt.date(2025, 1, 31)
 
 
 def test_build_as_of_uses_fixings_after_curve_anchor() -> None:
@@ -1885,7 +1885,6 @@ def test_accrual_config_defaults_and_index_currency() -> None:
         FixedCouponSpec,
         ScheduleParams,
     )
-    from finstack_quant.core.currency import Currency
     from finstack_quant.core.money import Money
 
     assert AccrualConfig().include_pik is False
@@ -1903,12 +1902,12 @@ def test_accrual_config_defaults_and_index_currency() -> None:
         .build(None)
     )
     default_index = AccrualIndex.build(pik_schedule)
-    assert default_index.get_currency() == Currency("EUR")
+    assert default_index.get_currency() == "EUR"
     assert default_index.accrued_at("2025-04-15") == Money(0.0, "EUR")
     assert accrued_interest_amount(pik_schedule, "2025-04-15") == Money(0.0, "EUR")
 
     pik_index = AccrualIndex.build(pik_schedule, AccrualConfig(include_pik=True))
-    assert pik_index.get_currency() == Currency("EUR")
+    assert pik_index.get_currency() == "EUR"
     assert pik_index.accrued_at("2025-04-15").amount > 0.0
 
 

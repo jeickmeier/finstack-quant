@@ -450,7 +450,7 @@ def test_bond_builder_credit_models_preserve_explicit_model_contract() -> None:
     )
     assert callable_bond.credit_curve_id == "ACME-HZD"
     assert callable_bond.call_put is not None
-    assert callable_bond.call_put["calls"][0]["price_pct_of_par"] == pytest.approx(80.0)
+    assert callable_bond.call_put.calls[0]["price_pct_of_par"] == pytest.approx(80.0)
     assert callable_bond.attributes.get_meta("issuer") == "ACME"
 
     market = _market()

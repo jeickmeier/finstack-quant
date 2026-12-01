@@ -170,8 +170,11 @@ def test_typed_specs_are_accepted_by_pool_asset_and_the_deal_prices() -> None:
         prepayment_penalty=PrepaymentPenalty.lockout(datetime.date(2026, 1, 15)),
         special_servicing=SpecialServicingSpec(0.0),
     )
-    assert loan.balloon["extension_months"] == 24
-    assert loan.prepayment_penalty == {"kind": "lockout", "through": "2026-01-15"}
+    assert loan.balloon is not None
+    assert loan.balloon.extension_months == 24
+    assert loan.prepayment_penalty is not None
+    assert loan.prepayment_penalty.kind == "lockout"
+    assert loan.prepayment_penalty.through == datetime.date(2026, 1, 15)
     npl = PoolAsset(
         id="N1",
         asset_type={"type": "commercial_mortgage", "ltv": None},
@@ -181,7 +184,8 @@ def test_typed_specs_are_accepted_by_pool_asset_and_the_deal_prices() -> None:
         day_count=DayCount.ACT_360,
         liquidation=LiquidationSpec(18, 65.0, carry_cost_pct=5.0),
     )
-    assert npl.liquidation["months_to_resolution"] == 18
+    assert npl.liquidation is not None
+    assert npl.liquidation.months_to_resolution == 18
     pool = AssetPool("P", "cmbs", USD).with_assets([loan, npl])
     tranches = TrancheStructure([
         Tranche
@@ -254,8 +258,8 @@ def test_typed_facility_terms_are_accepted_by_the_facility_builder() -> None:
         .discount_curve_id("USD-OIS")
         .build()
     )
-    assert [event["kind"] for event in facility.amortization_events] == ["cumulative_loss", "excess_spread"]
-    assert facility.borrowing_base_rules["advance_rates"][0]["rate"] == 0.8
+    assert [event.kind for event in facility.amortization_events] == ["cumulative_loss", "excess_spread"]
+    assert facility.borrowing_base_rules.advance_rates[0].rate == 0.8
     market = MarketContext().insert(DiscountCurve.flat("USD-OIS", CLOSE, 0.04, "act_365f"))
     projection = facility.project(market, CLOSE)
     assert projection.facility.total_principal.amount > 0.0

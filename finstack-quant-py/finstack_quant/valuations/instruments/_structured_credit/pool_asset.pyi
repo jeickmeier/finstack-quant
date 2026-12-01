@@ -44,7 +44,7 @@ class PoolAsset:
     ...     rating="B",
     ...     balloon={"extension_prob": 0.3, "extension_months": 24},
     ... )
-    >>> loan.rating, loan.balloon["extension_months"]
+    >>> loan.rating, loan.balloon.extension_months
     ('B', 24)
     """
 
@@ -848,53 +848,50 @@ class PoolAsset:
         ...
 
     @property
-    def balloon(self) -> dict[str, Any] | None:
+    def balloon(self) -> BalloonSpec | None:
         """
-        ``BalloonSpec`` serde dict.
+        Balloon extension and workout specification.
 
         Returns
         -------
-        dict[str, Any] | None
-            ``None`` without balloon terms.
+        BalloonSpec | None
+            Typed ``BalloonSpec``, or ``None`` without balloon terms.
 
-        Raises
-        ------
-        ValueError
-            If the value cannot be serialized.
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
         """
         ...
 
     @property
-    def prepayment_penalty(self) -> dict[str, Any] | None:
+    def prepayment_penalty(self) -> PrepaymentPenalty | None:
         """
-        ``PrepaymentPenalty`` serde dict.
+        Prepayment penalty specification.
 
         Returns
         -------
-        dict[str, Any] | None
-            ``None`` without a penalty.
+        PrepaymentPenalty | None
+            Typed ``PrepaymentPenalty``, or ``None`` without a penalty.
 
-        Raises
-        ------
-        ValueError
-            If the value cannot be serialized.
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
         """
         ...
 
     @property
-    def special_servicing(self) -> dict[str, Any] | None:
+    def special_servicing(self) -> SpecialServicingSpec | None:
         """
-        ``SpecialServicingSpec`` serde dict.
+        Special servicing specification.
 
         Returns
         -------
-        dict[str, Any] | None
-            ``None`` when not specially serviced.
+        SpecialServicingSpec | None
+            Typed ``SpecialServicingSpec``, or ``None`` when not specially serviced.
 
-        Raises
-        ------
-        ValueError
-            If the value cannot be serialized.
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
         """
         ...
 
@@ -915,18 +912,17 @@ class PoolAsset:
         ...
 
     @property
-    def liquidation(self) -> dict[str, Any] | None:
+    def liquidation(self) -> LiquidationSpec | None:
         """
-        ``LiquidationSpec`` serde dict of a non-performing loan.
+        Liquidation specification of a non-performing loan.
 
         Returns
         -------
-        dict[str, Any] | None
-            ``None`` for a performing loan.
+        LiquidationSpec | None
+            Typed ``LiquidationSpec``, or ``None`` for a performing loan.
 
-        Raises
-        ------
-        ValueError
-            If the value cannot be serialized.
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
         """
         ...

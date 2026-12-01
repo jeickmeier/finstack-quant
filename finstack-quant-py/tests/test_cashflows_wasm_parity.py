@@ -341,7 +341,7 @@ def _primitives() -> Any:
             CFKind.from_name(kind).is_cash_settlement() for kind in ("fixed", "pik", "defaulted_notional", "notional")
         ],
         "balance_date": [
-            wire(flow.get_balance_date()),
+            wire(flow.balance_date),
             # Only a principal row carries a balance date (record CORE-CONVENTIONS-015 #6).
             wire(
                 CashFlow(
@@ -351,7 +351,7 @@ def _primitives() -> Any:
                     accrual_factor=0.5,
                     rate=0.06,
                     principal=(usd(-1000), dt.date(2025, 7, 11)),
-                ).get_balance_date()
+                ).balance_date
             ),
         ],
         "with_accrual": wire(flow.with_accrual(accrual)),

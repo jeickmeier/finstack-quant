@@ -404,12 +404,12 @@ class CommoditySwap(_FactoryOnly):
         ...
 
     @property
-    def frequency(self) -> dict[str, object] | Tenor:
+    def frequency(self) -> Tenor:
         """Read the contract's frequency.
 
         Returns
         -------
-        dict[str, object] | Tenor
+        Tenor
             Payment frequency as a Tenor.
 
         Notes
@@ -684,12 +684,12 @@ class CommoditySwapBuilder(_FactoryOnly):
         """
         ...
 
-    def frequency(self, value: dict[str, object] | Tenor) -> CommoditySwapBuilder:
+    def frequency(self, value: Tenor | str) -> CommoditySwapBuilder:
         """Set the contract's frequency.
 
         Parameters
         ----------
-        value : dict[str, object] | Tenor
+        value : Tenor | str
             Payment frequency as a Tenor.
 
         Returns

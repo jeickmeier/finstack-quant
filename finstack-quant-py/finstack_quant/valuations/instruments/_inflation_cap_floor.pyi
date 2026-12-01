@@ -9,7 +9,7 @@ from decimal import Decimal
 from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.money import Money
 from finstack_quant.core.dates import DayCount
-from finstack_quant.core.dates import Tenor
+from finstack_quant.core.dates import StubKind, Tenor
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
 from finstack_quant._wire.valuations import InstrumentPricingOverrides, ScenarioPricingOverrides
@@ -373,12 +373,12 @@ class InflationCapFloor(_FactoryOnly):
         ...
 
     @property
-    def frequency(self) -> dict[str, object] | Tenor:
+    def frequency(self) -> Tenor:
         """Read the contract's frequency.
 
         Returns
         -------
-        dict[str, object] | Tenor
+        Tenor
             Payment frequency (ignored for caplet/floorlet).
 
         Notes
@@ -403,12 +403,12 @@ class InflationCapFloor(_FactoryOnly):
         ...
 
     @property
-    def stub(self) -> dict[str, object] | str:
+    def stub(self) -> StubKind:
         """Read the contract's stub.
 
         Returns
         -------
-        dict[str, object] | str
+        StubKind
             Schedule stub convention.
 
         Notes
@@ -686,12 +686,12 @@ class InflationCapFloorBuilder(_FactoryOnly):
         """
         ...
 
-    def frequency(self, value: dict[str, object] | Tenor) -> InflationCapFloorBuilder:
+    def frequency(self, value: Tenor | str) -> InflationCapFloorBuilder:
         """Set the contract's frequency.
 
         Parameters
         ----------
-        value : dict[str, object] | Tenor
+        value : Tenor | str
             Payment frequency (ignored for caplet/floorlet).
 
         Returns
@@ -726,12 +726,12 @@ class InflationCapFloorBuilder(_FactoryOnly):
         """
         ...
 
-    def stub(self, value: dict[str, object] | str) -> InflationCapFloorBuilder:
+    def stub(self, value: StubKind | str) -> InflationCapFloorBuilder:
         """Set the contract's stub.
 
         Parameters
         ----------
-        value : dict[str, object] | str
+        value : StubKind | str
             Schedule stub convention.
 
         Returns

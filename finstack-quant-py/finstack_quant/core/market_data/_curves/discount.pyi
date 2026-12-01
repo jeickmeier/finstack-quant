@@ -37,7 +37,7 @@ class DiscountCurve:
     >>> round(curve.df("2026-01-01"), 4)
     0.95
     >>> curve.knots, curve.day_count
-    ([0.0, 1.0, 5.0], 'act_365f')
+    ([0.0, 1.0, 5.0], DayCount.ACT_365F)
 
     """
 
@@ -107,7 +107,7 @@ class DiscountCurve:
         ...     day_count="act_360",
         ... )
         >>> curve.day_count
-        'act_360'
+        DayCount.ACT_360
         >>> cdi = DiscountCurve(
         ...     "BRL-CDI",
         ...     "2025-01-06",
@@ -562,14 +562,14 @@ class DiscountCurve:
         ...
 
     @property
-    def day_count(self) -> str:
+    def day_count(self) -> DayCount:
         """
         Day-count convention converting calendar dates to curve time.
 
         Returns
         -------
-        str
-            Lower-case ISDA day-count label such as ``"act_365f"``, ``"act_360"`` or ``"30_360"``.
+        DayCount
+            ISDA day-count convention such as ``DayCount.ACT_365F``, ``DayCount.ACT_360`` or ``DayCount.THIRTY_360``.
 
         Notes
         -----

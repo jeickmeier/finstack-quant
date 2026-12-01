@@ -246,7 +246,21 @@ py_getters!(PyLeaseSpec("LeaseSpec", module = "finstack_quant.statements_analyti
     growth_convention -> PyLeaseGrowthConvention = PyLeaseGrowthConvention {
         inner: s.inner.growth_convention,
     };
+    rent_steps -> Vec<PyRentStepSpec> = s
+        .inner
+        .rent_steps
+        .iter()
+        .cloned()
+        .map(|inner| PyRentStepSpec { inner })
+        .collect();
     free_rent_periods -> u32 = s.inner.free_rent_periods;
+    free_rent_windows -> Vec<PyFreeRentWindowSpec> = s
+        .inner
+        .free_rent_windows
+        .iter()
+        .cloned()
+        .map(|inner| PyFreeRentWindowSpec { inner })
+        .collect();
     occupancy -> f64 = s.inner.occupancy;
     renewal -> Option<PyRenewalSpec> = s
         .inner

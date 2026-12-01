@@ -282,12 +282,12 @@ class CmsSpreadOption(_FactoryOnly):
         ...
 
     @property
-    def long_cms_tenor(self) -> dict[str, object] | Tenor:
+    def long_cms_tenor(self) -> Tenor:
         """Read the contract's long cms tenor.
 
         Returns
         -------
-        dict[str, object] | Tenor
+        Tenor
             Long CMS tenor (e.g., 10Y).
 
         Notes
@@ -297,12 +297,12 @@ class CmsSpreadOption(_FactoryOnly):
         ...
 
     @property
-    def short_cms_tenor(self) -> dict[str, object] | Tenor:
+    def short_cms_tenor(self) -> Tenor:
         """Read the contract's short cms tenor.
 
         Returns
         -------
-        dict[str, object] | Tenor
+        Tenor
             Short CMS tenor (e.g., 2Y).
 
         Notes
@@ -522,12 +522,12 @@ class CmsSpreadOption(_FactoryOnly):
         ...
 
     @property
-    def swap_fixed_frequency(self) -> dict[str, object] | Tenor | None:
+    def swap_fixed_frequency(self) -> Tenor | None:
         """Read the contract's swap fixed frequency.
 
         Returns
         -------
-        dict[str, object] | Tenor | None
+        Tenor | None
             Fixed leg frequency of the underlying CMS swaps (overrides convention).
 
         Notes
@@ -537,12 +537,12 @@ class CmsSpreadOption(_FactoryOnly):
         ...
 
     @property
-    def swap_float_frequency(self) -> dict[str, object] | Tenor | None:
+    def swap_float_frequency(self) -> Tenor | None:
         """Read the contract's swap float frequency.
 
         Returns
         -------
-        dict[str, object] | Tenor | None
+        Tenor | None
             Floating leg frequency of the underlying CMS swaps (overrides convention).
 
         Notes
@@ -630,12 +630,12 @@ class CmsSpreadOptionBuilder(_FactoryOnly):
         """
         ...
 
-    def long_cms_tenor(self, value: dict[str, object] | Tenor) -> CmsSpreadOptionBuilder:
+    def long_cms_tenor(self, value: Tenor | str) -> CmsSpreadOptionBuilder:
         """Set the contract's long cms tenor.
 
         Parameters
         ----------
-        value : dict[str, object] | Tenor
+        value : Tenor | str
             Long CMS tenor (e.g., 10Y).
 
         Returns
@@ -650,12 +650,12 @@ class CmsSpreadOptionBuilder(_FactoryOnly):
         """
         ...
 
-    def short_cms_tenor(self, value: dict[str, object] | Tenor) -> CmsSpreadOptionBuilder:
+    def short_cms_tenor(self, value: Tenor | str) -> CmsSpreadOptionBuilder:
         """Set the contract's short cms tenor.
 
         Parameters
         ----------
-        value : dict[str, object] | Tenor
+        value : Tenor | str
             Short CMS tenor (e.g., 2Y).
 
         Returns
@@ -950,12 +950,12 @@ class CmsSpreadOptionBuilder(_FactoryOnly):
         """
         ...
 
-    def swap_fixed_frequency(self, value: dict[str, object] | Tenor | None) -> CmsSpreadOptionBuilder:
+    def swap_fixed_frequency(self, value: Tenor | str | None) -> CmsSpreadOptionBuilder:
         """Set the contract's swap fixed frequency.
 
         Parameters
         ----------
-        value : dict[str, object] | Tenor | None
+        value : Tenor | str | None
             Fixed leg frequency of the underlying CMS swaps (overrides convention).
 
         Returns
@@ -970,12 +970,12 @@ class CmsSpreadOptionBuilder(_FactoryOnly):
         """
         ...
 
-    def swap_float_frequency(self, value: dict[str, object] | Tenor | None) -> CmsSpreadOptionBuilder:
+    def swap_float_frequency(self, value: Tenor | str | None) -> CmsSpreadOptionBuilder:
         """Set the contract's swap float frequency.
 
         Parameters
         ----------
-        value : dict[str, object] | Tenor | None
+        value : Tenor | str | None
             Floating leg frequency of the underlying CMS swaps (overrides convention).
 
         Returns

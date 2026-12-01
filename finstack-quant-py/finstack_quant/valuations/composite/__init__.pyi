@@ -852,14 +852,14 @@ class CompositeSpec:
         ...
 
     @property
-    def reporting_currency(self) -> Currency:
+    def reporting_currency(self) -> str:
         """
         Return the currency used for values, risk, P&L, and returns.
 
         Returns
         -------
-        Currency
-            Reporting currency of the composite.
+        str
+            ISO-4217 code of the composite reporting currency.
 
         Notes
         -----
@@ -1732,14 +1732,14 @@ class CompositeExposureReport(_FactoryOnly):
         ...
 
     @property
-    def reporting_currency(self) -> Currency:
+    def reporting_currency(self) -> str:
         """
         Return the reporting currency of every value and risk figure.
 
         Returns
         -------
-        Currency
-            Composite reporting currency.
+        str
+            ISO-4217 code of the composite reporting currency.
 
         This accessor does not raise; it returns the stored value.
         """

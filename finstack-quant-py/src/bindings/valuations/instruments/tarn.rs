@@ -3,8 +3,8 @@
 use super::macros::py_py_getters;
 use super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrument};
 use crate::bindings::core::dates::daycount::extract_day_count;
+use crate::bindings::core::dates::tenor::{PyTenor, extract_tenor};
 use crate::bindings::core::money::PyMoney;
-use crate::bindings::json_bridge::py_to_serde;
 use finstack_quant_core::types::InstrumentId;
 use finstack_quant_valuations::instruments::exotics::tarn::{Tarn, TarnBuilder};
 use pyo3::prelude::*;
@@ -31,6 +31,8 @@ py_instrument_getters!(PyTarn("Tarn", module = "finstack_quant.valuations.instru
 
     forward_curve_id -> String = s.inner.forward_curve_id.to_string();
 
+    index_tenor -> PyTenor = PyTenor::from_inner(s.inner.index_tenor);
+
     discount_curve_id -> String = s.inner.discount_curve_id.to_string();
 
     vol_surface_id -> Option<String> = s.inner.vol_surface_id.as_ref().map(ToString::to_string);
@@ -55,7 +57,7 @@ py_builder_setters!(PyTarnBuilder("TarnBuilder", module = "finstack_quant.valuat
         let value = crate::bindings::date_utils::dates_from_py(&value)?;
     } => |b| b.payment_dates(value);
     index_tenor(value: &Bound<'_, PyAny>) {
-        let value = py_to_serde(value.py(), value, "index_tenor")?;
+        let value = extract_tenor(value)?;
     } => |b| b.index_tenor(value);
     forward_curve_id(value: &str) {
         let value = value.into();
@@ -78,5 +80,4 @@ py_py_getters!(PyTarn("Tarn", module = "finstack_quant.valuations.instruments._t
     fixed_rate -> PyResult<Bound<'py, PyAny>> = crate::bindings::core::money::decimal_to_py(py, s.inner.fixed_rate);
     start_date -> PyResult<Bound<'py, PyAny>> = crate::bindings::date_utils::date_to_py(py, s.inner.start_date);
     payment_dates -> PyResult<Vec<Bound<'py, PyAny>>> = crate::bindings::date_utils::dates_to_pylist(py, &s.inner.payment_dates);
-    index_tenor -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.index_tenor);
 });

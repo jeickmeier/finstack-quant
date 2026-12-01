@@ -14,7 +14,7 @@ use super::helpers::{
     CurveOptions, InterpolatedCurveOptions, TimePoint, columns_to_arrow_table, extract_knots,
     extract_time_point,
 };
-use crate::bindings::core::dates::daycount::extract_day_count;
+use crate::bindings::core::dates::daycount::{PyDayCount, extract_day_count};
 use crate::bindings::core::dates::tenor::{PyTenor, extract_tenor};
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::date_utils::{date_to_py, dated_values_from_py, py_to_date};
@@ -218,7 +218,7 @@ py_getters!(PyForwardCurve("ForwardCurve", module = "finstack_quant.core.market_
     index_tenor -> Option<PyTenor> = s.inner.index_tenor().map(PyTenor::from_inner);
     knots -> Vec<f64> = s.inner.knots().to_vec();
     factors -> Vec<f64> = s.inner.factors().to_vec();
-    day_count -> String = s.inner.day_count().to_string();
+    day_count -> PyDayCount = PyDayCount::from_inner(s.inner.day_count());
     calendar_id -> Option<String> = s.inner.calendar_id().map(str::to_owned);
     interp_style -> String = s.inner.interp_style().to_string();
     extrapolation -> String = s.inner.extrapolation().to_string();

@@ -96,10 +96,11 @@ def test_builder_exposes_every_field_and_rejects_an_overdrawn_line() -> None:
     assert str(facility.day_count) == "act_360"
     assert facility.calendar_id == "nyse"
     assert facility.amortization_events == []
-    assert facility.term_out == {"months": 24}
+    assert facility.term_out is not None
+    assert facility.term_out.months == 24
     assert facility.liquidation_price_pct is None
     assert facility.discount_curve_id == "USD-OIS"
-    assert facility.borrowing_base_rules["advance_rates"][0]["rate"] == 0.8
+    assert facility.borrowing_base_rules.advance_rates[0].rate == 0.8
     assert facility.credit_model["prepayment_spec"] == json.loads(facility.prepayment_spec.to_json())
     assert facility.collateral.id == AssetBackedFacility.example().collateral.id
 
@@ -146,7 +147,7 @@ def test_amortization_events_pull_the_revolving_end_forward() -> None:
     )
     assert facility.effective_revolving_end == datetime.date(2025, 1, 15)
     assert facility.repayment_date == datetime.date(2030, 1, 15)
-    assert [event["kind"] for event in facility.amortization_events] == ["date", "cumulative_loss"]
+    assert [event.kind for event in facility.amortization_events] == ["date", "cumulative_loss"]
 
 
 def test_borrowing_base_report_matches_the_registry_metric() -> None:

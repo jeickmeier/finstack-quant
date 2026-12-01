@@ -1,6 +1,5 @@
 //! Python bindings for `finstack_quant_cashflows::accrual`.
 
-use crate::bindings::core::currency::PyCurrency;
 use crate::bindings::pydoc::pydoc;
 use finstack_quant_cashflows::accrual::{
     AccrualConfig, AccrualIndex, AccrualMethod, ExCouponRule,
@@ -227,8 +226,8 @@ impl PyAccrualIndex {
 
     #[doc = pydoc!("finstack_quant.cashflows.accrual", "AccrualIndex.get_currency")]
     #[pyo3(text_signature = "($self)")]
-    fn get_currency(&self) -> PyCurrency {
-        PyCurrency::from_inner(self.inner.get_currency())
+    fn get_currency(&self) -> String {
+        self.inner.get_currency().to_string()
     }
 
     #[doc = pydoc!("finstack_quant.cashflows.accrual", "AccrualIndex.accrued_at")]

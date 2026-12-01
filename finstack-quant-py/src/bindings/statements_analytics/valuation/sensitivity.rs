@@ -80,6 +80,20 @@ wire_methods!(
 
 py_getters!(PyDcfSensitivityGridResult("DcfSensitivityGridResult", module = "finstack_quant.statements_analytics._valuation.sensitivity") |s| {
     baseline_enterprise_value -> PyMoney = PyMoney::from_inner(s.inner.baseline_enterprise_value);
+    axes -> PyDcfSensitivityGridSpec = PyDcfSensitivityGridSpec {
+        inner: s.inner.axes.clone(),
+    };
+    cells -> Vec<Vec<PyDcfSensitivityEndpoint>> = s
+        .inner
+        .cells
+        .iter()
+        .map(|row| {
+            row.iter()
+                .cloned()
+                .map(|inner| PyDcfSensitivityEndpoint { inner })
+                .collect()
+        })
+        .collect();
 });
 
 impl PyDcfSensitivityGridResult {
@@ -160,6 +174,18 @@ crate::bindings::macros::wire_methods!(
     DcfDistributionResult,
     "DcfDistributionResult",
     module = "finstack_quant.statements_analytics._valuation.sensitivity"
+);
+
+serde_getters!(
+    PyDcfDistributionResult(
+        "DcfDistributionResult",
+        module = "finstack_quant.statements_analytics._valuation.sensitivity"
+    ) | s
+        | {
+            provenance = &s.inner.provenance;
+            paths = &s.inner.paths;
+            quantiles = &s.inner.quantiles;
+        }
 );
 
 #[pymethods]

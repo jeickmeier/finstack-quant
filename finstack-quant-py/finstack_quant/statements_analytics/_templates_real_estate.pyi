@@ -820,6 +820,21 @@ class LeaseSpec:
         """
         ...
     @property
+    def rent_steps(self) -> list[RentStepSpec]:
+        """
+        Explicit rent resets applied from each step's start period onward.
+
+        Returns
+        -------
+        list[RentStepSpec]
+            Ordered rent-step specifications overriding the prevailing rent level.
+
+        Notes
+        -----
+        This accessor does not raise; it returns copies of the stored steps.
+        """
+        ...
+    @property
     def free_rent_periods(self) -> int:
         """
         Number of model periods of free rent counted from ``start``, before any
@@ -833,6 +848,21 @@ class LeaseSpec:
         Notes
         -----
         This accessor does not raise; it returns the stored value.
+        """
+        ...
+    @property
+    def free_rent_windows(self) -> list[FreeRentWindowSpec]:
+        """
+        Additional dated rent-free concession windows within the base lease term.
+
+        Returns
+        -------
+        list[FreeRentWindowSpec]
+            Ordered free-rent concession windows.
+
+        Notes
+        -----
+        This accessor does not raise; it returns copies of the stored windows.
         """
         ...
     @property

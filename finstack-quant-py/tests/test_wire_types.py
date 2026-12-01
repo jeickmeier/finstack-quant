@@ -151,24 +151,28 @@ def test_the_bindings_reject_every_rejected_input(name: str) -> None:
         _use(name, getattr(_load(REJECTED), name))
 
 
-def _setter_examples() -> list[tuple[str, str, str, dict[str, str], Any]]:
+def _setter_examples() -> list[tuple[str, str, str, list[tuple[str, str, str | None]], Any]]:
     """Each builder setter annotated with a wire type whose instrument example holds a value for its field.
 
-    One entry is (builder, setter, annotation, {wire name: wire module}, value).
+    One entry is (builder, setter, annotation, [(module, name, asname), ...], value).
     """
     found = []
     for stub in sorted(STUBS.rglob("*.pyi")):
         if "_wire" in stub.parts:
             continue
         tree = ast.parse(stub.read_text(encoding="utf-8"))
-        wire = {
-            alias.name: node.module.rsplit(".", 1)[-1]
-            for node in tree.body
-            if isinstance(node, ast.ImportFrom) and (node.module or "").startswith("finstack_quant._wire.")
-            for alias in node.names
-        }
+        all_imports: dict[str, tuple[str, str, str | None]] = {}
+        wire_locals: set[str] = set()
         for node in tree.body:
-            if not (isinstance(node, ast.ClassDef) and node.name.endswith("Builder") and wire):
+            if not isinstance(node, ast.ImportFrom) or not node.module:
+                continue
+            for alias in node.names:
+                local_name = alias.asname or alias.name
+                all_imports[local_name] = (node.module, alias.name, alias.asname)
+                if node.module.startswith("finstack_quant._wire."):
+                    wire_locals.add(local_name)
+        for node in tree.body:
+            if not (isinstance(node, ast.ClassDef) and node.name.endswith("Builder") and wire_locals):
                 continue
             owner = getattr(instruments, node.name.removesuffix("Builder"), None)
             if owner is None or not hasattr(owner, "example"):
@@ -181,9 +185,9 @@ def _setter_examples() -> list[tuple[str, str, str, dict[str, str], Any]]:
                 value = fields.get(method.name)
                 if annotation is None or value is None:
                     continue
-                names = {part.id for part in ast.walk(annotation) if isinstance(part, ast.Name)} & set(wire)
-                if names:
-                    imports = {name: wire[name] for name in sorted(names)}
+                referenced = {part.id for part in ast.walk(annotation) if isinstance(part, ast.Name)}
+                if referenced & wire_locals:
+                    imports = [all_imports[name] for name in sorted(referenced) if name in all_imports]
                     found.append((node.name, method.name, ast.unparse(annotation), imports, value))
     return found
 
@@ -199,17 +203,19 @@ def test_the_type_checker_accepts_every_example_field_under_its_setter(tmp_path:
     """
     covered = {(builder, setter) for builder, setter, _, _, _ in SETTER_EXAMPLES}
     assert {("CallableRangeAccrualBuilder", "range_accrual"), ("LeveredRealEstateEquityBuilder", "asset")} <= covered
-    imports: dict[str, set[str]] = {}
+    imports: dict[str, set[tuple[str, str | None]]] = {}
     lines = []
     for builder, setter, annotation, names, value in SETTER_EXAMPLES:
-        for name, module in names.items():
-            imports.setdefault(module, set()).add(name)
+        for module, orig_name, asname in names:
+            imports.setdefault(module, set()).add((orig_name, asname))
         lines.append(f"{builder}_{setter}: {annotation} = {value!r}")
     header = ["from typing import TYPE_CHECKING", "", "if TYPE_CHECKING:"]
-    header += [
-        f"    from finstack_quant._wire.{module} import {', '.join(sorted(imports[module]))}"
-        for module in sorted(imports)
-    ]
+    for module in sorted(imports):
+        specs = [
+            f"{orig_name} as {asname}" if asname else orig_name
+            for orig_name, asname in sorted(imports[module], key=lambda item: (item[0], item[1] or ""))
+        ]
+        header.append(f"    from {module} import {', '.join(specs)}")
     path = tmp_path / "setter_examples.py"
     path.write_text("\n".join([*header, "", *lines, ""]), encoding="utf-8")
     status, flagged = _diagnostic_lines(path)

@@ -11,8 +11,6 @@ from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.statements import StatementResult
 
-from finstack_quant.core.currency import Currency
-
 from finstack_quant._wire.statements_analytics import CreditReferenceValue
 
 _Measure = Literal[
@@ -172,15 +170,15 @@ class CreditContextSpec:
         ...
 
     @property
-    def currency(self) -> Currency:
+    def currency(self) -> str:
         """Return the reporting currency for all operands.
 
         Reading this property never raises.
 
         Returns
         -------
-        Currency
-            The ISO currency applied to the numerator, denominator, and dated reference amounts.
+        str
+            ISO-4217 currency code applied to the numerator, denominator, and dated reference amounts.
         """
         ...
 
@@ -306,6 +304,35 @@ class CreditContextReport(_FactoryOnly):
         ...
 
     @property
+    def currency(self) -> str:
+        """Return the ISO-4217 reporting currency of all ratio operands.
+
+        This property does not raise.
+
+        Returns
+        -------
+        str
+            Three-letter ISO-4217 currency code for the evaluated credit report.
+        """
+        ...
+
+    @property
+    def run(self) -> dict[str, Any]:
+        """Return provenance metadata for the admitted statement and capital run.
+
+        Returns
+        -------
+        dict[str, Any]
+            Wire-form run identity, model, and publication cutoff metadata.
+
+        Raises
+        ------
+        ValueError
+            If run provenance cannot be converted to Python values.
+        """
+        ...
+
+    @property
     def rows(self) -> list[CreditMeasureRow]:
         """Get every selected period and measure with its availability.
 
@@ -315,6 +342,23 @@ class CreditContextReport(_FactoryOnly):
         -------
         list[CreditMeasureRow]
             All elected pairs in report order, including pairs with missing evidence.
+        """
+        ...
+
+    @property
+    def coverage(self) -> list[dict[str, Any]]:
+        """Return per-measure observation coverage and qualified minimum summaries.
+
+        Returns
+        -------
+        list[dict[str, Any]]
+            Wire-form coverage counts (measured, inapplicable, unavailable) and
+            observed/full-path minima per selected credit measure.
+
+        Raises
+        ------
+        ValueError
+            If coverage records cannot be converted to Python values.
         """
         ...
 

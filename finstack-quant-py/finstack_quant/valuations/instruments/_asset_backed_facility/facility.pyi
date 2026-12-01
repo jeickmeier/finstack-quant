@@ -14,13 +14,14 @@ from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.core.types import Attributes, Bps, Rate
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
-from finstack_quant.valuations.instruments._asset_backed_facility.facility_terms import TermOutSpec
+from finstack_quant.valuations.instruments._asset_backed_facility.facility_terms import AmortizationEvent, TermOutSpec
 from finstack_quant.valuations.instruments._structured_credit.asset_pool import AssetPool
+from finstack_quant.valuations.instruments._structured_credit.borrowing_base import BorrowingBaseRules
 from finstack_quant.valuations.instruments._structured_credit.diagnostics import SimulationDiagnostics
 from finstack_quant.valuations.instruments._structured_credit.deal import StructuredCredit
 from finstack_quant.valuations.instruments._structured_credit.tranche_cashflows import TrancheCashflows
 from finstack_quant._wire.valuations import (
-    BorrowingBaseRules,
+    BorrowingBaseRules as BorrowingBaseRulesWire,
     CreditModelConfig,
     DealFees,
     InstrumentPricingOverrides,
@@ -327,20 +328,19 @@ class AssetBackedFacility(_FactoryOnly):
         """
         ...
     @property
-    def borrowing_base_rules(self) -> dict[str, Any]:
+    def borrowing_base_rules(self) -> BorrowingBaseRules:
         """
-        Advance rates and concentration limits as their serde ``dict``.
+        Advance rates, eligibility and concentration limits.
 
         Returns
         -------
-        dict[str, Any]
-            ``BorrowingBaseRules`` with ``advance_rates`` and
+        BorrowingBaseRules
+            Typed ``BorrowingBaseRules`` with ``advance_rates`` and
             ``concentration_limits``.
 
-        Raises
-        ------
-        ValueError
-            If the value cannot be serialized.
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
         """
         ...
     @property
@@ -561,38 +561,35 @@ class AssetBackedFacility(_FactoryOnly):
         """
         ...
     @property
-    def amortization_events(self) -> list[dict[str, Any]]:
+    def amortization_events(self) -> list[AmortizationEvent]:
         """
-        Events that end revolving early, as ``AmortizationEvent`` serde dicts.
+        Events that end revolving early.
 
         Returns
         -------
-        list[dict[str, Any]]
-            Each ``{"kind": "date", "date": ...}``,
-            ``{"kind": "cumulative_loss", "max_cumulative_loss": ...}`` or
-            ``{"kind": "excess_spread", "min_excess_spread_3m": ...}``.
+        list[AmortizationEvent]
+            Typed ``AmortizationEvent`` triggers (dated, cumulative loss, or
+            3-month excess spread).
 
-        Raises
-        ------
-        ValueError
-            If the value cannot be serialized.
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
         """
         ...
     @property
-    def term_out(self) -> dict[str, Any] | None:
+    def term_out(self) -> TermOutSpec | None:
         """
-        Term-out window as its serde dict (``{"months": ...}``), or ``None``.
+        Term-out window after the revolving end, or ``None``.
 
         Returns
         -------
-        dict[str, Any] | None
-            Months after the revolving end at which the collateral is
-            liquidated.
+        TermOutSpec | None
+            Typed ``TermOutSpec`` giving the months after the revolving end at
+            which the collateral is liquidated, or ``None``.
 
-        Raises
-        ------
-        ValueError
-            If the value cannot be serialized.
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
         """
         ...
     @property
@@ -902,18 +899,18 @@ class AssetBackedFacilityBuilder(_FactoryOnly):
             If the builder was already consumed.
         """
         ...
-    def borrowing_base_rules(self, value: BorrowingBaseRules) -> AssetBackedFacilityBuilder:
+    def borrowing_base_rules(self, value: BorrowingBaseRules | BorrowingBaseRulesWire) -> AssetBackedFacilityBuilder:
         """
         Set the advance rates, eligibility and concentration limits.
 
         Parameters
         ----------
-        value : BorrowingBaseRules
-            ``BorrowingBaseRules`` serde object: ``advance_rates`` (each with
-            an ``asset_class`` wire name or ``"*"``, a decimal ``rate`` and an
-            optional ``eligibility``) and ``concentration_limits`` (each with
-            ``scope`` ``"obligor"`` / ``"industry"`` / ``"asset_class"`` and a
-            percent ``max_pct``).
+        value : BorrowingBaseRules | BorrowingBaseRulesWire
+            Typed :class:`BorrowingBaseRules` or its serde object:
+            ``advance_rates`` (each with an ``asset_class`` wire name or
+            ``"*"``, a decimal ``rate`` and an optional ``eligibility``) and
+            ``concentration_limits`` (each with ``scope`` ``"obligor"`` /
+            ``"industry"`` / ``"asset_class"`` and a percent ``max_pct``).
 
         Returns
         -------
@@ -1162,14 +1159,15 @@ class AssetBackedFacilityBuilder(_FactoryOnly):
             If the builder was already consumed.
         """
         ...
-    def amortization_events(self, value: list[dict[str, Any]]) -> AssetBackedFacilityBuilder:
+    def amortization_events(self, value: list[AmortizationEvent | dict[str, Any]]) -> AssetBackedFacilityBuilder:
         """
         Set the events that end revolving early.
 
         Parameters
         ----------
-        value : list[dict[str, Any]]
-            ``AmortizationEvent`` objects: ``{"kind": "date", "date": ...}``,
+        value : list[AmortizationEvent | dict[str, Any]]
+            Typed ``AmortizationEvent`` objects or their serde dicts:
+            ``{"kind": "date", "date": ...}``,
             ``{"kind": "cumulative_loss", "max_cumulative_loss": ...}`` or
             ``{"kind": "excess_spread", "min_excess_spread_3m": ...}``.
 
