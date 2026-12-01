@@ -130,6 +130,15 @@ impl SabrSmile {
     ///
     /// The output quoting convention is β-dependent; see
     /// [`SabrParameters::quote_convention`](super::SabrParameters::quote_convention).
+    ///
+    /// # Arguments
+    ///
+    /// * `strikes` - Option strikes in the same units as the smile's forward;
+    ///   the result holds one implied volatility per strike, in input order.
+    ///
+    /// # Errors
+    ///
+    /// Returns the first error [`Self::implied_vol`] reports for a strike.
     pub fn generate_smile(&self, strikes: &[f64]) -> Result<Vec<f64>> {
         strikes
             .iter()

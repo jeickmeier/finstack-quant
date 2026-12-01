@@ -153,6 +153,14 @@ impl YieldPanel {
     /// `yield_rows[date_idx][tenor_idx]` is converted into a matrix
     /// and validated through [`Self::new`].
     ///
+    /// # Arguments
+    ///
+    /// * `tenors` - Strictly ascending, positive tenor coordinates in year
+    ///   fractions, one per yield column.
+    /// * `yield_rows` - Row-major yield observations
+    ///   (`yield_rows[date_idx][tenor_idx]`), one row per observation date.
+    /// * `dates` - Optional ascending observation dates aligned with `yield_rows`.
+    ///
     /// # Errors
     /// - Yield rows are empty or ragged
     /// - Tenor grid and yield-row width do not match
