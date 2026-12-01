@@ -723,27 +723,6 @@ fn bad_fit_envelope_error(
     })
 }
 
-/// Parse a JSON calibration envelope and calibrate it.
-///
-/// Combines [`parse_envelope`](super::validate::parse_envelope) with
-/// [`calibrate`] so host bindings do not reimplement the parse-then-run path.
-///
-/// # Arguments
-///
-/// * `envelope_json` - UTF-8 JSON calibration-envelope document in the
-///   canonical v1 flat-market shape.
-///
-/// # Errors
-///
-/// Returns [`ExecuteError`] when strict loading rejects the document or
-/// [`calibrate`] fails after a successful parse.
-pub fn calibrate_from_json(
-    envelope_json: &str,
-) -> std::result::Result<CalibrationResultEnvelope, ExecuteError> {
-    let envelope = super::validate::parse_envelope(envelope_json)?;
-    calibrate(&envelope)
-}
-
 /// Execute a full [`CalibrationEnvelope`] plan.
 ///
 /// Returns a structured [`ExecuteError`] for ingestion, configuration,

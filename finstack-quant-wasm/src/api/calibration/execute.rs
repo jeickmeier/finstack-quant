@@ -59,7 +59,9 @@ pub fn calibrate(
     envelope_json: JsValue,
 ) -> Result<JsValue, JsValue> {
     let envelope_json: &str = &json_text(&envelope_json, "envelopeJson")?;
-    let result = engine::calibrate_from_json(envelope_json).map_err(execute_error_to_js)?;
+    let envelope =
+        validate::parse_envelope(envelope_json).map_err(|err| execute_error_to_js(err.into()))?;
+    let result = engine::calibrate(&envelope).map_err(execute_error_to_js)?;
     to_js_value(&result)
 }
 
@@ -192,12 +194,13 @@ pub fn calibrate_bermudan_lmm_base_vol(
     let instrument_json: &str = &json_text(&instrument_json, "instrumentJson")?;
     let as_of: &str = &js_string(&as_of, "asOf")?;
     let as_of = crate::utils::parse_iso_date(as_of)?;
-    finstack_quant_calibration::calibrate_bermudan_lmm_base_vol_from_json(
-        instrument_json,
-        market.inner(),
-        as_of,
-    )
-    .map_err(crate::utils::to_js_err)
+    let swaption =
+        finstack_quant_valuations::instruments::rates::swaption::BermudanSwaption::from_envelope_json(
+            instrument_json,
+        )
+        .map_err(crate::utils::to_js_err)?;
+    finstack_quant_calibration::calibrate_bermudan_lmm_base_vol(&swaption, market.inner(), as_of)
+        .map_err(crate::utils::to_js_err)
 }
 
 /// Map every execution stage to the same structured JavaScript error contract:

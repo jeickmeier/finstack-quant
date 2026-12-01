@@ -235,16 +235,22 @@ impl From<DatedFlowJson> for (Date, Money) {
 }
 
 impl CashflowScheduleBuildSpec {
-    /// Build a canonical cashflow schedule.
+    /// Build a canonical cashflow schedule with an optional valuation cutoff date.
     ///
     /// This applies the same builder pipeline used by Rust callers: principal
     /// setup, amortization, fixed coupons, floating coupons, fees, principal
-    /// events, validation, and deterministic sorting.
+    /// events, validation, and deterministic sorting. Resolves
+    /// `as_of.or(self.as_of)` to separate realized historical fixings from
+    /// forward projections.
     ///
     /// # Arguments
     ///
-    /// * `market` - Optional market context used for floating-rate projection.
-    ///   Fixed-rate schedules can pass `None`.
+    /// * `market` - Optional market context providing forward curves and
+    ///   `FIXING:{index_id}` series for floating coupons. Fixed-rate schedules
+    ///   can pass `None`.
+    /// * `as_of` - Optional cutoff date overriding `self.as_of`. Resets before
+    ///   the effective cutoff require historical fixings; on the cutoff
+    ///   published fixings take precedence over projection.
     ///
     /// # Returns
     ///
@@ -253,8 +259,10 @@ impl CashflowScheduleBuildSpec {
     ///
     /// # Errors
     ///
-    /// Returns an error when the specification is internally inconsistent or
-    /// when floating coupons require market data that is unavailable.
+    /// Returns a validation error when an effective cutoff is supplied without
+    /// `market` for a floating-rate schedule, when the specification is
+    /// internally inconsistent, or when schedule compilation or projection
+    /// fails.
     ///
     /// # Examples
     ///
@@ -287,37 +295,14 @@ impl CashflowScheduleBuildSpec {
     /// }"#;
     ///
     /// let spec: CashflowScheduleBuildSpec = serde_json::from_str(spec_json).expect("valid spec");
-    /// let schedule = spec.build(None)?;
+    /// let schedule = spec.build(None, None)?;
     /// assert_eq!(
     ///     schedule.get_meta().issue_date,
     ///     Some(Date::from_calendar_date(2024, Month::August, 31).expect("valid date"))
     /// );
     /// # Ok::<(), finstack_quant_core::Error>(())
     /// ```
-    pub fn build(&self, market: Option<&MarketContext>) -> Result<CashFlowSchedule> {
-        self.build_as_of(market, None)
-    }
-
-    /// Build a [`CashFlowSchedule`] from this specification with an optional
-    /// valuation cutoff date.
-    ///
-    /// Resolves `as_of.or(self.as_of)` to separate realized historical fixings
-    /// from forward projections.
-    ///
-    /// # Arguments
-    ///
-    /// * `market` - Optional market context providing forward curves and
-    ///   `FIXING:{index_id}` series for floating coupons.
-    /// * `as_of` - Optional cutoff date overriding `self.as_of`. Resets before
-    ///   the effective cutoff require historical fixings; on the cutoff
-    ///   published fixings take precedence over projection.
-    ///
-    /// # Errors
-    ///
-    /// Returns a validation error when an effective cutoff is supplied without
-    /// `market` for a floating-rate schedule, or when schedule compilation or
-    /// projection fails.
-    pub fn build_as_of(
+    pub fn build(
         &self,
         market: Option<&MarketContext>,
         as_of: Option<Date>,
@@ -474,7 +459,7 @@ pub fn build_cashflow_schedule_json(
         Error::Validation(format!("invalid cashflow schedule build spec JSON: {err}"))
     })?;
     let market = parse_optional_market(market_json)?;
-    let schedule = spec.build_as_of(market.as_ref(), as_of)?;
+    let schedule = spec.build(market.as_ref(), as_of)?;
     serialize_json(&schedule, "cashflow schedule")
 }
 

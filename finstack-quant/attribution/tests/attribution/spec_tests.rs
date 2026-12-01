@@ -119,8 +119,11 @@ fn batch_shared_inputs_preserve_order_and_single_results() {
     let second = serde_json::from_value(second_payload).unwrap();
     let prepare =
         |instrument| ParsedInstrument::from_instrument_json(instrument, None, None).unwrap();
+    let (market_t0, market_t1) = spec.inputs.evaluation_markets().unwrap();
     let batch = finstack_quant_attribution::attribute_pnl_many(
-        &spec.inputs,
+        &spec.inputs.options,
+        &market_t0,
+        &market_t1,
         vec![prepare(spec.instrument.clone()), prepare(second)],
     )
     .unwrap();
@@ -132,14 +135,21 @@ fn batch_shared_inputs_preserve_order_and_single_results() {
     );
     assert_eq!(batch[1].total_pnl, first.total_pnl);
     assert!(
-        finstack_quant_attribution::attribute_pnl_many(&spec.inputs, vec![])
-            .unwrap()
-            .is_empty()
+        finstack_quant_attribution::attribute_pnl_many(
+            &spec.inputs.options,
+            &market_t0,
+            &market_t1,
+            vec![]
+        )
+        .unwrap()
+        .is_empty()
     );
     spec.inputs.options.as_of_t1 = spec.inputs.options.as_of_t0 - time::Duration::days(1);
     assert!(
         finstack_quant_attribution::attribute_pnl_many(
-            &spec.inputs,
+            &spec.inputs.options,
+            &market_t0,
+            &market_t1,
             vec![prepare(spec.instrument)]
         )
         .is_err()

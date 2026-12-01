@@ -198,7 +198,7 @@ fn base_spec(issue: &str, maturity: &str) -> Value {
 fn build(value: Value) -> CashFlowSchedule {
     serde_json::from_value::<CashflowScheduleBuildSpec>(value)
         .expect("public build recipe")
-        .build(None)
+        .build(None, None)
         .expect("public semantic schedule")
 }
 

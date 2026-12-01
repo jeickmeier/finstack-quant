@@ -5,8 +5,9 @@
 use super::discount::*;
 use super::forward_ois::*;
 use crate::CalibrationConfig;
-use crate::api::engine::calibrate_from_json;
+use crate::api::engine;
 use crate::api::schema::DiscountCurveParams;
+use crate::api::validate::parse_envelope;
 use crate::config::{CalibrationMethod, RatesStepConventions};
 use crate::quotes::RateQuote;
 use crate::quotes::{Pillar, QuoteId};
@@ -30,7 +31,8 @@ use serde_json::{Value, json};
 use std::sync::Arc;
 
 fn calibrate(input: &str) -> std::result::Result<Arc<MarketContext>, Box<dyn std::error::Error>> {
-    let result = calibrate_from_json(input)?;
+    let envelope = parse_envelope(input)?;
+    let result = engine::calibrate(&envelope)?;
     for (step, report) in &result.result.step_reports {
         assert!(report.success, "fixture step {step} failed: {report:?}");
     }

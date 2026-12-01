@@ -45,12 +45,13 @@ fn validation_and_execution_reject_semantically_invalid_requests() {
     }]);
     let json = value.to_string();
 
+    let parsed = validate::parse_envelope(&json).expect("parse");
     for error in [
         ExecuteError::from(
-            validate::validate_calibration(&validate::parse_envelope(&json).expect("parse"))
+            validate::validate_calibration(&parsed)
                 .expect_err("validation must reject undefined quote sets"),
         ),
-        engine::calibrate_from_json(&json).expect_err("execution must reject undefined quote sets"),
+        engine::calibrate(&parsed).expect_err("execution must reject undefined quote sets"),
     ] {
         let details = error.details();
         assert_eq!(details.stage.as_str(), "ingestion");
@@ -62,7 +63,8 @@ fn validation_and_execution_reject_semantically_invalid_requests() {
 #[test]
 fn calibrate_empty_plan_succeeds() {
     let json = empty_envelope_json();
-    let result = engine::calibrate_from_json(&json).expect("execute");
+    let parsed = validate::parse_envelope(&json).expect("parse");
+    let result = engine::calibrate(&parsed).expect("execute");
     let parsed = serde_json::to_value(&result).expect("json");
     assert!(parsed.is_object());
     assert!(parsed.get("result").is_some());
@@ -148,8 +150,10 @@ fn content_hashes_match_the_rust_typed_hashes() {
 
 #[test]
 fn calibrate_preserves_malformed_envelope_diagnostic() {
-    let error = engine::calibrate_from_json("{ this is not valid json")
-        .expect_err("malformed envelope must error");
+    let error = ExecuteError::from(
+        validate::parse_envelope("{ this is not valid json")
+            .expect_err("malformed envelope must error"),
+    );
     let details = error.details();
     let json = error.details().to_json();
     assert_eq!(details.stage.as_str(), "ingestion");

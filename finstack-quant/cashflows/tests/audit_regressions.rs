@@ -17,7 +17,7 @@ fn spec(issue: &str, maturity: &str) -> Value {
 fn build(v: Value) -> CashFlowSchedule {
     serde_json::from_value::<cf::CashflowScheduleBuildSpec>(v)
         .expect("valid spec")
-        .build(None)
+        .build(None, None)
         .expect("valid economics")
 }
 fn date(s: &str) -> finstack_quant_core::dates::Date {
@@ -100,7 +100,7 @@ fn act365l_balance_segments_preserve_the_full_coupon_denominator() {
             }
             let schedule = serde_json::from_value::<cf::CashflowScheduleBuildSpec>(value)
                 .expect("spec")
-                .build(Some(&market))
+                .build(Some(&market), None)
                 .expect("coupon schedule");
             let coupons: Vec<_> = schedule.coupons().collect();
             assert_eq!(coupons.len(), 2);
@@ -320,11 +320,14 @@ fn b14_overnight_principal_events_preserve_cumulative_rate_clock() {
     .expect("constant overnight rate");
     let schedule = serde_json::from_value::<cf::CashflowScheduleBuildSpec>(v)
         .expect("spec")
-        .build(Some(
-            &MarketContext::new()
-                .try_insert(curve)
-                .expect("insert market curve"),
-        ))
+        .build(
+            Some(
+                &MarketContext::new()
+                    .try_insert(curve)
+                    .expect("insert market curve"),
+            ),
+            None,
+        )
         .expect("coupon");
     // Sterling RFR working-group NCCR convention: weight each increment of
     // the original period's cumulative compounded rate by that day's balance.
@@ -388,7 +391,7 @@ fn initialization_rejects_over_repayment() {
         v["notional"]["initial"]["amount"] = json!("100");
         v["principal_events"] = json!([{"date":day,"payment_date":day,"delta":{"amount":"-150","currency":"USD"},"kind":"amortization"}]);
         let spec: cf::CashflowScheduleBuildSpec = serde_json::from_value(v).expect("spec");
-        assert!(spec.build(None).is_err(), "over-repayment on {day}");
+        assert!(spec.build(None, None).is_err(), "over-repayment on {day}");
     }
 }
 #[test]
@@ -1403,7 +1406,7 @@ mod slice3_regressions {
         });
         let spec: cf::CashflowScheduleBuildSpec = serde_json::from_value(spec_json).unwrap();
         let err = spec
-            .build_as_of(Some(&fixings_only), Some(as_of))
+            .build(Some(&fixings_only), Some(as_of))
             .expect_err("incomplete supplied fixing series must fail under SpreadOnly");
         assert!(err.to_string().contains("2025-04-11"));
         assert!(issue < maturity);

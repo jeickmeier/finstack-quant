@@ -1989,7 +1989,7 @@ backlog_ceiling = { modules = 0, members = 0 }
 "finstack_quant.calibration.CalibrationResultEnvelope.market" = "The Python envelope unwraps Rust CalibrationResultEnvelope::result and exposes CalibrationResult::market as a MarketContext handle."
 "finstack_quant.calibration.CalibrationResultEnvelope.step_ids" = "Python exposes the identifiers from CalibrationResult::step_ids on the typed result envelope."
 "finstack_quant.calibration.CalibrationResultEnvelope.step_report" = "Python exposes the step lookup from CalibrationResult::step_report on the typed result envelope."
-"finstack_quant.cashflows.build_cashflow_schedule" = "Free host entry converts the options and optional market to the Rust CashflowScheduleBuildSpec::build_as_of call."
+"finstack_quant.cashflows.build_cashflow_schedule" = "Free host entry converts the options and optional market to the Rust CashflowScheduleBuildSpec::build call."
 "finstack_quant.core.currency.Currency.from_numeric" = "Python constructor name for the generated Rust Currency::try_from(u16) conversion of ISO numeric currency codes."
 "finstack_quant.core.dates.DayCountContext.calendar_id" = "Python owns the context and exposes Rust DayCountContextState::get_calendar_id as a property."
 "finstack_quant.core.dates.PeriodId.parse" = "Python exposes str parsing as a named factory using Rust's FromStr implementation for PeriodId."

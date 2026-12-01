@@ -132,7 +132,14 @@ impl AttributionInputs {
         })
     }
 
-    fn evaluation_markets(&self) -> Result<(MarketContext, MarketContext)> {
+    /// Validate the attribution date range and reconstruct the opening and
+    /// closing [`MarketContext`] snapshots from their serialized state.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if `as_of_t1 < as_of_t0`, or a market-data
+    /// error if either snapshot cannot be materialized.
+    pub fn evaluation_markets(&self) -> Result<(MarketContext, MarketContext)> {
         self.options.validate_period()?;
         Ok((
             MarketContext::try_from(self.market_t0.clone())?,
@@ -141,38 +148,11 @@ impl AttributionInputs {
     }
 }
 
-/// Attribute many instruments using shared market snapshots, dates and options.
+/// Attribute an ordered instrument batch using shared native markets.
 ///
-/// Market contexts are reconstructed once. Results retain input order, and the
-/// first instrument failure aborts the batch. Empty batches return an empty list.
-/// Rust panics are converted to internal errors as on the single-run host path.
-///
-/// # Arguments
-///
-/// * `inputs` - Shared market snapshots and attribution options. Rounding
-///   currency and optional reporting-currency translation are resolved per instrument.
-/// * `instruments` - Validated instruments in the requested output order.
-///
-/// # Errors
-///
-/// Returns market reconstruction, pricing, currency, configuration or method
-/// validation errors, or an internal error for a contained panic.
-pub fn attribute_pnl_many(
-    inputs: &AttributionInputs,
-    instruments: Vec<ParsedInstrument>,
-) -> Result<Vec<PnlAttribution>> {
-    if instruments.is_empty() {
-        return Ok(Vec::new());
-    }
-    contain_panic("execute", || {
-        let (market_t0, market_t1) = inputs.evaluation_markets()?;
-        inputs
-            .options
-            .execute_many(instruments, &market_t0, &market_t1)
-    })
-}
-
-/// Attribute an ordered instrument batch with existing native markets.
+/// Results retain input order, and the first instrument failure aborts the
+/// batch. Empty batches return an empty list. Rust panics are converted to
+/// internal errors as on the single-run host path.
 ///
 /// # Arguments
 ///
@@ -187,7 +167,7 @@ pub fn attribute_pnl_many(
 ///
 /// Returns the first period, pricing, currency, configuration or method error
 /// encountered, or an internal error for a contained panic.
-pub fn attribute_pnl_many_with_markets(
+pub fn attribute_pnl_many(
     options: &AttributionOptions,
     market_t0: &MarketContext,
     market_t1: &MarketContext,

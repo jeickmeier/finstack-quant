@@ -496,8 +496,9 @@ fn single_ois_example_market(quote_shift: f64) -> MarketContext {
     for quote in envelope["market_data"].as_array_mut().expect("quotes") {
         quote["rate"] = serde_json::json!(quote["rate"].as_f64().expect("rate") + quote_shift);
     }
-    let result = crate::api::engine::calibrate_from_json(&envelope.to_string())
-        .expect("calibrated single-OIS market");
+    let parsed = crate::api::validate::parse_envelope(&envelope.to_string())
+        .expect("parsed single-OIS envelope");
+    let result = crate::api::engine::calibrate(&parsed).expect("calibrated single-OIS market");
     MarketContext::try_from(result.result.final_market).expect("materialized market")
 }
 

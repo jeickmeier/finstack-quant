@@ -238,10 +238,20 @@ pub fn attribute_pnl_many(
     #[wasm_bindgen(unchecked_param_type = "AttributionInputs")] inputs: JsValue,
     #[wasm_bindgen(unchecked_param_type = "JsonInput[]")] instruments: JsValue,
 ) -> Result<JsValue, JsValue> {
-    let inputs = attribution_inputs(&inputs, "inputs", "expected an AttributionInputs object")?;
+    let inputs: finstack_quant_attribution::AttributionInputs =
+        attribution_inputs(&inputs, "inputs", "expected an AttributionInputs object")?;
     let instruments = attribution_instruments(instruments)?;
-    let rows =
-        finstack_quant_attribution::attribute_pnl_many(&inputs, instruments).map_err(to_js_err)?;
+    if instruments.is_empty() {
+        return crate::utils::to_js_value(&Vec::<PnlAttribution>::new());
+    }
+    let (market_t0, market_t1) = inputs.evaluation_markets().map_err(to_js_err)?;
+    let rows = finstack_quant_attribution::attribute_pnl_many(
+        &inputs.options,
+        &market_t0,
+        &market_t1,
+        instruments,
+    )
+    .map_err(to_js_err)?;
     crate::utils::to_js_value(&rows)
 }
 
@@ -318,7 +328,7 @@ pub fn attribute_pnl_many_with_report(
     let options: AttributionOptions =
         attribution_inputs(&options, "options", "expected an AttributionOptions object")?;
     let instruments = attribution_instruments(instruments)?;
-    let attributions = finstack_quant_attribution::attribute_pnl_many_with_markets(
+    let attributions = finstack_quant_attribution::attribute_pnl_many(
         &options,
         market_t0.inner(),
         market_t1.inner(),

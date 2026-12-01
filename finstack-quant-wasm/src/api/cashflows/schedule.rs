@@ -739,7 +739,7 @@ fn build_cashflow_schedule_inner(
 ) -> Result<JsCashFlowSchedule, JsValue> {
     let as_of = js_opt_date(as_of, "asOf")?;
     crate::utils::input::from_js_json::<CashflowScheduleBuildSpec>(spec, "spec")?
-        .build_as_of(market.map(JsMarketContext::inner), as_of)
+        .build(market.map(JsMarketContext::inner), as_of)
         .map(JsCashFlowSchedule::from_inner)
         .map_err(to_js_err)
 }

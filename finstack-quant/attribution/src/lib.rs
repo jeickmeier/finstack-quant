@@ -162,7 +162,7 @@ pub use result::types::{
 };
 
 pub use api::{AttributionRequest, attribute_pnl, pnl_bridge};
-pub use execution::{attribute_pnl_many, attribute_pnl_many_with_markets};
+pub use execution::attribute_pnl_many;
 /// Snapshot/restore primitives used by benches and integration tests.
 #[doc(hidden)]
 pub use factors::{MarketRestoreFlags, MarketSnapshot};

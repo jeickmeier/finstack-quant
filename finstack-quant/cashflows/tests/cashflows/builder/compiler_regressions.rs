@@ -29,7 +29,7 @@ fn spec(issue: &str, maturity: &str) -> Value {
 fn build(value: Value, market: Option<&MarketContext>) -> CashFlowSchedule {
     serde_json::from_value::<CashflowScheduleBuildSpec>(value)
         .expect("valid build spec")
-        .build(market)
+        .build(market, None)
         .expect("valid schedule")
 }
 
@@ -52,7 +52,7 @@ fn principal_draw_overflow_returns_an_error_at_issue_and_later() {
         }]);
         let error = serde_json::from_value::<CashflowScheduleBuildSpec>(value)
             .expect("individually representable principal inputs")
-            .build(None)
+            .build(None, None)
             .expect_err("sum exceeds the decimal balance range");
         assert!(error.to_string().contains("outstanding principal exceeds"));
     }
@@ -67,7 +67,7 @@ fn pik_balance_overflow_returns_an_error() {
     value["coupon_program"][0]["spec"]["frequency"]["count"] = json!(12);
     let error = serde_json::from_value::<CashflowScheduleBuildSpec>(value)
         .expect("individually representable principal and coupon")
-        .build(None)
+        .build(None, None)
         .expect_err("PIK capitalization exceeds the decimal balance range");
     assert!(error.to_string().contains("outstanding principal exceeds"));
 }
@@ -80,7 +80,7 @@ fn fixed_coupon_decimal_overflow_returns_an_error() {
     value["coupon_program"][0]["spec"]["frequency"]["count"] = json!(12);
     let error = serde_json::from_value::<CashflowScheduleBuildSpec>(value)
         .expect("representable principal and decimal rate")
-        .build(None)
+        .build(None, None)
         .expect_err("coupon product exceeds the decimal amount range");
     assert!(
         error
@@ -241,7 +241,7 @@ fn principal_events_after_adjusted_terminal_boundary_are_rejected() {
         }]);
         let error = serde_json::from_value::<CashflowScheduleBuildSpec>(value.clone())
             .expect("valid spec")
-            .build(None)
+            .build(None, None)
             .expect_err("event after final economic boundary");
         assert!(
             error
@@ -420,7 +420,7 @@ fn linear_between_rejects_unaligned_or_out_of_horizon_windows() {
         value["notional"]["amort"] = json!({"linear_between": {"start": start, "end": end}});
         let error = serde_json::from_value::<CashflowScheduleBuildSpec>(value)
             .expect("valid wire spec")
-            .build(None)
+            .build(None, None)
             .expect_err("invalid economic amortization window");
         assert!(error.to_string().contains(message), "{error}");
     }
@@ -442,7 +442,7 @@ fn explicit_amortization_after_adjusted_terminal_boundary_is_rejected() {
         value["coupon_program"][0]["spec"]["adjust_accrual_dates"] = json!(true);
         let error = serde_json::from_value::<CashflowScheduleBuildSpec>(value.clone())
             .expect("valid wire spec")
-            .build(None)
+            .build(None, None)
             .expect_err("amortization after final economic boundary");
         assert!(error.to_string().contains(
             "amortization on 2025-03-30 is after the effective terminal accrual date 2025-03-28"

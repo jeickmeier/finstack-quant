@@ -15,7 +15,7 @@ fn spec(initial: &str) -> Value {
 fn build(value: Value) -> finstack_quant_core::Result<CashFlowSchedule> {
     serde_json::from_value::<CashflowScheduleBuildSpec>(value)
         .expect("valid build specification")
-        .build(None)
+        .build(None, None)
 }
 
 fn close(actual: f64, expected: f64) {
