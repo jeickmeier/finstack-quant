@@ -97,15 +97,6 @@ pub(crate) struct SensitivitiesOverrides {
     pub cs01_buckets_years: Option<Vec<f64>>,
 }
 
-fn ensure_finite_positive(name: &str, v: f64) -> finstack_quant_core::Result<()> {
-    if !v.is_finite() || v <= 0.0 {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "Invalid sensitivities config: '{name}' must be finite and > 0, got {v}"
-        )));
-    }
-    Ok(())
-}
-
 fn ensure_bucket_grid(name: &str, buckets: &[f64]) -> finstack_quant_core::Result<()> {
     if buckets.is_empty() {
         return Err(finstack_quant_core::Error::Validation(format!(
@@ -113,11 +104,7 @@ fn ensure_bucket_grid(name: &str, buckets: &[f64]) -> finstack_quant_core::Resul
         )));
     }
     for (i, &t) in buckets.iter().enumerate() {
-        if !t.is_finite() || t <= 0.0 {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "Invalid sensitivities config: '{name}[{i}]' must be finite and > 0, got {t}"
-            )));
-        }
+        finstack_quant_core::validation::validate_f64_positive(t, &format!("{name}[{i}]"))?;
     }
     crate::metrics::buckets::validate_buckets_strictly_increasing(buckets).map_err(|e| {
         finstack_quant_core::Error::Validation(format!(
@@ -148,19 +135,19 @@ pub(crate) fn from_finstack_config_or_default(
             })?;
 
         if let Some(v) = overrides.rate_bump_bp {
-            ensure_finite_positive("rate_bump_bp", v)?;
+            finstack_quant_core::validation::validate_f64_positive(v, "rate_bump_bp")?;
             base.rate_bump_bp = v;
         }
         if let Some(v) = overrides.credit_spread_bump_bp {
-            ensure_finite_positive("credit_spread_bump_bp", v)?;
+            finstack_quant_core::validation::validate_f64_positive(v, "credit_spread_bump_bp")?;
             base.credit_spread_bump_bp = v;
         }
         if let Some(v) = overrides.spot_bump_decimal {
-            ensure_finite_positive("spot_bump_decimal", v)?;
+            finstack_quant_core::validation::validate_f64_positive(v, "spot_bump_decimal")?;
             base.spot_bump_decimal = v;
         }
         if let Some(v) = overrides.vol_bump_decimal {
-            ensure_finite_positive("vol_bump_decimal", v)?;
+            finstack_quant_core::validation::validate_f64_positive(v, "vol_bump_decimal")?;
             base.vol_bump_decimal = v;
         }
         if let Some(v) = overrides.dv01_buckets_years {
@@ -196,26 +183,38 @@ pub(crate) fn apply_pricing_overrides(
 
     let bumps = &po.bump_config;
     if let Some(v) = bumps.rate_bump_bp {
-        ensure_finite_positive("metric_pricing_overrides.bump_config.rate_bump_bp", v)?;
+        finstack_quant_core::validation::validate_f64_positive(
+            v,
+            "metric_pricing_overrides.bump_config.rate_bump_bp",
+        )?;
         base.rate_bump_bp = v;
     }
     if let Some(v) = bumps.credit_spread_bump_bp {
-        ensure_finite_positive(
-            "metric_pricing_overrides.bump_config.credit_spread_bump_bp",
+        finstack_quant_core::validation::validate_f64_positive(
             v,
+            "metric_pricing_overrides.bump_config.credit_spread_bump_bp",
         )?;
         base.credit_spread_bump_bp = v;
     }
     if let Some(v) = bumps.spot_bump_decimal {
-        ensure_finite_positive("metric_pricing_overrides.bump_config.spot_bump_decimal", v)?;
+        finstack_quant_core::validation::validate_f64_positive(
+            v,
+            "metric_pricing_overrides.bump_config.spot_bump_decimal",
+        )?;
         base.spot_bump_decimal = v;
     }
     if let Some(v) = bumps.vol_bump_decimal {
-        ensure_finite_positive("metric_pricing_overrides.bump_config.vol_bump_decimal", v)?;
+        finstack_quant_core::validation::validate_f64_positive(
+            v,
+            "metric_pricing_overrides.bump_config.vol_bump_decimal",
+        )?;
         base.vol_bump_decimal = v;
     }
     if let Some(v) = bumps.ytm_bump_bp {
-        ensure_finite_positive("metric_pricing_overrides.bump_config.ytm_bump_bp", v)?;
+        finstack_quant_core::validation::validate_f64_positive(
+            v,
+            "metric_pricing_overrides.bump_config.ytm_bump_bp",
+        )?;
         base.ytm_bump_bp = Some(v);
     }
 
@@ -278,7 +277,7 @@ mod tests {
 
         let err = apply_pricing_overrides(base, Some(&po)).expect_err("must fail");
         assert!(
-            err.to_string().contains("must be finite and > 0"),
+            err.to_string().contains("must be finite and positive"),
             "unexpected error: {err}"
         );
     }

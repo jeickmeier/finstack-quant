@@ -647,7 +647,7 @@ fn test_var_result_rejects_invalid_confidence() {
         let err = VarResult::from_distribution(vec![-10.0, 5.0], confidence_level)
             .expect_err("invalid confidence should be rejected");
         assert!(
-            err.to_string().contains("strictly between 0 and 1"),
+            err.to_string().contains("in (0, 1)"),
             "unexpected error for confidence={confidence_level}: {err}"
         );
     }

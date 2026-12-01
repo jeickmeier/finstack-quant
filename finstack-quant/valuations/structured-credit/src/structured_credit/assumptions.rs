@@ -708,13 +708,7 @@ fn validate_nonzero_u32(value: u32, label: &str) -> Result<()> {
 }
 
 fn validate_nonnegative_finite(value: f64, label: &str) -> Result<()> {
-    if value.is_finite() && value >= 0.0 {
-        Ok(())
-    } else {
-        Err(Error::Validation(format!(
-            "structured-credit assumptions registry has invalid {label} {value}"
-        )))
-    }
+    finstack_quant_core::validation::validate_f64_non_negative(value, label)
 }
 
 fn validate_factor_loading(value: f64, label: &str) -> Result<()> {

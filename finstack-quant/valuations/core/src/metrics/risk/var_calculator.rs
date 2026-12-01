@@ -109,17 +109,10 @@ impl VarConfig {
     /// Returns an error when `confidence_level` is not finite or is outside
     /// the open interval `(0, 1)`.
     pub fn validate(&self) -> Result<()> {
-        validate_confidence_level(self.confidence_level)
-    }
-}
-
-fn validate_confidence_level(confidence_level: f64) -> Result<()> {
-    if confidence_level.is_finite() && confidence_level > 0.0 && confidence_level < 1.0 {
-        Ok(())
-    } else {
-        Err(finstack_quant_core::Error::Validation(format!(
-            "VaR confidence level must be finite and strictly between 0 and 1, got {confidence_level}"
-        )))
+        finstack_quant_core::validation::validate_f64_open_unit_interval(
+            self.confidence_level,
+            "VaR confidence level",
+        )
     }
 }
 

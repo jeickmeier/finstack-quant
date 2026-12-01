@@ -42,19 +42,6 @@ impl SampledCurves {
     }
 }
 
-pub(super) fn validate_recovery_rate(
-    label: &str,
-    field: &str,
-    rate: f64,
-) -> finstack_quant_core::Result<()> {
-    if !(0.0..=1.0).contains(&rate) {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "{label}: {field} {rate} must be in [0, 1]"
-        )));
-    }
-    Ok(())
-}
-
 pub(super) fn integrate_credit_leg(
     times: &[f64],
     exposure: &[f64],
@@ -339,7 +326,10 @@ pub fn compute_cva(
     recovery_rate: f64,
 ) -> finstack_quant_core::Result<XvaResult> {
     exposure_profile.validate()?;
-    validate_recovery_rate("CVA", "recovery_rate", recovery_rate)?;
+    finstack_quant_core::validation::validate_f64_unit_interval(
+        recovery_rate,
+        "CVA: recovery_rate",
+    )?;
     let sampled = SampledCurves::new(
         exposure_profile,
         discount_curve,
@@ -397,7 +387,10 @@ pub fn compute_dva(
     own_recovery_rate: f64,
 ) -> finstack_quant_core::Result<f64> {
     exposure_profile.validate()?;
-    validate_recovery_rate("DVA", "own_recovery_rate", own_recovery_rate)?;
+    finstack_quant_core::validation::validate_f64_unit_interval(
+        own_recovery_rate,
+        "DVA: own_recovery_rate",
+    )?;
     let sampled = SampledCurves::new(
         exposure_profile,
         discount_curve,
@@ -540,7 +533,10 @@ pub fn compute_bilateral_xva(
         fc.validate()?;
     }
     exposure_profile.validate()?;
-    validate_recovery_rate("CVA", "recovery_rate", counterparty_recovery_rate)?;
+    finstack_quant_core::validation::validate_f64_unit_interval(
+        counterparty_recovery_rate,
+        "CVA: recovery_rate",
+    )?;
     let sampled = SampledCurves::new(
         exposure_profile,
         discount_curve,
@@ -561,7 +557,10 @@ pub fn compute_bilateral_xva(
         ));
     }
 
-    validate_recovery_rate("DVA", "own_recovery_rate", own_recovery_rate)?;
+    finstack_quant_core::validation::validate_f64_unit_interval(
+        own_recovery_rate,
+        "DVA: own_recovery_rate",
+    )?;
     let (dva, dva_rows) = integrate_credit_leg(
         &exposure_profile.times,
         &exposure_profile.ene,

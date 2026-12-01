@@ -544,7 +544,7 @@ fn non_finite_greek_triggers_validation_error() {
     let err = terms
         .cash_delta(None, vol(FutureOptionModel::Normal), &market, as_of)
         .expect_err("overflowing greek must fail");
-    assert!(err.to_string().contains("non-finite"), "{err}");
+    assert!(err.to_string().contains("must be finite"), "{err}");
 }
 
 #[test]

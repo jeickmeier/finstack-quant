@@ -256,13 +256,10 @@ impl ListedProductCatalogFile {
 }
 
 fn validate_nonblank(index: usize, field: &str, value: &str) -> finstack_quant_core::Result<()> {
-    if value.trim().is_empty() {
-        Err(finstack_quant_core::Error::Validation(format!(
-            "listed-product catalog row {index} has blank {field}"
-        )))
-    } else {
-        Ok(())
-    }
+    finstack_quant_core::validation::validate_non_blank(
+        value,
+        &format!("listed-product catalog row {index} {field}"),
+    )
 }
 
 fn validate_catalog(
