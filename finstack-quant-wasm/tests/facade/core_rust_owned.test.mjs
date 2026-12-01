@@ -35,7 +35,9 @@ test('one Rust currency parser: case-insensitive, not trimmed, error names the c
   ]) {
     assert.throws(
       build,
-      validation(`Invalid currency code "${code}": not a supported ISO-4217 alphabetic code`)
+      validation(
+        `Validation error: Invalid currency code "${code}": not a supported ISO-4217 alphabetic code`
+      )
     );
   }
 });

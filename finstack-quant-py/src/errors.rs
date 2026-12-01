@@ -251,12 +251,9 @@ macro_rules! kinded_error {
     )*};
 }
 
-kinded_error!(
-    finstack_quant_models::credit::migration::MigrationError,
-    finstack_quant_factor::credit::decomposition::DecompositionError,
-);
+kinded_error!(finstack_quant_factor::credit::decomposition::DecompositionError,);
 
-/// Convert a typed domain error with a Rust-owned kind (migration, factor
+/// Convert a typed domain error with a Rust-owned kind (factor
 /// decomposition) into a Python exception: `NotFound` → `KeyError`,
 /// `Validation` → `ValueError`, `Computation` → `RuntimeError`, with the full
 /// source chain as the message.

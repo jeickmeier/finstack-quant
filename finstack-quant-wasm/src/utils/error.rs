@@ -44,7 +44,6 @@ kinded_js_error!(
     finstack_quant_core::math::linalg::CholeskyError,
     finstack_quant_statements::Error,
     finstack_quant_factor::credit::decomposition::DecompositionError,
-    finstack_quant_models::credit::migration::MigrationError,
 );
 
 /// Errors reported through their fold into [`finstack_quant_core::Error`]:

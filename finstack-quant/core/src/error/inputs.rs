@@ -139,15 +139,6 @@ pub enum InputError {
         convention: BusinessDayConvention,
     },
 
-    /// Date falls outside the allowed range (e.g., principal event after maturity).
-    #[error("Date {date} is outside the allowed range [{} to {}]", .range.0, .range.1)]
-    DateOutOfRange {
-        /// The date that is out of range.
-        date: Date,
-        /// The allowed range (inclusive).
-        range: (Date, Date),
-    },
-
     /// Unknown or unsupported calendar identifier.
     ///
     /// This error occurs when attempting to look up a calendar by ID that doesn't
@@ -171,17 +162,6 @@ pub enum InputError {
     /// DayCount::ActActIsma requires the enclosing nominal coupon period.
     #[error("DayCount::ActActIsma requires DayCountContext.coupon_period")]
     MissingCouponPeriodForActActIsma,
-
-    /// Schedule payment or fixing lag is negative.
-    #[error("schedule lag must be a non-negative business-day count, got {lag}")]
-    NegativeScheduleLag {
-        /// Requested lag in business days.
-        lag: i32,
-    },
-
-    /// A non-zero schedule payment or fixing lag was set without a holiday calendar.
-    #[error("schedule payment or fixing lag requires a holiday calendar")]
-    ScheduleLagRequiresCalendar,
 
     /// DayCount::ActActIsma only supports regular ICMA coupon frequencies.
     #[error(
@@ -221,17 +201,6 @@ pub enum InputError {
         expected: String,
         /// Actual curve type encountered (human-readable).
         actual: String,
-    },
-
-    /// Text that is not a supported ISO-4217 alphabetic currency code.
-    ///
-    /// Produced by `Currency`'s `FromStr` (and `TryFrom<&str>`). The code is
-    /// reported verbatim: parsing is case-insensitive but does not trim, so
-    /// `" USD "` is rejected here.
-    #[error("Invalid currency code {code:?}: not a supported ISO-4217 alphabetic code")]
-    UnknownCurrency {
-        /// The rejected input text, exactly as supplied.
-        code: String,
     },
 
     /// Invalid tenor string format.
@@ -278,19 +247,6 @@ pub enum InputError {
         kind: NonFiniteKind,
     },
 
-    /// Fractional basis points supplied where a whole-bp quote is required.
-    ///
-    /// `Bps` stores whole basis points as an `i32`; silently rounding a
-    /// sub-bp spread (e.g. an FRN margin of 62.5 bp) would change instrument
-    /// economics. Use a decimal `Rate` when sub-bp precision matters.
-    #[error(
-        "Basis points must be a whole number: got {value}; use a decimal Rate for sub-bp precision"
-    )]
-    FractionalBasisPoints {
-        /// The fractional basis-point value that was rejected.
-        value: f64,
-    },
-
     // FX / Rates / Conversions
     /// Invalid FX rate encountered (non-finite, non-positive, or otherwise unusable).
     #[error("Invalid FX rate for {from}->{to}: {rate}")]
@@ -301,23 +257,6 @@ pub enum InputError {
         to: Currency,
         /// The invalid rate value.
         rate: f64,
-    },
-
-    /// A same-currency conversion was given a rate other than exactly one
-    /// (record 012 #11); a nonunit rate is rejected, never ignored.
-    #[error("Same-currency conversion for {currency} requires rate exactly 1, got {rate}")]
-    NonUnitSameCurrencyRate {
-        /// The source and target currency.
-        currency: Currency,
-        /// The supplied rate, exactly as given.
-        rate: rust_decimal::Decimal,
-    },
-
-    /// Invalid business-day basis for Bus/252 day-count (must be positive).
-    #[error("Invalid Bus/252 basis: expected positive, got {basis}")]
-    InvalidBusBasis {
-        /// Divisor used for Bus/252 (e.g., 252).
-        basis: u16,
     },
 
     // Volatility
@@ -333,50 +272,6 @@ pub enum InputError {
         tolerance: f64,
         /// The residual at the best guess.
         residual: f64,
-    },
-
-    /// Lognormal volatility requires positive forward rate.
-    ///
-    /// The Black (lognormal) model is undefined for non-positive forward rates.
-    /// Use the models-layer `VolatilityConvention::ShiftedLognormal` convention
-    /// with an appropriate shift for negative rate environments.
-    #[error(
-        "Lognormal volatility requires positive forward rate (got {forward:.6}); use ShiftedLognormal with shift >= {required_shift:.6}"
-    )]
-    NonPositiveForwardForLognormal {
-        /// The forward rate that was provided.
-        forward: f64,
-        /// The minimum shift required to make the shifted forward positive.
-        required_shift: f64,
-    },
-
-    /// Shifted lognormal conversion has non-positive shifted forward.
-    ///
-    /// The shifted forward (F + shift) must be positive for the model to be valid.
-    #[error(
-        "Shifted forward must be positive: forward ({forward:.6}) + shift ({shift:.6}) = {shifted:.6}"
-    )]
-    NonPositiveShiftedForward {
-        /// The forward rate.
-        forward: f64,
-        /// The shift amount.
-        shift: f64,
-        /// The resulting shifted forward.
-        shifted: f64,
-    },
-
-    /// Invalid volatility value (must be positive and finite).
-    #[error("Invalid volatility: expected positive finite value, got {value}")]
-    InvalidVolatility {
-        /// The invalid volatility value.
-        value: f64,
-    },
-
-    /// Invalid time to expiry (must be non-negative).
-    #[error("Invalid time to expiry: expected non-negative, got {value:.6}")]
-    InvalidTimeToExpiry {
-        /// The invalid time to expiry value.
-        value: f64,
     },
 
     // Bumps and Scenarios
@@ -409,21 +304,6 @@ pub enum InputError {
         reason: String,
     },
 
-    /// A row of a return panel violated the analytics input contract.
-    ///
-    /// Used by `finstack-quant-analytics::Performance` to flag the specific ticker,
-    /// row, and reason a return series was rejected (non-finite value, total
-    /// wipeout, length mismatch with the date grid, etc.).
-    #[error("Invalid return series for ticker {ticker:?} at row {index}: {reason}")]
-    InvalidReturnSeries {
-        /// Ticker name as provided by the caller.
-        ticker: String,
-        /// Zero-based row index of the offending observation.
-        index: usize,
-        /// Human-readable description of the failure.
-        reason: String,
-    },
-
     /// FX triangulation failed - unable to compute cross rate via pivot currency.
     ///
     /// This error identifies which leg of the triangulation was missing.
@@ -437,20 +317,6 @@ pub enum InputError {
         pivot: Currency,
         /// Description of the missing leg (e.g., "EUR->USD not found").
         missing_leg: String,
-    },
-
-    // Constrained Optimization
-    /// An equality-constrained solve could not restore its constraint because
-    /// the constraint-restoring direction is (numerically) degenerate.
-    ///
-    /// Used by `finstack-quant-analytics::regression::constrained_least_squares`
-    /// when the denominator `w'Xg` of the Lagrange multiplier is ~0, meaning no
-    /// scalar correction can move the unconstrained solution onto the
-    /// constraint plane.
-    #[error("Equality constraint is unreachable: denominator is degenerate ({denominator:.3e})")]
-    ConstraintUnreachable {
-        /// The near-zero denominator that made the constraint unenforceable.
-        denominator: f64,
     },
 }
 
@@ -501,16 +367,5 @@ mod tests {
         let msg = err.to_string();
         assert!(msg.contains("Volatility conversion failed"));
         assert!(msg.contains("1e-8") || msg.contains("0.00000001"));
-    }
-
-    #[test]
-    fn test_non_positive_forward_display() {
-        let err = InputError::NonPositiveForwardForLognormal {
-            forward: -0.01,
-            required_shift: 0.02,
-        };
-        let msg = err.to_string();
-        assert!(msg.contains("Lognormal volatility"));
-        assert!(msg.contains("-0.01"));
     }
 }

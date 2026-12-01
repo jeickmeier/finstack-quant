@@ -2,10 +2,9 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::error::MigrationError;
 use crate::credit::moodys_warf_factor;
-use finstack_quant_core::FxHashMap;
 use finstack_quant_core::types::CreditRating;
+use finstack_quant_core::{Error, FxHashMap, InputError, Result};
 
 /// An ordered set of states defining a transition matrix's row/column layout.
 ///
@@ -42,22 +41,22 @@ struct RatingScaleWire {
 }
 
 impl TryFrom<RatingScaleWire> for RatingScale {
-    type Error = MigrationError;
+    type Error = Error;
 
-    fn try_from(wire: RatingScaleWire) -> Result<Self, Self::Error> {
+    fn try_from(wire: RatingScaleWire) -> Result<Self> {
         let default_label = match wire.default_state {
-            Some(index) => Some(wire.labels.get(index).cloned().ok_or(
-                MigrationError::InvalidState {
-                    state: index,
-                    n_states: wire.labels.len(),
-                },
-            )?),
+            Some(index) => Some(wire.labels.get(index).cloned().ok_or_else(|| {
+                Error::Validation(format!(
+                    "state index {index} is out of range for {} states",
+                    wire.labels.len()
+                ))
+            })?),
             None => None,
         };
         let rebuilt = RatingScale::build(wire.labels, default_label)?;
         if rebuilt.index_map != wire.index_map {
-            return Err(MigrationError::Internal(
-                "serialized rating-scale index map does not match labels".to_string(),
+            return Err(Error::Internal(
+                "internal migration invariant violated: serialized rating-scale index map does not match labels".to_string(),
             ));
         }
         Ok(rebuilt)
@@ -108,15 +107,13 @@ impl RatingScale {
     ///
     /// # Errors
     ///
-    /// - [`MigrationError::InsufficientStates`] if fewer than 2 labels are provided.
-    /// - [`MigrationError::DuplicateLabel`] if any label appears more than once.
-    /// - [`MigrationError::UnknownState`] if `default_label` is not in `labels`.
-    pub fn custom(
-        labels: Vec<String>,
-        default_label: Option<&str>,
-    ) -> Result<Self, MigrationError> {
+    /// - Validation error if fewer than 2 labels are provided or any label appears more than once.
+    /// - Not-found error if `default_label` is not in `labels`.
+    pub fn custom(labels: Vec<String>, default_label: Option<&str>) -> Result<Self> {
         if labels.len() < 2 {
-            return Err(MigrationError::InsufficientStates);
+            return Err(Error::Validation(
+                "rating scale must have at least 2 states".to_string(),
+            ));
         }
         let default_label = default_label
             .map(str::to_owned)
@@ -140,14 +137,13 @@ impl RatingScale {
     ///
     /// # Errors
     ///
-    /// Returns [`MigrationError::UnknownState`] if the label is not in the scale.
-    pub fn index_of_required(&self, label: &str) -> Result<usize, MigrationError> {
-        self.index_map
-            .get(label)
-            .copied()
-            .ok_or_else(|| MigrationError::UnknownState {
-                label: label.to_owned(),
+    /// Returns a not-found error if the label is not in the scale.
+    pub fn index_of_required(&self, label: &str) -> Result<usize> {
+        self.index_map.get(label).copied().ok_or_else(|| {
+            Error::Input(InputError::NotFound {
+                id: format!("state '{label}' in rating scale"),
             })
+        })
     }
 
     /// Returns the label for a given state index.
@@ -178,8 +174,7 @@ impl RatingScale {
     ///
     /// # Errors
     ///
-    /// - [`MigrationError::UnknownState`] if `label` is not in the scale.
-    /// - [`MigrationError::NoWarfFactor`] if the label cannot be mapped to a WARF.
+    /// - Not-found error if `label` is not in the scale or cannot be mapped to a WARF.
     ///
     /// # Examples
     ///
@@ -190,18 +185,20 @@ impl RatingScale {
     /// assert_eq!(scale.warf("AAA").unwrap(), 1.0);
     /// assert_eq!(scale.warf("B").unwrap(), 2720.0);
     /// ```
-    pub fn warf(&self, label: &str) -> Result<f64, MigrationError> {
+    pub fn warf(&self, label: &str) -> Result<f64> {
         if !self.index_map.contains_key(label) {
-            return Err(MigrationError::UnknownState {
-                label: label.to_owned(),
-            });
+            return Err(Error::Input(InputError::NotFound {
+                id: format!("state '{label}' in rating scale"),
+            }));
         }
         label
             .parse::<CreditRating>()
             .ok()
             .and_then(|r| moodys_warf_factor(r).ok())
-            .ok_or_else(|| MigrationError::NoWarfFactor {
-                label: label.to_owned(),
+            .ok_or_else(|| {
+                Error::Input(InputError::NotFound {
+                    id: format!("WARF factor for label '{label}'"),
+                })
             })
     }
 
@@ -214,8 +211,8 @@ impl RatingScale {
     ///
     /// # Errors
     ///
-    /// - [`MigrationError::NoWarfMapping`] if no label in the scale maps to a
-    ///   known WARF factor.
+    /// - Validation error if `warf` is not finite or no label in the scale maps
+    ///   to a known WARF factor.
     ///
     /// # Examples
     ///
@@ -226,9 +223,11 @@ impl RatingScale {
     /// assert_eq!(scale.rating_from_warf(360.0).unwrap(), "BBB");
     /// assert_eq!(scale.rating_from_warf(400.0).unwrap(), "BBB");
     /// ```
-    pub fn rating_from_warf(&self, warf: f64) -> Result<&str, MigrationError> {
+    pub fn rating_from_warf(&self, warf: f64) -> Result<&str> {
         if !warf.is_finite() {
-            return Err(MigrationError::InvalidWarf(warf));
+            return Err(Error::Validation(format!(
+                "WARF value must be finite, got {warf}"
+            )));
         }
         let mut best: Option<(f64, f64, usize)> = None; // (abs_distance, factor, index)
         for (i, label) in self.labels.iter().enumerate() {
@@ -249,12 +248,12 @@ impl RatingScale {
             }
         }
         match best {
-            Some((_, _, idx)) => self
-                .labels
-                .get(idx)
-                .map(String::as_str)
-                .ok_or(MigrationError::NoWarfMapping),
-            None => Err(MigrationError::NoWarfMapping),
+            Some((_, _, idx)) => self.labels.get(idx).map(String::as_str).ok_or_else(|| {
+                Error::Validation("scale contains no labels with known WARF factors".to_string())
+            }),
+            None => Err(Error::Validation(
+                "scale contains no labels with known WARF factors".to_string(),
+            )),
         }
     }
 
@@ -274,28 +273,30 @@ impl RatingScale {
         }
     }
 
-    fn build(labels: Vec<String>, default_label: Option<String>) -> Result<Self, MigrationError> {
+    fn build(labels: Vec<String>, default_label: Option<String>) -> Result<Self> {
         if labels.len() < 2 {
-            return Err(MigrationError::InsufficientStates);
+            return Err(Error::Validation(
+                "rating scale must have at least 2 states".to_string(),
+            ));
         }
 
         let mut index_map: FxHashMap<String, usize> =
             FxHashMap::with_capacity_and_hasher(labels.len(), Default::default());
         for (i, label) in labels.iter().enumerate() {
             if index_map.insert(label.clone(), i).is_some() {
-                return Err(MigrationError::DuplicateLabel {
-                    label: label.clone(),
-                });
+                return Err(Error::Validation(format!(
+                    "duplicate state label '{label}'"
+                )));
             }
         }
 
         let default_state = match default_label {
             None => None,
-            Some(ref lbl) => Some(
-                *index_map
-                    .get(lbl.as_str())
-                    .ok_or_else(|| MigrationError::UnknownState { label: lbl.clone() })?,
-            ),
+            Some(ref lbl) => Some(*index_map.get(lbl.as_str()).ok_or_else(|| {
+                Error::Input(InputError::NotFound {
+                    id: format!("state '{lbl}' in rating scale"),
+                })
+            })?),
         };
 
         Ok(Self {

@@ -28,11 +28,10 @@ use std::sync::Arc;
 
 use finstack_quant_core::math::random::Pcg64Rng;
 use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
+use finstack_quant_core::{Error, Result};
 use serde::{Deserialize, Serialize};
 
-use super::{
-    error::MigrationError, generator::GeneratorMatrix, matrix::TransitionMatrix, scale::RatingScale,
-};
+use super::{generator::GeneratorMatrix, matrix::TransitionMatrix, scale::RatingScale};
 
 /// A simulated rating trajectory: sequence of (time, state_index) pairs.
 ///
@@ -65,40 +64,44 @@ struct RatingPathWire {
 }
 
 impl TryFrom<RatingPathWire> for RatingPath {
-    type Error = MigrationError;
+    type Error = Error;
 
-    fn try_from(wire: RatingPathWire) -> Result<Self, Self::Error> {
+    fn try_from(wire: RatingPathWire) -> Result<Self> {
         if !wire.horizon.is_finite() || wire.horizon <= 0.0 {
-            return Err(MigrationError::InvalidHorizon(wire.horizon));
+            return Err(Error::Validation(format!(
+                "horizon must be positive, got {}",
+                wire.horizon
+            )));
         }
         if !matches!(wire.transitions.first(), Some((time, _)) if *time == 0.0) {
-            return Err(MigrationError::InvalidPath(
-                "the first event must record the initial state at time zero".to_string(),
+            return Err(Error::Validation(
+                "invalid rating path: the first event must record the initial state at time zero"
+                    .to_string(),
             ));
         }
         for (index, &(time, state)) in wire.transitions.iter().enumerate() {
             if state >= wire.scale.n_states() {
-                return Err(MigrationError::InvalidState {
-                    state,
-                    n_states: wire.scale.n_states(),
-                });
+                return Err(Error::Validation(format!(
+                    "state index {state} is out of range for {} states",
+                    wire.scale.n_states()
+                )));
             }
             if !time.is_finite() || time < 0.0 || time > wire.horizon {
-                return Err(MigrationError::InvalidPath(format!(
-                    "event {index} time {time} must be finite and within [0, {}]",
+                return Err(Error::Validation(format!(
+                    "invalid rating path: event {index} time {time} must be finite and within [0, {}]",
                     wire.horizon
                 )));
             }
             if index > 0 {
                 let (previous_time, previous_state) = wire.transitions[index - 1];
                 if time <= previous_time {
-                    return Err(MigrationError::InvalidPath(format!(
-                        "event {index} time must be strictly after the preceding event"
+                    return Err(Error::Validation(format!(
+                        "invalid rating path: event {index} time must be strictly after the preceding event"
                     )));
                 }
                 if Some(previous_state) == wire.scale.default_state() {
-                    return Err(MigrationError::InvalidPath(format!(
-                        "event {index} occurs after the absorbing default state"
+                    return Err(Error::Validation(format!(
+                        "invalid rating path: event {index} occurs after the absorbing default state"
                     )));
                 }
             }
@@ -219,9 +222,9 @@ struct MigrationSimulatorWire {
 }
 
 impl TryFrom<MigrationSimulatorWire> for MigrationSimulator {
-    type Error = MigrationError;
+    type Error = Error;
 
-    fn try_from(wire: MigrationSimulatorWire) -> Result<Self, Self::Error> {
+    fn try_from(wire: MigrationSimulatorWire) -> Result<Self> {
         Self::new(wire.generator, wire.horizon)
     }
 }
@@ -389,10 +392,12 @@ impl MigrationSimulator {
     ///
     /// # Errors
     ///
-    /// Returns [`MigrationError::InvalidHorizon`] if `horizon <= 0`.
-    pub fn new(generator: GeneratorMatrix, horizon: f64) -> Result<Self, MigrationError> {
+    /// Returns a validation error if `horizon <= 0`.
+    pub fn new(generator: GeneratorMatrix, horizon: f64) -> Result<Self> {
         if !horizon.is_finite() || horizon <= 0.0 {
-            return Err(MigrationError::InvalidHorizon(horizon));
+            return Err(Error::Validation(format!(
+                "horizon must be positive, got {horizon}"
+            )));
         }
         Ok(Self { generator, horizon })
     }
@@ -411,20 +416,13 @@ impl MigrationSimulator {
     ///
     /// # Errors
     ///
-    /// Returns [`MigrationError::InvalidState`] if `initial_state` is outside
-    /// the scale.
-    pub fn simulate(
-        &self,
-        initial_state: usize,
-        n_paths: usize,
-        seed: u64,
-    ) -> Result<RatingPaths, MigrationError> {
+    /// Returns a validation error if `initial_state` is outside the scale.
+    pub fn simulate(&self, initial_state: usize, n_paths: usize, seed: u64) -> Result<RatingPaths> {
         let n_states = self.generator.n_states();
         if initial_state >= n_states {
-            return Err(MigrationError::InvalidState {
-                state: initial_state,
-                n_states,
-            });
+            return Err(Error::Validation(format!(
+                "state index {initial_state} is out of range for {n_states} states"
+            )));
         }
         let mut rng = Pcg64Rng::new(seed, 0);
         let scale = Arc::new(self.generator.scale.clone());
@@ -457,15 +455,16 @@ impl MigrationSimulator {
     ///
     /// # Errors
     ///
-    /// Returns [`MigrationError::InvalidPathCount`] if `n_paths_per_state` is
-    /// zero.
+    /// Returns a validation error if `n_paths_per_state` is zero.
     pub fn empirical_matrix(
         &self,
         n_paths_per_state: usize,
         seed: u64,
-    ) -> Result<TransitionMatrix, MigrationError> {
+    ) -> Result<TransitionMatrix> {
         if n_paths_per_state == 0 {
-            return Err(MigrationError::InvalidPathCount);
+            return Err(Error::Validation(
+                "paths per state must be positive".to_string(),
+            ));
         }
         let mut rng = Pcg64Rng::new(seed, 0);
         let n = self.generator.n_states();

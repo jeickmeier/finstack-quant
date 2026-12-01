@@ -30,7 +30,7 @@ from finstack_quant.valuations.instruments import FxForward
 
 
 def _unknown_currency(code: str) -> str:
-    return f'Invalid currency code "{code}": not a supported ISO-4217 alphabetic code'
+    return f'Validation error: Invalid currency code "{code}": not a supported ISO-4217 alphabetic code'
 
 
 def _raises_exactly(message: str) -> Any:
@@ -106,7 +106,7 @@ def test_year_fractions_with_and_without_context_match_wasm() -> None:
 
 
 def test_day_count_context_rejects_a_zero_bus_basis_in_rust() -> None:
-    with _raises_exactly("Invalid Bus/252 basis: expected positive, got 0"):
+    with _raises_exactly("Validation error: Invalid Bus/252 basis: expected positive, got 0"):
         DayCountContext(bus_basis=0)
     assert DayCountContext(bus_basis=252).bus_basis == 252
 

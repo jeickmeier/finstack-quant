@@ -46,7 +46,9 @@ fn validate_fields(
     coupon_period: Option<(Date, Date)>,
 ) -> crate::Result<()> {
     if bus_basis == Some(0) {
-        return Err(crate::InputError::InvalidBusBasis { basis: 0 }.into());
+        return Err(crate::Error::Validation(
+            "Invalid Bus/252 basis: expected positive, got 0".to_string(),
+        ));
     }
     if let Some((start, end)) = coupon_period
         && start >= end
@@ -168,7 +170,7 @@ impl DayCountContextState {
     /// # Errors
     ///
     /// Returns `Error::Validation` when `coupon_period` is not strictly
-    /// increasing, and `InputError::InvalidBusBasis` when `bus_basis` is zero.
+    /// increasing, and a validation error when `bus_basis` is zero.
     pub fn new(
         calendar_id: Option<String>,
         frequency: Option<Tenor>,

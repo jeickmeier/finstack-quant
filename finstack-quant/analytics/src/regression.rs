@@ -741,7 +741,10 @@ pub fn constrained_least_squares(
             }
         }
         if orthogonal {
-            return Err(InputError::ConstraintUnreachable { denominator: 0.0 }.into());
+            return Err(Error::Validation(
+                "Equality constraint is unreachable: denominator is degenerate (0.000e0)"
+                    .to_string(),
+            ));
         }
         if direction_norm <= 0.0 {
             return Err(calculation("nonzero holdings projection is unresolved"));

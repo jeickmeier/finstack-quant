@@ -616,13 +616,13 @@
     {
       "path": "finstack-quant/models/src/credit/migration/scale.rs",
       "category": "rating_agency",
-      "contains": "pub fn rating_from_warf(&self, warf: f64) -> Result<&str, MigrationError> {",
+      "contains": "pub fn rating_from_warf(&self, warf: f64) -> Result<&str> {",
       "reason": "Rating scale or WARF API plumbing; rating factors and scales are sourced from the rating-scale registry."
     },
     {
       "path": "finstack-quant/models/src/credit/migration/scale.rs",
       "category": "rating_agency",
-      "contains": "pub fn warf(&self, label: &str) -> Result<f64, MigrationError> {",
+      "contains": "pub fn warf(&self, label: &str) -> Result<f64> {",
       "reason": "Rating scale or WARF API plumbing; rating factors and scales are sourced from the rating-scale registry."
     },
     {

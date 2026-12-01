@@ -1784,7 +1784,7 @@
     },
     {
       "path": "finstack-quant-ui/tests/analytics/correlation/cases.json",
-      "sha256": "de992fbdb113a2ce665d2410e21c7261dc13c6a4077da5618e6e9be6c03abf78"
+      "sha256": "17ded2315d8943e6616bdce75be177bb7954bb43ea6d06a3dedf7dad731bb1ad"
     },
     {
       "path": "finstack-quant-ui/tests/models/credit/migration.json",
@@ -1804,7 +1804,7 @@
     },
     {
       "path": "finstack-quant-ui/tests/models/options/cases.json",
-      "sha256": "936c662094648f173ca542097f7f9770c91aa3eaf47b1e8905d16dd74c5c1a9a"
+      "sha256": "07a0d258adb7b2fbe016d4adfe3f9f7d4c2e9e8794959b654b271251f45dcbca"
     },
     {
       "path": "finstack-quant-ui/tests/models/liability-management/cases.json",

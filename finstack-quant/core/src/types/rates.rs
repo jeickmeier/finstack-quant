@@ -502,8 +502,7 @@ impl Bps {
     /// # Errors
     ///
     /// - `Error::Input(InputError::NonFiniteValue { .. })` when `bp` is NaN or infinite.
-    /// - `Error::Input(InputError::FractionalBasisPoints { .. })` when `bp` is not a
-    ///   whole number of basis points.
+    /// - `Error::Validation` when `bp` is not a whole number of basis points.
     /// - `Error::Input(InputError::ConversionOverflow)` when `bp` cannot be
     ///   represented as an `i32` basis-point quote.
     ///
@@ -514,7 +513,9 @@ impl Bps {
     pub fn try_new(bp: f64) -> Result<Self> {
         require_finite_input(bp)?;
         if bp.fract() != 0.0 {
-            return Err(InputError::FractionalBasisPoints { value: bp }.into());
+            return Err(Error::Validation(format!(
+                "Basis points must be a whole number: got {bp}; use a decimal Rate for sub-bp precision"
+            )));
         }
         if bp < f64::from(i32::MIN) || bp > f64::from(i32::MAX) {
             return Err(InputError::ConversionOverflow.into());

@@ -50,7 +50,7 @@ impl Performance {
     ///
     /// # Errors
     ///
-    /// Returns [`finstack_quant_core::InputError::InvalidReturnSeries`] when
+    /// Returns a validation error when
     /// `ticker_idx` is outside the loaded ticker columns.
     ///
     /// # Arguments
@@ -174,8 +174,7 @@ impl Performance {
                     rf.len(),
                     panel_len
                 ),
-            )
-            .into());
+            ));
         }
         for &cash in rf {
             validate_cash(cash)?;
@@ -293,7 +292,7 @@ impl Performance {
     ///
     /// # Errors
     ///
-    /// Returns [`finstack_quant_core::InputError::InvalidReturnSeries`] when
+    /// Returns a validation error when
     /// `ticker_idx` is outside the loaded ticker columns, or a validation error
     /// when a containing period boundary is outside the supported date range.
     pub fn period_stats(

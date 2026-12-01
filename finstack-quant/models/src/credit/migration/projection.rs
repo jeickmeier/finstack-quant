@@ -22,10 +22,10 @@
 //! - Moler, C., & Van Loan, C. (2003). "Nineteen Dubious Ways to Compute the
 //!   Exponential of a Matrix, Twenty-Five Years Later." *SIAM Review*, 45(1), 3-49.
 
+use finstack_quant_core::{Error, Result};
 use nalgebra::DMatrix;
 
 use super::{
-    error::MigrationError,
     generator::GeneratorMatrix,
     matrix::{TransitionMatrix, validate_transition_matrix},
 };
@@ -37,7 +37,8 @@ use super::{
 ///
 /// # Errors
 ///
-/// Returns [`MigrationError::InvalidHorizon`] if `t <= 0`.
+/// Returns a validation error if `t <= 0` or a computation error if matrix
+/// inversion fails.
 ///
 /// # Examples
 ///
@@ -60,9 +61,11 @@ use super::{
 /// * `generator` - Valid continuous-time rating-transition generator whose
 ///   scale determines the output state ordering.
 /// * `t` - Positive projection horizon in years used in `exp(Q * t)`.
-pub fn project(generator: &GeneratorMatrix, t: f64) -> Result<TransitionMatrix, MigrationError> {
+pub fn project(generator: &GeneratorMatrix, t: f64) -> Result<TransitionMatrix> {
     if !t.is_finite() || t <= 0.0 {
-        return Err(MigrationError::InvalidHorizon(t));
+        return Err(Error::Validation(format!(
+            "horizon must be positive, got {t}"
+        )));
     }
     let a = generator.data.scale(t);
     let result = pade_expm(&a)?;
@@ -109,7 +112,7 @@ const PADE_COEFF: [f64; 14] = [
 ///
 /// Exposed as `pub(crate)` so `generator.rs` can call it for round-trip
 /// validation without going through the full `project()` pipeline.
-pub(crate) fn pade_expm(a: &DMatrix<f64>) -> Result<DMatrix<f64>, MigrationError> {
+pub(crate) fn pade_expm(a: &DMatrix<f64>) -> Result<DMatrix<f64>> {
     let n = a.nrows();
     let norm1 = one_norm(a);
 
@@ -155,7 +158,11 @@ pub(crate) fn pade_expm(a: &DMatrix<f64>) -> Result<DMatrix<f64>, MigrationError
         .lu()
         .solve(&p)
         .or_else(|| q.full_piv_lu().solve(&p))
-        .ok_or(MigrationError::SingularMatrix)?;
+        .ok_or_else(|| {
+            Error::Internal(
+                "matrix is singular or numerically degenerate; cannot compute inverse".to_string(),
+            )
+        })?;
 
     // Squaring: r = r^{2^s}
     let mut result = r;

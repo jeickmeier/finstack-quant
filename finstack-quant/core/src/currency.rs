@@ -118,14 +118,12 @@ include!("generated/currency_generated.rs");
 /// Parse-error constructor used by the `FromStr` implementation.
 ///
 /// This is the only currency-text parser: `FromStr`, `TryFrom<&str>` and
-/// every host binding go through it, so a bad code always reports
-/// [`InputError::UnknownCurrency`](crate::InputError::UnknownCurrency)
-/// naming the rejected text.
+/// every host binding go through it, so a bad code always reports a validation
+/// error naming the rejected text.
 fn unknown_currency_code(code: &str) -> crate::Error {
-    crate::InputError::UnknownCurrency {
-        code: code.to_string(),
-    }
-    .into()
+    crate::Error::Validation(format!(
+        "Invalid currency code {code:?}: not a supported ISO-4217 alphabetic code"
+    ))
 }
 
 impl std::fmt::Display for Currency {
@@ -340,17 +338,11 @@ mod tests {
 
     #[test]
     fn test_currency_parse_error_names_code_and_does_not_trim() {
-        use crate::{ErrorKind, InputError};
+        use crate::ErrorKind;
         for code in [" USD ", "USD\n", "XXX", "é€x"] {
             let err = code.parse::<Currency>().expect_err("rejected code");
             assert_eq!(err.kind(), ErrorKind::Validation);
-            assert_eq!(
-                err,
-                crate::Error::Input(InputError::UnknownCurrency {
-                    code: code.to_string()
-                })
-            );
-            assert!(err.to_string().starts_with("Invalid currency code"));
+            assert!(err.to_string().contains("Invalid currency code"));
             assert!(err.to_string().contains(&format!("{code:?}")));
         }
         assert_eq!(Currency::try_from("eur"), Ok(Currency::EUR));

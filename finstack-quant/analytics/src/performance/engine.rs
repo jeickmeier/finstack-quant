@@ -159,12 +159,12 @@ pub(super) fn invalid_return_series(
     ticker: impl Into<String>,
     index: usize,
     reason: impl Into<String>,
-) -> finstack_quant_core::InputError {
-    finstack_quant_core::InputError::InvalidReturnSeries {
-        ticker: ticker.into(),
-        index,
-        reason: reason.into(),
-    }
+) -> finstack_quant_core::Error {
+    finstack_quant_core::Error::Validation(format!(
+        "Invalid return series for ticker {:?} at row {index}: {}",
+        ticker.into(),
+        reason.into()
+    ))
 }
 
 /// Zero-based column of `ticker` in `ticker_names`.
@@ -190,10 +190,14 @@ pub(super) fn validate_ticker_names(ticker_names: &[String]) -> finstack_quant_c
     let mut names = HashSet::with_capacity(ticker_names.len());
     for (index, name) in ticker_names.iter().enumerate() {
         if name.trim().is_empty() {
-            return Err(invalid_return_series(name, index, "ticker name must not be blank").into());
+            return Err(invalid_return_series(
+                name,
+                index,
+                "ticker name must not be blank",
+            ));
         }
         if !names.insert(name) {
-            return Err(invalid_return_series(name, index, "duplicate ticker name").into());
+            return Err(invalid_return_series(name, index, "duplicate ticker name"));
         }
     }
     Ok(())
@@ -224,7 +228,7 @@ pub(super) fn validate_strictly_ascending_dates(dates: &[Date]) -> finstack_quan
                 reason = "non_monotonic_dates",
                 "rejecting Performance construction"
             );
-            return Err(invalid_return_series("<panel>", idx + 1, reason).into());
+            return Err(invalid_return_series("<panel>", idx + 1, reason));
         }
     }
     Ok(())
@@ -241,9 +245,11 @@ pub(super) fn check_panel_inputs(
     what: &str,
 ) -> finstack_quant_core::Result<()> {
     if n_columns == 0 || dates.len() < 2 {
-        return Err(
-            invalid_return_series("<panel>", 0, format!("{what} or dates is empty")).into(),
-        );
+        return Err(invalid_return_series(
+            "<panel>",
+            0,
+            format!("{what} or dates is empty"),
+        ));
     }
     validate_strictly_ascending_dates(dates)?;
     if n_names != n_columns {
@@ -251,8 +257,7 @@ pub(super) fn check_panel_inputs(
             "<panel>",
             0,
             format!("ticker_names.len() = {n_names} does not match {what}.len() = {n_columns}"),
-        )
-        .into());
+        ));
     }
     Ok(())
 }
@@ -267,11 +272,14 @@ pub(super) fn price_column_to_returns(
             ticker,
             col.len(),
             "price column length must equal valuation-grid length",
-        )
-        .into());
+        ));
     }
     let Some(first) = col.iter().position(|value| !value.is_nan()) else {
-        return Err(invalid_return_series(ticker, 0, "price column has no observations").into());
+        return Err(invalid_return_series(
+            ticker,
+            0,
+            "price column has no observations",
+        ));
     };
     let last = col
         .iter()
@@ -282,8 +290,7 @@ pub(super) fn price_column_to_returns(
             ticker,
             first,
             "price column needs an opening and closing observation",
-        )
-        .into());
+        ));
     }
     for (index, &value) in col[first..=last].iter().enumerate() {
         let absolute = first + index;
@@ -292,8 +299,7 @@ pub(super) fn price_column_to_returns(
                 ticker,
                 absolute,
                 "price must be finite and positive, except an actual final zero wealth observation",
-            )
-            .into());
+            ));
         }
     }
     let returns = pairwise_returns(&col[first..=last])?;
@@ -310,11 +316,14 @@ pub(super) fn return_column_to_span(
             ticker,
             col.len(),
             "return column length must equal valuation-grid length minus one",
-        )
-        .into());
+        ));
     }
     let Some(first) = col.iter().position(|value| !value.is_nan()) else {
-        return Err(invalid_return_series(ticker, 0, "return column has no observations").into());
+        return Err(invalid_return_series(
+            ticker,
+            0,
+            "return column has no observations",
+        ));
     };
     let last = col
         .iter()
@@ -322,7 +331,11 @@ pub(super) fn return_column_to_span(
         .unwrap_or(first);
     for (index, &value) in col[first..=last].iter().enumerate() {
         if !value.is_finite() || value < -1.0 || (value <= -1.0 && first + index != last) {
-            return Err(invalid_return_series(ticker, first + index, "returns must be finite and at least -1, with wipeout allowed only as the final observation").into());
+            return Err(invalid_return_series(
+                ticker,
+                first + index,
+                "returns must be finite and at least -1, with wipeout allowed only as the final observation",
+            ));
         }
     }
     Ok((col[first..=last].to_vec(), TickerSpan::new(first, last + 1)))
@@ -532,7 +545,11 @@ impl Performance {
         frequency: Option<PeriodKind>,
     ) -> finstack_quant_core::Result<Self> {
         if price_dates.len() < 2 || returns.is_empty() {
-            return Err(invalid_return_series("<panel>", 0, "returns or dates is empty").into());
+            return Err(invalid_return_series(
+                "<panel>",
+                0,
+                "returns or dates is empty",
+            ));
         }
         validate_strictly_ascending_dates(&price_dates)?;
         let end_idx = price_dates.len() - 1;
@@ -545,8 +562,7 @@ impl Performance {
                     ticker_names.len(),
                     returns.len()
                 ),
-            )
-            .into());
+            ));
         }
 
         validate_ticker_names(&ticker_names)?;
@@ -565,8 +581,7 @@ impl Performance {
                     return_spans.len(),
                     returns.len()
                 ),
-            )
-            .into());
+            ));
         }
 
         let mut all_drawdowns: Vec<Vec<f64>> = Vec::with_capacity(returns.len());
@@ -576,8 +591,7 @@ impl Performance {
                     ticker,
                     span.start,
                     "return span does not match its column or date grid",
-                )
-                .into());
+                ));
             }
             for (index, &value) in col.iter().enumerate() {
                 if !value.is_finite() || value < -1.0 || (value <= -1.0 && index + 1 != col.len()) {
@@ -585,8 +599,7 @@ impl Performance {
                         ticker,
                         span.start + index,
                         "returns must be finite and at least -1; a wipeout must be the final observation",
-                    )
-                    .into());
+                    ));
                 }
             }
             let dd = to_drawdown_series(col)?;
@@ -754,8 +767,7 @@ impl Performance {
                     "ticker_idx {ticker_idx} is out of range; loaded {} ticker(s)",
                     self.ticker_names.len()
                 ),
-            )
-            .into());
+            ));
         }
         Ok(())
     }
@@ -776,7 +788,7 @@ impl Performance {
     ///
     /// # Errors
     ///
-    /// Returns [`finstack_quant_core::InputError::InvalidReturnSeries`] when
+    /// Returns a validation error when
     /// `ticker_idx` is outside the loaded ticker columns.
     ///
     /// # Arguments
@@ -808,7 +820,7 @@ impl Performance {
     ///
     /// # Errors
     ///
-    /// Returns [`finstack_quant_core::InputError::InvalidReturnSeries`] when
+    /// Returns a validation error when
     /// `ticker_idx` is outside the loaded ticker columns.
     ///
     /// # Arguments

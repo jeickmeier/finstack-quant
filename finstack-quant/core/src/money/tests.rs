@@ -667,13 +667,14 @@ fn convert_at_rate_is_exact_and_validates_before_shortcuts() {
             .expect("unit"),
         eur
     );
-    assert!(matches!(
-        eur.convert_at_rate(
+    let err = eur
+        .convert_at_rate(
             Currency::EUR,
-            rust_decimal::Decimal::from_i128_with_scale(10_000_000_000_000_000_000_000_000_001, 28)
-        ),
-        Err(Error::Input(InputError::NonUnitSameCurrencyRate { .. }))
-    ));
+            rust_decimal::Decimal::from_i128_with_scale(10_000_000_000_000_000_000_000_000_001, 28),
+        )
+        .expect_err("non-unit same-currency rate");
+    assert!(matches!(err, Error::Validation(_)));
+    assert!(err.to_string().contains("Same-currency conversion"));
     assert!(
         eur.convert_at_rate_f64(Currency::EUR, 1.0000000000000002)
             .is_err()

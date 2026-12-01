@@ -281,7 +281,7 @@
       "ok": false,
       "error": {
         "name": "FinstackError",
-        "message": "Invalid volatility: expected positive finite value, got -1",
+        "message": "Validation error: Invalid volatility: expected positive finite value, got -1",
         "kind": "validation"
       }
     }

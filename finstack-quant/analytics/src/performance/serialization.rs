@@ -40,8 +40,7 @@ impl TryFrom<PerformanceState> for Performance {
                 "<panel>",
                 state.start_idx,
                 "active window out of range",
-            )
-            .into());
+            ));
         }
         let mut perf = Self::assemble(
             state.price_dates,
