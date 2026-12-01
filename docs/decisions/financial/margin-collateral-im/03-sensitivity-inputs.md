@@ -29,11 +29,11 @@ IR/CQ/CNQ delta is currency P&L per 1 bp; equity/FX/commodity delta is currency 
 ## Ordered algorithm
 
 1. `add_*` accumulates signed values under exact keys; `add_curvature` appends without premature netting. Empty maps are distinct from populated zero-valued maps for `is_empty`.
-2. `merge` checks only equal base currencies before calling `merge_unchecked`; maps add and curvature vectors append. No FX lookup or amount-domain validation occurs in merge.
+2. `merge` checks equal base currencies, then adds maps and appends curvature vectors. No FX lookup or amount-domain validation occurs in merge.
 3. `scaled(factor)` multiplies all map and curvature amounts, retaining signs and base currency. `scaled_to_currency(target,fx_rate)` changes the currency and uniformly scales every amount; if target equals source, it returns a clone and ignores the supplied rate. Risk-factor keys do not change.
 4. Validation rejects nonfinite map amounts, empty equity/credit identifiers, unsupported tenors and unknown commodity labels; curvature uses its stricter dedicated validator. Ordinary credit delta/vega accepts all 12 SIMM tenor labels, whereas credit curvature accepts only 1Y/2Y/3Y/5Y/10Y.
 5. Commodity labels accept numeric 1–17 or normalized names (trimmed, ASCII alphanumeric, case-insensitive; indices/indexes alias 17). FX vega pair order remains distinct in the container but is canonically netted during pricing. The ordinary vega validator does not reject same-currency pairs.
-6. JSON arrays are sorted deterministically on export. Import calls adders so duplicate entries sum, then `from_json` validates. Direct wire conversion, `to_json`, row import and unchecked merge have different validation boundaries.
+6. JSON arrays are sorted deterministically on export. Import calls adders so duplicate entries sum, then `from_json` validates. Direct wire conversion, `to_json`, row import and merge have different validation boundaries.
 
 ## Selection, controls and limitations
 
