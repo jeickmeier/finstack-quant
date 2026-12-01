@@ -3500,7 +3500,7 @@ mod cases {
             PaymentCalculation, PaymentType, Recipient, Waterfall, WaterfallTier,
         };
         let mut deal = clo_with_mezz(Vec::new());
-        let mut waterfall = Waterfall::builder(Currency::USD)
+        let mut waterfall = Waterfall::new(Currency::USD)
             .add_tier(
                 WaterfallTier::new("interest", 1, PaymentType::Interest)
                     .add_recipient(Recipient::tranche_interest("a_interest", "CLASS_A")),
@@ -3530,7 +3530,7 @@ mod cases {
                 ),
             );
         }
-        deal.waterfall = Some(waterfall.build().expect("waterfall"));
+        deal.waterfall = Some(waterfall.validated().expect("waterfall"));
         deal
     }
 

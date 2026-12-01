@@ -48,6 +48,5 @@ pub use types::{PrivateMarketsFund, PrivateMarketsFundBuilder};
 pub use waterfall::engine::EquityWaterfallEngine;
 pub use waterfall::ledger::{AllocationLedger, AllocationRow, FundEvent, FundEventKind};
 pub use waterfall::spec::{
-    CatchUpMode, ClawbackSpec, PeFundWaterfallSpec, PeFundWaterfallTranche, WaterfallSpecBuilder,
-    WaterfallStyle,
+    CatchUpMode, ClawbackSpec, PeFundWaterfallSpec, PeFundWaterfallTranche, WaterfallStyle,
 };

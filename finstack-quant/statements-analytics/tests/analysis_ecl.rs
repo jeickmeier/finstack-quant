@@ -5,8 +5,8 @@
 //! input validation, and EAD amortization schedules.
 
 use finstack_quant_statements_analytics::analysis::{
-    CeclConfig, CeclEngine, CeclMethodology, EclConfig, EclConfigBuilder, Exposure, MacroScenario,
-    PdTermStructure, QualitativeFlags, RawPdCurve, Stage, compute_ecl_from_curve,
+    CeclConfig, CeclEngine, CeclMethodology, EclConfig, Exposure, MacroScenario, PdTermStructure,
+    QualitativeFlags, RawPdCurve, Stage, compute_ecl_from_curve,
 };
 
 fn exposure(id: &str) -> Exposure {
@@ -244,7 +244,7 @@ fn cecl_impaired_still_validates_pd_curve_rating() {
 #[test]
 fn amortizing_ead_schedule_reduces_lifetime_ecl_in_ifrs9_and_cecl() {
     let curve = bbb_curve();
-    let config = EclConfigBuilder::new().build().unwrap();
+    let config = EclConfig::default();
 
     let constant = exposure("constant");
     let mut amortizing = exposure("amortizing");

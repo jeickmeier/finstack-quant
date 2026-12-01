@@ -192,7 +192,7 @@ fn reinvestment_suspends_on_the_executors_test_result() {
 
 /// Fees 50k, A coupon, sub-management fee 100k, A principal, equity.
 fn junior_fee_waterfall() -> Waterfall {
-    Waterfall::builder(Currency::USD)
+    Waterfall::new(Currency::USD)
         .add_tier(
             WaterfallTier::new("fees", 1, PaymentType::Fee).add_recipient(Recipient::fixed_fee(
                 "trustee",
@@ -219,7 +219,7 @@ fn junior_fee_waterfall() -> Waterfall {
                 PaymentCalculation::ResidualCash,
             )),
         )
-        .build()
+        .validated()
         .expect("waterfall")
 }
 

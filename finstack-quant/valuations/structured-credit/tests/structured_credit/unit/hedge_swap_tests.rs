@@ -247,7 +247,7 @@ fn ic_context(market: &MarketContext) -> WaterfallContext<'_> {
 fn swap_payments_rank_as_fees_and_tighten_the_ic_test() {
     let deal = abs(false);
     let market = MarketContext::new();
-    let waterfall = Waterfall::builder(Currency::USD)
+    let waterfall = Waterfall::new(Currency::USD)
         .add_tier(
             WaterfallTier::new("fees", 1, PaymentType::Fee)
                 .add_recipient(Recipient::fixed_fee("trustee", "Trustee", usd(50_000.0))),
@@ -272,7 +272,7 @@ fn swap_payments_rank_as_fees_and_tighten_the_ic_test() {
                 finstack_quant_valuations_structured_credit::structured_credit::PaymentCalculation::ResidualCash,
             )),
         )
-        .build()
+        .validated()
         .expect("waterfall");
     let mut with_swap = waterfall.clone();
     with_swap.insert_hedge_payment(

@@ -137,16 +137,24 @@ impl PrivateMarketsFund {
 
     /// Create a canonical example private markets fund with a simple waterfall and events.
     pub fn example() -> finstack_quant_core::Result<Self> {
-        use super::waterfall::{PeFundWaterfallSpec, WaterfallStyle};
+        use super::waterfall::{PeFundWaterfallSpec, PeFundWaterfallTranche, WaterfallStyle};
         use finstack_quant_core::currency::Currency;
         // Build a simple European-style waterfall: Return of capital -> 8% pref -> 50% catch-up -> 80/20 promote
-        let spec = PeFundWaterfallSpec::builder()
-            .style(WaterfallStyle::European)
-            .return_of_capital()
-            .preferred_irr(0.08)
-            .catch_up(0.5)
-            .promote_tier(0.12, 0.8, 0.2)
-            .build()?;
+        let spec = PeFundWaterfallSpec {
+            style: WaterfallStyle::European,
+            tranches: smallvec::smallvec![
+                PeFundWaterfallTranche::ReturnOfCapital,
+                PeFundWaterfallTranche::PreferredIrr { hurdle_irr: 0.08 },
+                PeFundWaterfallTranche::CatchUp { gp_share: 0.5 },
+                PeFundWaterfallTranche::PromoteTier {
+                    hurdle_irr: 0.12,
+                    lp_share: 0.8,
+                    gp_share: 0.2,
+                },
+            ],
+            ..Default::default()
+        };
+        spec.validate()?;
         // Define a few cashflow events: contributions in year 1, proceeds in year 3, distribution in year 4
         let events = vec![
             super::waterfall::FundEvent::contribution(
@@ -353,18 +361,27 @@ mod dependency_tests {
 #[cfg(test)]
 mod pricing_tests {
     use super::*;
-    use crate::private_markets_fund::waterfall::{FundEvent, PeFundWaterfallSpec};
+    use crate::private_markets_fund::waterfall::{
+        FundEvent, PeFundWaterfallSpec, PeFundWaterfallTranche,
+    };
     use finstack_quant_core::currency::Currency;
     use finstack_quant_valuations_core::instruments::Instrument;
     use time::macros::date;
 
     fn fully_realized_fund() -> PrivateMarketsFund {
         // 100% LP promote tier: the LP receives the full 2M distribution.
-        let spec = PeFundWaterfallSpec::builder()
-            .return_of_capital()
-            .promote_tier(0.0, 1.0, 0.0)
-            .build()
-            .expect("spec should build");
+        let spec = PeFundWaterfallSpec {
+            tranches: smallvec::smallvec![
+                PeFundWaterfallTranche::ReturnOfCapital,
+                PeFundWaterfallTranche::PromoteTier {
+                    hurdle_irr: 0.0,
+                    lp_share: 1.0,
+                    gp_share: 0.0,
+                },
+            ],
+            ..Default::default()
+        };
+        spec.validate().expect("spec should validate");
         let events = vec![
             FundEvent::contribution(
                 date!(2020 - 01 - 01),

@@ -54,46 +54,81 @@ fn create_market() -> MarketContext {
 // Waterfall specs
 
 fn simple_waterfall() -> PeFundWaterfallSpec {
-    PeFundWaterfallSpec::builder()
-        .style(WaterfallStyle::European)
-        .return_of_capital()
-        .promote_tier(0.0, 1.0, 0.0)
-        .build()
-        .unwrap()
+    let spec = PeFundWaterfallSpec {
+        style: WaterfallStyle::European,
+        tranches: smallvec::smallvec![
+            finstack_quant_valuations_equity::private_markets_fund::PeFundWaterfallTranche::ReturnOfCapital,
+            finstack_quant_valuations_equity::private_markets_fund::PeFundWaterfallTranche::PromoteTier {
+                hurdle_irr: 0.0,
+                lp_share: 1.0,
+                gp_share: 0.0,
+            },
+        ],
+        ..Default::default()
+    };
+    spec.validate().unwrap();
+    spec
 }
 
 fn standard_waterfall() -> PeFundWaterfallSpec {
-    PeFundWaterfallSpec::builder()
-        .style(WaterfallStyle::European)
-        .return_of_capital()
-        .preferred_irr(0.08)
-        .catch_up(0.5)
-        .promote_tier(0.12, 0.80, 0.20)
-        .build()
-        .unwrap()
+    use finstack_quant_valuations_equity::private_markets_fund::PeFundWaterfallTranche as T;
+    let spec = PeFundWaterfallSpec {
+        style: WaterfallStyle::European,
+        tranches: smallvec::smallvec![
+            T::ReturnOfCapital,
+            T::PreferredIrr { hurdle_irr: 0.08 },
+            T::CatchUp { gp_share: 0.5 },
+            T::PromoteTier {
+                hurdle_irr: 0.12,
+                lp_share: 0.80,
+                gp_share: 0.20,
+            },
+        ],
+        ..Default::default()
+    };
+    spec.validate().unwrap();
+    spec
 }
 
 fn full_waterfall_with_clawback() -> PeFundWaterfallSpec {
-    PeFundWaterfallSpec::builder()
-        .style(WaterfallStyle::European)
-        .return_of_capital()
-        .promote_tier(0.0, 0.80, 0.20)
-        .clawback(ClawbackSpec {
+    use finstack_quant_valuations_equity::private_markets_fund::PeFundWaterfallTranche as T;
+    let spec = PeFundWaterfallSpec {
+        style: WaterfallStyle::European,
+        tranches: smallvec::smallvec![
+            T::ReturnOfCapital,
+            T::PromoteTier {
+                hurdle_irr: 0.0,
+                lp_share: 0.80,
+                gp_share: 0.20,
+            },
+        ],
+        clawback: Some(ClawbackSpec {
             holdback_decimal: Some(0.20),
-        })
-        .build()
-        .unwrap()
+        }),
+        ..Default::default()
+    };
+    spec.validate().unwrap();
+    spec
 }
 
 fn american_waterfall() -> PeFundWaterfallSpec {
-    PeFundWaterfallSpec::builder()
-        .style(WaterfallStyle::American)
-        .return_of_capital()
-        .preferred_irr(0.08)
-        .catch_up(0.5)
-        .promote_tier(0.12, 0.80, 0.20)
-        .build()
-        .unwrap()
+    use finstack_quant_valuations_equity::private_markets_fund::PeFundWaterfallTranche as T;
+    let spec = PeFundWaterfallSpec {
+        style: WaterfallStyle::American,
+        tranches: smallvec::smallvec![
+            T::ReturnOfCapital,
+            T::PreferredIrr { hurdle_irr: 0.08 },
+            T::CatchUp { gp_share: 0.5 },
+            T::PromoteTier {
+                hurdle_irr: 0.12,
+                lp_share: 0.80,
+                gp_share: 0.20,
+            },
+        ],
+        ..Default::default()
+    };
+    spec.validate().unwrap();
+    spec
 }
 
 // Event set builder

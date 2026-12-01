@@ -100,7 +100,7 @@ fn property_cash_conservation() {
     let test_cases = vec![1_000.0, 10_000.0, 100_000.0, 1_000_000.0, 10_000_000.0];
 
     for available_amount in test_cases {
-        let waterfall = Waterfall::builder(currency)
+        let waterfall = Waterfall::new(currency)
             .add_tier(
                 WaterfallTier::new("tier1", 1, PaymentType::Fee).add_recipient(Recipient::new(
                     "recipient1",
@@ -120,7 +120,7 @@ fn property_cash_conservation() {
                     ),
                 ),
             )
-            .build()
+            .validated()
             .expect("build waterfall");
 
         let payment_date = Date::from_calendar_date(2024, time::Month::January, 1).unwrap();
@@ -163,7 +163,7 @@ fn property_non_negative_distributions() {
     let pool = create_pool(currency);
     let tranches = create_single_tranche(currency);
 
-    let waterfall = Waterfall::builder(currency)
+    let waterfall = Waterfall::new(currency)
         .add_tier(
             WaterfallTier::new("tier1", 1, PaymentType::Fee).add_recipient(Recipient::new(
                 "fee",
@@ -174,7 +174,7 @@ fn property_non_negative_distributions() {
                 },
             )),
         )
-        .build()
+        .validated()
         .expect("build waterfall");
 
     let payment_date = Date::from_calendar_date(2024, time::Month::January, 1).unwrap();
@@ -223,7 +223,7 @@ fn property_priority_ordering() {
     let pool = create_pool(currency);
     let tranches = create_single_tranche(currency);
 
-    let waterfall = Waterfall::builder(currency)
+    let waterfall = Waterfall::new(currency)
         .add_tier(
             WaterfallTier::new("high_priority", 1, PaymentType::Fee)
                 .allocation_mode(AllocationMode::Sequential)
@@ -248,7 +248,7 @@ fn property_priority_ordering() {
                     },
                 )),
         )
-        .build()
+        .validated()
         .expect("build waterfall");
 
     // Case 1: Insufficient funds - only tier 1 gets paid
@@ -296,7 +296,7 @@ fn property_pro_rata_weight_distribution() {
     let pool = create_pool(currency);
     let tranches = create_single_tranche(currency);
 
-    let waterfall = Waterfall::builder(currency)
+    let waterfall = Waterfall::new(currency)
         .add_tier(
             WaterfallTier::new("pro_rata_tier", 1, PaymentType::Interest)
                 .allocation_mode(AllocationMode::ProRata)
@@ -329,7 +329,7 @@ fn property_pro_rata_weight_distribution() {
                     }, // 40%
                 ),
         )
-        .build()
+        .validated()
         .expect("build waterfall");
 
     let payment_date = Date::from_calendar_date(2024, time::Month::January, 1).unwrap();
@@ -379,7 +379,7 @@ fn property_shortfall_computation() {
     let pool = create_pool(currency);
     let tranches = create_single_tranche(currency);
 
-    let waterfall = Waterfall::builder(currency)
+    let waterfall = Waterfall::new(currency)
         .add_tier(
             WaterfallTier::new("tier1", 1, PaymentType::Fee).add_recipient(Recipient::new(
                 "fee",
@@ -390,7 +390,7 @@ fn property_shortfall_computation() {
                 },
             )),
         )
-        .build()
+        .validated()
         .expect("build waterfall");
 
     // Case 1: Full payment
@@ -457,7 +457,7 @@ fn property_tier_count_consistency() {
     let tranches = create_single_tranche(currency);
 
     let tier_count = 5;
-    let mut builder = Waterfall::builder(currency);
+    let mut builder = Waterfall::new(currency);
 
     for i in 1..=tier_count {
         builder = builder.add_tier(
@@ -474,7 +474,7 @@ fn property_tier_count_consistency() {
         );
     }
 
-    let waterfall = builder.build().expect("build waterfall");
+    let waterfall = builder.validated().expect("build waterfall");
 
     let payment_date = Date::from_calendar_date(2024, time::Month::January, 1).unwrap();
     let result = run_waterfall(
@@ -506,7 +506,7 @@ fn property_diversion_tracking() {
     let pool = create_pool(currency);
     let tranches = create_single_tranche(currency);
 
-    let waterfall = Waterfall::builder(currency)
+    let waterfall = Waterfall::new(currency)
         .add_tier(
             WaterfallTier::new("tier1", 1, PaymentType::Principal).add_recipient(Recipient::new(
                 "principal",
@@ -518,7 +518,7 @@ fn property_diversion_tracking() {
                 },
             )),
         )
-        .build()
+        .validated()
         .expect("build waterfall");
 
     let payment_date = Date::from_calendar_date(2024, time::Month::January, 1).unwrap();
@@ -563,7 +563,7 @@ fn property_monotonic_tier_allocation() {
     let pool = create_pool(currency);
     let tranches = create_single_tranche(currency);
 
-    let waterfall = Waterfall::builder(currency)
+    let waterfall = Waterfall::new(currency)
         .add_tier(
             WaterfallTier::new("tier1", 1, PaymentType::Fee)
                 .allocation_mode(AllocationMode::Sequential)
@@ -600,7 +600,7 @@ fn property_monotonic_tier_allocation() {
                     },
                 )),
         )
-        .build()
+        .validated()
         .expect("build waterfall");
 
     let payment_date = Date::from_calendar_date(2024, time::Month::January, 1).unwrap();

@@ -154,7 +154,7 @@ fn create_test_deal() -> StructuredCredit {
 /// A by-class waterfall interleaves interest and principal tiers. Each tier
 /// retains its account restriction; cross-account diversion requires a trigger.
 fn by_class_waterfall() -> Waterfall {
-    Waterfall::builder(Currency::USD)
+    Waterfall::new(Currency::USD)
         .add_tier(
             WaterfallTier::new("a_interest", 1, PaymentType::Interest)
                 .add_recipient(Recipient::tranche_interest("A_int", "SENIOR_A")),
@@ -178,14 +178,14 @@ fn by_class_waterfall() -> Waterfall {
                 PaymentCalculation::ResidualCash,
             )),
         )
-        .build()
+        .validated()
         .expect("by-class waterfall")
 }
 
 /// Template-shaped custom waterfall (all interest before principal) with a
 /// configurable SUB_B interest definition: `None` = no interest claim at all.
 fn sequential_waterfall_with(sub_b_interest: Option<PaymentCalculation>) -> Waterfall {
-    let mut builder = Waterfall::builder(Currency::USD).add_tier(
+    let mut builder = Waterfall::new(Currency::USD).add_tier(
         WaterfallTier::new("a_interest", 1, PaymentType::Interest)
             .add_recipient(Recipient::tranche_interest("A_int", "SENIOR_A")),
     );
@@ -209,7 +209,7 @@ fn sequential_waterfall_with(sub_b_interest: Option<PaymentCalculation>) -> Wate
                 PaymentCalculation::ResidualCash,
             )),
         )
-        .build()
+        .validated()
         .expect("sequential waterfall")
 }
 
@@ -359,7 +359,7 @@ fn tranche_without_interest_recipient_owes_nothing() {
 
 #[test]
 fn duplicate_interest_recipient_is_rejected() {
-    let waterfall = Waterfall::builder(Currency::USD)
+    let waterfall = Waterfall::new(Currency::USD)
         .add_tier(
             WaterfallTier::new("interest_1", 1, PaymentType::Interest)
                 .add_recipient(Recipient::tranche_interest("B_int_1", "SUB_B")),
@@ -368,7 +368,7 @@ fn duplicate_interest_recipient_is_rejected() {
             WaterfallTier::new("interest_2", 2, PaymentType::Interest)
                 .add_recipient(Recipient::tranche_interest("B_int_2", "SUB_B")),
         )
-        .build()
+        .validated()
         .expect("build");
 
     let deal = StructuredCredit {
@@ -448,12 +448,12 @@ fn executor_allocates_floating_interest_on_the_shifted_path() {
             .expect("fixings"),
         );
 
-    let waterfall = Waterfall::builder(Currency::USD)
+    let waterfall = Waterfall::new(Currency::USD)
         .add_tier(
             WaterfallTier::new("interest", 1, PaymentType::Interest)
                 .add_recipient(Recipient::tranche_interest("F_int", "FLOAT")),
         )
-        .build()
+        .validated()
         .expect("waterfall");
 
     // Future accrual period, so the coupon projects off the forward curve.
@@ -513,12 +513,12 @@ fn executor_allocates_floating_interest_on_the_shifted_path() {
 
 #[test]
 fn custom_waterfall_rejects_unknown_tranche_reference() {
-    let waterfall = Waterfall::builder(Currency::USD)
+    let waterfall = Waterfall::new(Currency::USD)
         .add_tier(
             WaterfallTier::new("interest", 1, PaymentType::Interest)
                 .add_recipient(Recipient::tranche_interest("X_int", "CLASS_X")),
         )
-        .build()
+        .validated()
         .expect("build");
 
     let deal = StructuredCredit {
@@ -536,12 +536,12 @@ fn custom_waterfall_rejects_unknown_tranche_reference() {
 
 #[test]
 fn custom_waterfall_rejects_equity_tranche_paid_by_id() {
-    let waterfall = Waterfall::builder(Currency::USD)
+    let waterfall = Waterfall::new(Currency::USD)
         .add_tier(
             WaterfallTier::new("interest", 1, PaymentType::Interest)
                 .add_recipient(Recipient::tranche_interest("eq_int", "EQUITY")),
         )
-        .build()
+        .validated()
         .expect("build");
 
     let deal = StructuredCredit {
@@ -619,7 +619,7 @@ fn duplicate_coverage_trigger_across_waterfall_and_deal_is_rejected() {
 /// A coverage test cannot sit ahead of the coupon it protects.
 #[test]
 fn coverage_test_ahead_of_its_tranche_interest_is_rejected() {
-    let waterfall = Waterfall::builder(Currency::USD)
+    let waterfall = Waterfall::new(Currency::USD)
         .add_tier(WaterfallTier::coverage_tests(
             "early_test",
             1,
@@ -641,7 +641,7 @@ fn coverage_test_ahead_of_its_tranche_interest_is_rejected() {
                 PaymentCalculation::ResidualCash,
             )),
         )
-        .build()
+        .validated()
         .expect("waterfall");
     let deal = StructuredCredit {
         waterfall: Some(waterfall),

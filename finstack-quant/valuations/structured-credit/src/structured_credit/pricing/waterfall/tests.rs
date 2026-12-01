@@ -173,7 +173,7 @@ mod coverage_position_tests {
         .expect("structure");
         // Collateral 120M + 0 principal cash against A + B = 80M gives 1.50,
         // so a 1.60 test on B fails while everything is otherwise healthy.
-        let waterfall = Waterfall::builder(Currency::USD)
+        let waterfall = Waterfall::new(Currency::USD)
             .add_tier(
                 WaterfallTier::new("a_interest", 1, PaymentType::Interest)
                     .add_recipient(Recipient::tranche_interest("a_int", "A")),
@@ -207,7 +207,7 @@ mod coverage_position_tests {
                     ),
                 ),
             )
-            .build()
+            .validated()
             .expect("waterfall");
         let market = MarketContext::new();
         let result = execute_waterfall(
@@ -280,7 +280,7 @@ mod coverage_position_tests {
             ),
         ])
         .expect("structure");
-        let waterfall = Waterfall::builder(Currency::USD)
+        let waterfall = Waterfall::new(Currency::USD)
             .add_tier(
                 WaterfallTier::new("a_interest", 1, PaymentType::Interest)
                     .add_recipient(Recipient::tranche_interest("class_a_int", "CLASS_A")),
@@ -322,7 +322,7 @@ mod coverage_position_tests {
                     ),
                 ),
             )
-            .build()
+            .validated()
             .expect("waterfall");
         let market = MarketContext::new();
         let principal_collections = 19_900_000.0;
@@ -395,7 +395,7 @@ mod coverage_position_tests {
             ),
         ])
         .expect("structure");
-        let waterfall = Waterfall::builder(Currency::USD)
+        let waterfall = Waterfall::new(Currency::USD)
             .add_tier(
                 WaterfallTier::new("interest", 1, PaymentType::Interest)
                     .add_recipient(Recipient::tranche_interest("class_a_int", "CLASS_A"))
@@ -435,7 +435,7 @@ mod coverage_position_tests {
                     ),
                 ),
             )
-            .build()
+            .validated()
             .expect("waterfall");
         let market = MarketContext::new();
         let result = execute_waterfall(
@@ -502,7 +502,7 @@ mod coverage_position_tests {
             ),
         ])
         .expect("structure");
-        let waterfall = Waterfall::builder(Currency::USD)
+        let waterfall = Waterfall::new(Currency::USD)
             .add_tier(
                 WaterfallTier::new("interest", 1, PaymentType::Interest)
                     .add_recipient(Recipient::tranche_interest("class_a_int", "CLASS_A"))
@@ -537,7 +537,7 @@ mod coverage_position_tests {
                     ),
                 ),
             )
-            .build()
+            .validated()
             .expect("waterfall");
         let market = MarketContext::new();
         let result = execute_waterfall(
@@ -589,7 +589,7 @@ mod coverage_position_tests {
             ),
         ])
         .expect("structure");
-        let waterfall = Waterfall::builder(Currency::USD)
+        let waterfall = Waterfall::new(Currency::USD)
             .add_tier(
                 WaterfallTier::new("interest", 1, PaymentType::Interest)
                     .add_recipient(Recipient::tranche_interest("class_a_int", "CLASS_A"))
@@ -622,7 +622,7 @@ mod coverage_position_tests {
                     ),
                 ),
             )
-            .build()
+            .validated()
             .expect("waterfall");
         let market = MarketContext::new();
         let result = execute_waterfall(
@@ -676,7 +676,7 @@ mod coverage_position_tests {
         )])
         .expect("structure");
         let build = |late_fee: Option<f64>| {
-            let mut builder = Waterfall::builder(Currency::USD)
+            let mut builder = Waterfall::new(Currency::USD)
                 .add_tier(
                     WaterfallTier::new("note_interest", 1, PaymentType::Interest)
                         .add_recipient(Recipient::tranche_interest("class_a_interest", "CLASS_A")),
@@ -693,7 +693,7 @@ mod coverage_position_tests {
                     ),
                 );
             }
-            builder.build().expect("waterfall")
+            builder.validated().expect("waterfall")
         };
         let market = MarketContext::new();
         let ratio = |late_fee| {
@@ -764,7 +764,7 @@ mod water_fill_tests {
         .expect("tranche");
         let tranches = TrancheStructure::new(vec![tranche]).expect("structure");
 
-        let waterfall = Waterfall::builder(ccy)
+        let waterfall = Waterfall::new(ccy)
             .add_tier(
                 WaterfallTier::new("interest", 1, PaymentType::Interest)
                     .allocation_mode(AllocationMode::Sequential)
@@ -775,7 +775,7 @@ mod water_fill_tests {
                     .allocation_mode(AllocationMode::Sequential)
                     .add_recipient(Recipient::tranche_principal("A_prin", "A", None)),
             )
-            .build()
+            .validated()
             .expect("valid waterfall");
 
         let market = MarketContext::new();
@@ -932,7 +932,7 @@ mod water_fill_tests {
         .expect("tranche B");
         let tranches = TrancheStructure::new(vec![tranche_a, tranche_b]).expect("structure");
 
-        let waterfall = Waterfall::builder(ccy)
+        let waterfall = Waterfall::new(ccy)
             .add_tier(
                 WaterfallTier::new("interest", 1, PaymentType::Interest)
                     .allocation_mode(AllocationMode::Sequential)
@@ -945,7 +945,7 @@ mod water_fill_tests {
                     .add_recipient(Recipient::tranche_principal("A_prin", "A", None))
                     .add_recipient(Recipient::tranche_principal("B_prin", "B", None)),
             )
-            .build()
+            .validated()
             .expect("valid waterfall");
 
         let market = MarketContext::new();

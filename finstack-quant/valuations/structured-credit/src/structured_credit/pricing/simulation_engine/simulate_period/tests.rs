@@ -14,9 +14,9 @@ fn waterfall_with_oc_test(id: &str, trigger_level: f64) -> Waterfall {
         placement: None,
         divert_pct: None,
     };
-    Waterfall::builder(Currency::USD)
+    Waterfall::new(Currency::USD)
         .add_tier(WaterfallTier::coverage_tests("oc_tier", 1, vec![spec]))
-        .build()
+        .validated()
         .expect("valid test waterfall")
 }
 

@@ -3,7 +3,7 @@
 use finstack_quant_core::{Error, Result, wire::DecimalWire};
 use serde::{Deserialize, Serialize};
 
-use super::engine::{EclConfigBuilder, MacroScenario, WeightedEclResult, measure_weighted};
+use super::engine::{EclConfig, MacroScenario, WeightedEclResult, measure_weighted};
 use super::staging::{StageResult, StagingConfig, classify_stage_with_pds};
 use super::types::{Exposure, PdTermStructure, RawPdCurve, Stage};
 
@@ -133,11 +133,11 @@ pub fn compute_ecl_weighted(
         })
         .collect::<Vec<_>>();
     super::engine::validate_scenario_weights(&macro_scenarios)?;
-    let mut config = EclConfigBuilder::new();
+    let mut config = EclConfig::default();
     if let Some(years) = bucket_width_years {
-        config = config.bucket_width(years);
+        config.bucket_width_years = years;
     }
-    let config = config.build()?;
+    config.validate()?;
 
     let mut priced = exposure.clone();
     priced.current_rating = Some(SCENARIO_RATING.to_string());

@@ -1573,7 +1573,7 @@ templates                   = { python = "finstack_quant.statements_analytics", 
 
 # Rust-only surfaces (categories, not every name), deliberately unbound in
 # both hosts for now:
-# - ECL: EclConfig/EclConfigBuilder, CeclConfig, CeclEngine,
+# - ECL: EclConfig, CeclConfig, CeclEngine,
 #   policy default_* constructors, RatingPdMap, RawPdCurve and portfolio
 #   aggregation remain Rust-only. Python binds StagingConfig, Exposure,
 #   qualitative flags, stage triggers and full bucket/result envelopes;

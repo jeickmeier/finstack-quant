@@ -581,11 +581,18 @@ mod tests {
     fn test_tvpi_calculation() {
         // 100% LP promote tier so the full distribution reaches the LP and
         // the ledger-basis TVPI  equals the naive 2x.
-        let spec = PeFundWaterfallSpec::builder()
-            .return_of_capital()
-            .promote_tier(0.0, 1.0, 0.0)
-            .build()
-            .expect("should succeed");
+        let spec = PeFundWaterfallSpec {
+            tranches: smallvec::smallvec![
+                crate::private_markets_fund::waterfall::PeFundWaterfallTranche::ReturnOfCapital,
+                crate::private_markets_fund::waterfall::PeFundWaterfallTranche::PromoteTier {
+                    hurdle_irr: 0.0,
+                    lp_share: 1.0,
+                    gp_share: 0.0,
+                },
+            ],
+            ..Default::default()
+        };
+        spec.validate().expect("should succeed");
 
         let events = vec![
             FundEvent::contribution(
@@ -632,11 +639,18 @@ mod tests {
     /// realized IRR.
     #[test]
     fn fully_realized_fund_tvpi_equals_dpi_and_lp_irr_is_realized() {
-        let spec = PeFundWaterfallSpec::builder()
-            .return_of_capital()
-            .promote_tier(0.0, 1.0, 0.0)
-            .build()
-            .expect("should succeed");
+        let spec = PeFundWaterfallSpec {
+            tranches: smallvec::smallvec![
+                crate::private_markets_fund::waterfall::PeFundWaterfallTranche::ReturnOfCapital,
+                crate::private_markets_fund::waterfall::PeFundWaterfallTranche::PromoteTier {
+                    hurdle_irr: 0.0,
+                    lp_share: 1.0,
+                    gp_share: 0.0,
+                },
+            ],
+            ..Default::default()
+        };
+        spec.validate().expect("should succeed");
 
         let events = vec![
             FundEvent::contribution(
@@ -805,17 +819,24 @@ mod tests {
     #[test]
     fn carry_accrued_sums_latest_deal_carries_in_american_waterfall() {
         use crate::private_markets_fund::waterfall::{
-            FundEvent, PeFundWaterfallSpec, WaterfallStyle,
+            FundEvent, PeFundWaterfallSpec, PeFundWaterfallTranche, WaterfallStyle,
         };
         use finstack_quant_core::currency::Currency;
         use finstack_quant_core::types::{Attributes, InstrumentId};
 
-        let spec = PeFundWaterfallSpec::builder()
-            .style(WaterfallStyle::American)
-            .return_of_capital()
-            .promote_tier(0.0, 0.8, 0.2)
-            .build()
-            .expect("valid american spec");
+        let spec = PeFundWaterfallSpec {
+            style: WaterfallStyle::American,
+            tranches: smallvec::smallvec![
+                PeFundWaterfallTranche::ReturnOfCapital,
+                PeFundWaterfallTranche::PromoteTier {
+                    hurdle_irr: 0.0,
+                    lp_share: 0.8,
+                    gp_share: 0.2,
+                },
+            ],
+            ..Default::default()
+        };
+        spec.validate().expect("valid american spec");
         let events = vec![
             FundEvent::contribution(
                 test_date(2020, 1, 1),
