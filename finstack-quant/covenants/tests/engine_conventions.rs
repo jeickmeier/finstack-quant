@@ -3,56 +3,13 @@
 use finstack_quant_core::dates::{Date, Tenor};
 use finstack_quant_covenants::{
     Covenant, CovenantConsequence, CovenantEngine, CovenantMetricId, CovenantSpec, CovenantType,
-    CovenantWindow, HashMapMetricSource, InstrumentMutator, ThresholdSchedule, ThresholdTest,
-    templates,
+    CovenantWindow, HashMapMetricSource, ThresholdSchedule, ThresholdTest, templates,
 };
 use time::Month;
 
 fn d(year: i32, month: u8, day: u8) -> Date {
     Date::from_calendar_date(year, Month::try_from(month).expect("valid month"), day)
         .expect("valid date")
-}
-
-/// Minimal instrument recording which consequences were applied.
-#[derive(Clone, Default)]
-struct MockInstrument {
-    in_default: bool,
-    distributions_blocked: bool,
-    rate_increases: Vec<f64>,
-    sweep: Option<f64>,
-}
-
-impl InstrumentMutator for MockInstrument {
-    fn set_default_status(
-        &mut self,
-        is_default: bool,
-        _as_of: Date,
-    ) -> finstack_quant_core::Result<()> {
-        self.in_default = is_default;
-        Ok(())
-    }
-    fn increase_rate(&mut self, increase: f64) -> finstack_quant_core::Result<()> {
-        self.rate_increases.push(increase);
-        Ok(())
-    }
-    fn set_cash_sweep(&mut self, percentage: f64) -> finstack_quant_core::Result<()> {
-        self.sweep = Some(percentage);
-        Ok(())
-    }
-    fn set_distribution_block(&mut self, blocked: bool) -> finstack_quant_core::Result<()> {
-        self.distributions_blocked = blocked;
-        Ok(())
-    }
-    fn require_collateral(
-        &mut self,
-        _description: &str,
-        _as_of: Date,
-    ) -> finstack_quant_core::Result<()> {
-        Ok(())
-    }
-    fn set_maturity(&mut self, _new_maturity: Date) -> finstack_quant_core::Result<()> {
-        Ok(())
-    }
 }
 
 /// Regression: DSCR between the lockup threshold (1.25) and the primary
@@ -104,25 +61,12 @@ fn project_finance_lockup_breach_blocks_distributions_without_default() {
     assert!(reports["min_dscr_default"].passed, "1.15 >= 1.05 must pass");
     assert!(!reports["min_dscr_lockup"].passed, "1.15 < 1.25 must fail");
 
-    // Apply consequences for the recorded breaches once the cure period has
-    // lapsed; the result must be a distribution block only — no Event of
-    // Default.
-    let breaches = engine.breach_history.clone();
+    let breaches = &engine.breach_history;
     assert_eq!(breaches.len(), 1);
     assert_eq!(breaches[0].covenant_id, "min_dscr_lockup");
-
-    let past_cure = d(2025, 5, 15); // > 30-day default cure window
-    let mut instrument = MockInstrument::default();
-    let applications = engine
-        .apply_consequences(&mut instrument, &breaches, past_cure)
-        .expect("consequence application should succeed");
-
-    assert_eq!(applications.len(), 1);
-    assert_eq!(applications[0].consequence_type, "block_distributions");
-    assert!(instrument.distributions_blocked);
-    assert!(
-        !instrument.in_default,
-        "a lockup-only breach must never trigger an Event of Default"
+    assert_eq!(
+        breaches[0].consequences,
+        vec![CovenantConsequence::BlockDistributions]
     );
 }
 
@@ -252,7 +196,7 @@ fn relative_headroom_keeps_sign_for_negative_threshold() {
 }
 
 #[test]
-fn persistent_breach_is_one_episode_with_one_consequence_application() {
+fn persistent_breach_is_one_episode() {
     let mut engine = CovenantEngine::default();
     engine.add_spec(CovenantSpec::with_metric(
         Covenant::new(
@@ -289,20 +233,10 @@ fn persistent_breach_is_one_episode_with_one_consequence_application() {
     );
     assert_eq!(engine.breach_history[0].breach_date, first_date);
     assert_eq!(engine.breach_history[0].cure_deadline, Some(d(2025, 4, 30)));
-
-    let breaches = engine.breach_history.clone();
-    let mut instrument = MockInstrument::default();
-    let applications = engine
-        .apply_consequences(&mut instrument, &breaches, d(2025, 7, 15))
-        .expect("consequence application should succeed");
-    assert_eq!(applications.len(), 1);
-    assert_eq!(instrument.rate_increases, vec![0.02]);
-
-    let applications = engine
-        .apply_consequences(&mut instrument, &breaches, d(2025, 7, 16))
-        .expect("repeat application should be deduped");
-    assert!(applications.is_empty());
-    assert_eq!(instrument.rate_increases, vec![0.02]);
+    assert_eq!(
+        engine.breach_history[0].consequences,
+        vec![CovenantConsequence::RateIncrease { bp_increase: 200.0 }]
+    );
 }
 
 #[test]
@@ -339,14 +273,6 @@ fn recovery_before_cure_deadline_marks_breach_cured() {
         engine.breach_history[0].is_cured,
         "passing before cure deadline must mark active breach cured"
     );
-
-    let breaches = engine.breach_history.clone();
-    let mut instrument = MockInstrument::default();
-    let applications = engine
-        .apply_consequences(&mut instrument, &breaches, d(2025, 5, 15))
-        .expect("cured breach should be ignored");
-    assert!(applications.is_empty());
-    assert!(!instrument.in_default);
 }
 
 #[test]

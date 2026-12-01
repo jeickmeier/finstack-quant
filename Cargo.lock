@@ -1168,7 +1168,6 @@ dependencies = [
  "criterion",
  "finstack-quant-cashflows",
  "finstack-quant-core",
- "finstack-quant-covenants",
  "finstack-quant-margin",
  "finstack-quant-models",
  "finstack-quant-test-utils",

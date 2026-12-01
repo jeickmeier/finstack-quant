@@ -1558,7 +1558,6 @@
   "ConcentrationLimit": ["max_pct", "scope"],
   "ConcentrationScope": [],
   "ConfigExtensions": [],
-  "ConsequenceApplication": ["applied_date", "consequence_type", "details"],
   "ConstituentReference": ["kind", "value"],
   "Constraint": [],
   "ContextStats": [

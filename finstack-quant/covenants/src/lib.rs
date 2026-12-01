@@ -1,5 +1,4 @@
-//! Covenant evaluation, breach tracking, consequence application, and forward
-//! compliance forecasting.
+//! Covenant evaluation, breach tracking, and forward compliance forecasting.
 //!
 //! [`CovenantEngine`] evaluates [`CovenantSpec`] values from a
 //! [`CovenantMetricSource`]. [`ThresholdSchedule`] supports step-down limits,
@@ -80,11 +79,9 @@ pub(crate) mod series;
 pub mod templates;
 
 pub use engine::covenant_engine::{CovenantAssessment, CovenantAssessmentState, CovenantEngine};
-pub use engine::evaluation::InstrumentMutator;
 pub use engine::types::{
-    BoundKind, ConsequenceApplication, Covenant, CovenantBreach, CovenantConsequence,
-    CovenantScope, CovenantSpec, CovenantType, CovenantWaiver, CovenantWindow, SpringingCondition,
-    ThresholdTest,
+    BoundKind, Covenant, CovenantBreach, CovenantConsequence, CovenantScope, CovenantSpec,
+    CovenantType, CovenantWaiver, CovenantWindow, SpringingCondition, ThresholdTest,
 };
 pub use forward::{
     CovenantForecast, CovenantForecastConfig, FutureBreach, ModelTimeSeries,

@@ -509,24 +509,6 @@ class ToleranceConfigDict(TypedDict):
     Used for general numerical comparisons where higher tolerance is acceptable.
     """
 
-class ConsequenceApplication(TypedDict):
-    """
-    Result of applying a covenant consequence.
-    """
-
-    applied_date: DateWire
-    """
-    Date when applied
-    """
-    consequence_type: str
-    """
-    Type of consequence applied
-    """
-    details: str
-    """
-    Details about the application
-    """
-
 class AccelerateMaturity(TypedDict):
     new_maturity: DateWire
     """
@@ -987,7 +969,7 @@ class ResultsMeta(TypedDict):
 
 class CovenantEngineDict(TypedDict):
     """
-    Covenant engine for evaluation and consequence application.
+    Covenant engine for evaluation and breach tracking.
     """
 
     breach_history: NotRequired[list[CovenantBreach]]
@@ -1087,7 +1069,6 @@ ToleranceConfig: TypeAlias = _host_ToleranceConfig | ToleranceConfigDict
 
 __all__ = [
     "BoundKind",
-    "ConsequenceApplication",
     "Covenant",
     "CovenantBreach",
     "CovenantConsequence",

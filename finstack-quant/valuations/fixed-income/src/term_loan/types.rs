@@ -1018,127 +1018,9 @@ impl TermLoan {
     }
 }
 
-impl finstack_quant_covenants::InstrumentMutator for TermLoan {
-    fn set_default_status(
-        &mut self,
-        is_default: bool,
-        _as_of: Date,
-    ) -> finstack_quant_core::Result<()> {
-        if is_default {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "Term loan '{}' cannot apply a realized default consequence without explicit recovery amount and settlement date",
-                self.id.as_str()
-            )));
-        }
-        self.attributes.meta.remove("defaulted");
-        self.attributes.meta.remove("default_date");
-        Ok(())
-    }
-
-    fn increase_rate(&mut self, increase: f64) -> finstack_quant_core::Result<()> {
-        // A covenant step-up is a finite, nonnegative decimal-rate increase.
-        // Fractional basis points are preserved through checked Decimal
-        // arithmetic; no whole-bp rounding is applied (owner resolution O12).
-        if !(increase.is_finite() && increase >= 0.0) {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "Term loan '{}' rate increase must be finite and nonnegative, got {increase}",
-                self.id.as_str()
-            )));
-        }
-        let overflow = || {
-            finstack_quant_core::Error::Validation(format!(
-                "Term loan '{}' rate increase overflows decimal arithmetic",
-                self.id.as_str()
-            ))
-        };
-        let increase = finstack_quant_core::decimal::f64_to_decimal(increase)?;
-        match &mut self.rate {
-            RateSpec::Fixed { rate } => {
-                let stepped = finstack_quant_core::decimal::f64_to_decimal(*rate)?
-                    .checked_add(increase)
-                    .ok_or_else(overflow)?;
-                *rate = stepped.as_f64();
-            }
-            RateSpec::Floating(spec) => {
-                let bp_increase = increase
-                    .checked_mul(Decimal::from(10_000))
-                    .ok_or_else(overflow)?;
-                spec.spread_bp = spec
-                    .spread_bp
-                    .checked_add(bp_increase)
-                    .ok_or_else(overflow)?;
-            }
-        }
-        self.validate()
-    }
-
-    fn set_cash_sweep(&mut self, percentage: f64) -> finstack_quant_core::Result<()> {
-        if percentage != 0.0 {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "Term loan '{}' cannot apply a percentage cash sweep without a dated excess-cash-flow amount; use a typed CashSweepEvent",
-                self.id.as_str()
-            )));
-        }
-        self.attributes.meta.remove("cash_sweep_pct");
-        Ok(())
-    }
-
-    fn set_distribution_block(&mut self, blocked: bool) -> finstack_quant_core::Result<()> {
-        self.attributes
-            .meta
-            .insert("distributions_blocked".to_string(), blocked.to_string());
-        Ok(())
-    }
-
-    fn require_collateral(
-        &mut self,
-        _description: &str,
-        _as_of: Date,
-    ) -> finstack_quant_core::Result<()> {
-        Err(finstack_quant_core::Error::Validation(format!(
-            "Term loan '{}' cannot execute a collateral requirement without a typed collateral agreement",
-            self.id.as_str()
-        )))
-    }
-
-    fn set_maturity(&mut self, new_maturity: Date) -> finstack_quant_core::Result<()> {
-        // Re-validate: shortening or extending maturity can strand
-        // amortization, call, covenant, or DDTL dates outside the loan life.
-        self.maturity = new_maturity;
-        self.validate()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use finstack_quant_core::dates::Date;
-    use time::Month;
-
-    #[test]
-    fn covenant_step_up_preserves_fractional_basis_points() {
-        use finstack_quant_covenants::InstrumentMutator;
-
-        let mut floating = TermLoan::example_floating_with_ddtl().expect("floating loan");
-        floating.increase_rate(0.00125).expect("12.5bp step-up");
-        match &floating.rate {
-            RateSpec::Floating(spec) => assert_eq!(spec.spread_bp, Decimal::new(4125, 1)),
-            RateSpec::Fixed { .. } => panic!("expected floating"),
-        }
-
-        let mut fixed = TermLoan::example().expect("fixed loan");
-        fixed.increase_rate(0.000_05).expect("half-bp step-up");
-        match fixed.rate {
-            RateSpec::Fixed { rate } => assert_eq!(rate, 0.06005),
-            RateSpec::Floating(_) => panic!("expected fixed"),
-        }
-
-        for bad in [-0.0001, f64::NAN, f64::INFINITY] {
-            let mut loan = TermLoan::example().expect("fixed loan");
-            assert!(loan.increase_rate(bad).is_err(), "{bad}");
-            assert!(matches!(loan.rate, RateSpec::Fixed { rate } if rate == 0.06));
-        }
-    }
 
     #[test]
     fn date_offset_rejects_wrapping_settlement_days() {
@@ -1148,26 +1030,6 @@ mod tests {
             loan.calendar_id = calendar;
             assert!(loan.settlement_date(loan.issue_date).is_err());
         }
-    }
-
-    #[test]
-    fn unsupported_realized_covenant_consequences_fail_explicitly() {
-        use finstack_quant_covenants::InstrumentMutator;
-
-        let mut loan = TermLoan::example().expect("example loan");
-        let as_of = Date::from_calendar_date(2025, Month::January, 2).expect("date");
-
-        let default_error = loan
-            .set_default_status(true, as_of)
-            .expect_err("default without settlement economics must fail");
-        assert!(default_error.to_string().contains("recovery amount"));
-        assert!(!loan.attributes.meta.contains_key("defaulted"));
-
-        let sweep_error = loan
-            .set_cash_sweep(1.0)
-            .expect_err("percentage sweep without a cash-flow base must fail");
-        assert!(sweep_error.to_string().contains("CashSweepEvent"));
-        assert!(!loan.attributes.meta.contains_key("cash_sweep_pct"));
     }
 
     #[test]

@@ -94,7 +94,7 @@ export type D_2B108E66E5A95C3Be10E = string;
 export type D_1Fdf0B9Bb33D72D96C05 = [D_9Ad028Eee46397180B42, number][];
 
 /**
- * Covenant engine for evaluation and consequence application.
+ * Covenant engine for evaluation and breach tracking.
  */
 export interface CovenantEngineWire {
   /**

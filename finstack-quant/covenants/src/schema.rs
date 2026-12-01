@@ -11,25 +11,18 @@ use finstack_quant_core::schema::SchemaArtifact;
 
 use crate::templates::CovenantTemplate;
 use crate::{
-    ConsequenceApplication, CovenantEngine, CovenantForecast, CovenantForecastConfig,
-    CovenantReport, DatedCovenantReports, DatedMetrics, FutureBreach, HashMapMetricSource,
+    CovenantEngine, CovenantForecast, CovenantForecastConfig, CovenantReport, DatedCovenantReports,
+    DatedMetrics, FutureBreach, HashMapMetricSource,
 };
 
 /// The crate's complete schema registry.
 pub const ARTIFACTS: &[SchemaArtifact] = &[
     finstack_quant_core::schema_artifact!(
-        ConsequenceApplication,
-        "covenants",
-        "consequence_application",
-        Component,
-        "Result of applying a covenant consequence."
-    ),
-    finstack_quant_core::schema_artifact!(
         CovenantEngine,
         "covenants",
         "covenant_engine",
         Input,
-        "Covenant engine for evaluation and consequence application."
+        "Covenant engine for evaluation and breach tracking."
     ),
     finstack_quant_core::schema_artifact!(
         CovenantForecast,

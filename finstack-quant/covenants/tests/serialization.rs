@@ -2,10 +2,10 @@
 
 use finstack_quant_core::dates::{Date, Tenor};
 use finstack_quant_covenants::{
-    BoundKind, ConsequenceApplication, Covenant, CovenantBreach, CovenantConsequence,
-    CovenantEngine, CovenantForecast, CovenantForecastConfig, CovenantMetricId, CovenantReport,
-    CovenantScope, CovenantSpec, CovenantType, CovenantWindow, FutureBreach, SpringingCondition,
-    ThresholdSchedule, ThresholdTest,
+    BoundKind, Covenant, CovenantBreach, CovenantConsequence, CovenantEngine, CovenantForecast,
+    CovenantForecastConfig, CovenantMetricId, CovenantReport, CovenantScope, CovenantSpec,
+    CovenantType, CovenantWindow, FutureBreach, SpringingCondition, ThresholdSchedule,
+    ThresholdTest,
 };
 use time::Month;
 
@@ -313,18 +313,6 @@ fn validate_report_json_returns_core_canonical_order() {
             r#"{{"actual_value":3.5,"covenant_type":"Debt/EBITDA <= 5.00x","details":null,"headroom":null,"meta":{meta},"passed":true,"threshold":4.0}}"#
         )
     );
-}
-
-#[test]
-fn consequence_application_roundtrip() {
-    let application = ConsequenceApplication {
-        consequence_type: "rate_increase".to_string(),
-        applied_date: date(2025, 5, 1),
-        details: "Rate increased by 150 bp".to_string(),
-    };
-
-    let rt = roundtrip(&application);
-    assert_eq!(application, rt);
 }
 
 #[test]

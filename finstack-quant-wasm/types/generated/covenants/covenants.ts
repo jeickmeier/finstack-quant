@@ -5,10 +5,6 @@
  */
 export type BoundKind = "at_most" | "at_least";
 /**
- * ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.
- */
-export type DateWire = string;
-/**
  * Consequence of covenant breach
  */
 export type CovenantConsequence =
@@ -46,6 +42,10 @@ export type CovenantConsequence =
         new_maturity: DateWire;
       };
     };
+/**
+ * ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.
+ */
+export type DateWire = string;
 /**
  * Type of financial or operational covenant
  */
@@ -303,24 +303,6 @@ export type CovenantTemplate =
     };
 
 /**
- * Result of applying a covenant consequence.
- */
-export interface ConsequenceApplication {
-  /**
-   * Date when applied
-   */
-  applied_date: DateWire;
-  /**
-   * Type of consequence applied
-   */
-  consequence_type: string;
-  /**
-   * Details about the application
-   */
-  details: string;
-  [k: string]: unknown;
-}
-/**
  * Financial covenant specification with test frequency and consequences.
  */
 export interface Covenant {
@@ -441,7 +423,7 @@ export interface CovenantBreach {
   threshold?: number | null;
 }
 /**
- * Covenant engine for evaluation and consequence application.
+ * Covenant engine for evaluation and breach tracking.
  */
 export interface CovenantEngine {
   /**

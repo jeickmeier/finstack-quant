@@ -22,42 +22,6 @@ fn engine(spec: CovenantSpec) -> CovenantEngine {
     engine
 }
 
-#[derive(Clone, Default)]
-struct Target {
-    rate: f64,
-    sweep: f64,
-    fail_sweep: bool,
-}
-impl InstrumentMutator for Target {
-    fn set_default_status(&mut self, _: bool, _: Date) -> finstack_quant_core::Result<()> {
-        Ok(())
-    }
-    fn increase_rate(&mut self, value: f64) -> finstack_quant_core::Result<()> {
-        self.rate += value;
-        Ok(())
-    }
-    fn set_cash_sweep(&mut self, value: f64) -> finstack_quant_core::Result<()> {
-        self.sweep = value;
-        if self.fail_sweep {
-            return Err(finstack_quant_core::Error::Validation(
-                "temporary failure".into(),
-            ));
-        }
-        Ok(())
-    }
-    fn set_distribution_block(&mut self, _: bool) -> finstack_quant_core::Result<()> {
-        Ok(())
-    }
-    fn set_maturity(&mut self, _: Date) -> finstack_quant_core::Result<()> {
-        Ok(())
-    }
-    fn require_collateral(&mut self, _: &str, _: Date) -> finstack_quant_core::Result<()> {
-        Err(finstack_quant_core::Error::Validation(
-            "collateral execution unsupported".into(),
-        ))
-    }
-}
-
 #[test]
 fn window_breach_retains_cure_and_consequences_after_window_expires() {
     let mut window_spec = leverage();
@@ -82,24 +46,12 @@ fn window_breach_retains_cure_and_consequences_after_window_expires() {
         engine.breach_history[0].cure_deadline,
         Some(date!(2026 - 04 - 30))
     );
-    let snapshots = engine.breach_history.clone();
-    let mut target = Target::default();
-    assert!(
-        engine
-            .apply_consequences(&mut target, &snapshots, date!(2026 - 04 - 30))
-            .unwrap()
-            .is_empty()
-    );
     engine.specs.clear();
     engine.windows.clear();
     assert_eq!(
-        engine
-            .apply_consequences(&mut target, &snapshots, date!(2026 - 05 - 01))
-            .unwrap()
-            .len(),
-        1
+        engine.breach_history[0].consequences,
+        vec![CovenantConsequence::RateIncrease { bp_increase: 200.0 }]
     );
-    assert!((target.rate - 0.02).abs() < 1e-12);
 }
 
 #[test]
@@ -121,123 +73,6 @@ fn window_only_breach_has_cure_deadline() {
         engine.breach_history[0].cure_deadline,
         Some(date!(2026 - 04 - 30))
     );
-}
-
-#[test]
-fn consequence_retry_commits_each_action_once_and_discards_failed_mutation() {
-    let mut spec = leverage();
-    spec.covenant.cure_period_days = None;
-    spec.covenant.consequences = vec![
-        CovenantConsequence::RateIncrease { bp_increase: 100.0 },
-        CovenantConsequence::CashSweep {
-            sweep_percentage: 0.5,
-        },
-    ];
-    let mut engine = engine(spec);
-    engine
-        .evaluate_and_track(
-            &source(5.0),
-            date!(2026 - 03 - 31),
-            CovenantScope::Maintenance,
-        )
-        .unwrap();
-    let snapshots = engine.breach_history.clone();
-    let mut target = Target {
-        fail_sweep: true,
-        ..Target::default()
-    };
-    assert!(
-        engine
-            .apply_consequences(&mut target, &snapshots, date!(2026 - 03 - 30))
-            .unwrap()
-            .is_empty()
-    );
-    assert!(
-        engine
-            .apply_consequences(&mut target, &snapshots, date!(2026 - 03 - 31))
-            .is_err()
-    );
-    assert_eq!(target.sweep, 0.0);
-    assert_eq!(engine.breach_history[0].applied_consequences.len(), 1);
-    target.fail_sweep = false;
-    assert_eq!(
-        engine
-            .apply_consequences(&mut target, &snapshots, date!(2026 - 04 - 01))
-            .unwrap()
-            .len(),
-        1
-    );
-    assert!((target.rate - 0.01).abs() < 1e-12);
-    assert_eq!(target.sweep, 0.5);
-    assert!(
-        engine
-            .apply_consequences(&mut target, &snapshots, date!(2026 - 04 - 02))
-            .unwrap()
-            .is_empty()
-    );
-}
-
-#[test]
-fn stale_breach_snapshot_cannot_override_cure_or_invent_history() {
-    let mut spec = leverage();
-    spec.covenant
-        .consequences
-        .push(CovenantConsequence::RateIncrease { bp_increase: 100.0 });
-    let mut engine = engine(spec);
-    engine
-        .evaluate_and_track(
-            &source(5.0),
-            date!(2026 - 03 - 31),
-            CovenantScope::Maintenance,
-        )
-        .unwrap();
-    let snapshots = engine.breach_history.clone();
-    engine
-        .evaluate_and_track(
-            &source(3.0),
-            date!(2026 - 04 - 01),
-            CovenantScope::Maintenance,
-        )
-        .unwrap();
-    let mut target = Target::default();
-    assert!(
-        engine
-            .apply_consequences(&mut target, &snapshots, date!(2026 - 05 - 01))
-            .unwrap()
-            .is_empty()
-    );
-    engine.breach_history.clear();
-    assert!(
-        engine
-            .apply_consequences(&mut target, &snapshots, date!(2026 - 05 - 01))
-            .is_err()
-    );
-}
-
-#[test]
-fn unsupported_collateral_remains_outstanding() {
-    let mut spec = leverage();
-    spec.covenant.cure_period_days = None;
-    spec.covenant
-        .consequences
-        .push(CovenantConsequence::RequireCollateral {
-            description: "pledge cash".into(),
-        });
-    let mut engine = engine(spec);
-    engine
-        .evaluate_and_track(
-            &source(5.0),
-            date!(2026 - 03 - 31),
-            CovenantScope::Maintenance,
-        )
-        .unwrap();
-    let snapshots = engine.breach_history.clone();
-    assert!(
-        engine
-            .apply_consequences(&mut Target::default(), &snapshots, date!(2026 - 03 - 31))
-            .is_err()
-    );
-    assert!(engine.breach_history[0].applied_consequences.is_empty());
 }
 
 #[test]

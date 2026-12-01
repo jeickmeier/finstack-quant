@@ -148,13 +148,6 @@ is anchored to the **original** breach date, and metric recovery on or before
 that deadline marks the episode cured rather than opening a new one. Inactive
 and waived tests are not recovery evidence. Cure terms and consequences are
 captured from the effective specification, including window-only covenants.
-
-`apply_consequences(&mut instrument, &breaches, as_of)` resolves snapshots to
-current history and acts only on uncured breaches after their cure deadline.
-Each successful action is recorded individually, so retries resume at the first
-unfinished action. The target implements `InstrumentMutator + Clone`: each
-action is committed from a clone only after success. Unsupported collateral
-requirements remain outstanding instead of being reported as applied.
 `CovenantConsequence` variants:
 
 | Variant | Payload |
