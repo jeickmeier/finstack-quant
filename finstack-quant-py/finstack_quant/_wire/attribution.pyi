@@ -8139,68 +8139,6 @@ Describes how principal amortizes or is exchanged during the life of the contrac
 Used by instruments (e.g., bonds) and cashflow legs for consistent behavior.
 """
 
-class AttributionConfig(TypedDict):
-    """
-    Optional configuration for attribution runs.
-
-    Allows overriding default tolerances and metrics for attribution calculations.
-    """
-
-    execution_policy: NotRequired[ExecutionPolicy | None]
-    """
-    Controls whether attribution's per-factor repricings run in parallel.
-
-    Defaults to [`ExecutionPolicy::Serial`] when omitted. Opt into
-    [`ExecutionPolicy::Parallel`] only when the caller is not already
-    parallelizing an outer portfolio or batch loop.
-    """
-    metrics: NotRequired[list[str] | None]
-    """
-    Metrics to compute for metrics-based attribution (optional)
-    If not provided, a default set will be used
-    """
-    rate_bump_bp: NotRequired[float | None]
-    """
-    Rate bump size in basis points for sensitivities
-    """
-    rounding_scale: NotRequired[int | None]
-    """
-    Rounding scale override (number of decimal places)
-    """
-    strict_validation: NotRequired[bool | None]
-    """
-    Strict validation mode. When omitted, official spec/execution reports
-    default to `true` so factor pricing errors fail closed instead of
-    being zeroed into residual. Set to `false` only for diagnostic runs
-    that must complete with a soft-failed factor.
-    """
-    target_currency: NotRequired[Currency | None]
-    """
-    Optional reporting currency for the attribution output.
-
-    When supplied and different from the instrument's native pricing
-    currency, the per-instrument attribution is computed in native
-    currency and then translated to `target_currency` via
-    [`crate::translate_to_target_currency`]. The translation:
-
-    - converts every aggregate factor amount at `market_t1`'s FX,
-    - emits a new `fx_translation_pnl` field that captures the FX move
-      applied to the opening position (`val_t0 × ΔFX`),
-    - stamps `meta.fx_policy.target_currency` so downstream consumers know the
-      report is in a non-native currency.
-
-    When `None` (the default), the attribution stays in
-    `val_t1.currency()`.
-    """
-    tolerance_abs: NotRequired[float | None]
-    """
-    Absolute tolerance for residual validation (optional)
-    """
-    tolerance_pct: NotRequired[float | None]
-    """
-    Percentage tolerance for residual validation (optional)
-    """
-
 class AttributionMethodTaylor(TypedDict):
     """
     Sensitivity-based Taylor expansion (first/second order).
@@ -22640,10 +22578,6 @@ class AttributionInputsDict(TypedDict):
     """
     Valuation date at T₁
     """
-    config: NotRequired[AttributionConfig | None]
-    """
-    Optional configuration overrides (defaults to FinstackConfig::default())
-    """
     credit_factor_detail_options: NotRequired[CreditFactorDetailOptions]
     """
     Detail/payload options for `credit_factor_detail`. Inert when
@@ -22658,6 +22592,14 @@ class AttributionInputsDict(TypedDict):
     `credit_curves_pnl`. Parallel and waterfall populate the detail via
     the reprice cascade; metrics-based and Taylor back-solve it after
     the linear decomposition.
+    """
+    execution_policy: NotRequired[ExecutionPolicy | None]
+    """
+    Controls whether attribution's per-factor repricings run in parallel.
+
+    Defaults to [`ExecutionPolicy::Serial`] when omitted. Opt into
+    [`ExecutionPolicy::Parallel`] only when the caller is not already
+    parallelizing an outer portfolio or batch loop.
     """
     full_cross_attribution: NotRequired[bool]
     """
@@ -22675,9 +22617,55 @@ class AttributionInputsDict(TypedDict):
     """
     Attribution methodology
     """
+    metrics: NotRequired[list[str] | None]
+    """
+    Metrics to compute for metrics-based attribution (optional).
+    If not provided, a default set will be used.
+    """
     model_params_t0: NotRequired[ModelParamsSnapshot | None]
     """
     Optional model parameters at T₀ (for attributing parameter changes)
+    """
+    rate_bump_bp: NotRequired[float | None]
+    """
+    Rate bump size in basis points for sensitivities
+    """
+    rounding_scale: NotRequired[int | None]
+    """
+    Rounding scale override (number of decimal places)
+    """
+    strict_validation: NotRequired[bool | None]
+    """
+    Strict validation mode. When omitted, official spec/execution reports
+    default to `true` so factor pricing errors fail closed instead of
+    being zeroed into residual. Set to `false` only for diagnostic runs
+    that must complete with a soft-failed factor.
+    """
+    target_currency: NotRequired[Currency | None]
+    """
+    Optional reporting currency for the attribution output.
+
+    When supplied and different from the instrument's native pricing
+    currency, the per-instrument attribution is computed in native
+    currency and then translated to `target_currency` via
+    [`crate::translate_to_target_currency`]. The translation:
+
+    - converts every aggregate factor amount at `market_t1`'s FX,
+    - emits a new `fx_translation_pnl` field that captures the FX move
+      applied to the opening position (`val_t0 × ΔFX`),
+    - stamps `meta.fx_policy.target_currency` so downstream consumers know the
+      report is in a non-native currency.
+
+    When `None` (the default), the attribution stays in
+    `val_t1.currency()`.
+    """
+    tolerance_abs: NotRequired[float | None]
+    """
+    Absolute tolerance for residual validation (optional)
+    """
+    tolerance_pct: NotRequired[float | None]
+    """
+    Percentage tolerance for residual validation (optional)
     """
 
 class AttributionOptions(TypedDict):
@@ -22692,10 +22680,6 @@ class AttributionOptions(TypedDict):
     as_of_t1: DateWire
     """
     Valuation date at T₁
-    """
-    config: NotRequired[AttributionConfig | None]
-    """
-    Optional configuration overrides (defaults to FinstackConfig::default())
     """
     credit_factor_detail_options: NotRequired[CreditFactorDetailOptions]
     """
@@ -22712,6 +22696,14 @@ class AttributionOptions(TypedDict):
     the reprice cascade; metrics-based and Taylor back-solve it after
     the linear decomposition.
     """
+    execution_policy: NotRequired[ExecutionPolicy | None]
+    """
+    Controls whether attribution's per-factor repricings run in parallel.
+
+    Defaults to [`ExecutionPolicy::Serial`] when omitted. Opt into
+    [`ExecutionPolicy::Parallel`] only when the caller is not already
+    parallelizing an outer portfolio or batch loop.
+    """
     full_cross_attribution: NotRequired[bool]
     """
     Option to compute all 36 cross-factor pairs when enabled
@@ -22720,9 +22712,55 @@ class AttributionOptions(TypedDict):
     """
     Attribution methodology
     """
+    metrics: NotRequired[list[str] | None]
+    """
+    Metrics to compute for metrics-based attribution (optional).
+    If not provided, a default set will be used.
+    """
     model_params_t0: NotRequired[ModelParamsSnapshot | None]
     """
     Optional model parameters at T₀ (for attributing parameter changes)
+    """
+    rate_bump_bp: NotRequired[float | None]
+    """
+    Rate bump size in basis points for sensitivities
+    """
+    rounding_scale: NotRequired[int | None]
+    """
+    Rounding scale override (number of decimal places)
+    """
+    strict_validation: NotRequired[bool | None]
+    """
+    Strict validation mode. When omitted, official spec/execution reports
+    default to `true` so factor pricing errors fail closed instead of
+    being zeroed into residual. Set to `false` only for diagnostic runs
+    that must complete with a soft-failed factor.
+    """
+    target_currency: NotRequired[Currency | None]
+    """
+    Optional reporting currency for the attribution output.
+
+    When supplied and different from the instrument's native pricing
+    currency, the per-instrument attribution is computed in native
+    currency and then translated to `target_currency` via
+    [`crate::translate_to_target_currency`]. The translation:
+
+    - converts every aggregate factor amount at `market_t1`'s FX,
+    - emits a new `fx_translation_pnl` field that captures the FX move
+      applied to the opening position (`val_t0 × ΔFX`),
+    - stamps `meta.fx_policy.target_currency` so downstream consumers know the
+      report is in a non-native currency.
+
+    When `None` (the default), the attribution stays in
+    `val_t1.currency()`.
+    """
+    tolerance_abs: NotRequired[float | None]
+    """
+    Absolute tolerance for residual validation (optional)
+    """
+    tolerance_pct: NotRequired[float | None]
+    """
+    Percentage tolerance for residual validation (optional)
     """
 
 class AttributionSpec(TypedDict):
@@ -22741,10 +22779,6 @@ class AttributionSpec(TypedDict):
     """
     Valuation date at T₁
     """
-    config: NotRequired[AttributionConfig | None]
-    """
-    Optional configuration overrides (defaults to FinstackConfig::default())
-    """
     credit_factor_detail_options: NotRequired[CreditFactorDetailOptions]
     """
     Detail/payload options for `credit_factor_detail`. Inert when
@@ -22759,6 +22793,14 @@ class AttributionSpec(TypedDict):
     `credit_curves_pnl`. Parallel and waterfall populate the detail via
     the reprice cascade; metrics-based and Taylor back-solve it after
     the linear decomposition.
+    """
+    execution_policy: NotRequired[ExecutionPolicy | None]
+    """
+    Controls whether attribution's per-factor repricings run in parallel.
+
+    Defaults to [`ExecutionPolicy::Serial`] when omitted. Opt into
+    [`ExecutionPolicy::Parallel`] only when the caller is not already
+    parallelizing an outer portfolio or batch loop.
     """
     full_cross_attribution: NotRequired[bool]
     """
@@ -22780,9 +22822,55 @@ class AttributionSpec(TypedDict):
     """
     Attribution methodology
     """
+    metrics: NotRequired[list[str] | None]
+    """
+    Metrics to compute for metrics-based attribution (optional).
+    If not provided, a default set will be used.
+    """
     model_params_t0: NotRequired[ModelParamsSnapshot | None]
     """
     Optional model parameters at T₀ (for attributing parameter changes)
+    """
+    rate_bump_bp: NotRequired[float | None]
+    """
+    Rate bump size in basis points for sensitivities
+    """
+    rounding_scale: NotRequired[int | None]
+    """
+    Rounding scale override (number of decimal places)
+    """
+    strict_validation: NotRequired[bool | None]
+    """
+    Strict validation mode. When omitted, official spec/execution reports
+    default to `true` so factor pricing errors fail closed instead of
+    being zeroed into residual. Set to `false` only for diagnostic runs
+    that must complete with a soft-failed factor.
+    """
+    target_currency: NotRequired[Currency | None]
+    """
+    Optional reporting currency for the attribution output.
+
+    When supplied and different from the instrument's native pricing
+    currency, the per-instrument attribution is computed in native
+    currency and then translated to `target_currency` via
+    [`crate::translate_to_target_currency`]. The translation:
+
+    - converts every aggregate factor amount at `market_t1`'s FX,
+    - emits a new `fx_translation_pnl` field that captures the FX move
+      applied to the opening position (`val_t0 × ΔFX`),
+    - stamps `meta.fx_policy.target_currency` so downstream consumers know the
+      report is in a non-native currency.
+
+    When `None` (the default), the attribution stays in
+    `val_t1.currency()`.
+    """
+    tolerance_abs: NotRequired[float | None]
+    """
+    Absolute tolerance for residual validation (optional)
+    """
+    tolerance_pct: NotRequired[float | None]
+    """
+    Percentage tolerance for residual validation (optional)
     """
 
 class BasketDict(TypedDict):
@@ -24743,7 +24831,6 @@ __all__ = [
     "AssetType",
     "AttributeFilter",
     "Attributes",
-    "AttributionConfig",
     "AttributionEnvelope",
     "AttributionFactor",
     "AttributionInputs",

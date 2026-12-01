@@ -16,11 +16,11 @@ from finstack_quant.attribution._pnl_attribution import PnlAttribution
 from finstack_quant.attribution._result_envelope import AttributionResultEnvelope
 from finstack_quant.attribution._return_contribution import ReturnContributionResult
 from finstack_quant._wire.attribution import (
-    AttributionConfig,
     AttributionInputsDict,
     AttributionMethod,
     CreditFactorDetailOptions,
     CreditFactorModel as CreditFactorModelInput,
+    ExecutionPolicy,
     ModelParamsSnapshot,
 )
 from finstack_quant.models.factor.credit import CreditFactorModel
@@ -47,8 +47,15 @@ class AttributionInputs:
         as_of_t1: datetime.date | str,
         method: AttributionMethod,
         *,
-        config: AttributionConfig | None = None,
         model_params_t0: ModelParamsSnapshot | None = None,
+        tolerance_abs: float | None = None,
+        tolerance_pct: float | None = None,
+        metrics: Sequence[str] | None = None,
+        strict_validation: bool | None = None,
+        rounding_scale: int | None = None,
+        rate_bump_bp: float | None = None,
+        target_currency: Currency | str | None = None,
+        execution_policy: ExecutionPolicy | None = None,
         credit_factor_model: CreditFactorModelInput | None = None,
         credit_factor_detail_options: CreditFactorDetailOptions | None = None,
         full_cross_attribution: bool = False,
@@ -70,12 +77,33 @@ class AttributionInputs:
             Choose ``"parallel"``, ``"metrics_based"``, ``{"waterfall": [factor, ...]}``,
             or ``{"taylor": {options}}``. Waterfall factors use canonical names
             such as ``carry``, ``rates_curves``, and ``credit_curves``.
-        config : AttributionConfig | None
-            Native AttributionConfig fields, including strict_validation,
-            with omitted fields taking the attribution engine defaults.
         model_params_t0 : ModelParamsSnapshot | None
             Opening model inputs used to isolate revaluation from model parameter
             changes. With ``None``, Rust derives the opening snapshot.
+        tolerance_abs : float | None
+            Absolute residual validation tolerance in reporting currency units,
+            or ``None`` to use the attribution engine default.
+        tolerance_pct : float | None
+            Percentage residual validation tolerance as a decimal fraction of
+            total P&L, or ``None`` to use the attribution engine default.
+        metrics : Sequence[str] | None
+            Metric identifiers to compute for metrics-based attribution, or
+            ``None`` to use :func:`default_attribution_metrics`.
+        strict_validation : bool | None
+            Whether factor pricing errors fail closed instead of being absorbed
+            into residual. Defaults to ``True`` when omitted.
+        rounding_scale : int | None
+            Decimal places for currency output and ingest rounding overrides,
+            or ``None`` to use the currency defaults.
+        rate_bump_bp : float | None
+            Parallel rate bump size in basis points for sensitivity-based
+            attribution, or ``None`` to use the valuation engine default.
+        target_currency : Currency | str | None
+            Optional ISO-4217 reporting currency for P&L translation, or
+            ``None`` to keep the instrument's native pricing currency.
+        execution_policy : ExecutionPolicy | None
+            Per-factor execution mode (``"serial"`` or ``"parallel"``). Defaults
+            to ``"serial"`` when omitted.
         credit_factor_model : CreditFactorModelInput | None
             Calibrated credit hierarchy, as the typed model or its wire dictionary.
             Omit it to skip credit factor detail.
@@ -235,22 +263,6 @@ class AttributionInputs:
         ...
 
     @property
-    def config(self) -> AttributionConfig | None:
-        """Read the attribution overrides.
-
-        Returns
-        -------
-        AttributionConfig | None
-            Wire configuration or ``None`` when Rust defaults apply.
-
-        Raises
-        ------
-        ValueError
-            If the overrides cannot be represented as wire data.
-        """
-        ...
-
-    @property
     def model_params_t0(self) -> ModelParamsSnapshot | None:
         """Read the opening model parameters.
 
@@ -263,6 +275,99 @@ class AttributionInputs:
         ------
         ValueError
             If the snapshot cannot be represented as wire data.
+        """
+        ...
+
+    @property
+    def tolerance_abs(self) -> float | None:
+        """Read the absolute residual tolerance override. This property does not raise.
+
+        Returns
+        -------
+        float | None
+            Absolute tolerance in currency units, or ``None`` when the engine default applies.
+        """
+        ...
+
+    @property
+    def tolerance_pct(self) -> float | None:
+        """Read the percentage residual tolerance override. This property does not raise.
+
+        Returns
+        -------
+        float | None
+            Relative tolerance as a decimal fraction of total P&L, or ``None`` when defaulted.
+        """
+        ...
+
+    @property
+    def metrics(self) -> list[str] | None:
+        """Read the configured metric identifiers for metrics-based attribution. This property does not raise.
+
+        Returns
+        -------
+        list[str] | None
+            Metric identifiers to compute, or ``None`` when the default set applies.
+        """
+        ...
+
+    @property
+    def strict_validation(self) -> bool | None:
+        """Read the strict factor-validation override. This property does not raise.
+
+        Returns
+        -------
+        bool | None
+            Whether factor pricing errors fail closed, or ``None`` when the default ``True`` applies.
+        """
+        ...
+
+    @property
+    def rounding_scale(self) -> int | None:
+        """Read the decimal rounding-scale override. This property does not raise.
+
+        Returns
+        -------
+        int | None
+            Number of decimal places for rounding overrides, or ``None`` when defaulted.
+        """
+        ...
+
+    @property
+    def rate_bump_bp(self) -> float | None:
+        """Read the sensitivity rate bump override in basis points. This property does not raise.
+
+        Returns
+        -------
+        float | None
+            Rate bump size in basis points, or ``None`` when the engine default applies.
+        """
+        ...
+
+    @property
+    def target_currency(self) -> Currency | None:
+        """Read the reporting currency override. This property does not raise.
+
+        Returns
+        -------
+        Currency | None
+            Reporting currency for P&L translation, or ``None`` to report in native currency.
+        """
+        ...
+
+    @property
+    def execution_policy(self) -> ExecutionPolicy | None:
+        """Read the per-factor execution policy override.
+
+        Returns
+        -------
+        ExecutionPolicy | None
+            ``"serial"`` or ``"parallel"``, or ``None`` when the default serial policy applies.
+
+        Raises
+        ------
+        ValueError
+            If the policy cannot be represented as wire data.
         """
         ...
 
@@ -700,7 +805,7 @@ def default_attribution_metrics() -> list[str]:
     list[str]
         Canonical snake-case metric ids (``theta``, ``dv01``, ``cs01``,
         ``bucketed_dv01``, ``bucketed_cs01``, ``vega``, ...) — the tokens accepted by
-        ``config={"metrics": [...]}`` and returned by
+        ``AttributionInputs(..., metrics=[...])`` and returned by
         :meth:`PnlAttribution.required_metrics`.
 
     Notes

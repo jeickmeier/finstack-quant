@@ -2,8 +2,7 @@
 
 use crate::attribution::attribution_support::calibrated_hazard_curve;
 use finstack_quant_attribution::{
-    AttributionConfig, AttributionEnvelope, AttributionMethod, AttributionSpec,
-    CreditFactorDetailOptions, PnlAttribution, attribute_pnl_envelope,
+    AttributionEnvelope, AttributionMethod, AttributionSpec, PnlAttribution, attribute_pnl_envelope,
 };
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{DayCount, create_date};
@@ -240,23 +239,13 @@ fn run_metrics_based_with_model(model: Option<CreditFactorModel>) -> PnlAttribut
             market_t0: make_market_state(disc_t0, haz_t0),
             market_t1: make_market_state(disc_t1, haz_t1),
             options: finstack_quant_attribution::AttributionOptions {
-                as_of_t0,
-                as_of_t1,
-                method: AttributionMethod::MetricsBased,
-                model_params_t0: None,
                 credit_factor_model,
-                credit_factor_detail_options: CreditFactorDetailOptions::default(),
-                config: Some(AttributionConfig {
-                    tolerance_abs: None,
-                    tolerance_pct: None,
-                    metrics: Some(metrics),
-                    strict_validation: None,
-                    rounding_scale: None,
-                    rate_bump_bp: None,
-                    target_currency: None,
-                    execution_policy: None,
-                }),
-                full_cross_attribution: false,
+                metrics: Some(metrics),
+                ..finstack_quant_attribution::AttributionOptions::new(
+                    as_of_t0,
+                    as_of_t1,
+                    AttributionMethod::MetricsBased,
+                )
             },
         },
     };

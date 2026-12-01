@@ -328,7 +328,6 @@ test('namespace results match their published result types', () => {
     as_of_t0: fixture.as_of_t0,
     as_of_t1: fixture.as_of_t1,
     method: 'metrics_based',
-    config: null,
   };
   declarations.push([
     'pnl_attribution',

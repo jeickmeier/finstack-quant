@@ -423,7 +423,7 @@ def test_requested_reporting_currency_requires_fx() -> None:
                 as_of_t0=AS_OF_T0,
                 as_of_t1=AS_OF_T1,
                 method="parallel",
-                config={"target_currency": "EUR"},
+                target_currency="EUR",
             ),
         )
 
@@ -438,7 +438,8 @@ def test_spec_methods_preserve_configured_rounding(method: object) -> None:
             as_of_t0=AS_OF_T0,
             as_of_t1=AS_OF_T1,
             method=method,
-            config={"rounding_scale": 4, "metrics": ["dv01"]},
+            rounding_scale=4,
+            metrics=["dv01"],
         ),
     )
     assert json.loads(attr.to_json())["meta"]["rounding"]["output_scale_by_currency"]["USD"] == 4

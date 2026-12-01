@@ -51,7 +51,7 @@
 //!   uses `CarryTotal + FundingCost` or theta over the elapsed days.
 //! - Direct decomposition functions report in the instrument's native pricing
 //!   currency; [`pnl_bridge`] accepts an explicit target currency.
-//!   [`AttributionConfig::target_currency`] can translate aggregate fields and
+//!   [`AttributionOptions::target_currency`] can translate aggregate fields and
 //!   every Money leaf of the detail maps: opening value uses T₀ market/date FX,
 //!   closing value uses T₁ market/date FX, factors and detail leaves use T₁ FX,
 //!   and the opening-position FX move is recorded separately as
@@ -174,9 +174,9 @@ pub use return_contribution::{
     ReturnContributionSpec, ReturnContributionWeighting, attribute_return_contribution,
 };
 pub use spec::{
-    AttributionConfig, AttributionEnvelope, AttributionInputs, AttributionOptions,
-    AttributionResult, AttributionResultEnvelope, AttributionSchema, AttributionSpec,
-    attribute_pnl_envelope, default_attribution_metrics,
+    AttributionEnvelope, AttributionInputs, AttributionOptions, AttributionResult,
+    AttributionResultEnvelope, AttributionSchema, AttributionSpec, attribute_pnl_envelope,
+    default_attribution_metrics,
 };
 pub use target_currency::translate_to_target_currency;
 pub use taylor::engine::TaylorAttributionConfig;

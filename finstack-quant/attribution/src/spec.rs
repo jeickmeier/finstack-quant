@@ -160,11 +160,54 @@ pub struct AttributionOptions {
     /// Attribution methodology
     pub method: AttributionMethod,
     /// Optional model parameters at T₀ (for attributing parameter changes)
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_params_t0: Option<ModelParamsSnapshot>,
-    /// Optional configuration overrides (defaults to FinstackConfig::default())
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub config: Option<AttributionConfig>,
+    /// Absolute tolerance for residual validation (optional)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tolerance_abs: Option<f64>,
+    /// Percentage tolerance for residual validation (optional)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tolerance_pct: Option<f64>,
+    /// Metrics to compute for metrics-based attribution (optional).
+    /// If not provided, a default set will be used.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metrics: Option<Vec<String>>,
+    /// Strict validation mode. When omitted, official spec/execution reports
+    /// default to `true` so factor pricing errors fail closed instead of
+    /// being zeroed into residual. Set to `false` only for diagnostic runs
+    /// that must complete with a soft-failed factor.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub strict_validation: Option<bool>,
+    /// Rounding scale override (number of decimal places)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rounding_scale: Option<u32>,
+    /// Rate bump size in basis points for sensitivities
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rate_bump_bp: Option<f64>,
+    /// Optional reporting currency for the attribution output.
+    ///
+    /// When supplied and different from the instrument's native pricing
+    /// currency, the per-instrument attribution is computed in native
+    /// currency and then translated to `target_currency` via
+    /// [`crate::translate_to_target_currency`]. The translation:
+    ///
+    /// - converts every aggregate factor amount at `market_t1`'s FX,
+    /// - emits a new `fx_translation_pnl` field that captures the FX move
+    ///   applied to the opening position (`val_t0 × ΔFX`),
+    /// - stamps `meta.fx_policy.target_currency` so downstream consumers know the
+    ///   report is in a non-native currency.
+    ///
+    /// When `None` (the default), the attribution stays in
+    /// `val_t1.currency()`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_currency: Option<Currency>,
+    /// Controls whether attribution's per-factor repricings run in parallel.
+    ///
+    /// Defaults to [`ExecutionPolicy::Serial`] when omitted. Opt into
+    /// [`ExecutionPolicy::Parallel`] only when the caller is not already
+    /// parallelizing an outer portfolio or batch loop.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub execution_policy: Option<ExecutionPolicy>,
     /// Optional calibrated credit factor model. When present (and the
     /// instrument has a recognizable issuer + credit-curve exposure), the
     /// returned `PnlAttribution` carries a `credit_factor_detail` field with
@@ -183,65 +226,10 @@ pub struct AttributionOptions {
     pub full_cross_attribution: bool,
 }
 
-/// Default for [`AttributionConfig::strict_validation`] on the spec/execution
+/// Default for [`AttributionOptions::strict_validation`] on the spec/execution
 /// path used for official reports: factor pricing errors propagate instead of
 /// being zeroed into residual.
 pub(crate) const DEFAULT_STRICT_VALIDATION: bool = true;
-
-/// Optional configuration for attribution runs.
-///
-/// Allows overriding default tolerances and metrics for attribution calculations.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
-pub struct AttributionConfig {
-    /// Absolute tolerance for residual validation (optional)
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub tolerance_abs: Option<f64>,
-    /// Percentage tolerance for residual validation (optional)
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub tolerance_pct: Option<f64>,
-    /// Metrics to compute for metrics-based attribution (optional)
-    /// If not provided, a default set will be used
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub metrics: Option<Vec<String>>,
-    /// Strict validation mode. When omitted, official spec/execution reports
-    /// default to `true` so factor pricing errors fail closed instead of
-    /// being zeroed into residual. Set to `false` only for diagnostic runs
-    /// that must complete with a soft-failed factor.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub strict_validation: Option<bool>,
-    /// Rounding scale override (number of decimal places)
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub rounding_scale: Option<u32>,
-    /// Rate bump size in basis points for sensitivities
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub rate_bump_bp: Option<f64>,
-    /// Optional reporting currency for the attribution output.
-    ///
-    /// When supplied and different from the instrument's native pricing
-    /// currency, the per-instrument attribution is computed in native
-    /// currency and then translated to `target_currency` via
-    /// [`crate::translate_to_target_currency`]. The translation:
-    ///
-    /// - converts every aggregate factor amount at `market_t1`'s FX,
-    /// - emits a new `fx_translation_pnl` field that captures the FX move
-    ///   applied to the opening position (`val_t0 × ΔFX`),
-    /// - stamps `meta.fx_policy.target_currency` so downstream consumers know the
-    ///   report is in a non-native currency.
-    ///
-    /// When `None` (the default), the attribution stays in
-    /// `val_t1.currency()`.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub target_currency: Option<Currency>,
-    /// Controls whether attribution's per-factor repricings run in parallel.
-    ///
-    /// Defaults to [`ExecutionPolicy::Serial`] when omitted. Opt into
-    /// [`ExecutionPolicy::Parallel`] only when the caller is not already
-    /// parallelizing an outer portfolio or batch loop.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub execution_policy: Option<ExecutionPolicy>,
-}
 
 impl AttributionOptions {
     /// Create shared attribution options with the default optional controls.
@@ -257,7 +245,14 @@ impl AttributionOptions {
             as_of_t1,
             method,
             model_params_t0: None,
-            config: None,
+            tolerance_abs: None,
+            tolerance_pct: None,
+            metrics: None,
+            strict_validation: None,
+            rounding_scale: None,
+            rate_bump_bp: None,
+            target_currency: None,
+            execution_policy: None,
             credit_factor_model: None,
             credit_factor_detail_options: CreditFactorDetailOptions::default(),
             full_cross_attribution: false,
@@ -270,19 +265,17 @@ impl AttributionOptions {
     ) -> Result<FinstackConfig> {
         let mut config = FinstackConfig::default();
 
-        if let Some(ref cfg) = self.config {
-            if let Some(scale) = cfg.rounding_scale
-                && let Some(ccy) = instrument_currency
-            {
-                config.rounding.output_scale.set_scale(ccy, scale)?;
-                config.rounding.ingest_scale.set_scale(ccy, scale)?;
-            }
-            if let Some(rate_bump_bp) = cfg.rate_bump_bp {
-                config.extensions.insert(
-                    "valuations.sensitivities.v1",
-                    json!({ "rate_bump_bp": rate_bump_bp }),
-                )?;
-            }
+        if let Some(scale) = self.rounding_scale
+            && let Some(ccy) = instrument_currency
+        {
+            config.rounding.output_scale.set_scale(ccy, scale)?;
+            config.rounding.ingest_scale.set_scale(ccy, scale)?;
+        }
+        if let Some(rate_bump_bp) = self.rate_bump_bp {
+            config.extensions.insert(
+                "valuations.sensitivities.v1",
+                json!({ "rate_bump_bp": rate_bump_bp }),
+            )?;
         }
 
         Ok(config)
@@ -390,16 +383,11 @@ mod tests {
                     vol_cubes: vec![],
                     hierarchy: None,
                 },
-                options: crate::AttributionOptions {
-                    as_of_t0: create_date(2025, Month::January, 1).expect("Valid test date"),
-                    as_of_t1: create_date(2025, Month::January, 2).expect("Valid test date"),
-                    method: AttributionMethod::Parallel,
-                    model_params_t0: None,
-                    config: None,
-                    credit_factor_model: None,
-                    credit_factor_detail_options: CreditFactorDetailOptions::default(),
-                    full_cross_attribution: false,
-                },
+                options: crate::AttributionOptions::new(
+                    create_date(2025, Month::January, 1).expect("Valid test date"),
+                    create_date(2025, Month::January, 2).expect("Valid test date"),
+                    AttributionMethod::Parallel,
+                ),
             },
         };
 
@@ -428,20 +416,20 @@ mod tests {
     }
 
     #[test]
-    fn test_attribution_config_optional_fields() {
-        let config = AttributionConfig {
+    fn test_attribution_options_optional_fields() {
+        let options = AttributionOptions {
             tolerance_abs: Some(0.01),
             tolerance_pct: Some(0.001),
-            metrics: None,
             strict_validation: Some(true),
-            rounding_scale: None,
-            rate_bump_bp: None,
-            target_currency: None,
-            execution_policy: None,
+            ..AttributionOptions::new(
+                create_date(2025, Month::January, 1).expect("Valid test date"),
+                create_date(2025, Month::January, 2).expect("Valid test date"),
+                AttributionMethod::Parallel,
+            )
         };
 
         let json =
-            serde_json::to_value(&config).expect("JSON value conversion should succeed in test");
+            serde_json::to_value(&options).expect("JSON value conversion should succeed in test");
         assert!(json.get("tolerance_abs").is_some());
         assert!(json.get("tolerance_pct").is_some());
         assert!(json.get("strict_validation").is_some());
@@ -495,16 +483,11 @@ mod tests {
                     vol_cubes: vec![],
                     hierarchy: None,
                 },
-                options: crate::AttributionOptions {
-                    as_of_t0: create_date(2025, Month::January, 1).expect("Valid test date"),
-                    as_of_t1: create_date(2025, Month::January, 2).expect("Valid test date"),
-                    method: AttributionMethod::Parallel,
-                    model_params_t0: None,
-                    config: None,
-                    credit_factor_model: None,
-                    credit_factor_detail_options: CreditFactorDetailOptions::default(),
-                    full_cross_attribution: false,
-                },
+                options: crate::AttributionOptions::new(
+                    create_date(2025, Month::January, 1).expect("Valid test date"),
+                    create_date(2025, Month::January, 2).expect("Valid test date"),
+                    AttributionMethod::Parallel,
+                ),
             },
         };
 
@@ -552,16 +535,11 @@ mod tests {
             inputs: crate::AttributionInputs {
                 market_t0: market.clone(),
                 market_t1: market,
-                options: crate::AttributionOptions {
-                    as_of_t0: create_date(2025, Month::January, 1).expect("Valid test date"),
-                    as_of_t1: create_date(2025, Month::January, 2).expect("Valid test date"),
-                    method: AttributionMethod::Parallel,
-                    model_params_t0: None,
-                    config: None,
-                    credit_factor_model: None,
-                    credit_factor_detail_options: CreditFactorDetailOptions::default(),
-                    full_cross_attribution: false,
-                },
+                options: crate::AttributionOptions::new(
+                    create_date(2025, Month::January, 1).expect("Valid test date"),
+                    create_date(2025, Month::January, 2).expect("Valid test date"),
+                    AttributionMethod::Parallel,
+                ),
             },
         };
         let envelope = AttributionEnvelope::new(spec);

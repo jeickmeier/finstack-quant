@@ -75,7 +75,12 @@ fn inputs_value(
         "method": parse(method),
     });
     if let Some(config) = config {
-        spec["config"] = parse(config);
+        let obj = parse(config);
+        if let (Some(spec_map), Some(config_map)) = (spec.as_object_mut(), obj.as_object()) {
+            for (k, v) in config_map {
+                spec_map.insert(k.clone(), v.clone());
+            }
+        }
     }
     if let Some(full_cross) = full_cross_attribution {
         spec["full_cross_attribution"] = full_cross.into();

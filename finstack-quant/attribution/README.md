@@ -174,7 +174,7 @@ Two schema artifacts are checked in under
 | `AttributionInputs` | `spec` | Shared markets, dates and options for instrument batches |
 | `pnl_attribution_wide_row`, `PnlAttributionWideRow` | `long_rows` | Single-row aggregate projection used by Python `to_dataframe` |
 | `CreditFactorDetailOptions` | `credit_factor` | Controls optional per-issuer and per-bucket detail emitted by the canonical attribution methods |
-| `AttributionEnvelope`, `AttributionSpec`, `AttributionInputs`, `AttributionSchema`, `AttributionConfig`, `AttributionResult`, `AttributionResultEnvelope`, `default_attribution_metrics` | `spec` | JSON contract |
+| `AttributionEnvelope`, `AttributionSpec`, `AttributionInputs`, `AttributionOptions`, `AttributionSchema`, `AttributionResult`, `AttributionResultEnvelope`, `default_attribution_metrics` | `spec` | JSON contract |
 | `attribute_return_contribution`, `ReturnContributionSpec`, `ReturnContributionResult`, `ReturnContributionPosition`, `ReturnContributionFactor`, `ReturnContributionWeighting`, `InstrumentContribution`, `GroupContribution`, `FactorContribution`, `BenchmarkRelativeContribution` | `return_contribution` | Single-period weight × return contribution |
 | `pnl_attribution_long_rows`, `pnl_attribution_carry_rows`, `pnl_attribution_credit_factor_rows`, `LongDetailRow` | `long_rows` | Long-format projection of a `PnlAttribution`, consumed by the Python DataFrame exports |
 | `ARTIFACTS` | `schema` | Published JSON Schema artifacts |
@@ -202,11 +202,11 @@ rustdoc.
   owns Rayon and avoids nested thread-pool contention.
 - Taylor attribution uses central differences by default; bump sizes are
   configurable via `TaylorAttributionConfig`.
-- Strict mode is the spec/execution default (`AttributionConfig::strict_validation`
+- Strict mode is the spec/execution default (`AttributionOptions::strict_validation`
   omitted or `true`): per-factor pricing errors propagate so official reports
   fail closed. Set `strict_validation = false` only for diagnostic runs; those
   log the failure via `tracing` and zero the factor into residual.
-- Output rounding follows `FinstackConfig::rounding`; `AttributionConfig::rounding_scale`
+- Output rounding follows `FinstackConfig::rounding`; `AttributionOptions::rounding_scale`
   overrides the per-currency scale for a single run.
 
 ## Extending

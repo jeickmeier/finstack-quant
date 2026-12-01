@@ -26,9 +26,7 @@ def test_funded_bond_carry_matches_gross_endpoint_pnl() -> None:
                 "as_of_t0": fixture["as_of_t0"],
                 "as_of_t1": fixture["as_of_t1"],
                 "method": "metrics_based",
-                "config": {
-                    "metrics": ["theta", "carry_total", "coupon_income", "pull_to_par", "roll_down", "funding_cost"]
-                },
+                "metrics": ["theta", "carry_total", "coupon_income", "pull_to_par", "roll_down", "funding_cost"],
             })
         ),
     )

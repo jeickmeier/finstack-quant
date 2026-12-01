@@ -94,85 +94,6 @@
       },
       "type": "object"
     },
-    "AttributionConfig": {
-      "additionalProperties": false,
-      "description": "Optional configuration for attribution runs.\n\nAllows overriding default tolerances and metrics for attribution calculations.",
-      "properties": {
-        "execution_policy": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/ExecutionPolicy"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Controls whether attribution's per-factor repricings run in parallel.\n\nDefaults to [`ExecutionPolicy::Serial`] when omitted. Opt into\n[`ExecutionPolicy::Parallel`] only when the caller is not already\nparallelizing an outer portfolio or batch loop."
-        },
-        "metrics": {
-          "description": "Metrics to compute for metrics-based attribution (optional)\nIf not provided, a default set will be used",
-          "items": {
-            "type": "string"
-          },
-          "type": [
-            "array",
-            "null"
-          ]
-        },
-        "rate_bump_bp": {
-          "description": "Rate bump size in basis points for sensitivities",
-          "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
-        },
-        "rounding_scale": {
-          "description": "Rounding scale override (number of decimal places)",
-          "format": "uint32",
-          "minimum": 0,
-          "type": [
-            "integer",
-            "null"
-          ]
-        },
-        "strict_validation": {
-          "description": "Strict validation mode. When omitted, official spec/execution reports\ndefault to `true` so factor pricing errors fail closed instead of\nbeing zeroed into residual. Set to `false` only for diagnostic runs\nthat must complete with a soft-failed factor.",
-          "type": [
-            "boolean",
-            "null"
-          ]
-        },
-        "target_currency": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Currency"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Optional reporting currency for the attribution output.\n\nWhen supplied and different from the instrument's native pricing\ncurrency, the per-instrument attribution is computed in native\ncurrency and then translated to `target_currency` via\n[`crate::translate_to_target_currency`]. The translation:\n\n- converts every aggregate factor amount at `market_t1`'s FX,\n- emits a new `fx_translation_pnl` field that captures the FX move\n  applied to the opening position (`val_t0 × ΔFX`),\n- stamps `meta.fx_policy.target_currency` so downstream consumers know the\n  report is in a non-native currency.\n\nWhen `None` (the default), the attribution stays in\n`val_t1.currency()`."
-        },
-        "tolerance_abs": {
-          "description": "Absolute tolerance for residual validation (optional)",
-          "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
-        },
-        "tolerance_pct": {
-          "description": "Percentage tolerance for residual validation (optional)",
-          "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
-        }
-      },
-      "type": "object"
-    },
     "AttributionFactor": {
       "description": "Factor types for P&L attribution.\n\nGroups `MarketContext` inputs by their economic role:\n- **RatesCurves**: discount_curves + forward_curves\n- **CreditCurves**: hazard_curves\n- **InflationCurves**: inflation_curves + published inflation_indices\n- **Correlations**: base_correlation_curves\n- **Fx**: FxMatrix\n- **Volatility**: surfaces and declared scalar volatility quotes\n- **MarketScalars**: other prices, non-fixing series and dividends",
       "oneOf": [
@@ -6308,17 +6229,6 @@
       "$ref": "#/$defs/DateWire",
       "description": "Valuation date at T₁"
     },
-    "config": {
-      "anyOf": [
-        {
-          "$ref": "#/$defs/AttributionConfig"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "description": "Optional configuration overrides (defaults to FinstackConfig::default())"
-    },
     "credit_factor_detail_options": {
       "$ref": "#/$defs/CreditFactorDetailOptions",
       "default": {
@@ -6338,6 +6248,17 @@
       ],
       "description": "Optional calibrated credit factor model. When present (and the\ninstrument has a recognizable issuer + credit-curve exposure), the\nreturned `PnlAttribution` carries a `credit_factor_detail` field with\ngeneric / per-level / adder P&L additively decomposing\n`credit_curves_pnl`. Parallel and waterfall populate the detail via\nthe reprice cascade; metrics-based and Taylor back-solve it after\nthe linear decomposition."
     },
+    "execution_policy": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ExecutionPolicy"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Controls whether attribution's per-factor repricings run in parallel.\n\nDefaults to [`ExecutionPolicy::Serial`] when omitted. Opt into\n[`ExecutionPolicy::Parallel`] only when the caller is not already\nparallelizing an outer portfolio or batch loop."
+    },
     "full_cross_attribution": {
       "default": false,
       "description": "Option to compute all 36 cross-factor pairs when enabled",
@@ -6355,6 +6276,16 @@
       "$ref": "#/$defs/AttributionMethod",
       "description": "Attribution methodology"
     },
+    "metrics": {
+      "description": "Metrics to compute for metrics-based attribution (optional).\nIf not provided, a default set will be used.",
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
     "model_params_t0": {
       "anyOf": [
         {
@@ -6365,6 +6296,57 @@
         }
       ],
       "description": "Optional model parameters at T₀ (for attributing parameter changes)"
+    },
+    "rate_bump_bp": {
+      "description": "Rate bump size in basis points for sensitivities",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "rounding_scale": {
+      "description": "Rounding scale override (number of decimal places)",
+      "format": "uint32",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "strict_validation": {
+      "description": "Strict validation mode. When omitted, official spec/execution reports\ndefault to `true` so factor pricing errors fail closed instead of\nbeing zeroed into residual. Set to `false` only for diagnostic runs\nthat must complete with a soft-failed factor.",
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "target_currency": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Currency"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Optional reporting currency for the attribution output.\n\nWhen supplied and different from the instrument's native pricing\ncurrency, the per-instrument attribution is computed in native\ncurrency and then translated to `target_currency` via\n[`crate::translate_to_target_currency`]. The translation:\n\n- converts every aggregate factor amount at `market_t1`'s FX,\n- emits a new `fx_translation_pnl` field that captures the FX move\n  applied to the opening position (`val_t0 × ΔFX`),\n- stamps `meta.fx_policy.target_currency` so downstream consumers know the\n  report is in a non-native currency.\n\nWhen `None` (the default), the attribution stays in\n`val_t1.currency()`."
+    },
+    "tolerance_abs": {
+      "description": "Absolute tolerance for residual validation (optional)",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "tolerance_pct": {
+      "description": "Percentage tolerance for residual validation (optional)",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
     }
   },
   "required": [

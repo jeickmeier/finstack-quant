@@ -54,18 +54,15 @@ test('metrics attribution reports gross carry and a separate funding overlay', (
   );
   const bond = fixture.instrument;
   const market = fixture.market;
-  const config = {
-    metrics: ['theta', 'carry_total', 'coupon_income', 'pull_to_par', 'roll_down', 'funding_cost'],
-    tolerance_abs: 0.01,
-    tolerance_pct: 0.001,
-  };
   const params = {
     market_t0: market,
     market_t1: market,
     as_of_t0: '2025-06-17',
     as_of_t1: '2025-06-18',
     method: 'metrics_based',
-    config,
+    metrics: ['theta', 'carry_total', 'coupon_income', 'pull_to_par', 'roll_down', 'funding_cost'],
+    tolerance_abs: 0.01,
+    tolerance_pct: 0.001,
     full_cross_attribution: false,
   };
   const result = attribution.attributePnl(bond, params);

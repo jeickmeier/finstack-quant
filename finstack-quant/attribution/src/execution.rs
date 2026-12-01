@@ -209,35 +209,24 @@ impl AttributionOptions {
         market_t1: &MarketContext,
     ) -> Result<AttributionResult> {
         let instrument_arc: Arc<dyn Instrument> = Arc::from(instrument.into_boxed());
-        let rounding_scale = self
-            .config
-            .as_ref()
-            .and_then(|config| config.rounding_scale);
         let rounding_probe = probe_rounding_currency(
             instrument_arc.as_ref(),
             market_t0,
             self.as_of_t0,
-            rounding_scale,
+            self.rounding_scale,
         )?;
         let config = self.build_finstack_config(rounding_probe.currency)?;
 
         let strict_validation = self
-            .config
-            .as_ref()
-            .and_then(|c| c.strict_validation)
+            .strict_validation
             .unwrap_or(super::spec::DEFAULT_STRICT_VALIDATION);
-        let execution_policy = self
-            .config
-            .as_ref()
-            .and_then(|c| c.execution_policy)
-            .unwrap_or_default();
+        let execution_policy = self.execution_policy.unwrap_or_default();
 
         // A metric the caller named stays unnarrowed and still errors if it is
         // inapplicable, because that is a genuine request.
         let metrics = self
-            .config
-            .as_ref()
-            .and_then(|config| config.metrics.as_deref())
+            .metrics
+            .as_deref()
             .map(parse_metric_names)
             .transpose()?;
         let request = crate::AttributionRequest {
@@ -247,12 +236,9 @@ impl AttributionOptions {
             model_params_t0: self.model_params_t0.as_ref(),
             credit_factor_model: self.credit_factor_model.as_deref(),
             credit_factor_detail_options: &self.credit_factor_detail_options,
-            target_currency: self
-                .config
-                .as_ref()
-                .and_then(|config| config.target_currency),
-            tolerance_abs: self.config.as_ref().and_then(|config| config.tolerance_abs),
-            tolerance_pct: self.config.as_ref().and_then(|config| config.tolerance_pct),
+            target_currency: self.target_currency,
+            tolerance_abs: self.tolerance_abs,
+            tolerance_pct: self.tolerance_pct,
             metrics: metrics.as_deref(),
             ..crate::AttributionRequest::new(
                 &instrument_arc,
@@ -279,7 +265,6 @@ impl AttributionOptions {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::AttributionConfig;
     use crate::AttributionMethod;
     use finstack_quant_cashflows::builder::{
         CashFlowMeta, CashFlowSchedule, CashflowRepresentation,
@@ -406,7 +391,7 @@ mod tests {
         }
     }
 
-    fn spec_with_config(config: AttributionConfig) -> AttributionSpec {
+    fn spec_with_rounding(rounding_scale: Option<u32>) -> AttributionSpec {
         let bond = finstack_quant_valuations::instruments::fixed_income::bond::Bond::example()
             .expect("test bond should build");
         let market = finstack_quant_core::market_data::context::MarketContextState::try_from(
@@ -419,29 +404,14 @@ mod tests {
                 market_t0: market.clone(),
                 market_t1: market,
                 options: crate::AttributionOptions {
-                    as_of_t0: date!(2025 - 01 - 01),
-                    as_of_t1: date!(2025 - 01 - 02),
-                    method: AttributionMethod::Parallel,
-                    model_params_t0: None,
-                    config: Some(config),
-                    credit_factor_model: None,
-                    credit_factor_detail_options: Default::default(),
-                    full_cross_attribution: false,
+                    rounding_scale,
+                    ..crate::AttributionOptions::new(
+                        date!(2025 - 01 - 01),
+                        date!(2025 - 01 - 02),
+                        AttributionMethod::Parallel,
+                    )
                 },
             },
-        }
-    }
-
-    fn config(rounding_scale: Option<u32>, target_currency: Option<Currency>) -> AttributionConfig {
-        AttributionConfig {
-            tolerance_abs: None,
-            tolerance_pct: None,
-            metrics: None,
-            strict_validation: None,
-            rounding_scale,
-            rate_bump_bp: None,
-            target_currency,
-            execution_policy: None,
         }
     }
 
@@ -452,7 +422,7 @@ mod tests {
 
         let probe = probe_rounding_currency(&instrument, &market, date!(2025 - 01 - 01), Some(6))
             .expect("valid probe_rounding_currency fixture");
-        let finstack_config = spec_with_config(config(Some(6), None))
+        let finstack_config = spec_with_rounding(Some(6))
             .inputs
             .options
             .build_finstack_config(probe.currency)
