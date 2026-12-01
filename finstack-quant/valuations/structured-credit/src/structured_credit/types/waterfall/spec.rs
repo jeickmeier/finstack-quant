@@ -2,7 +2,7 @@
 
 use super::{CoverageRules, CoverageTestSpec};
 #[cfg(doc)]
-use crate::structured_credit::{CoverageTestAction, Waterfall};
+use crate::structured_credit::CoverageTestAction;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::money::Money;
