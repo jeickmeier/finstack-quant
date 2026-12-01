@@ -259,8 +259,7 @@ impl PyRiskDecomposition {
 
 impl PyRiskDecomposition {
     fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let table = self.inner.to_table().map_err(core_to_py)?;
-        PyArrowTable::from_envelope(&table)
+        self.to_factor_table()
     }
 }
 

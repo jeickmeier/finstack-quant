@@ -155,7 +155,7 @@ impl PyCreditVolReport {
 
 impl PyCreditVolReport {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
+        self.to_level_table()
     }
 }
 

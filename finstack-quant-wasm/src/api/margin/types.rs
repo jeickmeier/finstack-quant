@@ -250,7 +250,7 @@ impl JsCsaSpecBuilder {
     }
 }
 
-/// Regulatory CSA specification for any supported base currency.
+/// Regulatory CSA specification for any supported base currency using embedded defaults.
 /// @param currency - ISO-4217 base currency of the agreement; every CSA amount is in it.
 /// @param id - Identifier stamped on the specification; must be non-empty (an empty or whitespace-only id is rejected).
 /// @param collateralCurve - Curve id used to discount and accrue interest on collateral, for example `"USD-OIS"`.
@@ -270,38 +270,34 @@ pub fn csa_spec_regulatory(
     let currency = js_currency(&currency, "currency")?;
     let id = js_string(&id, "id")?;
     let collateral_curve = js_string(&collateral_curve, "collateralCurve")?;
-    let csa =
-        fm::types::CsaSpec::regulatory(currency, &id, &collateral_curve).map_err(to_js_err)?;
+    let csa = fm::types::CsaSpec::regulatory(currency, &id, &collateral_curve, None)
+        .map_err(to_js_err)?;
     to_js_value(&csa)
 }
 
 /// Regulatory CSA specification built from a config's margin-registry overlay.
-///
-/// Same terms as `csaSpecRegulatory`, except that a `"margin.registry.v1"`
-/// extension in `config` takes precedence over the embedded margin registry.
-/// @param config - `FinstackConfig` handle whose `"margin.registry.v1"` extension (if any) overlays the embedded margin registry.
 /// @param currency - ISO-4217 base currency of the agreement; every CSA amount is in it.
 /// @param id - Identifier stamped on the specification; must be non-empty.
 /// @param collateralCurve - Curve id used to discount and accrue interest on collateral, for example `"USD-OIS"`.
+/// @param config - `FinstackConfig` handle whose `"margin.registry.v1"` extension (if any) overlays the embedded margin registry.
 /// @returns The `CsaSpec` as a plain object.
 ///
 /// # Errors
 ///
 /// Throws for an unknown currency or empty id, or if the overlay is
 /// malformed or fails registry validation.
-#[wasm_bindgen(js_name = csaSpecRegulatoryFromConfig, unchecked_return_type = "CsaSpec")]
-pub fn csa_spec_regulatory_from_config(
-    config: &JsFinstackConfig,
+#[wasm_bindgen(js_name = csaSpecRegulatoryWithConfig, unchecked_return_type = "CsaSpec")]
+pub fn csa_spec_regulatory_with_config(
     #[wasm_bindgen(unchecked_param_type = "string")] currency: JsValue,
     #[wasm_bindgen(unchecked_param_type = "string")] id: JsValue,
     #[wasm_bindgen(js_name = "collateralCurve", unchecked_param_type = "string")] collateral_curve: JsValue,
+    config: &JsFinstackConfig,
 ) -> Result<JsValue, JsValue> {
     let currency = js_currency(&currency, "currency")?;
     let id = js_string(&id, "id")?;
     let collateral_curve = js_string(&collateral_curve, "collateralCurve")?;
-    let csa =
-        fm::types::CsaSpec::regulatory_from_config(&config.inner, currency, &id, &collateral_curve)
-            .map_err(to_js_err)?;
+    let csa = fm::types::CsaSpec::regulatory(currency, &id, &collateral_curve, Some(&config.inner))
+        .map_err(to_js_err)?;
     to_js_value(&csa)
 }
 

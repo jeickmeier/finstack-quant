@@ -322,9 +322,7 @@ def compute() -> dict[str, Any]:
             })
             .build()
         ),
-        "regulatory_from_config": _wire(
-            CsaSpec.regulatory_from_config(margin_overlay_config(), "USD", "CSA-CFG", "USD-OIS")
-        ),
+        "regulatory_from_config": _wire(CsaSpec.regulatory("USD", "CSA-CFG", "USD-OIS", margin_overlay_config())),
         "apply_im_terms": _im_collateral(usd.apply_im_terms(60_000_000.0, 5_000_000.0)),
     }
 

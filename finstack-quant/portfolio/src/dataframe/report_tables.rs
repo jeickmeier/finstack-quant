@@ -1344,13 +1344,4 @@ impl CreditVolReport {
             IndexMap::new(),
         )
     }
-
-    /// Export the primary level-breakdown table (alias for [`Self::to_level_table`]).
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if column validation fails.
-    pub fn to_table(&self) -> Result<TableEnvelope> {
-        self.to_level_table()
-    }
 }

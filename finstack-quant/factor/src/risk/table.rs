@@ -174,15 +174,6 @@ impl PositionResidualContribution {
 }
 
 impl RiskDecomposition {
-    /// Export factor contributions as the primary tabular view of this decomposition.
-    ///
-    /// # Errors
-    ///
-    /// Returns a validation error if the table columns cannot be constructed.
-    pub fn to_table(&self) -> Result<TableEnvelope> {
-        self.to_factor_table()
-    }
-
     /// Export factor-level risk contributions as a [`TableEnvelope`].
     ///
     /// # Errors

@@ -129,11 +129,20 @@ class CsaSpec(_FactoryOnly):
         ...
 
     @staticmethod
-    def regulatory(currency: Currency | str, id: str, collateral_curve: str) -> CsaSpec:
+    def regulatory(
+        currency: Currency | str,
+        id: str,
+        collateral_curve: str,
+        config: FinstackConfig | None = None,
+    ) -> CsaSpec:
         """
         Standard regulatory CSA for any currency (zero VM threshold, daily
         exchange, SIMM IM, BCBS-IOSCO collateral, the currency's default
         margin calendar).
+
+        When ``config`` is supplied, any ``"margin.registry.v1"`` extension in
+        ``config`` overlays the embedded margin registry (a deep object merge;
+        see the margin crate README).
 
         Parameters
         ----------
@@ -144,68 +153,32 @@ class CsaSpec(_FactoryOnly):
         collateral_curve : str
             Discount-curve id for collateral valuation, typically the
             currency's OIS/RFR curve (e.g. ``"GBP-SONIA"``).
+        config : FinstackConfig | None, optional
+            Config whose ``"margin.registry.v1"`` extension (if any) overlays
+            the embedded margin registry; when ``None``, embedded defaults are
+            used.
 
         Returns
         -------
         CsaSpec
-            Regulatory CSA in ``currency``.
+            Validated regulatory CSA in ``currency``.
 
         Raises
         ------
         ValueError
             If ``currency`` is unknown, ``id`` is empty or whitespace-only,
-            ``collateral_curve`` is empty, or the embedded registry cannot be
-            loaded.
+            ``collateral_curve`` is empty, or the registry/overlay cannot be
+            loaded or fails validation.
 
         Examples
         --------
         >>> csa = CsaSpec.regulatory("GBP", "GBP-CSA", "GBP-SONIA")
         >>> (csa.base_currency, csa.vm_threshold.amount, csa.collateral_curve_id)
         ('GBP', 0.0, 'GBP-SONIA')
-        """
-        ...
-
-    @staticmethod
-    def regulatory_from_config(
-        config: FinstackConfig, currency: Currency | str, id: str, collateral_curve: str
-    ) -> CsaSpec:
-        """
-        Standard regulatory CSA built from a config's margin-registry overlay.
-
-        Same terms as ``regulatory``, except that a ``"margin.registry.v1"``
-        extension in ``config`` takes precedence over the embedded margin
-        registry (a deep object merge; see the margin crate README).
-
-        Parameters
-        ----------
-        config : FinstackConfig
-            Config whose ``"margin.registry.v1"`` extension (if any) overlays
-            the embedded registry; without one the result equals
-            ``CsaSpec.regulatory(currency, id, collateral_curve)``.
-        currency : Currency | str
-            Base currency or ISO-4217 code for thresholds, MTA and collateral values.
-        id : str
-            CSA identifier used in margin lookups; must be non-empty.
-        collateral_curve : str
-            Discount-curve id for collateral valuation (e.g. ``"USD-OIS"``).
-
-        Returns
-        -------
-        CsaSpec
-            Validated regulatory CSA using the merged registry terms.
-
-        Raises
-        ------
-        ValueError
-            If ``currency`` is unknown, ``id`` is empty, or the overlay is
-            malformed or fails registry validation.
-
-        Examples
-        --------
         >>> from finstack_quant.core.config import FinstackConfig
         >>> config = FinstackConfig()
         >>> config.set_extension("margin.registry.v1", {"defaults": {"defaults": {"vm": {"mta": 250_000.0}}}})
-        >>> CsaSpec.regulatory_from_config(config, "USD", "CSA-1", "USD-OIS").vm_mta.amount
+        >>> CsaSpec.regulatory("USD", "CSA-1", "USD-OIS", config).vm_mta.amount
         250000.0
         """
         ...

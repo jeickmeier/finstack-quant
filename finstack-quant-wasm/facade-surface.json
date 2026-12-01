@@ -1929,7 +1929,6 @@
       "csaSpecBuilder",
       "csaSpecEurRegulatory",
       "csaSpecRegulatory",
-      "csaSpecRegulatoryFromConfig",
       "csaSpecRequiresIm",
       "csaSpecToBuilder",
       "csaSpecUsdRegulatory",
@@ -2145,9 +2144,6 @@
     "kind": "function"
   },
   "margin.csaSpecRegulatory": {
-    "kind": "function"
-  },
-  "margin.csaSpecRegulatoryFromConfig": {
     "kind": "function"
   },
   "margin.csaSpecRequiresIm": {

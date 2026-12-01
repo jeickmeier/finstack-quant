@@ -45,7 +45,7 @@ const CSR_VERTICES: [(&str, Date); 5] = [
 
 fn cash_vm() -> Result<ExposureCashVm> {
     Ok(ExposureCashVm {
-        terms: CsaSpec::regulatory(Currency::USD, "EXAMPLE-CSA", "USD-OIS")?,
+        terms: CsaSpec::regulatory(Currency::USD, "EXAMPLE-CSA", "USD-OIS", None)?,
         opening_settled: Money::from((0_i64, Currency::USD)),
     })
 }

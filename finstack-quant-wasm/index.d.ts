@@ -6,7 +6,7 @@
 
 import type * as wasm from './pkg/finstack_quant_wasm.js';
 import type * as generated from './types/generated/index.js';
-import type { CashFlowBuilder, CashFlowSchedule, CreditIndexData, DiscountCurve, FxMatrix, HazardCurve, HullWhiteParams, ImProfile, InflationIndex, MarketContext, MarketContextCurve, Money, MoneyValue, MvaResult, ScalarTimeSeries, ScheduleBuilder, SchemaIndex, SchemaProfile, SchemaValidationFailure, start } from './pkg/finstack_quant_wasm.js';
+import type { CashFlowBuilder, CashFlowSchedule, CreditIndexData, CsaSpec, DiscountCurve, FinstackConfig, FxMatrix, HazardCurve, HullWhiteParams, ImProfile, InflationIndex, MarketContext, MarketContextCurve, Money, MoneyValue, MvaResult, ScalarTimeSeries, ScheduleBuilder, SchemaIndex, SchemaProfile, SchemaValidationFailure, start } from './pkg/finstack_quant_wasm.js';
 
 export { default } from './pkg/finstack_quant_wasm.js';
 export type * from './pkg/finstack_quant_wasm.js';
@@ -6531,34 +6531,13 @@ export interface MarginNamespace {
   /**
    * Regulatory CSA specification for any supported base currency.
    * @param currency - ISO-4217 base currency of the agreement; every CSA amount is in it.
-   * @param id - Identifier stamped on the specification; must be non-empty (an empty or whitespace-only id is rejected).
-   * @param collateralCurve - Curve id used to discount and accrue interest on collateral, for example `"USD-OIS"`.
-   * @returns The `CsaSpec` as a plain object.
-   *
-   * # Errors
-   *
-   * Throws a `validation` error for an empty or whitespace-only id or an
-   * empty collateral curve; throws for an unknown currency, or if the embedded
-   * margin registry has no regulatory terms for it or cannot be loaded.
-   */
-  readonly csaSpecRegulatory: typeof wasm.csaSpecRegulatory;
-  /**
-   * Regulatory CSA specification built from a config's margin-registry overlay.
-   *
-   * Same terms as `csaSpecRegulatory`, except that a `"margin.registry.v1"`
-   * extension in `config` takes precedence over the embedded margin registry.
-   * @param config - `FinstackConfig` handle whose `"margin.registry.v1"` extension (if any) overlays the embedded margin registry.
-   * @param currency - ISO-4217 base currency of the agreement; every CSA amount is in it.
    * @param id - Identifier stamped on the specification; must be non-empty.
    * @param collateralCurve - Curve id used to discount and accrue interest on collateral, for example `"USD-OIS"`.
+   * @param config - Optional `FinstackConfig` handle whose `"margin.registry.v1"` extension overlays the embedded margin registry.
    * @returns The `CsaSpec` as a plain object.
-   *
-   * # Errors
-   *
-   * Throws for an unknown currency or empty id, or if the overlay is
-   * malformed or fails registry validation.
+   * @throws Error if `currency` is unknown, `id` or `collateralCurve` is empty, or the registry/overlay fails validation.
    */
-  readonly csaSpecRegulatoryFromConfig: typeof wasm.csaSpecRegulatoryFromConfig;
+  readonly csaSpecRegulatory: (currency: string, id: string, collateralCurve: string, config?: FinstackConfig | null) => CsaSpec;
   /**
    * Whether the agreement requires initial margin under its CSA terms.
    * @param csa - Canonical `CsaSpec` object or JSON with contractual margin and settlement terms.

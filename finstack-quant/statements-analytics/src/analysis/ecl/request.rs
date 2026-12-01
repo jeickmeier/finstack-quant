@@ -177,18 +177,13 @@ pub fn compute_ecl_weighted(
                     scenario.id
                 )));
             }
-            Ok(Some(curve))
+            Ok(Some(PdTermStructure::Curve(curve)))
         })
         .collect::<Result<Vec<_>>>()?;
     let sources = macro_scenarios
         .iter()
         .zip(&curves)
-        .map(|(scenario, curve)| {
-            (
-                scenario,
-                curve.as_ref().map(|curve| curve as &dyn PdTermStructure),
-            )
-        })
+        .map(|(scenario, curve)| (scenario, curve.as_ref()))
         .collect::<Vec<_>>();
     measure_weighted(&priced, stage, &sources, &config)
 }

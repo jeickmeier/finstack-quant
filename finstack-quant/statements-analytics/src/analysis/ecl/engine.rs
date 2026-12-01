@@ -466,7 +466,8 @@ fn effective_lgd(config: &EclConfig, base_lgd: f64) -> Result<f64> {
 ///
 /// ```rust
 /// use finstack_quant_statements_analytics::analysis::{
-///     compute_ecl_from_curve, EclConfig, Exposure, QualitativeFlags, RawPdCurve, Stage,
+///     compute_ecl_from_curve, EclConfig, Exposure, PdTermStructure, QualitativeFlags, RawPdCurve,
+///     Stage,
 /// };
 ///
 /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -487,7 +488,7 @@ fn effective_lgd(config: &EclConfig, base_lgd: f64) -> Result<f64> {
 ///     undrawn: 0.0,
 ///     ccf: 0.75,
 /// };
-/// let pd_curve = RawPdCurve::new("BBB", vec![(0.0, 0.0), (1.0, 0.02)])?;
+/// let pd_curve = PdTermStructure::Curve(RawPdCurve::new("BBB", vec![(0.0, 0.0), (1.0, 0.02)])?);
 ///
 /// let result = compute_ecl_from_curve(&exposure, Stage::Stage1, &pd_curve, &EclConfig::default())?;
 /// assert!(result.ecl > 0.0);
@@ -502,7 +503,7 @@ fn effective_lgd(config: &EclConfig, base_lgd: f64) -> Result<f64> {
 pub fn compute_ecl_from_curve(
     exposure: &Exposure,
     stage: Stage,
-    pd_source: &dyn PdTermStructure,
+    pd_source: &PdTermStructure,
     config: &EclConfig,
 ) -> Result<EclResult> {
     exposure.validate()?;
@@ -668,10 +669,9 @@ pub fn compute_ecl_from_curve(
 ///     undrawn: 0.0,
 ///     ccf: 0.75,
 /// };
-/// let pd_curve = RawPdCurve::new("BBB", vec![(0.0, 0.0), (1.0, 0.02)])?;
+/// let pd_curve = PdTermStructure::Curve(RawPdCurve::new("BBB", vec![(0.0, 0.0), (1.0, 0.02)])?);
 /// let scenario = MacroScenario { id: "base".to_string(), weight: finstack_quant_core::wire::DecimalWire("1.0".parse()?), lgd_override: None };
-/// let pd_sources: Vec<(&MacroScenario, &dyn PdTermStructure)> =
-///     vec![(&scenario, &pd_curve)];
+/// let pd_sources = vec![(&scenario, &pd_curve)];
 ///
 /// let result = compute_ecl_weighted_from_curves(&exposure, Stage::Stage1, &pd_sources, &EclConfig::default())?;
 /// assert_eq!(result.scenario_breakdown.len(), 1);
@@ -685,7 +685,7 @@ pub fn compute_ecl_from_curve(
 pub fn compute_ecl_weighted_from_curves(
     exposure: &Exposure,
     stage: Stage,
-    pd_sources: &[(&MacroScenario, &dyn PdTermStructure)],
+    pd_sources: &[(&MacroScenario, &PdTermStructure)],
     config: &EclConfig,
 ) -> Result<WeightedEclResult> {
     let available = pd_sources
@@ -698,7 +698,7 @@ pub fn compute_ecl_weighted_from_curves(
 pub(super) fn measure_weighted(
     exposure: &Exposure,
     stage: Stage,
-    pd_sources: &[(&MacroScenario, Option<&dyn PdTermStructure>)],
+    pd_sources: &[(&MacroScenario, Option<&PdTermStructure>)],
     config: &EclConfig,
 ) -> Result<WeightedEclResult> {
     use finstack_quant_core::math::summation::NeumaierAccumulator;
@@ -856,8 +856,8 @@ mod tests {
     /// then measure ECL under a single base scenario on `current`.
     fn stage_and_measure(
         exposure: &Exposure,
-        current: &dyn PdTermStructure,
-        origination: &dyn PdTermStructure,
+        current: &PdTermStructure,
+        origination: &PdTermStructure,
         elapsed_years: f64,
     ) -> Staged {
         let config = EclConfig::default();
@@ -874,7 +874,7 @@ mod tests {
             &config.staging,
         )
         .unwrap();
-        let pd_sources: Vec<(&MacroScenario, &dyn PdTermStructure)> = vec![(&scenario, current)];
+        let pd_sources = vec![(&scenario, current)];
         let ecl_result =
             compute_ecl_weighted_from_curves(exposure, stage_result.stage, &pd_sources, &config)
                 .unwrap();
@@ -904,12 +904,14 @@ mod tests {
         }
     }
 
-    fn make_pd_curve() -> RawPdCurve {
-        RawPdCurve::new(
-            "BBB",
-            vec![(0.0, 0.0), (1.0, 0.02), (2.0, 0.04), (5.0, 0.10)],
+    fn make_pd_curve() -> PdTermStructure {
+        PdTermStructure::Curve(
+            RawPdCurve::new(
+                "BBB",
+                vec![(0.0, 0.0), (1.0, 0.02), (2.0, 0.04), (5.0, 0.10)],
+            )
+            .expect("valid BBB PD curve"),
         )
-        .expect("valid BBB PD curve")
     }
 
     #[test]
@@ -984,7 +986,9 @@ mod tests {
         exposure.lgd = 0.5;
         exposure.ead_schedule = Some(vec![(0.0, 100.0), (0.4, 60.0), (0.75, 60.0)]);
         let rating = exposure.current_rating.as_deref().unwrap_or("NR");
-        let curve = RawPdCurve::new(rating, vec![(0.0, 0.0), (0.3, 0.03), (0.75, 0.06)]).unwrap();
+        let curve = PdTermStructure::Curve(
+            RawPdCurve::new(rating, vec![(0.0, 0.0), (0.3, 0.03), (0.75, 0.06)]).unwrap(),
+        );
         let config = EclConfig {
             bucket_width_years: 0.5,
             ..Default::default()
@@ -1065,8 +1069,8 @@ mod tests {
         }
     }
 
-    fn one_year_2pct_curve() -> RawPdCurve {
-        RawPdCurve::new("BBB", vec![(0.0, 0.0), (1.0, 0.02)]).unwrap()
+    fn one_year_2pct_curve() -> PdTermStructure {
+        PdTermStructure::Curve(RawPdCurve::new("BBB", vec![(0.0, 0.0), (1.0, 0.02)]).unwrap())
     }
 
     #[test]
@@ -1187,7 +1191,7 @@ mod tests {
             lgd_override: Some(0.30),
         };
         let curve = one_year_2pct_curve();
-        let pd_sources: Vec<(&MacroScenario, &dyn PdTermStructure)> = vec![(&scenario, &curve)];
+        let pd_sources = vec![(&scenario, &curve)];
         let result = compute_ecl_weighted_from_curves(
             &lgd_test_exposure(),
             Stage::Stage1,
@@ -1310,7 +1314,7 @@ mod tests {
             lgd_override: Some(0.60),
         };
         let curve = one_year_2pct_curve();
-        let pd_sources: Vec<(&MacroScenario, &dyn PdTermStructure)> = vec![(&scenario, &curve)];
+        let pd_sources = vec![(&scenario, &curve)];
         let result = compute_ecl_weighted_from_curves(
             &lgd_test_exposure(),
             Stage::Stage1,
@@ -1353,8 +1357,10 @@ mod tests {
     fn test_ecl_hand_computed() {
         // Simple 2-bucket test with known marginal PDs.
         // Curve: cumulative PD at t=0 is 0, at t=0.5 is 0.01, at t=1.0 is 0.02
-        let curve = RawPdCurve::new("TEST", vec![(0.0, 0.0), (0.5, 0.01), (1.0, 0.02)])
-            .expect("valid TEST PD curve");
+        let curve = PdTermStructure::Curve(
+            RawPdCurve::new("TEST", vec![(0.0, 0.0), (0.5, 0.01), (1.0, 0.02)])
+                .expect("valid TEST PD curve"),
+        );
         let exposure = Exposure {
             id: "HAND".to_string(),
             segments: vec![],
@@ -1412,8 +1418,7 @@ mod tests {
             weight: finstack_quant_core::wire::DecimalWire("1.0".parse().unwrap()),
             lgd_override: None,
         };
-        let pd_sources: Vec<(&MacroScenario, &dyn PdTermStructure)> =
-            vec![(&scenario, &curve as &dyn PdTermStructure)];
+        let pd_sources = vec![(&scenario, &curve)];
         let weighted =
             compute_ecl_weighted_from_curves(&exposure, Stage::Stage1, &pd_sources, &config)
                 .unwrap();
@@ -1442,10 +1447,7 @@ mod tests {
         };
         let config = EclConfig::default();
 
-        let pd_sources: Vec<(&MacroScenario, &dyn PdTermStructure)> = vec![
-            (&base_scenario, &curve as &dyn PdTermStructure),
-            (&down_scenario, &curve as &dyn PdTermStructure),
-        ];
+        let pd_sources = vec![(&base_scenario, &curve), (&down_scenario, &curve)];
 
         let result =
             compute_ecl_weighted_from_curves(&exposure, Stage::Stage1, &pd_sources, &config)
@@ -1474,7 +1476,7 @@ mod tests {
     #[test]
     fn test_compute_ecl_weighted_rejects_empty_pd_sources() {
         let exposure = make_exposure();
-        let pd_sources: Vec<(&MacroScenario, &dyn PdTermStructure)> = Vec::new();
+        let pd_sources: Vec<(&MacroScenario, &PdTermStructure)> = Vec::new();
         let result = compute_ecl_weighted_from_curves(
             &exposure,
             Stage::Stage1,
@@ -1533,9 +1535,12 @@ mod tests {
 
     #[test]
     fn unchanged_rating_uses_origination_risk_snapshot_in_engine() {
-        let current = RawPdCurve::new("BBB", vec![(0.0, 0.0), (1.0, 0.04), (5.0, 0.20)]).unwrap();
-        let origination =
-            RawPdCurve::new("BBB", vec![(0.0, 0.0), (1.0, 0.002), (5.0, 0.01)]).unwrap();
+        let current = PdTermStructure::Curve(
+            RawPdCurve::new("BBB", vec![(0.0, 0.0), (1.0, 0.04), (5.0, 0.20)]).unwrap(),
+        );
+        let origination = PdTermStructure::Curve(
+            RawPdCurve::new("BBB", vec![(0.0, 0.0), (1.0, 0.002), (5.0, 0.01)]).unwrap(),
+        );
         let exposure = Exposure {
             ead: 100.0,
             eir: 0.0,
@@ -1557,12 +1562,16 @@ mod tests {
 
     #[test]
     fn aged_exposure_compares_the_conditional_origination_window() {
-        let current = RawPdCurve::new("BBB", vec![(0.0, 0.0), (1.0, 0.025), (2.0, 0.05)]).unwrap();
-        let origination = RawPdCurve::new(
-            "BBB",
-            vec![(0.0, 0.0), (2.0, 0.10), (3.0, 0.14), (5.0, 0.16)],
-        )
-        .unwrap();
+        let current = PdTermStructure::Curve(
+            RawPdCurve::new("BBB", vec![(0.0, 0.0), (1.0, 0.025), (2.0, 0.05)]).unwrap(),
+        );
+        let origination = PdTermStructure::Curve(
+            RawPdCurve::new(
+                "BBB",
+                vec![(0.0, 0.0), (2.0, 0.10), (3.0, 0.14), (5.0, 0.16)],
+            )
+            .unwrap(),
+        );
         let exposure = Exposure {
             ead: 100.0,
             eir: 0.0,

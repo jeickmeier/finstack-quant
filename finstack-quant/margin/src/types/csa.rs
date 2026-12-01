@@ -180,7 +180,7 @@ impl CsaSpec {
     /// Returns an error if the embedded margin registry cannot be loaded or
     /// the resulting spec fails [`CsaSpec::validate`].
     pub fn usd_regulatory() -> Result<Self> {
-        Self::regulatory(Currency::USD, "USD-REGULATORY-CSA", "USD-OIS")
+        Self::regulatory(Currency::USD, "USD-REGULATORY-CSA", "USD-OIS", None)
     }
 
     /// Create a standard regulatory CSA for EUR derivatives.
@@ -190,12 +190,16 @@ impl CsaSpec {
     /// Returns an error if the embedded margin registry cannot be loaded or
     /// the resulting spec fails [`CsaSpec::validate`].
     pub fn eur_regulatory() -> Result<Self> {
-        Self::regulatory(Currency::EUR, "EUR-REGULATORY-CSA", "EUR-ESTR")
+        Self::regulatory(Currency::EUR, "EUR-REGULATORY-CSA", "EUR-ESTR", None)
     }
 
-    /// Create a standard regulatory CSA for any currency from the embedded
-    /// registry: zero VM threshold, daily exchange, SIMM IM, BCBS-IOSCO
-    /// eligible collateral and the currency's default margin calendar.
+    /// Create a standard regulatory CSA for any currency: zero VM threshold,
+    /// daily exchange, SIMM IM, BCBS-IOSCO eligible collateral, and the
+    /// currency's default margin calendar.
+    ///
+    /// When `config` is `Some`, any `"margin.registry.v1"` extension in `config`
+    /// overlays the embedded margin registry; when `None`, the embedded defaults
+    /// are used directly.
     ///
     /// # Arguments
     ///
@@ -203,57 +207,22 @@ impl CsaSpec {
     /// * `id` - CSA identifier used in margin lookups; must be non-empty.
     /// * `collateral_curve` - Discount curve id for collateral valuation
     ///   (typically the currency's OIS/RFR curve, e.g. `"GBP-SONIA"`).
+    /// * `config` - Optional configuration whose `"margin.registry.v1"` extension
+    ///   overlays the embedded margin registry.
     ///
     /// # Errors
     ///
-    /// Returns an error if the embedded margin registry cannot be loaded or
-    /// the resulting spec fails [`CsaSpec::validate`] (for example, an empty
-    /// `id`).
-    pub fn regulatory(currency: Currency, id: &str, collateral_curve: &str) -> Result<Self> {
-        Self::regulatory_inner(None, currency, id, collateral_curve)
-    }
-
-    /// Create a regulatory CSA using margin-registry overrides resolved from a
-    /// config.
-    ///
-    /// Same terms as [`Self::regulatory`], except that a
-    /// `margin.registry.v1` extension in `cfg` takes precedence over the
-    /// embedded margin registry.
-    ///
-    /// # Arguments
-    ///
-    /// * `cfg` - Config whose `margin.registry.v1` extension (if any) overlays
-    ///   the embedded margin registry.
-    /// * `currency` - CSA base currency; every CSA amount is in it.
-    /// * `id` - Identifier stamped on the specification; must be non-empty.
-    /// * `collateral_curve` - Curve id used to discount and accrue interest on
-    ///   collateral, for example `"USD-OIS"`.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the registry overlay cannot be parsed or
-    /// validated, the merged registry has no regulatory terms for
-    /// `currency`, or the resulting specification fails validation.
-    pub fn regulatory_from_config(
-        cfg: &FinstackConfig,
+    /// Returns an error if the registry or overlay cannot be loaded/validated,
+    /// the resolved registry has no regulatory terms for `currency`, or the
+    /// resulting spec fails [`CsaSpec::validate`] (for example, an empty `id`).
+    pub fn regulatory(
         currency: Currency,
         id: &str,
         collateral_curve: &str,
-    ) -> Result<Self> {
-        Self::regulatory_inner(Some(cfg), currency, id, collateral_curve)
-    }
-
-    /// Shared construction path for the `*_regulatory` and `regulatory_from_config`
-    /// constructors. Passing `Some(cfg)` selects the config-driven registry;
-    /// `None` uses the embedded defaults.
-    fn regulatory_inner(
-        cfg: Option<&FinstackConfig>,
-        currency: Currency,
-        id: &str,
-        collateral_curve: &str,
+        config: Option<&FinstackConfig>,
     ) -> Result<Self> {
         let configured;
-        let registry = match cfg {
+        let registry = match config {
             Some(cfg) => {
                 configured = margin_registry_from_config(cfg)?;
                 &configured
@@ -514,7 +483,7 @@ mod tests {
     #[test]
     fn regulatory_constructors_return_validated_specs() {
         for id in ["", "   "] {
-            let error = CsaSpec::regulatory(Currency::USD, id, "USD-OIS")
+            let error = CsaSpec::regulatory(Currency::USD, id, "USD-OIS", None)
                 .expect_err("an empty or blank CSA id must fail at construction");
             assert!(
                 matches!(error, finstack_quant_core::Error::Validation(_))
@@ -586,8 +555,8 @@ mod tests {
 
     #[test]
     fn unmapped_currency_uses_registered_weekends_calendar() {
-        let csa =
-            CsaSpec::regulatory(Currency::NZD, "NZD-CSA", "NZD-OIS").expect("registry should load");
+        let csa = CsaSpec::regulatory(Currency::NZD, "NZD-CSA", "NZD-OIS", None)
+            .expect("registry should load");
         assert_eq!(csa.calendar_id, "weekends_only");
         csa.validate().expect("fallback calendar should resolve");
     }

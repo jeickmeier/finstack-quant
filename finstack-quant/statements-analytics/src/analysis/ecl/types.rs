@@ -6,7 +6,7 @@
 //! - [`Stage`] -- IFRS 9 impairment stage classification
 //! - [`Exposure`] -- a single credit exposure at a reporting date
 //! - [`QualitativeFlags`] -- qualitative SICR triggers
-//! - [`PdTermStructure`] -- trait abstracting PD curve sources
+//! - [`PdTermStructure`] -- concrete PD curve source enum (`RawPdCurve` or `RatingPdMap`)
 //! - [`RawPdCurve`] -- user-supplied PD term structure with linear interpolation
 //! - [`RatingPdMap`] -- rating-keyed map of [`RawPdCurve`] values
 
@@ -438,74 +438,122 @@ impl Exposure {
     }
 }
 
-/// Abstraction over PD term structure sources.
+/// Concrete PD term structure source for IFRS 9 and CECL calculations.
 ///
-/// Implementations extract marginal default probabilities for time buckets.
-/// The library provides [`RawPdCurve`] for user-supplied PD vectors; external
-/// implementations can wrap `HazardCurve` or `TransitionMatrix`.
+/// Wraps either a single rating-labelled [`RawPdCurve`] or a rating-keyed
+/// [`RatingPdMap`].
 ///
 /// # Contract
 ///
-/// - `cumulative_pd` must return values in \[0, 1\].
-/// - `cumulative_pd` must be monotonically non-decreasing in `t`.
-/// - `marginal_pd` must return values in \[0, 1\].
-pub trait PdTermStructure: Send + Sync {
+/// - `cumulative_pd` returns values in \[0, 1\], monotonically non-decreasing in `t`.
+/// - `marginal_pd` returns values in \[0, 1\].
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[serde(untagged)]
+pub enum PdTermStructure {
+    /// Single rating-labelled cumulative PD curve.
+    Curve(RawPdCurve),
+    /// Rating-keyed map of cumulative PD curves.
+    ByRating(RatingPdMap),
+}
+
+impl From<RawPdCurve> for PdTermStructure {
+    fn from(curve: RawPdCurve) -> Self {
+        Self::Curve(curve)
+    }
+}
+
+impl From<RatingPdMap> for PdTermStructure {
+    fn from(map: RatingPdMap) -> Self {
+        Self::ByRating(map)
+    }
+}
+
+impl PdTermStructure {
     /// Cumulative probability of default by time `t` (in years) for the
     /// given rating state. Returns a value in \[0, 1\].
     ///
     /// # Arguments
     ///
     /// * `rating` - Rating label on this source's scale. Must match a
-    ///   curve the implementation can resolve.
+    ///   curve this source can resolve.
     /// * `t` - Horizon in years from this source's snapshot date; must be finite
     ///   and non-negative. Current-risk curves are anchored at reporting,
     ///   while retained origination curves are anchored at initial recognition.
-    fn cumulative_pd(&self, rating: &str, t: f64) -> Result<f64>;
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Validation`] if `rating` is unknown or `t` is non-finite.
+    pub fn cumulative_pd(&self, rating: &str, t: f64) -> Result<f64> {
+        match self {
+            Self::Curve(curve) => curve.cumulative_pd(rating, t),
+            Self::ByRating(map) => map.cumulative_pd(rating, t),
+        }
+    }
 
     /// Returns `true` when this source has a curve for `rating`.
-    ///
-    /// The default implementation treats a successful
-    /// [`Self::cumulative_pd`] lookup at `t = 0` as evidence the rating
-    /// exists. Implementations with a cheaper membership test should
-    /// override.
     ///
     /// # Arguments
     ///
     /// * `rating` - Rating label to test for membership on this source.
-    fn contains_rating(&self, rating: &str) -> bool {
-        self.cumulative_pd(rating, 0.0).is_ok()
+    #[must_use]
+    pub fn contains_rating(&self, rating: &str) -> bool {
+        match self {
+            Self::Curve(curve) => curve.contains_rating(rating),
+            Self::ByRating(map) => map.contains_rating(rating),
+        }
     }
 
     /// Return published curve knots used to split the loss integration grid.
     ///
     /// # Arguments
-    /// * `_rating` - Label on the declared credit scale for the reporting-date cumulative curve.
     ///
-    /// Also returns None for continuous sources without an authored knot grid.
-    fn knots(&self, _rating: &str) -> Option<&[(f64, f64)]> {
-        None
+    /// * `rating` - Label on the declared credit scale for the reporting-date cumulative curve.
+    #[must_use]
+    pub fn knots(&self, rating: &str) -> Option<&[(f64, f64)]> {
+        match self {
+            Self::Curve(curve) => curve.knots(rating),
+            Self::ByRating(map) => map.knots(rating),
+        }
     }
 
-    /// Marginal (forward) PD for the interval (t1, t2\], conditional on
-    /// survival to t1. Default implementation derives from cumulative PD.
+    /// Marginal (forward) PD for the interval `(t1, t2]`, conditional on
+    /// survival to `t1`.
     ///
     /// When `S(t1) <= 0` (already in the absorbing default state at `t1`),
     /// the conditional probability of *additional* default in `(t1, t2]` is
-    /// **0**, not 1. Returning 1 here would double-count an already-defaulted
-    /// obligor in every subsequent ECL bucket.
-    fn marginal_pd(&self, rating: &str, t1: f64, t2: f64) -> Result<f64> {
-        let s1 = 1.0 - self.cumulative_pd(rating, t1)?;
-        let s2 = 1.0 - self.cumulative_pd(rating, t2)?;
-        if !(0.0..=1.0).contains(&s1) || !(0.0..=s1).contains(&s2) {
-            return Err(Error::Validation(
-                "PD source must return finite non-decreasing probabilities in [0, 1]".into(),
-            ));
-        }
-        if s1 <= 0.0 {
-            return Ok(0.0);
-        }
-        Ok(1.0 - s2 / s1)
+    /// **0**, not 1.
+    ///
+    /// # Arguments
+    ///
+    /// * `rating` - Rating label on this source's scale.
+    /// * `t1` - Interval start time in years; must be finite and non-negative.
+    /// * `t2` - Interval end time in years; must be finite and `>= t1`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Validation`] if the lookup fails or cumulative PDs are
+    /// outside `[0, 1]` or decreasing.
+    pub fn marginal_pd(&self, rating: &str, t1: f64, t2: f64) -> Result<f64> {
+        marginal_pd_from_cumulative(
+            self.cumulative_pd(rating, t1)?,
+            self.cumulative_pd(rating, t2)?,
+        )
     }
+}
+
+fn marginal_pd_from_cumulative(pd1: f64, pd2: f64) -> Result<f64> {
+    let s1 = 1.0 - pd1;
+    let s2 = 1.0 - pd2;
+    if !(0.0..=1.0).contains(&s1) || !(0.0..=s1).contains(&s2) {
+        return Err(Error::Validation(
+            "PD source must return finite non-decreasing probabilities in [0, 1]".into(),
+        ));
+    }
+    if s1 <= 0.0 {
+        return Ok(0.0);
+    }
+    Ok(1.0 - s2 / s1)
 }
 
 /// Raw user-supplied PD term structure with linear interpolation.
@@ -638,10 +686,17 @@ impl RawPdCurve {
             _ => knots,
         }
     }
-}
-
-impl PdTermStructure for RawPdCurve {
-    fn cumulative_pd(&self, rating: &str, t: f64) -> Result<f64> {
+    /// Cumulative probability of default by horizon `t` (in years) for `rating`.
+    ///
+    /// # Arguments
+    ///
+    /// * `rating` - Rating label expected to match this curve's rating.
+    /// * `t` - Horizon in years from the curve's snapshot date; must be finite.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Validation`] if `rating` does not match or `t` is non-finite.
+    pub fn cumulative_pd(&self, rating: &str, t: f64) -> Result<f64> {
         if rating != self.rating {
             return Err(Error::Validation(format!(
                 "RawPdCurve is for rating '{}', got '{}'",
@@ -656,19 +711,49 @@ impl PdTermStructure for RawPdCurve {
         self.interp.interp(t)
     }
 
-    fn knots(&self, rating: &str) -> Option<&[(f64, f64)]> {
+    /// Return published curve knots when `rating` matches this curve.
+    ///
+    /// # Arguments
+    ///
+    /// * `rating` - Rating label to match against this curve.
+    #[must_use]
+    pub fn knots(&self, rating: &str) -> Option<&[(f64, f64)]> {
         (rating == self.rating).then_some(&self.knots)
     }
 
-    fn contains_rating(&self, rating: &str) -> bool {
+    /// Returns `true` when `rating` matches this curve's rating label.
+    ///
+    /// # Arguments
+    ///
+    /// * `rating` - Rating label to test.
+    #[must_use]
+    pub fn contains_rating(&self, rating: &str) -> bool {
         rating == self.rating
+    }
+
+    /// Marginal (forward) PD for `(t1, t2]` conditional on survival to `t1`.
+    ///
+    /// # Arguments
+    ///
+    /// * `rating` - Rating label expected to match this curve's rating.
+    /// * `t1` - Interval start time in years.
+    /// * `t2` - Interval end time in years.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Validation`] if `rating` does not match or times are non-finite.
+    pub fn marginal_pd(&self, rating: &str, t1: f64, t2: f64) -> Result<f64> {
+        marginal_pd_from_cumulative(
+            self.cumulative_pd(rating, t1)?,
+            self.cumulative_pd(rating, t2)?,
+        )
     }
 }
 
 /// Rating-keyed map of cumulative PD curves.
 ///
-/// Implements [`PdTermStructure`] by looking up [`Self::curves`] with the
-/// requested rating label. Use this when SICR and ECL need distinct
+/// Wrappable in [`PdTermStructure::ByRating`] to look up [`Self::curves`] with
+/// the requested rating label. Use this when SICR and ECL need distinct
 /// origination and current rating curves. A supplied rating absent from the
 /// map is an error for both staging and ECL lookup.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -693,10 +778,18 @@ impl RatingPdMap {
     pub fn new(curves: IndexMap<String, RawPdCurve>) -> Self {
         Self { curves }
     }
-}
 
-impl PdTermStructure for RatingPdMap {
-    fn cumulative_pd(&self, rating: &str, t: f64) -> Result<f64> {
+    /// Cumulative probability of default by horizon `t` (in years) for `rating`.
+    ///
+    /// # Arguments
+    ///
+    /// * `rating` - Rating key to look up in [`Self::curves`].
+    /// * `t` - Horizon in years; must be finite.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Validation`] if `rating` is missing or `t` is non-finite.
+    pub fn cumulative_pd(&self, rating: &str, t: f64) -> Result<f64> {
         let curve = self.curves.get(rating).ok_or_else(|| {
             Error::Validation(format!("RatingPdMap has no curve for rating '{rating}'"))
         })?;
@@ -708,12 +801,42 @@ impl PdTermStructure for RatingPdMap {
         curve.interp.interp(t)
     }
 
-    fn knots(&self, rating: &str) -> Option<&[(f64, f64)]> {
+    /// Return published curve knots for `rating`, if present in [`Self::curves`].
+    ///
+    /// # Arguments
+    ///
+    /// * `rating` - Rating key to look up.
+    #[must_use]
+    pub fn knots(&self, rating: &str) -> Option<&[(f64, f64)]> {
         self.curves.get(rating).map(|curve| curve.knots.as_slice())
     }
 
-    fn contains_rating(&self, rating: &str) -> bool {
+    /// Returns `true` when [`Self::curves`] contains `rating`.
+    ///
+    /// # Arguments
+    ///
+    /// * `rating` - Rating key to test.
+    #[must_use]
+    pub fn contains_rating(&self, rating: &str) -> bool {
         self.curves.contains_key(rating)
+    }
+
+    /// Marginal (forward) PD for `(t1, t2]` conditional on survival to `t1`.
+    ///
+    /// # Arguments
+    ///
+    /// * `rating` - Rating key to look up in [`Self::curves`].
+    /// * `t1` - Interval start time in years.
+    /// * `t2` - Interval end time in years.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Validation`] if `rating` is missing or times are non-finite.
+    pub fn marginal_pd(&self, rating: &str, t1: f64, t2: f64) -> Result<f64> {
+        marginal_pd_from_cumulative(
+            self.cumulative_pd(rating, t1)?,
+            self.cumulative_pd(rating, t2)?,
+        )
     }
 }
 

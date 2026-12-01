@@ -44,7 +44,7 @@ Consumed by `finstack-quant-valuations`, re-exported from the umbrella crate as
 | `constants` | Shared heuristics (`ONE_BP`, standard tenor buckets, IG spread threshold, …) |
 
 The registry module is `pub(crate)`. Configured defaults are reached through
-public constructors such as `CsaSpec::regulatory_from_config`,
+public constructors such as `CsaSpec::regulatory`,
 `SimmCalculator::from_finstack_config`, and
 `ScheduleImCalculator::from_finstack_config`.
 

@@ -248,7 +248,7 @@ test('CsaSpec twins build, amend, apply and validate plain specifications', () =
   close(cleared, csa.builder_cleared_im_params, 'cleared IM');
   assert.equal(cleared.im_params.segregated, false);
   close(
-    margin.csaSpecRegulatoryFromConfig(marginOverlayConfig(), 'USD', 'CSA-CFG', 'USD-OIS'),
+    margin.csaSpecRegulatory('USD', 'CSA-CFG', 'USD-OIS', marginOverlayConfig()),
     csa.regulatory_from_config,
     'regulatory_from_config'
   );
