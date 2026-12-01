@@ -15,7 +15,8 @@ use serde::{Deserialize, Serialize};
 
 use finstack_quant_core::math::special_functions::norm_cdf_unchecked;
 
-use super::types::{CreditScoringError, ScoringResult, ScoringZone, check_finite};
+use super::types::{ScoringResult, ScoringZone, check_finite};
+use finstack_quant_core::Result;
 
 /// Input for the Zmijewski (1984) probit bankruptcy prediction model.
 ///
@@ -61,13 +62,13 @@ pub struct ZmijewskiInput {
 ///
 /// # Errors
 ///
-/// Returns [`CreditScoringError::NonFiniteInput`] if any input is NaN or infinite.
+/// Returns [`finstack_quant_core::Error::Validation`] if any input is NaN or infinite.
 ///
 /// # Arguments
 ///
 /// * `input` - Finite profitability, leverage, and liquidity ratios for the
 ///   original three-factor Zmijewski distress model.
-pub fn zmijewski_score(input: &ZmijewskiInput) -> Result<ScoringResult, CreditScoringError> {
+pub fn zmijewski_score(input: &ZmijewskiInput) -> Result<ScoringResult> {
     check_finite(
         "net_income_to_total_assets",
         input.net_income_to_total_assets,

@@ -13,7 +13,8 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::types::{CreditScoringError, ScoringResult, ScoringZone, check_finite};
+use super::types::{ScoringResult, ScoringZone, check_finite};
+use finstack_quant_core::Result;
 
 /// Input ratios for the original Altman Z-Score (1968).
 ///
@@ -101,7 +102,7 @@ pub struct AltmanZDoublePrimeInput {
 ///
 /// # Errors
 ///
-/// Returns [`CreditScoringError::NonFiniteInput`] if any input ratio is NaN or infinite.
+/// Returns [`finstack_quant_core::Error::Validation`] if any input ratio is NaN or infinite.
 ///
 /// # Examples
 ///
@@ -121,7 +122,7 @@ pub struct AltmanZDoublePrimeInput {
 /// assert!(result.score > 2.99);
 /// assert_eq!(result.zone, ScoringZone::Safe);
 /// assert_eq!(result.implied_pd, None);
-/// # Ok::<_, finstack_quant_models::credit::scoring::CreditScoringError>(())
+/// # Ok::<_, finstack_quant_core::Error>(())
 /// ```
 ///
 /// A distressed firm with weak earnings and leverage scores in Distress:
@@ -139,14 +140,14 @@ pub struct AltmanZDoublePrimeInput {
 /// let result = altman_z_score(&distressed)?;
 /// assert!(result.score < 1.81);
 /// assert_eq!(result.zone, ScoringZone::Distress);
-/// # Ok::<_, finstack_quant_models::credit::scoring::CreditScoringError>(())
+/// # Ok::<_, finstack_quant_core::Error>(())
 /// ```
 ///
 /// # Arguments
 ///
 /// * `input` - Finite public-company accounting ratios for the original
 ///   five-factor 1968 Altman Z-Score model.
-pub fn altman_z_score(input: &AltmanZScoreInput) -> Result<ScoringResult, CreditScoringError> {
+pub fn altman_z_score(input: &AltmanZScoreInput) -> Result<ScoringResult> {
     check_finite(
         "working_capital_to_total_assets",
         input.working_capital_to_total_assets,
@@ -188,7 +189,7 @@ pub fn altman_z_score(input: &AltmanZScoreInput) -> Result<ScoringResult, Credit
 ///
 /// # Errors
 ///
-/// Returns [`CreditScoringError::NonFiniteInput`] if any input ratio is NaN or infinite.
+/// Returns [`finstack_quant_core::Error::Validation`] if any input ratio is NaN or infinite.
 ///
 /// # Examples
 ///
@@ -208,14 +209,14 @@ pub fn altman_z_score(input: &AltmanZScoreInput) -> Result<ScoringResult, Credit
 /// let result = altman_z_prime(&healthy)?;
 /// assert!(result.score > 2.90);
 /// assert_eq!(result.zone, ScoringZone::Safe);
-/// # Ok::<_, finstack_quant_models::credit::scoring::CreditScoringError>(())
+/// # Ok::<_, finstack_quant_core::Error>(())
 /// ```
 ///
 /// # Arguments
 ///
 /// * `input` - Finite private-company accounting ratios for the five-factor
 ///   Z' model, including book rather than market equity.
-pub fn altman_z_prime(input: &AltmanZPrimeInput) -> Result<ScoringResult, CreditScoringError> {
+pub fn altman_z_prime(input: &AltmanZPrimeInput) -> Result<ScoringResult> {
     check_finite(
         "working_capital_to_total_assets",
         input.working_capital_to_total_assets,
@@ -263,7 +264,7 @@ pub fn altman_z_prime(input: &AltmanZPrimeInput) -> Result<ScoringResult, Credit
 ///
 /// # Errors
 ///
-/// Returns [`CreditScoringError::NonFiniteInput`] if any input ratio is NaN or infinite.
+/// Returns [`finstack_quant_core::Error::Validation`] if any input ratio is NaN or infinite.
 ///
 /// # Examples
 ///
@@ -282,16 +283,14 @@ pub fn altman_z_prime(input: &AltmanZPrimeInput) -> Result<ScoringResult, Credit
 /// let result = altman_z_double_prime(&healthy)?;
 /// assert!(result.score > 2.60);
 /// assert_eq!(result.zone, ScoringZone::Safe);
-/// # Ok::<_, finstack_quant_models::credit::scoring::CreditScoringError>(())
+/// # Ok::<_, finstack_quant_core::Error>(())
 /// ```
 ///
 /// # Arguments
 ///
 /// * `input` - Finite non-manufacturing-company accounting ratios for the
 ///   four-factor constant-free Z'' model.
-pub fn altman_z_double_prime(
-    input: &AltmanZDoublePrimeInput,
-) -> Result<ScoringResult, CreditScoringError> {
+pub fn altman_z_double_prime(input: &AltmanZDoublePrimeInput) -> Result<ScoringResult> {
     check_finite(
         "working_capital_to_total_assets",
         input.working_capital_to_total_assets,
@@ -365,7 +364,7 @@ const EM_SCORE_DISTRESS_THRESHOLD: f64 = 4.35;
 ///
 /// # Errors
 ///
-/// Returns [`CreditScoringError::NonFiniteInput`] if any input ratio is NaN or
+/// Returns [`finstack_quant_core::Error::Validation`] if any input ratio is NaN or
 /// infinite (delegated to [`altman_z_double_prime`]).
 ///
 /// # Examples
@@ -382,7 +381,7 @@ const EM_SCORE_DISTRESS_THRESHOLD: f64 = 4.35;
 /// let result = altman_em_score(&healthy)?;
 /// assert!((result.score - 7.808).abs() < 1e-12);
 /// assert_eq!(result.zone, ScoringZone::Safe);
-/// # Ok::<_, finstack_quant_models::credit::scoring::CreditScoringError>(())
+/// # Ok::<_, finstack_quant_core::Error>(())
 /// ```
 ///
 /// # References
@@ -396,9 +395,7 @@ const EM_SCORE_DISTRESS_THRESHOLD: f64 = 4.35;
 ///
 /// * `input` - Finite accounting ratios for the four-factor Z'' model; the
 ///   EM-Score uses book equity in X4.
-pub fn altman_em_score(
-    input: &AltmanZDoublePrimeInput,
-) -> Result<ScoringResult, CreditScoringError> {
+pub fn altman_em_score(input: &AltmanZDoublePrimeInput) -> Result<ScoringResult> {
     let base = altman_z_double_prime(input)?;
     let em = EM_SCORE_CONSTANT + base.score;
     let zone = z_score_zone(em, EM_SCORE_SAFE_THRESHOLD, EM_SCORE_DISTRESS_THRESHOLD);

@@ -1146,8 +1146,7 @@ note = "Typed rates/fixed-income instruments (Bond, Deposit, ForwardRateAgreemen
 #     provider aliases and literal preset constructors are removed.
 #     `seniority_recovery_stats` requires an exact calibration ID in both hosts.)
 #   - merton::RawMertonModel (serde `try_from` funnel, not a public constructor)
-#   - migration::MigrationError, pd::PdCalibrationError,
-#     scoring::CreditScoringError (mapped to Python exceptions in errors.rs)
+#   - migration::MigrationError (mapped to Python exceptions in errors.rs)
 #   - pd::PdCycleParams (flattened into the `asset_correlation` / `cycle_index`
 #     arguments of pit_to_ttc / ttc_to_pit)
 #   - lgd::SeniorityClass / SeniorityCalibration, lgd::CreditConversionFactor,

@@ -2,9 +2,11 @@
 
 #[cfg(test)]
 mod altman_tests {
+    use finstack_quant_core::Error;
+
     use crate::credit::scoring::{
-        AltmanZDoublePrimeInput, AltmanZPrimeInput, AltmanZScoreInput, CreditScoringError,
-        ScoringZone, altman_z_double_prime, altman_z_prime, altman_z_score,
+        AltmanZDoublePrimeInput, AltmanZPrimeInput, AltmanZScoreInput, ScoringZone,
+        altman_z_double_prime, altman_z_prime, altman_z_score,
     };
 
     /// Textbook example: healthy manufacturing firm.
@@ -112,7 +114,7 @@ mod altman_tests {
             sales_to_total_assets: 1.80,
         };
         let err = altman_z_score(&input).unwrap_err();
-        assert!(matches!(err, CreditScoringError::NonFiniteInput { .. }));
+        assert!(matches!(err, Error::Validation(ref msg) if msg.contains("not finite")));
     }
 
     #[test]
@@ -125,7 +127,7 @@ mod altman_tests {
             sales_to_total_assets: 1.80,
         };
         let err = altman_z_score(&input).unwrap_err();
-        assert!(matches!(err, CreditScoringError::NonFiniteInput { .. }));
+        assert!(matches!(err, Error::Validation(ref msg) if msg.contains("not finite")));
     }
 
     /// Z'-Score for a private firm.
@@ -220,7 +222,9 @@ mod altman_tests {
 
 #[cfg(test)]
 mod ohlson_tests {
-    use crate::credit::scoring::{CreditScoringError, OhlsonOScoreInput, ohlson_o_score};
+    use finstack_quant_core::Error;
+
+    use crate::credit::scoring::{OhlsonOScoreInput, ohlson_o_score};
 
     #[test]
     fn o_score_rejects_non_binary_indicators() {
@@ -400,15 +404,15 @@ mod ohlson_tests {
             net_income_change: 0.0,
         };
         let err = ohlson_o_score(&input).unwrap_err();
-        assert!(matches!(err, CreditScoringError::NonFiniteInput { .. }));
+        assert!(matches!(err, Error::Validation(ref msg) if msg.contains("not finite")));
     }
 }
 
 #[cfg(test)]
 mod zmijewski_tests {
-    use crate::credit::scoring::{
-        CreditScoringError, ScoringZone, ZmijewskiInput, zmijewski_score,
-    };
+    use finstack_quant_core::Error;
+
+    use crate::credit::scoring::{ScoringZone, ZmijewskiInput, zmijewski_score};
 
     /// Zmijewski score: healthy firm (positive ROA, moderate leverage, good liquidity).
     /// Y = -4.336 - 4.513(0.10) + 5.679(0.40) + 0.004(2.0)
@@ -493,7 +497,7 @@ mod zmijewski_tests {
             current_assets_to_current_liabilities: 2.0,
         };
         let err = zmijewski_score(&input).unwrap_err();
-        assert!(matches!(err, CreditScoringError::NonFiniteInput { .. }));
+        assert!(matches!(err, Error::Validation(ref msg) if msg.contains("not finite")));
     }
 
     #[test]
@@ -504,7 +508,7 @@ mod zmijewski_tests {
             current_assets_to_current_liabilities: 2.0,
         };
         let err = zmijewski_score(&input).unwrap_err();
-        assert!(matches!(err, CreditScoringError::NonFiniteInput { .. }));
+        assert!(matches!(err, Error::Validation(ref msg) if msg.contains("not finite")));
     }
 }
 

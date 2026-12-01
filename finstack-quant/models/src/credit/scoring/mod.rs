@@ -49,5 +49,5 @@ pub use altman::{
 pub(crate) use ohlson::logistic;
 pub use ohlson::{OhlsonOScoreInput, ohlson_o_score};
 pub use report::{CreditScoreReport, CreditScoreRequest, credit_score_report};
-pub use types::{CreditScoringError, ScoringResult, ScoringZone};
+pub use types::{ScoringResult, ScoringZone};
 pub use zmijewski::{ZmijewskiInput, zmijewski_score};
