@@ -84,12 +84,11 @@ impl ConventionRegistry {
     /// # }
     /// ```
     pub fn try_global() -> Result<&'static Self> {
-        static REGISTRY: OnceLock<std::result::Result<ConventionRegistry, String>> =
-            OnceLock::new();
-        match REGISTRY.get_or_init(|| Self::build_global().map_err(|e| e.to_string())) {
-            Ok(reg) => Ok(reg),
-            Err(msg) => Err(Error::Validation(msg.clone())),
-        }
+        static REGISTRY: OnceLock<Result<ConventionRegistry>> = OnceLock::new();
+        REGISTRY
+            .get_or_init(Self::build_global)
+            .as_ref()
+            .map_err(Clone::clone)
     }
 
     fn build_global() -> Result<Self> {

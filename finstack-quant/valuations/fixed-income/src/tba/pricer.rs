@@ -23,7 +23,6 @@ const TBA_ASSUMPTIONS_SCHEMA: &str = "finstack_quant.tba_assumptions/1";
 
 static TBA_DEFAULTS: EmbeddedJsonRegistry<TbaAssumptions> = EmbeddedJsonRegistry::new(
     include_str!("../../data/assumptions/tba_assumptions.v1.json"),
-    None,
     "TBA assumptions",
 );
 

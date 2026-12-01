@@ -14,7 +14,7 @@ const MONTE_CARLO_DEFAULTS_CONTRACT: ContractDescriptor =
     ContractDescriptor::new("finstack_quant.models.monte_carlo_defaults");
 
 static EMBEDDED_DEFAULTS: EmbeddedJsonRegistry<MonteCarloDefaults, DefaultsFile> =
-    EmbeddedJsonRegistry::new(PRICER_DEFAULTS, None, "Monte Carlo defaults");
+    EmbeddedJsonRegistry::new(PRICER_DEFAULTS, "Monte Carlo defaults");
 
 /// Resolved Monte Carlo defaults.
 #[derive(Debug, Clone, Deserialize)]

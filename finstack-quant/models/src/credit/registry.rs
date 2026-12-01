@@ -10,7 +10,6 @@ use serde::{Deserialize, Serialize};
 static EMBEDDED_REGISTRY: EmbeddedJsonRegistry<CreditAssumptionRegistry> =
     EmbeddedJsonRegistry::new(
         include_str!("../../data/credit/credit_assumptions.v1.json"),
-        None,
         "credit assumptions",
     );
 
@@ -297,12 +296,7 @@ impl CreditAssumptionRegistry {
 /// recovery, or calibration validation. An error represents a package defect,
 /// not missing market data that can safely be projected at runtime.
 pub(crate) fn embedded_registry() -> Result<&'static CreditAssumptionRegistry> {
-    EMBEDDED_REGISTRY.load(validate_registry)
-}
-
-fn validate_registry(registry: CreditAssumptionRegistry) -> Result<CreditAssumptionRegistry> {
-    registry.validate()?;
-    Ok(registry)
+    EMBEDDED_REGISTRY.load_validated(CreditAssumptionRegistry::validate)
 }
 
 /// Lookup miss for `id` in the `kind` section of the registry. Its kind is

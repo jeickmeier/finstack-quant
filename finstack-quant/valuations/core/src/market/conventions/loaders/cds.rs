@@ -1,12 +1,12 @@
 //! Loader for CDS conventions embedded in JSON registries.
 
-use super::json::{RegistryFile, normalize_registry_id};
+use super::json::parse_entries;
 use crate::market::conventions::ids::{CdsConventionKey, CdsDocClause};
 use crate::market::conventions::{CdsConvention, CdsConventionSpec};
 use finstack_quant_core::Error;
+use finstack_quant_core::FxHashMap;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{BusinessDayConvention, DayCount, StubKind};
-use finstack_quant_core::{FxHashMap, FxHashSet};
 
 /// Parsed CDS convention tables used to build [`ConventionRegistry`].
 #[derive(Debug)]
@@ -66,30 +66,16 @@ pub(crate) fn load_registry() -> Result<CdsRegistryTables, Error> {
 }
 
 fn load_registry_from_str(json: &str) -> Result<CdsRegistryTables, Error> {
-    let file: RegistryFile<CdsConventionsRecord> = serde_json::from_str(json).map_err(|e| {
-        Error::Validation(format!(
-            "Failed to parse embedded CDS conventions registry JSON: {e}"
-        ))
-    })?;
-    file.validate_metadata("CDS")?;
+    let parsed_entries = parse_entries::<CdsConventionsRecord>(json, "CDS")?;
 
     let mut entries: FxHashMap<CdsConventionKey, CdsConventionSpec> = FxHashMap::default();
     let mut any: FxHashMap<CdsConvention, CdsConventionSpec> = FxHashMap::default();
     let mut primary_family: FxHashMap<Currency, CdsConvention> = FxHashMap::default();
-    let mut seen_ids: FxHashSet<String> = FxHashSet::default();
 
-    for entry in file.entries {
-        let expected_doc_clause = entry.record.doc_clause;
-        let spec = entry.record.into_spec()?;
-        for id in entry.ids {
-            let key_str = normalize_registry_id(&id);
-            if !seen_ids.insert(key_str.clone()) {
-                return Err(Error::Validation(format!(
-                    "Duplicate registry id after normalization: '{}' (from '{}')",
-                    key_str, id
-                )));
-            }
-
+    for (ids, record) in parsed_entries {
+        let expected_doc_clause = record.doc_clause;
+        let spec = record.into_spec()?;
+        for key_str in ids {
             let (prefix, clause_str) = key_str.split_once(':').ok_or_else(|| {
                 Error::Validation(format!(
                     "Invalid CDS convention registry id '{}': expected '<Currency>:<DocClause>' or 'ANY:<DocClause>'",

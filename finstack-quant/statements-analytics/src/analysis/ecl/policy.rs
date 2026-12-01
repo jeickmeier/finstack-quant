@@ -2,12 +2,11 @@
 
 use super::{CeclConfig, CeclMethodology, EclConfig, LgdType, ReversionMethod, StagingConfig};
 use finstack_quant_core::embedded_registry::EmbeddedJsonRegistry;
-use finstack_quant_core::{Error, Result};
+use finstack_quant_core::{Error, InputError, Result};
 use serde::{Deserialize, Serialize};
 
 static EMBEDDED_REGISTRY: EmbeddedJsonRegistry<EclPolicyRegistry> = EmbeddedJsonRegistry::new(
     include_str!("../../../data/accounting/ecl_policy.v1.json"),
-    None,
     "ECL policy",
 );
 
@@ -29,7 +28,7 @@ impl EclPolicyRegistry {
     fn ifrs9_policy(&self, id: &str) -> Result<&Ifrs9PolicyRecord> {
         self.ifrs9_policies
             .iter()
-            .find(|record| has_id(&record.ids, id))
+            .find(|record| record.ids.iter().any(|candidate| candidate == id))
             .ok_or_else(|| not_found("IFRS 9 ECL policy", id))
     }
 
@@ -40,7 +39,7 @@ impl EclPolicyRegistry {
     fn cecl_policy(&self, id: &str) -> Result<&CeclPolicyRecord> {
         self.cecl_policies
             .iter()
-            .find(|record| has_id(&record.ids, id))
+            .find(|record| record.ids.iter().any(|candidate| candidate == id))
             .ok_or_else(|| not_found("CECL policy", id))
     }
 
@@ -288,22 +287,14 @@ fn required_policy<T>(result: Result<T>) -> T {
 }
 
 pub(crate) fn embedded_registry() -> Result<&'static EclPolicyRegistry> {
-    EMBEDDED_REGISTRY.load(validate_registry)
-}
-
-fn validate_registry(registry: EclPolicyRegistry) -> Result<EclPolicyRegistry> {
-    registry.validate()?;
-    Ok(registry)
-}
-
-fn has_id(ids: &[String], id: &str) -> bool {
-    ids.iter().any(|candidate| candidate == id)
+    EMBEDDED_REGISTRY.load_validated(EclPolicyRegistry::validate)
 }
 
 fn not_found(kind: &str, id: &str) -> Error {
-    Error::Validation(format!(
-        "ECL policy registry does not contain {kind} '{id}'"
-    ))
+    InputError::NotFound {
+        id: format!("ECL policy registry {kind} '{id}'"),
+    }
+    .into()
 }
 
 #[cfg(test)]

@@ -9,7 +9,7 @@ use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Tenor;
 use finstack_quant_core::embedded_registry::EmbeddedJsonRegistry;
 use finstack_quant_core::money::Money;
-use finstack_quant_core::{Error, Result};
+use finstack_quant_core::{Error, InputError, Result};
 use serde::{Deserialize, Serialize};
 
 pub(crate) const DEFAULT_REFI_RATE: f64 = 0.04;
@@ -126,7 +126,6 @@ pub(crate) fn rmbs_standard_fees(currency: Currency) -> DealFees {
 static EMBEDDED_REGISTRY: EmbeddedJsonRegistry<StructuredCreditAssumptionRegistry> =
     EmbeddedJsonRegistry::new(
         include_str!("../../data/assumptions/structured_credit_assumptions.v1.json"),
-        None,
         "structured-credit assumptions",
     );
 
@@ -187,7 +186,7 @@ impl StructuredCreditAssumptionRegistry {
             .stochastic_calibrations
             .rmbs_profiles
             .iter()
-            .find(|record| has_id(&record.ids, id))
+            .find(|record| record.ids.iter().any(|candidate| candidate == id))
             .ok_or_else(|| not_found("RMBS stochastic calibration", id))?;
         Ok(RmbsCalibration {
             base_cdr: record.base_cdr,
@@ -206,7 +205,7 @@ impl StructuredCreditAssumptionRegistry {
             .stochastic_calibrations
             .clo_profiles
             .iter()
-            .find(|record| has_id(&record.ids, id))
+            .find(|record| record.ids.iter().any(|candidate| candidate == id))
             .ok_or_else(|| not_found("CLO stochastic calibration", id))?;
         Ok(CloCalibration {
             base_cdr: record.base_cdr,
@@ -223,7 +222,7 @@ impl StructuredCreditAssumptionRegistry {
             .stochastic_calibrations
             .cmbs_profiles
             .iter()
-            .find(|record| has_id(&record.ids, id))
+            .find(|record| record.ids.iter().any(|candidate| candidate == id))
             .ok_or_else(|| not_found("CMBS stochastic calibration", id))?;
         Ok(CmbsCalibration {
             base_cdr: record.base_cdr,
@@ -266,7 +265,7 @@ impl StructuredCreditAssumptionRegistry {
     fn deal_profile(&self, id: &str) -> Result<&DealProfileRecord> {
         self.deal_profiles
             .iter()
-            .find(|profile| has_id(&profile.ids, id))
+            .find(|profile| profile.ids.iter().any(|candidate| candidate == id))
             .ok_or_else(|| not_found("structured-credit deal profile", id))
     }
 
@@ -541,14 +540,7 @@ enum ConstructorPrepaymentKind {
 }
 
 pub(crate) fn embedded_registry() -> Result<&'static StructuredCreditAssumptionRegistry> {
-    EMBEDDED_REGISTRY.load(validate_registry)
-}
-
-fn validate_registry(
-    registry: StructuredCreditAssumptionRegistry,
-) -> Result<StructuredCreditAssumptionRegistry> {
-    registry.validate()?;
-    Ok(registry)
+    EMBEDDED_REGISTRY.load_validated(StructuredCreditAssumptionRegistry::validate)
 }
 
 fn validate_rmbs_stochastic_record(record: &RmbsStochasticRecord) -> Result<()> {
@@ -721,12 +713,11 @@ fn validate_factor_loading(value: f64, label: &str) -> Result<()> {
     }
 }
 
-fn has_id(ids: &[String], id: &str) -> bool {
-    ids.iter().any(|candidate| candidate == id)
-}
-
 fn not_found(kind: &str, id: &str) -> Error {
-    Error::Validation(format!("{kind} '{id}' not found"))
+    InputError::NotFound {
+        id: format!("{kind} '{id}'"),
+    }
+    .into()
 }
 
 #[cfg(test)]

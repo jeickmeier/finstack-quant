@@ -23,11 +23,12 @@ use crate::types::{
     SimmRiskClass, ordered_pair, ordered_tenor_pair,
 };
 
-static EMBEDDED_REGISTRY: OnceLock<MarginRegistry> = OnceLock::new();
+static EMBEDDED_REGISTRY: OnceLock<Result<MarginRegistry>> = OnceLock::new();
 
 /// Access the embedded registry without any overlays.
 ///
-/// The result is cached for the lifetime of the process.
+/// The result is cached for the lifetime of the process via [`OnceLock::get_or_init`]
+/// so concurrent first-time callers initialize the registry exactly once.
 ///
 /// # Returns
 ///
@@ -38,13 +39,10 @@ static EMBEDDED_REGISTRY: OnceLock<MarginRegistry> = OnceLock::new();
 /// Returns an error if the embedded JSON assets cannot be parsed into a valid
 /// [`MarginRegistry`].
 pub(crate) fn embedded_registry() -> Result<&'static MarginRegistry> {
-    if EMBEDDED_REGISTRY.get().is_none() {
-        let registry = build_registry(None)?;
-        let _ = EMBEDDED_REGISTRY.set(registry);
-    }
     EMBEDDED_REGISTRY
-        .get()
-        .ok_or_else(|| Error::Validation("Failed to load embedded margin registry".to_string()))
+        .get_or_init(|| build_registry(None))
+        .as_ref()
+        .map_err(Clone::clone)
 }
 
 /// Panic-on-failure access to the embedded registry for infallible constructors.

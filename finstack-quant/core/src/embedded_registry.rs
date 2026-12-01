@@ -1,18 +1,16 @@
-//! Shared loader for embedded JSON registries with optional config overrides.
+//! Shared loader for embedded JSON registries.
 //!
 //! Registries keep ownership of their domain payload and validation logic. This
-//! loader handles JSON decoding, process-wide caching for the embedded payload,
-//! and optional lookup through [`FinstackConfig`](crate::config::FinstackConfig)
-//! extensions.
+//! loader handles JSON decoding and process-wide `OnceLock` caching for the
+//! embedded payload.
 //!
 //! Callers:
 //! - Declare a `static MY_REGISTRY: EmbeddedJsonRegistry<MyRegistry> = …;`
 //!   (or `EmbeddedJsonRegistry<MyRegistry, MyFile>` when the on-disk document
 //!   shape differs from the resolved registry type).
-//! - Provide a `fn build(doc: MyFile) -> Result<MyRegistry>` that validates and
-//!   converts the decoded document.
-//! - Call `MY_REGISTRY.load(build)` and, when an extension key was declared,
-//!   `MY_REGISTRY.load_from_config(cfg, build)`.
+//! - Call `MY_REGISTRY.load_validated(MyRegistry::validate)` when `D == T`, or
+//!   `MY_REGISTRY.load(build)` when converting a decoded wire document `D` into
+//!   a resolved type `T`.
 //!
 //! # Examples
 //! ```rust
@@ -26,22 +24,21 @@
 //! }
 //!
 //! static REGISTRY: EmbeddedJsonRegistry<Registry> =
-//!     EmbeddedJsonRegistry::new(r#"{"version": 1}"#, None, "example");
+//!     EmbeddedJsonRegistry::new(r#"{"version": 1}"#, "example");
 //!
-//! fn validate(registry: Registry) -> Result<Registry> {
+//! fn validate(registry: &Registry) -> Result<()> {
 //!     if registry.version == 1 {
-//!         Ok(registry)
+//!         Ok(())
 //!     } else {
 //!         Err(Error::Validation("unsupported version".to_string()))
 //!     }
 //! }
 //!
-//! let registry = REGISTRY.load(validate)?;
+//! let registry = REGISTRY.load_validated(validate)?;
 //! assert_eq!(registry.version, 1);
 //! # Ok::<(), Error>(())
 //! ```
 
-use crate::config::FinstackConfig;
 use crate::{Error, Result};
 use serde::de::DeserializeOwned;
 use std::marker::PhantomData;
@@ -58,9 +55,6 @@ use std::sync::OnceLock;
 pub struct EmbeddedJsonRegistry<T: 'static, D = T> {
     /// Raw JSON content, typically `include_str!("…json")`.
     embedded_raw: &'static str,
-    /// Configuration extension key used by `load_from_config` to look for a
-    /// replacement document before falling back to the embedded copy.
-    extension_key: Option<&'static str>,
     /// Human-readable label used in error messages (e.g. "credit assumptions").
     parse_label: &'static str,
     /// Process-wide cache of the parsed-and-validated embedded registry.
@@ -80,20 +74,11 @@ where
     ///
     /// * `embedded_raw` - Compile-time JSON text of the registry, usually an
     ///   `include_str!` of the versioned data file; decoded as `D` on first load.
-    /// * `extension_key` - Optional [`FinstackConfig`] extension key (for example
-    ///   `"core.rating_scales.v1"`) whose value, when present, replaces the
-    ///   embedded document in [`load_from_config`](Self::load_from_config).
-    ///   `None` means the registry has no configuration override path.
     /// * `parse_label` - Short human-readable registry name spliced into parse
     ///   and validation error messages (for example `"rating-scale"`).
-    pub const fn new(
-        embedded_raw: &'static str,
-        extension_key: Option<&'static str>,
-        parse_label: &'static str,
-    ) -> Self {
+    pub const fn new(embedded_raw: &'static str, parse_label: &'static str) -> Self {
         Self {
             embedded_raw,
-            extension_key,
             parse_label,
             cell: OnceLock::new(),
             document: PhantomData,
@@ -120,52 +105,40 @@ where
     where
         F: FnOnce(D) -> Result<T>,
     {
-        match self
-            .cell
+        self.cell
             .get_or_init(|| parse_and_build(self.embedded_raw, self.parse_label, build))
-        {
-            Ok(registry) => Ok(registry),
-            Err(err) => Err(err.clone()),
-        }
+            .as_ref()
+            .map_err(Clone::clone)
     }
+}
 
-    /// Load from configuration, preferring an extension override over the
-    /// embedded copy. The same `build` hook is applied to both paths, and the
-    /// returned registry is owned so callers can amend their configured view
-    /// without mutating the cached embedded default.
+impl<T> EmbeddedJsonRegistry<T, T>
+where
+    T: Clone + Send + Sync + DeserializeOwned + 'static,
+{
+    /// Load (and cache) the embedded registry, validating it in place with `validate`.
+    ///
+    /// Convenience entry point for registries whose on-disk document type
+    /// matches the resolved type (`D = T`), avoiding a boilerplate
+    /// `|doc| { doc.validate()?; Ok(doc) }` wrapper at every adopter.
     ///
     /// # Arguments
     ///
-    /// * `config` - Library configuration whose `extensions` map is consulted
-    ///   under the loader's extension key; when the key is absent (or the
-    ///   loader declared none) a clone of the embedded registry is returned.
-    /// * `build` - Validation/conversion hook applied to the decoded override
-    ///   document or, on fallback, to the embedded document (see [`load`](Self::load)).
+    /// * `validate` - In-place validation hook invoked once on the decoded
+    ///   registry; must reject invalid content with [`Error::Validation`].
     ///
     /// # Errors
     ///
-    /// Returns [`Error::Validation`] if the configured extension exists but does
-    /// not decode as `D` or is rejected by `build`, or if the embedded fallback
-    /// fails to load. Invalid configured data never silently falls back to the
-    /// embedded copy.
-    pub fn load_from_config<F>(&self, config: &FinstackConfig, build: F) -> Result<T>
+    /// Returns [`Error::Validation`] if the embedded JSON does not decode as
+    /// `T`, or propagates the error returned by `validate`.
+    pub fn load_validated<F>(&self, validate: F) -> Result<&T>
     where
-        F: Fn(D) -> Result<T>,
+        F: FnOnce(&T) -> Result<()>,
     {
-        let override_value = self
-            .extension_key
-            .and_then(|key| config.extensions.get(key));
-        if let Some(value) = override_value {
-            let document = serde_json::from_value::<D>(value.clone()).map_err(|err| {
-                Error::Validation(format!(
-                    "failed to parse {} registry extension: {err}",
-                    self.parse_label
-                ))
-            })?;
-            build(document)
-        } else {
-            Ok(self.load(build)?.clone())
-        }
+        self.load(|doc| {
+            validate(&doc)?;
+            Ok(doc)
+        })
     }
 }
 
@@ -194,12 +167,11 @@ mod tests {
 
     const RAW: &str = r#"{"version": 1}"#;
 
-    static REG: EmbeddedJsonRegistry<DummyRegistry> =
-        EmbeddedJsonRegistry::new(RAW, Some("core.dummy_registry.v1"), "dummy");
+    static REG: EmbeddedJsonRegistry<DummyRegistry> = EmbeddedJsonRegistry::new(RAW, "dummy");
 
-    fn validate_v1(r: DummyRegistry) -> Result<DummyRegistry> {
+    fn validate_v1(r: &DummyRegistry) -> Result<()> {
         if r.version == 1 {
-            Ok(r)
+            Ok(())
         } else {
             Err(Error::Validation(format!(
                 "unsupported version {}",
@@ -210,36 +182,22 @@ mod tests {
 
     #[test]
     fn embedded_loads_through_validate() {
-        let reg = REG.load(validate_v1).expect("should load");
+        let reg = REG.load_validated(validate_v1).expect("should load");
         assert_eq!(reg.version, 1);
     }
 
     #[test]
-    fn config_extension_takes_precedence() {
-        let mut config = FinstackConfig::default();
-        let value = serde_json::json!({"version": 1});
-        config
-            .extensions
-            .insert("core.dummy_registry.v1", value)
-            .expect("static extension key");
-        let reg = REG
-            .load_from_config(&config, validate_v1)
-            .expect("config-loaded registry");
-        assert_eq!(reg.version, 1);
-    }
-
-    #[test]
-    fn validation_failure_is_propagated() {
-        let mut config = FinstackConfig::default();
-        let value = serde_json::json!({"version": 99});
-        config
-            .extensions
-            .insert("core.dummy_registry.v1", value)
-            .expect("static extension key");
-        let err = REG
-            .load_from_config(&config, validate_v1)
+    fn validation_failure_is_propagated_and_cached() {
+        static BAD: EmbeddedJsonRegistry<DummyRegistry> =
+            EmbeddedJsonRegistry::new(r#"{"version": 99}"#, "bad dummy");
+        let err = BAD
+            .load_validated(validate_v1)
             .expect_err("invalid version must fail validation");
         assert!(matches!(err, Error::Validation(_)));
+        let second = BAD
+            .load_validated(validate_v1)
+            .expect_err("cached failure must repeat deterministically");
+        assert_eq!(second, err);
     }
 
     #[test]
@@ -249,7 +207,7 @@ mod tests {
             version: u32,
         }
         static SPLIT: EmbeddedJsonRegistry<DummyRegistry, File> =
-            EmbeddedJsonRegistry::new(RAW, None, "split");
+            EmbeddedJsonRegistry::new(RAW, "split");
         let reg = SPLIT
             .load(|file| {
                 Ok(DummyRegistry {
@@ -258,19 +216,5 @@ mod tests {
             })
             .expect("should load");
         assert_eq!(reg.version, 1);
-
-        let mut config = FinstackConfig::default();
-        config
-            .extensions
-            .insert("core.dummy_registry.v1", serde_json::json!({"version": 7}))
-            .expect("static extension key");
-        let without_key = SPLIT
-            .load_from_config(&config, |file| {
-                Ok(DummyRegistry {
-                    version: file.version,
-                })
-            })
-            .expect("no extension key means embedded fallback");
-        assert_eq!(without_key.version, 1);
     }
 }
