@@ -7,7 +7,7 @@
 
 use crate::Marginable;
 use crate::calculators::traits::{ImCalculator, ImResult};
-use crate::registry::{CcpParams, MarginRegistry, embedded_registry_or_panic};
+use crate::registry::{CcpParams, default_ccp_params};
 use crate::types::ImMethodology;
 use finstack_quant_core::Result;
 use finstack_quant_core::dates::Date;
@@ -57,27 +57,6 @@ impl std::fmt::Display for CcpMethodology {
 }
 
 impl CcpMethodology {
-    fn registry_key(&self) -> &'static str {
-        match self {
-            CcpMethodology::LchSwapClear => "lch_swapclear",
-            CcpMethodology::LchCdsClear => "lch_cdsclear",
-            CcpMethodology::Cme => "cme",
-            CcpMethodology::IceClearCredit => "ice_clear_credit",
-            CcpMethodology::IceClearUs => "ice_clear_us",
-            CcpMethodology::Jscc => "jscc",
-            CcpMethodology::Eurex => "eurex",
-            CcpMethodology::GenericProxy => "generic_proxy",
-        }
-    }
-
-    fn params_from_registry(&self, registry: &MarginRegistry) -> CcpParams {
-        let key = self.registry_key();
-        if let Some(params) = registry.ccp.get(key) {
-            return params.clone();
-        }
-        registry.ccp_default_params.clone()
-    }
-
     /// Choose a CCP methodology from a CCP display name.
     ///
     /// The mapping is heuristic and string-based. Unknown names fall back to
@@ -250,8 +229,7 @@ impl ImCalculator for ClearingHouseImCalculator {
 
 impl ClearingHouseImCalculator {
     fn params(&self) -> CcpParams {
-        self.methodology
-            .params_from_registry(embedded_registry_or_panic())
+        default_ccp_params(&self.methodology)
     }
 }
 

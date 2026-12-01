@@ -45,15 +45,6 @@ pub(crate) fn embedded_registry() -> Result<&'static MarginRegistry> {
         .map_err(Clone::clone)
 }
 
-/// Panic-on-failure access to the embedded registry for infallible constructors.
-///
-/// Use [`embedded_registry`] when the caller can surface a runtime error.
-#[must_use]
-#[allow(clippy::expect_used)]
-pub(crate) fn embedded_registry_or_panic() -> &'static MarginRegistry {
-    embedded_registry().expect("embedded margin registry is a compile-time asset")
-}
-
 /// Build a registry applying an optional JSON overlay.
 ///
 /// # Arguments
@@ -96,7 +87,9 @@ pub(crate) fn build_registry(overlay: Option<&Value>) -> Result<MarginRegistry> 
         schedule_im,
         collateral_asset_class_defaults: collateral_defaults,
         collateral_schedules,
+        #[cfg(test)]
         ccp: parsed_ccp.ccp,
+        #[cfg(test)]
         ccp_default_params: parsed_ccp.ccp_default_params,
         simm,
     })
@@ -333,12 +326,13 @@ pub(super) fn parse_ccp(value: Option<&Value>) -> Result<ParsedCcpRegistry> {
             }
         }
     }
-    let Some(default_params) = default_params else {
+    let Some(_default_params) = default_params else {
         return Err(Error::Validation("ccp default entry missing".to_string()));
     };
     Ok(ParsedCcpRegistry {
         ccp: map,
-        ccp_default_params: default_params,
+        #[cfg(test)]
+        ccp_default_params: _default_params,
     })
 }
 

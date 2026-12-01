@@ -33,9 +33,7 @@ pub struct EuropeanPricer {
 
 impl Default for EuropeanPricer {
     fn default() -> Self {
-        let defaults = &crate::monte_carlo::registry::embedded_defaults_or_panic()
-            .rust
-            .european_pricer;
+        let defaults = &crate::monte_carlo::generated_defaults::EUROPEAN_PRICER_DEFAULTS;
         Self {
             num_paths: defaults.num_paths,
             seed: defaults.seed,

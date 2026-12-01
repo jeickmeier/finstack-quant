@@ -217,13 +217,6 @@ pub(crate) fn embedded_defaults() -> Result<&'static MonteCarloDefaults> {
     EMBEDDED_DEFAULTS.load(defaults_from_file)
 }
 
-/// Panic-on-failure access for `Default` implementations backed by embedded data.
-#[must_use]
-#[allow(clippy::expect_used)]
-pub(crate) fn embedded_defaults_or_panic() -> &'static MonteCarloDefaults {
-    embedded_defaults().expect("embedded Monte Carlo defaults are compile-time assets")
-}
-
 fn defaults_from_file(file: DefaultsFile) -> Result<MonteCarloDefaults> {
     validate_file(&file)?;
     Ok(MonteCarloDefaults {
@@ -352,5 +345,85 @@ mod tests {
             serde_json::from_str(PRICER_DEFAULTS).expect("embedded defaults JSON");
         missing.as_object_mut().expect("object").remove("schema");
         assert!(serde_json::from_value::<DefaultsFile>(missing).is_err());
+    }
+
+    #[test]
+    fn generated_compile_time_defaults_match_embedded_json() {
+        use super::super::generated_defaults;
+
+        let parsed = &embedded_defaults().expect("embedded defaults").rust;
+        assert_eq!(
+            generated_defaults::ENGINE_DEFAULTS.use_parallel,
+            parsed.engine.use_parallel
+        );
+        assert_eq!(
+            generated_defaults::ENGINE_DEFAULTS.antithetic,
+            parsed.engine.antithetic
+        );
+        assert_eq!(
+            generated_defaults::EUROPEAN_PRICER_DEFAULTS.num_paths,
+            parsed.european_pricer.num_paths
+        );
+        assert_eq!(
+            generated_defaults::EUROPEAN_PRICER_DEFAULTS.seed,
+            parsed.european_pricer.seed
+        );
+        assert_eq!(
+            generated_defaults::EUROPEAN_PRICER_DEFAULTS.use_parallel,
+            parsed.european_pricer.use_parallel
+        );
+        assert_eq!(
+            generated_defaults::PATH_DEPENDENT_PRICER_DEFAULTS.num_paths,
+            parsed.path_dependent_pricer.num_paths
+        );
+        assert_eq!(
+            generated_defaults::PATH_DEPENDENT_PRICER_DEFAULTS.seed,
+            parsed.path_dependent_pricer.seed
+        );
+        assert_eq!(
+            generated_defaults::PATH_DEPENDENT_PRICER_DEFAULTS.use_parallel,
+            parsed.path_dependent_pricer.use_parallel
+        );
+        assert_eq!(
+            generated_defaults::PATH_DEPENDENT_PRICER_DEFAULTS.chunk_size,
+            parsed.path_dependent_pricer.chunk_size
+        );
+        assert_eq!(
+            generated_defaults::PATH_DEPENDENT_PRICER_DEFAULTS.steps_per_year,
+            parsed.path_dependent_pricer.steps_per_year
+        );
+        assert_eq!(
+            generated_defaults::PATH_DEPENDENT_PRICER_DEFAULTS.min_steps,
+            parsed.path_dependent_pricer.min_steps
+        );
+        assert_eq!(
+            generated_defaults::PATH_DEPENDENT_PRICER_DEFAULTS.use_sobol,
+            parsed.path_dependent_pricer.use_sobol
+        );
+        assert_eq!(
+            generated_defaults::PATH_DEPENDENT_PRICER_DEFAULTS.antithetic,
+            parsed.path_dependent_pricer.antithetic
+        );
+        assert_eq!(
+            generated_defaults::PATH_DEPENDENT_PRICER_DEFAULTS.use_brownian_bridge,
+            parsed.path_dependent_pricer.use_brownian_bridge
+        );
+        assert_eq!(
+            generated_defaults::HW1F_DEFAULTS.num_paths,
+            parsed.hw1f.num_paths
+        );
+        assert_eq!(generated_defaults::HW1F_DEFAULTS.seed, parsed.hw1f.seed);
+        assert_eq!(
+            generated_defaults::HW1F_DEFAULTS.antithetic,
+            parsed.hw1f.antithetic
+        );
+        assert_eq!(
+            generated_defaults::HW1F_DEFAULTS.min_steps_between_events,
+            parsed.hw1f.min_steps_between_events
+        );
+        assert_eq!(
+            generated_defaults::HW1F_DEFAULTS.basis_degree,
+            parsed.hw1f.basis_degree
+        );
     }
 }

@@ -15,6 +15,7 @@
 //! - Schedule maturities are stored as year fractions.
 
 mod embedded;
+mod generated_defaults;
 mod loader;
 mod simm_validation;
 #[cfg(test)]
@@ -23,9 +24,8 @@ mod types;
 mod validation;
 mod wire;
 
-pub(crate) use loader::{
-    embedded_registry, embedded_registry_or_panic, margin_registry_from_config,
-};
+pub(crate) use generated_defaults::{default_ccp_params, default_collateral_asset_class};
+pub(crate) use loader::{embedded_registry, margin_registry_from_config};
 #[cfg(test)]
 pub(crate) use simm_validation::validate_simm_params;
 pub(crate) use types::{
