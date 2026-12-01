@@ -37,7 +37,7 @@
 //! - Hull, J. (2018). *Options, Futures, and Other Derivatives*, 10th ed.
 //!   Chapter 31: Interest Rate Derivatives: Models of the Short Rate `docs/REFERENCES.md#hull-options-futures`
 
-use super::tree_framework::TreeDiscounting;
+use super::tree_framework::tree_df;
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::math::Compounding;
 use finstack_quant_core::math::piecewise::PiecewiseConstantCurve;
@@ -385,7 +385,7 @@ impl HullWhiteTree {
             for (idx, &(center, (p_up, p_mid, p_down))) in step_branches.iter().enumerate() {
                 let j = j_min + idx as i32;
                 let r_j = j as f64 * dx_curr + alpha[step];
-                let contribution = state_prices[step][idx] * config.compounding.tree_df(r_j, dt_i);
+                let contribution = state_prices[step][idx] * tree_df(config.compounding, r_j, dt_i);
                 next_q[center + 1] += contribution * p_up;
                 next_q[center] += contribution * p_mid;
                 next_q[center - 1] += contribution * p_down;
@@ -595,7 +595,7 @@ impl HullWhiteTree {
     ///
     /// For periodic compounding, a numerical root-find is used since α
     /// enters nonlinearly into the per-node discount factor
-    /// `comp.tree_df(x_j + α, dt)`.
+    /// `tree_df(comp, x_j + α, dt)`.
     fn calibrate_alpha(
         curr_state_prices: &[f64],
         j_min: i32,
@@ -634,7 +634,7 @@ impl HullWhiteTree {
                     for (idx, &q) in curr_state_prices.iter().enumerate() {
                         let j = j_min + idx as i32;
                         let x_j = j as f64 * dx;
-                        model_df += q * compounding.tree_df(x_j + alpha, dt);
+                        model_df += q * tree_df(compounding, x_j + alpha, dt);
                     }
                     model_df - target_df
                 };
@@ -879,7 +879,7 @@ impl HullWhiteTree {
                 let expected_value = p_up * values[center + 1]
                     + p_mid * values[center]
                     + p_down * values[center - 1];
-                *scratch_j = expected_value * comp.tree_df(r_j, dt_i);
+                *scratch_j = expected_value * tree_df(comp, r_j, dt_i);
             }
             level_fn(step, &mut scratch[..num_nodes]);
 

@@ -14,6 +14,11 @@ use rust_decimal::Decimal;
 
 use finstack_quant_valuations_core::impl_instrument_base;
 
+type ActiveDiscountInputs = (
+    std::sync::Arc<finstack_quant_core::market_data::term_structures::DiscountCurve>,
+    Vec<(Date, Money)>,
+);
+
 #[derive(Debug, Clone, Copy)]
 struct RepoDefaultSpecs {
     haircut: f64,
@@ -497,6 +502,24 @@ impl Repo {
         self.cash_amount.checked_div_f64(factor)
     }
 
+    fn active_discount_inputs(
+        &self,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> Result<Option<ActiveDiscountInputs>> {
+        let (_, adj_maturity) = self.adjusted_dates()?;
+        if as_of >= adj_maturity {
+            return Ok(None);
+        }
+
+        let disc_curve = market.get_discount(self.discount_curve_id.as_str())?;
+        let flows = self.dated_cashflows(market, as_of)?;
+        if flows.is_empty() {
+            return Ok(None);
+        }
+        Ok(Some((disc_curve, flows)))
+    }
+
     /// Compute present value of the repo using curves in the market context.
     ///
     /// Returns the PV of future cashflows.
@@ -510,22 +533,19 @@ impl Repo {
     /// If `as_of >= maturity`:
     ///   PV = 0 (assumes settled)
     ///
+    /// # Arguments
+    ///
+    /// * `market` - Market context supplying the repo's configured discount curve (`self.discount_curve_id`).
+    /// * `as_of` - Valuation date used to filter future cashflows and compute discount factors.
+    ///
     /// # Market Standard
     ///
     /// Uses business-day adjusted dates for all comparisons and discount factor
     /// calculations to ensure correct accrual fractions and haircut coverage.
     pub fn pv(&self, market: &MarketContext, as_of: Date) -> Result<Money> {
-        let (_, adj_maturity) = self.adjusted_dates()?;
-        if as_of >= adj_maturity {
+        let Some((disc_curve, flows)) = self.active_discount_inputs(market, as_of)? else {
             return Ok(Money::from((0_i64, self.cash_amount.currency())));
-        }
-
-        let disc_curve = market.get_discount(self.discount_curve_id.as_str())?;
-        let flows = self.dated_cashflows(market, as_of)?;
-
-        if flows.is_empty() {
-            return Ok(Money::from((0_i64, self.cash_amount.currency())));
-        }
+        };
 
         flows.into_iter().try_fold(
             Money::from((0_i64, self.cash_amount.currency())),
@@ -537,14 +557,10 @@ impl Repo {
     }
 
     /// Compute unrounded present value of the repo using curves in the market context.
-    pub fn pv_raw(&self, market: &MarketContext, as_of: Date) -> Result<f64> {
-        let (_, adj_maturity) = self.adjusted_dates()?;
-        if as_of >= adj_maturity {
+    fn pv_raw(&self, market: &MarketContext, as_of: Date) -> Result<f64> {
+        let Some((disc_curve, flows)) = self.active_discount_inputs(market, as_of)? else {
             return Ok(0.0);
-        }
-
-        let disc_curve = market.get_discount(self.discount_curve_id.as_str())?;
-        let flows = self.dated_cashflows(market, as_of)?;
+        };
 
         flows.into_iter().try_fold(0.0, |acc, (date, amount)| {
             let df = disc_curve.df_between_dates(as_of, date)?;

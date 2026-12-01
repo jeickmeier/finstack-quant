@@ -40,7 +40,7 @@ pub struct MertonMcCalibrationOutput {
 /// * `bond` - Source bond to clone. Fixed and step-up PIK coupons are
 ///   converted to cash coupons on the clone; the caller's bond is never
 ///   mutated and floating coupon specifications are rejected.
-pub fn cash_equivalent_bond(bond: &Bond) -> Result<Bond> {
+fn cash_equivalent_bond(bond: &Bond) -> Result<Bond> {
     if bond.cashflow_spec.floating_rate_spec().is_some() {
         return Err(finstack_quant_core::Error::Validation(
             "Merton MC calibration supports fixed and step-up coupons only".to_string(),

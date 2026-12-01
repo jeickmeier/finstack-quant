@@ -1,7 +1,9 @@
 //! Yield discount-factor formulas and yield-to-maturity cashflow discounting.
 
 use super::super::types::YieldCompounding;
-use super::conventions::{flow_times, street_flow_times};
+#[cfg(test)]
+use super::conventions::flow_times;
+use super::conventions::street_flow_times;
 use crate::bond::Bond;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::math::summation::NeumaierAccumulator;
@@ -130,8 +132,9 @@ pub fn df_from_yield(
 /// * `ytm` - Annual yield to maturity as a decimal under `comp`.
 /// * `comp` - Yield compounding convention used to turn `ytm` into discount
 ///   factors.
+#[cfg(test)]
 #[inline]
-pub fn price_from_ytm_compounded_params(
+pub(crate) fn price_from_ytm_compounded_params(
     day_count: finstack_quant_core::dates::DayCount,
     frequency: finstack_quant_core::dates::Tenor,
     flows: &[(Date, Money)],
@@ -234,4 +237,142 @@ pub fn price_from_ytm(
 ) -> finstack_quant_core::Result<f64> {
     let (timed, compounding) = street_flow_times(bond, flows, as_of)?;
     price_from_ytm_timed(&timed, bond.cashflow_spec.frequency(), ytm, compounding)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use finstack_quant_core::currency::Currency;
+    use finstack_quant_core::dates::{Date, DayCount, Tenor};
+    use finstack_quant_core::math::Compounding;
+    use finstack_quant_core::money::Money;
+
+    #[test]
+    fn test_price_from_ytm_compounded_params_single_flow() {
+        let as_of = Date::from_calendar_date(2025, time::Month::January, 1).unwrap();
+        let payment_date = Date::from_calendar_date(2026, time::Month::January, 1).unwrap();
+        let flows = vec![(
+            payment_date,
+            Money::new(100.0, Currency::USD).expect("valid money fixture"),
+        )];
+        let price = price_from_ytm_compounded_params(
+            DayCount::Act365F,
+            Tenor::annual(),
+            &flows,
+            as_of,
+            0.05,
+            YieldCompounding::Rate(Compounding::Periodic(std::num::NonZeroU32::MIN)),
+        )
+        .unwrap();
+        assert!((price - 100.0 / 1.05).abs() < 1e-10);
+    }
+
+    #[test]
+    fn test_price_from_ytm_compounded_params_act_act_isma() {
+        let as_of = Date::from_calendar_date(2025, time::Month::January, 1).unwrap();
+        let date1 = Date::from_calendar_date(2025, time::Month::July, 1).unwrap();
+        let date2 = Date::from_calendar_date(2026, time::Month::January, 1).unwrap();
+        let flows = vec![
+            (
+                date1,
+                Money::new(2.5, Currency::USD).expect("valid money fixture"),
+            ),
+            (
+                date2,
+                Money::new(102.5, Currency::USD).expect("valid money fixture"),
+            ),
+        ];
+        let price = price_from_ytm_compounded_params(
+            DayCount::ActActIsma,
+            Tenor::semi_annual(),
+            &flows,
+            as_of,
+            0.05,
+            YieldCompounding::Street,
+        )
+        .expect("ACT/ACT (ICMA) pricing from yield must succeed");
+        let expected = 2.5 / 1.025 + 102.5 / (1.025_f64 * 1.025);
+        assert!((price - expected).abs() < 1e-10);
+    }
+
+    #[test]
+    fn test_price_from_ytm_compounded_params_edge_cases() {
+        let as_of = Date::from_calendar_date(2025, time::Month::January, 1).unwrap();
+        let past = Date::from_calendar_date(2024, time::Month::January, 1).unwrap();
+        let future = Date::from_calendar_date(2026, time::Month::January, 1).unwrap();
+        let annual = YieldCompounding::Rate(Compounding::Periodic(std::num::NonZeroU32::MIN));
+
+        // Past flows ignored
+        let price = price_from_ytm_compounded_params(
+            DayCount::Act365F,
+            Tenor::annual(),
+            &[
+                (past, Money::new(100.0, Currency::USD).unwrap()),
+                (future, Money::new(100.0, Currency::USD).unwrap()),
+            ],
+            as_of,
+            0.05,
+            annual,
+        )
+        .unwrap();
+        assert!((price - 100.0 / 1.05).abs() < 1e-10);
+
+        // Empty flows -> 0
+        assert_eq!(
+            price_from_ytm_compounded_params(
+                DayCount::Act365F,
+                Tenor::annual(),
+                &[],
+                as_of,
+                0.05,
+                annual,
+            )
+            .unwrap(),
+            0.0
+        );
+
+        // Zero yield -> sum of cashflows
+        let par = price_from_ytm_compounded_params(
+            DayCount::Act365F,
+            Tenor::annual(),
+            &[(future, Money::new(100.0, Currency::USD).unwrap())],
+            as_of,
+            0.0,
+            annual,
+        )
+        .unwrap();
+        assert!((par - 100.0).abs() < 1e-10);
+
+        // Continuous < annual and Act360 < Act365F
+        let flows = [(future, Money::new(100.0, Currency::USD).unwrap())];
+        let p_365 = price_from_ytm_compounded_params(
+            DayCount::Act365F,
+            Tenor::annual(),
+            &flows,
+            as_of,
+            0.05,
+            annual,
+        )
+        .unwrap();
+        let p_360 = price_from_ytm_compounded_params(
+            DayCount::Act360,
+            Tenor::annual(),
+            &flows,
+            as_of,
+            0.05,
+            annual,
+        )
+        .unwrap();
+        let p_cont = price_from_ytm_compounded_params(
+            DayCount::Act365F,
+            Tenor::annual(),
+            &flows,
+            as_of,
+            0.05,
+            YieldCompounding::Rate(Compounding::Continuous),
+        )
+        .unwrap();
+        assert!(p_360 < p_365);
+        assert!(p_cont < p_365);
+    }
 }

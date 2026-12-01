@@ -25,7 +25,7 @@ only through the instrument pricers.
 
 | Path | Contents |
 |------|----------|
-| [`tree_framework.rs`](tree_framework.rs) | `TreeValuator`, `NodeState`, `TreeDiscounting`, evolution parameters, the crate-internal recombining engine |
+| [`tree_framework.rs`](tree_framework.rs) | `TreeValuator`, `NodeState`, `tree_df` / `tree_rate_from_df` / `tree_to_continuous`, evolution parameters, the crate-internal recombining engine |
 | [`binomial_tree.rs`](binomial_tree.rs) | `BinomialTree` (CRR, Leisen-Reimer) plus American/European/Bermudan entry points |
 | [`short_rate_tree/`](short_rate_tree/) | `ShortRateTree`: Ho-Lee, Black-Derman-Toy, Black-Karasinski |
 | [`hull_white_tree.rs`](hull_white_tree.rs) | `HullWhiteTree`: 1-factor trinomial in auxiliary x-space |
@@ -152,8 +152,8 @@ let rate = tree.rate_at_node(10, 3)?;
 `ShortRateTreeConfig` fields: `steps`, `model` (`ShortRateModel::HoLee`,
 `::BlackDermanToy` or `::BlackKarasinski`), `volatility`, `mean_reversion`
 (must be `0.0` for Ho-Lee and BDT, positive for Black-Karasinski),
-`compounding` (`TreeDiscounting::{Continuous, Simple, SemiAnnual, Quarterly,
-Monthly}` — Bloomberg's lognormal OAS model uses `Simple`), and
+`compounding` (`Compounding::{Continuous, Simple, SEMI_ANNUAL, QUARTERLY,
+MONTHLY}` — Bloomberg's lognormal OAS model uses `Simple`), and
 `curve_fit_tolerance_bp`. Constructors `ho_lee`, `bdt` and `black_karasinski`
 set consistent defaults; `Default` is Ho-Lee with `DEFAULT_NORMAL_VOL = 0.01`.
 

@@ -2,8 +2,8 @@ use finstack_quant_core::math::Compounding;
 use finstack_quant_core::{Error, Result};
 
 use crate::trees::tree_framework::{
-    NodeClaim, NodeState, RecombiningInputs, RecombiningLattice, TreeDiscounting, TreeValuator,
-    price_recombining_tree, resolve_level,
+    NodeClaim, NodeState, RecombiningInputs, RecombiningLattice, TreeValuator,
+    price_recombining_tree, resolve_level, tree_df, tree_to_continuous,
 };
 
 use super::black_karasinski::{BkTrinomialLattice, transition_index, transition_offsets};
@@ -29,7 +29,7 @@ impl ShortRateTree {
         let oas = oas_bp / 10_000.0;
         let j_max = lattice.j_max;
         let oas_shift_at = |rate: f64| -> Result<f64> {
-            oas_compounding.continuous_spread_shift(comp.tree_to_continuous(rate, dt), oas)
+            oas_compounding.continuous_spread_shift(tree_to_continuous(comp, rate, dt), oas)
         };
 
         let state_for = |step: usize, rate: f64, oas_shift: f64| -> NodeState {
@@ -81,7 +81,7 @@ impl ShortRateTree {
 
                 let r = self.rates[step][j];
                 let oas_shift = oas_shift_at(r)?;
-                let continuation = expected_value * comp.tree_df(r, dt) * (-oas_shift * dt).exp();
+                let continuation = expected_value * tree_df(comp, r, dt) * (-oas_shift * dt).exp();
                 let state = state_for(step, r, oas_shift);
                 claims.push(valuator.claim_at_node(&state, continuation, dt)?);
             }
@@ -159,7 +159,7 @@ impl ShortRateTree {
             let mut row_rates = Vec::with_capacity(row.len());
             let mut row_oas = Vec::with_capacity(row.len());
             for &r in row {
-                let continuous = compounding.tree_to_continuous(r, dt_pricing);
+                let continuous = tree_to_continuous(compounding, r, dt_pricing);
                 let oas_shift = oas_compounding.continuous_spread_shift(continuous, oas)?;
                 row_rates.push(continuous + oas_shift);
                 row_oas.push(if oas_compounding == Compounding::Continuous {

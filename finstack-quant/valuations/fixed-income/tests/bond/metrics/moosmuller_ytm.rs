@@ -10,7 +10,7 @@ use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides;
 use finstack_quant_valuations_core::metrics::MetricId;
 use finstack_quant_valuations_fixed_income::bond::pricing::quote_conversions::{
-    YieldCompounding, df_from_yield, price_from_ytm_compounded_params,
+    YieldCompounding, df_from_yield,
 };
 use finstack_quant_valuations_fixed_income::bond::{Bond, CashflowSpec};
 use time::macros::date;
@@ -142,15 +142,23 @@ fn moosmuller_price_round_trip() {
     let flows = bond.dated_cashflows(&market, as_of).expect("flows");
     let ytm = 0.035;
 
-    let dirty = price_from_ytm_compounded_params(
-        bond.cashflow_spec.day_count(),
-        bond.cashflow_spec.frequency(),
-        &flows,
-        as_of,
-        ytm,
-        YieldCompounding::Moosmuller,
-    )
-    .expect("moosmuller price");
+    let dirty: f64 = flows
+        .iter()
+        .filter(|(date, _)| *date > as_of)
+        .map(|(date, amount)| {
+            // Bund annual ACT/ACT ICMA from mid-year 2025-07-01 to 2026-01-01 (184/365) and 2027-01-01 (1 + 184/365).
+            let years_after_first = (date.year() - 2026) as f64;
+            let t = 184.0 / 365.0 + years_after_first;
+            let df = df_from_yield(
+                ytm,
+                t,
+                YieldCompounding::Moosmuller,
+                bond.cashflow_spec.frequency(),
+            )
+            .expect("moosmuller df");
+            amount.amount() * df
+        })
+        .sum();
 
     let accrued = *bond
         .price_with_metrics(

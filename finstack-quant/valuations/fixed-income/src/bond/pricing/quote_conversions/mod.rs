@@ -25,9 +25,7 @@ pub use spread_price::{price_from_dm, price_from_oas, price_from_z_spread};
 pub(crate) use types::ExitCandidate;
 pub use types::{BondQuoteSet, YieldCompounding};
 pub use workout_ladder::{BondWorkoutLadder, BondWorkoutRow, WorkoutExitKind, bond_workout_ladder};
-pub use yield_price::discounting::{
-    df_from_yield, price_from_ytm, price_from_ytm_compounded_params,
-};
+pub use yield_price::discounting::{df_from_yield, price_from_ytm};
 pub use yield_price::workout::price_from_ytw;
 
 pub(crate) use annuity::{

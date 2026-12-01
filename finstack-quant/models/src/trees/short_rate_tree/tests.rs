@@ -1,6 +1,8 @@
 use super::black_karasinski::{compute_probabilities, transition_index, transition_offsets};
 use super::*;
-use crate::trees::tree_framework::{NodeState, TreeDiscounting, TreeValuator};
+use crate::trees::tree_framework::{
+    NodeState, TreeValuator, tree_df, tree_rate_from_df, tree_to_continuous,
+};
 use crate::volatility::{VolatilityConvention, convert_atm_volatility};
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::math::Compounding;
@@ -278,8 +280,8 @@ fn tree_compounding_rate_from_df_inverts_df() {
     ] {
         for rate in [-0.01, 0.0, 0.025, 0.10] {
             let dt = 0.25;
-            let df = compounding.tree_df(rate, dt);
-            let recovered = compounding.tree_rate_from_df(df, dt);
+            let df = tree_df(compounding, rate, dt);
+            let recovered = tree_rate_from_df(compounding, df, dt);
             assert!(
                 (recovered - rate).abs() < 1e-12,
                 "{compounding:?}: rate_from_df(df({rate})) = {recovered}"
@@ -778,8 +780,8 @@ fn compounding_conventions_stay_finite_for_deeply_negative_rates() {
         Compounding::QUARTERLY,
         Compounding::MONTHLY,
     ] {
-        let df = compounding.tree_df(-100.0, 0.5);
-        let continuous = compounding.tree_to_continuous(-100.0, 0.5);
+        let df = tree_df(compounding, -100.0, 0.5);
+        let continuous = tree_to_continuous(compounding, -100.0, 0.5);
         assert!(
             df.is_finite() && df > 0.0,
             "{compounding:?} discount factor should stay positive and finite, got {df}"
