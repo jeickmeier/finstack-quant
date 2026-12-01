@@ -35,12 +35,9 @@ use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::CreditIndexData;
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::metrics::sensitivities::recovery01::{
-    RECOVERY_BUMP, bumped_recovery,
+    RecoveryReplayTerms, rebootstrap_hazard_at_recovery, recovery01_fd,
 };
 use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext};
-use finstack_quant_valuations_core::recalibration::{
-    HazardRecalibrationAction, HazardRecalibrationRequest,
-};
 use std::sync::Arc;
 
 /// Recovery01 calculator for CDS Tranche.
@@ -50,40 +47,24 @@ pub(crate) struct Recovery01Calculator;
 /// the index hazard curve re-bootstrapped at that recovery.
 fn market_with_recovery(
     context: &MetricContext,
-    base_market: &MarketContext,
     tranche: &CdsTranche,
     original_index: &CreditIndexData,
     new_recovery: f64,
     recalibrate: bool,
 ) -> Result<MarketContext> {
-    let mut market = base_market.clone();
+    let mut market = context.curves.as_ref().clone();
     let mut builder = original_index.to_builder().recovery_rate(new_recovery);
     if recalibrate {
-        let recalibrated = context
-            .rebuild_hazard_curve(
-                HazardRecalibrationRequest {
-                    hazard: Arc::clone(original_index.index_credit_curve()),
-                    source_market: Arc::new(base_market.clone()),
-                    target_market: Arc::new(base_market.clone()),
-                    discount_curve_id: tranche.discount_curve_id.clone(),
-                    doc_clause: None,
-                    cds_valuation_convention: None,
-                    deal_quote_override: None,
-                    action: HazardRecalibrationAction::RecoveryRateReplay {
-                        recovery_rate: new_recovery,
-                    },
-                },
-                "recovery01",
-            )
-            .map_err(|error| finstack_quant_core::Error::Calibration {
-                message: format!(
-                    "CDS tranche '{}' Recovery01 failed to re-bootstrap index hazard curve '{}' \
-                 at recovery {new_recovery}: {error}",
-                    tranche.id,
-                    original_index.index_credit_curve().id()
-                ),
-                category: "recovery01_rebootstrap".to_string(),
-            })?;
+        let terms = RecoveryReplayTerms::on_discount_curve(tranche.discount_curve_id.clone());
+        let label = format!("CDS tranche '{}' Recovery01", tranche.id);
+        let recalibrated = rebootstrap_hazard_at_recovery(
+            context,
+            &context.curves,
+            Arc::clone(original_index.index_credit_curve()),
+            new_recovery,
+            &terms,
+            &label,
+        )?;
         builder = builder.index_credit_curve(Arc::clone(&recalibrated));
         market.insert_mut(recalibrated)?;
     }
@@ -91,49 +72,26 @@ fn market_with_recovery(
     market.insert_credit_index(&tranche.credit_index_id, bumped_index)
 }
 
-fn recovery01_fd(context: &MetricContext, tranche: &CdsTranche) -> Result<f64> {
-    let as_of = context.as_of;
-    let market = context.curves.as_ref();
-    let original_index = market.get_credit_index(&tranche.credit_index_id)?;
-    let base_recovery = original_index.recovery_rate();
-
-    let bumped_recovery_up = bumped_recovery(base_recovery, RECOVERY_BUMP);
-    let bumped_recovery_down = bumped_recovery(base_recovery, -RECOVERY_BUMP);
-    let span = bumped_recovery_up - bumped_recovery_down;
-    if span <= 0.0 {
-        return Ok(0.0);
-    }
-
-    let recalibrate = original_index
-        .index_credit_curve()
-        .hazard_calibration()
-        .is_some();
-    let curves_up = market_with_recovery(
-        context,
-        market,
-        tranche,
-        original_index.as_ref(),
-        bumped_recovery_up,
-        recalibrate,
-    )?;
-    let curves_down = market_with_recovery(
-        context,
-        market,
-        tranche,
-        original_index.as_ref(),
-        bumped_recovery_down,
-        recalibrate,
-    )?;
-
-    let pv_up = tranche.value(&curves_up, as_of)?.amount();
-    let pv_down = tranche.value(&curves_down, as_of)?.amount();
-    Ok((pv_up - pv_down) / span * RECOVERY_BUMP)
-}
-
 impl MetricCalculator for Recovery01Calculator {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
         let tranche: &CdsTranche = context.instrument_as()?;
-        recovery01_fd(context, tranche)
+        let original_index = context.curves.get_credit_index(&tranche.credit_index_id)?;
+        let base_recovery = original_index.recovery_rate();
+        let recalibrate = original_index
+            .index_credit_curve()
+            .hazard_calibration()
+            .is_some();
+
+        recovery01_fd(base_recovery, context.base_value.amount(), |recovery| {
+            let bumped = market_with_recovery(
+                context,
+                tranche,
+                original_index.as_ref(),
+                recovery,
+                recalibrate,
+            )?;
+            Ok(tranche.value(&bumped, context.as_of)?.amount())
+        })
     }
 }
 

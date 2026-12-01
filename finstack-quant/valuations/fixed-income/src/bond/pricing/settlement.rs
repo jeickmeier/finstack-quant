@@ -21,6 +21,32 @@ use finstack_quant_core::money::Money;
 
 use crate::bond::Bond;
 
+/// Advance `as_of` by optional `settlement_days` on `schedule`'s calendar and
+/// business-day convention, clamping the result to `issue_date`.
+///
+/// A configured but unknown calendar is an error; settlement never silently
+/// falls back to a weekday-only calendar.
+pub(crate) fn resolve_settlement_date(
+    settlement_days: Option<u32>,
+    schedule: &finstack_quant_cashflows::builder::ScheduleParams,
+    issue_date: Date,
+    as_of: Date,
+) -> Result<Date> {
+    let Some(sd_u32) = settlement_days else {
+        return Ok(as_of.max(issue_date));
+    };
+
+    let sd = i32::try_from(sd_u32).map_err(|_| {
+        finstack_quant_core::Error::Validation(format!(
+            "settlement_days {sd_u32} exceeds the supported range"
+        ))
+    })?;
+    let cal = finstack_quant_core::dates::calendar_by_id_strict(&schedule.calendar_id)?;
+    let advanced = as_of.add_business_days(sd, cal)?;
+    let adjusted = adjust(advanced, schedule.business_day_convention, cal)?;
+    Ok(adjusted.max(issue_date))
+}
+
 /// Compute the settlement date from a trade/valuation date.
 ///
 /// Advances by the configured number of business days on the bond's payment
@@ -28,20 +54,12 @@ use crate::bond::Bond;
 /// unknown calendar is an error; settlement never silently falls back to a
 /// weekday-only calendar.
 pub(crate) fn settlement_date(bond: &Bond, as_of: Date) -> Result<Date> {
-    let Some(sd_u32) = bond.settlement_days() else {
-        return Ok(as_of.max(bond.issue_date));
-    };
-
-    let sd = i32::try_from(sd_u32).map_err(|_| {
-        finstack_quant_core::Error::Validation(format!(
-            "bond settlement_days {sd_u32} exceeds the supported range"
-        ))
-    })?;
-    let schedule = bond.cashflow_spec.schedule();
-    let cal = finstack_quant_core::dates::calendar_by_id_strict(&schedule.calendar_id)?;
-    let advanced = as_of.add_business_days(sd, cal)?;
-    let adjusted = adjust(advanced, schedule.business_day_convention, cal)?;
-    Ok(adjusted.max(bond.issue_date))
+    resolve_settlement_date(
+        bond.settlement_days(),
+        bond.cashflow_spec.schedule(),
+        bond.issue_date,
+        as_of,
+    )
 }
 
 /// Quote-date context for yield/spread metric calculations.
