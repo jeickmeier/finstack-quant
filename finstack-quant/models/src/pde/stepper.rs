@@ -4,10 +4,10 @@
 //! and Rannacher smoothing (implicit start + CN continuation) to eliminate
 //! spurious oscillations near payoff discontinuities.
 
-use super::error::PdeError;
 use super::grid::Grid1D;
 use super::operator::TridiagOperator;
 use super::problem::PdeProblem1D;
+use finstack_quant_core::{Error, Result};
 
 /// Theta-scheme time stepper for advancing a 1D PDE solution backward from
 /// maturity, with optional Rannacher start-up.
@@ -61,7 +61,7 @@ impl ThetaStepper {
     }
 
     /// Create a fully explicit stepper (theta = 0.0). Use for debugging only:
-    /// each step is rejected with [`PdeError::CflViolation`] unless it
+    /// each step is rejected with [`Error::Internal`] unless it
     /// satisfies the CFL stability bound.
     ///
     /// # Arguments
@@ -129,11 +129,10 @@ impl ThetaStepper {
     ///
     /// # Errors
     ///
-    /// Returns [`PdeError::CflViolation`] if an explicit / under-damped
-    /// (`theta < 0.5`) step would exceed its CFL stability limit,
-    /// [`PdeError::NonPositiveStep`] if `t_from - t_to` is not strictly
-    /// positive, and [`PdeError::DegeneratePivot`] if the tridiagonal solve
-    /// is degenerate. Implicit and Crank-Nicolson (`theta >= 0.5`) steps are
+    /// Returns [`Error::Internal`] if an explicit / under-damped (`theta < 0.5`)
+    /// step would exceed its CFL stability limit or if the tridiagonal solve is
+    /// degenerate, and [`Error::Validation`] if `t_from - t_to` is not strictly
+    /// positive. Implicit and Crank-Nicolson (`theta >= 0.5`) steps are
     /// unconditionally stable and never fail the CFL check.
     pub fn step(
         &self,
@@ -143,7 +142,7 @@ impl ThetaStepper {
         t_from: f64,
         t_to: f64,
         step_index: usize,
-    ) -> Result<(), PdeError> {
+    ) -> Result<()> {
         self.step_with_cached_op(problem, grid, u, (t_from, t_to), step_index, None)
     }
 
@@ -155,7 +154,7 @@ impl ThetaStepper {
         (t_from, t_to): (f64, f64),
         step_index: usize,
         cached_op: Option<&mut TridiagOperator>,
-    ) -> Result<(), PdeError> {
+    ) -> Result<()> {
         let theta = if step_index < self.implicit_steps {
             1.0
         } else {
@@ -279,11 +278,11 @@ fn cfl_max_dt(
 /// When `theta < 0.5` (fully explicit or under-damped) the scheme is only
 /// conditionally stable: `dt` must satisfy the CFL / von-Neumann condition
 /// `dt <= dx_min^2 / (2*max|a|)`. If it does not, this function returns
-/// [`PdeError::CflViolation`] rather than producing silent NaN /
+/// [`Error::Internal`] rather than producing silent NaN /
 /// oscillation. For `theta >= 0.5` (Crank-Nicolson and fully implicit) the
 /// scheme is unconditionally stable and no check is performed.
 ///
-/// Returns [`PdeError::NonPositiveStep`] if `dt = t_from - t_to` is not
+/// Returns [`Error::Validation`] if `dt = t_from - t_to` is not
 /// strictly positive (a non-positive maturity or a degenerate time grid).
 fn theta_step(
     problem: &dyn PdeProblem1D,
@@ -293,13 +292,15 @@ fn theta_step(
     t_to: f64,
     theta: f64,
     cached_op: Option<&mut TridiagOperator>,
-) -> Result<(), PdeError> {
+) -> Result<()> {
     let dt = t_from - t_to;
     // A non-positive or non-finite dt would otherwise propagate as silent
     // NaN / inf in release builds (the previous `debug_assert` was compiled
     // out). The `is_finite` check also rejects a NaN dt.
     if !dt.is_finite() || dt <= 0.0 || !theta.is_finite() {
-        return Err(PdeError::NonPositiveStep { dt, t_from, t_to });
+        return Err(Error::Validation(format!(
+            "invalid time step: dt = {dt:e} must be strictly positive (t_from={t_from:e}, t_to={t_to:e})"
+        )));
     }
 
     // Explicit / under-damped schemes (theta < 0.5) are only conditionally
@@ -308,13 +309,12 @@ fn theta_step(
     if theta < 0.5 {
         let (cfl_limit, dx_min, max_diffusion) = cfl_max_dt(problem, grid, t_from, t_to);
         if dt > cfl_limit {
-            return Err(PdeError::CflViolation {
-                theta,
-                dt,
-                cfl_max_dt: cfl_limit,
-                dx_min,
-                max_diffusion,
-            });
+            return Err(Error::Internal(format!(
+                "CFL stability violated: explicit/under-damped theta scheme (theta={theta}) \
+                 requires dt <= dx_min^2 / (2*max|a|) = {cfl_limit:e}, but dt = {dt:e} \
+                 (limiting grid spacing dx_min = {dx_min:e}, max diffusion |a| = {max_diffusion:e}); \
+                 use more time steps, a coarser/uniform grid, or an implicit/Crank-Nicolson scheme (theta >= 0.5)"
+            )));
         }
     }
 
@@ -350,7 +350,7 @@ fn theta_step(
     op_to.add_implicit_corrections(alpha, &mut rhs);
 
     // Solve (I - theta*dt * A_to) * u_new = rhs. A degenerate pivot (eroded
-    // diagonal dominance) surfaces as PdeError::DegeneratePivot rather than
+    // diagonal dominance) surfaces as Error::Internal rather than
     // a silent inf / NaN.
     let u_new = op_to.solve_thomas(alpha, &rhs)?;
     u.copy_from_slice(&u_new);
@@ -460,7 +460,7 @@ mod tests {
     /// An explicit (`theta = 0`) step on a strike-concentrated grid with a
     /// deliberately coarse time grid violates the CFL condition
     /// `dt <= dx_min^2 / (2*max|a|)`. The stepper must reject it with
-    /// [`PdeError::CflViolation`] instead of silently returning NaN /
+    /// [`Error::Internal`] instead of silently returning NaN /
     /// oscillating garbage.
     ///
     /// On the parent commit `theta_step` performed the update unconditionally:
@@ -506,29 +506,12 @@ mod tests {
         // The very first step must already be rejected.
         let result = stepper.step(&problem, &grid, &mut u, levels[0], levels[1], 0);
         match result {
-            Err(PdeError::CflViolation {
-                theta,
-                dt: reported_dt,
-                cfl_max_dt: reported_bound,
-                dx_min: reported_dx,
-                max_diffusion,
-            }) => {
-                assert!(theta < 0.5, "should report the explicit theta");
-                assert!(
-                    (reported_dt - dt).abs() < 1e-12,
-                    "error should cite the offending dt"
-                );
-                assert!(
-                    reported_bound > 0.0 && reported_dt > reported_bound,
-                    "error should cite the violated CFL bound"
-                );
-                assert!(reported_dx > 0.0, "error should cite the limiting spacing");
-                assert!(
-                    (max_diffusion - 1.0).abs() < 1e-12,
-                    "max diffusion of the heat equation is 1"
-                );
+            Err(Error::Internal(msg)) => {
+                assert!(msg.contains("CFL stability violated"), "got: {msg}");
+                assert!(msg.contains("theta=0"), "got: {msg}");
+                assert!(msg.contains("max diffusion |a| = 1e0"), "got: {msg}");
             }
-            other => panic!("expected CflViolation, got {other:?}"),
+            other => panic!("expected CFL Internal error, got {other:?}"),
         }
     }
 
@@ -551,7 +534,7 @@ mod tests {
             0,
         );
         assert!(
-            matches!(result, Err(PdeError::CflViolation { .. })),
+            matches!(result, Err(Error::Internal(ref msg)) if msg.contains("CFL stability violated")),
             "under-damped theta=0.25 with a coarse time grid must be rejected"
         );
     }
@@ -714,7 +697,7 @@ mod tests {
     ///   1. `cfl_max_dt` over the interval returns the midpoint-peak diffusion
     ///      `a = 1.0`, collapsing the bound from ≈ 0.99 to ≈ 0.049.
     ///   2. The explicit stepper rejects the over-large step with
-    ///      [`PdeError::CflViolation`] citing that tighter bound.
+    ///      [`Error::Internal`] citing that tighter bound.
     #[test]
     fn cfl_bound_uses_max_diffusion_over_step_interval_not_just_t_from() {
         let problem = TentDiffusion;
@@ -761,26 +744,21 @@ mod tests {
             .collect();
         let result = stepper.step(&problem, &grid, &mut u, t_from, t_to, 0);
         match result {
-            Err(PdeError::CflViolation {
-                max_diffusion,
-                cfl_max_dt: reported_bound,
-                ..
-            }) => {
+            Err(Error::Internal(msg)) => {
+                assert!(msg.contains("CFL stability violated"), "got: {msg}");
                 assert!(
-                    (max_diffusion - 1.0).abs() < 1e-12,
-                    "the violation must cite the interval-max diffusion 1.0, got {max_diffusion}"
-                );
-                assert!(
-                    dt > reported_bound,
-                    "the violation must cite the tighter interval CFL bound"
+                    msg.contains("max diffusion |a| = 1e0"),
+                    "the violation must cite the interval-max diffusion 1.0, got: {msg}"
                 );
             }
-            other => panic!("expected CflViolation from the interval-max CFL bound, got {other:?}"),
+            other => {
+                panic!("expected CFL Internal error from the interval-max CFL bound, got {other:?}")
+            }
         }
     }
 
     /// [P6-6] A non-positive time step must be rejected with
-    /// [`PdeError::NonPositiveStep`] rather than producing silent NaN.
+    /// [`Error::Validation`] rather than producing silent NaN.
     ///
     /// In release builds the old `debug_assert!(dt > 0.0)` was compiled out,
     /// so a non-positive maturity (here `t_from == t_to`, giving `dt = 0`)
@@ -793,14 +771,14 @@ mod tests {
 
         let zero = ThetaStepper::implicit(1).step(&problem, &grid, &mut u, 0.3, 0.3, 0);
         assert!(
-            matches!(zero, Err(PdeError::NonPositiveStep { dt, .. }) if dt == 0.0),
-            "dt = 0 must be rejected as NonPositiveStep, got {zero:?}"
+            matches!(zero, Err(Error::Validation(ref msg)) if msg.contains("invalid time step")),
+            "dt = 0 must be rejected as Validation, got {zero:?}"
         );
 
         let neg = ThetaStepper::implicit(1).step(&problem, &grid, &mut u, 0.1, 0.4, 0);
         assert!(
-            matches!(neg, Err(PdeError::NonPositiveStep { dt, .. }) if dt < 0.0),
-            "dt < 0 must be rejected as NonPositiveStep, got {neg:?}"
+            matches!(neg, Err(Error::Validation(ref msg)) if msg.contains("invalid time step")),
+            "dt < 0 must be rejected as Validation, got {neg:?}"
         );
     }
 }

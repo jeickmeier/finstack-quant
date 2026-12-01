@@ -4,7 +4,7 @@
 //! Grid concentration near strikes/barriers dramatically improves FD accuracy
 //! without increasing the total number of nodes.
 
-use super::error::PdeError;
+use finstack_quant_core::{Error, Result};
 
 /// A sorted one-dimensional grid of spatial points.
 ///
@@ -22,7 +22,7 @@ impl Grid1D {
     ///
     /// # Errors
     ///
-    /// Returns [`PdeError`] if `n < 3`, bounds are non-finite or `x_min >= x_max`,
+    /// Returns [`Error::Validation`] if `n < 3`, bounds are non-finite or `x_min >= x_max`,
     /// or adjacent points collapse under floating-point arithmetic.
     ///
     /// # Arguments
@@ -30,12 +30,16 @@ impl Grid1D {
     /// * `x_min` - Finite lower bound of the numerical state grid.
     /// * `x_max` - Finite upper bound of the numerical state grid.
     /// * `n` - Count of elements, paths, or periods requested by the caller
-    pub fn uniform(x_min: f64, x_max: f64, n: usize) -> Result<Self, PdeError> {
+    pub fn uniform(x_min: f64, x_max: f64, n: usize) -> Result<Self> {
         if n < 3 {
-            return Err(PdeError::TooFewPoints { n, min: 3 });
+            return Err(Error::Validation(format!(
+                "Grid needs at least 3 points, got {n}"
+            )));
         }
         if !x_min.is_finite() || !x_max.is_finite() || x_min >= x_max {
-            return Err(PdeError::InvalidBounds { x_min, x_max });
+            return Err(Error::Validation(format!(
+                "Invalid bounds: x_min={x_min} must be less than x_max={x_max}"
+            )));
         }
         let dx = (x_max - x_min) / (n - 1) as f64;
         let mut points: Vec<f64> = (0..n).map(|i| x_min + i as f64 * dx).collect();
@@ -45,7 +49,9 @@ impl Grid1D {
             .windows(2)
             .all(|w| w[0].is_finite() && w[1].is_finite() && w[1] > w[0])
         {
-            return Err(PdeError::NotMonotonic);
+            return Err(Error::Validation(
+                "Grid points must be strictly increasing".into(),
+            ));
         }
         Ok(Self { points })
     }
@@ -72,26 +78,26 @@ impl Grid1D {
         n: usize,
         center: f64,
         intensity: f64,
-    ) -> Result<Self, PdeError> {
+    ) -> Result<Self> {
         if n < 3 {
-            return Err(PdeError::TooFewPoints { n, min: 3 });
+            return Err(Error::Validation(format!(
+                "Grid needs at least 3 points, got {n}"
+            )));
         }
         if !x_min.is_finite() || !x_max.is_finite() || x_min >= x_max {
-            return Err(PdeError::InvalidBounds { x_min, x_max });
+            return Err(Error::Validation(format!(
+                "Invalid bounds: x_min={x_min} must be less than x_max={x_max}"
+            )));
         }
         if !center.is_finite() {
-            return Err(PdeError::InvalidParameter {
-                name: "center",
-                value: center,
-                reason: "must be finite",
-            });
+            return Err(Error::Validation(format!(
+                "Invalid parameter 'center'={center}: must be finite"
+            )));
         }
         if !intensity.is_finite() || intensity <= 0.0 {
-            return Err(PdeError::InvalidParameter {
-                name: "intensity",
-                value: intensity,
-                reason: "must be positive",
-            });
+            return Err(Error::Validation(format!(
+                "Invalid parameter 'intensity'={intensity}: must be positive"
+            )));
         }
 
         // d = intensity * domain_width controls local spacing near center.
@@ -105,6 +111,15 @@ impl Grid1D {
         let a_max = ((x_max - center) / d).asinh();
         let a_range = a_max - a_min;
 
+        let degenerate_err = || {
+            Error::Validation(format!(
+                "sinh_concentrated grid degenerated to uniform: intensity={intensity} with \
+                 center={center} on domain [{x_min}, {x_max}] collapses the sinh range — \
+                 the requested strike concentration is lost; use a smaller intensity, a \
+                 center inside the domain, or Grid1D::uniform"
+            ))
+        };
+
         if !a_range.is_finite() || a_range.abs() < 1e-15 {
             // Degenerate: the sinh parameter range has collapsed, so the
             // mapping is effectively linear and the requested concentration
@@ -113,12 +128,7 @@ impl Grid1D {
             // far outside the domain. Silently returning a uniform grid would
             // hand back a grid with none of the requested strike resolution
             // and no signal — so this is reported as an error instead.
-            return Err(PdeError::DegenerateConcentration {
-                intensity,
-                center,
-                x_min,
-                x_max,
-            });
+            return Err(degenerate_err());
         }
 
         let mut points = Vec::with_capacity(n);
@@ -136,12 +146,7 @@ impl Grid1D {
             .windows(2)
             .all(|w| w[0].is_finite() && w[1].is_finite() && w[1] > w[0])
         {
-            return Err(PdeError::DegenerateConcentration {
-                intensity,
-                center,
-                x_min,
-                x_max,
-            });
+            return Err(degenerate_err());
         }
 
         Ok(Self { points })
@@ -150,19 +155,23 @@ impl Grid1D {
     /// Create a grid from user-supplied points.
     ///
     /// Points must be sorted in strictly increasing order with at least 3 elements.
-    pub fn from_points(points: Vec<f64>) -> Result<Self, PdeError> {
+    pub fn from_points(points: Vec<f64>) -> Result<Self> {
         if points.len() < 3 {
-            return Err(PdeError::TooFewPoints {
-                n: points.len(),
-                min: 3,
-            });
+            return Err(Error::Validation(format!(
+                "Grid needs at least 3 points, got {}",
+                points.len()
+            )));
         }
         if !points[0].is_finite() {
-            return Err(PdeError::NotMonotonic);
+            return Err(Error::Validation(
+                "Grid points must be strictly increasing".into(),
+            ));
         }
         for i in 1..points.len() {
             if !points[i].is_finite() || points[i] <= points[i - 1] {
-                return Err(PdeError::NotMonotonic);
+                return Err(Error::Validation(
+                    "Grid points must be strictly increasing".into(),
+                ));
             }
         }
         Ok(Self { points })
@@ -317,32 +326,20 @@ mod tests {
     ///
     /// An enormous `intensity` makes the local scale `d` dwarf the domain
     /// width, collapsing `a_range` below `1e-15`. The old code silently
-    /// returned `Grid1D::uniform` here; the fix reports
-    /// [`PdeError::DegenerateConcentration`].
+    /// returned `Grid1D::uniform` here; the fix reports [`Error::Validation`].
     #[test]
     fn sinh_concentrated_errors_on_degenerate_concentration() {
         // intensity = 1e16 on a unit domain with a centred concentration
         // point collapses the sinh range (a_range ≈ 1e-16 < 1e-15).
         let result = Grid1D::sinh_concentrated(0.0, 1.0, 51, 0.5, 1e16);
         match result {
-            Err(PdeError::DegenerateConcentration {
-                intensity,
-                center,
-                x_min,
-                x_max,
-            }) => {
-                assert!(
-                    (intensity - 1e16).abs() < 1.0,
-                    "the error must cite the offending intensity"
-                );
-                assert!(
-                    (center - 0.5).abs() < 1e-12
-                        && x_min.abs() < 1e-12
-                        && (x_max - 1.0).abs() < 1e-12,
-                    "the error must cite the center and domain bounds"
-                );
+            Err(Error::Validation(msg)) => {
+                assert!(msg.contains("degenerated to uniform"), "got: {msg}");
+                assert!(msg.contains("intensity="), "got: {msg}");
+                assert!(msg.contains("center=0.5"), "got: {msg}");
+                assert!(msg.contains("[0, 1]"), "got: {msg}");
             }
-            other => panic!("expected DegenerateConcentration error, got {other:?}"),
+            other => panic!("expected validation error, got {other:?}"),
         }
     }
 

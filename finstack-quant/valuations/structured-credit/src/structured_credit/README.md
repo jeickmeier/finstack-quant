@@ -53,7 +53,7 @@ There is **no `prelude` module** — import the names you need directly.
 | `tranche_discount_margin`, `tranche_oas` (+ `OasConfig`, `OasResult`), `tranche_breakeven_cdr` | Individual tranche analytics, bound under the same names in Python and (camelCase) in WASM. |
 | `calculate_tranche_wal`, `_duration`, `_convexity`, `_spread_convexity`, `_z_spread`, `_cs01` | Individual tranche analytics used by `tranche_metrics` (Rust-only). |
 | Cashflow rate helpers | Import `annual_to_monthly`, `monthly_to_annual`, and `psa_cpr` from `finstack_quant_cashflows::builder`. |
-| `validate_tiers`, `ValidationError` | Waterfall validation. |
+| `validate_tiers` | Waterfall validation (returns diagnostic messages). |
 | Constants | Solver tolerances stay crate-internal (basis-point conversion is `finstack_quant_core::math::units`). The pool-balance cleanup threshold is read from the embedded assumptions registry. |
 
 ## Module layout

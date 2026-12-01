@@ -5,7 +5,7 @@
 //! is violated. This is simpler than PSOR and works naturally with all theta
 //! schemes without inner iteration tuning.
 
-use super::error::PdeError;
+use finstack_quant_core::{Error, Result};
 
 /// Early exercise constraint enforced via the penalty method.
 ///
@@ -79,25 +79,27 @@ impl PenaltyExercise {
     }
 
     /// Check the obstacle shape and penalty settings before any state is changed.
-    pub(super) fn validate(&self, interior_nodes: usize) -> Result<(), PdeError> {
+    pub(super) fn validate(&self, interior_nodes: usize) -> Result<()> {
         if self.payoff_values.len() != interior_nodes {
-            return Err(PdeError::PayoffLength {
-                expected: interior_nodes,
-                actual: self.payoff_values.len(),
-            });
+            return Err(Error::Validation(format!(
+                "exercise payoff length {} does not match {interior_nodes} interior nodes",
+                self.payoff_values.len()
+            )));
         }
         if let Some(index) = self
             .payoff_values
             .iter()
             .position(|value| !value.is_finite())
         {
-            return Err(PdeError::NonFiniteExerciseValue {
-                kind: "payoff",
-                index,
-            });
+            return Err(Error::Validation(format!(
+                "non-finite exercise payoff at interior node {index}"
+            )));
         }
         if !self.penalty_factor.is_finite() || self.penalty_factor <= 0.0 || self.iterations == 0 {
-            return Err(PdeError::InvalidPenalty);
+            return Err(Error::Validation(
+                "exercise requires a positive finite penalty factor and at least one iteration"
+                    .into(),
+            ));
         }
         Ok(())
     }
@@ -121,19 +123,20 @@ impl PenaltyExercise {
     ///
     /// # Errors
     ///
-    /// Returns [`PdeError`] for a length mismatch, non-finite payoff or
+    /// Returns [`Error::Validation`] for a length mismatch, non-finite payoff or
     /// continuation value, invalid penalty settings, or invalid `dt`. All
     /// validation occurs before modifying `u`.
-    pub fn apply(&self, u: &mut [f64], dt: f64) -> Result<Vec<usize>, PdeError> {
+    pub fn apply(&self, u: &mut [f64], dt: f64) -> Result<Vec<usize>> {
         self.validate(u.len())?;
         if !dt.is_finite() || dt <= 0.0 {
-            return Err(PdeError::InvalidExerciseTimeStep { dt });
+            return Err(Error::Validation(format!(
+                "exercise time step must be positive and finite, got {dt}"
+            )));
         }
         if let Some(index) = u.iter().position(|value| !value.is_finite()) {
-            return Err(PdeError::NonFiniteExerciseValue {
-                kind: "continuation",
-                index,
-            });
+            return Err(Error::Validation(format!(
+                "non-finite exercise continuation at interior node {index}"
+            )));
         }
 
         // The convex pull cannot change which side of the obstacle a node
@@ -327,20 +330,14 @@ mod tests {
         let mut values = vec![0.0];
         assert!(matches!(
             exercise.apply(&mut values, 0.1),
-            Err(PdeError::PayoffLength {
-                expected: 1,
-                actual: 2
-            })
+            Err(Error::Validation(ref msg)) if msg.contains("payoff length 2") && msg.contains("1 interior")
         ));
         assert_eq!(values, vec![0.0]);
 
         let invalid = PenaltyExercise::american(vec![f64::NAN]);
         assert!(matches!(
             invalid.apply(&mut values, 0.1),
-            Err(PdeError::NonFiniteExerciseValue {
-                kind: "payoff",
-                index: 0
-            })
+            Err(Error::Validation(ref msg)) if msg.contains("non-finite exercise payoff at interior node 0")
         ));
         assert_eq!(values, vec![0.0]);
 
@@ -348,7 +345,7 @@ mod tests {
         for dt in [0.0, -1.0, f64::NAN, f64::INFINITY] {
             assert!(matches!(
                 exercise.apply(&mut values, dt),
-                Err(PdeError::InvalidExerciseTimeStep { .. })
+                Err(Error::Validation(ref msg)) if msg.contains("exercise time step")
             ));
             assert_eq!(values, vec![0.0]);
         }

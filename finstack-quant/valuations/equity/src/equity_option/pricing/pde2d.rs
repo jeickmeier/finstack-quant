@@ -56,7 +56,7 @@ fn sinh_axis_through(
     n: usize,
     (center, intensity): (f64, f64),
     node: f64,
-) -> Result<Grid1D, finstack_quant_models::pde::PdeError> {
+) -> finstack_quant_core::Result<Grid1D> {
     let d = intensity * (upper - lower);
     let to_xi = |x: f64| ((x - center) / d).asinh();
     let (xi_lower, xi_node, xi_upper) = (to_xi(lower), to_xi(node), to_xi(upper));

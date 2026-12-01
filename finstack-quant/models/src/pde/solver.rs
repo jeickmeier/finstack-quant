@@ -6,11 +6,11 @@
 //! Greeks (delta, gamma) read directly from the grid.
 
 use super::boundary::BoundaryCondition;
-use super::error::PdeError;
 use super::exercise::{ExerciseType, PenaltyExercise};
 use super::grid::{Grid1D, find_nearest};
 use super::problem::PdeProblem1D;
 use super::stepper::ThetaStepper;
+use finstack_quant_core::{Error, Result};
 
 /// Builder for constructing a [`Solver1D`] with a fluent API.
 ///
@@ -81,9 +81,13 @@ impl Solver1DBuilder {
     }
 
     /// Build the solver. Returns an error if grid or stepper is missing.
-    pub fn build(self) -> Result<Solver1D, PdeError> {
-        let grid = self.grid.ok_or(PdeError::MissingGrid)?;
-        let stepper = self.stepper.ok_or(PdeError::MissingStepper)?;
+    pub fn build(self) -> Result<Solver1D> {
+        let grid = self
+            .grid
+            .ok_or_else(|| Error::Validation("PDE solver requires a spatial grid".into()))?;
+        let stepper = self
+            .stepper
+            .ok_or_else(|| Error::Validation("PDE solver requires a time stepper".into()))?;
         if let Some(exercise) = &self.exercise {
             exercise.validate(grid.n_interior())?;
         }
@@ -129,33 +133,27 @@ impl Solver1D {
     ///
     /// # Errors
     ///
-    /// - [`PdeError::NonPositiveMaturity`] if `maturity <= 0`.
-    /// - [`PdeError::ZeroTimeSteps`] if the stepper has no time steps
-    ///   (the backward march would never run, leaving the bare terminal
-    ///   payoff as the "solution").
-    /// - [`PdeError::InvalidExerciseTime`] if a Bermudan date is non-finite,
-    ///   outside `[0, maturity]`, or absent from the time grid.
-    /// - [`PdeError::CflViolation`] / [`PdeError::DegeneratePivot`] /
-    ///   [`PdeError::NonPositiveStep`] if the time stepper fails — in
-    ///   practice, an explicit / under-damped (`theta < 0.5`) scheme whose time
-    ///   step violates the CFL stability condition, or a degenerate tridiagonal
-    ///   solve. Implicit and Crank-Nicolson schemes are unconditionally
-    ///   stable and never trigger the CFL case.
-    pub fn solve(
-        &self,
-        problem: &dyn PdeProblem1D,
-        maturity: f64,
-    ) -> Result<PdeSolution, PdeError> {
+    /// - [`Error::Validation`] if `maturity <= 0`, the stepper has zero time
+    ///   steps, a `Degenerate` boundary is supplied on a 1D edge, a Bermudan
+    ///   exercise time is invalid or unaligned, or a step width is non-positive.
+    /// - [`Error::Internal`] if an explicit / under-damped (`theta < 0.5`)
+    ///   scheme violates the CFL stability condition or a tridiagonal solve
+    ///   encounters a degenerate pivot.
+    pub fn solve(&self, problem: &dyn PdeProblem1D, maturity: f64) -> Result<PdeSolution> {
         // Validate maturity / step count up front — a non-positive or
         // non-finite maturity, or zero steps, would otherwise yield a
         // degenerate "solution" (a NaN time grid, or the bare terminal payoff
         // with no time evolution). The `is_finite` check also rejects NaN.
         if !maturity.is_finite() || maturity <= 0.0 {
-            return Err(PdeError::NonPositiveMaturity { maturity });
+            return Err(Error::Validation(format!(
+                "PDE solve requires a strictly positive maturity, got {maturity:e}"
+            )));
         }
         let n_steps = self.stepper.n_steps();
         if n_steps == 0 {
-            return Err(PdeError::ZeroTimeSteps);
+            return Err(Error::Validation(
+                "PDE solve requires at least one time step, got n_steps = 0".into(),
+            ));
         }
 
         let levels = self.stepper.time_levels(maturity);
@@ -165,10 +163,10 @@ impl Solver1D {
                 ("upper", problem.upper_boundary(t)),
             ] {
                 if matches!(bc, BoundaryCondition::Degenerate) {
-                    return Err(PdeError::UnsupportedBoundary {
-                        edge,
-                        reason: "the 1D solver does not solve edge nodes",
-                    });
+                    return Err(Error::Validation(format!(
+                        "degenerate boundary condition rejected on the {edge} edge: \
+                         the 1D solver does not solve edge nodes"
+                    )));
                 }
             }
         }
@@ -189,7 +187,10 @@ impl Solver1D {
                     || time > maturity
                     || !levels.iter().any(|&level| (level - time).abs() < 1e-10)
                 {
-                    return Err(PdeError::InvalidExerciseTime { time });
+                    return Err(Error::Validation(format!(
+                        "Bermudan exercise time {time} must be finite, within maturity, \
+                         and aligned with the PDE time grid"
+                    )));
                 }
             }
         }
@@ -646,7 +647,7 @@ mod tests {
             .expect("solver");
         assert!(matches!(
             solver.solve(&DegenerateEdge, 1.0),
-            Err(PdeError::UnsupportedBoundary { edge: "lower", .. })
+            Err(Error::Validation(ref msg)) if msg.contains("lower edge")
         ));
     }
 
@@ -689,7 +690,10 @@ mod tests {
                 .implicit(10)
                 .american(payoff)
                 .build();
-            assert!(matches!(result, Err(PdeError::PayoffLength { .. })));
+            assert!(matches!(
+                result,
+                Err(Error::Validation(ref msg)) if msg.contains("payoff length")
+            ));
         }
         let result = Solver1D::builder()
             .grid(Grid1D::uniform(0.0, 1.0, 5).expect("grid"))
@@ -698,7 +702,7 @@ mod tests {
             .build();
         assert!(matches!(
             result,
-            Err(PdeError::NonFiniteExerciseValue { .. })
+            Err(Error::Validation(ref msg)) if msg.contains("non-finite exercise payoff")
         ));
     }
 
@@ -998,14 +1002,14 @@ mod tests {
         assert!(
             matches!(
                 solver.solve(&HeatSin, 0.0),
-                Err(PdeError::NonPositiveMaturity { .. })
+                Err(Error::Validation(ref msg)) if msg.contains("strictly positive maturity")
             ),
             "maturity = 0 must be rejected"
         );
         assert!(
             matches!(
                 solver.solve(&HeatSin, -0.5),
-                Err(PdeError::NonPositiveMaturity { .. })
+                Err(Error::Validation(ref msg)) if msg.contains("strictly positive maturity")
             ),
             "negative maturity must be rejected"
         );
@@ -1018,7 +1022,7 @@ mod tests {
         assert!(
             matches!(
                 zero_step_solver.solve(&HeatSin, 1.0),
-                Err(PdeError::ZeroTimeSteps)
+                Err(Error::Validation(ref msg)) if msg.contains("n_steps = 0")
             ),
             "a zero-step stepper must be rejected"
         );

@@ -129,7 +129,7 @@ one-sided difference over the edge and the two nodes above it; its third weight
 lies outside the tridiagonal band, and `solve_thomas_into` removes it against
 row 1 before the forward sweep. Only the lower y-edge of a 2D problem supports
 it. `Solver2D::solve` and `Solver1D::solve` return
-`PdeError::UnsupportedBoundary` for any other edge, for an edge where
+`Error::Validation` for any other edge, for an edge where
 `diffusion_yy` or `mixed_diffusion` is non-zero, and for one where
 `convection_y` is negative.
 

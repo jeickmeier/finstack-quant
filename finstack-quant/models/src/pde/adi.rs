@@ -57,11 +57,11 @@
 //! - Craig, I. J. D. & Sneyd, A. D. (1988). "An alternating-direction implicit
 //!   scheme for parabolic equations with mixed derivatives."
 
-use super::error::PdeError;
 use super::grid2d::Grid2D;
 use super::operator2d::{Operators2D, SolvedRows, apply_cross_derivative};
 use super::problem2d::PdeProblem2D;
 use super::solver::boundary_value;
+use finstack_quant_core::{Error, Result};
 
 /// Reusable per-step scratch buffers for the Modified Craig-Sneyd ADI stepper.
 ///
@@ -255,8 +255,8 @@ impl McsStepper {
     /// `u_int` is the solved part of it, row-major over the interior x-nodes
     /// and the solved y-levels. Both are updated in place.
     ///
-    /// Returns a [`PdeError`] if the step cannot be taken reliably — a
-    /// non-positive `dt` or a degenerate tridiagonal solve.
+    /// Returns [`Error::Validation`] for a non-positive `dt` or
+    /// [`Error::Internal`] for a degenerate tridiagonal solve.
     ///
     /// # Arguments
     ///
@@ -276,13 +276,15 @@ impl McsStepper {
         (t_from, t_to): (f64, f64),
         step_index: usize,
         buffers: &mut AdiWorkBuffers,
-    ) -> Result<(), PdeError> {
+    ) -> Result<()> {
         let dt = t_from - t_to;
         // A non-positive or non-finite dt would otherwise propagate as silent
         // NaN / inf in release builds (the previous `debug_assert` was
         // compiled out). The `is_finite` check also rejects a NaN dt.
         if !dt.is_finite() || dt <= 0.0 {
-            return Err(PdeError::NonPositiveStep { dt, t_from, t_to });
+            return Err(Error::Validation(format!(
+                "invalid time step: dt = {dt:e} must be strictly positive (t_from={t_from:e}, t_to={t_to:e})"
+            )));
         }
 
         if step_index < self.implicit_start_steps {
@@ -324,10 +326,12 @@ impl McsStepper {
         (t_from, t_to): (f64, f64),
         damping: bool,
         buffers: &mut AdiWorkBuffers,
-    ) -> Result<(), PdeError> {
+    ) -> Result<()> {
         let dt = t_from - t_to;
         if !dt.is_finite() || dt <= 0.0 {
-            return Err(PdeError::NonPositiveStep { dt, t_from, t_to });
+            return Err(Error::Validation(format!(
+                "invalid time step: dt = {dt:e} must be strictly positive (t_from={t_from:e}, t_to={t_to:e})"
+            )));
         }
 
         // Convection-dominated cells are handled inside the unidirectional
@@ -587,7 +591,7 @@ struct LineScratch<'a> {
 /// the `(nx_int, ny_int)` interior; `line` (each buffer of length `>= nx_int`)
 /// is scratch. Result into `out`.
 ///
-/// Returns [`PdeError::DegeneratePivot`] if any per-line tridiagonal solve
+/// Returns [`Error::Internal`] if any per-line tridiagonal solve
 /// hits a degenerate pivot.
 fn implicit_x_sweep(
     ops: &Operators2D,
@@ -596,7 +600,7 @@ fn implicit_x_sweep(
     (nx_int, ny_int): (usize, usize),
     line: &mut LineScratch<'_>,
     out: &mut [f64],
-) -> Result<(), PdeError> {
+) -> Result<()> {
     let LineScratch {
         rhs: rhs_buf,
         thomas: scratch,
@@ -630,7 +634,7 @@ fn implicit_y_sweep(
     (nx_int, ny_int): (usize, usize),
     line: &mut LineScratch<'_>,
     out: &mut [f64],
-) -> Result<(), PdeError> {
+) -> Result<()> {
     let LineScratch {
         rhs: rhs_buf,
         thomas: scratch,
@@ -982,7 +986,7 @@ mod tests {
     }
 
     /// [P6-6] The 2D MCS stepper must reject a non-positive time step with
-    /// [`PdeError::NonPositiveStep`] rather than producing silent NaN
+    /// [`Error::Validation`] rather than producing silent NaN
     /// (the old `debug_assert!(dt > 0.0)` was compiled out in release).
     #[test]
     fn mcs_step_rejects_non_positive_dt() {
@@ -1008,8 +1012,8 @@ mod tests {
             &mut buffers,
         );
         assert!(
-            matches!(zero, Err(PdeError::NonPositiveStep { dt, .. }) if dt == 0.0),
-            "dt = 0 must be rejected as NonPositiveStep, got {zero:?}"
+            matches!(zero, Err(Error::Validation(ref msg)) if msg.contains("invalid time step")),
+            "dt = 0 must be rejected as Validation, got {zero:?}"
         );
         let neg = stepper.step(
             &Heat2D,
@@ -1020,8 +1024,8 @@ mod tests {
             &mut buffers,
         );
         assert!(
-            matches!(neg, Err(PdeError::NonPositiveStep { dt, .. }) if dt < 0.0),
-            "dt < 0 must be rejected as NonPositiveStep, got {neg:?}"
+            matches!(neg, Err(Error::Validation(ref msg)) if msg.contains("invalid time step")),
+            "dt < 0 must be rejected as Validation, got {neg:?}"
         );
     }
 }

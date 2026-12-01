@@ -6,9 +6,9 @@
 //! the resulting system in O(n) time.
 
 use super::boundary::BoundaryCondition;
-use super::error::PdeError;
 use super::grid::Grid1D;
 use super::problem::PdeProblem1D;
+use finstack_quant_core::{Error, Result};
 
 /// Relative threshold below which a Thomas-elimination pivot is treated as
 /// degenerate. A pivot whose magnitude has collapsed to less than this
@@ -22,20 +22,20 @@ const THOMAS_PIVOT_REL_EPS: f64 = 1e-12;
 /// Check that a freshly computed Thomas pivot `d` (formed as the difference of
 /// terms whose magnitudes are `term_a` and `term_b`) is non-degenerate.
 ///
-/// Returns [`PdeError::DegeneratePivot`] if `d` is non-finite or its
+/// Returns [`Error::Internal`] if `d` is non-finite or its
 /// magnitude has collapsed below [`THOMAS_PIVOT_REL_EPS`] times the row scale.
 #[inline]
-fn check_pivot(d: f64, term_a: f64, term_b: f64, row: usize, n: usize) -> Result<(), PdeError> {
+fn check_pivot(d: f64, term_a: f64, term_b: f64, row: usize, n: usize) -> Result<()> {
     // Row scale: largest constituent magnitude, floored at 1.0 so that a row
     // whose terms are all genuinely tiny still requires a non-zero pivot.
     let row_scale = term_a.abs().max(term_b.abs()).max(1.0);
     if !d.is_finite() || d.abs() <= THOMAS_PIVOT_REL_EPS * row_scale {
-        return Err(PdeError::DegeneratePivot {
-            row,
-            n,
-            pivot: d,
-            row_scale,
-        });
+        return Err(Error::Internal(format!(
+            "Thomas solver: degenerate pivot at row {row} of {n}: |pivot| = {d:e} \
+             is negligible relative to the row scale {row_scale:e} (or non-finite); \
+             the implicit operator (I - alpha*A) has lost diagonal dominance — \
+             check the boundary conditions or grid"
+        )));
     }
     Ok(())
 }
@@ -293,12 +293,11 @@ impl TridiagOperator {
     /// * `alpha` — scalar multiplier (typically `theta * dt`)
     /// * `rhs` — right-hand side vector (length `n`)
     ///
-    /// Returns the solution vector of length `n`, or
-    /// [`PdeError::DegeneratePivot`] if the forward elimination hits a
-    /// degenerate pivot (a sign that `(I - alpha*A)` has lost diagonal
-    /// dominance, e.g. via a boundary-condition modification). Without the
-    /// guard such a pivot would yield a silent `inf` / `NaN` solution.
-    pub fn solve_thomas(&self, alpha: f64, rhs: &[f64]) -> Result<Vec<f64>, PdeError> {
+    /// Returns the solution vector of length `n`, or [`Error::Internal`] if the
+    /// forward elimination hits a degenerate pivot (a sign that `(I - alpha*A)`
+    /// has lost diagonal dominance, e.g. via a boundary-condition modification).
+    /// Without the guard such a pivot would yield a silent `inf` / `NaN` solution.
+    pub fn solve_thomas(&self, alpha: f64, rhs: &[f64]) -> Result<Vec<f64>> {
         let mut x = vec![0.0; self.n];
         let mut scratch = vec![0.0; self.n];
         self.solve_thomas_into(alpha, rhs, &mut x, &mut scratch)?;
@@ -310,8 +309,8 @@ impl TridiagOperator {
     ///
     /// Like [`solve_thomas`](Self::solve_thomas) but allocation-free: `out`
     /// holds the forward-eliminated right-hand side before back-substitution
-    /// and `scratch` holds the modified main diagonal. Returns
-    /// [`PdeError::DegeneratePivot`] on a degenerate pivot.
+    /// and `scratch` holds the modified main diagonal. Returns [`Error::Internal`]
+    /// on a degenerate pivot.
     ///
     /// # Arguments
     ///
@@ -325,7 +324,7 @@ impl TridiagOperator {
         rhs: &[f64],
         out: &mut [f64],
         scratch: &mut [f64],
-    ) -> Result<(), PdeError> {
+    ) -> Result<()> {
         debug_assert_eq!(rhs.len(), self.n);
         debug_assert_eq!(out.len(), self.n);
         debug_assert_eq!(scratch.len(), self.n);
@@ -670,7 +669,7 @@ mod tests {
     }
 
     /// [P6-5] `solve_thomas` must reject a degenerate pivot with
-    /// [`PdeError::DegeneratePivot`] rather than dividing by it and
+    /// [`Error::Internal`] rather than dividing by it and
     /// returning a silent `inf` / `NaN` solution.
     ///
     /// A `(I - alpha*A)` system whose first pivot `d[0] = 1 - alpha*main[0]`
@@ -695,14 +694,13 @@ mod tests {
 
         let result = op.solve_thomas(1.0, &rhs);
         match result {
-            Err(PdeError::DegeneratePivot { row, pivot, .. }) => {
-                assert_eq!(row, 0, "the engineered zero pivot is at row 0");
+            Err(Error::Internal(msg)) => {
                 assert!(
-                    pivot.abs() < 1e-12,
-                    "the reported pivot must be (near) zero, got {pivot}"
+                    msg.contains("degenerate pivot at row 0 of 3"),
+                    "unexpected message: {msg}"
                 );
             }
-            other => panic!("expected DegeneratePivot, got {other:?}"),
+            other => panic!("expected degenerate pivot Internal error, got {other:?}"),
         }
 
         // The buffer variant must reject it identically.
@@ -711,7 +709,7 @@ mod tests {
         assert!(
             matches!(
                 op.solve_thomas_into(1.0, &rhs, &mut out, &mut scratch),
-                Err(PdeError::DegeneratePivot { .. })
+                Err(Error::Internal(ref msg)) if msg.contains("degenerate pivot")
             ),
             "solve_thomas_into must also reject the degenerate pivot"
         );
