@@ -829,7 +829,7 @@ mod tests {
         )
         .expect("fixed redemption");
         let market = MarketContext::new()
-            .try_insert(
+            .insert(
                 DiscountCurve::flat("discount", as_of, 0.04, DayCount::Act365F)
                     .expect("flat discount curve"),
             )
@@ -896,7 +896,7 @@ mod tests {
         terms.vm_params.independent_amount = Money::from((0_i64, Currency::USD));
         terms.vm_params.settlement_lag = 1;
         let market = MarketContext::new()
-            .try_insert(
+            .insert(
                 DiscountCurve::flat("collateral", dates[0], 0.0, DayCount::Act365F)
                     .expect("flat collateral discount"),
             )

@@ -31,7 +31,7 @@ pub enum RateSpec {
     /// Floating index plus spread, with the canonical floor, cap, gearing and
     /// reset conventions of [`FloatingRateSpec`](super::FloatingRateSpec).
     ///
-    /// [`RateSpec::try_rate_for_period`] aligns `compounding` (`None` or
+    /// [`RateSpec::rate_for_period`] aligns `compounding` (`None` or
     /// `Simple`), `index_tenor` validation, and `fallback` for missing market
     /// sources with the cashflow builder; single-period calls still treat
     /// `reset_date <= as_of` as a required historical fixing and use the
@@ -92,7 +92,7 @@ impl RateSpec {
     /// disagrees with the resolved forward curve tenor by more than 10%, the
     /// fixing calendar is unknown, a required observation in a supplied fixing
     /// series is missing, or curve projection fails.
-    pub fn try_rate_for_period(
+    pub fn rate_for_period(
         &self,
         accrual_start: Date,
         accrual_end: Date,
@@ -118,7 +118,7 @@ impl RateSpec {
                 }
                 if let Some(compounding) = spec.compounding.filter(|c| c.is_overnight()) {
                     return Err(finstack_quant_core::Error::Validation(format!(
-                        "RateSpec::try_rate_for_period supports only term-rate coupons \
+                        "RateSpec::rate_for_period supports only term-rate coupons \
                          (`compounding` unset or `Simple`); got {compounding:?}"
                     )));
                 }
@@ -254,12 +254,12 @@ mod tests {
             spec.forward_curve_id = projection.into();
             let coupon = RateSpec::Floating(spec.clone());
             let rate = coupon
-                .try_rate_for_period(start, end, 0.25, end, &market)
+                .rate_for_period(start, end, 0.25, end, &market)
                 .expect("historical rate");
             assert!((100_000_000.0 * 0.25 * rate - 1_000_000.0).abs() < 1e-8);
             assert!(
                 coupon
-                    .try_rate_for_period(start, end, 0.25, end, &proxy_only)
+                    .rate_for_period(start, end, 0.25, end, &proxy_only)
                     .is_err()
             );
         }
@@ -284,12 +284,12 @@ mod tests {
             .rate_between_dates(start, end, 91.0 / 360.0)
             .expect("factor projection");
         let market = MarketContext::new()
-            .try_insert(fwd)
+            .insert(fwd)
             .expect("insert market curve");
 
         assert!(
             RateSpec::Fixed { rate: f64::NAN }
-                .try_rate_for_period(start, end, 0.25, base, &market)
+                .rate_for_period(start, end, 0.25, base, &market)
                 .is_err()
         );
 
@@ -317,7 +317,7 @@ mod tests {
         neg_lag.reset_lag_days = -2;
         assert!(
             RateSpec::Floating(neg_lag)
-                .try_rate_for_period(start, end, 0.25, base, &market)
+                .rate_for_period(start, end, 0.25, base, &market)
                 .is_err()
         );
 
@@ -326,7 +326,7 @@ mod tests {
             Some(FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 });
         assert!(
             RateSpec::Floating(compounded)
-                .try_rate_for_period(start, end, 0.25, base, &market)
+                .rate_for_period(start, end, 0.25, base, &market)
                 .is_err()
         );
 
@@ -336,13 +336,13 @@ mod tests {
         // With reset_lag_days = 2, reset_date precedes curve base_date (2025-04-04) and errors without FIXING:
         assert!(
             RateSpec::Floating(base_float)
-                .try_rate_for_period(start, end, 91.0 / 360.0, base, &market)
+                .rate_for_period(start, end, 91.0 / 360.0, base, &market)
                 .is_err(),
             "reset_lag_days = 2 shifts reset before base_date and requires observed fixing"
         );
 
         let r_lag0 = RateSpec::Floating(zero_lag)
-            .try_rate_for_period(start, end, 91.0 / 360.0, base, &market)
+            .rate_for_period(start, end, 91.0 / 360.0, base, &market)
             .expect("lag 0 projection");
         assert!((r_lag0 - expected_proj).abs() < 1e-14);
     }

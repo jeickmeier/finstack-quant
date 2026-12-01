@@ -116,11 +116,8 @@ fn dv01_rebootstraps_calibrated_index_hazard_from_unchanged_spreads() {
             &bumped, as_of, "HZ-INDEX", "INDEX", "USD-OIS",
         )
         .expect("re-bootstrap on bumped discount");
-        idx.value_raw(
-            &bumped.try_insert(hazard).expect("insert market curve"),
-            as_of,
-        )
-        .expect("pv")
+        idx.value_raw(&bumped.insert(hazard).expect("insert market curve"), as_of)
+            .expect("pv")
     };
     let expected = (pv_at(1.0) - pv_at(-1.0)) / 2.0;
     assert!(expected.abs() > 1e-6, "fixture must carry rate risk");
@@ -336,7 +333,7 @@ fn bucketed_cs01_quote_single_curve_uses_each_off_grid_replay_quote_once() {
     let as_of = date!(2025 - 01 - 01);
     let end = date!(2030 - 01 - 01);
     let source = MarketContext::new()
-        .try_insert(flat_discount_curve("USD-OIS", as_of, 0.03))
+        .insert(flat_discount_curve("USD-OIS", as_of, 0.03))
         .expect("insert market curve");
     let hazard = crate::instruments::test_support::credit::calibrated_hazard_curve_with_pillars(
         &source,
@@ -371,7 +368,7 @@ fn bucketed_cs01_quote_single_curve_uses_each_off_grid_replay_quote_once() {
         .expect("off-grid 4 * 365-day index pillar must exist")
         .get_metric_label(&replay_buckets);
     assert_eq!(four_year_label, "49m");
-    let market = source.try_insert(hazard).expect("insert market curve");
+    let market = source.insert(hazard).expect("insert market curve");
     let index = standard_single_curve_index("CDX-QUOTE-OFFGRID", as_of, end, 10_000_000.0);
 
     let result = index
@@ -425,7 +422,7 @@ fn bucketed_cs01_quote_constituents_use_each_off_grid_replay_quote_once() {
     let as_of = date!(2025 - 01 - 01);
     let end = date!(2030 - 01 - 01);
     let source = MarketContext::new()
-        .try_insert(flat_discount_curve("USD-OIS", as_of, 0.03))
+        .insert(flat_discount_curve("USD-OIS", as_of, 0.03))
         .expect("insert market curve");
     let hz1 = crate::instruments::test_support::credit::calibrated_hazard_curve_with_pillars(
         &source,
@@ -491,11 +488,11 @@ fn bucketed_cs01_quote_constituents_use_each_off_grid_replay_quote_once() {
         "49m"
     );
     let market = source
-        .try_insert(hz1)
+        .insert(hz1)
         .expect("insert market curve")
-        .try_insert(hz2)
+        .insert(hz2)
         .expect("insert market curve")
-        .try_insert(flat_hazard_curve(
+        .insert(flat_hazard_curve(
             "HZ-INDEX",
             as_of,
             STANDARD_RECOVERY_SENIOR,
@@ -810,7 +807,7 @@ fn single_curve_metrics_ignore_attached_constituents() {
     let mut ctx = standard_market_context(as_of);
     for i in 1..=5 {
         ctx = ctx
-            .try_insert(flat_hazard_curve(
+            .insert(flat_hazard_curve(
                 &format!("HZ{i}"),
                 as_of,
                 STANDARD_RECOVERY_SENIOR,
@@ -904,7 +901,7 @@ fn parallel_cs01_uses_the_configured_credit_spread_bump() {
         )
         .expect("re-bootstrap");
         idx.value(
-            &ctx.clone().try_insert(bumped).expect("insert market curve"),
+            &ctx.clone().insert(bumped).expect("insert market curve"),
             as_of,
         )
         .expect("pv")

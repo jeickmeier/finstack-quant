@@ -39,9 +39,9 @@ fn build_market(rate: f64, base_date: Date) -> MarketContext {
         ForwardCurve::flat("USD_LIBOR_3M", base_date, fwd_cont, DayCount::Act360).unwrap();
 
     MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve")
-        .try_insert(fwd_curve)
+        .insert(fwd_curve)
         .expect("insert market curve")
 }
 

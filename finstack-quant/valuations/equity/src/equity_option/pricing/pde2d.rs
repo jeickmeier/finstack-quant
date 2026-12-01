@@ -331,7 +331,7 @@ mod tests {
             .build()
             .expect("surface");
         MarketContext::new()
-            .try_insert(curve)
+            .insert(curve)
             .expect("insert market curve")
             .insert_surface(surface)
             .insert_price(
@@ -469,7 +469,7 @@ mod tests {
             .build()
             .expect("curve");
         let mut market = MarketContext::new()
-            .try_insert(curve)
+            .insert(curve)
             .expect("insert market curve");
         for (name, value) in [
             ("SPX-SPOT", 5000.0),

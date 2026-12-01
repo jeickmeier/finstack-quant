@@ -37,7 +37,7 @@ pub(super) fn accrual_context_state(
     )>,
     is_termination: bool,
 ) -> finstack_quant_core::Result<finstack_quant_core::dates::DayCountContextState> {
-    finstack_quant_core::dates::DayCountContextState::try_new(
+    finstack_quant_core::dates::DayCountContextState::new(
         Some(schedule.calendar_id.to_string()),
         (schedule.day_count == finstack_quant_core::dates::DayCount::ActActIsma)
             .then_some(schedule.frequency),

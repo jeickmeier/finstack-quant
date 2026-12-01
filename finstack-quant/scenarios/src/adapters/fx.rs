@@ -117,7 +117,7 @@ mod tests {
     #[test]
     fn post_shock_triangulation_check_warns_on_inconsistent_cross() {
         let as_of = date!(2025 - 01 - 01);
-        let fx = FxMatrix::try_with_config(
+        let fx = FxMatrix::with_config(
             Arc::new(SimpleFxProvider::new()),
             FxConfig {
                 pivot_currency: Some(Currency::USD),
@@ -149,7 +149,7 @@ mod tests {
     #[test]
     fn post_shock_triangulation_check_accepts_valid_negative_percent_shock() {
         let as_of = date!(2025 - 01 - 01);
-        let fx = FxMatrix::try_with_config(
+        let fx = FxMatrix::with_config(
             Arc::new(SimpleFxProvider::new()),
             FxConfig {
                 pivot_currency: Some(Currency::USD),

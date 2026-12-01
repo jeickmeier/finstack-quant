@@ -82,7 +82,7 @@
 //!     model_builder.build()?
 //! };
 //!
-//! let market_ctx = MarketContext::new().try_insert(
+//! let market_ctx = MarketContext::new().insert(
 //!     DiscountCurve::builder("USD-OIS")
 //!         .base_date(issue_date)
 //!         .day_count(finstack_quant_core::dates::DayCount::Act365F)

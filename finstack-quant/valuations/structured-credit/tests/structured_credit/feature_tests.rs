@@ -53,9 +53,9 @@ fn flat_market() -> MarketContext {
         .unwrap();
 
     MarketContext::new()
-        .try_insert(discount)
+        .insert(discount)
         .expect("insert market curve")
-        .try_insert(forward)
+        .insert(forward)
         .expect("insert market curve")
 }
 
@@ -452,7 +452,7 @@ mod afc_tests {
             .build()
             .unwrap();
         MarketContext::new()
-            .try_insert(disc)
+            .insert(disc)
             .expect("insert market curve")
     }
 
@@ -687,7 +687,7 @@ mod excess_spread_tests {
             .build()
             .unwrap();
         MarketContext::new()
-            .try_insert(disc)
+            .insert(disc)
             .expect("insert market curve")
     }
 
@@ -853,9 +853,9 @@ mod excess_spread_tests {
             .build()
             .unwrap();
         MarketContext::new()
-            .try_insert(disc)
+            .insert(disc)
             .expect("insert market curve")
-            .try_insert(sofr)
+            .insert(sofr)
             .expect("insert market curve")
             .insert_series(
                 ScalarTimeSeries::new(
@@ -1054,7 +1054,7 @@ mod step_down_tests {
             .build()
             .unwrap();
         MarketContext::new()
-            .try_insert(disc)
+            .insert(disc)
             .expect("insert market curve")
     }
 
@@ -1322,7 +1322,7 @@ mod shifting_interest_tests {
             .build()
             .unwrap();
         MarketContext::new()
-            .try_insert(disc)
+            .insert(disc)
             .expect("insert market curve")
     }
 
@@ -1733,7 +1733,7 @@ mod early_amortization_tests {
             .build()
             .unwrap();
         MarketContext::new()
-            .try_insert(disc)
+            .insert(disc)
             .expect("insert market curve")
     }
 
@@ -1884,7 +1884,7 @@ mod controlled_accumulation_tests {
             .build()
             .unwrap();
         MarketContext::new()
-            .try_insert(disc)
+            .insert(disc)
             .expect("insert market curve")
     }
 

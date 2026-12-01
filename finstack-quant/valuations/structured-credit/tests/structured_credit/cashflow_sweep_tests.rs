@@ -202,9 +202,9 @@ fn create_market() -> MarketContext {
     .unwrap();
 
     MarketContext::new()
-        .try_insert(discount)
+        .insert(discount)
         .expect("insert market curve")
-        .try_insert(forward)
+        .insert(forward)
         .expect("insert market curve")
         .insert_series(first_period_fixing)
 }

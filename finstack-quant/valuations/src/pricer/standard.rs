@@ -1,7 +1,7 @@
 //! Closed-world assembly of built-in instrument families into [`STANDARD`].
 
 use super::{Family, InstrumentType, PricerRegistry, PricingError};
-use crate::metrics::{MetricRegistry, MetricRegistryError};
+use crate::metrics::{DuplicateMetricRegistration, MetricRegistry};
 use crate::register_generic;
 use finstack_quant_valuations_credit::CREDIT;
 use finstack_quant_valuations_equity::EQUITY;
@@ -65,7 +65,9 @@ fn register_standard_pricers(registry: &mut PricerRegistry) -> Result<(), Pricin
     Ok(())
 }
 
-fn register_standard_metrics(registry: &mut MetricRegistry) -> Result<(), MetricRegistryError> {
+fn register_standard_metrics(
+    registry: &mut MetricRegistry,
+) -> Result<(), DuplicateMetricRegistration> {
     for family in FAMILIES {
         family.register_metrics(registry)?;
     }

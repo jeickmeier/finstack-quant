@@ -68,7 +68,7 @@
           "uri": "https://finstack_quant.dev/schemas/instrument/1/composite/composite.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/instruments/1/composite/composite.schema.json",
-          "sha256": "1e478b7311fbb818e12f6840cb57b03a17f71b1e7d13150d606a56693d531637",
+          "sha256": "27ce164e43922baf463b97848a100d6c26df4fac7d02f43908daa2c2b4a4d731",
           "description": "Canonical single-instrument v1 envelope generated from its serde type."
         },
         {
@@ -159,7 +159,7 @@
           "uri": "https://finstack_quant.dev/schemas/instrument/1/equity/levered_real_estate_equity.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/instruments/1/equity/levered_real_estate_equity.schema.json",
-          "sha256": "5ffa9f4b85b45565bcb53da0e08eee078c393c3d67eafb9de819d83774c9a1c3",
+          "sha256": "9b2f2d7065df79ef671b12de1d0f40c97be67af046b81bcecb6f83b7817b29de",
           "description": "Canonical single-instrument v1 envelope generated from its serde type."
         },
         {
@@ -222,7 +222,7 @@
           "uri": "https://finstack_quant.dev/schemas/instrument/1/exotics/basket.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/instruments/1/exotics/basket.schema.json",
-          "sha256": "7d23f42346b4a8c5d0e27308e6f97857571cbbe3da62e4bbc899e65e3c2913ad",
+          "sha256": "c10bede8cb7ee9fe0135babfa6043bf897f48cc701065deddf756db1dd38317f",
           "description": "Canonical single-instrument v1 envelope generated from its serde type."
         },
         {
@@ -285,28 +285,28 @@
           "uri": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/asset_backed_facility.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/instruments/1/fixed_income/asset_backed_facility.schema.json",
-          "sha256": "a2ad3069b4b8580041d5e6c8bfb265e6b89d4c5ee0090aef1d94f5d40681dd22",
+          "sha256": "2592924a091972fb4b585885a308491b47bc7c3de0a8c68de6d1adf0e759069f",
           "description": "Canonical single-instrument v1 envelope generated from its serde type."
         },
         {
           "uri": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/bond.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/instruments/1/fixed_income/bond.schema.json",
-          "sha256": "2704a8a361a2a9a25e640896a708f02d8ced3626a3b6ae3a7942c30a13fabc3a",
+          "sha256": "78b5f39c71f6f859dbad388ed3a92eac9d921fa7906ff22ca1a390626fb29306",
           "description": "Canonical single-instrument v1 envelope generated from its serde type."
         },
         {
           "uri": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/bond_future.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/instruments/1/fixed_income/bond_future.schema.json",
-          "sha256": "798c53e38962649f759e37eb5ada91eee750e41b361775473e39c7ceef2c5899",
+          "sha256": "bf78980408d76834724c64e29d16f7bb7dd1e123819e2e28056bcb229150a11f",
           "description": "Canonical single-instrument v1 envelope generated from its serde type."
         },
         {
           "uri": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/convertible_bond.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/instruments/1/fixed_income/convertible_bond.schema.json",
-          "sha256": "d8f7892d1124c26bc8ac90299485d5aa61fe74350cc3335132dff6527100b0a4",
+          "sha256": "4c1f4f9899a39d686254b8ef1bb539d17e6b95cd26ca99615ccab5cea496668f",
           "description": "Canonical single-instrument v1 envelope generated from its serde type."
         },
         {
@@ -327,28 +327,28 @@
           "uri": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/instruments/1/fixed_income/revolving_credit.schema.json",
-          "sha256": "0a8871e3b77f32d9f4ea7b8df24e54d6d80f280785808cd7d51cebdeb65c4213",
+          "sha256": "6e024944fcba7ea30ca39f2f5244b5418491c8750fb92f38fe4491ccd6d0833a",
           "description": "Canonical single-instrument v1 envelope generated from its serde type."
         },
         {
           "uri": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/structured_credit.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/instruments/1/fixed_income/structured_credit.schema.json",
-          "sha256": "f67c9be20a5bbafb5e9cb08b283e0f38316b93c38526a860f8e065978131d82b",
+          "sha256": "3bf9b83d50ce19cd7ff6fc8d11ff17567ec724e51ef7c086acf17a2d344a5f0c",
           "description": "Canonical single-instrument v1 envelope generated from its serde type."
         },
         {
           "uri": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/structured_credit_tranche.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/instruments/1/fixed_income/structured_credit_tranche.schema.json",
-          "sha256": "a034016357490cc09648cccb80016da7493a350ed9e283e5bda5719bf10fd209",
+          "sha256": "1a5e08a29a5b22b67ac3a5c1f90ba148e997cd50973d9e77a61e24a9bdf82bd0",
           "description": "Canonical single-instrument v1 envelope generated from its serde type."
         },
         {
           "uri": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/term_loan.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/instruments/1/fixed_income/term_loan.schema.json",
-          "sha256": "e52311fe1f39ad2b2374198b2cb299ddb7d54f86b3a6823db8aa051385195535",
+          "sha256": "4664b9f08d7cc0917d04940aed900a2e466eeca2776bba4724a0c8c0a5d5afdb",
           "description": "Canonical single-instrument v1 envelope generated from its serde type."
         },
         {
@@ -572,7 +572,7 @@
           "uri": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json",
           "pointer": "#",
           "source": "finstack-quant/core/schemas/market_data/1/market_context_state.schema.json",
-          "sha256": "0dbef3a59c5473db050d7da4157b593bd2293207a43080f3ffbfbcecad32303a",
+          "sha256": "9f13b62a12ac4813b1041a4dd7ae0841b2acc343117873e5295c0f5ac05450d9",
           "description": "Canonical v1 persisted snapshot of a complete market-data context."
         }
       ]
@@ -586,7 +586,7 @@
           "uri": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json",
           "pointer": "#",
           "source": "finstack-quant/calibration/schemas/calibration/1/calibration.schema.json",
-          "sha256": "5e763bdcfb1559695a06099b10f2bd5ee2c9a9b884fcb09de2e1cf84a15df927",
+          "sha256": "08dd510e743295b0450b8def5d9877a3e82b356a186bcb564c748deb8e9c8d90",
           "description": "Canonical typed calibration request and result envelope."
         }
       ]
@@ -1344,7 +1344,7 @@
           "uri": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json",
           "pointer": "#",
           "source": "finstack-quant/core/schemas/market_data/1/market_context_state.schema.json",
-          "sha256": "0dbef3a59c5473db050d7da4157b593bd2293207a43080f3ffbfbcecad32303a",
+          "sha256": "9f13b62a12ac4813b1041a4dd7ae0841b2acc343117873e5295c0f5ac05450d9",
           "description": "Canonical v1 persisted snapshot of a complete market-data context."
         }
       ]

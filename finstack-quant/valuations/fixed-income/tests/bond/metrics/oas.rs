@@ -34,7 +34,7 @@ fn test_oas_with_quoted_price() {
             .build()
             .unwrap();
     let market = finstack_quant_core::market_data::context::MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve");
 
     let result = bond
@@ -76,7 +76,7 @@ fn test_oas_uses_direct_quoted_oas() {
             .build()
             .expect("discount curve should build");
     let market = finstack_quant_core::market_data::context::MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve");
 
     let result = bond

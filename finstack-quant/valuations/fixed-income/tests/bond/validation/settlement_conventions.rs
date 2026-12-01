@@ -27,7 +27,7 @@ fn create_test_market(base_date: Date) -> MarketContext {
         .build()
         .expect("Valid curve");
     MarketContext::new()
-        .try_insert(discount_curve)
+        .insert(discount_curve)
         .expect("insert market curve")
 }
 

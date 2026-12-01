@@ -29,7 +29,7 @@ fn bond_quote_set()
     compute_quotes(
         &bond,
         &MarketContext::new()
-            .try_insert(curve)
+            .insert(curve)
             .expect("insert market curve"),
         as_of,
         BondQuoteInput::CleanPricePct(98.5),

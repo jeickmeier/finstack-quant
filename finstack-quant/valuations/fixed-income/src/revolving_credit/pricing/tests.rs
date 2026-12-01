@@ -56,7 +56,7 @@ fn test_unified_pricer_deterministic() {
         .expect("should succeed");
 
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve");
 
     // Test unified pricing
@@ -132,7 +132,7 @@ fn test_unified_pricer_stochastic() {
         .expect("should succeed");
 
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve");
 
     // Test unified pricing
@@ -195,9 +195,9 @@ fn b3_forward_start_recovery_and_upfront_fee_condition_on_issue_date() {
         .expect("hazard");
 
     let market = MarketContext::new()
-        .try_insert(disc_curve.clone())
+        .insert(disc_curve.clone())
         .expect("disc")
-        .try_insert(hazard.clone())
+        .insert(hazard.clone())
         .expect("hazard");
 
     let make_det = |upfront: Option<UpfrontFee>| {
@@ -310,7 +310,7 @@ fn h24_constant_spread_has_zero_diffusion_and_expected_loss_handles_mc_credit() 
         .build()
         .expect("disc");
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve");
 
     let mc_config = McConfig {

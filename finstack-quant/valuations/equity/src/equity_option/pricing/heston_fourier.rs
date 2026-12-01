@@ -142,7 +142,7 @@ mod tests {
             .build()
             .expect("discount curve");
         let market_no_vol = MarketContext::new()
-            .try_insert(disc)
+            .insert(disc)
             .expect("insert curve")
             .insert_price("SPX-SPOT", MarketScalar::unitless(100.0).expect("spot"))
             .insert_price("SPX-DIV", MarketScalar::unitless(0.01).expect("div"))

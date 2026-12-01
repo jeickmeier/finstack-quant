@@ -57,7 +57,7 @@ fn test_ytw_is_minimum_of_ytm_and_ytc() {
 
     let disc_curve = flat_discount_curve(0.05, as_of, "USD-OIS");
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve");
 
     // Act
@@ -127,7 +127,7 @@ fn test_ytw_callable_amortizing_loan_coupon_on_call_date() {
 
     let disc_curve = flat_discount_curve(0.05, as_of, "USD-OIS");
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve");
 
     // Act
@@ -224,7 +224,7 @@ fn test_ytw_matches_ytm_for_noncallable_ddtl_with_future_draws() {
 
     let disc_curve = flat_discount_curve(0.05, as_of, "USD-OIS");
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve");
     let schedule = loan.cashflow_schedule(&market, as_of).expect("cashflows");
     let funding: Vec<_> = schedule
@@ -269,7 +269,7 @@ fn test_ddtl_yields_reject_draws_after_coupon_receipts() {
     let as_of = date!(2025 - 01 - 01);
     let loan = noncallable_ddtl_with_future_draws(date!(2025 - 09 - 15));
     let market = MarketContext::new()
-        .try_insert(flat_discount_curve(0.05, as_of, "USD-OIS"))
+        .insert(flat_discount_curve(0.05, as_of, "USD-OIS"))
         .expect("insert market curve");
 
     loan.value(&market, as_of)
@@ -336,7 +336,7 @@ fn test_ytw_includes_standing_call_for_seasoned_callable_loan() {
 
     let disc_curve = flat_discount_curve(0.05, as_of, "USD-OIS");
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve");
 
     let result = loan
@@ -402,7 +402,7 @@ fn test_ytw_uses_quoted_clean_price_pct_when_present() {
 
     let disc_curve = flat_discount_curve(0.05, as_of, "USD-OIS");
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve");
 
     let base = loan
@@ -463,7 +463,7 @@ fn weekend_maturity_loan(convention: BusinessDayConvention) -> TermLoan {
 
 fn yields(loan: &TermLoan, as_of: Date) -> (f64, f64, f64) {
     let market = MarketContext::new()
-        .try_insert(flat_discount_curve(0.05, as_of, "USD-OIS"))
+        .insert(flat_discount_curve(0.05, as_of, "USD-OIS"))
         .expect("insert market curve");
     let result = loan
         .price_with_metrics(
@@ -544,7 +544,7 @@ fn test_yt2y_capped_at_weekend_maturity_equals_ytm() {
     let as_of = date!(2028 - 06 - 14);
     let loan = weekend_maturity_loan(BusinessDayConvention::ModifiedFollowing);
     let market = MarketContext::new()
-        .try_insert(flat_discount_curve(0.05, as_of, "USD-OIS"))
+        .insert(flat_discount_curve(0.05, as_of, "USD-OIS"))
         .expect("insert market curve");
     let result = loan
         .price_with_metrics(

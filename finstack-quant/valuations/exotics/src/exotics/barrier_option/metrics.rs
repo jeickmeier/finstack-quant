@@ -9,7 +9,7 @@ use finstack_quant_valuations_core::metrics::MetricRegistry;
 /// Register barrier option metrics with the registry.
 pub(crate) fn register_barrier_option_metrics(
     registry: &mut MetricRegistry,
-) -> std::result::Result<(), finstack_quant_valuations_core::metrics::MetricRegistryError> {
+) -> std::result::Result<(), finstack_quant_valuations_core::metrics::DuplicateMetricRegistration> {
     use finstack_quant_valuations_core::metrics::sensitivities::fd_greeks::{
         GenericFdDelta, GenericFdGamma, GenericFdVanna, GenericFdVolga,
     };

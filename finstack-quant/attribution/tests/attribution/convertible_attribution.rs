@@ -132,9 +132,9 @@ fn market_with_rate(credit_spread_bp: f64, rf: f64) -> MarketContext {
     )
     .unwrap();
     MarketContext::new()
-        .try_insert(ois)
+        .insert(ois)
         .expect("insert market curve")
-        .try_insert(credit_curve)
+        .insert(credit_curve)
         .expect("insert market curve")
         // Spot well below the $100 conversion price → bond-like, so the credit
         // factor is material rather than swamped by equity optionality.

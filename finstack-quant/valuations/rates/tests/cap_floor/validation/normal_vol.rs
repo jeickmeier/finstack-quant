@@ -105,9 +105,9 @@ fn make_caplet(
 
 fn context_from(as_of: Date, fwd_rate: f64, normal_sigma: f64) -> MarketContext {
     MarketContext::new()
-        .try_insert(flat_disc(0.02, as_of, "DISC"))
+        .insert(flat_disc(0.02, as_of, "DISC"))
         .expect("insert market curve")
-        .try_insert(flat_fwd(fwd_rate, as_of, "FWD"))
+        .insert(flat_fwd(fwd_rate, as_of, "FWD"))
         .expect("insert market curve")
         .insert_surface(flat_normal_vol_surface(normal_sigma, "VOL"))
 }
@@ -317,23 +317,23 @@ fn normal_delta_matches_finite_difference() {
     );
 
     let ctx_base = MarketContext::new()
-        .try_insert(flat_disc(0.02, as_of, "DISC"))
+        .insert(flat_disc(0.02, as_of, "DISC"))
         .expect("insert market curve")
-        .try_insert(flat_fwd(fwd_rate, as_of, "FWD"))
+        .insert(flat_fwd(fwd_rate, as_of, "FWD"))
         .expect("insert market curve")
         .insert_surface(flat_normal_vol_surface(normal_sigma, "VOL"));
 
     let ctx_up = MarketContext::new()
-        .try_insert(flat_disc(0.02, as_of, "DISC"))
+        .insert(flat_disc(0.02, as_of, "DISC"))
         .expect("insert market curve")
-        .try_insert(flat_fwd(fwd_rate + bump, as_of, "FWD"))
+        .insert(flat_fwd(fwd_rate + bump, as_of, "FWD"))
         .expect("insert market curve")
         .insert_surface(flat_normal_vol_surface(normal_sigma, "VOL"));
 
     let ctx_down = MarketContext::new()
-        .try_insert(flat_disc(0.02, as_of, "DISC"))
+        .insert(flat_disc(0.02, as_of, "DISC"))
         .expect("insert market curve")
-        .try_insert(flat_fwd(fwd_rate - bump, as_of, "FWD"))
+        .insert(flat_fwd(fwd_rate - bump, as_of, "FWD"))
         .expect("insert market curve")
         .insert_surface(flat_normal_vol_surface(normal_sigma, "VOL"));
 
@@ -382,23 +382,23 @@ fn normal_vega_matches_finite_difference() {
     );
 
     let ctx_base = MarketContext::new()
-        .try_insert(flat_disc(0.02, as_of, "DISC"))
+        .insert(flat_disc(0.02, as_of, "DISC"))
         .expect("insert market curve")
-        .try_insert(flat_fwd(fwd_rate, as_of, "FWD"))
+        .insert(flat_fwd(fwd_rate, as_of, "FWD"))
         .expect("insert market curve")
         .insert_surface(flat_normal_vol_surface(normal_sigma, "VOL"));
 
     let ctx_up = MarketContext::new()
-        .try_insert(flat_disc(0.02, as_of, "DISC"))
+        .insert(flat_disc(0.02, as_of, "DISC"))
         .expect("insert market curve")
-        .try_insert(flat_fwd(fwd_rate, as_of, "FWD"))
+        .insert(flat_fwd(fwd_rate, as_of, "FWD"))
         .expect("insert market curve")
         .insert_surface(flat_normal_vol_surface(normal_sigma + vol_bump, "VOL"));
 
     let ctx_down = MarketContext::new()
-        .try_insert(flat_disc(0.02, as_of, "DISC"))
+        .insert(flat_disc(0.02, as_of, "DISC"))
         .expect("insert market curve")
-        .try_insert(flat_fwd(fwd_rate, as_of, "FWD"))
+        .insert(flat_fwd(fwd_rate, as_of, "FWD"))
         .expect("insert market curve")
         .insert_surface(flat_normal_vol_surface(normal_sigma - vol_bump, "VOL"));
 

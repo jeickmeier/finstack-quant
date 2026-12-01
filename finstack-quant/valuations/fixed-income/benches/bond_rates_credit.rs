@@ -79,9 +79,9 @@ fn market() -> MarketContext {
     let hazard =
         HazardCurve::flat("ACME-HAZARD", base, 0.02, 0.4, DayCount::Act365F).expect("hazard curve");
     MarketContext::new()
-        .try_insert(discount)
+        .insert(discount)
         .expect("insert market curve")
-        .try_insert(hazard)
+        .insert(hazard)
         .expect("insert market curve")
 }
 

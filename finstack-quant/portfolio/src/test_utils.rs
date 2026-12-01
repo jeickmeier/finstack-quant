@@ -30,7 +30,7 @@ pub fn build_test_market() -> MarketContext {
         .expect("test curve should build");
 
     MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve")
 }
 
@@ -49,6 +49,6 @@ pub fn build_test_market_at(as_of: Date) -> MarketContext {
         .expect("test curve should build");
 
     MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve")
 }

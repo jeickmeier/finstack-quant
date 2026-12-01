@@ -214,9 +214,9 @@ mod tests {
             .set_quotes(&[(Currency::EUR, Currency::USD, 1.1)])
             .expect("FX quote");
         let market = MarketContext::new()
-            .try_insert(usd)
+            .insert(usd)
             .expect("insert market curve")
-            .try_insert(eur)
+            .insert(eur)
             .expect("insert market curve")
             .insert_fx(FxMatrix::new(Arc::new(provider), None));
         let mut swap = FxSwap::builder()
@@ -342,9 +342,9 @@ mod tests {
             .set_quotes(&[(Currency::EUR, Currency::USD, 1.10)])
             .expect("valid rate");
         let market = MarketContext::new()
-            .try_insert(usd)
+            .insert(usd)
             .expect("insert market curve")
-            .try_insert(eur)
+            .insert(eur)
             .expect("insert market curve")
             .insert_fx(FxMatrix::new(Arc::new(provider), None));
 
@@ -440,9 +440,9 @@ mod tests {
             .set_quotes(&[(Currency::EUR, Currency::USD, 1.10)])
             .expect("quote");
         let market = MarketContext::new()
-            .try_insert(usd)
+            .insert(usd)
             .expect("usd")
-            .try_insert(eur)
+            .insert(eur)
             .expect("eur")
             .insert_fx(FxMatrix::new(Arc::new(provider), None));
 

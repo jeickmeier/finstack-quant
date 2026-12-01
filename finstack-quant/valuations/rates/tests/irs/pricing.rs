@@ -548,7 +548,7 @@ fn theta_receives_final_coupon_on_roll_date_and_survives_payment_lag() {
         swap.fixed_leg.payment_lag_days = lag;
         swap.float_leg.payment_lag_days = lag;
         let market = MarketContext::new()
-            .try_insert(
+            .insert(
                 DiscountCurve::builder("USD-OIS")
                     .base_date(as_of)
                     .knots([
@@ -563,7 +563,7 @@ fn theta_receives_final_coupon_on_roll_date_and_survives_payment_lag() {
                     .unwrap(),
             )
             .expect("insert market curve")
-            .try_insert(
+            .insert(
                 ForwardCurve::flat(
                     "USD-SOFR-3M",
                     as_of,

@@ -356,7 +356,7 @@ mod tests {
             .expect("surface");
 
         MarketContext::new()
-            .try_insert(curve)
+            .insert(curve)
             .expect("insert market curve")
             .insert_surface(surface)
             .insert_price(
@@ -436,7 +436,7 @@ mod tests {
         assert!(err.amount().is_finite());
 
         let missing_div_market = MarketContext::new()
-            .try_insert(
+            .insert(
                 DiscountCurve::builder("USD-OIS")
                     .base_date(as_of)
                     .day_count(finstack_quant_core::dates::DayCount::Act365F)
@@ -537,7 +537,7 @@ mod tests {
             .build()
             .expect("curve");
         let market = MarketContext::new()
-            .try_insert(curve)
+            .insert(curve)
             .expect("insert market curve")
             .insert_surface(inverted_surface)
             .insert_price(

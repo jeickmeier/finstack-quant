@@ -26,7 +26,7 @@ fn calibrated_credit_market() -> finstack_quant_core::market_data::context::Mark
         "USD-OIS",
     )
     .expect("replayable credit curve");
-    market.try_insert(hazard).expect("insert market curve")
+    market.insert(hazard).expect("insert market curve")
 }
 
 fn recovering_bond()

@@ -76,9 +76,9 @@ fn market(as_of: Date) -> MarketContext {
         .build()
         .expect("repo curve");
     MarketContext::new()
-        .try_insert(discount)
+        .insert(discount)
         .expect("insert market curve")
-        .try_insert(repo)
+        .insert(repo)
         .expect("insert market curve")
 }
 

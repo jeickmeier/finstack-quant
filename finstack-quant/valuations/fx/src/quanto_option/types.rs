@@ -625,9 +625,9 @@ mod tests {
             .build()
             .expect("fx vol");
         let market = MarketContext::new()
-            .try_insert(usd)
+            .insert(usd)
             .expect("usd")
-            .try_insert(jpy)
+            .insert(jpy)
             .expect("jpy")
             .insert_surface(eq_vol)
             .insert_surface(fx_vol)

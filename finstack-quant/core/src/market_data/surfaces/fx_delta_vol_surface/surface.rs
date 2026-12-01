@@ -210,7 +210,7 @@ impl FxDeltaVolSurfaceBuilder {
 /// };
 /// use finstack_quant_core::money::fx::CurrencyPair;
 ///
-/// let pair = CurrencyPair::try_new(Currency::EUR, Currency::USD)?;
+/// let pair = CurrencyPair::new(Currency::EUR, Currency::USD)?;
 /// let surface = FxDeltaVolSurface::builder("EURUSD-DELTA-VOL", pair)
 ///     .delta_convention(FxDeltaConvention::ForwardUnadjusted)
 ///     .atm_convention(FxAtmConvention::DeltaNeutralStraddle)
@@ -351,7 +351,7 @@ impl FxDeltaVolSurface {
                 "FX delta vol surface id cannot be empty".to_string(),
             ));
         }
-        let pair = CurrencyPair::try_new(params.pair.base, params.pair.quote)?;
+        let pair = CurrencyPair::new(params.pair.base, params.pair.quote)?;
         Self::validate(
             &params.expiries,
             &params.atm_vols,

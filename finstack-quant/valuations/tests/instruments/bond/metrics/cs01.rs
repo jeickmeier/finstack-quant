@@ -34,7 +34,7 @@ fn test_cs01_negative_for_long_bond() {
         .unwrap();
 
     let source = finstack_quant_core::market_data::context::MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve");
     let hazard = crate::instruments::test_support::credit::calibrated_hazard_curve(
         &source,
@@ -44,7 +44,7 @@ fn test_cs01_negative_for_long_bond() {
         "USD-OIS",
     )
     .unwrap();
-    let market = source.try_insert(hazard).expect("insert market curve");
+    let market = source.insert(hazard).expect("insert market curve");
 
     let result = bond
         .price_with_metrics(
@@ -121,7 +121,7 @@ fn test_cs01_zspread_fallback_uses_settlement_anchored_basis() {
         .build()
         .unwrap();
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve");
 
     let result = bond

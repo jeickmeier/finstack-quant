@@ -192,7 +192,7 @@ mod tests {
             .build()
             .expect("valid curve");
         MarketContext::new()
-            .try_insert(disc)
+            .insert(disc)
             .expect("insert market curve")
     }
 
@@ -552,7 +552,7 @@ mod tests {
             puts: Vec::new(),
         });
         let market = test_market(as_of)
-            .try_insert(
+            .insert(
                 HazardCurve::flat("ACME-HZD", as_of, 0.02, 0.4, DayCount::Act365F)
                     .expect("hazard curve"),
             )

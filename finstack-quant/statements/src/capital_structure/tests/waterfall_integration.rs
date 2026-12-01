@@ -154,7 +154,7 @@ fn test_ecf_sweep_basic() {
         .build()
         .expect("curve should build");
     let market_ctx = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve");
 
     // Evaluate model
@@ -250,7 +250,7 @@ mod period_flow_waterfall_integration {
         }
         let mut ctx = EvaluationContext::new(
             period,
-            &finstack_quant_core::dates::PeriodPlan::try_new(
+            &finstack_quant_core::dates::PeriodPlan::new(
                 finstack_quant_core::dates::PeriodCalendar::Gregorian,
                 Vec::new(),
             )

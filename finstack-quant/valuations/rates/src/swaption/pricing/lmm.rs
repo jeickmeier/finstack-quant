@@ -437,7 +437,7 @@ mod tests {
             as_of,
             option,
             MarketContext::new()
-                .try_insert(discount)
+                .insert(discount)
                 .expect("insert market curve"),
         )
     }

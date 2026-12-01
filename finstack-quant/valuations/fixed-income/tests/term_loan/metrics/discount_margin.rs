@@ -89,9 +89,9 @@ fn build_market() -> MarketContext {
     )
     .expect("forward curve");
     MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve")
-        .try_insert(fwd_curve)
+        .insert(fwd_curve)
         .expect("insert market curve")
 }
 
@@ -224,9 +224,9 @@ fn flat_consistent_market(as_of: finstack_quant_core::dates::Date, rate: f64) ->
     let fwd = ForwardCurve::flat("USD-SOFR", as_of, rate, DayCount::Act360)
         .expect("flat forward curve should build");
     MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(fwd)
+        .insert(fwd)
         .expect("insert market curve")
 }
 

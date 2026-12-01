@@ -190,7 +190,7 @@ fn lookback_market(as_of: Date) -> MarketContext {
     let rate: f64 = 0.05;
     let vol = 0.20;
     MarketContext::new()
-        .try_insert(
+        .insert(
             DiscountCurve::builder("USD-OIS")
                 .base_date(as_of)
                 .day_count(DayCount::Act365F)

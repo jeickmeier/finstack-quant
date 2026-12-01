@@ -25,7 +25,7 @@ fn flat_eur_market(as_of: finstack_quant_core::dates::Date) -> MarketContext {
         .build()
         .expect("EUR discount curve");
     MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve")
 }
 

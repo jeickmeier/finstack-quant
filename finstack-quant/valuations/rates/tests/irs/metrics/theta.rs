@@ -42,9 +42,9 @@ fn build_curves(rate: f64, base_date: Date) -> MarketContext {
     .expect("fixings series");
 
     MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve")
-        .try_insert(fwd_curve)
+        .insert(fwd_curve)
         .expect("insert market curve")
         .insert_series(fixings)
 }

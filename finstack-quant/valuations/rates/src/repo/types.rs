@@ -1121,7 +1121,7 @@ mod tests {
             .build()
             .expect("DiscountCurve builder should succeed");
         let ctx = MarketContext::new()
-            .try_insert(disc_curve)
+            .insert(disc_curve)
             .expect("insert market curve");
 
         // Verify PV stability within 1e-6 tolerance

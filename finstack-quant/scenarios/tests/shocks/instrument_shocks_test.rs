@@ -19,7 +19,7 @@ fn test_instrument_type_price_shock_matching() {
     let mut market = MarketContext::new();
     let mut model = FinancialModelSpec::new(
         "test",
-        finstack_quant_core::dates::PeriodPlan::try_new(
+        finstack_quant_core::dates::PeriodPlan::new(
             finstack_quant_core::dates::PeriodCalendar::Gregorian,
             vec![],
         )
@@ -142,7 +142,7 @@ fn test_instrument_type_spread_shock_matching() {
     let mut market = MarketContext::new();
     let mut model = FinancialModelSpec::new(
         "test",
-        finstack_quant_core::dates::PeriodPlan::try_new(
+        finstack_quant_core::dates::PeriodPlan::new(
             finstack_quant_core::dates::PeriodCalendar::Gregorian,
             vec![],
         )
@@ -247,11 +247,11 @@ fn test_instrument_spread_shock_moves_bond_pv() {
         .build()
         .unwrap();
     let mut market = MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve");
     let mut model = FinancialModelSpec::new(
         "test",
-        finstack_quant_core::dates::PeriodPlan::try_new(
+        finstack_quant_core::dates::PeriodPlan::new(
             finstack_quant_core::dates::PeriodCalendar::Gregorian,
             vec![],
         )
@@ -335,7 +335,7 @@ fn test_instrument_attr_price_shock_matching() {
     let mut market = MarketContext::new();
     let mut model = FinancialModelSpec::new(
         "test",
-        finstack_quant_core::dates::PeriodPlan::try_new(
+        finstack_quant_core::dates::PeriodPlan::new(
             finstack_quant_core::dates::PeriodCalendar::Gregorian,
             vec![],
         )
@@ -451,7 +451,7 @@ fn test_instrument_attr_price_shock_no_matches() {
     let mut market = MarketContext::new();
     let mut model = FinancialModelSpec::new(
         "test",
-        finstack_quant_core::dates::PeriodPlan::try_new(
+        finstack_quant_core::dates::PeriodPlan::new(
             finstack_quant_core::dates::PeriodCalendar::Gregorian,
             vec![],
         )
@@ -524,7 +524,7 @@ fn test_instrument_shock_empty_list() {
     let mut market = MarketContext::new();
     let mut model = FinancialModelSpec::new(
         "test",
-        finstack_quant_core::dates::PeriodPlan::try_new(
+        finstack_quant_core::dates::PeriodPlan::new(
             finstack_quant_core::dates::PeriodCalendar::Gregorian,
             vec![],
         )
@@ -566,7 +566,7 @@ fn test_instrument_shock_no_matching_types() {
     let mut market = MarketContext::new();
     let mut model = FinancialModelSpec::new(
         "test",
-        finstack_quant_core::dates::PeriodPlan::try_new(
+        finstack_quant_core::dates::PeriodPlan::new(
             finstack_quant_core::dates::PeriodCalendar::Gregorian,
             vec![],
         )
@@ -633,7 +633,7 @@ fn test_instrument_shock_without_instruments_provided() {
     let mut market = MarketContext::new();
     let mut model = FinancialModelSpec::new(
         "test",
-        finstack_quant_core::dates::PeriodPlan::try_new(
+        finstack_quant_core::dates::PeriodPlan::new(
             finstack_quant_core::dates::PeriodCalendar::Gregorian,
             vec![],
         )
@@ -679,7 +679,7 @@ fn test_instrument_shock_multiple_types() {
     let mut market = MarketContext::new();
     let mut model = FinancialModelSpec::new(
         "test",
-        finstack_quant_core::dates::PeriodPlan::try_new(
+        finstack_quant_core::dates::PeriodPlan::new(
             finstack_quant_core::dates::PeriodCalendar::Gregorian,
             vec![],
         )
@@ -778,7 +778,7 @@ fn test_empty_attr_filter_is_rejected() {
     let mut market = MarketContext::new();
     let mut model = FinancialModelSpec::new(
         "test",
-        finstack_quant_core::dates::PeriodPlan::try_new(
+        finstack_quant_core::dates::PeriodPlan::new(
             finstack_quant_core::dates::PeriodCalendar::Gregorian,
             vec![],
         )
@@ -821,7 +821,7 @@ fn test_attr_filter_ignores_tags_uses_meta_only() {
     let mut market = MarketContext::new();
     let mut model = FinancialModelSpec::new(
         "test",
-        finstack_quant_core::dates::PeriodPlan::try_new(
+        finstack_quant_core::dates::PeriodPlan::new(
             finstack_quant_core::dates::PeriodCalendar::Gregorian,
             vec![],
         )

@@ -480,11 +480,11 @@ mod tests {
             .build()
             .expect("credit index");
         let ctx = MarketContext::new()
-            .try_insert(build_flat_discount_curve(0.03, base_date, "USD-OIS"))
+            .insert(build_flat_discount_curve(0.03, base_date, "USD-OIS"))
             .expect("insert market curve")
-            .try_insert(hazard)
+            .insert(hazard)
             .expect("insert market curve")
-            .try_insert(base_corr)
+            .insert(base_corr)
             .expect("insert market curve")
             .insert_credit_index("CDX.NA.IG", credit_index)
             .expect("credit index dependencies");
@@ -542,13 +542,13 @@ mod tests {
             .build()
             .expect("credit index");
         let ctx = MarketContext::new()
-            .try_insert(build_flat_discount_curve(0.03, base_date, "USD-OIS"))
+            .insert(build_flat_discount_curve(0.03, base_date, "USD-OIS"))
             .expect("insert market curve")
-            .try_insert(build_flat_discount_curve(0.025, base_date, "USD-ALT"))
+            .insert(build_flat_discount_curve(0.025, base_date, "USD-ALT"))
             .expect("insert market curve")
-            .try_insert(hazard)
+            .insert(hazard)
             .expect("insert market curve")
-            .try_insert(base_corr)
+            .insert(base_corr)
             .expect("insert market curve")
             .insert_credit_index("CDX.NA.IG", credit_index)
             .expect("credit index dependencies");

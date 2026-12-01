@@ -41,7 +41,7 @@ fn fixture(index: usize) -> Fixture {
             case: "agency_mbs_metrics/oas",
             pool,
             market: MarketContext::new()
-                .try_insert(discount_forward_curves::flat_discount(
+                .insert(discount_forward_curves::flat_discount(
                     "USD-OIS", as_of, 0.05,
                 ))
                 .expect("insert market curve"),
@@ -194,7 +194,7 @@ fn fixture(index: usize) -> Fixture {
         case,
         pool,
         market: MarketContext::new()
-            .try_insert(curve)
+            .insert(curve)
             .expect("insert market curve"),
         as_of,
     }

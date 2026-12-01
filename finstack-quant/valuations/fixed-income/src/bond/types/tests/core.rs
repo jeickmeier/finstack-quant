@@ -84,7 +84,7 @@ fn test_bond_with_custom_cashflows() {
         .build()
         .expect("CashFlowSchedule builder should succeed with valid test data");
     let curves = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve");
 
     // Build schedule and verify it uses custom cashflows
@@ -285,7 +285,7 @@ fn test_custom_cashflows_override_regular_generation() {
         .build()
         .expect("CashFlowSchedule builder should succeed with valid test data");
     let curves = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve");
 
     // Build schedules
@@ -344,9 +344,9 @@ fn test_bond_floating_value() {
         .build()
         .expect("CashFlowSchedule builder should succeed with valid test data");
     let ctx = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(fwd)
+        .insert(fwd)
         .expect("insert market curve");
 
     let bond = Bond::floating(crate::bond::FloatingBondParams {
@@ -414,9 +414,9 @@ fn test_bond_frn_ex_coupon_accrual_negative_in_window() {
         .build()
         .expect("ForwardCurve builder should succeed in test");
     let ctx = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(fwd)
+        .insert(fwd)
         .expect("insert market curve");
 
     let mut bond = Bond::floating(crate::bond::FloatingBondParams {
@@ -568,7 +568,7 @@ fn test_amortizing_bond_ex_coupon_accrual_negative_in_window() {
         .build()
         .expect("DiscountCurve builder should succeed in test");
     let ctx = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve");
 
     // Use the full schedule to locate the first coupon end date
@@ -687,9 +687,9 @@ fn test_bond_frn_dated_cashflows_uses_builder() {
         .expect("CashFlowSchedule builder should succeed with valid test data");
 
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve")
-        .try_insert(fwd_curve)
+        .insert(fwd_curve)
         .expect("insert market curve");
 
     // Get full schedule to verify it includes Floating CFKind
@@ -762,7 +762,7 @@ fn test_bond_amortization_signed_schedule_preserves_all_flows() {
         .build()
         .expect("CashFlowSchedule builder should succeed with valid test data");
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve");
 
     // Get full schedule to check internal representation
@@ -848,7 +848,7 @@ fn test_amortizing_bond_pv_greater_than_bullet_for_same_yield() {
         .build()
         .expect("DiscountCurve builder should succeed in test");
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve");
 
     // Bullet bond: 3-year annual, 1% coupon, full principal at maturity

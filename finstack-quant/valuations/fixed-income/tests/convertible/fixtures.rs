@@ -113,7 +113,7 @@ pub fn create_market_context_with_params(spot: f64, vol: f64, div_yield: f64) ->
         .unwrap();
 
     MarketContext::new()
-        .try_insert(discount_curve)
+        .insert(discount_curve)
         .expect("insert market curve")
         .insert_price("AAPL", MarketScalar::unitless(spot).expect("valid scalar"))
         .insert_price(
@@ -141,7 +141,7 @@ pub fn create_market_context_with_rate(rate: f64) -> MarketContext {
         .unwrap();
 
     MarketContext::new()
-        .try_insert(discount_curve)
+        .insert(discount_curve)
         .expect("insert market curve")
         .insert_price(
             "AAPL",
@@ -530,9 +530,9 @@ pub fn create_market_context_with_credit(credit_spread_bp: f64) -> MarketContext
     .unwrap();
 
     MarketContext::new()
-        .try_insert(rf_curve)
+        .insert(rf_curve)
         .expect("insert market curve")
-        .try_insert(credit_curve)
+        .insert(credit_curve)
         .expect("insert market curve")
         .insert_price(
             "AAPL",

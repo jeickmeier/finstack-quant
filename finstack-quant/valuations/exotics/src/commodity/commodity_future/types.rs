@@ -442,7 +442,7 @@ mod tests {
             .build()
             .expect("valid price curve");
         MarketContext::new()
-            .try_insert(curve)
+            .insert(curve)
             .expect("insert market curve")
     }
 
@@ -485,7 +485,7 @@ mod tests {
     fn commodity_future_curve_delta_tracks_the_selected_mark() {
         let mut future = average_future(vec![(date!(2026 - 01 - 02), 80.0)]);
         let shifted_market = |shift: f64| {
-            MarketContext::new().try_insert(
+            MarketContext::new().insert(
                 PriceCurve::builder("INDEX-FWD")
                     .kind(finstack_quant_core::market_data::term_structures::PriceCurveKind::Price)
                     .day_count(finstack_quant_core::dates::DayCount::Act365F)

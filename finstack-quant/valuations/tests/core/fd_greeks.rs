@@ -25,7 +25,7 @@ fn generic_greeks_follow_the_active_override_without_a_surface() {
     option.vol_surface_id = "EQ-VOL".into();
     option.div_yield_id = None;
     let bare = MarketContext::new()
-        .try_insert(
+        .insert(
             DiscountCurve::builder("USD-OIS")
                 .base_date(as_of)
                 .knots([(0.0, 1.0), (10.0, 1.0)])
@@ -127,7 +127,7 @@ mod asian {
         let as_of = date!(2025 - 01 - 01);
         let option = option();
         let market = MarketContext::new()
-            .try_insert(
+            .insert(
                 DiscountCurve::builder("USD-OIS")
                     .base_date(as_of)
                     .day_count(DayCount::Act365F)

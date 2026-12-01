@@ -24,7 +24,7 @@ fn calibrated_credit_market() -> finstack_quant_core::market_data::context::Mark
         "USD-OIS",
     )
     .expect("replayable credit curve");
-    market.try_insert(hazard).expect("insert market curve")
+    market.insert(hazard).expect("insert market curve")
 }
 
 #[test]
@@ -144,9 +144,9 @@ fn test_credit_spread_effect_larger_for_otm() {
         .unwrap();
 
         finstack_quant_core::market_data::context::MarketContext::new()
-            .try_insert(rf_curve)
+            .insert(rf_curve)
             .expect("insert market curve")
-            .try_insert(credit_curve)
+            .insert(credit_curve)
             .expect("insert market curve")
             .insert_price(
                 "AAPL",

@@ -128,7 +128,7 @@ impl FactorBumper {
                             bump_bp * direction,
                         )),
                     })?;
-                    target.try_insert_mut(rebuilt.as_ref().clone())?;
+                    target.insert_mut(rebuilt.as_ref().clone())?;
                 }
                 Ok(target)
             }

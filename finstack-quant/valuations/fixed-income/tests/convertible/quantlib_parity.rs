@@ -67,7 +67,7 @@ fn create_convertible_market(
     let discount_curve = create_flat_discount_curve(base_date, risk_free_rate, "USD-OIS");
 
     MarketContext::new()
-        .try_insert(discount_curve)
+        .insert(discount_curve)
         .expect("insert market curve")
         .insert_price(
             "EQUITY",

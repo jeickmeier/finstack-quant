@@ -541,7 +541,7 @@ mod tests {
             .expect("valid curve");
 
         MarketContext::new()
-            .try_insert(disc)
+            .insert(disc)
             .expect("insert market curve")
     }
 

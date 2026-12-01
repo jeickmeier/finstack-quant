@@ -137,12 +137,12 @@ fn schedule_examples() -> Result<Vec<Value>> {
 /// are an example policy, not an agency calibration.
 fn scorecard_scale_examples() -> Result<Vec<Value>> {
     use crate::rating_scales::{RatingLevel, ScorecardScale};
-    example(&ScorecardScale::try_new(
+    example(&ScorecardScale::new(
         "Illustrative internal scale",
         vec![
-            RatingLevel::try_new("A", 90.0, 80.0)?,
-            RatingLevel::try_new("B", 70.0, 50.0)?,
-            RatingLevel::try_new("C", 20.0, 0.0)?,
+            RatingLevel::new("A", 90.0, 80.0)?,
+            RatingLevel::new("B", 70.0, 50.0)?,
+            RatingLevel::new("C", 20.0, 0.0)?,
         ],
         Some("Example utility bands; not an agency calibration".to_string()),
     )?)
@@ -152,15 +152,15 @@ fn scorecard_scale_examples() -> Result<Vec<Value>> {
 /// id with its provenance.
 fn rating_scale_entry_examples() -> Result<Vec<Value>> {
     use crate::rating_scales::{RatingLevel, RatingScaleEntry, ScorecardScale};
-    example(&RatingScaleEntry::try_new(
+    example(&RatingScaleEntry::new(
         "illustrative",
         "Example utility bands; not an agency calibration",
-        ScorecardScale::try_new(
+        ScorecardScale::new(
             "Illustrative internal scale",
             vec![
-                RatingLevel::try_new("A", 90.0, 80.0)?,
-                RatingLevel::try_new("B", 70.0, 50.0)?,
-                RatingLevel::try_new("C", 20.0, 0.0)?,
+                RatingLevel::new("A", 90.0, 80.0)?,
+                RatingLevel::new("B", 70.0, 50.0)?,
+                RatingLevel::new("C", 20.0, 0.0)?,
             ],
             None,
         )?,

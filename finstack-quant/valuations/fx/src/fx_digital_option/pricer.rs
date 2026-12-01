@@ -485,9 +485,9 @@ mod tests {
         let fx_matrix = FxMatrix::new(Arc::new(provider), None);
 
         MarketContext::new()
-            .try_insert(usd_curve)
+            .insert(usd_curve)
             .expect("insert market curve")
-            .try_insert(eur_curve)
+            .insert(eur_curve)
             .expect("insert market curve")
             .insert_surface(vol_surface)
             .insert_fx(fx_matrix)

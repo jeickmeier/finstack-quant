@@ -348,7 +348,7 @@ fn test_dv01_rebootstraps_calibrated_index_hazard_from_unchanged_spreads() {
             .build()
             .expect("rebuilt index");
         let rebuilt = bumped
-            .try_insert(Arc::clone(&hazard))
+            .insert(Arc::clone(&hazard))
             .expect("insert market curve")
             .insert_credit_index("CDX.NA.IG.42", index)
             .expect("rebuilt index dependencies");
@@ -515,7 +515,7 @@ fn test_metrics_with_missing_credit_index() {
 
     // Create market without credit index
     let market = finstack_quant_core::market_data::context::MarketContext::new()
-        .try_insert(standard_discount_curve())
+        .insert(standard_discount_curve())
         .expect("insert market curve");
 
     let as_of = base_date();
@@ -818,7 +818,7 @@ mod production_credit_audit {
                 .expect("issuer calibration"),
             );
             market = market
-                .try_insert(Arc::clone(&hazard))
+                .insert(Arc::clone(&hazard))
                 .expect("insert market curve");
             issuers.insert(id.to_owned(), hazard);
         }
@@ -835,7 +835,7 @@ mod production_credit_audit {
             .build()
             .expect("index");
         market
-            .try_insert(Arc::clone(index.base_correlation_curve()))
+            .insert(Arc::clone(index.base_correlation_curve()))
             .expect("insert market curve")
             .insert_credit_index("CDX.NA.IG.42", index)
             .expect("dispersed credit index dependencies should exist")

@@ -491,7 +491,7 @@ mod tests {
             .expect("vol surface");
 
         MarketContext::new()
-            .try_insert(discount)
+            .insert(discount)
             .expect("insert market curve")
             .insert_surface(surface)
             .insert_price(
@@ -546,7 +546,7 @@ mod tests {
             .build()
             .expect("nonflat curve");
         let mut market = market(as_of, 100.0, 0.0, 0.0, 0.0)
-            .try_insert(curve)
+            .insert(curve)
             .expect("insert market curve");
         let mut inst = down_and_out_call(expiry, 100.0, 110.0);
         inst.barrier_type = BarrierType::UpAndOut;
@@ -791,7 +791,7 @@ mod tests {
                 .build()
                 .expect("surface");
             MarketContext::new()
-                .try_insert(disc)
+                .insert(disc)
                 .expect("insert market curve")
                 .insert_surface(surface)
                 .insert_price(
@@ -827,7 +827,7 @@ mod tests {
                 .build()
                 .expect("surface");
             MarketContext::new()
-                .try_insert(disc)
+                .insert(disc)
                 .expect("insert market curve")
                 .insert_surface(surface)
                 .insert_price(

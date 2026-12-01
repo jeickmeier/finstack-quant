@@ -466,7 +466,7 @@ impl InflationLinkedBond {
                     period.accrual_end,
                     self.day_count,
                     None,
-                    finstack_quant_core::dates::DayCountContextState::try_new(
+                    finstack_quant_core::dates::DayCountContextState::new(
                         None,
                         (self.day_count == DayCount::ActActIsma).then_some(self.frequency),
                         None,

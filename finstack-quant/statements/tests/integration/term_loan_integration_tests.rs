@@ -91,7 +91,7 @@ fn term_loan_capital_structure_evaluates_with_market() {
         .build()
         .expect("valid discount curve");
     let market = MarketContext::new()
-        .try_insert(discount_curve)
+        .insert(discount_curve)
         .expect("insert market curve");
 
     let mut evaluator = Evaluator::new();

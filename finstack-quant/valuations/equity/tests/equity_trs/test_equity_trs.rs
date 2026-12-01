@@ -219,7 +219,7 @@ fn test_equity_trs_discrete_dividends_preserve_small_amounts_after_large_amounts
         .build()
         .unwrap();
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
         .insert_price(
             "SPX-SPOT",
@@ -466,7 +466,7 @@ fn test_equity_trs_sensitivity_to_interest_rates() {
             .build()
             .unwrap();
     market_shifted = market_shifted
-        .try_insert(disc_shifted)
+        .insert(disc_shifted)
         .expect("insert market curve");
 
     let fwd_shifted =
@@ -497,7 +497,7 @@ fn test_equity_trs_sensitivity_to_interest_rates() {
             .build()
             .unwrap();
     market_shifted = market_shifted
-        .try_insert(fwd_shifted)
+        .insert(fwd_shifted)
         .expect("insert market curve");
     market_shifted = market_shifted.insert_price(
         "SPX-SPOT",

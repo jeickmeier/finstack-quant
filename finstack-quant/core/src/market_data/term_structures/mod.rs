@@ -104,9 +104,9 @@
 //!     ?;
 //!
 //! let curves = MarketContext::new()
-//!     .try_insert(disc)?
-//!     .try_insert(fwd3m)?
-//!     .try_insert(hazard)?;
+//!     .insert(disc)?
+//!     .insert(fwd3m)?
+//!     .insert(hazard)?;
 //! assert!(curves.get_discount("USD-OIS").is_ok());
 //! # Ok::<(), finstack_quant_core::Error>(())
 //! ```

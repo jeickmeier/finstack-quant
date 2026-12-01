@@ -26,7 +26,7 @@ fn create_curve(base_date: Date) -> MarketContext {
         .build()
         .unwrap();
     MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve")
 }
 
@@ -145,9 +145,9 @@ fn test_accrued_frn_uses_forward_rate() {
         .unwrap();
     let fwd = ForwardCurve::flat("USD-SOFR-3M", issue, 0.05, DayCount::Act360).unwrap();
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(fwd)
+        .insert(fwd)
         .expect("insert market curve");
 
     // Floating-rate bond with SOFR 3M (using new CashflowSpec)
@@ -210,7 +210,7 @@ fn test_clean_dirty_ex_coupon_parity() {
         .build()
         .unwrap();
     let market = MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve");
 
     let bond = Bond::fixed(

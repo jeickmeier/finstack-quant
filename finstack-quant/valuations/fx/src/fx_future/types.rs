@@ -304,9 +304,9 @@ mod tests {
             .build()
             .expect("foreign curve");
         let market = MarketContext::new()
-            .try_insert(domestic)
+            .insert(domestic)
             .expect("insert market curve")
-            .try_insert(foreign)
+            .insert(foreign)
             .expect("insert market curve");
         let future = FxFuture::builder()
             .id(InstrumentId::new("6E"))

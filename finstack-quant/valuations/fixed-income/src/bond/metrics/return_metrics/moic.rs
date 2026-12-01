@@ -457,7 +457,7 @@ mod tests {
             .make_whole = None;
         let curves = Arc::new(
             MarketContext::new()
-                .try_insert(
+                .insert(
                     DiscountCurve::builder("USD-OIS")
                         .base_date(issue)
                         .knots([(0.0, 1.0), (2.0, 0.90)])
@@ -470,7 +470,7 @@ mod tests {
                         .expect("discount curve"),
                 )
                 .expect("insert market curve")
-                .try_insert(
+                .insert(
                     DiscountCurve::builder("USD-REF")
                         .base_date(issue)
                         .knots([(0.0, 1.0), (2.0, 1.0)])

@@ -29,7 +29,7 @@ fn single_curve_market(as_of: Date, r: f64, v: f64) -> MarketContext {
     .collect();
 
     mkt = mkt
-        .try_insert(
+        .insert(
             DiscountCurve::builder(CurveId::new("USD-FLAT"))
                 .base_date(as_of)
                 .day_count(DayCount::Act365F)
@@ -43,7 +43,7 @@ fn single_curve_market(as_of: Date, r: f64, v: f64) -> MarketContext {
 
     // Separate forward curve for multi-curve regressions.
     mkt = mkt
-        .try_insert(
+        .insert(
             ForwardCurve::flat(CurveId::new("USD-FLAT-FWD"), as_of, r, DayCount::Act365F).unwrap(),
         )
         .expect("insert market curve");

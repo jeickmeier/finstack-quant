@@ -137,9 +137,9 @@ fn commodity_swaption_market(
             .expect("price curve");
 
     finstack_quant_core::market_data::context::MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(price_curve)
+        .insert(price_curve)
         .expect("insert market curve")
         .insert_surface(flat_vol_surface("NG-VOL", vol))
 }
@@ -228,7 +228,7 @@ fn metric_attachment_preserves_the_model_result_envelope() {
 
     let instrument = fixed_test_bond();
     let market = Market::new()
-        .try_insert(flat_discount_curve("USD-TREASURY", date!(2025 - 01 - 15)))
+        .insert(flat_discount_curve("USD-TREASURY", date!(2025 - 01 - 15)))
         .expect("insert market curve");
     let mut registry = PricerRegistry::new();
     registry
@@ -308,7 +308,7 @@ fn bond_discounting_parity_instrument_vs_registry() {
     let bond = fixed_test_bond();
     let disc = flat_discount_curve("USD-TREASURY", as_of);
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve");
     let registry = STANDARD.pricers();
 
@@ -397,7 +397,7 @@ fn instrument_can_compose_custom_pricer_and_metric_registries() {
     let as_of = date!(2025 - 01 - 15);
     let bond = fixed_test_bond();
     let market = finstack_quant_core::market_data::context::MarketContext::new()
-        .try_insert(flat_discount_curve("USD-TREASURY", as_of))
+        .insert(flat_discount_curve("USD-TREASURY", as_of))
         .expect("insert market curve");
     let mut pricers = PricerRegistry::new();
     pricers
@@ -444,9 +444,9 @@ fn non_discounting_risk_only_metrics_preserve_config_metadata() {
     ));
 
     let market = finstack_quant_core::market_data::context::MarketContext::new()
-        .try_insert(flat_discount_curve("USD-TREASURY", as_of))
+        .insert(flat_discount_curve("USD-TREASURY", as_of))
         .expect("insert market curve")
-        .try_insert(flat_hazard_curve("USD-CREDIT", as_of))
+        .insert(flat_hazard_curve("USD-CREDIT", as_of))
         .expect("insert market curve");
     let registry = STANDARD.pricers();
 
@@ -494,7 +494,7 @@ fn structured_credit_parity_instrument_vs_registry() {
         .expect("example");
     let disc = multi_knot_discount_curve("USD-OIS", as_of);
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve");
     let registry = STANDARD.pricers();
 
@@ -655,7 +655,7 @@ fn fx_policy_propagates_from_curve_to_non_fx_instrument_result() {
     let bond = fixed_test_bond();
     let disc = flat_discount_curve_with_fx_policy("USD-TREASURY", as_of, "xccy_basis::USD/EUR");
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve");
     let registry = STANDARD.pricers();
 
@@ -687,7 +687,7 @@ fn fx_policy_pricer_stamp_takes_precedence_over_curve_stamp() {
     let bond = fixed_test_bond();
     let disc = flat_discount_curve_with_fx_policy("USD-TREASURY", as_of, "curve::xccy_basis");
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve");
 
     /// Stamps its own FX policy and parallel flag, as a model pricer may.
@@ -764,9 +764,9 @@ fn bond_hazard_rate_registry_path_succeeds() {
         "USD-CREDIT".to_string(),
     ));
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(hazard)
+        .insert(hazard)
         .expect("insert market curve");
     let registry = STANDARD.pricers();
 
@@ -816,9 +816,9 @@ fn bond_hazard_rate_instrument_override_matches_registry() {
         "USD-CREDIT".to_string(),
     ));
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(hazard)
+        .insert(hazard)
         .expect("insert market curve");
     let registry = STANDARD.pricers();
 
@@ -863,7 +863,7 @@ fn instrument_can_use_custom_registry_override() {
     let as_of = date!(2025 - 01 - 15);
     let bond = fixed_test_bond();
     let market = finstack_quant_core::market_data::context::MarketContext::new()
-        .try_insert(flat_discount_curve("USD-TREASURY", as_of))
+        .insert(flat_discount_curve("USD-TREASURY", as_of))
         .expect("insert market curve");
 
     let default_result = bond
@@ -920,7 +920,7 @@ fn instrument_model_override_controls_metric_repricing() {
     let as_of = date!(2025 - 01 - 15);
     let bond = fixed_test_bond();
     let market = finstack_quant_core::market_data::context::MarketContext::new()
-        .try_insert(flat_discount_curve("USD-TREASURY", as_of))
+        .insert(flat_discount_curve("USD-TREASURY", as_of))
         .expect("insert market curve");
 
     let default_result = bond
@@ -983,7 +983,7 @@ fn empty_metrics_does_not_alter_pv() {
     let bond = fixed_test_bond();
     let disc = flat_discount_curve("USD-TREASURY", as_of);
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve");
     let registry = STANDARD.pricers();
 

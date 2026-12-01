@@ -85,7 +85,7 @@ fn act365l_balance_segments_preserve_the_full_coupon_denominator() {
             )
             .expect("flat term curve");
             let market = MarketContext::new()
-                .try_insert(curve)
+                .insert(curve)
                 .expect("insert market curve");
             if floating {
                 value["coupon_program"][0]["kind"] = json!("floating");
@@ -323,7 +323,7 @@ fn b14_overnight_principal_events_preserve_cumulative_rate_clock() {
         .build(
             Some(
                 &MarketContext::new()
-                    .try_insert(curve)
+                    .insert(curve)
                     .expect("insert market curve"),
             ),
             None,
@@ -1304,7 +1304,7 @@ mod slice3_regressions {
             .build()
             .unwrap();
         let market = MarketContext::new()
-            .try_insert(fwd)
+            .insert(fwd)
             .expect("insert market curve");
 
         let mut mismatch = base_term_spec(
@@ -1354,7 +1354,7 @@ mod slice3_regressions {
             .build()
             .unwrap();
         let market = MarketContext::new()
-            .try_insert(fwd_err)
+            .insert(fwd_err)
             .expect("insert market curve");
         let mut schedule_params = ScheduleParams::quarterly_act360();
         schedule_params.stub = finstack_quant_core::dates::StubKind::ShortBack;
@@ -1427,7 +1427,7 @@ mod slice3_regressions {
             .build()
             .unwrap();
         let market = MarketContext::new()
-            .try_insert(fwd)
+            .insert(fwd)
             .expect("insert market curve");
 
         // `Simple` compounding matches `None`.
@@ -1436,14 +1436,14 @@ mod slice3_regressions {
             None,
             FloatingRateFallback::Error,
         ))
-        .try_rate_for_period(start, end, 91.0 / 360.0, base, &market)
+        .rate_for_period(start, end, 91.0 / 360.0, base, &market)
         .unwrap();
         let r_simple = RateSpec::Floating(base_term_spec(
             Some(Tenor::quarterly()),
             Some(FloatingLegCompounding::Simple),
             FloatingRateFallback::Error,
         ))
-        .try_rate_for_period(start, end, 91.0 / 360.0, base, &market)
+        .rate_for_period(start, end, 91.0 / 360.0, base, &market)
         .unwrap();
         assert!((r_none - r_simple).abs() < 1e-12);
 
@@ -1454,7 +1454,7 @@ mod slice3_regressions {
                 Some(FloatingLegCompounding::Simple),
                 FloatingRateFallback::Error,
             ))
-            .try_rate_for_period(start, end, 91.0 / 360.0, base, &market)
+            .rate_for_period(start, end, 91.0 / 360.0, base, &market)
             .is_err()
         );
 
@@ -1465,7 +1465,7 @@ mod slice3_regressions {
             Some(FloatingLegCompounding::Simple),
             FloatingRateFallback::FixedRate(dec!(0.045)),
         ))
-        .try_rate_for_period(start, end, 91.0 / 360.0, base, &empty)
+        .rate_for_period(start, end, 91.0 / 360.0, base, &empty)
         .unwrap();
         assert!((r_missing_curve - 0.055).abs() < 1e-12);
 
@@ -1474,7 +1474,7 @@ mod slice3_regressions {
             None,
             FloatingRateFallback::FixedRate(dec!(0.045)),
         ))
-        .try_rate_for_period(start, end, 91.0 / 360.0, start, &market)
+        .rate_for_period(start, end, 91.0 / 360.0, start, &market)
         .unwrap();
         assert!((r_missing_series - 0.055).abs() < 1e-12);
     }
@@ -1522,7 +1522,7 @@ mod slice3_regressions {
         .unwrap();
         let market_json = serde_json::to_string(
             &MarketContext::new()
-                .try_insert(fwd)
+                .insert(fwd)
                 .expect("insert market curve")
                 .insert_series(fixings),
         )

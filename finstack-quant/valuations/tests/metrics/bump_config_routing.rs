@@ -176,7 +176,7 @@ fn equity_market(as_of: Date) -> MarketContext {
     let expiries = [0.25, 0.5, 1.0, 2.0];
     let strikes = [80.0, 90.0, 100.0, 110.0, 120.0];
     MarketContext::new()
-        .try_insert(flat_discount_with_tenor("USD-OIS", as_of, EQ_RATE, 5.0))
+        .insert(flat_discount_with_tenor("USD-OIS", as_of, EQ_RATE, 5.0))
         .expect("insert market curve")
         .insert_surface(flat_vol_surface("EQUITY-VOL", &expiries, &strikes, EQ_VOL))
         .insert_price(
@@ -410,9 +410,9 @@ fn fx_fixture_with_strike(
     let strikes = [0.9, 1.0, 1.1, 1.2, 1.3];
     let market = MarketContext::new()
         .insert_fx(FxMatrix::new(Arc::new(FlatFx(FX_SPOT)), None))
-        .try_insert(flat_discount_with_tenor("USD-OIS", as_of, 0.04, 5.0))
+        .insert(flat_discount_with_tenor("USD-OIS", as_of, 0.04, 5.0))
         .expect("insert market curve")
-        .try_insert(flat_discount_with_tenor("EUR-OIS", as_of, 0.02, 5.0))
+        .insert(flat_discount_with_tenor("EUR-OIS", as_of, 0.02, 5.0))
         .expect("insert market curve")
         .insert_surface(flat_vol_surface("EURUSD-VOL", &expiries, &strikes, FX_VOL));
     let opt = fx_option_european_call(
@@ -564,9 +564,9 @@ fn quanto_market() -> MarketContext {
         .set_quotes(&[(Currency::JPY, Currency::USD, 1.0 / 150.0)])
         .expect("rate");
     MarketContext::new()
-        .try_insert(usd)
+        .insert(usd)
         .expect("insert market curve")
-        .try_insert(jpy)
+        .insert(jpy)
         .expect("insert market curve")
         .insert_surface(flat_surface(
             "NKY-VOL",
@@ -678,9 +678,9 @@ fn barrier_fixture() -> (FxBarrierOption, MarketContext, Date) {
     let expiries = [0.25, 0.5, 1.0, 2.0, 5.0];
     let strikes = [0.9, 1.0, 1.1, 1.2, 1.3];
     let market = MarketContext::new()
-        .try_insert(flat_discount_with_tenor("USD-OIS", as_of, 0.03, 5.0))
+        .insert(flat_discount_with_tenor("USD-OIS", as_of, 0.03, 5.0))
         .expect("insert market curve")
-        .try_insert(flat_discount_with_tenor("EUR-OIS", as_of, 0.01, 5.0))
+        .insert(flat_discount_with_tenor("EUR-OIS", as_of, 0.01, 5.0))
         .expect("insert market curve")
         .insert_surface(flat_vol_surface("EURUSD-VOL", &expiries, &strikes, 0.15))
         .insert_price(
@@ -784,7 +784,7 @@ fn lookback_fixture() -> (LookbackOption, MarketContext, Date) {
     )
     .expect("surface");
     let market = MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve")
         .insert_surface(surface)
         .insert_price(

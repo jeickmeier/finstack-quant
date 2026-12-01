@@ -1216,7 +1216,7 @@ mod tests {
         loan.credit_curve_id = None;
         loan.instrument_pricing_overrides.model_config.tree_steps = Some(0);
         let market = MarketContext::new()
-            .try_insert(
+            .insert(
                 finstack_quant_core::market_data::term_structures::DiscountCurve::builder(
                     "USD-OIS",
                 )

@@ -535,10 +535,10 @@ fn test_metrics_based_rates_bucketed_dv01() {
     );
 
     let market_t0 = MarketContext::new()
-        .try_insert(make_flat_curve("USD-OIS", as_of_t0, 0.02))
+        .insert(make_flat_curve("USD-OIS", as_of_t0, 0.02))
         .expect("insert market curve");
     let market_t1 = MarketContext::new()
-        .try_insert(make_flat_curve("USD-OIS", as_of_t1, 0.0201))
+        .insert(make_flat_curve("USD-OIS", as_of_t1, 0.0201))
         .expect("insert market curve");
 
     let mut measures_t0 = IndexMap::new();
@@ -594,14 +594,14 @@ fn inflation_attribution_uses_only_declared_market_dependencies() {
             .expect("inflation curve")
     };
     let market_t0 = MarketContext::new()
-        .try_insert(curve("US-CPI", 120.0))
+        .insert(curve("US-CPI", 120.0))
         .expect("insert market curve")
-        .try_insert(curve("EU-HICP", 120.0))
+        .insert(curve("EU-HICP", 120.0))
         .expect("insert market curve");
     let market_t1 = MarketContext::new()
-        .try_insert(curve("US-CPI", 120.12))
+        .insert(curve("US-CPI", 120.12))
         .expect("insert market curve")
-        .try_insert(curve("EU-HICP", 180.0))
+        .insert(curve("EU-HICP", 180.0))
         .expect("insert market curve");
 
     let mut measures = IndexMap::new();
@@ -798,7 +798,7 @@ fn credit_nonstandard_buckets_all_contribute_to_public_attribution() {
         &["HZ"],
     ));
     let opening = MarketContext::new()
-        .try_insert(exact_credit_recipe_curve(
+        .insert(exact_credit_recipe_curve(
             base,
             &[
                 (p1, "CDS-1Y", 100.0),
@@ -808,7 +808,7 @@ fn credit_nonstandard_buckets_all_contribute_to_public_attribution() {
         ))
         .expect("insert market curve");
     let closing = MarketContext::new()
-        .try_insert(exact_credit_recipe_curve(
+        .insert(exact_credit_recipe_curve(
             base,
             &[
                 (p1, "CDS-1Y", 110.0),
@@ -832,10 +832,10 @@ fn credit_nonstandard_buckets_all_contribute_to_public_attribution() {
         measure_credit_curve_shift_bp(
             "HZ-DIRECT",
             &MarketContext::new()
-                .try_insert(intensity_only)
+                .insert(intensity_only)
                 .expect("insert market curve"),
             &MarketContext::new()
-                .try_insert(intensity_bumped)
+                .insert(intensity_bumped)
                 .expect("insert market curve"),
         )
         .is_err(),
@@ -987,10 +987,10 @@ fn credit_duplicate_display_labels_match_exact_quote_id_and_pillar() {
         ),
     ]);
     let opening = MarketContext::new()
-        .try_insert(source)
+        .insert(source)
         .expect("insert market curve");
     let closing = MarketContext::new()
-        .try_insert(exact_credit_recipe_curve(
+        .insert(exact_credit_recipe_curve(
             base,
             &[(first, "FIRST", 110.0), (second, "SECOND", 220.0)],
         ))
@@ -1067,14 +1067,14 @@ fn credit_duplicate_display_labels_match_exact_quote_id_and_pillar() {
     incomplete.shift_remove_index(1);
     assert!(extract_credit_keyrates(&incomplete, &curves, &opening, &closing, &provider).is_err());
     let wrong_id = MarketContext::new()
-        .try_insert(exact_credit_recipe_curve(
+        .insert(exact_credit_recipe_curve(
             base,
             &[(first, "FIRST", 110.0), (second, "OTHER", 220.0)],
         ))
         .expect("insert market curve");
     assert!(extract_credit_keyrates(&measures, &curves, &opening, &wrong_id, &provider).is_err());
     let wrong_pillar = MarketContext::new()
-        .try_insert(exact_credit_recipe_curve(
+        .insert(exact_credit_recipe_curve(
             base,
             &[
                 (first, "FIRST", 110.0),
@@ -1134,10 +1134,10 @@ fn credit_rejects_invalid_serialized_closing_pillar() {
         .build()
         .expect("core stores the opaque payload");
     let opening = MarketContext::new()
-        .try_insert(opening_curve)
+        .insert(opening_curve)
         .expect("insert market curve");
     let closing = MarketContext::new()
-        .try_insert(invalid_closing)
+        .insert(invalid_closing)
         .expect("insert market curve");
     let error = extract_credit_keyrates(
         &measures,
@@ -1305,9 +1305,9 @@ fn hw1f_cap_surface_shock_does_not_affect_explicit_parameter_pricing() {
         .build()
         .expect("surface");
     let market_t0 = MarketContext::new()
-        .try_insert(discount)
+        .insert(discount)
         .expect("insert market curve")
-        .try_insert(forward)
+        .insert(forward)
         .expect("insert market curve")
         .insert_surface(surface);
     let market_t1 = market_t0
@@ -1607,11 +1607,11 @@ fn test_cross_gamma_credit_vol_pairs_bp_and_vol_points() {
     };
 
     let market_t0 = MarketContext::new()
-        .try_insert(hazard(as_of_t0, 0.02))
+        .insert(hazard(as_of_t0, 0.02))
         .expect("insert market curve")
         .insert_surface(surface(0.20));
     let market_t1 = MarketContext::new()
-        .try_insert(hazard(as_of_t1, 0.03))
+        .insert(hazard(as_of_t1, 0.03))
         .expect("insert market curve")
         .insert_surface(surface(0.21));
 
@@ -1789,10 +1789,10 @@ fn credit_rejects_unmeasurable_supplied_keyrate_curves() {
     // MISSING-HAZ is deliberately absent from both markets: its per-tenor
     // shift is unmeasurable, so the key-rate loop skips it.
     let market_t0 = MarketContext::new()
-        .try_insert(hazard(as_of_t0, 0.02))
+        .insert(hazard(as_of_t0, 0.02))
         .expect("insert market curve");
     let market_t1 = MarketContext::new()
-        .try_insert(hazard(as_of_t1, 0.03))
+        .insert(hazard(as_of_t1, 0.03))
         .expect("insert market curve");
 
     let aggregate_cs01 = -50.0_f64;
@@ -2042,10 +2042,10 @@ fn test_metrics_based_rates_keyrate_aware_for_steepener() {
         0.029, 0.029, 0.029, 0.0295, 0.030, 0.0305, 0.031, 0.031, 0.031,
     ];
     let market_t0 = MarketContext::new()
-        .try_insert(make_curve_from_zero_rates("USD-OIS", as_of_t0, &t0_rates))
+        .insert(make_curve_from_zero_rates("USD-OIS", as_of_t0, &t0_rates))
         .expect("insert market curve");
     let market_t1 = MarketContext::new()
-        .try_insert(make_curve_from_zero_rates("USD-OIS", as_of_t1, &t1_rates))
+        .insert(make_curve_from_zero_rates("USD-OIS", as_of_t1, &t1_rates))
         .expect("insert market curve");
 
     // Per-tenor key-rate DV01: concentrated at the LONG end (10y/30y),
@@ -2145,10 +2145,10 @@ fn test_rates_curve_in_both_discount_and_forward_lists_counts_once() {
         0.029, 0.029, 0.029, 0.0295, 0.030, 0.0305, 0.031, 0.031, 0.031,
     ];
     let market_t0 = MarketContext::new()
-        .try_insert(make_curve_from_zero_rates("USD-OIS", as_of_t0, &t0_rates))
+        .insert(make_curve_from_zero_rates("USD-OIS", as_of_t0, &t0_rates))
         .expect("insert market curve");
     let market_t1 = MarketContext::new()
-        .try_insert(make_curve_from_zero_rates("USD-OIS", as_of_t1, &t1_rates))
+        .insert(make_curve_from_zero_rates("USD-OIS", as_of_t1, &t1_rates))
         .expect("insert market curve");
 
     let mut measures_t0 = IndexMap::new();
@@ -2229,10 +2229,10 @@ fn test_rates_convexity_uses_dv01_weighted_average_shift() {
         0.029, 0.029, 0.029, 0.0295, 0.030, 0.0305, 0.031, 0.031, 0.031,
     ];
     let market_t0 = MarketContext::new()
-        .try_insert(make_curve_from_zero_rates("USD-OIS", as_of_t0, &t0_rates))
+        .insert(make_curve_from_zero_rates("USD-OIS", as_of_t0, &t0_rates))
         .expect("insert market curve");
     let market_t1 = MarketContext::new()
-        .try_insert(make_curve_from_zero_rates("USD-OIS", as_of_t1, &t1_rates))
+        .insert(make_curve_from_zero_rates("USD-OIS", as_of_t1, &t1_rates))
         .expect("insert market curve");
 
     let dv01s = [
@@ -2333,10 +2333,10 @@ fn nan_factor_sensitivity_sets_result_invalid_instead_of_panicking() {
     );
 
     let market_t0 = MarketContext::new()
-        .try_insert(make_flat_curve("USD-OIS", as_of_t0, 0.02))
+        .insert(make_flat_curve("USD-OIS", as_of_t0, 0.02))
         .expect("insert market curve");
     let market_t1 = MarketContext::new()
-        .try_insert(make_flat_curve("USD-OIS", as_of_t1, 0.0201))
+        .insert(make_flat_curve("USD-OIS", as_of_t1, 0.0201))
         .expect("insert market curve");
 
     // Inject NaN as the Dv01 sensitivity — simulates an overflowed or
@@ -2396,10 +2396,10 @@ fn inf_factor_sensitivity_sets_result_invalid_instead_of_panicking() {
             .with_discount_curves(&["USD-OIS"]),
     );
     let market_t0 = MarketContext::new()
-        .try_insert(make_flat_curve("USD-OIS", as_of_t0, 0.02))
+        .insert(make_flat_curve("USD-OIS", as_of_t0, 0.02))
         .expect("insert market curve");
     let market_t1 = MarketContext::new()
-        .try_insert(make_flat_curve("USD-OIS", as_of_t1, 0.0201))
+        .insert(make_flat_curve("USD-OIS", as_of_t1, 0.0201))
         .expect("insert market curve");
 
     let mut measures_t0 = IndexMap::new();

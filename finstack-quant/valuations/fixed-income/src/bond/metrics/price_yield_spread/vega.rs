@@ -163,7 +163,7 @@ mod tests {
             .with_mc_paths(128);
 
         let market = MarketContext::new()
-            .try_insert(
+            .insert(
                 DiscountCurve::builder("USD-OIS")
                     .base_date(as_of)
                     .knots([(0.0, 1.0), (5.0, 0.82)])
@@ -174,7 +174,7 @@ mod tests {
                     .expect("discount curve should build"),
             )
             .expect("insert market curve")
-            .try_insert(
+            .insert(
                 HazardCurve::builder("USD-CREDIT")
                     .base_date(as_of)
                     .recovery_rate(0.4)
@@ -255,7 +255,7 @@ mod tests {
 
         let base = date!(2023 - 12 - 28);
         let market = MarketContext::new()
-            .try_insert(
+            .insert(
                 DiscountCurve::builder("USD-OIS")
                     .base_date(base)
                     .day_count(finstack_quant_core::dates::DayCount::Act365F)
@@ -266,7 +266,7 @@ mod tests {
                     .expect("discount curve should build"),
             )
             .expect("insert market curve")
-            .try_insert(
+            .insert(
                 HazardCurve::flat(
                     "ACME-HAZARD",
                     base,
@@ -322,7 +322,7 @@ mod tests {
             .model_config
             .hw1f_mean_reversion = Some(0.03);
         let market = MarketContext::new()
-            .try_insert(
+            .insert(
                 DiscountCurve::builder("USD-OIS")
                     .base_date(as_of)
                     .knots([(0.0, 1.0), (5.0, 0.82), (10.0, 0.65)])

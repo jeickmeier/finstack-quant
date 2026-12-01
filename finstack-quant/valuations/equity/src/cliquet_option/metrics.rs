@@ -36,7 +36,7 @@ impl SpotPinnable for CliquetOption {
 /// Register cliquet option metrics with the registry.
 pub(crate) fn register_cliquet_option_metrics(
     registry: &mut MetricRegistry,
-) -> std::result::Result<(), finstack_quant_valuations_core::metrics::MetricRegistryError> {
+) -> std::result::Result<(), finstack_quant_valuations_core::metrics::DuplicateMetricRegistration> {
     use finstack_quant_valuations_core::metrics::sensitivities::fd_greeks::{
         GenericFdDelta, GenericFdGamma, GenericFdVanna, GenericFdVolga,
     };
@@ -109,7 +109,7 @@ mod rho_tests {
             .build()
             .expect("surface");
         MarketContext::new()
-            .try_insert(curve)
+            .insert(curve)
             .expect("insert market curve")
             .insert_surface(surface)
             .insert_price(

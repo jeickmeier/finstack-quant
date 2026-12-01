@@ -185,9 +185,9 @@ pub fn standard_market() -> MarketContext {
     let disc = build_flat_discount_curve(0.05, BASE_DATE, "USD_OIS");
     let fwd = build_flat_forward_curve(0.05, BASE_DATE, "USD_LIBOR_3M");
     MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(fwd)
+        .insert(fwd)
         .expect("insert market curve")
 }
 

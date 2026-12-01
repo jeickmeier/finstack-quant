@@ -222,7 +222,7 @@ mod tests {
         let notional = Money::from((1000_i64, Currency::USD));
         let frequency = Tenor::semi_annual();
         let market = MarketContext::new()
-            .try_insert(
+            .insert(
                 DiscountCurve::builder("ACT365L-DISC")
                     .base_date(issue)
                     .knots([(0.0, 1.0), (3.0, 0.88)])
@@ -233,7 +233,7 @@ mod tests {
                     .expect("discount curve"),
             )
             .expect("insert market curve")
-            .try_insert(
+            .insert(
                 ForwardCurve::flat(
                     "ACT365L-FWD",
                     issue,

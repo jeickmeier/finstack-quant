@@ -1219,7 +1219,7 @@ mod displacement_tests {
 
     #[test]
     fn expiry_clock_round_trips_and_survives_shocks() {
-        let clock = VolatilityClock::try_new(
+        let clock = VolatilityClock::new(
             date!(2025 - 01 - 15),
             DayCount::Act365F,
             DayCountContextState::default(),

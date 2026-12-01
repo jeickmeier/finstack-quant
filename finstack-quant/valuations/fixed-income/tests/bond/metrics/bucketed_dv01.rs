@@ -67,7 +67,7 @@ fn test_plain_bond_quoted_price_bucketed_dv01_nonzero() {
         InstrumentPricingOverrides::default().with_quoted_clean_price_pct(99.5);
 
     let market = MarketContext::new()
-        .try_insert(build_multi_tenor_curve(as_of))
+        .insert(build_multi_tenor_curve(as_of))
         .expect("insert market curve");
 
     let result = bond
@@ -130,7 +130,7 @@ fn test_plain_bond_no_quote_bucketed_dv01_nonzero() {
     let bond = build_plain_bond(as_of); // no pricing_overrides set
 
     let market = MarketContext::new()
-        .try_insert(build_multi_tenor_curve(as_of))
+        .insert(build_multi_tenor_curve(as_of))
         .expect("insert market curve");
 
     let result = bond

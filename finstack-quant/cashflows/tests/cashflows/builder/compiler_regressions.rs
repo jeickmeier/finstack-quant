@@ -487,7 +487,7 @@ fn overnight_market() -> MarketContext {
         .build()
         .expect("valid curve");
     MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve")
 }
 
@@ -610,7 +610,7 @@ fn overnight_zero_daycount_segment_keeps_replay_clock_and_emits_zero() {
         value,
         Some(
             &MarketContext::new()
-                .try_insert(curve)
+                .insert(curve)
                 .expect("insert market curve"),
         ),
     );
@@ -650,7 +650,7 @@ fn weekend_balance_splits_record_one_raw_fixing_and_materialize_without_conflict
     )
     .expect("sloped curve");
     let market = MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve");
     let schedule = build(value.clone(), Some(&market));
     let known: Vec<_> = schedule
@@ -673,7 +673,7 @@ fn weekend_balance_splits_record_one_raw_fixing_and_materialize_without_conflict
         date("2025-01-07"),
     )
     .expect("raw published observations have no conflicting slice-tenor values")
-    .try_insert(
+    .insert(
         ForwardCurve::flat("RFR", date("2025-01-07"), 0.3, DayCount::Act360)
             .expect("post-roll curve"),
     )

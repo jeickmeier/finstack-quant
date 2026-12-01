@@ -114,7 +114,7 @@ impl PyMarketContext {
             (try $wrapper:ident) => {
                 if let Ok(value) = curve.extract::<PyRef<'_, $wrapper>>() {
                     slf.inner
-                        .try_insert_mut(Arc::clone(&value.inner))
+                        .insert_mut(Arc::clone(&value.inner))
                         .map_err(core_to_py)?;
                     return Ok(slf);
                 }

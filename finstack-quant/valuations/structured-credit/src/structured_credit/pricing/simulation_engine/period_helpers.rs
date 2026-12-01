@@ -232,7 +232,7 @@ pub(super) fn tranche_period_interest_due(
         tranche
             .day_count
             .year_fraction(dates.start, dates.end, DayCountContext::default())?;
-    let raw = tranche.coupon.try_rate_for_period(
+    let raw = tranche.coupon.rate_for_period(
         dates.start,
         dates.end,
         accrual,

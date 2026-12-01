@@ -20,7 +20,7 @@ fn market(base: finstack_quant_core::dates::Date) -> MarketContext {
         .build()
         .expect("curve");
     MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve")
 }
 

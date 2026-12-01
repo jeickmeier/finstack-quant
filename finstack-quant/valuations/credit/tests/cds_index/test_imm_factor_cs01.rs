@@ -94,11 +94,11 @@ fn index_factor_scales_pv() {
         ("N5", "HZ5"),
     ];
     let mut ctx = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve");
     for (_, hid) in names.iter() {
         ctx = ctx
-            .try_insert(flat_hazard(hid, as_of, rec, hz))
+            .insert(flat_hazard(hid, as_of, rec, hz))
             .expect("insert market curve");
     }
 

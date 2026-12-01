@@ -9,7 +9,7 @@ use std::sync::Arc;
 use super::VarConfig;
 use super::var_calculator::{VarResult, calculate_var_with_dispatch};
 use crate::metrics::{
-    MetricCalculator, MetricContext, MetricId, MetricRegistry, MetricRegistryError,
+    DuplicateMetricRegistration, MetricCalculator, MetricContext, MetricId, MetricRegistry,
 };
 use finstack_quant_core::Result;
 
@@ -109,7 +109,7 @@ impl MetricCalculator for GenericExpectedShortfall {
 /// Register the historical VaR and expected-shortfall calculators into `registry`.
 pub(crate) fn register_risk_metrics(
     registry: &mut MetricRegistry,
-) -> std::result::Result<(), MetricRegistryError> {
+) -> std::result::Result<(), DuplicateMetricRegistration> {
     registry.register_metric(MetricId::HVar, Arc::new(GenericHVar), &[])?;
     registry.register_metric(
         MetricId::ExpectedShortfall,

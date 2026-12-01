@@ -154,7 +154,7 @@ fn run_hazard_plan(
     use finstack_quant_calibration::api::schema::HazardCurveParams;
     let currency = Currency::USD;
     let source_market = MarketContext::new()
-        .try_insert(create_test_discount_curve(base_date))
+        .insert(create_test_discount_curve(base_date))
         .expect("insert market curve");
     let (prior, mut market_data) = cal_utils::split_market_context(&source_market);
     cal_utils::extend_market_data(&mut market_data, &quotes);
@@ -393,7 +393,7 @@ fn global_solve_residuals_are_keyed_by_quote_id() {
         }),
         &credit_quotes,
         &MarketContext::new()
-            .try_insert(create_test_discount_curve(base_date))
+            .insert(create_test_discount_curve(base_date))
             .expect("insert market curve"),
         &CalibrationConfig::default(),
     )

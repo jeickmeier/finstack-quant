@@ -181,7 +181,7 @@ pub(super) fn fixture(case: Case, as_of: Date) -> Fixture {
     )
     .unwrap();
     let mut market = MarketContext::new()
-        .try_insert(forward)
+        .insert(forward)
         .expect("insert market curve");
     if !history.is_empty() {
         let series = ScalarTimeSeries::new(

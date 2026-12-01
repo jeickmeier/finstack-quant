@@ -52,11 +52,11 @@ fn test_basis_swap_pricing() {
 
     // Create context
     let context = MarketContext::new()
-        .try_insert(discount_curve)
+        .insert(discount_curve)
         .expect("insert market curve")
-        .try_insert(forward_3m)
+        .insert(forward_3m)
         .expect("insert market curve")
-        .try_insert(forward_6m)
+        .insert(forward_6m)
         .expect("insert market curve");
 
     // Create basis swap: 3M receives 6M + 5bp
@@ -151,11 +151,11 @@ fn test_basis_swap_requires_calendar_by_default() {
     .expect("should succeed");
 
     let context = MarketContext::new()
-        .try_insert(discount_curve)
+        .insert(discount_curve)
         .expect("insert market curve")
-        .try_insert(forward_3m)
+        .insert(forward_3m)
         .expect("insert market curve")
-        .try_insert(forward_6m)
+        .insert(forward_6m)
         .expect("insert market curve");
 
     let primary_leg = FloatLegSpec {
@@ -244,11 +244,11 @@ fn test_basis_swap_payment_lag_affects_pv() {
     .expect("should succeed");
 
     let context = MarketContext::new()
-        .try_insert(discount_curve)
+        .insert(discount_curve)
         .expect("insert market curve")
-        .try_insert(forward_3m)
+        .insert(forward_3m)
         .expect("insert market curve")
-        .try_insert(forward_6m)
+        .insert(forward_6m)
         .expect("insert market curve");
 
     let primary_leg_no_lag = FloatLegSpec {
@@ -451,9 +451,9 @@ fn test_basis_swap_allows_same_curve_when_explicit() {
     .expect("should succeed");
 
     let context = MarketContext::new()
-        .try_insert(discount_curve)
+        .insert(discount_curve)
         .expect("insert market curve")
-        .try_insert(forward)
+        .insert(forward)
         .expect("insert market curve");
 
     let leg = FloatLegSpec {
@@ -543,11 +543,11 @@ fn test_par_spread_zeroes_npv() {
     .expect("should succeed");
 
     let context = MarketContext::new()
-        .try_insert(discount_curve)
+        .insert(discount_curve)
         .expect("insert market curve")
-        .try_insert(forward_3m)
+        .insert(forward_3m)
         .expect("insert market curve")
-        .try_insert(forward_6m)
+        .insert(forward_6m)
         .expect("insert market curve");
 
     // Create swap with zero spread initially
@@ -763,11 +763,11 @@ fn test_basis_swap_cashflow_provider_emits_signed_leg_flows() {
     )
     .expect("should succeed");
     let context = MarketContext::new()
-        .try_insert(discount_curve)
+        .insert(discount_curve)
         .expect("insert market curve")
-        .try_insert(forward_3m)
+        .insert(forward_3m)
         .expect("insert market curve")
-        .try_insert(forward_6m)
+        .insert(forward_6m)
         .expect("insert market curve");
 
     let primary_leg = FloatLegSpec {
@@ -846,11 +846,11 @@ fn overnight_rfr_leg_matches_shared_compounding_engine() {
     )
     .expect("term forward");
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(ois.clone())
+        .insert(ois.clone())
         .expect("insert market curve")
-        .try_insert(term)
+        .insert(term)
         .expect("insert market curve");
 
     let primary = FloatLegSpec {
@@ -981,11 +981,11 @@ fn overnight_rfr_honors_distinct_fixing_calendar() {
     )
     .expect("term forward");
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(ois.clone())
+        .insert(ois.clone())
         .expect("insert market curve")
-        .try_insert(term)
+        .insert(term)
         .expect("insert market curve");
 
     let primary = FloatLegSpec {
@@ -1110,11 +1110,11 @@ fn overnight_annuity_uses_projector_year_fraction() {
     )
     .expect("term forward");
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(ois)
+        .insert(ois)
         .expect("insert market curve")
-        .try_insert(term)
+        .insert(term)
         .expect("insert market curve");
     let primary = FloatLegSpec {
         end_of_month: false,
@@ -1285,9 +1285,9 @@ fn basis_swap_single_curve_ois_discount_projection_works() {
     )
     .expect("fwd");
     let market = MarketContext::new()
-        .try_insert(ois_disc)
+        .insert(ois_disc)
         .expect("insert")
-        .try_insert(fwd_3m)
+        .insert(fwd_3m)
         .expect("insert");
     let primary = FloatLegSpec {
         index_id: "USD-SOFR-OIS".into(),

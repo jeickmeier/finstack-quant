@@ -138,9 +138,9 @@ fn test_seasoned_facility_uses_fixings_for_past_resets() {
 
     // Build market with fixings
     let market_with_fixings = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve")
-        .try_insert(fwd_curve)
+        .insert(fwd_curve)
         .expect("insert market curve")
         .insert_series(fixing_series);
 
@@ -213,9 +213,9 @@ fn test_seasoned_facility_without_fixings_errors() {
     let fwd_curve = build_flat_forward_curve(0.04, issue_date, "USD-SOFR-3M", 0.25);
     let disc_curve = build_flat_discount_curve(0.03, as_of, "USD-OIS");
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve")
-        .try_insert(fwd_curve)
+        .insert(fwd_curve)
         .expect("insert market curve");
 
     // No fixings provided: a past reset is already economically locked.
@@ -289,9 +289,9 @@ fn test_fixings_respect_floor() {
     .unwrap();
 
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve")
-        .try_insert(fwd_curve)
+        .insert(fwd_curve)
         .expect("insert market curve")
         .insert_series(fixing_series);
 
@@ -347,16 +347,16 @@ fn test_non_seasoned_facility_ignores_fixings() {
     .unwrap();
 
     let market_with = MarketContext::new()
-        .try_insert(disc_curve.clone())
+        .insert(disc_curve.clone())
         .expect("insert market curve")
-        .try_insert(fwd_curve.clone())
+        .insert(fwd_curve.clone())
         .expect("insert market curve")
         .insert_series(fixing_series);
 
     let market_without = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve")
-        .try_insert(fwd_curve)
+        .insert(fwd_curve)
         .expect("insert market curve");
 
     let fixings =
@@ -415,9 +415,9 @@ fn valuation_date_reset_uses_contractual_t_minus_two_fixing() {
     )
     .unwrap();
     let market = MarketContext::new()
-        .try_insert(build_flat_discount_curve(0.03, as_of, "USD-OIS"))
+        .insert(build_flat_discount_curve(0.03, as_of, "USD-OIS"))
         .expect("insert market curve")
-        .try_insert(build_flat_forward_curve(0.04, as_of, "USD-SOFR-3M", 0.25))
+        .insert(build_flat_forward_curve(0.04, as_of, "USD-SOFR-3M", 0.25))
         .expect("insert market curve")
         .insert_series(fixing_series);
     let fixings =
@@ -469,9 +469,9 @@ fn test_pricer_integration_with_fixings() {
     .unwrap();
 
     let market_with = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve")
-        .try_insert(fwd_curve)
+        .insert(fwd_curve)
         .expect("insert market curve")
         .insert_series(fixing_series);
 
@@ -504,9 +504,9 @@ fn stochastic_cashflow_engine_uses_current_period_contractual_fixing() {
         // the market must carry both curves; the first coupon below still
         // comes from the contractual fixing.
         let market = MarketContext::new()
-            .try_insert(build_flat_discount_curve(0.03, issue_date, "USD-OIS"))
+            .insert(build_flat_discount_curve(0.03, issue_date, "USD-OIS"))
             .expect("insert market curve")
-            .try_insert(build_flat_forward_curve(
+            .insert(build_flat_forward_curve(
                 0.04,
                 issue_date,
                 "USD-SOFR-3M",

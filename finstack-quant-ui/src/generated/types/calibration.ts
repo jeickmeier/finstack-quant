@@ -43,7 +43,7 @@ export type Local0 = "unadjusted" | "following" | "modified_following" | "preced
  * use finstack_quant_core::dates::{DayCount, DayCountContextState, VolatilityClock};
  * use time::macros::date;
  *
- * let clock = VolatilityClock::try_new(
+ * let clock = VolatilityClock::new(
  *     date!(2025 - 01 - 15),
  *     DayCount::Act365F,
  *     DayCountContextState::default(),

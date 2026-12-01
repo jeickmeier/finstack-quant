@@ -180,7 +180,7 @@ fn test_real_estate_dcf_pv_identical_with_and_without_curve() {
     let curve_rate = 0.05;
     let disc = build_flat_discount_curve("USD-OIS", valuation_date, curve_rate);
     let ctx_curve = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve");
     let ctx_bare = MarketContext::new();
 
@@ -528,9 +528,9 @@ fn test_levered_real_estate_equity_value_is_asset_minus_debt() {
     let disc_ois = build_flat_discount_curve("USD-OIS", as_of, 0.05);
     let disc_tsy = build_flat_discount_curve("USD-TREASURY", as_of, 0.05);
     let market = MarketContext::new()
-        .try_insert(disc_ois)
+        .insert(disc_ois)
         .expect("insert market curve")
-        .try_insert(disc_tsy)
+        .insert(disc_tsy)
         .expect("insert market curve");
 
     let pv_asset = asset.value(&market, as_of).expect("asset pv").amount();
@@ -606,7 +606,7 @@ fn test_levered_real_estate_equity_custom_metrics_compute() {
         .expect("levered build");
 
     let market = MarketContext::new()
-        .try_insert(build_flat_discount_curve("USD-OIS", as_of, 0.05))
+        .insert(build_flat_discount_curve("USD-OIS", as_of, 0.05))
         .expect("insert market curve");
 
     let metrics = [
@@ -695,7 +695,7 @@ fn test_levered_real_estate_sensitivities_metrics_compute() {
 
     // Provide USD-OIS for financing PV, but keep the asset curve absent (USD-RE-DISC not in market).
     let market = MarketContext::new()
-        .try_insert(build_flat_discount_curve("USD-OIS", as_of, 0.05))
+        .insert(build_flat_discount_curve("USD-OIS", as_of, 0.05))
         .expect("insert market curve");
 
     let metrics = [
@@ -901,7 +901,7 @@ fn test_dscr_min_excludes_balloon_principal_at_maturity() {
         .expect("levered build");
 
     let market = MarketContext::new()
-        .try_insert(build_flat_discount_curve("USD-OIS", as_of, 0.05))
+        .insert(build_flat_discount_curve("USD-OIS", as_of, 0.05))
         .expect("insert market curve");
 
     let metrics = [MetricId::custom("real_estate::dscr_min")];
@@ -1110,7 +1110,7 @@ fn levered_discount_rate01_equals_asset_discount_rate01() {
         .build()
         .expect("levered build");
     let market = MarketContext::new()
-        .try_insert(build_flat_discount_curve("USD-OIS", as_of, 0.05))
+        .insert(build_flat_discount_curve("USD-OIS", as_of, 0.05))
         .expect("insert market curve");
 
     let key = MetricId::custom("real_estate::discount_rate01");

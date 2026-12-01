@@ -283,9 +283,9 @@ mod tests {
             .build()
             .expect("hazard");
         let market = MarketContext::new()
-            .try_insert(disc)
+            .insert(disc)
             .expect("insert market curve")
-            .try_insert(hz)
+            .insert(hz)
             .expect("insert market curve");
 
         let pv = RevolvingCreditPricer::price(&facility, &market, start)
@@ -363,9 +363,9 @@ mod tests {
             .build()
             .expect("hazard");
         let market = MarketContext::new()
-            .try_insert(disc)
+            .insert(disc)
             .expect("insert market curve")
-            .try_insert(hz)
+            .insert(hz)
             .expect("insert market curve");
 
         let pv = RevolvingCreditPricer::price(&facility, &market, as_of)
@@ -616,7 +616,7 @@ mod tests {
             .build()
             .expect("curve should build");
         let market = MarketContext::new()
-            .try_insert(disc_curve)
+            .insert(disc_curve)
             .expect("insert market curve");
 
         let result = facility
@@ -739,7 +739,7 @@ mod tests {
             .build()
             .expect("curve");
         let market = MarketContext::new()
-            .try_insert(disc)
+            .insert(disc)
             .expect("insert market curve");
 
         let result = facility
@@ -867,7 +867,7 @@ mod tests {
             .build()
             .expect("curve should build");
         let market = MarketContext::new()
-            .try_insert(disc_curve)
+            .insert(disc_curve)
             .expect("insert market curve");
 
         let r1 = make_facility()
@@ -987,9 +987,9 @@ mod tests {
             .build()
             .expect("hazard");
         let market = MarketContext::new()
-            .try_insert(disc)
+            .insert(disc)
             .expect("insert market curve")
-            .try_insert(hz)
+            .insert(hz)
             .expect("insert market curve");
 
         let pv_default = make_facility(None)
@@ -1059,7 +1059,7 @@ mod tests {
     fn seed_test_market() -> MarketContext {
         let start = Date::from_calendar_date(2025, Month::January, 1).expect("date");
         MarketContext::new()
-            .try_insert(
+            .insert(
                 DiscountCurve::builder("USD-OIS")
                     .base_date(start)
                     .day_count(DayCount::Act365F)

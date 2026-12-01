@@ -95,7 +95,7 @@ fn stochastic_pricing_zero_notional_returns_validation_error() {
     sc.tranches.tranches[0].current_balance = Money::from((0_i64, Currency::USD));
     let mut market = MarketContext::new();
     market = market
-        .try_insert(discount_curve(closing_date()))
+        .insert(discount_curve(closing_date()))
         .expect("insert market curve");
 
     let err = sc
@@ -114,7 +114,7 @@ fn stochastic_pricing_is_deterministic_and_returns_tranche_results() {
     let sc = build_sc("ABS-DETERMINISTIC", 1_000_000.0);
     let mut market = MarketContext::new();
     market = market
-        .try_insert(discount_curve(closing_date()))
+        .insert(discount_curve(closing_date()))
         .expect("insert market curve");
 
     let as_of = closing_date();
@@ -156,7 +156,7 @@ fn stochastic_pricing_is_deterministic_and_returns_tranche_results() {
 fn monte_carlo_rejects_fewer_than_two_independent_estimators() {
     let sc = build_sc("ABS-MC-TOO-FEW", 1_000_000.0);
     let market = MarketContext::new()
-        .try_insert(discount_curve(closing_date()))
+        .insert(discount_curve(closing_date()))
         .expect("insert market curve");
 
     for num_paths in [0, 1] {
@@ -200,7 +200,7 @@ fn monte_carlo_parallel_path_evaluation_is_reproducible() {
     let sc = build_sc("ABS-MC-REPRO", 1_000_000.0);
     let mut market = MarketContext::new();
     market = market
-        .try_insert(discount_curve(closing_date()))
+        .insert(discount_curve(closing_date()))
         .expect("insert market curve");
     let mode = StructuredCreditPricingMode::MonteCarlo {
         num_paths: 4,
@@ -320,7 +320,7 @@ fn price_with_metrics_returns_base_value_when_no_metrics_or_hedges() {
     let sc = build_sc("ABS-STANDALONE", 1_000_000.0).with_calendar_id("nyse");
     let mut market = MarketContext::new();
     market = market
-        .try_insert(discount_curve(closing_date()))
+        .insert(discount_curve(closing_date()))
         .expect("insert market curve");
 
     let result = sc
@@ -340,7 +340,7 @@ fn price_with_metrics_returns_base_value_when_no_metrics_or_hedges() {
 fn standalone_pricing_applies_scenario_price_shock_once() {
     let mut sc = build_sc("ABS-STANDALONE-SCENARIO", 1_000_000.0);
     let market = MarketContext::new()
-        .try_insert(discount_curve(closing_date()))
+        .insert(discount_curve(closing_date()))
         .expect("insert market curve");
     let baseline = sc
         .price_with_metrics(&market, closing_date(), &[], Default::default())
@@ -362,7 +362,7 @@ fn standalone_pricing_applies_scenario_price_shock_once() {
 #[test]
 fn tranche_and_stochastic_pricing_apply_scenario_price_shock_once() {
     let market = MarketContext::new()
-        .try_insert(discount_curve(closing_date()))
+        .insert(discount_curve(closing_date()))
         .expect("insert market curve");
     let baseline = build_sc("ABS-SPECIALIZED-SCENARIO", 1_000_000.0);
     let baseline_tranche = baseline
@@ -573,7 +573,7 @@ fn mc_variance_no_catastrophic_cancellation_on_large_pv_deal() {
         Some(CorrelationStructure::flat(0.3, 0.0).expect("valid correlation"));
 
     let market = MarketContext::new()
-        .try_insert(
+        .insert(
             DiscountCurve::builder("USD-OIS")
                 .base_date(close)
                 .knots(vec![(0.0, 1.0), (2.0, 0.96), (5.0, 0.90)])
@@ -684,7 +684,7 @@ fn philox_rng_discipline_determinism_and_stream_sanity() {
         Some(CorrelationStructure::flat(0.3, 0.0).expect("valid correlation"));
 
     let market = MarketContext::new()
-        .try_insert(
+        .insert(
             DiscountCurve::builder("USD-OIS")
                 .base_date(close)
                 .knots(vec![(0.0, 1.0), (2.0, 0.96), (5.0, 0.90)])
@@ -778,7 +778,7 @@ fn explicit_monte_carlo_mode_prices_canonical_deal() {
     let sc = build_sc("ABS-MODE-PARITY", 1_000_000.0);
     let close = closing_date();
     let market = MarketContext::new()
-        .try_insert(discount_curve(close))
+        .insert(discount_curve(close))
         .expect("insert market curve");
 
     let mc = sc
@@ -952,7 +952,7 @@ fn stochastic_pricing_result_is_reproducible_across_configurations() {
         }
 
         let market = MarketContext::new()
-            .try_insert(discount_curve(closing_date()))
+            .insert(discount_curve(closing_date()))
             .expect("insert market curve");
         let result = sc
             .price_stochastic_with_mode(&market, closing_date(), case.mode.clone())
@@ -981,7 +981,7 @@ fn stochastic_waterfall_matches_independent_cashflow_vectors() {
     use time::macros::date;
     let start = date!(2024 - 01 - 02);
     let market = MarketContext::new()
-        .try_insert(
+        .insert(
             DiscountCurve::builder("USD-OIS")
                 .base_date(start)
                 .knots([(0.0, 1.0), (5.0, 1.0)])
@@ -1125,7 +1125,7 @@ fn stochastic_estimator_count_deal() -> StructuredCredit {
 fn default_monte_carlo_matches_explicit_estimator_count_and_honors_override() {
     let sc = stochastic_estimator_count_deal();
     let market = MarketContext::new()
-        .try_insert(discount_curve(closing_date()))
+        .insert(discount_curve(closing_date()))
         .expect("insert market curve");
 
     let result = sc

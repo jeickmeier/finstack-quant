@@ -776,7 +776,7 @@ mod tests {
         quotes: &[(Currency, Currency, f64)],
     ) -> finstack_quant_core::money::fx::FxMatrix {
         use finstack_quant_core::money::fx::{FxConfig, FxMatrix, SimpleFxProvider};
-        let fx = FxMatrix::try_with_config(
+        let fx = FxMatrix::with_config(
             Arc::new(SimpleFxProvider::new()),
             FxConfig {
                 pivot_currency: Some(pivot),

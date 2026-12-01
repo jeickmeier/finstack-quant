@@ -142,9 +142,9 @@ mod tests {
             Some(finstack_quant_core::dates::Tenor::quarterly()),
         );
         MarketContext::new()
-            .try_insert(disc)
+            .insert(disc)
             .expect("disc")
-            .try_insert(fwd)
+            .insert(fwd)
             .expect("fwd")
             .insert_price("SPX-SPOT", MarketScalar::unitless(105.0).expect("spot"))
             .insert_price("SPX-DIV", MarketScalar::unitless(0.02).expect("div"))

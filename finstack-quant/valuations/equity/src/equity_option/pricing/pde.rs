@@ -266,7 +266,7 @@ mod tests {
             .build()
             .unwrap();
         let market = MarketContext::new()
-            .try_insert(curve)
+            .insert(curve)
             .expect("insert market curve")
             .insert_price(
                 option.spot_id.as_str(),

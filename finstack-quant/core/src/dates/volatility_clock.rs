@@ -16,7 +16,7 @@ use crate::dates::{Date, DayCount, DayCountContextState};
 /// use finstack_quant_core::dates::{DayCount, DayCountContextState, VolatilityClock};
 /// use time::macros::date;
 ///
-/// let clock = VolatilityClock::try_new(
+/// let clock = VolatilityClock::new(
 ///     date!(2025 - 01 - 15),
 ///     DayCount::Act365F,
 ///     DayCountContextState::default(),
@@ -56,7 +56,7 @@ impl TryFrom<VolatilityClockFields> for VolatilityClock {
     type Error = crate::Error;
 
     fn try_from(fields: VolatilityClockFields) -> Result<Self, Self::Error> {
-        Self::try_new(fields.reference_date, fields.day_count, fields.context)
+        Self::new(fields.reference_date, fields.day_count, fields.context)
     }
 }
 
@@ -79,7 +79,7 @@ impl VolatilityClock {
     ///
     /// Returns [`crate::Error`] when `context` references an unknown calendar,
     /// fails structural validation, or violates `day_count.validate_context(...)`.
-    pub fn try_new(
+    pub fn new(
         reference_date: Date,
         day_count: DayCount,
         context: DayCountContextState,
@@ -178,7 +178,7 @@ mod tests {
 
     #[test]
     fn try_new_canonicalizes_composite_calendar_and_validates_day_count() {
-        let state = DayCountContextState::try_new(
+        let state = DayCountContextState::new(
             Some(" usny + TARGET2+usny ".to_string()),
             None,
             None,
@@ -186,7 +186,7 @@ mod tests {
             None,
         )
         .expect("valid composite calendar");
-        let clock = VolatilityClock::try_new(date!(2025 - 01 - 15), DayCount::Bus252, state)
+        let clock = VolatilityClock::new(date!(2025 - 01 - 15), DayCount::Bus252, state)
             .expect("valid Bus252 clock");
         assert_eq!(clock.get_reference_date(), date!(2025 - 01 - 15));
         assert_eq!(clock.get_day_count(), DayCount::Bus252);
@@ -199,7 +199,7 @@ mod tests {
         );
         assert!(clock.expiry_time(date!(2025 - 01 - 14)).is_err());
 
-        let missing_cal = VolatilityClock::try_new(
+        let missing_cal = VolatilityClock::new(
             date!(2025 - 01 - 15),
             DayCount::Bus252,
             DayCountContextState::default(),
@@ -209,7 +209,7 @@ mod tests {
 
     #[test]
     fn serde_round_trip_and_rejects_invalid_or_unknown_fields() {
-        let clock = VolatilityClock::try_new(
+        let clock = VolatilityClock::new(
             date!(2025 - 01 - 15),
             DayCount::Act365F,
             DayCountContextState::default(),

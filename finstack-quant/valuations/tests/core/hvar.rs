@@ -36,7 +36,7 @@ fn usd_ois_curve(as_of: Date) -> Result<DiscountCurve> {
 
 fn usd_ois_market(as_of: Date) -> Result<MarketContext> {
     Ok(MarketContext::new()
-        .try_insert(usd_ois_curve(as_of)?)
+        .insert(usd_ois_curve(as_of)?)
         .expect("insert market curve"))
 }
 
@@ -235,7 +235,7 @@ fn historical_discount_shock_requires_a_policy_for_unchanged_credit_quotes() -> 
     let hazard = crate::instruments::test_support::credit::calibrated_hazard_curve(
         &market, as_of, "CREDIT", "ENTITY", "USD-OIS",
     )?;
-    let market = market.try_insert(hazard)?;
+    let market = market.insert(hazard)?;
     let options = finstack_quant_calibration::recalibration::pricing_options();
     let provider = options.recalibration_provider.as_deref();
     let mut scenario = usd_ois_rate_scenario(as_of, 0.01);

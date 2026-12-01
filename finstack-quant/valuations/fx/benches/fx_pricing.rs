@@ -81,9 +81,9 @@ fn create_market() -> MarketContext {
     .unwrap();
 
     MarketContext::new()
-        .try_insert(usd_curve)
+        .insert(usd_curve)
         .expect("insert market curve")
-        .try_insert(eur_curve)
+        .insert(eur_curve)
         .expect("insert market curve")
         .insert_fx(fx_matrix)
         .insert_surface(vol_surface)

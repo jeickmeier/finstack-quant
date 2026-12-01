@@ -95,9 +95,9 @@ fn inflation_theta_collects_settlement_cash_and_adjusted_final_payment() {
     let as_of = date!(2025 - 01 - 31);
     let maturity = date!(2025 - 02 - 01);
     let market = MarketContext::new()
-        .try_insert(sample_discount_curve(as_of))
+        .insert(sample_discount_curve(as_of))
         .expect("insert market curve")
-        .try_insert(
+        .insert(
             InflationCurve::builder("US-CPI")
                 .base_date(as_of)
                 .day_count(DayCount::Act365F)
@@ -187,9 +187,9 @@ fn projected_index_ratio_uses_inflation_curve_anchor_date() {
     let swap = sample_swap(start, maturity);
     let inflation_curve = sample_inflation_curve(curve_base);
     let market = MarketContext::new()
-        .try_insert(sample_discount_curve(discount_base))
+        .insert(sample_discount_curve(discount_base))
         .expect("insert market curve")
-        .try_insert(inflation_curve.clone())
+        .insert(inflation_curve.clone())
         .expect("insert market curve")
         .insert_inflation_index(flat_historical_index());
 
@@ -208,9 +208,9 @@ fn projected_index_ratio_uses_inflation_curve_anchor_date() {
 fn yoy_swap_prices_with_curve_only_market() {
     let as_of = d(2025, Month::January, 1);
     let market = MarketContext::new()
-        .try_insert(sample_discount_curve(as_of))
+        .insert(sample_discount_curve(as_of))
         .expect("insert market curve")
-        .try_insert(sample_inflation_curve(as_of))
+        .insert(sample_inflation_curve(as_of))
         .expect("insert market curve")
         .insert_inflation_index(flat_historical_index());
     let swap = YoYInflationSwap::builder()
@@ -248,9 +248,9 @@ fn matured_but_unpaid_swap_retains_value_until_adjusted_payment_date() {
     swap.calendar_id = Some("nyse".into());
 
     let market = MarketContext::new()
-        .try_insert(sample_discount_curve(as_of))
+        .insert(sample_discount_curve(as_of))
         .expect("insert market curve")
-        .try_insert(sample_inflation_curve(d(2024, Month::January, 1)))
+        .insert(sample_inflation_curve(d(2024, Month::January, 1)))
         .expect("insert market curve")
         .insert_inflation_index(
             InflationIndex::new(
@@ -285,9 +285,9 @@ fn zero_coupon_swap_cashflow_provider_emits_two_maturity_flows() {
     let as_of = d(2025, Month::January, 1);
     let maturity = d(2027, Month::January, 1);
     let market = MarketContext::new()
-        .try_insert(sample_discount_curve(as_of))
+        .insert(sample_discount_curve(as_of))
         .expect("insert market curve")
-        .try_insert(sample_inflation_curve(as_of))
+        .insert(sample_inflation_curve(as_of))
         .expect("insert market curve")
         .insert_inflation_index(flat_historical_index());
     let swap = InflationSwap::builder()
@@ -361,9 +361,9 @@ fn yoy_npv_raw_discounts_relative_to_as_of_on_rebased_curve() {
         .build()
         .expect("inflation curve should build");
     let market = MarketContext::new()
-        .try_insert(disc.clone())
+        .insert(disc.clone())
         .expect("insert market curve")
-        .try_insert(infl)
+        .insert(infl)
         .expect("insert market curve")
         .insert_inflation_index(flat_historical_index());
 
@@ -426,9 +426,9 @@ fn yoy_cpi_value_ignores_fixings_after_as_of() {
         .expect("inflation curve should build");
 
     let market_no_index = MarketContext::new()
-        .try_insert(disc.clone())
+        .insert(disc.clone())
         .expect("insert market curve")
-        .try_insert(infl.clone())
+        .insert(infl.clone())
         .expect("insert market curve")
         .insert_inflation_index(flat_historical_index());
 
@@ -447,9 +447,9 @@ fn yoy_cpi_value_ignores_fixings_after_as_of() {
         .is_err()
     );
     let market_with_future_fixing = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(infl)
+        .insert(infl)
         .expect("insert market curve")
         .insert_inflation_index(flat_historical_index());
 
@@ -488,9 +488,9 @@ fn yoy_cpi_value_ignores_fixings_after_as_of() {
 fn yoy_swap_cashflow_provider_emits_two_flows_per_period() {
     let as_of = d(2025, Month::January, 1);
     let market = MarketContext::new()
-        .try_insert(sample_discount_curve(as_of))
+        .insert(sample_discount_curve(as_of))
         .expect("insert market curve")
-        .try_insert(sample_inflation_curve(as_of))
+        .insert(sample_inflation_curve(as_of))
         .expect("insert market curve")
         .insert_inflation_index(flat_historical_index());
     let swap = YoYInflationSwap::builder()
@@ -566,9 +566,9 @@ fn yoy_swap_registers_par_rate_and_convexity_and_rejects_degenerate_par_rate() {
 
     let as_of = d(2025, Month::January, 1);
     let market = MarketContext::new()
-        .try_insert(sample_discount_curve(as_of))
+        .insert(sample_discount_curve(as_of))
         .expect("insert market curve")
-        .try_insert(sample_inflation_curve(as_of))
+        .insert(sample_inflation_curve(as_of))
         .expect("insert market curve")
         .insert_inflation_index(flat_historical_index());
     let mut swap = YoYInflationSwap::builder()

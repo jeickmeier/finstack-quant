@@ -35,7 +35,7 @@ fn test_clean_price_from_quoted() {
             .build()
             .unwrap();
     let market = finstack_quant_core::market_data::context::MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve");
 
     let result = bond
@@ -76,7 +76,7 @@ fn model_price_metrics_are_settlement_anchored() {
         .df_between_dates(as_of, date!(2025 - 01 - 02))
         .unwrap();
     let market = finstack_quant_core::market_data::context::MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve");
     let pv_as_of = bond.value(&market, as_of).unwrap().amount();
 

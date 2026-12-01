@@ -102,9 +102,9 @@ fn test_missing_fx_matrix() {
             .unwrap();
 
     let market = finstack_quant_core::market_data::context::MarketContext::new()
-        .try_insert(usd_curve)
+        .insert(usd_curve)
         .expect("insert market curve")
-        .try_insert(eur_curve)
+        .insert(eur_curve)
         .expect("insert market curve");
     // No FX matrix!
 
@@ -148,9 +148,9 @@ fn test_missing_fx_matrix_with_contract_rates() {
             .unwrap();
 
     let market = finstack_quant_core::market_data::context::MarketContext::new()
-        .try_insert(usd_curve)
+        .insert(usd_curve)
         .expect("insert market curve")
-        .try_insert(eur_curve)
+        .insert(eur_curve)
         .expect("insert market curve");
 
     let swap = create_fx_swap_with_rates(

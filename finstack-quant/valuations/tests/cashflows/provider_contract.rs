@@ -211,9 +211,9 @@ fn minimal_market() -> MarketContext {
         .expect("valid forward curve");
 
     MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(fwd)
+        .insert(fwd)
         .expect("insert market curve")
 }
 

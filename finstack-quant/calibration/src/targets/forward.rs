@@ -903,7 +903,7 @@ mod tests {
             &params,
             &quotes,
             &MarketContext::new()
-                .try_insert(discount)
+                .insert(discount)
                 .expect("insert market curve"),
             &CalibrationConfig::default(),
         )
@@ -984,7 +984,7 @@ mod tests {
                 &params,
                 &[quote],
                 &MarketContext::new()
-                    .try_insert(discount)
+                    .insert(discount)
                     .expect("insert market curve"),
                 &CalibrationConfig::default(),
             )
@@ -1076,7 +1076,7 @@ mod tests {
                     &params,
                     std::slice::from_ref(&quote),
                     &MarketContext::new()
-                        .try_insert(discount.clone())
+                        .insert(discount.clone())
                         .expect("insert market curve"),
                     &CalibrationConfig::default(),
                 )
@@ -1112,7 +1112,7 @@ mod tests {
                     future
                         .model_settlement_rate(
                             &MarketContext::new()
-                                .try_insert(curve.clone())
+                                .insert(curve.clone())
                                 .expect("insert market curve"),
                             base_date,
                         )

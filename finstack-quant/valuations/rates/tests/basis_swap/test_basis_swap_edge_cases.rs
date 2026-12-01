@@ -103,11 +103,11 @@ fn market() -> MarketContext {
         .build()
         .unwrap();
     MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(f3m)
+        .insert(f3m)
         .expect("insert market curve")
-        .try_insert(f1m)
+        .insert(f1m)
         .expect("insert market curve")
 }
 
@@ -424,11 +424,11 @@ fn flat_curves_zero_rates() {
     .unwrap();
 
     let ctx = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(f3m)
+        .insert(f3m)
         .expect("insert market curve")
-        .try_insert(f1m)
+        .insert(f1m)
         .expect("insert market curve");
 
     let swap = BasisSwap::new(
@@ -507,11 +507,11 @@ fn negative_rates() {
         .unwrap();
 
     let ctx = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(f3m)
+        .insert(f3m)
         .expect("insert market curve")
-        .try_insert(f1m)
+        .insert(f1m)
         .expect("insert market curve");
 
     let swap = BasisSwap::new(
@@ -698,11 +698,11 @@ fn steep_curve() {
         .unwrap();
 
     let ctx = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(f3m)
+        .insert(f3m)
         .expect("insert market curve")
-        .try_insert(f1m)
+        .insert(f1m)
         .expect("insert market curve");
 
     let swap = BasisSwap::new(
@@ -805,11 +805,11 @@ fn seasoned_swap_requires_fixings() {
         .unwrap();
 
     let ctx = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(f3m)
+        .insert(f3m)
         .expect("insert market curve")
-        .try_insert(f1m)
+        .insert(f1m)
         .expect("insert market curve");
 
     let swap = BasisSwap::new(
@@ -914,11 +914,11 @@ fn seasoned_swap_with_fixings_succeeds() {
     .expect("fixings series");
 
     let ctx = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(f3m)
+        .insert(f3m)
         .expect("insert market curve")
-        .try_insert(f1m)
+        .insert(f1m)
         .expect("insert market curve")
         .insert_series(fix_3m)
         .insert_series(fix_1m);

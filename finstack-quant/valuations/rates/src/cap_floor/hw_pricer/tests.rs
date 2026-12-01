@@ -219,14 +219,14 @@ fn hw_cap_floor_produces_finite_pv() {
         .hw1f_mean_reversion = Some(0.05);
     cap.instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.01);
     let market = MarketContext::new()
-        .try_insert(flat_discount_with_tenor(
+        .insert(flat_discount_with_tenor(
             cap.discount_curve_id.as_str(),
             as_of,
             0.03,
             10.0,
         ))
         .expect("insert market curve")
-        .try_insert(flat_forward_with_tenor(
+        .insert(flat_forward_with_tenor(
             cap.forward_curve_id.as_str(),
             as_of,
             0.03,
@@ -252,14 +252,14 @@ fn example_cap_market() -> (finstack_quant_core::dates::Date, CapFloor, MarketCo
     let as_of = date(2023, 12, 1);
     let cap = CapFloor::example().expect("CapFloor example should build");
     let market = MarketContext::new()
-        .try_insert(flat_discount_with_tenor(
+        .insert(flat_discount_with_tenor(
             cap.discount_curve_id.as_str(),
             as_of,
             0.03,
             10.0,
         ))
         .expect("insert market curve")
-        .try_insert(flat_forward_with_tenor(
+        .insert(flat_forward_with_tenor(
             cap.forward_curve_id.as_str(),
             as_of,
             0.03,
@@ -486,9 +486,9 @@ fn term_caplet_hw_pricer_uses_exact_zcb_option_formula() {
         .hw1f_mean_reversion = Some(0.05);
     caplet.instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.012);
     let market = MarketContext::new()
-        .try_insert(flat_discount_with_tenor("USD-OIS", as_of, 0.03, 5.0))
+        .insert(flat_discount_with_tenor("USD-OIS", as_of, 0.03, 5.0))
         .expect("insert market curve")
-        .try_insert(flat_forward_with_tenor("USD-SOFR-3M", as_of, 0.04, 5.0))
+        .insert(flat_forward_with_tenor("USD-SOFR-3M", as_of, 0.04, 5.0))
         .expect("insert market curve");
 
     let actual = CapFloorHullWhitePricer
@@ -579,9 +579,9 @@ fn term_caplet_hw_spread_is_equivalent_to_strike_reduction() {
     reduced_strike.spread_bp = rust_decimal::Decimal::ZERO;
     reduced_strike.strike = rust_decimal::Decimal::try_from(0.03).expect("strike");
     let market = MarketContext::new()
-        .try_insert(flat_discount_with_tenor("USD-OIS", as_of, 0.03, 5.0))
+        .insert(flat_discount_with_tenor("USD-OIS", as_of, 0.03, 5.0))
         .expect("insert market curve")
-        .try_insert(flat_forward_with_tenor("TEST-TERM-3M", as_of, 0.04, 5.0))
+        .insert(flat_forward_with_tenor("TEST-TERM-3M", as_of, 0.04, 5.0))
         .expect("insert market curve");
 
     let spread_pv = CapFloorHullWhitePricer
@@ -629,9 +629,9 @@ fn compounded_moment_match_uses_date_specific_loadings_and_ou_covariance() {
     let forward = flat_forward_with_tenor("USD-SOFR-OIS", as_of, 0.045, 5.0);
     let period = caplet.pricing_periods().expect("periods").remove(0);
     let market = MarketContext::new()
-        .try_insert(discount)
+        .insert(discount)
         .expect("insert market curve")
-        .try_insert(forward)
+        .insert(forward)
         .expect("insert market curve");
     let projection = resolve_optioned_coupon(&caplet, &period, &market, as_of).expect("projection");
     let kappa = 0.05;
@@ -727,9 +727,9 @@ fn compounded_full_coupon_loading_and_ou_variance_have_independent_cross_checks(
         spread_compounding: OvernightSpreadCompounding::Exclude,
     });
     let market = MarketContext::new()
-        .try_insert(flat_discount_with_tenor("USD-OIS", as_of, 0.05, 5.0))
+        .insert(flat_discount_with_tenor("USD-OIS", as_of, 0.05, 5.0))
         .expect("insert market curve")
-        .try_insert(flat_forward_with_tenor("USD-SOFR-OIS", as_of, 0.045, 5.0))
+        .insert(flat_forward_with_tenor("USD-SOFR-OIS", as_of, 0.045, 5.0))
         .expect("insert market curve");
     let period = caplet.pricing_periods().expect("periods").remove(0);
     let projection = resolve_optioned_coupon(&caplet, &period, &market, as_of).expect("projection");
@@ -828,9 +828,9 @@ fn compounded_hw_pricer_uses_cutoff_coupon_and_payment_delay() {
         .hw1f_mean_reversion = Some(0.05);
     delayed.instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.012);
     let market = MarketContext::new()
-        .try_insert(flat_discount_with_tenor("USD-OIS", as_of, 0.05, 5.0))
+        .insert(flat_discount_with_tenor("USD-OIS", as_of, 0.05, 5.0))
         .expect("insert market curve")
-        .try_insert(flat_forward_with_tenor("USD-SOFR-OIS", as_of, 0.045, 5.0))
+        .insert(flat_forward_with_tenor("USD-SOFR-OIS", as_of, 0.045, 5.0))
         .expect("insert market curve");
     let delayed_pv = CapFloorHullWhitePricer
         .price_internal(&delayed, &market, as_of)
@@ -890,9 +890,9 @@ fn fixed_unpaid_hw_caplet_matches_standard_intrinsic_value() {
     )
     .expect("fixings");
     let market = MarketContext::new()
-        .try_insert(flat_discount_with_tenor("USD-OIS", as_of, 0.03, 5.0))
+        .insert(flat_discount_with_tenor("USD-OIS", as_of, 0.03, 5.0))
         .expect("insert market curve")
-        .try_insert(flat_forward_with_tenor("TEST-TERM-3M", as_of, 0.12, 5.0))
+        .insert(flat_forward_with_tenor("TEST-TERM-3M", as_of, 0.12, 5.0))
         .expect("insert market curve")
         .insert_series(fixings);
 
@@ -963,9 +963,9 @@ fn fixed_compounded_caplet_survives_until_delayed_payment() {
     )
     .expect("fixings");
     let market = MarketContext::new()
-        .try_insert(flat_discount_with_tenor("USD-OIS", as_of, 0.03, 5.0))
+        .insert(flat_discount_with_tenor("USD-OIS", as_of, 0.03, 5.0))
         .expect("insert market curve")
-        .try_insert(flat_forward_with_tenor("USD-SOFR-OIS", as_of, 0.12, 5.0))
+        .insert(flat_forward_with_tenor("USD-SOFR-OIS", as_of, 0.12, 5.0))
         .expect("insert market curve")
         .insert_series(fixings);
 
@@ -1020,7 +1020,7 @@ fn compounded_sofr_hw_moment_match_agrees_with_seeded_mc() {
         .hw1f_mean_reversion = Some(kappa);
     caplet.instrument_pricing_overrides.model_config.hw1f_sigma = Some(sigma);
     let market = MarketContext::new()
-        .try_insert(flat_discount_with_tenor("USD-OIS", as_of, short_rate, 5.0))
+        .insert(flat_discount_with_tenor("USD-OIS", as_of, short_rate, 5.0))
         .expect("insert market curve");
     let period = caplet.pricing_periods().expect("periods").remove(0);
     let projection = resolve_optioned_coupon(&caplet, &period, &market, as_of).expect("projection");
@@ -1149,7 +1149,7 @@ fn constant_sigma_schedule_matches_scalar_hw_price() {
         .hw1f_mean_reversion = Some(0.05);
     caplet.instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.012);
     let market = MarketContext::new()
-        .try_insert(flat_discount_with_tenor("USD-OIS", as_of, 0.045, 5.0))
+        .insert(flat_discount_with_tenor("USD-OIS", as_of, 0.045, 5.0))
         .expect("insert market curve");
     let scalar = CapFloorHullWhitePricer
         .price_internal(&caplet, &market, as_of)
@@ -1205,7 +1205,7 @@ fn persisted_sigma_schedule_resolves_before_legacy_scalar_sigma() {
     )
     .expect("schedule");
     let market = MarketContext::new()
-        .try_insert(flat_discount_with_tenor("USD-OIS", as_of, 0.045, 5.0))
+        .insert(flat_discount_with_tenor("USD-OIS", as_of, 0.045, 5.0))
         .expect("insert market curve")
         .insert_price(
             &kappa_key,

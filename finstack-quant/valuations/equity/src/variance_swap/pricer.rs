@@ -487,7 +487,7 @@ mod tests {
             surface = surface.row(&[0.20; 7]);
         }
         MarketContext::new()
-            .try_insert(curve)
+            .insert(curve)
             .expect("insert market curve")
             .insert_surface(surface.build().expect("surface"))
             .insert_price("SPX", MarketScalar::unitless(100.0).expect("valid scalar"))
@@ -733,7 +733,7 @@ mod tests {
             .build()
             .expect("curve");
         let market = MarketContext::new()
-            .try_insert(curve)
+            .insert(curve)
             .expect("insert market curve")
             .insert_surface(surface)
             .insert_price("SPX", MarketScalar::unitless(100.0).expect("valid scalar"))
@@ -822,7 +822,7 @@ mod tests {
             .build()
             .expect("curve");
         let market = MarketContext::new()
-            .try_insert(curve)
+            .insert(curve)
             .expect("insert market curve")
             .insert_surface(surface)
             .insert_price("SPX", MarketScalar::unitless(100.0).expect("valid scalar"))
@@ -887,7 +887,7 @@ mod tests {
             .build()
             .expect("curve");
         let market = MarketContext::new()
-            .try_insert(curve)
+            .insert(curve)
             .expect("insert market curve");
 
         let err = swap

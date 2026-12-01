@@ -3,7 +3,7 @@
 
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_valuations_core::instruments::Instrument;
-use finstack_quant_valuations_core::metrics::{MetricRegistry, MetricRegistryError};
+use finstack_quant_valuations_core::metrics::{DuplicateMetricRegistration, MetricRegistry};
 use finstack_quant_valuations_core::pricer::{
     Family, InstrumentType, ModelKey, Pricer, PricerKey, PricerRegistry, PricingError,
     PricingErrorContext, expect_inst,
@@ -39,7 +39,7 @@ fn register_pricers(registry: &mut PricerRegistry) -> Result<(), PricingError> {
     Ok(())
 }
 
-fn register_metrics(registry: &mut MetricRegistry) -> Result<(), MetricRegistryError> {
+fn register_metrics(registry: &mut MetricRegistry) -> Result<(), DuplicateMetricRegistration> {
     crate::cds::metrics::register_cds_metrics(registry)?;
     crate::cds_index::metrics::register_cds_index_metrics(registry)?;
     crate::cds_tranche::metrics::register_cds_tranche_metrics(registry)?;
@@ -118,7 +118,7 @@ mod tests {
     ) -> std::result::Result<ValuationResult, PricingError> {
         let as_of = date(2024, 1, 2);
         let market = MarketContext::new()
-            .try_insert(flat_discount_with_tenor("USD-OIS", as_of, 0.03, 10.0))
+            .insert(flat_discount_with_tenor("USD-OIS", as_of, 0.03, 10.0))
             .expect("insert market curve");
         let registry = CREDIT.build_pricers().expect("credit pricers register");
         registry

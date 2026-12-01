@@ -23,7 +23,7 @@ fn empty_model_json() -> String {
         .into_periods();
     let mut model = finstack_quant_statements::types::FinancialModelSpec::new(
         "test",
-        finstack_quant_core::dates::PeriodPlan::try_new(
+        finstack_quant_core::dates::PeriodPlan::new(
             finstack_quant_core::dates::PeriodCalendar::Gregorian,
             periods,
         )
@@ -89,7 +89,7 @@ fn apply_scenario_with_model_empty_spec() {
 fn apply_scenario_rejects_a_model_without_periods() {
     let model = finstack_quant_statements::types::FinancialModelSpec::new(
         "test",
-        finstack_quant_core::dates::PeriodPlan::try_new(
+        finstack_quant_core::dates::PeriodPlan::new(
             finstack_quant_core::dates::PeriodCalendar::Gregorian,
             vec![],
         )

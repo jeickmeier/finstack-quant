@@ -72,7 +72,7 @@ fn create_realistic_market() -> MarketContext {
         .expect("Failed to build realistic discount curve");
 
     MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve")
 }
 

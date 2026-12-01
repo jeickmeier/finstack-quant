@@ -626,7 +626,7 @@ mod tests {
             .expect("valid curve");
 
         MarketContext::new()
-            .try_insert(disc)
+            .insert(disc)
             .expect("insert market curve")
     }
 
@@ -1096,7 +1096,7 @@ mod tests {
             .build()
             .expect("valid curve");
         let market = MarketContext::new()
-            .try_insert(disc)
+            .insert(disc)
             .expect("insert market curve");
 
         let det_pv = price_mbs(&mbs, &market, as_of).expect("det pv").amount();
@@ -1179,7 +1179,7 @@ mod production_mortgage_audit {
         mbs.wam_months = 12;
         mbs.maturity = date!(2025 - 01 - 01);
         let market = MarketContext::new()
-            .try_insert(
+            .insert(
                 DiscountCurve::builder("USD-OIS")
                     .base_date(as_of)
                     .knots([(0.0, 1.0), (5.0, 1.0)])
@@ -1233,7 +1233,7 @@ mod production_mortgage_audit {
         };
         let oas_at = |as_of: Date| {
             let market = MarketContext::new()
-                .try_insert(
+                .insert(
                     DiscountCurve::builder("USD-OIS")
                         .base_date(as_of)
                         .knots([(0.0, 1.0), (40.0, (-flat * 40.0).exp())])

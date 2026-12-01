@@ -119,7 +119,7 @@ impl TryFrom<CurrencyPairFields> for CurrencyPair {
     type Error = crate::Error;
 
     fn try_from(fields: CurrencyPairFields) -> Result<Self, Self::Error> {
-        Self::try_new(fields.base, fields.quote)
+        Self::new(fields.base, fields.quote)
     }
 }
 
@@ -135,7 +135,7 @@ impl CurrencyPair {
     /// # Errors
     ///
     /// Returns [`crate::Error`] when `base == quote`.
-    pub fn try_new(base: Currency, quote: Currency) -> crate::Result<Self> {
+    pub fn new(base: Currency, quote: Currency) -> crate::Result<Self> {
         crate::validation::validate_distinct_currencies(base, quote, "CurrencyPair")?;
         Ok(Self { base, quote })
     }
@@ -165,7 +165,7 @@ impl std::str::FromStr for CurrencyPair {
                 )));
             }
         };
-        Self::try_new(base.parse()?, quote.parse()?)
+        Self::new(base.parse()?, quote.parse()?)
     }
 }
 
@@ -372,13 +372,13 @@ mod tests {
         for text in ["USD/USD", "USDUSD"] {
             assert!(text.parse::<CurrencyPair>().is_err(), "{text}");
         }
-        let pair = CurrencyPair::try_new(Currency::EUR, Currency::USD).expect("distinct pair");
+        let pair = CurrencyPair::new(Currency::EUR, Currency::USD).expect("distinct pair");
         assert_eq!(pair.to_string(), "EUR/USD");
         let json = serde_json::to_value(pair).expect("serialize pair");
         let roundtrip: CurrencyPair = serde_json::from_value(json).expect("deserialize pair");
         assert_eq!(roundtrip, pair);
 
-        assert!(CurrencyPair::try_new(Currency::USD, Currency::USD).is_err());
+        assert!(CurrencyPair::new(Currency::USD, Currency::USD).is_err());
         assert!(serde_json::from_str::<CurrencyPair>(r#"{"base":"USD","quote":"USD"}"#).is_err());
         assert!(
             serde_json::from_str::<CurrencyPair>(r#"{"base":"EUR","quote":"USD","extra":1}"#)

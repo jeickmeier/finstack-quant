@@ -88,9 +88,9 @@ fn test_recovery01_at_lower_boundary() {
     cds_test.protection_leg.recovery_rate = recovery;
 
     let market = MarketContext::new()
-        .try_insert(create_discount_curve(base))
+        .insert(create_discount_curve(base))
         .expect("insert market curve")
-        .try_insert(create_hazard_curve(base, recovery))
+        .insert(create_hazard_curve(base, recovery))
         .expect("insert market curve");
 
     let result = cds_test
@@ -142,9 +142,9 @@ fn test_recovery01_at_upper_boundary() {
     cds_test.protection_leg.recovery_rate = recovery;
 
     let market = MarketContext::new()
-        .try_insert(create_discount_curve(base))
+        .insert(create_discount_curve(base))
         .expect("insert market curve")
-        .try_insert(create_hazard_curve(base, recovery))
+        .insert(create_hazard_curve(base, recovery))
         .expect("insert market curve");
 
     let result = cds_test
@@ -189,9 +189,9 @@ fn test_recovery01_symmetry() {
     cds_test.protection_leg.recovery_rate = recovery;
 
     let market = MarketContext::new()
-        .try_insert(create_discount_curve(base))
+        .insert(create_discount_curve(base))
         .expect("insert market curve")
-        .try_insert(create_hazard_curve(base, recovery))
+        .insert(create_hazard_curve(base, recovery))
         .expect("insert market curve");
 
     let result = cds_test
@@ -237,9 +237,9 @@ fn test_expected_loss_distressed_credit() {
     cds_test.protection_leg.recovery_rate = recovery;
 
     let market = MarketContext::new()
-        .try_insert(create_discount_curve(base))
+        .insert(create_discount_curve(base))
         .expect("insert market curve")
-        .try_insert(create_distressed_hazard_curve(base, recovery))
+        .insert(create_distressed_hazard_curve(base, recovery))
         .expect("insert market curve");
 
     let result = cds_test
@@ -303,9 +303,9 @@ fn test_par_spread_npv_consistency() {
     let disc = create_discount_curve(base);
     let hazard = create_hazard_curve(base, recovery);
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(hazard)
+        .insert(hazard)
         .expect("insert market curve");
 
     // Derive par spread from protection PV and risky annuity (consistent with NPV logic)
@@ -366,9 +366,9 @@ fn test_jtd_recovery_sensitivity() {
         cds_test.protection_leg.recovery_rate = recovery;
 
         let market = MarketContext::new()
-            .try_insert(create_discount_curve(base))
+            .insert(create_discount_curve(base))
             .expect("insert market curve")
-            .try_insert(create_hazard_curve(base, recovery))
+            .insert(create_hazard_curve(base, recovery))
             .expect("insert market curve");
 
         let result = cds_test
@@ -438,9 +438,9 @@ fn test_recovery01_ignores_unreplayable_par_spread_sidecar() {
     cds_test.protection_leg.recovery_rate = recovery;
 
     let market = MarketContext::new()
-        .try_insert(create_discount_curve(base))
+        .insert(create_discount_curve(base))
         .expect("insert market curve")
-        .try_insert(hazard)
+        .insert(hazard)
         .expect("insert market curve");
 
     // Metric path — correctly keeps unreplayable hazard knots frozen.
@@ -464,16 +464,16 @@ fn test_recovery01_ignores_unreplayable_par_spread_sidecar() {
     let mut cds_up = cds_test.clone();
     cds_up.protection_leg.recovery_rate = recovery + bump;
     let market_up = MarketContext::new()
-        .try_insert(create_discount_curve(base))
+        .insert(create_discount_curve(base))
         .expect("insert market curve")
-        .try_insert(make_hazard(recovery + bump))
+        .insert(make_hazard(recovery + bump))
         .expect("insert market curve");
     let mut cds_down = cds_test;
     cds_down.protection_leg.recovery_rate = recovery - bump;
     let market_down = MarketContext::new()
-        .try_insert(create_discount_curve(base))
+        .insert(create_discount_curve(base))
         .expect("insert market curve")
-        .try_insert(make_hazard(recovery - bump))
+        .insert(make_hazard(recovery - bump))
         .expect("insert market curve");
     let pv_up_frozen = cds_up.value(&market_up, base).unwrap().amount();
     let pv_down_frozen = cds_down.value(&market_down, base).unwrap().amount();

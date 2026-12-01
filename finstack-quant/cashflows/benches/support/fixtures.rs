@@ -84,9 +84,9 @@ pub fn make_discount_market(base: Date) -> MarketContext {
         .unwrap();
 
     MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(hazard)
+        .insert(hazard)
         .expect("insert market curve")
 }
 
@@ -108,7 +108,7 @@ pub fn make_forward_market(base: Date) -> MarketContext {
         .build()
         .unwrap();
     MarketContext::new()
-        .try_insert(fwd)
+        .insert(fwd)
         .expect("insert market curve")
 }
 

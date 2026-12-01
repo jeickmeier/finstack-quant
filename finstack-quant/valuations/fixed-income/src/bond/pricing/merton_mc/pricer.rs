@@ -317,7 +317,7 @@ mod tests {
 
     fn test_market() -> MarketContext {
         MarketContext::new()
-            .try_insert(
+            .insert(
                 DiscountCurve::builder("USD-OIS")
                     .base_date(date!(2025 - 01 - 15))
                     .knots([(0.0, 1.0), (10.0, (-0.03_f64 * 10.0).exp())])
@@ -343,7 +343,7 @@ mod tests {
 
     fn flat_act365_market(base: finstack_quant_core::dates::Date, rate: f64) -> MarketContext {
         MarketContext::new()
-            .try_insert(
+            .insert(
                 DiscountCurve::builder("USD-OIS")
                     .base_date(base)
                     .day_count(finstack_quant_core::dates::DayCount::Act365F)

@@ -72,7 +72,7 @@ fn bench_sabr_slice(c: &mut Criterion) {
         .build()
         .unwrap();
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
         .insert_price(
             "SPY",

@@ -167,7 +167,7 @@ fn svi_surface_grid_is_calendar_monotone_under_nonflat_curve() {
 
     let discount = nonflat_discount_curve(base_date);
     let source_market = MarketContext::new()
-        .try_insert(discount)
+        .insert(discount)
         .expect("insert market curve");
     let (prior, mut market_data) = cal_utils::split_market_context(&source_market);
 
@@ -327,7 +327,7 @@ fn calibrated_surfaces_preserve_total_variance_between_published_expiries() {
         .build()
         .expect("zero-rate discount curve");
     let source_market = MarketContext::new()
-        .try_insert(discount)
+        .insert(discount)
         .expect("insert market curve");
     let mut quotes = Vec::new();
     for (days, total_variance) in [(182, 0.04_f64), (365, 0.0401)] {
@@ -424,7 +424,7 @@ fn surface_acceptance_policy_preserves_fit_and_execution_controls() {
     let truth = finstack_quant_models::volatility::sabr::SabrParameters::new(0.2, 1.0, 1.0, -0.3)
         .expect("SABR truth");
     let source_market = MarketContext::new()
-        .try_insert(discount)
+        .insert(discount)
         .expect("insert market curve");
     let quotes: Vec<_> = strikes
         .iter()
@@ -590,7 +590,7 @@ fn svi_density_scan_obeys_global_arbitrage_and_report_policy() {
         .expect("discount");
     let (prior_market, mut market_data) = cal_utils::split_market_context(
         &MarketContext::new()
-            .try_insert(discount)
+            .insert(discount)
             .expect("insert market curve"),
     );
     cal_utils::extend_market_data(&mut market_data, &quotes);

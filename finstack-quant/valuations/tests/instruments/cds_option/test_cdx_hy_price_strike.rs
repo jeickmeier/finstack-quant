@@ -231,7 +231,7 @@ fn expiry_boundary_and_missing_curves_fail_or_degrade_explicitly() {
 
     // Missing hazard curve: explicit error.
     let no_hazard = MarketContext::new()
-        .try_insert(flat_discount("USD-OIS", as_of, 0.03))
+        .insert(flat_discount("USD-OIS", as_of, 0.03))
         .expect("insert market curve");
     option
         .value(&no_hazard, as_of)
@@ -239,7 +239,7 @@ fn expiry_boundary_and_missing_curves_fail_or_degrade_explicitly() {
 
     // Missing discount curve: explicit error.
     let no_discount = MarketContext::new()
-        .try_insert(flat_hazard("HZ-SN", as_of, 0.4, 0.02))
+        .insert(flat_hazard("HZ-SN", as_of, 0.4, 0.02))
         .expect("insert market curve");
     option
         .value(&no_discount, as_of)

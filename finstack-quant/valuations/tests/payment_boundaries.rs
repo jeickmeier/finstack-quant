@@ -88,7 +88,7 @@ fn holder_value_and_period_cash_use_one_payment_boundary() {
         let previous = maturity.previous_day().expect("previous day");
         let next = maturity.next_day().expect("next day");
         let market = MarketContext::new()
-            .try_insert(flat_discount(curve, previous))
+            .insert(flat_discount(curve, previous))
             .expect("market");
         for (start, end) in [(previous, maturity), (maturity, next)] {
             assert_cash_conservation(instrument, &market, start, end);
@@ -110,7 +110,7 @@ fn fra_drops_settled_cash_and_fx_trades_keep_cash_due_today() {
     let previous = fra.start_date.previous_day().expect("day before FRA cash");
     let next = fra.start_date.next_day().expect("day after FRA cash");
     let fra_market = MarketContext::new()
-        .try_insert(flat_discount(fra.discount_curve_id.as_str(), previous))
+        .insert(flat_discount(fra.discount_curve_id.as_str(), previous))
         .expect("FRA market");
     for (start, end) in [(previous, fra.start_date), (fra.start_date, next)] {
         assert_cash_conservation(&fra, &fra_market, start, end);
@@ -128,12 +128,12 @@ fn fra_drops_settled_cash_and_fx_trades_keep_cash_due_today() {
         .set_quotes(&[(forward.base_currency, forward.quote_currency, 1.20)])
         .expect("constant FX");
     let fx_market = MarketContext::new()
-        .try_insert(flat_discount(
+        .insert(flat_discount(
             forward.domestic_discount_curve_id.as_str(),
             base,
         ))
         .expect("domestic discount")
-        .try_insert(flat_discount(
+        .insert(flat_discount(
             forward.foreign_discount_curve_id.as_str(),
             base,
         ))
@@ -178,7 +178,7 @@ fn cds_and_index_use_the_same_election_for_coupon_and_upfront() {
     cds.upfront = Some((payment, upfront));
     index.upfront = Some((payment, upfront));
     let mut market = MarketContext::new()
-        .try_insert(flat_discount("USD-OIS", before))
+        .insert(flat_discount("USD-OIS", before))
         .expect("market");
     for protection in [&cds.protection_leg, &index.protection_leg] {
         let hazard = HazardCurve::builder(protection.credit_curve_id.clone())
@@ -188,7 +188,7 @@ fn cds_and_index_use_the_same_election_for_coupon_and_upfront() {
             .knots([(5.0, 0.0)])
             .build()
             .expect("zero hazard");
-        market.try_insert_mut(hazard).expect("hazard insert");
+        market.insert_mut(hazard).expect("hazard insert");
     }
     for include_today in [false, true] {
         cds.include_valuation_date_cashflows = include_today;
@@ -243,15 +243,15 @@ fn bonds_loans_swaps_and_funds_drop_cash_on_the_payment_date() {
         .expect("constant FX");
     let mut market = MarketContext::new()
         .insert_fx(FxMatrix::new(quotes, None))
-        .try_insert(flat_discount("USD-TREASURY", base))
+        .insert(flat_discount("USD-TREASURY", base))
         .expect("Treasury curve")
-        .try_insert(flat_discount("USD-OIS", base))
+        .insert(flat_discount("USD-OIS", base))
         .expect("USD discount curve")
-        .try_insert(flat_discount("EUR-OIS", base))
+        .insert(flat_discount("EUR-OIS", base))
         .expect("EUR discount curve");
     for index in ["USD-SOFR-1M", "USD-SOFR-3M", "EUR-EURIBOR-3M"] {
         let forward = ForwardCurve::flat(index, base, 0.0, DayCount::Act360).expect("zero forward");
-        market.try_insert_mut(forward).expect("forward insert");
+        market.insert_mut(forward).expect("forward insert");
         let observations = (-7..=200)
             .map(|offset| (base + Duration::days(offset), 0.0))
             .collect();
@@ -355,9 +355,9 @@ fn inflation_instruments_drop_cash_on_the_payment_date() {
         .build()
         .expect("flat CPI curve");
     let market = MarketContext::new()
-        .try_insert(flat_discount("USD-OIS", base))
+        .insert(flat_discount("USD-OIS", base))
         .expect("discount curve")
-        .try_insert(projection)
+        .insert(projection)
         .expect("CPI curve")
         .insert_inflation_index(history);
 
@@ -399,7 +399,7 @@ fn cms_swap_drops_a_fixed_coupon_on_its_payment_date() {
         .build()
         .expect("CMS volatility");
     let mut market = MarketContext::new()
-        .try_insert(flat_discount(cms.discount_curve_id.as_str(), prior_fixing))
+        .insert(flat_discount(cms.discount_curve_id.as_str(), prior_fixing))
         .expect("discount curve")
         .insert_surface(surface);
     let fixings = ScalarTimeSeries::new(
@@ -450,11 +450,11 @@ fn cds_tranche_keeps_earned_coupon_cash_due_today() {
         .build()
         .expect("credit index");
     let market = MarketContext::new()
-        .try_insert(flat_discount("USD-OIS", previous))
+        .insert(flat_discount("USD-OIS", previous))
         .expect("discount curve")
-        .try_insert(hazard)
+        .insert(hazard)
         .expect("hazard curve")
-        .try_insert(correlation)
+        .insert(correlation)
         .expect("correlation curve")
         .insert_credit_index(tranche.credit_index_id.as_str(), index)
         .expect("credit index registration");
@@ -486,7 +486,7 @@ fn mbs_pool_last_payment_is_settled_in_the_public_schedule() {
         .expect("agency remittance date");
     let previous = payment.previous_day().expect("day before remittance");
     let market = MarketContext::new()
-        .try_insert(flat_discount("USD-OIS", previous))
+        .insert(flat_discount("USD-OIS", previous))
         .expect("discount curve");
     assert_cash_conservation(&pool, &market, previous, payment);
     assert!(
@@ -514,7 +514,7 @@ fn agency_cmo_rolls_the_collateral_and_tranche_balances_after_payment() {
     let previous = payment.previous_day().expect("day before remittance");
     let next = payment.next_day().expect("day after remittance");
     let market = MarketContext::new()
-        .try_insert(flat_discount("USD-OIS", previous))
+        .insert(flat_discount("USD-OIS", previous))
         .expect("discount curve");
 
     let mut cmo = AgencyCmo::example().expect("agency CMO");
@@ -560,7 +560,7 @@ fn deterministic_structured_credit_and_facility_drop_settled_distributions() {
     facility.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0);
     facility.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.0);
     let market = MarketContext::new()
-        .try_insert(flat_discount("USD-OIS", deal.closing_date))
+        .insert(flat_discount("USD-OIS", deal.closing_date))
         .expect("discount curve");
 
     let cases: [(&dyn Instrument, Date); 3] = [
@@ -609,9 +609,9 @@ fn commodity_forward_and_swap_keep_cash_due_today() {
         .build()
         .expect("flat commodity price curve");
     let market = MarketContext::new()
-        .try_insert(flat_discount("USD-OIS", base))
+        .insert(flat_discount("USD-OIS", base))
         .expect("discount curve")
-        .try_insert(price)
+        .insert(price)
         .expect("commodity curve");
     let cases: [(&dyn Instrument, Date); 2] = [
         (&forward, forward.payment_date().expect("forward payment")),
@@ -697,7 +697,7 @@ fn live_convertible_drops_the_scheduled_coupon_on_payment_date() {
         .build()
         .expect("out-of-the-money conversion volatility");
     let market = MarketContext::new()
-        .try_insert(flat_discount(
+        .insert(flat_discount(
             bond.discount_curve_id.as_str(),
             bond.issue_date,
         ))

@@ -472,9 +472,9 @@ mod tests {
             .map(|days| (AS_OF - time::Duration::days(days), 0.04))
             .collect();
         MarketContext::new()
-            .try_insert(discount)
+            .insert(discount)
             .expect("insert market curve")
-            .try_insert(forward)
+            .insert(forward)
             .expect("insert market curve")
             .insert_series(
                 ScalarTimeSeries::new(

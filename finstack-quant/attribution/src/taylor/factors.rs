@@ -278,7 +278,7 @@ pub(super) fn bump_credit_market(
             deal_quote_override: None,
             action: HazardRecalibrationAction::SpreadBump(QuoteBump::ParallelBp(bump_bp)),
         })?;
-        return market.clone().try_insert(bumped.as_ref().clone());
+        return market.clone().insert(bumped.as_ref().clone());
     }
     market.get_discount(curve_id.as_str())?;
     market.bump([MarketBump::DiscountCurve {
@@ -319,7 +319,7 @@ pub(super) fn bump_credit_keyrates(
                     bump_bp: bucket.move_bp * scale,
                 },
             })?;
-            bumped.try_insert_mut(rebuilt)?;
+            bumped.insert_mut(rebuilt)?;
         }
         Ok(bumped)
     } else {

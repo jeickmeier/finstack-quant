@@ -33,7 +33,7 @@ fn published_cube_fit_rejects_discarded_interior_smile() {
         .build()
         .expect("discount curve");
     let context = MarketContext::new()
-        .try_insert(discount)
+        .insert(discount)
         .expect("insert market curve");
     let mut p = params(base);
     p.vol_convention = SwaptionVolConvention::Normal;
@@ -223,7 +223,7 @@ fn calibrate_normal_decimal_quotes_preserves_atm_vol_in_model_units() {
         .build()
         .expect("discount curve");
     let ctx = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve");
 
     let expiry_years: f64 = 1.0;
@@ -319,7 +319,7 @@ fn calibrate_black_quotes_with_shift(shift: Option<f64>) {
         .build()
         .expect("discount curve");
     let ctx = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve");
 
     let expiry_years: f64 = 1.0;
@@ -445,7 +445,7 @@ fn item3_failed_sabr_bucket_fails_surface_report() {
         .build()
         .expect("discount curve");
     let ctx = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve");
 
     // --- Good bucket: 1Y x 5Y, five strikes. ---
@@ -567,9 +567,9 @@ fn shifted_lognormal_uses_explicit_shift_and_does_not_auto_shift() {
     )
     .expect("forward curve");
     let ctx = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(fwd_curve)
+        .insert(fwd_curve)
         .expect("insert market curve");
 
     let expiry_years: f64 = 1.0;
@@ -640,7 +640,7 @@ fn forward_swap_rate_single_curve_telescopes_when_float_payments_are_unadjusted(
         .build()
         .expect("discount curve");
     let ctx = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve");
 
     let p = params(base_date);
@@ -704,9 +704,9 @@ fn forward_swap_rate_multi_curve_uses_df_implied_period_rates() {
     )
     .expect("forward curve");
     let ctx = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(forward)
+        .insert(forward)
         .expect("insert market curve");
 
     let mut p = params(base_date);

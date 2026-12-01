@@ -153,7 +153,7 @@ mod tests {
             }
             d = d.next_day().expect("next day");
         }
-        PeriodPlan::try_new(PeriodCalendar::Gregorian, out).expect("daily plan")
+        PeriodPlan::new(PeriodCalendar::Gregorian, out).expect("daily plan")
     }
 
     #[test]

@@ -121,7 +121,7 @@ fn node_sources_record_value_formula_forecast_and_where_mask() {
         .into_periods();
     let mut model = FinancialModelSpec::new(
         "cell-sources",
-        finstack_quant_core::dates::PeriodPlan::try_new(
+        finstack_quant_core::dates::PeriodPlan::new(
             finstack_quant_core::dates::PeriodCalendar::Gregorian,
             periods,
         )
@@ -268,7 +268,7 @@ fn as_of_hides_a_dated_observation_outside_the_actuals_range() {
     let evaluate = |q2_available_on: Option<Date>| {
         let mut model = FinancialModelSpec::new(
             "as-of-policy",
-            finstack_quant_core::dates::PeriodPlan::try_new(
+            finstack_quant_core::dates::PeriodPlan::new(
                 finstack_quant_core::dates::PeriodCalendar::Gregorian,
                 periods.clone(),
             )
@@ -311,7 +311,7 @@ fn as_of_hides_future_actual_values() {
         .into_periods();
     let mut model = FinancialModelSpec::new(
         "as-of-policy",
-        finstack_quant_core::dates::PeriodPlan::try_new(
+        finstack_quant_core::dates::PeriodPlan::new(
             finstack_quant_core::dates::PeriodCalendar::Gregorian,
             periods,
         )

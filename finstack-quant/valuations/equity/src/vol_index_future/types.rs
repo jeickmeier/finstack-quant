@@ -368,9 +368,9 @@ mod tests {
             .expect("valid VIX curve");
 
         MarketContext::new()
-            .try_insert(disc)
+            .insert(disc)
             .expect("insert market curve")
-            .try_insert(vix)
+            .insert(vix)
             .expect("insert market curve")
     }
 
@@ -407,7 +407,7 @@ mod tests {
             future
                 .fair_price(
                     &MarketContext::new()
-                        .try_insert(curve)
+                        .insert(curve)
                         .expect("insert market curve"),
                     as_of
                 )
@@ -536,9 +536,9 @@ mod tests {
             .build()
             .expect("curve");
         let market = MarketContext::new()
-            .try_insert(disc)
+            .insert(disc)
             .expect("insert market curve")
-            .try_insert(vix)
+            .insert(vix)
             .expect("insert market curve");
 
         let settlement = Date::from_calendar_date(2025, Month::April, 1).expect("valid date");

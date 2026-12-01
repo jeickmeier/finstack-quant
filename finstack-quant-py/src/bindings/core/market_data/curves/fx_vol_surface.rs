@@ -70,7 +70,7 @@ impl PyFxDeltaVolSurface {
             }
             let base = crate::bindings::core::currency::extract_currency(&items[0])?;
             let quote = crate::bindings::core::currency::extract_currency(&items[1])?;
-            CurrencyPair::try_new(base, quote).map_err(core_to_py)?
+            CurrencyPair::new(base, quote).map_err(core_to_py)?
         } else {
             return Err(crate::errors::type_error(
                 "pair must be a currency pair string like 'EUR/USD' or a 2-tuple (base, quote)",

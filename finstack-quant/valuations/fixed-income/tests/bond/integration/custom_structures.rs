@@ -23,7 +23,7 @@ fn create_curve() -> MarketContext {
         .build()
         .unwrap();
     MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve")
 }
 

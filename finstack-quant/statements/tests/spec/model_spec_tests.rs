@@ -16,7 +16,7 @@ fn test_model_spec_add_node() {
         .into_periods();
     let mut model = FinancialModelSpec::new(
         "test",
-        finstack_quant_core::dates::PeriodPlan::try_new(
+        finstack_quant_core::dates::PeriodPlan::new(
             finstack_quant_core::dates::PeriodCalendar::Gregorian,
             periods,
         )
@@ -40,7 +40,7 @@ fn test_model_spec_get_node_mut() {
         .into_periods();
     let mut model = FinancialModelSpec::new(
         "test",
-        finstack_quant_core::dates::PeriodPlan::try_new(
+        finstack_quant_core::dates::PeriodPlan::new(
             finstack_quant_core::dates::PeriodCalendar::Gregorian,
             periods,
         )
@@ -71,7 +71,7 @@ fn test_model_spec_get_node_immutable() {
         .into_periods();
     let mut model = FinancialModelSpec::new(
         "test",
-        finstack_quant_core::dates::PeriodPlan::try_new(
+        finstack_quant_core::dates::PeriodPlan::new(
             finstack_quant_core::dates::PeriodCalendar::Gregorian,
             periods,
         )
@@ -96,7 +96,7 @@ fn test_model_spec_has_node() {
         .into_periods();
     let mut model = FinancialModelSpec::new(
         "test",
-        finstack_quant_core::dates::PeriodPlan::try_new(
+        finstack_quant_core::dates::PeriodPlan::new(
             finstack_quant_core::dates::PeriodCalendar::Gregorian,
             periods,
         )
@@ -122,7 +122,7 @@ fn test_model_spec_get_node_none() {
         .into_periods();
     let mut model = FinancialModelSpec::new(
         "test",
-        finstack_quant_core::dates::PeriodPlan::try_new(
+        finstack_quant_core::dates::PeriodPlan::new(
             finstack_quant_core::dates::PeriodCalendar::Gregorian,
             periods,
         )
@@ -557,7 +557,7 @@ fn test_financial_model_nodes_keyed_by_node_id() {
         .into_periods();
     let mut model = FinancialModelSpec::new(
         "test",
-        finstack_quant_core::dates::PeriodPlan::try_new(
+        finstack_quant_core::dates::PeriodPlan::new(
             finstack_quant_core::dates::PeriodCalendar::Gregorian,
             periods,
         )

@@ -178,7 +178,7 @@ impl<'a> PreparedCsrQuotes<'a> {
             .target_market
             .as_ref()
             .clone()
-            .try_insert(curve.as_ref().clone())?)
+            .insert(curve.as_ref().clone())?)
     }
 }
 

@@ -73,7 +73,7 @@ fn market(day_count: DayCount, base: Date) -> MarketContext {
         .build()
         .expect("domestic discount curve");
     MarketContext::new()
-        .try_insert(discount)
+        .insert(discount)
         .expect("insert market curve")
 }
 

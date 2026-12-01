@@ -47,7 +47,7 @@ fn market_context_json() -> String {
         .build()
         .unwrap();
     let ctx = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve");
     serde_json::to_string(&ctx).unwrap()
 }
@@ -77,9 +77,9 @@ fn credit_market_context_json() -> String {
         .unwrap();
     serde_json::to_string(
         &MarketContext::new()
-            .try_insert(disc)
+            .insert(disc)
             .expect("insert market curve")
-            .try_insert(hazard)
+            .insert(hazard)
             .expect("insert market curve"),
     )
     .unwrap()

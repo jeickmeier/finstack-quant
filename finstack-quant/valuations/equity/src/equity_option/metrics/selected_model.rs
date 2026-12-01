@@ -141,7 +141,7 @@ mod tests {
             .build()
             .expect("surface");
         let mut market = MarketContext::new()
-            .try_insert(curve)
+            .insert(curve)
             .expect("insert market curve")
             .insert_surface(surface)
             .insert_price(

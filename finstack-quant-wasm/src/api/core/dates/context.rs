@@ -31,7 +31,7 @@ pub struct JsDayCountContext {
 
 #[wasm_bindgen(js_class = DayCountContext)]
 impl JsDayCountContext {
-    /// Create a day-count context (Rust `DayCountContextState::try_new`, the
+    /// Create a day-count context (Rust `DayCountContextState::new`, the
     /// validation point shared with Python `DayCountContext(...)`).
     ///
     /// Every argument is optional; `new DayCountContext()` is the empty
@@ -108,7 +108,7 @@ impl JsDayCountContext {
         };
         let end_is_termination_date =
             js_opt_bool(end_is_termination_date.as_ref(), "endIsTerminationDate")?;
-        DayCountContextState::try_new(
+        DayCountContextState::new(
             calendar_id,
             frequency,
             bus_basis,
@@ -247,7 +247,7 @@ pub(crate) fn js_opt_volatility_clock(
         || {
             let ref_date = Date::from_calendar_date(2025, time::Month::January, 1)
                 .map_err(|_| invalid_type(label, "failed to create prototype reference date"))?;
-            let inner = VolatilityClock::try_new(
+            let inner = VolatilityClock::new(
                 ref_date,
                 RustDayCount::Act365F,
                 DayCountContextState::default(),
@@ -294,7 +294,7 @@ pub struct JsVolatilityClock {
 #[wasm_bindgen(js_class = VolatilityClock)]
 impl JsVolatilityClock {
     /// Construct a validated volatility clock from a reference date, day-count
-    /// convention, and optional day-count context (Rust `VolatilityClock::try_new`).
+    /// convention, and optional day-count context (Rust `VolatilityClock::new`).
     ///
     /// # Arguments
     ///
@@ -321,7 +321,7 @@ impl JsVolatilityClock {
         let reference = js_epoch_days(&reference_epoch_days, "referenceEpochDays")?;
         let convention = js_day_count_arg(&day_count, "dayCount")?;
         let ctx = js_opt_day_count_context_state(context.as_ref(), "context")?;
-        VolatilityClock::try_new(reference, convention, ctx)
+        VolatilityClock::new(reference, convention, ctx)
             .map(|inner| JsVolatilityClock { inner })
             .map_err(to_js_err)
     }

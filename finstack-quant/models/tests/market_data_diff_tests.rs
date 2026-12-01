@@ -137,7 +137,7 @@ fn surface_shifts_preserve_native_normal_units_and_reject_incompatible_inputs() 
     ));
     let measured = measure_vol_surface_shift("VOL", &t0, &t1, 1.0, 1.0, 1.0).unwrap();
     assert!((measured - 0.001).abs() < 1e-14);
-    let clock = VolatilityClock::try_new(
+    let clock = VolatilityClock::new(
         sample_date(),
         DayCount::Act365F,
         DayCountContextState::default(),
@@ -192,7 +192,7 @@ fn surface_shifts_compare_only_active_displacements_and_use_each_expiry_clock() 
         )
         .unwrap();
         let clock =
-            VolatilityClock::try_new(anchor, DayCount::Act365F, DayCountContextState::default())
+            VolatilityClock::new(anchor, DayCount::Act365F, DayCountContextState::default())
                 .unwrap();
         market_with_surface(surface.with_expiry_clock(clock))
     };

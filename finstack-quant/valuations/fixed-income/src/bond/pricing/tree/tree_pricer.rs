@@ -721,7 +721,7 @@ mod tests {
             .build()
             .expect("discount curve");
         let market = MarketContext::new()
-            .try_insert(discount)
+            .insert(discount)
             .expect("insert market curve");
         let rolled_flows = bullet
             .pricing_dated_cashflows(&market, as_of)

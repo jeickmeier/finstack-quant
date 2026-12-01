@@ -55,7 +55,7 @@ impl MetricCalculator for RollSpecialnessCalculator {
 /// Register dollar roll metrics with the registry.
 pub(crate) fn register_dollar_roll_metrics(
     registry: &mut MetricRegistry,
-) -> std::result::Result<(), finstack_quant_valuations_core::metrics::MetricRegistryError> {
+) -> std::result::Result<(), finstack_quant_valuations_core::metrics::DuplicateMetricRegistration> {
     use finstack_quant_valuations_core::pricer::InstrumentType;
     finstack_quant_valuations_core::register_metrics! {
         registry: registry,
@@ -97,7 +97,7 @@ mod production_mortgage_audit {
         roll.repo_curve_id = Some("REPO".into());
         let carry = crate::dollar_roll::carry::implied_financing_rate(&roll).expect("carry");
         let market = MarketContext::new()
-            .try_insert(
+            .insert(
                 DiscountCurve::builder("USD-OIS")
                     .base_date(as_of)
                     .knots([(0.0, 1.0), (5.0, 1.0)])
@@ -108,7 +108,7 @@ mod production_mortgage_audit {
                     .expect("curve"),
             )
             .expect("insert market curve")
-            .try_insert(
+            .insert(
                 DiscountCurve::builder("REPO")
                     .base_date(as_of)
                     .day_count(finstack_quant_core::dates::DayCount::Act360)
@@ -170,7 +170,7 @@ mod rate_risk_rebuild_tests {
 
     fn market() -> MarketContext {
         MarketContext::new()
-            .try_insert(
+            .insert(
                 DiscountCurve::builder("USD-OIS")
                     .base_date(AS_OF)
                     .knots([(0.0, 1.0), (40.0, (-0.04_f64 * 40.0).exp())])

@@ -287,7 +287,7 @@ fn currency_arg(value: &JsValue, label_name: &str) -> Result<RustCurrency, JsVal
 fn parse_currency_pair(value: &JsValue) -> Result<CurrencyPair, JsValue> {
     if let Some(text) = value.as_string() {
         let parsed = text.parse::<CurrencyPair>().map_err(to_js_err)?;
-        return CurrencyPair::try_new(parsed.base, parsed.quote).map_err(to_js_err);
+        return CurrencyPair::new(parsed.base, parsed.quote).map_err(to_js_err);
     }
     if js_sys::Array::is_array(value) {
         let array = js_sys::Array::from(value);
@@ -299,11 +299,11 @@ fn parse_currency_pair(value: &JsValue) -> Result<CurrencyPair, JsValue> {
         }
         let base = currency_arg(&array.get(0), "pair[0]")?;
         let quote = currency_arg(&array.get(1), "pair[1]")?;
-        return CurrencyPair::try_new(base, quote).map_err(to_js_err);
+        return CurrencyPair::new(base, quote).map_err(to_js_err);
     }
     if is_plain_object(value) {
         let parsed = from_js_json::<CurrencyPair>(value, "pair")?;
-        return CurrencyPair::try_new(parsed.base, parsed.quote).map_err(to_js_err);
+        return CurrencyPair::new(parsed.base, parsed.quote).map_err(to_js_err);
     }
     Err(invalid_type(
         "pair",

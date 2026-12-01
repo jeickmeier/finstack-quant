@@ -467,7 +467,7 @@ impl ContextScratch {
         // single curve entry, so a panic mid-insert cannot leave an empty context
         // behind for subsequent calls.
         let mut ctx = self.scratch.borrow_mut();
-        ctx.try_insert_mut(curve.clone())?;
+        ctx.insert_mut(curve.clone())?;
         after_insert(&mut ctx)?;
         op(&ctx)
     }

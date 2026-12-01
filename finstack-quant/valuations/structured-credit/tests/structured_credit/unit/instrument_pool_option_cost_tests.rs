@@ -184,7 +184,7 @@ fn tranche_option_costs_sum_to_the_deal_cost_and_equity_bears_the_most() {
     deal.credit_model.stochastic_default_spec =
         Some(StochasticDefaultSpec::gaussian_copula(0.01, 0.3));
     let market = market()
-        .try_insert(widening_hazard_curve())
+        .insert(widening_hazard_curve())
         .expect("insert market curve");
     let result = deal
         .price_stochastic_with_mode(&market, CLOSING, monte_carlo(100))
@@ -223,7 +223,7 @@ fn credit_risky_single_revolver_pool_matches_the_standalone_option_cost_in_expec
     };
     let facility = revolver("RCF-POOL", 0.25, spread.clone(), PATHS / 2);
     let market = market()
-        .try_insert(widening_hazard_curve())
+        .insert(widening_hazard_curve())
         .expect("insert market curve");
     let standalone = facility
         .price_with_paths(&market, CLOSING)
@@ -294,7 +294,7 @@ fn senior_coverage_position_diverts_to_the_senior_note_only() {
     let breached = build(vec![CoverageTestSpec::oc("A", 5.0)]);
     let control = build(Vec::new());
     let market = market()
-        .try_insert(widening_hazard_curve())
+        .insert(widening_hazard_curve())
         .expect("insert market curve");
 
     let run = breached

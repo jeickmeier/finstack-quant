@@ -46,7 +46,7 @@ pub fn rating_level_try_new(
     #[wasm_bindgen(js_name = "minScore", unchecked_param_type = "number")] min_score: JsValue,
 ) -> Result<JsValue, JsValue> {
     to_js_value(
-        &RatingLevel::try_new(
+        &RatingLevel::new(
             js_string(&name, "name")?,
             js_f64(&score, "score")?,
             js_f64(&min_score, "minScore")?,
@@ -91,7 +91,7 @@ pub fn scorecard_scale_try_new(
     #[wasm_bindgen(unchecked_optional_param_type = "string | null")] description: Option<JsValue>,
 ) -> Result<JsValue, JsValue> {
     to_js_value(
-        &ScorecardScale::try_new(
+        &ScorecardScale::new(
             js_string(&scale_name, "scaleName")?,
             from_js_json::<Vec<RatingLevel>>(&ratings, "ratings")?,
             js_opt_string(description.as_ref(), "description")?,
@@ -159,7 +159,7 @@ pub fn scorecard_scale_level_position(
         .map_err(to_js_err)
 }
 
-/// Construct a validated registry entry (Rust `RatingScaleEntry::try_new`).
+/// Construct a validated registry entry (Rust `RatingScaleEntry::new`).
 ///
 /// # Arguments
 ///
@@ -181,7 +181,7 @@ pub fn rating_scale_entry_try_new(
     #[wasm_bindgen(unchecked_param_type = "ScorecardScale | string")] scale: JsValue,
 ) -> Result<JsValue, JsValue> {
     to_js_value(
-        &RatingScaleEntry::try_new(
+        &RatingScaleEntry::new(
             js_string(&id, "id")?,
             js_string(&source, "source")?,
             from_js_json::<ScorecardScale>(&scale, "scale")?,
@@ -217,7 +217,7 @@ pub struct JsRatingScaleRegistry {
 
 #[wasm_bindgen(js_class = RatingScaleRegistry)]
 impl JsRatingScaleRegistry {
-    /// Build and validate a registry (Rust `RatingScaleRegistry::try_new`).
+    /// Build and validate a registry (Rust `RatingScaleRegistry::new`).
     ///
     /// # Arguments
     ///
@@ -236,7 +236,7 @@ impl JsRatingScaleRegistry {
         )]
         rating_scales: JsValue,
     ) -> Result<JsRatingScaleRegistry, JsValue> {
-        RatingScaleRegistry::try_new(from_js_json::<Vec<RatingScaleEntry>>(
+        RatingScaleRegistry::new(from_js_json::<Vec<RatingScaleEntry>>(
             &rating_scales,
             "ratingScales",
         )?)

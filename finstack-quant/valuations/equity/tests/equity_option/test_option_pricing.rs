@@ -61,7 +61,7 @@ fn create_test_market(base_date: Date) -> MarketContext {
     .unwrap();
 
     MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
         .insert_surface(vol_surface)
         .insert_price(

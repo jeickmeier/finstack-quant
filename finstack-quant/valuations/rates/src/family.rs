@@ -1,6 +1,6 @@
 //! The rates family: linear rates, inflation, caps/floors, swaptions and CMS.
 
-use finstack_quant_valuations_core::metrics::{MetricRegistry, MetricRegistryError};
+use finstack_quant_valuations_core::metrics::{DuplicateMetricRegistration, MetricRegistry};
 use finstack_quant_valuations_core::pricer::{
     Family, InstrumentType, ModelKey, PricerRegistry, PricingError,
 };
@@ -82,7 +82,7 @@ fn register_pricers(registry: &mut PricerRegistry) -> Result<(), PricingError> {
     Ok(())
 }
 
-fn register_metrics(registry: &mut MetricRegistry) -> Result<(), MetricRegistryError> {
+fn register_metrics(registry: &mut MetricRegistry) -> Result<(), DuplicateMetricRegistration> {
     crate::irs::metrics::register_irs_metrics(registry)?;
     crate::deposit::metrics::register_deposit_metrics(registry)?;
     crate::fra::metrics::register_fra_metrics(registry)?;

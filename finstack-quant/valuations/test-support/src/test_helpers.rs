@@ -318,9 +318,9 @@ pub fn usd_swap_market(base_date: Date, rate: f64) -> MarketContext {
     let fwd = flat_forward_curve(rate, base_date, "USD-SOFR-3M");
 
     MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(fwd)
+        .insert(fwd)
         .expect("insert market curve")
 }
 
@@ -338,9 +338,9 @@ pub fn usd_swap_market_split(base_date: Date, disc_rate: f64, fwd_rate: f64) -> 
     let fwd = flat_forward_curve(fwd_rate, base_date, "USD-SOFR-3M");
 
     MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(fwd)
+        .insert(fwd)
         .expect("insert market curve")
 }
 
@@ -364,9 +364,9 @@ pub fn credit_market(
     let hazard = flat_hazard_curve(hazard_rate, recovery, base_date, "CREDIT");
 
     MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(hazard)
+        .insert(hazard)
         .expect("insert market curve")
 }
 

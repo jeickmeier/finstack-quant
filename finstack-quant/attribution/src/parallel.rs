@@ -860,10 +860,10 @@ mod tests {
             .expect("DiscountCurve builder should succeed with valid test data");
 
         let market_t0 = MarketContext::new()
-            .try_insert(curve_t0)
+            .insert(curve_t0)
             .expect("insert market curve");
         let market_t1 = MarketContext::new()
-            .try_insert(curve_t1)
+            .insert(curve_t1)
             .expect("insert market curve");
 
         // Extract and verify snapshots work
@@ -885,7 +885,7 @@ mod tests {
             Arc::new(RatesCreditInteractionInstrument::new("TEST-RATES-CREDIT"));
 
         let market_t0 = MarketContext::new()
-            .try_insert(
+            .insert(
                 DiscountCurve::builder("USD-OIS")
                     .base_date(as_of_t0)
                     .knots(vec![(0.0, 1.0), (1.0, 0.99)])
@@ -896,7 +896,7 @@ mod tests {
                     .expect("discount curve should build"),
             )
             .expect("insert market curve")
-            .try_insert(
+            .insert(
                 HazardCurve::builder("ACME-HAZ")
                     .base_date(as_of_t0)
                     .knots(vec![(1.0, 0.01)])
@@ -908,7 +908,7 @@ mod tests {
             .expect("insert market curve");
 
         let market_t1 = MarketContext::new()
-            .try_insert(
+            .insert(
                 DiscountCurve::builder("USD-OIS")
                     .base_date(as_of_t1)
                     .knots(vec![(0.0, 1.0), (1.0, 0.98)])
@@ -919,7 +919,7 @@ mod tests {
                     .expect("discount curve should build"),
             )
             .expect("insert market curve")
-            .try_insert(
+            .insert(
                 HazardCurve::builder("ACME-HAZ")
                     .base_date(as_of_t1)
                     .knots(vec![(1.0, 0.02)])

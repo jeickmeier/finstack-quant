@@ -284,7 +284,7 @@ mod tests {
             .build()
             .expect("curve");
         let market = MarketContext::new()
-            .try_insert(curve)
+            .insert(curve)
             .expect("insert market curve");
 
         let quote_date = settlement_date(&bond, as_of).expect("settlement date");
@@ -390,7 +390,7 @@ mod tests {
             .build()
             .expect("curve");
         let market = MarketContext::new()
-            .try_insert(curve)
+            .insert(curve)
             .expect("insert market curve");
         let dirty_at_quote = 100.0;
         let pv_as_of =

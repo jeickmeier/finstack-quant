@@ -477,7 +477,7 @@ fn credit_assessment_period_index(
 ///     end: time::macros::date!(2026 - 01 - 01),
 ///     is_actual: false,
 /// };
-/// results.periods = Some(PeriodPlan::try_new(PeriodCalendar::Gregorian, vec![period])?);
+/// results.periods = Some(PeriodPlan::new(PeriodCalendar::Gregorian, vec![period])?);
 /// results.set_scalar("total_debt", q4, 300.0)?;
 /// let assessment = credit_assessment(&results, q4)?;
 /// assert_eq!(assessment.period, "2025Q4");
@@ -634,7 +634,7 @@ mod tests {
             finstack_quant_core::dates::PeriodCalendar::Gregorian
         };
         results.periods = Some(
-            finstack_quant_core::dates::PeriodPlan::try_new(
+            finstack_quant_core::dates::PeriodPlan::new(
                 calendar,
                 ids.into_iter()
                     .map(|id| {
@@ -978,7 +978,7 @@ mod tests {
                 results.set_scalar("ebitda", period, 1.0).expect("finite");
             }
             results.periods = Some(
-                finstack_quant_core::dates::PeriodPlan::try_new(
+                finstack_quant_core::dates::PeriodPlan::new(
                     finstack_quant_core::dates::PeriodCalendar::Gregorian,
                     rows,
                 )
@@ -1035,7 +1035,7 @@ mod tests {
             date = date.next_day().expect("next day");
         }
         results.periods = Some(
-            finstack_quant_core::dates::PeriodPlan::try_new(
+            finstack_quant_core::dates::PeriodPlan::new(
                 finstack_quant_core::dates::PeriodCalendar::Gregorian,
                 rows,
             )
@@ -1089,7 +1089,7 @@ mod tests {
                 date = date.next_day().expect("next day");
             }
             results.periods = Some(
-                finstack_quant_core::dates::PeriodPlan::try_new(
+                finstack_quant_core::dates::PeriodPlan::new(
                     finstack_quant_core::dates::PeriodCalendar::Gregorian,
                     rows,
                 )

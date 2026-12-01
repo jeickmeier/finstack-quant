@@ -245,7 +245,7 @@ pub(crate) fn collect_fx_option_inputs_at_spot(
     }
 
     let forward = no_vol.spot * no_vol.df_foreign / no_vol.df_domestic;
-    let pair = finstack_quant_core::money::fx::CurrencyPair::try_new(
+    let pair = finstack_quant_core::money::fx::CurrencyPair::new(
         request.base_currency,
         request.quote_currency,
     )?;

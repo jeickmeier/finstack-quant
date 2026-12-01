@@ -395,7 +395,7 @@ mod tests {
             .build()
             .expect("curve");
         let market = MarketContext::new()
-            .try_insert(curve)
+            .insert(curve)
             .expect("insert market curve");
         let mut trs = EquityTotalReturnSwap::example().expect("TRS");
         trs.financing_leg.discount_curve_id = CurveId::new("DISC");
@@ -434,7 +434,7 @@ mod tests {
             .build()
             .expect("discount curve");
         let context = MarketContext::new()
-            .try_insert(disc)
+            .insert(disc)
             .expect("insert market curve");
 
         let mut trs = EquityTotalReturnSwap::example().expect("example TRS");
@@ -491,7 +491,7 @@ mod tests {
             .build()
             .expect("discount curve");
         let context = MarketContext::new()
-            .try_insert(disc.clone())
+            .insert(disc.clone())
             .expect("insert market curve");
 
         let dividend = 5.0;
@@ -572,7 +572,7 @@ mod tests {
             .build()
             .expect("discount curve");
         MarketContext::new()
-            .try_insert(disc)
+            .insert(disc)
             .expect("insert market curve")
             .insert_price(
                 "SPX-SPOT",
@@ -705,7 +705,7 @@ mod tests {
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
             .build()
             .expect("discount curve");
-        let context = MarketContext::new().try_insert(disc).expect("curve");
+        let context = MarketContext::new().insert(disc).expect("curve");
 
         let mut trs = EquityTotalReturnSwap::example().expect("TRS");
         trs.financing_leg.discount_curve_id = CurveId::new("DISC");
@@ -746,7 +746,7 @@ mod tests {
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
             .build()
             .expect("discount curve");
-        let context = MarketContext::new().try_insert(disc).expect("curve");
+        let context = MarketContext::new().insert(disc).expect("curve");
 
         let mut trs = EquityTotalReturnSwap::example().expect("TRS");
         trs.financing_leg.discount_curve_id = CurveId::new("DISC");
@@ -780,7 +780,7 @@ mod tests {
         let period_start = date(2025, 2, 1);
         let period_end = date(2025, 3, 1);
         let context = MarketContext::new()
-            .try_insert(
+            .insert(
                 DiscountCurve::builder("DISC")
                     .base_date(as_of)
                     .day_count(DayCount::Act365F)

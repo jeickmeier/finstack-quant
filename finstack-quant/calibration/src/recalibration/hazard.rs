@@ -1403,7 +1403,7 @@ mod tests {
             .expect("discount");
         let changed = market
             .clone()
-            .try_insert(replacement)
+            .insert(replacement)
             .expect("insert market curve");
         HAZARD_REPLAY_CALLS.set(0);
         let shocked = recalibrate_from_par_spreads_cached(
@@ -1450,7 +1450,7 @@ mod tests {
 
         let different_seed = market
             .clone()
-            .try_insert(hazard.with_parallel_hazard_rate_bump_bp(1.0).expect("seed"))
+            .insert(hazard.with_parallel_hazard_rate_bump_bp(1.0).expect("seed"))
             .expect("insert market curve");
         HAZARD_REPLAY_CALLS.set(0);
         recalibrate_from_par_spreads_cached(

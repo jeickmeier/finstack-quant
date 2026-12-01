@@ -377,11 +377,11 @@ fn create_market() -> MarketContext {
         .unwrap();
 
     MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(fwd)
+        .insert(fwd)
         .expect("insert market curve")
-        .try_insert(fwd_1m)
+        .insert(fwd_1m)
         .expect("insert market curve")
 }
 
@@ -530,13 +530,13 @@ fn create_ois_control(control: OisControl) -> (InterestRateSwap, MarketContext, 
                 .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
                 .build()
                 .expect("valid explicit overnight forward curve");
-            market = market.try_insert(forward).expect("insert market curve");
+            market = market.insert(forward).expect("insert market curve");
         }
         OisControl::DiscountDerivedForward => {
             swap.float_leg.forward_curve_id = CurveId::new("USD-SOFR-OIS");
             let disc = market.get_discount("USD-OIS").expect("OIS discount curve");
             let forward = ForwardCurve::from_discount_curve("USD-SOFR-OIS", disc.as_ref(), None);
-            market = market.try_insert(forward).expect("insert market curve");
+            market = market.insert(forward).expect("insert market curve");
         }
     }
 

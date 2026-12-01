@@ -65,7 +65,7 @@ fn test_bond_basic_pricing() {
 
     let disc_curve = create_flat_curve(0.05, as_of, "USD-OIS");
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve");
 
     let pv = bond.value(&market, as_of).unwrap();
@@ -100,14 +100,14 @@ fn test_bond_price_vs_yield() {
     // Low yield → high price
     let low_curve = create_flat_curve(0.04, as_of, "USD-OIS");
     let market_low = MarketContext::new()
-        .try_insert(low_curve)
+        .insert(low_curve)
         .expect("insert market curve");
     let pv_low = bond.value(&market_low, as_of).unwrap();
 
     // High yield → low price
     let high_curve = create_flat_curve(0.08, as_of, "USD-OIS");
     let market_high = MarketContext::new()
-        .try_insert(high_curve)
+        .insert(high_curve)
         .expect("insert market curve");
     let pv_high = bond.value(&market_high, as_of).unwrap();
 
@@ -146,7 +146,7 @@ fn test_bond_price_coupon_relationship() {
 
     let disc_curve = create_flat_curve(0.05, as_of, "USD-OIS");
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve");
 
     let pv_high = high_coupon.value(&market, as_of).unwrap();
@@ -190,7 +190,7 @@ fn test_bond_price_maturity_relationship() {
 
     let disc_curve = create_flat_curve(0.05, as_of, "USD-OIS");
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve");
 
     let pv_2y = bond_2y.value(&market, as_of).unwrap();
@@ -236,7 +236,7 @@ fn test_bond_price_zero_coupon() {
 
     let disc_curve = create_flat_curve(0.05, as_of, "USD-OIS");
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve");
 
     let pv = bond.value(&market, as_of).unwrap();
@@ -277,7 +277,7 @@ fn test_bond_theta_time_decay() {
 
     let disc_curve = create_flat_curve(0.05, as_of, "USD-OIS");
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve");
 
     // Price at T
@@ -287,7 +287,7 @@ fn test_bond_theta_time_decay() {
     let tomorrow = date!(2025 - 01 - 02);
     let curve_t1 = create_flat_curve(0.05, tomorrow, "USD-OIS");
     let market_t1 = MarketContext::new()
-        .try_insert(curve_t1)
+        .insert(curve_t1)
         .expect("insert market curve");
     let pv_t1 = bond.value(&market_t1, tomorrow).unwrap();
 
@@ -352,7 +352,7 @@ fn test_bond_settlement_date_impact() {
 
     let disc_curve = create_flat_curve(0.05, as_of, "USD-OIS");
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve");
 
     let pv_t0 = bond_t0.value(&market, as_of).unwrap();
@@ -381,7 +381,7 @@ fn test_bond_matured_or_near_zero_value() {
 
     let disc_curve = create_flat_curve(0.05, as_of, "USD-OIS");
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve");
 
     // Matured bonds have no future cashflows — returns zero PV.
@@ -411,7 +411,7 @@ fn test_bond_near_maturity_pricing() {
 
     let disc_curve = create_flat_curve(0.05, as_of, "USD-OIS");
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve");
 
     let pv = bond.value(&market, as_of).unwrap();
@@ -445,21 +445,21 @@ fn test_bond_curve_parallel_shift() {
     // Base curve at 5%
     let curve_base = create_flat_curve(0.05, as_of, "USD-OIS");
     let market_base = MarketContext::new()
-        .try_insert(curve_base)
+        .insert(curve_base)
         .expect("insert market curve");
     let pv_base = bond.value(&market_base, as_of).unwrap();
 
     // Curve shifted down 100bp to 4%
     let curve_down = create_flat_curve(0.04, as_of, "USD-OIS");
     let market_down = MarketContext::new()
-        .try_insert(curve_down)
+        .insert(curve_down)
         .expect("insert market curve");
     let pv_down = bond.value(&market_down, as_of).unwrap();
 
     // Curve shifted up 100bp to 6%
     let curve_up = create_flat_curve(0.06, as_of, "USD-OIS");
     let market_up = MarketContext::new()
-        .try_insert(curve_up)
+        .insert(curve_up)
         .expect("insert market curve");
     let pv_up = bond.value(&market_up, as_of).unwrap();
 
@@ -495,7 +495,7 @@ fn test_bond_price_consistency() {
 
     let disc_curve = create_flat_curve(0.05, as_of, "USD-OIS");
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve");
 
     // Price multiple times should give same result
@@ -536,7 +536,7 @@ fn test_bond_notional_scaling() {
 
     let disc_curve = create_flat_curve(0.05, as_of, "USD-OIS");
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve");
 
     let pv_100 = bond_100.value(&market, as_of).unwrap();
@@ -579,7 +579,7 @@ fn test_bond_different_day_counts() {
 
         let disc_curve = create_flat_curve(0.05, as_of, "USD-OIS");
         let market = MarketContext::new()
-            .try_insert(disc_curve)
+            .insert(disc_curve)
             .expect("insert market curve");
 
         let pv = bond.value(&market, as_of).unwrap();

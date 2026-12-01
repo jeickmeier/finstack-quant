@@ -15,7 +15,7 @@ fn deal_and_market() -> (StructuredCredit, MarketContext) {
     deal.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.0);
     deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0);
     let market = MarketContext::new()
-        .try_insert(
+        .insert(
             DiscountCurve::builder("USD-OIS")
                 .base_date(deal.closing_date)
                 .knots([(0.0, 1.0), (20.0, (-0.03_f64 * 20.0).exp())])
@@ -328,7 +328,7 @@ fn production_structured_metrics_discount_margin_settles_clean_price_at_quote_da
         fallback: Default::default(),
     });
     let market = market
-        .try_insert(
+        .insert(
             ForwardCurve::flat("SOFR-3M", deal.closing_date, 0.05, DayCount::Act365F)
                 .expect("forward"),
         )

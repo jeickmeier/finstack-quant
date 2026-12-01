@@ -27,7 +27,7 @@ fn fixture_plan(periods: Vec<Period>) -> finstack_quant_core::dates::PeriodPlan 
     } else {
         finstack_quant_core::dates::PeriodCalendar::Gregorian
     };
-    finstack_quant_core::dates::PeriodPlan::try_new(calendar, periods).expect("valid period plan")
+    finstack_quant_core::dates::PeriodPlan::new(calendar, periods).expect("valid period plan")
 }
 
 fn close(actual: f64, expected: f64) {
@@ -227,7 +227,7 @@ fn parser_produced_cs_references_work_in_historical_functions() {
     // statement rows for every cashflow snapshot.
     let mut context = EvaluationContext::new(
         current,
-        &finstack_quant_core::dates::PeriodPlan::try_new(
+        &finstack_quant_core::dates::PeriodPlan::new(
             finstack_quant_core::dates::PeriodCalendar::Gregorian,
             Vec::new(),
         )
@@ -276,7 +276,7 @@ fn cashflow_period_aggregates_resolve_only_the_requested_window() {
     let old = PeriodId::month(2024, 12).unwrap();
     let mut context = EvaluationContext::new(
         current,
-        &finstack_quant_core::dates::PeriodPlan::try_new(
+        &finstack_quant_core::dates::PeriodPlan::new(
             finstack_quant_core::dates::PeriodCalendar::Gregorian,
             Vec::new(),
         )
@@ -410,7 +410,7 @@ fn model_rejects_periods_of_mixed_kinds() {
     ] {
         let mut periods = build_periods(fine, None).unwrap().into_periods();
         periods.extend(build_periods(coarse, None).unwrap().into_periods());
-        let err = finstack_quant_core::dates::PeriodPlan::try_new(
+        let err = finstack_quant_core::dates::PeriodPlan::new(
             finstack_quant_core::dates::PeriodCalendar::Gregorian,
             periods,
         )

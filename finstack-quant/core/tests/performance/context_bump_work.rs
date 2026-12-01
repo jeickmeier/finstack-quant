@@ -144,7 +144,7 @@ fn curve_fixture(count: usize) -> MarketContext {
     let mut market = MarketContext::new();
     for index in 0..count {
         market
-            .try_insert_mut(curve(&format!("CURVE_{index}")))
+            .insert_mut(curve(&format!("CURVE_{index}")))
             .expect("insert market curve");
     }
     market
@@ -205,11 +205,11 @@ fn credit_fixture() -> MarketContext {
         .build()
         .expect("credit index");
     mixed_fixture(8)
-        .try_insert(hazard)
+        .insert(hazard)
         .expect("insert market curve")
-        .try_insert(issuer)
+        .insert(issuer)
         .expect("insert market curve")
-        .try_insert(correlation)
+        .insert(correlation)
         .expect("insert market curve")
         .insert_credit_index("CDX", index)
         .expect("canonical credit index")

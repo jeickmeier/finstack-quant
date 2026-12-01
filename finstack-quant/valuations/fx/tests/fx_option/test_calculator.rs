@@ -190,13 +190,13 @@ fn test_missing_vol_surface_errors() {
     let call = build_call_option(as_of, expiry, 1.20, 1_000_000.0);
     let params = MarketParams::atm();
     let market = MarketContext::new()
-        .try_insert(build_flat_discount_curve(
+        .insert(build_flat_discount_curve(
             params.r_domestic,
             as_of,
             DOMESTIC_ID,
         ))
         .expect("insert market curve")
-        .try_insert(build_flat_discount_curve(
+        .insert(build_flat_discount_curve(
             params.r_foreign,
             as_of,
             FOREIGN_ID,

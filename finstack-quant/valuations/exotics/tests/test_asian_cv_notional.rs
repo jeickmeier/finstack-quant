@@ -61,7 +61,7 @@ mod cv_notional_tests {
             .build()
             .expect("vol surface");
         MarketContext::new()
-            .try_insert(discount)
+            .insert(discount)
             .expect("insert market curve")
             .insert_surface(surface)
             .insert_price(

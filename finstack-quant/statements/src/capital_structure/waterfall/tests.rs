@@ -28,7 +28,7 @@ fn build_context(period: PeriodId, values: &[(&str, f64)]) -> EvaluationContext 
     }
     let mut ctx = EvaluationContext::new(
         period,
-        &finstack_quant_core::dates::PeriodPlan::try_new(
+        &finstack_quant_core::dates::PeriodPlan::new(
             finstack_quant_core::dates::PeriodCalendar::Gregorian,
             Vec::new(),
         )

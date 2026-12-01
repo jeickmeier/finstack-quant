@@ -176,7 +176,7 @@ fn main() -> finstack_quant_core::Result<()> {
         .build()?;
 
     // MarketContext is immutable; `insert` returns a new context.
-    let market = MarketContext::new().try_insert(curve)?;
+    let market = MarketContext::new().insert(curve)?;
     let usd_ois = market.get_discount("USD-OIS")?; // Arc<DiscountCurve>
 
     let flows = [

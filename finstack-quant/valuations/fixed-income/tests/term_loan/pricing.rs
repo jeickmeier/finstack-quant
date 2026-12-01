@@ -43,7 +43,7 @@ fn test_par_loan_pricing() {
 
     let disc_curve = flat_discount_curve(0.05, as_of, "USD-OIS");
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve");
 
     // Act
@@ -87,7 +87,7 @@ fn test_discount_pricing() {
     // Market rate higher than coupon rate
     let disc_curve = flat_discount_curve(0.06, as_of, "USD-OIS");
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve");
 
     // Act
@@ -131,7 +131,7 @@ fn test_premium_pricing() {
     // Market rate lower than coupon rate
     let disc_curve = flat_discount_curve(0.04, as_of, "USD-OIS");
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve");
 
     // Act
@@ -201,7 +201,7 @@ fn pv_is_discounted_to_as_of_and_includes_flows_before_settlement() {
         .build()
         .unwrap();
     let market = MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve");
 
     let df = |d: finstack_quant_core::dates::Date| {

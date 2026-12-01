@@ -37,7 +37,7 @@
 //! # fn main() -> finstack_quant_core::Result<()> {
 //! let bond = Bond::example()?;
 //! let as_of = date!(2024-01-15);
-//! let market = MarketContext::new().try_insert(
+//! let market = MarketContext::new().insert(
 //!     DiscountCurve::builder("USD-TREASURY")
 //!         .base_date(as_of)
 //!         .day_count(DayCount::Act365F)

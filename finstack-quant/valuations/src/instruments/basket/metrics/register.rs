@@ -12,7 +12,7 @@ use finstack_quant_core::Result;
 /// Register all Basket metrics with the registry
 pub(crate) fn register_basket_metrics(
     registry: &mut MetricRegistry,
-) -> std::result::Result<(), crate::metrics::MetricRegistryError> {
+) -> std::result::Result<(), crate::metrics::DuplicateMetricRegistration> {
     use crate::pricer::InstrumentType;
 
     crate::register_metrics! {

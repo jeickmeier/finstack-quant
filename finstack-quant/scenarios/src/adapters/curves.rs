@@ -981,11 +981,11 @@ mod tests {
             .build()
             .expect("vol index curve should build");
         let mut market = MarketContext::new()
-            .try_insert(vol_curve)
+            .insert(vol_curve)
             .expect("insert market curve");
         let mut model = FinancialModelSpec::new(
             "demo",
-            finstack_quant_core::dates::PeriodPlan::try_new(
+            finstack_quant_core::dates::PeriodPlan::new(
                 finstack_quant_core::dates::PeriodCalendar::Gregorian,
                 vec![],
             )
@@ -1035,11 +1035,11 @@ mod tests {
             .build()
             .expect("vol index curve should build");
         let mut market = MarketContext::new()
-            .try_insert(vol_curve)
+            .insert(vol_curve)
             .expect("insert market curve");
         let mut model = FinancialModelSpec::new(
             "demo",
-            finstack_quant_core::dates::PeriodPlan::try_new(
+            finstack_quant_core::dates::PeriodPlan::new(
                 finstack_quant_core::dates::PeriodCalendar::Gregorian,
                 vec![],
             )
@@ -1108,13 +1108,13 @@ mod tests {
             .build()
             .expect("vol-index curve should build");
         let mut market = MarketContext::new()
-            .try_insert(forward)
+            .insert(forward)
             .expect("insert market curve")
-            .try_insert(vol)
+            .insert(vol)
             .expect("insert market curve");
         let mut model = FinancialModelSpec::new(
             "demo",
-            finstack_quant_core::dates::PeriodPlan::try_new(
+            finstack_quant_core::dates::PeriodPlan::new(
                 finstack_quant_core::dates::PeriodCalendar::Gregorian,
                 vec![],
             )
@@ -1178,11 +1178,11 @@ mod tests {
             .build()
             .expect("vol index curve should build");
         let mut market = MarketContext::new()
-            .try_insert(vol_curve)
+            .insert(vol_curve)
             .expect("insert market curve");
         let mut model = FinancialModelSpec::new(
             "demo",
-            finstack_quant_core::dates::PeriodPlan::try_new(
+            finstack_quant_core::dates::PeriodPlan::new(
                 finstack_quant_core::dates::PeriodCalendar::Gregorian,
                 vec![],
             )
@@ -1220,11 +1220,11 @@ mod tests {
             .zero_rate(3.0, finstack_quant_core::math::Compounding::Continuous)
             .expect("zero_rate");
         let mut market = MarketContext::new()
-            .try_insert(curve)
+            .insert(curve)
             .expect("insert market curve");
         let mut model = FinancialModelSpec::new(
             "test",
-            finstack_quant_core::dates::PeriodPlan::try_new(
+            finstack_quant_core::dates::PeriodPlan::new(
                 finstack_quant_core::dates::PeriodCalendar::Gregorian,
                 vec![],
             )
@@ -1309,13 +1309,13 @@ mod tests {
             .build()
             .expect("hazard curve should build");
         let mut market = MarketContext::new()
-            .try_insert(discount)
+            .insert(discount)
             .expect("insert market curve")
-            .try_insert(hazard)
+            .insert(hazard)
             .expect("insert market curve");
         let mut model = FinancialModelSpec::new(
             "test",
-            finstack_quant_core::dates::PeriodPlan::try_new(
+            finstack_quant_core::dates::PeriodPlan::new(
                 finstack_quant_core::dates::PeriodCalendar::Gregorian,
                 vec![],
             )
@@ -1374,13 +1374,13 @@ mod tests {
             .build()
             .expect("forward curve should build");
         let mut market = MarketContext::new()
-            .try_insert(discount)
+            .insert(discount)
             .expect("insert market curve")
-            .try_insert(forward)
+            .insert(forward)
             .expect("insert market curve");
         let mut model = FinancialModelSpec::new(
             "test",
-            finstack_quant_core::dates::PeriodPlan::try_new(
+            finstack_quant_core::dates::PeriodPlan::new(
                 finstack_quant_core::dates::PeriodCalendar::Gregorian,
                 vec![],
             )
@@ -1451,11 +1451,11 @@ mod tests {
     fn commodity_parallel_percent_moves_every_knot_and_spot() {
         let as_of = date!(2025 - 01 - 01);
         let mut market = MarketContext::new()
-            .try_insert(wti_price_curve(as_of))
+            .insert(wti_price_curve(as_of))
             .expect("insert market curve");
         let mut model = FinancialModelSpec::new(
             "test",
-            finstack_quant_core::dates::PeriodPlan::try_new(
+            finstack_quant_core::dates::PeriodPlan::new(
                 finstack_quant_core::dates::PeriodCalendar::Gregorian,
                 vec![],
             )
@@ -1502,11 +1502,11 @@ mod tests {
     fn commodity_exact_node_percent_moves_only_that_pillar() {
         let as_of = date!(2025 - 01 - 01);
         let mut market = MarketContext::new()
-            .try_insert(wti_price_curve(as_of))
+            .insert(wti_price_curve(as_of))
             .expect("insert market curve");
         let mut model = FinancialModelSpec::new(
             "test",
-            finstack_quant_core::dates::PeriodPlan::try_new(
+            finstack_quant_core::dates::PeriodPlan::new(
                 finstack_quant_core::dates::PeriodCalendar::Gregorian,
                 vec![],
             )
@@ -1546,11 +1546,11 @@ mod tests {
         let curve = wti_price_curve(as_of);
         let base_px = curve.price(3.0).unwrap();
         let mut market = MarketContext::new()
-            .try_insert(curve)
+            .insert(curve)
             .expect("insert market curve");
         let mut model = FinancialModelSpec::new(
             "test",
-            finstack_quant_core::dates::PeriodPlan::try_new(
+            finstack_quant_core::dates::PeriodPlan::new(
                 finstack_quant_core::dates::PeriodCalendar::Gregorian,
                 vec![],
             )

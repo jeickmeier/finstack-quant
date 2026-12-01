@@ -49,12 +49,12 @@ fn build_minimal_market(discount_ids: &[&str], forward_ids: &[&str]) -> MarketCo
     let mut market = MarketContext::new();
     for &id in discount_ids {
         market = market
-            .try_insert(build_discount_curve(id, 0.03))
+            .insert(build_discount_curve(id, 0.03))
             .expect("insert market curve");
     }
     for &id in forward_ids {
         market = market
-            .try_insert(build_forward_curve(id, 0.25, 0.035))
+            .insert(build_forward_curve(id, 0.25, 0.035))
             .expect("insert market curve");
     }
     market

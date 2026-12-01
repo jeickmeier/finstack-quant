@@ -106,7 +106,7 @@ fn apply_rejects_hierarchy_op_without_hierarchy() {
     let mut market = MarketContext::new();
     let mut model = FinancialModelSpec::new(
         "test",
-        finstack_quant_core::dates::PeriodPlan::try_new(
+        finstack_quant_core::dates::PeriodPlan::new(
             finstack_quant_core::dates::PeriodCalendar::Gregorian,
             vec![],
         )
@@ -150,7 +150,7 @@ fn apply_errors_when_hierarchy_target_matches_no_targets() {
     market.set_hierarchy(hierarchy);
     let mut model = FinancialModelSpec::new(
         "test",
-        finstack_quant_core::dates::PeriodPlan::try_new(
+        finstack_quant_core::dates::PeriodPlan::new(
             finstack_quant_core::dates::PeriodCalendar::Gregorian,
             vec![],
         )
@@ -281,7 +281,7 @@ fn application_report_records_the_size_of_each_market_shock() {
         .set_quotes(&[(Currency::EUR, Currency::USD, 1.10)])
         .expect("quote should set");
     let mut market = MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve")
         .insert_fx(FxMatrix::new(provider, None))
         .insert_price("AAPL", MarketScalar::unitless(200.0).expect("valid scalar"));

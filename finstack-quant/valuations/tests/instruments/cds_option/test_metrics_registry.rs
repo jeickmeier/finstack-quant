@@ -106,9 +106,9 @@ fn test_cds_option_dv01_bumps_swap_curve_quotes_and_matches_cds_convention() {
         .build()
         .unwrap();
     let market = MarketContext::new()
-        .try_insert(discount)
+        .insert(discount)
         .expect("insert market curve")
-        .try_insert(hazard)
+        .insert(hazard)
         .expect("insert market curve");
 
     let result = option
@@ -130,7 +130,7 @@ fn test_cds_option_dv01_bumps_swap_curve_quotes_and_matches_cds_convention() {
             bump_quote_calibrated_discount(base_discount.as_ref(), calibration, &market, bump_bp);
         let bumped_market = market
             .clone()
-            .try_insert(bumped_discount)
+            .insert(bumped_discount)
             .expect("insert market curve");
         option.value_raw(&bumped_market, as_of).unwrap()
     };
@@ -161,9 +161,9 @@ fn test_cds_option_dv01_falls_back_to_direct_bump_without_calibration() {
         .unwrap();
     let hazard = flat_hazard("HZ-SN", as_of, 0.4, 0.02);
     let market = MarketContext::new()
-        .try_insert(discount)
+        .insert(discount)
         .expect("insert market curve")
-        .try_insert(hazard)
+        .insert(hazard)
         .expect("insert market curve");
     let option = CdsOptionBuilder::new().build(as_of);
 
@@ -259,9 +259,9 @@ fn test_cds_option_cs01_requires_replay_recipe() {
         .build()
         .unwrap();
     let market = MarketContext::new()
-        .try_insert(discount)
+        .insert(discount)
         .expect("insert market curve")
-        .try_insert(hazard)
+        .insert(hazard)
         .expect("insert market curve");
     let option = CdsOptionBuilder::new().build(as_of);
 

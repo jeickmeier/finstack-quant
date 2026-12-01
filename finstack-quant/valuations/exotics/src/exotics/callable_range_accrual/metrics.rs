@@ -5,7 +5,7 @@ use finstack_quant_valuations_core::metrics::MetricRegistry;
 /// Register callable range accrual metrics with the registry.
 pub(crate) fn register_callable_range_accrual_metrics(
     registry: &mut MetricRegistry,
-) -> std::result::Result<(), finstack_quant_valuations_core::metrics::MetricRegistryError> {
+) -> std::result::Result<(), finstack_quant_valuations_core::metrics::DuplicateMetricRegistration> {
     use finstack_quant_valuations_core::metrics::sensitivities::dv01::{
         Dv01CalculatorConfig, UnifiedDv01Calculator,
     };

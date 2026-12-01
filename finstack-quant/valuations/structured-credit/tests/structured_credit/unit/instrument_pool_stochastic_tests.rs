@@ -226,7 +226,7 @@ fn spread_sensitivity_raises_draws_and_losses_on_stress_paths() {
         deal
     };
     let market = market_with_curves(CLOSING)
-        .try_insert(widening_hazard_curve())
+        .insert(widening_hazard_curve())
         .expect("insert market curve");
 
     let unlinked = build(0.0)
@@ -282,7 +282,7 @@ fn same_seed_is_bit_identical_across_thread_counts() {
     deal.credit_model.stochastic_default_spec =
         Some(StochasticDefaultSpec::gaussian_copula(0.02, 0.3));
     let market = market_with_curves(CLOSING)
-        .try_insert(
+        .insert(
             HazardCurve::flat(
                 HAZARD_ID,
                 CLOSING,

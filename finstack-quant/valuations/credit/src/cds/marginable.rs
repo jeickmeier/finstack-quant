@@ -262,14 +262,14 @@ mod tests {
         let as_of = time::macros::date!(2027 - 02 - 15);
         let mut cds = CreditDefaultSwap::example().expect("CDS");
         let market = MarketContext::new()
-            .try_insert(discount_forward_curve_support::flat_discount_with_tenor(
+            .insert(discount_forward_curve_support::flat_discount_with_tenor(
                 cds.premium_leg.discount_curve_id.as_str(),
                 as_of,
                 0.03,
                 30.0,
             ))
             .expect("insert market curve")
-            .try_insert(
+            .insert(
                 HazardCurve::builder(cds.protection_leg.credit_curve_id.as_str())
                     .base_date(as_of)
                     .recovery_rate(cds.protection_leg.recovery_rate)
@@ -414,14 +414,14 @@ mod tests {
                 }),
         );
         let market = MarketContext::new()
-            .try_insert(discount_forward_curve_support::flat_discount_with_tenor(
+            .insert(discount_forward_curve_support::flat_discount_with_tenor(
                 cds.premium_leg.discount_curve_id.as_str(),
                 as_of,
                 0.03,
                 10.0,
             ))
             .expect("discount")
-            .try_insert(
+            .insert(
                 HazardCurve::builder(cds.protection_leg.credit_curve_id.as_str())
                     .base_date(as_of)
                     .recovery_rate(cds.protection_leg.recovery_rate)

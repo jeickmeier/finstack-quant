@@ -100,9 +100,9 @@ fn price_and_cpi_condition_keeps_original_clocks_and_levels() {
         .build()
         .unwrap();
     let context = MarketContext::new()
-        .try_insert(price.clone())
+        .insert(price.clone())
         .expect("insert market curve")
-        .try_insert(cpi.clone())
+        .insert(cpi.clone())
         .expect("insert market curve");
     for days in [0, 183, 365, 548] {
         let horizon = base() + time::Duration::days(i64::from(days));
@@ -164,7 +164,7 @@ fn derived_fx_shocks_preserve_dates_policies_and_reciprocals() {
         )
         .unwrap();
     // The frozen scenario holds only quotes, so it captures and restores.
-    let restored = FxMatrix::try_from_state(&bumped.get_serializable_state().unwrap()).unwrap();
+    let restored = FxMatrix::from_state(&bumped.get_serializable_state().unwrap()).unwrap();
     for fx in [&bumped, &restored] {
         for on in dates {
             for policy in policies {
@@ -249,15 +249,15 @@ fn backward_roll_is_rejected_across_context_and_curves() {
     assert!(hazard.condition(back_date).is_err());
 
     let context = MarketContext::new()
-        .try_insert(discount)
+        .insert(discount)
         .expect("insert market curve")
-        .try_insert(forward)
+        .insert(forward)
         .expect("insert market curve")
-        .try_insert(hazard)
+        .insert(hazard)
         .expect("insert market curve")
-        .try_insert(inflation)
+        .insert(inflation)
         .expect("insert market curve")
-        .try_insert(price)
+        .insert(price)
         .expect("insert market curve");
     assert!(context.condition(back_date).is_err());
 }

@@ -334,7 +334,7 @@ fn test_curve_market(curve_ids: &[&str]) -> MarketContext {
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
             .build()
             .expect("test discount curve");
-        market = market.try_insert(curve).expect("insert curve");
+        market = market.insert(curve).expect("insert curve");
     }
     market
 }
@@ -843,7 +843,7 @@ fn credit_exposures_use_spread_quotes_and_reporting_currency() {
         .build()
         .unwrap();
     let error = bump_credit_spreads(
-        &market.try_insert(raw).expect("insert market curve"),
+        &market.insert(raw).expect("insert market curve"),
         &CurveId::new("RAW"),
         1.0,
     )

@@ -121,9 +121,9 @@ mod tests {
             .build()
             .expect("inflation curve");
         MarketContext::new()
-            .try_insert(discount)
+            .insert(discount)
             .expect("insert market curve")
-            .try_insert(inflation)
+            .insert(inflation)
             .expect("insert market curve")
             .insert_inflation_index(
                 finstack_quant_valuations_test_support::inflation::simple_index(
@@ -251,7 +251,7 @@ mod tests {
             Currency::USD,
         );
         let market = MarketContext::new()
-            .try_insert(discount)
+            .insert(discount)
             .expect("insert market curve")
             .insert_inflation_index(index);
         let bond = sample_bond();
@@ -275,9 +275,7 @@ mod tests {
             .knots([(0.0, 100.6), (10.0, 125.0)])
             .build()
             .expect("projected inflation curve");
-        let hybrid_market = market
-            .try_insert(projected_curve)
-            .expect("insert market curve");
+        let hybrid_market = market.insert(projected_curve).expect("insert market curve");
         let hybrid = bond
             .price_with_metrics(
                 &hybrid_market,

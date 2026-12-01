@@ -58,7 +58,7 @@ fn provider_cache_hits_refresh_recency_and_evict_the_least_recent_quote() {
     }
 
     let provider = Arc::new(CountingFx(AtomicUsize::new(0)));
-    let matrix = FxMatrix::try_with_config(
+    let matrix = FxMatrix::with_config(
         Arc::clone(&provider) as Arc<dyn FxProvider>,
         FxConfig {
             pivot_currency: Some(Currency::USD),
@@ -592,7 +592,7 @@ fn closure_check_matrix() {
         }
     }
     let cfg = FxConfig::new(Some(Currency::USD));
-    let m = FxMatrix::try_with_config(Arc::new(Prov), cfg).expect("valid FxConfig");
+    let m = FxMatrix::with_config(Arc::new(Prov), cfg).expect("valid FxConfig");
     let d = Date::from_calendar_date(2025, time::Month::January, 1).unwrap();
 
     // Direct quote (not triangulated)
@@ -816,8 +816,8 @@ fn fx_matrix_cache_distinguishes_query_date_and_policy() {
         }
     }
 
-    let matrix = FxMatrix::try_with_config(Arc::new(DatePolicyFx), FxConfig::new(None))
-        .expect("valid FxConfig");
+    let matrix =
+        FxMatrix::with_config(Arc::new(DatePolicyFx), FxConfig::new(None)).expect("valid FxConfig");
     let jan_1 = Date::from_calendar_date(2025, time::Month::January, 1).unwrap();
     let jan_2 = Date::from_calendar_date(2025, time::Month::January, 2).unwrap();
 
@@ -869,7 +869,7 @@ fn fx_matrix_set_quote_on_overrides_only_the_seeded_date() {
     }
 
     let matrix =
-        FxMatrix::try_with_config(Arc::new(RampFx), FxConfig::new(None)).expect("valid FxConfig");
+        FxMatrix::with_config(Arc::new(RampFx), FxConfig::new(None)).expect("valid FxConfig");
     let jan_1 = Date::from_calendar_date(2025, time::Month::January, 1).unwrap();
     let jan_2 = Date::from_calendar_date(2025, time::Month::January, 2).unwrap();
 
@@ -936,7 +936,7 @@ fn fx_matrix_pinned_quote_survives_cache_pressure() {
 
     // Tiny LRU: any pinned fixing sharing the provider-observed cache would be
     // evicted after two unrelated lookups.
-    let matrix = FxMatrix::try_with_config(
+    let matrix = FxMatrix::with_config(
         Arc::new(RampFx),
         FxConfig {
             pivot_currency: None,
@@ -1027,7 +1027,7 @@ fn fx_matrix_explicit_quote_survives_cache_pressure() {
 
     // Tiny cache: a pair-global quote on the bounded store would be evicted by a
     // couple of unrelated lookups.
-    let matrix = FxMatrix::try_with_config(
+    let matrix = FxMatrix::with_config(
         Arc::new(RampFx),
         FxConfig {
             pivot_currency: None,
@@ -1073,7 +1073,7 @@ fn fx_matrix_explicit_quote_survives_cache_pressure() {
 
 #[test]
 fn fx_matrix_try_with_config_rejects_zero_capacity() {
-    let err = FxMatrix::try_with_config(
+    let err = FxMatrix::with_config(
         Arc::new(StaticFx { rate: 1.0 }),
         FxConfig {
             pivot_currency: Some(Currency::USD),
@@ -1133,7 +1133,7 @@ fn with_bumped_rate_invalidates_cached_crosses() {
             (Currency::USD, Currency::EUR, 0.90),
         ])
         .expect("pivot legs");
-    let matrix = FxMatrix::try_with_config(Arc::new(provider), FxConfig::new(Some(Currency::USD)))
+    let matrix = FxMatrix::with_config(Arc::new(provider), FxConfig::new(Some(Currency::USD)))
         .expect("valid FxConfig");
     let as_of = Date::from_calendar_date(2025, time::Month::January, 1).unwrap();
 
@@ -1827,7 +1827,7 @@ fn triangulation_missing_leg_only_queries_provider_once_per_leg() {
     let provider = Arc::new(CountingMissingFx {
         calls: AtomicUsize::new(0),
     });
-    let matrix = FxMatrix::try_with_config(
+    let matrix = FxMatrix::with_config(
         Arc::<CountingMissingFx>::clone(&provider),
         FxConfig::new(Some(Currency::USD)),
     )
@@ -1894,7 +1894,7 @@ fn fx_triangulation_honors_pinned_leg() {
     // provider's leg inside triangulation, exactly as it does for direct
     // lookups — otherwise the cross contradicts the pinned fixing (internal
     // triangular arbitrage on the same date/policy).
-    let matrix = FxMatrix::try_with_config(
+    let matrix = FxMatrix::with_config(
         Arc::new(LegFx {
             legs: vec![
                 (Currency::EUR, Currency::USD, 1.10),
@@ -1954,7 +1954,7 @@ fn fx_triangulation_honors_pinned_leg() {
 fn fx_triangulation_succeeds_when_leg_exists_only_as_pinned_quote() {
     // Provider has no EUR→USD leg at all; the pinned fixing must be enough for
     // triangulation to succeed.
-    let matrix = FxMatrix::try_with_config(
+    let matrix = FxMatrix::with_config(
         Arc::new(LegFx {
             legs: vec![(Currency::USD, Currency::GBP, 0.80)],
         }),
@@ -1995,7 +1995,7 @@ fn fx_triangulated_flag_is_stable_across_repeat_queries() {
     // `triangulated: true` and cached the derived rate; the second identical
     // query hit the observed cache and flipped to `triangulated: false`.
     // Stamped metadata must not depend on call history.
-    let matrix = FxMatrix::try_with_config(
+    let matrix = FxMatrix::with_config(
         Arc::new(LegFx {
             legs: vec![
                 (Currency::EUR, Currency::USD, 1.10),
@@ -2212,7 +2212,7 @@ fn fx_matrix_state_round_trips_pinned_quotes() {
     let json = serde_json::to_string(&state).unwrap();
     let state: finstack_quant_core::money::fx::FxMatrixState = serde_json::from_str(&json).unwrap();
 
-    let restored = FxMatrix::try_from_state(&state).expect("restore");
+    let restored = FxMatrix::from_state(&state).expect("restore");
 
     let pinned = restored
         .rate(FxQuery::new(
@@ -2272,8 +2272,8 @@ fn reciprocal_of_subnormal_rate_is_rejected() {
         }
     }
 
-    let matrix = FxMatrix::try_with_config(Arc::new(MissingFx), FxConfig::new(None))
-        .expect("valid FxConfig");
+    let matrix =
+        FxMatrix::with_config(Arc::new(MissingFx), FxConfig::new(None)).expect("valid FxConfig");
     matrix
         .set_quotes(&[(Currency::EUR, Currency::USD, 1e-320)])
         .expect("subnormal but positive quote is accepted at insert");
@@ -2626,7 +2626,7 @@ mod fx_resolution_rules {
             outage,
             calls: AtomicUsize::new(0),
         });
-        let matrix = FxMatrix::try_with_config(
+        let matrix = FxMatrix::with_config(
             Arc::clone(&provider) as Arc<dyn FxProvider>,
             FxConfig::new(Some(Currency::USD)),
         )
@@ -2931,7 +2931,7 @@ mod fx_state_and_shock_rules {
                 0.1,
             )
             .expect("first shock");
-        let restored = FxMatrix::try_from_state(&once.get_serializable_state().expect("capture"))
+        let restored = FxMatrix::from_state(&once.get_serializable_state().expect("capture"))
             .expect("restore");
         for (on, policy) in scopes() {
             for (from, to) in [
@@ -3023,10 +3023,10 @@ mod fx_state_and_shock_rules {
             state(vec![], vec![], vec![global, global]),
             state(vec![(Currency::USD, Currency::USD, 1.0)], vec![], vec![]),
         ] {
-            assert!(FxMatrix::try_from_state(&bad).is_err());
+            assert!(FxMatrix::from_state(&bad).is_err());
         }
         // The same key in different stores is valid.
-        FxMatrix::try_from_state(&state(vec![global], vec![pin], vec![global]))
+        FxMatrix::from_state(&state(vec![global], vec![pin], vec![global]))
             .expect("distinct stores");
     }
 }

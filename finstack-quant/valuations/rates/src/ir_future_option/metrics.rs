@@ -15,7 +15,7 @@ impl MetricCalculator for InterestRateFutureOptionDv01 {
 /// Register price Greeks and mapped rate DV01 for interest-rate futures options.
 pub(crate) fn register_interest_rate_future_option_metrics(
     registry: &mut MetricRegistry,
-) -> std::result::Result<(), finstack_quant_valuations_core::metrics::MetricRegistryError> {
+) -> std::result::Result<(), finstack_quant_valuations_core::metrics::DuplicateMetricRegistration> {
     finstack_quant_valuations_core::register_metrics! {
         registry: registry,
         instrument: finstack_quant_valuations_core::pricer::InstrumentType::InterestRateFutureOption,

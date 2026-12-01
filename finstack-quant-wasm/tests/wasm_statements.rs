@@ -42,7 +42,7 @@ fn model_node_ids_rejects_a_model_without_nodes() {
         .into_periods();
     let model = finstack_quant_statements::types::FinancialModelSpec::new(
         "empty",
-        finstack_quant_core::dates::PeriodPlan::try_new(
+        finstack_quant_core::dates::PeriodPlan::new(
             finstack_quant_core::dates::PeriodCalendar::Gregorian,
             periods,
         )
@@ -59,7 +59,7 @@ fn model_node_ids_validates_the_model() {
     // model `validateFinancialModelJson` rejects is rejected here too.
     let model = finstack_quant_statements::types::FinancialModelSpec::new(
         "empty",
-        finstack_quant_core::dates::PeriodPlan::try_new(
+        finstack_quant_core::dates::PeriodPlan::new(
             finstack_quant_core::dates::PeriodCalendar::Gregorian,
             vec![],
         )
@@ -182,7 +182,7 @@ fn validate_financial_model_json_accepts_valid_model() {
         .into_periods();
     let mut model = finstack_quant_statements::types::FinancialModelSpec::new(
         "test",
-        finstack_quant_core::dates::PeriodPlan::try_new(
+        finstack_quant_core::dates::PeriodPlan::new(
             finstack_quant_core::dates::PeriodCalendar::Gregorian,
             periods,
         )

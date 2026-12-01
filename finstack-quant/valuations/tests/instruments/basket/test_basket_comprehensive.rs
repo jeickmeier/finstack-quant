@@ -56,7 +56,7 @@ fn minimal_market_context() -> MarketContext {
         .unwrap();
 
     MarketContext::new()
-        .try_insert(discount_curve)
+        .insert(discount_curve)
         .expect("insert market curve")
 }
 

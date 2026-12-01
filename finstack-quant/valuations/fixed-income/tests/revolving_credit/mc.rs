@@ -68,7 +68,7 @@ fn test_mc_pricer_stochastic_utilization() {
 
     // Build market context
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve");
 
     // Price using MC
@@ -113,9 +113,9 @@ fn test_mc_pricer_market_anchored_zero_vol_and_vol_sensitivity() {
 
     // Build market context with discount + hazard
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve")
-        .try_insert(hazard)
+        .insert(hazard)
         .expect("insert market curve");
 
     // Zero vol (should collapse toward deterministic behavior wrt default randomness off)
@@ -254,7 +254,7 @@ fn test_mc_pricer_deterministic_reproducibility() {
 
     let disc_curve = build_flat_discount_curve(0.02, val_date, "USD-OIS");
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve");
 
     // Price twice with same seed
@@ -278,7 +278,7 @@ fn test_mc_pricer_convergence() {
 
     let disc_curve = build_flat_discount_curve(0.04, val_date, "USD-OIS");
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve");
 
     // Test with different number of paths
@@ -378,7 +378,7 @@ fn test_mc_utilization_mean_reversion() {
 
     let disc_curve = build_flat_discount_curve(0.03, val_date, "USD-OIS");
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve");
 
     let pv = facility.value(&market, val_date).unwrap();
@@ -457,9 +457,9 @@ fn test_mc_stochastic_floating_rate_index_cap() {
     let disc_curve = build_flat_discount_curve(0.03, val_date, "USD-OIS");
 
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve")
-        .try_insert(fwd_curve)
+        .insert(fwd_curve)
         .expect("insert market curve")
         .insert_series(
             finstack_quant_core::market_data::scalars::ScalarTimeSeries::new(
@@ -608,9 +608,9 @@ fn overnight_rfr_rejects_stochastic_hull_white_and_prices_when_sigma_is_zero() {
     let fwd = ForwardCurve::flat("USD-SOFR-OIS", val_date, 0.04, DayCount::Act360)
         .expect("sofr ois forward");
     let market = MarketContext::new()
-        .try_insert(build_flat_discount_curve(0.03, val_date, "USD-OIS"))
+        .insert(build_flat_discount_curve(0.03, val_date, "USD-OIS"))
         .expect("insert market curve")
-        .try_insert(fwd)
+        .insert(fwd)
         .expect("insert market curve");
 
     let make_facility = |sigma: f64| {
@@ -679,7 +679,7 @@ fn stochastic_utilization_coupon_integral_converges_to_independent_ou_mean() {
     let start = date!(2025 - 01 - 01);
     let end = date!(2026 - 01 - 01);
     let market = MarketContext::new()
-        .try_insert(build_flat_discount_curve(0.0, start, "USD-OIS"))
+        .insert(build_flat_discount_curve(0.0, start, "USD-OIS"))
         .expect("insert market curve");
     let commitment = 1_000_000.0;
     // With zero discount/default and E[u(t)] = u(0) = theta = 0.5,

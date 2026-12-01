@@ -48,7 +48,7 @@ fn calibrated_cds_market(as_of: Date) -> MarketContext {
         .build()
         .unwrap();
     let source = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve");
     let hazard = crate::metrics::credit_support::calibrated_hazard_curve(
         &source,
@@ -58,7 +58,7 @@ fn calibrated_cds_market(as_of: Date) -> MarketContext {
         "USD-OIS",
     )
     .expect("hazard calibration should succeed");
-    source.try_insert(hazard).expect("insert market curve")
+    source.insert(hazard).expect("insert market curve")
 }
 
 fn create_option_market(
@@ -94,7 +94,7 @@ fn create_option_market(
         .unwrap();
 
     MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve")
         .insert_surface(vol_surface)
         .insert_price(
@@ -289,7 +289,7 @@ fn test_bond_dv01_negative() {
         .unwrap();
 
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve");
     let registry = STANDARD.metrics();
     let pv = bond.value(&market, as_of).unwrap();

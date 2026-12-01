@@ -168,7 +168,7 @@ fn revolving_credit_market(with_credit: bool) -> MarketContext {
     use time::macros::date;
 
     let mut market = MarketContext::new()
-        .try_insert(
+        .insert(
             DiscountCurve::builder("USD-OIS")
                 .base_date(date!(2024 - 01 - 01))
                 .day_count(DayCount::Act365F)
@@ -181,7 +181,7 @@ fn revolving_credit_market(with_credit: bool) -> MarketContext {
         .expect("insert market curve");
     if with_credit {
         market = market
-            .try_insert(
+            .insert(
                 HazardCurve::builder("USD-HZ")
                     .base_date(date!(2024 - 01 - 01))
                     .day_count(DayCount::Act365F)
@@ -458,7 +458,7 @@ pub(crate) fn market_context_json() -> String {
         .build()
         .expect("curve");
     let ctx = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve");
     serde_json::to_string(&ctx).expect("serialize")
 }
@@ -475,9 +475,9 @@ pub(crate) fn tarn_market_context_json() -> String {
     let fwd =
         ForwardCurve::flat("USD-SOFR-6M", base, 0.03, DayCount::Act365F).expect("forward curve");
     let ctx = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(fwd)
+        .insert(fwd)
         .expect("insert market curve")
         .insert_price(
             "SOFR-RATE",
@@ -524,9 +524,9 @@ pub(crate) fn cms_spread_market_context_json() -> String {
     )
     .expect("forward curve");
     let ctx = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(fwd)
+        .insert(fwd)
         .expect("insert market curve")
         .insert_surface(flat_surface("USD-SWAPTION-VOL-10Y", 0.25))
         .insert_surface(flat_surface("USD-SWAPTION-VOL-2Y", 0.20));
@@ -830,7 +830,7 @@ fn return_floor_market_json() -> String {
         .expect("valid discount curve");
     serde_json::to_string(
         &MarketContext::new()
-            .try_insert(curve)
+            .insert(curve)
             .expect("insert market curve"),
     )
     .expect("serialize market")

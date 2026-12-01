@@ -174,7 +174,7 @@ fn canonical_order_distinguishes_all_day_count_metadata() {
                     end,
                     day_count,
                     None,
-                    finstack_quant_core::dates::DayCountContextState::try_new(
+                    finstack_quant_core::dates::DayCountContextState::new(
                         Some("weekends_only".into()),
                         Some(finstack_quant_core::dates::Tenor::quarterly()),
                         None,
@@ -289,7 +289,7 @@ fn normalized_pik_preserves_accrual_but_is_not_settlement_cash() {
             maturity,
             DayCount::Thirty360,
             None,
-            finstack_quant_core::dates::DayCountContextState::try_new(
+            finstack_quant_core::dates::DayCountContextState::new(
                 None,
                 None,
                 None,
@@ -496,7 +496,7 @@ fn merge_cashflow_schedules_merges_meta_and_resorts() {
                         d2,
                         DayCount::Thirty360,
                         None,
-                        finstack_quant_core::dates::DayCountContextState::try_new(
+                        finstack_quant_core::dates::DayCountContextState::new(
                             None,
                             None,
                             None,
@@ -530,7 +530,7 @@ fn merge_cashflow_schedules_merges_meta_and_resorts() {
                         d2,
                         DayCount::Act360,
                         None,
-                        finstack_quant_core::dates::DayCountContextState::try_new(
+                        finstack_quant_core::dates::DayCountContextState::new(
                             None,
                             None,
                             None,
@@ -736,14 +736,8 @@ fn filtering_and_sorting_keep_owned_accrual_metadata() {
         d2,
         DayCount::Act360,
         Some(0.031),
-        finstack_quant_core::dates::DayCountContextState::try_new(
-            None,
-            None,
-            None,
-            None,
-            Some(false),
-        )
-        .expect("valid context"),
+        finstack_quant_core::dates::DayCountContextState::new(None, None, None, None, Some(false))
+            .expect("valid context"),
     )
     .expect("valid accrual");
     let schedule = CashFlowSchedule::from_flows(

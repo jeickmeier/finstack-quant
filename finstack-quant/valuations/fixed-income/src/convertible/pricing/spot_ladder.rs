@@ -387,7 +387,7 @@ mod tests {
             .map(|t| (t, (-RATE * t).exp()))
             .collect();
         MarketContext::new()
-            .try_insert(
+            .insert(
                 DiscountCurve::builder("USD-OIS")
                     .base_date(AS_OF)
                     .knots(knots)
@@ -587,7 +587,7 @@ mod tests {
         bond.credit_curve_id = Some("CREDIT".into());
         bond.recovery_rate = Some(0.4);
         let market = market()
-            .try_insert(
+            .insert(
                 HazardCurve::flat(
                     "CREDIT",
                     AS_OF,

@@ -101,9 +101,9 @@ fn test_zero_recovery_cds() {
         .unwrap();
 
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve")
-        .try_insert(hazard_curve)
+        .insert(hazard_curve)
         .expect("insert market curve");
 
     let registry = STANDARD.metrics();
@@ -746,7 +746,7 @@ fn test_very_low_interest_rate_greeks() {
         .unwrap();
 
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve")
         .insert_surface(vol_surface)
         .insert_price("SPOT", MarketScalar::unitless(spot).expect("valid scalar"));
@@ -838,7 +838,7 @@ fn test_vol_smile_greeks() {
         .unwrap();
 
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve")
         .insert_surface(vol_surface)
         .insert_price("SPOT", MarketScalar::unitless(spot).expect("valid scalar"));

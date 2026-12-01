@@ -327,7 +327,7 @@ mod tests {
             accrual.get_end(),
             accrual.get_day_count(),
             accrual.get_projected_index_rate(),
-            finstack_quant_core::dates::DayCountContextState::try_new(
+            finstack_quant_core::dates::DayCountContextState::new(
                 ctx.get_calendar_id().map(str::to_owned),
                 ctx.get_frequency(),
                 ctx.get_bus_basis(),

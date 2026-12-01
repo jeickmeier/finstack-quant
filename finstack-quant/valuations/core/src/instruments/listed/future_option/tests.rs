@@ -11,7 +11,7 @@ use time::macros::date;
 
 fn market(rate: f64) -> MarketContext {
     MarketContext::new()
-        .try_insert(
+        .insert(
             DiscountCurve::flat("USD-OIS", date!(2026 - 01 - 01), rate, DayCount::Act365F)
                 .expect("discount curve"),
         )
@@ -516,7 +516,7 @@ fn non_positive_discount_factor_is_rejected() {
         .day_count(DayCount::Act365F)
         .build()
         .expect("curve");
-    let bad_market = MarketContext::new().try_insert(curve).expect("insert");
+    let bad_market = MarketContext::new().insert(curve).expect("insert");
     let terms = option(FutureOptionModel::Black76, OptionType::Call);
     let err = terms
         .npv_raw(

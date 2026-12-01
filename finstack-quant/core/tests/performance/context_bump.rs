@@ -153,7 +153,7 @@ fn fixture(unrelated_curves: usize) -> MarketContext {
     let mut market = MarketContext::new();
     for index in 0..unrelated_curves {
         market
-            .try_insert_mut(discount_curve(&format!("CURVE_{index}")))
+            .insert_mut(discount_curve(&format!("CURVE_{index}")))
             .expect("insert market curve");
     }
     market.insert_surface_mut(surface("EQ-VOL"));
@@ -301,7 +301,7 @@ fn assert_other_content_unchanged(
     match family {
         "curve" => {
             restored
-                .try_insert_mut(base.curve(id).expect("original curve").clone())
+                .insert_mut(base.curve(id).expect("original curve").clone())
                 .expect("insert market curve");
         }
         "surface" => {
@@ -492,7 +492,7 @@ fn target_resolution_records() -> Vec<Value> {
     ] {
         let mut base = fixture(8);
         if has_curve {
-            base.try_insert_mut(discount_curve("SHARED"))
+            base.insert_mut(discount_curve("SHARED"))
                 .expect("insert market curve");
         }
         if has_surface {
@@ -735,11 +735,11 @@ fn credit_fixture() -> MarketContext {
         .build()
         .expect("credit index");
     fixture(8)
-        .try_insert(hazard)
+        .insert(hazard)
         .expect("insert market curve")
-        .try_insert(issuer)
+        .insert(issuer)
         .expect("insert market curve")
-        .try_insert(correlation)
+        .insert(correlation)
         .expect("insert market curve")
         .insert_credit_index("CDX", index)
         .expect("canonical index")

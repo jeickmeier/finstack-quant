@@ -108,7 +108,7 @@ impl AdiWorkBuffers {
     /// * `problem` - PDE whose lower y-edge condition decides whether that
     ///   edge is solved with the interior.
     /// * `grid` - Tensor-product grid the buffers are sized to.
-    pub fn for_problem(problem: &dyn PdeProblem2D, grid: &Grid2D) -> Self {
+    pub fn for_problem<P: PdeProblem2D + ?Sized>(problem: &P, grid: &Grid2D) -> Self {
         let nx_int = grid.nx_interior();
         let ny_int = SolvedRows::of(problem, grid).count;
         let interior = nx_int * ny_int;
@@ -268,9 +268,9 @@ impl McsStepper {
     ///   model-year units.
     /// * `step_index` - Zero-based index of the current numerical time step.
     /// * `buffers` - Reusable work buffers sized for the supplied numerical grid.
-    pub(crate) fn step(
+    pub(crate) fn step<P: PdeProblem2D + ?Sized>(
         &self,
-        problem: &dyn PdeProblem2D,
+        problem: &P,
         grid: &Grid2D,
         (u_full, u_int): (&mut [f64], &mut [f64]),
         (t_from, t_to): (f64, f64),
@@ -318,9 +318,9 @@ impl McsStepper {
     }
 
     /// March one MCS interval or one factorized implicit-Euler damping halfstep.
-    fn step_interval(
+    fn step_interval<P: PdeProblem2D + ?Sized>(
         &self,
-        problem: &dyn PdeProblem2D,
+        problem: &P,
         grid: &Grid2D,
         (u_full, u_int): (&mut [f64], &mut [f64]),
         (t_from, t_to): (f64, f64),
@@ -675,8 +675,8 @@ fn implicit_y_sweep(
 /// * `u_int` - Row-major solved values copied into `u_full` before boundary
 ///   conditions apply.
 /// * `t` - PDE time at which the boundary conditions are evaluated.
-pub fn fill_boundaries(
-    problem: &dyn PdeProblem2D,
+pub fn fill_boundaries<P: PdeProblem2D + ?Sized>(
+    problem: &P,
     grid: &Grid2D,
     u_full: &mut [f64],
     u_int: &[f64],

@@ -51,7 +51,7 @@ fn market() -> MarketContext {
         .build()
         .expect("curve");
     MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve")
 }
 
@@ -777,7 +777,7 @@ fn floating_facility_interest_is_tagged_floating() {
     )
     .expect("fixing");
     let market = market()
-        .try_insert(fwd)
+        .insert(fwd)
         .expect("insert market curve")
         .insert_series(fixing);
     let kinds = |f: &AssetBackedFacility| -> Vec<CFKind> {

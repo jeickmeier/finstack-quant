@@ -93,7 +93,7 @@ fn mc_expiry_only_down_out_call_matches_vanilla() {
     );
     for id in ["USD-OIS", "EUR-OIS"] {
         market = market
-            .try_insert(
+            .insert(
                 DiscountCurve::builder(id)
                     .base_date(as_of)
                     .day_count(finstack_quant_core::dates::DayCount::Act365F)
@@ -185,7 +185,7 @@ fn processed_knockout_rebate_is_paid_exactly_once_across_expiry() {
     );
     for id in ["USD-OIS", "EUR-OIS"] {
         market = market
-            .try_insert(
+            .insert(
                 DiscountCurve::builder(id)
                     .base_date(before)
                     .knots([(0.0, 1.0), (1.0, 1.0)])
@@ -354,7 +354,7 @@ fn analytical_pricer_handles_zero_vol_knock_in_rebate_end_to_end() {
         .expect("fx barrier option");
 
     let market = MarketContext::new()
-        .try_insert(
+        .insert(
             DiscountCurve::builder("USD-OIS")
                 .base_date(as_of)
                 .knots([(0.0, 1.0), (1.0, 1.0)])
@@ -365,7 +365,7 @@ fn analytical_pricer_handles_zero_vol_knock_in_rebate_end_to_end() {
                 .expect("dom curve"),
         )
         .expect("insert market curve")
-        .try_insert(
+        .insert(
             DiscountCurve::builder("EUR-OIS")
                 .base_date(as_of)
                 .knots([(0.0, 1.0), (1.0, 1.0)])
@@ -443,7 +443,7 @@ fn analytical_pricer_finite_vol_rebate_delta_matches_closed_form_and_notional() 
     let foreign_rate: f64 = 0.01;
     let volatility: f64 = 0.15;
     let market = MarketContext::new()
-        .try_insert(
+        .insert(
             DiscountCurve::builder("USD-OIS")
                 .base_date(as_of)
                 .day_count(DayCount::Act365F)
@@ -454,7 +454,7 @@ fn analytical_pricer_finite_vol_rebate_delta_matches_closed_form_and_notional() 
                 .expect("domestic curve"),
         )
         .expect("insert market curve")
-        .try_insert(
+        .insert(
             DiscountCurve::builder("EUR-OIS")
                 .base_date(as_of)
                 .day_count(DayCount::Act365F)
@@ -686,7 +686,7 @@ fn mc_barrier_put_honours_option_type() {
         .expect("analytical put option");
 
     let market = MarketContext::new()
-        .try_insert(
+        .insert(
             DiscountCurve::builder("USD-OIS")
                 .base_date(as_of)
                 .knots([(0.0, 1.0), (1.0, 0.97)])
@@ -697,7 +697,7 @@ fn mc_barrier_put_honours_option_type() {
                 .expect("dom curve"),
         )
         .expect("insert market curve")
-        .try_insert(
+        .insert(
             DiscountCurve::builder("EUR-OIS")
                 .base_date(as_of)
                 .knots([(0.0, 1.0), (1.0, 0.98)])
@@ -819,7 +819,7 @@ fn mc_inputs_pass_domestic_discount_factor_not_year_fraction() {
 
     let domestic_df_at_two_years = (-0.03_f64 * 2.0).exp();
     let market = MarketContext::new()
-        .try_insert(
+        .insert(
             DiscountCurve::builder("USD-OIS")
                 .base_date(as_of)
                 .knots([(0.0, 1.0), (2.0, domestic_df_at_two_years)])
@@ -830,7 +830,7 @@ fn mc_inputs_pass_domestic_discount_factor_not_year_fraction() {
                 .expect("dom curve"),
         )
         .expect("insert market curve")
-        .try_insert(
+        .insert(
             DiscountCurve::builder("EUR-OIS")
                 .base_date(as_of)
                 .knots([(0.0, 1.0), (2.0, (-0.01_f64 * 2.0).exp())])

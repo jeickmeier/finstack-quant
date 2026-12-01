@@ -24,7 +24,7 @@ use time::macros::date;
 fn production_history_requires_quote_recalibration_for_credit_spreads() {
     let origin = date!(2025 - 01 - 02);
     let market = MarketContext::new()
-        .try_insert(
+        .insert(
             HazardCurve::builder("ACME-HZD")
                 .base_date(origin)
                 .recovery_rate(0.4)
@@ -111,7 +111,7 @@ fn production_history_reuses_the_pricing_boundary_recalibration_provider() {
     assert!((shifted_spread - initial_spread - 10.0).abs() < 1e-10);
     let shocked = market
         .clone()
-        .try_insert(rebuilt.as_ref().clone())
+        .insert(rebuilt.as_ref().clone())
         .expect("insert market curve");
     let mut bond = Bond::fixed(
         "HVAR-CREDIT",
@@ -185,7 +185,7 @@ fn production_par_cds_spread_shock_rejects_uncalibrated_hazard_curve() {
         );
 
         let mut market = MarketContext::new()
-            .try_insert(curve)
+            .insert(curve)
             .expect("insert market curve");
         let spec = ScenarioSpec {
             id: "spread-units".into(),
@@ -253,7 +253,7 @@ fn production_time_roll_materializes_raw_index_fixings_before_curve_roll() {
         spec.rate_spec.reset_lag_days = 0;
     }
     let mut market = MarketContext::new()
-        .try_insert(
+        .insert(
             DiscountCurve::builder("USD-OIS")
                 .base_date(origin)
                 .knots([(0.0, 1.0), (1.0, 0.95), (2.0, 0.9)])
@@ -264,9 +264,7 @@ fn production_time_roll_materializes_raw_index_fixings_before_curve_roll() {
                 .expect("discount"),
         )
         .expect("insert market curve")
-        .try_insert(
-            ForwardCurve::flat("USD-SOFR-3M", origin, 0.03, DayCount::Act360).expect("forward"),
-        )
+        .insert(ForwardCurve::flat("USD-SOFR-3M", origin, 0.03, DayCount::Act360).expect("forward"))
         .expect("insert market curve");
     let expected_index = market
         .get_forward("USD-SOFR-3M")

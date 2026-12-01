@@ -84,11 +84,11 @@ fn market() -> MarketContext {
         .build()
         .unwrap();
     MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(f3m)
+        .insert(f3m)
         .expect("insert market curve")
-        .try_insert(f1m)
+        .insert(f1m)
         .expect("insert market curve")
 }
 
@@ -96,7 +96,7 @@ fn market() -> MarketContext {
 fn par_spread_preserves_end_of_month_on_sloped_curves() {
     let as_of = d(2025, 1, 1);
     let ctx = MarketContext::new()
-        .try_insert(
+        .insert(
             DiscountCurve::builder("USD-OIS")
                 .base_date(as_of)
                 .knots([(0.0, 1.0), (1.0, 0.97), (3.0, 0.88)])
@@ -107,7 +107,7 @@ fn par_spread_preserves_end_of_month_on_sloped_curves() {
                 .unwrap(),
         )
         .expect("insert market curve")
-        .try_insert(
+        .insert(
             ForwardCurve::builder("USD-SOFR-3M")
                 .base_date(as_of)
                 .day_count(DayCount::Act360)
@@ -144,7 +144,7 @@ fn par_spread_preserves_end_of_month_on_sloped_curves() {
                 .unwrap(),
         )
         .expect("insert market curve")
-        .try_insert(
+        .insert(
             ForwardCurve::builder("USD-SOFR-1M")
                 .base_date(as_of)
                 .day_count(DayCount::Act360)
@@ -582,11 +582,11 @@ fn par_spread_inverted_curves() {
         .unwrap();
 
     let ctx = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(f3m)
+        .insert(f3m)
         .expect("insert market curve")
-        .try_insert(f1m)
+        .insert(f1m)
         .expect("insert market curve");
 
     let swap = BasisSwap::new(

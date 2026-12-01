@@ -43,7 +43,7 @@ fn test_z_spread_discount_bond() {
             .build()
             .unwrap();
     let market = finstack_quant_core::market_data::context::MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve");
 
     let result = bond
@@ -101,7 +101,7 @@ fn test_z_spread_reports_bond_compounding_spread() {
         .build()
         .unwrap();
     let market = finstack_quant_core::market_data::context::MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve");
     let target_dirty = bond
         .cashflow_schedule(&market, as_of)
@@ -169,7 +169,7 @@ fn test_i_spread_uses_quote_date_for_settlement_based_curve() {
         .build()
         .unwrap();
     let market = finstack_quant_core::market_data::context::MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve");
 
     let result = bond
@@ -209,7 +209,7 @@ fn test_asw_market_price_adjustment_has_correct_economic_sign() {
         .build()
         .unwrap();
     let market = finstack_quant_core::market_data::context::MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve");
 
     bond.instrument_pricing_overrides =
@@ -281,12 +281,12 @@ fn test_asw_market_uses_configured_forward_curve() {
     let low_forward_curve =
         ForwardCurve::flat("USD-SOFR-6M", as_of, 0.01, DayCount::Act360).unwrap();
     let market_with_forward = finstack_quant_core::market_data::context::MarketContext::new()
-        .try_insert(discount_curve.clone())
+        .insert(discount_curve.clone())
         .expect("insert market curve")
-        .try_insert(low_forward_curve)
+        .insert(low_forward_curve)
         .expect("insert market curve");
     let market_without_forward = finstack_quant_core::market_data::context::MarketContext::new()
-        .try_insert(discount_curve)
+        .insert(discount_curve)
         .expect("insert market curve");
 
     let with_forward = bond
@@ -383,7 +383,7 @@ fn test_oas_metric_uses_bond_tree_pricing_overrides() {
         .build()
         .unwrap();
     let market = finstack_quant_core::market_data::context::MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve");
 
     let mut low_vol_bond = base_bond.clone();
@@ -478,9 +478,9 @@ fn test_oas_metric_uses_tree_discount_curve_override() {
         .build()
         .unwrap();
     let market = finstack_quant_core::market_data::context::MarketContext::new()
-        .try_insert(pricing_curve)
+        .insert(pricing_curve)
         .expect("insert market curve")
-        .try_insert(tree_curve)
+        .insert(tree_curve)
         .expect("insert market curve");
 
     let with_override = bond
@@ -555,7 +555,7 @@ fn test_embedded_option_value_uses_solved_oas_and_holder_sign() {
         .build()
         .unwrap();
     let market = finstack_quant_core::market_data::context::MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve");
 
     let result = bond
@@ -642,7 +642,7 @@ fn test_embedded_option_value_uses_as_of_oas_pricing_basis() {
         .build()
         .unwrap();
     let market = finstack_quant_core::market_data::context::MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve");
 
     let result = bond
@@ -710,7 +710,7 @@ fn test_callable_bond_vega_is_registered_and_bumps_hw1f_sigma() {
         .build()
         .unwrap();
     let market = finstack_quant_core::market_data::context::MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve");
 
     let result = bond
@@ -782,7 +782,7 @@ fn test_callable_bond_oas_and_vega_use_explicit_bdt_tree_path() {
         .build()
         .unwrap();
     let market = finstack_quant_core::market_data::context::MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve");
 
     let result = bond
@@ -871,7 +871,7 @@ fn test_callable_bond_vega_is_invariant_to_vol_bump_size() {
         .build()
         .unwrap();
     let market = finstack_quant_core::market_data::context::MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve");
 
     let vega_half_point = vega_with_bump(&bond, &market, as_of, 0.005);
@@ -938,7 +938,7 @@ fn test_callable_bdt_oas_recovers_settlement_date_clean_price() {
         .build()
         .unwrap();
     let market = finstack_quant_core::market_data::context::MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve");
     let dirty_at_quote = price_from_oas(&bond, &market, quote_date, ModelKey::Tree, target_oas)
         .expect("quote-date OAS price");
@@ -1019,7 +1019,7 @@ fn test_callable_bond_value_uses_same_bdt_tree_dispatch_as_oas_pricer() {
         .build()
         .unwrap();
     let market = finstack_quant_core::market_data::context::MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve");
 
     let direct_value = bond
@@ -1148,7 +1148,7 @@ fn test_z_spread_roundtrip_coupon_exactly_on_settlement_date() {
         .build()
         .expect("curve");
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve");
 
     // Quote the bond at a clean price that is off-par so the Z-spread is non-zero.
@@ -1253,7 +1253,7 @@ fn test_ytm_roundtrip_settlement_lag_two_days() {
         .build()
         .expect("curve");
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve");
 
     // Choose an explicit YTM and derive the implied clean price.
@@ -1318,7 +1318,7 @@ fn test_z_spread_solver_convergence_across_spread_regimes() {
         .build()
         .unwrap();
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve");
 
     let bond_ig = Bond::fixed(
@@ -1482,7 +1482,7 @@ fn test_z_spread_roundtrip_with_settlement_lag() {
         .build()
         .expect("curve");
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve");
 
     // Quote the bond off-par so the Z-spread is non-zero.
@@ -1568,7 +1568,7 @@ fn test_z_spread_negative_denom_returns_err_not_infinity() {
         .build()
         .expect("curve");
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve");
 
     // z = -5.0 drives the compounding denominator well below zero for m=2
@@ -1623,7 +1623,7 @@ fn test_z_spread_solver_non_positive_base_df_returns_err() {
         .build()
         .expect("curve");
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve");
 
     // Quote an astronomically high price (10× par): no physically valid spread
@@ -1686,7 +1686,7 @@ fn test_z_spread_on_curve_model_pv_is_zero_with_settlement_lag() {
         .build()
         .expect("curve");
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve");
 
     let result = bond
@@ -1735,7 +1735,7 @@ fn callable_i_spread_uses_par_rate_to_workout_and_round_trips() {
         .build()
         .expect("curve");
     let market = finstack_quant_core::market_data::context::MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve");
 
     let mut bond = Bond::fixed(

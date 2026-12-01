@@ -85,7 +85,7 @@ fn test_upfront_fee_sign() {
         .build()
         .unwrap();
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve");
 
     // Pre-commitment valuation: fee is still in the future, should be included
@@ -110,7 +110,7 @@ fn test_upfront_fee_sign() {
         .build()
         .unwrap();
     let market2 = MarketContext::new()
-        .try_insert(disc_curve2)
+        .insert(disc_curve2)
         .expect("insert market curve");
     let pv_post = facility.value(&market2, start).unwrap();
     assert!(
@@ -160,7 +160,7 @@ fn test_mid_period_draw_accrual() {
         .build()
         .unwrap();
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve");
 
     let schedule =
@@ -265,9 +265,9 @@ fn test_floating_vs_margin_only() {
         .unwrap();
 
     let market_with_curve = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve")
-        .try_insert(fwd_curve)
+        .insert(fwd_curve)
         .expect("insert market curve")
         .insert_series(
             ScalarTimeSeries::new(
@@ -370,9 +370,9 @@ fn test_reset_frequency_mismatch() {
         .unwrap();
 
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve")
-        .try_insert(fwd_curve)
+        .insert(fwd_curve)
         .expect("insert market curve")
         .insert_series(
             ScalarTimeSeries::new(
@@ -490,7 +490,7 @@ fn test_utilization_tier() {
         .build()
         .unwrap();
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve");
 
     let schedule_low =
@@ -570,7 +570,7 @@ fn test_as_of_filtering() {
         .build()
         .unwrap();
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve");
 
     // As-of at Q1 end: no interest/fee cashflows should have date <= as_of

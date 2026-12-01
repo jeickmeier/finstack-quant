@@ -12,7 +12,7 @@ use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext};
 /// Register variance swap metrics with the registry.
 pub(crate) fn register_variance_swap_metrics(
     registry: &mut MetricRegistry,
-) -> std::result::Result<(), finstack_quant_valuations_core::metrics::MetricRegistryError> {
+) -> std::result::Result<(), finstack_quant_valuations_core::metrics::DuplicateMetricRegistration> {
     use finstack_quant_valuations_core::pricer::InstrumentType;
     finstack_quant_valuations_core::register_metrics! {
         registry: registry,
@@ -302,7 +302,7 @@ mod expected_variance_tests {
             .build()
             .expect("discount curve");
         let market = MarketContext::new()
-            .try_insert(disc)
+            .insert(disc)
             .expect("insert market curve")
             .insert_series(series);
 

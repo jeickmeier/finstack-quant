@@ -249,7 +249,7 @@ mod tests {
             .with_hw1f_mean_reversion(0.03)
             .with_tree_steps(16);
         let market = MarketContext::new()
-            .try_insert(
+            .insert(
                 DiscountCurve::builder("USD-OIS")
                     .base_date(as_of)
                     .knots([(0.0, 1.0), (5.0, 0.82), (10.0, 0.65)])
@@ -313,7 +313,7 @@ mod tests {
         assert_eq!(bond.default_pricing_model(), ModelKey::Discounting);
 
         let market = MarketContext::new()
-            .try_insert(
+            .insert(
                 DiscountCurve::flat(
                     "USD-OIS",
                     as_of,

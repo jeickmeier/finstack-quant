@@ -97,7 +97,7 @@ fn create_test_market_context() -> MarketContext {
         .expect("should succeed");
 
     MarketContext::new()
-        .try_insert(discount_curve)
+        .insert(discount_curve)
         .expect("insert market curve")
         .insert_price("AAPL", MarketScalar::unitless(150.0).expect("valid scalar"))
         .insert_price(
@@ -172,7 +172,7 @@ fn deep_itm_convertible_matches_parity_on_non_flat_curve() {
     // Spot 5000 with ratio 10 => conversion value 50,000 >> 1,000 face,
     // so the redemption floor contributes only a ~1e-12 tail probability.
     let market = MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve")
         .insert_price(
             "AAPL",
@@ -237,7 +237,7 @@ fn dividend_protection_restores_parity_independent_of_yield() {
             .build()
             .expect("curve");
         MarketContext::new()
-            .try_insert(curve)
+            .insert(curve)
             .expect("insert market curve")
             .insert_price(
                 "AAPL",
@@ -387,7 +387,7 @@ fn theta_rolls_the_discount_curve() {
         .build()
         .expect("steep curve");
     let market = MarketContext::new()
-        .try_insert(steep_curve)
+        .insert(steep_curve)
         .expect("insert market curve")
         .insert_price("AAPL", MarketScalar::unitless(150.0).expect("valid scalar"))
         .insert_price(
@@ -477,7 +477,7 @@ fn test_mandatory_conversion_forced_at_loss() {
         .expect("should succeed");
 
     let market = MarketContext::new()
-        .try_insert(discount_curve)
+        .insert(discount_curve)
         .expect("insert market curve")
         .insert_price("AAPL", MarketScalar::unitless(50.0).expect("valid scalar"))
         .insert_price(
@@ -567,7 +567,7 @@ fn call_branch_does_not_force_disallowed_conversion() {
         .build()
         .expect("curve");
     let market = MarketContext::new()
-        .try_insert(discount_curve)
+        .insert(discount_curve)
         .expect("insert market curve")
         .insert_price(
             "AAPL",
@@ -834,7 +834,7 @@ fn theta_propagates_market_roll_failure() {
         .build()
         .expect("sparse curve");
     let market = create_test_market_context()
-        .try_insert(sparse)
+        .insert(sparse)
         .expect("insert market curve");
     let next_day = as_of.next_day().expect("next day");
     assert!(
@@ -947,9 +947,9 @@ fn atm_credit_risky_case(spot: f64) -> (ConvertibleBond, MarketContext) {
             .build()
             .expect("hazard curve");
     let market = MarketContext::new()
-        .try_insert(ois)
+        .insert(ois)
         .expect("insert market curve")
-        .try_insert(hazard)
+        .insert(hazard)
         .expect("insert market curve")
         .insert_price("AAPL", MarketScalar::unitless(spot).expect("valid scalar"))
         .insert_price(
@@ -1076,7 +1076,7 @@ fn lifecycle_bond() -> ConvertibleBond {
 
 fn lifecycle_market(as_of: Date, spot: f64) -> MarketContext {
     MarketContext::new()
-        .try_insert(
+        .insert(
             DiscountCurve::builder("USD-OIS")
                 .base_date(as_of)
                 .knots([(0.0, 1.0), (1.0, 1.0), (10.0, 1.0)])
@@ -1108,7 +1108,7 @@ fn convertible_forced_delivery_overrides_put_and_retains_risky_coupon() {
     let event = date!(2025 - 07 - 01);
     for hazard in [0.0, 0.1] {
         let market = lifecycle_market(as_of, 50.0)
-            .try_insert(
+            .insert(
                 HazardCurve::flat("CREDIT", as_of, hazard, 0.0, DayCount::Act365F)
                     .expect("hazard curve"),
             )
@@ -1262,7 +1262,7 @@ fn convertible_amortization_and_pik_follow_the_live_debt_schedule() {
             "AAPL-VOL",
             MarketScalar::unitless(0.25).expect("valid scalar"),
         )
-        .try_insert(
+        .insert(
             DiscountCurve::builder("USD-OIS")
                 .base_date(as_of)
                 .knots([(0.0, 1.0), (10.0, (-1.0_f64).exp())])
@@ -1300,7 +1300,7 @@ fn convertible_amortization_and_pik_follow_the_live_debt_schedule() {
             bond.recovery_rate = Some(recovery);
             let market = market
                 .clone()
-                .try_insert(
+                .insert(
                     finstack_quant_core::market_data::term_structures::HazardCurve::flat(
                         "CREDIT",
                         as_of,
@@ -1411,7 +1411,7 @@ fn convertible_clean_price_excludes_cash_paid_before_settlement() {
             "AAPL-VOL",
             MarketScalar::unitless(0.25).expect("valid scalar"),
         )
-        .try_insert(
+        .insert(
             DiscountCurve::builder("USD-OIS")
                 .base_date(as_of)
                 .knots([(0.0, 1.0), (10.0, (-0.5_f64).exp())])
@@ -1459,7 +1459,7 @@ fn tf_price(bond: &ConvertibleBond, spot: f64, hazard: Option<(f64, f64)>) -> f6
     let mut bond = bond.clone();
     if let Some((rate, recovery)) = hazard {
         market = market
-            .try_insert(
+            .insert(
                 HazardCurve::flat("CREDIT", as_of, rate, recovery, DayCount::Act365F)
                     .expect("hazard curve"),
             )
@@ -1501,7 +1501,7 @@ fn tf_deep_out_of_the_money_price_is_the_spread_discounted_bond_floor() {
     bond.recovery_rate = Some(0.0);
     let floor_at = |hazard: f64| {
         let market = create_test_market_context()
-            .try_insert(
+            .insert(
                 HazardCurve::flat("CREDIT", as_of, hazard, 0.0, DayCount::Act365F)
                     .expect("hazard curve"),
             )
@@ -1757,7 +1757,7 @@ fn tf_coupon_bearing_discounts_cash_at_risky_rate_and_equity_at_risk_free_rate()
 
     let price_with = |hazard: f64, spot: f64| -> f64 {
         let mkt = create_test_market_context()
-            .try_insert(
+            .insert(
                 HazardCurve::flat("CREDIT", as_of, hazard, 0.0, DayCount::Act365F).expect("hazard"),
             )
             .expect("market")
@@ -1797,7 +1797,7 @@ fn h22_and_h1_bond_floor_maturity_and_serde_validation() {
     bond.credit_curve_id = Some("CREDIT".into());
     bond.recovery_rate = Some(0.4);
     let mkt = create_test_market_context()
-        .try_insert(
+        .insert(
             HazardCurve::flat("CREDIT", bond.issue_date, 0.05, 0.4, DayCount::Act365F)
                 .expect("hazard"),
         )

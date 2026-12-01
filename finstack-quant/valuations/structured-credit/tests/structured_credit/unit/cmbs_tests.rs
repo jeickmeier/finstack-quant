@@ -52,7 +52,7 @@ fn market() -> MarketContext {
         .build()
         .expect("curve");
     MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve")
 }
 
@@ -641,7 +641,7 @@ fn dscr_uses_the_live_floating_coupon_and_the_amortization_schedule() {
         .build()
         .expect("forward curve");
     let market = MarketContext::new()
-        .try_insert(sofr)
+        .insert(sofr)
         .expect("insert market curve");
     let mut context = MetricContext::new(
         Arc::new(cmbs(vec![floating])),

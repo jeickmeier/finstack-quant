@@ -194,10 +194,10 @@ fn taylor_attribution_includes_forward_curve_factors() {
         ForwardCurve::flat("TEST-FWD", as_of_t0, 0.04, DayCount::Act360).expect("forward curve");
 
     let market_t0 = MarketContext::new()
-        .try_insert(fwd_t0)
+        .insert(fwd_t0)
         .expect("insert market curve");
     let market_t1 = MarketContext::new()
-        .try_insert(fwd_t1)
+        .insert(fwd_t1)
         .expect("insert market curve");
 
     let instrument: Arc<dyn Instrument> = Arc::new(
@@ -466,10 +466,10 @@ fn taylor_rejects_non_positive_bump_at_validation() {
             .expect("discount curve")
     };
     let market_t0 = MarketContext::new()
-        .try_insert(curve(as_of_t0, 0.98))
+        .insert(curve(as_of_t0, 0.98))
         .expect("insert market curve");
     let market_t1 = MarketContext::new()
-        .try_insert(curve(as_of_t1, 0.97))
+        .insert(curve(as_of_t1, 0.97))
         .expect("insert market curve");
 
     for bad in [
@@ -923,10 +923,10 @@ fn keyrate_gamma_captures_cross_bucket_convexity() {
     let (z0, z1) = (0.03, 0.04);
 
     let market_t0 = MarketContext::new()
-        .try_insert(flat_zero_curve("USD-OIS", as_of_t0, z0))
+        .insert(flat_zero_curve("USD-OIS", as_of_t0, z0))
         .expect("insert market curve");
     let market_t1 = MarketContext::new()
-        .try_insert(flat_zero_curve("USD-OIS", as_of_t1, z1))
+        .insert(flat_zero_curve("USD-OIS", as_of_t1, z1))
         .expect("insert market curve");
 
     let mut mock = MockInstrument::new(
@@ -985,7 +985,7 @@ fn directional_gamma_is_stable_for_dv01_neutral_twist() {
     mock.discount_curves = vec![CurveId::new("HEDGE")];
     let instrument: Arc<dyn Instrument> = Arc::new(mock);
     let opening = MarketContext::new()
-        .try_insert(flat_zero_curve("HEDGE", start, rate))
+        .insert(flat_zero_curve("HEDGE", start, rate))
         .expect("insert market curve");
     let mut moves = vec![0.0; STANDARD_BUCKETS_YEARS.len()];
     for (tenor, movement) in [(1.0, 10.0), (5.0, -10.0)] {
@@ -1081,10 +1081,10 @@ fn forward_keyrate_gamma_captures_cross_bucket_convexity() {
     let (r0, r1) = (0.03, 0.04);
 
     let market_t0 = MarketContext::new()
-        .try_insert(flat_forward_curve("TEST-FWD", as_of_t0, r0))
+        .insert(flat_forward_curve("TEST-FWD", as_of_t0, r0))
         .expect("insert market curve");
     let market_t1 = MarketContext::new()
-        .try_insert(flat_forward_curve("TEST-FWD", as_of_t1, r1))
+        .insert(flat_forward_curve("TEST-FWD", as_of_t1, r1))
         .expect("insert market curve");
 
     let mut mock = MockInstrument::new(
@@ -1163,9 +1163,9 @@ fn hazard_credit_bumps_replay_quotes_and_require_recipe() {
     )
     .unwrap();
     let market = MarketContext::new()
-        .try_insert(discount)
+        .insert(discount)
         .expect("insert market curve")
-        .try_insert(hazard)
+        .insert(hazard)
         .expect("insert market curve");
     let bumped = bump_credit_market(
         &market,
@@ -1185,7 +1185,7 @@ fn hazard_credit_bumps_replay_quotes_and_require_recipe() {
         .knots([(1.0, 0.02), (5.0, 0.02)])
         .build()
         .unwrap();
-    let missing = market.try_insert(bare).expect("insert market curve");
+    let missing = market.insert(bare).expect("insert market curve");
     let error = bump_credit_market(
         &missing,
         &CurveId::new("BARE"),
@@ -1208,10 +1208,10 @@ fn credit_keyrate_path_computes_parallel_gamma() {
     let (z0, z1) = (0.02, 0.03);
 
     let market_t0 = MarketContext::new()
-        .try_insert(flat_zero_curve("CR-DISC", as_of_t0, z0))
+        .insert(flat_zero_curve("CR-DISC", as_of_t0, z0))
         .expect("insert market curve");
     let market_t1 = MarketContext::new()
-        .try_insert(flat_zero_curve("CR-DISC", as_of_t1, z1))
+        .insert(flat_zero_curve("CR-DISC", as_of_t1, z1))
         .expect("insert market curve");
 
     let pv0 = notional * (-z0 * tenor).exp();
@@ -1408,7 +1408,7 @@ fn volatility_expiry_times_follow_each_explicit_clock() {
     let surface = two_expiry_surface("VOL", 0.20, 0.21);
     let clocked = |anchor| {
         surface.clone().with_expiry_clock(
-            VolatilityClock::try_new(anchor, DayCount::Act360, DayCountContextState::default())
+            VolatilityClock::new(anchor, DayCount::Act360, DayCountContextState::default())
                 .unwrap(),
         )
     };
@@ -1497,7 +1497,7 @@ fn failed_factor_is_recorded_in_notes_and_flags_invalid() {
         .build()
         .expect("discount curve");
     let market_t0 = MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve");
     // T1 lacks the curve entirely → the rates factor must fail.
     let market_t1 = MarketContext::new();
@@ -1828,10 +1828,10 @@ fn taylor_buckets_inflation_curve_move_into_inflation_pnl() {
         },
     ));
     let market_t0 = MarketContext::new()
-        .try_insert(infl(325.0))
+        .insert(infl(325.0))
         .expect("insert market curve");
     let market_t1 = MarketContext::new()
-        .try_insert(infl(350.0))
+        .insert(infl(350.0))
         .expect("insert market curve");
 
     let attribution = crate::attribute_pnl(
@@ -1883,10 +1883,10 @@ fn taylor_buckets_correlation_move_into_correlations_pnl() {
         },
     ));
     let market_t0 = MarketContext::new()
-        .try_insert(corr(0.40))
+        .insert(corr(0.40))
         .expect("insert market curve");
     let market_t1 = MarketContext::new()
-        .try_insert(corr(0.50))
+        .insert(corr(0.50))
         .expect("insert market curve");
 
     let attribution = crate::attribute_pnl(

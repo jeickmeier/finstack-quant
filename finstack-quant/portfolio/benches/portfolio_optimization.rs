@@ -35,7 +35,7 @@ fn opt_market(as_of: Date) -> MarketContext {
         .build()
         .expect("bench: discount curve");
     MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve")
 }
 

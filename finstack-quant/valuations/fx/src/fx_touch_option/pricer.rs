@@ -197,9 +197,9 @@ mod tests {
         let fx_matrix = FxMatrix::new(Arc::new(provider), None);
 
         MarketContext::new()
-            .try_insert(usd_curve)
+            .insert(usd_curve)
             .expect("insert market curve")
-            .try_insert(eur_curve)
+            .insert(eur_curve)
             .expect("insert market curve")
             .insert_surface(vol_surface)
             .insert_fx(fx_matrix)
@@ -294,7 +294,7 @@ mod tests {
         let as_of = date!(2024 - 01 - 01);
         let expiry = date!(2025 - 01 - 01);
         let market = build_market(as_of)
-            .try_insert(
+            .insert(
                 DiscountCurve::builder("EUR-OIS")
                     .base_date(as_of)
                     .day_count(DayCount::Act365F)
@@ -340,7 +340,7 @@ mod tests {
             let mut market = build_market(as_of);
             for (id, rate) in [("USD-OIS", domestic), ("EUR-OIS", foreign)] {
                 market = market
-                    .try_insert(
+                    .insert(
                         DiscountCurve::builder(id)
                             .base_date(as_of)
                             .day_count(DayCount::Act365F)

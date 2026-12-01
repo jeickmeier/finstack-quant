@@ -605,7 +605,7 @@ mod tests {
             .build()?;
 
         Ok(MarketContext::new()
-            .try_insert(curve)
+            .insert(curve)
             .expect("insert market curve")
             .insert_price("SPOT", MarketScalar::unitless(100.0).expect("valid scalar")))
     }
@@ -618,7 +618,7 @@ mod tests {
             .day_count(finstack_quant_core::dates::DayCount::Act365F)
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
             .build()?;
-        test_market(as_of)?.try_insert(other_curve)
+        test_market(as_of)?.insert(other_curve)
     }
 
     fn test_fx_market() -> Result<MarketContext> {

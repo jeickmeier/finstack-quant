@@ -90,7 +90,7 @@ use super::pricing_options::PricingOptions;
 ///     curve: "USD-OIS".into(),
 ///     attributes: Attributes::default(),
 /// };
-/// let market = MarketContext::new().try_insert(
+/// let market = MarketContext::new().insert(
 ///     DiscountCurve::builder("USD-OIS")
 ///         .base_date(date!(2026-01-01))
 ///         .day_count(DayCount::Act365F)

@@ -99,9 +99,9 @@ fn market(as_of: Date) -> MarketContext {
             Some(finstack_quant_core::dates::Tenor::semi_annual()),
         );
     MarketContext::new()
-        .try_insert(discount)
+        .insert(discount)
         .expect("insert market curve")
-        .try_insert(forward)
+        .insert(forward)
         .expect("insert market curve")
 }
 

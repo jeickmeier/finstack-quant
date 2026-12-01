@@ -93,11 +93,11 @@ pub fn standard_credit_index() -> CreditIndexData {
 /// Create a complete market context with standard curves
 pub fn standard_market_context() -> MarketContext {
     MarketContext::new()
-        .try_insert(standard_discount_curve())
+        .insert(standard_discount_curve())
         .expect("insert market curve")
-        .try_insert(standard_hazard_curve())
+        .insert(standard_hazard_curve())
         .expect("insert market curve")
-        .try_insert(standard_correlation_curve())
+        .insert(standard_correlation_curve())
         .expect("insert market curve")
         .insert_credit_index("CDX.NA.IG.42", standard_credit_index())
         .expect("standard credit index dependencies should exist")
@@ -108,9 +108,9 @@ pub fn replayable_market_context() -> MarketContext {
     let discount = standard_discount_curve();
     let correlation = standard_correlation_curve();
     let source = MarketContext::new()
-        .try_insert(discount)
+        .insert(discount)
         .expect("insert market curve")
-        .try_insert(correlation.clone())
+        .insert(correlation.clone())
         .expect("insert market curve");
     let hazard = crate::instruments::test_support::credit::calibrated_hazard_curve(
         &source,
@@ -128,7 +128,7 @@ pub fn replayable_market_context() -> MarketContext {
         .build()
         .expect("replayable credit index");
     source
-        .try_insert(hazard)
+        .insert(hazard)
         .expect("insert market curve")
         .insert_credit_index("CDX.NA.IG.42", index)
         .expect("replayable credit index dependencies should exist")
@@ -162,11 +162,11 @@ pub fn market_context_with_issuers(n: usize) -> MarketContext {
 
     let base_corr_curve = standard_correlation_curve();
     let mut market = MarketContext::new()
-        .try_insert(discount_curve)
+        .insert(discount_curve)
         .expect("insert market curve")
-        .try_insert(Arc::clone(&index_curve))
+        .insert(Arc::clone(&index_curve))
         .expect("insert market curve")
-        .try_insert(base_corr_curve.clone())
+        .insert(base_corr_curve.clone())
         .expect("insert market curve");
 
     let mut issuer_curves = finstack_quant_core::FxHashMap::default();
@@ -185,7 +185,7 @@ pub fn market_context_with_issuers(n: usize) -> MarketContext {
             .day_count(finstack_quant_core::dates::DayCount::Act365F)
             .build()
             .unwrap();
-        market = market.try_insert(hz.clone()).expect("insert market curve");
+        market = market.insert(hz.clone()).expect("insert market curve");
         issuer_curves.insert(id, Arc::new(hz));
     }
 

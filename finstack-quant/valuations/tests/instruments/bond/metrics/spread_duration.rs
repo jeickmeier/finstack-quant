@@ -50,7 +50,7 @@ fn bullet_5y(credit: bool) -> (Bond, MarketContext) {
         .build()
         .expect("curve builds");
     let mut market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve");
 
     if credit {
@@ -63,7 +63,7 @@ fn bullet_5y(credit: bool) -> (Bond, MarketContext) {
             "USD-OIS",
         )
         .expect("hazard calibration succeeds");
-        market = market.try_insert(hazard).expect("insert market curve");
+        market = market.insert(hazard).expect("insert market curve");
     }
     (bond, market)
 }
@@ -234,7 +234,7 @@ fn callable_bond_spread_duration_uses_quote_reproducing_workout_path() {
         .build()
         .expect("curve builds");
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve");
 
     let result = bond

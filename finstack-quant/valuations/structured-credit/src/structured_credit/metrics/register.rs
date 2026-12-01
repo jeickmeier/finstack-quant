@@ -109,7 +109,7 @@ pub(crate) fn reprice_in_scope(
 /// Register all structured credit metrics
 pub(crate) fn register_structured_credit_metrics(
     registry: &mut finstack_quant_valuations_core::metrics::MetricRegistry,
-) -> std::result::Result<(), finstack_quant_valuations_core::metrics::MetricRegistryError> {
+) -> std::result::Result<(), finstack_quant_valuations_core::metrics::DuplicateMetricRegistration> {
     use finstack_quant_valuations_core::pricer::InstrumentType;
 
     register_scope_metrics(registry, InstrumentType::StructuredCredit)?;
@@ -119,7 +119,7 @@ pub(crate) fn register_structured_credit_metrics(
 fn register_scope_metrics(
     registry: &mut finstack_quant_valuations_core::metrics::MetricRegistry,
     instrument: finstack_quant_valuations_core::pricer::InstrumentType,
-) -> std::result::Result<(), finstack_quant_valuations_core::metrics::MetricRegistryError> {
+) -> std::result::Result<(), finstack_quant_valuations_core::metrics::DuplicateMetricRegistration> {
     finstack_quant_valuations_core::register_metrics! {
         registry: registry,
         instrument: instrument,

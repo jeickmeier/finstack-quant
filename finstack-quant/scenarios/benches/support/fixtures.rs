@@ -173,13 +173,13 @@ pub fn discount_curve(id: &str) -> DiscountCurve {
 
 pub fn lean_market() -> MarketContext {
     MarketContext::new()
-        .try_insert(discount_curve(USD_SOFR))
+        .insert(discount_curve(USD_SOFR))
         .expect("insert market curve")
 }
 
 fn vol_surface(id: &str, atm: f64) -> VolSurface {
-    let clock = VolatilityClock::try_new(AS_OF, DayCount::Act365F, DayCountContextState::default())
-        .unwrap();
+    let clock =
+        VolatilityClock::new(AS_OF, DayCount::Act365F, DayCountContextState::default()).unwrap();
     let expiries: Vec<f64> = ["3M", "6M", "1Y"]
         .iter()
         .map(|s| {
@@ -275,31 +275,31 @@ pub fn full_market() -> MarketContext {
         .unwrap();
 
     MarketContext::new()
-        .try_insert(discount_curve(USD_SOFR))
+        .insert(discount_curve(USD_SOFR))
         .expect("insert market curve")
-        .try_insert(discount_curve(EUR_ESTR))
+        .insert(discount_curve(EUR_ESTR))
         .expect("insert market curve")
-        .try_insert(forward)
+        .insert(forward)
         .expect("insert market curve")
-        .try_insert(inflation)
+        .insert(inflation)
         .expect("insert market curve")
-        .try_insert(commodity)
+        .insert(commodity)
         .expect("insert market curve")
-        .try_insert(vol_index)
+        .insert(vol_index)
         .expect("insert market curve")
         .insert_fx(FxMatrix::new(fx_provider, None))
         .insert_surface(vol_surface(SPX_VOL, 0.20))
         .insert_surface(vol_surface(CDX_IG_VOL, 0.30))
-        .try_insert(
+        .insert(
             BaseCorrelationCurve::builder(CDX_IG)
                 .knots(vec![(3.0, 0.30), (7.0, 0.50), (10.0, 0.60)])
                 .build()
                 .unwrap(),
         )
         .expect("insert market curve")
-        .try_insert(hazard_ig)
+        .insert(hazard_ig)
         .expect("insert market curve")
-        .try_insert(hazard_hy)
+        .insert(hazard_hy)
         .expect("insert market curve")
         .insert_price(
             "SPY",
@@ -328,12 +328,12 @@ pub fn hierarchy_hazard_market(n_curves: usize) -> MarketContext {
 
     let usd_disc = discount_curve(USD_SOFR);
     let mut market = MarketContext::new()
-        .try_insert(usd_disc.clone())
+        .insert(usd_disc.clone())
         .expect("insert market curve");
     for (i, id) in ids.iter().enumerate() {
         let spread = 60.0 + i as f64;
         market
-            .try_insert_mut(calibrate_hazard(
+            .insert_mut(calibrate_hazard(
                 AS_OF,
                 &usd_disc,
                 id.as_str(),
@@ -360,7 +360,7 @@ pub fn hierarchy_market(n_curves: usize) -> MarketContext {
     let mut market = MarketContext::new();
     for id in &ids {
         market
-            .try_insert_mut(discount_curve(id))
+            .insert_mut(discount_curve(id))
             .expect("insert market curve");
     }
     market.set_hierarchy(hierarchy);
@@ -372,7 +372,7 @@ pub fn financial_model() -> FinancialModelSpec {
     let periods = period_plan.into_periods();
     let mut model = FinancialModelSpec::new(
         "test_model",
-        finstack_quant_core::dates::PeriodPlan::try_new(
+        finstack_quant_core::dates::PeriodPlan::new(
             finstack_quant_core::dates::PeriodCalendar::Gregorian,
             periods.clone(),
         )

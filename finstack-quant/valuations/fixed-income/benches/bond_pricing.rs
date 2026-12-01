@@ -151,9 +151,9 @@ fn create_market() -> MarketContext {
     .unwrap();
 
     MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve")
-        .try_insert(forward_curve)
+        .insert(forward_curve)
         .expect("insert market curve")
         .insert_series(fixings)
 }
@@ -167,9 +167,7 @@ fn create_hazard_market() -> MarketContext {
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
         .build()
         .unwrap();
-    create_market()
-        .try_insert(hazard)
-        .expect("insert market curve")
+    create_market().insert(hazard).expect("insert market curve")
 }
 
 fn bench_bond_pv(c: &mut Criterion) {

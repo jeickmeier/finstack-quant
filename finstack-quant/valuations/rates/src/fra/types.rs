@@ -567,9 +567,9 @@ mod tests {
             - 1.0)
             / accrual;
         let ctx = MarketContext::new()
-            .try_insert(disc)
+            .insert(disc)
             .expect("insert market curve")
-            .try_insert(fwd)
+            .insert(fwd)
             .expect("insert market curve");
         let fra = ForwardRateAgreement::builder()
             .id("FRA-3x6".into())
@@ -641,9 +641,9 @@ mod tests {
             - 1.0)
             / accrual;
         let ctx = MarketContext::new()
-            .try_insert(disc)
+            .insert(disc)
             .expect("insert market curve")
-            .try_insert(fwd)
+            .insert(fwd)
             .expect("insert market curve");
 
         let fra = ForwardRateAgreement::builder()
@@ -723,9 +723,9 @@ mod tests {
             .build()
             .expect("forward curve");
         let ctx = MarketContext::new()
-            .try_insert(disc)
+            .insert(disc)
             .expect("insert market curve")
-            .try_insert(fwd)
+            .insert(fwd)
             .expect("insert market curve");
         let fra = ForwardRateAgreement::builder()
             .id("FRA-PRE-BASE".into())

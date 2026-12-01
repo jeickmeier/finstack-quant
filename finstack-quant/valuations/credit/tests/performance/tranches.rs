@@ -411,7 +411,7 @@ fn scenario_market(case: &FrozenCase, market: &MarketContext, bump: f64) -> Mark
         .base_correlation_curve()
         .apply_bucket_bump(None, bump)
         .expect("parallel correlation bump");
-    market.clone().try_insert(curve).expect("bumped market")
+    market.clone().insert(curve).expect("bumped market")
 }
 
 fn scenario_record(case: &FrozenCase, market: &MarketContext, name: &str, bump: f64) -> Value {

@@ -182,7 +182,7 @@ use time::macros::date;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let as_of = date!(2025 - 01 - 01);
-    let mut market = MarketContext::new().try_insert(
+    let mut market = MarketContext::new().insert(
         DiscountCurve::builder("USD_SOFR")
             .base_date(as_of)
             .day_count(DayCount::Act365F)

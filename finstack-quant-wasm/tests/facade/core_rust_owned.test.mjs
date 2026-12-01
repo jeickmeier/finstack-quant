@@ -5,7 +5,7 @@
  * Every value and message below is produced by the Rust crates (currency
  * parser, `Money::checked_neg`, `try_repr_div_f64`, `RoundingMode::FromStr`,
  * `DayCount::*year_fraction(start, end, ctx)`, `FxDeltaVolSurface::new`,
- * `DayCountContextState::try_new`, `HazardCurveBuilder::build`), not by the
+ * `DayCountContextState::new`, `HazardCurveBuilder::build`), not by the
  * bindings. `finstack-quant-py/tests/test_core_rust_owned.py` asserts the same
  * strings for the Python twins.
  */
@@ -155,11 +155,11 @@ test('yearFraction and signedYearFraction take an optional context', () => {
   assert.equal('yearFractionWithContext' in act365l, false);
 });
 
-test('DayCountContext is built by DayCountContextState::try_new', () => {
+test('DayCountContext is built by DayCountContextState::new', () => {
   const message =
     'Validation error: coupon period start must be before end, got start=1970-01-11 end=1970-01-06';
   assert.throws(() => new core.DayCountContext(null, null, null, [10, 5]), validation(message));
-  // Like Python, JSON is validated on load through DayCountContextState::try_new.
+  // Like Python, JSON is validated on load through DayCountContextState::new.
   assert.throws(
     () =>
       core.DayCountContext.fromJson(

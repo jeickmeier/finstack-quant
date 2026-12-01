@@ -269,11 +269,11 @@ mod tests {
 
         // Real market: USD-OIS discount + USD-SOFR-3M forward, both flat at 3%.
         let market = MarketContext::new()
-            .try_insert(discount_forward_curve_support::flat_discount_with_tenor(
+            .insert(discount_forward_curve_support::flat_discount_with_tenor(
                 "USD-OIS", start, 0.03, 30.0,
             ))
             .expect("insert market curve")
-            .try_insert(discount_forward_curve_support::flat_forward_with_tenor(
+            .insert(discount_forward_curve_support::flat_forward_with_tenor(
                 "USD-SOFR-3M",
                 start,
                 0.03,
@@ -354,7 +354,7 @@ mod tests {
                 lookback_days: 0,
             };
         let market = MarketContext::new()
-            .try_insert(discount_forward_curve_support::flat_discount_with_tenor(
+            .insert(discount_forward_curve_support::flat_discount_with_tenor(
                 "USD-OIS", start, 0.03, 30.0,
             ))
             .expect("insert market curve");

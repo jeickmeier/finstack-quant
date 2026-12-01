@@ -551,12 +551,12 @@ mod tests {
         let mut market = MarketContext::new();
         for id in &dependencies.curves.discount_curves {
             market = market
-                .try_insert(flat_discount_with_tenor(id.as_str(), as_of, 0.04, 30.0))
+                .insert(flat_discount_with_tenor(id.as_str(), as_of, 0.04, 30.0))
                 .expect("insert market curve");
         }
         for id in &dependencies.curves.forward_curves {
             market = market
-                .try_insert(flat_forward_with_tenor(id.as_str(), as_of, 0.04, 0.25))
+                .insert(flat_forward_with_tenor(id.as_str(), as_of, 0.04, 0.25))
                 .expect("insert market curve");
         }
         let metrics = [MetricId::WAL];

@@ -1,6 +1,6 @@
 //! The FX family: spot, forwards, swaps, NDFs, futures and FX options.
 
-use finstack_quant_valuations_core::metrics::{MetricRegistry, MetricRegistryError};
+use finstack_quant_valuations_core::metrics::{DuplicateMetricRegistration, MetricRegistry};
 use finstack_quant_valuations_core::pricer::{
     Family, InstrumentType, ModelKey, PricerRegistry, PricingError,
 };
@@ -66,7 +66,7 @@ fn register_pricers(registry: &mut PricerRegistry) -> Result<(), PricingError> {
     Ok(())
 }
 
-fn register_metrics(registry: &mut MetricRegistry) -> Result<(), MetricRegistryError> {
+fn register_metrics(registry: &mut MetricRegistry) -> Result<(), DuplicateMetricRegistration> {
     crate::fx_spot::metrics::register_fx_spot_metrics(registry)?;
     crate::fx_swap::metrics::register_fx_swap_metrics(registry)?;
     crate::fx_forward::metrics::register_fx_forward_metrics(registry)?;

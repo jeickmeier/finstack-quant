@@ -67,7 +67,7 @@ fn create_test_market(base_date: Date) -> Result<MarketContext> {
         .build()?;
 
     Ok(MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve"))
 }
 
@@ -185,7 +185,7 @@ fn create_two_currency_market(base_date: Date) -> Result<MarketContext> {
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
         .build()?;
 
-    create_test_market(base_date)?.try_insert(eur_curve)
+    create_test_market(base_date)?.insert(eur_curve)
 }
 
 fn create_two_currency_market_with_fx(base_date: Date) -> Result<MarketContext> {
@@ -386,7 +386,7 @@ fn equity_vol_market(as_of: Date) -> Result<MarketContext> {
         surface = surface.row(&[VOL_LEVEL; 5]);
     }
     Ok(MarketContext::new()
-        .try_insert(discount)
+        .insert(discount)
         .expect("insert market curve")
         .insert_surface(surface.build()?)
         .insert_price(

@@ -9,7 +9,7 @@ use finstack_quant_valuations_core::metrics::MetricRegistry;
 /// Register swaption metrics with the registry
 pub(crate) fn register_swaption_metrics(
     registry: &mut MetricRegistry,
-) -> std::result::Result<(), finstack_quant_valuations_core::metrics::MetricRegistryError> {
+) -> std::result::Result<(), finstack_quant_valuations_core::metrics::DuplicateMetricRegistration> {
     use finstack_quant_valuations_core::pricer::InstrumentType;
     finstack_quant_valuations_core::register_metrics! {
         registry: registry,
@@ -46,7 +46,7 @@ pub(crate) fn register_swaption_metrics(
 /// the explicit tree pricer are registered.
 pub(crate) fn register_bermudan_swaption_metrics(
     registry: &mut MetricRegistry,
-) -> std::result::Result<(), finstack_quant_valuations_core::metrics::MetricRegistryError> {
+) -> std::result::Result<(), finstack_quant_valuations_core::metrics::DuplicateMetricRegistration> {
     use finstack_quant_valuations_core::pricer::InstrumentType;
     finstack_quant_valuations_core::register_metrics! {
         registry: registry,

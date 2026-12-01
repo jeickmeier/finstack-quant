@@ -303,7 +303,7 @@ fn test_equity_fx_conversion() {
     let eur_curve = build_flat_curve(0.03, base_date, "EUR-OIS");
 
     let market = MarketContext::new()
-        .try_insert(eur_curve)
+        .insert(eur_curve)
         .expect("insert market curve")
         .insert_price(
             "SAP",

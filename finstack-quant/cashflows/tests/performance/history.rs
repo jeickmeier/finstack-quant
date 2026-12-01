@@ -250,7 +250,7 @@ fn short_market(observations: Vec<(Date, f64)>) -> MarketContext {
     let forward =
         ForwardCurve::flat("CCM-SHORT", d(2025, Month::June, 9), 0.09, DayCount::Act360).unwrap();
     let market = MarketContext::new()
-        .try_insert(forward)
+        .insert(forward)
         .expect("insert market curve");
     if observations.is_empty() {
         market
@@ -360,7 +360,7 @@ fn holiday_record() -> Value {
     let end = d(2025, Month::April, 21);
     let forward = ForwardCurve::flat("USD-SOFR", end, 0.07, DayCount::Act360).unwrap();
     let market = MarketContext::new()
-        .try_insert(forward)
+        .insert(forward)
         .expect("insert market curve")
         .insert_series(
             ScalarTimeSeries::new(

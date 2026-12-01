@@ -30,7 +30,7 @@ fn bench_forward_curve(c: &mut Criterion) {
         .build()
         .unwrap();
     let ctx = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve");
     let quotes = [
         RateQuote::Fra {

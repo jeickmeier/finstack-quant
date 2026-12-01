@@ -223,7 +223,7 @@ fn make_whole_redemption_uses_reference_value_above_fixed_floor() {
         puts: Vec::new(),
     });
     let market = MarketContext::new()
-        .try_insert(
+        .insert(
             DiscountCurve::builder("USD-OIS")
                 .base_date(as_of)
                 .knots([(0.0, 1.0), (2.0, 0.90)])
@@ -234,7 +234,7 @@ fn make_whole_redemption_uses_reference_value_above_fixed_floor() {
                 .expect("discount curve"),
         )
         .expect("insert market curve")
-        .try_insert(
+        .insert(
             DiscountCurve::builder("USD-REF")
                 .base_date(as_of)
                 .knots([(0.0, 1.0), (2.0, 1.0)])
@@ -308,7 +308,7 @@ fn quoted_workout_uses_make_whole_redemption_when_selecting_ytw_path() {
         .calls[0]
         .make_whole = None;
     let market = MarketContext::new()
-        .try_insert(
+        .insert(
             DiscountCurve::builder("USD-OIS")
                 .base_date(as_of)
                 .knots([(0.0, 1.0), (2.0, 0.90)])
@@ -319,7 +319,7 @@ fn quoted_workout_uses_make_whole_redemption_when_selecting_ytw_path() {
                 .expect("discount curve"),
         )
         .expect("insert market curve")
-        .try_insert(
+        .insert(
             DiscountCurve::builder("USD-REF")
                 .base_date(as_of)
                 .knots([(0.0, 1.0), (2.0, 1.0)])

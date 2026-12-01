@@ -15,7 +15,7 @@ use crate::{
 use time::macros::date;
 
 fn eurusd() -> CurrencyPair {
-    CurrencyPair::try_new(Currency::EUR, Currency::USD).expect("distinct pair")
+    CurrencyPair::new(Currency::EUR, Currency::USD).expect("distinct pair")
 }
 
 #[test]
@@ -38,7 +38,7 @@ fn rejects_quotes_with_non_positive_implied_wing_volatilities() {
 
 #[test]
 fn exposes_explicit_quote_delta_atm_butterfly_pair_and_clock_conventions() {
-    let clock = VolatilityClock::try_new(
+    let clock = VolatilityClock::new(
         date!(2025 - 01 - 15),
         DayCount::Act365F,
         DayCountContextState::default(),

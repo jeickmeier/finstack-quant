@@ -69,9 +69,9 @@ fn test_black76_futures_based_pricing() {
             finstack_quant_core::market_data::scalars::MarketScalar::unitless(100.0)
                 .expect("valid scalar"),
         )
-        .try_insert(discount_curve)
+        .insert(discount_curve)
         .expect("insert market curve")
-        .try_insert(price_curve)
+        .insert(price_curve)
         .expect("insert market curve")
         .insert_surface(vol_surface);
 
@@ -133,9 +133,9 @@ fn test_flat_forward_spot_american_close_to_european() {
             finstack_quant_core::market_data::scalars::MarketScalar::unitless(100.0)
                 .expect("valid scalar"),
         )
-        .try_insert(discount_curve)
+        .insert(discount_curve)
         .expect("insert market curve")
-        .try_insert(price_curve)
+        .insert(price_curve)
         .expect("insert market curve")
         .insert_surface(vol_surface);
 
@@ -197,9 +197,9 @@ fn test_spot_bermudan_prices_between_european_and_american() {
             finstack_quant_core::market_data::scalars::MarketScalar::unitless(100.0)
                 .expect("valid scalar"),
         )
-        .try_insert(discount_curve)
+        .insert(discount_curve)
         .expect("insert market curve")
-        .try_insert(price_curve)
+        .insert(price_curve)
         .expect("insert market curve")
         .insert_surface(vol_surface);
 
@@ -274,9 +274,9 @@ fn test_spot_based_american_put_above_european() {
             finstack_quant_core::market_data::scalars::MarketScalar::unitless(100.0)
                 .expect("valid scalar"),
         )
-        .try_insert(discount_curve)
+        .insert(discount_curve)
         .expect("insert market curve")
-        .try_insert(price_curve)
+        .insert(price_curve)
         .expect("insert market curve")
         .insert_surface(vol_surface)
         .insert_price(
@@ -336,9 +336,9 @@ fn test_post_expiry_returns_zero() {
             finstack_quant_core::market_data::scalars::MarketScalar::unitless(100.0)
                 .expect("valid scalar"),
         )
-        .try_insert(discount_curve)
+        .insert(discount_curve)
         .expect("insert market curve")
-        .try_insert(price_curve)
+        .insert(price_curve)
         .expect("insert market curve")
         .insert_surface(vol_surface);
 
@@ -447,9 +447,9 @@ fn test_at_expiry_returns_intrinsic() {
             finstack_quant_core::market_data::scalars::MarketScalar::unitless(100.0)
                 .expect("valid scalar"),
         )
-        .try_insert(discount_curve)
+        .insert(discount_curve)
         .expect("insert market curve")
-        .try_insert(price_curve)
+        .insert(price_curve)
         .expect("insert market curve")
         .insert_surface(vol_surface);
 
@@ -549,9 +549,9 @@ fn test_put_call_parity_european() {
             finstack_quant_core::market_data::scalars::MarketScalar::unitless(100.0)
                 .expect("valid scalar"),
         )
-        .try_insert(discount_curve)
+        .insert(discount_curve)
         .expect("insert market curve")
-        .try_insert(price_curve)
+        .insert(price_curve)
         .expect("insert market curve")
         .insert_surface(vol_surface);
 
@@ -661,9 +661,9 @@ fn test_non_flat_vol_surface_skew() {
             finstack_quant_core::market_data::scalars::MarketScalar::unitless(100.0)
                 .expect("valid scalar"),
         )
-        .try_insert(flat_discount_with_tenor("USD-OIS", as_of, 0.03, 1.0))
+        .insert(flat_discount_with_tenor("USD-OIS", as_of, 0.03, 1.0))
         .expect("insert market curve")
-        .try_insert(flat_price_curve("CL-FWD", as_of, 80.0, 1.0))
+        .insert(flat_price_curve("CL-FWD", as_of, 80.0, 1.0))
         .expect("insert market curve")
         .insert_surface(skewed_surface);
 
@@ -673,9 +673,9 @@ fn test_non_flat_vol_surface_skew() {
             finstack_quant_core::market_data::scalars::MarketScalar::unitless(100.0)
                 .expect("valid scalar"),
         )
-        .try_insert(flat_discount_with_tenor("USD-OIS", as_of, 0.03, 1.0))
+        .insert(flat_discount_with_tenor("USD-OIS", as_of, 0.03, 1.0))
         .expect("insert market curve")
-        .try_insert(flat_price_curve("CL-FWD", as_of, 80.0, 1.0))
+        .insert(flat_price_curve("CL-FWD", as_of, 80.0, 1.0))
         .expect("insert market curve")
         .insert_surface(flat_surface);
 

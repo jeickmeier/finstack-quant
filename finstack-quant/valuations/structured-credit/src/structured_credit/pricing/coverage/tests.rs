@@ -856,7 +856,7 @@ mod haircut_tests {
         )
         .expect("fixing series");
         let market = MarketContext::new()
-            .try_insert(forward)
+            .insert(forward)
             .expect("insert market curve")
             .insert_series(fixing);
         let floating_coupon = RateSpec::Floating(FloatingRateSpec {
@@ -937,7 +937,7 @@ mod haircut_tests {
             .expect("coupon accrual");
         let all_in_rate = tranches.tranches[0]
             .coupon
-            .try_rate_for_period(as_of, coupon_end, coupon_accrual, as_of, &market)
+            .rate_for_period(as_of, coupon_end, coupon_accrual, as_of, &market)
             .expect("market-aware coupon");
         let tau = 1.0
             / (tranches.tranches[0].frequency)
@@ -973,7 +973,7 @@ mod haircut_tests {
             .unwrap();
         let rate = tranches.tranches[0]
             .coupon
-            .try_rate_for_period(start, payment, accrual, as_of, &market)
+            .rate_for_period(start, payment, accrual, as_of, &market)
             .unwrap();
         assert!((result.ratio - collections / (100_000.0 * rate * accrual)).abs() < 1e-12);
         let expected_cure = 100_000.0 - collections / (trigger_level * rate * accrual);

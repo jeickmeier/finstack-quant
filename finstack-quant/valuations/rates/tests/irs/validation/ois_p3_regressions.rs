@@ -890,10 +890,7 @@ fn ois_control_explicit_forward_sources_match_manual_products() {
         ("explicit_forward", explicit),
         ("discount_derived_forward", derived),
     ] {
-        let market = base
-            .clone()
-            .try_insert(forward)
-            .expect("insert market curve");
+        let market = base.clone().insert(forward).expect("insert market curve");
         assert!(market.get_forward("USD-OIS").is_err());
         assert_eq!(
             market.get_forward("USD-SOFR-OIS").unwrap().base_date(),
@@ -1169,7 +1166,7 @@ fn ois_control_holiday_adjusted_spread_matches_full_export() {
     swap.float_leg.spread_bp = dec!(100);
     swap.validate().unwrap();
     let market = MarketContext::new()
-        .try_insert(
+        .insert(
             DiscountCurve::builder("USD-OIS")
                 .base_date(as_of)
                 .day_count(DayCount::Act365F)
@@ -1249,7 +1246,7 @@ fn ois_control_act365l_preserves_full_coupon_context() {
     swap.float_leg.day_count = DayCount::Act365L;
     swap.validate().unwrap();
     let base = MarketContext::new()
-        .try_insert(
+        .insert(
             DiscountCurve::builder("USD-OIS")
                 .base_date(origin)
                 .day_count(DayCount::Act365F)
@@ -1287,7 +1284,7 @@ fn ois_control_act365l_preserves_full_coupon_context() {
                 pts.push((item.end, fac));
             }
             base.clone()
-                .try_insert(
+                .insert(
                     ForwardCurve::from_dates(
                         id,
                         origin,
@@ -1411,7 +1408,7 @@ fn ois_control_nonpositive_daily_accrual_preserves_errors() {
             0.0,
         );
         let base = MarketContext::new()
-            .try_insert(
+            .insert(
                 DiscountCurve::builder("USD-OIS")
                     .base_date(start)
                     .day_count(DayCount::Act365F)
@@ -1528,7 +1525,7 @@ fn ois_control_calendar_range_exhaustion_preserves_errors() {
             if id.contains("equinox") && id.contains("9999")
     ));
     let market = MarketContext::new()
-        .try_insert(
+        .insert(
             DiscountCurve::builder("USD-OIS")
                 .base_date(start)
                 .day_count(DayCount::Act365F)
@@ -1624,7 +1621,7 @@ fn ois_control_nonbusiness_minimum_date_preserves_success() {
     );
 
     let market = MarketContext::new()
-        .try_insert(
+        .insert(
             DiscountCurve::builder("USD-OIS")
                 .base_date(start)
                 .day_count(DayCount::Act365F)

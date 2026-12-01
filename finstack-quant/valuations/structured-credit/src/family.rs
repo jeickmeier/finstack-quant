@@ -8,7 +8,7 @@ use crate::structured_credit::{StructuredCredit, StructuredCreditTranche};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::metrics::{
-    MetricId, MetricRegistry, MetricRegistryError, PricerPublishedMetric,
+    DuplicateMetricRegistration, MetricId, MetricRegistry, PricerPublishedMetric,
 };
 use finstack_quant_valuations_core::pricer::{
     Family, InstrumentType, ModelKey, Pricer, PricerKey, PricerRegistry, PricingError,
@@ -35,7 +35,7 @@ fn register_pricers(registry: &mut PricerRegistry) -> Result<(), PricingError> {
     Ok(())
 }
 
-fn register_metrics(registry: &mut MetricRegistry) -> Result<(), MetricRegistryError> {
+fn register_metrics(registry: &mut MetricRegistry) -> Result<(), DuplicateMetricRegistration> {
     crate::structured_credit::metrics::register_structured_credit_metrics(registry)?;
     crate::cmo::metrics::register_cmo_metrics(registry)?;
     crate::asset_backed_facility::metrics::register_asset_backed_facility_metrics(registry)?;

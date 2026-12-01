@@ -276,7 +276,7 @@ pub(crate) fn apply_output(
 ) -> Result<()> {
     match output {
         StepOutput::Curve(curve) => {
-            context.try_insert_mut(curve)?;
+            context.insert_mut(curve)?;
         }
         StepOutput::Surface(surface) => {
             context.insert_surface_mut(surface);
@@ -732,11 +732,11 @@ mod tests {
             .expect("credit index");
 
         MarketContext::new()
-            .try_insert(discount)
+            .insert(discount)
             .expect("insert market curve")
-            .try_insert(hazard)
+            .insert(hazard)
             .expect("insert market curve")
-            .try_insert(base_corr)
+            .insert(base_corr)
             .expect("insert market curve")
             .insert_credit_index("CDX.NA.IG", credit_index)
             .expect("credit index dependencies")
@@ -940,7 +940,7 @@ mod tests {
             is_cap: true,
         })];
         let context = MarketContext::new()
-            .try_insert(discount)
+            .insert(discount)
             .expect("insert market curve");
         let error = execute_params(&params, &quotes, &context, &CalibrationConfig::default())
             .err()
@@ -1080,7 +1080,7 @@ mod tests {
             }),
         ];
         let context = MarketContext::new()
-            .try_insert(build_flat_discount_curve(0.03, base_date, "USD-OIS"))
+            .insert(build_flat_discount_curve(0.03, base_date, "USD-OIS"))
             .expect("insert market curve");
 
         for quote in &mut quotes {
@@ -1164,7 +1164,7 @@ mod tests {
             is_cap: true,
         })];
         let context = MarketContext::new()
-            .try_insert(build_flat_discount_curve(0.03, base_date, "USD-OIS"))
+            .insert(build_flat_discount_curve(0.03, base_date, "USD-OIS"))
             .expect("insert market curve");
 
         let outcome = execute_params(&params, &quotes, &context, &CalibrationConfig::default())
@@ -1235,7 +1235,7 @@ mod tests {
             is_cap: true,
         })];
         let context = MarketContext::new()
-            .try_insert(build_flat_discount_curve(0.03, base_date, "USD-OIS"))
+            .insert(build_flat_discount_curve(0.03, base_date, "USD-OIS"))
             .expect("insert market curve");
         let outcome = execute_params(&params, &quotes, &context, &CalibrationConfig::default())
             .expect("valid term cap with an earlier adjusted payment");
@@ -1291,7 +1291,7 @@ mod tests {
             is_cap: true,
         })];
         let context = MarketContext::new()
-            .try_insert(build_flat_discount_curve(0.03, base_date, "USD-OIS"))
+            .insert(build_flat_discount_curve(0.03, base_date, "USD-OIS"))
             .expect("insert market curve");
 
         let outcome = execute_params(&params, &quotes, &context, &CalibrationConfig::default())
@@ -1413,7 +1413,7 @@ mod tests {
         ];
 
         let context = MarketContext::new()
-            .try_insert(build_flat_discount_curve(0.03, base_date, "USD-OIS"))
+            .insert(build_flat_discount_curve(0.03, base_date, "USD-OIS"))
             .expect("insert market curve");
 
         let outcome = execute_params(&params, &quotes, &context, &CalibrationConfig::default())

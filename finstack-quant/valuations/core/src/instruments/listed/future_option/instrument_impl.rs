@@ -387,7 +387,7 @@ macro_rules! define_future_option {
             /// Register delta, gamma, vega, and theta for this futures option.
             pub(crate) fn $register(
                 registry: &mut $crate::metrics::MetricRegistry,
-            ) -> std::result::Result<(), $crate::metrics::MetricRegistryError> {
+            ) -> std::result::Result<(), $crate::metrics::DuplicateMetricRegistration> {
                 $crate::register_metrics! {
                     registry: registry,
                     instrument: $key,

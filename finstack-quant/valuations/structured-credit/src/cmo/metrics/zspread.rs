@@ -116,7 +116,7 @@ mod tests {
             .expect("valid curve");
 
         MarketContext::new()
-            .try_insert(disc)
+            .insert(disc)
             .expect("insert market curve")
     }
 
@@ -182,7 +182,7 @@ mod production_mortgage_audit {
         let cmo = AgencyCmo::example().expect("cmo");
         let as_of = date!(2024 - 01 - 15);
         let market = MarketContext::new()
-            .try_insert(
+            .insert(
                 DiscountCurve::builder("USD-OIS")
                     .base_date(as_of)
                     .knots([(0.0, 1.0), (40.0, 1.0)])
@@ -218,7 +218,7 @@ mod production_mortgage_audit {
         let quote = 99.6;
         let spread_at = |as_of: Date| {
             let market = MarketContext::new()
-                .try_insert(
+                .insert(
                     DiscountCurve::builder("USD-OIS")
                         .base_date(as_of)
                         .knots([(0.0, 1.0), (40.0, (-flat * 40.0).exp())])

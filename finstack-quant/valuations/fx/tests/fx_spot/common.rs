@@ -148,9 +148,9 @@ pub fn market_with_curves() -> MarketContext {
         .unwrap();
 
     MarketContext::new()
-        .try_insert(eur_curve)
+        .insert(eur_curve)
         .expect("insert market curve")
-        .try_insert(usd_curve)
+        .insert(usd_curve)
         .expect("insert market curve")
 }
 
@@ -180,9 +180,9 @@ pub fn market_full() -> MarketContext {
 
     MarketContext::new()
         .insert_fx(fx_matrix)
-        .try_insert(eur_curve)
+        .insert(eur_curve)
         .expect("insert market curve")
-        .try_insert(usd_curve)
+        .insert(usd_curve)
         .expect("insert market curve")
 }
 

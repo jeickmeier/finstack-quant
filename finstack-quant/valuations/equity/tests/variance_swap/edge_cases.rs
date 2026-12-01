@@ -90,7 +90,7 @@ fn test_valuation_with_negative_rates() {
             .build()
             .unwrap();
     let ctx = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve")
         .insert_price(
             UNDERLYING_ID,

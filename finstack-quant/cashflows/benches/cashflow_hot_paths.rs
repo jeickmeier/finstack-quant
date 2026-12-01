@@ -81,7 +81,7 @@ fn bench_pv_by_period_credit(c: &mut Criterion) {
                     .build()
                     .unwrap();
                 let market = fixtures::make_discount_market(base)
-                    .try_insert(hazard)
+                    .insert(hazard)
                     .expect("insert market curve");
                 let disc_id = CurveId::from("USD-OIS");
                 let credit_id = CurveId::from("BENCH-CREDIT");

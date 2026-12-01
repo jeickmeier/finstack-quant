@@ -6,7 +6,7 @@ use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_valuations_core::metrics::sensitivities::{
     RfComponentDv01Calculator, RfComponentPriced,
 };
-use finstack_quant_valuations_core::metrics::{MetricRegistry, MetricRegistryError};
+use finstack_quant_valuations_core::metrics::{DuplicateMetricRegistration, MetricRegistry};
 use finstack_quant_valuations_core::pricer::InstrumentType;
 
 impl RfComponentPriced for RealEstateAsset {
@@ -54,7 +54,7 @@ pub fn moic(
 /// Register real estate asset metrics with the registry.
 pub(crate) fn register_real_estate_metrics(
     registry: &mut MetricRegistry,
-) -> std::result::Result<(), MetricRegistryError> {
+) -> std::result::Result<(), DuplicateMetricRegistration> {
     finstack_quant_valuations_core::register_metrics! {
         registry: registry,
         instrument: InstrumentType::RealEstateAsset,

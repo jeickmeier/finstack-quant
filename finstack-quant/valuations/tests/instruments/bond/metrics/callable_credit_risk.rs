@@ -59,7 +59,7 @@ fn build_market(as_of: finstack_quant_core::dates::Date) -> MarketContext {
         .build()
         .expect("discount curve should build");
     let source = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve");
     let hazard = crate::instruments::test_support::credit::calibrated_hazard_curve(
         &source,
@@ -69,7 +69,7 @@ fn build_market(as_of: finstack_quant_core::dates::Date) -> MarketContext {
         "USD-OIS",
     )
     .expect("hazard calibration should succeed");
-    source.try_insert(hazard).expect("insert market curve")
+    source.insert(hazard).expect("insert market curve")
 }
 
 #[test]

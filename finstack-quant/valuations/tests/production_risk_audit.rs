@@ -27,7 +27,7 @@ fn market() -> MarketContext {
     let mut market = MarketContext::new().insert_fx(FxMatrix::new(provider, None));
     for id in ["USD-OIS", "EUR-OIS"] {
         market = market
-            .try_insert(
+            .insert(
                 DiscountCurve::builder(id)
                     .base_date(as_of)
                     .knots([(0.0, 1.0), (10.0, 1.0)])
@@ -106,7 +106,7 @@ fn fx01_follows_active_spot_and_forward_overrides() {
     assert_eq!(result.measures["fx01"], 0.0);
 
     let bare = MarketContext::new()
-        .try_insert(
+        .insert(
             DiscountCurve::builder("USD-OIS")
                 .base_date(as_of)
                 .knots([(0.0, 1.0), (10.0, 1.0)])
@@ -117,7 +117,7 @@ fn fx01_follows_active_spot_and_forward_overrides() {
                 .expect("curve"),
         )
         .expect("insert market curve")
-        .try_insert(
+        .insert(
             DiscountCurve::builder("EUR-OIS")
                 .base_date(as_of)
                 .knots([(0.0, 1.0), (10.0, 1.0)])

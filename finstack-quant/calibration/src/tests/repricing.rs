@@ -71,7 +71,7 @@ fn forward_only_envelope(
         .build()
         .expect("discount curve");
     let source_market = MarketContext::new()
-        .try_insert(discount)
+        .insert(discount)
         .expect("insert market curve");
     let (prior_market, mut market_data) = cal_utils::split_market_context(&source_market);
     let quotes = vec![MarketQuote::Rates(quote)];

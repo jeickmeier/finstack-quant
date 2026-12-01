@@ -755,8 +755,8 @@ impl<'a> CreditBumpContexts<'a> {
             self.contexts.insert(
                 key.clone(),
                 (
-                    self.base.clone().try_insert(up_curve)?,
-                    self.base.clone().try_insert(down_curve)?,
+                    self.base.clone().insert(up_curve)?,
+                    self.base.clone().insert(down_curve)?,
                 ),
             );
         }
@@ -816,7 +816,7 @@ pub(super) fn shift_credit_curves(
             continue;
         }
         let bumped = bump_credit_spreads(&out, curve_id, scaled)?;
-        out.try_insert_mut(bumped)?;
+        out.insert_mut(bumped)?;
     }
     Ok(out)
 }

@@ -945,7 +945,7 @@ mod tests {
             .build()
             .expect("other discount curve");
         let market = base_market
-            .try_insert(other_curve)
+            .insert(other_curve)
             .expect("insert market curve");
         let affected_calls = Arc::new(AtomicUsize::new(0));
         let unaffected_calls = Arc::new(AtomicUsize::new(0));

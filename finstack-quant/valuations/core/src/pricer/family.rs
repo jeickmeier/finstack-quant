@@ -22,7 +22,7 @@
 //! metric calculators are part of every family's metric registry.
 //!
 //! ```rust
-//! use finstack_quant_valuations_core::metrics::{MetricId, MetricRegistry, MetricRegistryError};
+//! use finstack_quant_valuations_core::metrics::{MetricId, MetricRegistry, DuplicateMetricRegistration};
 //! use finstack_quant_valuations_core::pricer::{
 //!     Family, InstrumentType, ModelKey, PricerKey, PricerRegistry, PricingError,
 //! };
@@ -30,7 +30,7 @@
 //! fn no_pricers(_: &mut PricerRegistry) -> Result<(), PricingError> {
 //!     Ok(())
 //! }
-//! fn no_metrics(_: &mut MetricRegistry) -> Result<(), MetricRegistryError> {
+//! fn no_metrics(_: &mut MetricRegistry) -> Result<(), DuplicateMetricRegistration> {
 //!     Ok(())
 //! }
 //!
@@ -48,10 +48,10 @@
 use std::sync::{Arc, OnceLock};
 
 use super::{PricerRegistry, PricingError};
-use crate::metrics::{MetricRegistry, MetricRegistryError, register_universal_metrics};
+use crate::metrics::{DuplicateMetricRegistration, MetricRegistry, register_universal_metrics};
 
 type RegisterPricers = fn(&mut PricerRegistry) -> Result<(), PricingError>;
-type RegisterMetrics = fn(&mut MetricRegistry) -> Result<(), MetricRegistryError>;
+type RegisterMetrics = fn(&mut MetricRegistry) -> Result<(), DuplicateMetricRegistration>;
 
 /// A named group of instruments with the pricers and metrics that serve them.
 ///
@@ -95,7 +95,7 @@ impl Family {
     pub const fn new(
         name: &'static str,
         pricer_table: fn(&mut PricerRegistry) -> Result<(), PricingError>,
-        metric_table: fn(&mut MetricRegistry) -> Result<(), MetricRegistryError>,
+        metric_table: fn(&mut MetricRegistry) -> Result<(), DuplicateMetricRegistration>,
     ) -> Self {
         Self {
             name,
@@ -142,11 +142,11 @@ impl Family {
     ///
     /// * `registry` - Registry receiving the calculators; a metric slot that
     ///   already has an owner for one of the family's instrument types fails
-    ///   with [`MetricRegistryError::DuplicateRegistration`].
+    ///   with [`DuplicateMetricRegistration`].
     pub fn register_metrics(
         &self,
         registry: &mut MetricRegistry,
-    ) -> Result<(), MetricRegistryError> {
+    ) -> Result<(), DuplicateMetricRegistration> {
         (self.metric_table)(registry)
     }
 
@@ -168,7 +168,7 @@ impl Family {
     /// # Errors
     ///
     /// Returns the registry error when a metric slot has two owners.
-    pub fn build_metrics(&self) -> Result<MetricRegistry, MetricRegistryError> {
+    pub fn build_metrics(&self) -> Result<MetricRegistry, DuplicateMetricRegistration> {
         let mut registry = MetricRegistry::new();
         register_universal_metrics(&mut registry)?;
         self.register_metrics(&mut registry)?;
@@ -306,7 +306,7 @@ mod tests {
             registry.register(StubPricer)
         }
 
-        fn dup_metrics(registry: &mut MetricRegistry) -> Result<(), MetricRegistryError> {
+        fn dup_metrics(registry: &mut MetricRegistry) -> Result<(), DuplicateMetricRegistration> {
             registry.register_metric(
                 MetricId::Ytm,
                 Arc::new(StubMetric),
@@ -323,7 +323,7 @@ mod tests {
         ));
         assert!(matches!(
             DUP_FAMILY.build_metrics(),
-            Err(MetricRegistryError::DuplicateRegistration { .. })
+            Err(DuplicateMetricRegistration { .. })
         ));
 
         // Cached &'static accessors initialize without panicking and reset strictness.
@@ -346,7 +346,7 @@ mod tests {
                 Arc::new(StubMetric),
                 &[InstrumentType::Bond]
             ),
-            Err(MetricRegistryError::DuplicateRegistration { .. })
+            Err(DuplicateMetricRegistration { .. })
         ));
     }
 }

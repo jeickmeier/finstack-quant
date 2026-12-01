@@ -541,7 +541,7 @@ export interface CoreNamespace {
    */
   readonly scorecardScaleLevelPosition: typeof wasm.scorecardScaleLevelPosition;
   /**
-   * Construct a validated registry entry (Rust `RatingScaleEntry::try_new`).
+   * Construct a validated registry entry (Rust `RatingScaleEntry::new`).
    *
    * # Arguments
    *

@@ -296,7 +296,7 @@ fn market(as_of: Date) -> MarketContext {
         .build()
         .expect("curve");
     MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve")
 }
 
@@ -461,7 +461,7 @@ fn bond_deal(rules: Option<CoverageRules>) -> StructuredCredit {
 fn nr_haircut_leaves_instrument_collateral_at_par() {
     let closing = date!(2024 - 01 - 15);
     let market = MarketContext::new()
-        .try_insert(flat_discount_curve(0.03, closing, "USD-OIS"))
+        .insert(flat_discount_curve(0.03, closing, "USD-OIS"))
         .expect("insert market curve");
     let first_principal = |deal: &StructuredCredit| -> Date {
         let run = deal.run_simulation(&market, closing).expect("run");

@@ -39,9 +39,7 @@ fn standard_market(as_of: Date) -> MarketContext {
         .build()
         .unwrap();
 
-    market = market
-        .try_insert(discount_curve)
-        .expect("insert market curve");
+    market = market.insert(discount_curve).expect("insert market curve");
 
     // Add LIBOR Forward Curve (Flat 3.5%)
     // Let's make it 3.5% to have spread
@@ -53,9 +51,7 @@ fn standard_market(as_of: Date) -> MarketContext {
     )
     .unwrap();
 
-    market = market
-        .try_insert(forward_curve)
-        .expect("insert market curve");
+    market = market.insert(forward_curve).expect("insert market curve");
 
     // Add Vol Surface (Flat 20%)
     // Manually build a grid
@@ -808,7 +804,7 @@ fn test_single_curve_cms_option_dv01_uses_discount_curve_only() {
     }
     let vol_surface = builder.build().unwrap();
     let market = MarketContext::new()
-        .try_insert(discount_curve)
+        .insert(discount_curve)
         .expect("insert discount curve")
         .insert_surface(vol_surface);
 

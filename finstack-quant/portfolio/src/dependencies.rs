@@ -486,11 +486,11 @@ pub(crate) mod tests {
             .build()
             .expect("index");
         let market = MarketContext::new()
-            .try_insert(discount)
+            .insert(discount)
             .expect("insert market curve")
-            .try_insert(hazard)
+            .insert(hazard)
             .expect("insert market curve")
-            .try_insert(correlation)
+            .insert(correlation)
             .expect("insert market curve")
             .insert_credit_index("INDEX", index)
             .expect("credit index dependencies");
@@ -535,7 +535,7 @@ pub(crate) mod tests {
             .build()
             .expect("credit index");
         let market = market
-            .try_insert(issuer)
+            .insert(issuer)
             .expect("insert market curve")
             .insert_credit_index("INDEX", index)
             .expect("credit index dependencies");

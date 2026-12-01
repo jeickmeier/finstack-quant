@@ -916,7 +916,7 @@ mod tests {
         let period = PeriodId::quarter(2025, 1).expect("valid period fixture");
         let mut context = EvaluationContext::new(
             period,
-            &finstack_quant_core::dates::PeriodPlan::try_new(
+            &finstack_quant_core::dates::PeriodPlan::new(
                 finstack_quant_core::dates::PeriodCalendar::Gregorian,
                 Vec::new(),
             )
@@ -1001,7 +1001,7 @@ mod tests {
         let period = PeriodId::month(2025, 3).expect("valid period fixture");
         let mut context = EvaluationContext::new(
             period,
-            &finstack_quant_core::dates::PeriodPlan::try_new(
+            &finstack_quant_core::dates::PeriodPlan::new(
                 finstack_quant_core::dates::PeriodCalendar::Gregorian,
                 Vec::new(),
             )
@@ -1063,7 +1063,7 @@ mod tests {
         let period = PeriodId::quarter(2025, 1).expect("valid period fixture");
         let mut context = EvaluationContext::new(
             period,
-            &finstack_quant_core::dates::PeriodPlan::try_new(
+            &finstack_quant_core::dates::PeriodPlan::new(
                 finstack_quant_core::dates::PeriodCalendar::Gregorian,
                 Vec::new(),
             )
@@ -1115,7 +1115,7 @@ mod tests {
         let p2 = PeriodId::quarter(2025, 2).expect("valid period fixture");
         let mut context = EvaluationContext::new(
             p2,
-            &finstack_quant_core::dates::PeriodPlan::try_new(
+            &finstack_quant_core::dates::PeriodPlan::new(
                 finstack_quant_core::dates::PeriodCalendar::Gregorian,
                 Vec::new(),
             )
@@ -1142,7 +1142,7 @@ mod tests {
         let p2 = PeriodId::quarter(2025, 2).expect("valid period fixture");
         let mut context = EvaluationContext::new(
             p2,
-            &finstack_quant_core::dates::PeriodPlan::try_new(
+            &finstack_quant_core::dates::PeriodPlan::new(
                 finstack_quant_core::dates::PeriodCalendar::Gregorian,
                 Vec::new(),
             )

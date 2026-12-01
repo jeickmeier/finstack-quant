@@ -85,7 +85,7 @@ fn market_with_recovery(
                 category: "recovery01_rebootstrap".to_string(),
             })?;
         builder = builder.index_credit_curve(Arc::clone(&recalibrated));
-        market.try_insert_mut(recalibrated)?;
+        market.insert_mut(recalibrated)?;
     }
     let bumped_index = builder.build()?;
     market.insert_credit_index(&tranche.credit_index_id, bumped_index)

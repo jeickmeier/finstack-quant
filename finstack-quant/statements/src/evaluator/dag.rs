@@ -453,7 +453,7 @@ mod tests {
             .into_periods();
         let mut model = FinancialModelSpec::new(
             "deep",
-            finstack_quant_core::dates::PeriodPlan::try_new(
+            finstack_quant_core::dates::PeriodPlan::new(
                 finstack_quant_core::dates::PeriodCalendar::Gregorian,
                 periods,
             )

@@ -152,9 +152,9 @@ where
     B: Into<finstack_quant_core::market_data::context::CurveStorage>,
     F: FnMut(&MarketContext) -> finstack_quant_core::Result<f64>,
 {
-    scratch.try_insert_mut(bumped)?;
+    scratch.insert_mut(bumped)?;
     let pv = revalue_raw(scratch);
-    scratch.try_insert_mut(Arc::clone(original))?;
+    scratch.insert_mut(Arc::clone(original))?;
     pv
 }
 
@@ -524,7 +524,7 @@ mod tests {
             DayCount::Act365F,
         )?);
         let discount = DiscountCurve::flat("CREDIT", date, 0.03, DayCount::Act365F)?;
-        let mut scratch = MarketContext::new().try_insert(discount)?;
+        let mut scratch = MarketContext::new().insert(discount)?;
         let mut repriced = false;
         let result = super::reprice_with_hazard(&mut scratch, Arc::clone(&hazard), &hazard, |_| {
             repriced = true;

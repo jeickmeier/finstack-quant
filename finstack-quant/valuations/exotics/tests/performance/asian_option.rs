@@ -187,7 +187,7 @@ fn fixture(case: Case, scenario: &str) -> (AsianOption, MarketContext, Date) {
         0.25,
     );
     let market = MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve")
         .insert_surface(surface)
         .insert_price("SPOT", MarketScalar::unitless(100.0).expect("valid scalar"))

@@ -130,7 +130,7 @@ fn create_test_market() -> MarketContext {
         .build()
         .expect("discount curve");
     MarketContext::new()
-        .try_insert(discount_curve)
+        .insert(discount_curve)
         .expect("insert market curve")
 }
 
@@ -435,7 +435,7 @@ fn executor_allocates_floating_interest_on_the_shifted_path() {
         .build()
         .expect("forward curve");
     let market = MarketContext::new()
-        .try_insert(forward_curve)
+        .insert(forward_curve)
         .expect("insert market curve")
         .insert_series(
             ScalarTimeSeries::new(

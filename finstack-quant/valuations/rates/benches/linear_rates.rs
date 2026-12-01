@@ -240,11 +240,11 @@ fn create_rates_market() -> MarketContext {
         .unwrap();
 
     MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(fwd_3m)
+        .insert(fwd_3m)
         .expect("insert market curve")
-        .try_insert(fwd_1m)
+        .insert(fwd_1m)
         .expect("insert market curve")
         .insert_surface(cap_vol)
         .insert_price(

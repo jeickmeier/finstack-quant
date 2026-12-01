@@ -27,7 +27,7 @@ fn date(year: i32, month: Month, day: u8) -> Date {
 fn xccy_swap_cashflow_provider_emits_multi_currency_flows() {
     let as_of = date(2025, Month::January, 1);
     let market = MarketContext::new()
-        .try_insert(
+        .insert(
             DiscountCurve::builder("USD-OIS")
                 .base_date(as_of)
                 .knots(vec![(0.0, 1.0), (1.0, 0.95)])
@@ -38,7 +38,7 @@ fn xccy_swap_cashflow_provider_emits_multi_currency_flows() {
                 .expect("usd curve"),
         )
         .expect("insert market curve")
-        .try_insert(
+        .insert(
             DiscountCurve::builder("EUR-OIS")
                 .base_date(as_of)
                 .knots(vec![(0.0, 1.0), (1.0, 0.97)])
@@ -49,7 +49,7 @@ fn xccy_swap_cashflow_provider_emits_multi_currency_flows() {
                 .expect("eur curve"),
         )
         .expect("insert market curve")
-        .try_insert(
+        .insert(
             ForwardCurve::flat(
                 "USD-SOFR-3M",
                 as_of,
@@ -59,7 +59,7 @@ fn xccy_swap_cashflow_provider_emits_multi_currency_flows() {
             .expect("usd forward"),
         )
         .expect("insert market curve")
-        .try_insert(
+        .insert(
             ForwardCurve::flat(
                 "EUR-EURIBOR-3M",
                 as_of,
@@ -151,7 +151,7 @@ fn base_value_fails_loud_when_fx_matrix_is_missing() {
     // surfaced from inside the per-cashflow loop.
     let as_of = date(2025, Month::January, 1);
     let market = MarketContext::new()
-        .try_insert(
+        .insert(
             DiscountCurve::builder("USD-OIS")
                 .base_date(as_of)
                 .knots(vec![(0.0, 1.0), (1.0, 0.95)])
@@ -162,7 +162,7 @@ fn base_value_fails_loud_when_fx_matrix_is_missing() {
                 .expect("usd curve"),
         )
         .expect("insert market curve")
-        .try_insert(
+        .insert(
             DiscountCurve::builder("EUR-OIS")
                 .base_date(as_of)
                 .knots(vec![(0.0, 1.0), (1.0, 0.97)])
@@ -173,7 +173,7 @@ fn base_value_fails_loud_when_fx_matrix_is_missing() {
                 .expect("eur curve"),
         )
         .expect("insert market curve")
-        .try_insert(
+        .insert(
             ForwardCurve::flat(
                 "USD-SOFR-3M",
                 as_of,
@@ -183,7 +183,7 @@ fn base_value_fails_loud_when_fx_matrix_is_missing() {
             .expect("usd forward"),
         )
         .expect("insert market curve")
-        .try_insert(
+        .insert(
             ForwardCurve::flat(
                 "EUR-EURIBOR-3M",
                 as_of,
@@ -497,13 +497,13 @@ fn scenario_price_shock_applies_through_the_override_channel() {
         .set_quotes(&[(Currency::EUR, Currency::USD, 1.10)])
         .expect("set EUR/USD rate");
     let market = MarketContext::new()
-        .try_insert(curve("USD-OIS", 0.02))
+        .insert(curve("USD-OIS", 0.02))
         .expect("insert market curve")
-        .try_insert(curve("EUR-OIS", 0.01))
+        .insert(curve("EUR-OIS", 0.01))
         .expect("insert market curve")
-        .try_insert(forward("USD-SOFR-3M", 0.02))
+        .insert(forward("USD-SOFR-3M", 0.02))
         .expect("insert market curve")
-        .try_insert(forward("EUR-EURIBOR-3M", 0.01))
+        .insert(forward("EUR-EURIBOR-3M", 0.01))
         .expect("insert market curve")
         .insert_fx(FxMatrix::new(provider, None));
 
@@ -585,13 +585,13 @@ fn base_value_dispatches_mtm_resetting_to_pricing_mtm() {
     let fx = FxMatrix::new(provider, None);
 
     let ctx = MarketContext::new()
-        .try_insert(usd_disc)
+        .insert(usd_disc)
         .expect("insert market curve")
-        .try_insert(eur_disc)
+        .insert(eur_disc)
         .expect("insert market curve")
-        .try_insert(usd_fwd)
+        .insert(usd_fwd)
         .expect("insert market curve")
-        .try_insert(eur_fwd)
+        .insert(eur_fwd)
         .expect("insert market curve")
         .insert_fx(fx);
 
@@ -788,9 +788,9 @@ fn overnight_unresolvable_calendar_without_fallback_errors() {
         .build()
         .expect("discount");
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(fwd)
+        .insert(fwd)
         .expect("insert market curve");
     let swap = XccySwap::new(
         "EUR-OIS-BAD-CAL",

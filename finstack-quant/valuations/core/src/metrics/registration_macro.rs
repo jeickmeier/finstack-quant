@@ -70,7 +70,7 @@ mod tests {
     fn macro_rejects_duplicate_instrument_owner() {
         fn register(
             registry: &mut MetricRegistry,
-        ) -> std::result::Result<(), crate::metrics::MetricRegistryError> {
+        ) -> std::result::Result<(), crate::metrics::DuplicateMetricRegistration> {
             register_metrics! {
                 registry: registry,
                 instrument: InstrumentType::Bond,
@@ -83,7 +83,7 @@ mod tests {
         register(&mut registry).expect("first owner");
         assert!(matches!(
             register(&mut registry),
-            Err(crate::metrics::MetricRegistryError::DuplicateRegistration {
+            Err(crate::metrics::DuplicateMetricRegistration {
                 metric,
                 instrument: Some(InstrumentType::Bond),
             }) if metric == MetricId::Accrued
@@ -91,8 +91,8 @@ mod tests {
     }
 
     #[test]
-    fn test_register_metrics_macro() -> std::result::Result<(), crate::metrics::MetricRegistryError>
-    {
+    fn test_register_metrics_macro()
+    -> std::result::Result<(), crate::metrics::DuplicateMetricRegistration> {
         let mut registry = MetricRegistry::new();
 
         register_metrics! {

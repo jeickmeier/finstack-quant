@@ -79,7 +79,7 @@ fn test_structured_credit_bucketed_dv01_computed() {
     .with_calendar_id("nyse");
 
     let market = MarketContext::new()
-        .try_insert(flat_discount_curve(0.04, as_of))
+        .insert(flat_discount_curve(0.04, as_of))
         .expect("insert market curve");
 
     let result = sc
@@ -132,7 +132,7 @@ fn test_structured_credit_bucketed_cs01_reconciles_to_parallel() {
     .with_calendar_id("nyse");
 
     let market = MarketContext::new()
-        .try_insert(flat_discount_curve(0.04, as_of))
+        .insert(flat_discount_curve(0.04, as_of))
         .expect("insert market curve");
     let model_price = *sc
         .price_with_metrics(

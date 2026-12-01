@@ -314,7 +314,7 @@ mod tests {
             .expect("valid curve");
 
         MarketContext::new()
-            .try_insert(disc)
+            .insert(disc)
             .expect("insert market curve")
     }
 
@@ -965,7 +965,7 @@ mod rate_risk_rebuild_tests {
 
     fn market() -> MarketContext {
         MarketContext::new()
-            .try_insert(
+            .insert(
                 DiscountCurve::builder("USD-OIS")
                     .base_date(AS_OF)
                     .knots([(0.0, 1.0), (40.0, (-0.04_f64 * 40.0).exp())])

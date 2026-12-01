@@ -11,7 +11,7 @@ use rust_decimal::Decimal;
 /// Register all Repo metrics with the registry.
 pub(crate) fn register_repo_metrics(
     registry: &mut MetricRegistry,
-) -> std::result::Result<(), finstack_quant_valuations_core::metrics::MetricRegistryError> {
+) -> std::result::Result<(), finstack_quant_valuations_core::metrics::DuplicateMetricRegistration> {
     use finstack_quant_valuations_core::pricer::InstrumentType;
 
     // Standard metrics using macro

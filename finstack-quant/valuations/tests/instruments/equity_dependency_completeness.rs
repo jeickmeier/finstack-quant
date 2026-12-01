@@ -100,12 +100,12 @@ fn test_commodity_spot_option_equity_dependencies_complete() {
     let mut market = MarketContext::new();
     for id in curve_deps.discount_curves.iter() {
         market = market
-            .try_insert(build_discount_curve(id.as_str(), 0.03))
+            .insert(build_discount_curve(id.as_str(), 0.03))
             .expect("insert market curve");
     }
     for id in curve_deps.forward_curves.iter() {
         market = market
-            .try_insert(
+            .insert(
                 finstack_quant_valuations_test_support::commodity_curves::flat_price_curve(
                     id.as_str(),
                     as_of,
@@ -168,12 +168,12 @@ fn test_missing_equity_spot_fails() {
     let mut market = MarketContext::new();
     for id in curve_deps.discount_curves.iter() {
         market = market
-            .try_insert(build_discount_curve(id.as_str(), 0.03))
+            .insert(build_discount_curve(id.as_str(), 0.03))
             .expect("insert market curve");
     }
     for id in curve_deps.forward_curves.iter() {
         market = market
-            .try_insert(build_forward_curve(id.as_str(), 0.25, 0.04))
+            .insert(build_forward_curve(id.as_str(), 0.25, 0.04))
             .expect("insert market curve");
     }
     for volatility in &market_deps.volatility_dependencies {

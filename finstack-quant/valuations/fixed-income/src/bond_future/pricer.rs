@@ -466,7 +466,7 @@ mod tests {
 
         // insert_discount consumes self and returns Self (builder pattern)
         MarketContext::new()
-            .try_insert(curve)
+            .insert(curve)
             .expect("insert market curve")
     }
 
@@ -1100,7 +1100,7 @@ mod tests {
             date!(2030 - 01 - 15),
         );
         let market = create_test_market(0.06)
-            .try_insert(
+            .insert(
                 DiscountCurve::builder("USD-SPECIAL-REPO")
                     .base_date(as_of)
                     .knots(vec![(0.0, 1.0), (1.0, (-0.02_f64).exp())])

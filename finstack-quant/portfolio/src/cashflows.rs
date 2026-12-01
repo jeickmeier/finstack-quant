@@ -552,9 +552,9 @@ mod tests {
             .set_quotes(&[(Currency::EUR, Currency::USD, eurusd)])
             .expect("test FX quote should be valid");
         build_test_market_at(as_of)
-            .try_insert(flat_discount("EUR", as_of, 1.0))
+            .insert(flat_discount("EUR", as_of, 1.0))
             .expect("insert market curve")
-            .try_insert(flat_discount("USD", as_of, 1.0))
+            .insert(flat_discount("USD", as_of, 1.0))
             .expect("insert market curve")
             .insert_fx(FxMatrix::new(provider, None))
     }
@@ -802,7 +802,7 @@ mod tests {
             .build()
             .expect("test should succeed");
         let market = build_test_market_at(as_of)
-            .try_insert(
+            .insert(
                 HazardCurve::builder("CDX.NA.IG.HAZARD")
                     .base_date(as_of)
                     .currency(Currency::USD)
@@ -991,9 +991,9 @@ mod tests {
             .set_quotes(&[(Currency::EUR, Currency::USD, eurusd)])
             .expect("test FX quote should be valid");
         MarketContext::new()
-            .try_insert(flat_discount("EUR", as_of, df_eur))
+            .insert(flat_discount("EUR", as_of, df_eur))
             .expect("insert market curve")
-            .try_insert(flat_discount("USD", as_of, df_usd))
+            .insert(flat_discount("USD", as_of, df_usd))
             .expect("insert market curve")
             .insert_fx(FxMatrix::new(provider, None))
     }
@@ -1043,7 +1043,7 @@ mod tests {
             .set_quotes(&[(Currency::EUR, Currency::USD, 1.10)])
             .expect("test FX quote should be valid");
         let market = MarketContext::new()
-            .try_insert(flat_discount("USD", as_of, 0.95))
+            .insert(flat_discount("USD", as_of, 0.95))
             .expect("insert market curve")
             .insert_fx(FxMatrix::new(provider, None));
 
@@ -1067,9 +1067,9 @@ mod tests {
             .set_quotes(&[(Currency::EUR, Currency::USD, 1.10)])
             .expect("test FX quote should be valid");
         let market = MarketContext::new()
-            .try_insert(flat_discount("EUR-OIS", as_of, 0.99))
+            .insert(flat_discount("EUR-OIS", as_of, 0.99))
             .expect("insert market curve")
-            .try_insert(flat_discount("USD-OIS", as_of, 0.95))
+            .insert(flat_discount("USD-OIS", as_of, 0.95))
             .expect("insert market curve")
             .insert_fx(FxMatrix::new(provider, None));
         let mut curves = HashMap::new();

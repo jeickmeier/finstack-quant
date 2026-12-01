@@ -821,7 +821,7 @@ mod tests {
             .build()
             .expect("flat discount curve for smoke test");
         let market = MarketContext::new()
-            .try_insert(disc)
+            .insert(disc)
             .expect("insert market curve");
 
         // A floored bond must route through the base_value hook and return Ok with a
@@ -881,9 +881,9 @@ mod tests {
         // MarketContext must carry BOTH the discount curve and the forward curve so that
         // Bond::full_cashflow_schedule can project the floating coupons.
         let curves = MarketContext::new()
-            .try_insert(disc)
+            .insert(disc)
             .expect("insert market curve")
-            .try_insert(fwd)
+            .insert(fwd)
             .expect("insert market curve");
 
         let spec = bond.return_floor.as_ref().unwrap();
@@ -938,7 +938,7 @@ mod tests {
             .build()
             .expect("flat discount curve");
         MarketContext::new()
-            .try_insert(disc)
+            .insert(disc)
             .expect("insert market curve")
     }
 
@@ -1197,9 +1197,9 @@ mod tests {
             .expect("flat forward curve for FRN test");
 
             let market = MarketContext::new()
-                .try_insert(disc)
+                .insert(disc)
                 .expect("insert market curve")
-                .try_insert(fwd)
+                .insert(fwd)
                 .expect("insert market curve");
 
             let sched = lower_return_floor(&bond, spec, &market, as_of)

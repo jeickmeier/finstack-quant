@@ -942,9 +942,9 @@ mod cases {
             .build()
             .expect("6M curve");
         let context = MarketContext::new()
-            .try_insert(curve_3m.clone())
+            .insert(curve_3m.clone())
             .expect("insert market curve")
-            .try_insert(curve_6m.clone())
+            .insert(curve_6m.clone())
             .expect("insert market curve");
         let mut pool = AssetPool::new("MIXED", DealType::Clo, Currency::USD);
         pool.assets.push(PoolAsset::floating_rate_loan(
@@ -1017,7 +1017,7 @@ mod cases {
             .build()
             .expect("3M curve");
         let context = MarketContext::new()
-            .try_insert(curve.clone())
+            .insert(curve.clone())
             .expect("insert market curve");
         let mut pool = AssetPool::new("LAGS", DealType::Clo, Currency::USD);
         for (id, lag) in [("LAG-0", 0), ("LAG-5", 5)] {
@@ -1195,7 +1195,7 @@ mod cases {
     fn cleanup_call_redemption_includes_accrued_interest() {
         let instrument = cleanup_call_deal();
         let market = MarketContext::new()
-            .try_insert(cleanup_discount_curve())
+            .insert(cleanup_discount_curve())
             .expect("insert market curve");
 
         let results = simulate_with_source(
@@ -1342,7 +1342,7 @@ mod cases {
         };
 
         let market = MarketContext::new()
-            .try_insert(cc_discount_curve())
+            .insert(cc_discount_curve())
             .expect("insert market curve");
 
         let with_reinvest = simulate_with_source(
@@ -1453,7 +1453,7 @@ mod cases {
         instrument.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.0, 0);
 
         let market = MarketContext::new()
-            .try_insert(cc_discount_curve())
+            .insert(cc_discount_curve())
             .expect("insert market curve");
         let results = simulate_with_source(
             &instrument,
@@ -1550,7 +1550,7 @@ mod cases {
         instrument.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 6);
 
         let market = MarketContext::new()
-            .try_insert(cc_discount_curve())
+            .insert(cc_discount_curve())
             .expect("insert market curve");
         // The per-period cash-conservation debug assertion fires inside
         // simulate_period; reaching `finalize` without a panic is the test.
@@ -1639,7 +1639,7 @@ mod cases {
         let tranches = TrancheStructure::new(vec![tranche]).expect("structure");
 
         let market = MarketContext::new()
-            .try_insert(cc_discount_curve())
+            .insert(cc_discount_curve())
             .expect("insert market curve");
         let mut state = SimulationState::new(&pool, &tranches, closing, closing, 0).expect("state");
 
@@ -1800,7 +1800,7 @@ mod cases {
         use finstack_quant_core::dates::DateExt;
 
         let market = MarketContext::new()
-            .try_insert(cc_discount_curve())
+            .insert(cc_discount_curve())
             .expect("insert market curve");
         let mut state = SimulationState::new(pool, tranches, closing, closing, 0).expect("state");
         let rates = PoolFlowRates {
@@ -1903,7 +1903,7 @@ mod cases {
 
         use finstack_quant_core::dates::DateExt;
         let market = MarketContext::new()
-            .try_insert(cc_discount_curve())
+            .insert(cc_discount_curve())
             .expect("insert market curve");
         let mut state = SimulationState::new(&pool, &tranches, closing, closing, 0).expect("state");
         let rates = PoolFlowRates {
@@ -2046,7 +2046,7 @@ mod cases {
     /// Total cash distributed to every tranche over the life of a deal.
     fn total_distributed(instrument: &StructuredCredit) -> f64 {
         let market = MarketContext::new()
-            .try_insert(cleanup_discount_curve())
+            .insert(cleanup_discount_curve())
             .expect("insert market curve");
         let results = instrument
             .run_simulation(&market, cleanup_test_date())
@@ -2169,7 +2169,7 @@ mod cases {
     #[test]
     fn fee_aware_capture_does_not_starve_note_interest() {
         let market = MarketContext::new()
-            .try_insert(cleanup_discount_curve())
+            .insert(cleanup_discount_curve())
             .expect("insert market curve");
         let results = (excess_spread_deal(true))
             .run_simulation(&market, cleanup_test_date())
@@ -2228,7 +2228,7 @@ mod cases {
             let mut deal = reserve_account_deal(reserve);
             deal.tranches.tranches[0].coupon = RateSpec::Fixed { rate: 0.09 };
             let market = MarketContext::new()
-                .try_insert(cleanup_discount_curve())
+                .insert(cleanup_discount_curve())
                 .expect("insert market curve");
             let results = deal
                 .run_simulation(&market, cleanup_test_date())
@@ -2397,7 +2397,7 @@ mod cases {
         // can converge while the trap still delays subordinated interest.
         let interest_wal = |deal: &StructuredCredit, tranche: &str| -> f64 {
             let market = MarketContext::new()
-                .try_insert(cleanup_discount_curve())
+                .insert(cleanup_discount_curve())
                 .expect("insert market curve");
             let results = deal
                 .run_simulation(&market, cleanup_test_date())
@@ -2431,7 +2431,7 @@ mod cases {
         // benefit through earlier principal rather than nominal cash.
         let senior_principal_wal = |deal: &StructuredCredit| -> f64 {
             let market = MarketContext::new()
-                .try_insert(cleanup_discount_curve())
+                .insert(cleanup_discount_curve())
                 .expect("insert market curve");
             let results = deal
                 .run_simulation(&market, cleanup_test_date())
@@ -2519,7 +2519,7 @@ mod cases {
         );
 
         let market = MarketContext::new()
-            .try_insert(cleanup_discount_curve())
+            .insert(cleanup_discount_curve())
             .expect("insert market curve");
         let ccy = Currency::USD;
         let pay = Date::from_calendar_date(2024, Month::April, 1).expect("date");
@@ -2577,7 +2577,7 @@ mod cases {
 
         let deal = oc_trigger_deal(vec![]);
         let market = MarketContext::new()
-            .try_insert(cleanup_discount_curve())
+            .insert(cleanup_discount_curve())
             .expect("insert market curve");
         let ccy = Currency::USD;
         let result = execute_waterfall(
@@ -2683,7 +2683,7 @@ mod cases {
 
         // Execute one period and confirm the service providers are paid.
         let market = MarketContext::new()
-            .try_insert(cleanup_discount_curve())
+            .insert(cleanup_discount_curve())
             .expect("insert market curve");
         let ccy = Currency::USD;
         let run = |deal: &StructuredCredit| {
@@ -2842,7 +2842,7 @@ mod cases {
         let instrument = cleanup_with_large_recovery_queue_deal();
         let start = Date::from_calendar_date(2024, Month::January, 1).expect("valid date");
         let market = MarketContext::new()
-            .try_insert(
+            .insert(
                 finstack_quant_core::market_data::term_structures::DiscountCurve::builder(
                     "USD-OIS",
                 )
@@ -2927,7 +2927,7 @@ mod cases {
         let balance = 1_000_000.0_f64;
         let months_per_period = 3.0_f64;
         let market = MarketContext::new()
-            .try_insert(cc_discount_curve())
+            .insert(cc_discount_curve())
             .expect("insert market curve");
 
         // Build a single non-amortizing bond pool with an optional MDR override.
@@ -3106,7 +3106,7 @@ mod cases {
         };
 
         let market = MarketContext::new()
-            .try_insert(cc_discount_curve())
+            .insert(cc_discount_curve())
             .expect("insert market curve");
         let run = |lag: u32| {
             simulate_with_source(
@@ -3262,7 +3262,7 @@ mod cases {
 
     fn run_reconciled(deal: &StructuredCredit) -> SimulationRun {
         let market = MarketContext::new()
-            .try_insert(cleanup_discount_curve())
+            .insert(cleanup_discount_curve())
             .expect("insert market curve");
         let run = deal
             .run_simulation(&market, deal.closing_date)
@@ -3652,7 +3652,7 @@ mod cases {
             },
         );
         let market = MarketContext::new()
-            .try_insert(cleanup_discount_curve())
+            .insert(cleanup_discount_curve())
             .expect("insert market curve");
         let message = deal
             .run_simulation(&market, deal.closing_date)
@@ -3690,7 +3690,7 @@ mod cases {
     fn simulation_rejects_carryover_with_no_balance_behind_it() {
         use crate::structured_credit::types::PaymentCalculation;
         let market = MarketContext::new()
-            .try_insert(cleanup_discount_curve())
+            .insert(cleanup_discount_curve())
             .expect("insert market curve");
         for recipient_id in ["b_extra", "net_wac_carryover_CLASS_B"] {
             let deal = deal_paying_class_b(

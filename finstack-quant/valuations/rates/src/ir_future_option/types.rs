@@ -127,7 +127,7 @@ mod tests {
     fn mapped_rate_dv01_is_available_for_custom_rate_future_options() {
         let as_of = date!(2026 - 01 - 01);
         let market = MarketContext::new()
-            .try_insert(
+            .insert(
                 DiscountCurve::builder("USD-OIS")
                     .base_date(as_of)
                     .knots([(0.0, 1.0), (2.0, 0.90)])

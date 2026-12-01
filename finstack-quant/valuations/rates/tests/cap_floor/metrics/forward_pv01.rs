@@ -96,9 +96,9 @@ fn test_cap_forward_pv01() {
     let vol_surface = build_flat_vol_surface(0.30, as_of, "USD_CAP_VOL");
 
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve")
-        .try_insert(fwd_curve)
+        .insert(fwd_curve)
         .expect("insert market curve")
         .insert_surface(vol_surface);
 
@@ -165,9 +165,9 @@ fn test_floor_forward_pv01() {
     let vol_surface = build_flat_vol_surface(0.30, as_of, "USD_CAP_VOL");
 
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve")
-        .try_insert(fwd_curve)
+        .insert(fwd_curve)
         .expect("insert market curve")
         .insert_surface(vol_surface);
 
@@ -203,9 +203,9 @@ fn test_forward_pv01_scales_with_maturity() {
     let vol_surface = build_flat_vol_surface(0.30, as_of, "USD_CAP_VOL");
 
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve")
-        .try_insert(fwd_curve)
+        .insert(fwd_curve)
         .expect("insert market curve")
         .insert_surface(vol_surface);
 
@@ -274,9 +274,9 @@ fn test_forward_pv01_keeps_the_forward_curve_interpolation() {
     };
     let make_market = |style: InterpStyle, shift: f64| {
         MarketContext::new()
-            .try_insert(build_flat_discount_curve(0.04, as_of, "USD_OIS"))
+            .insert(build_flat_discount_curve(0.04, as_of, "USD_OIS"))
             .expect("insert market curve")
-            .try_insert(make_curve(style, shift))
+            .insert(make_curve(style, shift))
             .expect("insert market curve")
             .insert_surface(build_flat_vol_surface(0.30, as_of, "USD_CAP_VOL"))
     };

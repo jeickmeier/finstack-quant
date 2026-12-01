@@ -172,7 +172,7 @@ mod tests {
             .unwrap();
         MarketContext::new()
             .insert_inflation_index(index)
-            .try_insert(
+            .insert(
                 InflationCurve::builder("CPI")
                     .base_date(date!(2024 - 01 - 01))
                     .day_count(DayCount::Act365F)

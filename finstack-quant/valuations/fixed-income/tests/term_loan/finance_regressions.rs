@@ -48,7 +48,7 @@ fn base_loan() -> TermLoan {
 
 fn discount_market(as_of: Date) -> MarketContext {
     MarketContext::new()
-        .try_insert(
+        .insert(
             DiscountCurve::builder("D")
                 .base_date(as_of)
                 .knots([(0.0, 1.0), (10.0, 1.0)])
@@ -95,7 +95,7 @@ fn overnight_loan(mode: FloatingLegCompounding) -> (TermLoan, MarketContext, Dat
     (
         loan,
         discount_market(as_of)
-            .try_insert(forward)
+            .insert(forward)
             .expect("insert market curve")
             .insert_series(history),
         as_of,
@@ -211,7 +211,7 @@ fn make_whole_loan(spread_bp: f64) -> TermLoan {
 
 fn make_whole_market(as_of: Date, reference_rate: f64) -> MarketContext {
     discount_market(as_of)
-        .try_insert(
+        .insert(
             DiscountCurve::builder("REF")
                 .base_date(as_of)
                 .knots([(0.0, 1.0), (10.0, (-10.0 * reference_rate).exp())])

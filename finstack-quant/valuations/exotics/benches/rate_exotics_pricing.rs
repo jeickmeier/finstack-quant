@@ -82,11 +82,11 @@ fn hw1f_market(as_of: Date) -> MarketContext {
         Some(finstack_quant_core::dates::Tenor::quarterly()),
     );
     MarketContext::new()
-        .try_insert(discount)
+        .insert(discount)
         .expect("insert market curve")
-        .try_insert(fwd_6m)
+        .insert(fwd_6m)
         .expect("insert market curve")
-        .try_insert(fwd_3m)
+        .insert(fwd_3m)
         .expect("insert market curve")
         .insert_price(
             "SOFR-RATE",
@@ -125,7 +125,7 @@ fn equity_range_market(as_of: Date) -> MarketContext {
         .build()
         .unwrap();
     MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve")
         .insert_surface(surface)
         .insert_price(
@@ -356,7 +356,7 @@ fn bench_range_accrual_analytic(c: &mut Criterion) {
 
 fn quanto_range_fixture(as_of: Date) -> (RangeAccrual, MarketContext) {
     let market = equity_range_market(as_of)
-        .try_insert(
+        .insert(
             DiscountCurve::builder("EUR-OIS")
                 .base_date(as_of)
                 .knots([(0.0, 1.0), (2.0, (-0.2_f64).exp())])

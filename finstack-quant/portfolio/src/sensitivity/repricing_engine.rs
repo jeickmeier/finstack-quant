@@ -497,7 +497,7 @@ mod tests {
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
             .build()?;
         Ok(MarketContext::new()
-            .try_insert(curve)
+            .insert(curve)
             .expect("insert market curve"))
     }
 
@@ -509,7 +509,7 @@ mod tests {
             .day_count(finstack_quant_core::dates::DayCount::Act365F)
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
             .build()?;
-        test_market(as_of)?.try_insert(other_curve)
+        test_market(as_of)?.insert(other_curve)
     }
 
     fn test_fx_market() -> Result<MarketContext> {

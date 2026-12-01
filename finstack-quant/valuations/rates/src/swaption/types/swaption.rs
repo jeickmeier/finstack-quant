@@ -880,7 +880,7 @@ impl Swaption {
     ) -> Result<(ResolvedVolatility, f64)> {
         let time_to_expiry = self.time_to_expiry(as_of)?;
         let source_date = self.theta_cube_source_date.unwrap_or(as_of);
-        let source_clock = VolatilityClock::try_new(
+        let source_clock = VolatilityClock::new(
             source_date,
             DayCount::Act365F,
             DayCountContextState::default(),
@@ -1173,12 +1173,12 @@ mod tests {
         let swaption = Swaption::example().expect("example");
         let after_expiry = date!(2028 - 01 - 17);
         let market = MarketContext::new()
-            .try_insert(
+            .insert(
                 DiscountCurve::flat("USD-OIS", after_expiry, 0.03, DayCount::Act365F)
                     .expect("disc"),
             )
             .expect("insert disc")
-            .try_insert(
+            .insert(
                 ForwardCurve::flat("USD-SOFR-3M", after_expiry, 0.03, DayCount::Act360)
                     .expect("fwd"),
             )

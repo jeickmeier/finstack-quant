@@ -100,7 +100,7 @@ pub(super) fn bond_market() -> MarketContext {
         .build()
         .expect("windowed bond market");
     MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve")
 }
 
@@ -133,7 +133,7 @@ pub(super) fn windowed_bond() -> Bond {
 
 pub(super) fn loan_market(as_of: Date) -> MarketContext {
     MarketContext::new()
-        .try_insert(flat_discount_curve(0.05, as_of, "USD-OIS"))
+        .insert(flat_discount_curve(0.05, as_of, "USD-OIS"))
         .expect("insert market curve")
 }
 

@@ -39,7 +39,7 @@ fn test_ytm_par_bond() {
             .build()
             .unwrap();
     let market = finstack_quant_core::market_data::context::MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve");
 
     let result = bond
@@ -116,9 +116,9 @@ fn test_ytm_floating_bond_is_finite_from_price() {
         .build()
         .unwrap();
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(fwd)
+        .insert(fwd)
         .expect("insert market curve");
 
     let mut bond = Bond::floating(
@@ -192,7 +192,7 @@ fn test_ytm_amortizing_bond_is_finite_from_price() {
         .build()
         .unwrap();
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve");
 
     // Amortizing schedule: step down principal once before final maturity.

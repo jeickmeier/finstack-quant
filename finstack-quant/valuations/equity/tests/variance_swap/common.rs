@@ -86,7 +86,7 @@ pub fn base_context_without_vol() -> MarketContext {
         .build()
         .unwrap();
     MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve")
         .insert_price(
             UNDERLYING_ID,

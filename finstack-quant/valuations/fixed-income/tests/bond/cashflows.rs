@@ -60,9 +60,9 @@ fn create_test_curves(base_date: Date) -> MarketContext {
         .unwrap();
 
     MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(fwd)
+        .insert(fwd)
         .expect("insert market curve")
 }
 

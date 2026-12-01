@@ -579,9 +579,9 @@ fn test_npv_full_discounts_dated_upfront() {
     );
 
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(credit)
+        .insert(credit)
         .expect("insert market curve");
     let npv_via_value_raw = cds.value_raw(&market, as_of).expect("value_raw npv");
     assert!(

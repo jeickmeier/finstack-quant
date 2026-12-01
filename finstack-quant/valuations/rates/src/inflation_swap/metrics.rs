@@ -21,7 +21,7 @@ use finstack_quant_valuations_core::metrics::MetricRegistry;
 /// Register all inflation swap metrics with the registry
 pub(crate) fn register_inflation_swap_metrics(
     registry: &mut MetricRegistry,
-) -> std::result::Result<(), finstack_quant_valuations_core::metrics::MetricRegistryError> {
+) -> std::result::Result<(), finstack_quant_valuations_core::metrics::DuplicateMetricRegistration> {
     use finstack_quant_valuations_core::pricer::InstrumentType;
 
     // Note: `Npv01` is intentionally NOT registered — it was an exact
@@ -135,9 +135,9 @@ mod yoy_inflation01_tests {
             .build()
             .expect("inflation curve");
         MarketContext::new()
-            .try_insert(discount)
+            .insert(discount)
             .expect("insert market curve")
-            .try_insert(inflation)
+            .insert(inflation)
             .expect("insert market curve")
             .insert_inflation_index(
                 finstack_quant_valuations_test_support::inflation::simple_index(

@@ -210,9 +210,9 @@ mod discount_margin_tests {
             .build()
             .unwrap();
         MarketContext::new()
-            .try_insert(disc)
+            .insert(disc)
             .expect("insert market curve")
-            .try_insert(sofr)
+            .insert(sofr)
             .expect("insert market curve")
             .insert_series(
                 ScalarTimeSeries::new(
@@ -505,7 +505,7 @@ mod breakeven_cdr_tests {
             .build()
             .unwrap();
         MarketContext::new()
-            .try_insert(disc)
+            .insert(disc)
             .expect("insert market curve")
     }
 
@@ -626,7 +626,7 @@ mod scenario_table_tests {
             .build()
             .unwrap();
         MarketContext::new()
-            .try_insert(disc)
+            .insert(disc)
             .expect("insert market curve")
     }
 
@@ -782,7 +782,7 @@ mod oas_tests {
             .build()
             .unwrap();
         MarketContext::new()
-            .try_insert(disc)
+            .insert(disc)
             .expect("insert market curve")
     }
 
@@ -806,7 +806,7 @@ mod oas_tests {
             .build()
             .unwrap();
         MarketContext::new()
-            .try_insert(disc)
+            .insert(disc)
             .expect("insert market curve")
     }
 

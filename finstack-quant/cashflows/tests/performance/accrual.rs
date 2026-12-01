@@ -47,7 +47,7 @@ fn row(
             end,
             day_count,
             None,
-            finstack_quant_core::dates::DayCountContextState::try_new(
+            finstack_quant_core::dates::DayCountContextState::new(
                 None,
                 None,
                 None,
@@ -562,7 +562,7 @@ fn lazy_calendar_records() -> Vec<Value> {
             accrual.get_end(),
             accrual.get_day_count(),
             accrual.get_projected_index_rate(),
-            finstack_quant_core::dates::DayCountContextState::try_new(
+            finstack_quant_core::dates::DayCountContextState::new(
                 Some("CCM-NO-SUCH-CALENDAR".into()),
                 accrual_ctx.get_frequency(),
                 accrual_ctx.get_bus_basis(),

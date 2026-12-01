@@ -568,7 +568,7 @@ mod tests {
             .build()
             .expect("discount curve");
         MarketContext::new()
-            .try_insert(discount)
+            .insert(discount)
             .expect("insert market curve")
             .insert_price(
                 "SOFR-RATE",

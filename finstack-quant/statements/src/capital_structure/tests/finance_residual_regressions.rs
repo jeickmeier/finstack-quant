@@ -54,7 +54,7 @@ fn model_preserves_economic_amortization_across_quarter_end_with_optional_sweep(
         .build()
         .expect("discount curve");
     let market = MarketContext::new()
-        .try_insert(discount)
+        .insert(discount)
         .expect("insert market curve");
     let schedule = loan
         .raw_cashflow_schedule(&market, issue)
@@ -248,7 +248,7 @@ fn loan_funded_inside_the_model_repays_its_face_once() {
         .build()
         .expect("discount curve");
     let market = MarketContext::new()
-        .try_insert(discount)
+        .insert(discount)
         .expect("insert market curve");
     for issue in [date!(2024 - 01 - 01), date!(2024 - 01 - 15)] {
         let mut loan = TermLoan::example().expect("canonical term loan");
@@ -364,7 +364,7 @@ fn evaluator_prepays_a_term_loan_and_a_revolver_and_records_the_outcome() {
         .build()
         .expect("discount curve");
     let market = MarketContext::new()
-        .try_insert(discount)
+        .insert(discount)
         .expect("insert market curve");
 
     let quarters: Vec<_> = (1..=4)
@@ -900,7 +900,7 @@ fn a_floating_coupon_keeps_its_rate_when_rebuilt_after_a_sweep() {
         .expect("floating loan")
         .rate;
     let market = MarketContext::new()
-        .try_insert(
+        .insert(
             finstack_quant_core::market_data::term_structures::ForwardCurve::flat(
                 "USD-SOFR-3M",
                 date!(2025 - 01 - 01),

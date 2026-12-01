@@ -129,9 +129,9 @@ fn test_cap_delta_finite() {
     let vol_surface = build_flat_vol_surface(0.30, as_of, "USD_CAP_VOL");
 
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve")
-        .try_insert(fwd_curve)
+        .insert(fwd_curve)
         .expect("insert market curve")
         .insert_surface(vol_surface);
 
@@ -173,9 +173,9 @@ fn same_day_caplet_has_zero_stochastic_delta() {
     })
     .expect("caplet");
     let market = MarketContext::new()
-        .try_insert(build_flat_discount_curve(0.03, as_of, "USD_OIS"))
+        .insert(build_flat_discount_curve(0.03, as_of, "USD_OIS"))
         .expect("insert market curve")
-        .try_insert(build_flat_forward_curve(0.12, as_of, "USD_LIBOR_3M"))
+        .insert(build_flat_forward_curve(0.12, as_of, "USD_LIBOR_3M"))
         .expect("insert market curve")
         .insert_surface(build_flat_vol_surface(0.30, as_of, "USD_CAP_VOL"));
 
@@ -204,9 +204,9 @@ fn test_itm_cap_high_delta() {
     let vol_surface = build_flat_vol_surface(0.30, as_of, "USD_CAP_VOL");
 
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve")
-        .try_insert(fwd_curve)
+        .insert(fwd_curve)
         .expect("insert market curve")
         .insert_surface(vol_surface);
 
@@ -238,9 +238,9 @@ fn test_otm_cap_lower_delta() {
     let vol_surface = build_flat_vol_surface(0.30, as_of, "USD_CAP_VOL");
 
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve")
-        .try_insert(fwd_curve)
+        .insert(fwd_curve)
         .expect("insert market curve")
         .insert_surface(vol_surface);
 
@@ -271,9 +271,9 @@ fn test_floor_delta_negative() {
     let vol_surface = build_flat_vol_surface(0.30, as_of, "USD_CAP_VOL");
 
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve")
-        .try_insert(fwd_curve)
+        .insert(fwd_curve)
         .expect("insert market curve")
         .insert_surface(vol_surface);
 
@@ -309,9 +309,9 @@ fn test_atm_cap_delta_around_half() {
     let vol_surface = build_flat_vol_surface(0.30, as_of, "USD_CAP_VOL");
 
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve")
-        .try_insert(fwd_curve)
+        .insert(fwd_curve)
         .expect("insert market curve")
         .insert_surface(vol_surface);
 
@@ -345,9 +345,9 @@ fn test_delta_increases_with_moneyness() {
     let vol_surface = build_flat_vol_surface(0.30, as_of, "USD_CAP_VOL");
 
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve")
-        .try_insert(fwd_curve)
+        .insert(fwd_curve)
         .expect("insert market curve")
         .insert_surface(vol_surface);
 
@@ -441,9 +441,9 @@ fn test_caplet_delta() {
     let vol_surface = build_flat_vol_surface(0.30, as_of, "USD_CAP_VOL");
 
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve")
-        .try_insert(fwd_curve)
+        .insert(fwd_curve)
         .expect("insert market curve")
         .insert_surface(vol_surface);
 
@@ -517,9 +517,9 @@ fn compounded_sofr_delta_matches_parallel_forward_finite_difference() {
     };
     let market = |shift: f64| {
         MarketContext::new()
-            .try_insert(discount.clone())
+            .insert(discount.clone())
             .expect("insert market curve")
-            .try_insert(forward(shift))
+            .insert(forward(shift))
             .expect("insert market curve")
             .insert_surface(surface.clone())
     };

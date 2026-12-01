@@ -98,7 +98,7 @@ fn test_bucketed_vs_parallel_dv01_sanity() {
 
     let disc_curve = build_flat_discount_curve(0.05, as_of);
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve");
 
     let result = swap
@@ -148,9 +148,9 @@ fn test_bucketed_dv01_per_curve() {
     let disc_curve = build_flat_discount_curve(0.05, as_of);
     let fwd_curve = build_flat_forward_curve(0.05, as_of, "USD_LIBOR_3M");
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve")
-        .try_insert(fwd_curve)
+        .insert(fwd_curve)
         .expect("insert market curve");
 
     let result = swap

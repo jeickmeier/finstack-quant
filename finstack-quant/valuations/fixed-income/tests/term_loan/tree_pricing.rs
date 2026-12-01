@@ -59,7 +59,7 @@ fn build_callable_loan(as_of: Date) -> TermLoan {
 fn base_market(as_of: Date) -> MarketContext {
     let disc = flat_discount_curve(0.05, as_of, "USD-OIS");
     MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
 }
 
@@ -250,14 +250,14 @@ fn credit_tree_higher_hazard_lowers_price() {
     let pricer = finstack_quant_valuations_fixed_income::term_loan::TermLoanTreePricer;
 
     let market_low = MarketContext::new()
-        .try_insert(disc.clone())
+        .insert(disc.clone())
         .expect("insert market curve")
-        .try_insert(low_hazard)
+        .insert(low_hazard)
         .expect("insert market curve");
     let market_high = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(high_hazard)
+        .insert(high_hazard)
         .expect("insert market curve");
 
     let pv_low = pricer
@@ -490,9 +490,9 @@ fn floating_callable_deterministic_short_rate_still_prices() {
     let mut loan = build_floating_callable(as_of);
     loan.instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.0);
     let market = MarketContext::new()
-        .try_insert(flat_discount_curve(0.05, as_of, "USD-OIS"))
+        .insert(flat_discount_curve(0.05, as_of, "USD-OIS"))
         .expect("insert market curve")
-        .try_insert(flat_forward_curve(0.04, as_of, "USD-SOFR-3M"))
+        .insert(flat_forward_curve(0.04, as_of, "USD-SOFR-3M"))
         .expect("insert market curve");
     let pricer = finstack_quant_valuations_fixed_income::term_loan::TermLoanTreePricer;
     let pv = pricer
@@ -507,9 +507,9 @@ fn floating_callable_defaults_to_frozen_projection() {
     let as_of = date!(2025 - 01 - 01);
     let loan = build_floating_callable(as_of);
     let market = MarketContext::new()
-        .try_insert(flat_discount_curve(0.05, as_of, "USD-OIS"))
+        .insert(flat_discount_curve(0.05, as_of, "USD-OIS"))
         .expect("insert market curve")
-        .try_insert(flat_forward_curve(0.04, as_of, "USD-SOFR-3M"))
+        .insert(flat_forward_curve(0.04, as_of, "USD-SOFR-3M"))
         .expect("insert market curve");
     let pv = finstack_quant_valuations_fixed_income::term_loan::TermLoanTreePricer
         .price_callable(&loan, &market, as_of)
@@ -652,7 +652,7 @@ fn term_loan_tree_prices_are_bit_pinned() {
         .price_callable(
             &loan,
             &base_market(as_of)
-                .try_insert(hazard)
+                .insert(hazard)
                 .expect("insert market curve"),
             as_of,
         )

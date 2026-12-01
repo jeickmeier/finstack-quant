@@ -7,21 +7,17 @@ use crate::pricer::InstrumentType;
 use finstack_quant_core::FxHashMap;
 use std::sync::Arc;
 
-/// Metric-registration configuration errors.
+/// Error returned when a default or instrument-specific metric calculator already owns a key.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[non_exhaustive]
-pub enum MetricRegistryError {
-    /// A default or instrument-specific calculator already owns the key.
-    #[error(
-        "Duplicate metric registration for metric={metric}{}",
-        instrument.map_or(String::new(), |value| format!(" instrument={value}"))
-    )]
-    DuplicateRegistration {
-        /// Metric identifier that already has a calculator.
-        metric: MetricId,
-        /// Instrument-specific collision, or `None` for a default calculator.
-        instrument: Option<InstrumentType>,
-    },
+#[error(
+    "Duplicate metric registration for metric={metric}{}",
+    instrument.map_or(String::new(), |value| format!(" instrument={value}"))
+)]
+pub struct DuplicateMetricRegistration {
+    /// Metric identifier that already has a calculator.
+    pub metric: MetricId,
+    /// Instrument-specific collision, or `None` for a default calculator.
+    pub instrument: Option<InstrumentType>,
 }
 
 /// Registry for metric calculators.
@@ -115,7 +111,7 @@ impl MetricRegistry {
     /// Register a metric calculator with explicit ID and applicability.
     ///
     /// Duplicate default or instrument-specific registrations return
-    /// [`MetricRegistryError::DuplicateRegistration`] without mutation. Use
+    /// [`DuplicateMetricRegistration`] without mutation. Use
     /// [`Self::replace_metric`] for intentional overwrites.
     ///
     /// # Arguments
@@ -129,7 +125,7 @@ impl MetricRegistry {
         id: MetricId,
         calculator: Arc<dyn MetricCalculator>,
         applicable_to: &[InstrumentType],
-    ) -> std::result::Result<(), MetricRegistryError> {
+    ) -> std::result::Result<(), DuplicateMetricRegistration> {
         let duplicate_instrument = self.entries.get(&id).and_then(|entry| {
             if applicable_to.is_empty() {
                 entry.default.as_ref().map(|_| None)
@@ -143,7 +139,7 @@ impl MetricRegistry {
         });
         if let Some(instrument) = duplicate_instrument {
             if !self.allow_overwrite {
-                return Err(MetricRegistryError::DuplicateRegistration {
+                return Err(DuplicateMetricRegistration {
                     metric: id,
                     instrument,
                 });
@@ -173,7 +169,7 @@ impl MetricRegistry {
         calculator: Arc<dyn MetricCalculator>,
         applicable_to: &[InstrumentType],
         aggregation: MetricAggregation,
-    ) -> std::result::Result<(), MetricRegistryError> {
+    ) -> std::result::Result<(), DuplicateMetricRegistration> {
         self.register_metric(id.clone(), calculator, applicable_to)?;
         let entry = self.entries.entry(id).or_default();
         if applicable_to.is_empty() {

@@ -52,7 +52,7 @@ pub fn ctx_with_flat_rate(base: Date, id: &str, rate: f64) -> MarketContext {
         .build()
         .unwrap();
     MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
 }
 
@@ -72,7 +72,7 @@ pub fn ctx_with_standard_disc(base: Date, id: &str) -> MarketContext {
         .build()
         .unwrap();
     MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
 }
 
@@ -87,7 +87,7 @@ pub fn ctx_with_steep_curve(base: Date, id: &str) -> MarketContext {
         .build()
         .unwrap();
     MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
 }
 

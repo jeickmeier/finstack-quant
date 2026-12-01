@@ -65,7 +65,7 @@ fn collect_quanto_inputs(
             atm_fwd_fx,
             "QuantoOption ATM forward FX",
         )?;
-        let fx_pair = finstack_quant_core::money::fx::CurrencyPair::try_new(
+        let fx_pair = finstack_quant_core::money::fx::CurrencyPair::new(
             inst.base_currency,
             inst.quote_currency,
         )?;
@@ -245,9 +245,9 @@ mod tests {
             .build()
             .expect("fx vol");
         let market = MarketContext::new()
-            .try_insert(usd)
+            .insert(usd)
             .expect("insert market curve")
-            .try_insert(jpy)
+            .insert(jpy)
             .expect("insert market curve")
             .insert_surface(eq_vol)
             .insert_surface(fx_vol)
@@ -366,9 +366,9 @@ mod tests {
             .build()
             .expect("fx vol");
         let market = MarketContext::new()
-            .try_insert(usd)
+            .insert(usd)
             .expect("insert market curve")
-            .try_insert(jpy)
+            .insert(jpy)
             .expect("insert market curve")
             .insert_surface(eq_vol)
             .insert_surface(fx_vol)
@@ -477,9 +477,9 @@ mod tests {
         // Explicit FX spot via the optional `fx_spot_id` scalar — no FX
         // matrix needed. This is the standard production path.
         let market = MarketContext::new()
-            .try_insert(usd)
+            .insert(usd)
             .expect("insert market curve")
-            .try_insert(eur)
+            .insert(eur)
             .expect("insert market curve")
             .insert_surface(eq_vol)
             .insert_surface(fx_vol)

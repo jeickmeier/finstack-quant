@@ -351,7 +351,7 @@ mod tests {
 
         let ctx = EvaluationContext::new(
             PeriodId::quarter(2025, 1).expect("valid period fixture"),
-            &finstack_quant_core::dates::PeriodPlan::try_new(
+            &finstack_quant_core::dates::PeriodPlan::new(
                 finstack_quant_core::dates::PeriodCalendar::Gregorian,
                 Vec::new(),
             )
@@ -370,7 +370,7 @@ mod tests {
 
         let mut ctx = EvaluationContext::new(
             PeriodId::quarter(2025, 1).expect("valid period fixture"),
-            &finstack_quant_core::dates::PeriodPlan::try_new(
+            &finstack_quant_core::dates::PeriodPlan::new(
                 finstack_quant_core::dates::PeriodCalendar::Gregorian,
                 Vec::new(),
             )
@@ -398,7 +398,7 @@ mod tests {
 
         let ctx = EvaluationContext::new(
             PeriodId::quarter(2025, 2).expect("valid period fixture"),
-            &finstack_quant_core::dates::PeriodPlan::try_new(
+            &finstack_quant_core::dates::PeriodPlan::new(
                 finstack_quant_core::dates::PeriodCalendar::Gregorian,
                 Vec::new(),
             )
@@ -429,7 +429,7 @@ mod tests {
 
         let ctx = EvaluationContext::new(
             PeriodId::quarter(2025, 2).expect("valid period fixture"),
-            &finstack_quant_core::dates::PeriodPlan::try_new(
+            &finstack_quant_core::dates::PeriodPlan::new(
                 finstack_quant_core::dates::PeriodCalendar::Gregorian,
                 Vec::new(),
             )

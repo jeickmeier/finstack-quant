@@ -126,9 +126,9 @@ fn act365l_financing_coupons_preserve_actual_periods_and_the_pv_spread_identity(
                 .expect("flat overnight forward")
             };
             let market = MarketContext::new()
-                .try_insert(disc.clone())
+                .insert(disc.clone())
                 .expect("insert market curve")
-                .try_insert(fwd)
+                .insert(fwd)
                 .expect("insert market curve");
             let financing = FinancingLegSpec {
                 discount_curve_id: CurveId::new("DISC"),
@@ -249,7 +249,7 @@ fn trs_total_return_leg_preserves_small_residual_after_large_cancelling_periods(
         .expect("discount curve");
 
     let ctx = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve");
     let params = TotalReturnLegParams {
         schedule: &schedule,
@@ -297,7 +297,7 @@ fn trs_total_return_leg_uses_curve_df_between_dates() {
         .expect("discount curve");
 
     let ctx = MarketContext::new()
-        .try_insert(disc.clone())
+        .insert(disc.clone())
         .expect("insert market curve");
     let params = TotalReturnLegParams {
         schedule: &schedule,
@@ -379,9 +379,9 @@ fn trs_financing_leg_uses_curve_clock_and_contractual_accrual() {
     .expect("forward curve");
 
     let ctx = MarketContext::new()
-        .try_insert(disc.clone())
+        .insert(disc.clone())
         .expect("insert market curve")
-        .try_insert(fwd.clone())
+        .insert(fwd.clone())
         .expect("insert market curve");
 
     let financing = FinancingLegSpec {
@@ -509,9 +509,9 @@ fn trs_financing_leg_ois_in_progress_splices_realized_and_projected() {
         .expect("discount curve");
 
     let ctx = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(fwd.clone())
+        .insert(fwd.clone())
         .expect("insert market curve")
         .insert_series(fixing_series);
 
@@ -577,7 +577,7 @@ fn trs_financing_leg_ois_in_progress_splices_realized_and_projected() {
 
     // Compute the all-projected value (the buggy result before the fix).
     let ctx_no_fixings = MarketContext::new()
-        .try_insert(
+        .insert(
             DiscountCurve::builder(CurveId::new("DISC"))
                 .base_date(as_of)
                 .day_count(DayCount::Act360)
@@ -588,7 +588,7 @@ fn trs_financing_leg_ois_in_progress_splices_realized_and_projected() {
                 .expect("disc no_fixings"),
         )
         .expect("insert market curve")
-        .try_insert(fwd)
+        .insert(fwd)
         .expect("insert market curve");
     let pv_all_projected =
         TrsEngine::pv_financing_leg(&financing, &schedule, notional, &ctx_no_fixings, as_of);
@@ -816,9 +816,9 @@ fn trs_financing_leg_overnight_compounding_exceeds_term_rate_on_upward_curve() {
     .expect("forward curve");
 
     let ctx = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(fwd)
+        .insert(fwd)
         .expect("insert market curve");
     let notional = Money::from((1_000_000_i64, Currency::USD));
 

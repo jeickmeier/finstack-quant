@@ -840,7 +840,7 @@ fn exit_multiple_metric_requires_complete_trailing_year() {
             unreachable!()
         };
         assert_eq!(terminal_metric, Some(100.));
-        model.periods = finstack_quant_core::dates::PeriodPlan::try_new(
+        model.periods = finstack_quant_core::dates::PeriodPlan::new(
             model.periods.get_calendar(),
             model.periods[1..].to_vec(),
         )

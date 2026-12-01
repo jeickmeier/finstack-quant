@@ -32,7 +32,7 @@ fn as_of() -> Date {
 
 fn market(curve_id: &str) -> MarketContext {
     MarketContext::new()
-        .try_insert(
+        .insert(
             DiscountCurve::builder(curve_id)
                 .base_date(as_of())
                 .day_count(DayCount::Act365F)

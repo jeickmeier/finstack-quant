@@ -1993,7 +1993,6 @@ backlog_ceiling = { modules = 0, members = 0 }
 "finstack_quant.core.dates.DayCountContext.calendar_id" = "Python owns the context and exposes Rust DayCountContextState::get_calendar_id as a property."
 "finstack_quant.core.dates.PeriodId.parse" = "Python exposes str parsing as a named factory using Rust's FromStr implementation for PeriodId."
 "finstack_quant.core.market_data.MarketContext.copy" = "Python copy protocol invokes Clone on the same Rust MarketContext state."
-"finstack_quant.core.market_data.MarketContext.insert" = "Python accepts one of the typed wrappers and dispatches to Rust MarketContext::try_insert_mut, insert_surface_mut, insert_fx_delta_vol_surface_mut, or insert_vol_cube_mut."
 "finstack_quant.core.types.Attributes.items" = "Python mapping item view over Rust Attributes::meta."
 "finstack_quant.core.types.Attributes.keys" = "Python mapping key view over Rust Attributes::meta."
 "finstack_quant.covenants.CovenantType.description" = "Python text property exposes the Rust Display rendering for CovenantType. Its WASM twin formats the same typed variant."

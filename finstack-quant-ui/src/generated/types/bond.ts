@@ -1220,7 +1220,7 @@ export interface DAfaff9B4B34177Ac633E {
    * EURIBOR curve) and owns the quoted tenor. Projection is
    * `fwd.rate(reset_date)`, not a FRA-style average over
    * `[reset, reset + tenor]`. The builder and
-   * [`RateSpec::try_rate_for_period`](crate::builder::RateSpec::try_rate_for_period)
+   * [`RateSpec::rate_for_period`](crate::builder::RateSpec::rate_for_period)
    * reject schedules when it disagrees with the resolved curve's tenor by
    * more than 10%; the curve remains authoritative. Ignored for
    * overnight-compounded legs.

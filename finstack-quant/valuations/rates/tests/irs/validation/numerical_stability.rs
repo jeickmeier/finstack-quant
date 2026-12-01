@@ -166,9 +166,9 @@ fn test_30y_swap_numerical_stability() {
     let fwd_curve = build_flat_forward_curve(0.05, as_of, "USD-SOFR-3M");
 
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve")
-        .try_insert(fwd_curve)
+        .insert(fwd_curve)
         .expect("insert market curve");
 
     let swap = test_utils::usd_irs_swap(
@@ -227,9 +227,9 @@ fn test_annuity_deterministic_across_runs() {
     let fwd_curve = build_flat_forward_curve(0.05, as_of, "USD-SOFR-3M");
 
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve")
-        .try_insert(fwd_curve)
+        .insert(fwd_curve)
         .expect("insert market curve");
 
     let swap = test_utils::usd_irs_swap(
@@ -283,9 +283,9 @@ fn test_expired_swap_handling() {
     let fwd_curve = build_flat_forward_curve(0.05, start, "USD-SOFR-3M");
 
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve")
-        .try_insert(fwd_curve)
+        .insert(fwd_curve)
         .expect("insert market curve");
 
     let swap = InterestRateSwap {
@@ -369,9 +369,9 @@ fn test_very_short_swap_1_month() {
     let fwd_curve = build_flat_forward_curve(0.05, as_of, "USD-SOFR-3M");
 
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve")
-        .try_insert(fwd_curve)
+        .insert(fwd_curve)
         .expect("insert market curve");
 
     // Use manual construction for very short swap since quarterly frequency won't work
@@ -436,9 +436,9 @@ fn test_extreme_rate_environment_stress() {
     let fwd_high = build_flat_forward_curve(0.15, as_of, "USD-SOFR-3M");
 
     let market_high = MarketContext::new()
-        .try_insert(disc_high)
+        .insert(disc_high)
         .expect("insert market curve")
-        .try_insert(fwd_high)
+        .insert(fwd_high)
         .expect("insert market curve");
 
     let swap = test_utils::usd_irs_swap(
@@ -463,9 +463,9 @@ fn test_extreme_rate_environment_stress() {
     let fwd_low = build_flat_forward_curve(0.001, as_of, "USD-SOFR-3M");
 
     let market_low = MarketContext::new()
-        .try_insert(disc_low)
+        .insert(disc_low)
         .expect("insert market curve")
-        .try_insert(fwd_low)
+        .insert(fwd_low)
         .expect("insert market curve");
 
     let npv_low = swap.value(&market_low, as_of);
@@ -499,9 +499,9 @@ fn test_golden_5y_usd_swap_par_npv() {
     let fwd_curve = build_flat_forward_curve(0.05, as_of, "USD-SOFR-3M");
 
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve")
-        .try_insert(fwd_curve)
+        .insert(fwd_curve)
         .expect("insert market curve");
 
     // First compute actual par rate for this swap
@@ -561,9 +561,9 @@ fn test_golden_annuity_5y_at_5pct() {
     let fwd_curve = build_flat_forward_curve(0.05, as_of, "USD-SOFR-3M");
 
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve")
-        .try_insert(fwd_curve)
+        .insert(fwd_curve)
         .expect("insert market curve");
 
     let swap = test_utils::usd_irs_swap(
@@ -607,9 +607,9 @@ fn test_golden_dv01_approximation() {
     let fwd_curve = build_flat_forward_curve(0.05, as_of, "USD-SOFR-3M");
 
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve")
-        .try_insert(fwd_curve)
+        .insert(fwd_curve)
         .expect("insert market curve");
 
     let swap = test_utils::usd_irs_swap(
@@ -655,7 +655,7 @@ fn test_missing_curve_produces_clear_error() {
     // Create market with only discount curve (no forward curve)
     let disc_curve = build_flat_discount_curve(0.05, as_of, "USD-OIS");
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve");
     // Note: No forward curve added
 

@@ -49,7 +49,7 @@ pub(super) fn market(as_of: Date, spot: f64, vol: f64, rate: f64, div_yield: f64
         .expect("surface");
 
     MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve")
         .insert_surface(surface)
         .insert_price(

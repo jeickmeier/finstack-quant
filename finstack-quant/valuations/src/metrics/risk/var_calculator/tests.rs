@@ -30,7 +30,7 @@ fn usd_ois_market(as_of: finstack_quant_core::dates::Date) -> Result<MarketConte
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
         .build()?;
     Ok(MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve"))
 }
 

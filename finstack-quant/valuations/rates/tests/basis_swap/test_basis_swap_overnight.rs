@@ -41,11 +41,11 @@ fn market() -> MarketContext {
     )
     .unwrap();
     MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(ois)
+        .insert(ois)
         .expect("insert market curve")
-        .try_insert(term)
+        .insert(term)
         .expect("insert market curve")
 }
 

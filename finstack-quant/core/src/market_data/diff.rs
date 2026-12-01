@@ -31,8 +31,8 @@
 //!     .knots([(1.0, 0.012), (5.0, 0.022)])
 //!     .day_count(DayCount::Act365F)
 //!     .build()?;
-//! let m0 = MarketContext::new().try_insert(h0)?;
-//! let m1 = MarketContext::new().try_insert(h1)?;
+//! let m0 = MarketContext::new().insert(h0)?;
+//! let m1 = MarketContext::new().insert(h1)?;
 //!
 //! let query = HazardDiffQuery::new("ACME", &[1.0, 5.0], HazardDiffScale::IntensityBp);
 //! let result = measure_hazard_intensity_diff(&query, &m0, &m1)?;
@@ -861,10 +861,10 @@ mod tests {
             .unwrap();
 
         let m0 = MarketContext::new()
-            .try_insert(h0)
+            .insert(h0)
             .expect("insert market curve");
         let m1 = MarketContext::new()
-            .try_insert(h1)
+            .insert(h1)
             .expect("insert market curve");
         let q = HazardDiffQuery::new("ACME", &[1.0, 5.0], HazardDiffScale::IntensityBp);
         let res = measure_hazard_intensity_diff(&q, &m0, &m1).expect("hazard diff");

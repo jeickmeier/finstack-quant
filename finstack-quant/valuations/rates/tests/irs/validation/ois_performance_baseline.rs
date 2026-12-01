@@ -293,11 +293,11 @@ fn benchmark_market() -> MarketContext {
         .build()
         .unwrap();
     MarketContext::new()
-        .try_insert(discount)
+        .insert(discount)
         .expect("insert market curve")
-        .try_insert(quarterly)
+        .insert(quarterly)
         .expect("insert market curve")
-        .try_insert(monthly)
+        .insert(monthly)
         .expect("insert market curve")
 }
 
@@ -574,7 +574,7 @@ fn compact_swap() -> InterestRateSwap {
 
 fn compact_market() -> MarketContext {
     MarketContext::new()
-        .try_insert(
+        .insert(
             DiscountCurve::builder("USD-OIS")
                 .base_date(date!(2025 - 01 - 02))
                 .day_count(DayCount::Act365F)

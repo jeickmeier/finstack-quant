@@ -65,7 +65,7 @@ fn discount_bumped_market(
             market: Arc::clone(&context.curves),
             bump,
         })?;
-    context.curves.as_ref().clone().try_insert(bumped)
+    context.curves.as_ref().clone().insert(bumped)
 }
 
 pub(crate) fn calculate_credit_dv01(
@@ -171,7 +171,7 @@ pub(crate) fn rate_bumped_market_with_hazard_replay(
             },
             "dv01",
         )?;
-        bumped_market.try_insert_mut(recalibrated)?;
+        bumped_market.insert_mut(recalibrated)?;
     }
     Ok(bumped_market)
 }

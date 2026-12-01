@@ -24,11 +24,11 @@ impl MarketContext {
     ///
     /// Returns [`crate::Error::Validation`] if the curve id is empty/blank, attempts to
     /// replace a curve of a different type, or invalidates a bound credit index.
-    pub fn try_insert<C>(mut self, curve: C) -> crate::Result<Self>
+    pub fn insert<C>(mut self, curve: C) -> crate::Result<Self>
     where
         C: Into<CurveStorage>,
     {
-        self.try_insert_mut(curve)?;
+        self.insert_mut(curve)?;
         Ok(self)
     }
 
@@ -248,8 +248,8 @@ impl MarketContext {
     ///     .build()
     ///     .expect("CreditIndexData builder should succeed");
     /// let ctx = MarketContext::new()
-    ///     .try_insert(hazard).expect("insert market curve")
-    ///     .try_insert(base_corr).expect("insert market curve")
+    ///     .insert(hazard).expect("insert market curve")
+    ///     .insert(base_corr).expect("insert market curve")
     ///     .insert_credit_index("CDX-IG", data)
     ///     .expect("index dependencies are present");
     /// assert!(ctx.get_credit_index("CDX-IG").is_ok());
@@ -323,7 +323,7 @@ impl MarketContext {
     //
     // These `&mut self` variants mirror the consuming `insert_*` methods above but
     // mutate in place. They exist primarily so that Python/WASM binding wrappers
-    // can avoid the `self.inner = std::mem::take(&mut self.inner).try_insert(..)?` dance
+    // can avoid the `self.inner = std::mem::take(&mut self.inner).insert(..)?` dance
     // that is required to bridge a fluent builder API across an FFI boundary.
     //
     // The behaviour is identical to the fluent variants — same storage layout,
@@ -339,7 +339,7 @@ impl MarketContext {
     ///
     /// Returns [`crate::Error::Validation`] if the curve id is empty/blank, attempts to replace
     /// a curve of a different type, or invalidates a bound credit index.
-    pub fn try_insert_mut<C>(&mut self, curve: C) -> crate::Result<&mut Self>
+    pub fn insert_mut<C>(&mut self, curve: C) -> crate::Result<&mut Self>
     where
         C: Into<CurveStorage>,
     {
@@ -404,7 +404,7 @@ impl MarketContext {
     /// #     FxAtmConvention, FxButterflyConvention, FxDeltaConvention, FxDeltaVolSurface,
     /// # };
     /// # use finstack_quant_core::money::fx::CurrencyPair;
-    /// # let pair = CurrencyPair::try_new(Currency::EUR, Currency::USD).expect("valid pair");
+    /// # let pair = CurrencyPair::new(Currency::EUR, Currency::USD).expect("valid pair");
     /// let surface = FxDeltaVolSurface::builder("EURUSD-DELTA-VOL", pair)
     ///     .delta_convention(FxDeltaConvention::ForwardUnadjusted)
     ///     .atm_convention(FxAtmConvention::DeltaNeutralStraddle)

@@ -12177,7 +12177,7 @@ class FloatingRateSpecDict(TypedDict):
     EURIBOR curve) and owns the quoted tenor. Projection is
     `fwd.rate(reset_date)`, not a FRA-style average over
     `[reset, reset + tenor]`. The builder and
-    [`RateSpec::try_rate_for_period`](crate::builder::RateSpec::try_rate_for_period)
+    [`RateSpec::rate_for_period`](crate::builder::RateSpec::rate_for_period)
     reject schedules when it disagrees with the resolved curve's tenor by
     more than 10%; the curve remains authoritative. Ignored for
     overnight-compounded legs.
@@ -13355,7 +13355,7 @@ class RateSpecFloating(TypedDict):
     Floating index plus spread, with the canonical floor, cap, gearing and
     reset conventions of [`FloatingRateSpec`](super::FloatingRateSpec).
 
-    [`RateSpec::try_rate_for_period`] aligns `compounding` (`None` or
+    [`RateSpec::rate_for_period`] aligns `compounding` (`None` or
     `Simple`), `index_tenor` validation, and `fallback` for missing market
     sources with the cashflow builder; single-period calls still treat
     `reset_date <= as_of` as a required historical fixing and use the

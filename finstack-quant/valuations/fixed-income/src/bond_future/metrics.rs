@@ -40,7 +40,7 @@ use finstack_quant_valuations_core::pricer::InstrumentType;
 /// - `registry`: Metric registry to update for the `BondFuture` instrument type.
 pub(crate) fn register_bond_future_metrics(
     registry: &mut MetricRegistry,
-) -> std::result::Result<(), finstack_quant_valuations_core::metrics::MetricRegistryError> {
+) -> std::result::Result<(), finstack_quant_valuations_core::metrics::DuplicateMetricRegistration> {
     finstack_quant_valuations_core::register_metrics! {
         registry: registry,
         instrument: InstrumentType::BondFuture,

@@ -317,9 +317,9 @@ fn test_quantlib_parity_vol_smile() {
     let fwd_curve = build_flat_forward_curve(0.05, as_of, "USD_LIBOR_3M");
 
     let market = finstack_quant_core::market_data::context::MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve")
-        .try_insert(fwd_curve)
+        .insert(fwd_curve)
         .expect("insert market curve")
         .insert_surface(smile_surface);
 

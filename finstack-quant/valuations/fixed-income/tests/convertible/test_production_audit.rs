@@ -17,7 +17,7 @@ use time::macros::date;
 
 fn market(as_of: Date, rate: f64, spot: f64, vol: f64) -> MarketContext {
     MarketContext::new()
-        .try_insert(
+        .insert(
             DiscountCurve::builder("USD-OIS")
                 .base_date(as_of)
                 // Flat continuous rate; three pillars let theta roll one day.
@@ -172,7 +172,7 @@ fn production_convertible_make_whole_reference_and_floor_pay_accrued_once() {
     });
     for (reference_rate, expected) in [(0.0_f64, 1050.0), (0.3, 1000.0 + 50.0 * 90.0 / 365.0)] {
         let ctx = market(as_of, 0.0, 1.0, 0.2)
-            .try_insert(
+            .insert(
                 DiscountCurve::builder("REFERENCE")
                     .base_date(as_of)
                     .knots([(0.0, 1.0), (2.0, (-reference_rate * 2.0).exp())])
@@ -266,7 +266,7 @@ fn production_convertible_cross_credit_requires_replayable_issuer_curve() {
     bond.credit_curve_id = Some("CREDIT".into());
     bond.recovery_rate = Some(0.4);
     let market = market(as_of, 0.03, 90.0, 0.4)
-        .try_insert(
+        .insert(
             HazardCurve::flat(
                 "CREDIT",
                 as_of,
@@ -294,7 +294,7 @@ fn production_convertible_surface_uses_conversion_strike() {
     let bond = create_standard_convertible();
     let reference = market(as_of, 0.03, 80.0, 0.4);
     let surface = MarketContext::new()
-        .try_insert(
+        .insert(
             reference
                 .get_discount("USD-OIS")
                 .expect("discount")
@@ -372,7 +372,7 @@ fn production_convertible_floating_coupons_use_the_forward_curve() {
     floating.rate_spec.reset_lag_days = 0;
     floating.rate_spec.fallback = finstack_quant_cashflows::builder::FloatingRateFallback::Error;
     let ctx = market(as_of, 0.0, 0.001, 0.2)
-        .try_insert(simple_quarterly_forward_curve(
+        .insert(simple_quarterly_forward_curve(
             "USD-SOFR-3M",
             as_of,
             &[
@@ -405,7 +405,7 @@ fn production_convertible_seasoned_floater_uses_fixings_and_current_accrual() {
     floating.rate_spec.reset_lag_days = 0;
     floating.rate_spec.fallback = finstack_quant_cashflows::builder::FloatingRateFallback::Error;
     let ctx = market(as_of, 0.0, 0.001, 0.2)
-        .try_insert(simple_quarterly_forward_curve(
+        .insert(simple_quarterly_forward_curve(
             "USD-SOFR-3M",
             as_of,
             &[
@@ -449,7 +449,7 @@ fn production_convertible_bond_floor_uses_fractional_recovery_of_principal() {
     bond.metric_pricing_overrides = bond.metric_pricing_overrides.with_rate_bump_bp(1.0);
     // 5% hazard over the 3% risk-free curve: the zero-recovery risky rate is 8%.
     let ctx = market(as_of, 0.03, 0.001, 0.2)
-        .try_insert(
+        .insert(
             HazardCurve::flat(
                 "CREDIT",
                 as_of,

@@ -61,9 +61,9 @@ fn flat_market() -> MarketContext {
         .unwrap();
 
     MarketContext::new()
-        .try_insert(discount)
+        .insert(discount)
         .expect("insert market curve")
-        .try_insert(forward)
+        .insert(forward)
         .expect("insert market curve")
 }
 

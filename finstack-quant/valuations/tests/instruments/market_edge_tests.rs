@@ -72,9 +72,9 @@ mod cds_market_edge {
         let disc = build_discount_curve(0.05, as_of, "USD_OIS");
         let hazard = build_hazard_curve(0.02, 0.40, as_of, "CORP");
         let market = MarketContext::new()
-            .try_insert(disc)
+            .insert(disc)
             .expect("insert market curve")
-            .try_insert(hazard)
+            .insert(hazard)
             .expect("insert market curve");
 
         let mut buyer = crate::instruments::test_support::credit::cds_buy_protection(
@@ -162,9 +162,9 @@ mod cds_market_edge {
         for &h in &hazard_rates {
             let hazard = build_hazard_curve(h, 0.40, as_of, "CORP");
             let market = MarketContext::new()
-                .try_insert(disc.clone())
+                .insert(disc.clone())
                 .expect("insert market curve")
-                .try_insert(hazard)
+                .insert(hazard)
                 .expect("insert market curve");
 
             let cds = crate::instruments::test_support::credit::cds_buy_protection(
@@ -651,7 +651,7 @@ mod bond_market_edge {
 
         let disc = build_discount_curve(0.05, as_of, "USD-OIS");
         let market = MarketContext::new()
-            .try_insert(disc)
+            .insert(disc)
             .expect("insert market curve");
 
         // Get dirty price (full PV)

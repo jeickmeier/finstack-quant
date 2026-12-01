@@ -393,7 +393,7 @@ fn build_spec(spec: &ScheduleSpec) -> crate::Result<Schedule> {
         spec.payment_lag_days,
         spec.fixing_lag_business_days,
     )?;
-    Schedule::try_new(dates, payment_dates, fixing_dates)
+    Schedule::new(dates, payment_dates, fixing_dates)
 }
 
 /// Build the payment and fixing series from an unadjusted accrual grid.

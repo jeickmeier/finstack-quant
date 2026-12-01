@@ -27,7 +27,7 @@ fn build_market_context() -> MarketContext {
         .build()
         .unwrap();
     MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
 }
 
@@ -789,7 +789,7 @@ mod margin_stepup_period_semantics {
         let fwd =
             ForwardCurve::flat("USD-SOFR", date!(2025 - 01 - 01), 0.045, DayCount::Act360).unwrap();
         build_market_context()
-            .try_insert(fwd)
+            .insert(fwd)
             .expect("insert market curve")
     }
 

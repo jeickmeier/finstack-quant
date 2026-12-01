@@ -44,7 +44,7 @@ fn build_market(as_of: Date) -> MarketContext {
         .expect("example discount curve should build");
 
     MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve")
 }
 

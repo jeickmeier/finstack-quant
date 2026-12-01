@@ -37,7 +37,7 @@ fn test_pricing_fixed_utilization() {
 
     let disc_curve = flat_discount_curve(0.03, as_of, "USD-OIS");
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve");
 
     // Act
@@ -74,7 +74,7 @@ fn test_pricing_zero_utilization() {
 
     let disc_curve = flat_discount_curve(0.03, as_of, "USD-OIS");
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve");
 
     // Act
@@ -109,7 +109,7 @@ fn test_pricing_full_utilization() {
 
     let disc_curve = flat_discount_curve(0.04, as_of, "USD-OIS");
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve");
 
     // Act

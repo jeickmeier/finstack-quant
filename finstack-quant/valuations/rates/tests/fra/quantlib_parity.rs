@@ -93,9 +93,9 @@ fn create_flat_market(base_date: Date, rate: f64) -> MarketContext {
     let disc = create_flat_discount_curve(base_date, rate, "USD_OIS");
     let fwd = create_flat_forward_curve(base_date, rate, "USD_LIBOR_3M", 0.25);
     MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(fwd)
+        .insert(fwd)
         .expect("insert market curve")
 }
 

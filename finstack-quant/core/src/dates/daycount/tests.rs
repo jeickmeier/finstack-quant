@@ -551,7 +551,7 @@ mod unit_tests {
 
     #[test]
     fn daycount_context_state_rejects_unknown_calendar() {
-        let state = super::DayCountContextState::try_new(
+        let state = super::DayCountContextState::new(
             Some("not_a_calendar".to_string()),
             None,
             None,

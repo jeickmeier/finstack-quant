@@ -73,7 +73,7 @@ pub fn usd_curve_at_rate(rate_bp: f64) -> DiscountCurve {
 #[allow(dead_code)]
 pub fn market_with_usd() -> MarketContext {
     MarketContext::new()
-        .try_insert(usd_curve())
+        .insert(usd_curve())
         .expect("insert market curve")
 }
 
@@ -81,7 +81,7 @@ pub fn market_with_usd() -> MarketContext {
 #[allow(dead_code)]
 pub fn market_with_usd_at_rate(rate_bp: f64) -> MarketContext {
     MarketContext::new()
-        .try_insert(usd_curve_at_rate(rate_bp))
+        .insert(usd_curve_at_rate(rate_bp))
         .expect("insert market curve")
 }
 
@@ -89,7 +89,7 @@ pub fn market_with_usd_at_rate(rate_bp: f64) -> MarketContext {
 #[allow(dead_code)]
 pub fn market_with_eur() -> MarketContext {
     MarketContext::new()
-        .try_insert(eur_curve())
+        .insert(eur_curve())
         .expect("insert market curve")
 }
 

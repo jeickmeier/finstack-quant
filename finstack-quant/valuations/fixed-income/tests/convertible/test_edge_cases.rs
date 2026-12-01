@@ -36,7 +36,7 @@ fn test_currency_safety_mismatch() {
         .unwrap();
 
     let market = finstack_quant_core::market_data::context::MarketContext::new()
-        .try_insert(discount_curve)
+        .insert(discount_curve)
         .expect("insert market curve")
         .insert_price(
             "AAPL",
@@ -451,7 +451,7 @@ fn test_missing_volatility_data() {
 
     // Market without volatility
     let market = finstack_quant_core::market_data::context::MarketContext::new()
-        .try_insert(discount_curve)
+        .insert(discount_curve)
         .expect("insert market curve")
         .insert_price("AAPL", MarketScalar::unitless(150.0).expect("valid scalar"))
         // Missing volatility

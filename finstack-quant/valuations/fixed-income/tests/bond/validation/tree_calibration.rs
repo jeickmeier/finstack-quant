@@ -152,7 +152,7 @@ fn test_callable_bond_tree_pricing_reasonable() {
 
     let curve = create_flat_curve(as_of, 0.04, "USD-OIS");
     let market = MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve");
 
     let straight_pv = straight_bond.value(&market, as_of).unwrap();
@@ -229,7 +229,7 @@ fn test_tree_convergence_with_steps() {
 
     let curve = create_flat_curve(as_of, 0.05, "USD-OIS");
     let market = MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve");
 
     // Price with default tree (100 steps)
@@ -297,7 +297,7 @@ fn test_putable_bond_tree_pricing_reasonable() {
 
     let curve = create_flat_curve(as_of, 0.07, "USD-OIS");
     let market = MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve");
 
     let straight_pv = straight_bond.value(&market, as_of).unwrap();

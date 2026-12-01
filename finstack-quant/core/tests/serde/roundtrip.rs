@@ -54,7 +54,7 @@ fn explain_opts_roundtrip() {
 
 #[test]
 fn daycount_ctx_state_roundtrip() {
-    let state = DayCountContextState::try_new(
+    let state = DayCountContextState::new(
         Some("target2".to_string()),
         Some(Tenor::quarterly()),
         Some(260),

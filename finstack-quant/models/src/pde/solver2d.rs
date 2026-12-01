@@ -20,8 +20,8 @@ use finstack_quant_core::{Error, Result};
 /// where the y-diffusion and the mixed coefficient vanish and the y-convection
 /// does not point out of the domain. The coefficients are checked at both
 /// ends of the time interval.
-fn validate_degenerate_edges(
-    problem: &dyn PdeProblem2D,
+fn validate_degenerate_edges<P: PdeProblem2D + ?Sized>(
+    problem: &P,
     grid: &Grid2D,
     maturity: f64,
 ) -> Result<()> {
@@ -82,8 +82,8 @@ fn validate_degenerate_edges(
 /// Interior x-nodes start from the cell average of the terminal condition
 /// (see [`PdeProblem2D::terminal_cell_average`]); the x-edges are sampled and
 /// then overwritten by the boundary conditions.
-pub(super) fn terminal_state(
-    problem: &dyn PdeProblem2D,
+pub(super) fn terminal_state<P: PdeProblem2D + ?Sized>(
+    problem: &P,
     grid: &Grid2D,
     maturity: f64,
 ) -> (Vec<f64>, Vec<f64>) {
@@ -159,7 +159,11 @@ impl Solver2D {
     ///   a step width is non-positive.
     /// - [`Error::Internal`] if a Modified Craig-Sneyd ADI tridiagonal solve
     ///   hits a degenerate pivot.
-    pub fn solve(&self, problem: &dyn PdeProblem2D, maturity: f64) -> Result<PdeSolution2D> {
+    pub fn solve<P: PdeProblem2D + ?Sized>(
+        &self,
+        problem: &P,
+        maturity: f64,
+    ) -> Result<PdeSolution2D> {
         // Validate maturity / step count up front — a non-positive or
         // non-finite maturity, or zero steps, would otherwise yield a
         // degenerate "solution" (NaN time grid, or the bare terminal payoff

@@ -493,7 +493,7 @@ mod tests {
         let maturity = date!(2025 - 01 - 15);
         let after_maturity = date!(2025 - 01 - 16);
         let market = MarketContext::new()
-            .try_insert(
+            .insert(
                 DiscountCurve::builder("DISC")
                     .base_date(date!(2025 - 01 - 06))
                     .knots([(0.0, 1.0), (1.0, 0.95)])

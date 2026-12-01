@@ -51,7 +51,7 @@ fn build_test_market() -> MarketContext {
 
     // Build market context
     MarketContext::new()
-        .try_insert(usd_curve)
+        .insert(usd_curve)
         .expect("insert market curve")
         .insert_fx(fx)
 }

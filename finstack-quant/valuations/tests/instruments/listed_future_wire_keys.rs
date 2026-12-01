@@ -154,7 +154,7 @@ fn vol_index_future_uses_settlement_price_on_settlement_date() {
         .build()
         .expect("curve");
     let market = MarketContext::new()
-        .try_insert(vix)
+        .insert(vix)
         .expect("insert market curve");
     let notional = 100_000.0;
     let entry = 20.0;
