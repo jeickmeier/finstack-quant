@@ -43,8 +43,9 @@ pub(super) fn reprice_rows(
     affected: &[(usize, &PositionId)],
 ) -> Result<Vec<RegulatoryQuoteReprice>> {
     let mut plan = PortfolioEvaluationPlan::new(pricing);
-    let market_state = plan.register_market(shocked_market, center.as_of);
-    let portfolio_state = plan.register_portfolio(portfolio);
+    let market_state =
+        plan.register_market(std::borrow::Cow::Borrowed(shocked_market), center.as_of);
+    let portfolio_state = plan.register_portfolio(std::borrow::Cow::Borrowed(portfolio));
     let reprice = plan.register_selective_evaluation(
         market_state,
         portfolio_state,

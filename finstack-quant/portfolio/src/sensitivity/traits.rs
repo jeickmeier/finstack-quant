@@ -1,13 +1,11 @@
-//! Sensitivity engine trait and the repricing helpers both engines share.
+//! Shared repricing and factor-bump helpers used by the sensitivity engines.
 //!
 use crate::dependencies::{MarketFactorKey, resolved_dependencies};
 use finstack_quant_core::Result;
-use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::bumps::BumpUnits;
 use finstack_quant_core::market_data::context::{CurveStorage, MarketContext};
 use finstack_quant_core::types::CurveId;
-use finstack_quant_factor::{BumpSizeConfig, FactorDefinition, MarketMapping, SensitivityMatrix};
+use finstack_quant_factor::{BumpSizeConfig, FactorDefinition, MarketMapping};
 use finstack_quant_valuations::instruments::{Instrument, RatesCurveKind};
 
 /// Resolve one factor definition to the exact dependency keys its market bump
@@ -211,40 +209,6 @@ pub(crate) fn factor_bump(
 /// * `mapping` - Factor-to-market mapping whose bump target is inspected.
 pub(crate) fn mapping_bumps_fx(mapping: &MarketMapping) -> bool {
     matches!(mapping, MarketMapping::FxRate { .. })
-}
-
-/// Engine for computing per-position, per-factor sensitivities.
-pub trait FactorSensitivityEngine: Send + Sync {
-    /// Compute a sensitivity matrix for `positions` against `factors`.
-    ///
-    /// Each cell is a central difference of **base-currency** PVs:
-    /// `(PV_up_base − PV_down_base) / (2h) * weight`. Native PVs are converted
-    /// with the portfolio spot FX helper on the **bumped** market at `as_of`.
-    /// When the caller wraps a [`crate::Portfolio`], `weight` is
-    /// [`crate::position::Position::scale_factor`].
-    ///
-    /// # Arguments
-    ///
-    /// * `positions` - `(id, instrument, weight)` rows in matrix order. Weights
-    ///   are finite signed unit multipliers applied to base-currency deltas.
-    /// * `factors` - Factor definitions that select the market bumps.
-    /// * `market` - Unbumped market snapshot; engines bump it per factor.
-    /// * `as_of` - Valuation date for pricing and spot FX lookup.
-    /// * `base_currency` - Reporting currency for every converted PV.
-    ///
-    /// # Errors
-    ///
-    /// Returns a validation error for a non-finite weight, bumped PV, or final
-    /// weighted sensitivity. Propagates bump construction, pricing, and spot
-    /// FX lookup failures.
-    fn compute_sensitivities(
-        &self,
-        positions: &[(String, &dyn Instrument, f64)],
-        factors: &[FactorDefinition],
-        market: &MarketContext,
-        as_of: Date,
-        base_currency: Currency,
-    ) -> Result<SensitivityMatrix>;
 }
 
 #[cfg(test)]

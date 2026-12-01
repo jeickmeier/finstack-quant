@@ -1,6 +1,6 @@
 //! Central-difference factor sensitivity engine.
 //!
-use super::traits::{FactorRepricingPlan, FactorSensitivityEngine, factor_bump, mapping_bumps_fx};
+use super::traits::{FactorRepricingPlan, factor_bump, mapping_bumps_fx};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::bumps::{
@@ -291,12 +291,18 @@ pub(crate) fn mapping_to_market_bumps(
     }
 }
 
-impl FactorSensitivityEngine for DeltaBasedEngine {
-    /// Compute a factor matrix with two central endpoint prices per affected position.
+impl DeltaBasedEngine {
+    /// Compute a sensitivity matrix for `positions` against `factors` using two
+    /// central endpoint prices per affected position.
+    ///
+    /// Each cell is a central difference of **base-currency** PVs:
+    /// `(PV_up_base − PV_down_base) / (2h) * weight`. Native PVs are converted
+    /// with the portfolio spot FX helper on the **bumped** market at `as_of`.
+    /// When the caller wraps a [`crate::Portfolio`], `weight` is
+    /// [`crate::position::Position::scale_factor`].
     ///
     /// # Arguments
     ///
-    /// * `bump_config` - Central bump magnitudes in each factor's canonical units.
     /// * `positions` - Ordered `(id, instrument, weight)` rows; weights are finite,
     ///   signed instrument-unit multipliers applied to the unscaled central delta.
     /// * `factors` - Ordered factor definitions selecting the market inputs to bump.
@@ -308,7 +314,7 @@ impl FactorSensitivityEngine for DeltaBasedEngine {
     ///
     /// Rejects non-finite weights, endpoint PVs, and final weighted sensitivities,
     /// and invalid bump sizes. Propagates pricing, market-bump, and FX failures.
-    fn compute_sensitivities(
+    pub fn compute_sensitivities(
         &self,
         positions: &[(String, &dyn Instrument, f64)],
         factors: &[FactorDefinition],

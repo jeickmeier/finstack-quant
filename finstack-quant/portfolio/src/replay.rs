@@ -316,11 +316,11 @@ fn evaluate_snapshots<'m>(
     config: &FinstackConfig,
 ) -> Result<Vec<Result<PortfolioValuation>>> {
     let mut plan = PortfolioEvaluationPlan::new(config);
-    let portfolio_state = plan.register_portfolio(portfolio);
+    let portfolio_state = plan.register_portfolio(std::borrow::Cow::Borrowed(portfolio));
     let jobs = snapshots
         .into_iter()
         .map(|(date, market)| {
-            let market_state = plan.register_market(market, date);
+            let market_state = plan.register_market(std::borrow::Cow::Borrowed(market), date);
             plan.register_evaluation(
                 market_state,
                 portfolio_state,

@@ -5,7 +5,6 @@
 //!
 //! - `DeltaBasedEngine`: linear sensitivity via finite-difference bumps.
 //! - `FullRepricingEngine`: P&L profile across a symmetric scenario grid.
-//! - `FactorSensitivityEngine`: shared trait.
 //!
 //! The engines return [`finstack_quant_factor::SensitivityMatrix`]; its one
 //! wire form is [`SensitivityMatrixJson`],
@@ -27,5 +26,4 @@ pub use delta_engine::DeltaBasedEngine;
 pub(crate) use delta_engine::mapping_to_market_bumps;
 pub use json::{DEFAULT_PNL_SCENARIO_POINTS, SensitivityMatrixJson};
 pub use repricing_engine::{FactorPnlProfile, FullRepricingEngine};
-pub use traits::FactorSensitivityEngine;
 pub(crate) use traits::exact_factor_market_keys;

@@ -294,7 +294,7 @@ impl FullRepricingEngine {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sensitivity::{DeltaBasedEngine, FactorSensitivityEngine};
+    use crate::sensitivity::DeltaBasedEngine;
     use finstack_quant_core::currency::Currency;
     use finstack_quant_core::market_data::bumps::BumpUnits;
     use finstack_quant_core::market_data::term_structures::DiscountCurve;

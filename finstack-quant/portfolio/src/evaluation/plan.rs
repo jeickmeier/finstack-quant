@@ -12,6 +12,7 @@ use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_valuations::metrics::MetricId;
 use indexmap::IndexMap;
+use std::borrow::Cow;
 use std::sync::Arc;
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -211,41 +212,19 @@ impl<'a> PortfolioEvaluationPlan<'a> {
 
     pub(crate) fn register_market(
         &mut self,
-        market: &'a MarketContext,
-        as_of: Date,
-    ) -> MarketStateId {
-        let id = MarketStateId(next_id(self.markets.len()));
-        self.markets.push(PreparedMarketState::borrowed(
-            id,
-            market,
-            as_of,
-            self.config,
-        ));
-        id
-    }
-
-    pub(crate) fn register_owned_market(
-        &mut self,
-        market: MarketContext,
+        market: Cow<'a, MarketContext>,
         as_of: Date,
     ) -> MarketStateId {
         let id = MarketStateId(next_id(self.markets.len()));
         self.markets
-            .push(PreparedMarketState::owned(id, market, as_of, self.config));
+            .push(PreparedMarketState::new(id, market, as_of, self.config));
         id
     }
 
-    pub(crate) fn register_portfolio(&mut self, portfolio: &'a Portfolio) -> PortfolioStateId {
+    pub(crate) fn register_portfolio(&mut self, portfolio: Cow<'a, Portfolio>) -> PortfolioStateId {
         let id = PortfolioStateId(next_id(self.portfolios.len()));
         self.portfolios
-            .push(PreparedPortfolioState::borrowed(id, portfolio));
-        id
-    }
-
-    pub(crate) fn register_owned_portfolio(&mut self, portfolio: Portfolio) -> PortfolioStateId {
-        let id = PortfolioStateId(next_id(self.portfolios.len()));
-        self.portfolios
-            .push(PreparedPortfolioState::owned(id, portfolio));
+            .push(PreparedPortfolioState::new(id, portfolio));
         id
     }
 
@@ -704,8 +683,8 @@ mod tests {
         let market = build_test_market();
         let portfolio = empty_portfolio();
         let mut plan = PortfolioEvaluationPlan::new(&config);
-        let portfolio_state = plan.register_portfolio(&portfolio);
-        let market_state = plan.register_market(&market, portfolio.as_of);
+        let portfolio_state = plan.register_portfolio(Cow::Borrowed(&portfolio));
+        let market_state = plan.register_market(Cow::Borrowed(&market), portfolio.as_of);
         let best_effort = EvaluationProfile::from_options(&PortfolioValuationOptions {
             strict_risk: false,
             metrics: RequestedMetrics::Standard,
@@ -744,8 +723,10 @@ mod tests {
             .expect("strict job");
         assert_ne!(first, strict_job);
 
-        let second_market_state =
-            plan.register_market(&market, portfolio.as_of + time::Duration::days(1));
+        let second_market_state = plan.register_market(
+            Cow::Borrowed(&market),
+            portfolio.as_of + time::Duration::days(1),
+        );
         assert_ne!(market_state, second_market_state);
         let dated_job = plan
             .register_evaluation(
@@ -764,8 +745,8 @@ mod tests {
         let market = build_test_market();
         let (portfolio, base_calls, metric_calls) = counting_portfolio("PV_ONLY", 1, false);
         let mut plan = PortfolioEvaluationPlan::new(&config);
-        let portfolio_state = plan.register_portfolio(&portfolio);
-        let market_state = plan.register_market(&market, portfolio.as_of);
+        let portfolio_state = plan.register_portfolio(Cow::Borrowed(&portfolio));
+        let market_state = plan.register_market(Cow::Borrowed(&market), portfolio.as_of);
         let profile = EvaluationProfile::from_options(&PortfolioValuationOptions {
             strict_risk: true,
             metrics: RequestedMetrics::Only(Vec::new()),
@@ -808,10 +789,10 @@ mod tests {
         let market = build_test_market();
         let (portfolio, _, _) = counting_portfolio("DATED", 1, false);
         let mut plan = PortfolioEvaluationPlan::new(&config);
-        let portfolio_state = plan.register_portfolio(&portfolio);
-        let initial = plan.register_market(&market, portfolio.as_of);
+        let portfolio_state = plan.register_portfolio(Cow::Borrowed(&portfolio));
+        let initial = plan.register_market(Cow::Borrowed(&market), portfolio.as_of);
         let next_date = portfolio.as_of + time::Duration::days(1);
-        let next = plan.register_market(&market, next_date);
+        let next = plan.register_market(Cow::Borrowed(&market), next_date);
         let profile = EvaluationProfile::from_options(&PortfolioValuationOptions {
             strict_risk: true,
             metrics: RequestedMetrics::Only(Vec::new()),
@@ -843,8 +824,8 @@ mod tests {
         let market = build_test_market();
         let (portfolio, base_calls, metric_calls) = counting_portfolio("METRICS", 1, true);
         let mut plan = PortfolioEvaluationPlan::new(&config);
-        let portfolio_state = plan.register_portfolio(&portfolio);
-        let market_state = plan.register_market(&market, portfolio.as_of);
+        let portfolio_state = plan.register_portfolio(Cow::Borrowed(&portfolio));
+        let market_state = plan.register_market(Cow::Borrowed(&market), portfolio.as_of);
         let best_effort = EvaluationProfile::from_options(&PortfolioValuationOptions {
             strict_risk: false,
             metrics: RequestedMetrics::Only(vec![MetricId::Dv01]),
@@ -895,8 +876,8 @@ mod tests {
         });
 
         let mut serial_plan = PortfolioEvaluationPlan::new(&config);
-        let serial_portfolio = serial_plan.register_portfolio(&portfolio);
-        let serial_market = serial_plan.register_market(&market, portfolio.as_of);
+        let serial_portfolio = serial_plan.register_portfolio(Cow::Borrowed(&portfolio));
+        let serial_market = serial_plan.register_market(Cow::Borrowed(&market), portfolio.as_of);
         let serial_job = serial_plan
             .register_evaluation(
                 serial_market,
@@ -911,8 +892,9 @@ mod tests {
             .expect("serial result");
 
         let mut parallel_plan = PortfolioEvaluationPlan::new(&config);
-        let parallel_portfolio = parallel_plan.register_portfolio(&portfolio);
-        let parallel_market = parallel_plan.register_market(&market, portfolio.as_of);
+        let parallel_portfolio = parallel_plan.register_portfolio(Cow::Borrowed(&portfolio));
+        let parallel_market =
+            parallel_plan.register_market(Cow::Borrowed(&market), portfolio.as_of);
         let parallel_job = parallel_plan
             .register_evaluation(
                 parallel_market,
@@ -947,9 +929,9 @@ mod tests {
         let (first_portfolio, _, _) = counting_portfolio("FIRST", 1, true);
         let (second_portfolio, _, _) = counting_portfolio("SECOND", 1, true);
         let mut plan = PortfolioEvaluationPlan::new(&config);
-        let first_state = plan.register_portfolio(&first_portfolio);
-        let second_state = plan.register_portfolio(&second_portfolio);
-        let market_state = plan.register_market(&market, first_portfolio.as_of);
+        let first_state = plan.register_portfolio(Cow::Borrowed(&first_portfolio));
+        let second_state = plan.register_portfolio(Cow::Borrowed(&second_portfolio));
+        let market_state = plan.register_market(Cow::Borrowed(&market), first_portfolio.as_of);
         let profile = EvaluationProfile::from_options(&PortfolioValuationOptions {
             strict_risk: true,
             metrics: RequestedMetrics::Only(vec![MetricId::Dv01]),
@@ -971,7 +953,7 @@ mod tests {
             )
             .expect("second failure");
         for _ in 0..3 {
-            let state = plan.register_portfolio(&first_portfolio);
+            let state = plan.register_portfolio(Cow::Borrowed(&first_portfolio));
             plan.register_evaluation(
                 market_state,
                 state,
@@ -979,7 +961,7 @@ mod tests {
                 PositionExecution::Auto,
             )
             .expect("additional failure");
-            let state = plan.register_portfolio(&second_portfolio);
+            let state = plan.register_portfolio(Cow::Borrowed(&second_portfolio));
             plan.register_evaluation(
                 market_state,
                 state,

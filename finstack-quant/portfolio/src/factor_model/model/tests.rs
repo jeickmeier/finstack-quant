@@ -1,12 +1,13 @@
 use super::engine::*;
 use crate::Portfolio;
 use crate::position::{Position, PositionUnit};
-use crate::sensitivity::{DeltaBasedEngine, FactorSensitivityEngine};
+use crate::sensitivity::DeltaBasedEngine;
 use crate::types::{DUMMY_ENTITY_ID, PositionId};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::bumps::BumpUnits;
 use finstack_quant_core::market_data::context::MarketContext;
+use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::{Attributes, CurveId};
 use finstack_quant_factor::SensitivityMatrix;
@@ -206,15 +207,14 @@ fn test_assign_factors_collects_matches_and_unmatched() {
 }
 
 #[test]
-fn test_analyze_uses_custom_sensitivity_engine() {
+fn test_analyze_with_sensitivities_runs_sensitivity_pass_once() {
     let covariance_result = FactorCovarianceMatrix::new(vec![FactorId::new("Rates")], vec![0.04]);
     assert!(covariance_result.is_ok());
     let Ok(covariance) = covariance_result else {
         return;
     };
 
-    let sensitivity_calls = Arc::new(AtomicUsize::new(0));
-    let model_result = FactorModel::from_config(FactorModelConfig {
+    let model = FactorModel::from_config(FactorModelConfig {
         factors: vec![FactorDefinition {
             id: FactorId::new("Rates"),
             factor_type: FactorType::Rates,
@@ -231,35 +231,41 @@ fn test_analyze_uses_custom_sensitivity_engine() {
         bump_config: None,
         unmatched_policy: Some(UnmatchedPolicy::Warn),
     })
-    .map(|model| {
-        model.with_custom_sensitivity_engine(CountingSensitivityEngine {
-            calls: Arc::clone(&sensitivity_calls),
-        })
-    });
-    assert!(model_result.is_ok());
-    let Ok(model) = model_result else {
-        return;
-    };
+    .expect("model should build");
+
+    let raw_calls = Arc::new(AtomicUsize::new(0));
+    let position = Position::new(
+        "pos-1",
+        DUMMY_ENTITY_ID,
+        "inst-1",
+        Arc::new(
+            MockInstrument::new("inst-1", "USD-OIS", vec![])
+                .with_rate_delta(10.0)
+                .with_raw_value_calls(Arc::clone(&raw_calls)),
+        ),
+        1.0,
+        PositionUnit::Units,
+    )
+    .expect("position should build");
 
     let portfolio = Portfolio::builder("portfolio")
         .base_currency(Currency::USD)
         .as_of(date!(2024 - 01 - 01))
+        .position(position)
         .build()
         .expect("test should succeed");
-    let analysis_result =
-        model.analyze_with_sensitivities(&portfolio, &MarketContext::new(), date!(2024 - 01 - 01));
-    assert!(analysis_result.is_ok());
-    let Ok((actual, sensitivities)) = analysis_result else {
-        return;
-    };
+    let market = test_curve_market(&["USD-OIS"]);
+    let (actual, sensitivities) = model
+        .analyze_with_sensitivities(&portfolio, &market, date!(2024 - 01 - 01))
+        .expect("combined analysis should succeed");
 
-    assert_eq!(actual.total_risk, 0.0);
+    assert!((actual.total_risk - 4.0).abs() < 1e-8);
     assert_eq!(actual.measure, RiskMeasure::Variance);
     assert_eq!(sensitivities.n_factors(), 1);
     assert_eq!(
-        sensitivity_calls.load(Ordering::SeqCst),
-        1,
-        "combined analysis must run the sensitivity engine exactly once"
+        raw_calls.load(Ordering::SeqCst),
+        2,
+        "combined analysis must price each position once per up/down bump (2 calls total, not 4)"
     );
 }
 
@@ -287,8 +293,7 @@ fn test_analyze_fails_when_strict_policy_has_unmatched_dependencies() {
         risk_measure: RiskMeasure::Variance,
         bump_config: None,
         unmatched_policy: Some(UnmatchedPolicy::Strict),
-    })
-    .map(|model| model.with_custom_sensitivity_engine(FixedSensitivityEngine));
+    });
     assert!(model_result.is_ok());
     let Ok(model) = model_result else {
         return;
@@ -318,6 +323,22 @@ fn test_analyze_fails_when_strict_policy_has_unmatched_dependencies() {
     assert!(analysis_result.is_err());
 }
 
+fn test_curve_market(curve_ids: &[&str]) -> MarketContext {
+    let mut market = MarketContext::new();
+    for id in curve_ids {
+        let curve = DiscountCurve::builder(*id)
+            .base_date(date!(2024 - 01 - 01))
+            .knots([(0.0, 1.0), (1.0, (-0.04_f64).exp())])
+            .day_count(finstack_quant_core::dates::DayCount::Act365F)
+            .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+            .build()
+            .expect("test discount curve");
+        market = market.try_insert(curve).expect("insert curve");
+    }
+    market
+}
+
 #[derive(Clone)]
 struct MockInstrument {
     id: String,
@@ -325,6 +346,8 @@ struct MockInstrument {
     discount_curve: CurveId,
     spots: Vec<String>,
     raw_value_calls: Option<Arc<AtomicUsize>>,
+    rate_delta: f64,
+    extra_curve_delta: Option<(CurveId, f64)>,
 }
 
 impl MockInstrument {
@@ -335,11 +358,23 @@ impl MockInstrument {
             discount_curve: CurveId::new(discount_curve),
             spots,
             raw_value_calls: None,
+            rate_delta: 0.0,
+            extra_curve_delta: None,
         }
     }
 
     fn with_raw_value_calls(mut self, calls: Arc<AtomicUsize>) -> Self {
         self.raw_value_calls = Some(calls);
+        self
+    }
+
+    fn with_rate_delta(mut self, rate_delta: f64) -> Self {
+        self.rate_delta = rate_delta;
+        self
+    }
+
+    fn with_extra_curve_delta(mut self, curve_id: &str, delta: f64) -> Self {
+        self.extra_curve_delta = Some((CurveId::new(curve_id), delta));
         self
     }
 }
@@ -383,10 +418,10 @@ impl Instrument for MockInstrument {
 
     fn base_value(
         &self,
-        _market: &MarketContext,
-        _as_of: finstack_quant_core::dates::Date,
+        market: &MarketContext,
+        as_of: finstack_quant_core::dates::Date,
     ) -> finstack_quant_core::Result<Money> {
-        Ok(Money::from((100_i64, Currency::USD)))
+        Money::new(self.linear_pv(market, as_of)?, Currency::USD)
     }
 
     fn base_value_raw(
@@ -397,7 +432,7 @@ impl Instrument for MockInstrument {
         if let Some(calls) = &self.raw_value_calls {
             calls.fetch_add(1, Ordering::SeqCst);
         }
-        Ok(self.base_value(market, as_of)?.amount())
+        self.linear_pv(market, as_of)
     }
 
     fn base_value_raw_with_currency(
@@ -414,6 +449,12 @@ impl Instrument for MockInstrument {
             .curves
             .discount_curves
             .push(self.discount_curve.clone());
+        if let Some((extra_curve, _)) = &self.extra_curve_delta {
+            dependencies
+                .curves
+                .discount_curves
+                .push(extra_curve.clone());
+        }
         dependencies
             .market_scalar_ids
             .extend(self.spots.iter().cloned());
@@ -421,102 +462,38 @@ impl Instrument for MockInstrument {
     }
 }
 
-struct FixedSensitivityEngine;
-
-impl FactorSensitivityEngine for FixedSensitivityEngine {
-    fn compute_sensitivities(
+impl MockInstrument {
+    fn linear_pv(
         &self,
-        _positions: &[(String, &dyn Instrument, f64)],
-        factors: &[FactorDefinition],
-        _market: &MarketContext,
+        market: &MarketContext,
         _as_of: finstack_quant_core::dates::Date,
-        _base_currency: finstack_quant_core::currency::Currency,
-    ) -> finstack_quant_core::Result<SensitivityMatrix> {
-        Ok(SensitivityMatrix::zeros(
-            Vec::new(),
-            factors.iter().map(|factor| factor.id.clone()).collect(),
-        ))
-    }
-}
-
-struct CountingSensitivityEngine {
-    calls: Arc<AtomicUsize>,
-}
-
-impl FactorSensitivityEngine for CountingSensitivityEngine {
-    fn compute_sensitivities(
-        &self,
-        positions: &[(String, &dyn Instrument, f64)],
-        factors: &[FactorDefinition],
-        _market: &MarketContext,
-        _as_of: finstack_quant_core::dates::Date,
-        _base_currency: finstack_quant_core::currency::Currency,
-    ) -> finstack_quant_core::Result<SensitivityMatrix> {
-        self.calls.fetch_add(1, Ordering::SeqCst);
-        Ok(SensitivityMatrix::zeros(
-            positions.iter().map(|(id, _, _)| id.clone()).collect(),
-            factors.iter().map(|factor| factor.id.clone()).collect(),
-        ))
-    }
-}
-
-/// Returns a sensitivity engine that places known deltas for a single
-/// position so the downstream `decompose_factors` can be verified.
-struct KnownDeltaEngine {
-    deltas: Vec<f64>,
-}
-
-impl FactorSensitivityEngine for KnownDeltaEngine {
-    fn compute_sensitivities(
-        &self,
-        positions: &[(String, &dyn Instrument, f64)],
-        factors: &[FactorDefinition],
-        _market: &MarketContext,
-        _as_of: finstack_quant_core::dates::Date,
-        _base_currency: finstack_quant_core::currency::Currency,
-    ) -> finstack_quant_core::Result<SensitivityMatrix> {
-        let position_ids: Vec<String> = positions.iter().map(|(id, _, _)| id.clone()).collect();
-        let factor_ids: Vec<_> = factors.iter().map(|f| f.id.clone()).collect();
-        let mut matrix = SensitivityMatrix::zeros(position_ids, factor_ids);
-        for (j, &delta) in self.deltas.iter().enumerate() {
-            matrix.set_delta(0, j, delta);
+    ) -> finstack_quant_core::Result<f64> {
+        let mut pv = 100.0;
+        if self.rate_delta != 0.0 {
+            let rate = market
+                .get_discount(self.discount_curve.as_str())?
+                .zero_rate(1.0, finstack_quant_core::math::Compounding::Continuous)?;
+            pv += self.rate_delta * 10_000.0 * rate;
         }
-        Ok(matrix)
-    }
-}
-
-struct WeightEchoEngine;
-
-impl FactorSensitivityEngine for WeightEchoEngine {
-    fn compute_sensitivities(
-        &self,
-        positions: &[(String, &dyn Instrument, f64)],
-        factors: &[FactorDefinition],
-        _market: &MarketContext,
-        _as_of: finstack_quant_core::dates::Date,
-        _base_currency: finstack_quant_core::currency::Currency,
-    ) -> finstack_quant_core::Result<SensitivityMatrix> {
-        let position_ids: Vec<String> = positions.iter().map(|(id, _, _)| id.clone()).collect();
-        let factor_ids: Vec<_> = factors.iter().map(|f| f.id.clone()).collect();
-        let mut matrix = SensitivityMatrix::zeros(position_ids, factor_ids);
-        for (i, (_, _, weight)) in positions.iter().enumerate() {
-            matrix.set_delta(i, 0, *weight);
+        if let Some((extra_curve, delta)) = &self.extra_curve_delta {
+            let rate = market
+                .get_discount(extra_curve.as_str())?
+                .zero_rate(1.0, finstack_quant_core::math::Compounding::Continuous)?;
+            pv += *delta * 10_000.0 * rate;
         }
-        Ok(matrix)
+        Ok(pv)
     }
 }
 
 #[test]
 fn test_b1_percentage_position_uses_scale_factor_for_sensitivities() {
-    let model = FactorModel::from_config(simple_config())
-        .map(|model| model.with_custom_sensitivity_engine(WeightEchoEngine))
-        .expect("model should build");
+    let model = FactorModel::from_config(simple_config()).expect("model should build");
 
     let position = Position::new(
         "pos-100pct",
         DUMMY_ENTITY_ID,
         "inst-1",
-        Arc::new(MockInstrument::new("inst-1", "USD-OIS", vec![])),
+        Arc::new(MockInstrument::new("inst-1", "USD-OIS", vec![]).with_rate_delta(1.0)),
         100.0,
         PositionUnit::Percentage,
     )
@@ -529,14 +506,15 @@ fn test_b1_percentage_position_uses_scale_factor_for_sensitivities() {
         .build()
         .expect("portfolio should build");
 
+    let market = test_curve_market(&["USD-OIS"]);
     let decomp = model
-        .analyze(&portfolio, &MarketContext::new(), date!(2024 - 01 - 01))
+        .analyze(&portfolio, &market, date!(2024 - 01 - 01))
         .expect("analysis should succeed");
 
     // B-1: 100% should be economically equivalent to a scale factor of 1,
     // not a raw engine weight of 100. With Σ=0.04 and S=1, variance is 0.04.
     assert!(
-        (decomp.total_risk - 0.04).abs() < 1e-12,
+        (decomp.total_risk - 0.04).abs() < 1e-8,
         "percentage position risk should use scale factor, got {}",
         decomp.total_risk
     );
@@ -566,8 +544,7 @@ fn test_analyze_end_to_end_single_factor_with_real_decomposer() {
         risk_measure: RiskMeasure::Variance,
         bump_config: None,
         unmatched_policy: Some(UnmatchedPolicy::Warn),
-    })
-    .map(|model| model.with_custom_sensitivity_engine(KnownDeltaEngine { deltas: vec![10.0] }));
+    });
     assert!(model_result.is_ok());
     let Ok(model) = model_result else {
         return;
@@ -577,7 +554,7 @@ fn test_analyze_end_to_end_single_factor_with_real_decomposer() {
         "pos-1",
         DUMMY_ENTITY_ID,
         "inst-1",
-        Arc::new(MockInstrument::new("inst-1", "USD-OIS", vec![])),
+        Arc::new(MockInstrument::new("inst-1", "USD-OIS", vec![]).with_rate_delta(10.0)),
         1.0,
         PositionUnit::Units,
     );
@@ -593,7 +570,8 @@ fn test_analyze_end_to_end_single_factor_with_real_decomposer() {
         .build()
         .expect("test should succeed");
 
-    let result = model.analyze(&portfolio, &MarketContext::new(), date!(2024 - 01 - 01));
+    let market = test_curve_market(&["USD-OIS"]);
+    let result = model.analyze(&portfolio, &market, date!(2024 - 01 - 01));
     assert!(result.is_ok());
     let Ok(decomp) = result else {
         return;
@@ -602,7 +580,7 @@ fn test_analyze_end_to_end_single_factor_with_real_decomposer() {
     // S=[10], Σ=[[0.04]] → variance = 10² × 0.04 = 4.0
     let expected_variance = 4.0;
     assert!(
-        (decomp.total_risk - expected_variance).abs() < 1e-12,
+        (decomp.total_risk - expected_variance).abs() < 1e-8,
         "total_risk {} != expected {}",
         decomp.total_risk,
         expected_variance,
@@ -610,7 +588,7 @@ fn test_analyze_end_to_end_single_factor_with_real_decomposer() {
     assert_eq!(decomp.measure, RiskMeasure::Variance);
     assert_eq!(decomp.factor_contributions.len(), 1);
     assert!(
-        (decomp.factor_contributions[0].absolute_risk - expected_variance).abs() < 1e-12,
+        (decomp.factor_contributions[0].absolute_risk - expected_variance).abs() < 1e-8,
         "factor absolute_risk {} != expected {}",
         decomp.factor_contributions[0].absolute_risk,
         expected_variance,
@@ -655,11 +633,6 @@ fn test_analyze_end_to_end_two_factors_with_real_decomposer() {
         risk_measure: RiskMeasure::Variance,
         bump_config: None,
         unmatched_policy: Some(UnmatchedPolicy::Warn),
-    })
-    .map(|model| {
-        model.with_custom_sensitivity_engine(KnownDeltaEngine {
-            deltas: vec![10.0, 5.0],
-        })
     });
     assert!(model_result.is_ok());
     let Ok(model) = model_result else {
@@ -670,7 +643,11 @@ fn test_analyze_end_to_end_two_factors_with_real_decomposer() {
         "pos-1",
         DUMMY_ENTITY_ID,
         "inst-1",
-        Arc::new(MockInstrument::new("inst-1", "USD-OIS", vec![])),
+        Arc::new(
+            MockInstrument::new("inst-1", "USD-OIS", vec![])
+                .with_rate_delta(10.0)
+                .with_extra_curve_delta("ACME-HAZARD", 5.0),
+        ),
         1.0,
         PositionUnit::Units,
     );
@@ -686,7 +663,8 @@ fn test_analyze_end_to_end_two_factors_with_real_decomposer() {
         .build()
         .expect("test should succeed");
 
-    let result = model.analyze(&portfolio, &MarketContext::new(), date!(2024 - 01 - 01));
+    let market = test_curve_market(&["USD-OIS", "ACME-HAZARD"]);
+    let result = model.analyze(&portfolio, &market, date!(2024 - 01 - 01));
     assert!(result.is_ok());
     let Ok(decomp) = result else {
         return;
@@ -697,7 +675,7 @@ fn test_analyze_end_to_end_two_factors_with_real_decomposer() {
     // Variance = S * Σ * S^T = 10*0.55 + 5*0.75 = 9.25
     let expected_variance = 9.25;
     assert!(
-        (decomp.total_risk - expected_variance).abs() < 1e-12,
+        (decomp.total_risk - expected_variance).abs() < 1e-8,
         "total_risk {} != expected {}",
         decomp.total_risk,
         expected_variance,
@@ -708,13 +686,13 @@ fn test_analyze_end_to_end_two_factors_with_real_decomposer() {
     let rates_contrib = 10.0 * 0.55; // 5.5
     let credit_contrib = 5.0 * 0.75; // 3.75
     assert!(
-        (decomp.factor_contributions[0].absolute_risk - rates_contrib).abs() < 1e-12,
+        (decomp.factor_contributions[0].absolute_risk - rates_contrib).abs() < 1e-8,
         "Rates absolute_risk {} != expected {}",
         decomp.factor_contributions[0].absolute_risk,
         rates_contrib,
     );
     assert!(
-        (decomp.factor_contributions[1].absolute_risk - credit_contrib).abs() < 1e-12,
+        (decomp.factor_contributions[1].absolute_risk - credit_contrib).abs() < 1e-8,
         "Credit absolute_risk {} != expected {}",
         decomp.factor_contributions[1].absolute_risk,
         credit_contrib,

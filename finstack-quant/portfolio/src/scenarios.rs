@@ -285,11 +285,8 @@ pub fn apply_scenario_and_revalue(
         report,
     } = apply_scenario(portfolio, scenario, market, config, None)?;
     let mut plan = crate::evaluation::PortfolioEvaluationPlan::new(config);
-    let market_state = plan.register_owned_market(market, as_of);
-    let portfolio_state = match portfolio {
-        Cow::Borrowed(portfolio) => plan.register_portfolio(portfolio),
-        Cow::Owned(portfolio) => plan.register_owned_portfolio(portfolio),
-    };
+    let market_state = plan.register_market(Cow::Owned(market), as_of);
+    let portfolio_state = plan.register_portfolio(portfolio);
     let defaults = crate::valuation::PortfolioValuationOptions::default();
     let profile = crate::evaluation::EvaluationProfile::from_options(options.unwrap_or(&defaults));
     let evaluation = plan.register_evaluation(
@@ -438,9 +435,9 @@ pub fn attribute_scenario_pnl(
         report,
     } = apply_scenario(portfolio, scenario, market, config, None)?;
     let mut plan = PortfolioEvaluationPlan::new(config);
-    let original = plan.register_portfolio(portfolio);
-    let opening_market = plan.register_market(market, portfolio.as_of);
-    let closing_market = plan.register_market(&stressed_market, as_of);
+    let original = plan.register_portfolio(Cow::Borrowed(portfolio));
+    let opening_market = plan.register_market(Cow::Borrowed(market), portfolio.as_of);
+    let closing_market = plan.register_market(Cow::Borrowed(&stressed_market), as_of);
     let profile = attribution_endpoint_profile(method);
     let opening_job = plan.register_evaluation(
         opening_market,
@@ -457,7 +454,7 @@ pub fn attribute_scenario_pnl(
     let contract_job = match &stressed_book {
         Cow::Borrowed(_) => None,
         Cow::Owned(edited) => {
-            let edited = plan.register_portfolio(edited);
+            let edited = plan.register_portfolio(Cow::Borrowed(edited));
             Some(plan.register_evaluation(
                 closing_market,
                 edited,
@@ -616,7 +613,7 @@ pub fn scenario_pnl(
         }
 
         let mut plan = crate::evaluation::PortfolioEvaluationPlan::new(config);
-        let shared_portfolio = plan.register_portfolio(portfolio);
+        let shared_portfolio = plan.register_portfolio(Cow::Borrowed(portfolio));
         let mut jobs = Vec::with_capacity(applied.len());
         for (
             scenario_id,
@@ -633,10 +630,10 @@ pub fn scenario_pnl(
                 &report.changes,
                 &stressed_market,
             )?;
-            let market_state = plan.register_owned_market(stressed_market, as_of);
+            let market_state = plan.register_market(Cow::Owned(stressed_market), as_of);
             let portfolio_state = match stressed_portfolio {
                 Cow::Borrowed(_) => shared_portfolio,
-                Cow::Owned(portfolio) => plan.register_owned_portfolio(portfolio),
+                Cow::Owned(portfolio) => plan.register_portfolio(Cow::Owned(portfolio)),
             };
             let evaluation = if let Some(invalidation) = invalidation {
                 plan.register_selective_evaluation(

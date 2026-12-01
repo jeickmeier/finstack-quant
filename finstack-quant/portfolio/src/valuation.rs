@@ -413,8 +413,8 @@ pub fn value_portfolio_at(
     as_of: Date,
 ) -> Result<PortfolioValuation> {
     let mut plan = crate::evaluation::PortfolioEvaluationPlan::new(config);
-    let market_state = plan.register_market(market, as_of);
-    let portfolio_state = plan.register_portfolio(portfolio);
+    let market_state = plan.register_market(std::borrow::Cow::Borrowed(market), as_of);
+    let portfolio_state = plan.register_portfolio(std::borrow::Cow::Borrowed(portfolio));
     let profile = crate::evaluation::EvaluationProfile::from_options(options);
     let evaluation = plan.register_evaluation(
         market_state,
@@ -483,8 +483,8 @@ pub fn revalue_affected(
         .any(|key| matches!(key, crate::dependencies::MarketFactorKey::Fx { .. }));
     let profile = crate::evaluation::EvaluationProfile::from_options(options);
     let mut plan = crate::evaluation::PortfolioEvaluationPlan::new(config);
-    let market_state = plan.register_market(market, portfolio.as_of);
-    let portfolio_state = plan.register_portfolio(portfolio);
+    let market_state = plan.register_market(std::borrow::Cow::Borrowed(market), portfolio.as_of);
+    let portfolio_state = plan.register_portfolio(std::borrow::Cow::Borrowed(portfolio));
     let evaluation = plan.register_selective_evaluation(
         market_state,
         portfolio_state,

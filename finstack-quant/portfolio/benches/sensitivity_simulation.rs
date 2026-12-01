@@ -28,9 +28,7 @@ use finstack_quant_factor::{
 use finstack_quant_portfolio::Portfolio;
 use finstack_quant_portfolio::factor_model::FactorModel;
 use finstack_quant_portfolio::position::{Position, PositionUnit};
-use finstack_quant_portfolio::sensitivity::{
-    DeltaBasedEngine, FactorSensitivityEngine, FullRepricingEngine,
-};
+use finstack_quant_portfolio::sensitivity::{DeltaBasedEngine, FullRepricingEngine};
 use finstack_quant_portfolio::types::DUMMY_ENTITY_ID;
 use finstack_quant_valuations::instruments::{Instrument, MarketDependencies};
 use finstack_quant_valuations::pricer::InstrumentType;
