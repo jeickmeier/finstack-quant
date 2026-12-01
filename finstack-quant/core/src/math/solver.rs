@@ -63,9 +63,22 @@ fn bracket_converged(b: f64, c: f64, tolerance: f64) -> bool {
     }
 }
 
+/// Return `true` iff `fa` and `fb` strictly straddle zero (one is `> 0.0` and
+/// the other is `< 0.0`).
+///
+/// Explicit `> 0.0` / `< 0.0` comparisons ensure signed zeros (`±0.0`) and
+/// `NaN` endpoints always return `false` rather than producing a spurious
+/// sign-change bracket. Callers handle exact zero roots and non-finite values
+/// separately.
+///
+/// # Arguments
+///
+/// * `fa` - Objective value at the left bracket endpoint.
+/// * `fb` - Objective value at the right bracket endpoint.
 #[inline]
-fn opposite_signs(fa: f64, fb: f64) -> bool {
-    (fa > 0.0) != (fb > 0.0)
+#[must_use]
+pub fn opposite_signs(fa: f64, fb: f64) -> bool {
+    (fa > 0.0 && fb < 0.0) || (fa < 0.0 && fb > 0.0)
 }
 
 /// Brent's method scalar root solver (bracketing required).
@@ -1174,5 +1187,29 @@ mod tests {
         );
         assert!(matches!(collapsed, Err(crate::Error::Validation(_))));
         assert!(!called);
+    }
+
+    #[test]
+    fn opposite_signs_rejects_zeros_and_nan() {
+        assert!(opposite_signs(1.0, -1.0));
+        assert!(opposite_signs(-2.5, 0.3));
+
+        assert!(!opposite_signs(1.0, 2.0));
+        assert!(!opposite_signs(-1.0, -2.0));
+
+        assert!(!opposite_signs(0.0, -0.0));
+        assert!(!opposite_signs(-0.0, 0.0));
+        assert!(!opposite_signs(0.0, 5.0));
+        assert!(!opposite_signs(-0.0, 5.0));
+        assert!(!opposite_signs(0.0, -5.0));
+        assert!(!opposite_signs(5.0, 0.0));
+        assert!(!opposite_signs(-5.0, 0.0));
+
+        assert!(!opposite_signs(f64::NAN, 1.0));
+        assert!(!opposite_signs(1.0, f64::NAN));
+        assert!(!opposite_signs(f64::NAN, -1.0));
+        assert!(!opposite_signs(-1.0, f64::NAN));
+        assert!(!opposite_signs(f64::NAN, f64::NAN));
+        assert!(!opposite_signs(f64::NAN, -0.0));
     }
 }
