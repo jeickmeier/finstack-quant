@@ -94,8 +94,8 @@ pub use forward::{
     forecast_breaches_generic, forecast_covenant_generic,
 };
 pub use json::{
-    evaluate_engine, evaluate_engine_with_source, validate_covenant_engine_json,
-    validate_covenant_report_json, validate_covenant_spec_json,
+    evaluate_engine, validate_covenant_engine_json, validate_covenant_report_json,
+    validate_covenant_spec_json,
 };
 pub use metric::{CovenantMetricId, CovenantMetricSource, HashMapMetricSource};
 pub use report::{CovenantReport, reports_table};

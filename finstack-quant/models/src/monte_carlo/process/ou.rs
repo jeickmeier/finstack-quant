@@ -444,80 +444,6 @@ where
     HullWhite1FParams::from_parts(model, theta_curve, theta_times.to_vec())
 }
 
-/// Fit θ(t) to a discount curve under a piecewise-constant HW short-rate
-/// volatility schedule.
-///
-/// This is [`calibrate_theta_from_curve`] with the deterministic shift
-/// generalised to a volatility schedule:
-///
-/// ```text
-/// α(t) = f(0,t) + (1/κ)·∫₀ᵗ σ(s)²·(e^{−κ(t−s)} − e^{−2κ(t−s)}) ds
-/// ```
-///
-/// which reduces to `f(0,t) + σ²/(2κ²)·(1 − e^{−κt})²` for a constant σ.
-///
-/// `sigma_times` and `sigma_values` define the piecewise-constant annualized
-/// short-rate-volatility curve. `theta_times` gives the year-fraction
-/// boundaries of the returned piecewise-constant mean-reversion-level curve;
-/// an empty slice produces one value at time zero. `discount_curve_fn(t)` must
-/// return a positive finite discount factor `P(0,t)` on the same time basis,
-/// normalized to one at time zero. The forward rate uses the adaptive
-/// finite-difference spacing of [`fd_instantaneous_forward`]. A failed curve
-/// sample returns a validation error; it never becomes a zero forward.
-///
-/// # Arguments
-///
-/// * `kappa` - Positive Hull-White mean-reversion speed in inverse years.
-/// * `sigma_times` - Increasing time boundaries in years for the piecewise
-///   constant annualized short-rate-volatility schedule.
-/// * `sigma_values` - Annualized short-rate volatilities aligned with
-///   `sigma_times` according to [`PiecewiseConstantCurve`] semantics.
-/// * `discount_curve_fn` - Function returning the discount factor `P(0,t)` for
-///   a year-fraction input `t` on the same time basis as the schedules.
-/// * `theta_times` - Requested theta-curve boundary times in years; empty
-///   produces a single time-zero theta value.
-///
-/// # Errors
-///
-/// Returns validation errors for a non-positive or non-finite `kappa`, an
-/// invalid volatility schedule, an incompatible output theta schedule, or
-/// a non-positive/non-finite discount factor or non-finite forward estimate.
-pub fn calibrate_theta_from_curve_with_piecewise_sigma<F>(
-    kappa: f64,
-    sigma_times: Vec<f64>,
-    sigma_values: Vec<f64>,
-    discount_curve_fn: F,
-    theta_times: &[f64],
-) -> Result<HullWhite1FParams>
-where
-    F: Fn(f64) -> f64,
-{
-    let sigma_curve = PiecewiseConstantCurve::new(sigma_times, sigma_values)?;
-    if !kappa.is_finite() || kappa <= 0.0 {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "Hull-White kappa must be positive and finite, got {kappa}"
-        )));
-    }
-    let theta_boundaries = if theta_times.is_empty() {
-        vec![0.0]
-    } else {
-        theta_times.to_vec()
-    };
-    let theta_curve = fit_theta_levels(kappa, &theta_boundaries, |t| {
-        // ∫σ²·e^{−κ(t−s)} ds is the variance kernel evaluated at κ/2.
-        let single_decay = sigma_curve.integrate(0.5 * kappa, t, 0.0, t)?;
-        let double_decay = sigma_curve.integrate(kappa, t, 0.0, t)?;
-        Ok(instantaneous_forward(&discount_curve_fn, t)? + (single_decay - double_decay) / kappa)
-    })?;
-    HullWhite1FParams::with_piecewise_sigma(
-        kappa,
-        sigma_curve.get_times().to_vec(),
-        sigma_curve.get_values().to_vec(),
-        theta_curve,
-        theta_boundaries,
-    )
-}
-
 /// Piecewise-constant θ levels whose exact OU mean equals `alpha` at every
 /// interval boundary.
 ///
@@ -584,16 +510,6 @@ mod tests {
             let bad_initial = |time: f64| if time == 0.0 { 1.0 } else { bad };
             assert!(calibrate_theta_from_curve(0.1, 0.01, bad_initial, &[]).is_err());
             assert!(calibrate_theta_from_curve(0.1, 0.01, bad_initial, &[0.0, 1.0]).is_err());
-            assert!(
-                calibrate_theta_from_curve_with_piecewise_sigma(
-                    0.1,
-                    vec![0.0],
-                    vec![0.01],
-                    bad_initial,
-                    &[0.0, 1.0]
-                )
-                .is_err()
-            );
             let bad_later = |time: f64| {
                 if time < 0.5 {
                     (-0.03 * time).exp()
@@ -602,16 +518,6 @@ mod tests {
                 }
             };
             assert!(calibrate_theta_from_curve(0.1, 0.01, bad_later, &[0.0, 1.0]).is_err());
-            assert!(
-                calibrate_theta_from_curve_with_piecewise_sigma(
-                    0.1,
-                    vec![0.0],
-                    vec![0.01],
-                    bad_later,
-                    &[0.0, 1.0]
-                )
-                .is_err()
-            );
         }
     }
 
@@ -939,26 +845,6 @@ mod tests {
         assert_eq!(params.sigma_at_time(0.5).unwrap(), 0.01);
         assert_eq!(params.sigma_at_time(1.0).unwrap(), 0.02);
         assert_eq!(params.sigma_at_time(10.0).unwrap(), 0.02);
-    }
-
-    #[test]
-    fn constant_piecewise_sigma_matches_scalar_theta_calibration() {
-        let discount = |time: f64| (-0.03 * time).exp();
-        let scalar = calibrate_theta_from_curve(0.05, 0.01, discount, &[0.5, 1.0, 2.0])
-            .expect("scalar theta calibration");
-        let scheduled = calibrate_theta_from_curve_with_piecewise_sigma(
-            0.05,
-            vec![0.0],
-            vec![0.01],
-            discount,
-            &[0.5, 1.0, 2.0],
-        )
-        .expect("scheduled theta calibration");
-
-        assert_eq!(scheduled.theta_times(), scalar.theta_times());
-        for (actual, expected) in scheduled.theta_values().iter().zip(scalar.theta_values()) {
-            assert!((actual - expected).abs() < 1.0e-12);
-        }
     }
 
     #[test]

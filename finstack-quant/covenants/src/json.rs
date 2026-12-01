@@ -131,50 +131,8 @@ pub fn evaluate_engine(
 ) -> Result<indexmap::IndexMap<String, CovenantReport>> {
     let engine = parse_engine(engine_json, "Invalid covenant engine JSON")?;
     let source = HashMapMetricSource::from_json(metrics_json)?;
-    evaluate_parsed_engine(&engine, &source, as_of)
-}
-
-/// Evaluate a covenant engine document against an already-built metric source.
-///
-/// Same evaluation as [`evaluate_engine`], for hosts that hold the metrics as
-/// numbers rather than JSON text (a Python `dict`). The values are not
-/// serialized, so finiteness is checked only by the covenant tests that read
-/// a metric, exactly as in [`CovenantEngine::evaluate`].
-///
-/// # Arguments
-///
-/// * `engine_json` - UTF-8 JSON document for a valid covenant engine.
-/// * `source` - Metric values keyed by the metric identifiers the engine
-///   reads, in the units required by each covenant test (ratios in turns,
-///   amounts in the engine's reporting currency).
-/// * `as_of` - ISO-8601 calendar date at which all covenant tests are
-///   evaluated.
-///
-/// # Returns
-///
-/// Reports keyed by covenant instance key, in spec order.
-///
-/// # Errors
-///
-/// Returns an error if the engine document is malformed or fails validation,
-/// `as_of` is not an ISO-8601 date, or a required metric is absent or not
-/// finite.
-pub fn evaluate_engine_with_source(
-    engine_json: &str,
-    source: &HashMapMetricSource,
-    as_of: &str,
-) -> Result<indexmap::IndexMap<String, CovenantReport>> {
-    let engine = parse_engine(engine_json, "Invalid covenant engine JSON")?;
-    evaluate_parsed_engine(&engine, source, as_of)
-}
-
-fn evaluate_parsed_engine(
-    engine: &CovenantEngine,
-    source: &HashMapMetricSource,
-    as_of: &str,
-) -> Result<indexmap::IndexMap<String, CovenantReport>> {
     let test_date = parse_iso_date(as_of)?;
-    engine.evaluate_specs(&engine.applicable_specs(test_date), source, test_date)
+    engine.evaluate_specs(&engine.applicable_specs(test_date), &source, test_date)
 }
 
 fn parse_engine(engine_json: &str, context: &str) -> Result<CovenantEngine> {

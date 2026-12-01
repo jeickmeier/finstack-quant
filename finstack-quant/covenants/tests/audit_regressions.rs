@@ -547,21 +547,16 @@ fn threshold_test_labels_round_trip_and_reject_unknown_labels() {
 }
 
 #[test]
-fn evaluate_engine_with_source_matches_typed_evaluate_for_non_finite_metrics() {
+fn typed_evaluate_ignores_unread_nan_and_rejects_read_nan() {
     let engine = engine(leverage());
-    let engine_json = serde_json::to_string(&engine).expect("serialize engine");
     let as_of = date!(2025 - 03 - 31);
     let unread_nan = HashMapMetricSource::from_pairs([("leverage", 3.0), ("unused", f64::NAN)]);
-    let typed = engine
+    let reports = engine
         .evaluate(&unread_nan, as_of)
         .expect("unread NaN is ignored");
-    let via_json = evaluate_engine_with_source(&engine_json, &unread_nan, "2025-03-31")
-        .expect("unread NaN is ignored");
-    assert_eq!(via_json, typed);
+    assert!(reports["leverage"].passed);
 
     let read_nan = source(f64::NAN);
-    let typed_err = engine.evaluate(&read_nan, as_of).expect_err("NaN read");
-    let json_err =
-        evaluate_engine_with_source(&engine_json, &read_nan, "2025-03-31").expect_err("NaN read");
-    assert_eq!(json_err.to_string(), typed_err.to_string());
+    let err = engine.evaluate(&read_nan, as_of).expect_err("NaN read");
+    assert!(matches!(err, finstack_quant_core::Error::Validation(_)));
 }
