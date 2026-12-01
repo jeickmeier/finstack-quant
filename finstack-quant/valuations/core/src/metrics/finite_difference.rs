@@ -76,7 +76,7 @@ fn set_bumped_volatility_override(
 }
 
 /// Clone and bump the active scalar quote; absent overrides leave surface risk active.
-pub fn bumped_volatility_override<I: crate::instruments::Instrument + Clone>(
+fn bumped_volatility_override<I: crate::instruments::Instrument + Clone>(
     instrument: &I,
     bump_abs: f64,
 ) -> finstack_quant_core::Result<Option<I>> {
@@ -255,7 +255,7 @@ pub fn revert_scratch_bumps(
 
 /// Smallest bump width a central difference accepts when normalizing a
 /// finite difference; narrower widths are numerically degenerate.
-pub const MIN_FINITE_DIFF_WIDTH: f64 = 1e-12;
+const MIN_FINITE_DIFF_WIDTH: f64 = 1e-12;
 
 /// Extract the numeric value from a scalar quote.
 ///
@@ -274,7 +274,7 @@ pub fn scalar_numeric_value(
 
 /// Rebuild a scalar quote using the same variant and currency as `template`.
 #[inline]
-pub fn scalar_with_numeric_value(
+fn scalar_with_numeric_value(
     template: &finstack_quant_core::market_data::scalars::MarketScalar,
     value: f64,
 ) -> finstack_quant_core::Result<finstack_quant_core::market_data::scalars::MarketScalar> {
@@ -545,7 +545,7 @@ pub fn bump_surface_vol_absolute(
 }
 
 /// Apply the same absolute parallel volatility bump to several surfaces.
-pub fn bump_surfaces_vol_absolute(
+pub(crate) fn bump_surfaces_vol_absolute(
     context: &finstack_quant_core::market_data::context::MarketContext,
     vol_surface_ids: &[finstack_quant_core::types::CurveId],
     bump_abs: f64,
@@ -583,7 +583,7 @@ pub fn bump_surfaces_vol_absolute(
 /// variables with absolute bump sizes `h` (first variable) and `k` (second).
 ///
 /// Returns `[f(+h,+k) - f(+h,-k) - f(-h,+k) + f(-h,-k)] / (4 h k)`.
-pub fn central_mixed<EEpp, EEpm, EEmp, Eemm>(
+pub(crate) fn central_mixed<EEpp, EEpm, EEmp, Eemm>(
     eval_pp: EEpp,
     eval_pm: EEpm,
     eval_mp: EEmp,

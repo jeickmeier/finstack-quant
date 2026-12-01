@@ -65,7 +65,6 @@ mod tests {
     use finstack_quant_core::money::Money;
     use finstack_quant_core::types::CurveId;
     use finstack_quant_valuations_core::instruments::Instrument;
-    use finstack_quant_valuations_core::metrics::sensitivities::carry_decomposition::compute_funding_cost;
     use finstack_quant_valuations_core::metrics::sensitivities::carry_decomposition::{
         CarryDecompositionCalculator, YieldClock,
     };
@@ -543,18 +542,12 @@ mod tests {
             .try_insert(repo)
             .expect("insert market curve");
         let mut context = context_for(bond, market, as_of, Tenor::monthly(), Some(0.05));
-        context.day_count = None;
-        let funding_cost = compute_funding_cost(&context, rolled)
-            .expect("repo accrual does not require the instrument day count");
-        assert!((funding_cost - context.base_value.amount() * expected_factor).abs() < 1e-8);
-
-        // A full carry calculation still uses the bond's day count for its
-        // separate constant-yield accretion component.
         context.day_count = Some(DayCount::Thirty360);
         CarryDecompositionCalculator::with_clock(BondYieldClock)
             .calculate(&mut context)
             .expect("carry decomposition");
-        assert!((context.computed[&MetricId::FundingCost] - funding_cost).abs() < 1e-8);
+        let expected_funding = context.base_value.amount() * expected_factor;
+        assert!((context.computed[&MetricId::FundingCost] - expected_funding).abs() < 1e-8);
     }
 
     #[test]

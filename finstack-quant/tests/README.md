@@ -22,8 +22,8 @@ is the list.
 
 ## What `schema_projection.rs` asserts
 
-The corpus is assembled from `finstack_quant::schema::documents_by_id()` and
-`finstack_quant::schema::artifacts()`, then run through
+The corpus is assembled from `finstack_quant::schema::artifacts()` rendered via
+`finstack_quant::schema::render_profile(..., "canonical")`, then run through
 `finstack_quant_core::schema::project_llm` with a default `LlmProfile`.
 
 - **Self-containment.** Published artifacts reference each other by absolute

@@ -26,7 +26,7 @@ use crate::{Error, Result};
 /// * `value` - JSON Schema node walked recursively for external `$ref` strings.
 /// * `out` - Destination buffer receiving each discovered external document URI
 ///   with any `#...` JSON Pointer fragment stripped.
-pub fn collect_external_refs(value: &Value, out: &mut Vec<String>) {
+fn collect_external_refs(value: &Value, out: &mut Vec<String>) {
     match value {
         Value::Object(map) => {
             if let Some(target) = map.get("$ref").and_then(Value::as_str) {
@@ -106,7 +106,7 @@ where
 ///
 /// Returns [`Error::Internal`] if compiling `schema` fails, or propagates any
 /// error returned by `resolve_document` or `resolve_resource`.
-pub fn build_trimmed_validator<'a, FDoc, FRes>(
+fn build_trimmed_validator<'a, FDoc, FRes>(
     schema: &Value,
     resolve_document: FDoc,
     mut resolve_resource: FRes,

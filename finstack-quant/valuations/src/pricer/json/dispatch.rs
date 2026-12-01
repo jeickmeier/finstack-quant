@@ -261,7 +261,7 @@ pub fn parse_instrument_from_json(json: &str) -> finstack_quant_core::Result<Ins
 ///
 /// Returns `Error::Validation` when `spec` is not a bare object, does not
 /// deserialize as a `type_tag` instrument, or fails instrument validation.
-pub fn instrument_from_spec(
+fn instrument_from_spec(
     type_tag: &str,
     spec: Value,
 ) -> finstack_quant_core::Result<InstrumentJson> {
