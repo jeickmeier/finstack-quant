@@ -611,7 +611,7 @@ pub enum OperationSpec {
         ///
         /// When `false`, [`crate::ScenarioEngine::apply`] returns
         /// immediately after the roll-forward step.
-        #[serde(default = "default_true")]
+        #[serde(default = "finstack_quant_core::wire::default_true")]
         apply_shocks: bool,
         /// Roll mode controlling calendar vs business-day behaviour.
         ///
@@ -660,7 +660,7 @@ impl OperationSpec {
     ) -> Self {
         Self::TimeRollForward {
             period: period.into(),
-            apply_shocks: apply_shocks.unwrap_or_else(default_true),
+            apply_shocks: apply_shocks.unwrap_or_else(finstack_quant_core::wire::default_true),
             roll_mode: roll_mode.unwrap_or_default(),
         }
     }
@@ -763,8 +763,4 @@ where
             Ok(op)
         })
         .collect()
-}
-
-fn default_true() -> bool {
-    true
 }

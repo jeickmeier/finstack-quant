@@ -16,7 +16,10 @@ pub use bounded_f64::{
     deserialize_open_unit_interval_f64, deserialize_positive_f64, serialize_correlation,
     serialize_open_unit_interval_f64, serialize_positive_f64,
 };
-pub use codec::{SchemaVersion, serde_label, serde_parse, serde_parse_with_context, serde_tag};
+pub use codec::{
+    SchemaVersion, default_true, merge_json, parse_json, serde_label, serde_parse,
+    serde_parse_with_context, serde_tag, stub_short_front,
+};
 pub use counts_wire::{count, counts, signed_count};
 pub use date_wire::DateWire;
 pub use decimal_wire::{DecimalWire, decimal, optional_decimal};

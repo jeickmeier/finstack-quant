@@ -269,7 +269,7 @@ pub struct CapFloor {
     pub day_count: DayCount,
     /// Schedule stub convention
     #[builder(default = StubKind::ShortFront)]
-    #[serde(default = "finstack_quant_valuations_core::serde_defaults::stub_short_front")]
+    #[serde(default = "finstack_quant_core::wire::stub_short_front")]
     pub stub: StubKind,
     /// Schedule business day convention
     #[builder(default = BusinessDayConvention::ModifiedFollowing)]

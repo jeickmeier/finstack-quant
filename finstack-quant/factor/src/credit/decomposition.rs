@@ -122,9 +122,7 @@ fn parse_json<T: serde::de::DeserializeOwned>(
     json: &str,
     type_name: &str,
 ) -> finstack_quant_core::Result<T> {
-    serde_json::from_str(json).map_err(|error| {
-        finstack_quant_core::Error::Validation(format!("invalid {type_name} JSON: {error}"))
-    })
+    finstack_quant_core::wire::parse_json(json, &format!("invalid {type_name} JSON"))
 }
 
 /// Serialize `value` to compact JSON, naming `type_name` in the error.

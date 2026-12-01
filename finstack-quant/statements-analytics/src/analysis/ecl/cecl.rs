@@ -130,19 +130,19 @@ pub struct CeclConfig {
     pub warm_annual_loss_rate: Option<f64>,
 }
 
-fn default_impaired_dpd_threshold() -> u32 {
+pub(super) fn default_impaired_dpd_threshold() -> u32 {
     90
 }
 
-fn default_impaired_qualitative_triggers_enabled() -> bool {
+pub(super) fn default_impaired_qualitative_triggers_enabled() -> bool {
     true
 }
 
-fn default_impaired_time_to_recovery_years() -> f64 {
+pub(super) fn default_impaired_time_to_recovery_years() -> f64 {
     1.0
 }
 
-fn default_discount_expected_losses() -> bool {
+pub(super) fn default_discount_expected_losses() -> bool {
     true
 }
 

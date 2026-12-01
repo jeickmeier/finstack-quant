@@ -8,13 +8,6 @@ use finstack_quant_core::table::{TableColumn, TableColumnData, TableColumnRole, 
 use indexmap::IndexMap;
 use serde_json::json;
 
-fn table_metadata(layout: &str) -> IndexMap<String, serde_json::Value> {
-    let mut metadata = IndexMap::new();
-    metadata.insert("layout".to_string(), json!(layout));
-    metadata.insert("source".to_string(), json!("statement_result"));
-    metadata
-}
-
 impl StatementResult {
     /// Periods the tables cover: the result's plan in timeline order, or, for
     /// a hand-built result without a plan, the periods its cells use in
@@ -111,7 +104,7 @@ impl StatementResult {
                 TableColumn::new("source", TableColumnData::NullableString(sources))
                     .with_role(TableColumnRole::Attribute),
             ],
-            table_metadata("long"),
+            TableEnvelope::metadata_with_layout("long", "statement_result"),
         )
         .map_err(Into::into)
     }
@@ -146,7 +139,7 @@ impl StatementResult {
                 TableColumn::new(node_id, TableColumnData::NullableFloat64(values))
                     .with_role(TableColumnRole::Measure),
             ],
-            table_metadata("series"),
+            TableEnvelope::metadata_with_layout("series", "statement_result"),
         )
         .map(Some)
         .map_err(Into::into)
@@ -201,7 +194,11 @@ impl StatementResult {
             );
         }
 
-        TableEnvelope::new(columns, table_metadata("wide")).map_err(Into::into)
+        TableEnvelope::new(
+            columns,
+            TableEnvelope::metadata_with_layout("wide", "statement_result"),
+        )
+        .map_err(Into::into)
     }
 }
 

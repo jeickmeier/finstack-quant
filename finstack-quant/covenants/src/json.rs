@@ -4,13 +4,8 @@ use crate::{CovenantEngine, CovenantReport, CovenantSpec, HashMapMetricSource};
 use finstack_quant_core::Result;
 use finstack_quant_core::canonical::to_canonical_bytes;
 use finstack_quant_core::dates::parse_iso_date;
+use finstack_quant_core::wire::parse_json;
 use serde::Serialize;
-use serde::de::DeserializeOwned;
-
-fn parse_json<T: DeserializeOwned>(json: &str, context: &str) -> Result<T> {
-    serde_json::from_str(json)
-        .map_err(|e| finstack_quant_core::Error::Validation(format!("{context}: {e}")))
-}
 
 fn canonical_json<T: Serialize>(value: &T) -> Result<String> {
     let bytes = to_canonical_bytes(value)?;

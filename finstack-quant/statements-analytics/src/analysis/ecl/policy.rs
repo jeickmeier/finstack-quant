@@ -179,13 +179,13 @@ struct CeclPolicyRecord {
     forecast_horizon_years: f64,
     reversion_method: ReversionMethod,
     historical_annual_pd: f64,
-    #[serde(default = "default_cecl_impaired_dpd_threshold")]
+    #[serde(default = "super::cecl::default_impaired_dpd_threshold")]
     impaired_dpd_threshold: u32,
-    #[serde(default = "default_cecl_impaired_qualitative_triggers_enabled")]
+    #[serde(default = "super::cecl::default_impaired_qualitative_triggers_enabled")]
     impaired_qualitative_triggers_enabled: bool,
-    #[serde(default = "default_cecl_impaired_time_to_recovery_years")]
+    #[serde(default = "super::cecl::default_impaired_time_to_recovery_years")]
     impaired_time_to_recovery_years: f64,
-    #[serde(default = "default_cecl_discount_expected_losses")]
+    #[serde(default = "super::cecl::default_discount_expected_losses")]
     discount_expected_losses: bool,
     methodology: CeclMethodology,
 }
@@ -225,22 +225,6 @@ impl CeclPolicyRecord {
         }
         Ok(())
     }
-}
-
-fn default_cecl_impaired_dpd_threshold() -> u32 {
-    90
-}
-
-fn default_cecl_impaired_qualitative_triggers_enabled() -> bool {
-    true
-}
-
-fn default_cecl_impaired_time_to_recovery_years() -> f64 {
-    1.0
-}
-
-fn default_cecl_discount_expected_losses() -> bool {
-    true
 }
 
 impl Default for EclConfig {

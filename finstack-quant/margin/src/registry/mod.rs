@@ -16,7 +16,6 @@
 
 mod embedded;
 mod loader;
-mod merge;
 mod simm_validation;
 #[cfg(test)]
 mod tests;

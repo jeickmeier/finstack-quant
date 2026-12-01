@@ -306,10 +306,6 @@ impl ReserveTarget {
     }
 }
 
-fn default_true() -> bool {
-    true
-}
-
 /// Targeted overcollateralization amortization (auto and consumer ABS).
 ///
 /// Each period the notes are paid down to the amount that leaves the pool's
@@ -383,16 +379,16 @@ pub struct ReserveAccountSpec {
     pub target: ReserveTarget,
     /// Top the account up from interest proceeds after the note coupons and
     /// junior fees. Defaults to `true`.
-    #[serde(default = "default_true")]
+    #[serde(default = "finstack_quant_core::wire::default_true")]
     pub replenish: bool,
     /// Release any balance above the target into the period's interest
     /// proceeds. Defaults to `true`.
-    #[serde(default = "default_true")]
+    #[serde(default = "finstack_quant_core::wire::default_true")]
     pub release_excess: bool,
     /// At legal final, apply the balance to unpaid note principal by
     /// priority before the residual holder. Defaults to `true`; `false`
     /// releases it to the residual holder.
-    #[serde(default = "default_true")]
+    #[serde(default = "finstack_quant_core::wire::default_true")]
     pub covers_principal_at_final: bool,
 }
 

@@ -6,12 +6,11 @@ use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 use finstack_quant_core::wire::serde_label;
 
 fn optional_text<R>(rows: &[R], name: &str, value: impl Fn(&R) -> Option<String>) -> TableColumn {
-    let values = rows.iter().map(value).collect();
-    TableColumn::new(name, TableColumnData::NullableString(values))
+    TableColumn::nullable_string(name, rows.iter().map(value))
 }
 
 fn text<R>(rows: &[R], name: &str, value: impl Fn(&R) -> String) -> TableColumn {
-    optional_text(rows, name, |row| Some(value(row)))
+    TableColumn::nullable_string_values(name, rows.iter().map(value))
 }
 
 fn labels<R, T: serde::Serialize>(

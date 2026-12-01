@@ -622,23 +622,6 @@ fn default_fail_on_bad_fit() -> bool {
     true
 }
 
-/// Recursively overlay `overlay` onto `base` (objects merge, everything else replaces).
-fn merge_json(base: &mut serde_json::Value, overlay: serde_json::Value) {
-    match (base, overlay) {
-        (serde_json::Value::Object(base_map), serde_json::Value::Object(overlay_map)) => {
-            for (key, value) in overlay_map {
-                match base_map.get_mut(&key) {
-                    Some(existing) => merge_json(existing, value),
-                    None => {
-                        base_map.insert(key, value);
-                    }
-                }
-            }
-        }
-        (base, overlay) => *base = overlay,
-    }
-}
-
 impl Default for CalibrationConfig {
     fn default() -> Self {
         Self {
@@ -857,7 +840,7 @@ impl CalibrationConfig {
         // Disabled explanation options are omitted from the wire representation,
         // but their entry limit must still survive a partial override.
         base["explain"] = serde_json::json!(self.explain);
-        merge_json(&mut base, overrides);
+        finstack_quant_core::wire::merge_json(&mut base, &overrides);
         let merged: Self = serde_json::from_value(base).map_err(|e| {
             finstack_quant_core::Error::Validation(format!("invalid calibration config: {e}"))
         })?;

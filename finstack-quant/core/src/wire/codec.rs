@@ -131,3 +131,59 @@ pub fn serde_parse<T: serde::de::DeserializeOwned>(label: &str) -> crate::Result
     serde_json::from_value(serde_json::Value::String(label.to_string()))
         .map_err(|e| crate::Error::Validation(format!("invalid value {label:?}: {e}")))
 }
+
+/// Serde default helper returning `true`.
+#[must_use]
+pub fn default_true() -> bool {
+    true
+}
+
+/// Serde default helper returning [`crate::dates::StubKind::ShortFront`].
+#[must_use]
+pub fn stub_short_front() -> crate::dates::StubKind {
+    crate::dates::StubKind::ShortFront
+}
+
+/// Deserialize a UTF-8 JSON document as `T`, formatting parse failures as
+/// [`crate::Error::Validation`] prefixed with `context`.
+///
+/// # Arguments
+///
+/// * `json` - UTF-8 JSON string to deserialize into `T`.
+/// * `context` - Human-readable prefix naming the expected document kind
+///   (e.g., `"Invalid covenant JSON"`).
+///
+/// # Errors
+///
+/// Returns [`crate::Error::Validation`] if `json` is malformed or does not
+/// match `T`'s wire schema.
+pub fn parse_json<T: serde::de::DeserializeOwned>(json: &str, context: &str) -> crate::Result<T> {
+    serde_json::from_str(json).map_err(|e| crate::Error::Validation(format!("{context}: {e}")))
+}
+
+/// Recursively merge JSON object keys from `overlay` into `base`.
+///
+/// Nested objects merge key-by-key; arrays, scalars, and `null` in `overlay`
+/// replace the corresponding slot in `base`.
+///
+/// # Arguments
+///
+/// * `base` - Destination JSON value mutated in place.
+/// * `overlay` - Source JSON value whose object entries overlay `base`.
+pub fn merge_json(base: &mut serde_json::Value, overlay: &serde_json::Value) {
+    match (base, overlay) {
+        (serde_json::Value::Object(base_map), serde_json::Value::Object(overlay_map)) => {
+            for (key, value) in overlay_map {
+                match base_map.get_mut(key) {
+                    Some(existing) => merge_json(existing, value),
+                    None => {
+                        base_map.insert(key.clone(), value.clone());
+                    }
+                }
+            }
+        }
+        (base_slot, overlay_value) => {
+            *base_slot = overlay_value.clone();
+        }
+    }
+}

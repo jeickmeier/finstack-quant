@@ -7,10 +7,6 @@ use finstack_quant_core::explain::ExplanationTrace;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-fn default_true() -> bool {
-    true
-}
-
 /// Numerical procedure that produced a [`CalibrationReport`].
 ///
 /// The wire form is the snake_case variant name (for example
@@ -388,7 +384,7 @@ pub struct CalibrationReport {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rmse_ratio: Option<f64>,
     /// Whether the calibrated market object passed all validation checks.
-    #[serde(default = "default_true")]
+    #[serde(default = "finstack_quant_core::wire::default_true")]
     pub validation_passed: bool,
     /// Optional details on validation failures.
     #[serde(default, skip_serializing_if = "Option::is_none")]

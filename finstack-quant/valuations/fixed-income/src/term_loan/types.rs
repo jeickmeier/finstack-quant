@@ -169,7 +169,7 @@ pub struct TermLoan {
 
     /// Stub rule
     #[builder(default = StubKind::ShortFront)]
-    #[serde(default = "finstack_quant_valuations_core::serde_defaults::stub_short_front")]
+    #[serde(default = "finstack_quant_core::wire::stub_short_front")]
     pub stub: StubKind,
 
     /// Discount curve identifier

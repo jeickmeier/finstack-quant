@@ -2,11 +2,6 @@
 
 use finstack_quant_core::dates::{BusinessDayConvention, DayCount, StubKind, Tenor};
 
-/// Serde default for optional stub fields: `ShortFront` (`StubKind::default()` is `None`).
-pub(crate) fn stub_short_front() -> StubKind {
-    ScheduleParams::DEFAULT_STUB
-}
-
 /// Roll-date rule applied when generating schedule anchors.
 ///
 /// Selects the core `ScheduleBuilder` date-generation mode.
@@ -95,7 +90,7 @@ pub struct ScheduleParams {
     pub calendar_id: finstack_quant_core::types::CalendarId,
     /// Stub-handling rule used when the start/end dates do not fit an exact
     /// whole number of periods.
-    #[serde(default = "crate::builder::specs::schedule::stub_short_front")]
+    #[serde(default = "finstack_quant_core::wire::stub_short_front")]
     pub stub: StubKind,
     /// Whether end-of-month rolling should be preserved when generating the
     /// schedule.

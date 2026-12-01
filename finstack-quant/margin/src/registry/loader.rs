@@ -15,7 +15,7 @@ use super::types::{
     ScheduleImSchedule, SimmParams, VmDefaults,
 };
 use super::validation::{to_validation, validate_haircut, validate_non_negative};
-use super::{embedded, merge, wire};
+use super::{embedded, wire};
 use crate::SimmVersion;
 use crate::calculators::im::schedule::MaturityBucket;
 use crate::types::{
@@ -74,7 +74,7 @@ pub(crate) fn build_registry(overlay: Option<&Value>) -> Result<MarginRegistry> 
     let mut root = embedded::load_embedded_root()?;
     if let Some(ov) = overlay {
         debug!("Applying margin registry overlay");
-        merge::merge_json(&mut root, ov);
+        finstack_quant_core::wire::merge_json(&mut root, ov);
     }
 
     let schedule_im = parse_schedule_im(root.get("schedule_im"))?;
