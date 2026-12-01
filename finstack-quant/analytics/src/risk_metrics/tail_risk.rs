@@ -4,8 +4,8 @@
 //! and classical plug-in Cornish–Fisher quantiles approximate additive sums;
 //! their finite outputs may lie below the investment-return lower bound -1.
 
-use crate::exact::{rational, rational_output};
 use crate::returns::{validate_confidence, validate_history};
+use finstack_quant_core::math::stats::exact::{rational, rational_to_f64 as rational_output};
 use finstack_quant_core::math::stats::{empirical_tail_mean, quantile_ratio, quantile_sorted};
 use finstack_quant_core::{Error, Result};
 use num_rational::BigRational;

@@ -483,13 +483,15 @@ impl NormalizedSvd {
         let ncols = self.original_design.ncols();
         let coeff_q: Vec<BigRational> = coefficients
             .iter()
-            .map(|&c| crate::exact::rational(c))
+            .map(|&c| finstack_quant_core::math::stats::exact::rational(c))
             .collect::<finstack_quant_core::Result<_>>()?;
         let mut residual_q = Vec::with_capacity(nrows);
         for (i, &ret) in returns.iter().enumerate().take(nrows) {
-            let mut err = crate::exact::rational(ret)?;
+            let mut err = finstack_quant_core::math::stats::exact::rational(ret)?;
             for (m, cm) in coeff_q.iter().enumerate() {
-                let x_q = crate::exact::rational(self.original_design[(i, m)])?;
+                let x_q = finstack_quant_core::math::stats::exact::rational(
+                    self.original_design[(i, m)],
+                )?;
                 err -= &x_q * cm;
             }
             residual_q.push(err);
@@ -497,7 +499,9 @@ impl NormalizedSvd {
         let col_grad = |col: usize| -> finstack_quant_core::Result<BigRational> {
             let mut sum = BigRational::zero();
             for (i, err) in residual_q.iter().enumerate() {
-                let x_q = crate::exact::rational(self.original_design[(i, col)])?;
+                let x_q = finstack_quant_core::math::stats::exact::rational(
+                    self.original_design[(i, col)],
+                )?;
                 sum += &x_q * err;
             }
             Ok(sum)
@@ -508,7 +512,7 @@ impl NormalizedSvd {
         };
         let weights_q: Vec<BigRational> = weights
             .iter()
-            .map(|&w| crate::exact::rational(w))
+            .map(|&w| finstack_quant_core::math::stats::exact::rational(w))
             .collect::<finstack_quant_core::Result<_>>()?;
         if ncols == 1 {
             let mut hold_err = BigRational::zero();
@@ -520,7 +524,9 @@ impl NormalizedSvd {
         let col_hold = |col: usize| -> finstack_quant_core::Result<BigRational> {
             let mut sum = BigRational::zero();
             for (i, w) in weights_q.iter().enumerate() {
-                let x_q = crate::exact::rational(self.original_design[(i, col)])?;
+                let x_q = finstack_quant_core::math::stats::exact::rational(
+                    self.original_design[(i, col)],
+                )?;
                 sum += &x_q * w;
             }
             Ok(sum)

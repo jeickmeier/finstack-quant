@@ -1,5 +1,6 @@
 //! Exact binary64 rational R-7 quantiles, quantile ratios and tail means.
 
+use super::exact::{rational as binary_rational, rational_to_f64};
 use super::{MAX_EXACT_COUNT, normalize_zero, validate_finite_slice};
 use crate::math::interp::exact_f64_eq;
 use num_bigint::BigInt;
@@ -286,12 +287,6 @@ fn validate_sorted_sample(sorted: &[f64]) -> crate::Result<()> {
     Ok(())
 }
 
-fn binary_rational(value: f64) -> crate::Result<BigRational> {
-    BigRational::from_float(value).ok_or_else(|| {
-        crate::Error::Validation("Exact statistical weights require finite values".into())
-    })
-}
-
 /// Keep the integer rank and its fractional remainder separate and exact.
 fn r7_rank(n: usize, p: f64) -> crate::Result<(usize, BigRational)> {
     if n == 0 || !(0.0..=1.0).contains(&p) {
@@ -326,18 +321,4 @@ fn quantile_rational(sorted: &[f64], p: f64) -> crate::Result<BigRational> {
         return binary_rational(lower);
     }
     interpolate_r7(lower, sorted[lo + 1], &fraction)
-}
-
-fn rational_to_f64(value: &BigRational) -> crate::Result<f64> {
-    let rounded = value.to_f64().ok_or_else(|| {
-        crate::Error::Internal("Statistical result could not be reconstructed".into())
-    })?;
-    if !rounded.is_finite()
-        || (rounded.classify() == std::num::FpCategory::Zero && !value.is_zero())
-    {
-        return Err(crate::Error::Internal(
-            "Statistical result is outside the nonzero finite binary64 range".into(),
-        ));
-    }
-    Ok(rounded)
 }

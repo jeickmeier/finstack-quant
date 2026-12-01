@@ -2,9 +2,6 @@
 
 use super::{check_constant_slice, frexp_exp, ldexp, normalize_zero, validate_finite_slice};
 use crate::math::summation::{NeumaierAccumulator, neumaier_sum};
-use num_bigint::BigInt;
-use num_rational::BigRational;
-use num_traits::{One, Signed, ToPrimitive, Zero};
 
 struct ScaledSliceMoments {
     origin: f64,
@@ -400,62 +397,6 @@ pub fn covariance(x: &[f64], y: &[f64]) -> crate::Result<Option<f64>> {
     Ok(Some(normalize_zero(cov)))
 }
 
-/// Reconstruct exact binary64-rational Pearson correlation without endpoint clamping.
-fn exact_rational_pearson(x: &[f64], y: &[f64]) -> crate::Result<Option<f64>> {
-    let mut xs = Vec::with_capacity(x.len());
-    let mut ys = Vec::with_capacity(y.len());
-    for (&xi, &yi) in x.iter().zip(y.iter()) {
-        xs.push(BigRational::from_float(xi).ok_or_else(|| {
-            crate::Error::from(crate::InputError::NonFiniteValue {
-                kind: crate::NonFiniteKind::classify(xi),
-            })
-        })?);
-        ys.push(BigRational::from_float(yi).ok_or_else(|| {
-            crate::Error::from(crate::InputError::NonFiniteValue {
-                kind: crate::NonFiniteKind::classify(yi),
-            })
-        })?);
-    }
-    let count = BigRational::from_integer(BigInt::from(xs.len()));
-    let mx = xs.iter().cloned().sum::<BigRational>() / &count;
-    let my = ys.iter().cloned().sum::<BigRational>() / &count;
-    let mut sxx = BigRational::zero();
-    let mut sxy = BigRational::zero();
-    let mut syy = BigRational::zero();
-    for (xi, yi) in xs.iter().zip(&ys) {
-        let dx = xi - &mx;
-        let dy = yi - &my;
-        sxx += &dx * &dx;
-        sxy += &dx * &dy;
-        syy += &dy * &dy;
-    }
-    if sxx.is_zero() || syy.is_zero() {
-        return Ok(None);
-    }
-    if sxy.is_zero() {
-        return Ok(Some(0.0));
-    }
-    let square = (&sxy * &sxy) / (&sxx * &syy);
-    let exponent = (square.numer().bits() as i128 - square.denom().bits() as i128) as i32;
-    let half = exponent.div_euclid(2);
-    let scaled = if half < 0 {
-        &square * BigRational::from_integer(BigInt::one() << ((-2 * half) as usize))
-    } else {
-        &square / BigRational::from_integer(BigInt::one() << ((2 * half) as usize))
-    };
-    let normalized = scaled.to_f64().ok_or_else(|| {
-        crate::Error::Internal("Exact Pearson reconstruction failed conversion to binary64".into())
-    })?;
-    let mag = ldexp(normalized.sqrt(), half);
-    if !mag.is_finite() || !(0.0..=1.0).contains(&mag) || mag == 0.0 {
-        return Err(crate::Error::Internal(format!(
-            "Exact Pearson reconstruction yielded invalid magnitude {mag}"
-        )));
-    }
-    let signed = if sxy.is_negative() { -mag } else { mag };
-    Ok(Some(normalize_zero(signed)))
-}
-
 /// Pearson correlation coefficient between two equal-length finite slices.
 ///
 /// Validates length equality and finiteness of both slices before checking
@@ -493,7 +434,7 @@ pub fn correlation(x: &[f64], y: &[f64]) -> crate::Result<Option<f64>> {
         || r.abs() >= 1.0 - 16.0 * f64::EPSILON
         || p.cp_z.abs() <= f64::EPSILON.sqrt() * denom
     {
-        return exact_rational_pearson(x, y);
+        return super::exact::pearson(x, y);
     }
     Ok(Some(normalize_zero(r)))
 }

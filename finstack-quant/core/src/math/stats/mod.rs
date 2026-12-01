@@ -53,6 +53,7 @@
 //!   endlicher Summen." *Zeitschrift für Angewandte Mathematik und Mechanik*,
 //!   54(1), 39-51.
 
+pub mod exact;
 mod moments;
 mod numerics;
 mod ols;

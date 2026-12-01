@@ -1,8 +1,10 @@
 //! Benchmark OLS regression, tracking error, information ratio, and rolling Greeks.
 
-use crate::exact::{exact_pair, rational, rational_output, rational_sqrt};
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::math::special_functions::student_t_inv_cdf;
+use finstack_quant_core::math::stats::exact::{
+    exact_pair, rational, rational_sqrt, rational_to_f64 as rational_output,
+};
 use finstack_quant_core::math::summation::{NeumaierAccumulator, neumaier_sum};
 use finstack_quant_core::wire::NonFiniteFields;
 use finstack_quant_core::{Error, Result};
@@ -210,7 +212,7 @@ pub(super) fn exact_fit(
     uncertainty: bool,
     fit_stats: bool,
 ) -> Result<Fit> {
-    let pair = exact_pair(portfolio, benchmark)?;
+    let pair = exact_pair(benchmark, portfolio)?;
     let slope = &pair.sxy / &pair.sxx;
     let beta = rational_output(&slope)?;
     let r_squared = if !fit_stats || pair.syy.is_zero() {
@@ -227,11 +229,11 @@ pub(super) fn exact_fit(
     Ok(Fit {
         beta,
         mean_portfolio: pair
-            .mean_portfolio
+            .mean_y
             .to_f64()
             .ok_or_else(|| calculation("mean reconstruction failed"))?,
         mean_benchmark: pair
-            .mean_benchmark
+            .mean_x
             .to_f64()
             .ok_or_else(|| calculation("mean reconstruction failed"))?,
         r_squared,
@@ -245,10 +247,9 @@ pub(super) fn exact_jensen(
     ann_factor: f64,
     cash: f64,
 ) -> Result<f64> {
-    let pair = exact_pair(portfolio, benchmark)?;
+    let pair = exact_pair(benchmark, portfolio)?;
     let q = rational(cash)?;
-    let intercept =
-        (&pair.mean_portfolio - &q) - (&pair.sxy / &pair.sxx) * (&pair.mean_benchmark - &q);
+    let intercept = (&pair.mean_y - &q) - (&pair.sxy / &pair.sxx) * (&pair.mean_x - &q);
     rational_output(&(rational(ann_factor)? * intercept))
 }
 
@@ -282,14 +283,14 @@ pub(super) fn exact_active(
     annualization: f64,
     ratio: bool,
 ) -> Result<f64> {
-    let pair = exact_pair(returns, benchmark)?;
+    let pair = exact_pair(benchmark, returns)?;
     let ss = &pair.syy + &pair.sxx - rational(2.0)? * &pair.sxy;
     let count = rational((returns.len() - 1) as f64)?;
     let a = rational(annualization)?;
     if !ratio {
         return rational_sqrt(&(ss * a / count));
     }
-    let mean = &pair.mean_portfolio - &pair.mean_benchmark;
+    let mean = &pair.mean_y - &pair.mean_x;
     if ss.is_zero() {
         return Ok(if mean.is_zero() {
             f64::NAN
@@ -389,7 +390,7 @@ pub(crate) fn r_squared(returns: &[f64], benchmark: &[f64]) -> Result<f64> {
     let cross = neumaier_sum(p.values.iter().zip(&b.values).map(|(x, y)| x * y))?;
     let size = neumaier_sum(p.values.iter().zip(&b.values).map(|(x, y)| (x * y).abs()))?;
     if cross.abs() <= f64::EPSILON.sqrt() * size {
-        let pair = exact_pair(returns, benchmark)?;
+        let pair = exact_pair(benchmark, returns)?;
         return rational_output(&((&pair.sxy * &pair.sxy) / (&pair.sxx * &pair.syy)));
     }
     centered_r_squared(&p, &b, cross)

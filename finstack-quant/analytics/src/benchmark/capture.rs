@@ -1,8 +1,10 @@
 //! Up/down capture ratios, batting average, Treynor, and M-squared.
 
 use super::regression::*;
-use crate::exact::{exact_pair, rational, rational_output};
 use finstack_quant_core::Result;
+use finstack_quant_core::math::stats::exact::{
+    exact_pair, rational, rational_to_f64 as rational_output,
+};
 use finstack_quant_core::math::summation::neumaier_sum;
 use num_traits::{Signed, Zero};
 
@@ -208,11 +210,11 @@ pub(crate) fn treynor_from_returns(
     if returns.len() < 2 {
         return Ok(f64::NAN);
     }
-    let pair = exact_pair(returns, benchmark)?;
+    let pair = exact_pair(benchmark, returns)?;
     if pair.sxx.is_zero() {
         return Ok(f64::NAN);
     }
-    let excess = &pair.mean_portfolio - rational(cash)?;
+    let excess = &pair.mean_y - rational(cash)?;
     if pair.sxy.is_zero() {
         return Ok(if excess.is_zero() {
             f64::NAN
