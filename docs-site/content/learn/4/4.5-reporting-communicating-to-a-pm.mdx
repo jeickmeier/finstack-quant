@@ -121,7 +121,7 @@ loan_position=next(p for p in common_spec["positions"] if p["position_id"]=="BOR
 report_spec["positions"].append(loan_position)
 # Add the new envelope while retaining historical quantities and retired deposits.
 # The instrument_spec is carried inside loan_position.
-report_valuation=value_portfolio(Portfolio.from_spec(report_spec),report_market,strict_risk=True,metrics=requested_metrics)
+report_valuation=value_portfolio(Portfolio.from_json(json.dumps(report_spec)),report_market,strict_risk=True,metrics=requested_metrics)
 loan_cost=report_valuation.position_values["BORROWER-TL"].value_base.amount_decimal
 settled_cash=Decimal(str(perf_source["cash"]))-loan_cost
 native_total=report_valuation.total_base_currency.amount_decimal
@@ -131,9 +131,9 @@ for pid,item in report_valuation.position_values.items():
  required=expected_metrics("common")[pid]
  report_rows.append({"position":pid,"currency":str(item.value_native.currency),"native_amount":str(item.value_native.amount_decimal),"USD":str(item.value_base.amount_decimal)})
 report_risk=aggregate_metrics(report_valuation, report_market)
-report_shock=ScenarioSpec(id="report-usd-zero-plus100",operations=[OperationSpec.curve_parallel_bp(CurveKind.discount(),"USD-OIS",100.)])
+report_shock=ScenarioSpec(id="report-usd-zero-plus100",operations=[OperationSpec.curve_parallel_bp(CurveKind.DISCOUNT,"USD-OIS",100.)])
 shocked_market=apply_scenario(report_shock, report_market, report_date).market
-shocked=value_portfolio(Portfolio.from_spec(report_spec),shocked_market,metrics=[])
+shocked=value_portfolio(Portfolio.from_json(json.dumps(report_spec)),shocked_market,metrics=[])
 stress_pnl=shocked.total_base_currency.amount_decimal-native_total
 stress_nav=shocked.total_base_currency.amount_decimal+settled_cash
 pd.DataFrame(report_rows).to_csv("current-holdings.csv",index=False)
@@ -301,7 +301,7 @@ The bad report omits dates, units and context, uses a decorative gradient and ce
 # Add a separately named downside equity scenario, not an unlabeled historical loss.
 equity_shock=ScenarioSpec(id="report-equity-minus20",operations=[OperationSpec.equity_price_pct(["SPX-SPOT"],-20.)])
 equity_market=apply_scenario(equity_shock, report_market, report_date).market
-equity_value=value_portfolio(Portfolio.from_spec(report_spec),equity_market,metrics=[])
+equity_value=value_portfolio(Portfolio.from_json(json.dumps(report_spec)),equity_market,metrics=[])
 equity_pnl=equity_value.total_base_currency.amount_decimal-native_total
 option_before=report_valuation.position_values["SPX-CALL"].value_base.amount_decimal
 option_after=equity_value.position_values["SPX-CALL"].value_base.amount_decimal

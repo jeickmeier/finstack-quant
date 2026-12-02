@@ -233,7 +233,7 @@ for i,j,rho in [(0,1,.30),(2,3,-.25),(3,4,-.40),(3,6,.20),(6,7,.20)]:
 rng=np.random.default_rng(2025011508)
 factor_panel=rng.standard_normal((504,8))@np.linalg.cholesky(correlation).T*factor_sd
 frozen_market=json.loads(market.to_json())
-base_cdr=base_deal.default_spec.to_dict()["cdr"]
+base_cdr=json.loads(base_deal.default_spec.to_json())["cdr"]
 
 def shock_curves(curves,usd,eur,hazard,energy,basis):
     for curve in curves:
@@ -476,8 +476,8 @@ for label,valuation in [("base",held_base),("stress",stressed)]:
     exposure=valuation.get_position_value("USD-PAYER-IRS").value_base.amount
     vm=vm_calculator.calculate(exposure,0.0,"USD",AS_OF)
     # Zero threshold/IA and $500k MTA: these actual IRS exposures require no transfer.
-    margin_rows.append({"case":label,"IRS_exposure_usd":exposure,"VM_post_usd":vm.post_amount,
-                       "VM_collect_usd":vm.collect_amount,"gross_schedule_IM_usd":schedule_im.amount})
+    margin_rows.append({"case":label,"IRS_exposure_usd":exposure,"VM_post_usd":vm.post_amount.amount,
+                       "VM_collect_usd":vm.collect_amount.amount,"gross_schedule_IM_usd":schedule_im.amount.amount})
 margin_table=pd.DataFrame(margin_rows)
 print(margin_table)
 ```
@@ -609,7 +609,7 @@ for day in dates:
     dated.insert(calibrate(index_calibration).market.get_hazard("CDX-HAZ"))
     dated.insert_price("CONVERT",100*quotes["spx"]/5200,"USD")
     dated_spec=tracks.book_spec("credit", core_stage="common");dated_spec["as_of"]=day.isoformat()
-    dated_book=Portfolio.from_spec(dated_spec).with_position(bbb_position)
+    dated_book=Portfolio.from_json(json.dumps(dated_spec)).with_position(bbb_position)
     valuation=value_portfolio(dated_book,dated,metrics=[])
     by_position={iid:valuation.get_position_value(iid).value_base.amount for iid in dated_book.position_ids}
     bbb_dated=by_position.pop(holding_id)
@@ -1097,8 +1097,8 @@ for label,valued in [("base",base),("stress",stressed)]:
     exposure=valued.position_values["USD-PAYER-IRS"].value_base.amount
     vm=vm_calculator.calculate(exposure,0.0,"USD",AS_OF)
     # Zero threshold/IA and $500k MTA: these actual IRS exposures require no transfer.
-    margin_rows.append({"case":label,"IRS_exposure_usd":exposure,"VM_post_usd":vm.post_amount,
-                       "VM_collect_usd":vm.collect_amount,"gross_schedule_IM_usd":schedule_im.amount})
+    margin_rows.append({"case":label,"IRS_exposure_usd":exposure,"VM_post_usd":vm.post_amount.amount,
+                       "VM_collect_usd":vm.collect_amount.amount,"gross_schedule_IM_usd":schedule_im.amount.amount})
 margin_table=pd.DataFrame(margin_rows)
 print(margin_table)
 ```
@@ -1231,7 +1231,7 @@ for day in dates:
     dated.insert_series(ScalarTimeSeries("SPX-CLOSE",closes,"step","error"))
     dated.insert(DiscountCurve("USD-TREASURY",day,[(t,math.exp(-(.04+quotes["rate_shift"])*t)) for t in [0.,1.,5.,10.,20.]],interp="log_linear",extrapolation="extend",day_count="act_365f"))
     dated_spec=tracks.book_spec("vol", core_stage="common");dated_spec["as_of"]=day.isoformat()
-    valuation=value_portfolio(Portfolio.from_spec(dated_spec),dated,metrics=[])
+    valuation=value_portfolio(Portfolio.from_json(json.dumps(dated_spec)),dated,metrics=[])
     by_position={iid:row.value_base.amount for iid,row in valuation.position_values.items()}
     future=deepcopy(tracks.vol_extension()["UST-FUTURE"])
     future_mark=price_instrument(future,dated,day,model="bond_future_clean_price_proxy",metrics=["futures_price"])

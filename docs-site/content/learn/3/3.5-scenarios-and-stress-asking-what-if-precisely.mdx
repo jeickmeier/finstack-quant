@@ -54,7 +54,7 @@ book, market = build_book("base"), build_market("base")
 unchanged = market.to_json()
 base = value_portfolio(book, market, metrics=[]).total_value
 def rate_scenario(bp):
-    return ScenarioSpec("usd-discount-shock", [OperationSpec.curve_parallel_bp(CurveKind.discount(),"USD-OIS",bp)], f"USD discount +{bp}bp")
+    return ScenarioSpec("usd-discount-shock", [OperationSpec.curve_parallel_bp(CurveKind.DISCOUNT,"USD-OIS",bp)], f"USD discount +{bp}bp")
 def reprice(bp):
     applied = apply_scenario(rate_scenario(bp), market, AS_OF)
     result = value_portfolio(book, applied.market, strict_risk=True, metrics=[])
@@ -144,7 +144,7 @@ The replay table is observed within the teaching fixture, not a claim about mark
 {/* notebook-block notebook="06_scenarios/scenarios_and_stress_testing.ipynb" cell="exercise-twist" role="exercise" */}
 ```python exec id=exercise-twist role=exercise
 from finstack_quant.scenarios import TenorMatchMode
-shape=ScenarioSpec("2s10s-steepener",[OperationSpec.curve_node_bp("discount","USD-OIS",[("2Y",-25.0),("10Y",25.0)],TenorMatchMode.interpolate())])
+shape=ScenarioSpec("2s10s-steepener",[OperationSpec.curve_node_bp("discount","USD-OIS",[("2Y",-25.0),("10Y",25.0)],TenorMatchMode.INTERPOLATE)])
 print("Preview:", shape.operations)
 shocked=apply_scenario(shape, market, AS_OF)
 v0 = value_portfolio(book, market, metrics=[])

@@ -143,7 +143,7 @@ The CTD selection changes after the curve shock. The displayed DV01 therefore ch
 from finstack_quant.valuations.instruments import EquityFutureOption, FutureOptionTerms
 option = EquityFutureOption.from_json(json.dumps(inputs["SPX-FUTURE-CALL"]))
 european = price_instrument(option, market, AS_OF).value.amount
-american_terms = FutureOptionTerms(**{**option.terms.to_dict(), "exercise_style": "american"})
+american_terms = FutureOptionTerms(**{**json.loads(option.terms.to_json()), "exercise_style": "american"})
 american_option = option.to_builder().terms(american_terms).build()
 american = price_instrument(american_option, market, AS_OF).value.amount
 print(pd.Series({"European_USD": european, "American_USD": american, "exercise_premium_USD": american-european}))

@@ -162,7 +162,7 @@ try:
 except ValueError as error:
     invalid_bucket_error = str(error)
 print("Invalid 7Y SIMM bucket rejected:", invalid_bucket_error)
-print({"simm_v2_6_2023_usd": simm_result.amount, "single_bucket_manual_usd": manual})
+print({"simm_v2_6_2023_usd": simm_result.amount.amount, "single_bucket_manual_usd": manual})
 ```
 {/* /notebook-block */}
 
@@ -241,6 +241,8 @@ The FRTB example calibrates complete OIS, projection and CDS teaching quote stri
 
 {/* notebook-block notebook="07_advanced_quant/margin_collateral_and_xva.ipynb" cell="ordinary-frtb-book" role="build" */}
 ```python exec id=ordinary-frtb-book role=build
+import json
+
 from finstack_quant.calibration import (
     CalibrationEnvelope, CalibrationPlan, CalibrationStep, CdsQuote, DiscountCurveParams,
     ForwardCurveParams, HazardCurveParams, RateQuote, calibrate,
@@ -354,13 +356,13 @@ cds_contract=cds["instrument"]["spec"]
 trade_terms=[{"position":"USD-PAYER-IRS","asset_class":"interest_rate","notional_usd":float(swap_contract["notional"]["amount"]),"start":swap_contract["fixed_leg"]["start"],"end":swap_contract["fixed_leg"]["end"]},{"position":"ACME-CDS","asset_class":"credit","notional_usd":float(cds_contract["notional"]["amount"]),"start":cds_contract["premium_leg"]["start"],"end":cds_contract["premium_leg"]["end"]}]
 schedule_rows=[{**terms,"maturity_years":(date.fromisoformat(terms["end"])-AS_OF).days/365} for terms in trade_terms]
 
-for row in schedule_rows:row["gross_schedule_im_usd"]=schedule.calculate_for_notional(row["notional_usd"],"USD",row["asset_class"],row["maturity_years"],AS_OF).amount
+for row in schedule_rows:row["gross_schedule_im_usd"]=schedule.calculate_for_notional(row["notional_usd"],"USD",row["asset_class"],row["maturity_years"],AS_OF).amount.amount
 gross_schedule=sum(r["gross_schedule_im_usd"] for r in schedule_rows)
 # Apply the same netting-set NGR once to the trade-specific gross amounts.
 # The credit trade below elects a BBB supervisory category for this example.
 schedule_net=gross_schedule*(.4+.6*ngr)
 print(pd.DataFrame(schedule_rows).to_string(index=False))
-print({"net_mtm_usd":net_mtm,"NGR":ngr,"schedule_net_usd":schedule_net,"SIMM_net_usd":netting_im.amount})
+print({"net_mtm_usd":net_mtm,"NGR":ngr,"schedule_net_usd":schedule_net,"SIMM_net_usd":netting_im.amount.amount})
 csa=margin_api.CsaSpec.usd_regulatory().to_builder().vm_threshold(Money(0, "USD"), Money(0, "USD")).build()
 initial_vm=margin_api.VmCalculator(csa).calculate(net_mtm,0.,"USD",AS_OF)
 next_vm=margin_api.VmCalculator(csa).calculate(net_mtm+50_000.,net_mtm,"USD",AS_OF)
@@ -422,8 +424,8 @@ Review the mapping table before the headline IM amount. A factor omitted from th
 drop_rows=[]
 for removed in netting_ids:
  keep=[pid for pid in netting_ids if pid!=removed]
- remaining=SimmCalculator("v2_6").calculate_from_sensitivities(netting_sensitivities(keep),"USD",AS_OF).amount
- drop_rows.append({"removed":removed,"remaining_im_usd":remaining,"drop_one_change_usd":netting_im.amount-remaining})
+ remaining=SimmCalculator("v2_6").calculate_from_sensitivities(netting_sensitivities(keep),"USD",AS_OF).amount.amount
+ drop_rows.append({"removed":removed,"remaining_im_usd":remaining,"drop_one_change_usd":netting_im.amount.amount-remaining})
 print(pd.DataFrame(drop_rows).sort_values("drop_one_change_usd",ascending=False).to_string(index=False))
 print("Drop-one changes are marginal decisions and need not sum to totalIM; diversification can make a removal increaseIM.")
 ```
@@ -442,7 +444,7 @@ vm_rows=[]
 for threshold,mta in [(0.,0.),(50_000.,10_000.),(95_000.,10_000.)]:
  terms=margin_api.CsaSpec.usd_regulatory().to_builder().vm_threshold(Money(threshold, "USD"), Money(mta, "USD")).build()
  result=margin_api.VmCalculator(terms).calculate(200_000.,100_000.,"USD",AS_OF)
- vm_rows.append({"threshold_usd":threshold,"MTA_usd":mta,"post_usd":result.post_amount,"collect_usd":result.collect_amount})
+ vm_rows.append({"threshold_usd":threshold,"MTA_usd":mta,"post_usd":result.post_amount.amount,"collect_usd":result.collect_amount.amount})
 print(pd.DataFrame(vm_rows).to_string(index=False))
 ```
 {/* /notebook-block */}

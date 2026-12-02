@@ -115,7 +115,7 @@ check_mapping=ThreeStatementMapping(cash_node="cash_end",retained_earnings_node=
 checks = run_three_statement_checks(checked_model, check_mapping, checked_result)
 print("Native accounting checks and disclosed warnings:")
 print(render_check_report_text(checks))
-accounts=[CorkscrewAccount(node,kind,[change]) for node,kind,change in [("cash_end",AccountType.Asset,"change_cash"),("nwc_end",AccountType.Asset,"change_nwc"),("ppe_end",AccountType.Asset,"ppe_change"),("debt_end",AccountType.Liability,"debt_change"),("equity_end",AccountType.Equity,"net_income")]]
+accounts=[CorkscrewAccount(node,kind,[change]) for node,kind,change in [("cash_end",AccountType.ASSET,"change_cash"),("nwc_end",AccountType.ASSET,"change_nwc"),("ppe_end",AccountType.ASSET,"ppe_change"),("debt_end",AccountType.LIABILITY,"debt_change"),("equity_end",AccountType.EQUITY,"net_income")]]
 corkscrew=CorkscrewExtension(CorkscrewConfig(accounts,tolerance=.01)).execute(checked_model,checked_result)
 print(corkscrew.to_validations_table().to_pandas().to_string(index=False))
 # Add USD 1 million to assets without financing it.
@@ -152,7 +152,7 @@ wc.compute("nwc_begin","coalesce(lag(nwc,1),4800000)")
 wc.compute("nwc_investment","nwc-nwc_begin")
 wc.compute("cash_effect","-nwc_investment")
 wc_model=wc.build();wc_result=Evaluator().evaluate(wc_model)
-report=CorkscrewExtension(CorkscrewConfig([CorkscrewAccount("nwc",AccountType.Asset,["nwc_investment"],beginning_balance_node="nwc_begin")])).execute(wc_model,wc_result)
+report=CorkscrewExtension(CorkscrewConfig([CorkscrewAccount("nwc",AccountType.ASSET,["nwc_investment"],beginning_balance_node="nwc_begin")])).execute(wc_model,wc_result)
 print(wc_result.to_pandas().to_string())
 print("One-account roll-forward only; aggregate-balance warning is expected because this toy is not a complete balance sheet:",report.warnings)
 ```

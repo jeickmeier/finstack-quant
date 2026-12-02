@@ -226,13 +226,13 @@ These are separate deal variants. PSA is used to demonstrate a supported seasoni
 {/* notebook-block notebook="02_pricing/instruments/structured_credit.ipynb" cell="c3-abs-cmbs" role="build" */}
 ```python exec id=c3-abs-cmbs role=build
 abs_deal=deepcopy(presets["abs"]);a=abs_deal["instrument"]["spec"]
-a["prepayment_spec"]=PrepaymentModelSpec.psa(1.5).to_dict()
+a["prepayment_spec"]=json.loads(PrepaymentModelSpec.psa(1.5).to_json())
 a["waterfall_rules"]={"step_down":{"step_down_date":"2027-01-15","triggers":[{"max_cumulative_loss":.04}]},
     "excess_spread":{"target_balance":{"amount":"1000000","currency":"USD"}}}
 abs_price=price_instrument(abs_deal,market,AS_OF,metrics=["prepayment01"])
 print({"ABS_PV":abs_price.value.amount,**abs_price.metrics})
 cmbs=deepcopy(presets["cmbs"]);c=cmbs["instrument"]["spec"]
-c["prepayment_spec"]=PrepaymentModelSpec.cmbs_with_lockout(60,.10).to_dict()
+c["prepayment_spec"]=json.loads(PrepaymentModelSpec.cmbs_with_lockout(60,.10).to_json())
 c["fees"]={"trustee_fee":{"amount":"75000","currency":"USD"},"senior_mgmt_fee_bp":0.,
     "subordinated_mgmt_fee_bp":0.,"servicing_fee_bp":0.,"master_servicer_fee_bp":25.,"special_servicer_fee_bp":25.}
 cmbs_price=price_instrument(cmbs,market,AS_OF,metrics=["prepayment01"])
@@ -360,7 +360,7 @@ The lower senior share slows its repayment in this setup. Check both WAL and pri
 {/* notebook-block notebook="02_pricing/instruments/structured_credit.ipynb" cell="c3-exercise-rmbs" role="exercise" */}
 ```python exec id=c3-exercise-rmbs role=exercise
 rmbs=deepcopy(presets["rmbs"])
-rmbs["instrument"]["spec"]["prepayment_spec"]=PrepaymentModelSpec.psa(2).to_dict()
+rmbs["instrument"]["spec"]["prepayment_spec"]=json.loads(PrepaymentModelSpec.psa(2).to_json())
 shifted=deepcopy(rmbs)
 shifted["instrument"]["spec"]["waterfall_rules"]={"shifting_interest":{"senior_id":"AAA","schedule":[
     {"months_from_closing":0,"senior_decimal":1.0},{"months_from_closing":24,"senior_decimal":.80},

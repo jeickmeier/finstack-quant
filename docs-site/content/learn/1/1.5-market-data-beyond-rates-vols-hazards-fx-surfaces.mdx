@@ -96,7 +96,7 @@ fx_surface = FxDeltaVolSurface('EURUSD-VOL', 'EUR/USD', [0.5, 1.0], [0.10, 0.11]
 call_vol = 0.11 + 0.004 + 0.012 / 2
 strike = delta_to_strike(True, 0.25, 1.08, call_vol, 1.0)
 resolved = get_fx_delta_vol(fx_surface, 1.0, strike, 1.08)
-print({'interpolated_vol': interpolated, 'fx_25d_call_strike': strike, 'violations': broken.by_type})
+print({'interpolated_vol': interpolated, 'fx_25d_call_strike': strike, 'violations': broken.counts_by_type})
 ```
 {/* /notebook-block */}
 
@@ -173,7 +173,7 @@ from finstack_quant.models.volatility import check_surface_grid
 short_t,long_t=0.5,1.0
 short_vol,long_vol=0.4,0.1
 report=check_surface_grid([short_t,long_t],[90.,100.,110.],[[short_vol]*3,[long_vol]*3],forward_prices=[100.,100.])
-print({'short_total_variance':short_vol**2*short_t,'long_total_variance':long_vol**2*long_t,'violations':report.by_type})
+print({'short_total_variance':short_vol**2*short_t,'long_total_variance':long_vol**2*long_t,'violations':report.counts_by_type})
 ```
 {/* /notebook-block */}
 
