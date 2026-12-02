@@ -16,7 +16,7 @@ use finstack_quant_models::credit::{MertonBarrierType, MertonModel};
 /// `Discrete` only checks the barrier at grid points (fast but biased for
 /// coarse time steps). `BrownianBridge` uses a Brownian-bridge crossing
 /// probability between grid points to approximate continuous monitoring.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum BarrierCrossing {

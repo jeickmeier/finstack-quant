@@ -11,7 +11,7 @@
 //! convert integer period keys to zero-padded strings. Mixed aware/naive datetime keys fail; opaque
 //! strings retain caller ordering.
 
-mod ops;
+pub(crate) mod ops;
 mod panel;
 mod parse;
 mod transforms;

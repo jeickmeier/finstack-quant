@@ -47,7 +47,7 @@ for this crate.
 | `json_bridge.rs` | `pub(crate)` | GIL-releasing JSON helpers (`deserialize_json_with_context`, `serialize_json_with_context`), `serde_to_py`, `opt_serde_to_py`, `py_to_json_value`, `py_to_serde`, `extract_typed_or_serde`, `fields_from_py`, and `opt_py_to_serde` |
 | `macros.rs` | `pub(crate)` | Declarative macros for wire methods (`wire_methods!`), tabular exits (`tabular_methods!`), serde reprs (`serde_repr!`), getter blocks (`py_getters!`), and label enums (`label_enum!`) |
 | `matrix_input.rs` | `pub(crate)` | Shared matrix/vector input extraction for linear-algebra and correlation bindings |
-| `table_builders.rs` | `pub(crate)` | `TableBuilder` for binding-specific Arrow columns and shared pandas, Polars, PyArrow, and HTML conversions |
+| `table_builders.rs` | `pub(crate)` | Shared Arrow `RecordBatch` to pandas, dict, records, and HTML conversions (all domain schemas come from Rust `TableEnvelope`) |
 | `pickle_support.rs` | `pub(crate)` | `reduce_via_json`: the shared `__reduce__` over `to_json`/`from_json`, with a guard that refuses payloads whose JSON does not round-trip |
 | `pydoc.rs` | `pub(crate)` | `pydoc!(module, qualname)`: the stub docstring `build.rs` extracted, as `&str`, for `#[doc = ...]` and module `__doc__`; a missing key is a compile error |
 | `repr_support.rs` | `pub(crate)` | `repr_from_serde`: renders `Name(field=value, …)` from a value's serde form, eliding past six fields |

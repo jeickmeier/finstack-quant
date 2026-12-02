@@ -256,8 +256,9 @@ fn relative_value_report<'py>(
         .collect::<PyResult<_>>()?;
     let config: RelativeValueReportConfig =
         crate::bindings::json_bridge::py_to_serde(py, config, "config")?;
-    let inner =
-        analysis::relative_value_report(&subject, &universe, &config).map_err(core_to_py)?;
+    let inner = py
+        .detach(|| analysis::relative_value_report(&subject, &universe, &config))
+        .map_err(core_to_py)?;
     Ok(PyRelativeValueReport { inner })
 }
 

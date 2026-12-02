@@ -111,8 +111,6 @@ fn portfolio_exposure_profile(
     let py = portfolio.py();
     let portfolio = &portfolio.inner;
     let market = &market.inner;
-    let portfolio: &finstack_quant_portfolio::Portfolio = portfolio;
-    let market: &finstack_quant_core::market_data::context::MarketContext = market;
     let inner = py
         .detach(|| {
             margin::portfolio_exposure_profile(portfolio, market, &pricing.inner, &spec.inner)
@@ -135,7 +133,6 @@ fn instrument_exposure_profile(
         .into_parsed(None, None)
         .map_err(core_to_py)?;
     let market = &market.inner;
-    let market: &finstack_quant_core::market_data::context::MarketContext = market;
     let currency = extract_currency(currency)?;
     let inner = py
         .detach(|| {

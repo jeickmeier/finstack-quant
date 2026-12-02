@@ -9,12 +9,12 @@ use finstack_quant_portfolio::{
     materialization::MaterializationReport,
 };
 use pyo3::prelude::*;
-use pyo3::types::{PyByteArray, PyBytes, PyDict, PyModule, PyString};
+use pyo3::types::{PyByteArray, PyBytes, PyModule, PyString};
 
 use super::container::PyPortfolio;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::macros::{
-    py_getters, py_py_getters, serde_repr, tabular_methods, wire_methods,
+    py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
 };
 use crate::errors::{diagnostics_to_py, materialization_to_py, type_error};
 
@@ -93,22 +93,16 @@ py_getters!(PyMaterializationReport("MaterializationReport", module = "finstack_
 });
 py_py_getters!(PyMaterializationReport("MaterializationReport", module = "finstack_quant.portfolio._materialization") |s, py, 'py| {
     diagnostics -> PyResult<Py<PyAny>> = diagnostics_to_py(py, &s.inner.report);
-    phase_nanos -> PyResult<Py<PyAny>> = {
-        let phases = PyDict::new(py);
-        phases.set_item("parse", s.inner.phase_nanos.parse)?;
-        phases.set_item(
-            "validate_versions",
-            s.inner.phase_nanos.validate_versions,
-        )?;
-        phases.set_item(
-            "decode_instruments",
-            s.inner.phase_nanos.decode_instruments,
-        )?;
-        phases.set_item("build_positions", s.inner.phase_nanos.build_positions)?;
-        phases.set_item("index_build", s.inner.phase_nanos.index_build)?;
-        Ok(phases.into_any().unbind())
-    };
 });
+serde_getters!(
+    PyMaterializationReport(
+        "MaterializationReport",
+        module = "finstack_quant.portfolio._materialization"
+    ) | s
+        | {
+            phase_nanos = &s.inner.phase_nanos;
+        }
+);
 serde_repr!(PyMaterializationReport, "MaterializationReport");
 wire_methods!(
     PyMaterializationReport,

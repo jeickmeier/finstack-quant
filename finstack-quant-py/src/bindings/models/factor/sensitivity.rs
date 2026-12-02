@@ -2,7 +2,7 @@
 
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::macros::{py_getters, tabular_methods, wire_methods};
-use crate::errors::{core_to_py, display_to_py};
+use crate::errors::{core_to_py, serde_json_to_py};
 use pyo3::prelude::*;
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.models.factor._sensitivity", "SensitivityMatrix")]
@@ -57,6 +57,11 @@ impl PySensitivityMatrix {
                 .position_index(&id)
                 .ok_or_else(|| crate::errors::key_error(id))?
         } else {
+            if crate::bindings::dataframe_utils::is_bool_scalar(position_idx) {
+                return Err(crate::errors::type_error(
+                    "position_idx must be an int or str, not bool",
+                ));
+            }
             position_idx.extract::<usize>()?
         };
         let factor_idx = if let Ok(id) = factor_idx.extract::<String>() {
@@ -64,6 +69,11 @@ impl PySensitivityMatrix {
                 .factor_index(&id)
                 .ok_or_else(|| crate::errors::key_error(id))?
         } else {
+            if crate::bindings::dataframe_utils::is_bool_scalar(factor_idx) {
+                return Err(crate::errors::type_error(
+                    "factor_idx must be an int or str, not bool",
+                ));
+            }
             factor_idx.extract::<usize>()?
         };
         self.inner
@@ -109,18 +119,27 @@ impl PySensitivityMatrix {
                 ),
             )
         })
-        .map_err(display_to_py)
+        .map_err(|err| serde_json_to_py(err, "failed to serialize SensitivityMatrix"))
     }
 
     fn decode_json(py: Python<'_>, json: &str) -> PyResult<Self> {
-        let wire: finstack_quant_portfolio::sensitivity::SensitivityMatrixJson = py
-            .detach(|| serde_json::from_str(json))
-            .map_err(display_to_py)?;
-        let base_currency = wire.base_currency;
-        let inner = py
-            .detach(|| finstack_quant_factor::SensitivityMatrix::try_from(wire))
-            .map_err(core_to_py)?;
-        Ok(Self::from_inner(inner, base_currency))
+        enum DecodeError {
+            Json(serde_json::Error),
+            Core(finstack_quant_core::Error),
+        }
+
+        py.detach(|| {
+            let wire: finstack_quant_portfolio::sensitivity::SensitivityMatrixJson =
+                serde_json::from_str(json).map_err(DecodeError::Json)?;
+            let base_currency = wire.base_currency;
+            let inner = finstack_quant_factor::SensitivityMatrix::try_from(wire)
+                .map_err(DecodeError::Core)?;
+            Ok(Self::from_inner(inner, base_currency))
+        })
+        .map_err(|err| match err {
+            DecodeError::Json(e) => serde_json_to_py(e, "invalid SensitivityMatrix JSON"),
+            DecodeError::Core(e) => core_to_py(e),
+        })
     }
 }
 

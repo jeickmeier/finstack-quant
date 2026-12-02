@@ -352,7 +352,8 @@ def test_lrm_greeks_round_trip_and_tabulate() -> None:
     assert frame.loc["delta", "mean"] == greeks.delta.mean
     assert frame.loc["price", "ci_upper"] == greeks.price.ci_upper.amount
     assert "<table" in (greeks._repr_html_() or "")
-    assert repr(greeks).startswith("LrmGreeks(price=")
+    assert repr(greeks).startswith("LrmGreeks(")
+    assert "price=" in repr(greeks)
 
 
 def test_lrm_greeks_default_arguments_fit_the_capture_cap() -> None:

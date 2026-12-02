@@ -69,11 +69,7 @@ impl PyCopulaSpec {
     }
 }
 
-crate::bindings::macros::serde_repr!(
-    #[doc = pydoc!("finstack_quant.models.correlation._copula", "CopulaSpec.__repr__")]
-    PyCopulaSpec,
-    "CopulaSpec"
-);
+crate::bindings::macros::serde_repr!(PyCopulaSpec, "CopulaSpec");
 
 py_getters!(PyCopulaSpec("CopulaSpec", module = "finstack_quant.models.correlation._copula") |s| {
     is_gaussian -> bool = s.inner.is_gaussian();

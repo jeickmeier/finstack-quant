@@ -1,7 +1,7 @@
 //! A swap on annualized realized FX variance.
 
 use super::macros::py_py_getters;
-use super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrument};
+use super::macros::{py_builder_setters, py_getters, py_typed_instrument};
 use crate::bindings::core::dates::daycount::extract_day_count;
 use crate::bindings::core::dates::tenor::{PyTenor, extract_tenor};
 use crate::bindings::core::money::PyMoney;
@@ -27,7 +27,7 @@ py_typed_instrument!(
     example,
 );
 
-py_instrument_getters!(PyFxVarianceSwap("FxVarianceSwap", module = "finstack_quant.valuations.instruments._fx_variance_swap") |s| {
+py_getters!(PyFxVarianceSwap("FxVarianceSwap", module = "finstack_quant.valuations.instruments._fx_variance_swap") |s| {
     base_currency -> String = s.inner.base_currency.to_string();
 
     quote_currency -> String = s.inner.quote_currency.to_string();

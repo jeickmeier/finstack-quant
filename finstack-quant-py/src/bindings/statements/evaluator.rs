@@ -31,7 +31,8 @@ pub(crate) fn extract_observation_cutoff(value: &Bound<'_, PyAny>) -> PyResult<O
 #[pyclass(
     name = "StatementResult",
     module = "finstack_quant.statements",
-    skip_from_py_object
+    skip_from_py_object,
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyStatementResult {

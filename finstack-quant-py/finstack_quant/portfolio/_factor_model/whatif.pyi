@@ -9,7 +9,7 @@ from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.models.factor.risk import RiskDecomposition
 
-# factor_model typed result classes (Slice 8)
+# factor_model typed result classes
 
 class FactorContributionDelta(_FactoryOnly):
     """

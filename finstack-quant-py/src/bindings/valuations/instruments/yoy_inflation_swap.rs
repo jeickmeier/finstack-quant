@@ -1,7 +1,7 @@
 //! A sequence of year-on-year inflation-linked exchanges.
 
 use super::macros::py_py_getters;
-use super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrument};
+use super::macros::{py_builder_setters, py_getters, py_typed_instrument};
 use crate::bindings::core::dates::daycount::extract_day_count;
 use crate::bindings::core::dates::tenor::{PyTenor, extract_tenor};
 use crate::bindings::core::money::PyMoney;
@@ -27,7 +27,7 @@ py_typed_instrument!(
     example,
 );
 
-py_instrument_getters!(PyYoYInflationSwap("YoYInflationSwap", module = "finstack_quant.valuations.instruments._yoy_inflation_swap") |s| {
+py_getters!(PyYoYInflationSwap("YoYInflationSwap", module = "finstack_quant.valuations.instruments._yoy_inflation_swap") |s| {
     business_day_convention -> PyResult<String> = label(&s.inner.business_day_convention);
 
     notional -> PyMoney = PyMoney::from_inner(s.inner.notional);

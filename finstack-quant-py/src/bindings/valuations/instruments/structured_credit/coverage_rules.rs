@@ -124,13 +124,6 @@ impl PyCoverageRules {
     fn validate(&self) -> PyResult<()> {
         self.inner.validate().map_err(core_to_py)
     }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "CoverageRules(rating_haircuts={}, ccc_bucket={}, discount_obligation={})",
-            self.inner.rating_haircuts.len(),
-            self.inner.ccc_bucket.is_some(),
-            self.inner.discount_obligation.is_some()
-        )
-    }
 }
+
+crate::bindings::macros::serde_repr!(PyCoverageRules, "CoverageRules");

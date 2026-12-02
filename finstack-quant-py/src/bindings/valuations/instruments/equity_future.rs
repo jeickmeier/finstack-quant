@@ -1,7 +1,7 @@
 //! A listed future on an equity or index.
 
 use super::macros::py_py_getters;
-use super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrument};
+use super::macros::{py_builder_setters, py_getters, py_typed_instrument};
 use crate::bindings::json_bridge::py_to_serde;
 use finstack_quant_core::types::{CurveId, InstrumentId, PriceId};
 use finstack_quant_valuations::instruments::equity::equity_future::{
@@ -23,7 +23,7 @@ py_typed_instrument!(
     example,
 );
 
-py_instrument_getters!(PyEquityFuture("EquityFuture", module = "finstack_quant.valuations.instruments._equity_future") |s| {
+py_getters!(PyEquityFuture("EquityFuture", module = "finstack_quant.valuations.instruments._equity_future") |s| {
     terms -> PyListedFutureTerms = PyListedFutureTerms {
         inner: s.inner.terms.clone(),
     };

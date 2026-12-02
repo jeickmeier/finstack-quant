@@ -38,7 +38,8 @@ fn period_money_map_to_py<'py>(
     name = "EcfSweepSpec",
     module = "finstack_quant.statements",
     eq,
-    skip_from_py_object
+    skip_from_py_object,
+    frozen
 )]
 #[derive(Clone, PartialEq)]
 pub struct PyEcfSweepSpec {
@@ -98,7 +99,8 @@ serde_repr!(PyEcfSweepSpec, "EcfSweepSpec");
     name = "PikToggleSpec",
     module = "finstack_quant.statements",
     eq,
-    skip_from_py_object
+    skip_from_py_object,
+    frozen
 )]
 #[derive(Clone, PartialEq)]
 pub struct PyPikToggleSpec {
@@ -154,7 +156,8 @@ serde_repr!(PyPikToggleSpec, "PikToggleSpec");
     name = "PaymentClassSpec",
     module = "finstack_quant.statements",
     eq,
-    skip_from_py_object
+    skip_from_py_object,
+    frozen
 )]
 #[derive(Clone, PartialEq)]
 pub struct PyPaymentClassSpec {
@@ -197,7 +200,8 @@ serde_repr!(PyPaymentClassSpec, "PaymentClassSpec");
     name = "WaterfallSpec",
     module = "finstack_quant.statements",
     eq,
-    skip_from_py_object
+    skip_from_py_object,
+    frozen
 )]
 #[derive(Clone, PartialEq)]
 pub struct PyWaterfallSpec {
@@ -293,7 +297,8 @@ serde_repr!(PyWaterfallSpec, "WaterfallSpec");
 #[pyclass(
     name = "CapitalStructureCashflows",
     module = "finstack_quant.statements",
-    skip_from_py_object
+    skip_from_py_object,
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyCapitalStructureCashflows {
@@ -335,24 +340,6 @@ impl PyCapitalStructureCashflows {
             .map_err(statements_to_py)
     }
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._capital_structure", "CapitalStructureCashflows.totals_by_currency")]
-    #[getter]
-    fn totals_by_currency<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
-        let out = PyDict::new(py);
-        for (currency, by_period) in &self.inner.totals_by_currency {
-            let periods = PyDict::new(py);
-            for (period, breakdown) in by_period {
-                let flows = PyDict::new(py);
-                for (flow_type, money) in breakdown.flows() {
-                    flows.set_item(flow_type, PyMoney { inner: money })?;
-                }
-                periods.set_item(period.to_string(), flows)?;
-            }
-            out.set_item(currency.to_string(), periods)?;
-        }
-        Ok(out)
-    }
-
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._capital_structure", "CapitalStructureCashflows.to_totals_table")]
     #[pyo3(text_signature = "($self)")]
     fn to_totals_table(&self) -> PyResult<PyArrowTable> {
@@ -368,6 +355,21 @@ py_getters!(PyCapitalStructureCashflows("CapitalStructureCashflows", module = "f
 });
 
 py_py_getters!(PyCapitalStructureCashflows("CapitalStructureCashflows", module = "finstack_quant.statements._capital_structure") |s, py, 'py| {
+    totals_by_currency -> PyResult<Bound<'py, PyDict>> = {
+        let out = PyDict::new(py);
+        for (currency, by_period) in &s.inner.totals_by_currency {
+            let periods = PyDict::new(py);
+            for (period, breakdown) in by_period {
+                let flows = PyDict::new(py);
+                for (flow_type, money) in breakdown.flows() {
+                    flows.set_item(flow_type, PyMoney { inner: money })?;
+                }
+                periods.set_item(period.to_string(), flows)?;
+            }
+            out.set_item(currency.to_string(), periods)?;
+        }
+        Ok(out)
+    };
     equity_distribution -> PyResult<Bound<'py, PyDict>> = period_money_map_to_py(py, &s.inner.equity_distribution);
     retained_cash -> PyResult<Bound<'py, PyDict>> = period_money_map_to_py(py, &s.inner.retained_cash);
     available_cash -> PyResult<Bound<'py, PyDict>> = period_money_map_to_py(py, &s.inner.available_cash);

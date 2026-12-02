@@ -51,7 +51,8 @@ label_enum!(
 #[pyclass(
     name = "CorkscrewAccount",
     module = "finstack_quant.statements_analytics",
-    from_py_object
+    from_py_object,
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyCorkscrewAccount {
@@ -105,7 +106,8 @@ wire_methods!(
 #[pyclass(
     name = "CorkscrewConfig",
     module = "finstack_quant.statements_analytics",
-    from_py_object
+    from_py_object,
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyCorkscrewConfig {
@@ -161,7 +163,8 @@ wire_methods!(
 #[pyclass(
     name = "CorkscrewReport",
     module = "finstack_quant.statements_analytics",
-    from_py_object
+    from_py_object,
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyCorkscrewReport {
@@ -232,7 +235,6 @@ pub struct PyCorkscrewExtension {
 
 #[pymethods]
 impl PyCorkscrewExtension {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._corkscrew", "CorkscrewExtension.__repr__")]
     fn __repr__(&self) -> String {
         crate::bindings::repr_support::repr_from_serde("CorkscrewExtension", self.inner.config())
     }
@@ -245,29 +247,27 @@ impl PyCorkscrewExtension {
         }
     }
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._corkscrew", "CorkscrewExtension.config")]
-    #[getter]
-    fn config(&self) -> PyCorkscrewConfig {
-        PyCorkscrewConfig {
-            inner: self.inner.config().clone(),
-        }
-    }
-
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._corkscrew", "CorkscrewExtension.execute")]
     fn execute(
         &self,
+        py: Python<'_>,
         model: PyRef<'_, PyFinancialModelSpec>,
         results: PyRef<'_, PyStatementResult>,
     ) -> PyResult<PyCorkscrewReport> {
         let model = &model.inner;
         let results = &results.inner;
-        let inner = self
-            .inner
-            .execute(model, results)
+        let inner = py
+            .detach(|| self.inner.execute(model, results))
             .map_err(crate::errors::statements_to_py)?;
         Ok(PyCorkscrewReport { inner })
     }
 }
+
+py_getters!(PyCorkscrewExtension("CorkscrewExtension", module = "finstack_quant.statements_analytics._corkscrew") |s| {
+    config -> PyCorkscrewConfig = PyCorkscrewConfig {
+        inner: s.inner.config().clone(),
+    };
+});
 
 /// Register corkscrew types on the parent module.
 pub fn register(_py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {

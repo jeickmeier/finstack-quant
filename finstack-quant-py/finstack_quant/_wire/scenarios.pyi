@@ -37,6 +37,7 @@ from finstack_quant.core.config import ToleranceConfig as _host_ToleranceConfig
 from finstack_quant.core.currency import Currency as _host_Currency
 from finstack_quant.core.dates import BusinessDayConvention as _host_BusinessDayConvention
 from finstack_quant.core.dates import DayCount as _host_DayCount
+from finstack_quant.core.dates import SifmaSettlementClass as _host_SifmaSettlementClass
 from finstack_quant.core.dates import StubKind as _host_StubKind
 from finstack_quant.core.dates import Tenor as _host_Tenor
 from finstack_quant.core.dates import TenorUnit as _host_TenorUnit
@@ -6198,7 +6199,7 @@ Selected by `instrument_pricing_overrides.model_config.tree_model`; when the
 field is absent the bond tree uses Hull-White.
 """
 
-SifmaSettlementClass: TypeAlias = Literal["a", "b", "c", "d"]
+SifmaSettlementClass: TypeAlias = _host_SifmaSettlementClass | Literal["a", "b", "c", "d"]
 """
 SIFMA MBS settlement class.
 

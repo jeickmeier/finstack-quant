@@ -107,7 +107,7 @@ def test_rating_scale_helpers_and_round_trip() -> None:
     with pytest.raises(KeyError):
         scale.index_of_required("Z")
     assert migration.RatingScale.from_json(scale.to_json()) == scale
-    assert repr(scale) == 'RatingScale(labels=["A", "B", "D"], default_state=1)'
+    assert repr(scale) == "RatingScale(default_state=1, index_map={<3 fields>}, labels=[<3 items>])"
 
 
 def test_simulation_validation_maps_to_python_errors() -> None:

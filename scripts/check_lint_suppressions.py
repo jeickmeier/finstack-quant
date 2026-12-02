@@ -16,11 +16,7 @@
 
 Test-only items (`#[cfg(test)]`, `#[test]`), test files and the dev-only
 fixture crates (`DEV_ONLY_CRATES`, dev-dependencies of the tests only) are
-exempt.
-`scripts/lint_suppressions_backlog.txt` lists the suppressions not yet
-removed, by `path: lint`; a finding it lists is tolerated, and an entry that no
-longer matches a finding fails, so the list only shrinks. `--report` lists the
-findings without failing.
+exempt. `--report` lists the findings without failing.
 """
 
 from __future__ import annotations
@@ -215,46 +211,13 @@ def test_file_findings(root: Path) -> list[str]:
     return found
 
 
-def load_backlog(root: Path) -> set[tuple[str, str]]:
-    """The `(path, lint)` pairs `scripts/lint_suppressions_backlog.txt` tolerates."""
-    path = root / "scripts" / "lint_suppressions_backlog.txt"
-    if not path.is_file():
-        return set()
-    entries = set()
-    for raw in path.read_text(encoding="utf-8").splitlines():
-        line = raw.strip()
-        if not line or line.startswith("#"):
-            continue
-        file, lint, _reason = (part.strip() for part in line.split(": ", 2))
-        entries.add((file, lint))
-    return entries
-
-
-def apply_backlog(found: list[str], backlog: set[tuple[str, str]]) -> list[str]:
-    """Drop findings the backlog tolerates; report backlog entries that match none."""
-    remaining = []
-    matched = set()
-    for finding in found:
-        match = re.match(r"^(?P<path>[^:]+):\d+: suppresses (?P<lint>\S+)$", finding)
-        key = (match["path"], match["lint"]) if match else None
-        if key in backlog:
-            matched.add(key)
-        else:
-            remaining.append(finding)
-    remaining.extend(
-        f"{path}: backlog entry for {lint} matches no suppression; delete it from scripts/lint_suppressions_backlog.txt"
-        for path, lint in sorted(backlog - matched)
-    )
-    return remaining
-
-
 def main(argv: list[str] | None = None) -> int:
     """Print the findings; exit 1 on any unless `--report`."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--report", action="store_true", help="list findings without failing")
     args = parser.parse_args(argv)
     root = Path(__file__).resolve().parent.parent
-    found = apply_backlog(suppression_findings(root), load_backlog(root)) + test_file_findings(root)
+    found = suppression_findings(root) + test_file_findings(root)
     for finding in found:
         print(finding)
     if found:

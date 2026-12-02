@@ -60,25 +60,15 @@ impl PyEligibilityRule {
     fn max_maturity<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
         crate::bindings::date_utils::opt_date_to_py(py, self.inner.max_maturity)
     }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "EligibilityRule(exclude_defaulted={}, max_days_past_due={:?}, exclude_non_performing={})",
-            self.inner.exclude_defaulted,
-            self.inner.max_days_past_due,
-            self.inner.exclude_non_performing
-        )
-    }
 }
 
-crate::bindings::macros::py_getters!(PyEligibilityRule |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.borrowing_base", "EligibilityRule.exclude_defaulted")]
+crate::bindings::macros::serde_repr!(PyEligibilityRule, "EligibilityRule");
+
+crate::bindings::macros::py_getters!(PyEligibilityRule("EligibilityRule", module = "finstack_quant.valuations.instruments._structured_credit.borrowing_base") |s| {
     exclude_defaulted -> bool = s.inner.exclude_defaulted;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.borrowing_base", "EligibilityRule.max_days_past_due")]
     max_days_past_due -> Option<u32> = s.inner.max_days_past_due;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.borrowing_base", "EligibilityRule.exclude_non_performing")]
     exclude_non_performing -> bool = s.inner.exclude_non_performing;
 });
 
@@ -131,14 +121,11 @@ impl PyAdvanceRate {
     }
 }
 
-crate::bindings::macros::py_getters!(PyAdvanceRate |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.borrowing_base", "AdvanceRate.asset_class")]
+crate::bindings::macros::py_getters!(PyAdvanceRate("AdvanceRate", module = "finstack_quant.valuations.instruments._structured_credit.borrowing_base") |s| {
     asset_class -> String = s.inner.asset_class.clone();
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.borrowing_base", "AdvanceRate.rate")]
     rate -> f64 = s.inner.rate;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.borrowing_base", "AdvanceRate.eligibility")]
     eligibility -> PyEligibilityRule = PyEligibilityRule { inner: s.inner.eligibility.clone() };
 });
 
@@ -185,12 +172,10 @@ impl PyConcentrationLimit {
     }
 }
 
-crate::bindings::macros::py_getters!(PyConcentrationLimit |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.borrowing_base", "ConcentrationLimit.scope")]
+crate::bindings::macros::py_getters!(PyConcentrationLimit("ConcentrationLimit", module = "finstack_quant.valuations.instruments._structured_credit.borrowing_base") |s| {
     scope -> PyResult<String> =
         label(&s.inner.scope);
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.borrowing_base", "ConcentrationLimit.max_pct")]
     max_pct -> f64 = s.inner.max_pct;
 });
 

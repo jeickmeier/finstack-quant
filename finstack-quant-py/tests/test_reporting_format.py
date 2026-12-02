@@ -63,3 +63,12 @@ def test_fmt_date_renders_pandas_nat_as_placeholder() -> None:
     import pandas as pd
 
     assert fmt.fmt_date(pd.NaT) == "·"
+
+
+def test_numeric_formatters_reject_bool_and_non_numeric_strings() -> None:
+    for bad in (True, False, "N/A"):
+        assert fmt.pct(bad) == "·"
+        assert fmt.ratio(bad) == "·"
+        assert fmt.money(bad) == "·"
+        assert fmt.sign_class(bad) == ""
+        assert fmt._decimal_pct(bad) == "·"

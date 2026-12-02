@@ -6,7 +6,7 @@ use crate::bindings::json_bridge::fields_from_py;
 use crate::bindings::models::credit::PyScoringResult;
 use crate::bindings::pydoc::pydoc;
 use crate::bindings::statements::evaluator::PyStatementResult;
-use crate::errors::{core_to_py, statements_to_py};
+use crate::errors::statements_to_py;
 use finstack_quant_core::dates::PeriodId;
 use finstack_quant_statements_analytics::analysis::{
     self, CreditScoringModel, StatementScoringMapping,
@@ -28,26 +28,16 @@ pub(super) struct PyStatementScoringMapping {
 
 crate::bindings::macros::serde_repr!(PyStatementScoringMapping, "StatementScoringMapping");
 
-crate::bindings::macros::py_getters!(PyStatementScoringMapping |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._scoring", "StatementScoringMapping.total_assets")]
+crate::bindings::macros::py_getters!(PyStatementScoringMapping("StatementScoringMapping", module = "finstack_quant.statements_analytics._scoring") |s| {
     total_assets -> String = s.inner.total_assets.clone();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._scoring", "StatementScoringMapping.total_liabilities")]
     total_liabilities -> String = s.inner.total_liabilities.clone();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._scoring", "StatementScoringMapping.working_capital")]
     working_capital -> Option<String> = s.inner.working_capital.clone();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._scoring", "StatementScoringMapping.retained_earnings")]
     retained_earnings -> Option<String> = s.inner.retained_earnings.clone();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._scoring", "StatementScoringMapping.ebit")]
     ebit -> Option<String> = s.inner.ebit.clone();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._scoring", "StatementScoringMapping.sales")]
     sales -> Option<String> = s.inner.sales.clone();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._scoring", "StatementScoringMapping.book_equity")]
     book_equity -> Option<String> = s.inner.book_equity.clone();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._scoring", "StatementScoringMapping.current_assets")]
     current_assets -> Option<String> = s.inner.current_assets.clone();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._scoring", "StatementScoringMapping.current_liabilities")]
     current_liabilities -> Option<String> = s.inner.current_liabilities.clone();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._scoring", "StatementScoringMapping.net_income")]
     net_income -> Option<String> = s.inner.net_income.clone();
 });
 crate::bindings::macros::wire_methods!(
@@ -141,14 +131,16 @@ impl PyCreditScoringModel {
 #[pyfunction]
 #[doc = pydoc!("finstack_quant.statements_analytics._scoring", "score_statement")]
 fn score_statement(
+    py: Python<'_>,
     results: PyRef<'_, PyStatementResult>,
     period: &str,
     mapping: &PyStatementScoringMapping,
     model: &PyCreditScoringModel,
 ) -> PyResult<PyScoringResult> {
-    let period: PeriodId = period.parse().map_err(core_to_py)?;
+    let period: PeriodId = crate::bindings::statements::parse_period_id(period)?;
     let results = &results.inner;
-    let score = analysis::score_statement(results, &period, &mapping.inner, &model.inner)
+    let score = py
+        .detach(|| analysis::score_statement(results, &period, &mapping.inner, &model.inner))
         .map_err(statements_to_py)?;
     Ok(PyScoringResult::from_inner(score))
 }
@@ -156,6 +148,7 @@ fn score_statement(
 #[pyfunction]
 #[doc = pydoc!("finstack_quant.statements_analytics._scoring", "score_statement_series")]
 fn score_statement_series(
+    py: Python<'_>,
     results: PyRef<'_, PyStatementResult>,
     rows: Vec<(String, PyCreditScoringModel)>,
     mapping: &PyStatementScoringMapping,
@@ -163,15 +156,19 @@ fn score_statement_series(
     let results = &results.inner;
     let requested = rows
         .into_iter()
-        .map(|(period, model)| Ok((period.parse().map_err(core_to_py)?, model.inner)))
+        .map(|(period, model)| {
+            Ok((
+                crate::bindings::statements::parse_period_id(&period)?,
+                model.inner,
+            ))
+        })
         .collect::<PyResult<Vec<_>>>()?;
-    Ok(
-        analysis::score_statement_series(results, &requested, &mapping.inner)
-            .map_err(statements_to_py)?
-            .into_iter()
-            .map(PyScoringResult::from_inner)
-            .collect(),
-    )
+    Ok(py
+        .detach(|| analysis::score_statement_series(results, &requested, &mapping.inner))
+        .map_err(statements_to_py)?
+        .into_iter()
+        .map(PyScoringResult::from_inner)
+        .collect())
 }
 
 pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {

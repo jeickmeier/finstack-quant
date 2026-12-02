@@ -129,6 +129,7 @@ pub mod schema;
 pub mod serde_guard;
 /// Serializable columnar table envelope for host-language bindings.
 pub mod table;
+mod table_exports;
 /// Core type definitions (phantom-typed IDs, rates, etc.)
 pub mod types;
 /// Generic validation helpers for checking invariants.

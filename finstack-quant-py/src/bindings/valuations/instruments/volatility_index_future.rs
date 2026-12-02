@@ -1,6 +1,6 @@
 //! A listed future on a forward volatility index level.
 
-use super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrument};
+use super::macros::{py_builder_setters, py_getters, py_typed_instrument};
 use finstack_quant_core::types::InstrumentId;
 use finstack_quant_valuations::instruments::equity::vol_index_future::{
     VolatilityIndexFuture, VolatilityIndexFutureBuilder,
@@ -21,7 +21,7 @@ py_typed_instrument!(
     example,
 );
 
-py_instrument_getters!(PyVolatilityIndexFuture("VolatilityIndexFuture", module = "finstack_quant.valuations.instruments._volatility_index_future") |s| {
+py_getters!(PyVolatilityIndexFuture("VolatilityIndexFuture", module = "finstack_quant.valuations.instruments._volatility_index_future") |s| {
     terms -> PyListedFutureTerms = PyListedFutureTerms {
         inner: s.inner.terms.clone(),
     };

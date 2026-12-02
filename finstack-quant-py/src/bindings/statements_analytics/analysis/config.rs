@@ -176,7 +176,8 @@ wire_methods!(
 #[pyclass(
     name = "VarianceConfig",
     module = "finstack_quant.statements_analytics",
-    from_py_object
+    from_py_object,
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyVarianceConfig {
@@ -222,7 +223,8 @@ wire_methods!(
 #[pyclass(
     name = "ScenarioSet",
     module = "finstack_quant.statements_analytics",
-    from_py_object
+    from_py_object,
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyScenarioSet {

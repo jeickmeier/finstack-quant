@@ -6,7 +6,6 @@ use crate::bindings::date_utils::{dates_to_pylist, py_to_date};
 use crate::bindings::macros::{
     label_enum, py_py_getters, tabular_methods, typed_or_label, wire_methods,
 };
-use crate::bindings::table_builders::TableBuilder;
 use crate::errors::core_to_py;
 use finstack_quant_core::dates::{GridMode, Schedule, ScheduleBuilder, ScheduleSpec, StubKind};
 use pyo3::prelude::*;
@@ -169,27 +168,9 @@ py_py_getters!(PySchedule("Schedule", module = "finstack_quant.core.dates._sched
 
 impl PySchedule {
     pub(crate) fn to_arrow_table(&self) -> PyResult<crate::bindings::core::table::PyArrowTable> {
-        let dates = self.inner.get_dates();
-        let n = dates.len().saturating_sub(1);
-        let starts = &dates[..n];
-        let ends = &dates[1..];
-        let fixing_dates: Vec<Option<finstack_quant_core::dates::Date>> =
-            if self.inner.get_fixing_dates().is_empty() {
-                vec![None; n]
-            } else {
-                self.inner
-                    .get_fixing_dates()
-                    .iter()
-                    .copied()
-                    .map(Some)
-                    .collect()
-            };
-        TableBuilder::new()
-            .date("period_start", starts)?
-            .date("period_end", ends)?
-            .date("payment_date", self.inner.get_payment_dates())?
-            .nullable_date("fixing_date", &fixing_dates)?
-            .build()
+        crate::bindings::core::table::PyArrowTable::from_envelope(
+            &self.inner.to_table().map_err(core_to_py)?,
+        )
     }
 }
 

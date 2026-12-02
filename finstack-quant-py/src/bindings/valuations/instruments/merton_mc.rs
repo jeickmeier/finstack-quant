@@ -5,7 +5,6 @@ use crate::bindings::extract::parse_label;
 use crate::bindings::models::credit::{
     PyDynamicRecoverySpec, PyEndogenousHazardSpec, PyMertonModel, PyToggleExerciseModel,
 };
-use crate::bindings::repr_support::py_bool;
 use crate::errors::core_to_py;
 use finstack_quant_valuations::instruments::fixed_income::bond::pricing::merton_mc::{
     MertonMcResult, PathStatistics,
@@ -159,9 +158,10 @@ crate::bindings::macros::wire_methods!(
     module = "finstack_quant.valuations.instruments",
     frozen,
     eq,
+    hash,
     skip_from_py_object
 )]
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct PyBarrierCrossing {
     pub(crate) inner: BarrierCrossing,
 }
@@ -212,20 +212,15 @@ crate::bindings::macros::wire_methods!(
     module = "finstack_quant.valuations.instruments._merton_mc"
 );
 
-crate::bindings::macros::py_getters!(PyPathStatistics |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._merton_mc", "PathStatistics.default_rate")]
+crate::bindings::macros::py_getters!(PyPathStatistics("PathStatistics", module = "finstack_quant.valuations.instruments._merton_mc") |s| {
     default_rate -> f64 = s.inner.default_rate;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._merton_mc", "PathStatistics.avg_default_time")]
     avg_default_time -> f64 = s.inner.avg_default_time;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._merton_mc", "PathStatistics.avg_terminal_notional")]
     avg_terminal_notional -> f64 = s.inner.avg_terminal_notional;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._merton_mc", "PathStatistics.avg_recovery_rate")]
     avg_recovery_rate -> f64 = s.inner.avg_recovery_rate;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._merton_mc", "PathStatistics.pik_exercise_rate")]
     pik_exercise_rate -> f64 = s.inner.pik_exercise_rate;
 });
 
@@ -266,36 +261,26 @@ crate::bindings::macros::wire_methods!(
     module = "finstack_quant.valuations.instruments._merton_mc"
 );
 
-crate::bindings::macros::py_getters!(PyMertonMcResult |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._merton_mc", "MertonMcResult.clean_price_pct")]
+crate::bindings::macros::py_getters!(PyMertonMcResult("MertonMcResult", module = "finstack_quant.valuations.instruments._merton_mc") |s| {
     clean_price_pct -> f64 = s.inner.clean_price_pct;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._merton_mc", "MertonMcResult.dirty_price_pct")]
     dirty_price_pct -> f64 = s.inner.dirty_price_pct;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._merton_mc", "MertonMcResult.expected_loss")]
     expected_loss -> f64 = s.inner.expected_loss;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._merton_mc", "MertonMcResult.unexpected_loss")]
     unexpected_loss -> f64 = s.inner.unexpected_loss;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._merton_mc", "MertonMcResult.expected_shortfall_95")]
     expected_shortfall_95 -> f64 = s.inner.expected_shortfall_95;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._merton_mc", "MertonMcResult.average_pik_fraction")]
     average_pik_fraction -> f64 = s.inner.average_pik_fraction;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._merton_mc", "MertonMcResult.effective_spread_bp")]
     effective_spread_bp -> f64 = s.inner.effective_spread_bp;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._merton_mc", "MertonMcResult.path_statistics")]
     path_statistics -> PyPathStatistics =
         PyPathStatistics::from_inner(s.inner.path_statistics.clone());
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._merton_mc", "MertonMcResult.num_paths")]
     num_paths -> usize = s.inner.num_paths;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._merton_mc", "MertonMcResult.standard_error")]
     standard_error -> f64 = s.inner.standard_error;
 });
 
@@ -361,23 +346,17 @@ impl PyMertonMcCalibrationSpec {
     }
 }
 
-crate::bindings::macros::py_getters!(PyMertonMcCalibrationSpec |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._merton_mc", "MertonMcCalibrationSpec.parameter")]
+crate::bindings::macros::py_getters!(PyMertonMcCalibrationSpec("MertonMcCalibrationSpec", module = "finstack_quant.valuations.instruments._merton_mc") |s| {
     parameter -> PyResult<String> = label(&s.inner.parameter);
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._merton_mc", "MertonMcCalibrationSpec.low_paths")]
     low_paths -> usize = s.inner.low_paths;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._merton_mc", "MertonMcCalibrationSpec.max_iterations")]
     max_iterations -> usize = s.inner.max_iterations;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._merton_mc", "MertonMcCalibrationSpec.tolerance_pv")]
     tolerance_pv -> f64 = s.inner.tolerance_pv;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._merton_mc", "MertonMcCalibrationSpec.bracket")]
     bracket -> Option<(f64, f64)> = s.inner.bracket;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._merton_mc", "MertonMcCalibrationSpec.seed")]
     seed -> Option<u64> = s.inner.seed;
 });
 
@@ -475,29 +454,9 @@ impl PyMertonMcConfig {
             inner: self.inner.clone().cashflow_dfs(dfs),
         }
     }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "MertonMcConfig(steps_per_year={}, barrier_crossing={}, recovery_rate={}, pik_schedule={}, endogenous_hazard={}, dynamic_recovery={}, toggle_model={}, calibration={}, cashflow_dfs={})",
-            self.inner.steps_per_year,
-            PyBarrierCrossing {
-                inner: self.inner.barrier_crossing
-            }
-            .__repr__()
-            .unwrap_or_default(),
-            self.inner.recovery_rate,
-            PyPikSchedule {
-                inner: self.inner.pik_schedule.clone()
-            }
-            .__repr__(),
-            py_bool(self.inner.endogenous_hazard.is_some()),
-            py_bool(self.inner.dynamic_recovery.is_some()),
-            py_bool(self.inner.toggle_model.is_some()),
-            py_bool(self.inner.calibration.is_some()),
-            py_bool(self.inner.cashflow_dfs.is_some()),
-        )
-    }
 }
+
+crate::bindings::macros::serde_repr!(PyMertonMcConfig, "MertonMcConfig");
 
 crate::bindings::macros::wire_methods!(
     PyMertonMcCalibrationSpec,

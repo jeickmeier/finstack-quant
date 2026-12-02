@@ -1,12 +1,16 @@
 //! Typed table projections for credit models and their results.
 
-use super::lgd::WorkoutLgd;
+use super::lgd::{BetaRecovery, WorkoutLgd, WorkoutLgdResult};
+use super::liability_management::{ExchangeOfferAnalysis, LeverageImpact, LmeAnalysis};
+use super::migration::{GeneratorMatrix, RatingScale, TransitionMatrix};
 use super::pd::{MasterScale, MasterScaleResult};
 use super::recovery_waterfall::{RecoveryAllocation, RecoveryWaterfallResult};
-use super::{DynamicRecoverySpec, EndogenousHazardSpec, MertonModel};
+use super::scoring::ScoringResult;
+use super::{DynamicRecoverySpec, EndogenousHazardSpec, MertonModel, SimulatedPaths};
 use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 use finstack_quant_core::wire::serde_label;
 use finstack_quant_core::{Error, Result};
+use nalgebra::DMatrix;
 
 fn strings(name: &str, values: impl IntoIterator<Item = String>) -> TableColumn {
     TableColumn::new(
@@ -199,6 +203,277 @@ impl MertonModel {
             ],
             Default::default(),
         )
+    }
+}
+
+impl ExchangeOfferAnalysis {
+    /// Export the exchange offer NPV, sweetener, breakeven recovery, and recommendation as a single-row table.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the exchange type label cannot be serialized or table validation fails.
+    pub fn to_table(&self) -> Result<TableEnvelope> {
+        let exchange_type = serde_label(&self.exchange_type)?;
+        TableEnvelope::new(
+            vec![
+                TableColumn::new(
+                    "exchange_type",
+                    TableColumnData::String(vec![exchange_type]),
+                ),
+                TableColumn::new("old_npv", TableColumnData::Float64(vec![self.old_npv])),
+                TableColumn::new("new_npv", TableColumnData::Float64(vec![self.new_npv])),
+                TableColumn::new(
+                    "consent_fee",
+                    TableColumnData::Float64(vec![self.consent_fee]),
+                ),
+                TableColumn::new(
+                    "equity_sweetener_value",
+                    TableColumnData::Float64(vec![self.equity_sweetener_value]),
+                ),
+                TableColumn::new(
+                    "tender_total",
+                    TableColumnData::Float64(vec![self.tender_total]),
+                ),
+                TableColumn::new("delta_npv", TableColumnData::Float64(vec![self.delta_npv])),
+                TableColumn::new(
+                    "breakeven_recovery",
+                    TableColumnData::Float64(vec![self.breakeven_recovery]),
+                ),
+                TableColumn::new(
+                    "tender_recommended",
+                    TableColumnData::Boolean(vec![self.tender_recommended]),
+                ),
+            ],
+            Default::default(),
+        )
+    }
+}
+
+impl LeverageImpact {
+    /// Export pre/post total debt, leverage multiples, and leverage reduction as a single-row table.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if table construction fails.
+    pub fn to_table(&self) -> Result<TableEnvelope> {
+        TableEnvelope::new(
+            vec![
+                TableColumn::new(
+                    "pre_total_debt",
+                    TableColumnData::Float64(vec![self.pre_total_debt]),
+                ),
+                TableColumn::new(
+                    "post_total_debt",
+                    TableColumnData::Float64(vec![self.post_total_debt]),
+                ),
+                TableColumn::new(
+                    "pre_leverage",
+                    TableColumnData::Float64(vec![self.pre_leverage]),
+                ),
+                TableColumn::new(
+                    "post_leverage",
+                    TableColumnData::Float64(vec![self.post_leverage]),
+                ),
+                TableColumn::new(
+                    "leverage_reduction",
+                    TableColumnData::Float64(vec![self.leverage_reduction]),
+                ),
+            ],
+            Default::default(),
+        )
+    }
+}
+
+impl LmeAnalysis {
+    /// Export liability management exercise economics and optional leverage impact as a single-row table.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the exercise type label cannot be serialized or table validation fails.
+    pub fn to_table(&self) -> Result<TableEnvelope> {
+        let lme_type = serde_label(&self.lme_type)?;
+        let leverage = self.leverage_impact.as_ref();
+        TableEnvelope::new(
+            vec![
+                TableColumn::new("lme_type", TableColumnData::String(vec![lme_type])),
+                TableColumn::new("cost", TableColumnData::Float64(vec![self.cost])),
+                TableColumn::new(
+                    "notional_reduction",
+                    TableColumnData::Float64(vec![self.notional_reduction]),
+                ),
+                TableColumn::new(
+                    "discount_capture",
+                    TableColumnData::Float64(vec![self.discount_capture]),
+                ),
+                TableColumn::new(
+                    "discount_capture_pct",
+                    TableColumnData::Float64(vec![self.discount_capture_pct]),
+                ),
+                TableColumn::new(
+                    "remaining_holder_impact_pct",
+                    TableColumnData::Float64(vec![self.remaining_holder_impact_pct]),
+                ),
+                TableColumn::new(
+                    "pre_total_debt",
+                    TableColumnData::NullableFloat64(vec![leverage.map(|l| l.pre_total_debt)]),
+                ),
+                TableColumn::new(
+                    "post_total_debt",
+                    TableColumnData::NullableFloat64(vec![leverage.map(|l| l.post_total_debt)]),
+                ),
+                TableColumn::new(
+                    "pre_leverage",
+                    TableColumnData::NullableFloat64(vec![leverage.map(|l| l.pre_leverage)]),
+                ),
+                TableColumn::new(
+                    "post_leverage",
+                    TableColumnData::NullableFloat64(vec![leverage.map(|l| l.post_leverage)]),
+                ),
+                TableColumn::new(
+                    "leverage_reduction",
+                    TableColumnData::NullableFloat64(vec![leverage.map(|l| l.leverage_reduction)]),
+                ),
+            ],
+            Default::default(),
+        )
+    }
+}
+
+impl ScoringResult {
+    /// Export the credit score, distress zone label, and optional implied PD as a single-row table.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the distress zone label cannot be serialized or table validation fails.
+    pub fn to_table(&self) -> Result<TableEnvelope> {
+        let zone = serde_label(&self.zone)?;
+        TableEnvelope::new(
+            vec![
+                TableColumn::new("model", TableColumnData::String(vec![self.model.clone()])),
+                TableColumn::new("score", TableColumnData::Float64(vec![self.score])),
+                TableColumn::new("zone", TableColumnData::String(vec![zone])),
+                TableColumn::new(
+                    "implied_pd",
+                    TableColumnData::NullableFloat64(vec![self.implied_pd]),
+                ),
+            ],
+            Default::default(),
+        )
+    }
+}
+
+impl SimulatedPaths {
+    /// Export simulated asset paths as a long-format table (`path`, `time`, `asset_value`).
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if a path index overflows `i64` or dimensions disagree.
+    pub fn to_table(&self) -> Result<TableEnvelope> {
+        let per_path = self.values_per_path();
+        let n = self.num_paths * per_path;
+        let mut path_col = Vec::with_capacity(n);
+        let mut time_col = Vec::with_capacity(n);
+        for p in 0..self.num_paths {
+            let p_i64 = i64::try_from(p)
+                .map_err(|e| Error::Validation(format!("path index overflow: {e}")))?;
+            for &time in &self.times {
+                path_col.push(p_i64);
+                time_col.push(time);
+            }
+        }
+        TableEnvelope::new(
+            vec![
+                TableColumn::new("path", TableColumnData::Int64(path_col)),
+                TableColumn::new("time", TableColumnData::Float64(time_col)),
+                TableColumn::new(
+                    "asset_value",
+                    TableColumnData::Float64(self.asset_values.clone()),
+                ),
+            ],
+            Default::default(),
+        )
+    }
+}
+
+impl BetaRecovery {
+    /// Export distribution moments and Beta shape parameters as a single-row table.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if table construction fails.
+    pub fn to_table(&self) -> Result<TableEnvelope> {
+        TableEnvelope::new(
+            vec![
+                TableColumn::new("mean", TableColumnData::Float64(vec![self.mean()])),
+                TableColumn::new("std_dev", TableColumnData::Float64(vec![self.std_dev()])),
+                TableColumn::new("alpha", TableColumnData::Float64(vec![self.alpha()])),
+                TableColumn::new(
+                    "beta_param",
+                    TableColumnData::Float64(vec![self.beta_param()]),
+                ),
+            ],
+            Default::default(),
+        )
+    }
+}
+
+impl WorkoutLgdResult {
+    /// Export workout net recovery, LGD, and recovery rate as a single-row table.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if table construction fails.
+    pub fn to_table(&self) -> Result<TableEnvelope> {
+        TableEnvelope::new(
+            vec![
+                TableColumn::new(
+                    "net_recovery",
+                    TableColumnData::Float64(vec![self.net_recovery]),
+                ),
+                TableColumn::new("lgd", TableColumnData::Float64(vec![self.lgd])),
+                TableColumn::new(
+                    "recovery_rate",
+                    TableColumnData::Float64(vec![self.recovery_rate]),
+                ),
+            ],
+            Default::default(),
+        )
+    }
+}
+
+fn labelled_square_table(scale: &RatingScale, data: &DMatrix<f64>) -> Result<TableEnvelope> {
+    let labels = scale.labels().to_vec();
+    let mut columns = Vec::with_capacity(labels.len() + 1);
+    columns.push(TableColumn::new(
+        "from_state",
+        TableColumnData::String(labels.clone()),
+    ));
+    for (col, label) in labels.into_iter().enumerate() {
+        let values: Vec<f64> = (0..data.nrows()).map(|row| data[(row, col)]).collect();
+        columns.push(TableColumn::new(label, TableColumnData::Float64(values)));
+    }
+    TableEnvelope::new(columns, Default::default())
+}
+
+impl TransitionMatrix {
+    /// Export transition probabilities as a labelled square table (`from_state` + destination columns).
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if table construction fails.
+    pub fn to_table(&self) -> Result<TableEnvelope> {
+        labelled_square_table(self.scale(), self.as_matrix())
+    }
+}
+
+impl GeneratorMatrix {
+    /// Export transition intensities as a labelled square table (`from_state` + destination columns).
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if table construction fails.
+    pub fn to_table(&self) -> Result<TableEnvelope> {
+        labelled_square_table(self.scale(), self.as_matrix())
     }
 }
 

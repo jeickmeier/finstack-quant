@@ -1,7 +1,7 @@
 //! `AssetBackedFacility`, `AssetBackedFacilityBuilder` and `FacilityProjection`.
 
 use super::super::macros::py_py_getters;
-use super::super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrument};
+use super::super::macros::{py_builder_setters, py_getters, py_typed_instrument};
 use crate::bindings::core::dates::daycount::extract_day_count;
 use crate::bindings::core::math::compounding::{PyCompounding, extract_compounding};
 use pyo3::prelude::*;
@@ -68,11 +68,10 @@ impl PyAssetBackedFacility {
         market: PyRef<'_, PyMarketContext>,
         as_of: &Bound<'_, PyAny>,
     ) -> PyResult<PyFacilityProjection> {
-        let market = market.inner.clone();
+        let market = &market.inner;
         let as_of = py_to_date(as_of)?;
-        let facility = self.inner.clone();
         let inner = py
-            .detach(move || facility.project(&market, as_of))
+            .detach(|| self.inner.project(market, as_of))
             .map_err(core_to_py)?;
         Ok(PyFacilityProjection { inner })
     }
@@ -92,7 +91,7 @@ impl PyAssetBackedFacility {
     }
 }
 
-py_instrument_getters!(PyAssetBackedFacility("AssetBackedFacility", module = "finstack_quant.valuations.instruments._asset_backed_facility.facility") |s| {
+py_getters!(PyAssetBackedFacility("AssetBackedFacility", module = "finstack_quant.valuations.instruments._asset_backed_facility.facility") |s| {
     collateral -> PyAssetPool = PyAssetPool { inner: s.inner.collateral.clone() };
 
     commitment -> PyMoney = PyMoney::from_inner(s.inner.commitment);
@@ -212,14 +211,11 @@ crate::bindings::macros::tabular_methods!(
     module = "finstack_quant.valuations.instruments._asset_backed_facility.facility"
 );
 
-crate::bindings::macros::py_getters!(PyFacilityProjection |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._asset_backed_facility.facility", "FacilityProjection.facility")]
+crate::bindings::macros::py_getters!(PyFacilityProjection("FacilityProjection", module = "finstack_quant.valuations.instruments._asset_backed_facility.facility") |s| {
     facility -> PyTrancheCashflows = PyTrancheCashflows { inner: s.inner.facility.clone() };
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._asset_backed_facility.facility", "FacilityProjection.residual")]
     residual -> PyTrancheCashflows = PyTrancheCashflows { inner: s.inner.residual.clone() };
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._asset_backed_facility.facility", "FacilityProjection.diagnostics")]
     diagnostics -> PySimulationDiagnostics =
         PySimulationDiagnostics { inner: s.inner.diagnostics.clone() };
 });
@@ -285,9 +281,7 @@ py_builder_setters!(PyAssetBackedFacilityBuilder("AssetBackedFacilityBuilder", m
         let draws: Vec<DrawEvent> = crate::bindings::json_bridge::py_to_serde(py, value, "draws")?;
     } => |b| b.draws(draws);
     readvance_to_borrowing_base(value: bool) => |b| b.readvance_to_borrowing_base(value);
-    liquidation_price_pct(value: f64) {
-        let converted = value;
-    } => |b| b.liquidation_price_pct(converted);
+    liquidation_price_pct(value: f64) => |b| b.liquidation_price_pct(value);
     discount_curve_id(value: &str) {
         let converted = CurveId::new(value.to_string());
     } => |b| b.discount_curve_id(converted);

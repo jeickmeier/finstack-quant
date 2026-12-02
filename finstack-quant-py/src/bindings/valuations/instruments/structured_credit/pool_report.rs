@@ -29,27 +29,15 @@ crate::bindings::macros::wire_methods!(
     module = "finstack_quant.valuations.instruments._structured_credit.pool_report"
 );
 
-#[pymethods]
-impl PyPoolConcentrationEntry {
-    fn __repr__(&self) -> String {
-        format!(
-            "PoolConcentrationEntry(key={:?}, balance={}, balance_pct={}, asset_count={})",
-            self.inner.key, self.inner.balance, self.inner.balance_pct, self.inner.asset_count
-        )
-    }
-}
+crate::bindings::macros::serde_repr!(PyPoolConcentrationEntry, "PoolConcentrationEntry");
 
-crate::bindings::macros::py_getters!(PyPoolConcentrationEntry |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.pool_report", "PoolConcentrationEntry.key")]
+crate::bindings::macros::py_getters!(PyPoolConcentrationEntry("PoolConcentrationEntry", module = "finstack_quant.valuations.instruments._structured_credit.pool_report") |s| {
     key -> Option<String> = s.inner.key.clone();
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.pool_report", "PoolConcentrationEntry.balance")]
     balance -> PyMoney = PyMoney::from_inner(s.inner.balance);
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.pool_report", "PoolConcentrationEntry.balance_pct")]
     balance_pct -> f64 = s.inner.balance_pct;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.pool_report", "PoolConcentrationEntry.asset_count")]
     asset_count -> usize = s.inner.asset_count;
 });
 
@@ -86,9 +74,9 @@ fn entries(rows: &[PoolConcentrationEntry]) -> Vec<PyPoolConcentrationEntry> {
 impl PyPoolReport {
     fn __repr__(&self) -> String {
         format!(
-            "PoolReport(total_balance={}, warf={:?}, obligors={}, industries={}, ratings={})",
+            "PoolReport(total_balance={}, warf={}, obligors={}, industries={}, ratings={})",
             self.inner.total_balance,
-            self.inner.warf,
+            crate::bindings::repr_support::opt_repr(self.inner.warf),
             self.inner.by_obligor.len(),
             self.inner.by_industry.len(),
             self.inner.by_rating.len()
@@ -108,23 +96,17 @@ crate::bindings::macros::tabular_methods!(
     module = "finstack_quant.valuations.instruments._structured_credit.pool_report"
 );
 
-crate::bindings::macros::py_getters!(PyPoolReport |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.pool_report", "PoolReport.total_balance")]
+crate::bindings::macros::py_getters!(PyPoolReport("PoolReport", module = "finstack_quant.valuations.instruments._structured_credit.pool_report") |s| {
     total_balance -> PyMoney = PyMoney::from_inner(s.inner.total_balance);
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.pool_report", "PoolReport.stats")]
     stats -> PyPoolStats = PyPoolStats { inner: s.inner.stats.clone() };
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.pool_report", "PoolReport.warf")]
     warf -> Option<f64> = s.inner.warf;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.pool_report", "PoolReport.by_obligor")]
     by_obligor -> Vec<PyPoolConcentrationEntry> = entries(&s.inner.by_obligor);
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.pool_report", "PoolReport.by_industry")]
     by_industry -> Vec<PyPoolConcentrationEntry> = entries(&s.inner.by_industry);
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.pool_report", "PoolReport.by_rating")]
     by_rating -> Vec<PyPoolConcentrationEntry> = entries(&s.inner.by_rating);
 });
 

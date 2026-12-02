@@ -3,7 +3,7 @@
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::macros::{py_getters, tabular_methods, wire_methods};
 use crate::bindings::pydoc::pydoc;
-use crate::bindings::table_builders::TableBuilder;
+use crate::errors::core_to_py;
 use finstack_quant_models::credit::SimulatedPaths;
 use pyo3::prelude::*;
 
@@ -36,13 +36,7 @@ impl PySimulatedPaths {
 
     #[doc = pydoc!("finstack_quant.models.credit._paths", "SimulatedPaths.terminal_values")]
     fn terminal_values<'py>(&self, py: Python<'py>) -> Bound<'py, numpy::PyArray1<f64>> {
-        let values = self
-            .inner
-            .asset_values
-            .chunks_exact(self.inner.values_per_path())
-            .filter_map(|row| row.last().copied())
-            .collect();
-        numpy::PyArray1::from_vec(py, values)
+        numpy::PyArray1::from_vec(py, self.inner.terminal_values())
     }
 
     #[doc = pydoc!("finstack_quant.models.credit._paths", "SimulatedPaths.get")]
@@ -73,23 +67,7 @@ py_getters!(PySimulatedPaths("SimulatedPaths", module = "finstack_quant.models.c
 
 impl PySimulatedPaths {
     fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let per_path = self.inner.values_per_path();
-        let n = self.inner.num_paths * per_path;
-        let mut path_col = Vec::with_capacity(n);
-        let mut time_col = Vec::with_capacity(n);
-        for p in 0..self.inner.num_paths {
-            let p_i64 = i64::try_from(p)
-                .map_err(|e| crate::errors::value_error(format!("path index overflow: {e}")))?;
-            for &time in &self.inner.times {
-                path_col.push(p_i64);
-                time_col.push(time);
-            }
-        }
-        TableBuilder::new()
-            .i64("path", path_col)?
-            .f64("time", time_col)?
-            .f64("asset_value", self.inner.asset_values.clone())?
-            .build()
+        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
     }
 }
 

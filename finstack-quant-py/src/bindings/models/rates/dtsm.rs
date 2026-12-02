@@ -16,7 +16,6 @@ use crate::bindings::macros::{
     py_getters, py_py_getters, serde_repr, tabular_methods, wire_methods,
 };
 use crate::bindings::pydoc::pydoc;
-use crate::bindings::table_builders::TableBuilder;
 use crate::errors::{core_to_py, value_error};
 use finstack_quant_core::math::linalg::rows_of;
 use finstack_quant_models::rates::dtsm::{
@@ -44,10 +43,6 @@ fn dates_to_py<'py>(
     dates
         .map(|values| values.iter().map(|&d| date_to_py(py, d)).collect())
         .transpose()
-}
-
-fn component_labels(count: usize) -> Vec<String> {
-    (1..=count).map(|k| format!("PC{k}")).collect()
 }
 
 fn dated_arrow_to_pandas<'py>(
@@ -229,17 +224,7 @@ py_py_getters!(PyYieldPanel("YieldPanel", module = "finstack_quant.models.rates.
 
 impl PyYieldPanel {
     fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let mut builder = TableBuilder::new();
-        if let Some(dates) = &self.inner.dates {
-            builder = builder.date("date", dates)?;
-        }
-        for (j, tenor) in self.inner.tenors.iter().enumerate() {
-            let column: Vec<f64> = (0..self.inner.num_dates())
-                .map(|i| self.inner.yields[(i, j)])
-                .collect();
-            builder = builder.f64(&tenor.to_string(), column)?;
-        }
-        builder.build()
+        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
     }
 }
 
@@ -308,15 +293,7 @@ impl PyFactorTimeSeries {
 
 impl PyFactorTimeSeries {
     fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let mut builder = TableBuilder::new();
-        if let Some(dates) = &self.inner.dates {
-            builder = builder.date("date", dates)?;
-        }
-        builder
-            .f64("level", self.column(0))?
-            .f64("slope", self.column(1))?
-            .f64("curvature", self.column(2))?
-            .build()
+        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
     }
 }
 
@@ -455,12 +432,7 @@ py_getters!(PyYieldForecast("YieldForecast", module = "finstack_quant.models.rat
 
 impl PyYieldForecast {
     fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        TableBuilder::new()
-            .f64("tenor", self.inner.tenors.clone())?
-            .f64("yield", self.inner.yields.clone())?
-            .f64("lower_95", self.inner.lower_95.clone())?
-            .f64("upper_95", self.inner.upper_95.clone())?
-            .build()
+        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
     }
 }
 
@@ -581,7 +553,7 @@ py_getters!(PyYieldPca("YieldPca", module = "finstack_quant.models.rates.dtsm") 
 
 impl PyYieldPca {
     fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        loadings_table(&rows_of(self.inner.loadings()), self.inner.tenors())
+        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
     }
 }
 
@@ -597,16 +569,6 @@ wire_methods!(
     "YieldPca",
     module = "finstack_quant.models.rates.dtsm"
 );
-
-fn loadings_table(loadings: &[Vec<f64>], tenors: &[f64]) -> PyResult<PyArrowTable> {
-    let n_components = loadings.first().map_or(0, Vec::len);
-    let mut builder = TableBuilder::new().f64("tenor", tenors.to_vec())?;
-    for (k, label) in component_labels(n_components).iter().enumerate() {
-        let column: Vec<f64> = loadings.iter().map(|row| row[k]).collect();
-        builder = builder.f64(label, column)?;
-    }
-    builder.build()
-}
 
 #[doc = pydoc!("finstack_quant.models.rates.dtsm", "YieldPcaView")]
 #[pyclass(
@@ -632,13 +594,7 @@ impl PyYieldPcaView {
     #[doc = pydoc!("finstack_quant.models.rates.dtsm", "YieldPcaView.to_scores_table")]
     #[pyo3(text_signature = "($self)")]
     fn to_scores_table(&self) -> PyResult<PyArrowTable> {
-        let n_components = self.inner.eigenvalues.len();
-        let mut builder = TableBuilder::new();
-        for (k, label) in component_labels(n_components).iter().enumerate() {
-            let column: Vec<f64> = self.inner.scores.iter().map(|row| row[k]).collect();
-            builder = builder.f64(label, column)?;
-        }
-        builder.build()
+        PyArrowTable::from_envelope(&self.inner.to_scores_table().map_err(core_to_py)?)
     }
 }
 
@@ -657,7 +613,7 @@ py_getters!(PyYieldPcaView("YieldPcaView", module = "finstack_quant.models.rates
 
 impl PyYieldPcaView {
     fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        loadings_table(&self.inner.loadings, &self.inner.tenors)
+        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
     }
 }
 

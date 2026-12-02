@@ -146,6 +146,12 @@ pub fn extract_rate_decimal(obj: &Bound<'_, PyAny>, what: &str) -> PyResult<f64>
     if let Ok(bps) = obj.cast::<crate::bindings::core::types::PyBps>() {
         return Ok(bps.borrow().inner.as_decimal());
     }
+    if is_bool_scalar(obj) {
+        return Err(crate::errors::type_error(format!(
+            "{what}: expected a decimal rate (float, e.g. 0.05 for 5%) or a Rate/Bps \
+             instance, got bool"
+        )));
+    }
     obj.extract::<f64>().map_err(|_| {
         crate::errors::type_error(format!(
             "{what}: expected a decimal rate (float, e.g. 0.05 for 5%) or a Rate/Bps \
@@ -185,6 +191,12 @@ pub fn extract_basis_points(obj: &Bound<'_, PyAny>, what: &str) -> PyResult<f64>
             .inner
             .as_bp()
             .map_err(crate::errors::core_to_py);
+    }
+    if is_bool_scalar(obj) {
+        return Err(crate::errors::type_error(format!(
+            "{what}: expected a spread in basis points (float, e.g. 25.0) or a Bps/Rate \
+             instance, got bool"
+        )));
     }
     obj.extract::<f64>().map_err(|_| {
         crate::errors::type_error(format!(
@@ -261,8 +273,7 @@ pub(crate) fn extract_records<T: serde::de::DeserializeOwned + Send>(
             "{label} must be a list, a dict or a DataFrame, not a string; load JSON text with json.loads"
         )));
     }
-    let records = crate::bindings::dataframe_utils::table_to_py_records(py, obj)?;
-    py_to_serde(py, records.as_ref().unwrap_or(obj), label).map_err(|error| {
+    py_to_serde(py, obj, label).map_err(|error| {
         if error.is_instance_of::<pyo3::exceptions::PyTypeError>(py) {
             crate::errors::value_error(format!("invalid {label}: {error}"))
         } else {
@@ -310,7 +321,7 @@ pub(crate) fn extract_f64(value: &Bound<'_, PyAny>, field: &str) -> PyResult<f64
         )));
     }
     if is_python_decimal(value)? {
-        let parsed: f64 = value.call_method0("__float__")?.extract()?;
+        let parsed = value.call_method0("__float__")?.extract::<f64>()?;
         if !parsed.is_finite() {
             return Err(core_to_py(finstack_quant_core::Error::Input(
                 finstack_quant_core::InputError::NonFiniteValue {
@@ -320,8 +331,13 @@ pub(crate) fn extract_f64(value: &Bound<'_, PyAny>, field: &str) -> PyResult<f64
         }
         return Ok(parsed);
     }
-    extract_real_f64(value, field)
-        .map_err(|_| type_error(format!("{field} must be float, int, or decimal.Decimal")))
+    extract_real_f64(value, field).map_err(|err| {
+        if err.is_instance_of::<pyo3::exceptions::PyTypeError>(value.py()) {
+            type_error(format!("{field} must be float, int, or decimal.Decimal"))
+        } else {
+            err
+        }
+    })
 }
 
 /// Extract a non-negative rounding scale (`int` in `0..=28`, rejecting `bool`).

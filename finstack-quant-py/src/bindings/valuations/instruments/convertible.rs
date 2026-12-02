@@ -2,7 +2,7 @@
 //! and the typed `ConversionSpec` / `CallPutSchedule` term classes.
 
 use super::macros::py_py_getters;
-use super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrument};
+use super::macros::{py_builder_setters, py_getters, py_typed_instrument};
 use crate::bindings::extract::label;
 use crate::bindings::extract::parse_label;
 use pyo3::prelude::*;
@@ -93,17 +93,13 @@ impl PyConversionSpec {
 
 crate::bindings::macros::serde_repr!(PyConversionSpec, "ConversionSpec");
 
-crate::bindings::macros::py_getters!(PyConversionSpec |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._convertible", "ConversionSpec.ratio")]
+crate::bindings::macros::py_getters!(PyConversionSpec("ConversionSpec", module = "finstack_quant.valuations.instruments._convertible") |s| {
     ratio -> Option<f64> = s.inner.ratio;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._convertible", "ConversionSpec.price")]
     price -> Option<f64> = s.inner.price;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._convertible", "ConversionSpec.anti_dilution")]
     anti_dilution -> PyResult<String> = label(&s.inner.anti_dilution);
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._convertible", "ConversionSpec.dividend_adjustment")]
     dividend_adjustment -> PyResult<String> = label(&s.inner.dividend_adjustment);
 });
 
@@ -229,7 +225,7 @@ impl PyConvertibleBond {
     }
 }
 
-py_instrument_getters!(PyConvertibleBond("ConvertibleBond", module = "finstack_quant.valuations.instruments._convertible") |s| {
+py_getters!(PyConvertibleBond("ConvertibleBond", module = "finstack_quant.valuations.instruments._convertible") |s| {
     notional -> PyMoney = PyMoney::from_inner(s.inner.notional);
 
     discount_curve_id -> String = s.inner.discount_curve_id.to_string();

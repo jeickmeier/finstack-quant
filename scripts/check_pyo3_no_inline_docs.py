@@ -28,13 +28,8 @@ _ATTR_NAME = re.compile(r"^(?:(?:[A-Za-z_]\w*)?::)*([A-Za-z_]\w*)")
 _STUB_DOC = re.compile(r"(?:(?:\$?[A-Za-z_]\w*)?::)*pydoc!\(|\$[A-Za-z_]\w*$")
 _FIELD_ACCESSOR = re.compile(r"^pyo3\((?:[^,()]+,)*(?:get|set)(?:[,=)]|$)")
 _METHOD_MACROS = frozenset({
-    "instrument_envelope_methods",
     "label_enum",
     "py_builder_setters",
-    "py_getters",
-    "py_instrument_getters",
-    "py_py_getters",
-    "py_typed_instrument",
 })
 
 

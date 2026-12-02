@@ -54,7 +54,6 @@ impl PyStructuredCreditTranche {
     }
 }
 
-crate::bindings::macros::py_getters!(PyStructuredCreditTranche |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.structured_credit_tranche", "StructuredCreditTranche.tranche_id")]
+crate::bindings::macros::py_getters!(PyStructuredCreditTranche("StructuredCreditTranche", module = "finstack_quant.valuations.instruments._structured_credit.structured_credit_tranche") |s| {
     tranche_id -> &str = s.inner.tranche_id();
 });

@@ -52,8 +52,7 @@ impl PyTermOutSpec {
     }
 }
 
-crate::bindings::macros::py_getters!(PyTermOutSpec |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._asset_backed_facility.facility_terms", "TermOutSpec.months")]
+crate::bindings::macros::py_getters!(PyTermOutSpec("TermOutSpec", module = "finstack_quant.valuations.instruments._asset_backed_facility.facility_terms") |s| {
     months -> u32 = s.inner.months;
 });
 

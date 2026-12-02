@@ -28,7 +28,7 @@ pub const EXPORTS: &[&str] = &[
 )]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct PySifmaSettlementClass {
-    inner: SifmaSettlementClass,
+    pub(crate) inner: SifmaSettlementClass,
 }
 
 label_enum!(PySifmaSettlementClass, SifmaSettlementClass, "SifmaSettlementClass", module = "finstack_quant.core.dates._sifma", {

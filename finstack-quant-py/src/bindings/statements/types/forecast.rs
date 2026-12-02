@@ -46,7 +46,8 @@ crate::bindings::macros::label_enum!(
     name = "ForecastSpec",
     module = "finstack_quant.statements",
     eq,
-    skip_from_py_object
+    skip_from_py_object,
+    frozen
 )]
 #[derive(Clone, PartialEq)]
 pub struct PyForecastSpec {

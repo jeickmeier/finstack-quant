@@ -80,7 +80,7 @@ class Theme:
   color:{self.ink}; letter-spacing:-.01em; }}
 {s} .head .subtitle {{ font-size:12.5px; color:{self.muted}; margin-top:4px; }}
 {s} .head .meta {{ text-align:right; font-size:11px; color:{self.muted}; line-height:1.6; }}
-{s} .kpis {{ display:grid; grid-template-columns:repeat(4,1fr);
+{s} .kpis {{ display:grid; grid-auto-flow:column; grid-auto-columns:1fr;
   border-top:1px solid {self.faint}; border-bottom:1px solid {self.faint};
   padding:15px 0; margin-bottom:22px; }}
 {s} .kpi {{ padding:0 16px; border-right:1px solid {self.faint}; }}

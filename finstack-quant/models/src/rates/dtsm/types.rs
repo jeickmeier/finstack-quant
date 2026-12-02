@@ -432,6 +432,94 @@ impl TryFrom<RawYieldForecast> for YieldForecast {
     }
 }
 
+impl YieldPanel {
+    /// Export the yield panel as a wide table with optional `date` column and one column per tenor.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if table construction fails.
+    pub fn to_table(
+        &self,
+    ) -> finstack_quant_core::Result<finstack_quant_core::table::TableEnvelope> {
+        use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
+        let mut columns = Vec::with_capacity(self.tenors.len() + usize::from(self.dates.is_some()));
+        if let Some(dates) = &self.dates {
+            columns.push(TableColumn::new(
+                "date",
+                TableColumnData::Date(dates.clone()),
+            ));
+        }
+        for (j, tenor) in self.tenors.iter().enumerate() {
+            let column: Vec<f64> = (0..self.num_dates()).map(|i| self.yields[(i, j)]).collect();
+            columns.push(TableColumn::new(
+                tenor.to_string(),
+                TableColumnData::Float64(column),
+            ));
+        }
+        TableEnvelope::new(columns, Default::default())
+    }
+}
+
+impl FactorTimeSeries {
+    /// Export extracted Nelson-Siegel factors (`level`, `slope`, `curvature`) with optional `date` column.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if table construction fails.
+    pub fn to_table(
+        &self,
+    ) -> finstack_quant_core::Result<finstack_quant_core::table::TableEnvelope> {
+        use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
+        let factor_col = |k: usize| -> Vec<f64> {
+            (0..self.factors.nrows())
+                .map(|i| self.factors[(i, k)])
+                .collect()
+        };
+        let mut columns = Vec::with_capacity(3 + usize::from(self.dates.is_some()));
+        if let Some(dates) = &self.dates {
+            columns.push(TableColumn::new(
+                "date",
+                TableColumnData::Date(dates.clone()),
+            ));
+        }
+        columns.push(TableColumn::new(
+            "level",
+            TableColumnData::Float64(factor_col(0)),
+        ));
+        columns.push(TableColumn::new(
+            "slope",
+            TableColumnData::Float64(factor_col(1)),
+        ));
+        columns.push(TableColumn::new(
+            "curvature",
+            TableColumnData::Float64(factor_col(2)),
+        ));
+        TableEnvelope::new(columns, Default::default())
+    }
+}
+
+impl YieldForecast {
+    /// Export point forecasts and 95% confidence bands across tenors (`tenor`, `yield`, `lower_95`, `upper_95`).
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if table construction fails.
+    pub fn to_table(
+        &self,
+    ) -> finstack_quant_core::Result<finstack_quant_core::table::TableEnvelope> {
+        use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
+        TableEnvelope::new(
+            vec![
+                TableColumn::new("tenor", TableColumnData::Float64(self.tenors.clone())),
+                TableColumn::new("yield", TableColumnData::Float64(self.yields.clone())),
+                TableColumn::new("lower_95", TableColumnData::Float64(self.lower_95.clone())),
+                TableColumn::new("upper_95", TableColumnData::Float64(self.upper_95.clone())),
+            ],
+            Default::default(),
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

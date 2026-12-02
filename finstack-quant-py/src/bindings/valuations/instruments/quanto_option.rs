@@ -1,7 +1,7 @@
 //! An equity option with contractually specified foreign-exchange conversion.
 
 use super::macros::py_py_getters;
-use super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrument};
+use super::macros::{py_builder_setters, py_getters, py_typed_instrument};
 use crate::bindings::core::dates::daycount::PyDayCount;
 use crate::bindings::core::dates::daycount::extract_day_count;
 use crate::bindings::core::money::PyMoney;
@@ -24,7 +24,7 @@ py_typed_instrument!(
     example,
 );
 
-py_instrument_getters!(PyQuantoOption("QuantoOption", module = "finstack_quant.valuations.instruments._quanto_option") |s| {
+py_getters!(PyQuantoOption("QuantoOption", module = "finstack_quant.valuations.instruments._quanto_option") |s| {
     underlying_ticker -> String = s.inner.underlying_ticker.to_string();
 
     strike -> f64 = s.inner.strike;

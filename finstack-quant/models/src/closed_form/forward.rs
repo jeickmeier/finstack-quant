@@ -82,6 +82,23 @@ pub struct ForwardGreeks {
 }
 
 impl ForwardGreeks {
+    /// Export forward-option Greeks (`delta`, `gamma`, `vega`) as a single-row table.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if table construction fails.
+    pub fn to_table(&self) -> Result<finstack_quant_core::table::TableEnvelope> {
+        use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
+        TableEnvelope::new(
+            vec![
+                TableColumn::new("delta", TableColumnData::Float64(vec![self.delta])),
+                TableColumn::new("gamma", TableColumnData::Float64(vec![self.gamma])),
+                TableColumn::new("vega", TableColumnData::Float64(vec![self.vega])),
+            ],
+            Default::default(),
+        )
+    }
+
     /// Check each Greek is finite, labelling failures with `model`.
     fn checked(delta: f64, gamma: f64, vega: f64, model: &str) -> Result<Self> {
         Ok(Self {

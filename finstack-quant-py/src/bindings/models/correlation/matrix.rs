@@ -6,7 +6,6 @@ use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::macros::{py_getters, tabular_methods, wire_methods};
 use crate::bindings::matrix_input::extract_flat_or_square_matrix;
 use crate::bindings::pydoc::pydoc;
-use crate::bindings::table_builders::TableBuilder;
 use crate::errors::{core_to_py, correlation_to_py};
 use pyo3::prelude::*;
 use pyo3::types::PyType;
@@ -206,8 +205,8 @@ impl PyPortfolioLossResult {
     #[doc = pydoc!("finstack_quant.models.correlation._matrix", "PortfolioLossResult.from_losses")]
     #[staticmethod]
     #[pyo3(text_signature = "(losses, confidence)")]
-    fn from_losses(losses: Vec<f64>, confidence: f64) -> PyResult<Self> {
-        PortfolioLossResult::from_losses(losses, confidence)
+    fn from_losses(py: Python<'_>, losses: Vec<f64>, confidence: f64) -> PyResult<Self> {
+        py.detach(|| PortfolioLossResult::from_losses(losses, confidence))
             .map(|inner| Self { inner })
             .map_err(core_to_py)
     }
@@ -231,15 +230,7 @@ impl PyPortfolioLossResult {
 
     #[doc = pydoc!("finstack_quant.models.correlation._matrix", "PortfolioLossResult.to_summary_table")]
     fn to_summary_table(&self) -> PyResult<PyArrowTable> {
-        let num_paths = i64::try_from(self.inner.losses.len())
-            .map_err(|e| crate::errors::value_error(format!("num_paths overflow: {e}")))?;
-        TableBuilder::new()
-            .f64("expected_loss", vec![self.inner.expected_loss])?
-            .f64("var", vec![self.inner.var])?
-            .f64("expected_shortfall", vec![self.inner.expected_shortfall])?
-            .f64("confidence", vec![self.inner.confidence])?
-            .i64("num_paths", vec![num_paths])?
-            .build()
+        PyArrowTable::from_envelope(&self.inner.to_summary_table().map_err(core_to_py)?)
     }
 }
 
@@ -255,9 +246,7 @@ py_getters!(PyPortfolioLossResult("PortfolioLossResult", module = "finstack_quan
 
 impl PyPortfolioLossResult {
     fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        TableBuilder::new()
-            .f64("loss", self.inner.losses.clone())?
-            .build()
+        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
     }
 }
 
@@ -303,34 +292,7 @@ py_getters!(PyTrancheLossStatistics("TrancheLossStatistics", module = "finstack_
 
 impl PyTrancheLossStatistics {
     fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        TableBuilder::new()
-            .f64("attachment", vec![self.inner.attachment])?
-            .f64("detachment", vec![self.inner.detachment])?
-            .f64("tranche_notional", vec![self.inner.tranche_notional])?
-            .f64(
-                "expected_loss_fraction",
-                vec![self.inner.expected_loss_fraction],
-            )?
-            .f64(
-                "expected_loss_amount",
-                vec![self.inner.expected_loss_amount],
-            )?
-            .f64("var_fraction", vec![self.inner.var_fraction])?
-            .f64("var_amount", vec![self.inner.var_amount])?
-            .f64(
-                "expected_shortfall_fraction",
-                vec![self.inner.expected_shortfall_fraction],
-            )?
-            .f64(
-                "expected_shortfall_amount",
-                vec![self.inner.expected_shortfall_amount],
-            )?
-            .f64(
-                "prob_attachment_breached",
-                vec![self.inner.prob_attachment_breached],
-            )?
-            .f64("prob_full_writedown", vec![self.inner.prob_full_writedown])?
-            .build()
+        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
     }
 }
 

@@ -51,7 +51,8 @@ wire_methods!(
 #[pyclass(
     name = "SensitivityResult",
     module = "finstack_quant.statements_analytics",
-    from_py_object
+    from_py_object,
+    frozen
 )]
 #[derive(Clone)]
 pub struct PySensitivityResult {
@@ -144,7 +145,8 @@ wire_methods!(
 #[pyclass(
     name = "VarianceRow",
     module = "finstack_quant.statements_analytics",
-    from_py_object
+    from_py_object,
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyVarianceRow {
@@ -172,7 +174,8 @@ py_getters!(PyVarianceRow("VarianceRow", module = "finstack_quant.statements_ana
 #[pyclass(
     name = "VarianceReport",
     module = "finstack_quant.statements_analytics",
-    from_py_object
+    from_py_object,
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyVarianceReport {
@@ -217,7 +220,8 @@ tabular_methods!(
 #[pyclass(
     name = "ScenarioResults",
     module = "finstack_quant.statements_analytics",
-    from_py_object
+    from_py_object,
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyScenarioResults {
@@ -271,7 +275,8 @@ wire_methods!(
 #[pyclass(
     name = "ScenarioDiff",
     module = "finstack_quant.statements_analytics",
-    from_py_object
+    from_py_object,
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyScenarioDiff {
@@ -341,7 +346,8 @@ py_getters!(PyBridgeStep("BridgeStep", module = "finstack_quant.statements_analy
 #[pyclass(
     name = "BridgeChart",
     module = "finstack_quant.statements_analytics",
-    from_py_object
+    from_py_object,
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyBridgeChart {

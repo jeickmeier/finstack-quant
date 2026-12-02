@@ -1,7 +1,7 @@
 //! A real-estate asset with explicit leases and cash-flow valuation assumptions.
 
 use super::macros::py_py_getters;
-use super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrument};
+use super::macros::{py_builder_setters, py_getters, py_typed_instrument};
 use crate::bindings::core::dates::daycount::extract_day_count;
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::json_bridge::py_to_serde;
@@ -27,7 +27,7 @@ py_typed_instrument!(
     example,
 );
 
-py_instrument_getters!(PyRealEstateAsset("RealEstateAsset", module = "finstack_quant.valuations.instruments._real_estate_asset") |s| {
+py_getters!(PyRealEstateAsset("RealEstateAsset", module = "finstack_quant.valuations.instruments._real_estate_asset") |s| {
     currency -> String = s.inner.currency.to_string();
 
     discount_rate -> Option<f64> = s.inner.discount_rate;

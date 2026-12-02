@@ -306,44 +306,31 @@ crate::bindings::macros::wire_methods!(
     module = "finstack_quant.valuations.instruments._structured_credit.asset_pool"
 );
 
-crate::bindings::macros::py_getters!(PyAssetPool |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.asset_pool", "AssetPool.id")]
+crate::bindings::macros::py_getters!(PyAssetPool("AssetPool", module = "finstack_quant.valuations.instruments._structured_credit.asset_pool") |s| {
     id -> String = s.inner.id.to_string();
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.asset_pool", "AssetPool.deal_type")]
     deal_type -> PyResult<String> = label(&s.inner.deal_type);
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.asset_pool", "AssetPool.currency")]
     currency -> String = s.inner.currency.to_string();
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.asset_pool", "AssetPool.cumulative_defaults")]
     cumulative_defaults -> PyMoney = PyMoney::from_inner(s.inner.cumulative_defaults);
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.asset_pool", "AssetPool.cumulative_recoveries")]
     cumulative_recoveries -> PyMoney = PyMoney::from_inner(s.inner.cumulative_recoveries);
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.asset_pool", "AssetPool.cumulative_prepayments")]
     cumulative_prepayments -> PyMoney = PyMoney::from_inner(s.inner.cumulative_prepayments);
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.asset_pool", "AssetPool.cumulative_scheduled_amortization")]
     cumulative_scheduled_amortization -> PyMoney =
         PyMoney::from_inner(s.inner.cumulative_scheduled_amortization);
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.asset_pool", "AssetPool.original_balance")]
     original_balance -> Option<PyMoney> = s.inner.original_balance.map(PyMoney::from_inner);
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.asset_pool", "AssetPool.collection_account")]
     collection_account -> PyMoney = PyMoney::from_inner(s.inner.collection_account);
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.asset_pool", "AssetPool.reserve_account")]
     reserve_account -> PyMoney = PyMoney::from_inner(s.inner.reserve_account);
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.asset_pool", "AssetPool.reserve_account_rate")]
     reserve_account_rate -> f64 = s.inner.reserve_account_rate;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.asset_pool", "AssetPool.reserve_target")]
     reserve_target -> Option<PyMoney> = s.inner.reserve_target.map(PyMoney::from_inner);
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.asset_pool", "AssetPool.excess_spread_account")]
     excess_spread_account -> PyMoney = PyMoney::from_inner(s.inner.excess_spread_account);
 });

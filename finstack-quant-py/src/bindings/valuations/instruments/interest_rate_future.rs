@@ -1,7 +1,7 @@
 //! A listed future on a short-term rate.
 
 use super::macros::py_py_getters;
-use super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrument};
+use super::macros::{py_builder_setters, py_getters, py_typed_instrument};
 use crate::bindings::core::dates::daycount::extract_day_count;
 use crate::bindings::date_utils::{opt_date_to_py, optional_date_only};
 use crate::bindings::json_bridge::py_to_serde;
@@ -25,7 +25,7 @@ py_typed_instrument!(
     example,
 );
 
-py_instrument_getters!(PyInterestRateFuture("InterestRateFuture", module = "finstack_quant.valuations.instruments._interest_rate_future") |s| {
+py_getters!(PyInterestRateFuture("InterestRateFuture", module = "finstack_quant.valuations.instruments._interest_rate_future") |s| {
     terms -> PyListedFutureTerms = PyListedFutureTerms {
         inner: s.inner.terms.clone(),
     };

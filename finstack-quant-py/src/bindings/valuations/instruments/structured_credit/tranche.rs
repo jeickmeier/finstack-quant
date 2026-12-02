@@ -9,6 +9,7 @@ use crate::bindings::core::dates::daycount::PyDayCount;
 use crate::bindings::core::dates::tenor::PyTenor;
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::date_utils::{date_to_py, py_to_date};
+use crate::bindings::macros::{py_getters, py_py_getters, serde_getters, wire_methods};
 use crate::bindings::valuations::convert::attributes_from_py;
 use crate::errors::core_to_py;
 use finstack_quant_cashflows::builder::RateSpec;
@@ -43,39 +44,7 @@ impl PyTranche {
     fn builder() -> PyTrancheBuilder {
         PyTrancheBuilder {
             inner: Some(Tranche::builder()),
-            attach_pct: None,
-            detach_pct: None,
         }
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.tranche", "Tranche.rating")]
-    #[getter]
-    fn rating(&self) -> PyResult<Option<String>> {
-        self.inner.rating.as_ref().map(label).transpose()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.tranche", "Tranche.coupon")]
-    #[getter]
-    fn coupon<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        crate::bindings::json_bridge::serde_to_py(py, &self.inner.coupon)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.tranche", "Tranche.maturity")]
-    #[getter]
-    fn maturity<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        date_to_py(py, self.inner.maturity)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.tranche", "Tranche.oc_trigger")]
-    #[getter]
-    fn oc_trigger<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
-        crate::bindings::json_bridge::opt_serde_to_py(py, self.inner.oc_trigger.as_ref())
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.tranche", "Tranche.ic_trigger")]
-    #[getter]
-    fn ic_trigger<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
-        crate::bindings::json_bridge::opt_serde_to_py(py, self.inner.ic_trigger.as_ref())
     }
 
     fn __repr__(&self) -> String {
@@ -92,57 +61,61 @@ impl PyTranche {
     }
 }
 
-crate::bindings::macros::wire_methods!(
+wire_methods!(
     PyTranche,
     Tranche,
     "Tranche",
     module = "finstack_quant.valuations.instruments._structured_credit.tranche"
 );
 
-crate::bindings::macros::py_getters!(PyTranche |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.tranche", "Tranche.id")]
+py_getters!(PyTranche("Tranche", module = "finstack_quant.valuations.instruments._structured_credit.tranche") |s| {
     id -> String = s.inner.id.to_string();
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.tranche", "Tranche.attach_pct")]
     attach_pct -> Option<f64> = s.inner.attach_pct;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.tranche", "Tranche.detach_pct")]
     detach_pct -> Option<f64> = s.inner.detach_pct;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.tranche", "Tranche.seniority")]
     seniority -> PyResult<String> = label(&s.inner.seniority);
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.tranche", "Tranche.original_balance")]
+    rating -> PyResult<Option<String>> = s.inner.rating.as_ref().map(label).transpose();
+
     original_balance -> PyMoney = PyMoney::from_inner(s.inner.original_balance);
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.tranche", "Tranche.current_balance")]
     current_balance -> PyMoney = PyMoney::from_inner(s.inner.current_balance);
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.tranche", "Tranche.frequency")]
     frequency -> PyTenor = PyTenor::from_inner(s.inner.frequency);
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.tranche", "Tranche.day_count")]
     day_count -> PyDayCount = PyDayCount::from_inner(s.inner.day_count);
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.tranche", "Tranche.deferred_interest")]
     deferred_interest -> PyMoney = PyMoney::from_inner(s.inner.deferred_interest);
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.tranche", "Tranche.pik_enabled")]
     pik_enabled -> bool = s.inner.pik_enabled;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.tranche", "Tranche.non_deferrable")]
     non_deferrable -> Option<bool> = s.inner.non_deferrable;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.tranche", "Tranche.is_non_deferrable")]
     is_non_deferrable -> bool = s.inner.is_non_deferrable();
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.tranche", "Tranche.payment_priority")]
     payment_priority -> u32 = s.inner.payment_priority;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.tranche", "Tranche.attributes")]
     attributes -> crate::bindings::core::types::PyAttributes =
         crate::bindings::core::types::PyAttributes::from_inner(s.inner.attributes.clone());
 });
+
+py_py_getters!(PyTranche("Tranche", module = "finstack_quant.valuations.instruments._structured_credit.tranche") |s, py, 'py| {
+    maturity -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.maturity);
+});
+
+serde_getters!(
+    PyTranche(
+        "Tranche",
+        module = "finstack_quant.valuations.instruments._structured_credit.tranche"
+    ) | s
+        | {
+            coupon = &s.inner.coupon;
+            oc_trigger = &s.inner.oc_trigger;
+            ic_trigger = &s.inner.ic_trigger;
+        }
+);
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.tranche", "TrancheBuilder")]
 #[pyclass(
@@ -152,28 +125,10 @@ crate::bindings::macros::py_getters!(PyTranche |s| {
 )]
 pub struct PyTrancheBuilder {
     inner: Option<TrancheBuilder>,
-    attach_pct: Option<f64>,
-    detach_pct: Option<f64>,
 }
 
 #[pymethods]
 impl PyTrancheBuilder {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.tranche", "TrancheBuilder.attach_pct")]
-    fn attach_pct<'py>(mut slf: PyRefMut<'py, Self>, value: f64) -> PyResult<PyRefMut<'py, Self>> {
-        let b = crate::bindings::valuations::convert::take_builder(&mut slf.inner)?;
-        slf.inner = Some(b.attach_pct(value));
-        slf.attach_pct = Some(value);
-        Ok(slf)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.tranche", "TrancheBuilder.detach_pct")]
-    fn detach_pct<'py>(mut slf: PyRefMut<'py, Self>, value: f64) -> PyResult<PyRefMut<'py, Self>> {
-        let b = crate::bindings::valuations::convert::take_builder(&mut slf.inner)?;
-        slf.inner = Some(b.detach_pct(value));
-        slf.detach_pct = Some(value);
-        Ok(slf)
-    }
-
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.tranche", "TrancheBuilder.build")]
     #[pyo3(text_signature = "($self)")]
     fn build(mut slf: PyRefMut<'_, Self>) -> PyResult<PyTranche> {
@@ -183,18 +138,15 @@ impl PyTrancheBuilder {
     }
 
     fn __repr__(&self) -> String {
-        format!(
-            "TrancheBuilder(attach_pct={}, detach_pct={}, consumed={})",
-            opt_repr(self.attach_pct),
-            opt_repr(self.detach_pct),
-            py_bool(self.inner.is_none()),
-        )
+        format!("TrancheBuilder(consumed={})", py_bool(self.inner.is_none()),)
     }
 }
 
 py_builder_setters!(
     PyTrancheBuilder("TrancheBuilder", module = "finstack_quant.valuations.instruments._structured_credit.tranche") |slf| {
         id(value: &str) => |b| b.id(value);
+        attach_pct(value: f64) => |b| b.attach_pct(value);
+        detach_pct(value: f64) => |b| b.detach_pct(value);
         seniority(value: &str) {
             let seniority: TrancheSeniority = parse_label(value, "seniority")?;
         } => |b| b.seniority(seniority);

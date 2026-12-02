@@ -211,7 +211,8 @@ def scenario_tearsheet(
     )
 
     kpis: list[KPI] = []
-    if "montecarlo" in wanted:
+    has_mc_data = any(_mc_last(monte_carlo, key) is not None for key in ("p_low", "p_mid", "p_high"))
+    if "montecarlo" in wanted and (has_mc_data or fmt._is_number(breach_probability)):
         breach = fmt._decimal_pct(breach_probability)
         kpis = [
             KPI("P5 (Downside)", fmt.money(_mc_last(monte_carlo, "p_low")), ""),

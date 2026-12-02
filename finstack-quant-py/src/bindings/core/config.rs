@@ -60,7 +60,8 @@ wire_methods!(
     module = "finstack_quant.core.config",
     name = "ToleranceConfig",
     eq,
-    skip_from_py_object
+    skip_from_py_object,
+    frozen
 )]
 #[derive(Clone, Debug, PartialEq)]
 pub struct PyToleranceConfig {
@@ -106,9 +107,10 @@ wire_methods!(
 #[pyclass(
     module = "finstack_quant.core.config",
     name = "FinstackConfig",
+    eq,
     skip_from_py_object
 )]
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct PyFinstackConfig {
     /// Underlying Rust configuration.
     pub(crate) inner: FinstackConfig,
@@ -246,12 +248,6 @@ impl PyFinstackConfig {
         key: &str,
     ) -> PyResult<Option<Bound<'py, PyAny>>> {
         crate::bindings::json_bridge::opt_serde_to_py(py, self.inner.get_extension(key))
-    }
-
-    fn __eq__(&self, other: &Bound<'_, PyAny>) -> bool {
-        other
-            .extract::<PyRef<'_, PyFinstackConfig>>()
-            .is_ok_and(|rhs| self.inner == rhs.inner)
     }
 
     fn __repr__(&self) -> String {

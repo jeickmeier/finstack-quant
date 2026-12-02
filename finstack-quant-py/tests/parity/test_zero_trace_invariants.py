@@ -390,23 +390,120 @@ def test_no_legacy_instrument_builder_or_converter() -> None:
 def test_no_retired_exemptions() -> None:
     assert not (PYTHON / "wire_coerced_keys.toml").exists()
     assert not (PYTHON / "tests/test_wire_coerced_keys.py").exists()
+    assert not (ROOT / "scripts/lint_suppressions_backlog.txt").exists()
+    lint_check = (ROOT / "scripts/check_lint_suppressions.py").read_text(encoding="utf-8")
+    assert re.search(r"\b(?:load_backlog|apply_backlog)\b", lint_check) is None
     repr_exemptions = _assigned(PYTHON / "tests/test_repr.py", "NO_REPR")
     assert repr_exemptions is None or not ast.literal_eval(repr_exemptions)
     parity = PYTHON / "tests/parity/test_parity_ledger.py"
     assert re.search(r"\bPROPERTY_CHECKED_PREFIXES\b", parity.read_text(encoding="utf-8")) is None
     checker = ROOT / "scripts/check_python_input_forms.py"
-    text_parameters = _assigned(checker, "TEXT_PARAMETERS")
-    assert text_parameters is not None
-    assert ast.literal_eval(text_parameters) == {}
+    assert _assigned(checker, "TEXT_PARAMETERS") is None
+    assert _assigned(checker, "_READ_BY_HAND") is None
     named = _assigned(checker, "JSON_NAMED")
     assert isinstance(named, ast.Dict)
     assert all(not isinstance(node, ast.Name) or node.id != "_NO_TYPED_MEMBER" for node in ast.walk(named))
     untyped = _assigned(checker, "UNTYPED_DICTS")
     assert isinstance(untyped, ast.Dict)
     assert len(untyped.keys) == 2
+    prover = ROOT / "scripts/prove_python_wire_host_types.py"
+    assert _assigned(prover, "RECIPES") is None
+    assert re.search(r"\bdef\s+recipe_instances\b", prover.read_text(encoding="utf-8")) is None
+    wire_gen = ROOT / "scripts/generate_python_wire_types.py"
+    overlays = _assigned(wire_gen, "SCALAR_OVERLAYS")
+    assert isinstance(overlays, ast.Dict)
+    assert "Date" not in ast.literal_eval(overlays)
     ledger = tomllib.loads((PYTHON / "parity_contract.toml").read_text(encoding="utf-8"))
-    assert ledger["parity"]["backlog_ceiling"] == {"modules": 0, "members": 0}
+    assert "backlog_ceiling" not in ledger["parity"]
     assert "[crates.valuations.symbols]" not in (PYTHON / "parity_contract.toml").read_text(encoding="utf-8")
+
+
+def test_no_verbose_getters_or_noop_repr_pydoc() -> None:
+    verbose_getters = re.compile(r"\bpy_getters!\s*[({]\s*\w+\s*\|")
+    instrument_getters = re.compile(r"\bpy_instrument_getters\b")
+    repr_pydoc = re.compile(r'pydoc!\([^)]*"[^"]*__repr__"\)')
+    failures: list[str] = []
+    for file in sorted(BINDINGS.rglob("*.rs")):
+        source = file.read_text(encoding="utf-8")
+        code = _code(source, ".rs")
+        for label, pattern, target in (
+            ("verbose py_getters!", verbose_getters, code),
+            ("py_instrument_getters!", instrument_getters, code),
+            ("no-op __repr__ pydoc!", repr_pydoc, source),
+        ):
+            for match in pattern.finditer(target):
+                line = source.count("\n", 0, match.start()) + 1
+                failures.append(f"{file.relative_to(ROOT)}:{line}: {label}")
+    assert failures == []
+
+
+def test_every_non_frozen_pyclass_mutates() -> None:
+    pyclass_re = re.compile(
+        r"#\[(?:::pyo3::|pyo3::)?pyclass\((?P<args>[^)]*)\)\]"
+        r"(?:\s*#\[[^\]]*\])*\s*pub(?:\([^)]*\))?\s+(?:struct|enum)\s+(?P<name>\w+)",
+        re.DOTALL,
+    )
+    sources = {file: _code(file.read_text(encoding="utf-8"), ".rs") for file in sorted(BINDINGS.rglob("*.rs"))}
+    non_mutating: list[str] = []
+    for file, code in sources.items():
+        for match in pyclass_re.finditer(code):
+            if re.search(r"\bfrozen\b", match["args"]):
+                continue
+            name = match["name"]
+            brace = code.find("{", match.end())
+            semi = code.find(";", match.end())
+            mutates = False
+            if brace != -1 and (semi == -1 or brace < semi):
+                depth = 0
+                for index in range(brace, len(code)):
+                    if code[index] == "{":
+                        depth += 1
+                    elif code[index] == "}":
+                        depth -= 1
+                        if depth == 0:
+                            mutates = bool(re.search(r"#\[pyo3\([^)]*\bset\b", code[brace : index + 1]))
+                            break
+            if not mutates:
+                builder_re = re.compile(rf"\b(?:py_builder_setters!\s*\(\s*{name}\b|builder\s*=\s*{name}\b)")
+                impl_re = re.compile(rf"#\[(?:::pyo3::|pyo3::)?pymethods\]\s*impl\s+{name}\s*\{{")
+                for other_code in sources.values():
+                    if name not in other_code:
+                        continue
+                    if builder_re.search(other_code):
+                        mutates = True
+                        break
+                    for impl in impl_re.finditer(other_code):
+                        start = impl.end() - 1
+                        depth = 0
+                        for index in range(start, len(other_code)):
+                            if other_code[index] == "{":
+                                depth += 1
+                            elif other_code[index] == "}":
+                                depth -= 1
+                                if depth == 0:
+                                    body = other_code[start : index + 1]
+                                    if re.search(r"&mut\s+self\b|\bPyRefMut\b|#\[setter\b", body):
+                                        mutates = True
+                                    break
+                        if mutates:
+                            break
+                    if mutates:
+                        break
+            if not mutates:
+                line = code.count("\n", 0, match.start()) + 1
+                non_mutating.append(f"{file.relative_to(ROOT)}:{line}: {name}")
+    assert non_mutating == []
+
+
+def test_no_python_table_builder_remains() -> None:
+    pattern = re.compile(r"\bTableBuilder\b")
+    failures = [
+        f"{file.relative_to(ROOT)}:{source.count(chr(10), 0, match.start()) + 1}: {match[0]}"
+        for file in sorted((PYTHON / "src").rglob("*.rs"))
+        for source in [file.read_text(encoding="utf-8")]
+        for match in pattern.finditer(_code(source, ".rs"))
+    ]
+    assert failures == []
 
 
 @pytest.mark.parametrize(("module", "owner"), sorted(_RETIRED_HOST_MEMBERS))

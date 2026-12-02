@@ -1,6 +1,6 @@
 //! Spec-type bindings for `finstack_quant_cashflows::builder`.
 
-use crate::bindings::macros::{label_enum, py_getters, wire_methods};
+use crate::bindings::macros::{label_enum, py_getters, py_py_getters, serde_repr, wire_methods};
 use crate::bindings::pydoc::pydoc;
 use finstack_quant_cashflows::builder::{FeeAccrualBasis, FeeBase, FeeSpec};
 use pyo3::prelude::*;
@@ -11,9 +11,7 @@ use crate::bindings::core::dates::schedule::PyStubKind;
 use crate::bindings::core::dates::tenor::PyTenor;
 use crate::bindings::core::money::{PyMoney, decimal_to_py};
 use crate::bindings::date_utils::{date_to_py, py_to_date};
-use crate::bindings::extract::{decimal_bps_from_any, normalize_decimal_fields};
-use crate::bindings::repr_support::enum_repr_from_serde as enum_repr;
-use crate::errors::core_to_py;
+use crate::bindings::extract::{decimal_bps_from_any, normalize_decimal_fields, tag};
 
 #[doc = pydoc!("finstack_quant.cashflows.builder._specs.fees", "FeeAccrualBasis")]
 #[pyclass(
@@ -79,17 +77,13 @@ impl PyFeeBase {
             },
         }
     }
-
-    fn __repr__(&self) -> String {
-        enum_repr("FeeBase", &self.inner)
-    }
 }
 
-py_getters!(PyFeeBase |s| {
-    #[doc = pydoc!("finstack_quant.cashflows.builder._specs.fees", "FeeBase.kind")]
-    kind -> PyResult<String> = finstack_quant_core::wire::serde_tag(&s.inner).map_err(core_to_py);
+serde_repr!(PyFeeBase, "FeeBase", enum_fields);
 
-    #[doc = pydoc!("finstack_quant.cashflows.builder._specs.fees", "FeeBase.commitment")]
+py_getters!(PyFeeBase("FeeBase", module = "finstack_quant.cashflows.builder._specs.fees") |s| {
+    kind -> PyResult<String> = tag(&s.inner);
+
     commitment -> Option<PyMoney> = match s.inner {
         FeeBase::Undrawn { commitment } => Some(PyMoney::from_inner(commitment)),
         FeeBase::Drawn => None,
@@ -148,41 +142,29 @@ impl PyFeeSpec {
             crate::bindings::json_bridge::py_to_serde(py, variant.as_any(), "FeeSpec.periodic_bp")?;
         Ok(Self { inner })
     }
-
-    #[doc = pydoc!("finstack_quant.cashflows.builder._specs.fees", "FeeSpec.date")]
-    #[getter]
-    fn date<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
-        match self.inner {
-            FeeSpec::Fixed { date, .. } => date_to_py(py, date).map(Some),
-            FeeSpec::PeriodicBp { .. } => Ok(None),
-        }
-    }
-
-    #[doc = pydoc!("finstack_quant.cashflows.builder._specs.fees", "FeeSpec.bp")]
-    #[getter]
-    fn bp<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
-        match self.inner {
-            FeeSpec::PeriodicBp { bp, .. } => decimal_to_py(py, bp).map(Some),
-            FeeSpec::Fixed { .. } => Ok(None),
-        }
-    }
-
-    fn __repr__(&self) -> String {
-        enum_repr("FeeSpec", &self.inner)
-    }
 }
 
-py_getters!(PyFeeSpec |s| {
-    #[doc = pydoc!("finstack_quant.cashflows.builder._specs.fees", "FeeSpec.kind")]
-    kind -> PyResult<String> = finstack_quant_core::wire::serde_tag(&s.inner).map_err(core_to_py);
+serde_repr!(PyFeeSpec, "FeeSpec", enum_fields);
 
-    #[doc = pydoc!("finstack_quant.cashflows.builder._specs.fees", "FeeSpec.amount")]
+py_py_getters!(PyFeeSpec("FeeSpec", module = "finstack_quant.cashflows.builder._specs.fees") |s, py, 'py| {
+    date -> PyResult<Option<Bound<'py, PyAny>>> = match s.inner {
+        FeeSpec::Fixed { date, .. } => date_to_py(py, date).map(Some),
+        FeeSpec::PeriodicBp { .. } => Ok(None),
+    };
+    bp -> PyResult<Option<Bound<'py, PyAny>>> = match s.inner {
+        FeeSpec::PeriodicBp { bp, .. } => decimal_to_py(py, bp).map(Some),
+        FeeSpec::Fixed { .. } => Ok(None),
+    };
+});
+
+py_getters!(PyFeeSpec("FeeSpec", module = "finstack_quant.cashflows.builder._specs.fees") |s| {
+    kind -> PyResult<String> = tag(&s.inner);
+
     amount -> Option<PyMoney> = match s.inner {
         FeeSpec::Fixed { amount, .. } => Some(PyMoney::from_inner(amount)),
         FeeSpec::PeriodicBp { .. } => None,
     };
 
-    #[doc = pydoc!("finstack_quant.cashflows.builder._specs.fees", "FeeSpec.base")]
     base -> Option<PyFeeBase> = match &s.inner {
         FeeSpec::PeriodicBp { base, .. } => Some(PyFeeBase {
             inner: base.clone(),
@@ -190,19 +172,16 @@ py_getters!(PyFeeSpec |s| {
         FeeSpec::Fixed { .. } => None,
     };
 
-    #[doc = pydoc!("finstack_quant.cashflows.builder._specs.fees", "FeeSpec.frequency")]
     frequency -> Option<PyTenor> = match s.inner {
         FeeSpec::PeriodicBp { frequency, .. } => Some(PyTenor::from_inner(frequency)),
         FeeSpec::Fixed { .. } => None,
     };
 
-    #[doc = pydoc!("finstack_quant.cashflows.builder._specs.fees", "FeeSpec.day_count")]
     day_count -> Option<PyDayCount> = match s.inner {
         FeeSpec::PeriodicBp { day_count, .. } => Some(PyDayCount::from_inner(day_count)),
         FeeSpec::Fixed { .. } => None,
     };
 
-    #[doc = pydoc!("finstack_quant.cashflows.builder._specs.fees", "FeeSpec.business_day_convention")]
     business_day_convention -> Option<PyBusinessDayConvention> = match s.inner {
         FeeSpec::PeriodicBp {
             business_day_convention,
@@ -211,15 +190,12 @@ py_getters!(PyFeeSpec |s| {
         FeeSpec::Fixed { .. } => None,
     };
 
-    #[doc = pydoc!("finstack_quant.cashflows.builder._specs.fees", "FeeSpec.calendar_id")]
     calendar_id -> Option<String> = match &s.inner {
         FeeSpec::PeriodicBp { calendar_id, .. } => Some(calendar_id.clone()),
         FeeSpec::Fixed { .. } => None,
     };
 
-    #[doc = pydoc!("finstack_quant.cashflows.builder._specs.fees", "FeeSpec.stub")]
     stub -> Option<PyStubKind> = s.inner.get_stub().map(PyStubKind::from_inner);
 
-    #[doc = pydoc!("finstack_quant.cashflows.builder._specs.fees", "FeeSpec.accrual_basis")]
     accrual_basis -> Option<PyFeeAccrualBasis> = s.inner.get_accrual_basis().cloned().map(|inner| PyFeeAccrualBasis { inner });
 });

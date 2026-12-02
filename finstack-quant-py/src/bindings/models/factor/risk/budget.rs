@@ -40,11 +40,7 @@ py_getters!(PyPositionBudgetEntry("PositionBudgetEntry", module = "finstack_quan
     breach -> bool = s.inner.breach;
 });
 
-serde_repr!(
-    #[doc = pydoc!("finstack_quant.models.factor.risk._budget", "PositionBudgetEntry.__repr__")]
-    PyPositionBudgetEntry,
-    "PositionBudgetEntry"
-);
+serde_repr!(PyPositionBudgetEntry, "PositionBudgetEntry");
 
 impl PyPositionBudgetEntry {
     fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
@@ -96,11 +92,7 @@ py_getters!(PyRiskBudgetResult("RiskBudgetResult", module = "finstack_quant.mode
         .collect();
 });
 
-serde_repr!(
-    #[doc = pydoc!("finstack_quant.models.factor.risk._budget", "RiskBudgetResult.__repr__")]
-    PyRiskBudgetResult,
-    "RiskBudgetResult"
-);
+serde_repr!(PyRiskBudgetResult, "RiskBudgetResult");
 
 impl PyRiskBudgetResult {
     fn to_arrow_table(&self) -> PyResult<PyArrowTable> {

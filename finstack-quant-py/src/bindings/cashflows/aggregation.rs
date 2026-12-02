@@ -59,10 +59,9 @@ wire_methods!(
     module = "finstack_quant.cashflows.aggregation"
 );
 
-py_getters! { PyPeriodAggregation |s| {
-    #[doc = pydoc!("finstack_quant.cashflows.aggregation", "PeriodAggregation.periods")]
+py_getters!(PyPeriodAggregation("PeriodAggregation", module = "finstack_quant.cashflows.aggregation") |s| {
     periods -> Vec<String> = s.inner.keys().map(ToString::to_string).collect();
-}}
+});
 
 #[pymethods]
 impl PyPeriodAggregation {

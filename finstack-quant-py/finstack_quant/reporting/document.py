@@ -135,7 +135,7 @@ class Section:
         columns : list[str] or None
             Column names in display order. Omit to use the frame's column order.
         formats : dict[str, Callable[[Any], str]] or None
-            Per-column formatters that return display-ready HTML.
+            Per-column formatters that return display text.
         neg_columns : set[str] or None
             Columns where negative numbers receive the negative-value style.
         subtitle : str or None

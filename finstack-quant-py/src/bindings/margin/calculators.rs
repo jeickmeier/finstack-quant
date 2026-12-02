@@ -18,7 +18,8 @@ use pyo3::prelude::*;
 #[pyclass(
     name = "VmResult",
     module = "finstack_quant.margin",
-    skip_from_py_object
+    skip_from_py_object,
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyVmResult {
@@ -68,7 +69,8 @@ tabular_methods!(
 #[pyclass(
     name = "VmCalculator",
     module = "finstack_quant.margin",
-    skip_from_py_object
+    skip_from_py_object,
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyVmCalculator {
@@ -125,17 +127,19 @@ impl PyVmCalculator {
     #[pyo3(signature = (exposures, initial_collateral))]
     fn generate_margin_calls(
         &self,
+        py: Python<'_>,
         exposures: &Bound<'_, PyAny>,
         initial_collateral: f64,
     ) -> PyResult<PyArrowTable> {
         let currency = self.inner.get_csa().base_currency;
         let exposures = extract_dated_exposures(exposures, currency)?;
         let initial = Money::new(initial_collateral, currency).map_err(core_to_py)?;
-        let calls = self
-            .inner
-            .generate_margin_calls(&exposures, initial)
+        let table = py
+            .detach(|| {
+                let calls = self.inner.generate_margin_calls(&exposures, initial)?;
+                fm::types::MarginCall::to_table(&calls)
+            })
             .map_err(core_to_py)?;
-        let table = fm::types::MarginCall::to_table(&calls).map_err(core_to_py)?;
         PyArrowTable::from_envelope(&table)
     }
 
@@ -170,7 +174,8 @@ impl PyVmCalculator {
 #[pyclass(
     name = "ImResult",
     module = "finstack_quant.margin",
-    skip_from_py_object
+    skip_from_py_object,
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyImResult {

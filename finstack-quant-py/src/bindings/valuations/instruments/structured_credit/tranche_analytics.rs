@@ -21,13 +21,18 @@ use pyo3::prelude::*;
 use pyo3::types::PyModule;
 use std::collections::BTreeMap;
 
-fn extract_structured_credit(
-    py: Python<'_>,
-    instrument: &Bound<'_, PyAny>,
-) -> PyResult<StructuredCredit> {
-    let instrument = extract_instrument(instrument)?;
-    py.detach(move || StructuredCredit::try_from(instrument.into_instrument_json()?))
-        .map_err(core_to_py)
+enum TrancheCallError {
+    Core(finstack_quant_core::Error),
+    Py(PyErr),
+}
+
+impl TrancheCallError {
+    fn into_py(self) -> PyErr {
+        match self {
+            Self::Core(err) => core_to_py(err),
+            Self::Py(err) => err,
+        }
+    }
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.tranche_analytics", "tranche_discount_margin")]
@@ -44,14 +49,21 @@ fn tranche_discount_margin(
     as_of: &Bound<'_, PyAny>,
     market_price_pct: f64,
 ) -> PyResult<f64> {
-    let deal = extract_structured_credit(py, instrument)?;
-    let market = market.inner.clone();
-    let tranche_id = tranche_id.to_owned();
-    let as_of = crate::bindings::date_utils::py_to_date(as_of)?;
-    py.detach(move || {
-        sc::tranche_discount_margin(&deal, &tranche_id, &market, as_of, market_price_pct)
+    let instrument = extract_instrument(instrument)?;
+    let market = &market.inner;
+    let as_of = crate::bindings::date_utils::py_to_date(as_of);
+    py.detach(|| {
+        let deal = StructuredCredit::try_from(
+            instrument
+                .into_instrument_json()
+                .map_err(TrancheCallError::Core)?,
+        )
+        .map_err(TrancheCallError::Core)?;
+        let as_of = as_of.map_err(TrancheCallError::Py)?;
+        sc::tranche_discount_margin(&deal, tranche_id, market, as_of, market_price_pct)
+            .map_err(TrancheCallError::Core)
     })
-    .map_err(core_to_py)
+    .map_err(TrancheCallError::into_py)
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.tranche_analytics", "tranche_breakeven_cdr")]
@@ -67,12 +79,20 @@ fn tranche_breakeven_cdr(
     market: PyRef<'_, PyMarketContext>,
     as_of: &Bound<'_, PyAny>,
 ) -> PyResult<f64> {
-    let deal = extract_structured_credit(py, instrument)?;
-    let market = market.inner.clone();
-    let tranche_id = tranche_id.to_owned();
-    let as_of = crate::bindings::date_utils::py_to_date(as_of)?;
-    py.detach(move || sc::tranche_breakeven_cdr(&deal, &tranche_id, &market, as_of))
-        .map_err(core_to_py)
+    let instrument = extract_instrument(instrument)?;
+    let market = &market.inner;
+    let as_of = crate::bindings::date_utils::py_to_date(as_of);
+    py.detach(|| {
+        let deal = StructuredCredit::try_from(
+            instrument
+                .into_instrument_json()
+                .map_err(TrancheCallError::Core)?,
+        )
+        .map_err(TrancheCallError::Core)?;
+        let as_of = as_of.map_err(TrancheCallError::Py)?;
+        sc::tranche_breakeven_cdr(&deal, tranche_id, market, as_of).map_err(TrancheCallError::Core)
+    })
+    .map_err(TrancheCallError::into_py)
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.tranche_analytics", "tranche_oas")]
@@ -91,23 +111,24 @@ fn tranche_oas(
     market_price_pct: f64,
     config: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<PyOasResult> {
-    let deal = extract_structured_credit(py, instrument)?;
-    let market = market.inner.clone();
-    let tranche_id = tranche_id.to_owned();
-    let as_of = crate::bindings::date_utils::py_to_date(as_of)?;
-    let config: OasConfig = opt_py_to_serde(py, config, "OAS config")?.unwrap_or_default();
+    let instrument = extract_instrument(instrument)?;
+    let market = &market.inner;
+    let as_of = crate::bindings::date_utils::py_to_date(as_of);
+    let config: PyResult<Option<OasConfig>> = opt_py_to_serde(py, config, "OAS config");
     let inner = py
-        .detach(move || {
-            sc::tranche_oas(
-                &deal,
-                &tranche_id,
-                &market,
-                as_of,
-                market_price_pct,
-                &config,
+        .detach(|| {
+            let deal = StructuredCredit::try_from(
+                instrument
+                    .into_instrument_json()
+                    .map_err(TrancheCallError::Core)?,
             )
+            .map_err(TrancheCallError::Core)?;
+            let as_of = as_of.map_err(TrancheCallError::Py)?;
+            let config = config.map_err(TrancheCallError::Py)?.unwrap_or_default();
+            sc::tranche_oas(&deal, tranche_id, market, as_of, market_price_pct, &config)
+                .map_err(TrancheCallError::Core)
         })
-        .map_err(core_to_py)?;
+        .map_err(TrancheCallError::into_py)?;
     Ok(PyOasResult { inner })
 }
 
@@ -127,28 +148,35 @@ fn tranche_metrics(
     market_price_pct: Option<f64>,
     metrics: Option<Vec<String>>,
 ) -> PyResult<PyTrancheMetrics> {
-    let deal = extract_structured_credit(py, instrument)?;
-    let market = market.inner.clone();
-    let tranche_id = tranche_id.to_owned();
-    let as_of = crate::bindings::date_utils::py_to_date(as_of)?;
-    let metric_ids = metrics
-        .unwrap_or_default()
-        .iter()
-        .map(|id| MetricId::parse_strict(id))
-        .collect::<finstack_quant_core::Result<Vec<_>>>()
-        .map_err(core_to_py)?;
+    let instrument = extract_instrument(instrument)?;
+    let market = &market.inner;
+    let as_of = crate::bindings::date_utils::py_to_date(as_of);
+    let metrics = metrics.unwrap_or_default();
     let inner = py
-        .detach(move || {
+        .detach(|| {
+            let deal = StructuredCredit::try_from(
+                instrument
+                    .into_instrument_json()
+                    .map_err(TrancheCallError::Core)?,
+            )
+            .map_err(TrancheCallError::Core)?;
+            let as_of = as_of.map_err(TrancheCallError::Py)?;
+            let metric_ids = metrics
+                .iter()
+                .map(|id| MetricId::parse_strict(id))
+                .collect::<finstack_quant_core::Result<Vec<_>>>()
+                .map_err(TrancheCallError::Core)?;
             sc::tranche_metrics(
                 &deal,
-                &tranche_id,
-                &market,
+                tranche_id,
+                market,
                 as_of,
                 market_price_pct,
                 &metric_ids,
             )
+            .map_err(TrancheCallError::Core)
         })
-        .map_err(core_to_py)?;
+        .map_err(TrancheCallError::into_py)?;
     Ok(PyTrancheMetrics { inner })
 }
 
@@ -166,14 +194,24 @@ fn tranche_scenario_table(
     as_of: &Bound<'_, PyAny>,
     grid: &Bound<'_, PyAny>,
 ) -> PyResult<PyScenarioTable> {
-    let deal = extract_structured_credit(py, instrument)?;
-    let market = market.inner.clone();
-    let tranche_id = tranche_id.to_owned();
-    let as_of = crate::bindings::date_utils::py_to_date(as_of)?;
-    let grid: ScenarioGrid = py_to_serde(py, grid, "scenario grid")?;
+    let instrument = extract_instrument(instrument)?;
+    let market = &market.inner;
+    let as_of = crate::bindings::date_utils::py_to_date(as_of);
+    let grid: PyResult<ScenarioGrid> = py_to_serde(py, grid, "scenario grid");
     let inner = py
-        .detach(move || sc::tranche_scenario_table(&deal, &tranche_id, &market, as_of, &grid))
-        .map_err(core_to_py)?;
+        .detach(|| {
+            let deal = StructuredCredit::try_from(
+                instrument
+                    .into_instrument_json()
+                    .map_err(TrancheCallError::Core)?,
+            )
+            .map_err(TrancheCallError::Core)?;
+            let as_of = as_of.map_err(TrancheCallError::Py)?;
+            let grid = grid.map_err(TrancheCallError::Py)?;
+            sc::tranche_scenario_table(&deal, tranche_id, market, as_of, &grid)
+                .map_err(TrancheCallError::Core)
+        })
+        .map_err(TrancheCallError::into_py)?;
     Ok(PyScenarioTable { inner })
 }
 
@@ -219,20 +257,15 @@ crate::bindings::macros::tabular_methods!(
     module = "finstack_quant.valuations.instruments._structured_credit.tranche_analytics"
 );
 
-crate::bindings::macros::py_getters!(PyOasResult |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.tranche_analytics", "OasResult.oas")]
+crate::bindings::macros::py_getters!(PyOasResult("OasResult", module = "finstack_quant.valuations.instruments._structured_credit.tranche_analytics") |s| {
     oas -> f64 = s.inner.oas;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.tranche_analytics", "OasResult.model_price")]
     model_price -> f64 = s.inner.model_price;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.tranche_analytics", "OasResult.market_price")]
     market_price -> f64 = s.inner.market_price;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.tranche_analytics", "OasResult.num_paths")]
     num_paths -> usize = s.inner.num_paths;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.tranche_analytics", "OasResult.price_std_error")]
     price_std_error -> f64 = s.inner.price_std_error;
 });
 
@@ -250,16 +283,6 @@ pub struct PyTrancheMetrics {
 
 #[pymethods]
 impl PyTrancheMetrics {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.tranche_analytics", "TrancheMetrics.metrics")]
-    #[getter]
-    fn metrics(&self) -> BTreeMap<String, f64> {
-        self.inner
-            .metrics
-            .iter()
-            .map(|(id, value)| (id.to_string(), *value))
-            .collect()
-    }
-
     fn __repr__(&self) -> String {
         format!(
             "TrancheMetrics(tranche_id={:?}, pv={}, clean_price_pct={})",
@@ -287,65 +310,52 @@ crate::bindings::macros::tabular_methods!(
     module = "finstack_quant.valuations.instruments._structured_credit.tranche_analytics"
 );
 
-crate::bindings::macros::py_getters!(PyTrancheMetrics |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.tranche_analytics", "TrancheMetrics.tranche_id")]
+crate::bindings::macros::py_getters!(PyTrancheMetrics("TrancheMetrics", module = "finstack_quant.valuations.instruments._structured_credit.tranche_analytics") |s| {
     tranche_id -> &str = &s.inner.tranche_id;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.tranche_analytics", "TrancheMetrics.currency")]
     currency -> String = s.inner.currency.to_string();
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.tranche_analytics", "TrancheMetrics.pv")]
+    metrics -> BTreeMap<String, f64> = s
+        .inner
+        .metrics
+        .iter()
+        .map(|(id, value)| (id.to_string(), *value))
+        .collect();
+
     pv -> f64 = s.inner.pv;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.tranche_analytics", "TrancheMetrics.clean_price_pct")]
     clean_price_pct -> f64 = s.inner.clean_price_pct;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.tranche_analytics", "TrancheMetrics.dirty_price_pct")]
     dirty_price_pct -> f64 = s.inner.dirty_price_pct;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.tranche_analytics", "TrancheMetrics.accrued")]
     accrued -> f64 = s.inner.accrued;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.tranche_analytics", "TrancheMetrics.factor")]
     factor -> f64 = s.inner.factor;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.tranche_analytics", "TrancheMetrics.wal")]
     wal -> f64 = s.inner.wal;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.tranche_analytics", "TrancheMetrics.ytm")]
     ytm -> Option<f64> = s.inner.ytm;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.tranche_analytics", "TrancheMetrics.z_spread_bp")]
     z_spread_bp -> f64 = s.inner.z_spread_bp;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.tranche_analytics", "TrancheMetrics.cs01")]
     cs01 -> f64 = s.inner.cs01;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.tranche_analytics", "TrancheMetrics.spread_duration")]
     spread_duration -> f64 = s.inner.spread_duration;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.tranche_analytics", "TrancheMetrics.spread_convexity")]
     spread_convexity -> f64 = s.inner.spread_convexity;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.tranche_analytics", "TrancheMetrics.effective_duration")]
     effective_duration -> f64 = s.inner.effective_duration;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.tranche_analytics", "TrancheMetrics.effective_convexity")]
     effective_convexity -> f64 = s.inner.effective_convexity;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.tranche_analytics", "TrancheMetrics.dm_bp")]
     dm_bp -> Option<f64> = s.inner.dm_bp;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.tranche_analytics", "TrancheMetrics.target_price_pct")]
     target_price_pct -> f64 = s.inner.target_price_pct;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.tranche_analytics", "TrancheMetrics.wal_to_call")]
     wal_to_call -> Option<f64> = s.inner.wal_to_call;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.tranche_analytics", "TrancheMetrics.z_spread_to_call_bp")]
     z_spread_to_call_bp -> Option<f64> = s.inner.z_spread_to_call_bp;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.tranche_analytics", "TrancheMetrics.dm_to_call_bp")]
     dm_to_call_bp -> Option<f64> = s.inner.dm_to_call_bp;
 });
 
@@ -401,11 +411,9 @@ crate::bindings::macros::tabular_methods!(
     module = "finstack_quant.valuations.instruments._structured_credit.tranche_analytics"
 );
 
-crate::bindings::macros::py_getters!(PyScenarioTable |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.tranche_analytics", "ScenarioTable.tranche_id")]
+crate::bindings::macros::py_getters!(PyScenarioTable("ScenarioTable", module = "finstack_quant.valuations.instruments._structured_credit.tranche_analytics") |s| {
     tranche_id -> &str = &s.inner.tranche_id;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.tranche_analytics", "ScenarioTable.currency")]
     currency -> String = s.inner.currency.to_string();
 });
 

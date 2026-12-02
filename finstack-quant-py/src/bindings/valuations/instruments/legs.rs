@@ -94,33 +94,24 @@ payment_lag_days={}, end_of_month={})",
     }
 }
 
-crate::bindings::macros::py_getters!(PyFixedLegSpec |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._legs", "FixedLegSpec.discount_curve_id")]
+crate::bindings::macros::py_getters!(PyFixedLegSpec("FixedLegSpec", module = "finstack_quant.valuations.instruments._legs") |s| {
     discount_curve_id -> String = s.inner.discount_curve_id.to_string();
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._legs", "FixedLegSpec.rate")]
     rate -> f64 = s.inner.rate.as_f64();
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._legs", "FixedLegSpec.frequency")]
     frequency -> PyTenor = PyTenor::from_inner(s.inner.frequency);
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._legs", "FixedLegSpec.day_count")]
     day_count -> PyDayCount = PyDayCount::from_inner(s.inner.day_count);
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._legs", "FixedLegSpec.business_day_convention")]
     business_day_convention -> PyResult<String> =
         label(&s.inner.business_day_convention);
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._legs", "FixedLegSpec.calendar_id")]
     calendar_id -> Option<String> = s.inner.calendar_id.as_ref().map(ToString::to_string);
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._legs", "FixedLegSpec.stub")]
     stub -> PyStubKind = PyStubKind::from_inner(s.inner.stub);
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._legs", "FixedLegSpec.payment_lag_days")]
     payment_lag_days -> i32 = s.inner.payment_lag_days;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._legs", "FixedLegSpec.end_of_month")]
     end_of_month -> bool = s.inner.end_of_month;
 });
 
@@ -219,46 +210,33 @@ reset_lag_days={}, fixing_calendar_id={}, compounding={}, payment_lag_days={}, e
     }
 }
 
-crate::bindings::macros::py_getters!(PyFloatLegSpec |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._legs", "FloatLegSpec.discount_curve_id")]
+crate::bindings::macros::py_getters!(PyFloatLegSpec("FloatLegSpec", module = "finstack_quant.valuations.instruments._legs") |s| {
     discount_curve_id -> String = s.inner.discount_curve_id.to_string();
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._legs", "FloatLegSpec.index_id")]
     index_id -> String = s.inner.index_id.to_string();
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._legs", "FloatLegSpec.forward_curve_id")]
     forward_curve_id -> String = s.inner.forward_curve_id.to_string();
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._legs", "FloatLegSpec.spread_bp")]
     spread_bp -> f64 = s.inner.spread_bp.as_f64();
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._legs", "FloatLegSpec.frequency")]
     frequency -> PyTenor = PyTenor::from_inner(s.inner.frequency);
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._legs", "FloatLegSpec.day_count")]
     day_count -> PyDayCount = PyDayCount::from_inner(s.inner.day_count);
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._legs", "FloatLegSpec.business_day_convention")]
     business_day_convention -> PyResult<String> =
         label(&s.inner.business_day_convention);
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._legs", "FloatLegSpec.calendar_id")]
     calendar_id -> Option<String> = s.inner.calendar_id.as_ref().map(ToString::to_string);
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._legs", "FloatLegSpec.stub")]
     stub -> PyStubKind = PyStubKind::from_inner(s.inner.stub);
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._legs", "FloatLegSpec.reset_lag_days")]
     reset_lag_days -> i32 = s.inner.reset_lag_days;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._legs", "FloatLegSpec.fixing_calendar_id")]
     fixing_calendar_id -> Option<String> =
         s.inner.fixing_calendar_id.as_ref().map(ToString::to_string);
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._legs", "FloatLegSpec.payment_lag_days")]
     payment_lag_days -> i32 = s.inner.payment_lag_days;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._legs", "FloatLegSpec.end_of_month")]
     end_of_month -> bool = s.inner.end_of_month;
 });
 
@@ -323,30 +301,22 @@ discount_curve_id={:?}, stub={:?}, business_day_convention={:?}, calendar_id={})
     }
 }
 
-crate::bindings::macros::py_getters!(PyPremiumLegSpec |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._legs", "PremiumLegSpec.date_regime")]
+crate::bindings::macros::py_getters!(PyPremiumLegSpec("PremiumLegSpec", module = "finstack_quant.valuations.instruments._legs") |s| {
     date_regime -> String = s.inner.date_regime.to_string();
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._legs", "PremiumLegSpec.frequency")]
     frequency -> PyTenor = PyTenor::from_inner(s.inner.frequency);
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._legs", "PremiumLegSpec.stub")]
     stub -> PyStubKind = PyStubKind::from_inner(s.inner.stub);
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._legs", "PremiumLegSpec.business_day_convention")]
     business_day_convention -> PyResult<String> =
         label(&s.inner.business_day_convention);
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._legs", "PremiumLegSpec.calendar_id")]
     calendar_id -> Option<String> = s.inner.calendar_id.as_ref().map(ToString::to_string);
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._legs", "PremiumLegSpec.day_count")]
     day_count -> PyDayCount = PyDayCount::from_inner(s.inner.day_count);
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._legs", "PremiumLegSpec.coupon_bp")]
     coupon_bp -> f64 = s.inner.coupon_bp.as_f64();
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._legs", "PremiumLegSpec.discount_curve_id")]
     discount_curve_id -> String = s.inner.discount_curve_id.to_string();
 });
 
@@ -420,14 +390,11 @@ crate::bindings::macros::wire_methods!(
     validate
 );
 
-crate::bindings::macros::py_getters!(PyProtectionLegSpec |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._legs", "ProtectionLegSpec.credit_curve_id")]
+crate::bindings::macros::py_getters!(PyProtectionLegSpec("ProtectionLegSpec", module = "finstack_quant.valuations.instruments._legs") |s| {
     credit_curve_id -> String = s.inner.credit_curve_id.to_string();
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._legs", "ProtectionLegSpec.recovery_rate")]
     recovery_rate -> f64 = s.inner.recovery_rate;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._legs", "ProtectionLegSpec.settlement_delay")]
     settlement_delay -> u16 = s.inner.settlement_delay;
 });
 

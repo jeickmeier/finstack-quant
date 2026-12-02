@@ -7,8 +7,8 @@ use std::sync::Arc;
 use pyo3::prelude::*;
 
 use super::helpers::{
-    CurveOptions, InterpolatedCurveOptions, TimePoint, columns_to_arrow_table, extract_knots,
-    extract_time_point, parse_option,
+    CurveOptions, InterpolatedCurveOptions, TimePoint, extract_knots, extract_time_point,
+    parse_option,
 };
 use crate::bindings::core::dates::daycount::PyDayCount;
 use crate::bindings::core::table::PyArrowTable;
@@ -137,10 +137,7 @@ py_py_getters!(PyPriceCurve("PriceCurve", module = "finstack_quant.core.market_d
 
 impl PyPriceCurve {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        columns_to_arrow_table([
-            ("t", self.inner.knots().to_vec()),
-            ("price", self.inner.prices().to_vec()),
-        ])
+        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
     }
 }
 

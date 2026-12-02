@@ -8,7 +8,6 @@ use crate::bindings::macros::{
     py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
 };
 use crate::bindings::pydoc::pydoc;
-use crate::bindings::table_builders::TableBuilder;
 use crate::errors::{core_to_py, value_error};
 use finstack_quant_factor::{FactorCovarianceMatrix, FactorId, FactorModelConfig};
 use numpy::{PyArray2, PyArrayMethods};
@@ -115,14 +114,7 @@ py_getters!(PyFactorCovarianceMatrix("FactorCovarianceMatrix", module = "finstac
 
 impl PyFactorCovarianceMatrix {
     fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let ids = self.factor_ids();
-        let n = ids.len();
-        let mut builder = TableBuilder::new().utf8("factor_id", ids.clone())?;
-        for (j, id) in ids.iter().enumerate() {
-            let column: Vec<f64> = (0..n).map(|i| self.inner.covariance_at(i, j)).collect();
-            builder = builder.f64(id, column)?;
-        }
-        builder.build()
+        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
     }
 }
 

@@ -146,10 +146,11 @@ tabular_methods!(
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.impaired", "compute_impaired_ecl")]
 #[pyfunction]
 pub(super) fn compute_impaired_ecl(
+    py: Python<'_>,
     exposure: &PyImpairedExposure,
     recovery: &PyRecoveryEvidence,
 ) -> PyResult<PyImpairedEclResult> {
-    rust_ecl::compute_impaired_ecl(&exposure.inner, &recovery.inner)
+    py.detach(|| rust_ecl::compute_impaired_ecl(&exposure.inner, &recovery.inner))
         .map(|inner| PyImpairedEclResult { inner })
         .map_err(core_to_py)
 }
@@ -247,6 +248,7 @@ wire_methods!(
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.impaired", "compute_impaired_ecl_weighted")]
 #[pyfunction]
 pub(super) fn compute_impaired_ecl_weighted(
+    py: Python<'_>,
     exposure: &PyImpairedExposure,
     scenarios: Vec<PyImpairedEclScenario>,
 ) -> PyResult<PyWeightedImpairedEclResult> {
@@ -254,7 +256,7 @@ pub(super) fn compute_impaired_ecl_weighted(
         .into_iter()
         .map(|scenario| scenario.inner)
         .collect::<Vec<_>>();
-    rust_ecl::compute_impaired_ecl_weighted(&exposure.inner, &scenarios)
+    py.detach(|| rust_ecl::compute_impaired_ecl_weighted(&exposure.inner, &scenarios))
         .map(|inner| PyWeightedImpairedEclResult { inner })
         .map_err(core_to_py)
 }

@@ -6,10 +6,8 @@ use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyString};
 
 use crate::bindings::core::dates::daycount::{PyVolatilityClock, extract_day_count};
-use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::dataframe_utils::{extract_real_f64, is_bool_scalar};
 use crate::bindings::date_utils::py_to_date;
-use crate::bindings::table_builders::TableBuilder;
 use crate::errors::{core_to_py, type_error};
 
 /// Consume recognized constructor keywords and reject any that remain.
@@ -159,15 +157,4 @@ pub(super) fn extract_time_point(obj: &Bound<'_, PyAny>) -> PyResult<TimePoint> 
         return Ok(TimePoint::Years(years));
     }
     Ok(TimePoint::Date(py_to_date(obj)?))
-}
-
-/// Build an Arrow table from named float columns, in the given order.
-pub(super) fn columns_to_arrow_table<'a>(
-    columns: impl IntoIterator<Item = (&'a str, Vec<f64>)>,
-) -> PyResult<PyArrowTable> {
-    let mut builder = TableBuilder::new();
-    for (name, values) in columns {
-        builder = builder.f64(name, values)?;
-    }
-    builder.build()
 }

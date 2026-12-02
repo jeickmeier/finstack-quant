@@ -22,7 +22,8 @@ use crate::bindings::statements::builder::PyModelBuilder;
 #[pyclass(
     name = "RentStepSpec",
     module = "finstack_quant.statements_analytics",
-    from_py_object
+    from_py_object,
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyRentStepSpec {
@@ -61,7 +62,8 @@ wire_methods!(
 #[pyclass(
     name = "FreeRentWindowSpec",
     module = "finstack_quant.statements_analytics",
-    from_py_object
+    from_py_object,
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyFreeRentWindowSpec {
@@ -100,7 +102,8 @@ wire_methods!(
 #[pyclass(
     name = "RenewalSpec",
     module = "finstack_quant.statements_analytics",
-    from_py_object
+    from_py_object,
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyRenewalSpec {
@@ -201,7 +204,8 @@ label_enum!(
 #[pyclass(
     name = "LeaseSpec",
     module = "finstack_quant.statements_analytics",
-    from_py_object
+    from_py_object,
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyLeaseSpec {
@@ -288,7 +292,8 @@ tabular_methods!(
 #[pyclass(
     name = "RentRollOutputNodes",
     module = "finstack_quant.statements_analytics",
-    from_py_object
+    from_py_object,
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyRentRollOutputNodes {
@@ -388,7 +393,8 @@ label_enum!(
 #[pyclass(
     name = "ManagementFeeSpec",
     module = "finstack_quant.statements_analytics",
-    from_py_object
+    from_py_object,
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyManagementFeeSpec {
@@ -430,7 +436,8 @@ wire_methods!(
 #[pyclass(
     name = "PropertyTemplateNodes",
     module = "finstack_quant.statements_analytics",
-    from_py_object
+    from_py_object,
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyPropertyTemplateNodes {

@@ -1,7 +1,7 @@
 //! A forward purchase or sale of agency mortgage collateral under TBA terms.
 
 use super::macros::py_py_getters;
-use super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrument};
+use super::macros::{py_builder_setters, py_getters, py_typed_instrument};
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::json_bridge::py_to_serde;
 use finstack_quant_core::types::InstrumentId;
@@ -21,7 +21,7 @@ py_typed_instrument!(
     example,
 );
 
-py_instrument_getters!(PyAgencyTba("AgencyTba", module = "finstack_quant.valuations.instruments._agency_tba") |s| {
+py_getters!(PyAgencyTba("AgencyTba", module = "finstack_quant.valuations.instruments._agency_tba") |s| {
     coupon -> f64 = s.inner.coupon;
     settlement_year -> i32 = s.inner.settlement_year;
     settlement_month -> u8 = s.inner.settlement_month;

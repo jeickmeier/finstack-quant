@@ -10590,6 +10590,20 @@ export interface StatementsAnalyticsNamespace {
    */
   readonly scoringDimensionY: typeof wasm.scoringDimensionY;
   /**
+   * Build a sensitivity parameter specification from percentage perturbations around a base value.
+   *
+   * Twin of Python `ParameterSpec.with_percentages` (Rust `ParameterSpec::with_percentages`).
+   * Each percentage move `pct` is converted to `baseValue * (1 + pct / 100)`.
+   *
+   * @param nodeId - Exact statement node identifier whose input is shocked.
+   * @param period - Forecast period identifier such as `"2025Q2"`.
+   * @param baseValue - Finite reference value in the node's units (for example a monetary amount or decimal rate).
+   * @param pctRange - Finite percentage shocks, where `10` means a 10% increase and `-10` a 10% decrease.
+   * @returns `ParameterSpec` with resolved absolute `perturbations` ready for `runSensitivity`.
+   * @throws Error with kind `invalid_type` when an argument has the wrong JS type, or `validation` when `period` does not parse, `baseValue` or any shock is non-finite, or a converted shock overflows.
+   */
+  readonly parameterSpecWithPercentages: typeof wasm.parameterSpecWithPercentages;
+  /**
    * Count the authored parameters of a statement sensitivity sweep.
    *
    * @param config - Sensitivity configuration with ordered parameter specs, sweep mode, and target metrics (object or JSON).

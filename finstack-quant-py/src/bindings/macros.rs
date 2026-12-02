@@ -25,8 +25,7 @@
 ///   canonical wire representation, or `decode = method` when only decoding is
 ///   custom and encoding is standard GIL-released `serde_json::to_string`.
 ///   The encoder receives `&self` and the attached Python token, and the
-///   decoder receives the token and JSON text. Append `input = name` when the
-///   decoder's Python keyword differs from `json`.
+///   decoder receives the token and JSON text.
 /// - Append `rust_json` when
 ///   the Rust type owns its wire form through inherent `from_json(&str)` /
 ///   `to_json()` methods (both returning `finstack_quant_core::Result`), so both
@@ -127,26 +126,20 @@ macro_rules! wire_methods {
         );
     };
     ($py_type:ident, $name:literal, module = $module:literal, encode = $encode:ident, decode = $decode:ident) => {
-        $crate::bindings::macros::wire_methods!(
-            $py_type, $name, module = $module, encode = $encode, decode = $decode, input = json
-        );
-    };
-    (
-        $py_type:ident, $name:literal, module = $module:literal,
-        encode = $encode:ident, decode = $decode:ident, input = $input:ident
-    ) => {
         #[::pyo3::pymethods]
         impl $py_type {
             #[doc = $crate::bindings::pydoc::pydoc!($module, concat!($name, ".to_json"))]
             #[allow(clippy::wrong_self_convention)]
+            #[pyo3(text_signature = "($self)")]
             fn to_json(&self, py: ::pyo3::Python<'_>) -> ::pyo3::PyResult<String> {
                 self.$encode(py)
             }
 
             #[doc = $crate::bindings::pydoc::pydoc!($module, concat!($name, ".from_json"))]
             #[staticmethod]
-            fn from_json(py: ::pyo3::Python<'_>, $input: &str) -> ::pyo3::PyResult<Self> {
-                Self::$decode(py, $input)
+            #[pyo3(text_signature = "(json)")]
+            fn from_json(py: ::pyo3::Python<'_>, json: &str) -> ::pyo3::PyResult<Self> {
+                Self::$decode(py, json)
             }
         }
         $crate::bindings::macros::wire_methods!(
@@ -232,35 +225,34 @@ pub(crate) use wire_methods;
 /// fields for data variants. A wrapper whose identifying fields need custom
 /// wording writes `__repr__` by hand. `tests/test_repr.py` requires a repr.
 macro_rules! serde_repr {
-    ($(#[$doc:meta])* $py_type:ident, $name:literal) => {
+    ($py_type:ident, $name:literal) => {
         $crate::bindings::macros::serde_repr!(
-            @impl $(#[$doc])* $py_type, $name, [], repr_id_first_from_serde
+            @impl $py_type, $name, [], repr_id_first_from_serde
         );
     };
-    ($(#[$doc:meta])* $py_type:ident, $name:literal, arc) => {
+    ($py_type:ident, $name:literal, arc) => {
         $crate::bindings::macros::serde_repr!(
-            @impl $(#[$doc])* $py_type, $name, [*], repr_id_first_from_serde
+            @impl $py_type, $name, [*], repr_id_first_from_serde
         );
     };
-    ($(#[$doc:meta])* $py_type:ident, $name:literal, variant) => {
+    ($py_type:ident, $name:literal, variant) => {
         $crate::bindings::macros::serde_repr!(
-            @impl $(#[$doc])* $py_type, $name, [], constructor_repr_from_serde
+            @impl $py_type, $name, [], constructor_repr_from_serde
         );
     };
-    ($(#[$doc:meta])* $py_type:ident, $name:literal, field_order) => {
+    ($py_type:ident, $name:literal, field_order) => {
         $crate::bindings::macros::serde_repr!(
-            @impl $(#[$doc])* $py_type, $name, [], repr_from_serde
+            @impl $py_type, $name, [], repr_from_serde
         );
     };
-    ($(#[$doc:meta])* $py_type:ident, $name:literal, enum_fields) => {
+    ($py_type:ident, $name:literal, enum_fields) => {
         $crate::bindings::macros::serde_repr!(
-            @impl $(#[$doc])* $py_type, $name, [], enum_repr_from_serde
+            @impl $py_type, $name, [], enum_repr_from_serde
         );
     };
-    (@impl $(#[$doc:meta])* $py_type:ident, $name:literal, [$($deref:tt)?], $render:ident) => {
+    (@impl $py_type:ident, $name:literal, [$($deref:tt)?], $render:ident) => {
         #[::pyo3::pymethods]
         impl $py_type {
-            $(#[$doc])*
             fn __repr__(&self) -> String {
                 $crate::bindings::repr_support::$render($name, &$($deref)? self.inner)
             }
@@ -302,17 +294,6 @@ macro_rules! label_enum {
         $crate::bindings::macros::label_enum!(
             @emit $py_type, $rust_type, $name, $module,
             |value| $crate::bindings::extract::label(value),
-            { $( $(#[$meta])* $member => $variant ),+ }
-        );
-    };
-    (
-        $py_type:ident, $rust_type:path, $name:literal, module = $module:literal,
-        label = |$v:ident| $label:expr_2021,
-        { $( $(#[$meta:meta])* $member:ident => $variant:ident ),+ $(,)? }
-    ) => {
-        $crate::bindings::macros::label_enum!(
-            @emit $py_type, $rust_type, $name, $module,
-            |$v| $label,
             { $( $(#[$meta])* $member => $variant ),+ }
         );
     };
@@ -472,19 +453,17 @@ pub(crate) use typed_or_label;
 
 /// Generate read-only `#[getter]`s whose body is one expression.
 ///
-/// Forms:
-/// - `py_getters!(PyType |s| { #[doc = pydoc!(...)] name -> Ret = expr; ... })`
-/// - `py_getters!(PyType("ClassName", module = "finstack_quant.mod") |s| { name -> Ret = expr; ... })`
-///   resolves each entry's docstring automatically from `pydoc!(module, "ClassName.<name>")`.
+/// `py_getters!(PyType("ClassName", module = "finstack_quant.mod") |s| { name -> Ret = expr; ... })`
+/// resolves each entry's docstring automatically from `pydoc!(module, "ClassName.<name>")`.
 ///
 /// Inside `expr`, the binder (`s`) is the wrapper (`&self`), so a body reads
 /// `s.inner.field`. Getters that need `py` use [`py_py_getters!`] or [`serde_getters!`].
 macro_rules! py_getters {
-    ($py_type:ident |$s:ident| { $( $(#[$doc:meta])* $name:ident -> $ret:ty = $body:expr_2021; )+ }) => {
+    ($py_type:ident($cls:literal, module = $module:literal) |$s:ident| { $( $name:ident -> $ret:ty = $body:expr_2021; )+ }) => {
         #[::pyo3::pymethods]
         impl $py_type {
             $(
-                $(#[$doc])*
+                #[doc = $crate::bindings::pydoc::pydoc!($module, concat!($cls, ".", stringify!($name)))]
                 #[getter]
                 fn $name(&self) -> $ret {
                     let $s = self;
@@ -492,14 +471,6 @@ macro_rules! py_getters {
                 }
             )+
         }
-    };
-    ($py_type:ident($cls:literal, module = $module:literal) |$s:ident| { $( $name:ident -> $ret:ty = $body:expr_2021; )+ }) => {
-        $crate::bindings::macros::py_getters!($py_type |$s| {
-            $(
-                #[doc = $crate::bindings::pydoc::pydoc!($module, concat!($cls, ".", stringify!($name)))]
-                $name -> $ret = $body;
-            )+
-        });
     };
 }
 pub(crate) use py_getters;
@@ -766,8 +737,9 @@ macro_rules! tabular_methods {
             #[pyo3(text_signature = "($self)")]
             fn to_arrow(
                 &self,
+                py: ::pyo3::Python<'_>,
             ) -> ::pyo3::PyResult<$crate::bindings::core::table::PyArrowTable> {
-                self.to_arrow_table()
+                py.detach(|| self.to_arrow_table())
             }
 
             #[doc = $to_polars_doc]
@@ -776,7 +748,7 @@ macro_rules! tabular_methods {
                 &self,
                 py: ::pyo3::Python<'py>,
             ) -> ::pyo3::PyResult<::pyo3::Bound<'py, ::pyo3::PyAny>> {
-                let table = ::pyo3::Bound::new(py, self.to_arrow_table()?)?;
+                let table = ::pyo3::Bound::new(py, py.detach(|| self.to_arrow_table())?)?;
                 $crate::bindings::core::table::PyArrowTable::to_polars(&table, py)
             }
 
@@ -786,7 +758,7 @@ macro_rules! tabular_methods {
                 &self,
                 py: ::pyo3::Python<'py>,
             ) -> ::pyo3::PyResult<::pyo3::Bound<'py, ::pyo3::PyAny>> {
-                let table = ::pyo3::Bound::new(py, self.to_arrow_table()?)?;
+                let table = ::pyo3::Bound::new(py, py.detach(|| self.to_arrow_table())?)?;
                 $crate::bindings::core::table::PyArrowTable::to_pyarrow(&table, py)
             }
 
@@ -797,18 +769,18 @@ macro_rules! tabular_methods {
                 requested_schema: Option<::pyo3::Bound<'py, ::pyo3::PyAny>>,
             ) -> ::pyo3::PyResult<::pyo3::Bound<'py, ::pyo3::types::PyCapsule>> {
                 let _ = requested_schema;
-                self.to_arrow_table()?.arrow_c_stream(py)
+                py.detach(|| self.to_arrow_table())?.arrow_c_stream(py)
             }
 
             fn __arrow_c_schema__<'py>(
                 &self,
                 py: ::pyo3::Python<'py>,
             ) -> ::pyo3::PyResult<::pyo3::Bound<'py, ::pyo3::types::PyCapsule>> {
-                self.to_arrow_table()?.arrow_c_schema(py)
+                py.detach(|| self.to_arrow_table())?.arrow_c_schema(py)
             }
 
-            fn _repr_html_(&self) -> Option<String> {
-                self.to_arrow_table().ok().map(|t| t.render_html())
+            fn _repr_html_(&self, py: ::pyo3::Python<'_>) -> Option<String> {
+                py.detach(|| self.to_arrow_table().ok().map(|t| t.render_html()))
             }
         }
     };
@@ -822,7 +794,7 @@ macro_rules! tabular_methods {
                 &self,
                 py: ::pyo3::Python<'py>,
             ) -> ::pyo3::PyResult<::pyo3::Bound<'py, ::pyo3::PyAny>> {
-                let table = ::pyo3::Bound::new(py, self.to_arrow_table()?)?;
+                let table = ::pyo3::Bound::new(py, py.detach(|| self.to_arrow_table())?)?;
                 $crate::bindings::core::table::PyArrowTable::to_pandas(&table, py)
             }
         }
@@ -838,7 +810,7 @@ macro_rules! tabular_methods {
                 py: ::pyo3::Python<'py>,
             ) -> ::pyo3::PyResult<::pyo3::Bound<'py, ::pyo3::PyAny>> {
                 use ::pyo3::types::PyAnyMethods;
-                let table = ::pyo3::Bound::new(py, self.to_arrow_table()?)?;
+                let table = ::pyo3::Bound::new(py, py.detach(|| self.to_arrow_table())?)?;
                 let frame = $crate::bindings::core::table::PyArrowTable::to_pandas(&table, py)?;
                 let frame = frame.call_method1("set_index", ($col,))?;
                 $(let frame = frame.call_method1(stringify!($rename), (py.None(),))?;)?

@@ -1,7 +1,7 @@
 //! A fixed-for-floating commodity swap across delivery periods.
 
 use super::macros::py_py_getters;
-use super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrument};
+use super::macros::{py_builder_setters, py_getters, py_typed_instrument};
 use crate::bindings::extract::label;
 use crate::bindings::json_bridge::py_to_serde;
 use finstack_quant_core::types::InstrumentId;
@@ -25,7 +25,7 @@ py_typed_instrument!(
     example,
 );
 
-py_instrument_getters!(PyCommoditySwap("CommoditySwap", module = "finstack_quant.valuations.instruments._commodity_swap") |s| {
+py_getters!(PyCommoditySwap("CommoditySwap", module = "finstack_quant.valuations.instruments._commodity_swap") |s| {
     quantity -> f64 = s.inner.quantity;
 
     fixed_price -> f64 = s.inner.fixed_price;

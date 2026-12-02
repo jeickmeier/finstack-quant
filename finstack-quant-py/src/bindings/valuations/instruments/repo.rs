@@ -1,7 +1,7 @@
 //! A fixed-term repurchase agreement with explicit collateral terms.
 
 use super::macros::py_py_getters;
-use super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrument};
+use super::macros::{py_builder_setters, py_getters, py_typed_instrument};
 use crate::bindings::core::dates::daycount::PyDayCount;
 use crate::bindings::core::dates::daycount::extract_day_count;
 use crate::bindings::core::money::PyMoney;
@@ -119,7 +119,7 @@ impl PyRepo {
     }
 }
 
-py_instrument_getters!(PyRepo("Repo", module = "finstack_quant.valuations.instruments._repo") |s| {
+py_getters!(PyRepo("Repo", module = "finstack_quant.valuations.instruments._repo") |s| {
     business_day_convention -> PyResult<String> = label(&s.inner.business_day_convention);
 
     cash_amount -> PyMoney = PyMoney::from_inner(s.inner.cash_amount);

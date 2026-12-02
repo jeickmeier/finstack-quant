@@ -1,7 +1,7 @@
 //! A spot FX receipt with optional domestic discounting.
 
 use super::macros::py_py_getters;
-use super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrument};
+use super::macros::{py_builder_setters, py_getters, py_typed_instrument};
 use crate::bindings::core::money::PyMoney;
 use finstack_quant_core::types::InstrumentId;
 use finstack_quant_valuations::instruments::fx::fx_spot::{FxSpot, FxSpotBuilder};
@@ -20,7 +20,7 @@ py_typed_instrument!(
     example,
 );
 
-py_instrument_getters!(PyFxSpot("FxSpot", module = "finstack_quant.valuations.instruments._fx_spot") |s| {
+py_getters!(PyFxSpot("FxSpot", module = "finstack_quant.valuations.instruments._fx_spot") |s| {
     base_currency -> String = s.inner.base_currency.to_string();
 
     quote_currency -> String = s.inner.quote_currency.to_string();

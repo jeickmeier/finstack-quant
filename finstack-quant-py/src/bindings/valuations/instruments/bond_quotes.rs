@@ -32,15 +32,7 @@ crate::bindings::macros::wire_methods!(
     module = "finstack_quant.valuations.instruments._bond_quotes"
 );
 
-#[pymethods]
-impl PyBondQuoteSet {
-    fn __repr__(&self) -> String {
-        format!(
-            "BondQuoteSet(clean_price_pct={}, ytm={:?}, ytw={:?}, z_spread={:?})",
-            self.inner.clean_price_pct, self.inner.ytm, self.inner.ytw, self.inner.z_spread
-        )
-    }
-}
+crate::bindings::macros::serde_repr!(PyBondQuoteSet, "BondQuoteSet");
 
 impl PyBondQuoteSet {
     pub(crate) fn to_arrow_table(&self) -> PyResult<crate::bindings::core::table::PyArrowTable> {
@@ -54,44 +46,31 @@ crate::bindings::macros::tabular_methods!(
     module = "finstack_quant.valuations.instruments._bond_quotes"
 );
 
-crate::bindings::macros::py_getters!(PyBondQuoteSet |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._bond_quotes", "BondQuoteSet.clean_price_currency")]
+crate::bindings::macros::py_getters!(PyBondQuoteSet("BondQuoteSet", module = "finstack_quant.valuations.instruments._bond_quotes") |s| {
     clean_price_currency -> f64 = s.inner.clean_price_currency;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._bond_quotes", "BondQuoteSet.clean_price_pct")]
     clean_price_pct -> f64 = s.inner.clean_price_pct;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._bond_quotes", "BondQuoteSet.dirty_price_currency")]
     dirty_price_currency -> f64 = s.inner.dirty_price_currency;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._bond_quotes", "BondQuoteSet.ytm")]
     ytm -> Option<f64> = s.inner.ytm;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._bond_quotes", "BondQuoteSet.ytw")]
     ytw -> Option<f64> = s.inner.ytw;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._bond_quotes", "BondQuoteSet.z_spread")]
     z_spread -> Option<f64> = s.inner.z_spread;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._bond_quotes", "BondQuoteSet.discount_margin")]
     discount_margin -> Option<f64> = s.inner.discount_margin;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._bond_quotes", "BondQuoteSet.oas")]
     oas -> Option<f64> = s.inner.oas;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._bond_quotes", "BondQuoteSet.asw_par")]
     asw_par -> Option<f64> = s.inner.asw_par;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._bond_quotes", "BondQuoteSet.asw_market")]
     asw_market -> Option<f64> = s.inner.asw_market;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._bond_quotes", "BondQuoteSet.i_spread")]
     i_spread -> Option<f64> = s.inner.i_spread;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._bond_quotes", "BondQuoteSet.japanese_simple_yield")]
     japanese_simple_yield -> Option<f64> = s.inner.japanese_simple_yield;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._bond_quotes", "BondQuoteSet.moosmuller_ytm")]
     moosmuller_ytm -> Option<f64> = s.inner.moosmuller_ytm;
 });
 
@@ -105,16 +84,16 @@ fn compute_quotes(
     as_of: &Bound<'_, PyAny>,
     quote_input: &Bound<'_, PyAny>,
 ) -> PyResult<PyBondQuoteSet> {
-    let market = market.inner.clone();
+    let market = &market.inner;
     let as_of = py_to_date(as_of)?;
     let quote_input: BondQuoteInput =
         crate::bindings::json_bridge::py_to_serde(py, quote_input, "BondQuoteInput")?;
-    let bond = bond.inner.clone();
+    let bond = &bond.inner;
     let inner = py
-        .detach(move || {
+        .detach(|| {
             quote_conversions::compute_quotes(
-                &bond,
-                &market,
+                bond,
+                market,
                 as_of,
                 quote_input,
                 finstack_quant_calibration::recalibration::pricing_options(),

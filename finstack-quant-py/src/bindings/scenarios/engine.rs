@@ -7,7 +7,7 @@ use crate::bindings::macros::{
     py_getters, py_py_getters, serde_getters, tabular_methods, wire_methods,
 };
 use crate::bindings::statements::types::PyFinancialModelSpec;
-use crate::errors::{core_to_py, display_to_py, scenarios_to_py};
+use crate::errors::{core_to_py, display_to_py, scenarios_to_py, serde_json_to_py};
 use finstack_quant_scenarios::{
     ApplicationEnvelope, ApplicationEnvelopeError, ApplicationReport, ApplicationResult,
 };
@@ -168,14 +168,16 @@ impl PyApplicationResult {
             )?;
             serde_json::to_string(&envelope)
         })
-        .map_err(display_to_py)
+        .map_err(|err| serde_json_to_py(err, "failed to serialize ApplicationResult"))
     }
 
     fn decode_json(py: Python<'_>, json: &str) -> PyResult<Self> {
         let inner =
             py.detach(|| ApplicationResult::from_json(json))
                 .map_err(|error| match error {
-                    ApplicationEnvelopeError::Json(error) => display_to_py(error),
+                    ApplicationEnvelopeError::Json(error) => {
+                        serde_json_to_py(error, "invalid ApplicationResult JSON")
+                    }
                     ApplicationEnvelopeError::Instrument(error) => crate::errors::core_to_py(error),
                     ApplicationEnvelopeError::Model(error) => {
                         crate::errors::contract_to_py(py, error)
@@ -195,7 +197,8 @@ crate::bindings::macros::wire_methods!(
 
 impl PyApplicationResult {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        PyApplicationReport::from_inner(self.inner.report.clone()).to_arrow_table()
+        let table = self.inner.report.to_table().map_err(core_to_py)?;
+        PyArrowTable::from_envelope(&table)
     }
 }
 
@@ -217,7 +220,7 @@ fn apply_scenario(
     instruments: Option<Vec<Bound<'_, PyAny>>>,
     config: Option<PyRef<'_, PyFinstackConfig>>,
 ) -> PyResult<PyApplicationResult> {
-    let spec = scenario.inner.clone();
+    let spec = &scenario.inner;
     let market = market.inner.clone();
     let model = model.map(|model| model.inner.clone());
     let date = crate::bindings::date_utils::py_to_date(as_of)?;
@@ -227,14 +230,7 @@ fn apply_scenario(
     // Release the GIL for scenario application: shifts + re-pricing can run for seconds.
     let inner = py
         .detach(|| {
-            finstack_quant_scenarios::apply_scenario(
-                &spec,
-                market,
-                date,
-                model,
-                instruments,
-                config,
-            )
+            finstack_quant_scenarios::apply_scenario(spec, market, date, model, instruments, config)
         })
         .map_err(scenarios_to_py)?;
     Ok(PyApplicationResult { inner })

@@ -126,8 +126,9 @@ impl PyToggleExerciseModel {
 
     #[doc = pydoc!("finstack_quant.models.credit._toggle", "ToggleExerciseModel.should_pik")]
     #[pyo3(text_signature = "($self, state, u)")]
-    fn should_pik(&self, state: &PyCreditState, u: f64) -> PyResult<bool> {
-        self.inner.should_pik(&state.inner, u).map_err(core_to_py)
+    fn should_pik(&self, py: Python<'_>, state: &PyCreditState, u: f64) -> PyResult<bool> {
+        py.detach(|| self.inner.should_pik(&state.inner, u))
+            .map_err(core_to_py)
     }
 
     #[doc = pydoc!("finstack_quant.models.credit._toggle", "ToggleExerciseModel.optimal")]

@@ -112,3 +112,10 @@ def test_pl_matrix_table_missing_value_is_placeholder() -> None:
     v = sc.parse_statement(_results())
     out = sc.pl_matrix_table(v, [("Missing", "nope", fmt.money)], ["2025Q1"])
     assert "·" in out  # fmt.money(None) -> placeholder
+
+
+def test_pl_matrix_table_escapes_formatter_output() -> None:
+    v = sc.StatementView({"revenue": {"2025Q1": 100.0}})
+    out = sc.pl_matrix_table(v, [("Revenue", "revenue", lambda _x: "<tag>&")], ["2025Q1"])
+    assert "&lt;tag&gt;&amp;" in out
+    assert "<tag>" not in out

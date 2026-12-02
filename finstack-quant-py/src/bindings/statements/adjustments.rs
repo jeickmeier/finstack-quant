@@ -15,7 +15,8 @@ use pyo3::prelude::*;
     name = "Adjustment",
     module = "finstack_quant.statements",
     eq,
-    skip_from_py_object
+    skip_from_py_object,
+    frozen
 )]
 #[derive(Clone, PartialEq)]
 pub struct PyAdjustment {
@@ -94,7 +95,8 @@ serde_repr!(PyAdjustment, "Adjustment");
     name = "AppliedAdjustment",
     module = "finstack_quant.statements",
     eq,
-    skip_from_py_object
+    skip_from_py_object,
+    frozen
 )]
 #[derive(Clone, PartialEq)]
 pub struct PyAppliedAdjustment {
@@ -126,7 +128,8 @@ serde_repr!(PyAppliedAdjustment, "AppliedAdjustment");
     name = "NormalizationResult",
     module = "finstack_quant.statements",
     eq,
-    skip_from_py_object
+    skip_from_py_object,
+    frozen
 )]
 #[derive(Clone, PartialEq)]
 pub struct PyNormalizationResult {

@@ -424,11 +424,7 @@ pub(crate) struct PyMertonReport {
     pub(crate) inner: MertonReport,
 }
 
-crate::bindings::macros::serde_repr!(
-    #[doc = pydoc!("finstack_quant.models.credit._merton", "MertonReport.__repr__")]
-    PyMertonReport,
-    "MertonReport"
-);
+crate::bindings::macros::serde_repr!(PyMertonReport, "MertonReport");
 
 py_getters!(PyMertonReport("MertonReport", module = "finstack_quant.models.credit._merton") |s| {
     model -> PyMertonModel = PyMertonModel {

@@ -1,7 +1,7 @@
 //! Shared input-extraction helpers for scenario operation bindings.
 //!
 //! Every enum-valued parameter accepts either the typed wrapper
-//! (`CurveKind.discount()`) or its canonical snake-case wire label
+//! (`CurveKind.DISCOUNT`) or its canonical snake-case wire label
 //! (`"discount"`); attribute maps accept a mapping or a sequence of pairs.
 
 use std::str::FromStr;

@@ -188,3 +188,9 @@ def test_scenario_comparison_requires_one_currency() -> None:
     }
     with pytest.raises(ValueError, match="one base currency"):
         scenario_tearsheet(scenarios=results, sections=["scenarios"])
+
+
+def test_scenario_tearsheet_omits_empty_mc_kpis_when_mc_absent() -> None:
+    sheet = scenario_tearsheet(tornado=_TORNADO, generated=dt.date(2026, 6, 22))
+    assert sheet.kpis == []
+    assert '<div class="kpis">' not in sheet.to_html()

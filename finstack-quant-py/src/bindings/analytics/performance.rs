@@ -613,32 +613,38 @@ macro_rules! py_series_methods {
         impl PyPerformance {
             $(
                 #[doc = pydoc!("finstack_quant.analytics._performance", concat!("Performance.", stringify!($zmethod)))]
-                fn $zmethod(&self) -> PyResult<PyLabeledSeries> {
-                    let values = self.inner.$zmethod().map_err(analytics_to_py)?;
+                fn $zmethod(&self, py: Python<'_>) -> PyResult<PyLabeledSeries> {
+                    let values = py.detach(|| self.inner.$zmethod()).map_err(analytics_to_py)?;
                     self.metric_series(stringify!($zmethod), values)
                 }
             )*
             $(
                 #[doc = pydoc!("finstack_quant.analytics._performance", concat!("Performance.", stringify!($omethod)))]
                 #[pyo3(signature = ($oarg))]
-                fn $omethod(&self, $oarg: $oty) -> PyResult<PyLabeledSeries> {
-                    let values = self.inner.$omethod($oarg).map_err(analytics_to_py)?;
+                fn $omethod(&self, py: Python<'_>, $oarg: $oty) -> PyResult<PyLabeledSeries> {
+                    let values = py
+                        .detach(|| self.inner.$omethod($oarg))
+                        .map_err(analytics_to_py)?;
                     self.metric_series(stringify!($omethod), values)
                 }
             )*
             $(
                 #[doc = pydoc!("finstack_quant.analytics._performance", concat!("Performance.", stringify!($tmethod)))]
                 #[pyo3(signature = ($ta, $tb))]
-                fn $tmethod(&self, $ta: $taty, $tb: $tbty) -> PyResult<PyLabeledSeries> {
-                    let values = self.inner.$tmethod($ta, $tb).map_err(analytics_to_py)?;
+                fn $tmethod(&self, py: Python<'_>, $ta: $taty, $tb: $tbty) -> PyResult<PyLabeledSeries> {
+                    let values = py
+                        .detach(|| self.inner.$tmethod($ta, $tb))
+                        .map_err(analytics_to_py)?;
                     self.metric_series(stringify!($tmethod), values)
                 }
             )*
             $(
                 #[doc = pydoc!("finstack_quant.analytics._performance", concat!("Performance.", stringify!($pmethod)))]
                 #[pyo3(signature = ($pa, $pb = None))]
-                fn $pmethod(&self, $pa: $paty, $pb: $pbty) -> PyResult<PyLabeledSeries> {
-                    let values = self.inner.$pmethod($pa, $pb).map_err(analytics_to_py)?;
+                fn $pmethod(&self, py: Python<'_>, $pa: $paty, $pb: $pbty) -> PyResult<PyLabeledSeries> {
+                    let values = py
+                        .detach(|| self.inner.$pmethod($pa, $pb))
+                        .map_err(analytics_to_py)?;
                     self.metric_series(stringify!($pmethod), values)
                 }
             )*

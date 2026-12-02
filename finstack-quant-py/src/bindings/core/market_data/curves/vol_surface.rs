@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use pyo3::prelude::*;
 
-use super::helpers::{CurveOptions, columns_to_arrow_table, extract_expiry_clock, parse_option};
+use super::helpers::{CurveOptions, extract_expiry_clock, parse_option};
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::dataframe_utils::extract_f64_vec;
 use crate::bindings::extract::parse_label;
@@ -179,16 +179,7 @@ py_getters!(PyVolSurface("VolSurface", module = "finstack_quant.core.market_data
 
 impl PyVolSurface {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let (expiry, (secondary_value, vol)): (Vec<f64>, (Vec<f64>, Vec<f64>)) = self
-            .inner
-            .grid_points()
-            .map(|(expiry, secondary_value, vol)| (expiry, (secondary_value, vol)))
-            .unzip();
-        columns_to_arrow_table([
-            ("expiry", expiry),
-            ("secondary_value", secondary_value),
-            ("vol", vol),
-        ])
+        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
     }
 }
 

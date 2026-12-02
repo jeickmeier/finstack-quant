@@ -59,7 +59,6 @@ ANNOTATIONS = {"$comment", "default", "deprecated", "description", "examples", "
 RUST_FENCE = re.compile(r"^(?:rust|no_run|ignore|should_panic|compile_fail|edition\d+)?$")
 # Wire scalars the binding hook also produces from a standard-library object.
 SCALAR_OVERLAYS = {
-    "Date": ("datetime.date | str", "import datetime"),
     "DateWire": ("datetime.date | str", "import datetime"),
     "DecimalWire": ("Decimal | str", "from decimal import Decimal"),
 }
@@ -240,10 +239,9 @@ def name_branches(name: str, schema: dict) -> dict:
     return schema
 
 
-def bundle(crate: dict, owners: dict[str, dict]) -> tuple[dict, list[str]]:
-    """Merge one crate's artifacts into a single schema document and list the crate modules it imports."""
+def bundle(crate: dict, owners: dict[str, dict]) -> dict:
+    """Merge one crate's artifacts into a single schema document."""
     defs: dict[str, dict] = {}
-    imports: set[str] = set()
 
     def define(name: str, schema: dict, origin: str) -> None:
         existing = defs.get(name)
@@ -274,7 +272,6 @@ def bundle(crate: dict, owners: dict[str, dict]) -> tuple[dict, list[str]]:
                 if owner["module"] == crate["module"]:
                     result["$ref"] = f"#/$defs/{owner['name']}"
                 else:
-                    imports.add(owner["module"])
                     result["customTypePath"] = f"{PACKAGE}.{owner['module']}.{owner['name']}"
         return distribute(result)
 
@@ -290,7 +287,7 @@ def bundle(crate: dict, owners: dict[str, dict]) -> tuple[dict, list[str]]:
         define(artifact["type_name"], rewrite(schema, artifact["type_name"]), artifact["path"])
     names = sorted(defs)
     document = {"$defs": {name: name_branches(name, defs[name]["schema"]) for name in names}}
-    return without_rust_examples(document), sorted(imports)
+    return without_rust_examples(document)
 
 
 # --------------------------------------------------------------------------- generation
@@ -480,7 +477,7 @@ def main() -> int:
         for crate in crates:
             if args.only and crate["module"] not in args.only:
                 continue
-            document, _imports = bundle(crate, owners)
+            document = bundle(crate, owners)
             if args.keep_bundles:
                 args.keep_bundles.mkdir(parents=True, exist_ok=True)
                 (args.keep_bundles / f"{crate['module']}.json").write_text(json.dumps(document, indent=1) + "\n")

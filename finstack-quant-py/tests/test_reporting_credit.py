@@ -174,3 +174,13 @@ def test_credit_tearsheet_honors_section_order_and_requires_one_covenant_snapsho
         credit_tearsheet(
             _assessment(res), covenants=pd.DataFrame([dated[0], {**dated[1], "as_of": "2026-01-01"}]), sections=sections
         )
+
+
+def test_credit_tearsheet_nan_ratios_render_placeholder_without_suffix() -> None:
+    sheet = credit_tearsheet(
+        {"period": "2025Q4", "leverage_ratio": float("nan"), "interest_coverage": float("inf")},
+        sections=[],
+    )
+    values = {k.label: k.value for k in sheet.kpis}
+    assert values["Leverage"] == "·"
+    assert values["Interest Coverage"] == "·"

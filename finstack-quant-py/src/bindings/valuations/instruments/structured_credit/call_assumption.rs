@@ -67,15 +67,12 @@ impl PyCallAssumption {
     }
 }
 
-crate::bindings::macros::py_getters!(PyCallAssumption |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.call_assumption", "CallAssumption.price_pct")]
+crate::bindings::macros::py_getters!(PyCallAssumption("CallAssumption", module = "finstack_quant.valuations.instruments._structured_credit.call_assumption") |s| {
     price_pct -> f64 = s.inner.price_pct;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.call_assumption", "CallAssumption.scope")]
     scope -> &'static str =
         match s.inner.scope { CallScope::Deal => "deal", CallScope::Tranche(_) => "tranche" };
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.call_assumption", "CallAssumption.tranche_id")]
     tranche_id -> Option<String> = match &s.inner.scope {
         CallScope::Deal => None,
         CallScope::Tranche(id) => Some(id.clone()),

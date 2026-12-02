@@ -1,7 +1,7 @@
 //! Typed FX instruments: `FxForward` and `FxOption`.
 
 use super::macros::py_py_getters;
-use super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrument};
+use super::macros::{py_builder_setters, py_getters, py_typed_instrument};
 use crate::bindings::core::dates::daycount::extract_day_count;
 use crate::bindings::extract::label;
 use crate::bindings::extract::parse_label;
@@ -84,7 +84,7 @@ impl PyFxForward {
     }
 }
 
-py_instrument_getters!(PyFxForward("FxForward", module = "finstack_quant.valuations.instruments._fx") |s| {
+py_getters!(PyFxForward("FxForward", module = "finstack_quant.valuations.instruments._fx") |s| {
     base_currency -> String = s.inner.base_currency.to_string();
 
     quote_currency -> String = s.inner.quote_currency.to_string();
@@ -145,7 +145,7 @@ impl PyFxOption {
     }
 }
 
-py_instrument_getters!(PyFxOption("FxOption", module = "finstack_quant.valuations.instruments._fx") |s| {
+py_getters!(PyFxOption("FxOption", module = "finstack_quant.valuations.instruments._fx") |s| {
     base_currency -> String = s.inner.base_currency.to_string();
 
     quote_currency -> String = s.inner.quote_currency.to_string();

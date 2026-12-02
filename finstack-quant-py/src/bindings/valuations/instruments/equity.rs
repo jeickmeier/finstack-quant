@@ -2,7 +2,7 @@
 //! Mirrors the `PyInterestRateSwap` pattern in `rates/swap.rs`.
 
 use super::macros::py_py_getters;
-use super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrument};
+use super::macros::{py_builder_setters, py_getters, py_typed_instrument};
 use crate::bindings::core::dates::daycount::extract_day_count;
 use crate::bindings::extract::label;
 use crate::bindings::extract::parse_label;
@@ -71,7 +71,7 @@ impl PyEquityOption {
     }
 }
 
-py_instrument_getters!(PyEquityOption("EquityOption", module = "finstack_quant.valuations.instruments._equity") |s| {
+py_getters!(PyEquityOption("EquityOption", module = "finstack_quant.valuations.instruments._equity") |s| {
     underlying_ticker -> String = s.inner.underlying_ticker.clone();
 
     strike -> f64 = s.inner.strike;

@@ -18,12 +18,12 @@ use crate::bindings::macros::{
     wire_methods,
 };
 use crate::bindings::pydoc::pydoc;
-use crate::errors::{core_to_py, kinded_to_py, value_error};
+use crate::errors::{core_to_py, decomposition_to_py, value_error};
 use finstack_quant_core::types::IssuerId;
 use finstack_quant_factor::credit::VolHorizon;
 use finstack_quant_factor::credit::calibration::{
-    BucketWeighting, CovarianceStrategy, CreditCalibrationConfig, CreditCalibrationInputs,
-    GenericFactorSeries, HistoryPanel, IssuerTagPanel, VolModelChoice,
+    CreditCalibrationConfig, CreditCalibrationInputs, GenericFactorSeries, HistoryPanel,
+    IssuerTagPanel,
 };
 use finstack_quant_factor::credit::hierarchy::{CreditFactorModel, GenericFactorSpec, IssuerTags};
 use pyo3::prelude::*;
@@ -134,7 +134,8 @@ tabular_methods!(
 #[pyclass(
     name = "CreditCalibrator",
     module = "finstack_quant.models.factor.credit",
-    skip_from_py_object
+    skip_from_py_object,
+    frozen
 )]
 #[derive(Clone)]
 pub(crate) struct PyCreditCalibrator {
@@ -337,23 +338,12 @@ impl PyCreditCalibrator {
 
     fn __repr__(&self) -> String {
         let config = self.inner.config();
-        let vol_model = match config.vol_model {
-            VolModelChoice::Sample => "sample",
-            VolModelChoice::Ewma { .. } => "ewma",
-            _ => "unknown",
-        };
-        let covariance_strategy = match config.covariance_strategy {
-            CovarianceStrategy::Diagonal => "diagonal",
-            CovarianceStrategy::Ridge { .. } => "ridge",
-            CovarianceStrategy::FullSampleRepaired => "full_sample_repaired",
-            CovarianceStrategy::LedoitWolf => "ledoit_wolf",
-            _ => "unknown",
-        };
-        let bucket_weighting = match config.bucket_weighting {
-            BucketWeighting::Equal => "equal",
-            BucketWeighting::Dts => "dts",
-            _ => "unknown",
-        };
+        let vol_model = finstack_quant_core::wire::serde_tag(&config.vol_model)
+            .unwrap_or_else(|_| format!("{:?}", config.vol_model));
+        let covariance_strategy = finstack_quant_core::wire::serde_tag(&config.covariance_strategy)
+            .unwrap_or_else(|_| format!("{:?}", config.covariance_strategy));
+        let bucket_weighting = finstack_quant_core::wire::serde_tag(&config.bucket_weighting)
+            .unwrap_or_else(|_| format!("{:?}", config.bucket_weighting));
         format!(
             "CreditCalibrator(policy={:?}, n_levels={}, vol_model={:?}, covariance_strategy={:?}, bucket_weighting={:?})",
             config.policy.kind(),
@@ -582,7 +572,7 @@ fn decompose_levels(
                 runtime_tags.as_ref(),
             )
         })
-        .map_err(kinded_to_py)?;
+        .map_err(decomposition_to_py)?;
     Ok(PyLevelsAtDate::from_inner(result))
 }
 
@@ -596,7 +586,7 @@ fn decompose_period(
         &from_levels.inner,
         &to_levels.inner,
     )
-    .map_err(kinded_to_py)?;
+    .map_err(decomposition_to_py)?;
     Ok(PyPeriodDecomposition::from_inner(result))
 }
 
@@ -693,7 +683,6 @@ impl PyVolHorizon {
         Ok((parse, (self.inner.descriptor(),)))
     }
 
-    #[doc = pydoc!("finstack_quant.models.factor.credit", "VolHorizon.__repr__")]
     fn __repr__(&self) -> String {
         match self.inner {
             VolHorizon::OneStep => "VolHorizon.one_step()".to_owned(),
@@ -708,7 +697,8 @@ impl PyVolHorizon {
 #[pyclass(
     name = "FactorCovarianceForecast",
     module = "finstack_quant.models.factor.credit",
-    skip_from_py_object
+    skip_from_py_object,
+    frozen
 )]
 #[derive(Clone)]
 pub(crate) struct PyFactorCovarianceForecast {

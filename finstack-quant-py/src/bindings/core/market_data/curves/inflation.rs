@@ -7,8 +7,7 @@ use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
 use pyo3::prelude::*;
 
 use super::helpers::{
-    CurveOptions, InterpolatedCurveOptions, TimePoint, columns_to_arrow_table, extract_knots,
-    extract_time_point,
+    CurveOptions, InterpolatedCurveOptions, TimePoint, extract_knots, extract_time_point,
 };
 use crate::bindings::core::dates::daycount::{PyDayCount, extract_day_count};
 use crate::bindings::core::table::PyArrowTable;
@@ -127,10 +126,7 @@ py_py_getters!(PyInflationCurve("InflationCurve", module = "finstack_quant.core.
 
 impl PyInflationCurve {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        columns_to_arrow_table([
-            ("t", self.inner.knots().to_vec()),
-            ("cpi", self.inner.cpi_levels().to_vec()),
-        ])
+        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
     }
 }
 

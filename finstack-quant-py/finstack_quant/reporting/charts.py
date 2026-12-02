@@ -197,9 +197,10 @@ def nice_ticks(vmin: float, vmax: float, target: int = 4) -> list[float]:
     start = math.floor(vmin / step) * step
     end = math.ceil(vmax / step) * step
     out: list[float] = []
+    eps = step * 1e-9
     v = start
-    while v <= end + 1e-9:
-        out.append(0.0 if abs(v) < 1e-9 else v)
+    while v <= end + eps:
+        out.append(0.0 if abs(v) < eps else v)
         v += step
     return out
 
@@ -249,10 +250,21 @@ def _svg_wrap(height: int, parts: Sequence[str] = (), *, plot_bounds: tuple[int,
     return f'<svg viewBox="0 0 {_W} {height}" xmlns="http://www.w3.org/2000/svg">{body}</svg>'
 
 
-def _year(d: Any) -> int:
+def _year(d: Any) -> int | None:
     if hasattr(d, "year"):
         return int(d.year)
-    return int(str(d)[:4])
+    text = str(d)
+    if len(text) >= 4 and text[:4].isdigit():
+        return int(text[:4])
+    return None
+
+
+def _hover_span(frame: _PlotFrame, cx: float, band_w: float, count: int) -> tuple[float, float]:
+    if count <= 1:
+        return float(frame.ml), float(frame.pw)
+    x0 = max(float(frame.ml), cx - band_w / 2)
+    x1 = min(float(frame.right), cx + band_w / 2)
+    return x0, max(x1 - x0, 0.1)
 
 
 def color_scale(v: Any, theme: Theme, cap: float = 8.0) -> tuple[str, str]:
@@ -283,9 +295,9 @@ def color_scale(v: Any, theme: Theme, cap: float = 8.0) -> tuple[str, str]:
     >>> color_scale(None, INSTITUTIONAL)
     ('transparent', '#cfc8b8')
     """
-    if fmt._missing(v):
+    if not fmt._is_number(v):
         return ("transparent", theme.grid)
-    mag = min(abs(v) / cap, 1.0)
+    mag = min(abs(float(v)) / cap, 1.0)
     alpha = mag * 0.85 + 0.05
     base = theme.pos if v >= 0 else theme.neg
     bg = rgba(base, round(alpha, 3))
@@ -328,14 +340,28 @@ def _x_ticks_numeric(dates: list[Any], n: int, bottom: int, theme: Theme, x: Cal
 
 
 def _x_ticks_date(dates: list[Any], bottom: int, theme: Theme, x: Callable[[int], float]) -> list[str]:
-    """Return SVG tick + label elements for a date x-axis (one tick per year change)."""
-    parts: list[str] = []
-    prev_year = None
-    for i, d in enumerate(dates):
-        yr = _year(d)
-        if yr != prev_year:
-            parts.extend(_x_tick(x(i), bottom, str(yr), theme))
-            prev_year = yr
+    """Return SVG tick + label elements for a date or period-label x-axis."""
+    n = len(dates)
+    if n == 0:
+        return []
+    years = [_year(d) for d in dates]
+    if all(yr is not None for yr in years) and len(set(years)) > 1:
+        parts: list[str] = []
+        prev_year = None
+        for i, yr in enumerate(years):
+            if yr != prev_year:
+                parts.extend(_x_tick(x(i), bottom, str(yr), theme))
+                prev_year = yr
+        return parts
+    parts = []
+    n_ticks = min(5, n)
+    seen: set[int] = set()
+    for k in range(n_ticks):
+        i = round(k * (n - 1) / (n_ticks - 1)) if n_ticks > 1 else 0
+        if i in seen:
+            continue
+        seen.add(i)
+        parts.extend(_x_tick(x(i), bottom, _xml_attr(fmt.fmt_date(dates[i])), theme))
     return parts
 
 
@@ -403,7 +429,7 @@ def line_chart(
     color = color or theme.ink
     frame = _PlotFrame(48, 14, 12, 24, height)
     n = len(values)
-    valid = [(i, float(v)) for i, v in enumerate(values) if not fmt._missing(v)]
+    valid = [(i, float(v)) for i, v in enumerate(values) if fmt._is_number(v)]
     if not valid:
         return _svg_wrap(height)
 
@@ -432,21 +458,21 @@ def line_chart(
         )
     parts.append(f'<polyline points="{pts}" fill="none" stroke="{color}" stroke-width="1.6" stroke-linejoin="round"/>')
     # interactive overlay: transparent hover bands (native <title> + JS hook)
-    band_w = frame.pw / (len(valid) - 1) if len(valid) > 1 else float(frame.pw)
     max_bands = 500
     valid_for_bands = valid
     if len(valid) > max_bands:
         stride = max(1, math.ceil(len(valid) / max_bands))
         valid_for_bands = valid[::stride]
+    band_w = frame.pw / (len(valid_for_bands) - 1) if len(valid_for_bands) > 1 else float(frame.pw)
     for i, v in valid_for_bands:
         cx, cy = x(i), y(v)
-        bx = float(max(frame.ml, cx - band_w / 2))
+        bx, bw = _hover_span(frame, cx, band_w, len(valid_for_bands))
         label = _x_label_numeric(float(dates[i])) if x_numeric else fmt.fmt_date(dates[i])
         parts.append(
             _hover_rect(
                 x=bx,
                 y=frame.mt,
-                width=band_w,
+                width=bw,
                 height=frame.ph,
                 cx=cx,
                 cy=cy,
@@ -502,27 +528,38 @@ def cashflow_ladder(
     >>> cashflow_ladder(["Q1"], [1.0], [10.0], theme=INSTITUTIONAL).startswith("<svg")
     True
     """
+    if not periods:
+        return _svg_wrap(height)
     frame = _PlotFrame(52, 14, 12, 24, height)
-    totals = [coupon[i] + principal[i] for i in range(len(periods))]
-    hi = max([*totals, *(pv or [0.0]), 0.0])
-    ticks = nice_ticks(0.0, hi, 4)
-    hi = ticks[-1] if ticks[-1] > 0 else 1.0
-    y = frame.y_scale(0.0, hi)
+    coupons = [0.0 if not fmt._is_number(v) else float(v) for v in coupon]
+    principals = [0.0 if not fmt._is_number(v) else float(v) for v in principal]
+    pvs = None if pv is None else [None if not fmt._is_number(v) else float(v) for v in pv]
+    totals = [coupons[i] + principals[i] for i in range(len(periods))]
+    bounds_vals = [*coupons, *principals, *totals, *([v for v in pvs if v is not None] if pvs is not None else [])]
+    lo = min(0.0, *bounds_vals)
+    hi = max(0.0, *bounds_vals)
+    ticks = nice_ticks(lo, hi, 4)
+    lo = ticks[0]
+    hi = ticks[-1] if ticks[-1] > lo else lo + 1.0
+    y = frame.y_scale(lo, hi)
 
-    gap = frame.pw / max(len(periods), 1)
+    gap = frame.pw / len(periods)
     bw = gap * 0.55
     parts = _y_gridlines(frame, ticks, y, theme, "{:,.0f}".format, font_size=9.5)
     for i, lab in enumerate(periods):
         cx = frame.ml + i * gap + gap / 2
-        yc0, yc1 = y(0.0), y(coupon[i])
+        yc0, yc1 = y(0.0), y(coupons[i])
         parts.append(
-            f'<rect x="{cx - bw / 2:.1f}" y="{yc1:.1f}" width="{bw:.1f}" height="{yc0 - yc1:.1f}" '
+            f'<rect x="{cx - bw / 2:.1f}" y="{min(yc0, yc1):.1f}" width="{bw:.1f}" height="{abs(yc0 - yc1):.1f}" '
             f'fill="{theme.ink}" fill-opacity="0.85"/>'
         )
-        if principal[i] > 0:
-            yp1 = y(coupon[i] + principal[i])
+        if principals[i] != 0.0:
+            if coupons[i] == 0.0 or (coupons[i] > 0) == (principals[i] > 0):
+                yp0, yp1 = yc1, y(coupons[i] + principals[i])
+            else:
+                yp0, yp1 = yc0, y(principals[i])
             parts.append(
-                f'<rect x="{cx - bw / 2:.1f}" y="{yp1:.1f}" width="{bw:.1f}" height="{yc1 - yp1:.1f}" '
+                f'<rect x="{cx - bw / 2:.1f}" y="{min(yp0, yp1):.1f}" width="{bw:.1f}" height="{abs(yp0 - yp1):.1f}" '
                 f'fill="{theme.accent}" fill-opacity="0.85"/>'
             )
         parts.append(
@@ -530,8 +567,8 @@ def cashflow_ladder(
                 cx, frame.bottom + 15, _xml_attr(lab), anchor="middle", size=9.5, fill=theme.muted, font=theme.font_num
             )
         )
-        pvtxt = f" · pv {pv[i]:,.2f}" if pv is not None else ""
-        title = f"{lab} · coupon {coupon[i]:,.2f} · principal {principal[i]:,.2f}{pvtxt}"
+        pvtxt = f" · pv {pvs[i]:,.2f}" if pvs is not None and pvs[i] is not None else ""
+        title = f"{lab} · coupon {coupons[i]:,.2f} · principal {principals[i]:,.2f}{pvtxt}"
         parts.append(
             _hover_rect(
                 x=cx - gap / 2,
@@ -541,15 +578,16 @@ def cashflow_ladder(
                 cx=cx,
                 cy=y(totals[i]),
                 label=lab,
-                val=f"{coupon[i] + principal[i]:,.2f}",
+                val=f"{totals[i]:,.2f}",
                 title=title,
             )
         )
-    if pv is not None:
-        pts = " ".join(f"{frame.ml + i * gap + gap / 2:.1f},{y(pv[i]):.1f}" for i in range(len(periods)))
-        parts.append(
-            f'<polyline points="{pts}" fill="none" stroke="{theme.pos}" stroke-width="1.6" stroke-dasharray="4 3"/>'
-        )
+    if pvs is not None:
+        pts = " ".join(f"{frame.ml + i * gap + gap / 2:.1f},{y(v):.1f}" for i, v in enumerate(pvs) if v is not None)
+        if pts:
+            parts.append(
+                f'<polyline points="{pts}" fill="none" stroke="{theme.pos}" stroke-width="1.6" stroke-dasharray="4 3"/>'
+            )
     return _svg_wrap(height, parts, plot_bounds=frame.bounds)
 
 
@@ -605,13 +643,13 @@ def waterfall_chart(
     True
     """
     frame = _PlotFrame(56, 14, 12, 40, height)
-    ds = [0.0 if fmt._missing(v) else float(v) for v in deltas]
+    ds = [0.0 if not fmt._is_number(v) else float(v) for v in deltas]
     n = len(ds)
 
     cum = [0.0]
     for d in ds:
         cum.append(cum[-1] + d)
-    total = cum[-1] if total is None or fmt._missing(total) else float(total)
+    total = cum[-1] if total is None or not fmt._is_number(total) else float(total)
 
     levels = [*cum, 0.0, total]
     lo, hi = min(0.0, *levels), max(0.0, *levels)
@@ -699,8 +737,10 @@ def bar_chart(labels: list[str], values: list[Any], *, theme: Theme, y_pct: bool
     >>> bar_chart(["A"], [1.0], theme=INSTITUTIONAL).startswith("<svg")
     True
     """
+    if not labels or not values:
+        return _svg_wrap(height)
     frame = _PlotFrame(48, 14, 12, 24, height)
-    nums = [0.0 if fmt._missing(v) else float(v) for v in values]
+    nums = [0.0 if not fmt._is_number(v) else float(v) for v in values]
     lo, hi = min(0.0, *nums), max(0.0, *nums)
     lo, hi, ticks = _axis_domain(lo, hi)
     y = frame.y_scale(lo, hi)
@@ -784,8 +824,8 @@ def tornado_chart(
     height = height if height is not None else mt + mb + max(n, 1) * row_h
     frame = _PlotFrame(ml, mr, mt, mb, height)
 
-    downs = [0.0 if fmt._missing(d) else float(d) for _, d, _ in entries]
-    ups = [0.0 if fmt._missing(u) else float(u) for _, _, u in entries]
+    downs = [0.0 if not fmt._is_number(d) else float(d) for _, d, _ in entries]
+    ups = [0.0 if not fmt._is_number(u) else float(u) for _, _, u in entries]
     lo = min(0.0, *downs, *ups) if entries else 0.0
     hi = max(0.0, *downs, *ups) if entries else 1.0
     lo, hi, ticks = _axis_domain(lo, hi)
@@ -901,7 +941,7 @@ def fan_chart(
     """
     frame = _PlotFrame(48, 14, 12, 26, height)
     n = len(periods)
-    vals = [float(v) for v in (*p_low, *p_mid, *p_high) if not fmt._missing(v)]
+    vals = [float(v) for v in (*p_low, *p_mid, *p_high) if fmt._is_number(v)]
     if not vals or n == 0:
         return _svg_wrap(height)
 
@@ -926,13 +966,13 @@ def fan_chart(
             )
         )
 
-    band_idx = [i for i in range(n) if not fmt._missing(p_low[i]) and not fmt._missing(p_high[i])]
+    band_idx = [i for i in range(n) if fmt._is_number(p_low[i]) and fmt._is_number(p_high[i])]
     if band_idx:
         top = " ".join(f"{x(i):.1f},{y(float(p_high[i])):.1f}" for i in band_idx)
         bot = " ".join(f"{x(i):.1f},{y(float(p_low[i])):.1f}" for i in reversed(band_idx))
         parts.append(f'<polygon points="{top} {bot}" fill="{rgba(theme.accent, 0.15)}"/>')
 
-    mid = [(i, float(p_mid[i])) for i in range(n) if not fmt._missing(p_mid[i])]
+    mid = [(i, float(p_mid[i])) for i in range(n) if fmt._is_number(p_mid[i])]
     if mid:
         pts = " ".join(f"{x(i):.1f},{y(v):.1f}" for i, v in mid)
         parts.append(
@@ -942,17 +982,17 @@ def fan_chart(
     band_w = frame.pw / (n - 1) if n > 1 else float(frame.pw)
     for i, lab in enumerate(periods):
         cx = x(i)
-        bx = float(max(frame.ml, cx - band_w / 2))
-        lo_v = _tip_val(float(p_low[i]), y_pct) if not fmt._missing(p_low[i]) else "·"
-        mid_v = _tip_val(float(p_mid[i]), y_pct) if not fmt._missing(p_mid[i]) else "·"
-        hi_v = _tip_val(float(p_high[i]), y_pct) if not fmt._missing(p_high[i]) else "·"
-        cy = y(float(p_mid[i])) if not fmt._missing(p_mid[i]) else float(frame.mt)
+        bx, bw = _hover_span(frame, cx, band_w, n)
+        lo_v = _tip_val(float(p_low[i]), y_pct) if fmt._is_number(p_low[i]) else "·"
+        mid_v = _tip_val(float(p_mid[i]), y_pct) if fmt._is_number(p_mid[i]) else "·"
+        hi_v = _tip_val(float(p_high[i]), y_pct) if fmt._is_number(p_high[i]) else "·"
+        cy = y(float(p_mid[i])) if fmt._is_number(p_mid[i]) else float(frame.mt)
         title = f"{lab} · p50 {mid_v} · [{lo_v}, {hi_v}]"
         parts.append(
             _hover_rect(
                 x=bx,
                 y=frame.mt,
-                width=band_w,
+                width=bw,
                 height=frame.ph,
                 cx=cx,
                 cy=cy,

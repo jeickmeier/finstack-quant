@@ -17,7 +17,6 @@ use crate::bindings::date_utils::py_to_date;
 use crate::bindings::macros::{
     label_enum, py_getters, serde_repr, tabular_methods, typed_or_label, wire_methods,
 };
-use crate::bindings::table_builders::TableBuilder;
 use crate::errors::core_to_py;
 
 typed_or_label!(
@@ -76,10 +75,7 @@ py_getters!(PyFxRateResult("FxRateResult", module = "finstack_quant.core.market_
 
 impl PyFxRateResult {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        TableBuilder::new()
-            .f64("rate", vec![self.inner.rate])?
-            .bool("triangulated", vec![self.inner.triangulated])?
-            .build()
+        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
     }
 }
 
@@ -99,7 +95,8 @@ wire_methods!(
 #[pyclass(
     name = "FxMatrix",
     module = "finstack_quant.core.market_data",
-    skip_from_py_object
+    skip_from_py_object,
+    frozen
 )]
 pub struct PyFxMatrix {
     /// The matrix used for rate lookups (includes triangulation / caching).
@@ -116,41 +113,6 @@ fn optional_pivot(
     } else {
         extract_currency(value).map(Some)
     }
-}
-
-/// Build an Arrow table from pair-global or cached `(base, quote, rate)` FX quotes.
-fn pair_quotes_table(
-    rows: &[(
-        finstack_quant_core::currency::Currency,
-        finstack_quant_core::currency::Currency,
-        f64,
-    )],
-) -> PyResult<PyArrowTable> {
-    TableBuilder::new()
-        .utf8("base", rows.iter().map(|q| q.0.to_string()).collect())?
-        .utf8("quote", rows.iter().map(|q| q.1.to_string()).collect())?
-        .f64("rate", rows.iter().map(|q| q.2).collect())?
-        .build()
-}
-
-/// Build an Arrow table from date-and-policy pinned `(base, quote, date, policy, rate)` quotes.
-fn pinned_quotes_table(
-    rows: &[(
-        finstack_quant_core::currency::Currency,
-        finstack_quant_core::currency::Currency,
-        finstack_quant_core::dates::Date,
-        finstack_quant_core::money::fx::FxConversionPolicy,
-        f64,
-    )],
-) -> PyResult<PyArrowTable> {
-    let dates: Vec<_> = rows.iter().map(|q| q.2).collect();
-    TableBuilder::new()
-        .utf8("base", rows.iter().map(|q| q.0.to_string()).collect())?
-        .utf8("quote", rows.iter().map(|q| q.1.to_string()).collect())?
-        .date("date", &dates)?
-        .utf8("policy", rows.iter().map(|q| q.3.to_string()).collect())?
-        .f64("rate", rows.iter().map(|q| q.4).collect())?
-        .build()
 }
 
 #[pymethods]
@@ -226,26 +188,27 @@ impl PyFxMatrix {
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._fx", "FxMatrix.quotes")]
     fn quotes(&self) -> PyResult<PyArrowTable> {
-        let state = self.inner.get_serializable_state().map_err(core_to_py)?;
-        pair_quotes_table(&state.quotes)
+        PyArrowTable::from_envelope(&self.inner.quotes_table().map_err(core_to_py)?)
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._fx", "FxMatrix.provider_quotes")]
     fn provider_quotes(&self) -> PyResult<PyArrowTable> {
-        let state = self.inner.get_serializable_state().map_err(core_to_py)?;
-        pair_quotes_table(&state.provider_quotes)
+        PyArrowTable::from_envelope(&self.inner.provider_quotes_table().map_err(core_to_py)?)
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._fx", "FxMatrix.pinned_quotes")]
     fn pinned_quotes(&self) -> PyResult<PyArrowTable> {
-        let state = self.inner.get_serializable_state().map_err(core_to_py)?;
-        pinned_quotes_table(&state.pinned_quotes)
+        PyArrowTable::from_envelope(&self.inner.pinned_quotes_table().map_err(core_to_py)?)
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._fx", "FxMatrix.provider_pinned_quotes")]
     fn provider_pinned_quotes(&self) -> PyResult<PyArrowTable> {
-        let state = self.inner.get_serializable_state().map_err(core_to_py)?;
-        pinned_quotes_table(&state.provider_pinned_quotes)
+        PyArrowTable::from_envelope(
+            &self
+                .inner
+                .provider_pinned_quotes_table()
+                .map_err(core_to_py)?,
+        )
     }
 
     fn __repr__(&self) -> PyResult<String> {

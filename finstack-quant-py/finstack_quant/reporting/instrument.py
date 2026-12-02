@@ -61,7 +61,7 @@ def _bucketed_series(result: Any, prefix: str) -> tuple[list[str], list[float], 
     coordinate (one curve or surface), that coordinate becomes the caption and
     bars are labelled by the remaining coordinates.
     """
-    series = [(list(components), float(value)) for components, value in result.metric_series(prefix) if components]
+    series = [(list(entry[0]), float(entry[1])) for entry in result.metric_series(prefix) if entry[0]]
     if not series:
         return [], [], ""
     years = [fmt._tenor_years(components[-1]) for components, _ in series]
@@ -339,8 +339,6 @@ def _cashflow_blocks(
     return ladders, schedule
 
 
-# Task 6: Assembly — instrument_tearsheet public API
-
 ALL_SECTIONS = ["definition", "valuation", "survival", "keyrate", "payoff", "cashflows", "schedule"]
 
 # Headline KPI metric ids per type (label comes from _metric_cell).
@@ -577,12 +575,12 @@ def instrument_tearsheet(
     result : Any
         Precomputed valuation result to render.
     cashflows : Any
-        Optional InstrumentCashflowEnvelope, cashflow DataFrame, or ladder and
-        frame pair. Each row must give its currency. The ladder and schedule
-        show PV in the row currency, using ``native_pv`` when supplied. A frame
-        with only ``pv`` must provide that value in the row currency. A chart
-        built from tabular cashflows requires an amount and native PV on every
-        row. The schedule can display placeholders for unavailable values.
+        Optional InstrumentCashflowEnvelope or cashflow DataFrame. Each row
+        must give its currency. The ladder and schedule show PV in the row
+        currency, using ``native_pv`` when supplied. A frame with only ``pv``
+        must provide that value in the row currency. A chart built from tabular
+        cashflows requires an amount and native PV on every row. The schedule
+        can display placeholders for unavailable values.
     definition : dict or None
         Optional instrument definition (the ``instrument`` object of an
         envelope: ``{"type": ..., "spec": {...}}``) used to enrich the
@@ -653,12 +651,14 @@ def instrument_tearsheet(
     parsed = _parse_result(result)
     itype = definition.get("type", "") if isinstance(definition, dict) else ""
 
-    frame = cashflows[1] if isinstance(cashflows, tuple) and len(cashflows) == 2 else cashflows
+    frame = cashflows
     envelope = None
     if frame is not None:
-        from finstack_quant.valuations.instruments import InstrumentCashflowEnvelope
-
-        envelope = frame if isinstance(frame, InstrumentCashflowEnvelope) else None
+        envelope = (
+            frame
+            if _is_native_result(frame, "finstack_quant.valuations.instruments", "InstrumentCashflowEnvelope")
+            else None
+        )
         frame = fmt._as_pandas(frame)
     if frame is not None and not hasattr(frame, "iterrows"):
         raise TypeError("cashflows must supply a DataFrame")

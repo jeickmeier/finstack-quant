@@ -1,7 +1,7 @@
 //! A cross-currency swap exchanging flows in two currencies.
 
 use super::macros::py_py_getters;
-use super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrument};
+use super::macros::{py_builder_setters, py_getters, py_typed_instrument};
 use crate::bindings::json_bridge::py_to_serde;
 use finstack_quant_core::types::InstrumentId;
 use finstack_quant_valuations::instruments::rates::xccy_swap::{XccySwap, XccySwapBuilder};
@@ -20,7 +20,7 @@ py_typed_instrument!(
     example,
 );
 
-py_instrument_getters!(PyXccySwap("XccySwap", module = "finstack_quant.valuations.instruments._xccy_swap") |s| {
+py_getters!(PyXccySwap("XccySwap", module = "finstack_quant.valuations.instruments._xccy_swap") |s| {
     reporting_currency -> String = s.inner.reporting_currency.to_string();
     allow_calendar_fallback -> bool = s.inner.allow_calendar_fallback;
 });

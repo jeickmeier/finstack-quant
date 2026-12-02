@@ -56,16 +56,6 @@ impl PyPanelTransformSpec {
         })
     }
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.features._panel", "PanelTransformSpec.operation_names")]
-    #[getter]
-    fn operation_names(&self) -> Vec<String> {
-        self.inner
-            .operations
-            .iter()
-            .map(|op| op.name().to_string())
-            .collect()
-    }
-
     fn __repr__(&self) -> String {
         format!(
             "PanelTransformSpec(rows={}, operations={:?})",
@@ -75,9 +65,14 @@ impl PyPanelTransformSpec {
     }
 }
 
-crate::bindings::macros::py_getters!(PyPanelTransformSpec |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.features._panel", "PanelTransformSpec.values")]
+crate::bindings::macros::py_getters!(PyPanelTransformSpec("PanelTransformSpec", module = "finstack_quant.features._panel") |s| {
     values -> Vec<Option<f64>> = s.inner.values.clone();
+    operation_names -> Vec<String> = s
+        .inner
+        .operations
+        .iter()
+        .map(|op| op.name().to_string())
+        .collect();
 });
 
 wire_methods!(
@@ -117,7 +112,6 @@ impl PyPanelTransformResult {
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.features._panel", "PanelTransformResult.to_pandas")]
-    #[allow(clippy::wrong_self_convention)]
     #[pyo3(signature = (index=None))]
     fn to_pandas<'py>(
         &self,
@@ -150,8 +144,7 @@ impl PyPanelTransformResult {
     }
 }
 
-crate::bindings::macros::py_getters!(PyPanelTransformResult |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.features._panel", "PanelTransformResult.columns")]
+crate::bindings::macros::py_getters!(PyPanelTransformResult("PanelTransformResult", module = "finstack_quant.features._panel") |s| {
     columns -> Vec<String> = s.inner.columns.iter().map(|c| c.name.clone()).collect();
 });
 
@@ -195,7 +188,9 @@ fn extract_panel_spec(spec: &Bound<'_, PyAny>) -> PyResult<PanelTransformSpec> {
     // non-finite floats instead of converting them to JSON null via
     // `serde_json::Value::from`), while still routing the dict structure and
     // operations through Rust serde for identical missing/unknown-field errors.
-    let mapping = spec.cast::<PyDict>()?;
+    let mapping = spec
+        .cast::<PyDict>()
+        .map_err(|_| crate::errors::type_error("expected PanelTransformSpec or dict"))?;
     let mut extracted_values = None;
     let mut extracted_entity = None;
     let mut extracted_order = None;

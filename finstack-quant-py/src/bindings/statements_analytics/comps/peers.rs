@@ -35,7 +35,8 @@ pub(super) fn parse_extractor(name: &str) -> PyResult<MetricExtractor> {
 #[pyclass(
     name = "CompanyMetrics",
     module = "finstack_quant.statements_analytics",
-    from_py_object
+    from_py_object,
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyCompanyMetrics {
@@ -149,7 +150,8 @@ fn company_from_cells<'py>(
 #[pyclass(
     name = "PeerFilter",
     module = "finstack_quant.statements_analytics",
-    from_py_object
+    from_py_object,
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyPeerFilter {
@@ -201,7 +203,8 @@ wire_methods!(
 #[pyclass(
     name = "PeerSet",
     module = "finstack_quant.statements_analytics",
-    from_py_object
+    from_py_object,
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyPeerSet {

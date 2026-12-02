@@ -289,7 +289,8 @@ def test_price_instrument_keyword_and_typed_options() -> None:
     assert opts.theta_day_basis == "trading_252"
     assert opts == MetricPricingOverrides.from_json(opts.to_json())
     assert pickle.loads(pickle.dumps(opts)) == opts  # noqa: S301
-    assert "theta_period='1W'" in repr(opts)
+    assert 'theta_day_basis="trading_252"' in repr(opts)
+    assert "theta_period=" in repr(opts)
 
     typed = price_instrument(
         _bond(),

@@ -305,7 +305,7 @@ def test_transform_panel_typed_twin() -> None:
     assert result.columns == ["rank"]
     assert result.get_column("rank") == [0.0, 0.0, 1.0, 1.0]
     assert transform_panel(PanelTransformSpec.from_json(spec.to_json())).to_json() == result.to_json()
-    with pytest.raises(TypeError, match="is not an instance of 'dict'"):
+    with pytest.raises(TypeError, match="expected PanelTransformSpec or dict"):
         transform_panel(spec.to_json())
     assert pickle.loads(pickle.dumps(result)).columns == ["rank"]  # noqa: S301 - trusted in-process round trip
     with pytest.raises(KeyError):
@@ -331,7 +331,7 @@ def test_transform_panel_dict_and_loader_share_rust_validation() -> None:
         transform_panel(PanelTransformSpec.from_json(json.dumps(bad)))
     # Same serde message after each route's own prefix; the JSON-text loader adds the parse position.
     assert str(from_json.value).split(": ", 1)[1].startswith(str(from_dict.value).split(": ", 1)[1])
-    with pytest.raises(TypeError, match="is not an instance of 'dict'"):
+    with pytest.raises(TypeError, match="expected PanelTransformSpec or dict"):
         transform_panel(json.dumps(bad))
     with pytest.raises(ValueError, match="missing field `values`"):
         transform_panel({"time_key": ["d"], "operations": ops})

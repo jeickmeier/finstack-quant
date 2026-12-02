@@ -17,7 +17,7 @@ import html
 import math
 from numbers import Integral, Real
 import sys
-from typing import Any
+from typing import Any, TypeGuard
 
 __all__ = [
     "fmt_date",
@@ -56,6 +56,10 @@ def _missing(x: Any) -> bool:
     return pandas is not None and (x is pandas.NA or x is pandas.NaT)
 
 
+def _is_number(x: Any) -> TypeGuard[int | float | Decimal]:
+    return isinstance(x, (Real, Decimal)) and not isinstance(x, bool) and not _missing(x)
+
+
 def _money_parts(value: Any) -> tuple[float | None, str | None]:
     """Read a typed Money value or its canonical wire object."""
     if isinstance(value, dict):
@@ -65,7 +69,13 @@ def _money_parts(value: Any) -> tuple[float | None, str | None]:
         if amount is None:
             amount = getattr(value, "amount", None)
         currency = getattr(value, "currency", None)
-    parsed = None if amount is None or _missing(amount) else float(amount)
+    if amount is None or isinstance(amount, bool) or _missing(amount):
+        parsed = None
+    else:
+        try:
+            parsed = float(amount)
+        except (TypeError, ValueError):
+            parsed = None
     if _missing(parsed):
         parsed = None
     return parsed, str(currency) if currency else None
@@ -73,7 +83,7 @@ def _money_parts(value: Any) -> tuple[float | None, str | None]:
 
 def _decimal_pct(value: Any, dp: int = 1, signed: bool = False) -> str:
     """Format a decimal rate or return as a percentage."""
-    if not isinstance(value, (Real, Decimal)) or _missing(value):
+    if not _is_number(value):
         return _PLACEHOLDER
     return pct(value * 100, dp=dp, signed=signed)
 
@@ -116,7 +126,7 @@ def pct(x: Any, dp: int = 1, signed: bool = False) -> str:
     >>> pct(13.25, dp=2, signed=True)
     '+13.25%'
     """
-    if _missing(x):
+    if not _is_number(x):
         return _PLACEHOLDER
     sign = "+" if (signed and x >= 0) else ""
     return f"{sign}{x:.{dp}f}%"
@@ -147,7 +157,7 @@ def ratio(x: Any, dp: int = 2) -> str:
     >>> ratio(1.234)
     '1.23'
     """
-    if _missing(x):
+    if not _is_number(x):
         return _PLACEHOLDER
     return f"{x:.{dp}f}"
 
@@ -179,7 +189,7 @@ def money(amount: Any, currency: str | None = None, dp: int = 2) -> str:
     >>> money(1250, "USD")
     '1,250.00 USD'
     """
-    if _missing(amount):
+    if not _is_number(amount):
         return _PLACEHOLDER
     body = f"{amount:,.{dp}f}"
     return f"{body} {currency}" if currency else body
@@ -208,7 +218,7 @@ def sign_class(x: Any) -> str:
     >>> sign_class(-0.5)
     'neg'
     """
-    if _missing(x) or x == 0:
+    if not _is_number(x) or x == 0:
         return ""
     return "pos" if x > 0 else "neg"
 

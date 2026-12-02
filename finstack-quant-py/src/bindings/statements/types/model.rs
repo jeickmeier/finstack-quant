@@ -117,7 +117,8 @@ crate::bindings::macros::label_enum!(
     name = "NodeSpec",
     module = "finstack_quant.statements",
     eq,
-    skip_from_py_object
+    skip_from_py_object,
+    frozen
 )]
 #[derive(Clone, PartialEq)]
 pub struct PyNodeSpec {
@@ -218,7 +219,8 @@ serde_repr!(PyNodeSpec, "NodeSpec");
 #[pyclass(
     name = "FinancialModelSpec",
     module = "finstack_quant.statements",
-    skip_from_py_object
+    skip_from_py_object,
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyFinancialModelSpec {

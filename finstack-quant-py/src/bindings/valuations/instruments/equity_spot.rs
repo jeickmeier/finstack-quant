@@ -1,7 +1,7 @@
 //! An equity holding with a quoted or market-observed share price.
 
 use super::macros::py_py_getters;
-use super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrument};
+use super::macros::{py_builder_setters, py_getters, py_typed_instrument};
 use finstack_quant_core::types::InstrumentId;
 use finstack_quant_valuations::instruments::equity::spot::{Equity, EquityBuilder};
 use pyo3::prelude::*;
@@ -19,7 +19,7 @@ py_typed_instrument!(
     example,
 );
 
-py_instrument_getters!(PyEquity("Equity", module = "finstack_quant.valuations.instruments._equity_spot") |s| {
+py_getters!(PyEquity("Equity", module = "finstack_quant.valuations.instruments._equity_spot") |s| {
     ticker -> String = s.inner.ticker.clone();
 
     currency -> String = s.inner.currency.to_string();

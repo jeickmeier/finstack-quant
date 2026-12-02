@@ -21,7 +21,8 @@ fn money(amount: f64, currency: &Bound<'_, PyAny>) -> PyResult<Money> {
 #[pyclass(
     name = "MarginUtilization",
     module = "finstack_quant.margin",
-    skip_from_py_object
+    skip_from_py_object,
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyMarginUtilization {
@@ -90,7 +91,8 @@ tabular_methods!(
 #[pyclass(
     name = "ExcessCollateral",
     module = "finstack_quant.margin",
-    skip_from_py_object
+    skip_from_py_object,
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyExcessCollateral {
@@ -161,7 +163,8 @@ tabular_methods!(
 #[pyclass(
     name = "MarginFundingCost",
     module = "finstack_quant.margin",
-    skip_from_py_object
+    skip_from_py_object,
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyMarginFundingCost {
@@ -238,7 +241,8 @@ tabular_methods!(
 #[pyclass(
     name = "Haircut01",
     module = "finstack_quant.margin",
-    skip_from_py_object
+    skip_from_py_object,
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyHaircut01 {

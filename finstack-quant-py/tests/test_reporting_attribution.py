@@ -61,7 +61,7 @@ def test_attribution_tearsheet_from_object_has_sections_and_kpis() -> None:
     assert kpi_labels == ["Total P&L", "Mark-to-Market", "Carry", "Residual", "Repricings"]
     html = ts.to_html()
     assert "ATTR-BOND-001" in html
-    assert "Total P&L" in html
+    assert "Total P&amp;L" in html
     assert "Carry" in html
 
 
@@ -286,6 +286,8 @@ def test_attribution_tearsheet_uses_native_portfolio_bucket_shares() -> None:
     assert "+55.0%" in sheet.to_html()
     assert "+25.0%" in sheet.to_html()
     assert "+80.0%" in sheet.to_html()
+    # Waterfall total bar uses reported total_pnl (+100), not sum of displayed deltas (+80).
+    assert "+100" in sheet.sections[1].body
 
 
 def test_attribution_factor_labels_are_escaped(monkeypatch: pytest.MonkeyPatch) -> None:

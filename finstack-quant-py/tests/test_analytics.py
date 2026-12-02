@@ -428,7 +428,7 @@ class TestPeriodicReturns:
             "fytd",
         ]
         assert list(lb.to_polars().columns) == ["ticker", "mtd", "qtd", "ytd", "fytd"]
-        assert "fytd_len=2" in repr(lb)
+        assert "fytd=[<2 items>]" in repr(lb)
         assert "has_fytd" not in repr(lb)
 
     def test_lookback_with_fiscal_config(self, perf_prices: Performance) -> None:

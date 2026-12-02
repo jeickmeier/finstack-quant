@@ -2,7 +2,9 @@
 //! methods on plain-object analysis types.
 
 use crate::api::core::market_context::load_optional_market;
-use crate::utils::input::{from_js_json, js_set_object_prop, js_string, js_string_seq, js_uint};
+use crate::utils::input::{
+    from_js_json, js_f64, js_f64_seq, js_set_object_prop, js_string, js_string_seq, js_uint,
+};
 use crate::utils::{to_js_err, to_js_value};
 use finstack_quant_core::dates::PeriodId;
 use finstack_quant_statements::evaluator::StatementResult;
@@ -852,6 +854,36 @@ pub fn sensitivity_config_parameter_count(
 ) -> Result<usize, JsValue> {
     let config: fa::SensitivityConfig = from_js_json(&config, "config")?;
     Ok(config.parameter_count())
+}
+
+/// Build a sensitivity parameter specification from percentage perturbations around a base value.
+///
+/// Twin of Python `ParameterSpec.with_percentages` (Rust `ParameterSpec::with_percentages`).
+/// Each percentage move `pct` is converted to `baseValue * (1 + pct / 100)`.
+///
+/// @param nodeId - Exact statement node identifier whose input is shocked.
+/// @param period - Forecast period identifier such as `"2025Q2"`.
+/// @param baseValue - Finite reference value in the node's units (for example a monetary amount or decimal rate).
+/// @param pctRange - Finite percentage shocks, where `10` means a 10% increase and `-10` a 10% decrease.
+/// @returns `ParameterSpec` with resolved absolute `perturbations` ready for `runSensitivity`.
+/// @throws Error with kind `invalid_type` when an argument has the wrong JS type, or `validation` when `period` does not parse, `baseValue` or any shock is non-finite, or a converted shock overflows.
+#[wasm_bindgen(
+    js_name = parameterSpecWithPercentages,
+    unchecked_return_type = "generated.statements_analytics.ParameterSpec"
+)]
+pub fn parameter_spec_with_percentages(
+    #[wasm_bindgen(js_name = "nodeId", unchecked_param_type = "string")] node_id: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "string")] period: JsValue,
+    #[wasm_bindgen(js_name = "baseValue", unchecked_param_type = "number")] base_value: JsValue,
+    #[wasm_bindgen(js_name = "pctRange", unchecked_param_type = "number[]")] pct_range: JsValue,
+) -> Result<JsValue, JsValue> {
+    let node_id = js_string(&node_id, "nodeId")?;
+    let period: PeriodId = js_string(&period, "period")?.parse().map_err(to_js_err)?;
+    let base_value = js_f64(&base_value, "baseValue")?;
+    let pct_range = js_f64_seq(&pct_range, "pctRange")?;
+    let spec = fa::ParameterSpec::with_percentages(node_id, period, base_value, pct_range)
+        .map_err(to_js_err)?;
+    to_js_value(&spec)
 }
 
 /// Collect the statement nodes used by the three-statement reconciliation.

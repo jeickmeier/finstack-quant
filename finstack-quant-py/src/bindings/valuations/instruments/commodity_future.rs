@@ -1,7 +1,7 @@
 //! A listed future on a commodity and an exchange settlement price.
 
 use super::macros::py_py_getters;
-use super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrument};
+use super::macros::{py_builder_setters, py_getters, py_typed_instrument};
 use crate::bindings::json_bridge::py_to_serde;
 use finstack_quant_core::types::InstrumentId;
 use finstack_quant_valuations::instruments::commodity::commodity_future::{
@@ -22,7 +22,7 @@ py_typed_instrument!(
     example,
 );
 
-py_instrument_getters!(PyCommodityFuture("CommodityFuture", module = "finstack_quant.valuations.instruments._commodity_future") |s| {
+py_getters!(PyCommodityFuture("CommodityFuture", module = "finstack_quant.valuations.instruments._commodity_future") |s| {
     underlying_ticker -> String = s.inner.underlying_ticker.to_string();
 
     terms -> super::listed::PyListedFutureTerms = super::listed::PyListedFutureTerms { inner: s.inner.terms.clone(), };

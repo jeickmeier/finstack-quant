@@ -118,15 +118,12 @@ def _check_ledger_rows() -> None:
     _check_keys(
         "parity",
         parity,
-        required="exclusion_reasons python_rule_excluded_members js_rule_members "
-        "backlog_ceiling rust_names modules members js",
+        required="exclusion_reasons python_rule_excluded_members js_rule_members rust_names modules members js",
     )
     _check_names("parity.exclusion_reasons", parity["exclusion_reasons"])
     for key in ("python_rule_excluded_members", "js_rule_members", "rust_names"):
         _check_text_map(f"parity.{key}", parity[key])
     assert set(parity["python_rule_excluded_members"].values()) <= set(parity["exclusion_reasons"])
-    assert parity["backlog_ceiling"] == {"modules": 0, "members": 0}
-    assert all(type(value) is int for value in parity["backlog_ceiling"].values())
     for group, keys in (
         ("modules", "js constants_on constructors types renames excluded"),
         ("members", "renames excluded wasm_only"),
@@ -463,20 +460,36 @@ def _declared_rust_modules(source: str) -> set[str]:
     return set(re.findall(r"^(?:pub(?:\([^)]*\))?\s+)?mod\s+(\w+)\s*(?:;|\{)", source, re.MULTILINE))
 
 
-@pytest.mark.parametrize("crate_name", ["scenarios", "statements", "valuations"])
+def _pub_rust_modules(source: str) -> set[str]:
+    return set(re.findall(r"^pub\s+mod\s+(\w+)\s*(?:;|\{)", source, re.MULTILINE))
+
+
+RUST_CONTRACT_CRATES = sorted(alias for alias, spec in CONTRACT["crates"].items() if "rust_lib" in spec)
+
+
+@pytest.mark.parametrize("crate_name", RUST_CONTRACT_CRATES)
 def test_contract_module_rows_have_native_owners(crate_name: str) -> None:
-    """Every host module row refers to a current Rust module."""
+    """Every host module row refers to a current Rust module and every Rust ``pub mod`` is tracked."""
     crate = CONTRACT["crates"][crate_name]
     lib = ROOT / crate["rust_lib"]
     source = lib.read_text()
     native = _declared_rust_modules(source)
+    pub_mods = _pub_rust_modules(source)
     if crate_name == "valuations":
         core_lib = lib.parents[1] / "core/src/lib.rs"
         for reexports in re.findall(r"^pub use finstack_quant_valuations_core::\{([^}]+)\};", source, re.MULTILINE):
             native.update(_declared_rust_modules(core_lib.read_text()) & set(re.findall(r"\w+", reexports)))
         instruments = lib.parent / "instruments/mod.rs"
         native.update({"composite"} & _declared_rust_modules(instruments.read_text()))
-    assert not (dead := set(crate["modules"]) - native), f"{crate_name} has dead module rows: {sorted(dead)}"
+    for alias, _ in _umbrella_reexports():
+        parent, sep, sub = alias.partition(".")
+        if sep and parent == crate_name:
+            native.add(sub)
+    rows = set(crate.get("modules", {}))
+    dead = sorted(rows - native)
+    missing_pub = sorted(pub_mods - rows)
+    assert not dead, f"{crate_name} has dead module rows: {dead}"
+    assert not missing_pub, f"{crate_name} is missing rows for Rust `pub mod`s: {missing_pub}"
 
 
 def test_python_curve_phase4_members_are_live() -> None:

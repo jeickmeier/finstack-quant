@@ -12,7 +12,6 @@ use pyo3::prelude::*;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::json_bridge::py_to_serde;
 use crate::bindings::macros::{py_getters, serde_repr, tabular_methods, wire_methods};
-use crate::bindings::table_builders::TableBuilder;
 use crate::errors::core_to_py;
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.vol_cube", "SabrParameterData")]
@@ -110,12 +109,16 @@ impl PyVolCube {
     #[pyo3(signature = (id, expiries, tenors, params_row_major, forwards_row_major, interpolation_mode=None))]
     fn new(
         id: &str,
-        expiries: Vec<f64>,
-        tenors: Vec<f64>,
+        expiries: &Bound<'_, PyAny>,
+        tenors: &Bound<'_, PyAny>,
         params_row_major: Vec<Bound<'_, PyAny>>,
-        forwards_row_major: Vec<f64>,
+        forwards_row_major: &Bound<'_, PyAny>,
         interpolation_mode: Option<&str>,
     ) -> PyResult<Self> {
+        use crate::bindings::dataframe_utils::extract_f64_vec;
+        let expiries = extract_f64_vec(expiries, "expiries")?;
+        let tenors = extract_f64_vec(tenors, "tenors")?;
+        let forwards_row_major = extract_f64_vec(forwards_row_major, "forwards_row_major")?;
         let mode: Option<VolInterpolationMode> = interpolation_mode
             .map(|m| crate::bindings::extract::parse_label(m, "interpolation_mode"))
             .transpose()?;
@@ -176,19 +179,7 @@ py_getters!(PyVolCube("VolCube", module = "finstack_quant.core.market_data._curv
 
 impl PyVolCube {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        type Node<'a> = (f64, f64, &'a SabrParameterData, f64);
-        let nodes: Vec<Node<'_>> = self.inner.nodes().collect();
-        let column = |f: &dyn Fn(&Node<'_>) -> f64| -> Vec<f64> { nodes.iter().map(f).collect() };
-        TableBuilder::new()
-            .f64("expiry", column(&|n| n.0))?
-            .f64("tenor", column(&|n| n.1))?
-            .f64("alpha", column(&|n| n.2.alpha()))?
-            .f64("beta", column(&|n| n.2.beta()))?
-            .f64("rho", column(&|n| n.2.rho()))?
-            .f64("nu", column(&|n| n.2.nu()))?
-            .nullable_f64("shift", nodes.iter().map(|n| n.2.shift()).collect())?
-            .f64("forward", column(&|n| n.3))?
-            .build()
+        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
     }
 }
 

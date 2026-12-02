@@ -89,6 +89,26 @@ impl fmt::Display for BsGreeks {
 }
 
 impl BsGreeks {
+    /// Export Black-Scholes Greeks as a single-row table.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if table construction fails.
+    pub fn to_table(&self) -> Result<finstack_quant_core::table::TableEnvelope> {
+        use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
+        TableEnvelope::new(
+            vec![
+                TableColumn::new("delta", TableColumnData::Float64(vec![self.delta])),
+                TableColumn::new("gamma", TableColumnData::Float64(vec![self.gamma])),
+                TableColumn::new("vega", TableColumnData::Float64(vec![self.vega])),
+                TableColumn::new("theta", TableColumnData::Float64(vec![self.theta])),
+                TableColumn::new("rho_r", TableColumnData::Float64(vec![self.rho_r])),
+                TableColumn::new("rho_q", TableColumnData::Float64(vec![self.rho_q])),
+            ],
+            Default::default(),
+        )
+    }
+
     /// Validate that Greeks are within their carry-independent bounds.
     ///
     /// Returns `true` if all Greeks satisfy the constraints that hold for

@@ -36,10 +36,9 @@ fn calculate_var(
         history.inner.clone()
     })?;
     let config = opt_py_to_serde(py, config, "VarConfig")?;
-    let market = market.inner.clone();
+    let market = &market.inner;
     let as_of = crate::bindings::date_utils::py_to_date(as_of)?;
-    let model = model.to_owned();
-    py.detach(move || {
+    py.detach(|| {
         let parsed = instruments
             .into_iter()
             .map(|instrument| instrument.into_parsed(None, None))
@@ -47,11 +46,11 @@ fn calculate_var(
         let refs: Vec<_> = parsed.iter().map(|p| p.as_instrument()).collect();
         rust_calculate_var(
             &refs,
-            &market,
+            market,
             &history,
             as_of,
             config,
-            Some(&model),
+            Some(model),
             finstack_quant_calibration::recalibration::pricing_options().recalibration_provider,
         )
     })
@@ -105,20 +104,15 @@ impl PyVarResult {
     }
 }
 
-crate::bindings::macros::py_getters!(PyVarResult |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations._var", "VarResult.var")]
+crate::bindings::macros::py_getters!(PyVarResult("VarResult", module = "finstack_quant.valuations._var") |s| {
     var -> f64 = s.inner.var;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations._var", "VarResult.expected_shortfall")]
     expected_shortfall -> f64 = s.inner.expected_shortfall;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations._var", "VarResult.pnl_distribution")]
     pnl_distribution -> Vec<f64> = s.inner.pnl_distribution.clone();
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations._var", "VarResult.num_scenarios")]
     num_scenarios -> usize = s.inner.num_scenarios;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations._var", "VarResult.confidence_level")]
     confidence_level -> f64 = s.inner.confidence_level;
 });
 

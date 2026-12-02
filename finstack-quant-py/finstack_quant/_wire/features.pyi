@@ -6,35 +6,41 @@ Names listed in ``__all__`` are Rust type names.
 
 from __future__ import annotations
 
+from finstack_quant.features import CrossSectionalOp as _host_CrossSectionalOp
+from finstack_quant.features import PairwiseOp as _host_PairwiseOp
 from finstack_quant.features import PanelTransformResult as _host_PanelTransformResult
 from finstack_quant.features import PanelTransformSpec as _host_PanelTransformSpec
+from finstack_quant.features import TimeSeriesOp as _host_TimeSeriesOp
 from typing import TypeAlias
 
 from typing import Any, Literal, NotRequired, TypedDict
 
-CrossSectionalOp: TypeAlias = Literal[
-    "zscore",
-    "rank",
-    "percentile_rank",
-    "quantile_bucket",
-    "demean",
-    "robust_zscore",
-    "minmax_scale",
-    "clip",
-    "clip_by_sigma",
-    "normal_score_transform",
-    "long_short_weights",
-    "cap_weights",
-    "fill_missing",
-    "is_finite",
-    "nan_mask",
-    "winsorize",
-]
+CrossSectionalOp: TypeAlias = (
+    _host_CrossSectionalOp
+    | Literal[
+        "zscore",
+        "rank",
+        "percentile_rank",
+        "quantile_bucket",
+        "demean",
+        "robust_zscore",
+        "minmax_scale",
+        "clip",
+        "clip_by_sigma",
+        "normal_score_transform",
+        "long_short_weights",
+        "cap_weights",
+        "fill_missing",
+        "is_finite",
+        "nan_mask",
+        "winsorize",
+    ]
+)
 """
 Supported cross-sectional transform operation.
 """
 
-PairwiseOp: TypeAlias = Literal["rolling_cov", "rolling_corr", "rolling_beta"]
+PairwiseOp: TypeAlias = _host_PairwiseOp | Literal["rolling_cov", "rolling_corr", "rolling_beta"]
 """
 Supported pairwise rolling time-series transform operation.
 """
@@ -88,31 +94,34 @@ class PanelTransformResultDict(TypedDict):
     Output columns in the same order as requested operations.
     """
 
-TimeSeriesOp: TypeAlias = Literal[
-    "returns",
-    "log_returns",
-    "diff",
-    "lag",
-    "rolling_mean",
-    "rolling_sum",
-    "rolling_std",
-    "rolling_min",
-    "rolling_max",
-    "rolling_zscore",
-    "rolling_rank",
-    "rolling_quantile",
-    "rolling_skew",
-    "rolling_kurtosis",
-    "rolling_slope",
-    "rolling_sharpe",
-    "rolling_winsorize",
-    "drawdown",
-    "hampel_filter",
-    "exponential_decay_weights",
-    "ewma_mean",
-    "ewma_vol",
-    "ewma_zscore",
-]
+TimeSeriesOp: TypeAlias = (
+    _host_TimeSeriesOp
+    | Literal[
+        "returns",
+        "log_returns",
+        "diff",
+        "lag",
+        "rolling_mean",
+        "rolling_sum",
+        "rolling_std",
+        "rolling_min",
+        "rolling_max",
+        "rolling_zscore",
+        "rolling_rank",
+        "rolling_quantile",
+        "rolling_skew",
+        "rolling_kurtosis",
+        "rolling_slope",
+        "rolling_sharpe",
+        "rolling_winsorize",
+        "drawdown",
+        "hampel_filter",
+        "exponential_decay_weights",
+        "ewma_mean",
+        "ewma_vol",
+        "ewma_zscore",
+    ]
+)
 """
 Supported backward-looking time-series transform operation.
 """

@@ -43,7 +43,6 @@ def _stubs(tmp_path: Path, functions: str) -> Path:
 
 def _exempt_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(_MODULE, "LABEL_CLASSES", {})
-    monkeypatch.setattr(_MODULE, "TEXT_PARAMETERS", {})
     monkeypatch.setattr(_MODULE, "JSON_NAMED", {})
     monkeypatch.setattr(_MODULE, "UNTYPED_DICTS", {})
     monkeypatch.setattr(_MODULE, "HAND_WRITTEN_TYPED_DICTS", {})
@@ -139,30 +138,22 @@ def returns_text(spec: Spec) -> Spec | str: ...
 
 
 def test_exemptions_apply_and_stale_ones_are_errors(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A label class and a text parameter are exempt; an unused entry is reported."""
+    """A label class is exempt; an unused entry is reported."""
     root = _stubs(
         tmp_path,
         """def label(kind: Kind | str) -> None: ...
 def mixed(value: Kind | Spec | str) -> None: ...
-def validate(book: Book | str) -> None: ...
 """,
     )
     _exempt_nothing(monkeypatch)
     monkeypatch.setattr(_MODULE, "LABEL_CLASSES", {"Kind": "a variant name"})
-    monkeypatch.setattr(_MODULE, "TEXT_PARAMETERS", {("api.pyi", "validate", "book"): "the text is the subject"})
     diagnostics = _MODULE.check(root)
     assert _reported(diagnostics) == ["mixed(value)"]
     assert "takes `str` beside Spec;" in diagnostics[0]
 
     monkeypatch.setattr(_MODULE, "LABEL_CLASSES", {"Kind": "a variant name", "Spec": "exempt here", "Gone": "unused"})
-    monkeypatch.setattr(
-        _MODULE,
-        "TEXT_PARAMETERS",
-        {("api.pyi", "validate", "book"): "the text is the subject", ("api.pyi", "removed", "x"): "unused"},
-    )
     assert _MODULE.check(root) == [
         "LABEL_CLASSES entry 'Gone' matches no parameter; remove it",
-        "TEXT_PARAMETERS entry ('api.pyi', 'removed', 'x') matches no parameter; remove it",
     ]
 
 

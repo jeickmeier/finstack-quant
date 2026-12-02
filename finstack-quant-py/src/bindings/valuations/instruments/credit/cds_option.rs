@@ -2,7 +2,7 @@
 //! and fluent builder.
 
 use super::super::macros::py_py_getters;
-use super::super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrument};
+use super::super::macros::{py_builder_setters, py_getters, py_typed_instrument};
 use crate::bindings::extract::label;
 use crate::bindings::extract::parse_label;
 use pyo3::prelude::*;
@@ -31,7 +31,7 @@ py_typed_instrument!(
     example,
 );
 
-py_instrument_getters!(PyCdsOption("CdsOption", module = "finstack_quant.valuations.instruments._credit.cds_option") |s| {
+py_getters!(PyCdsOption("CdsOption", module = "finstack_quant.valuations.instruments._credit.cds_option") |s| {
     option_type -> PyResult<String> = label(&s.inner.option_type);
 
     notional -> PyMoney = PyMoney::from_inner(s.inner.notional);

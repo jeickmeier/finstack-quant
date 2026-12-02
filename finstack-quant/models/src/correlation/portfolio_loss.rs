@@ -171,7 +171,113 @@ pub struct TrancheLossStatistics {
     pub prob_full_writedown: f64,
 }
 
+impl TrancheLossStatistics {
+    /// Export tranche loss statistics as a single-row table.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if table construction fails.
+    pub fn to_table(&self) -> Result<finstack_quant_core::table::TableEnvelope> {
+        use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
+        TableEnvelope::new(
+            vec![
+                TableColumn::new(
+                    "attachment",
+                    TableColumnData::Float64(vec![self.attachment]),
+                ),
+                TableColumn::new(
+                    "detachment",
+                    TableColumnData::Float64(vec![self.detachment]),
+                ),
+                TableColumn::new(
+                    "tranche_notional",
+                    TableColumnData::Float64(vec![self.tranche_notional]),
+                ),
+                TableColumn::new(
+                    "expected_loss_fraction",
+                    TableColumnData::Float64(vec![self.expected_loss_fraction]),
+                ),
+                TableColumn::new(
+                    "expected_loss_amount",
+                    TableColumnData::Float64(vec![self.expected_loss_amount]),
+                ),
+                TableColumn::new(
+                    "var_fraction",
+                    TableColumnData::Float64(vec![self.var_fraction]),
+                ),
+                TableColumn::new(
+                    "var_amount",
+                    TableColumnData::Float64(vec![self.var_amount]),
+                ),
+                TableColumn::new(
+                    "expected_shortfall_fraction",
+                    TableColumnData::Float64(vec![self.expected_shortfall_fraction]),
+                ),
+                TableColumn::new(
+                    "expected_shortfall_amount",
+                    TableColumnData::Float64(vec![self.expected_shortfall_amount]),
+                ),
+                TableColumn::new(
+                    "prob_attachment_breached",
+                    TableColumnData::Float64(vec![self.prob_attachment_breached]),
+                ),
+                TableColumn::new(
+                    "prob_full_writedown",
+                    TableColumnData::Float64(vec![self.prob_full_writedown]),
+                ),
+            ],
+            Default::default(),
+        )
+    }
+}
+
 impl PortfolioLossResult {
+    /// Export the portfolio loss summary metrics as a single-row table.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if the path count overflows `i64` or table construction fails.
+    pub fn to_summary_table(&self) -> Result<finstack_quant_core::table::TableEnvelope> {
+        use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
+        let num_paths = i64::try_from(self.losses.len())
+            .map_err(|e| invalid_input(format!("num_paths overflow: {e}")))?;
+        TableEnvelope::new(
+            vec![
+                TableColumn::new(
+                    "expected_loss",
+                    TableColumnData::Float64(vec![self.expected_loss]),
+                ),
+                TableColumn::new("var", TableColumnData::Float64(vec![self.var])),
+                TableColumn::new(
+                    "expected_shortfall",
+                    TableColumnData::Float64(vec![self.expected_shortfall]),
+                ),
+                TableColumn::new(
+                    "confidence",
+                    TableColumnData::Float64(vec![self.confidence]),
+                ),
+                TableColumn::new("num_paths", TableColumnData::Int64(vec![num_paths])),
+            ],
+            Default::default(),
+        )
+    }
+
+    /// Export simulated path losses as a single-column (`loss`) table.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if table construction fails.
+    pub fn to_table(&self) -> Result<finstack_quant_core::table::TableEnvelope> {
+        use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
+        TableEnvelope::new(
+            vec![TableColumn::new(
+                "loss",
+                TableColumnData::Float64(self.losses.clone()),
+            )],
+            Default::default(),
+        )
+    }
+
     /// Aggregate a finite loss distribution under loss-positive conventions.
     ///
     /// # Errors

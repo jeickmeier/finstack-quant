@@ -44,8 +44,7 @@ impl PySimulationRun {
     }
 }
 
-crate::bindings::macros::py_getters!(PySimulationRun |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.simulation_run", "SimulationRun.diagnostics")]
+crate::bindings::macros::py_getters!(PySimulationRun("SimulationRun", module = "finstack_quant.valuations.instruments._structured_credit.simulation_run") |s| {
     diagnostics -> PySimulationDiagnostics = PySimulationDiagnostics {
             inner: s.inner.diagnostics.clone(),
         };

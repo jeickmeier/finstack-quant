@@ -130,7 +130,8 @@ def test_merton_mc_config_typed_calibration_drives_registry_pricer() -> None:
     calibrated = base.calibration(spec)
     assert json.loads(calibrated.to_json())["calibration"] == json.loads(spec.to_json())
     assert json.loads(base.to_json())["calibration"] is None
-    assert "calibration=true" in repr(calibrated).lower()
+    assert "calibration={<" in repr(calibrated)
+    assert "calibration=None" in repr(base)
 
     plain = price_instrument(_merton_bond_with_config(base, as_of), market, as_of, model="merton_mc")
     solved = price_instrument(_merton_bond_with_config(calibrated, as_of), market, as_of, model="merton_mc")

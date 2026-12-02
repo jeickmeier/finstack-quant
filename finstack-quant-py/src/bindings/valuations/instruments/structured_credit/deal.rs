@@ -1,5 +1,5 @@
 use super::super::macros::py_py_getters;
-use super::super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrument};
+use super::super::macros::{py_builder_setters, py_getters, py_typed_instrument};
 use crate::bindings::extract::label;
 use crate::bindings::extract::parse_label;
 use pyo3::prelude::*;
@@ -64,11 +64,13 @@ impl PyStructuredCredit {
         num_paths: Option<usize>,
         antithetic: Option<bool>,
     ) -> PyResult<PyStochasticPricingResult> {
-        let market = market.inner.clone();
+        let market = &market.inner;
         let as_of = py_to_date(as_of)?;
-        let deal = self.inner.clone();
         let inner = py
-            .detach(move || deal.price_stochastic(&market, as_of, num_paths, antithetic))
+            .detach(|| {
+                self.inner
+                    .price_stochastic(market, as_of, num_paths, antithetic)
+            })
             .map_err(core_to_py)?;
         Ok(PyStochasticPricingResult { inner })
     }
@@ -81,11 +83,10 @@ impl PyStructuredCredit {
         market: PyRef<'_, PyMarketContext>,
         as_of: &Bound<'_, PyAny>,
     ) -> PyResult<PySimulationRun> {
-        let market = market.inner.clone();
+        let market = &market.inner;
         let as_of = py_to_date(as_of)?;
-        let deal = self.inner.clone();
         let inner = py
-            .detach(move || deal.run_simulation(&market, as_of))
+            .detach(|| self.inner.run_simulation(market, as_of))
             .map_err(core_to_py)?;
         Ok(PySimulationRun { inner })
     }
@@ -122,11 +123,10 @@ impl PyStructuredCredit {
         as_of: &Bound<'_, PyAny>,
         purchase_price_pct: Option<f64>,
     ) -> PyResult<PyEquityMetrics> {
-        let market = market.inner.clone();
+        let market = &market.inner;
         let as_of = py_to_date(as_of)?;
-        let deal = self.inner.clone();
         let inner = py
-            .detach(move || deal.equity_metrics(&market, as_of, purchase_price_pct))
+            .detach(|| self.inner.equity_metrics(market, as_of, purchase_price_pct))
             .map_err(core_to_py)?;
         Ok(PyEquityMetrics { inner })
     }
@@ -140,7 +140,7 @@ impl PyStructuredCredit {
     }
 }
 
-py_instrument_getters!(PyStructuredCredit("StructuredCredit", module = "finstack_quant.valuations.instruments._structured_credit.deal") |s| {
+py_getters!(PyStructuredCredit("StructuredCredit", module = "finstack_quant.valuations.instruments._structured_credit.deal") |s| {
     deal_type -> PyResult<String> = label(&s.inner.deal_type);
 
     pool -> PyAssetPool = PyAssetPool { inner: s.inner.pool.clone() };
@@ -330,7 +330,7 @@ py_builder_setters!(PyStructuredCreditBuilder("StructuredCreditBuilder", module 
     } => |b| b.attributes(attributes);
 });
 
-py_instrument_getters!(PyStructuredCredit("StructuredCredit", module = "finstack_quant.valuations.instruments._structured_credit.deal") |s| {
+py_getters!(PyStructuredCredit("StructuredCredit", module = "finstack_quant.valuations.instruments._structured_credit.deal") |s| {
     loss_allocation -> PyResult<Option<String>> = s.inner.loss_allocation.as_ref().map(label).transpose();
     loss_recognition -> PyResult<Option<String>> = s.inner.loss_recognition.as_ref().map(label).transpose();
 });

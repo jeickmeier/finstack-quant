@@ -264,7 +264,8 @@ tabular_methods!(
 #[pyclass(
     name = "SimmCalculator",
     module = "finstack_quant.margin",
-    skip_from_py_object
+    skip_from_py_object,
+    frozen
 )]
 #[derive(Clone)]
 pub struct PySimmCalculator {
@@ -338,7 +339,8 @@ impl PySimmCalculator {
 #[pyclass(
     name = "ScheduleImCalculator",
     module = "finstack_quant.margin",
-    skip_from_py_object
+    skip_from_py_object,
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyScheduleImCalculator {
@@ -410,6 +412,7 @@ impl PyScheduleImCalculator {
     #[pyo3(signature = (positions, currency, as_of))]
     fn calculate_netting_set_with_ngr(
         &self,
+        py: Python<'_>,
         positions: Vec<(f64, f64, String, f64)>,
         currency: &Bound<'_, PyAny>,
         as_of: &Bound<'_, PyAny>,
@@ -427,9 +430,11 @@ impl PyScheduleImCalculator {
                 ))
             })
             .collect::<PyResult<_>>()?;
-        Ok(self
-            .inner
-            .calculate_netting_set_with_ngr(&money_positions, as_of)
+        Ok(py
+            .detach(|| {
+                self.inner
+                    .calculate_netting_set_with_ngr(&money_positions, as_of)
+            })
             .map_err(core_to_py)?
             .map(PyImResult::from_inner))
     }
@@ -448,7 +453,8 @@ impl PyScheduleImCalculator {
 #[pyclass(
     name = "HaircutImCalculator",
     module = "finstack_quant.margin",
-    skip_from_py_object
+    skip_from_py_object,
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyHaircutImCalculator {

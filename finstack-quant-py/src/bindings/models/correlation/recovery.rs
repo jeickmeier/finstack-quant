@@ -71,11 +71,7 @@ impl PyRecoverySpec {
     }
 }
 
-crate::bindings::macros::serde_repr!(
-    #[doc = pydoc!("finstack_quant.models.correlation._recovery", "RecoverySpec.__repr__")]
-    PyRecoverySpec,
-    "RecoverySpec"
-);
+crate::bindings::macros::serde_repr!(PyRecoverySpec, "RecoverySpec");
 
 wire_methods!(
     PyRecoverySpec,

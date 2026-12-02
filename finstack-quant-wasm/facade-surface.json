@@ -4271,6 +4271,7 @@
       "goalSeekSpec",
       "impairedEclResultTable",
       "lboResultTable",
+      "parameterSpecWithPercentages",
       "peerFilterAccepts",
       "peerSetFromUniverse",
       "peerSetPeerCount",
@@ -4589,6 +4590,9 @@
     "kind": "function"
   },
   "statements_analytics.scoringDimensionY": {
+    "kind": "function"
+  },
+  "statements_analytics.parameterSpecWithPercentages": {
     "kind": "function"
   },
   "statements_analytics.sensitivityConfigParameterCount": {

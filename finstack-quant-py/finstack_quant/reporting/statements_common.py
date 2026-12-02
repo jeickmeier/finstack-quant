@@ -337,7 +337,7 @@ def pl_matrix_table(
     body_rows: list[str] = []
     for label, node_id, formatter in rows:
         cells = [f"<td>{fmt._escape_html(label)}</td>"]
-        cells.extend(f"<td>{formatter(view.get(node_id, p))}</td>" for p in periods)
+        cells.extend(f"<td>{fmt._escape_html(formatter(view.get(node_id, p)))}</td>" for p in periods)
         body_rows.append(f"<tr>{''.join(cells)}</tr>")
     return f'<table class="dd"><thead><tr>{head}</tr></thead><tbody>{"".join(body_rows)}</tbody></table>'
 

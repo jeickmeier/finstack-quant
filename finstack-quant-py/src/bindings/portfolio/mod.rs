@@ -175,7 +175,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
         "build_credit_vol_report",
         "PortfolioPrimitiveExposureReport",
         "primitive_exposures",
-        // optimization spec/result classes (Slice 9)
+        // optimization spec/result classes
         "WeightingScheme",
         "MissingMetricPolicy",
         "Inequality",

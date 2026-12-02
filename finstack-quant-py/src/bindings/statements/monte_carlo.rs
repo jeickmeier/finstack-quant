@@ -17,7 +17,8 @@ use pyo3::types::PyDict;
 #[pyclass(
     name = "MonteCarloConfig",
     module = "finstack_quant.statements",
-    from_py_object
+    from_py_object,
+    frozen
 )]
 #[derive(Clone)]
 pub(crate) struct PyMonteCarloConfig {
@@ -66,7 +67,8 @@ serde_repr!(PyMonteCarloConfig, "MonteCarloConfig", field_order);
 #[pyclass(
     name = "MonteCarloResults",
     module = "finstack_quant.statements",
-    from_py_object
+    from_py_object,
+    frozen
 )]
 #[derive(Clone)]
 pub(crate) struct PyMonteCarloResults {

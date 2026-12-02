@@ -6,7 +6,6 @@ use finstack_quant_core::market_data::surfaces::VolCubeExpirySlice;
 use finstack_quant_core::market_data::surfaces::VolQuoteType;
 use pyo3::prelude::*;
 
-use super::helpers::columns_to_arrow_table;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::macros::{py_getters, serde_repr, tabular_methods, wire_methods};
 use crate::errors::core_to_py;
@@ -36,13 +35,21 @@ impl PyVolCubeExpirySlice {
     #[pyo3(signature = (id, expiry, tenors, strikes, vols, *, quote_type, displacements=None))]
     fn new(
         id: &str,
-        expiry: f64,
-        tenors: Vec<f64>,
-        strikes: Vec<f64>,
-        vols: Vec<f64>,
+        expiry: &Bound<'_, PyAny>,
+        tenors: &Bound<'_, PyAny>,
+        strikes: &Bound<'_, PyAny>,
+        vols: &Bound<'_, PyAny>,
         quote_type: &str,
-        displacements: Option<Vec<f64>>,
+        displacements: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<Self> {
+        use crate::bindings::dataframe_utils::{extract_f64_vec, extract_real_f64};
+        let expiry = extract_real_f64(expiry, "expiry")?;
+        let tenors = extract_f64_vec(tenors, "tenors")?;
+        let strikes = extract_f64_vec(strikes, "strikes")?;
+        let vols = extract_f64_vec(vols, "vols")?;
+        let displacements = displacements
+            .map(|d| extract_f64_vec(d, "displacements"))
+            .transpose()?;
         VolCubeExpirySlice::from_grid(
             id,
             expiry,
@@ -72,17 +79,7 @@ py_getters!(PyVolCubeExpirySlice("VolCubeExpirySlice", module = "finstack_quant.
 
 impl PyVolCubeExpirySlice {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let (tenor, (strike, vol)): (Vec<f64>, (Vec<f64>, Vec<f64>)) = self
-            .inner
-            .grid_points()
-            .map(|(tenor, strike, vol)| (tenor, (strike, vol)))
-            .unzip();
-        columns_to_arrow_table([
-            ("expiry", vec![self.inner.expiry(); vol.len()]),
-            ("tenor", tenor),
-            ("strike", strike),
-            ("vol", vol),
-        ])
+        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
     }
 }
 

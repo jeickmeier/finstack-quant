@@ -13,7 +13,6 @@ CONSTANT_CASE) name. Everything else is recorded explicitly:
 * ``types``     -- Python data class -> TypeScript type declared for WASM;
 * ``constructors`` -- supplementary data-class constructor -> WASM factory;
 * ``excluded``  -- Python name -> host-exclusion reason from a fixed vocabulary;
-* ``backlog``   -- Python names not yet reachable from WASM (must reach zero);
 * ``wasm_only`` -- WASM keys with no Python twin, with a reason.
 
 The same partition applies to the members of every class bound in both hosts,
@@ -169,7 +168,6 @@ def entry_problems(label: str, names: set[str], rule_matched: set[str], entry: d
         "renames": set(entry.get("renames", {})),
         "types": set(entry.get("types", {})),
         "excluded": set(entry.get("excluded", {})),
-        "backlog": set(entry.get("backlog", [])),
     }
     problems = []
     for name in sorted(names):
@@ -177,7 +175,7 @@ def entry_problems(label: str, names: set[str], rule_matched: set[str], entry: d
         if name in rule_matched:
             homes.insert(0, "rule")
         if not homes:
-            problems.append(f"{label}.{name}: not accounted for (rule match, renames, types, excluded or backlog)")
+            problems.append(f"{label}.{name}: not accounted for (rule match, renames, types or excluded)")
         elif len(homes) > 1:
             problems.append(f"{label}.{name}: listed more than once ({', '.join(homes)})")
     problems.extend(
@@ -458,16 +456,3 @@ def test_shared_class_members_are_partitioned(qualified: str) -> None:
         elif rename["js"] not in js_members:
             problems.append(f"{target}: member rename target {rename['js']!r} does not exist")
     assert problems == []
-
-
-def test_backlog_only_shrinks() -> None:
-    """The backlog is the remaining full-parity work; its ceiling is a ratchet.
-
-    Binding work lowers ``[parity].backlog_ceiling`` in the same change, so a
-    later change cannot quietly grow the backlog back.
-    """
-    ceiling = LEDGER["backlog_ceiling"]
-    module_backlog = sum(len(entry.get("backlog", [])) for entry in MODULES.values())
-    member_backlog = sum(len(entry.get("backlog", [])) for entry in MEMBERS.values())
-    assert module_backlog <= ceiling["modules"], "module backlog grew; bind the new name or record why"
-    assert member_backlog <= ceiling["members"], "member backlog grew; bind the new member or record why"

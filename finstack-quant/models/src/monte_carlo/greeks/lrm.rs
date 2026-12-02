@@ -44,6 +44,64 @@ pub struct LrmGreeks {
     pub vega: Estimate,
 }
 
+impl LrmGreeks {
+    /// Export price, delta, and vega estimates (`metric`, `mean`, `stderr`, `ci_lower`, `ci_upper`) as a table.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if table construction fails.
+    pub fn to_table(
+        &self,
+    ) -> finstack_quant_core::Result<finstack_quant_core::table::TableEnvelope> {
+        use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
+        TableEnvelope::new(
+            vec![
+                TableColumn::new(
+                    "metric",
+                    TableColumnData::String(vec![
+                        "price".to_string(),
+                        "delta".to_string(),
+                        "vega".to_string(),
+                    ]),
+                ),
+                TableColumn::new(
+                    "mean",
+                    TableColumnData::Float64(vec![
+                        self.price.mean.amount(),
+                        self.delta.mean,
+                        self.vega.mean,
+                    ]),
+                ),
+                TableColumn::new(
+                    "stderr",
+                    TableColumnData::Float64(vec![
+                        self.price.stderr,
+                        self.delta.stderr,
+                        self.vega.stderr,
+                    ]),
+                ),
+                TableColumn::new(
+                    "ci_lower",
+                    TableColumnData::Float64(vec![
+                        self.price.ci_95.0.amount(),
+                        self.delta.ci_95.0,
+                        self.vega.ci_95.0,
+                    ]),
+                ),
+                TableColumn::new(
+                    "ci_upper",
+                    TableColumnData::Float64(vec![
+                        self.price.ci_95.1.amount(),
+                        self.delta.ci_95.1,
+                        self.vega.ci_95.1,
+                    ]),
+                ),
+            ],
+            Default::default(),
+        )
+    }
+}
+
 /// Compute delta using Likelihood Ratio Method for GBM.
 ///
 /// For GBM, when the input is the standardized terminal shock `Z`, the score

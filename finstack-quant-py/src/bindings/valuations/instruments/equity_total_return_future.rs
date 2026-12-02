@@ -1,6 +1,6 @@
 //! A listed futures contract referencing an equity total-return index.
 
-use super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrument};
+use super::macros::{py_builder_setters, py_getters, py_typed_instrument};
 use crate::bindings::core::dates::daycount::extract_day_count;
 use finstack_quant_core::types::InstrumentId;
 use finstack_quant_valuations::instruments::equity::equity_total_return_future::{
@@ -21,7 +21,7 @@ py_typed_instrument!(
     example,
 );
 
-py_instrument_getters!(PyEquityTotalReturnFuture("EquityTotalReturnFuture", module = "finstack_quant.valuations.instruments._equity_total_return_future") |s| {
+py_getters!(PyEquityTotalReturnFuture("EquityTotalReturnFuture", module = "finstack_quant.valuations.instruments._equity_total_return_future") |s| {
     underlying_ticker -> String = s.inner.underlying_ticker.to_string();
     terms -> super::listed::PyListedFutureTerms = super::listed::PyListedFutureTerms {
             inner: s.inner.terms.clone(),

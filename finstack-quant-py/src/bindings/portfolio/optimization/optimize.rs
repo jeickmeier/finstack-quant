@@ -13,15 +13,11 @@ pub(super) fn optimize_portfolio(
     spec: &PyPortfolioOptimizationSpec,
     market: PyRef<'_, PyMarketContext>,
 ) -> PyResult<PyPortfolioOptimizationResult> {
-    let spec = spec.inner.clone();
-    let market = market.inner.clone();
+    let spec = &spec.inner;
+    let market = &market.inner;
     let config = finstack_quant_core::config::FinstackConfig::default();
-    // Release the GIL for the (potentially multi-second) LP solve. The owned
-    // spec and market move into the closure so it stays `Send` with no pyclass
-    // borrow held across the GIL-release boundary. Both clones are negligible
-    // next to the optimization itself.
     let result = py
-        .detach(move || opt::optimize_portfolio(&spec, &market, &config))
+        .detach(|| opt::optimize_portfolio(spec, market, &config))
         .map_err(crate::errors::portfolio_to_py)?;
     Ok(PyPortfolioOptimizationResult::from_inner(result))
 }

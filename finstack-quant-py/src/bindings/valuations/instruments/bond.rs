@@ -1,7 +1,7 @@
 //! Fixed, floating, and amortizing Bond Python bindings.
 
 use super::macros::py_py_getters;
-use super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrument};
+use super::macros::{py_builder_setters, py_getters, py_typed_instrument};
 use crate::bindings::core::dates::schedule::extract_stub_kind_or;
 use crate::bindings::core::math::compounding::{PyCompounding, extract_compounding};
 use crate::bindings::extract::label;
@@ -232,16 +232,15 @@ impl PyBond {
         as_of: &Bound<'_, PyAny>,
     ) -> PyResult<PyMertonMcResult> {
         let as_of = py_to_date(as_of)?;
-        let bond = self.inner.clone();
-        let config = config.inner.clone();
+        let config = &config.inner;
         let result = py
-            .detach(move || bond.price_merton_mc(&config, discount_rate, as_of))
+            .detach(|| self.inner.price_merton_mc(config, discount_rate, as_of))
             .map_err(core_to_py)?;
         Ok(PyMertonMcResult::from_inner(result))
     }
 }
 
-py_instrument_getters!(PyBond("Bond", module = "finstack_quant.valuations.instruments._bond") |s| {
+py_getters!(PyBond("Bond", module = "finstack_quant.valuations.instruments._bond") |s| {
     notional -> PyMoney = PyMoney::from_inner(s.inner.notional);
 
     quote_compounding -> PyCompounding = PyCompounding::from_inner(s.inner.quote_compounding);

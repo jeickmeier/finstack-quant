@@ -380,14 +380,14 @@ fn campisi_attribution(
     };
     let portfolio = snapshots(portfolio);
     let benchmark = snapshots(benchmark);
-    let config = config.inner.clone();
-    py.detach(move || {
+    let config = &config.inner;
+    py.detach(|| {
         finstack_quant_portfolio::fi_attribution::campisi_attribution(
-            &portfolio, &benchmark, &config,
+            &portfolio, &benchmark, config,
         )
-        .map(|inner| PyFiAttributionResult { inner })
-        .map_err(portfolio_to_py)
     })
+    .map(|inner| PyFiAttributionResult { inner })
+    .map_err(portfolio_to_py)
 }
 
 #[pyfunction]

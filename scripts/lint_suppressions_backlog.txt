@@ -1,8 +1,0 @@
-# Forbidden lint suppressions not yet removed; read by check_lint_suppressions.py.
-#
-# Each entry is `path: lint: reason`. The checker fails on a suppression that
-# is not listed and on an entry that no longer matches one, so this list can
-# only shrink. Do not add to it: remove the suppression instead.
-#
-# Backlog is empty: all embedded registry defaults are generated as compile-time
-# Rust constants via `scripts/generate_embedded_defaults.py`.

@@ -1,7 +1,7 @@
 //! An autocallable equity-linked claim with explicit trigger and settlement terms.
 
 use super::macros::py_py_getters;
-use super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrument};
+use super::macros::{py_builder_setters, py_getters, py_typed_instrument};
 use crate::bindings::core::dates::daycount::extract_day_count;
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::json_bridge::py_to_serde;
@@ -23,7 +23,7 @@ py_typed_instrument!(
     example,
 );
 
-py_instrument_getters!(PyAutocallable("Autocallable", module = "finstack_quant.valuations.instruments._autocallable") |s| {
+py_getters!(PyAutocallable("Autocallable", module = "finstack_quant.valuations.instruments._autocallable") |s| {
     underlying_ticker -> String = s.inner.underlying_ticker.to_string();
 
     autocall_barriers -> Vec<f64> = s.inner.autocall_barriers.clone();

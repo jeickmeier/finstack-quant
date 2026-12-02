@@ -5,7 +5,6 @@ use crate::bindings::macros::{
     label_enum, py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
 };
 use crate::bindings::pydoc::pydoc;
-use crate::bindings::table_builders::TableBuilder;
 use crate::errors::core_to_py;
 use finstack_quant_core::dates::{
     FiscalConfig, Period, PeriodCalendar, PeriodId, PeriodKind, PeriodPlan, build_fiscal_periods,
@@ -284,18 +283,9 @@ serde_getters!(
 
 impl PyPeriodPlan {
     pub(crate) fn to_arrow_table(&self) -> PyResult<crate::bindings::core::table::PyArrowTable> {
-        let ids: Vec<String> = self.inner.iter().map(|p| p.id.to_string()).collect();
-        let starts: Vec<finstack_quant_core::dates::Date> =
-            self.inner.iter().map(|p| p.start).collect();
-        let ends: Vec<finstack_quant_core::dates::Date> =
-            self.inner.iter().map(|p| p.end).collect();
-        let actual: Vec<bool> = self.inner.iter().map(|p| p.is_actual).collect();
-        TableBuilder::new()
-            .utf8("id", ids)?
-            .date("start", &starts)?
-            .date("end", &ends)?
-            .bool("is_actual", actual)?
-            .build()
+        crate::bindings::core::table::PyArrowTable::from_envelope(
+            &self.inner.to_table().map_err(core_to_py)?,
+        )
     }
 }
 

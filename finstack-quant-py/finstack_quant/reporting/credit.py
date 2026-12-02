@@ -168,7 +168,7 @@ def credit_tearsheet(
         A structured ``credit_assessment`` result (typed or dict) with
         ``leverage_ratio``, ``interest_coverage``, ``free_cash_flow``, ``period``,
         and a ``series`` of per-period points.
-    results : StatementResult | str | dict, optional
+    results : StatementResult | dict, optional
         Statement results for the EBITDA-build section.
     coverage : Mapping[str, CreditContextReport] | None, optional
         Verified reports keyed by borrowing. Shows elected measures at the
@@ -238,8 +238,8 @@ def credit_tearsheet(
     cov = asmt.get("interest_coverage")
     fcf = asmt.get("free_cash_flow")
     kpis = [
-        KPI("Leverage", f"{fmt.ratio(lev)}x" if lev is not None else "·", ""),
-        KPI("Interest Coverage", f"{fmt.ratio(cov)}x" if cov is not None else "·", ""),
+        KPI("Leverage", f"{fmt.ratio(lev)}x" if fmt._is_number(lev) else "·", ""),
+        KPI("Interest Coverage", f"{fmt.ratio(cov)}x" if fmt._is_number(cov) else "·", ""),
         KPI("Free Cash Flow", fmt.money(fcf), fmt.sign_class(fcf)),
         KPI("As Of", str(as_of) if as_of is not None else "·", ""),
     ]

@@ -1456,7 +1456,7 @@ class ImDecayProfile(_FactoryOnly):
         Examples
         --------
         >>> ImDecayProfile.from_json(ImDecayProfile.constant().to_json())
-        ImDecayProfile(constant)
+        ImDecayProfile.CONSTANT
         """
         ...
 

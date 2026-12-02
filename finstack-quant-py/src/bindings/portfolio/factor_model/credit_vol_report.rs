@@ -174,9 +174,9 @@ pub(super) fn build_credit_vol_report(
     model: &PyCreditFactorModel,
     by_position: bool,
 ) -> PyResult<PyCreditVolReport> {
-    let decomposition = decomposition.inner.clone();
-    let model = model.inner.clone();
-    py.detach(move || fm::build_credit_vol_report(&decomposition, &model, by_position))
+    let decomposition = &decomposition.inner;
+    let model = &model.inner;
+    py.detach(|| fm::build_credit_vol_report(decomposition, model, by_position))
         .map(PyCreditVolReport::from_inner)
         .map_err(portfolio_to_py)
 }

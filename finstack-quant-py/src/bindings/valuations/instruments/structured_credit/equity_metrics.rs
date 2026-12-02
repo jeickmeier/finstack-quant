@@ -44,10 +44,10 @@ impl PyEquityMetrics {
 
     fn __repr__(&self) -> String {
         format!(
-            "EquityMetrics(tranche_id={:?}, irr={}, moic={:?}, nav_pct={})",
+            "EquityMetrics(tranche_id={:?}, irr={}, moic={}, nav_pct={})",
             self.inner.tranche_id,
             opt_repr(self.inner.irr),
-            self.inner.moic,
+            opt_repr(self.inner.moic),
             self.inner.nav_pct
         )
     }
@@ -65,22 +65,16 @@ crate::bindings::macros::tabular_methods!(
     module = "finstack_quant.valuations.instruments._structured_credit.equity_metrics"
 );
 
-crate::bindings::macros::py_getters!(PyEquityMetrics |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.equity_metrics", "EquityMetrics.tranche_id")]
+crate::bindings::macros::py_getters!(PyEquityMetrics("EquityMetrics", module = "finstack_quant.valuations.instruments._structured_credit.equity_metrics") |s| {
     tranche_id -> String = s.inner.tranche_id.clone();
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.equity_metrics", "EquityMetrics.currency")]
     currency -> String = s.inner.currency.to_string();
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.equity_metrics", "EquityMetrics.invested")]
     invested -> f64 = s.inner.invested;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.equity_metrics", "EquityMetrics.irr")]
     irr -> Option<f64> = s.inner.irr;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.equity_metrics", "EquityMetrics.moic")]
     moic -> Option<f64> = s.inner.moic;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.equity_metrics", "EquityMetrics.nav_pct")]
     nav_pct -> f64 = s.inner.nav_pct;
 });

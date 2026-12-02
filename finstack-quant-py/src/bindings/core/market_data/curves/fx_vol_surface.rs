@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use pyo3::prelude::*;
 
-use super::helpers::{CurveOptions, columns_to_arrow_table, extract_expiry_clock, parse_option};
+use super::helpers::{CurveOptions, extract_expiry_clock, parse_option};
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::dataframe_utils::extract_real_f64;
 use crate::bindings::macros::{py_getters, serde_repr, tabular_methods, wire_methods};
@@ -130,17 +130,7 @@ py_getters!(PyFxDeltaVolSurface("FxDeltaVolSurface", module = "finstack_quant.co
 
 impl PyFxDeltaVolSurface {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let mut columns = vec![
-            ("expiry", self.inner.expiries().to_vec()),
-            ("atm_vol", self.inner.atm_vols().to_vec()),
-            ("rr_25d", self.inner.rr_25d().to_vec()),
-            ("bf_25d", self.inner.bf_25d().to_vec()),
-        ];
-        if let (Some(rr), Some(bf)) = (self.inner.rr_10d(), self.inner.bf_10d()) {
-            columns.push(("rr_10d", rr.to_vec()));
-            columns.push(("bf_10d", bf.to_vec()));
-        }
-        columns_to_arrow_table(columns)
+        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
     }
 }
 

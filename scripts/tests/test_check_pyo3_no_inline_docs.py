@@ -47,14 +47,15 @@ impl Widget {
 /** Function prose. */
 fn add_one(x: i32) -> i32 { x + 1 }
 
-crate::bindings::macros::py_getters!(PyWidget |s| {
-    /// Getter factory prose.
-    size -> usize = s.inner.size;
+crate::bindings::macros::label_enum!(PyWidgetKind, RustKind, "WidgetKind", module = "m", {
+    /// Enum factory prose.
+    fn size(&self) -> usize { 0 }
 });
-instrument_envelope_methods!(
-    PyOption,
-    /// Builder factory prose.
-    build
+py_builder_setters!(
+    PyOptionBuilder("OptionBuilder", module = "m") |slf| {
+        /// Builder factory prose.
+        build(value: &str) => |b| b;
+    }
 );
 const MODULE_DOC: &str = "Module prose.";
 fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {

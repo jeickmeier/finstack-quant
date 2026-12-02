@@ -97,7 +97,7 @@ def data_table(
     columns : list[str]
         Ordered column names to render from every row dictionary.
     formats : dict[str, Callable[[Any], str]] or None
-        Optional per-column display functions; unlisted values are HTML escaped.
+        Optional per-column display functions; all cell output is HTML escaped.
     neg_columns : set[str] or None
         Columns whose negative numeric values receive the ``neg`` CSS class.
 
@@ -129,20 +129,10 @@ def data_table(
             if is_missing:
                 text = fmt._PLACEHOLDER
             elif c in formats:
-                text = formats[c](raw)
+                text = fmt._escape_html(formats[c](raw))
             else:
                 text = fmt._escape_html(raw)
-            cls = (
-                "neg"
-                if (
-                    c in neg_columns
-                    and not is_missing
-                    and isinstance(raw, (int, float))
-                    and not isinstance(raw, bool)
-                    and raw < 0
-                )
-                else ""
-            )
+            cls = "neg" if (c in neg_columns and fmt._is_number(raw) and raw < 0) else ""
             cells.append(f'<td class="{cls}">{text}</td>')
         body_rows.append(f"<tr>{''.join(cells)}</tr>")
     return f'<table class="dd"><thead><tr>{head}</tr></thead><tbody>{"".join(body_rows)}</tbody></table>'

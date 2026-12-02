@@ -86,11 +86,7 @@ impl PyMasterScaleGrade {
     }
 }
 
-crate::bindings::macros::serde_repr!(
-    #[doc = pydoc!("finstack_quant.models.credit.pd", "MasterScaleGrade.__repr__")]
-    PyMasterScaleGrade,
-    "MasterScaleGrade"
-);
+crate::bindings::macros::serde_repr!(PyMasterScaleGrade, "MasterScaleGrade");
 
 wire_methods!(
     PyMasterScaleGrade,
@@ -125,11 +121,7 @@ py_getters!(PyMasterScaleResult("MasterScaleResult", module = "finstack_quant.mo
     grade_index -> usize = s.inner.grade_index;
 });
 
-crate::bindings::macros::serde_repr!(
-    #[doc = pydoc!("finstack_quant.models.credit.pd", "MasterScaleResult.__repr__")]
-    PyMasterScaleResult,
-    "MasterScaleResult"
-);
+crate::bindings::macros::serde_repr!(PyMasterScaleResult, "MasterScaleResult");
 
 impl PyMasterScaleResult {
     fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
@@ -220,11 +212,7 @@ impl PyMasterScale {
     }
 }
 
-serde_repr!(
-    #[doc = pydoc!("finstack_quant.models.credit.pd", "MasterScale.__repr__")]
-    PyMasterScale,
-    "MasterScale"
-);
+serde_repr!(PyMasterScale, "MasterScale");
 
 py_getters!(PyMasterScale("MasterScale", module = "finstack_quant.models.credit.pd") |s| {
     n_grades -> usize = s.inner.n_grades();

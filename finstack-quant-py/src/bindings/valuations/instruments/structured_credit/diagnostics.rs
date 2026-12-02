@@ -5,7 +5,9 @@ use pyo3::prelude::*;
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::date_utils::date_to_py;
-use crate::bindings::json_bridge::serde_to_py;
+use crate::bindings::macros::{
+    py_getters, py_py_getters, serde_getters, tabular_methods, wire_methods,
+};
 use crate::errors::core_to_py;
 use finstack_quant_valuations::instruments::fixed_income::structured_credit::SimulationDiagnostics;
 
@@ -24,61 +26,6 @@ pub struct PySimulationDiagnostics {
 
 #[pymethods]
 impl PySimulationDiagnostics {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.diagnostics", "SimulationDiagnostics.reserve_balance_path")]
-    #[getter]
-    fn reserve_balance_path<'py>(
-        &self,
-        py: Python<'py>,
-    ) -> PyResult<Vec<(Bound<'py, PyAny>, PyMoney)>> {
-        crate::bindings::extract::date_money_to_py(py, &self.inner.reserve_balance_path)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.diagnostics", "SimulationDiagnostics.reserve_interest_paid")]
-    #[getter]
-    fn reserve_interest_paid<'py>(
-        &self,
-        py: Python<'py>,
-    ) -> PyResult<Vec<(Bound<'py, PyAny>, PyMoney)>> {
-        crate::bindings::extract::date_money_to_py(py, &self.inner.reserve_interest_paid)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.diagnostics", "SimulationDiagnostics.early_amortization_date")]
-    #[getter]
-    fn early_amortization_date<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
-        crate::bindings::date_utils::opt_date_to_py(py, self.inner.early_amortization_date)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.diagnostics", "SimulationDiagnostics.tranche_draws")]
-    #[getter]
-    fn tranche_draws<'py>(
-        &self,
-        py: Python<'py>,
-    ) -> PyResult<Vec<(String, Bound<'py, PyAny>, PyMoney)>> {
-        self.inner
-            .tranche_draws
-            .iter()
-            .map(|(id, date, amount)| {
-                Ok((
-                    id.clone(),
-                    date_to_py(py, *date)?,
-                    PyMoney::from_inner(*amount),
-                ))
-            })
-            .collect()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.diagnostics", "SimulationDiagnostics.first_breaches")]
-    #[getter]
-    fn first_breaches<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.first_breaches)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.diagnostics", "SimulationDiagnostics.periods")]
-    #[getter]
-    fn periods<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.periods)
-    }
-
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.diagnostics", "SimulationDiagnostics.coverage_tests_table")]
     #[pyo3(text_signature = "($self)")]
     fn coverage_tests_table(&self) -> PyResult<PyArrowTable> {
@@ -96,7 +43,7 @@ impl PySimulationDiagnostics {
     }
 }
 
-crate::bindings::macros::wire_methods!(
+wire_methods!(
     PySimulationDiagnostics,
     SimulationDiagnostics,
     "SimulationDiagnostics",
@@ -110,22 +57,50 @@ impl PySimulationDiagnostics {
     }
 }
 
-crate::bindings::macros::tabular_methods!(
+tabular_methods!(
     PySimulationDiagnostics,
     "SimulationDiagnostics",
     module = "finstack_quant.valuations.instruments._structured_credit.diagnostics"
 );
 
-crate::bindings::macros::py_getters!(PySimulationDiagnostics |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.diagnostics", "SimulationDiagnostics.draws_from_reserve")]
+py_getters!(PySimulationDiagnostics("SimulationDiagnostics", module = "finstack_quant.valuations.instruments._structured_credit.diagnostics") |s| {
     draws_from_reserve -> PyMoney = PyMoney::from_inner(s.inner.draws_from_reserve);
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.diagnostics", "SimulationDiagnostics.draws_from_principal")]
     draws_from_principal -> PyMoney = PyMoney::from_inner(s.inner.draws_from_principal);
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.diagnostics", "SimulationDiagnostics.unfunded_draws")]
     unfunded_draws -> PyMoney = PyMoney::from_inner(s.inner.unfunded_draws);
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.diagnostics", "SimulationDiagnostics.reserve_replenished")]
     reserve_replenished -> PyMoney = PyMoney::from_inner(s.inner.reserve_replenished);
 });
+
+py_py_getters!(PySimulationDiagnostics("SimulationDiagnostics", module = "finstack_quant.valuations.instruments._structured_credit.diagnostics") |s, py, 'py| {
+    reserve_balance_path -> PyResult<Vec<(Bound<'py, PyAny>, PyMoney)>> =
+        crate::bindings::extract::date_money_to_py(py, &s.inner.reserve_balance_path);
+    reserve_interest_paid -> PyResult<Vec<(Bound<'py, PyAny>, PyMoney)>> =
+        crate::bindings::extract::date_money_to_py(py, &s.inner.reserve_interest_paid);
+    early_amortization_date -> PyResult<Option<Bound<'py, PyAny>>> =
+        crate::bindings::date_utils::opt_date_to_py(py, s.inner.early_amortization_date);
+    tranche_draws -> PyResult<Vec<(String, Bound<'py, PyAny>, PyMoney)>> = s
+        .inner
+        .tranche_draws
+        .iter()
+        .map(|(id, date, amount)| {
+            Ok((
+                id.clone(),
+                date_to_py(py, *date)?,
+                PyMoney::from_inner(*amount),
+            ))
+        })
+        .collect();
+});
+
+serde_getters!(
+    PySimulationDiagnostics(
+        "SimulationDiagnostics",
+        module = "finstack_quant.valuations.instruments._structured_credit.diagnostics"
+    ) | s
+        | {
+            first_breaches = &s.inner.first_breaches;
+            periods = &s.inner.periods;
+        }
+);

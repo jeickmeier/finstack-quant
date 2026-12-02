@@ -565,3 +565,71 @@ def test_slice18_typed_getters_and_representations() -> None:
     assert isinstance(InflationLinkedBond.example().stub, StubKind)
     assert isinstance(Tarn.example().index_tenor, Tenor)
     assert isinstance(VarianceSwap.example().observation_frequency, Tenor)
+
+
+def test_slice1_determinism_bool_rejection_wire_wrappers_hash_and_repr() -> None:
+    from datetime import date
+    import json
+
+    from finstack_quant.core.market_data import DiscountCurve, HazardCurve, VolCube
+    from finstack_quant.core.types import Bps, Rate
+    from finstack_quant.features import CrossSectionalOp, transform_panel
+    from finstack_quant.margin import FrtbSensitivities
+    from finstack_quant.portfolio import Portfolio
+    from finstack_quant.valuations.instruments import BarrierCrossing, CoverageRules
+
+    # PortfolioBuilder.entity preserves deterministic tag order (IndexMap).
+    portfolio = (
+        Portfolio
+        .builder("p1", "USD", date(2025, 1, 15))
+        .entity("E1", tags={"z": "last", "a": "first", "m": "mid"})
+        .build()
+    )
+    tags = json.loads(portfolio.to_json())["entities"]["E1"]["tags"]
+    assert list(tags.items()) == [("z", "last"), ("a", "first"), ("m", "mid")]
+
+    # FrtbSensitivities.__repr__ counts equity_repo_delta.
+    raw_sens = json.loads(FrtbSensitivities("USD").to_json())
+    raw_sens["equity_repo_delta"] = [["AAPL", 1, 100.0]]
+    sens = FrtbSensitivities.from_json(json.dumps(raw_sens))
+    assert "delta=1" in repr(sens)
+
+    # label_enum! wrappers serialize inside nested dicts via wire_of_wrapper!.
+    panel = transform_panel({
+        "values": [10.0, 20.0],
+        "time_key": ["1", "1"],
+        "operations": [{"name": "r", "family": "cross_sectional", "op": CrossSectionalOp.RANK}],
+    })
+    assert panel.get_column("r") == [0.0, 1.0]
+
+    # Bool coercion rejected on curve knot/grid extractors and Rate/Bps extractors.
+    with pytest.raises(TypeError, match="bool"):
+        DiscountCurve(
+            "C",
+            date(2025, 1, 1),
+            [(0.0, 1.0), (1.0, True)],
+            day_count="act_365f",
+            interp="log_linear",
+            extrapolation="extend",
+        )
+    with pytest.raises(TypeError, match="bool"):
+        HazardCurve.from_survival_probs("H", date(2025, 1, 1), [(1.0, True)], 0.4, "act_365f")
+    with pytest.raises(TypeError, match="bool"):
+        VolCube("V", [True], [1.0], [], [0.04])
+    with pytest.raises(TypeError):
+        Rate(True)  # type: ignore[arg-type]
+    with pytest.raises(TypeError):
+        Bps(True)  # type: ignore[arg-type]
+
+    # BarrierCrossing is hashable like sibling label_enum! wrappers.
+    assert hash(BarrierCrossing.DISCRETE) == hash(BarrierCrossing.DISCRETE)
+    assert {BarrierCrossing.DISCRETE, BarrierCrossing.BROWNIAN_BRIDGE} == {
+        BarrierCrossing.DISCRETE,
+        BarrierCrossing.BROWNIAN_BRIDGE,
+    }
+
+    # Python-style reprs without Rust Debug formatting (Some(...), lowercase true/false).
+    rules_repr = repr(CoverageRules())
+    assert rules_repr.startswith("CoverageRules(")
+    assert "Some(" not in rules_repr
+    assert "false" not in rules_repr

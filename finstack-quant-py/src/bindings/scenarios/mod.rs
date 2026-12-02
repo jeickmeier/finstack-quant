@@ -41,7 +41,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     operation_spec::register(py, &m)?;
 
     schema::register(py, &m)?;
-    // Sorted; must agree with the pure-Python shim and the `.pyi` stub.
+    // Sorted; must agree with the `.pyi` stub.
     let all = PyList::new(
         py,
         [

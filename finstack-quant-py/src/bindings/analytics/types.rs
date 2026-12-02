@@ -224,16 +224,7 @@ py_py_getters!(PyLookbackReturns("LookbackReturns", module = "finstack_quant.ana
     fytd -> Bound<'py, PyArray1<f64>> = PyArray1::from_slice(py, &s.inner.fytd);
 });
 
-#[pymethods]
-impl PyLookbackReturns {
-    fn __repr__(&self) -> String {
-        format!(
-            "LookbackReturns(mtd_len={}, fytd_len={})",
-            self.inner.mtd.len(),
-            self.inner.fytd.len()
-        )
-    }
-}
+serde_repr!(PyLookbackReturns, "LookbackReturns");
 
 impl PyLookbackReturns {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {

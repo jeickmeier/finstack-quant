@@ -1,7 +1,7 @@
 //! Corporate TermLoan Python bindings.
 
 use super::macros::py_py_getters;
-use super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrument};
+use super::macros::{py_builder_setters, py_getters, py_typed_instrument};
 use crate::bindings::core::dates::daycount::extract_day_count;
 use crate::bindings::core::dates::schedule::extract_stub_kind_or;
 use crate::bindings::core::math::compounding::{PyCompounding, extract_compounding};
@@ -58,7 +58,7 @@ impl PyTermLoan {
     }
 }
 
-py_instrument_getters!(PyTermLoan("TermLoan", module = "finstack_quant.valuations.instruments._term_loan") |s| {
+py_getters!(PyTermLoan("TermLoan", module = "finstack_quant.valuations.instruments._term_loan") |s| {
     currency -> String = s.inner.currency.to_string();
 
     notional_limit -> PyMoney = PyMoney::from_inner(s.inner.notional_limit);

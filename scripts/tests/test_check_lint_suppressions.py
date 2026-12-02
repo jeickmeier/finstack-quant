@@ -133,20 +133,3 @@ def test_report_mode_does_not_fail(tmp_path: Path, monkeypatch, capsys) -> None:
     assert _MODULE.main(["--report"]) == 0
     assert _MODULE.main([]) == 1
     assert "suppresses unused_imports" in capsys.readouterr().out
-
-
-def test_backlog_tolerates_listed_entries_and_rejects_stale_ones() -> None:
-    """A listed `path: lint` passes; an entry with no matching finding fails."""
-    found = [
-        "finstack-quant/core/src/a.rs:3: suppresses clippy::expect_used",
-        "finstack-quant/core/src/b.rs:9: suppresses dead_code",
-    ]
-    backlog = {
-        ("finstack-quant/core/src/a.rs", "clippy::expect_used"),
-        ("finstack-quant/core/src/gone.rs", "dead_code"),
-    }
-    assert _MODULE.apply_backlog(found, backlog) == [
-        "finstack-quant/core/src/b.rs:9: suppresses dead_code",
-        "finstack-quant/core/src/gone.rs: backlog entry for dead_code matches no suppression;"
-        " delete it from scripts/lint_suppressions_backlog.txt",
-    ]

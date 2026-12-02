@@ -10,8 +10,7 @@ use pyo3::prelude::*;
 
 use super::discount::PyDiscountCurve;
 use super::helpers::{
-    CurveOptions, InterpolatedCurveOptions, TimePoint, columns_to_arrow_table, extract_knots,
-    extract_time_point,
+    CurveOptions, InterpolatedCurveOptions, TimePoint, extract_knots, extract_time_point,
 };
 use crate::bindings::core::dates::daycount::{PyDayCount, extract_day_count};
 use crate::bindings::core::dates::tenor::{PyTenor, extract_tenor};
@@ -235,10 +234,7 @@ py_py_getters!(PyForwardCurve("ForwardCurve", module = "finstack_quant.core.mark
 
 impl PyForwardCurve {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        columns_to_arrow_table([
-            ("t", self.inner.knots().to_vec()),
-            ("factor", self.inner.factors().to_vec()),
-        ])
+        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
     }
 }
 

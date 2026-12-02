@@ -64,13 +64,10 @@ impl PyRecoveryModelSpec {
 
 crate::bindings::macros::serde_repr!(PyRecoveryModelSpec, "RecoveryModelSpec");
 
-py_getters!(PyRecoveryModelSpec |s| {
-    #[doc = pydoc!("finstack_quant.cashflows.builder._specs.recovery", "RecoveryModelSpec.rate")]
+py_getters!(PyRecoveryModelSpec("RecoveryModelSpec", module = "finstack_quant.cashflows.builder._specs.recovery") |s| {
     rate -> f64 = s.inner.rate;
 
-    #[doc = pydoc!("finstack_quant.cashflows.builder._specs.recovery", "RecoveryModelSpec.recovery_lag")]
     recovery_lag -> u32 = s.inner.recovery_lag;
 
-    #[doc = pydoc!("finstack_quant.cashflows.builder._specs.recovery", "RecoveryModelSpec.severity_vector")]
     severity_vector -> Option<Vec<f64>> = s.inner.severity_vector.clone();
 });

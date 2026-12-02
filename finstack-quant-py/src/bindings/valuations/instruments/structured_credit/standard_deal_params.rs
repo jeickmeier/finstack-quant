@@ -49,19 +49,14 @@ impl PyStandardDealParams {
     }
 }
 
-crate::bindings::macros::py_getters!(PyStandardDealParams |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.standard_deal_params", "StandardDealParams.id")]
+crate::bindings::macros::py_getters!(PyStandardDealParams("StandardDealParams", module = "finstack_quant.valuations.instruments._structured_credit.standard_deal_params") |s| {
     id -> String = s.inner.id.to_string();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.standard_deal_params", "StandardDealParams.pool")]
     pool -> PyAssetPool = PyAssetPool {
             inner: s.inner.pool.clone(),
         };
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.standard_deal_params", "StandardDealParams.tranches")]
     tranches -> PyTrancheStructure = PyTrancheStructure {
             inner: s.inner.tranches.clone(),
         };
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.standard_deal_params", "StandardDealParams.discount_curve_id")]
     discount_curve_id -> String = s.inner.discount_curve_id.to_string();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.standard_deal_params", "StandardDealParams.calendar_id")]
     calendar_id -> Option<String> = s.inner.calendar_id.as_ref().map(ToString::to_string);
 });

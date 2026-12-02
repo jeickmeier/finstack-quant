@@ -72,23 +72,17 @@ impl PyBalloonSpec {
     }
 }
 
-crate::bindings::macros::py_getters!(PyBalloonSpec |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.specs", "BalloonSpec.extension_prob")]
+crate::bindings::macros::py_getters!(PyBalloonSpec("BalloonSpec", module = "finstack_quant.valuations.instruments._structured_credit.specs") |s| {
     extension_prob -> f64 = s.inner.extension_prob;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.specs", "BalloonSpec.extension_months")]
     extension_months -> u32 = s.inner.extension_months;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.specs", "BalloonSpec.extension_rate")]
     extension_rate -> Option<f64> = s.inner.extension_rate;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.specs", "BalloonSpec.loss_prob")]
     loss_prob -> f64 = s.inner.loss_prob;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.specs", "BalloonSpec.severity_pct")]
     severity_pct -> f64 = s.inner.severity_pct;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.specs", "BalloonSpec.workout_months")]
     workout_months -> u32 = s.inner.workout_months;
 });
 
@@ -241,12 +235,10 @@ impl PyPrepaymentPenalty {
     }
 }
 
-crate::bindings::macros::py_getters!(PyPrepaymentPenalty |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.specs", "PrepaymentPenalty.pct")]
+crate::bindings::macros::py_getters!(PyPrepaymentPenalty("PrepaymentPenalty", module = "finstack_quant.valuations.instruments._structured_credit.specs") |s| {
     pct -> Option<f64> =
         match s.inner { PrepaymentPenalty::Fixed { pct, .. } => Some(pct), _ => None };
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.specs", "PrepaymentPenalty.floor_pct")]
     floor_pct -> Option<f64> = match s.inner {
         PrepaymentPenalty::YieldMaintenance { floor_pct, .. } => floor_pct,
         _ => None,
@@ -294,8 +286,7 @@ impl PySpecialServicingSpec {
     }
 }
 
-crate::bindings::macros::py_getters!(PySpecialServicingSpec |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.specs", "SpecialServicingSpec.appraisal_reduction_pct")]
+crate::bindings::macros::py_getters!(PySpecialServicingSpec("SpecialServicingSpec", module = "finstack_quant.valuations.instruments._structured_credit.specs") |s| {
     appraisal_reduction_pct -> f64 = s.inner.appraisal_reduction_pct;
 });
 
@@ -353,22 +344,16 @@ impl PyLiquidationSpec {
     }
 }
 
-crate::bindings::macros::py_getters!(PyLiquidationSpec |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.specs", "LiquidationSpec.months_to_resolution")]
+crate::bindings::macros::py_getters!(PyLiquidationSpec("LiquidationSpec", module = "finstack_quant.valuations.instruments._structured_credit.specs") |s| {
     months_to_resolution -> u32 = s.inner.months_to_resolution;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.specs", "LiquidationSpec.proceeds_pct")]
     proceeds_pct -> f64 = s.inner.proceeds_pct;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.specs", "LiquidationSpec.carry_cost_pct")]
     carry_cost_pct -> f64 = s.inner.carry_cost_pct;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.specs", "LiquidationSpec.reperformance_prob")]
     reperformance_prob -> f64 = s.inner.reperformance_prob;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.specs", "LiquidationSpec.modified_rate")]
     modified_rate -> Option<f64> = s.inner.modified_rate;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.specs", "LiquidationSpec.net_proceeds_fraction")]
     net_proceeds_fraction -> f64 = s.inner.net_proceeds_fraction();
 });

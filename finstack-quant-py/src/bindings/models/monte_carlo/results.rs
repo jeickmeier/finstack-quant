@@ -4,8 +4,6 @@ use crate::bindings::core::money::PyMoney;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::macros::{py_getters, serde_repr, tabular_methods, wire_methods};
 use crate::bindings::pydoc::pydoc;
-use crate::bindings::table_builders::TableBuilder;
-use crate::errors::value_error;
 use finstack_quant_models::monte_carlo::greeks::lrm::LrmGreeks;
 use finstack_quant_models::monte_carlo::pricer::lsmc::{ExerciseBoundaryPoint, LsmcResult};
 use finstack_quant_models::monte_carlo::results::MoneyEstimate;
@@ -54,11 +52,18 @@ impl PyPathSummary {
                     .iter()
                     .position(|candidate| candidate == &name)
                     .ok_or_else(|| crate::errors::key_error(name))?,
-                Err(_) => factor
-                    .cast::<PyInt>()?
-                    .extract::<usize>()
-                    .ok()
-                    .ok_or_else(|| crate::errors::index_error("factor index out of bounds"))?,
+                Err(_) => {
+                    if crate::bindings::dataframe_utils::is_bool_scalar(factor) {
+                        return Err(crate::errors::type_error(
+                            "factor index must be an int or str, not bool",
+                        ));
+                    }
+                    factor
+                        .cast::<PyInt>()?
+                        .extract::<usize>()
+                        .ok()
+                        .ok_or_else(|| crate::errors::index_error("factor index out of bounds"))?
+                }
             },
         };
         let values = self
@@ -90,33 +95,7 @@ py_getters!(PyPathSummary("PathSummary", module = "finstack_quant.models.monte_c
 
 impl PyPathSummary {
     fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let [paths, times, dim] = self.inner.validate().map_err(crate::errors::core_to_py)?;
-        let summary = &self.inner;
-        let total = paths * times;
-        let mut path_col = Vec::with_capacity(total);
-        let mut time_col = Vec::with_capacity(total);
-        for p in 0..paths {
-            let p_i64 =
-                i64::try_from(p).map_err(|e| value_error(format!("path index overflow: {e}")))?;
-            for &t in &summary.times {
-                path_col.push(p_i64);
-                time_col.push(t);
-            }
-        }
-        let mut builder = TableBuilder::new()
-            .i64("path", path_col)?
-            .f64("time", time_col)?;
-        for (factor, name) in summary.factor_names.iter().enumerate() {
-            let column: Vec<f64> = summary
-                .values
-                .iter()
-                .skip(factor)
-                .step_by(dim)
-                .copied()
-                .collect();
-            builder = builder.f64(name, column)?;
-        }
-        builder.build()
+        PyArrowTable::from_envelope(&self.inner.to_table().map_err(crate::errors::core_to_py)?)
     }
 }
 
@@ -240,18 +219,7 @@ impl PyLrmGreeks {
     }
 }
 
-#[pymethods]
-impl PyLrmGreeks {
-    fn __repr__(&self) -> String {
-        format!(
-            "LrmGreeks(price={}, delta={:.6}, vega={:.6}, n={})",
-            self.inner.price.mean,
-            self.inner.delta.mean,
-            self.inner.vega.mean,
-            self.inner.price.num_paths,
-        )
-    }
-}
+serde_repr!(PyLrmGreeks, "LrmGreeks", field_order);
 
 py_getters!(PyLrmGreeks("LrmGreeks", module = "finstack_quant.models.monte_carlo._results") |s| {
     price -> PyMoneyEstimate = PyMoneyEstimate::from_inner(s.inner.price.clone());
@@ -261,38 +229,7 @@ py_getters!(PyLrmGreeks("LrmGreeks", module = "finstack_quant.models.monte_carlo
 
 impl PyLrmGreeks {
     fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let greeks = &self.inner;
-        let price = &greeks.price;
-        TableBuilder::new()
-            .utf8(
-                "metric",
-                vec!["price".to_string(), "delta".to_string(), "vega".to_string()],
-            )?
-            .f64(
-                "mean",
-                vec![price.mean.amount(), greeks.delta.mean, greeks.vega.mean],
-            )?
-            .f64(
-                "stderr",
-                vec![price.stderr, greeks.delta.stderr, greeks.vega.stderr],
-            )?
-            .f64(
-                "ci_lower",
-                vec![
-                    price.ci_95.0.amount(),
-                    greeks.delta.ci_95.0,
-                    greeks.vega.ci_95.0,
-                ],
-            )?
-            .f64(
-                "ci_upper",
-                vec![
-                    price.ci_95.1.amount(),
-                    greeks.delta.ci_95.1,
-                    greeks.vega.ci_95.1,
-                ],
-            )?
-            .build()
+        PyArrowTable::from_envelope(&self.inner.to_table().map_err(crate::errors::core_to_py)?)
     }
 }
 

@@ -23,7 +23,8 @@ use pyo3::prelude::*;
 #[pyclass(
     name = "ScorecardMetric",
     module = "finstack_quant.statements_analytics",
-    from_py_object
+    from_py_object,
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyScorecardMetric {
@@ -85,7 +86,8 @@ wire_methods!(
 #[pyclass(
     name = "ScorecardConfig",
     module = "finstack_quant.statements_analytics",
-    from_py_object
+    from_py_object,
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyScorecardConfig {
@@ -147,7 +149,8 @@ wire_methods!(
 #[pyclass(
     name = "ScorecardReport",
     module = "finstack_quant.statements_analytics",
-    skip_from_py_object
+    skip_from_py_object,
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyScorecardReport {
@@ -218,7 +221,6 @@ pub struct PyCreditScorecardExtension {
 
 #[pymethods]
 impl PyCreditScorecardExtension {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._scorecards", "CreditScorecardExtension.__repr__")]
     fn __repr__(&self) -> String {
         format!(
             "CreditScorecardExtension(rating_scale={:?})",
@@ -238,37 +240,30 @@ impl PyCreditScorecardExtension {
             .map_err(crate::errors::statements_to_py)
     }
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._scorecards", "CreditScorecardExtension.rating_scale")]
-    #[getter]
-    fn rating_scale(&self) -> PyRatingScaleEntry {
-        PyRatingScaleEntry {
-            inner: self.inner.rating_scale().clone(),
-        }
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._scorecards", "CreditScorecardExtension.config")]
-    #[getter]
-    fn config(&self) -> PyScorecardConfig {
-        PyScorecardConfig {
-            inner: self.inner.config().clone(),
-        }
-    }
-
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._scorecards", "CreditScorecardExtension.execute")]
     fn execute(
         &self,
+        py: Python<'_>,
         model: PyRef<'_, PyFinancialModelSpec>,
         results: PyRef<'_, PyStatementResult>,
     ) -> PyResult<PyScorecardReport> {
         let model = &model.inner;
         let results = &results.inner;
-        let inner = self
-            .inner
-            .execute(model, results)
+        let inner = py
+            .detach(|| self.inner.execute(model, results))
             .map_err(crate::errors::statements_to_py)?;
         Ok(PyScorecardReport { inner })
     }
 }
+
+py_getters!(PyCreditScorecardExtension("CreditScorecardExtension", module = "finstack_quant.statements_analytics._scorecards") |s| {
+    rating_scale -> PyRatingScaleEntry = PyRatingScaleEntry {
+        inner: s.inner.rating_scale().clone(),
+    };
+    config -> PyScorecardConfig = PyScorecardConfig {
+        inner: s.inner.config().clone(),
+    };
+});
 
 /// Register scorecard types and functions on the parent module.
 pub fn register(_py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {

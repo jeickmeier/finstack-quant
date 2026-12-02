@@ -131,6 +131,62 @@ impl TryFrom<RawYieldPcaView> for YieldPcaView {
     }
 }
 
+fn pca_loadings_table(
+    tenors: &[f64],
+    n_components: usize,
+    value: impl Fn(usize, usize) -> f64,
+) -> finstack_quant_core::Result<finstack_quant_core::table::TableEnvelope> {
+    use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
+    let mut columns = Vec::with_capacity(n_components + 1);
+    columns.push(TableColumn::new(
+        "tenor",
+        TableColumnData::Float64(tenors.to_vec()),
+    ));
+    for k in 0..n_components {
+        let col: Vec<f64> = (0..tenors.len()).map(|i| value(i, k)).collect();
+        columns.push(TableColumn::new(
+            format!("PC{}", k + 1),
+            TableColumnData::Float64(col),
+        ));
+    }
+    TableEnvelope::new(columns, Default::default())
+}
+
+impl YieldPcaView {
+    /// Export truncated PCA loadings as a table indexed by `tenor` with columns `PC1..PCk`.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if table construction fails.
+    pub fn to_table(
+        &self,
+    ) -> finstack_quant_core::Result<finstack_quant_core::table::TableEnvelope> {
+        let n_components = self.loadings.first().map_or(0, Vec::len);
+        pca_loadings_table(&self.tenors, n_components, |i, k| self.loadings[i][k])
+    }
+
+    /// Export truncated PCA factor scores as a table with columns `PC1..PCk`.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if table construction fails.
+    pub fn to_scores_table(
+        &self,
+    ) -> finstack_quant_core::Result<finstack_quant_core::table::TableEnvelope> {
+        use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
+        let n_components = self.eigenvalues.len();
+        let mut columns = Vec::with_capacity(n_components);
+        for k in 0..n_components {
+            let col: Vec<f64> = self.scores.iter().map(|row| row[k]).collect();
+            columns.push(TableColumn::new(
+                format!("PC{}", k + 1),
+                TableColumnData::Float64(col),
+            ));
+        }
+        TableEnvelope::new(columns, Default::default())
+    }
+}
+
 /// PCA decomposition of yield curve changes.
 ///
 /// See module-level documentation for details.
@@ -211,6 +267,19 @@ impl TryFrom<RawYieldPca> for YieldPca {
 }
 
 impl YieldPca {
+    /// Export full PCA loadings as a table indexed by `tenor` with columns `PC1..PCk`.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if table construction fails.
+    pub fn to_table(
+        &self,
+    ) -> finstack_quant_core::Result<finstack_quant_core::table::TableEnvelope> {
+        pca_loadings_table(&self.tenors, self.loadings.ncols(), |i, k| {
+            self.loadings[(i, k)]
+        })
+    }
+
     /// Fit PCA to a yield panel.
     ///
     /// Computes first differences of the yield panel, then performs

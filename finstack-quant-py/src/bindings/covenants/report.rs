@@ -44,26 +44,7 @@ serde_getters!(
         }
 );
 
-#[pymethods]
-impl PyCovenantReport {
-    fn __repr__(&self) -> String {
-        fn opt(value: Option<f64>) -> String {
-            value.map_or("None".to_string(), |v| v.to_string())
-        }
-        format!(
-            "CovenantReport(covenant_id={}, covenant_type={:?}, passed={}, actual_value={}, threshold={}, headroom={})",
-            self.inner
-                .covenant_id
-                .as_deref()
-                .map_or("None".to_string(), |id| format!("{id:?}")),
-            self.inner.covenant_type,
-            crate::bindings::repr_support::py_bool(self.inner.passed),
-            opt(self.inner.actual_value),
-            opt(self.inner.threshold),
-            opt(self.inner.headroom),
-        )
-    }
-}
+crate::bindings::macros::serde_repr!(PyCovenantReport, "CovenantReport", field_order);
 
 impl PyCovenantReport {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {

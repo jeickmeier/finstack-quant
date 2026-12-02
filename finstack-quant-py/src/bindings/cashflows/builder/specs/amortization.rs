@@ -1,7 +1,7 @@
 //! Spec-type bindings for `finstack_quant_cashflows::builder`.
 
-use crate::bindings::extract::{DateMoneyRows, date_money_to_py, extract_dated_flows};
-use crate::bindings::macros::{py_getters, wire_methods};
+use crate::bindings::extract::{DateMoneyRows, date_money_to_py, extract_dated_flows, tag};
+use crate::bindings::macros::{py_getters, py_py_getters, serde_repr, wire_methods};
 use crate::bindings::pydoc::pydoc;
 use finstack_quant_cashflows::builder::{AmortizationSpec, Notional};
 use pyo3::prelude::*;
@@ -103,57 +103,35 @@ impl PyAmortizationSpec {
             },
         })
     }
-
-    #[doc = pydoc!("finstack_quant.cashflows.builder._specs.amortization", "AmortizationSpec.schedule")]
-    #[getter]
-    fn schedule<'py>(&self, py: Python<'py>) -> PyResult<Option<DateMoneyRows<'py>>> {
-        match &self.inner {
-            AmortizationSpec::StepRemaining { schedule } => {
-                date_money_to_py(py, schedule).map(Some)
-            }
-            _ => Ok(None),
-        }
-    }
-
-    #[doc = pydoc!("finstack_quant.cashflows.builder._specs.amortization", "AmortizationSpec.window")]
-    #[getter]
-    fn window<'py>(
-        &self,
-        py: Python<'py>,
-    ) -> PyResult<Option<(Bound<'py, PyAny>, Bound<'py, PyAny>)>> {
-        match self.inner {
-            AmortizationSpec::LinearBetween { start, end } => {
-                Ok(Some((date_to_py(py, start)?, date_to_py(py, end)?)))
-            }
-            _ => Ok(None),
-        }
-    }
-
-    #[doc = pydoc!("finstack_quant.cashflows.builder._specs.amortization", "AmortizationSpec.items")]
-    #[getter]
-    fn items<'py>(&self, py: Python<'py>) -> PyResult<Option<DateMoneyRows<'py>>> {
-        match &self.inner {
-            AmortizationSpec::CustomPrincipal { items } => date_money_to_py(py, items).map(Some),
-            _ => Ok(None),
-        }
-    }
-
-    fn __repr__(&self) -> String {
-        enum_repr("AmortizationSpec", &self.inner)
-    }
 }
 
-py_getters!(PyAmortizationSpec |s| {
-    #[doc = pydoc!("finstack_quant.cashflows.builder._specs.amortization", "AmortizationSpec.kind")]
-    kind -> PyResult<String> = finstack_quant_core::wire::serde_tag(&s.inner).map_err(core_to_py);
+serde_repr!(PyAmortizationSpec, "AmortizationSpec", enum_fields);
 
-    #[doc = pydoc!("finstack_quant.cashflows.builder._specs.amortization", "AmortizationSpec.final_notional")]
+py_py_getters!(PyAmortizationSpec("AmortizationSpec", module = "finstack_quant.cashflows.builder._specs.amortization") |s, py, 'py| {
+    schedule -> PyResult<Option<DateMoneyRows<'py>>> = match &s.inner {
+        AmortizationSpec::StepRemaining { schedule } => date_money_to_py(py, schedule).map(Some),
+        _ => Ok(None),
+    };
+    window -> PyResult<Option<(Bound<'py, PyAny>, Bound<'py, PyAny>)>> = match s.inner {
+        AmortizationSpec::LinearBetween { start, end } => {
+            Ok(Some((date_to_py(py, start)?, date_to_py(py, end)?)))
+        }
+        _ => Ok(None),
+    };
+    items -> PyResult<Option<DateMoneyRows<'py>>> = match &s.inner {
+        AmortizationSpec::CustomPrincipal { items } => date_money_to_py(py, items).map(Some),
+        _ => Ok(None),
+    };
+});
+
+py_getters!(PyAmortizationSpec("AmortizationSpec", module = "finstack_quant.cashflows.builder._specs.amortization") |s| {
+    kind -> PyResult<String> = tag(&s.inner);
+
     final_notional -> Option<PyMoney> = match s.inner {
         AmortizationSpec::LinearTo { final_notional } => Some(PyMoney::from_inner(final_notional)),
         _ => None,
     };
 
-    #[doc = pydoc!("finstack_quant.cashflows.builder._specs.amortization", "AmortizationSpec.pct")]
     pct -> Option<f64> = match s.inner {
         AmortizationSpec::PercentOfOriginalPerPeriod { pct }
         | AmortizationSpec::PercentOfRemainingPerPeriod { pct } => Some(pct),
@@ -235,11 +213,9 @@ impl PyNotional {
     }
 }
 
-py_getters!(PyNotional |s| {
-    #[doc = pydoc!("finstack_quant.cashflows.builder._specs.amortization", "Notional.initial")]
+py_getters!(PyNotional("Notional", module = "finstack_quant.cashflows.builder._specs.amortization") |s| {
     initial -> PyMoney = PyMoney::from_inner(s.inner.initial);
 
-    #[doc = pydoc!("finstack_quant.cashflows.builder._specs.amortization", "Notional.amort")]
     amort -> PyAmortizationSpec = PyAmortizationSpec {
         inner: s.inner.amort.clone(),
     };

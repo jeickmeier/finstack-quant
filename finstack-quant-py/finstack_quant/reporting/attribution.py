@@ -74,7 +74,14 @@ def _waterfall_section(attribution: Any, theme: Theme) -> Section | None:
     deltas = [value for _, _, value in rows]
     return Section(
         "P&L Attribution",
-        charts.waterfall_chart(labels, deltas, theme=theme, total_label="Total P&L", height=210),
+        charts.waterfall_chart(
+            labels,
+            deltas,
+            theme=theme,
+            total_label="Total P&L",
+            total=_amount(attribution.total_pnl),
+            height=210,
+        ),
     )
 
 
@@ -92,7 +99,7 @@ def _factors_section(attribution: Any, *, portfolio: bool) -> Section | None:
         shares = {field: attribution.pct_of_total(value) for field, _, value in rows}
         total_share = attribution.pct_of_total(total)
     data = [
-        {"Factor": fmt._escape_html(label), "Amount": value, "% of Total": shares.get(field)}
+        {"Factor": label, "Amount": value, "% of Total": shares.get(field)}
         for field, label, value in sorted(rows, key=lambda row: abs(row[2]), reverse=True)
     ]
     # Preserve the literal static label in the rendered report.
@@ -101,7 +108,6 @@ def _factors_section(attribution: Any, *, portfolio: bool) -> Section | None:
         data,
         columns=["Factor", "Amount", "% of Total"],
         formats={
-            "Factor": str,
             "Amount": lambda x: fmt.money(x, cur, dp=0),
             "% of Total": lambda x: fmt.pct(x, dp=1, signed=True),
         },

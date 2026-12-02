@@ -17,7 +17,8 @@ use pyo3::prelude::*;
 #[pyclass(
     name = "DependencyTracer",
     module = "finstack_quant.statements_analytics",
-    skip_from_py_object
+    skip_from_py_object,
+    frozen
 )]
 pub(super) struct PyDependencyTracer {
     model: finstack_quant_statements::types::FinancialModelSpec,
@@ -170,7 +171,8 @@ py_getters!(PyExplanationStep("ExplanationStep", module = "finstack_quant.statem
 #[pyclass(
     name = "Explanation",
     module = "finstack_quant.statements_analytics",
-    from_py_object
+    from_py_object,
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyExplanation {

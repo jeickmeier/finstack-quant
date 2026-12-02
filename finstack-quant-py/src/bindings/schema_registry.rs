@@ -105,28 +105,35 @@ fn pretty_json(value: &impl serde::Serialize, context: &str) -> PyResult<String>
     serde_json::to_string_pretty(value).map_err(|error| serde_json_to_py(error, context))
 }
 
-/// Generate `index`, `get` and `validate` for one crate's schema namespace.
+/// Generate `index`, `get` and `validate` for a workspace or per-crate schema namespace.
 ///
 /// # Arguments
 ///
-/// * `$domain` - Registered umbrella schema domain name (for example `"core"`,
-///   `"valuations"`, or `"factor_model"`).
+/// * `$domain` - Optional registered umbrella schema domain name (for example
+///   `"core"`, `"valuations"`, or `"factor_model"`). Omit for the merged
+///   whole-workspace `finstack_quant.schema` namespace.
 /// * `$module` - Public dotted path of the schema namespace
 ///   (`"finstack_quant.core.schema"`); the three docstrings come from its stub.
 macro_rules! schema_registry_functions {
+    ($module:literal) => {
+        $crate::bindings::schema_registry::schema_registry_functions!(@emit None, $module);
+    };
     ($domain:literal, $module:literal) => {
+        $crate::bindings::schema_registry::schema_registry_functions!(@emit Some($domain), $module);
+    };
+    (@emit $domain:expr_2021, $module:literal) => {
         #[doc = $crate::bindings::pydoc::pydoc!($module, "index")]
         #[::pyo3::pyfunction]
         #[pyo3(text_signature = "()")]
         fn index(py: ::pyo3::Python<'_>) -> ::pyo3::PyResult<String> {
-            $crate::bindings::schema_registry::index_json(py, Some($domain))
+            $crate::bindings::schema_registry::index_json(py, $domain)
         }
 
         #[doc = $crate::bindings::pydoc::pydoc!($module, "get")]
         #[::pyo3::pyfunction]
         #[pyo3(signature = (selector, profile = "canonical"), text_signature = "(selector, profile='canonical')")]
         fn get(py: ::pyo3::Python<'_>, selector: &str, profile: &str) -> ::pyo3::PyResult<String> {
-            $crate::bindings::schema_registry::get_json(py, Some($domain), selector, profile)
+            $crate::bindings::schema_registry::get_json(py, $domain, selector, profile)
         }
 
         #[doc = $crate::bindings::pydoc::pydoc!($module, "validate")]
@@ -137,7 +144,7 @@ macro_rules! schema_registry_functions {
             selector: &str,
             payload: &str,
         ) -> ::pyo3::PyResult<String> {
-            $crate::bindings::schema_registry::validate_json(py, Some($domain), selector, payload)
+            $crate::bindings::schema_registry::validate_json(py, $domain, selector, payload)
         }
 
         /// Add `index`, `get` and `validate` to a schema namespace module.

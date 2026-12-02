@@ -64,49 +64,34 @@ crate::bindings::macros::wire_methods!(
     module = "finstack_quant.valuations.instruments._structured_credit.rep_line"
 );
 
-crate::bindings::macros::py_getters!(PyRepLine |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.rep_line", "RepLine.id")]
+crate::bindings::macros::py_getters!(PyRepLine("RepLine", module = "finstack_quant.valuations.instruments._structured_credit.rep_line") |s| {
     id -> String = s.inner.id.clone();
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.rep_line", "RepLine.balance")]
     balance -> PyMoney = PyMoney::from_inner(s.inner.balance);
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.rep_line", "RepLine.rate")]
     rate -> f64 = s.inner.rate;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.rep_line", "RepLine.spread_bp")]
     spread_bp -> Option<f64> = s.inner.spread_bp;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.rep_line", "RepLine.forward_curve_id")]
     forward_curve_id -> Option<String> = s.inner.forward_curve_id.clone();
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.rep_line", "RepLine.index_floor_bp")]
     index_floor_bp -> Option<f64> = s.inner.index_floor_bp;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.rep_line", "RepLine.reset_lag_days")]
     reset_lag_days -> Option<i32> = s.inner.reset_lag_days;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.rep_line", "RepLine.contractual_payment")]
     contractual_payment -> Option<PyMoney> = s.inner.contractual_payment.map(PyMoney::from_inner);
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.rep_line", "RepLine.amortization_term_months")]
     amortization_term_months -> Option<u32> = s.inner.amortization_term_months;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.rep_line", "RepLine.io_months")]
     io_months -> Option<u32> = s.inner.io_months;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.rep_line", "RepLine.seasoning_months")]
     seasoning_months -> u32 = s.inner.seasoning_months;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.rep_line", "RepLine.day_count")]
     day_count -> PyDayCount = PyDayCount::from_inner(s.inner.day_count);
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.rep_line", "RepLine.cpr")]
     cpr -> Option<f64> = s.inner.cpr;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.rep_line", "RepLine.cdr")]
     cdr -> Option<f64> = s.inner.cdr;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.rep_line", "RepLine.recovery_rate")]
     recovery_rate -> Option<f64> = s.inner.recovery_rate;
 });

@@ -1,7 +1,7 @@
 //! InterestRateSwap Python bindings.
 
 use super::super::macros::py_py_getters;
-use super::super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrument};
+use super::super::macros::{py_builder_setters, py_getters, py_typed_instrument};
 use crate::bindings::extract::label;
 use crate::bindings::extract::parse_label;
 use pyo3::prelude::*;
@@ -44,7 +44,7 @@ impl PyInterestRateSwap {
     }
 }
 
-py_instrument_getters!(PyInterestRateSwap("InterestRateSwap", module = "finstack_quant.valuations.instruments._rates.swap") |s| {
+py_getters!(PyInterestRateSwap("InterestRateSwap", module = "finstack_quant.valuations.instruments._rates.swap") |s| {
     notional -> PyMoney = PyMoney::from_inner(s.inner.notional);
 
     side -> PyResult<String> = label(&s.inner.side);

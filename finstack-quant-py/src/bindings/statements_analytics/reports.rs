@@ -51,7 +51,8 @@ py_getters!(PyCreditAssessmentPoint("CreditAssessmentPoint", module = "finstack_
     name = "CreditAssessment",
     module = "finstack_quant.statements_analytics",
     eq,
-    from_py_object
+    from_py_object,
+    frozen
 )]
 #[derive(Clone, PartialEq)]
 pub struct PyCreditAssessment {
@@ -120,7 +121,8 @@ fn credit_assessment(
 #[pyclass(
     name = "PLSummaryReport",
     module = "finstack_quant.statements_analytics",
-    from_py_object
+    from_py_object,
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyPLSummaryReport {

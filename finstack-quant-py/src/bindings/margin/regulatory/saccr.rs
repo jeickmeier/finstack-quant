@@ -9,7 +9,6 @@ use crate::bindings::extract::{extract_records, label};
 use crate::bindings::macros::{
     py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
 };
-use crate::bindings::repr_support::py_bool;
 use crate::errors::core_to_py;
 use finstack_quant_margin::regulatory::sa_ccr::{
     EadResult, SaCcrEngine, SaCcrNettingSetConfig, SaCcrTrade,
@@ -21,7 +20,8 @@ use std::collections::BTreeMap;
 #[pyclass(
     name = "SaCcrTrade",
     module = "finstack_quant.margin",
-    skip_from_py_object
+    skip_from_py_object,
+    frozen
 )]
 #[derive(Clone)]
 pub struct PySaCcrTrade {
@@ -125,7 +125,8 @@ tabular_methods!(
 #[pyclass(
     name = "SaCcrNettingSetConfig",
     module = "finstack_quant.margin",
-    skip_from_py_object
+    skip_from_py_object,
+    frozen
 )]
 #[derive(Clone)]
 pub struct PySaCcrNettingSetConfig {
@@ -202,27 +203,16 @@ impl PySaCcrNettingSetConfig {
     fn validate(&self) -> PyResult<()> {
         self.inner.validate().map_err(core_to_py)
     }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "SaCcrNettingSetConfig(netting_set_id={}, as_of={}, is_margined={}, collateral={:.2}, threshold={:.2}, mta={:.2}, nica={:.2}, mpor_days={})",
-            self.inner.netting_set_id,
-            self.inner.as_of,
-            py_bool(self.inner.is_margined),
-            self.inner.collateral,
-            self.inner.threshold,
-            self.inner.mta,
-            self.inner.nica,
-            self.inner.mpor_days,
-        )
-    }
 }
+
+serde_repr!(PySaCcrNettingSetConfig, "SaCcrNettingSetConfig");
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._regulatory.saccr", "SaCcrEngine")]
 #[pyclass(
     name = "SaCcrEngine",
     module = "finstack_quant.margin",
-    skip_from_py_object
+    skip_from_py_object,
+    frozen
 )]
 pub struct PySaCcrEngine {
     inner: SaCcrEngine,

@@ -10,7 +10,7 @@ A schema definition gets a host class when all of these hold:
 - a public class of the same name is exported by exactly one public ``finstack_quant`` module chain
   (the shortest module path that exports it is used);
 - a real instance exists to test with: ``Class.example()``, an enum-like class attribute, a factory that
-  takes no argument, an entry of ``RECIPES``, an object the class's own documented examples build, or a
+  takes no argument, an object the class's own documented examples build, or a
   schema example (the root's own, or a nested value found inside any example) loaded through
   ``Class.from_json``;
 - every such instance, encoded by the hook, validates against the definition in every crate that defines it.
@@ -42,8 +42,6 @@ import sys
 
 import jsonschema
 from referencing import Registry, Resource
-
-from finstack_quant.core.dates import DayCount, DayCountContext
 
 WORKSPACE = Path("finstack-quant")
 STUBS = Path("finstack-quant-py/finstack_quant")
@@ -86,26 +84,6 @@ def public_exports() -> dict[str, list[str]]:
                 for name in names:
                     exports[name].append(".".join(parts))
     return exports
-
-
-# Classes with no `example()`, no members and no `from_json`: how to build one to test with.
-RECIPES: dict[str, list[tuple[str, tuple]]] = {
-    "Money": [("__call__", (1000, "USD")), ("__call__", ("12.5", "EUR"))],
-    "Tenor": [("parse", ("6M",)), ("parse", ("1Y",)), ("parse", ("2W",))],
-    "Currency": [("__call__", ("USD",)), ("__call__", ("JPY",))],
-    "CashFlowAccrual": [("__call__", ("2025-01-01", "2025-04-01", DayCount.ACT_360, DayCountContext()))],
-}
-
-
-def recipe_instances(cls: type) -> list[object]:
-    """Return the instances the recipe table builds for this class, if it has an entry."""
-    found: list[object] = []
-    for method, args in RECIPES.get(cls.__name__, []):
-        try:
-            found.append(cls(*args) if method == "__call__" else getattr(cls, method)(*args))
-        except Exception:
-            continue
-    return found
 
 
 def documented_instances(cls: type) -> list[object]:
@@ -189,7 +167,7 @@ def load_definitions() -> tuple[Registry, dict[str, list[tuple[str, str]]], dict
 
 
 def factory_instances(cls: type) -> list[object]:
-    """Return what the class's public factories that take no argument build (``CurveKind.discount()``)."""
+    """Return what the class's public factories that take no argument build (``CovenantTemplate.lbo_standard()``)."""
     found: list[object] = []
     for attr in dir(cls):
         if attr.startswith("_") or attr in ("example", "from_json", "builder"):
@@ -227,7 +205,6 @@ def instances(cls: type, schema_examples: list[object]) -> list[object]:
         if isinstance(value, cls):
             found.append(value)
     found.extend(factory_instances(cls))
-    found.extend(recipe_instances(cls))
     found.extend(documented_instances(cls))
     from_json = getattr(cls, "from_json", None)
     if callable(from_json):

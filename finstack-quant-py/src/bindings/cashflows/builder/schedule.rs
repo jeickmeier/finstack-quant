@@ -93,24 +93,17 @@ impl PyCashFlowMeta {
 
 crate::bindings::macros::serde_repr!(PyCashFlowMeta, "CashFlowMeta");
 
-py_getters! { PyCashFlowMeta |s| {
-    #[doc = pydoc!("finstack_quant.cashflows.builder._schedule", "CashFlowMeta.representation")]
-    representation -> PyResult<String> = finstack_quant_core::wire::serde_tag(&s.inner.representation).map_err(core_to_py);
-
-    #[doc = pydoc!("finstack_quant.cashflows.builder._schedule", "CashFlowMeta.calendar_ids")]
+py_getters!(PyCashFlowMeta("CashFlowMeta", module = "finstack_quant.cashflows.builder._schedule") |s| {
+    representation -> PyResult<String> = crate::bindings::extract::tag(&s.inner.representation);
     calendar_ids -> Vec<String> = s.inner.calendar_ids.clone();
-
-    #[doc = pydoc!("finstack_quant.cashflows.builder._schedule", "CashFlowMeta.commitment")]
     commitment -> Option<PyMoney> = s.inner.commitment.map(PyMoney::from_inner);
-
-    #[doc = pydoc!("finstack_quant.cashflows.builder._schedule", "CashFlowMeta.projected_fixings")]
     projected_fixings -> Vec<PyProjectedFixing> = s.inner
         .projected_fixings
         .iter()
         .cloned()
         .map(|inner| PyProjectedFixing { inner })
         .collect();
-}}
+});
 
 wire_methods!(
     PyCashFlowMeta,
@@ -225,7 +218,9 @@ fn extract_flow_rows(obj: &Bound<'_, PyAny>) -> PyResult<Vec<CashFlowRow>> {
             _ => None,
         };
         let rate = match rates.as_ref().map(|r| &r[i]) {
-            Some(r) if !is_missing_cell(r)? => Some(r.extract()?),
+            Some(r) if !is_missing_cell(r)? => Some(
+                crate::bindings::dataframe_utils::extract_real_f64(r, "rate")?,
+            ),
             _ => None,
         };
         let principal_date = match principal_dates.as_ref().map(|d| &d[i]) {
@@ -238,7 +233,10 @@ fn extract_flow_rows(obj: &Bound<'_, PyAny>) -> PyResult<Vec<CashFlowRow>> {
             amount: decimal_from_any(&amounts[i])?,
             currency: extract_currency(&currencies[i])?,
             kind: extract_cf_kind(&kinds[i])?,
-            accrual_factor: factors[i].extract()?,
+            accrual_factor: crate::bindings::dataframe_utils::extract_real_f64(
+                &factors[i],
+                "accrual_factor",
+            )?,
             rate,
             accrual: optional_json_field(&accruals, i, "CashFlowAccrual")?,
             principal_delta: optional_json_field(&deltas, i, "principal_delta")?,

@@ -67,6 +67,15 @@ impl SimulatedPaths {
         self.num_steps + 1
     }
 
+    /// Return the final simulated asset value for each path in path order.
+    #[must_use]
+    pub fn terminal_values(&self) -> Vec<f64> {
+        self.asset_values
+            .chunks_exact(self.values_per_path())
+            .filter_map(|row| row.last().copied())
+            .collect()
+    }
+
     /// Return one asset value by path and time-grid index.
     #[must_use]
     pub fn get(&self, path_idx: usize, time_idx: usize) -> Option<f64> {

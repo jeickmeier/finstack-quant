@@ -179,7 +179,11 @@ py_getters!(PySabrCalibrationOutcome("SabrCalibrationOutcome", module = "finstac
 });
 
 #[doc = pydoc!("finstack_quant.models.volatility", "SabrSmile")]
-#[pyclass(name = "SabrSmile", module = "finstack_quant.models.volatility")]
+#[pyclass(
+    name = "SabrSmile",
+    module = "finstack_quant.models.volatility",
+    frozen
+)]
 pub struct PySabrSmile {
     inner: SabrSmile,
 }
@@ -282,7 +286,11 @@ impl PySabrSmile {
 }
 
 #[doc = pydoc!("finstack_quant.models.volatility", "SabrCalibrator")]
-#[pyclass(name = "SabrCalibrator", module = "finstack_quant.models.volatility")]
+#[pyclass(
+    name = "SabrCalibrator",
+    module = "finstack_quant.models.volatility",
+    frozen
+)]
 pub struct PySabrCalibrator {
     inner: SabrCalibrator,
 }

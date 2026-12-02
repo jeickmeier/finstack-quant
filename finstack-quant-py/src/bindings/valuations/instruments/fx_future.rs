@@ -1,6 +1,6 @@
 //! A listed currency future with quote-currency variation margin.
 
-use super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrument};
+use super::macros::{py_builder_setters, py_getters, py_typed_instrument};
 use finstack_quant_core::types::{CurveId, InstrumentId};
 use finstack_quant_valuations::instruments::fx::fx_future::{FxFuture, FxFutureBuilder};
 use pyo3::prelude::*;
@@ -19,7 +19,7 @@ py_typed_instrument!(
     example,
 );
 
-py_instrument_getters!(PyFxFuture("FxFuture", module = "finstack_quant.valuations.instruments._fx_future") |s| {
+py_getters!(PyFxFuture("FxFuture", module = "finstack_quant.valuations.instruments._fx_future") |s| {
     terms -> PyListedFutureTerms = PyListedFutureTerms {
         inner: s.inner.terms.clone(),
     };

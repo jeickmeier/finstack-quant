@@ -28,7 +28,6 @@ use crate::bindings::macros::{
     py_getters, py_py_getters, serde_repr, tabular_methods, wire_methods,
 };
 use crate::bindings::pydoc::pydoc;
-use crate::bindings::table_builders::TableBuilder;
 use crate::errors::core_to_py;
 use finstack_quant_models::closed_form::{
     BsGreeks, DEFAULT_ASIAN_AVERAGING, DEFAULT_LOOKBACK_STRIKE_TYPE, DEFAULT_THETA_DAYS_PER_YEAR,
@@ -255,14 +254,7 @@ wire_methods!(
 
 impl PyBsGreeks {
     fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        TableBuilder::new()
-            .f64("delta", vec![self.inner.delta])?
-            .f64("gamma", vec![self.inner.gamma])?
-            .f64("vega", vec![self.inner.vega])?
-            .f64("theta", vec![self.inner.theta])?
-            .f64("rho_r", vec![self.inner.rho_r])?
-            .f64("rho_q", vec![self.inner.rho_q])?
-            .build()
+        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
     }
 
     fn values(&self) -> Vec<f64> {
@@ -317,11 +309,7 @@ py_getters!(PyForwardGreeks("ForwardGreeks", module = "finstack_quant.models._cl
 
 impl PyForwardGreeks {
     fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        TableBuilder::new()
-            .f64("delta", vec![self.inner.delta])?
-            .f64("gamma", vec![self.inner.gamma])?
-            .f64("vega", vec![self.inner.vega])?
-            .build()
+        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
     }
 }
 

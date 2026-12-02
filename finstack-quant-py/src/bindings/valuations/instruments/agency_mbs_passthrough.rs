@@ -1,7 +1,7 @@
 //! An agency mortgage pass-through with projected scheduled and prepaid principal.
 
 use super::macros::py_py_getters;
-use super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrument};
+use super::macros::{py_builder_setters, py_getters, py_typed_instrument};
 use crate::bindings::core::dates::daycount::extract_day_count;
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::json_bridge::py_to_serde;
@@ -24,7 +24,7 @@ py_typed_instrument!(
     example,
 );
 
-py_instrument_getters!(PyAgencyMbsPassthrough("AgencyMbsPassthrough", module = "finstack_quant.valuations.instruments._agency_mbs_passthrough") |s| {
+py_getters!(PyAgencyMbsPassthrough("AgencyMbsPassthrough", module = "finstack_quant.valuations.instruments._agency_mbs_passthrough") |s| {
     pool_id -> String = s.inner.pool_id.to_string();
 
     original_face -> PyMoney = PyMoney::from_inner(s.inner.original_face);

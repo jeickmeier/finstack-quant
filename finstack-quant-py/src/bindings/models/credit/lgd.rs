@@ -14,7 +14,6 @@ use crate::bindings::macros::{
 };
 use crate::bindings::pydoc::pydoc;
 use crate::bindings::repr_support::py_bool;
-use crate::bindings::table_builders::TableBuilder;
 use finstack_quant_models::credit::lgd::{
     self, BetaRecovery, CollateralPiece, CreditConversionFactor, DownturnLgd, EadCalculator,
     WorkoutCollateralType, WorkoutCosts, WorkoutLgd, WorkoutLgdBuilder, WorkoutLgdResult,
@@ -61,20 +60,11 @@ impl PyBetaRecovery {
     }
 }
 
-serde_repr!(
-    #[doc = pydoc!("finstack_quant.models.credit.lgd", "BetaRecovery.__repr__")]
-    PyBetaRecovery,
-    "BetaRecovery"
-);
+serde_repr!(PyBetaRecovery, "BetaRecovery");
 
 impl PyBetaRecovery {
     fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        TableBuilder::new()
-            .f64("mean", vec![self.inner.mean()])?
-            .f64("std_dev", vec![self.inner.std_dev()])?
-            .f64("alpha", vec![self.inner.alpha()])?
-            .f64("beta_param", vec![self.inner.beta_param()])?
-            .build()
+        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
     }
 }
 
@@ -143,11 +133,7 @@ impl PyCollateralPiece {
     }
 }
 
-serde_repr!(
-    #[doc = pydoc!("finstack_quant.models.credit.lgd", "CollateralPiece.__repr__")]
-    PyCollateralPiece,
-    "CollateralPiece"
-);
+serde_repr!(PyCollateralPiece, "CollateralPiece");
 
 py_getters!(PyCollateralPiece("CollateralPiece", module = "finstack_quant.models.credit.lgd") |s| {
     collateral_type -> PyResult<String> = label(&s.inner.collateral_type);
@@ -205,11 +191,7 @@ impl PyWorkoutCosts {
     }
 }
 
-serde_repr!(
-    #[doc = pydoc!("finstack_quant.models.credit.lgd", "WorkoutCosts.__repr__")]
-    PyWorkoutCosts,
-    "WorkoutCosts"
-);
+serde_repr!(PyWorkoutCosts, "WorkoutCosts");
 
 py_getters!(PyWorkoutCosts("WorkoutCosts", module = "finstack_quant.models.credit.lgd") |s| {
     direct_cost_rate -> f64 = s.inner.direct_cost_rate;
@@ -237,11 +219,7 @@ pub(crate) struct PyWorkoutLgdResult {
     pub(crate) inner: WorkoutLgdResult,
 }
 
-serde_repr!(
-    #[doc = pydoc!("finstack_quant.models.credit.lgd", "WorkoutLgdResult.__repr__")]
-    PyWorkoutLgdResult,
-    "WorkoutLgdResult"
-);
+serde_repr!(PyWorkoutLgdResult, "WorkoutLgdResult");
 
 py_getters!(PyWorkoutLgdResult("WorkoutLgdResult", module = "finstack_quant.models.credit.lgd") |s| {
     net_recovery -> f64 = s.inner.net_recovery;
@@ -251,11 +229,7 @@ py_getters!(PyWorkoutLgdResult("WorkoutLgdResult", module = "finstack_quant.mode
 
 impl PyWorkoutLgdResult {
     fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        TableBuilder::new()
-            .f64("net_recovery", vec![self.inner.net_recovery])?
-            .f64("lgd", vec![self.inner.lgd])?
-            .f64("recovery_rate", vec![self.inner.recovery_rate])?
-            .build()
+        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
     }
 }
 
@@ -304,11 +278,7 @@ impl PyWorkoutLgd {
     }
 }
 
-serde_repr!(
-    #[doc = pydoc!("finstack_quant.models.credit.lgd", "WorkoutLgd.__repr__")]
-    PyWorkoutLgd,
-    "WorkoutLgd"
-);
+serde_repr!(PyWorkoutLgd, "WorkoutLgd");
 
 py_getters!(PyWorkoutLgd("WorkoutLgd", module = "finstack_quant.models.credit.lgd") |s| {
     collateral -> Vec<PyCollateralPiece> = s
@@ -505,11 +475,7 @@ serde_getters!(
     }
 );
 
-serde_repr!(
-    #[doc = pydoc!("finstack_quant.models.credit.lgd", "DownturnLgd.__repr__")]
-    PyDownturnLgd,
-    "DownturnLgd"
-);
+serde_repr!(PyDownturnLgd, "DownturnLgd");
 
 wire_methods!(
     PyDownturnLgd,
@@ -568,11 +534,7 @@ impl PyEadCalculator {
     }
 }
 
-serde_repr!(
-    #[doc = pydoc!("finstack_quant.models.credit.lgd", "EadCalculator.__repr__")]
-    PyEadCalculator,
-    "EadCalculator"
-);
+serde_repr!(PyEadCalculator, "EadCalculator");
 
 py_getters!(PyEadCalculator("EadCalculator", module = "finstack_quant.models.credit.lgd") |s| {
     ead -> f64 = s.inner.ead();

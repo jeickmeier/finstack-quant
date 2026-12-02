@@ -40,11 +40,7 @@ py_getters!(PyStressPositionEntry("StressPositionEntry", module = "finstack_quan
     worst_scenario_pnl -> f64 = s.inner.worst_scenario_pnl;
 });
 
-serde_repr!(
-    #[doc = pydoc!("finstack_quant.models.factor.risk._stress", "StressPositionEntry.__repr__")]
-    PyStressPositionEntry,
-    "StressPositionEntry"
-);
+serde_repr!(PyStressPositionEntry, "StressPositionEntry");
 
 impl PyStressPositionEntry {
     fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
@@ -84,11 +80,7 @@ py_getters!(PyTailScenarioBreakdown("TailScenarioBreakdown", module = "finstack_
     position_ids -> Option<Vec<String>> = s.inner.get_position_ids().map(|ids| ids.to_vec());
 });
 
-serde_repr!(
-    #[doc = pydoc!("finstack_quant.models.factor.risk._stress", "TailScenarioBreakdown.__repr__")]
-    PyTailScenarioBreakdown,
-    "TailScenarioBreakdown"
-);
+serde_repr!(PyTailScenarioBreakdown, "TailScenarioBreakdown");
 
 tabular_methods!(
     PyTailScenarioBreakdown,
@@ -157,11 +149,7 @@ py_getters!(PyStressAttribution("StressAttribution", module = "finstack_quant.mo
         .collect();
 });
 
-serde_repr!(
-    #[doc = pydoc!("finstack_quant.models.factor.risk._stress", "StressAttribution.__repr__")]
-    PyStressAttribution,
-    "StressAttribution"
-);
+serde_repr!(PyStressAttribution, "StressAttribution");
 
 #[pymethods]
 impl PyStressAttribution {

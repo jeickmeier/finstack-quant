@@ -113,7 +113,8 @@ serde_repr!(PyEclBucket, "EclBucket");
 #[pyclass(
     name = "EclResult",
     module = "finstack_quant.statements_analytics",
-    from_py_object
+    from_py_object,
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyEclResult {
@@ -273,7 +274,8 @@ wire_methods!(
 #[pyclass(
     name = "WeightedEclResult",
     module = "finstack_quant.statements_analytics",
-    from_py_object
+    from_py_object,
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyWeightedEclResult {

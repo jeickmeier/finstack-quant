@@ -1,7 +1,7 @@
 //! An option to enter a swap on any admissible exercise date.
 
 use super::macros::py_py_getters;
-use super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrument};
+use super::macros::{py_builder_setters, py_getters, py_typed_instrument};
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::json_bridge::py_to_serde;
 use finstack_quant_core::types::InstrumentId;
@@ -23,7 +23,7 @@ py_typed_instrument!(
     example,
 );
 
-py_instrument_getters!(PyBermudanSwaption("BermudanSwaption", module = "finstack_quant.valuations.instruments._bermudan_swaption") |s| {
+py_getters!(PyBermudanSwaption("BermudanSwaption", module = "finstack_quant.valuations.instruments._bermudan_swaption") |s| {
     notional -> PyMoney = PyMoney::from_inner(s.inner.notional);
     vol_surface_id -> String = s.inner.vol_surface_id.to_string();
     underlying_fixed_leg -> super::legs::PyFixedLegSpec = super::legs::PyFixedLegSpec::from_inner(s.inner.underlying_fixed_leg.clone());

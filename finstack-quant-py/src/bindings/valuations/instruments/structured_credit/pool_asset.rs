@@ -6,8 +6,8 @@ use pyo3::prelude::*;
 use super::specs::{PyBalloonSpec, PyLiquidationSpec, PyPrepaymentPenalty, PySpecialServicingSpec};
 use crate::bindings::core::dates::daycount::PyDayCount;
 use crate::bindings::core::money::PyMoney;
-use crate::bindings::date_utils::{date_to_py, py_to_date};
-use crate::bindings::json_bridge::serde_to_py;
+use crate::bindings::date_utils::{date_to_py, opt_date_to_py, py_to_date};
+use crate::bindings::macros::{py_getters, py_py_getters, serde_getters, wire_methods};
 use finstack_quant_valuations::instruments::fixed_income::structured_credit::PoolAsset;
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.pool_asset", "PoolAsset")]
@@ -23,7 +23,7 @@ pub struct PyPoolAsset {
     pub(crate) inner: PoolAsset,
 }
 
-crate::bindings::macros::wire_methods!(
+wire_methods!(
     PyPoolAsset,
     PoolAsset,
     "PoolAsset",
@@ -92,42 +92,6 @@ impl PyPoolAsset {
         })
     }
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.pool_asset", "PoolAsset.asset_type")]
-    #[getter]
-    fn asset_type<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.asset_type)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.pool_asset", "PoolAsset.maturity")]
-    #[getter]
-    fn maturity<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        date_to_py(py, self.inner.maturity)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.pool_asset", "PoolAsset.rating")]
-    #[getter]
-    fn rating(&self) -> PyResult<Option<String>> {
-        self.inner.rating.as_ref().map(label).transpose()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.pool_asset", "PoolAsset.default_date")]
-    #[getter]
-    fn default_date<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
-        crate::bindings::date_utils::opt_date_to_py(py, self.inner.default_date)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.pool_asset", "PoolAsset.acquisition_date")]
-    #[getter]
-    fn acquisition_date<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
-        crate::bindings::date_utils::opt_date_to_py(py, self.inner.acquisition_date)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.pool_asset", "PoolAsset.origination_date")]
-    #[getter]
-    fn origination_date<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
-        crate::bindings::date_utils::opt_date_to_py(py, self.inner.origination_date)
-    }
-
     fn __repr__(&self) -> String {
         format!(
             "PoolAsset(id={:?}, balance={}, rate={}, maturity={})",
@@ -139,98 +103,90 @@ impl PyPoolAsset {
     }
 }
 
-crate::bindings::macros::py_getters!(PyPoolAsset |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.pool_asset", "PoolAsset.id")]
+py_getters!(PyPoolAsset("PoolAsset", module = "finstack_quant.valuations.instruments._structured_credit.pool_asset") |s| {
     id -> String = s.inner.id.to_string();
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.pool_asset", "PoolAsset.balance")]
     balance -> PyMoney = PyMoney::from_inner(s.inner.balance);
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.pool_asset", "PoolAsset.rate")]
     rate -> f64 = s.inner.rate;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.pool_asset", "PoolAsset.spread_bp")]
     spread_bp -> Option<f64> = s.inner.spread_bp;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.pool_asset", "PoolAsset.forward_curve_id")]
     forward_curve_id -> Option<String> = s.inner.forward_curve_id.clone();
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.pool_asset", "PoolAsset.index_floor_bp")]
     index_floor_bp -> Option<f64> = s.inner.index_floor_bp;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.pool_asset", "PoolAsset.reset_lag_days")]
     reset_lag_days -> Option<i32> = s.inner.reset_lag_days;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.pool_asset", "PoolAsset.industry")]
+    rating -> PyResult<Option<String>> = s.inner.rating.as_ref().map(label).transpose();
+
     industry -> Option<String> = s.inner.industry.clone();
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.pool_asset", "PoolAsset.obligor_id")]
     obligor_id -> Option<String> = s.inner.obligor_id.clone();
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.pool_asset", "PoolAsset.defaulted")]
     defaulted -> bool = s.inner.defaulted;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.pool_asset", "PoolAsset.recovery_amount")]
     recovery_amount -> Option<PyMoney> = s.inner.recovery_amount.map(PyMoney::from_inner);
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.pool_asset", "PoolAsset.purchase_price")]
     purchase_price -> Option<PyMoney> = s.inner.purchase_price.map(PyMoney::from_inner);
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.pool_asset", "PoolAsset.day_count")]
     day_count -> PyDayCount = PyDayCount { inner: s.inner.day_count };
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.pool_asset", "PoolAsset.smm_override")]
     smm_override -> Option<f64> = s.inner.smm_override;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.pool_asset", "PoolAsset.mdr_override")]
     mdr_override -> Option<f64> = s.inner.mdr_override;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.pool_asset", "PoolAsset.recovery_rate")]
     recovery_rate -> Option<f64> = s.inner.recovery_rate;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.pool_asset", "PoolAsset.commitment")]
     commitment -> Option<PyMoney> = s.inner.commitment.map(PyMoney::from_inner);
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.pool_asset", "PoolAsset.contractual_payment")]
     contractual_payment -> Option<PyMoney> = s.inner.contractual_payment.map(PyMoney::from_inner);
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.pool_asset", "PoolAsset.amortization_term_months")]
     amortization_term_months -> Option<u32> = s.inner.amortization_term_months;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.pool_asset", "PoolAsset.io_months")]
     io_months -> Option<u32> = s.inner.io_months;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.pool_asset", "PoolAsset.market_price_pct")]
     market_price_pct -> Option<f64> = s.inner.market_price_pct;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.pool_asset", "PoolAsset.delinquency_buckets")]
     delinquency_buckets -> Option<Vec<PyMoney>> = s.inner
         .delinquency_buckets
         .as_ref()
         .map(|buckets| buckets.iter().copied().map(PyMoney::from_inner).collect());
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.pool_asset", "PoolAsset.noi")]
     noi -> Option<PyMoney> = s.inner.noi.map(PyMoney::from_inner);
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.pool_asset", "PoolAsset.balloon")]
     balloon -> Option<PyBalloonSpec> = s.inner.balloon.map(|inner| PyBalloonSpec { inner });
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.pool_asset", "PoolAsset.prepayment_penalty")]
     prepayment_penalty -> Option<PyPrepaymentPenalty> = s
         .inner
         .prepayment_penalty
         .clone()
         .map(|inner| PyPrepaymentPenalty { inner });
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.pool_asset", "PoolAsset.special_servicing")]
     special_servicing -> Option<PySpecialServicingSpec> = s
         .inner
         .special_servicing
         .map(|inner| PySpecialServicingSpec { inner });
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.pool_asset", "PoolAsset.liquidation")]
     liquidation -> Option<PyLiquidationSpec> = s
         .inner
         .liquidation
         .map(|inner| PyLiquidationSpec { inner });
 });
+
+py_py_getters!(PyPoolAsset("PoolAsset", module = "finstack_quant.valuations.instruments._structured_credit.pool_asset") |s, py, 'py| {
+    maturity -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.maturity);
+    default_date -> PyResult<Option<Bound<'py, PyAny>>> = opt_date_to_py(py, s.inner.default_date);
+    acquisition_date -> PyResult<Option<Bound<'py, PyAny>>> = opt_date_to_py(py, s.inner.acquisition_date);
+    origination_date -> PyResult<Option<Bound<'py, PyAny>>> = opt_date_to_py(py, s.inner.origination_date);
+});
+
+serde_getters!(
+    PyPoolAsset(
+        "PoolAsset",
+        module = "finstack_quant.valuations.instruments._structured_credit.pool_asset"
+    ) | s
+        | {
+            asset_type = &s.inner.asset_type;
+        }
+);

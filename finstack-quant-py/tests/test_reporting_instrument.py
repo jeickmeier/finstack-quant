@@ -509,10 +509,10 @@ def test_valid_definition_preserves_exact_rendering_and_its_loaded_text_matches(
     ).to_html()
 
     assert loaded_html == dict_html
-    assert len(dict_html.encode()) == 11498
+    assert len(dict_html.encode()) == 11507
     assert (
         hashlib.sha256(dict_html.encode()).hexdigest()
-        == "32f5de9dee1276e50900a388be98bf1581905da2b5ddeb5a31f96428bfbe4f0e"
+        == "030e2414388faddec2d3de7a843071cb8c464e2d0b2f0892c4a741029945c1e6"
     )
 
 

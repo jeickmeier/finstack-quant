@@ -1,7 +1,7 @@
 //! Credit default swap Python wrappers and fluent builder.
 
 use super::super::macros::py_py_getters;
-use super::super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrument};
+use super::super::macros::{py_builder_setters, py_getters, py_typed_instrument};
 use crate::bindings::extract::label;
 use crate::bindings::extract::parse_label;
 use pyo3::prelude::*;
@@ -31,7 +31,7 @@ py_typed_instrument!(
     example,
 );
 
-py_instrument_getters!(PyCreditDefaultSwap("CreditDefaultSwap", module = "finstack_quant.valuations.instruments._credit.cds") |s| {
+py_getters!(PyCreditDefaultSwap("CreditDefaultSwap", module = "finstack_quant.valuations.instruments._credit.cds") |s| {
     include_valuation_date_cashflows -> bool = s.inner.include_valuation_date_cashflows;
 
     notional -> PyMoney = PyMoney::from_inner(s.inner.notional);

@@ -1108,7 +1108,7 @@ CASES = [
         lambda: json.dumps({"solver": {"max_iterations": 64}, "use_parallel": True}),
         # No override is a valid patch.
         accepted=frozenset({"empty-object"}),
-        rejects_text=ValueError,
+        rejects_text=TypeError,
     ),
     # `market_data` reads a datum as the envelope writes it, `{"kind": ..., ...}`,
     # from a `dict`. No datum class reads that document: its own `to_json()`

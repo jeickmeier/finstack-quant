@@ -19,7 +19,8 @@ use pyo3::prelude::*;
 #[pyclass(
     name = "CsaSpec",
     module = "finstack_quant.margin",
-    skip_from_py_object
+    skip_from_py_object,
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyCsaSpec {
@@ -271,7 +272,8 @@ tabular_methods!(
 #[pyclass(
     name = "EligibleCollateralSchedule",
     module = "finstack_quant.margin",
-    skip_from_py_object
+    skip_from_py_object,
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyEligibleCollateralSchedule {

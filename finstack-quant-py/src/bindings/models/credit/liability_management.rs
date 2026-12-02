@@ -3,7 +3,6 @@
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::macros::{py_getters, serde_repr, tabular_methods, wire_methods};
 use crate::bindings::pydoc::pydoc;
-use crate::bindings::table_builders::TableBuilder;
 use crate::errors::core_to_py;
 use finstack_quant_models::credit::liability_management::{
     self as lm, ExchangeOffer, ExchangeOfferAnalysis, ExchangeType, LeverageImpact, LmeAnalysis,
@@ -41,20 +40,7 @@ py_getters!(PyExchangeOfferAnalysis("ExchangeOfferAnalysis", module = "finstack_
 
 impl PyExchangeOfferAnalysis {
     fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        TableBuilder::new()
-            .utf8("exchange_type", vec![self.exchange_type()?])?
-            .f64("old_npv", vec![self.inner.old_npv])?
-            .f64("new_npv", vec![self.inner.new_npv])?
-            .f64("consent_fee", vec![self.inner.consent_fee])?
-            .f64(
-                "equity_sweetener_value",
-                vec![self.inner.equity_sweetener_value],
-            )?
-            .f64("tender_total", vec![self.inner.tender_total])?
-            .f64("delta_npv", vec![self.inner.delta_npv])?
-            .f64("breakeven_recovery", vec![self.inner.breakeven_recovery])?
-            .bool("tender_recommended", vec![self.inner.tender_recommended])?
-            .build()
+        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
     }
 }
 
@@ -95,13 +81,7 @@ py_getters!(PyLeverageImpact("LeverageImpact", module = "finstack_quant.models.c
 
 impl PyLeverageImpact {
     fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        TableBuilder::new()
-            .f64("pre_total_debt", vec![self.inner.pre_total_debt])?
-            .f64("post_total_debt", vec![self.inner.post_total_debt])?
-            .f64("pre_leverage", vec![self.inner.pre_leverage])?
-            .f64("post_leverage", vec![self.inner.post_leverage])?
-            .f64("leverage_reduction", vec![self.inner.leverage_reduction])?
-            .build()
+        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
     }
 }
 
@@ -148,29 +128,7 @@ py_getters!(PyLmeAnalysis("LmeAnalysis", module = "finstack_quant.models.credit.
 
 impl PyLmeAnalysis {
     fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let leverage = self.inner.leverage_impact.as_ref();
-        TableBuilder::new()
-            .utf8("lme_type", vec![self.lme_type()?])?
-            .f64("cost", vec![self.inner.cost])?
-            .f64("notional_reduction", vec![self.inner.notional_reduction])?
-            .f64("discount_capture", vec![self.inner.discount_capture])?
-            .f64(
-                "discount_capture_pct",
-                vec![self.inner.discount_capture_pct],
-            )?
-            .f64(
-                "remaining_holder_impact_pct",
-                vec![self.inner.remaining_holder_impact_pct],
-            )?
-            .nullable_f64("pre_total_debt", vec![leverage.map(|l| l.pre_total_debt)])?
-            .nullable_f64("post_total_debt", vec![leverage.map(|l| l.post_total_debt)])?
-            .nullable_f64("pre_leverage", vec![leverage.map(|l| l.pre_leverage)])?
-            .nullable_f64("post_leverage", vec![leverage.map(|l| l.post_leverage)])?
-            .nullable_f64(
-                "leverage_reduction",
-                vec![leverage.map(|l| l.leverage_reduction)],
-            )?
-            .build()
+        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
     }
 }
 
@@ -226,11 +184,7 @@ impl PyExchangeOffer {
     }
 }
 
-serde_repr!(
-    #[doc = pydoc!("finstack_quant.models.credit.liability_management", "ExchangeOffer.__repr__")]
-    PyExchangeOffer,
-    "ExchangeOffer"
-);
+serde_repr!(PyExchangeOffer, "ExchangeOffer");
 
 py_getters!(PyExchangeOffer("ExchangeOffer", module = "finstack_quant.models.credit.liability_management") |s| {
     old_pv -> f64 = s.inner.old_pv;
@@ -284,11 +238,7 @@ impl PyLmeTerms {
     }
 }
 
-serde_repr!(
-    #[doc = pydoc!("finstack_quant.models.credit.liability_management", "LmeTerms.__repr__")]
-    PyLmeTerms,
-    "LmeTerms"
-);
+serde_repr!(PyLmeTerms, "LmeTerms");
 
 py_getters!(PyLmeTerms("LmeTerms", module = "finstack_quant.models.credit.liability_management") |s| {
     lme_type -> PyResult<String> = crate::bindings::extract::label(&s.inner.lme_type);

@@ -40,14 +40,10 @@ impl PyBondBreakevenRow {
     }
 }
 
-crate::bindings::macros::py_getters!(PyBondBreakevenRow |row| {
-    #[doc = pydoc!("finstack_quant.valuations.instruments._bond_breakeven", "BondBreakevenRow.horizon")]
+crate::bindings::macros::py_getters!(PyBondBreakevenRow("BondBreakevenRow", module = "finstack_quant.valuations.instruments._bond_breakeven") |row| {
     horizon -> PyTenor = PyTenor::from_inner(row.inner.horizon);
-    #[doc = pydoc!("finstack_quant.valuations.instruments._bond_breakeven", "BondBreakevenRow.carry")]
     carry -> f64 = row.inner.carry;
-    #[doc = pydoc!("finstack_quant.valuations.instruments._bond_breakeven", "BondBreakevenRow.sensitivity")]
     sensitivity -> f64 = row.inner.sensitivity;
-    #[doc = pydoc!("finstack_quant.valuations.instruments._bond_breakeven", "BondBreakevenRow.breakeven_bp")]
     breakeven_bp -> f64 = row.inner.breakeven_bp;
 });
 
@@ -69,12 +65,9 @@ crate::bindings::macros::wire_methods!(
     module = "finstack_quant.valuations.instruments._bond_breakeven"
 );
 
-crate::bindings::macros::py_getters!(PyBondBreakevenLadder |ladder| {
-    #[doc = pydoc!("finstack_quant.valuations.instruments._bond_breakeven", "BondBreakevenLadder.instrument_id")]
+crate::bindings::macros::py_getters!(PyBondBreakevenLadder("BondBreakevenLadder", module = "finstack_quant.valuations.instruments._bond_breakeven") |ladder| {
     instrument_id -> String = ladder.inner.instrument_id.clone();
-    #[doc = pydoc!("finstack_quant.valuations.instruments._bond_breakeven", "BondBreakevenLadder.currency")]
     currency -> String = ladder.inner.currency.to_string();
-    #[doc = pydoc!("finstack_quant.valuations.instruments._bond_breakeven", "BondBreakevenLadder.rows")]
     rows -> Vec<PyBondBreakevenRow> = ladder.inner.rows.iter().map(|row| PyBondBreakevenRow { inner: row.clone() }).collect();
 });
 

@@ -117,7 +117,7 @@ fn attribute_scenario_pnl(
     method: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<PyScenarioAttributionView> {
     let portfolio = &portfolio.inner;
-    let scenario = scenario.inner.clone();
+    let scenario = &scenario.inner;
     let market = &market.inner;
     let method = method
         .filter(|value| !value.is_none())
@@ -127,7 +127,7 @@ fn attribute_scenario_pnl(
     let config = finstack_quant_core::config::FinstackConfig::default();
     py.detach(|| {
         finstack_quant_portfolio::scenarios::attribute_scenario_pnl(
-            portfolio, &scenario, market, &config, &method,
+            portfolio, scenario, market, &config, &method,
         )
     })
     .map(|inner| PyScenarioAttributionView { inner })

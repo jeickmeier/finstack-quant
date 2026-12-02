@@ -1,7 +1,7 @@
 //! A commodity option on the documented average across a fixing schedule.
 
 use super::macros::py_py_getters;
-use super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrument};
+use super::macros::{py_builder_setters, py_getters, py_typed_instrument};
 use crate::bindings::core::dates::daycount::extract_day_count;
 use crate::bindings::json_bridge::py_to_serde;
 use finstack_quant_core::types::InstrumentId;
@@ -22,7 +22,7 @@ py_typed_instrument!(
     example,
 );
 
-py_instrument_getters!(PyCommodityAsianOption("CommodityAsianOption", module = "finstack_quant.valuations.instruments._commodity_asian_option") |s| {
+py_getters!(PyCommodityAsianOption("CommodityAsianOption", module = "finstack_quant.valuations.instruments._commodity_asian_option") |s| {
     strike -> f64 = s.inner.strike;
 
     quantity -> f64 = s.inner.quantity;

@@ -72,8 +72,7 @@ crate::bindings::macros::wire_methods!(
     module = "finstack_quant.valuations.instruments._structured_credit.tranche_structure"
 );
 
-crate::bindings::macros::py_getters!(PyTrancheStructure |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.tranche_structure", "TrancheStructure.total_size")]
+crate::bindings::macros::py_getters!(PyTrancheStructure("TrancheStructure", module = "finstack_quant.valuations.instruments._structured_credit.tranche_structure") |s| {
     total_size -> PyResult<PyMoney> =
         s.inner.total_size().map(PyMoney::from_inner).map_err(crate::errors::core_to_py);
 });

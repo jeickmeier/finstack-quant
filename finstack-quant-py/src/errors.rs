@@ -234,31 +234,18 @@ pub fn core_to_py(e: finstack_quant_core::Error) -> PyErr {
     kind_to_py(e.kind(), format_chain(&e))
 }
 
-/// A typed domain error that reports its own Rust-owned
-/// [`ErrorKind`](finstack_quant_core::ErrorKind).
-pub trait KindedError: std::error::Error + 'static {
-    /// The error's classification (`NotFound`, `Validation`, `Computation`).
-    fn error_kind(&self) -> finstack_quant_core::ErrorKind;
-}
-
-macro_rules! kinded_error {
-    ($($ty:ty),* $(,)?) => {$(
-        impl KindedError for $ty {
-            fn error_kind(&self) -> finstack_quant_core::ErrorKind {
-                self.kind()
-            }
-        }
-    )*};
-}
-
-kinded_error!(finstack_quant_factor::credit::decomposition::DecompositionError,);
-
-/// Convert a typed domain error with a Rust-owned kind (factor
-/// decomposition) into a Python exception: `NotFound` → `KeyError`,
-/// `Validation` → `ValueError`, `Computation` → `RuntimeError`, with the full
-/// source chain as the message.
-pub fn kinded_to_py<E: KindedError>(e: E) -> PyErr {
-    kind_to_py(e.error_kind(), format_chain(&e))
+/// Convert a factor credit [`DecompositionError`](finstack_quant_factor::credit::decomposition::DecompositionError)
+/// into a Python exception by its Rust-owned kind (`NotFound` → `KeyError`,
+/// `Validation` → `ValueError`, `Computation` → `RuntimeError`), preserving
+/// the full source chain.
+///
+/// # Arguments
+///
+/// * `e` - Credit factor decomposition error to map into a Python exception.
+pub fn decomposition_to_py(
+    e: finstack_quant_factor::credit::decomposition::DecompositionError,
+) -> PyErr {
+    kind_to_py(e.kind(), format_chain(&e))
 }
 
 /// Convert an analytics-domain core error into a Python `AnalyticsError`.
@@ -328,7 +315,6 @@ pub fn contract_to_py(
         }
         ContractError::Report(report) => contract_report_to_py(py, &report),
         ContractError::Core(core) => core_to_py(core),
-        #[allow(unreachable_patterns)]
         other => ContractValidationError::new_err(other.to_string()),
     }
 }
@@ -356,7 +342,7 @@ fn contract_report_to_py(
     match diagnostics_to_py(py, report) {
         Ok(diagnostics) => {
             if let Err(setattr_error) = error.value(py).setattr("report", diagnostics) {
-                return PyRuntimeError::new_err(format!(
+                return runtime_error(format!(
                     "failed to attach 'report' to ContractValidationError: {setattr_error}"
                 ));
             }

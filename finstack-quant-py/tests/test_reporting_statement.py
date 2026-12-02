@@ -115,3 +115,8 @@ def test_statement_tearsheet_stamps_the_results_own_numeric_mode() -> None:
 def test_statement_tearsheet_honors_section_order() -> None:
     sheet = statement_tearsheet(_results(), sections=["trend", "summary"])
     assert [section.title for section in sheet.sections] == ["Revenue & EBITDA", "Income Statement"]
+
+
+def test_statement_tearsheet_empty_cells_renders_without_crashing() -> None:
+    html = statement_tearsheet({"cells": {}}, generated=dt.date(2026, 6, 22)).to_html()
+    assert "Financial Statements" in html

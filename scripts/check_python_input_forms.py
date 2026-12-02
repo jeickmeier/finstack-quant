@@ -11,9 +11,8 @@ and applies four rules.
 
 Input. A parameter whose annotation holds ``str`` in the same union as a class
 the package defines offers two ways to pass one value, so it fails.
-Module-level type aliases are expanded first. Two lists are exempt: the classes
-for which a string is a label, and the parameters whose subject is the JSON
-text itself.
+Module-level type aliases are expanded first. Classes for which a string is a
+label are listed in ``LABEL_CLASSES``.
 
 Output. A public function or member named ``*_json`` (other than ``to_json``
 and ``from_json``) is a text twin of a typed form, so it fails unless it is
@@ -90,9 +89,6 @@ LABEL_CLASSES: dict[str, str] = {
     "VolHorizon": "the label 'one_step' or 'unconditional'",
 }
 
-# Parameters whose subject is the JSON text: (stub path under the package, qualified name, parameter).
-TEXT_PARAMETERS: dict[tuple[str, str, str], str] = {}
-
 _VALIDATES = "validates JSON text; the text is its subject"
 
 # Public functions and members named `*_json`: (stub path under the package, qualified name).
@@ -123,7 +119,6 @@ _RETURNED_TOO = (
     "also the shape a getter returns: a returned dict never holds a host object, so the generated input type "
     "does not describe it"
 )
-_READ_BY_HAND = "the binding reads these keys by hand; no Rust serde type has this shape"
 _STEP_PARAMS = "calibration/_step_params.pyi"
 _XVA = "margin/_xva.pyi"
 _EXPOSURE_KWARGS = (
@@ -503,13 +498,8 @@ def check(stub_root: Path) -> list[str]:
         if "_wire" not in path.relative_to(stub_root).parts
     }
     used_labels: set[str] = set()
-    used_text: set[tuple[str, str, str]] = set()
     diagnostics: list[str] = []
     for finding in find_typed_or_text(trees, package_classes(trees)):
-        key = (finding.path.relative_to(stub_root).as_posix(), finding.owner, finding.parameter)
-        if key in TEXT_PARAMETERS:
-            used_text.add(key)
-            continue
         used_labels.update(name for name in finding.classes if name in LABEL_CLASSES)
         documents = tuple(name for name in finding.classes if name not in LABEL_CLASSES)
         if documents:
@@ -560,10 +550,6 @@ def check(stub_root: Path) -> list[str]:
         for name in sorted(set(LABEL_CLASSES) - used_labels)
     )
     diagnostics.extend(
-        f"TEXT_PARAMETERS entry {key!r} matches no parameter; remove it"
-        for key in sorted(set(TEXT_PARAMETERS) - used_text)
-    )
-    diagnostics.extend(
         f"JSON_NAMED entry {key!r} matches no function; remove it" for key in sorted(set(JSON_NAMED) - used_named)
     )
     diagnostics.extend(
@@ -599,7 +585,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     if diagnostics:
         print(f"Python input forms: {len(diagnostics)} problem(s)", file=sys.stderr)
         return 1
-    count = sum(1 for _ in arguments.stub_root.rglob("*.pyi"))
+    count = sum(
+        1 for path in arguments.stub_root.rglob("*.pyi") if "_wire" not in path.relative_to(arguments.stub_root).parts
+    )
     print(f"Python input forms: clean ({count} stub files)")
     return 0
 

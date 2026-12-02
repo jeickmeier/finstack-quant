@@ -117,22 +117,16 @@ crate::bindings::macros::tabular_methods!(
     module = "finstack_quant.valuations.instruments._revolving_credit.results"
 );
 
-crate::bindings::macros::py_getters!(PyEnhancedMonteCarloResult |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._revolving_credit.results", "EnhancedMonteCarloResult.pv")]
+crate::bindings::macros::py_getters!(PyEnhancedMonteCarloResult("EnhancedMonteCarloResult", module = "finstack_quant.valuations.instruments._revolving_credit.results") |s| {
     pv -> PyMoney = PyMoney::from_inner(s.inner.mc_result.estimate.mean);
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._revolving_credit.results", "EnhancedMonteCarloResult.pv_std_error")]
     pv_std_error -> f64 = s.inner.mc_result.estimate.stderr;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._revolving_credit.results", "EnhancedMonteCarloResult.num_paths")]
     num_paths -> usize = s.inner.mc_result.estimate.num_paths;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._revolving_credit.results", "EnhancedMonteCarloResult.num_simulated_paths")]
     num_simulated_paths -> usize = s.inner.path_results.len();
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._revolving_credit.results", "EnhancedMonteCarloResult.draw_option_cost")]
     draw_option_cost -> PyMoney = PyMoney::from_inner(s.inner.draw_option_cost.mean);
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._revolving_credit.results", "EnhancedMonteCarloResult.draw_option_cost_std_error")]
     draw_option_cost_std_error -> f64 = s.inner.draw_option_cost.stderr;
 });

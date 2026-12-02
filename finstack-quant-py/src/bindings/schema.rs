@@ -7,31 +7,12 @@
 //! the domain that owns it.
 
 use pyo3::prelude::*;
-use pyo3::types::{PyList, PyModule};
+use pyo3::types::PyModule;
 
 use crate::bindings::pydoc::pydoc;
-use crate::bindings::schema_registry::{get_json, index_json, validate_json};
+use crate::bindings::schema_registry::{register_schema_namespace, schema_registry_functions};
 
-#[doc = pydoc!("finstack_quant.schema", "index")]
-#[pyfunction]
-#[pyo3(text_signature = "()")]
-fn index(py: Python<'_>) -> PyResult<String> {
-    index_json(py, None)
-}
-
-#[doc = pydoc!("finstack_quant.schema", "get")]
-#[pyfunction]
-#[pyo3(signature = (selector, profile = "canonical"), text_signature = "(selector, profile='canonical')")]
-fn get(py: Python<'_>, selector: &str, profile: &str) -> PyResult<String> {
-    get_json(py, None, selector, profile)
-}
-
-#[doc = pydoc!("finstack_quant.schema", "validate")]
-#[pyfunction]
-#[pyo3(text_signature = "(selector, payload)")]
-fn validate(py: Python<'_>, selector: &str, payload: &str) -> PyResult<String> {
-    validate_json(py, None, selector, payload)
-}
+schema_registry_functions!("finstack_quant.schema");
 
 #[doc = pydoc!("finstack_quant.schema", "domains")]
 #[pyfunction]
@@ -45,18 +26,15 @@ fn domains() -> Vec<&'static str> {
 /// # Errors
 ///
 /// Returns a `PyErr` if any function cannot be registered.
-pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
-    let m = crate::bindings::module_utils::new_submodule(parent, "schema")?;
-    m.setattr("__doc__", pydoc!("finstack_quant.schema", "__module__"))?;
-
-    m.add_function(wrap_pyfunction!(index, &m)?)?;
-    m.add_function(wrap_pyfunction!(get, &m)?)?;
-    m.add_function(wrap_pyfunction!(validate, &m)?)?;
-    m.add_function(wrap_pyfunction!(domains, &m)?)?;
-
-    let exports = ["domains", "get", "index", "validate"];
-    m.setattr("__all__", PyList::new(py, exports)?)?;
-
-    crate::bindings::module_utils::attach_submodule(parent, &m)?;
-    Ok(())
+pub fn register(_py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
+    register_schema_namespace(
+        parent,
+        pydoc!("finstack_quant.schema", "__module__"),
+        &["domains", "get", "index", "validate"],
+        |m| {
+            add_registry_functions(m)?;
+            m.add_function(wrap_pyfunction!(domains, m)?)?;
+            Ok(())
+        },
+    )
 }

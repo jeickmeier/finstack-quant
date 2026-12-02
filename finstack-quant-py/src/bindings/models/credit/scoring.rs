@@ -3,7 +3,6 @@
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::macros::{py_getters, tabular_methods, wire_methods};
 use crate::bindings::pydoc::pydoc;
-use crate::bindings::table_builders::TableBuilder;
 use finstack_quant_models::credit::scoring::{
     AltmanZDoublePrimeInput, AltmanZPrimeInput, AltmanZScoreInput, CreditScoreReport,
     CreditScoreRequest, OhlsonOScoreInput, ScoringResult, ZmijewskiInput,
@@ -60,10 +59,7 @@ macro_rules! scoring_input {
         py_getters!($py_type($name, module = "finstack_quant.models.credit.scoring") |s| {
             $($field -> f64 = s.inner.$field;)+
         });
-        crate::bindings::macros::serde_repr!(
-            #[doc = pydoc!("finstack_quant.models.credit.scoring", concat!($name, ".__repr__"))]
-            $py_type, $name
-        );
+        crate::bindings::macros::serde_repr!($py_type, $name);
 
         wire_methods!(
             $py_type,
@@ -171,20 +167,11 @@ py_getters!(PyScoringResult("ScoringResult", module = "finstack_quant.models.cre
     model -> String = s.inner.model.clone();
 });
 
-crate::bindings::macros::serde_repr!(
-    #[doc = pydoc!("finstack_quant.models.credit.scoring", "ScoringResult.__repr__")]
-    PyScoringResult,
-    "ScoringResult"
-);
+crate::bindings::macros::serde_repr!(PyScoringResult, "ScoringResult");
 
 impl PyScoringResult {
     fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        TableBuilder::new()
-            .utf8("model", vec![self.inner.model.clone()])?
-            .f64("score", vec![self.inner.score])?
-            .utf8("zone", vec![self.zone()?])?
-            .nullable_f64("implied_pd", vec![self.inner.implied_pd])?
-            .build()
+        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
     }
 }
 
@@ -213,11 +200,7 @@ pub(crate) struct PyCreditScoreReport {
     pub(crate) inner: CreditScoreReport,
 }
 
-crate::bindings::macros::serde_repr!(
-    #[doc = pydoc!("finstack_quant.models.credit.scoring", "CreditScoreReport.__repr__")]
-    PyCreditScoreReport,
-    "CreditScoreReport"
-);
+crate::bindings::macros::serde_repr!(PyCreditScoreReport, "CreditScoreReport");
 
 py_getters!(PyCreditScoreReport("CreditScoreReport", module = "finstack_quant.models.credit.scoring") |s| {
     result -> PyScoringResult = PyScoringResult::from_inner(s.inner.result.clone());

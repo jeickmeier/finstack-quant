@@ -10,8 +10,7 @@ use finstack_quant_core::math::interp::InterpStyle;
 use pyo3::prelude::*;
 
 use super::helpers::{
-    CurveOptions, InterpolatedCurveOptions, TimePoint, columns_to_arrow_table, extract_knots,
-    extract_time_point,
+    CurveOptions, InterpolatedCurveOptions, TimePoint, extract_knots, extract_time_point,
 };
 use crate::bindings::core::dates::daycount::{PyDayCount, extract_day_count};
 use crate::bindings::core::math::compounding::extract_compounding;
@@ -98,12 +97,13 @@ impl PyDiscountCurve {
     fn from_zero_rates(
         id: &str,
         base_date: &Bound<'_, PyAny>,
-        points: Vec<(f64, f64)>,
+        points: Vec<(Bound<'_, PyAny>, Bound<'_, PyAny>)>,
         compounding: &Bound<'_, PyAny>,
         day_count: &Bound<'_, PyAny>,
         interp: &str,
         extrapolation: &str,
     ) -> PyResult<Self> {
+        let points = extract_knots(points)?;
         DiscountCurve::from_zero_rates(
             id,
             py_to_date(base_date)?,
@@ -206,10 +206,7 @@ py_py_getters!(PyDiscountCurve("DiscountCurve", module = "finstack_quant.core.ma
 
 impl PyDiscountCurve {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        columns_to_arrow_table([
-            ("t", self.inner.knots().to_vec()),
-            ("df", self.inner.dfs().to_vec()),
-        ])
+        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
     }
 }
 

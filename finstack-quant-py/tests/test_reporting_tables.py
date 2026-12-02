@@ -67,3 +67,18 @@ def test_data_table_renders_missing_and_non_finite_as_placeholder() -> None:
     assert 'class="neg"' not in html
     assert "<NA>" not in html
     assert "NaT" not in html
+
+
+def test_data_table_escapes_custom_formats_and_styles_negative_decimal() -> None:
+    from decimal import Decimal
+
+    html = tables.data_table(
+        [{"Name": "<script>x</script>", "Val": Decimal("-12.50")}],
+        columns=["Name", "Val"],
+        formats={"Name": str, "Val": str},
+        neg_columns={"Val"},
+    )
+    minidom.parseString(html)  # noqa: S318
+    assert "&lt;script&gt;x&lt;/script&gt;" in html
+    assert "<script>" not in html
+    assert '<td class="neg">-12.50</td>' in html

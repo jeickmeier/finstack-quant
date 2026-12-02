@@ -1,7 +1,7 @@
 //! Typed inflation-linked bond construction and pricing.
 
 use super::macros::py_py_getters;
-use super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrument};
+use super::macros::{py_builder_setters, py_getters, py_typed_instrument};
 use crate::bindings::core::dates::daycount::{PyDayCount, extract_day_count};
 use crate::bindings::core::dates::schedule::{PyStubKind, extract_stub_kind};
 use crate::bindings::core::dates::tenor::{PyTenor, extract_tenor};
@@ -30,7 +30,7 @@ py_typed_instrument!(
     example,
 );
 
-py_instrument_getters!(PyInflationLinkedBond("InflationLinkedBond", module = "finstack_quant.valuations.instruments._inflation_bond") |s| {
+py_getters!(PyInflationLinkedBond("InflationLinkedBond", module = "finstack_quant.valuations.instruments._inflation_bond") |s| {
     indexation_method -> PyResult<String> = label(&s.inner.indexation_method);
     deflation_protection -> PyResult<String> = label(&s.inner.deflation_protection);
     business_day_convention -> PyResult<String> = label(&s.inner.business_day_convention);

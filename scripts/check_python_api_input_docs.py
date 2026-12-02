@@ -36,7 +36,17 @@ DOES_NOT_RAISE_RE = re.compile(
     r"does not\s+raise|never\s+raises|does not\s+throw",
     re.IGNORECASE,
 )
-SECTION_NAMES = frozenset({"Parameters", "Args", "Returns", "Raises", "Examples", "Notes", "Warnings", "Sources"})
+SECTION_NAMES = frozenset({
+    "Parameters",
+    "Args",
+    "Returns",
+    "Raises",
+    "Examples",
+    "Notes",
+    "Warnings",
+    "Sources",
+    "Attributes",
+})
 FABRICATED_DOC_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         "annotated-representation boilerplate",
@@ -136,8 +146,14 @@ def is_public_callable(node: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
 
 
 def is_section_heading(lines: list[str], index: int) -> bool:
-    """Return whether one docstring line starts a supported section."""
-    return lines[index].strip().rstrip(":") in SECTION_NAMES
+    """Return whether one docstring line starts a supported NumPy- or Google-style section."""
+    line = lines[index].strip()
+    if line.rstrip(":") not in SECTION_NAMES:
+        return False
+    if line.endswith(":"):
+        return True
+    next_line = lines[index + 1].strip() if index + 1 < len(lines) else ""
+    return bool(next_line) and set(next_line) == {"-"}
 
 
 def section_description(docstring: str, section_names: frozenset[str]) -> str | None:
@@ -241,20 +257,14 @@ def parameter_description(docstring: str, parameter: str) -> str | None:
             continue
         fragments = [match.group(1)]
         header_indent = len(line) - len(line.lstrip())
-        for continuation in lines[index + 1 :]:
+        for continuation_index, continuation in enumerate(lines[index + 1 :], start=index + 1):
             stripped = continuation.strip()
             if not stripped:
                 continue
             continuation_indent = len(continuation) - len(continuation.lstrip())
-            if (continuation_indent <= header_indent and next_header.match(continuation)) or stripped in {
-                "Returns",
-                "Raises",
-                "Notes",
-                "Examples",
-                "Attributes",
-                "Warnings",
-                "Sources",
-            }:
+            if (continuation_indent <= header_indent and next_header.match(continuation)) or is_section_heading(
+                lines, continuation_index
+            ):
                 break
             if set(stripped) == {"-"}:
                 continue

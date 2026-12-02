@@ -1,7 +1,7 @@
 //! Typed bindings for money-market deposits.
 
 use super::macros::py_py_getters;
-use super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrument};
+use super::macros::{py_builder_setters, py_getters, py_typed_instrument};
 use crate::bindings::core::dates::daycount::{PyDayCount, extract_day_count};
 use crate::bindings::core::money::{PyMoney, decimal_from_py, decimal_to_py};
 use crate::bindings::date_utils::{date_to_py, py_to_date};
@@ -24,7 +24,7 @@ py_typed_instrument!(
     example,
 );
 
-py_instrument_getters!(PyDeposit("Deposit", module = "finstack_quant.valuations.instruments._deposit") |s| {
+py_getters!(PyDeposit("Deposit", module = "finstack_quant.valuations.instruments._deposit") |s| {
     business_day_convention -> PyResult<String> = label(&s.inner.business_day_convention);
 
     day_count -> PyDayCount = PyDayCount::from_inner(s.inner.day_count);

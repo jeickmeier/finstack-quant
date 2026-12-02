@@ -10,7 +10,8 @@ use pyo3::prelude::*;
 #[pyclass(
     name = "MetricDefinition",
     module = "finstack_quant.statements",
-    skip_from_py_object
+    skip_from_py_object,
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyMetricDefinition {

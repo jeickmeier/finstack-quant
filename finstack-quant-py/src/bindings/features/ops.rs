@@ -36,11 +36,8 @@ macro_rules! feature_operation {
             { $( $member => $variant ),+ }
         );
 
-        py_getters!($py_type |operation| {
-            #[doc = pydoc!("finstack_quant.features._ops", concat!($name, ".name"))]
+        py_getters!($py_type($name, module = "finstack_quant.features._ops") |operation| {
             name -> String = operation.inner.name();
-
-            #[doc = pydoc!("finstack_quant.features._ops", concat!($name, ".param_keys"))]
             param_keys -> Vec<&'static str> = operation.inner.param_keys().to_vec();
         });
 

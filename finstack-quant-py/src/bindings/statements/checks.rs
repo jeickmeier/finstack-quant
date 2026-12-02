@@ -18,7 +18,8 @@ use pyo3::prelude::*;
     name = "CheckConfig",
     module = "finstack_quant.statements",
     eq,
-    skip_from_py_object
+    skip_from_py_object,
+    frozen
 )]
 #[derive(Clone, PartialEq)]
 pub struct PyCheckConfig {
@@ -88,7 +89,8 @@ wire_methods!(
 #[pyclass(
     name = "FormulaCheckSpec",
     module = "finstack_quant.statements",
-    skip_from_py_object
+    skip_from_py_object,
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyFormulaCheckSpec {
@@ -136,7 +138,8 @@ serde_repr!(PyFormulaCheckSpec, "FormulaCheckSpec", field_order);
 #[pyclass(
     name = "CheckSuiteSpec",
     module = "finstack_quant.statements",
-    skip_from_py_object
+    skip_from_py_object,
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyCheckSuiteSpec {
@@ -247,7 +250,8 @@ fn parse_builtin_check(py: Python<'_>, entry: &Bound<'_, PyAny>) -> PyResult<Bui
     name = "CheckFinding",
     module = "finstack_quant.statements",
     eq,
-    skip_from_py_object
+    skip_from_py_object,
+    frozen
 )]
 #[derive(Clone, PartialEq)]
 pub struct PyCheckFinding {
@@ -291,7 +295,8 @@ serde_repr!(PyCheckFinding, "CheckFinding");
     name = "CheckReport",
     module = "finstack_quant.statements",
     eq,
-    skip_from_py_object
+    skip_from_py_object,
+    frozen
 )]
 #[derive(Clone, PartialEq)]
 pub struct PyCheckReport {

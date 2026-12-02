@@ -1,7 +1,7 @@
 //! A zero-coupon swap exchanging fixed and cumulative inflation-linked payments.
 
 use super::macros::py_py_getters;
-use super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrument};
+use super::macros::{py_builder_setters, py_getters, py_typed_instrument};
 use crate::bindings::core::dates::daycount::extract_day_count;
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::extract::label;
@@ -26,7 +26,7 @@ py_typed_instrument!(
     example,
 );
 
-py_instrument_getters!(PyInflationSwap("InflationSwap", module = "finstack_quant.valuations.instruments._inflation_swap") |s| {
+py_getters!(PyInflationSwap("InflationSwap", module = "finstack_quant.valuations.instruments._inflation_swap") |s| {
     business_day_convention -> PyResult<String> = label(&s.inner.business_day_convention);
 
     notional -> PyMoney = PyMoney::from_inner(s.inner.notional);

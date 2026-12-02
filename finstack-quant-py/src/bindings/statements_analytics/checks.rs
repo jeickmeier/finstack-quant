@@ -32,7 +32,8 @@ fn opt_node_str(value: &Option<NodeId>) -> Option<&str> {
 #[pyclass(
     name = "ThreeStatementMapping",
     module = "finstack_quant.statements_analytics",
-    from_py_object
+    from_py_object,
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyThreeStatementMapping {
@@ -117,7 +118,8 @@ wire_methods!(
 #[pyclass(
     name = "CreditMapping",
     module = "finstack_quant.statements_analytics",
-    from_py_object
+    from_py_object,
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyCreditMapping {

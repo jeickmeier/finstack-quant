@@ -52,11 +52,7 @@ py_getters!(PyFactorContribution("FactorContribution", module = "finstack_quant.
     marginal_risk -> f64 = s.inner.marginal_risk;
 });
 
-serde_repr!(
-    #[doc = pydoc!("finstack_quant.models.factor.risk._contributions", "FactorContribution.__repr__")]
-    PyFactorContribution,
-    "FactorContribution"
-);
+serde_repr!(PyFactorContribution, "FactorContribution");
 
 impl PyFactorContribution {
     fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
@@ -102,11 +98,7 @@ py_getters!(PyPositionFactorContribution("PositionFactorContribution", module = 
     risk_contribution -> f64 = s.inner.risk_contribution;
 });
 
-serde_repr!(
-    #[doc = pydoc!("finstack_quant.models.factor.risk._contributions", "PositionFactorContribution.__repr__")]
-    PyPositionFactorContribution,
-    "PositionFactorContribution"
-);
+serde_repr!(PyPositionFactorContribution, "PositionFactorContribution");
 
 impl PyPositionFactorContribution {
     fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
@@ -154,7 +146,6 @@ py_getters!(PyPositionResidualContribution("PositionResidualContribution", modul
 });
 
 serde_repr!(
-    #[doc = pydoc!("finstack_quant.models.factor.risk._contributions", "PositionResidualContribution.__repr__")]
     PyPositionResidualContribution,
     "PositionResidualContribution"
 );
@@ -224,11 +215,7 @@ py_getters!(PyRiskDecomposition("RiskDecomposition", module = "finstack_quant.mo
         .collect();
 });
 
-serde_repr!(
-    #[doc = pydoc!("finstack_quant.models.factor.risk._contributions", "RiskDecomposition.__repr__")]
-    PyRiskDecomposition,
-    "RiskDecomposition"
-);
+serde_repr!(PyRiskDecomposition, "RiskDecomposition");
 
 #[pymethods]
 impl PyRiskDecomposition {
@@ -302,11 +289,7 @@ py_getters!(PyPositionVarContribution("PositionVarContribution", module = "finst
     incremental_var -> Option<f64> = s.inner.incremental_var;
 });
 
-serde_repr!(
-    #[doc = pydoc!("finstack_quant.models.factor.risk._contributions", "PositionVarContribution.__repr__")]
-    PyPositionVarContribution,
-    "PositionVarContribution"
-);
+serde_repr!(PyPositionVarContribution, "PositionVarContribution");
 
 impl PyPositionVarContribution {
     fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
@@ -353,11 +336,7 @@ py_getters!(PyPositionEsContribution("PositionEsContribution", module = "finstac
     marginal_es -> Option<f64> = s.inner.marginal_es;
 });
 
-serde_repr!(
-    #[doc = pydoc!("finstack_quant.models.factor.risk._contributions", "PositionEsContribution.__repr__")]
-    PyPositionEsContribution,
-    "PositionEsContribution"
-);
+serde_repr!(PyPositionEsContribution, "PositionEsContribution");
 
 impl PyPositionEsContribution {
     fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
@@ -420,11 +399,7 @@ py_getters!(PyPositionRiskDecomposition("PositionRiskDecomposition", module = "f
         .collect();
 });
 
-serde_repr!(
-    #[doc = pydoc!("finstack_quant.models.factor.risk._contributions", "PositionRiskDecomposition.__repr__")]
-    PyPositionRiskDecomposition,
-    "PositionRiskDecomposition"
-);
+serde_repr!(PyPositionRiskDecomposition, "PositionRiskDecomposition");
 
 impl PyPositionRiskDecomposition {
     fn to_arrow_table(&self) -> PyResult<PyArrowTable> {

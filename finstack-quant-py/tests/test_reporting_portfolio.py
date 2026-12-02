@@ -179,3 +179,16 @@ def test_portfolio_tearsheet_real_portfolio() -> None:
     html = portfolio_tearsheet(valuation, generated=dt.date(2026, 6, 23)).to_html()
     assert "Holdings" in html
     assert "POS-1" in html
+
+
+def test_portfolio_tearsheet_preserves_multicurve_bucket_labels() -> None:
+    metrics = {
+        "aggregated": {
+            "bucketed_dv01::USD-OIS::5y": {"metric_id": "bucketed_dv01::USD-OIS::5y", "total": 120.0, "by_entity": {}},
+            "bucketed_dv01::EUR-OIS::5y": {"metric_id": "bucketed_dv01::EUR-OIS::5y", "total": 80.0, "by_entity": {}},
+        },
+        "by_position": {},
+    }
+    html = portfolio_tearsheet(_VAL, metrics=metrics, sections=["buckets"], generated=dt.date(2026, 6, 23)).to_html()
+    assert "USD-OIS · 5y" in html
+    assert "EUR-OIS · 5y" in html

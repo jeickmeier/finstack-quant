@@ -99,6 +99,7 @@ export const statements_analytics = {
   qualitativeFlagsActiveDefaultEvidence: wasm.qualitativeFlagsActiveDefaultEvidence,
   scoringDimensionX: wasm.scoringDimensionX,
   scoringDimensionY: wasm.scoringDimensionY,
+  parameterSpecWithPercentages: wasm.parameterSpecWithPercentages,
   sensitivityConfigParameterCount: wasm.sensitivityConfigParameterCount,
   threeStatementMappingAllNodes: wasm.threeStatementMappingAllNodes,
   tornadoEntrySwing: wasm.tornadoEntrySwing,

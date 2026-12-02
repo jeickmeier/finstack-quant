@@ -171,6 +171,7 @@ tabular_methods!(
 #[doc = pydoc!("finstack_quant.statements_analytics._covenants", "assess_statement_covenants")]
 #[pyfunction]
 fn assess_statement_covenants(
+    py: Python<'_>,
     engine: &PyCovenantEngine,
     model: PyRef<'_, PyFinancialModelSpec>,
     results: PyRef<'_, PyStatementResult>,
@@ -178,19 +179,23 @@ fn assess_statement_covenants(
 ) -> PyResult<PyStatementCovenantAssessment> {
     let model = &model.inner;
     let results = &results.inner;
-    let inner = finstack_quant_statements_analytics::analysis::assess_statement_covenants(
-        &engine.inner,
-        model,
-        results,
-        &spec.inner,
-    )
-    .map_err(core_to_py)?;
+    let inner = py
+        .detach(|| {
+            finstack_quant_statements_analytics::analysis::assess_statement_covenants(
+                &engine.inner,
+                model,
+                results,
+                &spec.inner,
+            )
+        })
+        .map_err(core_to_py)?;
     Ok(PyStatementCovenantAssessment { inner })
 }
 
 #[doc = pydoc!("finstack_quant.statements_analytics._covenants", "forecast_statement_covenants")]
 #[pyfunction]
 fn forecast_statement_covenants(
+    py: Python<'_>,
     engine: &PyCovenantEngine,
     model: PyRef<'_, PyFinancialModelSpec>,
     results: PyRef<'_, PyStatementResult>,
@@ -199,14 +204,17 @@ fn forecast_statement_covenants(
 ) -> PyResult<PyStatementCovenantForecast> {
     let model = &model.inner;
     let results = &results.inner;
-    let inner = finstack_quant_statements_analytics::analysis::forecast_statement_covenants(
-        &engine.inner,
-        model,
-        results,
-        &spec.inner,
-        config.inner.clone(),
-    )
-    .map_err(core_to_py)?;
+    let inner = py
+        .detach(|| {
+            finstack_quant_statements_analytics::analysis::forecast_statement_covenants(
+                &engine.inner,
+                model,
+                results,
+                &spec.inner,
+                config.inner.clone(),
+            )
+        })
+        .map_err(core_to_py)?;
     Ok(PyStatementCovenantForecast { inner })
 }
 

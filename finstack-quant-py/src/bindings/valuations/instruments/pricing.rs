@@ -10,11 +10,11 @@ use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::extract::{extract_instrument, label, parse_label};
 use crate::bindings::json_bridge::serde_to_py;
 use crate::bindings::json_bridge::{opt_py_to_serde, py_to_serde};
-use crate::errors::{core_to_py, display_to_py, type_error};
+use crate::errors::{core_to_py, type_error};
 use finstack_quant_valuations::instruments::cashflow_export::InstrumentCashflowEnvelope;
 use finstack_quant_valuations::instruments::pricing_overrides::MetricPricingOverrides;
 use finstack_quant_valuations::metrics::risk::{MarketHistory, MarketScenario};
-use finstack_quant_valuations::pricer::{ParsedInstrument, PriceExtras};
+use finstack_quant_valuations::pricer::PriceExtras;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
@@ -69,83 +69,27 @@ impl PyMetricPricingOverrides {
         inner.validate().map_err(core_to_py)?;
         Ok(Self { inner })
     }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._pricing", "MetricPricingOverrides.bump_config")]
-    #[getter]
-    fn bump_config<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.bump_config)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._pricing", "MetricPricingOverrides.breakeven_config")]
-    #[getter]
-    fn breakeven_config<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
-        crate::bindings::json_bridge::opt_serde_to_py(py, self.inner.breakeven_config.as_ref())
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._pricing", "MetricPricingOverrides.bond_risk_basis")]
-    #[getter]
-    fn bond_risk_basis(&self) -> PyResult<Option<String>> {
-        self.inner.bond_risk_basis.as_ref().map(label).transpose()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._pricing", "MetricPricingOverrides.theta_day_basis")]
-    #[getter]
-    fn theta_day_basis(&self) -> PyResult<Option<String>> {
-        self.inner.theta_day_basis.as_ref().map(label).transpose()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._pricing", "MetricPricingOverrides.var_config")]
-    #[getter]
-    fn var_config<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
-        crate::bindings::json_bridge::opt_serde_to_py(py, self.inner.var_config.as_ref())
-    }
-
-    fn __repr__(&self) -> PyResult<String> {
-        let quoted = |value: &Option<String>| match value {
-            Some(s) => format!("'{s}'"),
-            None => "None".to_string(),
-        };
-        let json_or_none = |value: Option<serde_json::Value>| match value {
-            Some(v) => v.to_string(),
-            None => "None".to_string(),
-        };
-        let bump = if self.inner.bump_config.is_empty() {
-            "None".to_string()
-        } else {
-            serde_json::to_value(&self.inner.bump_config)
-                .map_err(display_to_py)?
-                .to_string()
-        };
-        Ok(format!(
-            "MetricPricingOverrides(bump_config={}, theta_period={}, breakeven_config={}, bond_risk_basis={}, theta_day_basis={}, var_config={})",
-            bump,
-            quoted(&self.inner.theta_period.map(|period| period.to_string())),
-            json_or_none(
-                self.inner
-                    .breakeven_config
-                    .as_ref()
-                    .map(serde_json::to_value)
-                    .transpose()
-                    .map_err(display_to_py)?
-            ),
-            quoted(&self.bond_risk_basis()?),
-            quoted(&self.theta_day_basis()?),
-            json_or_none(
-                self.inner
-                    .var_config
-                    .as_ref()
-                    .map(serde_json::to_value)
-                    .transpose()
-                    .map_err(display_to_py)?
-            ),
-        ))
-    }
 }
 
-crate::bindings::macros::py_getters!(PyMetricPricingOverrides |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._pricing", "MetricPricingOverrides.theta_period")]
+crate::bindings::macros::serde_repr!(PyMetricPricingOverrides, "MetricPricingOverrides");
+
+crate::bindings::macros::serde_getters!(
+    PyMetricPricingOverrides(
+        "MetricPricingOverrides",
+        module = "finstack_quant.valuations.instruments._pricing"
+    ) | s
+        | {
+            bump_config = &s.inner.bump_config;
+            breakeven_config = &s.inner.breakeven_config;
+            var_config = &s.inner.var_config;
+        }
+);
+
+crate::bindings::macros::py_getters!(PyMetricPricingOverrides("MetricPricingOverrides", module = "finstack_quant.valuations.instruments._pricing") |s| {
     theta_period -> Option<crate::bindings::core::dates::tenor::PyTenor> =
         s.inner.theta_period.map(crate::bindings::core::dates::tenor::PyTenor::from_inner);
+    bond_risk_basis -> PyResult<Option<String>> = s.inner.bond_risk_basis.as_ref().map(label).transpose();
+    theta_day_basis -> PyResult<Option<String>> = s.inner.theta_day_basis.as_ref().map(label).transpose();
 });
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._pricing", "MarketHistory")]
@@ -219,8 +163,7 @@ crate::bindings::macros::wire_methods!(
     module = "finstack_quant.valuations.instruments._pricing"
 );
 
-crate::bindings::macros::py_getters!(PyMarketHistory |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._pricing", "MarketHistory.window_days")]
+crate::bindings::macros::py_getters!(PyMarketHistory("MarketHistory", module = "finstack_quant.valuations.instruments._pricing") |s| {
     window_days -> u32 = s.inner.window_days;
 });
 
@@ -304,20 +247,15 @@ impl PyPriceExtras {
             },
         })
     }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._pricing", "PriceExtras.config")]
-    #[getter]
-    fn config(&self) -> Option<PyFinstackConfig> {
-        self.inner
-            .config
-            .clone()
-            .map(|inner| PyFinstackConfig { inner })
-    }
 }
 
-crate::bindings::macros::py_getters!(PyPriceExtras |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._pricing", "PriceExtras.explain")]
+crate::bindings::macros::py_getters!(PyPriceExtras("PriceExtras", module = "finstack_quant.valuations.instruments._pricing") |s| {
     explain -> bool = s.inner.explain;
+    config -> Option<PyFinstackConfig> = s
+        .inner
+        .config
+        .clone()
+        .map(|inner| PyFinstackConfig { inner });
 });
 
 /// Read the optional ``extras`` argument of the pricing entry points.
@@ -353,6 +291,20 @@ fn price_extras_from_py(
     py_to_serde(py, dict.as_any(), "PriceExtras")
 }
 
+enum PricingCallError {
+    Core(finstack_quant_core::Error),
+    Py(PyErr),
+}
+
+impl PricingCallError {
+    fn into_py(self) -> PyErr {
+        match self {
+            Self::Core(err) => core_to_py(err),
+            Self::Py(err) => err,
+        }
+    }
+}
+
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._pricing", "price_instrument")]
 #[pyfunction]
 #[pyo3(signature = (instrument, market, as_of, model="default", metrics=None, extras=None))]
@@ -367,25 +319,32 @@ fn price_instrument(
     extras: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<PyValuationResult> {
     let extras = price_extras_from_py(py, extras)?;
-    let instrument = prepare_instrument(py, instrument, &extras)?;
-    let market = market.inner.clone();
-    let as_of = crate::bindings::date_utils::extract_date_iso(as_of)?;
-    let model = model.to_owned();
+    let instrument = extract_instrument(instrument)?;
+    let market = &market.inner;
+    let as_of = crate::bindings::date_utils::extract_date_iso(as_of);
     let metrics = metrics.unwrap_or_default();
     let inner = py
-        .detach(move || {
+        .detach(|| {
+            let instrument = instrument
+                .into_parsed(
+                    extras.metric_pricing_overrides.as_ref(),
+                    extras.instrument_pricing_overrides.as_ref(),
+                )
+                .map_err(PricingCallError::Core)?;
+            let as_of = as_of.map_err(PricingCallError::Py)?;
             finstack_quant_valuations::pricer::price_instrument(
                 &instrument,
-                &market,
+                market,
                 &as_of,
-                &model,
+                model,
                 &metrics,
                 extras.into_pricing_options(
                     finstack_quant_calibration::recalibration::pricing_options(),
                 ),
             )
+            .map_err(PricingCallError::Core)
         })
-        .map_err(core_to_py)?;
+        .map_err(PricingCallError::into_py)?;
     Ok(PyValuationResult { inner })
 }
 
@@ -402,44 +361,35 @@ fn standard_option_greeks<'py>(
     extras: Option<&Bound<'py, PyAny>>,
 ) -> PyResult<Bound<'py, PyDict>> {
     let extras = price_extras_from_py(py, extras)?;
-    let instrument = prepare_instrument(py, instrument, &extras)?;
-    let market = market.inner.clone();
-    let as_of = crate::bindings::date_utils::extract_date_iso(as_of)?;
-    let model = model.to_owned();
+    let instrument = extract_instrument(instrument)?;
+    let market = &market.inner;
+    let as_of = crate::bindings::date_utils::extract_date_iso(as_of);
     let pairs = py
-        .detach(move || {
+        .detach(|| {
+            let instrument = instrument
+                .into_parsed(
+                    extras.metric_pricing_overrides.as_ref(),
+                    extras.instrument_pricing_overrides.as_ref(),
+                )
+                .map_err(PricingCallError::Core)?;
+            let as_of = as_of.map_err(PricingCallError::Py)?;
             finstack_quant_valuations::pricer::standard_option_greeks(
                 &instrument,
-                &market,
+                market,
                 &as_of,
-                &model,
+                model,
                 extras.into_pricing_options(
                     finstack_quant_calibration::recalibration::pricing_options(),
                 ),
             )
+            .map_err(PricingCallError::Core)
         })
-        .map_err(core_to_py)?;
+        .map_err(PricingCallError::into_py)?;
     let out = PyDict::new(py);
     for (metric, value) in pairs {
         out.set_item(metric, value)?;
     }
     Ok(out)
-}
-
-/// Prepare a typed instrument or envelope with the request's pricing patches.
-fn prepare_instrument(
-    py: Python<'_>,
-    instrument: &Bound<'_, PyAny>,
-    extras: &PriceExtras,
-) -> PyResult<ParsedInstrument> {
-    let instrument = extract_instrument(instrument)?;
-    py.detach(|| {
-        instrument.into_parsed(
-            extras.metric_pricing_overrides.as_ref(),
-            extras.instrument_pricing_overrides.as_ref(),
-        )
-    })
-    .map_err(core_to_py)
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._pricing", "list_standard_metrics")]
@@ -500,24 +450,24 @@ fn instrument_cashflows(
     as_of: &Bound<'_, PyAny>,
     model: &str,
 ) -> PyResult<PyInstrumentCashflowEnvelope> {
-    // Parse the instrument before the market so instrument errors surface first.
     let instrument = extract_instrument(instrument)?;
-    let instrument = py
-        .detach(move || instrument.into_parsed(None, None))
-        .map_err(core_to_py)?;
-    let market = market.inner.clone();
-    let as_of = crate::bindings::date_utils::extract_date_iso(as_of)?;
-    let model = model.to_owned();
-    py.detach(move || {
+    let market = &market.inner;
+    let as_of = crate::bindings::date_utils::extract_date_iso(as_of);
+    py.detach(|| {
+        let instrument = instrument
+            .into_parsed(None, None)
+            .map_err(PricingCallError::Core)?;
+        let as_of = as_of.map_err(PricingCallError::Py)?;
         finstack_quant_valuations::instruments::cashflow_export::instrument_cashflows_validated(
             instrument.lifecycle(),
-            &market,
+            market,
             &as_of,
-            &model,
+            model,
         )
-        .map_err(core_to_py)
+        .map_err(PricingCallError::Core)
     })
     .map(|inner| PyInstrumentCashflowEnvelope { inner })
+    .map_err(PricingCallError::into_py)
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._pricing", "InstrumentCashflowEnvelope")]
@@ -534,12 +484,6 @@ pub(crate) struct PyInstrumentCashflowEnvelope {
 
 #[pymethods]
 impl PyInstrumentCashflowEnvelope {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._pricing", "InstrumentCashflowEnvelope.as_of")]
-    #[getter]
-    fn as_of<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        crate::bindings::date_utils::date_to_py(py, self.inner.as_of)
-    }
-
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._pricing", "InstrumentCashflowEnvelope.calendar_year_ladder_by_currency")]
     #[pyo3(text_signature = "($self)")]
     fn calendar_year_ladder_by_currency<'py>(
@@ -551,12 +495,6 @@ impl PyInstrumentCashflowEnvelope {
             .calendar_year_ladder_by_currency()
             .map_err(crate::errors::core_to_py)?;
         serde_to_py(py, &ladders)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._pricing", "InstrumentCashflowEnvelope.flows")]
-    #[getter]
-    fn flows<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.flows)
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._pricing", "InstrumentCashflowEnvelope.to_pandas")]
@@ -576,6 +514,20 @@ impl PyInstrumentCashflowEnvelope {
     }
 }
 
+crate::bindings::macros::py_py_getters!(PyInstrumentCashflowEnvelope("InstrumentCashflowEnvelope", module = "finstack_quant.valuations.instruments._pricing") |s, py, 'py| {
+    as_of -> PyResult<Bound<'py, PyAny>> = crate::bindings::date_utils::date_to_py(py, s.inner.as_of);
+});
+
+crate::bindings::macros::serde_getters!(
+    PyInstrumentCashflowEnvelope(
+        "InstrumentCashflowEnvelope",
+        module = "finstack_quant.valuations.instruments._pricing"
+    ) | s
+        | {
+            flows = &s.inner.flows;
+        }
+);
+
 crate::bindings::macros::wire_methods!(
     PyInstrumentCashflowEnvelope,
     InstrumentCashflowEnvelope,
@@ -583,32 +535,23 @@ crate::bindings::macros::wire_methods!(
     module = "finstack_quant.valuations.instruments._pricing"
 );
 
-crate::bindings::macros::py_getters!(PyInstrumentCashflowEnvelope |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._pricing", "InstrumentCashflowEnvelope.instrument_id")]
+crate::bindings::macros::py_getters!(PyInstrumentCashflowEnvelope("InstrumentCashflowEnvelope", module = "finstack_quant.valuations.instruments._pricing") |s| {
     instrument_id -> String = s.inner.instrument_id.clone();
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._pricing", "InstrumentCashflowEnvelope.currency")]
     currency -> String = s.inner.currency.to_string();
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._pricing", "InstrumentCashflowEnvelope.model")]
     model -> String = s.inner.model.clone();
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._pricing", "InstrumentCashflowEnvelope.discount_curve_id")]
     discount_curve_id -> String = s.inner.discount_curve_id.to_string();
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._pricing", "InstrumentCashflowEnvelope.credit_curve_id")]
     credit_curve_id -> Option<String> = s.inner.credit_curve_id.as_ref().map(ToString::to_string);
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._pricing", "InstrumentCashflowEnvelope.recovery_rate")]
     recovery_rate -> Option<f64> = s.inner.recovery_rate;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._pricing", "InstrumentCashflowEnvelope.scenario_price_shock_decimal")]
     scenario_price_shock_decimal -> Option<f64> = s.inner.scenario_price_shock_decimal;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._pricing", "InstrumentCashflowEnvelope.total_pv")]
     total_pv -> f64 = s.inner.total_pv;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._pricing", "InstrumentCashflowEnvelope.reconciles_with_base_value")]
     reconciles_with_base_value -> bool = s.inner.reconciles_with_base_value;
 });
 

@@ -20,7 +20,8 @@ use crate::errors::{core_to_py, display_to_py};
 #[pyclass(
     name = "ScoringDimension",
     module = "finstack_quant.statements_analytics",
-    from_py_object
+    from_py_object,
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyScoringDimension {
@@ -193,7 +194,8 @@ py_getters!(PyDimensionScore("DimensionScore", module = "finstack_quant.statemen
 #[pyclass(
     name = "RelativeValueResult",
     module = "finstack_quant.statements_analytics",
-    from_py_object
+    from_py_object,
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyRelativeValueResult {
@@ -310,6 +312,8 @@ pub(super) fn score_relative_value(
         value.inner.clone()
     })?;
     let dims = extract_dimensions(py, dimensions)?;
-    let inner = core_score(&peer_set, &dims).map_err(core_to_py)?;
+    let inner = py
+        .detach(|| core_score(&peer_set, &dims))
+        .map_err(core_to_py)?;
     Ok(PyRelativeValueResult { inner })
 }

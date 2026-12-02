@@ -107,11 +107,9 @@ wire_methods!(
     "ExCouponRule",
     module = "finstack_quant.cashflows.accrual"
 );
-py_getters!(PyExCouponRule |s| {
-    #[doc = pydoc!("finstack_quant.cashflows.accrual", "ExCouponRule.days_before_coupon")]
+py_getters!(PyExCouponRule("ExCouponRule", module = "finstack_quant.cashflows.accrual") |s| {
     days_before_coupon -> u32 = s.inner.days_before_coupon;
 
-    #[doc = pydoc!("finstack_quant.cashflows.accrual", "ExCouponRule.calendar_id")]
     calendar_id -> Option<String> = s.inner.calendar_id.as_ref().map(ToString::to_string);
 });
 
@@ -164,23 +162,19 @@ wire_methods!(
     "AccrualConfig",
     module = "finstack_quant.cashflows.accrual"
 );
-py_getters!(PyAccrualConfig |s| {
-    #[doc = pydoc!("finstack_quant.cashflows.accrual", "AccrualConfig.method")]
+py_getters!(PyAccrualConfig("AccrualConfig", module = "finstack_quant.cashflows.accrual") |s| {
     method -> PyAccrualMethod = PyAccrualMethod {
         inner: s.inner.method.clone(),
     };
 
-    #[doc = pydoc!("finstack_quant.cashflows.accrual", "AccrualConfig.ex_coupon")]
     ex_coupon -> Option<PyExCouponRule> = s
         .inner
         .ex_coupon
         .clone()
         .map(|inner| PyExCouponRule { inner });
 
-    #[doc = pydoc!("finstack_quant.cashflows.accrual", "AccrualConfig.include_pik")]
     include_pik -> bool = s.inner.include_pik;
 
-    #[doc = pydoc!("finstack_quant.cashflows.accrual", "AccrualConfig.frequency")]
     frequency -> Option<PyTenor> = s.inner.frequency.map(PyTenor::from_inner);
 });
 

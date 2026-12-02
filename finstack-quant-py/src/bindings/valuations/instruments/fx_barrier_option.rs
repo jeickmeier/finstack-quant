@@ -1,7 +1,7 @@
 //! An FX option whose activation depends on its contractual barrier observations.
 
 use super::macros::py_py_getters;
-use super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrument};
+use super::macros::{py_builder_setters, py_getters, py_typed_instrument};
 use crate::bindings::core::dates::daycount::PyDayCount;
 use crate::bindings::core::dates::daycount::extract_day_count;
 use crate::bindings::core::money::PyMoney;
@@ -24,7 +24,7 @@ py_typed_instrument!(
     example,
 );
 
-py_instrument_getters!(PyFxBarrierOption("FxBarrierOption", module = "finstack_quant.valuations.instruments._fx_barrier_option") |s| {
+py_getters!(PyFxBarrierOption("FxBarrierOption", module = "finstack_quant.valuations.instruments._fx_barrier_option") |s| {
     strike -> f64 = s.inner.strike;
 
     barrier -> f64 = s.inner.barrier;

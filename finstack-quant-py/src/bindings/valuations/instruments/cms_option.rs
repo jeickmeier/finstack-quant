@@ -1,7 +1,7 @@
 //! An option on the elected constant-maturity swap rate.
 
 use super::macros::py_py_getters;
-use super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrument};
+use super::macros::{py_builder_setters, py_getters, py_typed_instrument};
 use crate::bindings::core::dates::daycount::extract_day_count;
 use crate::bindings::core::dates::tenor::{PyTenor, extract_tenor};
 use crate::bindings::core::money::PyMoney;
@@ -23,7 +23,7 @@ py_typed_instrument!(
     example,
 );
 
-py_instrument_getters!(PyCmsOption("CmsOption", module = "finstack_quant.valuations.instruments._cms_option") |s| {
+py_getters!(PyCmsOption("CmsOption", module = "finstack_quant.valuations.instruments._cms_option") |s| {
     notional -> PyMoney = PyMoney::from_inner(s.inner.notional);
     cms_tenor -> PyTenor = PyTenor::from_inner(s.inner.cms_tenor);
     day_count -> crate::bindings::core::dates::daycount::PyDayCount = crate::bindings::core::dates::daycount::PyDayCount::from_inner(s.inner.day_count);

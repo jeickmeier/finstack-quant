@@ -1,7 +1,7 @@
 //! Typed deliverable bond futures based on the native contract builder.
 
 use super::macros::py_py_getters;
-use super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrument};
+use super::macros::{py_builder_setters, py_getters, py_typed_instrument};
 use crate::bindings::date_utils::py_to_date;
 use crate::bindings::json_bridge::py_to_serde;
 use finstack_quant_core::types::{CurveId, InstrumentId};
@@ -25,7 +25,7 @@ py_typed_instrument!(
     example,
 );
 
-py_instrument_getters!(PyBondFuture("BondFuture", module = "finstack_quant.valuations.instruments._bond_future") |s| {
+py_getters!(PyBondFuture("BondFuture", module = "finstack_quant.valuations.instruments._bond_future") |s| {
     terms -> PyListedFutureTerms = PyListedFutureTerms {
         inner: s.inner.terms.clone(),
     };

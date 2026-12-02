@@ -228,3 +228,42 @@ def test_charts_skip_infinite_values_without_overflow() -> None:
     for svg in svgs:
         minidom.parseString(svg)  # noqa: S318
         assert "inf" not in svg.lower()
+
+
+def test_bar_chart_empty_and_line_chart_period_labels_and_clamped_bands() -> None:
+    empty_bar = charts.bar_chart([], [], theme=INSTITUTIONAL)
+    minidom.parseString(empty_bar)  # noqa: S318
+    assert empty_bar.startswith("<svg")
+
+    # Non-ISO and single-year quarterly labels do not crash or collapse to one year tick.
+    for labels in (["FY2025", "FY2026"], ["Q1", "Q2", "Q3"], ["2025Q1", "2025Q2", "2025Q3", "2025Q4"], [None, "Q2"]):
+        svg = charts.line_chart(labels, [1.0] * len(labels), theme=INSTITUTIONAL)
+        minidom.parseString(svg)  # noqa: S318
+    q_svg = charts.line_chart(["2025Q1", "2025Q2", "2025Q3", "2025Q4"], [1.0, 2.0, 3.0, 4.0], theme=INSTITUTIONAL)
+    for quarter in ("2025Q1", "2025Q2", "2025Q3", "2025Q4"):
+        assert f">{quarter}<" in q_svg
+
+    # Hover bands never overflow plot right edge (620 - 14 = 606) and strided bands stay wide.
+    n = 1500
+    svg = charts.line_chart(_dates(n), [float(i % 7) for i in range(n)], theme=INSTITUTIONAL)
+    doc = minidom.parseString(svg)  # noqa: S318
+    bands = [r for r in doc.getElementsByTagName("rect") if r.getAttribute("class") == "fq-hb"]
+    assert max(float(r.getAttribute("x")) + float(r.getAttribute("width")) for r in bands) <= 606.1
+    assert float(bands[len(bands) // 2].getAttribute("width")) >= 1.0
+
+    # cashflow_ladder handles empty, None, NaN, and negative values with valid non-negative SVG rect heights.
+    minidom.parseString(charts.cashflow_ladder([], [], [], theme=INSTITUTIONAL))  # noqa: S318
+    neg_svg = charts.cashflow_ladder(
+        ["2025", "2026"],
+        [-0.5, float("nan")],
+        [None, -1.0],
+        theme=INSTITUTIONAL,
+        pv=[-0.4, None],
+    )
+    neg_doc = minidom.parseString(neg_svg)  # noqa: S318
+    for rect in neg_doc.getElementsByTagName("rect"):
+        assert float(rect.getAttribute("height")) >= 0.0
+
+    # nice_ticks uses relative tolerance for very small scales.
+    tiny = charts.nice_ticks(0.0, 1e-10)
+    assert len(tiny) >= 2 and tiny[-1] >= 1e-10  # noqa: PT018

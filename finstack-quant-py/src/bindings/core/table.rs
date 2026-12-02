@@ -16,17 +16,17 @@ use arrow::ffi_stream::FFI_ArrowArrayStream;
 use arrow::ipc::reader::StreamReader;
 use arrow::ipc::writer::StreamWriter;
 use arrow::record_batch::{RecordBatch, RecordBatchIterator};
-use finstack_quant_core::table::{TableColumnData, TableEnvelope};
+use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 use numpy::PyArray1;
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyCapsule, PyDict, PyList, PyString};
 
 use crate::bindings::pydoc::pydoc;
 use crate::bindings::table_builders::{
-    TableBuilder, record_batch_to_html, record_batch_to_pandas, record_batch_to_py_dict,
+    record_batch_to_html, record_batch_to_pandas, record_batch_to_py_dict,
     record_batch_to_py_records,
 };
-use crate::errors::{type_error, value_error};
+use crate::errors::{core_to_py, type_error, value_error};
 
 #[doc = pydoc!("finstack_quant.core.table", "ArrowTable")]
 #[pyclass(module = "finstack_quant.core.table", name = "ArrowTable", frozen)]
@@ -35,11 +35,6 @@ pub struct PyArrowTable {
 }
 
 impl PyArrowTable {
-    /// Wrap a prebuilt Arrow `RecordBatch` in [`PyArrowTable`].
-    pub(crate) fn from_record_batch(batch: RecordBatch) -> Self {
-        Self { batch }
-    }
-
     /// Convert a core table envelope into an Arrow-backed Python table.
     pub(crate) fn from_envelope(table: &TableEnvelope) -> PyResult<Self> {
         let batch =
@@ -415,16 +410,26 @@ impl PyLabeledSeries {
 
     /// Materialize this labeled series as a two-column [`PyArrowTable`].
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let builder = TableBuilder::new().utf8(&self.index_name, self.labels.clone())?;
-        match &self.values {
-            SeriesValues::Float64(vals) => builder.f64(&self.name, vals.clone())?.build(),
-            SeriesValues::NullableFloat64(vals) => {
-                builder.nullable_f64(&self.name, vals.clone())?.build()
+        let index_col = TableColumn::new(
+            self.index_name.clone(),
+            TableColumnData::String(self.labels.clone()),
+        );
+        let value_col = match &self.values {
+            SeriesValues::Float64(vals) => {
+                TableColumn::new(self.name.clone(), TableColumnData::Float64(vals.clone()))
             }
-            SeriesValues::NullableInt64(vals) => {
-                builder.nullable_i64(&self.name, vals.clone())?.build()
-            }
-        }
+            SeriesValues::NullableFloat64(vals) => TableColumn::new(
+                self.name.clone(),
+                TableColumnData::NullableFloat64(vals.clone()),
+            ),
+            SeriesValues::NullableInt64(vals) => TableColumn::new(
+                self.name.clone(),
+                TableColumnData::NullableInt64(vals.clone()),
+            ),
+        };
+        let table = TableEnvelope::new(vec![index_col, value_col], Default::default())
+            .map_err(core_to_py)?;
+        PyArrowTable::from_envelope(&table)
     }
 
     fn py_value_at<'py>(&self, py: Python<'py>, idx: usize) -> PyResult<Bound<'py, PyAny>> {

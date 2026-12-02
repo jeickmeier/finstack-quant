@@ -25,18 +25,7 @@ crate::bindings::macros::wire_methods!(
     module = "finstack_quant.valuations.instruments._structured_credit.pool_stats"
 );
 
-#[pymethods]
-impl PyPoolStats {
-    fn __repr__(&self) -> String {
-        format!(
-            "PoolStats(wac={:?}, weighted_avg_spread_bp={:?}, weighted_avg_maturity={:?}, diversity_score={:?})",
-            self.inner.wac,
-            self.inner.weighted_avg_spread_bp,
-            self.inner.weighted_avg_maturity,
-            self.inner.diversity_score
-        )
-    }
-}
+crate::bindings::macros::serde_repr!(PyPoolStats, "PoolStats");
 
 impl PyPoolStats {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
@@ -51,29 +40,21 @@ crate::bindings::macros::tabular_methods!(
     module = "finstack_quant.valuations.instruments._structured_credit.pool_stats"
 );
 
-crate::bindings::macros::py_getters!(PyPoolStats |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.pool_stats", "PoolStats.wac")]
+crate::bindings::macros::py_getters!(PyPoolStats("PoolStats", module = "finstack_quant.valuations.instruments._structured_credit.pool_stats") |s| {
     wac -> Option<f64> = s.inner.wac;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.pool_stats", "PoolStats.weighted_avg_spread_bp")]
     weighted_avg_spread_bp -> Option<f64> = s.inner.weighted_avg_spread_bp;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.pool_stats", "PoolStats.weighted_avg_maturity")]
     weighted_avg_maturity -> Option<f64> = s.inner.weighted_avg_maturity;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.pool_stats", "PoolStats.diversity_score")]
     diversity_score -> Option<f64> = s.inner.diversity_score;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.pool_stats", "PoolStats.num_obligors")]
     num_obligors -> usize = s.inner.num_obligors;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.pool_stats", "PoolStats.num_industries")]
     num_industries -> usize = s.inner.num_industries;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.pool_stats", "PoolStats.defaulted_balance_pct")]
     defaulted_balance_pct -> f64 = s.inner.defaulted_balance_pct;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.pool_stats", "PoolStats.undrawn_commitment")]
     undrawn_commitment -> f64 = s.inner.undrawn_commitment;
 });
 

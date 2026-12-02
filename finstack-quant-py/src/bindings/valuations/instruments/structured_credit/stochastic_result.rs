@@ -73,43 +73,30 @@ crate::bindings::macros::tabular_methods!(
     module = "finstack_quant.valuations.instruments._structured_credit.stochastic_result"
 );
 
-crate::bindings::macros::py_getters!(PyStochasticPricingResult |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.stochastic_result", "StochasticPricingResult.npv")]
+crate::bindings::macros::py_getters!(PyStochasticPricingResult("StochasticPricingResult", module = "finstack_quant.valuations.instruments._structured_credit.stochastic_result") |s| {
     npv -> PyMoney = PyMoney::from_inner(s.inner.npv);
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.stochastic_result", "StochasticPricingResult.dirty_price")]
     dirty_price -> f64 = s.inner.dirty_price;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.stochastic_result", "StochasticPricingResult.expected_loss")]
     expected_loss -> PyMoney = PyMoney::from_inner(s.inner.expected_loss);
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.stochastic_result", "StochasticPricingResult.unexpected_loss")]
     unexpected_loss -> PyMoney = PyMoney::from_inner(s.inner.unexpected_loss);
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.stochastic_result", "StochasticPricingResult.expected_shortfall")]
     expected_shortfall -> PyMoney = PyMoney::from_inner(s.inner.expected_shortfall);
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.stochastic_result", "StochasticPricingResult.es_confidence")]
     es_confidence -> f64 = s.inner.es_confidence;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.stochastic_result", "StochasticPricingResult.pv_std_error")]
     pv_std_error -> f64 = s.inner.pv_std_error;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.stochastic_result", "StochasticPricingResult.pv_confidence_interval")]
     pv_confidence_interval -> (f64, f64) = s.inner.pv_confidence_interval;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.stochastic_result", "StochasticPricingResult.num_paths")]
     num_paths -> usize = s.inner.num_paths;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.stochastic_result", "StochasticPricingResult.unfunded_draw_path_fraction")]
     unfunded_draw_path_fraction -> f64 = s.inner.unfunded_draw_path_fraction;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.stochastic_result", "StochasticPricingResult.expected_collateral_draws")]
     expected_collateral_draws -> PyMoney = PyMoney::from_inner(s.inner.expected_collateral_draws);
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.stochastic_result", "StochasticPricingResult.draw_option_cost")]
     draw_option_cost -> PyMoney = PyMoney::from_inner(s.inner.draw_option_cost);
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.stochastic_result", "StochasticPricingResult.draw_option_cost_paths")]
     draw_option_cost_paths -> Vec<f64> = s.inner.draw_option_cost_paths.clone();
 });

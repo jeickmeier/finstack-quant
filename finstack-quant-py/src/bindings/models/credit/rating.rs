@@ -47,11 +47,7 @@ impl PyRatingFactorTable {
     }
 }
 
-crate::bindings::macros::serde_repr!(
-    #[doc = pydoc!("finstack_quant.models.credit._rating", "RatingFactorTable.__repr__")]
-    PyRatingFactorTable,
-    "RatingFactorTable"
-);
+crate::bindings::macros::serde_repr!(PyRatingFactorTable, "RatingFactorTable");
 
 py_getters!(PyRatingFactorTable("RatingFactorTable", module = "finstack_quant.models.credit._rating") |s| {
     agency -> String = s.inner.agency().to_string();

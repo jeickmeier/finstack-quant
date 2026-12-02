@@ -251,12 +251,6 @@ impl PyCalibrationEnvelope {
         )))
     }
 
-    #[doc = pydoc!("finstack_quant.calibration._envelope", "CalibrationEnvelope.schema")]
-    #[getter]
-    fn schema(&self) -> String {
-        finstack_quant_calibration::api::schema::CALIBRATION_SCHEMA.to_string()
-    }
-
     #[doc = pydoc!("finstack_quant.calibration._envelope", "CalibrationEnvelope.content_hash")]
     fn content_hash(&self, py: Python<'_>) -> PyResult<String> {
         py.detach(|| self.inner.content_hash()).map_err(core_to_py)
@@ -264,6 +258,10 @@ impl PyCalibrationEnvelope {
 }
 
 py_getters!(PyCalibrationEnvelope("CalibrationEnvelope", module = "finstack_quant.calibration._envelope") |s| {
+    schema -> &'static str = {
+        let _ = s;
+        finstack_quant_calibration::api::schema::CALIBRATION_SCHEMA
+    };
     plan -> PyCalibrationPlan = PyCalibrationPlan::from_inner(s.inner.plan.clone());
 });
 

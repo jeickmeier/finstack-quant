@@ -237,7 +237,8 @@ pub(super) fn evaluate_dcf_monte_carlo<'py>(
 #[pyclass(
     name = "CorporateValuationResult",
     module = "finstack_quant.statements_analytics",
-    from_py_object
+    from_py_object,
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyCorporateValuationResult {

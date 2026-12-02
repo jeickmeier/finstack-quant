@@ -58,6 +58,13 @@ pub(crate) fn extract_period_pairs<'py>(
         }
         return Ok(out);
     }
+    if values.is_instance_of::<pyo3::types::PyString>()
+        || values.is_instance_of::<pyo3::types::PyBytes>()
+    {
+        return Err(crate::errors::type_error(
+            "expected a mapping, DataFrame, or sequence of (period, value) pairs, not text",
+        ));
+    }
     for item in values.try_iter()? {
         let (key, value): (Bound<'py, PyAny>, Bound<'py, PyAny>) = item?.extract()?;
         out.push((key.str()?.to_string(), value));

@@ -1,7 +1,7 @@
 //! An agency collateralized mortgage obligation priced through its waterfall.
 
 use super::macros::py_py_getters;
-use super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrument};
+use super::macros::{py_builder_setters, py_getters, py_typed_instrument};
 use crate::bindings::json_bridge::py_to_serde;
 use finstack_quant_core::types::{DealId, InstrumentId};
 use finstack_quant_valuations::instruments::fixed_income::cmo::{AgencyCmo, AgencyCmoBuilder};
@@ -20,7 +20,7 @@ py_typed_instrument!(
     example,
 );
 
-py_instrument_getters!(PyAgencyCmo("AgencyCmo", module = "finstack_quant.valuations.instruments._agency_cmo") |s| {
+py_getters!(PyAgencyCmo("AgencyCmo", module = "finstack_quant.valuations.instruments._agency_cmo") |s| {
     deal_name -> String = s.inner.deal_name.to_string();
 
     reference_tranche_id -> String = s.inner.reference_tranche_id.to_string();

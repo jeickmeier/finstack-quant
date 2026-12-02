@@ -12,7 +12,6 @@ use crate::bindings::core::currency::extract_currency;
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::date_utils::py_to_date;
 use crate::bindings::macros::{py_getters, serde_repr, tabular_methods, wire_methods};
-use crate::bindings::table_builders::TableBuilder;
 use crate::errors::{core_to_py, type_error};
 
 use super::curves::{
@@ -44,13 +43,6 @@ impl PyMarketContext {
 
     fn decode_json(py: Python<'_>, json: &str) -> PyResult<Self> {
         load_market_json(py, json).map(Self::from_inner)
-    }
-
-    fn encode_json(&self, _py: Python<'_>) -> PyResult<String> {
-        crate::bindings::json_bridge::serialize_json_with_context(
-            &self.inner,
-            "failed to serialize MarketContext",
-        )
     }
 }
 
@@ -387,7 +379,6 @@ wire_methods!(
     PyMarketContext,
     "MarketContext",
     module = "finstack_quant.core.market_data._context",
-    encode = encode_json,
     decode = decode_json
 );
 
@@ -414,15 +405,9 @@ py_getters!(PyConvertedMoney("ConvertedMoney", module = "finstack_quant.core.mar
 
 impl PyConvertedMoney {
     pub(crate) fn to_arrow_table(&self) -> PyResult<crate::bindings::core::table::PyArrowTable> {
-        TableBuilder::new()
-            .f64("amount", vec![self.inner.amount.amount()])?
-            .utf8("currency", vec![self.inner.amount.currency().to_string()])?
-            .nullable_f64("rate", vec![self.inner.rate.as_ref().map(|r| r.rate)])?
-            .nullable_bool(
-                "triangulated",
-                vec![self.inner.rate.as_ref().map(|r| r.triangulated)],
-            )?
-            .build()
+        crate::bindings::core::table::PyArrowTable::from_envelope(
+            &self.inner.to_table().map_err(core_to_py)?,
+        )
     }
 }
 

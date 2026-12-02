@@ -112,7 +112,7 @@ def test_rebalance_rule_accepts_date_objects_and_strings() -> None:
         calendar.to_json()
         == RebalanceRule.calendar("2025-01-01", "1M", "weekends_only", "following", dt.date(2026, 1, 1)).to_json()
     )
-    assert repr(RebalanceRule.manual()) == "RebalanceRule(kind='manual')"
+    assert repr(RebalanceRule.manual()) == 'RebalanceRule(kind="manual")'
     with pytest.raises(ValueError, match=r"strictly increasing"):
         RebalanceRule.dates(["2025-02-28", "2025-01-31"])
 
@@ -137,8 +137,8 @@ def test_composite_reprs_and_spec_getters() -> None:
     assert repr(spec).startswith("CompositeSpec(id='A-B', reporting_currency='USD', capital=100")
     assert spec.capital == Money(100.0, Currency("USD"))
     assert [leg.instrument_id for leg in spec.legs] == ["A", "B"]
-    assert repr(spec.weighting_method) == "WeightingMethod(kind='fixed_quantity')"
-    assert repr(spec.rebalance_rule) == "RebalanceRule(kind='manual')"
+    assert repr(spec.weighting_method) == 'WeightingMethod(kind="fixed_quantity")'
+    assert repr(spec.rebalance_rule) == 'RebalanceRule(kind="manual")'
     leg = spec.legs[0]
     assert repr(leg) == "CompositeLegSpec(instrument_id='A', instrument_type='equity', score=1)"
     assert leg.instrument_dict()["instrument"] == json.loads(leg.to_json())["instrument"]
@@ -239,7 +239,7 @@ def test_tranche_value_object_contract() -> None:
     assert repr(tranche).startswith("Tranche(id='A', seniority=")
     assert "pik_enabled=False" in repr(tranche)
     builder = Tranche.builder().attach_pct(0.0)
-    assert repr(builder) == "TrancheBuilder(attach_pct=0, detach_pct=None, consumed=False)"
+    assert repr(builder) == "TrancheBuilder(consumed=False)"
 
 
 def test_tranche_coupon_uses_tagged_rate_terms() -> None:

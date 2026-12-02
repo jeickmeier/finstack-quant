@@ -22,7 +22,8 @@ use pyo3::prelude::*;
 #[pyclass(
     name = "LboCheckMappings",
     module = "finstack_quant.statements_analytics",
-    from_py_object
+    from_py_object,
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyLboCheckMappings {
@@ -64,7 +65,8 @@ wire_methods!(
 #[pyclass(
     name = "CorporateAnalysis",
     module = "finstack_quant.statements_analytics",
-    from_py_object
+    from_py_object,
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyCorporateAnalysis {

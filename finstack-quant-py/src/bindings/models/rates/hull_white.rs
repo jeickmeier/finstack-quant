@@ -153,13 +153,23 @@ fn hw1f_cap_floor_price(
     discount_curve: PyRef<'_, PyDiscountCurve>,
     forward_curve: PyRef<'_, PyDiscountCurve>,
 ) -> PyResult<f64> {
+    let py = discount_curve.py();
     let params = HullWhiteCalibrationParams::new(kappa, sigma).map_err(core_to_py)?;
-    let discount = std::sync::Arc::clone(&discount_curve.inner);
-    let forward = std::sync::Arc::clone(&forward_curve.inner);
-    let discount_df = |t: f64| discount.df(t);
-    let forward_df = |t: f64| forward.df(t);
-    hull_white::hw1f_cap_floor_price(params, &discount_df, &forward_df, &periods, strike, is_cap)
-        .map_err(core_to_py)
+    let discount = &discount_curve.inner;
+    let forward = &forward_curve.inner;
+    py.detach(|| {
+        let discount_df = |t: f64| discount.df(t);
+        let forward_df = |t: f64| forward.df(t);
+        hull_white::hw1f_cap_floor_price(
+            params,
+            &discount_df,
+            &forward_df,
+            &periods,
+            strike,
+            is_cap,
+        )
+    })
+    .map_err(core_to_py)
 }
 
 /// Build the `finstack_quant.models.rates.hull_white` submodule.

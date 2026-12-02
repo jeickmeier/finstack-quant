@@ -2,7 +2,9 @@
 
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::core::table::PyArrowTable;
-use crate::bindings::json_bridge::serde_to_py;
+use crate::bindings::macros::{
+    py_getters, py_py_getters, serde_getters, tabular_methods, wire_methods,
+};
 use crate::bindings::pydoc::pydoc;
 use crate::errors::{core_to_py, display_to_py};
 use pyo3::prelude::*;
@@ -27,13 +29,13 @@ impl PyValuationResult {
     }
 }
 
-crate::bindings::macros::tabular_methods!(
+tabular_methods!(
     PyValuationResult,
     "ValuationResult",
     module = "finstack_quant.valuations._result"
 );
 
-crate::bindings::macros::wire_methods!(
+wire_methods!(
     PyValuationResult,
     finstack_quant_valuations::results::ValuationResult,
     "ValuationResult",
@@ -42,22 +44,6 @@ crate::bindings::macros::wire_methods!(
 
 #[pymethods]
 impl PyValuationResult {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations._result", "ValuationResult.as_of")]
-    #[getter]
-    fn as_of<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        crate::bindings::date_utils::date_to_py(py, self.inner.as_of)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations._result", "ValuationResult.metrics")]
-    #[getter]
-    fn metrics<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
-        let dict = PyDict::new(py);
-        for (key, value) in &self.inner.measures {
-            dict.set_item(key.as_str(), *value)?;
-        }
-        Ok(dict)
-    }
-
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations._result", "ValuationResult.get_metric")]
     #[pyo3(text_signature = "($self, key)")]
     fn get_metric(&self, key: &str) -> Option<f64> {
@@ -114,18 +100,6 @@ impl PyValuationResult {
         Ok(dict)
     }
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations._result", "ValuationResult.provenance")]
-    #[getter]
-    fn provenance<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
-        crate::bindings::json_bridge::opt_serde_to_py(py, self.inner.provenance.as_ref())
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations._result", "ValuationResult.explanation")]
-    #[getter]
-    fn explanation<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
-        crate::bindings::json_bridge::opt_serde_to_py(py, self.inner.explanation.as_ref())
-    }
-
     #[doc = pydoc!("finstack_quant.valuations._result", "ValuationResult.concat")]
     #[staticmethod]
     fn concat(results: Vec<PyRef<'_, Self>>) -> PyResult<PyArrowTable> {
@@ -134,18 +108,6 @@ impl PyValuationResult {
         )
         .map_err(core_to_py)?;
         PyArrowTable::from_envelope(&table)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations._result", "ValuationResult.meta")]
-    #[getter]
-    fn meta<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.meta)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations._result", "ValuationResult.details")]
-    #[getter]
-    fn details<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
-        crate::bindings::json_bridge::opt_serde_to_py(py, self.inner.details.as_ref())
     }
 
     // Foreign operands compare unequal immediately. Compare persisted JSON values
@@ -170,19 +132,38 @@ impl PyValuationResult {
     }
 }
 
-crate::bindings::macros::py_getters!(PyValuationResult |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations._result", "ValuationResult.instrument_id")]
+py_getters!(PyValuationResult("ValuationResult", module = "finstack_quant.valuations._result") |s| {
     instrument_id -> &str = &s.inner.instrument_id;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations._result", "ValuationResult.schema_version")]
     schema_version -> u32 = s.inner.schema_version.into();
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations._result", "ValuationResult.price")]
-    get_price -> f64 = s.inner.value.amount();
+    price -> f64 = s.inner.value.amount();
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations._result", "ValuationResult.value")]
     value -> crate::bindings::core::money::PyMoney = PyMoney::from_inner(s.inner.value);
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations._result", "ValuationResult.currency")]
     currency -> String = s.inner.value.currency().to_string();
 });
+
+py_py_getters!(PyValuationResult("ValuationResult", module = "finstack_quant.valuations._result") |s, py, 'py| {
+    as_of -> PyResult<Bound<'py, PyAny>> = crate::bindings::date_utils::date_to_py(py, s.inner.as_of);
+    metrics -> PyResult<Bound<'py, PyDict>> = {
+        let dict = PyDict::new(py);
+        for (key, value) in &s.inner.measures {
+            dict.set_item(key.as_str(), *value)?;
+        }
+        Ok(dict)
+    };
+});
+
+serde_getters!(
+    PyValuationResult(
+        "ValuationResult",
+        module = "finstack_quant.valuations._result"
+    ) | s
+        | {
+            provenance = &s.inner.provenance;
+            explanation = &s.inner.explanation;
+            meta = &s.inner.meta;
+            details = &s.inner.details;
+        }
+);

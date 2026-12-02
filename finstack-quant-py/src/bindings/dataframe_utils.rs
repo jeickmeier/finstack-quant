@@ -703,22 +703,24 @@ pub(crate) fn extract_2d_f64(
         }
         if let Ok(array) = obj.extract::<PyReadonlyArray2<'_, f64>>() {
             let shape = array.shape();
-            return Ok(Some((
-                crate::bindings::matrix_input::numpy_row_major(&array),
-                shape[0],
-                shape[1],
-            )));
+            return Ok(Some((numpy_row_major(&array), shape[0], shape[1])));
         }
         let casted = obj.call_method1("astype", ("float64",))?;
         let array = casted.extract::<PyReadonlyArray2<'_, f64>>()?;
         let shape = array.shape();
-        return Ok(Some((
-            crate::bindings::matrix_input::numpy_row_major(&array),
-            shape[0],
-            shape[1],
-        )));
+        return Ok(Some((numpy_row_major(&array), shape[0], shape[1])));
     }
     Ok(None)
+}
+
+/// Copy a NumPy matrix into logical C/row-major order.
+fn numpy_row_major(array: &PyReadonlyArray2<'_, f64>) -> Vec<f64> {
+    if array.is_c_contiguous()
+        && let Ok(slice) = array.as_slice()
+    {
+        return slice.to_vec();
+    }
+    array.as_array().iter().copied().collect()
 }
 
 /// Resolve an explicit pandas date column index, rejecting missing or duplicate names.
@@ -796,17 +798,6 @@ fn select_polars_date_col(
     )
 }
 
-/// Resolve a specified or uniquely inferred Polars observation date column.
-fn resolve_polars_date_col(
-    pl: &Bound<'_, PyAny>,
-    df: &Bound<'_, PyAny>,
-    column_names: &[String],
-    date_col: Option<&str>,
-) -> PyResult<String> {
-    select_polars_date_col(pl, df, column_names, date_col)?
-        .ok_or_else(|| value_error(POLARS_MISSING_DATE))
-}
-
 fn select_arrow_date_col(
     pa_types: &Bound<'_, PyAny>,
     table: &Bound<'_, PyAny>,
@@ -826,17 +817,6 @@ fn select_arrow_date_col(
         },
         "Arrow table has multiple Date/Timestamp columns",
     )
-}
-
-/// Resolve a specified or uniquely inferred Arrow observation date column.
-fn resolve_arrow_date_col(
-    pa_types: &Bound<'_, PyAny>,
-    table: &Bound<'_, PyAny>,
-    column_names: &[String],
-    date_col: Option<&str>,
-) -> PyResult<String> {
-    select_arrow_date_col(pa_types, table, column_names, date_col)?
-        .ok_or_else(|| value_error(ARROW_MISSING_DATE))
 }
 
 /// Require distinct labels before mapping values by column name.
@@ -961,13 +941,11 @@ pub(crate) fn extract_dataframe_panel(
 
 enum SelectedPanelSource {
     Polars {
-        col_names: Vec<String>,
-        date_name: String,
+        value_cols: Vec<String>,
     },
     Arrow {
-        tbl: Py<PyAny>,
-        col_names: Vec<String>,
-        date_name: String,
+        table: Py<PyAny>,
+        value_cols: Vec<String>,
     },
     Pandas,
 }
@@ -981,96 +959,75 @@ pub(crate) fn extract_selected_dated_panel(
     select_rows: impl FnOnce(Vec<Date>) -> PyResult<Vec<usize>>,
 ) -> PyResult<Vec<Vec<f64>>> {
     let py = df.py();
-    let (labels, source): (Vec<Bound<'_, PyAny>>, SelectedPanelSource) = if is_polars_dataframe(df)?
-    {
-        let pl = require_polars_module(py)?;
-        let col_names: Vec<String> = df.getattr("columns")?.extract()?;
-        let date_name = resolve_polars_date_col(&pl, df, &col_names, date_col)?;
-        let labels = df
-            .get_item(&date_name)?
-            .call_method0("to_list")?
-            .extract()?;
-        (
-            labels,
-            SelectedPanelSource::Polars {
-                col_names,
-                date_name,
-            },
-        )
-    } else if has_arrow_c_stream(df)? {
-        let tbl = arrow_to_pyarrow_table(py, df)?;
-        let pa_types = py.import("pyarrow")?.getattr("types")?;
-        let col_names: Vec<String> = tbl.getattr("column_names")?.extract()?;
-        let date_name = resolve_arrow_date_col(&pa_types, &tbl, &col_names, date_col)?;
-        let labels = tbl
-            .call_method1("column", (&date_name,))?
-            .call_method0("to_pylist")?
-            .extract()?;
-        (
-            labels,
-            SelectedPanelSource::Arrow {
-                tbl: tbl.unbind(),
-                col_names,
-                date_name,
-            },
-        )
-    } else if is_pandas_dataframe(df)? {
-        let labels = if let Some(name) = date_col {
-            let col_names = pandas_column_names(df, "DataFrame panel")?;
-            let date_idx = resolve_pandas_date_col_idx(&col_names, name)?;
-            df.getattr("iloc")?
-                .get_item((PySlice::full(py), date_idx))?
-                .call_method0("tolist")?
-                .extract()?
+    let (labels, source): (Vec<Bound<'_, PyAny>>, SelectedPanelSource) =
+        if is_polars_dataframe(df)? || has_arrow_c_stream(df)? {
+            let is_polars = is_polars_dataframe(df)?;
+            let table = if is_polars {
+                df.clone()
+            } else {
+                arrow_to_pyarrow_table(py, df)?
+            };
+            let mut value_cols = table_column_names(&table)?;
+            reject_duplicate_panel_columns(
+                &value_cols,
+                "DataFrame panel contains duplicate value columns",
+            )?;
+            let date_name = if is_polars {
+                select_polars_date_col(&require_polars_module(py)?, &table, &value_cols, date_col)?
+                    .ok_or_else(|| value_error(POLARS_MISSING_DATE))?
+            } else {
+                let pa_types = py.import("pyarrow")?.getattr("types")?;
+                select_arrow_date_col(&pa_types, &table, &value_cols, date_col)?
+                    .ok_or_else(|| value_error(ARROW_MISSING_DATE))?
+            };
+            let labels = table_column_to_pylist(&table, &date_name)?.ok_or_else(|| {
+                crate::errors::key_error(format!("missing date column {date_name:?}"))
+            })?;
+            value_cols.retain(|name| name != &date_name);
+            let source = if is_polars {
+                SelectedPanelSource::Polars { value_cols }
+            } else {
+                SelectedPanelSource::Arrow {
+                    table: table.unbind(),
+                    value_cols,
+                }
+            };
+            (labels, source)
+        } else if is_pandas_dataframe(df)? {
+            let labels = if let Some(name) = date_col {
+                let col_names = pandas_column_names(df, "DataFrame panel")?;
+                let date_idx = resolve_pandas_date_col_idx(&col_names, name)?;
+                df.getattr("iloc")?
+                    .get_item((PySlice::full(py), date_idx))?
+                    .call_method0("tolist")?
+                    .extract()?
+            } else {
+                df.getattr("index")?.call_method0("tolist")?.extract()?
+            };
+            (labels, SelectedPanelSource::Pandas)
         } else {
-            df.getattr("index")?.call_method0("tolist")?.extract()?
+            return Err(type_error(error_message.to_owned()));
         };
-        (labels, SelectedPanelSource::Pandas)
-    } else {
-        return Err(type_error(error_message.to_owned()));
-    };
 
     let dates = dates_from_py(&labels)?;
     let positions = select_rows(dates)?;
 
     match source {
-        SelectedPanelSource::Polars {
-            col_names,
-            date_name,
-        } => {
-            let mut cols = Vec::with_capacity(col_names.len().saturating_sub(1));
-            for col in &col_names {
-                if col == &date_name {
-                    continue;
-                }
-                let gathered = df.get_item(col)?.call_method1("gather", (&positions,))?;
-                cols.push(extract_polars_float64_column(&gathered, col)?);
+        SelectedPanelSource::Polars { value_cols } => {
+            if value_cols.is_empty() {
+                return Ok(Vec::new());
             }
-            Ok(cols)
+            let taken = df
+                .call_method1("select", (&value_cols,))?
+                .get_item(&positions)?;
+            extract_dataframe_columns_f64(&taken, &value_cols)
         }
-        SelectedPanelSource::Arrow {
-            tbl,
-            col_names,
-            date_name,
-        } => {
-            let tbl = tbl.bind(py);
-            let taken = tbl.call_method1("take", (positions,))?;
-            let pa = py.import("pyarrow")?;
-            let pa_types = pa.getattr("types")?;
-            let float64_ty = pa.getattr("float64")?.call0()?;
-            let mut cols = Vec::with_capacity(col_names.len().saturating_sub(1));
-            for col in &col_names {
-                if col == &date_name {
-                    continue;
-                }
-                cols.push(extract_arrow_float64_column(
-                    &pa_types,
-                    &float64_ty,
-                    &taken.call_method1("column", (col,))?,
-                    col,
-                )?);
+        SelectedPanelSource::Arrow { table, value_cols } => {
+            if value_cols.is_empty() {
+                return Ok(Vec::new());
             }
-            Ok(cols)
+            let taken = table.bind(py).call_method1("take", (positions,))?;
+            extract_dataframe_columns_f64(&taken, &value_cols)
         }
         SelectedPanelSource::Pandas => {
             let selected = df.getattr("iloc")?.get_item(positions)?;

@@ -4,7 +4,7 @@ use crate::bindings::attribution::{extract_attribution_method, pnl_attribution::
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::extract::extract_instrument;
 use crate::bindings::macros::{py_getters, serde_getters, tabular_methods, wire_methods};
-use crate::errors::{core_to_py, display_to_py, scenarios_to_py};
+use crate::errors::{core_to_py, scenarios_to_py, serde_json_to_py};
 use pyo3::prelude::*;
 
 use super::engine::PyApplicationReport;
@@ -27,16 +27,10 @@ pub(crate) fn compute_horizon_return<'py>(
     let py = instrument.py();
     use std::sync::Arc;
 
-    let boxed = extract_instrument(instrument)?
-        .into_parsed(None, None)
-        .map_err(core_to_py)?;
-    let instrument: Arc<dyn finstack_quant_valuations::instruments::Instrument> =
-        Arc::from(boxed.into_boxed());
-
-    // Owned copy so the compute can run without the GIL.
-    let market_ctx = market.inner.clone();
+    let instrument = extract_instrument(instrument)?;
+    let market_ctx = &market.inner;
     let date = crate::bindings::date_utils::py_to_date(as_of)?;
-    let scenario = scenario.inner.clone();
+    let scenario = &scenario.inner;
     let attribution_method = method
         .filter(|value| !value.is_none())
         .map(|value| extract_attribution_method(value, "attribution method"))
@@ -46,19 +40,33 @@ pub(crate) fn compute_horizon_return<'py>(
     // Run analysis with the GIL released: horizon attribution revalues the
     // instrument multiple times (potentially rayon-parallel) and can run for
     // seconds on large books.
+    enum HorizonComputeError {
+        Core(finstack_quant_core::Error),
+        Scenario(finstack_quant_scenarios::Error),
+    }
+
     let result = py
         .detach(|| {
+            let boxed = instrument
+                .into_parsed(None, None)
+                .map_err(HorizonComputeError::Core)?;
+            let instrument: Arc<dyn finstack_quant_valuations::instruments::Instrument> =
+                Arc::from(boxed.into_boxed());
             finstack_quant_scenarios::compute_horizon_return(
                 &instrument,
-                &market_ctx,
+                market_ctx,
                 date,
-                &scenario,
+                scenario,
                 attribution_method,
                 config,
                 calendar_id,
             )
+            .map_err(HorizonComputeError::Scenario)
         })
-        .map_err(scenarios_to_py)?;
+        .map_err(|error| match error {
+            HorizonComputeError::Core(err) => core_to_py(err),
+            HorizonComputeError::Scenario(err) => scenarios_to_py(err),
+        })?;
 
     Ok(PyHorizonResult { inner: result })
 }
@@ -125,13 +133,14 @@ serde_getters!(
 impl PyHorizonResult {
     fn encode_json(&self, py: Python<'_>) -> PyResult<String> {
         py.detach(|| serde_json::to_string(&self.inner.report()))
-            .map_err(display_to_py)
+            .map_err(|e| serde_json_to_py(e, "failed to serialize HorizonResult"))
     }
 
-    fn decode_json(py: Python<'_>, json: &str) -> PyResult<Self> {
-        let inner = py
-            .detach(|| serde_json::from_str(json))
-            .map_err(display_to_py)?;
+    fn decode_json(_py: Python<'_>, json: &str) -> PyResult<Self> {
+        let inner = crate::bindings::json_bridge::deserialize_json_with_context(
+            json,
+            "invalid HorizonResult JSON",
+        )?;
         Ok(Self { inner })
     }
 }

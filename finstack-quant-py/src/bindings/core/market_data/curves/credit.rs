@@ -7,7 +7,6 @@ use finstack_quant_core::market_data::term_structures::{BaseCorrelationCurve, Cr
 use pyo3::prelude::*;
 
 use super::hazard::PyHazardCurve;
-use super::helpers::columns_to_arrow_table;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::macros::{py_getters, serde_repr, tabular_methods, wire_methods};
 use crate::errors::core_to_py;
@@ -37,9 +36,9 @@ impl PyBaseCorrelationCurve {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.credit", "BaseCorrelationCurve.__init__")]
     #[new]
     #[pyo3(signature = (id, knots))]
-    fn new(id: &str, knots: Vec<(f64, f64)>) -> PyResult<Self> {
+    fn new(id: &str, knots: Vec<(Bound<'_, PyAny>, Bound<'_, PyAny>)>) -> PyResult<Self> {
         let curve = BaseCorrelationCurve::builder(id)
-            .knots(knots)
+            .knots(super::helpers::extract_knots(knots)?)
             .build()
             .map_err(core_to_py)?;
         Ok(Self {
@@ -68,10 +67,7 @@ py_getters!(PyBaseCorrelationCurve("BaseCorrelationCurve", module = "finstack_qu
 
 impl PyBaseCorrelationCurve {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        columns_to_arrow_table([
-            ("detachment_pct", self.inner.detachment_points().to_vec()),
-            ("correlation", self.inner.correlations().to_vec()),
-        ])
+        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
     }
 }
 

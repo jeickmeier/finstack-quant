@@ -66,30 +66,30 @@ impl PyTerminalValueSpec {
             },
         }
     }
+}
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.inputs", "TerminalValueSpec.kind")]
-    #[getter]
-    fn kind(&self) -> PyResult<String> {
-        let value = serde_json::to_value(&self.inner)
+py_getters!(PyTerminalValueSpec("TerminalValueSpec", module = "finstack_quant.statements_analytics._valuation.inputs") |s| {
+    kind -> PyResult<String> = {
+        let value = serde_json::to_value(&s.inner)
             .map_err(|e| serde_json_to_py(e, "TerminalValueSpec"))?;
         Ok(value
             .get("type")
             .and_then(serde_json::Value::as_str)
             .unwrap_or_default()
             .to_string())
-    }
+    };
+});
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.inputs", "TerminalValueSpec.params")]
-    #[getter]
-    fn params<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        let mut value = serde_json::to_value(&self.inner)
+py_py_getters!(PyTerminalValueSpec("TerminalValueSpec", module = "finstack_quant.statements_analytics._valuation.inputs") |s, py, 'py| {
+    params -> PyResult<Bound<'py, PyAny>> = {
+        let mut value = serde_json::to_value(&s.inner)
             .map_err(|e| serde_json_to_py(e, "TerminalValueSpec"))?;
         if let Some(map) = value.as_object_mut() {
             map.remove("type");
         }
         serde_to_py(py, &value)
-    }
-}
+    };
+});
 
 wire_methods!(
     PyTerminalValueSpec,

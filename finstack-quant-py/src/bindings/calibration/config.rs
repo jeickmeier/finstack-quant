@@ -21,6 +21,11 @@ pub(crate) fn extract_config(
     if let Ok(config) = obj.cast::<PyCalibrationConfig>() {
         return Ok(config.borrow().inner.clone());
     }
+    if obj.is_instance_of::<pyo3::types::PyString>() {
+        return Err(crate::errors::type_error(
+            "calibration settings must be a CalibrationConfig or dict, not a string; load JSON text with CalibrationConfig.from_json or json.loads",
+        ));
+    }
     let overrides = py_to_json_value(py, obj, "calibration settings")?;
     CalibrationConfig::default()
         .with_json_overrides(overrides)

@@ -6,10 +6,7 @@ use std::sync::Arc;
 
 use pyo3::prelude::*;
 
-use super::helpers::{
-    CurveOptions, TimePoint, columns_to_arrow_table, extract_knots, extract_time_point,
-    parse_option,
-};
+use super::helpers::{CurveOptions, TimePoint, extract_knots, extract_time_point, parse_option};
 use crate::bindings::core::currency::extract_currency;
 use crate::bindings::core::dates::daycount::{PyDayCount, extract_day_count};
 use crate::bindings::core::table::PyArrowTable;
@@ -131,10 +128,11 @@ impl PyHazardCurve {
     fn from_survival_probs(
         id: &str,
         base_date: &Bound<'_, PyAny>,
-        points: Vec<(f64, f64)>,
+        points: Vec<(Bound<'_, PyAny>, Bound<'_, PyAny>)>,
         recovery_rate: f64,
         day_count: &Bound<'_, PyAny>,
     ) -> PyResult<Self> {
+        let points = extract_knots(points)?;
         HazardCurve::from_survival_probs(
             id,
             py_to_date(base_date)?,
@@ -225,10 +223,7 @@ py_py_getters!(PyHazardCurve("HazardCurve", module = "finstack_quant.core.market
 
 impl PyHazardCurve {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        columns_to_arrow_table([
-            ("t", self.inner.knots().to_vec()),
-            ("hazard_rate", self.inner.hazard_rates().to_vec()),
-        ])
+        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
     }
 }
 

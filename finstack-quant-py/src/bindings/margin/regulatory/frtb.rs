@@ -318,6 +318,7 @@ impl PyFrtbSensitivities {
             + s.csr_sec_ctp_delta.len()
             + s.csr_sec_nonctp_delta.len()
             + s.equity_delta.len()
+            + s.equity_repo_delta.len()
             + s.commodity_delta.len()
             + s.fx_delta.len();
         let vega = s.girr_vega.len()
@@ -360,7 +361,8 @@ tabular_methods!(
 #[pyclass(
     name = "FrtbSbaEngine",
     module = "finstack_quant.margin",
-    skip_from_py_object
+    skip_from_py_object,
+    frozen
 )]
 pub struct PyFrtbSbaEngine {
     inner: FrtbSbaEngine,

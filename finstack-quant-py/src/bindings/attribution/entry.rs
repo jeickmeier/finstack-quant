@@ -15,7 +15,7 @@ use crate::bindings::json_bridge::{extract_typed_or_serde, opt_py_to_serde, py_t
 use crate::bindings::macros::{py_getters, py_py_getters, serde_getters, serde_repr, wire_methods};
 use crate::bindings::models::factor::credit::PyCreditFactorModel;
 use crate::bindings::pydoc::pydoc;
-use crate::errors::{core_to_py, value_error};
+use crate::errors::{core_to_py, serde_json_to_py, value_error};
 use finstack_quant_attribution::{
     AttributionEnvelope, AttributionInputs, AttributionMethod, AttributionOptions, AttributionSpec,
 };
@@ -59,50 +59,68 @@ pub(super) struct PyAttributionInputs {
     options: AttributionOptions,
 }
 
+enum AttributionWireError {
+    MarketSnapshot(finstack_quant_core::Error),
+    Core(finstack_quant_core::Error),
+    Json(serde_json::Error),
+}
+
 impl PyAttributionInputs {
-    fn to_wire(&self) -> PyResult<AttributionInputs> {
-        let market_t0 = MarketContextState::try_from(&self.market_t0).map_err(|error| {
-            value_error(format!(
-                "invalid AttributionInputs market snapshot: {error}"
-            ))
-        })?;
-        let market_t1 = MarketContextState::try_from(&self.market_t1).map_err(|error| {
-            value_error(format!(
-                "invalid AttributionInputs market snapshot: {error}"
-            ))
-        })?;
+    fn to_wire_raw(&self) -> Result<AttributionInputs, finstack_quant_core::Error> {
         Ok(AttributionInputs {
-            market_t0,
-            market_t1,
+            market_t0: MarketContextState::try_from(&self.market_t0)?,
+            market_t1: MarketContextState::try_from(&self.market_t1)?,
             options: self.options.clone(),
         })
     }
 
+    fn to_wire(&self) -> PyResult<AttributionInputs> {
+        self.to_wire_raw().map_err(|error| {
+            value_error(format!(
+                "invalid AttributionInputs market snapshot: {error}"
+            ))
+        })
+    }
+
     fn encode_json(&self, py: Python<'_>) -> PyResult<String> {
-        let wire = py.detach(|| self.to_wire())?;
-        crate::bindings::json_bridge::serialize_json_with_context(
-            &wire,
-            "failed to serialize AttributionInputs",
-        )
+        py.detach(|| {
+            let wire = self
+                .to_wire_raw()
+                .map_err(AttributionWireError::MarketSnapshot)?;
+            serde_json::to_string(&wire).map_err(AttributionWireError::Json)
+        })
+        .map_err(|error| match error {
+            AttributionWireError::MarketSnapshot(err) => {
+                value_error(format!("invalid AttributionInputs market snapshot: {err}"))
+            }
+            AttributionWireError::Core(err) => core_to_py(err),
+            AttributionWireError::Json(err) => {
+                serde_json_to_py(err, "failed to serialize AttributionInputs")
+            }
+        })
     }
 
     fn decode_json(py: Python<'_>, json: &str) -> PyResult<Self> {
-        let wire: AttributionInputs = crate::bindings::json_bridge::deserialize_json_with_context(
-            json,
-            "invalid AttributionInputs JSON",
-        )?;
-        let (market_t0, market_t1) = py
-            .detach(|| {
-                Ok::<_, finstack_quant_core::Error>((
-                    MarketContext::try_from(wire.market_t0)?,
-                    MarketContext::try_from(wire.market_t1)?,
-                ))
+        py.detach(|| {
+            let wire: AttributionInputs =
+                serde_json::from_str(json).map_err(AttributionWireError::Json)?;
+            let market_t0 =
+                MarketContext::try_from(wire.market_t0).map_err(AttributionWireError::Core)?;
+            let market_t1 =
+                MarketContext::try_from(wire.market_t1).map_err(AttributionWireError::Core)?;
+            Ok(Self {
+                market_t0,
+                market_t1,
+                options: wire.options,
             })
-            .map_err(core_to_py)?;
-        Ok(Self {
-            market_t0,
-            market_t1,
-            options: wire.options,
+        })
+        .map_err(|error| match error {
+            AttributionWireError::Json(err) => {
+                serde_json_to_py(err, "invalid AttributionInputs JSON")
+            }
+            AttributionWireError::MarketSnapshot(err) | AttributionWireError::Core(err) => {
+                core_to_py(err)
+            }
         })
     }
 }

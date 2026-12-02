@@ -77,43 +77,31 @@ impl PyRateIndexConventions {
     }
 }
 
-crate::bindings::macros::py_getters!(PyRateIndexConventions |s| {
-    #[doc = pydoc!("finstack_quant.valuations.market", "RateIndexConventions.currency")]
+crate::bindings::macros::py_getters!(PyRateIndexConventions("RateIndexConventions", module = "finstack_quant.valuations.market") |s| {
     currency -> String = s.inner.currency.to_string();
 
-    #[doc = pydoc!("finstack_quant.valuations.market", "RateIndexConventions.kind")]
     kind -> PyResult<String> = label(&s.inner.kind);
 
-    #[doc = pydoc!("finstack_quant.valuations.market", "RateIndexConventions.tenor")]
     tenor -> Option<String> = s.inner.tenor.map(|t| t.to_string());
 
-    #[doc = pydoc!("finstack_quant.valuations.market", "RateIndexConventions.day_count")]
     day_count -> PyResult<String> = label(&s.inner.day_count);
 
-    #[doc = pydoc!("finstack_quant.valuations.market", "RateIndexConventions.default_payment_frequency")]
     default_payment_frequency -> String = s.inner.default_payment_frequency.to_string();
 
-    #[doc = pydoc!("finstack_quant.valuations.market", "RateIndexConventions.default_payment_lag_days")]
     default_payment_lag_days -> i32 = s.inner.default_payment_lag_days;
 
-    #[doc = pydoc!("finstack_quant.valuations.market", "RateIndexConventions.default_reset_lag_days")]
     default_reset_lag_days -> i32 = s.inner.default_reset_lag_days;
 
-    #[doc = pydoc!("finstack_quant.valuations.market", "RateIndexConventions.market_calendar_id")]
     market_calendar_id -> String = s.inner.market_calendar_id.clone();
 
-    #[doc = pydoc!("finstack_quant.valuations.market", "RateIndexConventions.market_settlement_days")]
     market_settlement_days -> i32 = s.inner.market_settlement_days;
 
-    #[doc = pydoc!("finstack_quant.valuations.market", "RateIndexConventions.market_business_day_convention")]
     market_business_day_convention -> PyResult<String> =
         label(&s.inner.market_business_day_convention);
 
-    #[doc = pydoc!("finstack_quant.valuations.market", "RateIndexConventions.default_fixed_leg_day_count")]
     default_fixed_leg_day_count -> PyResult<String> =
         label(&s.inner.default_fixed_leg_day_count);
 
-    #[doc = pydoc!("finstack_quant.valuations.market", "RateIndexConventions.default_fixed_leg_frequency")]
     default_fixed_leg_frequency -> String = s.inner.default_fixed_leg_frequency.to_string();
 });
 
@@ -151,27 +139,20 @@ impl PyCdsConventionSpec {
     }
 }
 
-crate::bindings::macros::py_getters!(PyCdsConventionSpec |s| {
-    #[doc = pydoc!("finstack_quant.valuations.market", "CdsConventionSpec.family")]
+crate::bindings::macros::py_getters!(PyCdsConventionSpec("CdsConventionSpec", module = "finstack_quant.valuations.market") |s| {
     family -> PyResult<String> = label(&s.inner.family);
 
-    #[doc = pydoc!("finstack_quant.valuations.market", "CdsConventionSpec.calendar_id")]
     calendar_id -> String = s.inner.calendar_id.clone();
 
-    #[doc = pydoc!("finstack_quant.valuations.market", "CdsConventionSpec.day_count")]
     day_count -> PyResult<String> = label(&s.inner.day_count);
 
-    #[doc = pydoc!("finstack_quant.valuations.market", "CdsConventionSpec.business_day_convention")]
     business_day_convention -> PyResult<String> =
         label(&s.inner.business_day_convention);
 
-    #[doc = pydoc!("finstack_quant.valuations.market", "CdsConventionSpec.stub")]
     stub -> PyResult<String> = label(&s.inner.stub);
 
-    #[doc = pydoc!("finstack_quant.valuations.market", "CdsConventionSpec.settlement_days")]
     settlement_days -> u16 = s.inner.settlement_days;
 
-    #[doc = pydoc!("finstack_quant.valuations.market", "CdsConventionSpec.frequency")]
     frequency -> String = s.inner.frequency.to_string();
 });
 
@@ -208,24 +189,18 @@ impl PySwaptionConventions {
     }
 }
 
-crate::bindings::macros::py_getters!(PySwaptionConventions |s| {
-    #[doc = pydoc!("finstack_quant.valuations.market", "SwaptionConventions.calendar_id")]
+crate::bindings::macros::py_getters!(PySwaptionConventions("SwaptionConventions", module = "finstack_quant.valuations.market") |s| {
     calendar_id -> String = s.inner.calendar_id.clone();
 
-    #[doc = pydoc!("finstack_quant.valuations.market", "SwaptionConventions.settlement_days")]
     settlement_days -> i32 = s.inner.settlement_days;
 
-    #[doc = pydoc!("finstack_quant.valuations.market", "SwaptionConventions.business_day_convention")]
     business_day_convention -> PyResult<String> =
         label(&s.inner.business_day_convention);
 
-    #[doc = pydoc!("finstack_quant.valuations.market", "SwaptionConventions.fixed_leg_frequency")]
     fixed_leg_frequency -> String = s.inner.fixed_leg_frequency.to_string();
 
-    #[doc = pydoc!("finstack_quant.valuations.market", "SwaptionConventions.fixed_leg_day_count")]
     fixed_leg_day_count -> PyResult<String> = label(&s.inner.fixed_leg_day_count);
 
-    #[doc = pydoc!("finstack_quant.valuations.market", "SwaptionConventions.float_leg_index")]
     float_leg_index -> String = s.inner.float_leg_index.clone();
 });
 
@@ -262,24 +237,18 @@ impl PyInflationSwapConventions {
     }
 }
 
-crate::bindings::macros::py_getters!(PyInflationSwapConventions |s| {
-    #[doc = pydoc!("finstack_quant.valuations.market", "InflationSwapConventions.interpolation")]
+crate::bindings::macros::py_getters!(PyInflationSwapConventions("InflationSwapConventions", module = "finstack_quant.valuations.market") |s| {
     interpolation -> String = s.inner.interpolation.to_string();
 
-    #[doc = pydoc!("finstack_quant.valuations.market", "InflationSwapConventions.calendar_id")]
     calendar_id -> String = s.inner.calendar_id.clone();
 
-    #[doc = pydoc!("finstack_quant.valuations.market", "InflationSwapConventions.settlement_days")]
     settlement_days -> i32 = s.inner.settlement_days;
 
-    #[doc = pydoc!("finstack_quant.valuations.market", "InflationSwapConventions.business_day_convention")]
     business_day_convention -> PyResult<String> =
         label(&s.inner.business_day_convention);
 
-    #[doc = pydoc!("finstack_quant.valuations.market", "InflationSwapConventions.day_count")]
     day_count -> PyResult<String> = label(&s.inner.day_count);
 
-    #[doc = pydoc!("finstack_quant.valuations.market", "InflationSwapConventions.inflation_lag")]
     inflation_lag -> String = s.inner.inflation_lag.to_string();
 });
 
@@ -323,36 +292,26 @@ impl PyXccyConventions {
     }
 }
 
-crate::bindings::macros::py_getters!(PyXccyConventions |s| {
-    #[doc = pydoc!("finstack_quant.valuations.market", "XccyConventions.base_currency")]
+crate::bindings::macros::py_getters!(PyXccyConventions("XccyConventions", module = "finstack_quant.valuations.market") |s| {
     base_currency -> String = s.inner.base_currency.to_string();
 
-    #[doc = pydoc!("finstack_quant.valuations.market", "XccyConventions.quote_currency")]
     quote_currency -> String = s.inner.quote_currency.to_string();
 
-    #[doc = pydoc!("finstack_quant.valuations.market", "XccyConventions.base_index_id")]
     base_index_id -> String = s.inner.base_index_id.to_string();
 
-    #[doc = pydoc!("finstack_quant.valuations.market", "XccyConventions.quote_index_id")]
     quote_index_id -> String = s.inner.quote_index_id.to_string();
 
-    #[doc = pydoc!("finstack_quant.valuations.market", "XccyConventions.settlement_days")]
     settlement_days -> u32 = s.inner.settlement_days;
 
-    #[doc = pydoc!("finstack_quant.valuations.market", "XccyConventions.payment_frequency")]
     payment_frequency -> String = s.inner.payment_frequency.to_string();
 
-    #[doc = pydoc!("finstack_quant.valuations.market", "XccyConventions.day_count")]
     day_count -> PyResult<String> = label(&s.inner.day_count);
 
-    #[doc = pydoc!("finstack_quant.valuations.market", "XccyConventions.business_day_convention")]
     business_day_convention -> PyResult<String> =
         label(&s.inner.business_day_convention);
 
-    #[doc = pydoc!("finstack_quant.valuations.market", "XccyConventions.base_calendar_id")]
     base_calendar_id -> String = s.inner.base_calendar_id.clone();
 
-    #[doc = pydoc!("finstack_quant.valuations.market", "XccyConventions.quote_calendar_id")]
     quote_calendar_id -> String = s.inner.quote_calendar_id.clone();
 });
 
@@ -396,32 +355,23 @@ impl PyIrFutureConventions {
     }
 }
 
-crate::bindings::macros::py_getters!(PyIrFutureConventions |s| {
-    #[doc = pydoc!("finstack_quant.valuations.market", "IrFutureConventions.index_id")]
+crate::bindings::macros::py_getters!(PyIrFutureConventions("IrFutureConventions", module = "finstack_quant.valuations.market") |s| {
     index_id -> String = s.inner.index_id.to_string();
 
-    #[doc = pydoc!("finstack_quant.valuations.market", "IrFutureConventions.reference_period")]
     reference_period -> PyResult<String> = label(&s.inner.reference_period);
 
-    #[doc = pydoc!("finstack_quant.valuations.market", "IrFutureConventions.calendar_id")]
     calendar_id -> String = s.inner.calendar_id.clone();
 
-    #[doc = pydoc!("finstack_quant.valuations.market", "IrFutureConventions.settlement_days")]
     settlement_days -> i32 = s.inner.settlement_days;
 
-    #[doc = pydoc!("finstack_quant.valuations.market", "IrFutureConventions.delivery_months")]
     delivery_months -> u8 = s.inner.delivery_months;
 
-    #[doc = pydoc!("finstack_quant.valuations.market", "IrFutureConventions.face_value")]
     face_value -> f64 = s.inner.face_value;
 
-    #[doc = pydoc!("finstack_quant.valuations.market", "IrFutureConventions.tick_size")]
     tick_size -> f64 = s.inner.tick_size;
 
-    #[doc = pydoc!("finstack_quant.valuations.market", "IrFutureConventions.tick_value")]
     tick_value -> f64 = s.inner.tick_value;
 
-    #[doc = pydoc!("finstack_quant.valuations.market", "IrFutureConventions.convexity_adjustment")]
     convexity_adjustment -> Option<f64> = s.inner.convexity_adjustment;
 });
 

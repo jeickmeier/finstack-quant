@@ -11,8 +11,8 @@ use crate::bindings::extract::extract_boxed_instrument;
 use crate::bindings::json_bridge::py_to_serde;
 use crate::bindings::macros::{py_getters, py_py_getters, serde_getters, wire_methods};
 use crate::errors::core_to_py;
-use crate::errors::display_to_py;
 use crate::errors::portfolio_to_py;
+use crate::errors::serde_json_to_py;
 use crate::errors::value_error;
 use finstack_quant_portfolio::PortfolioBuilder;
 use finstack_quant_portfolio::position::Position;
@@ -25,7 +25,6 @@ use pyo3::prelude::*;
 use pyo3::types::PyAny;
 use pyo3::types::PyDict;
 use pyo3::types::PyModule;
-use std::collections::HashMap;
 use std::sync::Arc;
 
 fn position_from_py(
@@ -70,7 +69,6 @@ pub struct PyPosition {
 
 #[pymethods]
 impl PyPosition {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._container", "Position.__repr__")]
     fn __repr__(&self) -> String {
         format!(
             "Position(position_id={:?}, instrument_id={:?}, quantity={:?})",
@@ -308,7 +306,7 @@ impl PyPortfolioBuilder {
         mut slf: PyRefMut<'py, Self>,
         id: &str,
         name: Option<&str>,
-        tags: Option<HashMap<String, String>>,
+        tags: Option<IndexMap<String, String>>,
     ) -> PyResult<PyRefMut<'py, Self>> {
         let mut entity = Entity::new(id);
         if let Some(name) = name {
@@ -374,19 +372,27 @@ pub fn register(_py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
     Ok(())
 }
 
+enum PortfolioDecodeError {
+    Json(serde_json::Error),
+    Portfolio(finstack_quant_portfolio::Error),
+}
+
 impl PyPosition {
     fn encode_json(&self, py: Python<'_>) -> PyResult<String> {
         py.detach(|| serde_json::to_string(&self.inner.to_spec()))
-            .map_err(display_to_py)
+            .map_err(|err| serde_json_to_py(err, "failed to serialize Position"))
     }
 
     fn decode_json(py: Python<'_>, json: &str) -> PyResult<Self> {
-        let spec = py
-            .detach(|| serde_json::from_str(json))
-            .map_err(display_to_py)?;
         let inner = py
-            .detach(|| Position::from_spec(spec))
-            .map_err(portfolio_to_py)?;
+            .detach(|| {
+                let spec = serde_json::from_str(json).map_err(PortfolioDecodeError::Json)?;
+                Position::from_spec(spec).map_err(PortfolioDecodeError::Portfolio)
+            })
+            .map_err(|err| match err {
+                PortfolioDecodeError::Json(e) => serde_json_to_py(e, "invalid Position JSON"),
+                PortfolioDecodeError::Portfolio(e) => portfolio_to_py(e),
+            })?;
         Ok(Self { inner })
     }
 }
@@ -403,16 +409,20 @@ impl PyPortfolio {
     fn encode_json(&self, py: Python<'_>) -> PyResult<String> {
         let portfolio = self.inner.as_ref();
         py.detach(|| serde_json::to_string(&portfolio.to_spec()))
-            .map_err(display_to_py)
+            .map_err(|err| serde_json_to_py(err, "failed to serialize Portfolio"))
     }
 
     fn decode_json(py: Python<'_>, json: &str) -> PyResult<Self> {
-        let spec = py
-            .detach(|| serde_json::from_str(json))
-            .map_err(display_to_py)?;
         let inner = py
-            .detach(|| finstack_quant_portfolio::Portfolio::from_spec(spec))
-            .map_err(portfolio_to_py)?;
+            .detach(|| {
+                let spec = serde_json::from_str(json).map_err(PortfolioDecodeError::Json)?;
+                finstack_quant_portfolio::Portfolio::from_spec(spec)
+                    .map_err(PortfolioDecodeError::Portfolio)
+            })
+            .map_err(|err| match err {
+                PortfolioDecodeError::Json(e) => serde_json_to_py(e, "invalid Portfolio JSON"),
+                PortfolioDecodeError::Portfolio(e) => portfolio_to_py(e),
+            })?;
         Ok(Self::from_inner(inner))
     }
 }

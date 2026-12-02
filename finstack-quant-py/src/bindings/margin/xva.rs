@@ -22,7 +22,8 @@ use crate::bindings::margin::im::{PySimmCalculator, PySimmSensitivities};
 #[pyclass(
     name = "FundingConfig",
     module = "finstack_quant.margin",
-    skip_from_py_object
+    skip_from_py_object,
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyFundingConfig {
@@ -86,7 +87,8 @@ impl PyFundingConfig {
 #[pyclass(
     name = "ExposureDiagnostics",
     module = "finstack_quant.margin",
-    skip_from_py_object
+    skip_from_py_object,
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyExposureDiagnostics {
@@ -130,7 +132,8 @@ impl PyExposureDiagnostics {
 #[pyclass(
     name = "ExposureProfile",
     module = "finstack_quant.margin",
-    skip_from_py_object
+    skip_from_py_object,
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyExposureProfile {
@@ -208,7 +211,8 @@ impl PyExposureProfile {
             let attributes = frame.getattr("attrs")?;
             match attributes.get_item("finstack_exposure") {
                 Ok(metadata) => Some(metadata.cast_into::<PyDict>()?),
-                Err(_) => None,
+                Err(err) if err.is_instance_of::<pyo3::exceptions::PyKeyError>(py) => None,
+                Err(err) => return Err(err),
             }
         } else {
             None
@@ -241,11 +245,11 @@ impl PyExposureProfile {
             crate::errors::value_error("ExposureProfile: missing required field 'diagnostics'")
         })?;
         let diagnostics: xva::ExposureDiagnostics =
-            if let Ok(typed) = diag_obj.extract::<PyRef<'_, PyExposureDiagnostics>>() {
-                typed.inner.clone()
-            } else {
-                py_to_serde(py, &diag_obj, "ExposureDiagnostics")?
-            };
+            crate::bindings::json_bridge::extract_typed_or_serde(
+                &diag_obj,
+                "ExposureDiagnostics",
+                |typed: &PyExposureDiagnostics| typed.inner.clone(),
+            )?;
 
         let frame = &materialize_arrow_input(frame)?;
         let read_floats = |name: &str| -> PyResult<Vec<f64>> {
@@ -352,7 +356,8 @@ tabular_methods!(
 #[pyclass(
     name = "XvaResult",
     module = "finstack_quant.margin",
-    skip_from_py_object
+    skip_from_py_object,
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyXvaResult {
@@ -418,7 +423,8 @@ tabular_methods!(
 #[pyclass(
     name = "ImDecayProfile",
     module = "finstack_quant.margin",
-    skip_from_py_object
+    skip_from_py_object,
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyImDecayProfile {
@@ -461,19 +467,9 @@ impl PyImDecayProfile {
     fn factor(&self, t: f64) -> f64 {
         self.inner.factor(t)
     }
-
-    fn __repr__(&self) -> String {
-        match &self.inner {
-            mva::ImDecayProfile::Constant => "ImDecayProfile(constant)".to_string(),
-            mva::ImDecayProfile::LinearToMaturity { maturity_years } => {
-                format!("ImDecayProfile(linear_to_maturity, maturity_years={maturity_years})")
-            }
-            mva::ImDecayProfile::SqrtTime { maturity_years } => {
-                format!("ImDecayProfile(sqrt_time, maturity_years={maturity_years})")
-            }
-        }
-    }
 }
+
+crate::bindings::macros::serde_repr!(PyImDecayProfile, "ImDecayProfile", enum_fields);
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "ImProjectionSpec")]
 #[pyclass(
@@ -564,7 +560,8 @@ impl PyMarginFundingSpread {
 #[pyclass(
     name = "ImProfile",
     module = "finstack_quant.margin",
-    skip_from_py_object
+    skip_from_py_object,
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyImProfile {

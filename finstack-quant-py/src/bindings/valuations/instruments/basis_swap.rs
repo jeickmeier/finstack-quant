@@ -1,6 +1,6 @@
 //! A basis swap exchanging flows on the specified floating-rate indices.
 
-use super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrument};
+use super::macros::{py_builder_setters, py_getters, py_typed_instrument};
 use crate::bindings::core::money::PyMoney;
 use finstack_quant_core::types::InstrumentId;
 use finstack_quant_valuations::instruments::rates::basis_swap::{BasisSwap, BasisSwapBuilder};
@@ -19,7 +19,7 @@ py_typed_instrument!(
     example,
 );
 
-py_instrument_getters!(PyBasisSwap("BasisSwap", module = "finstack_quant.valuations.instruments._basis_swap") |s| {
+py_getters!(PyBasisSwap("BasisSwap", module = "finstack_quant.valuations.instruments._basis_swap") |s| {
     notional -> PyMoney = PyMoney::from_inner(s.inner.notional);
     primary_leg -> super::legs::PyFloatLegSpec = super::legs::PyFloatLegSpec::from_inner(s.inner.primary_leg.clone());
     reference_leg -> super::legs::PyFloatLegSpec = super::legs::PyFloatLegSpec::from_inner(s.inner.reference_leg.clone());

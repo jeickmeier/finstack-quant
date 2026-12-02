@@ -394,17 +394,9 @@ impl PyThresholdSchedule {
     fn __len__(&self) -> usize {
         self.inner.entries().len()
     }
-
-    fn __repr__(&self) -> String {
-        let entries: Vec<String> = self
-            .inner
-            .entries()
-            .iter()
-            .map(|(date, value)| format!("(\"{date}\", {value})"))
-            .collect();
-        format!("ThresholdSchedule([{}])", entries.join(", "))
-    }
 }
+
+serde_repr!(PyThresholdSchedule, "ThresholdSchedule");
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "CovenantWaiver")]
 #[pyclass(

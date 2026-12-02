@@ -51,11 +51,9 @@ impl PyWaterfall {
     }
 }
 
-crate::bindings::macros::py_getters!(PyWaterfall |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.waterfall", "Waterfall.currency")]
+crate::bindings::macros::py_getters!(PyWaterfall("Waterfall", module = "finstack_quant.valuations.instruments._structured_credit.waterfall") |s| {
     currency -> String = s.inner.currency.to_string();
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.waterfall", "Waterfall.coverage_rules")]
     coverage_rules -> Option<PyCoverageRules> =
         s.inner.coverage_rules.clone().map(|inner| PyCoverageRules { inner });
 });

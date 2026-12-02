@@ -2,7 +2,7 @@
 //! `CdsIndexParams` preset descriptor and the `CdsIndexConstituent` row.
 
 use super::super::macros::py_py_getters;
-use super::super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrument};
+use super::super::macros::{py_builder_setters, py_getters, py_typed_instrument};
 use crate::bindings::extract::label;
 use crate::bindings::extract::parse_label;
 use crate::bindings::repr_support::float_repr;
@@ -128,23 +128,17 @@ impl PyCdsIndexParams {
     }
 }
 
-crate::bindings::macros::py_getters!(PyCdsIndexParams |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._credit.cds_index", "CdsIndexParams.index_name")]
+crate::bindings::macros::py_getters!(PyCdsIndexParams("CdsIndexParams", module = "finstack_quant.valuations.instruments._credit.cds_index") |s| {
     index_name -> String = s.inner.index_name.clone();
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._credit.cds_index", "CdsIndexParams.series")]
     series -> u16 = s.inner.series;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._credit.cds_index", "CdsIndexParams.version")]
     version -> u16 = s.inner.version;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._credit.cds_index", "CdsIndexParams.coupon_bp")]
     coupon_bp -> f64 = s.inner.coupon_bp;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._credit.cds_index", "CdsIndexParams.convention")]
     convention -> PyResult<String> = label(&s.inner.convention);
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._credit.cds_index", "CdsIndexParams.num_constituents")]
     num_constituents -> Option<u32> = s.inner.num_constituents;
 });
 
@@ -201,20 +195,15 @@ impl PyCdsIndexConstituent {
     }
 }
 
-crate::bindings::macros::py_getters!(PyCdsIndexConstituent |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._credit.cds_index", "CdsIndexConstituent.reference_entity")]
+crate::bindings::macros::py_getters!(PyCdsIndexConstituent("CdsIndexConstituent", module = "finstack_quant.valuations.instruments._credit.cds_index") |s| {
     reference_entity -> String = s.inner.credit.reference_entity.clone();
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._credit.cds_index", "CdsIndexConstituent.recovery_rate")]
     recovery_rate -> f64 = s.inner.credit.recovery_rate;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._credit.cds_index", "CdsIndexConstituent.credit_curve_id")]
     credit_curve_id -> String = s.inner.credit.credit_curve_id.to_string();
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._credit.cds_index", "CdsIndexConstituent.weight")]
     weight -> f64 = s.inner.weight;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._credit.cds_index", "CdsIndexConstituent.defaulted")]
     defaulted -> bool = s.inner.defaulted;
 });
 
@@ -251,7 +240,7 @@ impl PyCdsIndex {
     }
 }
 
-py_instrument_getters!(PyCdsIndex("CdsIndex", module = "finstack_quant.valuations.instruments._credit.cds_index") |s| {
+py_getters!(PyCdsIndex("CdsIndex", module = "finstack_quant.valuations.instruments._credit.cds_index") |s| {
     constituents -> Vec<PyCdsIndexConstituent> = s.inner
         .constituents
         .iter()

@@ -1,12 +1,12 @@
-//! Shared Rust-to-Arrow table builders and Arrow-to-Python converters.
+//! Shared Arrow-to-Python converters.
 //!
-//! Keeps Arrow `RecordBatch` construction and zero-dependency pandas / dict /
-//! HTML rendering in one module so individual binding domains stay small and
-//! free of per-crate DataFrame boilerplate.
+//! Keeps zero-dependency pandas / dict / records / HTML rendering of Arrow
+//! `RecordBatch` tables in one module so individual binding domains stay small
+//! and free of per-crate DataFrame boilerplate. All domain table schemas are
+//! constructed in canonical Rust via `TableEnvelope`.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::fmt::Write as _;
-use std::sync::Arc;
 
 use arrow::array::{
     Array, ArrayRef, BooleanArray, Date32Array, Date64Array, Decimal128Array, Decimal256Array,
@@ -14,15 +14,14 @@ use arrow::array::{
     PrimitiveArray, StringArray, StringViewArray, UInt8Array, UInt16Array, UInt32Array,
     UInt64Array,
 };
-use arrow::datatypes::{DataType, DecimalType, Field, Schema};
-use arrow::record_batch::{RecordBatch, RecordBatchOptions};
+use arrow::datatypes::{DataType, DecimalType};
+use arrow::record_batch::RecordBatch;
 use arrow::util::display::{ArrayFormatter, FormatOptions};
 use numpy::PyArray1;
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
 use pyo3::types::{PyDict, PyList, PyString};
 
-use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::date_utils::date_to_py;
 use crate::errors::{type_error, value_error};
 
@@ -52,139 +51,6 @@ fn date32_to_time_date(days: i32) -> PyResult<time::Date> {
         .ok_or_else(|| value_error(format!("Date32 day offset out of range: {days}")))?;
     time::Date::from_julian_day(julian_day)
         .map_err(|e| value_error(format!("invalid Date32 day offset {days}: {e}")))
-}
-
-/// Builder constructing an Arrow [`PyArrowTable`] from typed Rust columns.
-///
-/// Validates consistent column lengths on every appended column and preserves
-/// column declaration order and nullability in the resulting Arrow schema.
-pub(crate) struct TableBuilder {
-    fields: Vec<Field>,
-    arrays: Vec<ArrayRef>,
-    row_count: Option<usize>,
-    metadata: HashMap<String, String>,
-}
-
-impl TableBuilder {
-    /// Create an empty builder with no columns.
-    pub(crate) fn new() -> Self {
-        Self {
-            fields: Vec::new(),
-            arrays: Vec::new(),
-            row_count: None,
-            metadata: HashMap::new(),
-        }
-    }
-
-    fn push_column(
-        &mut self,
-        name: &str,
-        data_type: DataType,
-        nullable: bool,
-        array: ArrayRef,
-    ) -> PyResult<()> {
-        let len = array.len();
-        match self.row_count {
-            Some(expected) if expected != len => {
-                return Err(value_error(format!(
-                    "column '{name}' length {len} does not match expected row count {expected}"
-                )));
-            }
-            None => self.row_count = Some(len),
-            Some(_) => {}
-        }
-        self.fields.push(Field::new(name, data_type, nullable));
-        self.arrays.push(array);
-        Ok(())
-    }
-
-    /// Append a non-nullable UTF-8 string column.
-    pub(crate) fn utf8(mut self, name: &str, values: Vec<String>) -> PyResult<Self> {
-        let array: ArrayRef = Arc::new(StringArray::from(values));
-        self.push_column(name, DataType::Utf8, false, array)?;
-        Ok(self)
-    }
-
-    /// Append a non-nullable `Float64` column.
-    pub(crate) fn f64(mut self, name: &str, values: Vec<f64>) -> PyResult<Self> {
-        let array: ArrayRef = Arc::new(Float64Array::from(values));
-        self.push_column(name, DataType::Float64, false, array)?;
-        Ok(self)
-    }
-
-    /// Append a nullable `Float64` column.
-    pub(crate) fn nullable_f64(mut self, name: &str, values: Vec<Option<f64>>) -> PyResult<Self> {
-        let array: ArrayRef = Arc::new(Float64Array::from(values));
-        self.push_column(name, DataType::Float64, true, array)?;
-        Ok(self)
-    }
-
-    /// Append a non-nullable `Int64` column.
-    pub(crate) fn i64(mut self, name: &str, values: Vec<i64>) -> PyResult<Self> {
-        let array: ArrayRef = Arc::new(Int64Array::from(values));
-        self.push_column(name, DataType::Int64, false, array)?;
-        Ok(self)
-    }
-
-    /// Append a nullable `Int64` column.
-    pub(crate) fn nullable_i64(mut self, name: &str, values: Vec<Option<i64>>) -> PyResult<Self> {
-        let array: ArrayRef = Arc::new(Int64Array::from(values));
-        self.push_column(name, DataType::Int64, true, array)?;
-        Ok(self)
-    }
-
-    /// Append a non-nullable `Boolean` column.
-    pub(crate) fn bool(mut self, name: &str, values: Vec<bool>) -> PyResult<Self> {
-        let array: ArrayRef = Arc::new(BooleanArray::from(values));
-        self.push_column(name, DataType::Boolean, false, array)?;
-        Ok(self)
-    }
-
-    /// Append a nullable `Boolean` column.
-    pub(crate) fn nullable_bool(mut self, name: &str, values: Vec<Option<bool>>) -> PyResult<Self> {
-        let array: ArrayRef = Arc::new(BooleanArray::from(values));
-        self.push_column(name, DataType::Boolean, true, array)?;
-        Ok(self)
-    }
-
-    /// Append a non-nullable `Date32` column from Rust dates.
-    pub(crate) fn date(
-        mut self,
-        name: &str,
-        dates: &[finstack_quant_core::dates::Date],
-    ) -> PyResult<Self> {
-        let days: Vec<i32> = dates
-            .iter()
-            .map(|d| d.to_julian_day() - UNIX_EPOCH_JULIAN_DAY)
-            .collect();
-        let array: ArrayRef = Arc::new(Date32Array::from(days));
-        self.push_column(name, DataType::Date32, false, array)?;
-        Ok(self)
-    }
-
-    /// Append a nullable `Date32` column from optional Rust dates.
-    pub(crate) fn nullable_date(
-        mut self,
-        name: &str,
-        dates: &[Option<finstack_quant_core::dates::Date>],
-    ) -> PyResult<Self> {
-        let days: Vec<Option<i32>> = dates
-            .iter()
-            .map(|opt| opt.map(|d| d.to_julian_day() - UNIX_EPOCH_JULIAN_DAY))
-            .collect();
-        let array: ArrayRef = Arc::new(Date32Array::from(days));
-        self.push_column(name, DataType::Date32, true, array)?;
-        Ok(self)
-    }
-
-    /// Finalize the columns into a [`PyArrowTable`].
-    pub(crate) fn build(self) -> PyResult<PyArrowTable> {
-        let schema = Arc::new(Schema::new_with_metadata(self.fields, self.metadata));
-        let options = RecordBatchOptions::new().with_row_count(Some(self.row_count.unwrap_or(0)));
-        let batch = RecordBatch::try_new_with_options(schema, self.arrays, &options)
-            .map_err(|e| value_error(format!("Arrow record batch build failed: {e}")))?;
-        Ok(PyArrowTable::from_record_batch(batch))
-    }
 }
 
 fn downcast<T: Array + 'static>(array: &ArrayRef) -> PyResult<&T> {

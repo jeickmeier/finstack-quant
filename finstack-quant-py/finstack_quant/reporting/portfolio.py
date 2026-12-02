@@ -17,11 +17,11 @@ from __future__ import annotations
 
 import datetime as dt
 from html import escape
-import math
 from typing import TYPE_CHECKING, Any
 
 from . import charts, format as fmt, tables
 from .document import KPI, Section, TearSheet, _render_sections, _resolve_sections
+from .instrument import _bucketed_series
 from .statements_common import _ensure_typed, _native_as_of, _normalize_record
 from .theme import INSTITUTIONAL, Theme
 
@@ -114,12 +114,11 @@ def _section_sensitivities(metrics: PortfolioMetrics | None) -> Section | None:
     )
 
 
-def _bucket_chart(metrics: PortfolioMetrics, base: str, theme: Theme) -> str | None:
-    items = [(components[-1], total) for components, total, _ in metrics.metric_series(base) if components]
-    if not items:
+def _bucket_chart(metrics: PortfolioMetrics, base: str, theme: Theme) -> tuple[str, str] | None:
+    labels, values, caption = _bucketed_series(metrics, base)
+    if not labels:
         return None
-    items.sort(key=lambda kv: years if (years := fmt._tenor_years(kv[0])) is not None else math.inf)
-    return charts.bar_chart([t for t, _ in items], [v for _, v in items], theme=theme)
+    return charts.bar_chart(labels, values, theme=theme), caption
 
 
 def _section_buckets(metrics: PortfolioMetrics | None, theme: Theme) -> Section | None:
@@ -129,9 +128,13 @@ def _section_buckets(metrics: PortfolioMetrics | None, theme: Theme) -> Section 
     cs = _bucket_chart(metrics, "bucketed_cs01", theme)
     parts = []
     if dv is not None:
-        parts.append(f'<div><p class="sub">Bucketed DV01 by tenor</p>{dv}</div>')
+        chart, caption = dv
+        heading = f"Bucketed DV01 by tenor · {escape(caption)}" if caption else "Bucketed DV01 by tenor"
+        parts.append(f'<div><p class="sub">{heading}</p>{chart}</div>')
     if cs is not None:
-        parts.append(f'<div><p class="sub">Bucketed CS01 by tenor</p>{cs}</div>')
+        chart, caption = cs
+        heading = f"Bucketed CS01 by tenor · {escape(caption)}" if caption else "Bucketed CS01 by tenor"
+        parts.append(f'<div><p class="sub">{heading}</p>{chart}</div>')
     if not parts:
         return None
     body = f'<div class="grid2">{"".join(parts)}</div>' if len(parts) == 2 else parts[0]

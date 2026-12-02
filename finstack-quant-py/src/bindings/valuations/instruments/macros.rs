@@ -317,7 +317,7 @@ macro_rules! py_typed_instrument {
         $crate::bindings::valuations::instruments::macros::py_typed_instrument!(
             @option instrument_expiry, $ty($name), $rust, $builder($builder_name), $module
         );
-        $crate::bindings::valuations::instruments::macros::py_instrument_getters!(
+        $crate::bindings::macros::py_getters!(
             $ty($name, module = $module) |s| {
                 terms -> $crate::bindings::valuations::instruments::listed::PyFutureOptionTerms =
                     $crate::bindings::valuations::instruments::listed::PyFutureOptionTerms {
@@ -343,19 +343,7 @@ macro_rules! py_typed_instrument {
 }
 pub(crate) use py_typed_instrument;
 
-/// Declare ordinary typed getters and resolve their docs from the owning stub.
-macro_rules! py_instrument_getters {
-    ($ty:ident($name:literal, module = $module:literal) |$wrapper:ident| {
-        $($field:ident -> $field_type:ty = $value:expr_2021;)+
-    }) => {
-        $crate::bindings::macros::py_getters!($ty($name, module = $module) |$wrapper| {
-            $($field -> $field_type = $value;)+
-        });
-    };
-}
-pub(crate) use py_instrument_getters;
-
-pub(crate) use crate::bindings::macros::py_py_getters;
+pub(crate) use crate::bindings::macros::{py_getters, py_py_getters};
 
 /// Declare consuming builder setters. Conversion runs before taking the
 /// Rust builder from its wrapper, so rejected input leaves it available.

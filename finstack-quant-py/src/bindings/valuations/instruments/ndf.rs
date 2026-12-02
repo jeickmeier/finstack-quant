@@ -1,7 +1,7 @@
 //! A non-deliverable FX forward with an explicit fixing regime.
 
 use super::macros::py_py_getters;
-use super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrument};
+use super::macros::{py_builder_setters, py_getters, py_typed_instrument};
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::json_bridge::py_to_serde;
 use crate::bindings::pydoc::pydoc;
@@ -36,7 +36,7 @@ impl PyNdf {
     }
 }
 
-py_instrument_getters!(PyNdf("Ndf", module = "finstack_quant.valuations.instruments._ndf") |s| {
+py_getters!(PyNdf("Ndf", module = "finstack_quant.valuations.instruments._ndf") |s| {
     base_currency -> String = s.inner.base_currency.to_string();
 
     settlement_currency -> String = s.inner.settlement_currency.to_string();

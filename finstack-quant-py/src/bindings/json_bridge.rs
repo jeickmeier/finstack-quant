@@ -84,16 +84,16 @@ pub(crate) fn opt_serde_to_py<'py, T: Serialize + Sync>(
 // Typed wrappers serialize through their canonical form, standalone or
 // nested inside lists and dicts:
 //
-// - `Tenor`, `DayCount`, the schedule enums (`BusinessDayConvention`,
-//   `StubKind`, `RollRule`, `FloatingLegCompounding`,
-//   `OvernightIndexConstraintApplication`, `FloatingRateFallback`,
-//   `FeeAccrualBasis`), and the statements/analytics enums (`NodeType`,
-//   `ForecastMethod`, `NumericMode`, `Stage`, `AccountType`,
-//   `LeaseGrowthConvention`, `ManagementFeeBase`) give their serde wire form
-//   (`{"count": 6, "unit": "months"}`, `"act_360"`, `"short_front"`), the
-//   form those fields take; none carries a `to_json` of its own.
+// - `Tenor`, `DayCount`, `SifmaSettlementClass`, the schedule enums
+//   (`BusinessDayConvention`, `StubKind`, `RollRule`,
+//   `OvernightIndexConstraintApplication`, `FeeAccrualBasis`), feature op
+//   enums (`TimeSeriesOp`, `CrossSectionalOp`, `PairwiseOp`), and the
+//   statements/analytics/margin/portfolio/scenarios `label_enum!` wrappers give
+//   their serde wire form (`{"count": 6, "unit": "months"}`, `"act_360"`,
+//   `"short_front"`), the form those fields take; none carries `to_json`.
 // - Wrappers with `to_dict` use it; the others use the `to_json` every
-//   result and spec wrapper (and `Money`, `Currency`) exposes.
+//   result and spec wrapper (and `Money`, `Currency`, `CashFlowAccrual`,
+//   `FloatingLegCompounding`, `FloatingRateFallback`) exposes.
 // - A `decimal.Decimal` gives its `str`, the wire form of every exact
 //   decimal field (`"0.04"`, `"200"`).
 // - A `datetime.date` gives its ISO-8601 string, the wire form of every
@@ -107,22 +107,23 @@ pub(crate) fn opt_serde_to_py<'py, T: Serialize + Sync>(
 fn json_default<'py>(py: Python<'py>, obj: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     use crate::bindings::cashflows::accrual::PyAccrualMethod;
     use crate::bindings::cashflows::builder::specs::{
-        PyFeeAccrualBasis, PyFloatingLegCompounding, PyFloatingRateFallback,
-        PyOvernightIndexConstraintApplication, PyPrincipalExchange, PyRollRule,
+        PyFeeAccrualBasis, PyOvernightIndexConstraintApplication, PyPrincipalExchange, PyRollRule,
     };
-    use crate::bindings::core::cashflow::{PyCFKind, PyCashFlowAccrual};
+    use crate::bindings::core::cashflow::PyCFKind;
     use crate::bindings::core::dates::calendar::PyBusinessDayConvention;
     use crate::bindings::core::dates::daycount::PyDayCount;
     use crate::bindings::core::dates::periods::PyPeriodKind;
     use crate::bindings::core::dates::schedule::{PyGridMode, PyStubKind};
+    use crate::bindings::core::dates::sifma::PySifmaSettlementClass;
     use crate::bindings::core::dates::tenor::{PyTenor, PyTenorUnit};
     use crate::bindings::core::market_data::fx::PyFxConversionPolicy;
-    use crate::bindings::core::money::{PyMoney, is_python_decimal};
+    use crate::bindings::core::money::is_python_decimal;
     use crate::bindings::core::table::{PyArrowTable, PyLabeledSeries};
     use crate::bindings::dataframe_utils::{
         is_pandas_dataframe, is_pandas_series, is_polars_dataframe, is_polars_series,
         table_to_py_records,
     };
+    use crate::bindings::features::ops::{PyCrossSectionalOp, PyPairwiseOp, PyTimeSeriesOp};
     use crate::bindings::margin::types::{
         PyCollateralAssetClass, PyImMethodology, PyMarginCallType, PyMarginTenor,
     };
@@ -152,8 +153,6 @@ fn json_default<'py>(py: Python<'py>, obj: &Bound<'py, PyAny>) -> PyResult<Bound
     wire_of_wrapper!(
         PyAccrualMethod,
         PyCFKind,
-        PyCashFlowAccrual,
-        PyMoney,
         PyTenor,
         PyTenorUnit,
         PyDayCount,
@@ -161,13 +160,15 @@ fn json_default<'py>(py: Python<'py>, obj: &Bound<'py, PyAny>) -> PyResult<Bound
         PyPeriodKind,
         PyStubKind,
         PyGridMode,
+        PySifmaSettlementClass,
         PyFxConversionPolicy,
         PyRollRule,
         PyPrincipalExchange,
-        PyFloatingLegCompounding,
         PyOvernightIndexConstraintApplication,
-        PyFloatingRateFallback,
         PyFeeAccrualBasis,
+        PyTimeSeriesOp,
+        PyCrossSectionalOp,
+        PyPairwiseOp,
         PyImMethodology,
         PyMarginTenor,
         PyMarginCallType,
@@ -201,8 +202,8 @@ fn json_default<'py>(py: Python<'py>, obj: &Bound<'py, PyAny>) -> PyResult<Bound
         return obj.call_method0("to_dict");
     }
     // Result wrappers that offer a table export still use their wire form.
-    if (obj.is_instance_of::<PyArrowTable>()
-        || !obj.hasattr("to_arrow")?
+    if (!obj.hasattr("to_arrow")?
+        || obj.is_instance_of::<PyArrowTable>()
         || is_polars_dataframe(obj)?
         || is_pandas_dataframe(obj)?)
         && let Some(records) = table_to_py_records(py, obj)?

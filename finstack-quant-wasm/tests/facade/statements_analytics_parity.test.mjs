@@ -859,6 +859,14 @@ test('computed statement analytics properties use the canonical Rust operations'
   );
   const config = INPUTS.sensitivity_config;
   assert.equal(sa.sensitivityConfigParameterCount(config), config.parameters.length);
+  const pctSpec = sa.parameterSpecWithPercentages('revenue', '2025Q2', 110, [-10, 10]);
+  assert.equal(pctSpec.node_id, 'revenue');
+  assert.equal(pctSpec.period_id, '2025Q2');
+  assert.equal(pctSpec.base_value, 110);
+  assert.equal(pctSpec.perturbations.length, 2);
+  assert.ok(Math.abs(pctSpec.perturbations[0] - 99) < 1e-9);
+  assert.ok(Math.abs(pctSpec.perturbations[1] - 121) < 1e-9);
+  assert.throws(() => sa.parameterSpecWithPercentages('revenue', '2025Q2', Number.NaN, [-10]));
   assert.deepEqual(
     sa.threeStatementMappingAllNodes({
       assets_nodes: ['assets', 'cash'],

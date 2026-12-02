@@ -1,7 +1,7 @@
 //! CapFloor Python bindings.
 
 use super::super::macros::py_py_getters;
-use super::super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrument};
+use super::super::macros::{py_builder_setters, py_getters, py_typed_instrument};
 use crate::bindings::core::dates::daycount::extract_day_count;
 use crate::bindings::core::dates::schedule::extract_stub_kind_or;
 use crate::bindings::extract::label;
@@ -50,7 +50,7 @@ py_typed_instrument!(
     example,
 );
 
-py_instrument_getters!(PyCapFloor("CapFloor", module = "finstack_quant.valuations.instruments._rates.cap_floor") |s| {
+py_getters!(PyCapFloor("CapFloor", module = "finstack_quant.valuations.instruments._rates.cap_floor") |s| {
     rate_option_type -> PyResult<String> = label(&s.inner.rate_option_type);
 
     notional -> PyMoney = PyMoney::from_inner(s.inner.notional);

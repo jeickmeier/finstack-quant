@@ -55,7 +55,8 @@ crate::bindings::macros::typed_or_label!(
 #[pyclass(
     name = "QualitativeFlags",
     module = "finstack_quant.statements_analytics",
-    from_py_object
+    from_py_object,
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyQualitativeFlags {
@@ -102,7 +103,8 @@ wire_methods!(
 #[pyclass(
     name = "StagingConfig",
     module = "finstack_quant.statements_analytics",
-    from_py_object
+    from_py_object,
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyStagingConfig {

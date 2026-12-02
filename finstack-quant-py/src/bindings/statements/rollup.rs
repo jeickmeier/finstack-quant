@@ -17,7 +17,8 @@ use pyo3::prelude::*;
 #[pyclass(
     name = "RollupSpec",
     module = "finstack_quant.statements",
-    from_py_object
+    from_py_object,
+    frozen
 )]
 #[derive(Clone)]
 pub(crate) struct PyRollupSpec {

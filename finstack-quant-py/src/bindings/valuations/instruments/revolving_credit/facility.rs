@@ -1,7 +1,7 @@
 //! Typed `RevolvingCredit` instrument class and its fluent builder.
 
 use super::super::macros::py_py_getters;
-use super::super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrument};
+use super::super::macros::{py_builder_setters, py_getters, py_typed_instrument};
 use crate::bindings::core::dates::calendar::extract_business_day_convention;
 use crate::bindings::core::dates::daycount::extract_day_count;
 use crate::bindings::core::dates::schedule::extract_stub_kind_or;
@@ -53,11 +53,10 @@ impl PyRevolvingCredit {
         market: PyRef<'_, PyMarketContext>,
         as_of: &Bound<'_, PyAny>,
     ) -> PyResult<PyEnhancedMonteCarloResult> {
-        let market = market.inner.clone();
+        let market = &market.inner;
         let as_of = py_to_date(as_of)?;
-        let facility = self.inner.clone();
         let inner = py
-            .detach(move || facility.price_with_paths(&market, as_of))
+            .detach(|| self.inner.price_with_paths(market, as_of))
             .map_err(core_to_py)?;
         Ok(PyEnhancedMonteCarloResult { inner })
     }
@@ -70,17 +69,16 @@ impl PyRevolvingCredit {
         market: PyRef<'_, PyMarketContext>,
         as_of: &Bound<'_, PyAny>,
     ) -> PyResult<PyCashFlowSchedule> {
-        let market = market.inner.clone();
+        let market = &market.inner;
         let as_of = py_to_date(as_of)?;
-        let facility = self.inner.clone();
         let schedule = py
-            .detach(move || facility.raw_cashflow_schedule(&market, as_of))
+            .detach(|| self.inner.raw_cashflow_schedule(market, as_of))
             .map_err(core_to_py)?;
         Ok(PyCashFlowSchedule::from_inner(schedule))
     }
 }
 
-py_instrument_getters!(PyRevolvingCredit("RevolvingCredit", module = "finstack_quant.valuations.instruments._revolving_credit.facility") |s| {
+py_getters!(PyRevolvingCredit("RevolvingCredit", module = "finstack_quant.valuations.instruments._revolving_credit.facility") |s| {
     commitment -> PyMoney = PyMoney::from_inner(s.inner.commitment);
 
     drawn -> PyMoney = PyMoney::from_inner(s.inner.drawn);

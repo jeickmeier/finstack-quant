@@ -1,7 +1,7 @@
 //! A swap exchanging equity total return for contractual financing.
 
 use super::macros::py_py_getters;
-use super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrument};
+use super::macros::{py_builder_setters, py_getters, py_typed_instrument};
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::json_bridge::py_to_serde;
 use finstack_quant_core::types::InstrumentId;
@@ -23,7 +23,7 @@ py_typed_instrument!(
     example,
 );
 
-py_instrument_getters!(PyEquityTotalReturnSwap("EquityTotalReturnSwap", module = "finstack_quant.valuations.instruments._equity_total_return_swap") |s| {
+py_getters!(PyEquityTotalReturnSwap("EquityTotalReturnSwap", module = "finstack_quant.valuations.instruments._equity_total_return_swap") |s| {
     notional -> PyMoney = PyMoney::from_inner(s.inner.notional);
     initial_level -> Option<f64> = s.inner.initial_level;
     dividend_tax_rate -> f64 = s.inner.dividend_tax_rate;

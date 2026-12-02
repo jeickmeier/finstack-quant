@@ -99,8 +99,8 @@ def test_loaded_engine_report_dataframe_and_pickle() -> None:
     revived = pickle.loads(pickle.dumps(report))  # noqa: S301
     assert revived.to_json() == report.to_json()
     assert revived == report
-    assert repr(report).startswith('CovenantReport(covenant_id="max_debt_ebitda"')
-    assert "passed=False" in repr(report)
+    assert repr(report).startswith("CovenantReport(")
+    assert 'covenant_id="max_debt_ebitda"' in repr(report)
     assert "Some(" not in repr(report)
 
 

@@ -1,7 +1,7 @@
 //! Swaption Python bindings.
 
 use super::super::macros::py_py_getters;
-use super::super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrument};
+use super::super::macros::{py_builder_setters, py_getters, py_typed_instrument};
 use crate::bindings::extract::label;
 use crate::bindings::extract::parse_label;
 use pyo3::prelude::*;
@@ -39,10 +39,9 @@ impl PySwaption {
         market: PyRef<'_, PyMarketContext>,
         as_of: &Bound<'_, PyAny>,
     ) -> PyResult<f64> {
-        let market = market.inner.clone();
+        let market = &market.inner;
         let as_of = py_to_date(as_of)?;
-        let inner = self.inner.clone();
-        py.detach(move || inner.forward_swap_rate(&market, as_of))
+        py.detach(|| self.inner.forward_swap_rate(market, as_of))
             .map_err(core_to_py)
     }
 
@@ -65,7 +64,7 @@ impl PySwaption {
     }
 }
 
-py_instrument_getters!(PySwaption("Swaption", module = "finstack_quant.valuations.instruments._rates.swaption") |s| {
+py_getters!(PySwaption("Swaption", module = "finstack_quant.valuations.instruments._rates.swaption") |s| {
     option_type -> PyResult<String> = label(&s.inner.option_type);
 
     notional -> PyMoney = PyMoney::from_inner(s.inner.notional);

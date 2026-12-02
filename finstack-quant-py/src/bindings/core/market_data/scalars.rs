@@ -21,7 +21,6 @@ use crate::bindings::macros::{
     py_getters, py_py_getters, serde_repr, tabular_methods, wire_methods,
 };
 use crate::bindings::pydoc::pydoc;
-use crate::bindings::table_builders::TableBuilder;
 use crate::errors::core_to_py;
 
 pub(crate) fn extract_market_scalar(
@@ -93,14 +92,7 @@ impl PyScalarTimeSeries {
     }
 
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let observations = self.inner.observations();
-        let dates: Vec<finstack_quant_core::dates::Date> =
-            observations.iter().map(|(date, _)| *date).collect();
-        let values: Vec<f64> = observations.iter().map(|(_, value)| *value).collect();
-        TableBuilder::new()
-            .date("date", &dates)?
-            .f64("value", values)?
-            .build()
+        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
     }
 }
 
@@ -370,8 +362,7 @@ impl PyInflationIndex {
         month: u8,
         knowledge_date: &Bound<'_, PyAny>,
     ) -> PyResult<f64> {
-        let month = time::Month::try_from(month)
-            .map_err(|err| crate::errors::value_error(err.to_string()))?;
+        let month = crate::bindings::date_utils::month_from_u8(month)?;
         self.inner
             .qualified_monthly_observation(year, month, py_to_date(knowledge_date)?)
             .map_err(core_to_py)
@@ -419,15 +410,7 @@ py_py_getters!(PyInflationIndex("InflationIndex", module = "finstack_quant.core.
 
 impl PyInflationIndex {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let observations = self.inner.observations();
-        let months: Vec<_> = observations.iter().map(|obs| obs.reference_month).collect();
-        let values: Vec<_> = observations.iter().map(|obs| obs.value).collect();
-        let available: Vec<_> = observations.iter().map(|obs| obs.available_on).collect();
-        TableBuilder::new()
-            .date("reference_month", &months)?
-            .f64("value", values)?
-            .date("available_on", &available)?
-            .build()
+        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
     }
 }
 

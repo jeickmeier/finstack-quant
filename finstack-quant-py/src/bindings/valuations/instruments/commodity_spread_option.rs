@@ -1,7 +1,7 @@
 //! An option on the spread between two commodity prices.
 
 use super::macros::py_py_getters;
-use super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrument};
+use super::macros::{py_builder_setters, py_getters, py_typed_instrument};
 use crate::bindings::core::dates::daycount::extract_day_count;
 use finstack_quant_core::types::InstrumentId;
 use finstack_quant_valuations::instruments::commodity::commodity_spread_option::{
@@ -21,7 +21,7 @@ py_typed_instrument!(
     example,
 );
 
-py_instrument_getters!(PyCommoditySpreadOption("CommoditySpreadOption", module = "finstack_quant.valuations.instruments._commodity_spread_option") |s| {
+py_getters!(PyCommoditySpreadOption("CommoditySpreadOption", module = "finstack_quant.valuations.instruments._commodity_spread_option") |s| {
     currency -> String = s.inner.currency.to_string();
 
     strike -> f64 = s.inner.strike;

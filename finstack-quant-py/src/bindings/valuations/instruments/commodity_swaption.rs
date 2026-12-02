@@ -1,7 +1,7 @@
 //! An option to enter a commodity swap.
 
 use super::macros::py_py_getters;
-use super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrument};
+use super::macros::{py_builder_setters, py_getters, py_typed_instrument};
 use crate::bindings::core::dates::daycount::extract_day_count;
 use crate::bindings::core::dates::tenor::{PyTenor, extract_tenor};
 use crate::bindings::extract::label;
@@ -25,7 +25,7 @@ py_typed_instrument!(
     example,
 );
 
-py_instrument_getters!(PyCommoditySwaption("CommoditySwaption", module = "finstack_quant.valuations.instruments._commodity_swaption") |s| {
+py_getters!(PyCommoditySwaption("CommoditySwaption", module = "finstack_quant.valuations.instruments._commodity_swaption") |s| {
     fixed_price -> f64 = s.inner.fixed_price;
 
     quantity -> f64 = s.inner.quantity;

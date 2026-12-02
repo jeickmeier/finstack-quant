@@ -1,7 +1,7 @@
 //! A swap on annualized realized equity variance.
 
 use super::macros::py_py_getters;
-use super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrument};
+use super::macros::{py_builder_setters, py_getters, py_typed_instrument};
 use crate::bindings::core::dates::daycount::extract_day_count;
 use crate::bindings::core::dates::tenor::{PyTenor, extract_tenor};
 use crate::bindings::core::money::PyMoney;
@@ -27,7 +27,7 @@ py_typed_instrument!(
     example,
 );
 
-py_instrument_getters!(PyVarianceSwap("VarianceSwap", module = "finstack_quant.valuations.instruments._variance_swap") |s| {
+py_getters!(PyVarianceSwap("VarianceSwap", module = "finstack_quant.valuations.instruments._variance_swap") |s| {
     underlying_ticker -> String = s.inner.underlying_ticker.to_string();
 
     spot_id -> String = s.inner.spot_id.to_string();

@@ -149,32 +149,23 @@ impl PyScheduleParams {
 
 crate::bindings::macros::serde_repr!(PyScheduleParams, "ScheduleParams");
 
-py_getters!(PyScheduleParams |s| {
-    #[doc = pydoc!("finstack_quant.cashflows.builder._specs.schedule", "ScheduleParams.frequency")]
+py_getters!(PyScheduleParams("ScheduleParams", module = "finstack_quant.cashflows.builder._specs.schedule") |s| {
     frequency -> PyTenor = PyTenor::from_inner(s.inner.frequency);
 
-    #[doc = pydoc!("finstack_quant.cashflows.builder._specs.schedule", "ScheduleParams.day_count")]
     day_count -> PyDayCount = PyDayCount::from_inner(s.inner.day_count);
 
-    #[doc = pydoc!("finstack_quant.cashflows.builder._specs.schedule", "ScheduleParams.business_day_convention")]
     business_day_convention -> PyBusinessDayConvention = PyBusinessDayConvention::from_inner(s.inner.business_day_convention);
 
-    #[doc = pydoc!("finstack_quant.cashflows.builder._specs.schedule", "ScheduleParams.calendar_id")]
     calendar_id -> String = s.inner.calendar_id.to_string();
 
-    #[doc = pydoc!("finstack_quant.cashflows.builder._specs.schedule", "ScheduleParams.stub")]
     stub -> PyStubKind = PyStubKind::from_inner(s.inner.stub);
 
-    #[doc = pydoc!("finstack_quant.cashflows.builder._specs.schedule", "ScheduleParams.payment_lag_days")]
     payment_lag_days -> i32 = s.inner.payment_lag_days;
 
-    #[doc = pydoc!("finstack_quant.cashflows.builder._specs.schedule", "ScheduleParams.end_of_month")]
     end_of_month -> bool = s.inner.end_of_month;
 
-    #[doc = pydoc!("finstack_quant.cashflows.builder._specs.schedule", "ScheduleParams.adjust_accrual_dates")]
     adjust_accrual_dates -> bool = s.inner.adjust_accrual_dates;
 
-    #[doc = pydoc!("finstack_quant.cashflows.builder._specs.schedule", "ScheduleParams.roll_rule")]
     roll_rule -> PyRollRule = PyRollRule {
         inner: s.inner.roll_rule,
     };

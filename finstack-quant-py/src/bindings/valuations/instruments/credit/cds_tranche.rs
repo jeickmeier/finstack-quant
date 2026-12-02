@@ -2,7 +2,7 @@
 //! `CdsTrancheParams` descriptor used by `CdsTranche.standard`.
 
 use super::super::macros::py_py_getters;
-use super::super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrument};
+use super::super::macros::{py_builder_setters, py_getters, py_typed_instrument};
 use crate::bindings::core::dates::calendar::extract_business_day_convention;
 use crate::bindings::core::dates::daycount::extract_day_count;
 use crate::bindings::core::dates::schedule::extract_stub_kind_or;
@@ -126,26 +126,19 @@ impl PyCdsTrancheParams {
     }
 }
 
-crate::bindings::macros::py_getters!(PyCdsTrancheParams |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._credit.cds_tranche", "CdsTrancheParams.index_name")]
+crate::bindings::macros::py_getters!(PyCdsTrancheParams("CdsTrancheParams", module = "finstack_quant.valuations.instruments._credit.cds_tranche") |s| {
     index_name -> String = s.inner.index_name.clone();
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._credit.cds_tranche", "CdsTrancheParams.series")]
     series -> u16 = s.inner.series;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._credit.cds_tranche", "CdsTrancheParams.attach_pct")]
     attach_pct -> f64 = s.inner.attach_pct;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._credit.cds_tranche", "CdsTrancheParams.detach_pct")]
     detach_pct -> f64 = s.inner.detach_pct;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._credit.cds_tranche", "CdsTrancheParams.notional")]
     notional -> PyMoney = PyMoney::from_inner(s.inner.notional);
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._credit.cds_tranche", "CdsTrancheParams.coupon_bp")]
     coupon_bp -> f64 = s.inner.coupon_bp;
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._credit.cds_tranche", "CdsTrancheParams.realized_loss")]
     realized_loss -> f64 = s.inner.realized_loss;
 });
 
@@ -182,7 +175,7 @@ impl PyCdsTranche {
     }
 }
 
-py_instrument_getters!(PyCdsTranche("CdsTranche", module = "finstack_quant.valuations.instruments._credit.cds_tranche") |s| {
+py_getters!(PyCdsTranche("CdsTranche", module = "finstack_quant.valuations.instruments._credit.cds_tranche") |s| {
     index_name -> String = s.inner.index_name.clone();
 
     series -> u16 = s.inner.series;

@@ -3,7 +3,6 @@
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::macros::{py_getters, serde_repr, tabular_methods, wire_methods};
 use crate::bindings::pydoc::pydoc;
-use crate::bindings::table_builders::TableBuilder;
 use crate::errors::{core_to_py, value_error};
 use finstack_quant_models::credit::migration::{
     self, GeneratorMatrix, MigrationSimulator, RatingPath, RatingPaths, RatingScale,
@@ -11,20 +10,6 @@ use finstack_quant_models::credit::migration::{
 };
 use pyo3::prelude::*;
 use pyo3::types::{PyList, PyModule};
-
-/// Build a labelled square [`PyArrowTable`] (`from_state` + destination columns).
-fn labelled_square_table(
-    scale: &RatingScale,
-    data: &nalgebra::DMatrix<f64>,
-) -> PyResult<PyArrowTable> {
-    let labels: Vec<String> = scale.labels().to_vec();
-    let mut builder = TableBuilder::new().utf8("from_state", labels.clone())?;
-    for (col, label) in labels.iter().enumerate() {
-        let values: Vec<f64> = (0..data.nrows()).map(|row| data[(row, col)]).collect();
-        builder = builder.f64(label, values)?;
-    }
-    builder.build()
-}
 
 #[doc = pydoc!("finstack_quant.models.credit.migration", "RatingScale")]
 #[pyclass(
@@ -126,25 +111,9 @@ impl PyRatingScale {
     fn __len__(&self) -> usize {
         self.inner.n_states()
     }
-
-    #[doc = pydoc!("finstack_quant.models.credit.migration", "RatingScale.__repr__")]
-    fn __repr__(&self) -> String {
-        let labels: Vec<String> = self
-            .inner
-            .labels()
-            .iter()
-            .map(|l| format!("{l:?}"))
-            .collect();
-        let default = match self.inner.default_state() {
-            Some(index) => index.to_string(),
-            None => "None".to_string(),
-        };
-        format!(
-            "RatingScale(labels=[{}], default_state={default})",
-            labels.join(", ")
-        )
-    }
 }
+
+crate::bindings::macros::serde_repr!(PyRatingScale, "RatingScale");
 
 py_getters!(PyRatingScale("RatingScale", module = "finstack_quant.models.credit.migration") |s| {
     n_states -> usize = s.inner.n_states();
@@ -294,11 +263,7 @@ impl PyTransitionMatrix {
     }
 }
 
-serde_repr!(
-    #[doc = pydoc!("finstack_quant.models.credit.migration", "TransitionMatrix.__repr__")]
-    PyTransitionMatrix,
-    "TransitionMatrix"
-);
+serde_repr!(PyTransitionMatrix, "TransitionMatrix");
 
 py_getters!(PyTransitionMatrix("TransitionMatrix", module = "finstack_quant.models.credit.migration") |s| {
     horizon -> f64 = s.inner.horizon();
@@ -308,7 +273,7 @@ py_getters!(PyTransitionMatrix("TransitionMatrix", module = "finstack_quant.mode
 
 impl PyTransitionMatrix {
     fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        labelled_square_table(self.inner.scale(), self.inner.as_matrix())
+        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
     }
 }
 
@@ -393,11 +358,7 @@ impl PyGeneratorMatrix {
     }
 }
 
-serde_repr!(
-    #[doc = pydoc!("finstack_quant.models.credit.migration", "GeneratorMatrix.__repr__")]
-    PyGeneratorMatrix,
-    "GeneratorMatrix"
-);
+serde_repr!(PyGeneratorMatrix, "GeneratorMatrix");
 
 py_getters!(PyGeneratorMatrix("GeneratorMatrix", module = "finstack_quant.models.credit.migration") |s| {
     n_states -> usize = s.inner.n_states();
@@ -408,7 +369,7 @@ py_getters!(PyGeneratorMatrix("GeneratorMatrix", module = "finstack_quant.models
 
 impl PyGeneratorMatrix {
     fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        labelled_square_table(self.inner.scale(), self.inner.as_matrix())
+        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
     }
 }
 
@@ -482,11 +443,7 @@ impl PyRatingPath {
     }
 }
 
-serde_repr!(
-    #[doc = pydoc!("finstack_quant.models.credit.migration", "RatingPath.__repr__")]
-    PyRatingPath,
-    "RatingPath"
-);
+serde_repr!(PyRatingPath, "RatingPath");
 
 py_getters!(PyRatingPath("RatingPath", module = "finstack_quant.models.credit.migration") |s| {
     horizon -> f64 = s.inner.horizon();
@@ -538,7 +495,6 @@ impl PyRatingPaths {
         ))
     }
 
-    #[doc = pydoc!("finstack_quant.models.credit.migration", "RatingPaths.__repr__")]
     fn __repr__(&self) -> String {
         format!(
             "RatingPaths(n_paths={}, default_rate={})",
@@ -637,11 +593,7 @@ impl PyMigrationSimulator {
     }
 }
 
-serde_repr!(
-    #[doc = pydoc!("finstack_quant.models.credit.migration", "MigrationSimulator.__repr__")]
-    PyMigrationSimulator,
-    "MigrationSimulator"
-);
+serde_repr!(PyMigrationSimulator, "MigrationSimulator");
 
 py_getters!(PyMigrationSimulator("MigrationSimulator", module = "finstack_quant.models.credit.migration") |s| {
     horizon -> f64 = s.inner.horizon();

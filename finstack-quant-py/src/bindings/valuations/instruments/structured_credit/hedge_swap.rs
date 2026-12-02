@@ -1,10 +1,8 @@
 //! Typed interest-rate hedge settled through the waterfall (`HedgeSwap`).
 
-use crate::bindings::extract::label;
-use crate::bindings::extract::parse_label;
+use crate::bindings::extract::{label, parse_label};
 use pyo3::prelude::*;
 
-use crate::bindings::json_bridge::serde_to_py;
 use crate::bindings::valuations::instruments::rates::PyInterestRateSwap;
 use finstack_quant_valuations::instruments::fixed_income::structured_credit::{
     HedgeSwap, SwapNotional, SwapPriority,
@@ -58,27 +56,22 @@ impl PyHedgeSwap {
             },
         })
     }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.hedge_swap", "HedgeSwap.notional")]
-    #[getter]
-    fn notional<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.notional)
-    }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "HedgeSwap(swap={:?}, notional={}, priority={})",
-            self.inner.swap.id.as_str(),
-            serde_json::to_string(&self.inner.notional).unwrap_or_default(),
-            label(&self.inner.priority).unwrap_or_default()
-        )
-    }
 }
 
-crate::bindings::macros::py_getters!(PyHedgeSwap |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.hedge_swap", "HedgeSwap.swap")]
+crate::bindings::macros::serde_repr!(PyHedgeSwap, "HedgeSwap");
+
+crate::bindings::macros::serde_getters!(
+    PyHedgeSwap(
+        "HedgeSwap",
+        module = "finstack_quant.valuations.instruments._structured_credit.hedge_swap"
+    ) | s
+        | {
+            notional = &s.inner.notional;
+        }
+);
+
+crate::bindings::macros::py_getters!(PyHedgeSwap("HedgeSwap", module = "finstack_quant.valuations.instruments._structured_credit.hedge_swap") |s| {
     swap -> PyInterestRateSwap = PyInterestRateSwap { inner: s.inner.swap.clone() };
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.hedge_swap", "HedgeSwap.priority")]
     priority -> PyResult<String> = label(&s.inner.priority);
 });

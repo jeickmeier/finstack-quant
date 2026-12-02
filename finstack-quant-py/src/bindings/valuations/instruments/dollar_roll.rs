@@ -1,7 +1,7 @@
 //! A paired purchase and sale of agency TBA contracts on distinct value dates.
 
 use super::macros::py_py_getters;
-use super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrument};
+use super::macros::{py_builder_setters, py_getters, py_typed_instrument};
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::json_bridge::py_to_serde;
 use finstack_quant_core::types::InstrumentId;
@@ -23,7 +23,7 @@ py_typed_instrument!(
     example,
 );
 
-py_instrument_getters!(PyDollarRoll("DollarRoll", module = "finstack_quant.valuations.instruments._dollar_roll") |s| {
+py_getters!(PyDollarRoll("DollarRoll", module = "finstack_quant.valuations.instruments._dollar_roll") |s| {
     coupon -> f64 = s.inner.coupon;
     notional -> PyMoney = PyMoney::from_inner(s.inner.notional);
     front_settlement_year -> i32 = s.inner.front_settlement_year;

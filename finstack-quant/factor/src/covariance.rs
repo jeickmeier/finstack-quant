@@ -247,6 +247,29 @@ impl FactorCovarianceMatrix {
         }
     }
 
+    /// Export the covariance matrix as a labelled square table (`factor_id` + factor columns).
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if table construction fails.
+    pub fn to_table(
+        &self,
+    ) -> finstack_quant_core::Result<finstack_quant_core::table::TableEnvelope> {
+        use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
+        let ids: Vec<String> = self.factor_ids.iter().map(ToString::to_string).collect();
+        let n = ids.len();
+        let mut columns = Vec::with_capacity(n + 1);
+        columns.push(TableColumn::new(
+            "factor_id",
+            TableColumnData::String(ids.clone()),
+        ));
+        for (j, id) in ids.into_iter().enumerate() {
+            let col: Vec<f64> = (0..n).map(|i| self.covariance_at(i, j)).collect();
+            columns.push(TableColumn::new(id, TableColumnData::Float64(col)));
+        }
+        TableEnvelope::new(columns, Default::default())
+    }
+
     fn build_index(
         factor_ids: &[FactorId],
     ) -> finstack_quant_core::Result<FxHashMap<FactorId, usize>> {

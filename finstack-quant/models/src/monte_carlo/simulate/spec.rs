@@ -348,4 +348,43 @@ impl PathSummary {
             .collect();
         Ok(Some(terminal))
     }
+
+    /// Export simulated state trajectories as a long-format table (`path`, `time`, and one column per factor).
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if dimensions disagree or a path index overflows `i64`.
+    pub fn to_table(&self) -> Result<finstack_quant_core::table::TableEnvelope> {
+        use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
+        let [paths, times, dim] = self.validate()?;
+        let total = paths * times;
+        let mut path_col = Vec::with_capacity(total);
+        let mut time_col = Vec::with_capacity(total);
+        for p in 0..paths {
+            let p_i64 = i64::try_from(p).map_err(|e| {
+                finstack_quant_core::Error::Validation(format!("path index overflow: {e}"))
+            })?;
+            for &t in &self.times {
+                path_col.push(p_i64);
+                time_col.push(t);
+            }
+        }
+        let mut columns = Vec::with_capacity(dim + 2);
+        columns.push(TableColumn::new("path", TableColumnData::Int64(path_col)));
+        columns.push(TableColumn::new("time", TableColumnData::Float64(time_col)));
+        for (factor, name) in self.factor_names.iter().enumerate() {
+            let column: Vec<f64> = self
+                .values
+                .iter()
+                .skip(factor)
+                .step_by(dim)
+                .copied()
+                .collect();
+            columns.push(TableColumn::new(
+                name.clone(),
+                TableColumnData::Float64(column),
+            ));
+        }
+        TableEnvelope::new(columns, Default::default())
+    }
 }
