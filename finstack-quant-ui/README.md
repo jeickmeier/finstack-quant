@@ -718,10 +718,10 @@ CI runs `mise run ui-check` in the `Test UI` job on every pull request. The
 gallery export, screenshot suite, installation matrix, publishing check and
 standalone harnesses are local gates: `mise run ui-docs-build`,
 `mise run ui-e2e`, `mise run ui-install`, `mise run ui-publish-check` and
-`mise run ui-harness`. No workflow deploys the public namespace URL in
-`components.json` today; `scripts/verify-public.mjs <base-url>` is the local
-check of a served registry, and local-host success does not close the
-public-site gate.
+`mise run ui-harness`. The nightly build deploys the registry site to the
+public namespace URL as a pre-beta preview once its release check has passed,
+then runs `scripts/verify-public.mjs <base-url>` against the public address
+(see [Release check](#release-check)).
 
 `site/` is the registry's own Next application: the guide pages under
 `content/docs/registry`, the gallery route and the built registry under `/r`.
@@ -823,22 +823,33 @@ the `.npmignore` that keeps `pkg/` and `pkg-node/` in the tarball, and a later
 `wasm-build` or `wasm-test` replaces the optimized binaries with development
 ones.
 
-The task builds the registry export under `/finstack-quant`, the path GitHub
+`scripts/release-check.mjs` builds the registry site under the base path of
+its public address, the `homepage` in `registry.json`, which is the path GitHub
 Pages serves it from. `scripts/preview-pins.mjs` then copies the tarball into
 the export under `pkg/` and rewrites the `finstack-quant-wasm@<version>` pin of
 every native-backed item, in its item file and in the index, to that file's
 URL. The committed registry keeps the npm pin; only the export carries URLs.
-`scripts/release-check.mjs` serves the export locally, runs
+The check serves the export locally, runs
 `scripts/verify-public.mjs` against it, and runs the install matrix for
 `pricing-workbench` with `REGISTRY_INSTALL_URL` set to the served registry: a
 fresh Next application adds the workbench by the pinned CLI, type-checks,
 builds and prices in Chromium. No checkout path and no npm copy of the package
-is involved.
+is involved. On success `site/out` is left pinned for the public address,
+ready to deploy.
 
 The tarball's version must be the one the registry pins. The `Registry export`
 job of `build-artifacts.yml` stamps the build version, regenerates the registry
-manifests and runs this task on every nightly and release build. That job is
-advisory and uploads nothing.
+manifests and runs this task on every nightly and release build. The job is
+advisory: a failure never blocks the wheels or the WASM release. When it
+passes it uploads `site/out` as the GitHub Pages artifact, and the `preview`
+job of `nightly.yml` deploys that artifact and verifies the public registry
+against it. Release tags deploy nothing yet.
+
+Every deploy replaces the tarball, so an application that installed a
+native-backed item from an earlier preview has a dependency URL that no longer
+resolves until it adds the item again. At beta `finstack-quant-wasm` moves to
+npm, the export stops shipping the tarball and rewriting pins, and the deploy
+moves to release tags.
 
 The matrix reads the same roles: it mounts `FinstackQueryProvider` only for
 `host` items and fails any item that is neither `host` nor `self` and still

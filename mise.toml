@@ -840,20 +840,18 @@ uv run --no-project --with pdfplumber==0.11.9 python finstack-quant-ui/tests/pub
 """
 
 [tasks.ui-release-check]
-# The export is built under the path GitHub Pages serves it from. The check
-# then serves it locally, with the tarball inside it and every native-backed
-# item pinned to that file by URL, and installs the workbench from it into a
-# fresh Next application: no checkout path and no npm copy of the package.
-# Run it after `mise run wasm-pkg` and `npm pack --ignore-scripts` in
-# finstack-quant-wasm; a development build's tarball has no binaries.
-description = "Build the registry export as it deploys and install the workbench from it as a consumer would"
+# Builds the registry site under the base path of its public address (the
+# `homepage` in finstack-quant-ui/registry.json), serves it locally with the
+# tarball inside it and every native-backed item pinned to that file by URL,
+# and installs the workbench from it into a fresh Next application: no
+# checkout path and no npm copy of the package. On success site/out is left
+# pinned for the public address. Run it straight after `mise run wasm-pkg` and
+# `npm pack --ignore-scripts` in finstack-quant-wasm.
+description = "Build the registry site as it deploys and install the workbench from it as a consumer would"
 depends = ["ui-docs-install"]
 usage = 'arg "<tarball>" help="The packed finstack-quant-wasm npm tarball; its version must be the one the registry pins"'
-run = [
-  "NEXT_PUBLIC_BASE_PATH=/finstack-quant node finstack-quant-ui/scripts/build-docs.mjs",
-  # The tarball path is relative to the directory mise was run from.
-  'cd "$MISE_ORIGINAL_CWD" && node "$MISE_PROJECT_ROOT/finstack-quant-ui/scripts/release-check.mjs" "${usage_tarball?}"',
-]
+# The tarball path is relative to the directory mise was run from.
+run = 'cd "$MISE_ORIGINAL_CWD" && node "$MISE_PROJECT_ROOT/finstack-quant-ui/scripts/release-check.mjs" "${usage_tarball?}"'
 
 [tasks.ui-harness]
 description = "Run the standalone browser harnesses (figure exports, primitives, chart interactions, heatmap text bounds, measures layout) in fresh isolated consumers"

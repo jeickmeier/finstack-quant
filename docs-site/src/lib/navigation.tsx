@@ -19,6 +19,7 @@ export function getNavigation(): PageTree.Root {
         })),
       })),
       { type: 'page', name: 'Companion labs', url: '/labs' },
+      { type: 'page', name: 'Component registry', url: 'https://jeickmeier.github.io/finstack-quant/', external: true },
     ],
   };
 }

@@ -11,7 +11,9 @@ name: Build artifacts
 # maturin turns `-rc.N` into `rcN` and `-dev.N` into `.devN` for the wheels.
 #
 # A last, advisory job checks that the component registry installs against the
-# npm tarball this run built. It publishes and uploads nothing.
+# npm tarball this run built, and uploads the checked site as the GitHub Pages
+# artifact. It deploys nothing: nightly.yml deploys that artifact as the
+# registry preview when the `registry-export` output is 'true'.
 on:
   workflow_call:
     inputs:
@@ -19,6 +21,10 @@ on:
         description: SemVer version to build, e.g. 0.12.0, 0.12.0-rc.1, 0.12.0-dev.202610210600
         required: true
         type: string
+    outputs:
+      registry-export:
+        description: "'true' when the Registry export job passed and uploaded the site as the GitHub Pages artifact"
+        value: ${{ jobs.check-registry.outputs.exported }}
 
 permissions:
   contents: read
@@ -193,13 +199,16 @@ jobs:
   # pricing workbench from it into a fresh application, with the npm tarball
   # above as its only source of the WASM package (`mise run ui-release-check`).
   # Advisory: `continue-on-error` keeps a red check from failing this workflow,
-  # which the callers' publish jobs need (ADR 0017). It uploads nothing.
+  # which the callers' publish jobs need (ADR 0017). A red check uploads no
+  # site and leaves `exported` unset, so nothing is deployed from it.
   check-registry:
     name: Registry export
     needs: build-wasm
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     continue-on-error: true
+    outputs:
+      exported: ${{ steps.exported.outputs.exported }}
     env:
       MISE_TASK_RUN_AUTO_INSTALL: "false"
     steps:
@@ -234,3 +243,13 @@ jobs:
 
       - name: Check the registry export as a consumer
         run: mise run ui-release-check -- "dist/finstack-quant-wasm-${{ inputs.version }}.tgz"
+
+      # The check leaves the export pinned for the registry's public address,
+      # with the tarball its items install inside it.
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: finstack-quant-ui/site/out
+
+      - name: Report the uploaded site
+        id: exported
+        run: echo "exported=true" >> "$GITHUB_OUTPUT"

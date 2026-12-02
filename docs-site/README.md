@@ -137,6 +137,6 @@ retrospectives determine scheduling, not a fixed 12–14-week ceiling.
 The component registry, its gallery and its guide pages are a separate
 application in [`finstack-quant-ui/site`](../finstack-quant-ui/site); see
 [`finstack-quant-ui/README.md`](../finstack-quant-ui/README.md). This reader
-installs no registry component. Its type and radius scale in
+installs no registry component; its navigation links to the public preview. Its type and radius scale in
 `src/app/globals.css` repeats the registry theme's values so the two sites read
 alike; change them together.

@@ -2,6 +2,28 @@
 
 ## Itemized changes
 
+### Component registry: its own site and a pre-beta preview
+
+- The registry's guide pages and gallery are their own application in
+  `finstack-quant-ui/site`. `docs-site` is the analyst reader only: it installs
+  no registry component, and `mise run docs-site-install` no longer builds
+  WASM or installs the registry.
+- The nightly build deploys the registry as a pre-beta preview at
+  <https://jeickmeier.github.io/finstack-quant/>. With the `@finstack`
+  namespace set to `https://jeickmeier.github.io/finstack-quant/r/{name}.json`,
+  `npx shadcn@4.23.0 add @finstack/<item>` installs any item.
+  `finstack-quant-wasm` is not on npm yet: a native-backed item depends on a
+  tarball of that night's build, served by the same site. Each deploy replaces
+  the tarball, so an application that installed earlier adds its items again
+  to move to the current build.
+- `mise run ui-release-check -- <tarball>` builds the registry site as it
+  deploys and installs the pricing workbench from it into a fresh application,
+  with the packed npm tarball as its only source of the WASM package.
+- Rust, Python and WASM tests no longer read files under `finstack-quant-ui/`,
+  and `scripts/check_ui_boundary.py` keeps it so. The shared pricing inputs
+  are `finstack-quant/valuations/tests/instruments/pricing-cases.json` and
+  `pricing-market.json`.
+
 ### Structured credit and CDS tranche validation
 
 - Structured-credit tranche builders, JSON loading, and structure assembly

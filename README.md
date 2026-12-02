@@ -191,7 +191,8 @@ the public API. See
 component registry: offline JSON Schema bundles, generated wire interfaces,
 lossless adapters, and React components that render `finstack-quant-wasm`
 results. It holds no financial logic. Its guide pages and gallery are their
-own application in `finstack-quant-ui/site`. [`docs-site/`](docs-site/README.md)
+own application in `finstack-quant-ui/site`, deployed from the nightly build as
+a pre-beta preview at <https://jeickmeier.github.io/finstack-quant/>. [`docs-site/`](docs-site/README.md)
 is the static documentation reader for the analyst program. It executes the
 Python curriculum against a freshly built extension at publish time. To drop the
 registry and keep the engine and the analyst reader, follow

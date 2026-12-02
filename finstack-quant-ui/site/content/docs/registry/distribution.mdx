@@ -1,9 +1,9 @@
 ---
 title: Registry installation and MCP
-description: Discover the published source registry and install its matching local WASM package.
+description: Add the preview registry to an application and install its components.
 ---
 
-The registry publication target is
+The registry is published as a pre-beta preview at
 `https://jeickmeier.github.io/finstack-quant/r/{name}.json`.
 Configure the namespace in your application's `components.json`:
 
@@ -32,24 +32,48 @@ npx --yes shadcn@4.23.0 view @finstack/pricing-workbench
 npx --yes shadcn@4.23.0 mcp init --client claude
 ```
 
-The second command writes a local `.mcp.json`; it does not install the workbench
-or publish the WASM package. Restart the MCP client after reviewing its generated
-configuration. The server can list `@finstack` items and retrieve their source
-and dependency metadata. No workflow deploys or verifies the public namespace
-today; `scripts/verify-public.mjs <base-url>` in `finstack-quant-ui` is the
-local check against a served registry. A local preflight alone is not evidence
-of public availability.
+The second command writes a local `.mcp.json`; it does not install the
+workbench. Restart the MCP client after reviewing its generated configuration.
+The server can list `@finstack` items and retrieve their source and dependency
+metadata.
 
-The 2026-09-20 local clean-consumer preflight passed for the 150 items then
-published: every served item matched the built artifact, CLI view and MCP initialization exited
-successfully, and actual MCP list/view requests returned the workbench. Pull
-requests run `mise run ui-check` in CI; the gallery export, screenshot suite,
-installation matrix and publishing check are local gates run on demand.
+## Install components
 
-## Install native-backed components
+```sh
+npx --yes shadcn@4.23.0 add @finstack/pricing-workbench
+```
 
-The WASM npm release is separate and remains unpublished. For the workbench,
-use a matching source checkout and its local package:
+Import the installed theme after Tailwind and mount the workbench inside
+`FinstackQueryProvider`.
+
+`finstack-quant-wasm` is not on npm yet. A native-backed item, such as the
+workbench, depends instead on a tarball of the package that this site serves
+under `/pkg/`, so the command above installs it with no other setup. This was
+checked with npm; other package managers have not been tried. Presentation
+items without a native dependency, such as `finstack-chart`, install the same
+way and involve no tarball.
+
+## What the preview is
+
+The preview is redeployed from the nightly build of `master`, after every check
+on that commit has passed. Each deploy replaces the tarball with that night's
+build, under a new file name.
+
+An application that installed a native-backed item on an earlier night
+therefore keeps a dependency URL that no longer resolves, and its next clean
+install fails. Add the items again to move to the current build. Do not build
+production work on the preview. At beta the package moves to npm and items pin
+a released version.
+
+Add native-backed items together so they share one build. The shared worker
+client warns when a returned valuation version differs from the version
+compiled into the installed hooks; the warning does not rewrite, reject or
+reinterpret native results.
+
+## Install from a checkout
+
+To work against local changes, build the package and the registry and install
+them into an application with the local installer:
 
 ```sh
 mise run wasm-pkg
@@ -59,12 +83,4 @@ mise exec -- node finstack-quant-ui/scripts/install-local.mjs /absolute/path/to/
 
 The local installer serves the same built registry items and substitutes only
 the native dependency with its absolute `file:` package path. It restores your
-namespace setting afterward. This avoids requesting an unpublished package from
-npm and retains the optimized local artifact. Import the installed theme after
-Tailwind and mount the workbench inside `FinstackQueryProvider`.
-
-Presentation items without a native dependency, such as `finstack-chart`, can be
-added directly from the public registry. The shared worker client warns when a
-returned valuation version differs from the version compiled into the installed
-hooks. Install the matching native package and re-add items together; the warning
-does not rewrite, reject or reinterpret native results.
+namespace setting afterward.

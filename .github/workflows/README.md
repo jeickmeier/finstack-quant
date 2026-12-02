@@ -19,8 +19,8 @@ The other workflows call them:
   `release/X.Y` branch; its `PR gate` check must pass before the pull request
   can merge.
 - `nightly.yml` runs both tiers every night and, when `master` moved, builds
-  the release artifacts and publishes them as the rolling `nightly`
-  pre-release.
+  the release artifacts, publishes them as the rolling `nightly` pre-release
+  and redeploys the component-registry preview to GitHub Pages.
 - `release.yml` runs when a `vX.Y.Z` or `vX.Y.Z-rc.N` tag is pushed. It runs
   both tiers plus the release-only gates (version metadata, upstream check,
   publish checks, semver), then builds and publishes the release or release
@@ -47,7 +47,7 @@ runs under nextest's `slow` profile, locally and in CI, which kills a test at
 | `checks.yml` | manual; called by `pr.yml`, `nightly.yml` and `release.yml` | The fast tier: supply-chain audit, lint, generated-artifact drift, the uninstrumented fast tests on all three surfaces, and the component-registry check. |
 | `full-checks.yml` | manual on any branch; called by `nightly.yml` and `release.yml` | The full tier: Rust and Python coverage, SonarQube (`master` only), docs and doctests, and the slow Rust and Python suites. |
 | `pr.yml` | pull request into `master` or `release/**` | The fast tier, the upstream check for release branches, then the `PR gate` check the rulesets require. |
-| `nightly.yml` | daily 06:00 UTC; manual | Both tiers, then, if `master` moved, `build-artifacts.yml` at `X.Y.Z-dev.YYYYMMDDHHMM` and the rolling `nightly` pre-release. |
+| `nightly.yml` | daily 06:00 UTC; manual | Both tiers, then, if `master` moved, `build-artifacts.yml` at `X.Y.Z-dev.YYYYMMDDHHMM`, the rolling `nightly` pre-release and the component-registry preview on GitHub Pages. |
 | `release.yml` | push of a `vX.Y.Z` or `vX.Y.Z-rc.N` tag | Version metadata check, both tiers, the upstream check, publish checks, and semver. If all pass, `build-artifacts.yml`, then the GitHub Release (a pre-release for `-rc.N`). |
 | `build-artifacts.yml` | called by `nightly.yml` and `release.yml` | Wheels, sdist and WASM packages, stamped with the caller's version. |
 | `backport.yml` | pull request into `master` merged or labeled | A cherry-pick pull request into each `release/X.Y` named by a `backport release/X.Y` label. |
@@ -190,8 +190,16 @@ Runs at 06:00 UTC and on manual dispatch, on `master` only:
    them at the built commit: a pre-release, never marked latest, whose notes
    list the commits since the previous nightly. It is recreated rather than
    edited because asset names carry the version.
+5. **Deploy registry preview**, when the build's `registry-export` output is
+   `true`: deploys the GitHub Pages artifact the Registry export job uploaded
+   (the registry site, with the npm tarball its native-backed items install
+   under `/pkg/`), then runs `finstack-quant-ui/scripts/verify-public.mjs`
+   against the public address with that artifact as the reference. It does not
+   wait for step 4. The `github-pages` environment admits deployments from
+   `master` only.
 
-A failed check or build leaves the previous nightly in place. If publishing
+A failed check or build leaves the previous nightly in place, and a failed
+Registry export leaves the previous preview in place. If publishing
 fails after the delete, the next run rebuilds it, since `master` no longer
 matches a `nightly` tag. Download the latest with
 `gh release download nightly`.
@@ -220,7 +228,9 @@ locally; it is also how `master` is bumped after a release branch is cut.
   `mise run ui-release-check` against the npm tarball. It installs the pricing
   workbench from the served export into a fresh application. The job is
   `continue-on-error`, so a failure shows on the run without failing the
-  workflow or blocking the callers' publish jobs, and it uploads nothing.
+  workflow or blocking the callers' publish jobs. When it passes it uploads
+  the site as the GitHub Pages artifact and sets the workflow's
+  `registry-export` output to `true`; only `nightly.yml` deploys it.
 
 The `dist-*` workflow artifacts are kept 7 days; the GitHub Release is the
 durable copy.

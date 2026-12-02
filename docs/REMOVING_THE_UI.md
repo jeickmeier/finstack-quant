@@ -66,10 +66,14 @@ In `scripts/slice_gate.py`:
 `finstack-quant-ui/` path; any other path serves.
 
 In `.github/workflows/checks.yml`, delete the `Test UI` job. In
-`.github/workflows/build-artifacts.yml`, delete the `Registry export` job and
-the header sentence that describes it. Drop the `Test UI` row, the fast-tier
-mentions of the component-registry check, the `ui-check` sentence and the
-Registry export bullet from `.github/workflows/README.md`.
+`.github/workflows/build-artifacts.yml`, delete the `Registry export` job, the
+`registry-export` output and the header paragraph that describes them. In
+`.github/workflows/nightly.yml`, delete the `preview` job and the header
+paragraph about the registry preview; the public site then keeps its last
+deploy until GitHub Pages is turned off for the repository. Drop the `Test UI`
+row, the fast-tier mentions of the component-registry check, the `ui-check`
+sentence, the Registry export bullet and the preview step from
+`.github/workflows/README.md`.
 
 ## Unhook the repository-wide scan
 
