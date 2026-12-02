@@ -3,10 +3,10 @@
   "sources": [
     {
       "path": "finstack-quant-ui/tests/portfolio/margin/cases.json",
-      "sha256": "b0aba26b93c99fbeb38cce6787fb1b457625625f4ebc4656b809b7ddb42f1cab"
+      "sha256": "2a94c2df2e47add73eb05f9fe44dd577dc5bc43b03b646c027f3639c54af3d58"
     },
     {
-      "path": "finstack-quant-ui/tests/valuations/instruments/pricing-market.json",
+      "path": "finstack-quant/valuations/tests/instruments/pricing-market.json",
       "sha256": "9199e3197ac1576ea82e0195430f69085c95344d8189c5a8ec1acced641ade1d"
     },
     {

@@ -18,7 +18,7 @@ import { serializeHost } from "../../src/codec.mjs";
 import { useWorkerHarness } from "../shared/worker/use-worker-harness";
 import { budget } from "../shared/budget";
 import fixture from "./workbench/cases.json";
-import pricingMarket from "../valuations/instruments/pricing-market.json";
+import pricingMarket from "../../../finstack-quant/valuations/tests/instruments/pricing-market.json";
 vi.mock(
   "@/hooks/shared/use-finstack/client",
   () => import("../shared/worker/client"),

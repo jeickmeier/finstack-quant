@@ -130,6 +130,13 @@ repos:
         files: (^finstack-quant/calibration/src/.*\.rs|scripts/check_recalibration_boundary\.py|scripts/rust_source\.py)$
         pass_filenames: false
 
+      - id: ui-boundary
+        name: Engine and bindings name no registry or docs-site path (check_ui_boundary.py)
+        entry: uv run --no-sync python scripts/check_ui_boundary.py
+        language: system
+        files: ^(finstack-quant/|finstack-quant-py/|finstack-quant-wasm/|scripts/check_ui_boundary\.py$)
+        pass_filenames: false
+
       - id: python-lint
         name: Python lint and binding docs (mise run python-lint)
         entry: mise run python-lint

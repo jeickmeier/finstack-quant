@@ -97,6 +97,16 @@ a trait:
   re-export name the provider, so a fit cannot attach one;
   `scripts/check_recalibration_boundary.py` enforces that.
 
+One rule outside the Cargo workspace:
+
+- The component registry (`finstack-quant-ui/`) and the docs site
+  (`docs-site/`) read the engine: crate schemas, example inputs, test fixtures
+  and the built WASM package. Nothing under `finstack-quant/`,
+  `finstack-quant-py/` or `finstack-quant-wasm/` reads them back, so the engine
+  builds and tests without them ([ADR 0017](docs/decisions/project/0017-library-first-product.md)).
+  Input that an engine test and the registry both need lives in the engine
+  tree. `scripts/check_ui_boundary.py` enforces that.
+
 ## Cross-cutting invariants
 
 - **Determinism**: Decimal mode; stable ordering; parallel ≡ serial.

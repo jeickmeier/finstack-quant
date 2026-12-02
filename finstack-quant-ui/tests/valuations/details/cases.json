@@ -14,7 +14,7 @@
       "sha256": "9b508c9851488d6ff79d9c9f9fe75b1a309b8a67417f2922f97061d638355f13"
     },
     {
-      "path": "finstack-quant-ui/tests/valuations/instruments/pricing-market.json",
+      "path": "finstack-quant/valuations/tests/instruments/pricing-market.json",
       "sha256": "9199e3197ac1576ea82e0195430f69085c95344d8189c5a8ec1acced641ade1d"
     },
     {

@@ -42,7 +42,9 @@ const native = createRequire(import.meta.url)(
 const read = (path: string) =>
   JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8"));
 const pricingMarket = JSON.stringify(
-  read("../valuations/instruments/pricing-market.json"),
+  read(
+    "../../../finstack-quant/valuations/tests/instruments/pricing-market.json",
+  ),
 );
 const { inputs } = read(
   "../../../finstack-quant/portfolio/tests/fixtures/host_parity.json",

@@ -13,7 +13,7 @@ import { FinstackQueryProvider } from "@/hooks/shared/use-finstack/use-finstack"
 import scenarioCases from "./scenario-table/cases.json";
 import standardDeals from "./scenario-table/standard-deals.json";
 import scenarioGridSchema from "../../src/generated/schemas/scenario_grid.json";
-import pricingMarket from "./instruments/pricing-market.json";
+import pricingMarket from "../../../finstack-quant/valuations/tests/instruments/pricing-market.json";
 import { budget } from "../shared/budget";
 import { native, call, prices } from "./workbench-harness";
 vi.mock(

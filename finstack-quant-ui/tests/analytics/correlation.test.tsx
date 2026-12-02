@@ -23,7 +23,7 @@ import { budget } from "../shared/budget";
 import fixture from "./correlation/cases.json";
 import { failures, panel } from "./correlation/panels.mjs";
 import workbench from "../portfolio/workbench/cases.json";
-import pricingMarket from "../valuations/instruments/pricing-market.json";
+import pricingMarket from "../../../finstack-quant/valuations/tests/instruments/pricing-market.json";
 
 vi.mock(
   "@/hooks/shared/use-finstack/client",

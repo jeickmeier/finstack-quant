@@ -33,7 +33,10 @@ const analystChecks = readFileSync(
   "utf8",
 );
 const market = readFileSync(
-  new URL("../valuations/instruments/pricing-market.json", import.meta.url),
+  new URL(
+    "../../../finstack-quant/valuations/tests/instruments/pricing-market.json",
+    import.meta.url,
+  ),
   "utf8",
 );
 let harness: Awaited<ReturnType<typeof startWorker>>;

@@ -4,7 +4,7 @@ import { serializeHost } from "../../../src/codec.mjs";
 // The interest_rate_swap and deposit pricing cases (no patches) over the
 // shared pricing market at their valuation date.
 const pricing = await readRepoSource(
-  "finstack-quant-ui/tests/valuations/instruments/pricing-cases.json",
+  "finstack-quant/valuations/tests/instruments/pricing-cases.json",
 );
 const caseOf = (type) =>
   pricing.value.cases.find((entry) => entry.type === type);
@@ -18,7 +18,7 @@ if (swapCase.request.asOf !== depositCase.request.asOf)
 const swap = await readRepoSource(swapCase.instrumentSource.path);
 const deposit = await readRepoSource(depositCase.instrumentSource.path);
 const market = await readRepoSource(
-  "finstack-quant-ui/tests/valuations/instruments/pricing-market.json",
+  "finstack-quant/valuations/tests/instruments/pricing-market.json",
 );
 const asOf = swapCase.request.asOf;
 // Two bilateral netting sets from the Rust regulatory CSA presets; the

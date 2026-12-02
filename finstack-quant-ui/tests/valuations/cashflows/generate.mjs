@@ -6,7 +6,7 @@ import {
 } from "../../../scripts/fixture-inputs.mjs";
 import { priceExtras } from "../../shared/price-extras.mjs";
 const manifestPath =
-  "finstack-quant-ui/tests/valuations/instruments/pricing-cases.json";
+  "finstack-quant/valuations/tests/instruments/pricing-cases.json";
 const bondPath = "finstack-quant-ui/src/fixtures/results/bond.json";
 const manifest = await readRepoJson(manifestPath);
 // Pinned inputs: the JSON files this fixture is built from. The manifest also

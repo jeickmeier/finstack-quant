@@ -28,7 +28,7 @@ import { errorValue, unwrap } from "@/workers/finstack-contract";
 import { serializeHost } from "../../src/codec.mjs";
 import { startWorker } from "../shared/worker/harness.mjs";
 import bond from "../../src/fixtures/results/bond.json";
-import marketFixture from "../valuations/instruments/pricing-market.json";
+import marketFixture from "../../../finstack-quant/valuations/tests/instruments/pricing-market.json";
 import curves from "../../registry/core/components/curve-link-example/market.json";
 import calibrations from "../calibration/cases.json";
 import { budget } from "../shared/budget";

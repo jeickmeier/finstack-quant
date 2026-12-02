@@ -4,7 +4,7 @@ import { serializeHost } from "../../src/codec.mjs";
 // Gallery book: the bond and interest_rate_swap pricing cases (no patches),
 // each held by its own entity, over the shared pricing market at 2023-12-28.
 const pricing = await readRepoJson(
-  "finstack-quant-ui/tests/valuations/instruments/pricing-cases.json",
+  "finstack-quant/valuations/tests/instruments/pricing-cases.json",
 );
 const caseOf = (type) => pricing.cases.find((entry) => entry.type === type);
 const bond = caseOf("bond");
@@ -47,7 +47,7 @@ const gallerySpec = {
   ],
 };
 const pricingMarket = await readRepoJson(
-  "finstack-quant-ui/tests/valuations/instruments/pricing-market.json",
+  "finstack-quant/valuations/tests/instruments/pricing-market.json",
 );
 // Worker parity: the Py/WASM host-parity book (two USD deposits) at t0.
 const { inputs, expected } = await readRepoJson(

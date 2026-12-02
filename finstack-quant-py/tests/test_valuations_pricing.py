@@ -728,7 +728,7 @@ def test_commodity_spot_cash_claim_survives_json_replay() -> None:
         spot_id="WTI-SPOT",
         exercise={"date": "2024-01-15", "spot": 85.0, "settlement_date": "2024-01-20", "exercised": True},
     )
-    market = json.loads((root / "finstack-quant-ui/tests/valuations/instruments/pricing-market.json").read_text())
+    market = json.loads((root / "finstack-quant/valuations/tests/instruments/pricing-market.json").read_text())
     curve = next(c for c in market["curves"] if c["id"] == "USD-OIS")
     curve.update(base="2024-01-15", knot_points=[[0.0, 1.0], [1.0, 1.0]])
     # A resolved cash claim needs only its discount curve, not an optionality market.

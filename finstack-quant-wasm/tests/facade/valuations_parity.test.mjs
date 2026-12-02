@@ -901,7 +901,7 @@ test('commodity spot cash claim survives JSON replay without an optionality mark
   const market = JSON.parse(
     readFileSync(
       new URL(
-        '../../../finstack-quant-ui/tests/valuations/instruments/pricing-market.json',
+        '../../../finstack-quant/valuations/tests/instruments/pricing-market.json',
         import.meta.url
       )
     )

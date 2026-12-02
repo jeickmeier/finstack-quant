@@ -10,7 +10,7 @@ const workbench = await readRepoSource(
   "finstack-quant-ui/tests/portfolio/workbench/cases.json",
 );
 const market = await readRepoSource(
-  "finstack-quant-ui/tests/valuations/instruments/pricing-market.json",
+  "finstack-quant/valuations/tests/instruments/pricing-market.json",
 );
 const scenarios = await readRepoSource(
   "finstack-quant-ui/tests/scenarios/application/cases.json",

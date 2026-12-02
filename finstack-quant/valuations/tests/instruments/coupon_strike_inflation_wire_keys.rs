@@ -359,7 +359,7 @@ fn price_case(
 
 fn pricing_cases() -> Value {
     read_json(
-        &workspace_root().join("finstack-quant-ui/tests/valuations/instruments/pricing-cases.json"),
+        &workspace_root().join("finstack-quant/valuations/tests/instruments/pricing-cases.json"),
     )
 }
 

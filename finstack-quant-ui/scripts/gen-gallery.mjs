@@ -69,7 +69,8 @@ const sources = {
   details: "tests/valuations/details/cases.json",
   irsInstrument:
     "../finstack-quant/valuations/tests/instruments/json_examples/interest_rate_swap.json",
-  pricingMarket: "tests/valuations/instruments/pricing-market.json",
+  pricingMarket:
+    "../finstack-quant/valuations/tests/instruments/pricing-market.json",
   statementModel: "src/fixtures/statements/analyst-model.json",
   statementChecks: "src/fixtures/statements/analyst-checks.json",
   statementResult: "src/fixtures/statements/analyst-result.json",
@@ -137,7 +138,10 @@ for (const [name, relative] of Object.entries(sources)) {
 }
 const pricingCases = JSON.parse(
   await readFile(
-    path.join(root, "tests/valuations/instruments/pricing-cases.json"),
+    path.join(
+      repo,
+      "finstack-quant/valuations/tests/instruments/pricing-cases.json",
+    ),
     "utf8",
   ),
 ).cases;
@@ -174,7 +178,7 @@ for (const entry of pricingCases.filter((entry) =>
   applyPatches(market, entry.marketPatches);
   const sharedMarket =
     entry.marketSource.path ===
-      "finstack-quant-ui/tests/valuations/instruments/pricing-market.json" &&
+      "finstack-quant/valuations/tests/instruments/pricing-market.json" &&
     entry.marketPatches.length === 0;
   data.pricingExamples[entry.type] = {
     instrument,

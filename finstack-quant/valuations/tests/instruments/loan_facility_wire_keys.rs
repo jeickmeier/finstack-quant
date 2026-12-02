@@ -182,7 +182,7 @@ fn price_case(cases: &Value, ty: &str, extra: &[(Value, Value)]) -> String {
 
 pub(crate) fn pricing_cases() -> Value {
     read_json(
-        &workspace_root().join("finstack-quant-ui/tests/valuations/instruments/pricing-cases.json"),
+        &workspace_root().join("finstack-quant/valuations/tests/instruments/pricing-cases.json"),
     )
 }
 

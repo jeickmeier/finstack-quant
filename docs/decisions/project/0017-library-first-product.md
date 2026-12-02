@@ -43,6 +43,9 @@ repository's demonstration application.
 
 - Use headless library checks and clean consumer-package tests to detect
   dependencies on UI or documentation application infrastructure.
+- `scripts/check_ui_boundary.py` fails when a file under `finstack-quant/`,
+  `finstack-quant-py/` or `finstack-quant-wasm/` names `finstack-quant-ui` or
+  `docs-site`, so no engine or binding test reads a registry file.
 - Use isolated component installs to protect display-only consumption and
   the actual dependency requirements of computational components.
 - Keep presentation and application conveniences out of mandatory engine
@@ -53,7 +56,7 @@ repository's demonstration application.
 
 The [root README](../../../README.md) describes library and binding consumers
 and optional UI components. The [UI removal guide](../../REMOVING_THE_UI.md)
-documents the existing test and generation seams that must be adjusted when
+documents the generation, task and CI seams that must be adjusted when
 removing the registry; deleting its directory alone is not a verified removal
 procedure. The [UI contracts](../../../finstack-quant-ui/README.md) describe
 display-only components and installed-consumer checks.

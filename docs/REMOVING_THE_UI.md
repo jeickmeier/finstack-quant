@@ -2,33 +2,22 @@
 
 `finstack-quant-ui` is the shadcn component registry. It renders
 `finstack-quant-wasm` results and holds no financial logic. The Cargo
-workspace has no dependency on it. Rust, Python, and WASM keep building
-after the package is gone, once the seams below are cut.
+workspace has no dependency on it, and no file under `finstack-quant/`,
+`finstack-quant-py/` or `finstack-quant-wasm/` reads it:
+`scripts/check_ui_boundary.py` enforces that. Rust, Python, and WASM keep
+building and testing after the package is gone, once the seams below are cut.
 
-Do the steps in order. `gen-check` and two valuations tests read files
-inside the UI tree, so deleting the directory first fails those gates.
+Do the steps in order. The generated-artifact manifest that `gen-check`
+verifies lists files inside the UI tree, so deleting the directory first fails
+that gate.
 
 The analyst curriculum in `docs-site/` stays. Its checks under
 `docs-site/gen/` and `docs-site/tests/` do not call the registry. The gallery, the registry guide pages, and the
 `ui-sync` and `ui-docs-install` steps inside `docs-site-install` do.
 
-## Move the pricing catalogue
-
-Two integration tests load
-`finstack-quant-ui/tests/valuations/instruments/pricing-cases.json`:
-
-- `finstack-quant/valuations/tests/instruments/loan_facility_wire_keys.rs`
-  (`pricing_cases`, used by
-  `migrated_inputs_reprice_to_recorded_reference`)
-- `finstack-quant/valuations/tests/instruments/coupon_strike_inflation_wire_keys.rs`
-  (`pricing_cases`, used by
-  `migrated_examples_reprice_to_recorded_reference` and
-  `rescaled_inputs_reprice_to_recorded_reference`)
-
-Copy that JSON to
-`finstack-quant/valuations/tests/instruments/pricing-cases.json` and point
-both `workspace_root().join(...)` calls at the new path. Leave the UI copy
-in place until the package directory is deleted.
+The two inputs the registry shares with engine tests,
+`finstack-quant/valuations/tests/instruments/pricing-cases.json` and
+`pricing-market.json`, already live in the engine tree and stay there.
 
 ## Unhook generation
 
@@ -58,11 +47,38 @@ uv run --no-sync python scripts/generation_digest.py --write-manifest
 manifest paragraph in `scripts/README.md` describes the instrument JSON
 examples and the WASM TypeScript declarations, so it stays accurate.
 
-In `.github/workflows/checks.yml`, delete the `Test UI` job and the
-Generated artifacts job step `Install component registry dependencies`
-(`mise run ui-sync`); drop the `Test UI` row, the fast-tier mentions of the
-component-registry check and the `ui-check` sentence from
-`.github/workflows/README.md`.
+## Unhook the gates
+
+In `mise.toml`:
+
+- Remove `ui-check` from the `gen-check ::: ui-check ::: all-audit` stage of
+  `[tasks.all]`, and the comment above it that explains the overlap.
+- Remove `--lockfile=finstack-quant-ui/package-lock.json` from the OSV scan in
+  `[tasks.all-audit]`.
+
+In `scripts/slice_gate.py`:
+
+- Remove the `finstack-quant-ui/` rule, and `ui-check` from `RUST_LIBRARY`,
+  from the `finstack-quant-wasm/` and `docs-site/` rules and from `STAGES`,
+  together with `WASM_PACKAGES` if nothing else uses it.
+- Update `scripts/tests/test_slice_gate.py` to match.
+
+`scripts/tests/test_check_loc.py` writes a sample generated file at a
+`finstack-quant-ui/` path; any other path serves.
+
+In `.github/workflows/checks.yml`, delete the `Test UI` job. Drop the
+`Test UI` row, the fast-tier mentions of the component-registry check and the
+`ui-check` sentence from `.github/workflows/README.md`.
+
+## Unhook the repository-wide scan
+
+`finstack-quant-py/tests/parity/test_zero_trace_invariants.py` scans the whole
+repository for retired names. Remove `finstack-quant-ui` from `_SOURCE_DIRS`,
+the `finstack-quant-ui/tests/models/options/cases.json` manifest entry and the
+block that reads the gallery `data.json`. That file then names neither the
+registry nor the docs site, so empty `ALLOWED` in
+`scripts/check_ui_boundary.py` and adjust its test and its row in
+`scripts/README.md`.
 
 ## Keep the analyst reader, drop the gallery
 
@@ -82,27 +98,32 @@ Delete:
 - `docs-site/src/app/(gallery)/`
 - `docs-site/src/components/registry-gallery/`
 - `docs-site/src/components/registry-demo.tsx`
+- `docs-site/components.json`
 
 Then edit:
 
 - `docs-site/src/lib/navigation.tsx`: remove the Component registry folder.
-- `docs-site/src/app/(reader)/layout.tsx`: remove the `REGISTRY_ONLY`
-  branch that points the nav at `/docs/registry/workbench`.
+- `docs-site/src/app/(reader)/layout.tsx` and `docs-site/src/app/layout.tsx`:
+  remove the `REGISTRY_ONLY` branches.
 - `docs-site/src/app/(reader)/docs/[[...slug]]/page.tsx`: remove the
   `registry/workbench` full-width case.
+- `docs-site/src/app/globals.css`: remove the `finstack/theme.css` import, the
+  two `@source` lines for the installed components and the
+  `.finstack-surface` exclusions.
+- `docs-site/.gitignore`: remove the entries for the installed registry
+  copies.
 - `docs-site/README.md`: remove the `mise run ui-sync` prerequisite and
   the "Component registry development" section.
 
 ## Remove tasks
 
 Delete the `[tasks.ui-*]` block in `mise.toml`, from `ui-sync` through
-`ui-publish-check`, including the section header that introduces it, and the
-`ui-check` entry in `[tasks.all]`.
+`ui-harness`, including the section header that introduces it.
 
 ## Delete the package
 
 ```bash
-rm -rf finstack-quant-ui
+rm -rf finstack-quant-ui .agents/rules/ui
 ```
 
 Update the remaining mentions:
@@ -111,22 +132,31 @@ Update the remaining mentions:
   "UI components and docs site" section. Keep the `docs-site/` description
   for the analyst reader.
 - `AGENTS.md`: the bullet about the UI native fixtures that `mise run gen-write`
-  regenerates.
+  regenerates, and the registry half of the dependency-direction bullet.
+- `ARCHITECTURE.md`: the registry rule under "Dependency direction" and the
+  mention of the UI's generated files under "Bindings and generated artifacts".
+- `scripts/README.md`: the rows for the `finstack-quant-ui/scripts/` checkers
+  and generators.
+- `.gitattributes`: the `finstack-quant-ui/` lines.
+- `.github/dependabot.yml`: the `/finstack-quant-ui` directory.
+- `sonar-project.properties`: the three rules keyed on `finstack-quant-ui/`
+  paths.
+- `docs/decisions/financial/`: twelve records link into
+  `finstack-quant-ui/registry/` or `finstack-quant-ui/src/`; drop or repoint
+  those links.
+- `docs/decisions/project/0017-library-first-product.md` and `docs/README.md`:
+  the references to this guide and to the UI contracts.
 
-Search the tree for `finstack-quant-ui` and `ui-docs-install`. The OSV
-scan in `mise.toml` lists `Cargo.lock`, `uv.lock`, and
-`finstack-quant-wasm/package-lock.json`. Pre-commit does not call the UI
-tasks.
+Search the tree for `finstack-quant-ui`, `ui-check` and `ui-docs-install`.
+Pre-commit does not call the UI tasks.
 
 ## Check
 
 ```bash
-mise run rust-test-filter -- finstack-quant-valuations migrated_inputs_reprice_to_recorded_reference
-mise run rust-test-filter -- finstack-quant-valuations migrated_examples_reprice_to_recorded_reference
-mise run rust-test-filter -- finstack-quant-valuations rescaled_inputs_reprice_to_recorded_reference
-uv run --no-sync pytest scripts/tests/test_generation_digest.py -q
+uv run --no-sync pytest scripts/tests/test_generation_digest.py scripts/tests/test_slice_gate.py scripts/tests/test_check_ui_boundary.py -q
 mise run gen-check
+mise run all
 ```
 
-`gen-check` is the lint-job gate that used to install and regenerate the
-registry. `docs-site/tests` covers the analyst reader.
+`gen-check` verifies the manifest that used to list the registry's generated
+files. `docs-site/tests` covers the analyst reader.

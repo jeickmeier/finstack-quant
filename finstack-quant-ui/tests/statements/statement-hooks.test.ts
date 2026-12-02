@@ -39,7 +39,10 @@ const modelJson: string = native.validateFinancialModelJson(
   ),
 );
 const market = readFileSync(
-  new URL("../valuations/instruments/pricing-market.json", import.meta.url),
+  new URL(
+    "../../../finstack-quant/valuations/tests/instruments/pricing-market.json",
+    import.meta.url,
+  ),
   "utf8",
 );
 const analystModel: string = native.validateFinancialModelJson(

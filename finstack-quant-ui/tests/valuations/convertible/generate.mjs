@@ -7,7 +7,7 @@ import {
 } from "../../../scripts/fixture-inputs.mjs";
 const paths = [
   "finstack-quant/valuations/tests/fixtures/production_convertible.json",
-  "finstack-quant-ui/tests/valuations/instruments/pricing-market.json",
+  "finstack-quant/valuations/tests/instruments/pricing-market.json",
 ];
 const [production, baseMarket] = await Promise.all(paths.map(readRepoJson));
 const asOf = "2024-07-15";

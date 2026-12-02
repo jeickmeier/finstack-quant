@@ -10,7 +10,7 @@
       "sha256": "957bcc0ce55998e1ebb9bbbbf4787b2d0dca9ff0267e0db05fe06eaed2c90bab"
     },
     {
-      "path": "finstack-quant-ui/tests/valuations/instruments/pricing-market.json",
+      "path": "finstack-quant/valuations/tests/instruments/pricing-market.json",
       "sha256": "9199e3197ac1576ea82e0195430f69085c95344d8189c5a8ec1acced641ade1d"
     }
   ],

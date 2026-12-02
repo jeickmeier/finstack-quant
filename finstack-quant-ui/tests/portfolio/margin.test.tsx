@@ -20,7 +20,7 @@ import { createPortfolioService } from "@/workers/services/portfolio";
 import { startWorker } from "../shared/worker/harness.mjs";
 import { budget } from "../shared/budget";
 import fixture from "./margin/cases.json";
-import pricingMarket from "../valuations/instruments/pricing-market.json";
+import pricingMarket from "../../../finstack-quant/valuations/tests/instruments/pricing-market.json";
 const native = createRequire(import.meta.url)(
   "../../../finstack-quant-wasm/pkg-node/finstack_quant_wasm.js",
 );

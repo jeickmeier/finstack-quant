@@ -18,7 +18,7 @@ import bondCredit from "./bond-credit/cases.json";
 import convertible from "./convertible/cases.json";
 import loanYield from "./loan-yield/cases.json";
 import scenarioCases from "./scenario-table/cases.json";
-import pricingMarket from "./instruments/pricing-market.json";
+import pricingMarket from "../../../finstack-quant/valuations/tests/instruments/pricing-market.json";
 vi.mock(
   "@/hooks/shared/use-finstack/client",
   () => import("../shared/worker/client"),

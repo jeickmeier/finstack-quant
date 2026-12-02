@@ -20,6 +20,7 @@
 - `.pyi` stubs in `finstack-quant-py/finstack_quant/` carry the Python types and are the single source of Python docstrings: `build.rs` compiles each stub docstring into the runtime `__doc__`, and converted PyO3 owners take it with `#[doc = pydoc!("<module>", "<qualname>")]` instead of `///` prose (`finstack-quant-py/tests/test_runtime_docs.py` checks runtime == stub); structural parity tests live under `finstack-quant-py/tests/parity`, with behavioral parity tests alongside runtime tests such as `finstack-quant-py/tests/test_core_parity.py`
 - Parity contract: `finstack-quant-py/parity_contract.toml`
 - Example notebooks in `finstack-quant-py/examples/notebooks/`; runner script: `run_all_notebooks.py`
+- The component registry in `finstack-quant-ui/` and the docs site in `docs-site/` read the engine; nothing under `finstack-quant/`, `finstack-quant-py/` or `finstack-quant-wasm/` may name either directory (enforced by `scripts/check_ui_boundary.py`). Input an engine test and the registry both need lives in the engine tree, as `finstack-quant/valuations/tests/instruments/pricing-cases.json` and `pricing-market.json` do
 
 ## Build and Tooling
 

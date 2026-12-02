@@ -6,7 +6,7 @@ import {
   sourceRecord,
 } from "../../../scripts/fixture-inputs.mjs";
 const manifestPath =
-  "finstack-quant-ui/tests/valuations/instruments/pricing-cases.json";
+  "finstack-quant/valuations/tests/instruments/pricing-cases.json";
 const commodityPath =
   "finstack-quant/valuations/tests/fixtures/valuation_binding_regressions.json";
 const bondPath = "finstack-quant-ui/src/fixtures/results/bond.json";

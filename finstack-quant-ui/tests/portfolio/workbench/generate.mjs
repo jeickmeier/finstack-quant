@@ -8,7 +8,7 @@ const margin = await readRepoSource(
   "finstack-quant-ui/tests/portfolio/margin/cases.json",
 );
 const market = await readRepoSource(
-  "finstack-quant-ui/tests/valuations/instruments/pricing-market.json",
+  "finstack-quant/valuations/tests/instruments/pricing-market.json",
 );
 const parity = await readRepoSource(
   "finstack-quant/portfolio/tests/fixtures/host_parity.json",

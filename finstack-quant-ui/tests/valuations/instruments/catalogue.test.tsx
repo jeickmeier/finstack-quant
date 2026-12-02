@@ -7,7 +7,7 @@ import { InstrumentForm } from "@/components/finstack/valuations/components/inst
 import { InstrumentSelector } from "@/components/finstack/valuations/components/instrument-form/instrument-selector";
 import { instruments } from "../../../src/generated/instruments";
 import inventory from "../../../src/generated/catalogue.json";
-import pricing from "./pricing-cases.json";
+import pricing from "../../../../finstack-quant/valuations/tests/instruments/pricing-cases.json";
 import encodings from "./encoding-report.json";
 const counts = vi.hoisted(() => new Map<string, number>());
 vi.mock("../../../src/codec.mjs", async (importOriginal) => {

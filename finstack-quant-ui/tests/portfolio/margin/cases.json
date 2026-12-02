@@ -2,8 +2,8 @@
   "description": "Native portfolio margin (portfolio.portfolioMargin) of a book with two interest rate swaps margined bilaterally under the Rust USD regulatory CSA and a regulatory CSA-B (quantity 2), and an unmargined deposit, over the pricing market; without collateral, with 1,000,000 USD held under the USD regulatory CSA, and with collateral for an unknown CSA (native validation error). The market is not stored.",
   "sources": [
     {
-      "path": "finstack-quant-ui/tests/valuations/instruments/pricing-cases.json",
-      "sha256": "681c7a22c45e1c66547cccdd3f39e0e07c8f3fa437ede081a59d4429087362c4"
+      "path": "finstack-quant/valuations/tests/instruments/pricing-cases.json",
+      "sha256": "0555d82cef3444ac3244950e5a7348f3ff64e028b1e1f90db848ed9506a12dde"
     },
     {
       "path": "finstack-quant/valuations/tests/instruments/json_examples/interest_rate_swap.json",
@@ -14,7 +14,7 @@
       "sha256": "5cffcc3b025813b71a68a7809361aa46b42df4fc2e96b623d1e78341e5544120"
     },
     {
-      "path": "finstack-quant-ui/tests/valuations/instruments/pricing-market.json",
+      "path": "finstack-quant/valuations/tests/instruments/pricing-market.json",
       "sha256": "9199e3197ac1576ea82e0195430f69085c95344d8189c5a8ec1acced641ade1d"
     }
   ],

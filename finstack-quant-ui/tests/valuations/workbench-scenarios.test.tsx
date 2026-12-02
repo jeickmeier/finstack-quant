@@ -11,7 +11,7 @@ import userEvent from "@testing-library/user-event";
 import { PricingWorkbench } from "@/components/finstack/valuations/blocks/pricing-workbench/pricing-workbench";
 import { FinstackQueryProvider } from "@/hooks/shared/use-finstack/use-finstack";
 import scenarioCases from "./scenario-table/cases.json";
-import pricingMarket from "./instruments/pricing-market.json";
+import pricingMarket from "../../../finstack-quant/valuations/tests/instruments/pricing-market.json";
 import { budget } from "../shared/budget";
 import { call, prices, fixture } from "./workbench-harness";
 vi.mock(

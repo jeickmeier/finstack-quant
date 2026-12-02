@@ -16,7 +16,7 @@ import {
   type WorkerApi,
 } from "@/workers/finstack-contract";
 import { startWorker } from "../../shared/worker/harness.mjs";
-import manifest from "./pricing-cases.json";
+import manifest from "../../../../finstack-quant/valuations/tests/instruments/pricing-cases.json";
 import { budget } from "../../shared/budget";
 import { priceExtras } from "../../shared/price-extras.mjs";
 

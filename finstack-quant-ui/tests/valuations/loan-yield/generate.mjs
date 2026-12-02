@@ -8,7 +8,7 @@ import {
 const paths = [
   "finstack-quant/valuations/tests/instruments/json_examples/term_loan.json",
   "finstack-quant/valuations/tests/instruments/json_examples/revolving_credit.json",
-  "finstack-quant-ui/tests/valuations/instruments/pricing-market.json",
+  "finstack-quant/valuations/tests/instruments/pricing-market.json",
 ];
 const [termLoan, revolver, baseMarket] = await Promise.all(
   paths.map(readRepoJson),

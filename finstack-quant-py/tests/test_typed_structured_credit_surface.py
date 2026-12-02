@@ -38,6 +38,7 @@ from finstack_quant.valuations.instruments import (
     Waterfall,
     price_instrument,
     tranche_metrics,
+    validate_instrument_json,
 )
 from tests.golden.runners.pricing_common import _resolve_market
 from tests.golden.schema import GoldenFixture
@@ -59,8 +60,55 @@ GOLDEN = (
 )
 
 
+INSTRUMENTS = Path(__file__).resolve().parents[2] / "finstack-quant" / "valuations" / "tests" / "instruments"
+
+
 def usd(amount: float) -> Money:
     return Money(amount, USD)
+
+
+def _retired_senior_clo() -> StructuredCredit:
+    """The example CLO cut to three years, with a 5% senior note that retires early."""
+    envelope = json.loads((INSTRUMENTS / "json_examples" / "structured_credit.json").read_text())
+    spec = envelope["instrument"]["spec"]
+    example = spec["tranches"]["tranches"][0]
+
+    def tranche(id_: str, seniority: str, attach: float, detach: float, amount: int, rate: float) -> dict[str, object]:
+        balance = {"amount": str(amount), "currency": "USD"}
+        return {
+            **example,
+            "id": id_,
+            "seniority": seniority,
+            "attach_pct": attach,
+            "detach_pct": detach,
+            "original_balance": balance,
+            "current_balance": balance,
+            "coupon": {"fixed": {"rate": rate}},
+        }
+
+    spec["maturity"] = "2027-01-01"
+    spec["prepayment_spec"] = {"curve": "constant", "cpr": 0.03}
+    spec["default_spec"] = {"curve": "constant", "cdr": 0.06}
+    spec["recovery_spec"] = {"rate": 0.5, "recovery_lag": 0}
+    spec["tranches"]["tranches"] = [
+        tranche("SENIOR", "senior", 95, 100, 5_000_000, 0.05),
+        tranche("MEZZ", "mezzanine", 15, 95, 80_000_000, 0.08),
+        {
+            **tranche("EQUITY", "equity", 0, 15, 15_000_000, 0),
+            "oc_trigger": {
+                "trigger_level": 0.95,
+                "cure_level": None,
+                "breach_date": None,
+                "consequence": "trap_excess_spread",
+            },
+        },
+    ]
+    spec["coverage_triggers"] = [
+        {"id": "OC_SENIOR", "kind": "oc", "tranche_id": "SENIOR", "trigger_level": 1.1},
+        {"id": "IC_SENIOR", "kind": "ic", "tranche_id": "SENIOR", "trigger_level": 1.05},
+        {"id": "OC_MEZZ", "kind": "oc", "tranche_id": "MEZZ", "trigger_level": 1.01},
+    ]
+    return StructuredCredit.from_json(validate_instrument_json(json.dumps(envelope)))
 
 
 def _tranche(id_: str, attach: float, detach: float, seniority: str, balance: float, coupon: float) -> Tranche:
@@ -859,10 +907,10 @@ def test_absent_values_are_none_not_zero_or_infinity() -> None:
     assert metrics.cash_on_cash[0][1] is None
     assert metrics.to_pandas()["cash_on_cash"].isna().all()
 
-    # The UI's retired-senior fixture: Rust's own record of a note paid off mid-deal.
-    charts = Path(__file__).parents[2] / "finstack-quant-ui/tests/valuations/scenario-table/deal-charts.json"
-    retired = next(case for case in json.loads(charts.read_text())["cases"] if case["name"] == "retired-senior")
-    diagnostics = SimulationDiagnostics.from_json(json.dumps(retired["run"]["diagnostics"]))
+    # A note paid off mid-deal: its coverage tests then have no claim outstanding.
+    market = MarketContext.from_json((INSTRUMENTS / "pricing-market.json").read_text())
+    run = _retired_senior_clo().run_simulation(market, CLOSE)
+    diagnostics = SimulationDiagnostics.from_json(run.diagnostics.to_json())
     frame = diagnostics.coverage_tests_table().to_pandas()
     senior = frame[frame["test_id"] == "OC_SENIOR"]
     assert senior["ratio"].isna().any()

@@ -3,7 +3,7 @@ import { native, readRepoText } from "../../../scripts/fixture-inputs.mjs";
 const instrumentSource =
     "finstack-quant/valuations/tests/instruments/json_examples/structured_credit.json",
   marketSource =
-    "finstack-quant-ui/tests/valuations/instruments/pricing-market.json";
+    "finstack-quant/valuations/tests/instruments/pricing-market.json";
 const instrumentJson = await readRepoText(instrumentSource),
   marketJson = await readRepoText(marketSource);
 const instrument = JSON.parse(instrumentJson),
