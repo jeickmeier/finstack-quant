@@ -62,6 +62,13 @@ try {
       resolve(fixture, "node_modules", name),
       "dir",
     );
+  // The probe imports the registry package's own exports
+  // (`finstack-quant-ui/codec`, `finstack-quant-ui/instruments`).
+  await symlink(
+    resolve(repo, "finstack-quant-ui"),
+    resolve(fixture, "node_modules/finstack-quant-ui"),
+    "dir",
+  );
   await writeFile(
     resolve(fixture, "tsconfig.json"),
     JSON.stringify({
