@@ -806,6 +806,32 @@ subset and cannot satisfy `ui-install`. The faster workbench check,
 `mise run ui-docs-install`, remains available. `mise run ui-install` is a local
 gate run on demand against fresh native packages, not a CI job.
 
+### Release check
+
+`mise run ui-release-check -- <tarball>` checks the registry the way it
+deploys, against the packed npm tarball rather than the workspace package.
+Build the tarball first: `mise run wasm-pkg`, then
+`npm pack --ignore-scripts` in `finstack-quant-wasm`. A development build's
+tarball has no binaries, because only `wasm-pkg` writes the `.npmignore` that
+keeps `pkg/` and `pkg-node/` in it.
+
+The task builds the registry export under `/finstack-quant`, the path GitHub
+Pages serves it from. `scripts/preview-pins.mjs` then copies the tarball into
+the export under `pkg/` and rewrites the `finstack-quant-wasm@<version>` pin of
+every native-backed item, in its item file and in the index, to that file's
+URL. The committed registry keeps the npm pin; only the export carries URLs.
+`scripts/release-check.mjs` serves the export locally, runs
+`scripts/verify-public.mjs` against it, and runs the install matrix for
+`pricing-workbench` with `REGISTRY_INSTALL_URL` set to the served registry: a
+fresh Next application adds the workbench by the pinned CLI, type-checks,
+builds and prices in Chromium. No checkout path and no npm copy of the package
+is involved.
+
+The tarball's version must be the one the registry pins. The `Registry export`
+job of `build-artifacts.yml` stamps the build version, regenerates the registry
+manifests and runs this task on every nightly and release build. That job is
+advisory and uploads nothing.
+
 The matrix reads the same roles: it mounts `FinstackQueryProvider` only for
 `host` items and fails any item that is neither `host` nor `self` and still
 loads WASM. An item with `tests/install/fixture/<name>.tsx` installs that

@@ -74,7 +74,13 @@ const evidence =
 await mkdir(evidence, { recursive: true });
 console.log(`Independent install evidence: ${evidence}`);
 const npmCache = await mkdtemp(path.join(tmpdir(), "finstack-npm-cache-"));
-const transport = await serveLocalRegistry(root),
+// REGISTRY_INSTALL_URL installs from an already served registry exactly as it
+// is published: its items carry their own WASM pin, so nothing is preinstalled
+// from the workspace package.
+const servedRegistry = process.env.REGISTRY_INSTALL_URL?.replace(/\/$/, "");
+const transport = servedRegistry
+    ? { url: servedRegistry, wasm: undefined, close: async () => {} }
+    : await serveLocalRegistry(root),
   browser = await chromium.launch({ headless: true }),
   results = [];
 const run = (args, cwd, log) =>
@@ -216,7 +222,9 @@ async function buildTemplate(needsWasm) {
     overrides,
     dependencies: {
       ...scaffold,
-      ...(needsWasm ? { "finstack-quant-wasm": `file:${transport.wasm}` } : {}),
+      ...(needsWasm && transport.wasm
+        ? { "finstack-quant-wasm": `file:${transport.wasm}` }
+        : {}),
     },
     devDependencies: {
       typescript: "5.9.3",

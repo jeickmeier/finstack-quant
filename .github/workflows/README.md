@@ -215,6 +215,12 @@ locally; it is also how `master` is bumped after a release branch is cut.
 - **Source dist**: `maturin sdist`.
 - **WASM / npm**: `mise run wasm-pkg` (the size-optimized web package and the
   Node package), then the npm tarball plus one archive per target.
+- **Registry export** (advisory): after WASM / npm, stamps the version,
+  regenerates the component-registry manifests and runs
+  `mise run ui-release-check` against the npm tarball. It installs the pricing
+  workbench from the served export into a fresh application. The job is
+  `continue-on-error`, so a failure shows on the run without failing the
+  workflow or blocking the callers' publish jobs, and it uploads nothing.
 
 The `dist-*` workflow artifacts are kept 7 days; the GitHub Release is the
 durable copy.

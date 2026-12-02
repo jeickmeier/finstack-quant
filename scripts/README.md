@@ -130,6 +130,7 @@ These tests also pin generated files; `gen-write` refreshes each one:
 | `finstack-quant-ui/scripts/check-no-arithmetic.mjs` | No arithmetic in `registry/**` and `src/**` without a `// finstack-arith:` reason. | `ui-check` (PR) |
 | `finstack-quant-ui/scripts/check-worker-compose.mjs` | Worker services make one native call; no decision on a native result in JavaScript. | `ui-check` (PR) |
 | `finstack-quant-ui/scripts/coverage.mjs --check` | `finstack-quant-ui/facade-coverage.json` records every facade member the worker uses. | `ui-check` (PR) |
+| `finstack-quant-ui/scripts/release-check.mjs` | The registry export, served with the packed npm tarball inside it and every native-backed item pinned to that file by URL, installs the pricing workbench into a fresh application that builds and prices in a browser. | `ui-release-check` (local; advisory `Registry export` job of `build-artifacts.yml`) |
 | `docs-site/gen/check_{coverage,curriculum,links}.py` | Lesson coverage, curriculum dependencies and evidence, and links in the static export. | `docs-site-build` (local) |
 
 The WASM-side Rust tests `tests/boundary_signatures.rs` (exports take `JsValue`

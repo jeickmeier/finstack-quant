@@ -9,6 +9,9 @@ name: Build artifacts
 # Each job stamps `inputs.version` into the Cargo and npm manifests of its own
 # checkout (scripts/stamp_version.py) before building; nothing is committed.
 # maturin turns `-rc.N` into `rcN` and `-dev.N` into `.devN` for the wheels.
+#
+# A last, advisory job checks that the component registry installs against the
+# npm tarball this run built. It publishes and uploads nothing.
 on:
   workflow_call:
     inputs:
@@ -184,3 +187,61 @@ jobs:
           name: dist-wasm
           path: dist/*
           retention-days: 7
+
+  # ── Registry export check ──────────────────────────────────────
+  # Builds the component-registry export against this build and installs the
+  # pricing workbench from it into a fresh application, with the npm tarball
+  # above as its only source of the WASM package (`mise run ui-release-check`).
+  # Advisory: `continue-on-error` keeps a red check from failing this workflow,
+  # which the callers' publish jobs need (ADR 0017). It uploads nothing.
+  check-registry:
+    name: Registry export
+    needs: build-wasm
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    continue-on-error: true
+    env:
+      MISE_TASK_RUN_AUTO_INSTALL: "false"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # `npm:playwright` installs the headless Chromium the consumer check drives.
+      - name: Provision toolchain (mise)
+        uses: jdx/mise-action@90f833d396d0cc3674b631d2d225e306476c303a # v5.2.10
+        with:
+          cache: true
+          install_args: node npm:playwright
+
+      # The export build projects the curriculum navigation through `uv run`.
+      - name: Install uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          save-cache: false
+
+      - name: Create the Python environment
+        run: uv venv --python 3.14
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist-wasm
+          path: dist
+
+      # Before the stamp: both lockfiles link the WASM package at its committed version.
+      - name: Install registry and docs dependencies
+        run: |
+          mise run ui-sync
+          npm --prefix docs-site ci --ignore-scripts
+
+      # The registry pins the WASM package at the version in its manifest; the
+      # committed manifests are only on the tag's X.Y line, so stamp the build
+      # version and regenerate the pins before the export is built.
+      - name: Stamp version and unpack the web package
+        run: |
+          python3 scripts/stamp_version.py "${{ inputs.version }}"
+          tar -xzf dist/finstack-quant-wasm-web.tar.gz -C finstack-quant-wasm
+
+      - name: Regenerate the registry manifests
+        run: npm --prefix finstack-quant-ui run generate
+
+      - name: Check the registry export as a consumer
+        run: mise run ui-release-check -- "dist/finstack-quant-wasm-${{ inputs.version }}.tgz"

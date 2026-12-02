@@ -66,9 +66,11 @@ In `scripts/slice_gate.py`:
 `scripts/tests/test_check_loc.py` writes a sample generated file at a
 `finstack-quant-ui/` path; any other path serves.
 
-In `.github/workflows/checks.yml`, delete the `Test UI` job. Drop the
-`Test UI` row, the fast-tier mentions of the component-registry check and the
-`ui-check` sentence from `.github/workflows/README.md`.
+In `.github/workflows/checks.yml`, delete the `Test UI` job. In
+`.github/workflows/build-artifacts.yml`, delete the `Registry export` job and
+the header sentence that describes it. Drop the `Test UI` row, the fast-tier
+mentions of the component-registry check, the `ui-check` sentence and the
+Registry export bullet from `.github/workflows/README.md`.
 
 ## Unhook the repository-wide scan
 
