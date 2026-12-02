@@ -7,7 +7,7 @@ import { emit, emitSource, sha256 } from "./fixture-output.mjs";
 import { sourceString } from "./source-string.mjs";
 const root = fileURLToPath(new URL("../", import.meta.url)),
   repo = path.resolve(root, "..");
-const output = path.join(repo, "docs-site/src/components/registry-gallery");
+const output = path.join(root, "site/src/components/registry-gallery");
 const registry = await loadRegistry({ cwd: root });
 // The gallery wraps an item in FinstackQueryProvider exactly when its role is `host`.
 const roles = await workerRoles(

@@ -11,9 +11,10 @@ Do the steps in order. The generated-artifact manifest that `gen-check`
 verifies lists files inside the UI tree, so deleting the directory first fails
 that gate.
 
-The analyst curriculum in `docs-site/` stays. Its checks under
-`docs-site/gen/` and `docs-site/tests/` do not call the registry. The gallery, the registry guide pages, and the
-`ui-sync` and `ui-docs-install` steps inside `docs-site-install` do.
+The analyst reader in `docs-site/` stays and needs no change: it installs no
+registry component, and no `docs-site` task calls a `ui-*` task. The registry's
+guide pages and gallery are the application in `finstack-quant-ui/site/` and go
+with the package.
 
 The two inputs the registry shares with engine tests,
 `finstack-quant/valuations/tests/instruments/pricing-cases.json` and
@@ -27,9 +28,7 @@ In `mise.toml`:
   `{ task = "ui-fixtures" }` from `[tasks.gen-write]`.
 
 In `scripts/generation_digest.py`, remove every `finstack-quant-ui/...` path
-and `docs-site/content/docs/registry/instruments.mdx` from `DEFAULT_PATHS`
-and `DEFAULT_MANIFEST_PATHS`. That MDX file is written by
-`finstack-quant-ui/scripts/catalogue-docs.mjs`.
+from `DEFAULT_PATHS` and `DEFAULT_MANIFEST_PATHS`.
 
 Delete
 `test_component_registry_generated_contracts_participate_in_drift_checks`
@@ -53,14 +52,14 @@ In `mise.toml`:
 
 - Remove `ui-check` from the `gen-check ::: ui-check ::: all-audit` stage of
   `[tasks.all]`, and the comment above it that explains the overlap.
-- Remove `--lockfile=finstack-quant-ui/package-lock.json` from the OSV scan in
+- Remove the two `--lockfile=finstack-quant-ui/...` lines from the OSV scan in
   `[tasks.all-audit]`.
 
 In `scripts/slice_gate.py`:
 
 - Remove the `finstack-quant-ui/` rule, and `ui-check` from `RUST_LIBRARY`,
-  from the `finstack-quant-wasm/` and `docs-site/` rules and from `STAGES`,
-  together with `WASM_PACKAGES` if nothing else uses it.
+  from the `finstack-quant-wasm/` rule and from `STAGES`, together with
+  `WASM_PACKAGES` if nothing else uses it.
 - Update `scripts/tests/test_slice_gate.py` to match.
 
 `scripts/tests/test_check_loc.py` writes a sample generated file at a
@@ -77,45 +76,9 @@ Registry export bullet from `.github/workflows/README.md`.
 `finstack-quant-py/tests/parity/test_zero_trace_invariants.py` scans the whole
 repository for retired names. Remove `finstack-quant-ui` from `_SOURCE_DIRS`,
 the `finstack-quant-ui/tests/models/options/cases.json` manifest entry and the
-block that reads the gallery `data.json`. That file then names neither the
-registry nor the docs site, so empty `ALLOWED` in
-`scripts/check_ui_boundary.py` and adjust its test and its row in
-`scripts/README.md`.
-
-## Keep the analyst reader, drop the gallery
-
-In `docs-site/package.json`, remove the `finstack-quant-ui` file
-dependency, then refresh the lockfile without lifecycle scripts:
-
-```bash
-npm --prefix docs-site install --ignore-scripts --package-lock-only
-```
-
-In `mise.toml` `[tasks.docs-site-install]`, remove `"ui-sync"` from the
-parallel group and the `{ task = "ui-docs-install" }` step.
-
-Delete:
-
-- `docs-site/content/docs/registry/`
-- `docs-site/src/app/(gallery)/`
-- `docs-site/src/components/registry-gallery/`
-- `docs-site/src/components/registry-demo.tsx`
-- `docs-site/components.json`
-
-Then edit:
-
-- `docs-site/src/lib/navigation.tsx`: remove the Component registry folder.
-- `docs-site/src/app/(reader)/layout.tsx` and `docs-site/src/app/layout.tsx`:
-  remove the `REGISTRY_ONLY` branches.
-- `docs-site/src/app/(reader)/docs/[[...slug]]/page.tsx`: remove the
-  `registry/workbench` full-width case.
-- `docs-site/src/app/globals.css`: remove the `finstack/theme.css` import, the
-  two `@source` lines for the installed components and the
-  `.finstack-surface` exclusions.
-- `docs-site/.gitignore`: remove the entries for the installed registry
-  copies.
-- `docs-site/README.md`: remove the `mise run ui-sync` prerequisite and
-  the "Component registry development" section.
+block that reads the gallery `data.json`. That file then no longer names the
+registry, so empty `ALLOWED` in `scripts/check_ui_boundary.py` and adjust its
+test and its row in `scripts/README.md`.
 
 ## Remove tasks
 
@@ -140,7 +103,10 @@ Update the remaining mentions:
 - `scripts/README.md`: the rows for the `finstack-quant-ui/scripts/` checkers
   and generators.
 - `.gitattributes`: the `finstack-quant-ui/` lines.
-- `.github/dependabot.yml`: the `/finstack-quant-ui` directory.
+- `.github/dependabot.yml`: the `/finstack-quant-ui` and
+  `/finstack-quant-ui/site` directories.
+- `docs-site/README.md`: the "Component registry" section, which points at the
+  registry site.
 - `sonar-project.properties`: the three rules keyed on `finstack-quant-ui/`
   paths.
 - `docs/decisions/financial/`: twelve records link into

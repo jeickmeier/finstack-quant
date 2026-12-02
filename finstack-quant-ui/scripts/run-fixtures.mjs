@@ -9,7 +9,7 @@ import { requireWasm } from "./require-wasm.mjs";
 // generators whose output they read have finished. Under --check the order
 // does not matter (every generator reads committed files), but write mode
 // needs it, so each entry lists every generator whose fixture it reads.
-// gen-gallery copies the fixtures into docs-site last.
+// gen-gallery copies the fixtures into site/ last.
 const packageRoot = fileURLToPath(new URL("..", import.meta.url));
 const checking = process.argv.includes("--check");
 requireWasm(["pkg-node"]);

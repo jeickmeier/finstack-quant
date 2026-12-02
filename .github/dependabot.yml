@@ -12,6 +12,7 @@ updates:
   - package-ecosystem: npm
     directories:
       - /docs-site
+      - /finstack-quant-ui/site
       - /finstack-quant-ui
     schedule:
       interval: weekly

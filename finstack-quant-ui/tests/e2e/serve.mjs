@@ -4,9 +4,7 @@ import { fileURLToPath } from "node:url";
 import { serveExport } from "../browser/static-server.mjs";
 const directory =
   process.env.REGISTRY_EXPORT_DIR ??
-  fileURLToPath(
-    new URL("../../../docs-site/.registry-publish/out", import.meta.url),
-  );
+  fileURLToPath(new URL("../../site/out", import.meta.url));
 if (!existsSync(path.join(directory, "registry-gallery/index.html"))) {
   console.error(
     `No gallery export at ${directory}; run \`mise run ui-docs-build\` first.`,

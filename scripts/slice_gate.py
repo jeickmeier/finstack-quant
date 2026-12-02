@@ -70,7 +70,8 @@ PREFIX_RULES = (
     # The Python parity ledger and schema golden read the WASM facade surface.
     ("finstack-quant-wasm/", ("lint", "gen-check", "python-test", "wasm-test", "ui-check")),
     ("finstack-quant-ui/", ("lint", "ui-check")),
-    ("docs-site/", ("lint", "ui-check")),
+    # The analyst reader; no gate stage builds it (`mise run docs-site-build` does).
+    ("docs-site/", ("lint",)),
     # scripts/tests runs in the Python suite; the generators live here too.
     ("scripts/", ("lint", "gen-check", "python-test")),
 )

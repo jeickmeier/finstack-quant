@@ -606,7 +606,7 @@ def test_retired_pathways_are_absent_from_source_and_facade() -> None:
         source = manifest.read_text(encoding="utf-8")
         for pattern in (_RETIRED_WORD, _RETIRED_SCOPED_REFERENCE):
             failures.extend(f"{manifest.relative_to(ROOT)}: {match[0]}" for match in pattern.finditer(source))
-    gallery = ROOT / "docs-site/src/components/registry-gallery/data.json"
+    gallery = ROOT / "finstack-quant-ui/site/src/components/registry-gallery/data.json"
     option_cases = json.loads(gallery.read_text(encoding="utf-8"))["options"]
     failures.extend(f"{gallery.relative_to(ROOT)}: options.{name}" for name in sorted(_RETIRED & option_cases.keys()))
     failures.extend(

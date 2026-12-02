@@ -45,7 +45,7 @@ def test_every_stage_task_exists() -> None:
             ["lint", "rust-test", "gen-check", "python-test", "wasm-test", "ui-check"],
         ),
         ("finstack-quant-ui/src/components/Bond.tsx", ["lint", "ui-check"]),
-        ("docs-site/content/docs/index.mdx", ["lint", "ui-check"]),
+        ("docs-site/content/docs/index.mdx", ["lint"]),
         ("scripts/check_loc.py", ["lint", "gen-check", "python-test"]),
         ("docs/decisions/financial/README.md", ["lint"]),
         ("INVARIANTS.md", ["lint"]),

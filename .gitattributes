@@ -34,7 +34,7 @@ finstack-quant-ui/registry/theme/finstack-theme/theme.css linguist-generated=tru
 finstack-quant-ui/tests/valuations/instruments/encoding-report.json linguist-generated=true
 
 # Docs site
-docs-site/content/docs/registry/instruments.mdx linguist-generated=true
-docs-site/src/components/registry-gallery/data.json linguist-generated=true
-docs-site/src/components/registry-gallery/inventory.json linguist-generated=true
-docs-site/src/components/registry-gallery/imports.ts linguist-generated=true
+finstack-quant-ui/site/content/docs/registry/instruments.mdx linguist-generated=true
+finstack-quant-ui/site/src/components/registry-gallery/data.json linguist-generated=true
+finstack-quant-ui/site/src/components/registry-gallery/inventory.json linguist-generated=true
+finstack-quant-ui/site/src/components/registry-gallery/imports.ts linguist-generated=true

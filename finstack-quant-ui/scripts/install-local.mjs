@@ -11,7 +11,7 @@ const root = fileURLToPath(new URL("../", import.meta.url));
 const consumer = path.resolve(process.argv[2]);
 const configPath = path.join(consumer, "components.json");
 const original = await readFile(configPath, "utf8");
-const isDocs = consumer === path.resolve(root, "../docs-site");
+const isDocs = consumer === path.resolve(root, "site");
 const names = isDocs
   ? (await loadRegistry({ cwd: root })).items.map(
       (item) => `@finstack/${item.name}`,
@@ -22,7 +22,7 @@ const names = isDocs
     ];
 const cssPath = path.join(consumer, JSON.parse(original).tailwind.css);
 const originalCss = isDocs ? await readFile(cssPath, "utf8") : null;
-// The registry-owned copies in docs-site (all gitignored there). Cleared before
+// The registry-owned copies in site/ (all gitignored there). Cleared before
 // every install so an item that was removed or moved does not linger and break
 // the docs type-check.
 const docsOwned = [

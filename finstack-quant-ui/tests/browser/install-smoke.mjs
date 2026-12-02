@@ -100,7 +100,7 @@ await writeFile(
   ),
 );
 await cp(
-  path.join(repo, "docs-site/postcss.config.mjs"),
+  path.join(ui, "site/postcss.config.mjs"),
   path.join(external, "postcss.config.mjs"),
 );
 await writeFile(
@@ -132,7 +132,7 @@ await cp(
   path.join(external, "app/bond.json"),
 );
 // The explicit evaluated-view options match the docs demo
-// (docs-site/src/components/registry-demo.tsx); tests/install/workbench.mjs
+// (site/src/components/registry-demo.tsx); tests/install/workbench.mjs
 // renders the calibrated surfaces and cubes through them.
 await writeFile(
   path.join(external, "app/page.tsx"),
@@ -190,10 +190,7 @@ for (const [consumer, route, build] of [
   ]) {
     process.env.NEXT_PUBLIC_BASE_PATH = basePath;
     await build();
-    const app =
-      consumer === "docs"
-        ? path.join(repo, "docs-site/.registry-publish")
-        : external;
+    const app = consumer === "docs" ? path.join(ui, "site") : external;
     await run(
       process.execPath,
       [path.join(ui, "tests/install/workbench.mjs")],

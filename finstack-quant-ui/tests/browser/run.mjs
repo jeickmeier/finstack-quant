@@ -21,7 +21,9 @@ if (
     "Set REGISTRY_WASM_PACKAGE to the optimized web package before footprint measurements",
   );
 const repo = resolve(import.meta.dirname, "../../..");
-const fixture = await mkdtemp(resolve(repo, "docs-site/.registry-probe-"));
+const fixture = await mkdtemp(
+  resolve(repo, "finstack-quant-ui/site/.registry-probe-"),
+);
 const evidence =
   process.env.REGISTRY_SMOKE_DIR ??
   (await mkdtemp(resolve(tmpdir(), "registry-smoke-")));
@@ -124,7 +126,7 @@ try {
     await run(
       process.execPath,
       [
-        resolve(repo, "docs-site/node_modules/next/dist/bin/next"),
+        resolve(repo, "finstack-quant-ui/site/node_modules/next/dist/bin/next"),
         "build",
         fixture,
       ],

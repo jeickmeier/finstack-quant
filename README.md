@@ -73,8 +73,8 @@ finstack-quant/
 │   └── tests/                    # umbrella-level integration tests
 ├── finstack-quant-py/            # PyO3 bindings; builds the `finstack_quant` package
 ├── finstack-quant-wasm/          # wasm-bindgen bindings + hand-written JS facade (macros/: plain_docs)
-├── finstack-quant-ui/            # shadcn registry; crate-first React components
-├── docs-site/                    # documentation site and registry gallery
+├── finstack-quant-ui/            # shadcn registry; crate-first React components (site/: its guides and gallery)
+├── docs-site/                    # the analyst program's documentation reader
 ├── benchmarks/                   # materialization benchmark fixtures and notes
 ├── docs/                         # references, contracts, serde policy, design notes
 ├── scripts/                      # generation and check scripts driven by mise tasks
@@ -190,9 +190,10 @@ the public API. See
 [`finstack-quant-ui/`](finstack-quant-ui/README.md) is a shadcn-style
 component registry: offline JSON Schema bundles, generated wire interfaces,
 lossless adapters, and React components that render `finstack-quant-wasm`
-results. It holds no financial logic. [`docs-site/`](docs-site/README.md) is the
-static documentation reader and registry gallery. It executes the Python
-curriculum against a freshly built extension at publish time. To drop the
+results. It holds no financial logic. Its guide pages and gallery are their
+own application in `finstack-quant-ui/site`. [`docs-site/`](docs-site/README.md)
+is the static documentation reader for the analyst program. It executes the
+Python curriculum against a freshly built extension at publish time. To drop the
 registry and keep the engine and the analyst reader, follow
 [`docs/REMOVING_THE_UI.md`](docs/REMOVING_THE_UI.md).
 
@@ -200,7 +201,7 @@ registry and keep the engine and the analyst reader, follow
 mise run wasm-pkg
 mise run ui-sync
 mise run ui-check       # generation drift, types, and focused tests
-mise run ui-docs-build  # export the gallery
+mise run ui-docs-build  # export the registry site (guides and gallery)
 ```
 
 ## Conventions

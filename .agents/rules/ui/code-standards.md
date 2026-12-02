@@ -1,7 +1,7 @@
 ---
 trigger: model_decision
-description: Component registry (finstack-quant-ui) and its docs-site gallery
-globs: finstack-quant-ui/**,docs-site/src/components/registry-gallery/**
+description: Component registry (finstack-quant-ui) and its site and gallery
+globs: finstack-quant-ui/**
 ---
 
 # Component Registry Standards (finstack-quant-ui)

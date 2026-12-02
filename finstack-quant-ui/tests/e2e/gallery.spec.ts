@@ -1,6 +1,6 @@
 import { test, expect, type Page } from "playwright/test";
 import { fileURLToPath } from "node:url";
-import inventory from "../../../docs-site/src/components/registry-gallery/inventory.json" with { type: "json" };
+import inventory from "../../site/src/components/registry-gallery/inventory.json" with { type: "json" };
 const axe = fileURLToPath(
   new URL("../../node_modules/axe-core/axe.min.js", import.meta.url),
 );

@@ -1,0 +1,93 @@
+@import 'tailwindcss';
+@import 'fumadocs-ui/css/neutral.css';
+@import 'fumadocs-ui/css/preset.css';
+@import '../styles/finstack/theme.css';
+
+@source '../../node_modules/fumadocs-ui/dist/**/*.js';
+/* Registry and shadcn files are installed into gitignored directories, which
+   Tailwind skips unless each one is named here. */
+@source '../components/ui';
+@source '../components/finstack';
+@source '../hooks';
+@source '../lib/finstack';
+@source '../workers';
+
+
+
+:root {
+  --color-fd-background: #f8faf9;
+  --color-fd-foreground: #172926;
+  --color-fd-primary: #086c61;
+  --color-fd-primary-foreground: #ffffff;
+  --color-fd-muted: #edf2f0;
+  --color-fd-muted-foreground: #5b6c68;
+  --color-fd-card: #f4f7f5;
+  --color-fd-card-foreground: #172926;
+  --color-fd-border: #dce4e0;
+  --color-fd-secondary: #eaf0ed;
+  --color-fd-secondary-foreground: #213a32;
+  --color-fd-accent: #e4efea;
+  --color-fd-accent-foreground: #064c43;
+  --color-fd-popover: #ffffff;
+  --color-fd-popover-foreground: #172926;
+  --ink: #152e28;
+  --quiet: #5b6c68;
+  --site-accent: #086c61;
+}
+
+.dark {
+  --color-fd-background: #101a18;
+  --color-fd-foreground: #e3ece8;
+  --color-fd-primary: #8cd1bb;
+  --color-fd-primary-foreground: #10281f;
+  --color-fd-muted: #1c2925;
+  --color-fd-muted-foreground: #a2b7ad;
+  --color-fd-card: #14211d;
+  --color-fd-card-foreground: #e3ece8;
+  --color-fd-border: #2d4038;
+  --color-fd-secondary: #203229;
+  --color-fd-secondary-foreground: #dfebe3;
+  --color-fd-accent: #20372d;
+  --color-fd-accent-foreground: #a8ddc9;
+  --color-fd-popover: #17251f;
+  --color-fd-popover-foreground: #e3ece8;
+  --ink: #e3ece8;
+  --quiet: #a2b7ad;
+  --site-accent: #8cd1bb;
+}
+
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: 6rem; }
+body { margin: 0; color: var(--ink); font-family: var(--font-sans); -webkit-font-smoothing: antialiased; }
+:where(button, a, summary):not(:where([data-slot], [data-slot] *, .finstack-surface *)) { -webkit-tap-highlight-color: transparent; }
+:where(a, button, summary):not(:where([data-slot], [data-slot] *, .finstack-surface *)) { outline-offset: 5px; }
+:where(a, button, summary):not(:where([data-slot], [data-slot] *, .finstack-surface *)):focus-visible { outline: 2px solid var(--site-accent); }
+:where(button, summary):not(:where([data-slot], [data-slot] *, .finstack-surface *)) { cursor: pointer; }
+.skip-link { position: fixed; top: -100px; left: 16px; z-index: 100; padding: 12px 18px; background: var(--color-fd-primary); color: var(--color-fd-primary-foreground); }
+.skip-link:focus { top: 12px; }
+.brand { display: inline-flex; align-items: center; gap: 10px; font-size: 18px; font-weight: 650; letter-spacing: -.7px; white-space: nowrap; }
+.brand-mark { display: flex; justify-content: center; align-items: center; width: 30px; height: 30px; border: 1px solid var(--site-accent); color: var(--site-accent); font-family: Georgia, serif; font-size: 23px; font-weight: 500; letter-spacing: -3px; padding-right: 3px; }
+.brand-mark span { transform: translateY(2px); }
+.brand-quant { font-weight: 400; color: var(--quiet); }
+.section-eyebrow { display: flex; align-items: center; gap: 12px; margin: 0; color: var(--site-accent); font-family: var(--font-mono); font-size: 10px; font-weight: 500; line-height: 1.5; letter-spacing: 1.5px; text-transform: uppercase; }
+
+/* Guide pages. */
+#nd-page { max-width: 860px; }
+#nd-page[data-full='true'] { max-width: 1150px; }
+#nd-page h1 { font-weight: 550; font-size: clamp(31px, 3vw, 42px); letter-spacing: -1.35px; line-height: 1.17; margin-top: 17px; }
+#nd-page .prose { font-size: 14px; line-height: 1.85; }
+#nd-page .prose h2:not(:where(.not-prose, .not-prose *)) { font-size: 22px; letter-spacing: -.5px; font-weight: 600; }
+#nd-page .prose h3:not(:where(.not-prose, .not-prose *)) { font-size: 17px; font-weight: 600; }
+#nd-page .prose table:not(:where(.not-prose, .not-prose *)) { display: block; max-width: 100%; overflow-x: auto; font-size: 12px; font-variant-numeric: tabular-nums; }
+#nd-page .prose pre:not(:where(.not-prose, .not-prose *)) { max-width: 100%; overflow-x: auto; font-size: 12px; border-radius: 3px; }
+.search-error { padding: 20px; font-size: 13px; color: var(--quiet); }
+
+@media (max-width: 760px) {
+  #nd-page h1 { font-size: 31px; letter-spacing: -1px; }
+  #nd-page .prose { font-size: 13px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; }
+}

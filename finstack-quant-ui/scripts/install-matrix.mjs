@@ -147,8 +147,8 @@ const installerKey = async () =>
         "tests/install/browser.mjs",
         "tests/browser/static-server.mjs",
         "package-lock.json",
-        "../docs-site/postcss.config.mjs",
-        "../docs-site/src/components/registry-gallery/data.json",
+        "site/postcss.config.mjs",
+        "site/src/components/registry-gallery/data.json",
       ].map((file) => readFile(path.join(root, file)).catch(() => "")),
     )),
   );
@@ -268,7 +268,7 @@ async function buildTemplate(needsWasm) {
     'export default {output:"export",trailingSlash:true,productionBrowserSourceMaps:true,basePath:process.env.NEXT_PUBLIC_BASE_PATH||"",turbopack:{root:import.meta.dirname}};\n',
   );
   await cp(
-    path.join(repo, "docs-site/postcss.config.mjs"),
+    path.join(root, "site/postcss.config.mjs"),
     path.join(consumer, "postcss.config.mjs"),
   );
   await run(
@@ -402,7 +402,7 @@ async function installItem(index, item) {
         await writeFile(path.join(consumer, "app", name), text);
       }
       await cp(
-        path.join(repo, "docs-site/src/components/registry-gallery/data.json"),
+        path.join(root, "site/src/components/registry-gallery/data.json"),
         path.join(consumer, "app/data.json"),
       );
       const native = roles.get(item.name) === "host";

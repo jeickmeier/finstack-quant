@@ -45,6 +45,7 @@ module, and live under `src/generated/types/` for type-only imports.
 | `tests/shared/browser/`, `tests/valuations/browser/` | Standalone consumer harnesses run by `ui-harness`.                                                                                                                                                                                                                                              |
 | `tests/e2e/`, `tests/install/`, `tests/publishing/`  | The `ui-e2e`, `ui-install` and `ui-publish-check` gates.                                                                                                                                                                                                                                        |
 | `tests/browser/`                                     | Worker smoke, footprint gate, the harness runner and shared consumer helpers.                                                                                                                                                                                                                   |
+| `site/`                                              | The registry's own Next application: the guide pages, the gallery harness and its per-item examples, and gitignored installed copies of every item. Built by `ui-docs-build`; Prettier skips it.                                                                                                |
 
 Sources import through the paths an installed consumer uses. `tsconfig.json`
 maps them back here; `vitest.config.mts` copies that table into prefix aliases
@@ -77,7 +78,7 @@ To add an item (the gate that catches each omission is in brackets):
    drift]. It runs the UI generators and rewrites the repository manifest of
    generated files, which CI `gen-check` verifies (`--check-manifest`).
 4. For a visual item, add
-   `docs-site/src/components/registry-gallery/examples/<item>.tsx`;
+   `site/src/components/registry-gallery/examples/<item>.tsx`;
    `scripts/gen-gallery.mjs` generates the gallery's example map
    (`components.tsx`) from the registry's visual items [`ui-check`:
    `gen-gallery`]. An example that reads a native fixture names it in the
@@ -267,9 +268,9 @@ passing `ui-check`.
 
 ## Production browser worker smoke test
 
-PR-003 retains an isolated Next production-export fixture using the docs site's
-shared configuration and local dependencies. After `mise run wasm-pkg`, install
-the docs dependencies with `npm --prefix docs-site ci --ignore-scripts`, make
+PR-003 retains an isolated Next production-export fixture using the registry
+site's configuration and local dependencies. After `mise run wasm-pkg`, install
+them with `mise run ui-site-sync`, make
 sure Playwright's headless Chromium is present (`mise install` provisions it),
 and run `node finstack-quant-ui/tests/browser/run.mjs`. It checks root and
 `/finstack-quant` deployments and removes its temporary app afterward.
@@ -698,7 +699,7 @@ returned, and which fixture pins it is written once, in
 `scripts/provenance.mjs`. `npm run generate` compiles it into
 `src/contract-provenance.json` and each item's registry `docs`, which the
 gallery shows above every preview and the
-[registry docs](../docs-site/content/docs/registry/components.mdx) list. Read
+[registry docs](site/content/docs/registry/components.mdx) list. Read
 and change a convention there; an item's fixture generator sits beside its
 tests (see [Native fixtures](#native-fixtures)).
 
@@ -706,7 +707,7 @@ tests (see [Native fixtures](#native-fixtures)).
 
 The public namespace is
 `https://jeickmeier.github.io/finstack-quant/r/{name}.json`. See the
-[installation and MCP guide](../docs-site/content/docs/registry/distribution.mdx)
+[installation and MCP guide](site/content/docs/registry/distribution.mdx)
 for `components.json`, pinned CLI discovery and required local WASM installation.
 Every item includes generated registry/WASM versions and canonical schema IDs;
 visual categories are Primitive Components, Individual Components and Blocks.
@@ -722,8 +723,13 @@ standalone harnesses are local gates: `mise run ui-docs-build`,
 check of a served registry, and local-host success does not close the
 public-site gate.
 
-`mise run ui-docs-build` installs all registry items into the docs consumer and
-exports `/registry-gallery/` with the production Next build. The generated
+`site/` is the registry's own Next application: the guide pages under
+`content/docs/registry`, the gallery route and the built registry under `/r`.
+It is a consumer of the registry, not part of it: `mise run ui-docs-install`
+adds every item to it through the pinned CLI, into gitignored directories.
+`mise run ui-docs-build` installs all registry items into the site and
+exports it to `site/out`, `/registry-gallery/` included, with the production
+Next build. The generated
 inventory and import harness follow the registry catalogue; `mise run ui-check`
 rejects stale copies. Fixtures preserve their source-file hashes.
 The gallery wraps an item in `FinstackQueryProvider` exactly when `workerRoles`
@@ -735,7 +741,8 @@ role. The schema-form examples add validator hooks outside those items'
 closures, so `native-forms.tsx` mounts its own provider.
 
 For interactive review, run `mise run ui-docs-install`, then
-`npm --prefix docs-site run dev` to start the docs-site Next.js server. Open
+`npm --prefix finstack-quant-ui/site run dev` to start the site's Next.js
+server. Open
 [http://localhost:3000/registry-gallery/](http://localhost:3000/registry-gallery/)
 once it is ready. If the catalogue is already installed and unchanged, `npm run dev`
 in this package starts the same server.
@@ -743,7 +750,7 @@ in this package starts the same server.
 To exercise a running development server, use
 `REGISTRY_GALLERY_URL=http://localhost:3000 mise run ui-e2e -- workbench-controls.spec.ts radio-alignment.spec.ts`.
 These checks cover opaque select/calendar popups, value changes, radio labels,
-keyboard selection and visible selected indicators. The docs stylesheet explicitly
+keyboard selection and visible selected indicators. The site's stylesheet explicitly
 registers the gitignored installed component directories as Tailwind sources.
 
 Run `mise run ui-e2e` after the build. The suite opens each item in focus mode,
@@ -760,7 +767,7 @@ Only the volatile calculation timestamp is masked. Baselines are recorded on
 macOS with the pinned Chromium and do not certify rendering on other operating
 systems.
 
-The shared docs gallery proves composition. Independent installation and desktop
+The gallery proves composition. Independent installation and desktop
 publishing have separate gates and evidence.
 
 ## Independent installation gate
@@ -810,10 +817,11 @@ gate run on demand against fresh native packages, not a CI job.
 
 `mise run ui-release-check -- <tarball>` checks the registry the way it
 deploys, against the packed npm tarball rather than the workspace package.
-Build the tarball first: `mise run wasm-pkg`, then
-`npm pack --ignore-scripts` in `finstack-quant-wasm`. A development build's
-tarball has no binaries, because only `wasm-pkg` writes the `.npmignore` that
-keeps `pkg/` and `pkg-node/` in it.
+Build the tarball first: `mise run wasm-pkg`, then at once
+`npm pack --ignore-scripts` in `finstack-quant-wasm`. Only `wasm-pkg` writes
+the `.npmignore` that keeps `pkg/` and `pkg-node/` in the tarball, and a later
+`wasm-build` or `wasm-test` replaces the optimized binaries with development
+ones.
 
 The task builds the registry export under `/finstack-quant`, the path GitHub
 Pages serves it from. `scripts/preview-pins.mjs` then copies the tarball into

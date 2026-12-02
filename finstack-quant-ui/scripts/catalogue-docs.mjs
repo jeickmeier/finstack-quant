@@ -7,7 +7,7 @@ const catalogue = JSON.parse(
   ),
 );
 const target = new URL(
-  "../../docs-site/content/docs/registry/instruments.mdx",
+  "../site/content/docs/registry/instruments.mdx",
   import.meta.url,
 );
 const text = await prettier.format(

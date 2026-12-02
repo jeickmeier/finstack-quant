@@ -187,6 +187,7 @@ osv-scanner scan --experimental-disable-plugins=transitivedependency/pomxml \
   --lockfile=uv.lock \
   --lockfile=docs-site/package-lock.json \
   --lockfile=finstack-quant-ui/package-lock.json \
+  --lockfile=finstack-quant-ui/site/package-lock.json \
   --lockfile=finstack-quant-wasm/package-lock.json
 ''',
 ]
@@ -798,17 +799,21 @@ run = "npm --prefix finstack-quant-ui run build"
 description = "Verify gallery screenshots, accessibility and keyboard interactions"
 run = "npm --prefix finstack-quant-ui run e2e --"
 
+[tasks.ui-site-sync]
+description = "Install the locked registry-site dependencies"
+run = "npm --prefix finstack-quant-ui/site ci --ignore-scripts"
+
 [tasks.ui-docs-install]
-description = "Install the built registry into docs-site"
-depends = ["ui-build"]
+description = "Install the built registry into the registry site (finstack-quant-ui/site)"
+depends = ["ui-build", "ui-site-sync"]
 run = [
   "node finstack-quant-ui/scripts/require-wasm.mjs pkg",
   "node finstack-quant-ui/scripts/gen-gallery.mjs",
-  "node finstack-quant-ui/scripts/install-local.mjs docs-site",
+  "node finstack-quant-ui/scripts/install-local.mjs finstack-quant-ui/site",
 ]
 
 [tasks.ui-docs-build]
-description = "Export the registry docs routes (no notebook execution)"
+description = "Export the registry site: guide pages, gallery and the built registry under /r"
 depends = ["ui-docs-install"]
 run = "node finstack-quant-ui/scripts/build-docs.mjs"
 
@@ -861,11 +866,10 @@ run = "node finstack-quant-ui/tests/browser/harnesses.mjs"
 [tasks.docs-site-install]
 # Everything `docs-site-dev` needs, from a fresh clone. Lessons render without
 # executed output until `docs-site-build` produces it.
-description = "Install the docs site: dependencies, development WASM, registry and curriculum manifest"
+description = "Install the docs site: dependencies and curriculum manifest"
 run = [
-  { tasks = ["python-sync", "ui-sync", "wasm-build"] },
+  { task = "python-sync" },
   "npm --prefix docs-site ci --ignore-scripts",
-  { task = "ui-docs-install" },
   "uv run --no-sync python docs-site/gen/check_curriculum.py --skip-evidence",
   "uv run --no-sync python docs-site/gen/build_references.py",
 ]

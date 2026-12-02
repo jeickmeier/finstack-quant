@@ -1,5 +1,5 @@
 import { test, expect } from "playwright/test";
-import data from "../../../docs-site/src/components/registry-gallery/data.json" with { type: "json" };
+import data from "../../site/src/components/registry-gallery/data.json" with { type: "json" };
 
 const fixture = data.portfolioWorkbench;
 const returns = data.portfolioReturns.cases;

@@ -10,7 +10,10 @@ export async function verifyItem(page, item, evidence, repo, harness) {
   if (item.name === "cashflow-viewer") {
     const data = JSON.parse(
       await readFile(
-        path.join(repo, "docs-site/src/components/registry-gallery/data.json"),
+        path.join(
+          repo,
+          "finstack-quant-ui/site/src/components/registry-gallery/data.json",
+        ),
         "utf8",
       ),
     );

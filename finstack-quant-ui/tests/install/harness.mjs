@@ -45,12 +45,16 @@ async function localize(repo, item, graph, source, from) {
  * written, so each export keeps the JSON shape the examples navigate, but every
  * type imported from outside the item's install closure becomes `any` and its
  * import is dropped: those types belong to other items, and typing the fixtures
- * against them is the docs-site build's check.
+ * against them is the registry site build's check.
  */
 async function localFixtures(repo, item, graph) {
   const from = "fixtures.ts";
   const source = await readFile(
-    path.join(repo, "docs-site/src/components/registry-gallery", from),
+    path.join(
+      repo,
+      "finstack-quant-ui/site/src/components/registry-gallery",
+      from,
+    ),
     "utf8",
   );
   const closure = graph.closures.get(item.name);
@@ -152,7 +156,7 @@ export async function visualHarness(repo, item, graph) {
     );
   const examples = path.join(
     repo,
-    "docs-site/src/components/registry-gallery/examples",
+    "finstack-quant-ui/site/src/components/registry-gallery/examples",
   );
   const from = `examples/${item.name}.tsx`;
   const example = await localize(

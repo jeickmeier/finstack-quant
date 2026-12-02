@@ -1,4 +1,3 @@
-docs-site/content/docs/registry/instruments.mdx
 finstack-quant-py/finstack_quant/_wire/__init__.pyi
 finstack-quant-py/finstack_quant/_wire/analytics.pyi
 finstack-quant-py/finstack_quant/_wire/attribution.pyi
@@ -17,6 +16,7 @@ finstack-quant-py/finstack_quant/_wire/valuations.pyi
 finstack-quant-ui/registry.json
 finstack-quant-ui/registry/theme/finstack-theme/theme.css
 finstack-quant-ui/registry/theme/registry.json
+finstack-quant-ui/site/content/docs/registry/instruments.mdx
 finstack-quant-ui/src/contract-provenance.json
 finstack-quant-ui/src/generated/catalogue.json
 finstack-quant-ui/src/generated/curve-views.json

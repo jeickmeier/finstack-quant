@@ -1,15 +1,2 @@
-# Consumer-owned copies are reinstalled from the built registry by ui-docs-install.
-/src/components/finstack/
-/src/hooks/
-/src/lib/finstack/
-/src/styles/finstack/
-/src/workers/
-/public/r/
-/.registry-publish/
-/src/examples/pricing-forms.tsx
-
-# Unmodified upstream shadcn dependencies, installed by ui-docs-install.
-/src/components/ui/
-
 # Rewritten by `next dev` / `next typegen`; Next.js recommends not tracking it.
 /next-env.d.ts

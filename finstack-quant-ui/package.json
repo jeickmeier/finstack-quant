@@ -14,7 +14,7 @@
     "./views": "./src/views.ts"
   },
   "scripts": {
-    "dev": "echo 'Registry gallery: http://localhost:3000/registry-gallery/' && npm --prefix ../docs-site run dev",
+    "dev": "echo 'Registry gallery: http://localhost:3000/registry-gallery/' && npm --prefix site run dev",
     "generate": "node scripts/run-generators.mjs",
     "fixtures": "node scripts/run-fixtures.mjs",
     "coverage": "node scripts/coverage.mjs",

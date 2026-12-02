@@ -7,16 +7,14 @@ the browser. Hosting and the unified API-reference rollout remain separate work.
 From the repository root:
 
 ```sh
-mise run docs-site-install   # dependencies, development WASM, registry, curriculum manifest
+mise run docs-site-install   # dependencies and the curriculum manifest
 mise run docs-site-dev       # http://localhost:3000
 ```
 
 `docs-site-install` works from a fresh clone. It syncs the Python environment,
-builds the WASM package, installs every npm dependency with lifecycle scripts
-disabled (so installation never launches an unmeasured native build), installs
-the built registry into the docs host including the public `/r/` files, and
-writes the curriculum manifest the reader needs. Lessons then render without
-executed output.
+installs every npm dependency with lifecycle scripts disabled, and writes the
+curriculum manifest the reader needs. Lessons then render without executed
+output.
 
 `mise run docs-site-build` is the release entrypoint that produces that output.
 It runs `docs-site-install`, then `python-build --release` before executing any
@@ -134,27 +132,11 @@ Longer lessons span multiple sessions. Learner completion time is measured durin
 delivery; it is not inferred from notebook execution time. Release gates and
 retrospectives determine scheduling, not a fixed 12–14-week ceiling.
 
-## Component registry development
+## Component registry
 
-The docs host uses the pinned Base UI build of Fumadocs. Registry files are installed
-copies, ignored by Git and regenerated with `mise run ui-docs-install`. The registry
-source remains in `finstack-quant-ui`; edit it there and reinstall the consumer.
-Import the installed `src/styles/finstack/theme.css` as the shared token authority.
-
-Use `mise run wasm-pkg` first to build the optimized web artifact and the separate
-Node target. Then use `mise run ui-docs-build` (or, after
-`mise run ui-docs-install`, `npm --prefix docs-site run typecheck` and
-`node finstack-quant-ui/tests/browser/install-smoke.mjs`). These install the
-built block with the pinned shadcn CLI. The local runner serves registry JSON over HTTP and substitutes only
-the unpublished WASM npm dependency with its resolved absolute local package path.
-Dependency lifecycle builds are disabled to preserve the measured artifact.
-The public `/r/` output retains the release dependency declaration.
-
-The scoped docs build exports the existing docs route, reader layout, navigation
-and installed components under `.registry-publish/out`. It projects existing lesson
-metadata for navigation but does not execute or certify lessons/notebooks, and it
-omits their routes. The full analyst-site publication pipeline remains separate.
-The install smoke also creates an external Next app, copies the local WASM package
-with npm `--install-links`, installs only `@finstack/pricing-workbench`, and tests
-production exports at root and `/finstack-quant`. Temporary consumers and browser
-reports are retained at the paths printed by the runner for diagnosis.
+The component registry, its gallery and its guide pages are a separate
+application in [`finstack-quant-ui/site`](../finstack-quant-ui/site); see
+[`finstack-quant-ui/README.md`](../finstack-quant-ui/README.md). This reader
+installs no registry component. Its type and radius scale in
+`src/app/globals.css` repeats the registry theme's values so the two sites read
+alike; change them together.

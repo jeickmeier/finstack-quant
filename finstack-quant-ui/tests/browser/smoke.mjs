@@ -57,7 +57,8 @@ assert(
 assert.equal(expected.badInstrument.ok, false);
 assert.equal(expected.missingMarket.ok, false);
 const exportDirectory =
-  process.env.REGISTRY_EXPORT_DIR ?? resolve(repo, "docs-site/out");
+  process.env.REGISTRY_EXPORT_DIR ??
+  resolve(repo, "finstack-quant-ui/site/out");
 const server = await serveExport(exportDirectory, basePath);
 let browser;
 try {

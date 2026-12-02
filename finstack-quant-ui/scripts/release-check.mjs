@@ -12,8 +12,7 @@ import { serveExport } from "../tests/browser/static-server.mjs";
 const root = fileURLToPath(new URL("../", import.meta.url));
 const basePath = "/finstack-quant";
 const exportDir = path.resolve(
-  process.env.REGISTRY_EXPORT_DIR ??
-    path.join(root, "../docs-site/.registry-publish/out"),
+  process.env.REGISTRY_EXPORT_DIR ?? path.join(root, "site/out"),
 );
 const tarball = process.argv[2] && path.resolve(process.argv[2]);
 if (!tarball || !existsSync(tarball)) {

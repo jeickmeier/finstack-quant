@@ -13,3 +13,7 @@ playwright-report/
 
 # Preserve the official shadcn CLI output byte-for-byte.
 components/ui/
+
+# The registry site is a consumer application with its own formatting;
+# its gallery sources moved here unchanged.
+site/
