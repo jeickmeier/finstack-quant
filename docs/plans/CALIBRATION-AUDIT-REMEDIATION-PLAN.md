@@ -143,7 +143,7 @@ Crate: `finstack-quant-valuations-core`. Record: framework 05.3.
 
 1. `valuations/core/data/conventions/ir_future_conventions.json:12`: `USD-SOFR-3M` to `USD-SOFR`. Both are USD, ACT/360, modified following, `usny`, so only the fixing series ID moves.
 2. Drop the draft's "resolve fixings through a convention alias" bullet; unnecessary once the data is right.
-3. `USD-SOFR-3M` is also a forward-curve ID in many tests and docs; those do not move. Only `FIXING:USD-SOFR-3M` series owned by SR3 do. Check the three such entries in `docs-site/src/components/registry-gallery/data.json`, plus examples and notebooks, before committing.
+3. `USD-SOFR-3M` is also a forward-curve ID in many tests and docs; those do not move. Only `FIXING:USD-SOFR-3M` series owned by SR3 do. Check the three such entries in `finstack-quant-ui/site/src/components/registry-gallery/data.json`, plus examples and notebooks, before committing.
 4. `mise run gen-write`. Expect `valuations/src/schema/examples.rs`, `finstack-quant-py/tests/test_valuations_wasm_parity.py` and `finstack-quant-py/tests/data/calibration_wasm_parity.json` to move.
 
 ### 1.4 Reject quotes that cannot constrain a discount target (B3b)

@@ -28,7 +28,7 @@ pending merge and deployment from `master`; this is not an npm release.
 - Re-add the items you use and their dependency closure together. There is no
   in-place update, migration layer or compatibility guarantee for copied sources.
   Save local edits before an overwrite and reconcile them in your compositions.
-  Follow [the upgrade guide](../docs-site/content/docs/registry/upgrading.mdx).
+  Follow [the upgrade guide](site/content/docs/registry/upgrading.mdx).
 
 ### Scope and acceptance
 
