@@ -53,7 +53,6 @@ One swap position unit contains USD 2m notional. The discount and forward curve 
 
 {/* notebook-block notebook="07_advanced_quant/margin_collateral_and_xva.ipynb" cell="margin-proof-1" role="build" */}
 ```python exec id=margin-proof-1 role=build
-import copy
 from datetime import date
 import math
 
@@ -67,9 +66,12 @@ from finstack_quant.valuations.instruments import price_instrument
 
 AS_OF = date(2025, 1, 15)
 
+# The rates-stage market and the payer swap of lesson 2.3.
 market = build_market("rates")
 swap = instruments("rates")["USD-PAYER-IRS"]
 quantity = 1.0  # One position unit already contains USD 2m contractual notional.
+
+# The twelve SIMM interest-rate tenors, in years.
 grid_simm = dict(
     zip(
         ["2W", "1M", "3M", "6M", "1Y", "2Y", "3Y", "5Y", "10Y", "15Y", "20Y", "30Y"],
@@ -82,6 +84,7 @@ def target_market(curve, grid, selected, bump_decimal):
     """Apply a disclosed nodal triangular zero-rate shock directly on the target grid."""
     # Preserve every original interpolation breakpoint, adding target-grid nodes.
     times = sorted(set(curve.knots) | set(grid.values()))
+
     weights = [float(label == selected) for label in grid]
     knots = []
     for time in times:
@@ -89,6 +92,7 @@ def target_market(curve, grid, selected, bump_decimal):
         # Discount and projection curves both store factors: shift the zero rate by the nodal weight.
         value = curve.df(time) * math.exp(-bump_decimal * time * weight)
         knots.append((time, value))
+
     options = dict(
         interp=curve.interp_style,
         extrapolation=curve.extrapolation,
@@ -102,6 +106,7 @@ def target_market(curve, grid, selected, bump_decimal):
         )
     else:
         shocked = DiscountCurve(curve.id, curve.base_date, knots, **options)
+
     return market.copy().insert(shocked)
 ```
 {/* /notebook-block */}
@@ -109,25 +114,19 @@ def target_market(curve, grid, selected, bump_decimal):
 <ExecutedOutput lesson="3.6" block="margin-proof-1" />
 {/* notebook-block notebook="07_advanced_quant/margin_collateral_and_xva.ipynb" cell="margin-proof-2" role="build" */}
 ```python exec id=margin-proof-2 role=build
-base_pv = price_instrument(swap, market, AS_OF, model="discounting").value.amount
+def payer_pv(priced_on):
+    """Present value of the payer swap on one market, in USD."""
+    return price_instrument(swap, priced_on, AS_OF, model="discounting").value.amount
+
+
 rows = []
 for curve in (market.get_discount("USD-OIS"), market.get_forward("USD-SOFR-3M")):
-    zero = price_instrument(
-        swap,
-        target_market(curve, grid_simm, next(iter(grid_simm)), 0.0),
-        AS_OF,
-        model="discounting",
-    ).value.amount
+
+    # Central difference: the curve 1 bp up and 1 bp down at one grid tenor.
     for tenor in grid_simm:
-        values = [
-            price_instrument(
-                swap,
-                target_market(curve, grid_simm, tenor, shock),
-                AS_OF,
-                model="discounting",
-            ).value.amount
-            for shock in (0.0001, -0.0001)
-        ]
+        up, down = (
+            payer_pv(target_market(curve, grid_simm, tenor, shock)) for shock in (0.0001, -0.0001)
+        )
         rows.append({
             "framework": "SIMM",
             "position": "USD-PAYER-IRS",
@@ -138,9 +137,11 @@ for curve in (market.get_discount("USD-OIS"), market.get_forward("USD-SOFR-3M"))
             "tenor": tenor,
             "bump_decimal": 0.0001,
             "units": "USD/bp",
-            "amount": quantity * (values[0] - values[1]) / 2,
+            "amount": quantity * (up - down) / 2,
         })
+
 mapping = pd.DataFrame(rows)
+
 print(mapping.to_string(index=False))
 ```
 {/* /notebook-block */}
@@ -151,12 +152,13 @@ The hand check uses USD 1,000/bp at 5Y times the embedded 60 bp weight, giving U
 
 {/* notebook-block notebook="07_advanced_quant/margin_collateral_and_xva.ipynb" cell="margin-proof-3" role="build" */}
 ```python exec id=margin-proof-3 role=build
+from finstack_quant.valuations import calculate_simm
+
+# SIMM from the mapping above: one interest-rate delta per row.
 simm = SimmSensitivities("USD")
 for row in mapping[mapping.framework == "SIMM"].itertuples():
     simm.add_ir_delta(row.currency, row.tenor, row.amount)
 simm_result = SimmCalculator("v2_6").calculate_from_sensitivities(simm, "USD", AS_OF)
-from finstack_quant.valuations import calculate_simm
-from finstack_quant.valuations.instruments import InterestRateSwap
 
 # One contractual swap in the SIMM netting set; the native mapping uses its own risk conventions.
 native_simm = calculate_simm([swap], market, AS_OF, version="v2_6")
@@ -167,6 +169,8 @@ one_bucket = SimmSensitivities("USD")
 one_bucket.add_ir_delta("USD", "5Y", 1000.0)
 one_result = SimmCalculator("v2_6").calculate_from_sensitivities(one_bucket, "USD", AS_OF)
 manual = abs(1000.0 * 60.0)  # ISDA SIMM v2.6 D.1 p14: regular-currency 5Y weight 60bp.
+
+# A tenor outside the prescribed grid is rejected.
 invalid_bucket_error = None
 try:
     invalid = SimmSensitivities("USD")
@@ -174,35 +178,49 @@ try:
     SimmCalculator("v2_6").calculate_from_sensitivities(invalid, "USD", AS_OF)
 except ValueError as error:
     invalid_bucket_error = str(error)
+
 print("Invalid 7Y SIMM bucket rejected:", invalid_bucket_error)
-print({"simm_v2_6_2023_usd": simm_result.amount.amount, "single_bucket_manual_usd": manual})
+print({
+    "simm_v2_6_2023_usd": simm_result.amount.amount,
+    "single_bucket_simm_usd": one_result.amount.amount,
+    "single_bucket_manual_usd": manual,
+})
 ```
 {/* /notebook-block */}
 
 <ExecutedOutput lesson="3.6" block="margin-proof-3" />
 
-The CDS adds both quote-space credit sensitivity and fixed-hazard discount sensitivity. The 2Y synthetic-quote insertion is accepted only if its repriced USD 1m CDS moves by less than USD 0.10; the actual drift is printed. This is an explicit calibration approximation bound, not the identity tolerance used above. Tenor labels identify standard CDS quote pillars, whose actual semiannual maturity date is shown.
+The CDS adds both quote-space credit sensitivity and fixed-hazard discount sensitivity. SIMM asks for a 2Y credit tenor, which the quoted strip of lesson 2.5 lacks. The block re-dates the contract to two years, takes its par spread on the existing curve as a sixth quote, and defines `acme_market`, which bootstraps the curve from a table of spreads. The 2Y synthetic-quote insertion is accepted only if its repriced USD 1m CDS moves by less than USD 0.10; the actual drift is printed. This is an explicit calibration approximation bound, not the identity tolerance used above. Tenor labels identify standard CDS quote pillars, whose actual semiannual maturity date is shown.
 
-{/* notebook-block notebook="07_advanced_quant/margin_collateral_and_xva.ipynb" cell="cds-target-grid" role="build" */}
-```python exec id=cds-target-grid role=build
+{/* notebook-block notebook="07_advanced_quant/margin_collateral_and_xva.ipynb" cell="acme-quote-grid" role="build" */}
+```python exec id=acme-quote-grid role=build
 from datetime import date
 
-from _shared.analyst_book import calibration_envelope
-
-from finstack_quant.calibration import calibrate
+from finstack_quant.calibration import (
+    CalibrationEnvelope,
+    CalibrationPlan,
+    CalibrationStep,
+    CdsQuote,
+    DiscountCurveParams,
+    HazardCurveParams,
+    RateQuote,
+    calibrate,
+)
 from finstack_quant.core.dates import (
     next_semiannual_cds_maturity,
     prev_cds_date,
     prev_cds_semiannual_roll,
 )
 
+# The base-stage market and the ACME CDS of lesson 2.5.
 credit_market = build_market("base")
 cds = instruments("base")["ACME-CDS"]
 cds_base = price_instrument(cds, credit_market, AS_OF).value.amount
-# The standard2Y credit node is absent from the original quote strip.
-# Add a synthetic par quote from the existing curve, retaining every original quote.
+
+# SIMM asks for a 2Y credit tenor and the quoted strip has none. Re-date the same contract to the
+# standard 2Y maturity and take its par spread on the existing curve as a synthetic quote.
 roll = prev_cds_semiannual_roll(AS_OF)
-two_year = copy.deepcopy(instruments("base")["ACME-CDS"])
+two_year = instruments("base")["ACME-CDS"]
 two_year["instrument"]["spec"]["premium_leg"].update({
     "start": prev_cds_date(AS_OF).isoformat(),
     "end": next_semiannual_cds_maturity(date(roll.year + 2, roll.month, roll.day)).isoformat(),
@@ -210,71 +228,125 @@ two_year["instrument"]["spec"]["premium_leg"].update({
 synthetic_2y = price_instrument(two_year, credit_market, AS_OF, metrics=["par_spread"]).get_metric(
     "par_spread"
 )
-credit_plan = calibration_envelope("base")
-quote = copy.deepcopy(next(q for q in credit_plan["market_data"] if q["kind"] == "cds_quote"))
-quote.update({"id": "SIMM-CDS-2Y", "spread_bp": synthetic_2y})
-quote["pillar"]["tenor"]["count"] = 2
-credit_plan["market_data"].append(quote)
-credit_plan["plan"]["quote_sets"]["issuer_a_cds_quotes"].append(quote["id"])
-grid_credit = calibrate(credit_plan).market
-grid_pv = price_instrument(cds, grid_credit, AS_OF).value.amount
+
+# The hazard step discounts on a curve its own plan builds first: the six USD-OIS quotes of
+# lesson 1.4.
+OIS_QUOTES = [
+    RateQuote.deposit("USD-SOFR-DEP-1M", "USD-SOFR-OIS", "1M", 0.0525),
+    RateQuote.deposit("USD-SOFR-DEP-3M", "USD-SOFR-OIS", "3M", 0.052),
+    RateQuote.swap("USD-OIS-SWAP-1Y", "USD-SOFR-OIS", "1Y", 0.051),
+    RateQuote.swap("USD-OIS-SWAP-2Y", "USD-SOFR-OIS", "2Y", 0.049),
+    RateQuote.swap("USD-OIS-SWAP-5Y", "USD-SOFR-OIS", "5Y", 0.045),
+    RateQuote.swap("USD-OIS-SWAP-10Y", "USD-SOFR-OIS", "10Y", 0.041),
+]
+
+# The five ACME par spreads of lesson 2.5 and the synthetic 2Y spread, in basis points.
+ACME_SPREADS_BP = {
+    "1Y": 80.0,
+    "2Y": synthetic_2y,
+    "3Y": 110.0,
+    "5Y": 130.0,
+    "7Y": 145.0,
+    "10Y": 155.0,
+}
+
+
+def acme_market(spreads_bp):
+    """Bootstrap USD-OIS, then ACME-HZD from CDS par spreads at 40% recovery."""
+    cds_quotes = [
+        CdsQuote.par_spread(f"ACME-CDS-{tenor}", "ACME", "USD", "isda_na", tenor, spread_bp, 0.4)
+        for tenor, spread_bp in spreads_bp.items()
+    ]
+    hazard_step = HazardCurveParams(
+        curve_id="ACME-HZD",
+        entity="ACME",
+        currency="USD",
+        base_date=AS_OF,
+        discount_curve_id="USD-OIS",
+        recovery_rate=0.4,
+    )
+    plan = CalibrationPlan(
+        [
+            CalibrationStep(
+                "USD-OIS",
+                DiscountCurveParams(curve_id="USD-OIS", currency="USD", base_date=AS_OF),
+                quote_set="usd_rate_quotes",
+            ),
+            CalibrationStep("ACME-HZD", hazard_step, quote_set="acme_cds_quotes"),
+        ],
+        quote_sets={
+            "usd_rate_quotes": [quote.id for quote in OIS_QUOTES],
+            "acme_cds_quotes": [quote.id for quote in cds_quotes],
+        },
+    )
+
+    return calibrate(CalibrationEnvelope(plan, [*OIS_QUOTES, *cds_quotes])).market
+
+
 # Quote construction/calibration approximation is separate from finite-difference error.
+grid_credit = acme_market(ACME_SPREADS_BP)
+grid_pv = price_instrument(cds, grid_credit, AS_OF).value.amount
+
 print({
     "synthetic_2Y_spread_bp": synthetic_2y,
     "maturity": two_year["instrument"]["spec"]["premium_leg"]["end"],
     "grid_base_drift_usd": grid_pv - cds_base,
 })
+```
+{/* /notebook-block */}
+
+<ExecutedOutput lesson="3.6" block="acme-quote-grid" />
+
+Each credit sensitivity re-bootstraps the curve with one spread 1 bp up and 1 bp down. The discount sensitivities reuse the target grid above and hold the hazard curve fixed. The rows of both trades then form one SIMM netting set.
+
+{/* notebook-block notebook="07_advanced_quant/margin_collateral_and_xva.ipynb" cell="cds-target-grid" role="build" */}
+```python exec id=cds-target-grid role=build
+# What every CDS row of the mapping shares.
+cds_row = {
+    "framework": "SIMM",
+    "position": "ACME-CDS",
+    "quantity": 1.0,
+    "contractual_notional_usd": 1_000_000,
+    "currency": "USD",
+    "bump_decimal": 0.0001,
+    "derivative_sign": "up-minus-down",
+    "units": "USD/bp",
+}
+
+# Credit delta: the curve re-bootstrapped with one quote 1 bp up and 1 bp down.
 credit_rows = []
-for year in [1, 2, 3, 5, 10]:
-    values = []
-    for bp in [1.0, -1.0]:
-        shocked = copy.deepcopy(credit_plan)
-        selected = [
-            q
-            for q in shocked["market_data"]
-            if q["kind"] == "cds_quote" and q["pillar"]["tenor"]["count"] == year
-        ]
-        selected[0]["spread_bp"] += bp
-        values.append(price_instrument(cds, calibrate(shocked).market, AS_OF).value.amount)
+for tenor in ["1Y", "2Y", "3Y", "5Y", "10Y"]:
+    up, down = (
+        price_instrument(
+            cds, acme_market({**ACME_SPREADS_BP, tenor: ACME_SPREADS_BP[tenor] + bp}), AS_OF
+        ).value.amount
+        for bp in (1.0, -1.0)
+    )
     credit_rows.append({
-        "framework": "SIMM",
-        "position": "ACME-CDS",
-        "quantity": 1.0,
-        "contractual_notional_usd": 1_000_000,
-        "currency": "USD",
+        **cds_row,
         "factor": "ACME-HZD par CDS",
-        "tenor": f"{year}Y",
-        "bump_decimal": 0.0001,
-        "derivative_sign": "up-minus-down",
-        "units": "USD/bp",
-        "amount": (values[0] - values[1]) / 2,
-    })
-# CDS discount risk on both required IR grids; the credit curve is held fixed for IR delta.
-discount_curve = market.get_discount("USD-OIS")
-for tenor in grid_simm:
-    values = []
-    for bump in [0.0001, -0.0001]:
-        bumped = target_market(discount_curve, grid_simm, tenor, bump)
-        bumped.insert(credit_market.get_hazard("ACME-HZD"))
-        values.append(price_instrument(cds, bumped, AS_OF).value.amount)
-    credit_rows.append({
-        "framework": "SIMM",
-        "position": "ACME-CDS",
-        "quantity": 1.0,
-        "contractual_notional_usd": 1_000_000,
-        "currency": "USD",
-        "factor": "USD-OIS",
         "tenor": tenor,
-        "bump_decimal": 0.0001,
-        "derivative_sign": "up-minus-down",
-        "units": "USD/bp",
-        "amount": (values[0] - values[1]) / 2,
+        "amount": (up - down) / 2,
     })
+
+# CDS discount risk on the same IR grid; the credit curve is held fixed for IR delta.
+discount_curve = market.get_discount("USD-OIS")
+acme_hazard = credit_market.get_hazard("ACME-HZD")
+for tenor in grid_simm:
+    up, down = (
+        price_instrument(
+            cds, target_market(discount_curve, grid_simm, tenor, bump).insert(acme_hazard), AS_OF
+        ).value.amount
+        for bump in (0.0001, -0.0001)
+    )
+    credit_rows.append({**cds_row, "factor": "USD-OIS", "tenor": tenor, "amount": (up - down) / 2})
+
 full_mapping = pd.concat([mapping, pd.DataFrame(credit_rows)], ignore_index=True)
 print(full_mapping.to_string(index=False))
 
 
 def netting_sensitivities(keep):
+    """SIMM sensitivities of the positions in ``keep``, from the mapping table."""
     sens = SimmSensitivities("USD")
     for row in full_mapping[
         (full_mapping.framework == "SIMM") & full_mapping.position.isin(keep)
@@ -283,12 +355,14 @@ def netting_sensitivities(keep):
             sens.add_credit_qualifying_delta("residual", "ACME", row.tenor, row.amount)
         else:
             sens.add_ir_delta("USD", row.tenor, row.amount)
+
     return sens
 
 
 netting_ids = ["USD-PAYER-IRS", "ACME-CDS"]
 netting_sens = netting_sensitivities(netting_ids)
 netting_im = SimmCalculator("v2_6").calculate_from_sensitivities(netting_sens, "USD", AS_OF)
+
 print(
     "Bilateral teaching netting set ACME-DEALER/CSA-ANALYST, residual credit sector; SIMM2.6(2023):",
     netting_im.amount,
@@ -300,36 +374,13 @@ print(
 
 ### Session 2: margin and capital on the declared set
 
-The comparison keeps the same two trades, currencies and notionals. NGR uses signed MTMs in the numerator and gross positive replacement cost in the denominator. CSA VM is then tested for a controlled USD 50,000 mark increase. The FRTB result pins the embedded BCBS d457 parameter set and labels its delta-only scope; no omitted vega/curvature is reported as measured zero. The same trade records enter the SA-CCR example.
+The FRTB example calibrates complete OIS, projection and CDS teaching quote strips. Each strip has a quote at every ordinary vertex of its risk class, and each calibration step reads the quote set named after its curve.
 
-The FRTB example calibrates complete OIS, projection and CDS teaching quote strips. The admitted quote bindings supply each regulatory vertex. The portfolio repricer retains the signed position changes and feeds the ordinary GIRR and CSR delta inputs to the SBA engine.
+{/* notebook-block notebook="07_advanced_quant/margin_collateral_and_xva.ipynb" cell="capital-quote-strips" role="build" */}
+```python exec id=capital-quote-strips role=build
+from finstack_quant.calibration import ForwardCurveParams
 
-{/* notebook-block notebook="07_advanced_quant/margin_collateral_and_xva.ipynb" cell="ordinary-frtb-book" role="build" */}
-```python exec id=ordinary-frtb-book role=build
-import json
-
-from finstack_quant.calibration import (
-    CalibrationEnvelope,
-    CalibrationPlan,
-    CalibrationStep,
-    CdsQuote,
-    DiscountCurveParams,
-    ForwardCurveParams,
-    HazardCurveParams,
-    RateQuote,
-    calibrate,
-)
-from finstack_quant.core.config import FinstackConfig
-from finstack_quant.portfolio import (
-    CsrQuoteClassification,
-    CsrQuoteSource,
-    GirrQuoteTarget,
-    Portfolio,
-    PortfolioFrtbConfig,
-    Position,
-    portfolio_frtb_sensitivities,
-)
-
+# Deposit quotes at the ten ordinary GIRR vertices: label and quote tenor.
 quote_tenors = {
     "0.25Y": "3M",
     "0.5Y": "6M",
@@ -345,6 +396,27 @@ quote_tenors = {
 ois_id = "USD-OIS"
 forward_id = "USD-SOFR-3M"
 hazard_id = "ACME-HZD"
+
+discount_quotes = [
+    RateQuote.deposit(f"ois-{vertex}", "USD-SOFR-OIS", tenor, 0.043)
+    for vertex, tenor in quote_tenors.items()
+]
+projection_quotes = [
+    RateQuote.deposit(f"projection-{vertex}", "USD-SOFR-3M", tenor, 0.046)
+    for vertex, tenor in quote_tenors.items()
+]
+# CDS par spreads at the five CSR vertices: label, quote tenor and spread in basis points.
+credit_quotes = [
+    CdsQuote.par_spread(vertex, "ACME", "USD", "isda_na", maturity, spread, 0.4)
+    for vertex, maturity, spread in [
+        ("0.5Y", "6M", 80.0),
+        ("1Y", "1Y", 85.0),
+        ("3Y", "3Y", 95.0),
+        ("5Y", "5Y", 105.0),
+        ("10Y", "10Y", 115.0),
+    ]
+]
+
 discount_params = DiscountCurveParams(
     curve_id=ois_id,
     currency="USD",
@@ -368,24 +440,8 @@ hazard_params = HazardCurveParams(
     discount_curve_id=ois_id,
     recovery_rate=0.4,
 )
-discount_quotes = [
-    RateQuote.deposit(f"ois-{vertex}", "USD-SOFR-OIS", tenor, 0.043)
-    for vertex, tenor in quote_tenors.items()
-]
-projection_quotes = [
-    RateQuote.deposit(f"projection-{vertex}", "USD-SOFR-3M", tenor, 0.046)
-    for vertex, tenor in quote_tenors.items()
-]
-credit_quotes = [
-    CdsQuote.par_spread(vertex, "ACME", "USD", "isda_na", maturity, spread, 0.4)
-    for vertex, maturity, spread in [
-        ("0.5Y", "6M", 80.0),
-        ("1Y", "1Y", 85.0),
-        ("3Y", "3Y", 95.0),
-        ("5Y", "5Y", 105.0),
-        ("10Y", "10Y", 115.0),
-    ]
-]
+
+# Three steps, each reading the quote set named after its curve.
 capital_plan = CalibrationPlan(
     [
         CalibrationStep(ois_id, discount_params),
@@ -399,10 +455,39 @@ capital_plan = CalibrationPlan(
         hazard_id: [quote.id for quote in credit_quotes],
     },
 )
-capital_market = calibrate(
+capital_fit = calibrate(
     CalibrationEnvelope(capital_plan, [*discount_quotes, *projection_quotes, *credit_quotes])
-).market
+)
+capital_market = capital_fit.market
 
+print({
+    "quotes": len(discount_quotes) + len(projection_quotes) + len(credit_quotes),
+    "USD-OIS_5Y_discount_factor": capital_market.get_discount(ois_id).df(5.0),
+    "ACME-HZD_5Y_survival": capital_market.get_hazard(hazard_id).sp(5.0),
+})
+```
+{/* /notebook-block */}
+
+<ExecutedOutput lesson="3.6" block="capital-quote-strips" />
+
+The admitted quote bindings supply each regulatory vertex. The portfolio repricer retains the signed position changes and feeds the ordinary GIRR and CSR delta inputs to the SBA engine. The FRTB result pins the embedded BCBS d457 parameter set and labels its delta-only scope; no omitted vega/curvature is reported as measured zero.
+
+{/* notebook-block notebook="07_advanced_quant/margin_collateral_and_xva.ipynb" cell="ordinary-frtb-book" role="build" */}
+```python exec id=ordinary-frtb-book role=build
+import json
+
+from finstack_quant.core.config import FinstackConfig
+from finstack_quant.portfolio import (
+    CsrQuoteClassification,
+    CsrQuoteSource,
+    GirrQuoteTarget,
+    Portfolio,
+    PortfolioFrtbConfig,
+    Position,
+    portfolio_frtb_sensitivities,
+)
+
+# One GIRR target per rate quote: each fitted curve records the quotes it was built from.
 rate_sources = []
 for curve_id, kind, recipe in [
     (ois_id, "discount", capital_market.get_discount(ois_id).rate_calibration),
@@ -418,6 +503,8 @@ for curve_id, kind, recipe in [
                 quote={"quote_id": row["quote_id"], "pillar_date": row["pillar_date"]},
             )
         )
+
+# One CSR source for the issuer, with a vertex per CDS quote.
 credit_source = CsrQuoteSource(
     curve_id=hazard_id,
     classification=CsrQuoteClassification(
@@ -433,6 +520,8 @@ credit_source = CsrQuoteSource(
         for row in capital_market.get_hazard(hazard_id).hazard_calibration["spread_risk_inputs"]
     },
 )
+
+# The same two trades as one book, repriced quote by quote.
 capital_book = (
     Portfolio
     .builder("two-trade-capital", "USD", AS_OF)
@@ -446,7 +535,16 @@ qualified = portfolio_frtb_sensitivities(
     FinstackConfig(),
     PortfolioFrtbConfig(girr_targets=rate_sources, csr_sources=[credit_source]),
 )
+
+quote_risks = {
+    "GIRR": len(json.loads(qualified.girr.to_json())["quote_risk"]),
+    "CSR": len(json.loads(qualified.csr.to_json())["quote_risk"]),
+}
+print("Quote risks repriced:", quote_risks)
+
 capital_result = FrtbSbaEngine().calculate(qualified.sensitivities)
+
+print(capital_result.to_breakdown_table().to_pandas().to_string(index=False))
 print(
     "Two-trade ordinary GIRR and CSR delta charge:",
     capital_result.total,
@@ -457,21 +555,20 @@ print(
 
 <ExecutedOutput lesson="3.6" block="ordinary-frtb-book" />
 
-### Session 3: exposure and funding assumptions
+The margin comparison keeps the same two trades, currencies and notionals. NGR uses signed MTMs in the numerator and gross positive replacement cost in the denominator. The schedule calculator applies it to the netting set, and the hand formula checks the result. CSA VM is then tested for a controlled USD 50,000 mark increase.
 
-A deterministic linear-to-maturity decay transforms current SIMM into an assumed future IM profile. Funding spreads are in bp. The printed XVA identity must reconcile within USD 1e-8, while the standalone MVA intentionally uses its stated discount/survival assumptions. Different exposure or funding assumptions legitimately change these values.
-
-{/* notebook-block notebook="07_advanced_quant/margin_collateral_and_xva.ipynb" cell="netting-margin-capital-xva" role="build" */}
-```python exec id=netting-margin-capital-xva role=build
-from finstack_quant.core.market_data import HazardCurve
+{/* notebook-block notebook="07_advanced_quant/margin_collateral_and_xva.ipynb" cell="schedule-im-and-vm" role="build" */}
+```python exec id=schedule-im-and-vm role=build
 from finstack_quant.core.money import Money
 import finstack_quant.margin as margin_api
 
-swap_pv = price_instrument(swap, market, AS_OF, model="discounting").value.amount
+# Net-to-gross ratio: the net mark over the sum of the positive marks.
+swap_pv = payer_pv(market)
 net_mtm = swap_pv + cds_base
 gross_positive = max(swap_pv, 0) + max(cds_base, 0)
 ngr = max(net_mtm, 0) / gross_positive if gross_positive > 0 else 0.0
-schedule = margin_api.ScheduleImCalculator.from_registry_id("bcbs_iosco")
+
+# Notional and dates of the two trades, read from the contracts of lessons 2.3 and 2.5.
 swap_contract = swap["instrument"]["spec"]
 cds_contract = cds["instrument"]["spec"]
 trade_terms = [
@@ -495,21 +592,32 @@ schedule_rows = [
     for terms in trade_terms
 ]
 
+# Schedule IM trade by trade, then for the netting set: the gross sum times 0.4 + 0.6 x NGR.
+schedule = margin_api.ScheduleImCalculator.from_registry_id("bcbs_iosco")
 for row in schedule_rows:
     row["gross_schedule_im_usd"] = schedule.calculate_for_notional(
         row["notional_usd"], "USD", row["asset_class"], row["maturity_years"], AS_OF
     ).amount.amount
-gross_schedule = sum(r["gross_schedule_im_usd"] for r in schedule_rows)
-# Apply the same netting-set NGR once to the trade-specific gross amounts.
-# The credit trade below elects a BBB supervisory category for this example.
-schedule_net = gross_schedule * (0.4 + 0.6 * ngr)
+gross_schedule = sum(row["gross_schedule_im_usd"] for row in schedule_rows)
+schedule_net = schedule.calculate_netting_set_with_ngr(
+    [
+        (mtm, row["notional_usd"], row["asset_class"], row["maturity_years"])
+        for mtm, row in zip((swap_pv, cds_base), schedule_rows)
+    ],
+    "USD",
+    AS_OF,
+).amount.amount
+
 print(pd.DataFrame(schedule_rows).to_string(index=False))
 print({
     "net_mtm_usd": net_mtm,
     "NGR": ngr,
+    "schedule_gross_usd": gross_schedule,
     "schedule_net_usd": schedule_net,
     "SIMM_net_usd": netting_im.amount.amount,
 })
+
+# Variation margin under a CSA with no threshold and no minimum transfer amount.
 csa = (
     margin_api.CsaSpec
     .usd_regulatory()
@@ -519,10 +627,22 @@ csa = (
 )
 initial_vm = margin_api.VmCalculator(csa).calculate(net_mtm, 0.0, "USD", AS_OF)
 next_vm = margin_api.VmCalculator(csa).calculate(net_mtm + 50_000.0, net_mtm, "USD", AS_OF)
+
 print("VM initial and controlled +50k mark move:")
 vm_comparison = pd.concat([initial_vm.to_pandas(), next_vm.to_pandas()], ignore_index=True)
 vm_comparison.index = ["initial", "after +50k"]
 print(vm_comparison.to_string())
+```
+{/* /notebook-block */}
+
+<ExecutedOutput lesson="3.6" block="schedule-im-and-vm" />
+
+The same trade records enter the SA-CCR example.
+
+{/* notebook-block notebook="07_advanced_quant/margin_collateral_and_xva.ipynb" cell="sa-ccr-exposure" role="build" */}
+```python exec id=sa-ccr-exposure role=build
+# The same two trades as SA-CCR records. The credit trade elects a BBB supervisory category
+# for this example.
 trades = [
     margin_api.SaCcrTrade(
         trade_id=terms["position"],
@@ -545,8 +665,22 @@ config = margin_api.SaCcrNettingSetConfig.unmargined(
     margin_api.NettingSetId.bilateral("ACME-DEALER", "CSA-ANALYST"), collateral=0.0, as_of=AS_OF
 )
 ead = margin_api.SaCcrEngine().calculate_ead(trades, config)
+
 print({"SA_CCR_EAD_USD": ead.ead, "replacement_cost": ead.rc, "PFE": ead.pfe, "alpha": ead.alpha})
+```
+{/* /notebook-block */}
+
+<ExecutedOutput lesson="3.6" block="sa-ccr-exposure" />
+
+### Session 3: exposure and funding assumptions
+
+A deterministic linear-to-maturity decay transforms current SIMM into an assumed future IM profile. Funding spreads are in bp. The printed XVA identity must reconcile within USD 1e-8, while the standalone MVA intentionally uses its stated discount/survival assumptions. Different exposure or funding assumptions legitimately change these values.
+
+{/* notebook-block notebook="07_advanced_quant/margin_collateral_and_xva.ipynb" cell="netting-margin-capital-xva" role="build" */}
+```python exec id=netting-margin-capital-xva role=build
 from datetime import timedelta
+
+from finstack_quant.core.market_data import HazardCurve
 
 # The elected linear runoff reaches zero on the latest contractual maturity.
 longest_maturity_date = max(date.fromisoformat(row["end"]) for row in schedule_rows)
@@ -554,6 +688,8 @@ longest_maturity = (longest_maturity_date - AS_OF).days / 365
 dates = [AS_OF + timedelta(days=round(365 * t)) for t in (0.0, 0.5, 1.0, 2.0, 3.0)]
 dates.append(longest_maturity_date)
 grid = [(day - AS_OF).days / 365 for day in dates]
+
+# Future initial margin: today's SIMM amount run off on those dates, and its funding cost.
 im_run = margin_api.ImProjectionSpec(
     as_of=AS_OF,
     currency="USD",
@@ -565,6 +701,7 @@ im_run = margin_api.ImProjectionSpec(
 im_profile = margin_api.im_profile_from_simm(SimmCalculator("v2_6"), netting_sens, im_run)
 margin_spread = margin_api.MarginFundingSpread.flat(50.0)
 mva = margin_api.compute_mva(im_profile, margin_spread, credit_market.get_discount("USD-OIS"), None)
+
 # Complete external exposure observations for the same analyst case.
 exposure = margin_api.ExposureProfile(
     as_of=AS_OF,
@@ -581,8 +718,10 @@ exposure = margin_api.ExposureProfile(
     ene=[20_000 * (1 - t / 6) for t in grid],
     diagnostics=margin_api.ExposureDiagnostics(total_time_points=len(grid)),
 )
-cpty = HazardCurve("DEALER", AS_OF, [(30.0, 0.02)], recovery_rate=0.4, day_count="act_365f")
-own = HazardCurve("SELF", AS_OF, [(30.0, 0.01)], recovery_rate=0.4, day_count="act_365f")
+
+# Flat default intensities of 2% for the counterparty and 1% for the desk, 40% recovery each.
+cpty = HazardCurve.flat("DEALER", AS_OF, 0.02, 0.4, "act_365f")
+own = HazardCurve.flat("SELF", AS_OF, 0.01, 0.4, "act_365f")
 xva = margin_api.compute_bilateral_xva(
     exposure,
     cpty,
@@ -592,6 +731,7 @@ xva = margin_api.compute_bilateral_xva(
     0.4,
     margin_api.FundingConfig(50.0, 30.0, im_profile, margin_spread),
 )
+
 print({
     "CVA_USD": xva.cva,
     "DVA_USD": xva.dva,

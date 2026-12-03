@@ -252,13 +252,37 @@
       },
       {
         "notebook": "07_advanced_quant/margin_collateral_and_xva.ipynb",
+        "cell_id": "acme-quote-grid",
+        "role": "build",
+        "status": "proven"
+      },
+      {
+        "notebook": "07_advanced_quant/margin_collateral_and_xva.ipynb",
         "cell_id": "cds-target-grid",
         "role": "build",
         "status": "proven"
       },
       {
         "notebook": "07_advanced_quant/margin_collateral_and_xva.ipynb",
+        "cell_id": "schedule-im-and-vm",
+        "role": "build",
+        "status": "proven"
+      },
+      {
+        "notebook": "07_advanced_quant/margin_collateral_and_xva.ipynb",
+        "cell_id": "sa-ccr-exposure",
+        "role": "build",
+        "status": "proven"
+      },
+      {
+        "notebook": "07_advanced_quant/margin_collateral_and_xva.ipynb",
         "cell_id": "netting-margin-capital-xva",
+        "role": "build",
+        "status": "proven"
+      },
+      {
+        "notebook": "07_advanced_quant/margin_collateral_and_xva.ipynb",
+        "cell_id": "capital-quote-strips",
         "role": "build",
         "status": "proven"
       },

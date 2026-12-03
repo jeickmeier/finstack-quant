@@ -71,7 +71,7 @@ Base correlation quotes cumulative zero-to-detachment tranches. A tranche's expe
 
 <FixtureBuild fixture="waterfall" sources="_shared/analyst_tracks.py">
 
-This lesson introduces the pool, waterfall, index-tranche and structured-market inputs used by the common structured-products material. The deal is built in view in section 2: the loans, the notes and the deal itself, each with its typed builder. `tracks.clo_deal()` returns the same deal in wire form for later lessons, and a check in the lab notebook keeps the two equal. `build_structured_market()` extends only the already introduced base market; it does not add the later credit holdings or term loan to the common dependency chain.
+This lesson introduces the pool, waterfall, index-tranche and structured-market inputs used by the common structured-products material. The deal is built in view in section 2: the loans, the notes and the deal itself, each with its typed builder. The index tranche, the index credit curve and the index market are built in view in section 4. `tracks.clo_deal()`, `tracks.structured_index_inputs()` and `tracks.build_structured_market()` return the same deal, tranche and market for later lessons, and a check in each lab notebook keeps them equal. The index market extends only the already introduced base market; it does not add the later credit holdings or term loan to the common dependency chain.
 
 </FixtureBuild>
 
@@ -390,7 +390,7 @@ Over 90 actual days on a 360-day accrual basis, the 8% pool produces USD 102 mil
 
 {/* notebook-block notebook="02_pricing/instruments/structured_products_foundations.ipynb" cell="two-asset-waterfall" role="build" */}
 ```python exec id=two-asset-waterfall role=build
-from _shared import analyst_tracks as tracks
+from _shared.analyst_book import build_market
 
 from finstack_quant.valuations.instruments import tranche_metrics
 
@@ -399,7 +399,8 @@ cash_available = 100_000_000 * (1 + 0.08 * accrual)
 receipts = {"AAA": 80_000_000 * (1 + 0.04 * accrual), "BBB": 15_000_000 * (1 + 0.06 * accrual)}
 receipts["EQUITY"] = cash_available - sum(receipts.values())
 
-lesson28_market = tracks.build_structured_market(AS_OF)
+# The base-stage market of lesson 2.5: the cash deal reads only its USD-OIS discount curve.
+lesson28_market = build_market("base")
 flow_df = lesson28_market.get_discount("USD-OIS").df((FIRST_PAYMENT - AS_OF).days / 365)
 
 waterfall_rows = []
@@ -435,11 +436,17 @@ from finstack_quant.models.correlation import (
     simulate_portfolio_loss,
 )
 
+# A descriptor of a factor process. The loss simulation below does not take it as an engine.
 latent = LatentSingleFactor(0.15, 0.5)
+print("Latent factor descriptor:", latent)
+
 pool_notional = 100_000_000.0
 tranche_bounds = [("equity", 0.0, 0.03), ("mezz", 0.03, 0.15), ("senior", 0.15, 1.0)]
+
 correlation_rows, loss_samples = [], {}
 for rho in (0.1, 0.5):
+    # 125 equal names with a 5% default probability and a 60% loss given default. Each name
+    # loads on the one common factor with the square root of the asset correlation.
     exposures = [
         CreditExposure(f"NAME-{i:03}", pool_notional / 125, 0.05, 0.6, [math.sqrt(rho)])
         for i in range(125)
@@ -449,14 +456,10 @@ for rho in (0.1, 0.5):
     )
     losses = np.asarray(result.losses)
     loss_samples[rho] = losses / pool_notional
-    standard_error = losses.std(ddof=1) / math.sqrt(len(losses))
-    allocated = 0.0
+
+    # Carve each simulated pool loss into the three loss tranches.
     for name, attachment, detachment in tranche_bounds:
         stats = result.tranche_loss_statistics(100 * attachment, 100 * detachment, pool_notional)
-        hand = (
-            np.clip(losses / pool_notional - attachment, 0, detachment - attachment) * pool_notional
-        )
-        allocated += stats.expected_loss_amount
         correlation_rows.append({
             "rho": rho,
             "tranche": name,
@@ -464,12 +467,15 @@ for rho in (0.1, 0.5):
             "expected_principal_usd": (detachment - attachment) * pool_notional
             - stats.expected_loss_amount,
         })
+
 correlation_table = pd.DataFrame(correlation_rows)
 print(correlation_table.to_string(index=False))
+
+# The same expected loss, spread over very different outcomes.
 fig, ax = plt.subplots(figsize=(8, 3.6))
-for rho, values in loss_samples.items():
+for rho, loss_shares in loss_samples.items():
     ax.hist(
-        values * 100,
+        loss_shares * 100,
         bins=np.arange(0, 62, 2),
         density=True,
         histtype="step",
@@ -484,6 +490,7 @@ ax.set(
 ax.legend()
 fig.tight_layout()
 
+# Expected loss by tranche at each correlation.
 loss_stack = (
     correlation_table.pivot(index="rho", columns="tranche", values="expected_loss_usd")[
         ["equity", "mezz", "senior"]
@@ -510,31 +517,164 @@ Higher correlation produces more near-clean outcomes and more severe common-loss
 
 ### 4. Reprice a supported synthetic-tranche quote
 
-The CDX 0–3% protection claim is a synthetic contract, distinct from the cash pool above. Reuse its supported instrument envelope and registry model `hazard_rate`; no unsupported builder is invented. `BaseCorrelationCurve` detachment knots are percentage points such as 3 and 7, while correlation values are decimals such as 0.25.
+The CDX 0–3% protection claim is a synthetic contract, distinct from the cash pool above. Build it with `CdsTranche.builder()`: the buyer pays a 500 bp running coupon on USD 1 million of tranche notional and receives the index losses between 0% and 3%. The contract names its discount curve and its index data by identifier; it holds no curve.
 
-{/* notebook-block notebook="07_advanced_quant/correlation_and_credit_models.ipynb" cell="base-correlation-quote" role="build" */}
-```python exec id=base-correlation-quote role=build
+{/* notebook-block notebook="07_advanced_quant/correlation_and_credit_models.ipynb" cell="cdx-equity-tranche" role="build" */}
+```python exec id=cdx-equity-tranche role=build
 from datetime import date
 
-from _shared import analyst_tracks as tracks
-
-from finstack_quant.core.market_data import BaseCorrelationCurve
-from finstack_quant.valuations.instruments import price_instrument
+from finstack_quant.core.money import Money
+from finstack_quant.valuations.instruments import CdsTranche
 
 AS_OF = date(2025, 1, 15)
 
-synthetic = tracks.structured_index_inputs()["CDX-0-3"]
+# Protection bought on the first 3% of losses of a 125-name index: USD 1m of tranche notional
+# and a 500 bp running coupon, paid quarterly on ACT/360, five years from the December 2024 roll.
+equity_tranche = (
+    CdsTranche
+    .builder()
+    .id("CDX-0-3")
+    .index_name("CDX.NA.IG")
+    .series(43)
+    .attach_pct(0.0)
+    .detach_pct(3.0)
+    .notional(Money(1_000_000, "USD"))
+    .side("pay")
+    .coupon_bp(500.0)
+    .start_date("2024-12-20")
+    .maturity("2029-12-20")
+    .frequency("3M")
+    .day_count("act_360")
+    .business_day_convention("following")
+    .calendar_id("nyse")
+    .date_regime("standard")
+    .discount_curve_id("USD-OIS")
+    .credit_index_id("CDX-INDEX-DATA")
+    .build()
+)
+
+print({
+    "tranche": equity_tranche.id,
+    "losses_covered_pct": (equity_tranche.attach_pct, equity_tranche.detach_pct),
+    "notional": equity_tranche.notional,
+    "coupon_bp": equity_tranche.coupon_bp,
+    "maturity": equity_tranche.maturity,
+})
+```
+{/* /notebook-block */}
+
+<ExecutedOutput lesson="2.8" block="cdx-equity-tranche" />
+
+The tranche needs one credit curve for the whole index. Bootstrap it from five par spreads of 120 bp at 40% recovery. The plan has two steps: USD-OIS from the six quotes of lesson 1.4, then the index hazard curve on that discount curve.
+
+{/* notebook-block notebook="07_advanced_quant/correlation_and_credit_models.ipynb" cell="cdx-index-hazard" role="build" */}
+```python exec id=cdx-index-hazard role=build
+from finstack_quant.calibration import (
+    CalibrationEnvelope,
+    CalibrationPlan,
+    CalibrationStep,
+    CdsQuote,
+    DiscountCurveParams,
+    HazardCurveParams,
+    RateQuote,
+    calibrate,
+)
+
+# The hazard step discounts on a curve its own plan builds first: the six USD-OIS quotes of
+# lesson 1.4.
+OIS_QUOTES = [
+    RateQuote.deposit("USD-SOFR-DEP-1M", "USD-SOFR-OIS", "1M", 0.0525),
+    RateQuote.deposit("USD-SOFR-DEP-3M", "USD-SOFR-OIS", "3M", 0.052),
+    RateQuote.swap("USD-OIS-SWAP-1Y", "USD-SOFR-OIS", "1Y", 0.051),
+    RateQuote.swap("USD-OIS-SWAP-2Y", "USD-SOFR-OIS", "2Y", 0.049),
+    RateQuote.swap("USD-OIS-SWAP-5Y", "USD-SOFR-OIS", "5Y", 0.045),
+    RateQuote.swap("USD-OIS-SWAP-10Y", "USD-SOFR-OIS", "10Y", 0.041),
+]
+
+# One curve for the whole index: par spreads of 120 bp at 40% recovery. The curve keeps the ids
+# of its quotes, so they are the ids later lessons find on it.
+index_quotes = [
+    CdsQuote.par_spread(f"ISSUER-A-CDS-{tenor}", "CDX.NA.IG", "USD", "isda_na", tenor, 120.0, 0.4)
+    for tenor in ("1Y", "3Y", "5Y", "7Y", "10Y")
+]
+
+index_plan = CalibrationPlan(
+    [
+        CalibrationStep(
+            "USD-OIS",
+            DiscountCurveParams(curve_id="USD-OIS", currency="USD", base_date=AS_OF),
+            quote_set="usd_rate_quotes",
+        ),
+        CalibrationStep(
+            "CDX-HAZ",
+            HazardCurveParams(
+                curve_id="CDX-HAZ",
+                entity="CDX.NA.IG",
+                currency="USD",
+                base_date=AS_OF,
+                discount_curve_id="USD-OIS",
+                recovery_rate=0.4,
+            ),
+            quote_set="index_cds_quotes",
+        ),
+    ],
+    quote_sets={
+        "usd_rate_quotes": [quote.id for quote in OIS_QUOTES],
+        "index_cds_quotes": [quote.id for quote in index_quotes],
+    },
+)
+index_fit = calibrate(CalibrationEnvelope(index_plan, [*OIS_QUOTES, *index_quotes]))
+index_hazard = index_fit.market.get_hazard("CDX-HAZ")
+
+print({
+    "index_5y_survival": index_hazard.sp(5.0),
+    "index_5y_default_probability": 1 - index_hazard.sp(5.0),
+})
+```
+{/* /notebook-block */}
+
+<ExecutedOutput lesson="2.8" block="cdx-index-hazard" />
+
+Add the hazard curve, a base correlation curve and the index data to the base market of lesson 2.5. `BaseCorrelationCurve` detachment knots are percentage points such as 3 and 7, while correlation values are decimals such as 0.25. Then reprice the tranche with registry model `hazard_rate` at three flat correlations, replacing the curve on a copy of the market each time.
+
+{/* notebook-block notebook="07_advanced_quant/correlation_and_credit_models.ipynb" cell="base-correlation-quote" role="build" */}
+```python exec id=base-correlation-quote role=build
+from _shared.analyst_book import build_market
+
+from finstack_quant.core.market_data import BaseCorrelationCurve, CreditIndexData
+from finstack_quant.valuations.instruments import price_instrument
+
+
+def flat_base_correlation(rho: float) -> BaseCorrelationCurve:
+    """Base correlation ``rho`` at every detachment point (3%, 7%, 15% and 100%)."""
+    return BaseCorrelationCurve(
+        "CDX-BASE-CORR", [(3.0, rho), (7.0, rho), (15.0, rho), (100.0, rho)]
+    )
+
+
+# The base-stage market of lesson 2.5 plus what the tranche reads: the index hazard curve, a base
+# correlation curve, and the index data that ties both to 125 names at 40% recovery.
+index_market = build_market("base")
+index_market.insert(index_hazard)
+index_market.insert(flat_base_correlation(0.25))
+index_market.insert_credit_index(
+    "CDX-INDEX-DATA", CreditIndexData(125, 0.4, index_hazard, flat_base_correlation(0.25))
+)
+
+# Reprice with the correlation curve replaced, on a copy of the market each time.
 base_correlation_rows = []
 for rho in (0.15, 0.25, 0.40):
-    tranche_market = tracks.build_structured_market(AS_OF)
-    tranche_market.insert(
-        BaseCorrelationCurve("CDX-BASE-CORR", [(3.0, rho), (7.0, rho), (15.0, rho), (100.0, rho)])
+    repriced = price_instrument(
+        equity_tranche,
+        index_market.copy().insert(flat_base_correlation(rho)),
+        AS_OF,
+        model="hazard_rate",
     )
-    tranche_value = price_instrument(synthetic, tranche_market, AS_OF, model="hazard_rate")
     base_correlation_rows.append({
         "base_correlation": rho,
-        "protection_pv_usd": tranche_value.value.amount,
+        "protection_pv_usd": repriced.value.amount,
     })
+
 print(pd.DataFrame(base_correlation_rows).to_string(index=False))
 ```
 {/* /notebook-block */}

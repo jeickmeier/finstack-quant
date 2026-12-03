@@ -422,7 +422,10 @@
       "margin-proof-1",
       "margin-proof-2",
       "margin-proof-3",
+      "acme-quote-grid",
       "cds-target-grid",
+      "schedule-im-and-vm",
+      "sa-ccr-exposure",
       "netting-margin-capital-xva",
       "exercise-drop-one-im",
       "exercise-vm-threshold-mta",
@@ -446,7 +449,22 @@
       },
       {
         "notebook": "07_advanced_quant/margin_collateral_and_xva.ipynb",
+        "id": "acme-quote-grid",
+        "role": "build"
+      },
+      {
+        "notebook": "07_advanced_quant/margin_collateral_and_xva.ipynb",
         "id": "cds-target-grid",
+        "role": "build"
+      },
+      {
+        "notebook": "07_advanced_quant/margin_collateral_and_xva.ipynb",
+        "id": "schedule-im-and-vm",
+        "role": "build"
+      },
+      {
+        "notebook": "07_advanced_quant/margin_collateral_and_xva.ipynb",
+        "id": "sa-ccr-exposure",
         "role": "build"
       },
       {
