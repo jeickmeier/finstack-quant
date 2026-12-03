@@ -506,13 +506,27 @@
     "lesson_id": "4.1",
     "notebook": "04_statement_modeling/statement_modeling.ipynb",
     "cell_ids": [
+      "borrower-lines",
+      "borrower-statements",
       "borrower-articulation",
       "precedence-and-dependency",
+      "three-statement-checks",
+      "balance-corkscrew",
       "statement-checks-and-failure",
       "exercise-working-capital",
       "exercise-forecast-method"
     ],
     "source_cells": [
+      {
+        "notebook": "04_statement_modeling/statement_modeling.ipynb",
+        "id": "borrower-lines",
+        "role": "build"
+      },
+      {
+        "notebook": "04_statement_modeling/statement_modeling.ipynb",
+        "id": "borrower-statements",
+        "role": "build"
+      },
       {
         "notebook": "04_statement_modeling/statement_modeling.ipynb",
         "id": "borrower-articulation",
@@ -521,6 +535,16 @@
       {
         "notebook": "04_statement_modeling/statement_modeling.ipynb",
         "id": "precedence-and-dependency",
+        "role": "build"
+      },
+      {
+        "notebook": "04_statement_modeling/statement_modeling.ipynb",
+        "id": "three-statement-checks",
+        "role": "build"
+      },
+      {
+        "notebook": "04_statement_modeling/statement_modeling.ipynb",
+        "id": "balance-corkscrew",
         "role": "build"
       },
       {
@@ -572,10 +596,12 @@
     "lesson_id": "4.2",
     "notebook": "04_statement_modeling/models/dcf_valuation.ipynb",
     "cell_ids": [
+      "borrower-valuation-model",
       "native-dcf",
       "dcf-sensitivity",
       "borrower-scenario-set",
       "implied-terminal-growth",
+      "dated-buyout-model",
       "dated-lbo-model",
       "dated-lbo-returns",
       "equivalent-terminal-multiple",
@@ -583,6 +609,11 @@
       "borrower-monte-carlo-dcf"
     ],
     "source_cells": [
+      {
+        "notebook": "04_statement_modeling/models/dcf_valuation.ipynb",
+        "id": "borrower-valuation-model",
+        "role": "build"
+      },
       {
         "notebook": "04_statement_modeling/models/dcf_valuation.ipynb",
         "id": "native-dcf",
@@ -601,6 +632,11 @@
       {
         "notebook": "04_statement_modeling/models/dcf_valuation.ipynb",
         "id": "implied-terminal-growth",
+        "role": "build"
+      },
+      {
+        "notebook": "04_statement_modeling/models/lbo_analysis.ipynb",
+        "id": "dated-buyout-model",
         "role": "build"
       },
       {
@@ -682,11 +718,17 @@
     "lesson_id": "4.3",
     "notebook": "04_statement_modeling/models/ecl_ifrs9_and_cecl.ipynb",
     "cell_ids": [
+      "borrower-term-loan",
       "priced-term-loan",
+      "borrower-underwriting-scenarios",
       "borrower-covenant-forecast",
+      "borrower-annual-statement",
+      "borrower-accounting-scores",
       "borrower-score-and-pit",
       "rating-generator-term-structure",
       "workout-and-downturn-lgd",
+      "borrower-staging",
+      "performing-and-lifetime-ecl",
       "staged-borrower-ecl",
       "amortizing-loan-ecl",
       "merton-market-signal",
@@ -697,12 +739,32 @@
     "source_cells": [
       {
         "notebook": "04_statement_modeling/models/ecl_ifrs9_and_cecl.ipynb",
+        "id": "borrower-term-loan",
+        "role": "build"
+      },
+      {
+        "notebook": "04_statement_modeling/models/ecl_ifrs9_and_cecl.ipynb",
         "id": "priced-term-loan",
         "role": "build"
       },
       {
         "notebook": "04_statement_modeling/models/ecl_ifrs9_and_cecl.ipynb",
+        "id": "borrower-underwriting-scenarios",
+        "role": "build"
+      },
+      {
+        "notebook": "04_statement_modeling/models/ecl_ifrs9_and_cecl.ipynb",
         "id": "borrower-covenant-forecast",
+        "role": "build"
+      },
+      {
+        "notebook": "04_statement_modeling/models/ecl_ifrs9_and_cecl.ipynb",
+        "id": "borrower-annual-statement",
+        "role": "build"
+      },
+      {
+        "notebook": "04_statement_modeling/models/ecl_ifrs9_and_cecl.ipynb",
+        "id": "borrower-accounting-scores",
         "role": "build"
       },
       {
@@ -718,6 +780,16 @@
       {
         "notebook": "04_statement_modeling/models/ecl_ifrs9_and_cecl.ipynb",
         "id": "workout-and-downturn-lgd",
+        "role": "build"
+      },
+      {
+        "notebook": "04_statement_modeling/models/ecl_ifrs9_and_cecl.ipynb",
+        "id": "borrower-staging",
+        "role": "build"
+      },
+      {
+        "notebook": "04_statement_modeling/models/ecl_ifrs9_and_cecl.ipynb",
+        "id": "performing-and-lifetime-ecl",
         "role": "build"
       },
       {

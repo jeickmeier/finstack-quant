@@ -315,6 +315,18 @@
     "build_workflows": [
       {
         "notebook": "04_statement_modeling/statement_modeling.ipynb",
+        "cell_id": "borrower-lines",
+        "role": "build",
+        "status": "proven"
+      },
+      {
+        "notebook": "04_statement_modeling/statement_modeling.ipynb",
+        "cell_id": "borrower-statements",
+        "role": "build",
+        "status": "proven"
+      },
+      {
+        "notebook": "04_statement_modeling/statement_modeling.ipynb",
         "cell_id": "borrower-articulation",
         "role": "build",
         "status": "proven"
@@ -322,6 +334,18 @@
       {
         "notebook": "04_statement_modeling/statement_modeling.ipynb",
         "cell_id": "precedence-and-dependency",
+        "role": "build",
+        "status": "proven"
+      },
+      {
+        "notebook": "04_statement_modeling/statement_modeling.ipynb",
+        "cell_id": "three-statement-checks",
+        "role": "build",
+        "status": "proven"
+      },
+      {
+        "notebook": "04_statement_modeling/statement_modeling.ipynb",
+        "cell_id": "balance-corkscrew",
         "role": "build",
         "status": "proven"
       },

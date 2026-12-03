@@ -62,54 +62,102 @@ Here $F$ is cumulative **physical** PD and $\bar t_i$ is the bucket midpoint. EI
 
 <FixtureBuild fixture="common" sources="_shared/analyst_book.py · _shared/instrument_fixtures.py">
 
-This lesson extends a fresh base book with the fully priceable term loan. The raw portfolio specification shows the loan identity, contractual notional, one-unit holding, borrower link, and applicable requested metrics before it is used by later common-book lessons.
+This lesson builds the fully priceable term loan and adds it to the base book. The first block writes out the loan's contract terms. The second builds the common book, shows its positions and requests the applicable metrics. Later lessons load the same loan and book from the companion lab's shared source, and the notebook checks that they are equal.
 
 </FixtureBuild>
 
 
 ### 1. Introduce the held loan without confusing price and loss
 
-The base book has no term loan; the common book includes `BORROWER-TL`. Price that native holding with applicable risk metrics and display the holding fraction reconciliation. The displayed one-year PD×LGD×EAD amounts are undiscounted physical expected-loss approximations, not deductions to apply mechanically to the market PV.
+The base book has no term loan. Build `BORROWER-TL` from its contract terms: the fund's USD 1 million slice of the facility, five years from 15 January 2025, three-month term SOFR plus 250bp over a zero floor, and 2.5% of the outstanding balance repaid each quarter.
+
+{/* notebook-block notebook="04_statement_modeling/models/ecl_ifrs9_and_cecl.ipynb" cell="borrower-term-loan" role="build" */}
+```python exec id=borrower-term-loan role=build
+from datetime import date
+
+from finstack_quant.core.money import Money
+from finstack_quant.valuations.instruments import TermLoan
+
+# The fund holds USD 1m of the borrower's USD 100m facility: five years from 15 January 2025,
+# three-month term SOFR plus 250 bp over a zero floor, 2.5% of the balance repaid each quarter.
+borrower_loan = (
+    TermLoan
+    .builder()
+    .id("BORROWER-TL")
+    .currency("USD")
+    .notional_limit(Money(1_000_000, "USD"))
+    .issue_date(date(2025, 1, 15))
+    .maturity(date(2030, 1, 15))
+    .rate({
+        "floating": {
+            "index_id": "USD-SOFR-3M",
+            "forward_curve_id": "USD-SOFR-3M",
+            "spread_bp": "250",
+            "index_floor_bp": "0",
+            "reset_frequency": {"count": 3, "unit": "months"},
+        }
+    })
+    .frequency("3M")
+    .day_count("act_360")
+    .yield_basis("act_360")
+    .quote_compounding("quarterly")
+    .stub("none")
+    .amortization({"percent_of_remaining_per_period": {"pct": 0.025}})
+    .discount_curve_id("USD-OIS")
+    .attributes({"tags": ["leveraged-loan"], "meta": {"sector": "corporate", "borrower": "ACME"}})
+    .build()
+)
+
+print("Loan:", borrower_loan.id, borrower_loan.notional_limit)
+print("Term:", borrower_loan.issue_date, "to", borrower_loan.maturity)
+print("Rate:", borrower_loan.rate["floating"])
+print("Amortization:", borrower_loan.amortization)
+```
+{/* /notebook-block */}
+
+<ExecutedOutput lesson="4.3" block="borrower-term-loan" />
+
+The common book is the base book of lesson 3.3 with the loan added. The loan prices off curves that the base-stage market of lesson 2.5 already holds, so that market is loaded as it is. Price the holding with applicable risk metrics and display the holding fraction reconciliation. The displayed one-year PD×LGD×EAD amounts are undiscounted physical expected-loss approximations, not deductions to apply mechanically to the market PV.
 
 {/* notebook-block notebook="04_statement_modeling/models/ecl_ifrs9_and_cecl.ipynb" cell="priced-term-loan" role="build" */}
 ```python exec id=priced-term-loan role=build
-from _shared.analyst_book import book_spec, build_book, build_market, expected_metrics, instruments
+from _shared.analyst_book import build_market, expected_metrics, instruments
 from _shared.borrower_model import borrower_data
 
-from finstack_quant.portfolio import value_portfolio
+from finstack_quant.portfolio import Portfolio, Position, value_portfolio
 
+AS_OF = date(2025, 1, 15)
 data = borrower_data()
-base_ids = set(instruments("base"))
-common_spec = book_spec("common")
-common_added = [
-    position for position in common_spec["positions"] if position["instrument_id"] not in base_ids
-]
-print(
-    "Common-stage additions:",
-    [
-        {
-            "position_id": position["position_id"],
-            "instrument_type": position["instrument_spec"]["type"],
-            "quantity": position["quantity"],
-            "notional": position["instrument_spec"]["spec"]["notional_limit"],
-        }
-        for position in common_added
-    ],
-)
+
+# The common book is the base book of lesson 3.3 with the loan added, one unit of each
+# contract. The loan prices off curves the base-stage market already holds.
+base_contracts = instruments("base")
+market = build_market("base")
+
+builder = Portfolio.builder("ANALYST-COMMON", "USD", AS_OF).entity("FUND")
+for contract_id, contract in base_contracts.items():
+    builder.position(Position(contract_id, contract, 1.0, entity_id="FUND"))
+builder.position(Position("BORROWER-TL", borrower_loan, 1.0, entity_id="FUND"))
+common_book = builder.build()
+
+print(common_book.positions_table().to_pandas().drop(columns="book_id").to_string(index=False))
+
 metric_applicability = expected_metrics("common")
 requested_metrics = sorted({
     metric for families in metric_applicability.values() for metric in families
 })
 print("Requested metric families:", requested_metrics)
-valuation = value_portfolio(
-    build_book("common"), build_market("common"), strict_risk=True, metrics=requested_metrics
-)
+
+valuation = value_portfolio(common_book, market, strict_risk=True, metrics=requested_metrics)
 loan = valuation.position_values["BORROWER-TL"]
+
 ead = data["loan"]["holding_notional"]
+
 losses = {
     scenario: ead * data["credit"][scenario]["pd"] * data["credit"][scenario]["lgd"]
     for scenario in ["base", "downside", "severe"]
 }
+
 print("Native loan PV:", loan.value_native)
 print("Held EAD USD:", ead, "Facility USD:", data["loan"]["facility_notional"])
 print("Undiscounted one-year physical expected losses USD:", losses)
@@ -123,14 +171,47 @@ The loan's market PV is about USD 1.098 million in this controlled fixture. Its 
 
 ### 2. Forecast the actual covenant definitions
 
-The native statement model preserves actuals and applies the shared underwriting base and downside assumptions. The downside changes revenue, costs and the interest-rate assumption together. A standard LBO package is shown for orientation. The covenant engine evaluates the fixture's two agreed rules and the example checks its reported headroom against the respective thresholds.
+The borrower model of lesson 4.1 is evaluated under the shared underwriting base and downside assumptions as one scenario set. A scenario changes forecast quarters only, so the reported quarters stay as reported. The downside changes revenue, costs and the interest-rate assumption together.
+
+{/* notebook-block notebook="04_statement_modeling/models/ecl_ifrs9_and_cecl.ipynb" cell="borrower-underwriting-scenarios" role="build" */}
+```python exec id=borrower-underwriting-scenarios role=build
+from _shared.borrower_model import borrower_data, borrower_model
+
+from finstack_quant.statements import Evaluator, ForecastSpec
+from finstack_quant.statements_analytics import ScenarioSet, evaluate_scenario_set
+
+credit_data = borrower_data()
+credit_model = borrower_model()
+credit_actuals = Evaluator().evaluate(credit_model)
+
+
+def underwriting_case(case: dict) -> dict:
+    """What one underwriting scenario replaces: three growth forecasts and the interest rate."""
+    return {
+        "revenue": ForecastSpec.growth(case["revenue_growth_per_quarter"]),
+        "cogs": ForecastSpec.growth(case["cogs_growth_per_quarter"]),
+        "opex": ForecastSpec.growth(case["opex_growth_per_quarter"]),
+        "interest_rate": case["annual_interest_rate"],
+    }
+
+
+# A scenario changes forecast quarters only; the reported quarters stay as reported.
+underwriting = ScenarioSet({
+    "base": underwriting_case(credit_data["scenarios"]["base"]),
+    "downside": underwriting_case(credit_data["scenarios"]["downside"]),
+})
+credit_scenarios = evaluate_scenario_set(credit_model, underwriting)
+
+print(credit_scenarios.to_pandas(["net_leverage", "dscr"]).to_string(index=False))
+```
+{/* /notebook-block */}
+
+<ExecutedOutput lesson="4.3" block="borrower-underwriting-scenarios" />
+
+A standard LBO package is shown for orientation. The covenant engine evaluates the fixture's two agreed rules on the last day of each forecast quarter, for both scenarios, and returns one row per date and covenant. The example checks the reported headroom in both conventions against the respective thresholds.
 
 {/* notebook-block notebook="04_statement_modeling/models/ecl_ifrs9_and_cecl.ipynb" cell="borrower-covenant-forecast" role="build" */}
 ```python exec id=borrower-covenant-forecast role=build
-import math
-
-from _shared.borrower_model import borrower_data, borrower_model
-import numpy as np
 import pandas as pd
 
 from finstack_quant.covenants import (
@@ -141,12 +222,8 @@ from finstack_quant.covenants import (
     CovenantType,
     covenant_template,
 )
-from finstack_quant.statements import Evaluator, ForecastSpec, ModelBuilder
+from finstack_quant.statements import StatementResult
 
-credit_data = borrower_data()
-credit_model = borrower_model()
-PERIODS = tuple(credit_model.periods)
-credit_actuals = Evaluator().evaluate(credit_model)
 # Templates illustrate package breadth; the two enforceable fixture rules below retain their exact definitions.
 print(
     "Standard LBO package labels:",
@@ -155,6 +232,7 @@ print(
         for s in covenant_template(CovenantTemplate.lbo_standard(6.0, 2.0, 1.1, 50_000_000))
     ],
 )
+
 credit_specs = [
     CovenantSpec(
         Covenant(CovenantType.max_net_debt_to_ebitda(4.5), "3M", "net-leverage"), "net_leverage"
@@ -163,52 +241,28 @@ credit_specs = [
 ]
 credit_engine = CovenantEngine(credit_specs)
 credit_engine.validate()
+
+# The caller supplies the test dates: here, the last day of each forecast quarter.
 forecast_dates = ["2025-03-31", "2025-06-30", "2025-09-30", "2025-12-31"]
-credit_scenarios, covenant_rows = {}, []
-for scenario in ("base", "downside"):
-    assumptions = credit_data["scenarios"][scenario]
-    builder = ModelBuilder.from_spec(credit_model)
-    for node in ("revenue", "cogs", "opex"):
-        builder.forecast(node, ForecastSpec.growth(assumptions[f"{node}_growth_per_quarter"]))
-    builder.remove_node("interest_rate")
-    builder = (
-        builder
-        .mixed("interest_rate")
-        .values([(q, credit_actuals.get("interest_rate", q)) for q in PERIODS[:4]])
-        .formula(str(assumptions["annual_interest_rate"]))
-        .build()
-    )
-    values = Evaluator().evaluate(builder.build())
-    credit_scenarios[scenario] = values
-    engine = CovenantEngine(credit_specs)
-    for quarter, as_of in zip(PERIODS[4:], forecast_dates):
-        metrics = {
-            "net_leverage": values.get("net_leverage", quarter),
-            "dscr": values.get("dscr", quarter),
-            "ebitda": values.get("ebitda", quarter),
-        }
-        reports = engine.evaluate(metrics, as_of)
-        for identifier, report in reports.items():
-            unit_headroom = (
-                4.5 - metrics["net_leverage"]
-                if identifier == "net-leverage"
-                else metrics["dscr"] - 1.1
-            )
-            covenant_rows.append({
-                "scenario": scenario,
-                "period": quarter,
-                "covenant": identifier,
-                "actual_x": report.actual_value,
-                "threshold_x": report.threshold,
-                "headroom_x": unit_headroom,
-                "native_headroom_fraction": report.headroom,
-                "passed": report.passed,
-            })
-covenant_table = pd.DataFrame(covenant_rows)
-base_dscr = covenant_table[
-    (covenant_table.scenario == "base") & (covenant_table.covenant == "debt-service")
-]
-print(covenant_table.to_string(index=False))
+
+
+def covenant_tests(values: StatementResult) -> pd.DataFrame:
+    """Both covenants tested on each forecast date, one row per date and covenant."""
+    tested = values.to_pandas(orient="wide").loc[
+        ["net_leverage", "dscr", "ebitda"], credit_model.forecast_periods
+    ]
+    metrics = tested.T.set_axis(forecast_dates)
+    return credit_engine.evaluate_series(metrics).to_pandas()
+
+
+covenant_table = pd.concat(
+    {scenario: covenant_tests(credit_scenarios.get(scenario)) for scenario in underwriting.names},
+    names=["scenario"],
+).reset_index(level="scenario")
+
+# `headroom_raw` is in ratio units; `headroom` is that amount as a fraction of the threshold.
+
+print(covenant_table.drop(columns=["covenant_type", "details"]).to_string(index=False))
 print(
     "Run-rate EBITDA is current quarter x4; DSCR includes cash taxes, capex and working capital over cash interest plus amortization."
 )
@@ -223,43 +277,30 @@ A failed snapshot is a contractual metric result. The model has not determined w
 
 ### 3. Compute and qualify the credit signals
 
-Prepare the accounting ratios from the native borrower's latest actual balance sheet and full-year actual income flows. Supplemental inputs include a DCF equity proxy, an assumed current-liability split and an explicitly fixed size normalization. Compare all score families, reconcile the original Z formula by hand, map probability-bearing scores through the master scale and round-trip a stressed PIT/TTC transformation.
+Prepare the accounting inputs from the native borrower's latest actual balance sheet and full-year actual income flows. Supplemental inputs include a DCF equity proxy and an assumed current-liability split. The score models read an annual statement in money amounts, so the block builds one from those figures.
 
-{/* notebook-block notebook="04_statement_modeling/models/ecl_ifrs9_and_cecl.ipynb" cell="borrower-score-and-pit" role="build" */}
-```python exec id=borrower-score-and-pit role=build
+{/* notebook-block notebook="04_statement_modeling/models/ecl_ifrs9_and_cecl.ipynb" cell="borrower-annual-statement" role="build" */}
+```python exec id=borrower-annual-statement role=build
 from finstack_quant.core.money import Money
-from finstack_quant.models.credit import pd as credit_pd, scoring
-from finstack_quant.statements import Evaluator, ModelBuilder
-from finstack_quant.statements_analytics import (
-    CreditScoringModel,
-    StatementScoringMapping,
-    score_statement,
-)
+from finstack_quant.statements import ModelBuilder
 
+# Balances at the last reported quarter, and the four reported quarters summed to a year.
 q = "2024Q4"
 assets = credit_actuals.get("assets", q)
 liabilities = credit_actuals.get("debt_end", q)
 book_equity = credit_actuals.get("equity_end", q)
 working_capital = credit_actuals.get("nwc_end", q)
 retained_earnings = book_equity - 3_000_000
-annual_ebit = sum(credit_actuals.get("ebit", t) for t in PERIODS[:4])
-annual_sales = sum(credit_actuals.get("revenue", t) for t in PERIODS[:4])
-annual_income = sum(credit_actuals.get("net_income", t) for t in PERIODS[:4])
-ffo_proxy = annual_income + sum(credit_actuals.get("depreciation", t) for t in PERIODS[:4])
+
+year = credit_actuals.to_pandas(orient="wide")[credit_model.actual_periods].sum(axis=1)
+annual_ebit, annual_sales, annual_income = year.ebit, year.revenue, year.net_income
+ffo_proxy = annual_income + year.depreciation
+
 # Supplemental scoring assumptions: private borrower has no observed market capitalization/current-liability split.
 market_equity_proxy = 117_010_672.09  # Base DCF equity from lesson 4.2, not a listed share price.
 current_liabilities_assumed = 10_000_000.0
 current_assets_assumed = current_liabilities_assumed + working_capital
-score_ratios = {
-    "working_capital_to_total_assets": working_capital / assets,
-    "retained_earnings_to_total_assets": retained_earnings / assets,
-    "ebit_to_total_assets": annual_ebit / assets,
-    "market_equity_to_total_liabilities": market_equity_proxy / liabilities,
-    "sales_to_total_assets": annual_sales / assets,
-}
-# The public-model illustration uses a DCF proxy. The borrower has no observed
-# market equity, so the statement adapter is used for the book-value models.
-z_public = scoring.altman_z_score(scoring.AltmanZScoreInput(**score_ratios))
+
 annual_period = "2024"
 annual = ModelBuilder("approved-credit-annual").periods("2024..2024", "2024").currency("USD")
 annual_balances_and_flows = {
@@ -277,6 +318,37 @@ annual_balances_and_flows = {
 for node, amount in annual_balances_and_flows.items():
     annual.value_money(node, [(annual_period, Money(amount, "USD"))])
 annual_statement = Evaluator().evaluate(annual.build())
+
+print(annual_statement.to_pandas(orient="wide").to_string(float_format="{:,.2f}".format))
+```
+{/* /notebook-block */}
+
+<ExecutedOutput lesson="4.3" block="borrower-annual-statement" />
+
+Compare all score families, reconcile the original Z formula by hand and map probability-bearing scores through the master scale. The Ohlson size input uses an explicitly fixed normalization.
+
+{/* notebook-block notebook="04_statement_modeling/models/ecl_ifrs9_and_cecl.ipynb" cell="borrower-accounting-scores" role="build" */}
+```python exec id=borrower-accounting-scores role=build
+import math
+
+from finstack_quant.models.credit import pd as credit_pd, scoring
+from finstack_quant.statements_analytics import (
+    CreditScoringModel,
+    StatementScoringMapping,
+    score_statement,
+)
+
+score_ratios = {
+    "working_capital_to_total_assets": working_capital / assets,
+    "retained_earnings_to_total_assets": retained_earnings / assets,
+    "ebit_to_total_assets": annual_ebit / assets,
+    "market_equity_to_total_liabilities": market_equity_proxy / liabilities,
+    "sales_to_total_assets": annual_sales / assets,
+}
+# The public-model illustration uses a DCF proxy. The borrower has no observed
+# market equity, so the statement adapter is used for the book-value models.
+z_public = scoring.altman_z_score(scoring.AltmanZScoreInput(**score_ratios))
+
 score_nodes = StatementScoringMapping(
     total_assets="assets",
     total_liabilities="liabilities",
@@ -298,6 +370,7 @@ z_nonmanufacturing = score_statement(
     score_nodes,
     CreditScoringModel.altman_z_double_prime(),
 )
+
 # Fixed reference size of USD 1m and unit price-level deflator; this is explicitly an uncalibrated teaching normalization.
 size_input = math.log(assets / 1_000_000)
 ohlson = scoring.ohlson_o_score(
@@ -317,6 +390,7 @@ zmijewski = score_statement(
     annual_statement, annual_period, score_nodes, CreditScoringModel.zmijewski()
 )
 master = credit_pd.MasterScale.default_calibration()
+
 print(
     "Native accounting scores:",
     [
@@ -332,6 +406,15 @@ print(
 print(
     "Accounting-score probability maps are not the borrower's calibrated underwriting PD; size normalization and sample applicability matter."
 )
+```
+{/* /notebook-block */}
+
+<ExecutedOutput lesson="4.3" block="borrower-accounting-scores" />
+
+Then round-trip a stressed PIT/TTC transformation.
+
+{/* notebook-block notebook="04_statement_modeling/models/ecl_ifrs9_and_cecl.ipynb" cell="borrower-score-and-pit" role="build" */}
+```python exec id=borrower-score-and-pit role=build
 rho, cycle_state, through_cycle_pd = 0.15, -1.5, 0.025
 point_in_time_pd = credit_pd.ttc_to_pit(through_cycle_pd, rho, cycle_state)
 round_trip_pd = credit_pd.pit_to_ttc(point_in_time_pd, rho, cycle_state)
@@ -353,6 +436,8 @@ The three-state example is deliberately small enough to audit. Extract an annual
 ```python exec id=rating-generator-term-structure role=build
 from pathlib import Path
 
+import numpy as np
+
 from finstack_quant.models.credit import migration
 
 rating_scale = migration.RatingScale.custom(["A", "B", "D"])
@@ -362,9 +447,11 @@ annual_transition = migration.TransitionMatrix(
 credit_generator = migration.GeneratorMatrix.from_transition_matrix(annual_transition, 1e-8)
 one_year = migration.project(credit_generator, 1.0)
 five_year = migration.project(credit_generator, 5.0)
+
 pd_term = [
     (t, migration.project(credit_generator, t).probability("B", "D")) for t in [0.5, 1, 2, 3, 5]
 ]
+
 Path("credit-generator.json").write_text(credit_generator.to_json() + "\n")
 print("Annual generator (per year):", credit_generator.to_rows())
 print(
@@ -403,7 +490,9 @@ workout_model = (
 workout = workout_model.evaluate(1_000_000)
 liquidation = 500_000 * (1 - 0.2) + 400_000 * (1 - 0.4)
 manual_recovery = (min(liquidation, 1_000_000) - 0.05 * 1_000_000) / (1.08**2)
+
 stressed_lgd = lgd.DownturnLgd.stressed(0.15, 0.4, 0.999).adjust(workout.lgd)
+
 print(
     f"Liquidation={liquidation:,.2f}; delayed net recovery={workout.net_recovery:,.2f}; workout LGD={workout.lgd:.4%}; stressed approximation={stressed_lgd:.4%}"
 )
@@ -417,25 +506,13 @@ print(
 
 For impairment, use the shared physical PD assumptions, quarterly cumulative-PD knots, fixed 7.5% EIR and a five-year horizon. The observed covenant weakness motivates an explicit watchlist/SICR flag in this teaching policy. A separate performing comparator isolates Stage 1. A 120-days-past-due comparator demonstrates the configured Stage 3 rule. These flags and numerical thresholds are stated policy choices; they are not universal accounting cutoffs or an automatic consequence of every covenant breach.
 
-{/* notebook-block notebook="04_statement_modeling/models/ecl_ifrs9_and_cecl.ipynb" cell="staged-borrower-ecl" role="build" */}
-```python exec id=staged-borrower-ecl role=build
-from decimal import Decimal
-
-from finstack_quant.core.money import Money
+{/* notebook-block notebook="04_statement_modeling/models/ecl_ifrs9_and_cecl.ipynb" cell="borrower-staging" role="build" */}
+```python exec id=borrower-staging role=build
 from finstack_quant.statements_analytics import (
-    EclScenario,
     Exposure,
-    ImpairedEclScenario,
-    ImpairedExposure,
     QualitativeFlags,
-    RecoveryEvidence,
-    Stage,
     StagingConfig,
     classify_stage,
-    compute_ecl,
-    compute_ecl_weighted,
-    compute_impaired_ecl,
-    compute_impaired_ecl_weighted,
 )
 
 ead43 = credit_data["loan"]["holding_notional"]
@@ -452,6 +529,7 @@ staging_policy = StagingConfig(pd_delta_absolute=0.05, pd_delta_relative=None)
 performing_comparator = Exposure(
     id="performing-comparator", ead=ead43, lgd=lgd43, eir=eir43, remaining_maturity_years=maturity43
 )
+
 # Explicit analyst policy for this case: the observed covenant weakness warrants a watchlist review/SICR flag.
 watched_borrower = Exposure(
     id="BORROWER-TL",
@@ -476,19 +554,24 @@ for exposure, current_pd in [
 ]:
     stage = classify_stage(exposure, current_pd, base_lifetime_pd, staging_policy)
     print(exposure.id, stage.stage, stage.triggers)
+```
+{/* /notebook-block */}
+
+<ExecutedOutput lesson="4.3" block="borrower-staging" />
+
+Measure the allowance on one PD schedule, exposure and discount rate: twelve-month losses for the performing comparator and lifetime losses for the watched borrower. Two probability-weighted measurements follow.
+
+{/* notebook-block notebook="04_statement_modeling/models/ecl_ifrs9_and_cecl.ipynb" cell="performing-and-lifetime-ecl" role="build" */}
+```python exec id=performing-and-lifetime-ecl role=build
+from finstack_quant.statements_analytics import EclScenario, compute_ecl, compute_ecl_weighted
+
 base_ecl = compute_ecl(
     performing_comparator, physical_schedules["base"], stage="stage1", bucket_width_years=0.25
 )
 lifetime_ecl = compute_ecl(
     watched_borrower, physical_schedules["base"], stage="stage2", bucket_width_years=0.25
 )
-manual_stage1 = sum(
-    (physical_schedules["base"][i + 1][1] - physical_schedules["base"][i][1])
-    * ead43
-    * lgd43
-    / (1 + eir43) ** ((quarterly_times[i] + quarterly_times[i + 1]) / 2)
-    for i in range(4)
-)
+
 scenario_weights = {"base": "0.60", "downside": "0.25", "severe": "0.15"}
 fixed_lgd_scenarios = [
     EclScenario(id=name, weight=weight, pd_schedule=physical_schedules[name])
@@ -503,6 +586,7 @@ joint_scenarios = [
     )
     for name, weight in scenario_weights.items()
 ]
+
 weighted_native = compute_ecl_weighted(
     watched_borrower, fixed_lgd_scenarios, stage="stage2", bucket_width_years=0.25
 )
@@ -510,41 +594,13 @@ joint_native = compute_ecl_weighted(
     watched_borrower, joint_scenarios, stage="stage2", bucket_width_years=0.25
 )
 joint_pd_lgd_ecl = joint_native.ecl
-# Carrying balance and workout proceeds are separate approved observations.
-impaired = ImpairedExposure(
-    exposure_id="BORROWER-DEFAULTED",
-    carrying_amount_source="closing-loan-ledger",
-    carrying_amount=Money.from_decimal(Decimal(str(ead43)), "USD"),
-    reporting_date="2025-12-31",
-    effective_interest_rate=str(eir43),
-    recovery_day_count="act_365f",
-)
-recovery = RecoveryEvidence(
-    source_id="approved-workout-estimate",
-    amount=Money.from_decimal(Decimal(str(round(0.42 * ead43, 2))), "USD"),
-    date="2026-12-31",
-)
-stage3_measurement = compute_impaired_ecl(impaired, recovery)
-# A named pending workout leaves the aggregate unavailable while preserving the
-# priced base contribution. A zero-weight scenario records its presence only.
-recovery_scenarios = [
-    ImpairedEclScenario(id="base workout", weight="0.70", recovery=recovery),
-    ImpairedEclScenario(id="pending stress workout", weight="0.30"),
-    ImpairedEclScenario(id="suspended case", weight="0"),
-]
-weighted_stage3 = compute_impaired_ecl_weighted(impaired, recovery_scenarios)
-print(
-    "Stage 3 scenario coverage:", [(row["id"], row["status"]) for row in weighted_stage3.outcomes]
-)
 
-stage3_ecl = stage3_measurement.allowance.amount
 print(
-    "Stage1 / lifetime / fixed-LGD weighted lifetime / joint PD-LGD weighted lifetime / Stage3 ECL USD:",
+    "Stage1 / lifetime / fixed-LGD weighted lifetime / joint PD-LGD weighted lifetime ECL USD:",
     base_ecl.ecl,
     lifetime_ecl.ecl,
     weighted_native.ecl,
     joint_pd_lgd_ecl,
-    stage3_ecl,
 )
 print(base_ecl.to_pandas().to_string(index=False))
 print(
@@ -553,9 +609,59 @@ print(
 ```
 {/* /notebook-block */}
 
+<ExecutedOutput lesson="4.3" block="performing-and-lifetime-ecl" />
+
+The Stage 1 bucket sum reconciles to about USD 13,266. Constant-EAD lifetime loss is about USD 55,086. Both weighted calculations use the same exposure and policy. The first holds LGD fixed across scenarios. The second supplies scenario LGDs alongside their PD schedules, so its allowance includes joint PD and LGD stress.
+
+For the credit-impaired comparator, the carrying balance and the workout proceeds are separate approved observations.
+
+{/* notebook-block notebook="04_statement_modeling/models/ecl_ifrs9_and_cecl.ipynb" cell="staged-borrower-ecl" role="build" */}
+```python exec id=staged-borrower-ecl role=build
+from finstack_quant.statements_analytics import (
+    ImpairedEclScenario,
+    ImpairedExposure,
+    RecoveryEvidence,
+    compute_impaired_ecl,
+    compute_impaired_ecl_weighted,
+)
+
+# Carrying balance and workout proceeds are separate approved observations.
+impaired = ImpairedExposure(
+    exposure_id="BORROWER-DEFAULTED",
+    carrying_amount_source="closing-loan-ledger",
+    carrying_amount=Money(ead43, "USD"),
+    reporting_date="2025-12-31",
+    effective_interest_rate=str(eir43),
+    recovery_day_count="act_365f",
+)
+recovery = RecoveryEvidence(
+    source_id="approved-workout-estimate",
+    amount=Money(round(0.42 * ead43, 2), "USD"),
+    date="2026-12-31",
+)
+stage3_measurement = compute_impaired_ecl(impaired, recovery)
+
+# A named pending workout leaves the aggregate unavailable while preserving the
+# priced base contribution. A zero-weight scenario records its presence only.
+recovery_scenarios = [
+    ImpairedEclScenario(id="base workout", weight="0.70", recovery=recovery),
+    ImpairedEclScenario(id="pending stress workout", weight="0.30"),
+    ImpairedEclScenario(id="suspended case", weight="0"),
+]
+weighted_stage3 = compute_impaired_ecl_weighted(impaired, recovery_scenarios)
+
+print(
+    "Stage 3 scenario coverage:", [(row["id"], row["status"]) for row in weighted_stage3.outcomes]
+)
+
+stage3_ecl = stage3_measurement.allowance.amount
+print("Stage 3 ECL USD:", stage3_ecl)
+```
+{/* /notebook-block */}
+
 <ExecutedOutput lesson="4.3" block="staged-borrower-ecl" />
 
-The Stage 1 bucket sum reconciles to about USD 13,266. Constant-EAD lifetime loss is about USD 55,086. Both weighted calculations use the same exposure and policy. The first holds LGD fixed across scenarios. The second supplies scenario LGDs alongside their PD schedules, so its allowance includes joint PD and LGD stress. The Stage 3 allowance deducts the present value of the approved dated cash recovery from the carrying amount and floors the signed shortfall at zero.
+The Stage 3 allowance deducts the present value of the approved dated cash recovery from the carrying amount and floors the signed shortfall at zero.
 
 Now carry the held loan's USD 25,000 quarterly amortization into EAD. The native schedule interpolates linearly, so pin each integration midpoint to the pre-payment balance and disclose the approximation between knots. The final quarter begins with USD 525,000 before the last amortization and balloon redemption. A hand sum reconciles the native result, which must be below the constant-EAD comparator. Invalid decreasing cumulative PD is rejected with `ValueError`.
 
@@ -567,6 +673,7 @@ midpoint_ead = [
     (float((quarterly_times[i] + quarterly_times[i + 1]) / 2), ead43 - i * quarterly_amortization)
     for i in range(20)
 ]
+
 # Exposure interpolates linearly, so pin every integration midpoint to its contractual pre-payment balance.
 ead_knots = [(0.0, ead43), *midpoint_ead, (5.0, 0.0)]
 amortizing_exposure = Exposure(
@@ -581,19 +688,23 @@ amortizing_exposure = Exposure(
 amortizing_loss = compute_ecl(
     amortizing_exposure, physical_schedules["base"], stage="stage2", bucket_width_years=0.25
 )
+
 # Independent integration on the union of the quarterly PD and published exposure knots.
 ead_times, ead_balances = zip(*ead_knots)
 pd_times, pd_values = zip(*physical_schedules["base"])
 edges = np.union1d(pd_times, ead_times)
 midpoints = (edges[1:] + edges[:-1]) / 2
 default_mass = np.diff(np.interp(edges, pd_times, pd_values))
+
 midpoint_balances = np.interp(midpoints, ead_times, ead_balances)
 manual_amortizing_loss = np.sum(default_mass * midpoint_balances * lgd43 / (1 + eir43) ** midpoints)
+
 decreasing_pd_error = None
 try:
     compute_ecl(amortizing_exposure, [(0.0, 0.0), (1.0, 0.05), (2.0, 0.04)], stage="stage2")
 except ValueError as error:
     decreasing_pd_error = str(error)
+
 print("Decreasing cumulative-PD schedule rejected:", decreasing_pd_error)
 print(
     f"Amortizing lifetime ECL={amortizing_loss.ecl:,.2f}; constant-EAD comparator={lifetime_ecl.ecl:,.2f}"
@@ -619,10 +730,13 @@ from finstack_quant.models.credit import MertonModel
 structural = MertonModel(180_000_000, 0.25, 100_000_000, 0.04)
 structural_dd = structural.distance_to_default(1.0)
 structural_pd = structural.default_probability(1.0)
+
 implied_equity, implied_equity_vol = structural.implied_equity(1.0)
 recovered = MertonModel.from_equity(implied_equity, implied_equity_vol, 100_000_000, 0.04, 0.0, 1.0)
+
 physical_dd = structural.distance_to_default_with_drift(0.08, 1.0)
 physical_pd = structural.default_probability_with_drift(0.08, 1.0)
+
 print(
     f"Risk-neutral DD={structural_dd:.6f}; PD={structural_pd:.6%}; assumed-drift physical DD={physical_dd:.6f}; theoretical physical PD={physical_pd:.6%}"
 )
@@ -648,36 +762,17 @@ The risk-neutral one-year PD is approximately 0.851%. Replacing risk-neutral dri
 
 <Exercise title="1. Measure headroom under the exact 4.2 bear case" question="Recreate lesson 4.2's revenue-only -2% quarterly growth scenario, keep the other baseline assumptions, and identify each covenant breach and its headroom units.">
 
-This is intentionally different from the broader underwriting downside. Costs retain baseline growth and the interest-rate assumption stays at 7.5%. Leverage breaches in 2025Q2 and worsens to approximately 7.711× by Q4. DSCR fails throughout and reaches approximately 0.361×. The code checks each native fractional headroom against the ratio-unit difference divided by the limit.
+This is intentionally different from the broader underwriting downside. Costs retain baseline growth and the interest-rate assumption stays at 7.5%. Leverage breaches in 2025Q2 and worsens to approximately 7.711× by Q4. DSCR fails throughout and reaches approximately 0.361×. The table reports headroom in ratio units; the covenant build above reconciles it with the native fraction-of-limit headroom.
 
 {/* notebook-block notebook="04_statement_modeling/models/ecl_ifrs9_and_cecl.ipynb" cell="bear-covenant-headroom" role="exercise" */}
 ```python exec id=bear-covenant-headroom role=exercise
 # Lesson 4.2 changes only revenue growth to -2%; this differs from the broader underwriting downside above.
-bear_model = (
-    ModelBuilder.from_spec(credit_model).forecast("revenue", ForecastSpec.growth(-0.02)).build()
-)
-bear_values = Evaluator().evaluate(bear_model)
-headroom_rows = []
-for quarter, as_of in zip(PERIODS[4:], forecast_dates):
-    metrics = {
-        "net_leverage": bear_values.get("net_leverage", quarter),
-        "dscr": bear_values.get("dscr", quarter),
-        "ebitda": bear_values.get("ebitda", quarter),
-    }
-    reports = CovenantEngine(credit_specs).evaluate(metrics, as_of)
-    for identifier, node, limit, direction in [
-        ("net-leverage", "net_leverage", 4.5, -1),
-        ("debt-service", "dscr", 1.1, 1),
-    ]:
-        headroom = direction * (metrics[node] - limit)
-        headroom_rows.append({
-            "period": quarter,
-            "covenant": identifier,
-            "actual_x": metrics[node],
-            "headroom_x": headroom,
-            "passed": reports[identifier].passed,
-        })
-print(pd.DataFrame(headroom_rows).to_string(index=False))
+bear = ScenarioSet({"bear": {"revenue": ForecastSpec.growth(-0.02)}})
+bear_values = evaluate_scenario_set(credit_model, bear).get("bear")
+bear_tests = covenant_tests(bear_values)
+
+columns = ["as_of", "covenant", "actual_value", "headroom_raw", "passed"]
+print(bear_tests[columns].to_string(index=False))
 print(
     "Covenant breach is a contractual test result. Waivers, cure rights, acceleration and impairment judgement require the actual agreement and evidence."
 )
@@ -739,6 +834,7 @@ improved_z = scoring.altman_z_score(scoring.AltmanZScoreInput(**improved_ratios)
 volatile_market = MertonModel(
     structural.asset_value, 0.50, structural.debt_barrier, structural.risk_free_rate
 )
+
 print(
     f"Accounting Z: {z_public.score:.4f} -> {improved_z.score:.4f}; market DD: {structural_dd:.4f} -> {volatile_market.distance_to_default(1.0):.4f}"
 )

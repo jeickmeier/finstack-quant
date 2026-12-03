@@ -15,12 +15,32 @@
     "build_workflows": [
       {
         "notebook": "04_statement_modeling/models/ecl_ifrs9_and_cecl.ipynb",
+        "cell_id": "borrower-term-loan",
+        "status": "proven"
+      },
+      {
+        "notebook": "04_statement_modeling/models/ecl_ifrs9_and_cecl.ipynb",
         "cell_id": "priced-term-loan",
         "status": "proven"
       },
       {
         "notebook": "04_statement_modeling/models/ecl_ifrs9_and_cecl.ipynb",
+        "cell_id": "borrower-underwriting-scenarios",
+        "status": "proven"
+      },
+      {
+        "notebook": "04_statement_modeling/models/ecl_ifrs9_and_cecl.ipynb",
         "cell_id": "borrower-covenant-forecast",
+        "status": "proven"
+      },
+      {
+        "notebook": "04_statement_modeling/models/ecl_ifrs9_and_cecl.ipynb",
+        "cell_id": "borrower-annual-statement",
+        "status": "proven"
+      },
+      {
+        "notebook": "04_statement_modeling/models/ecl_ifrs9_and_cecl.ipynb",
+        "cell_id": "borrower-accounting-scores",
         "status": "proven"
       },
       {
@@ -36,6 +56,16 @@
       {
         "notebook": "04_statement_modeling/models/ecl_ifrs9_and_cecl.ipynb",
         "cell_id": "workout-and-downturn-lgd",
+        "status": "proven"
+      },
+      {
+        "notebook": "04_statement_modeling/models/ecl_ifrs9_and_cecl.ipynb",
+        "cell_id": "borrower-staging",
+        "status": "proven"
+      },
+      {
+        "notebook": "04_statement_modeling/models/ecl_ifrs9_and_cecl.ipynb",
+        "cell_id": "performing-and-lifetime-ecl",
         "status": "proven"
       },
       {

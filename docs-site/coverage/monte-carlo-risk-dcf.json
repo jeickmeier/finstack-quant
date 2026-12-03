@@ -501,6 +501,12 @@
     "build_workflows": [
       {
         "notebook": "04_statement_modeling/models/dcf_valuation.ipynb",
+        "cell_id": "borrower-valuation-model",
+        "role": "build",
+        "status": "proven"
+      },
+      {
+        "notebook": "04_statement_modeling/models/dcf_valuation.ipynb",
         "cell_id": "native-dcf",
         "role": "build",
         "status": "proven"
@@ -520,6 +526,12 @@
       {
         "notebook": "04_statement_modeling/models/dcf_valuation.ipynb",
         "cell_id": "implied-terminal-growth",
+        "role": "build",
+        "status": "proven"
+      },
+      {
+        "notebook": "04_statement_modeling/models/lbo_analysis.ipynb",
+        "cell_id": "dated-buyout-model",
         "role": "build",
         "status": "proven"
       },

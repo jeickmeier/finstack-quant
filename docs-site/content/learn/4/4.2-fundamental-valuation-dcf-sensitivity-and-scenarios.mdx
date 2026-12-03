@@ -66,68 +66,44 @@ An LBO return depends on operating value, entry and exit multiples, debt repayme
 
 ### 1. Carry native borrower UFCF into DCF
 
-The code starts with `borrower_model()`, preserves all actual periods, and exposes forecast revenue/cost growth as native formula drivers. It reconciles every baseline UFCF value after the refactoring. The model has four actual quarters followed by four forecast quarters; valuation is as of 1 January 2025 and net debt reconciles to the last actual quarter.
+The code starts with `borrower_model()`, the borrower that lesson 4.1 builds. Three edits make revenue, cost of sales and operating expense follow growth driver nodes. Every reported quarter and the baseline forecast stay as they were, and the block checks every baseline UFCF value after the change. USD is stamped once at the DCF boundary, and the reported quarters are dated to the published 2024 year-end snapshot. The model has four actual quarters followed by four forecast quarters.
 
-{/* notebook-block notebook="04_statement_modeling/models/dcf_valuation.ipynb" cell="native-dcf" role="build" */}
-```python exec id=native-dcf role=build
-import json
-import math
-from pathlib import Path
-
-from _shared.borrower_model import borrower_model, borrower_vintage
-import numpy as np
-import pandas as pd
+{/* notebook-block notebook="04_statement_modeling/models/dcf_valuation.ipynb" cell="borrower-valuation-model" role="build" */}
+```python exec id=borrower-valuation-model role=build
+from _shared.borrower_model import borrower_model
 
 from finstack_quant.core.market_data import MarketContext
-from finstack_quant.core.money import Money
-from finstack_quant.statements import Evaluator, ForecastSpec, ModelBuilder, MonteCarloConfig
-from finstack_quant.statements_analytics import (
-    CorporateDcfRequest,
-    DcfInputs,
-    DcfOptions,
-    DcfProjection,
-    DcfSensitivityGridSpec,
-    GoalSeekSpec,
-    ParameterSpec,
-    ScenarioSet,
-    SensitivityConfig,
-    StatementValuationCut,
-    TerminalFcffBasis,
-    TerminalValueSpec,
-    WaccInputs,
-    dcf_sensitivity_grid,
-    dcf_sensitivity_on_results,
-    evaluate_dcf,
-    evaluate_dcf_from_results,
-    evaluate_dcf_monte_carlo,
-    evaluate_scenario_set,
-    generate_tornado_entries,
-    goal_seek,
-    run_sensitivity,
-    variance_bridge,
-    wacc,
-)
+from finstack_quant.statements import Evaluator, ModelBuilder
 
 borrower = borrower_model()
-PERIODS = tuple(borrower.periods)
-borrower_results = Evaluator().evaluate(borrower)
-valuation_builder = ModelBuilder.from_spec(borrower)
+reported, forecast = borrower.actual_periods, borrower.forecast_periods
+
 # Expose operating growth as native formula drivers. Preserve every actual and the baseline forecast.
-for node, growth in [("revenue", 0.02), ("cogs", 0.02), ("opex", 0.015)]:
-    valuation_builder.value(f"{node}_growth", [(period, growth) for period in PERIODS])
-    valuation_builder.remove_node(node)
-    valuation_builder = (
-        valuation_builder
-        .mixed(node)
-        .values([(period, borrower_results.get(node, period)) for period in PERIODS[:4]])
-        .formula(f"lag({node},1) * (1 + {node}_growth)")
-        .build()
-    )
+drivers = ModelBuilder.from_spec(borrower)
+drivers.constant("revenue_growth", 0.02)
+drivers.constant("cogs_growth", 0.02)
+drivers.constant("opex_growth", 0.015)
+
+
+def follow_driver(line: str) -> list[dict]:
+    """Edits that drop a line's growth forecast and make it follow its driver node."""
+    return [
+        {"edit": "remove_forecast", "node_id": line},
+        {"edit": "set_formula", "node_id": line, "formula": f"lag({line},1) * (1 + {line}_growth)"},
+    ]
+
+
+driven = drivers.build().apply_edits(
+    follow_driver("revenue") + follow_driver("cogs") + follow_driver("opex")
+)
+
 # The operating graph stores currency-unit scalars. Stamp USD once at the DCF boundary.
+valuation_builder = ModelBuilder.from_spec(driven)
 valuation_builder.currency("USD")
 valuation_builder.as_money("ufcf_usd", "ufcf")
 valuation_builder.as_money("ebitda_usd", "ebitda")
 valuation_builder.as_money("total_debt", "debt_end").as_money("cash", "cash_end")
+
 AS_OF = "2025-01-01"
 TERMINAL_DATE = "2025-12-31"
 market = MarketContext()
@@ -137,9 +113,10 @@ def dated_model(builder):
     """Record the publication cut for the illustrative borrower snapshot."""
     builder.source_snapshot("borrower-2024Q4-published")
     snapshot = builder.build()
+
     builder = ModelBuilder.from_spec(snapshot)
     for node in snapshot.nodes:
-        actuals = [period for period in (node.values or {}) if period in PERIODS[:4]]
+        actuals = [period for period in (node.values or {}) if period in reported]
         if actuals:
             builder.availability_dates(node.node_id, [(period, AS_OF) for period in actuals])
     return builder.build()
@@ -147,6 +124,29 @@ def dated_model(builder):
 
 valuation_model = dated_model(valuation_builder)
 valuation_results = Evaluator().evaluate_with_market(valuation_model, market, AS_OF, AS_OF)
+
+print("Forecast quarterly UFCF (USD):", [valuation_results.get("ufcf", p) for p in forecast])
+```
+{/* /notebook-block */}
+
+<ExecutedOutput lesson="4.2" block="borrower-valuation-model" />
+
+Discount that UFCF at the WACC. Valuation is as of 1 January 2025 and net debt reconciles to the last actual quarter. The result carries its own split: the explicit quarters, and the terminal value before and after discounting.
+
+{/* notebook-block notebook="04_statement_modeling/models/dcf_valuation.ipynb" cell="native-dcf" role="build" */}
+```python exec id=native-dcf role=build
+from finstack_quant.statements_analytics import (
+    CorporateDcfRequest,
+    DcfInputs,
+    DcfProjection,
+    StatementValuationCut,
+    TerminalFcffBasis,
+    TerminalValueSpec,
+    WaccInputs,
+    evaluate_dcf_from_results,
+    wacc,
+)
+
 cost_of_capital = wacc(
     WaccInputs(
         equity_weight="0.65",
@@ -162,6 +162,7 @@ cut = StatementValuationCut(AS_OF, AS_OF, "USD")
 
 
 def valuation_request(terms, projection, options=None):
+    """One DCF request: these terminal terms on the borrower's USD UFCF at the WACC above."""
     return CorporateDcfRequest(
         cut=cut,
         inputs=DcfInputs(wacc=cost_of_capital, terminal_value=terms, ufcf_node="ufcf_usd"),
@@ -176,18 +177,16 @@ growth_projection = DcfProjection(
 )
 base_request = valuation_request(terminal, growth_projection)
 base_dcf = evaluate_dcf_from_results(valuation_model, valuation_results, base_request)
-pre_discount_common_equity = (
-    base_dcf.enterprise_value.amount
-    - base_dcf.net_debt.amount
-    - base_dcf.other_equity_claims.amount
-)
-terminal_annual_ufcf = sum(valuation_results.get("ufcf", p) for p in PERIODS[4:])
-terminal_undiscounted = (
-    terminal_annual_ufcf * (1 + terminal_growth) / (cost_of_capital - terminal_growth)
-)
+
+# Enterprise value less net debt, other claims and the valuation discount is the equity value.
+
+# The result carries its own split: the explicit quarters, and the Gordon terminal value on
+# the last four quarters of UFCF before and after discounting.
+terminal_annual_ufcf = sum(valuation_results.get("ufcf", p) for p in forecast)
+terminal_undiscounted = base_dcf.terminal_value.amount
 terminal_discount_factor = base_dcf.terminal_value_pv.amount / terminal_undiscounted
-explicit_pv = base_dcf.enterprise_value.amount - base_dcf.terminal_value_pv.amount
-print("Forecast quarterly UFCF (USD):", [valuation_results.get("ufcf", p) for p in PERIODS[4:]])
+explicit_pv = base_dcf.pv_explicit.amount
+
 print(f"WACC={cost_of_capital:.5%}; annual terminal UFCF={terminal_annual_ufcf:,.2f}")
 print(base_dcf.to_json())
 print(
@@ -208,16 +207,28 @@ The 3×3 grid reprices the same native model at WACC 8.76875%, 9.76875% and 10.7
 
 {/* notebook-block notebook="04_statement_modeling/models/dcf_valuation.ipynb" cell="dcf-sensitivity" role="build" */}
 ```python exec id=dcf-sensitivity role=build
+from pathlib import Path
+
 from IPython.display import SVG, display
 
 from finstack_quant.reporting.charts import tornado_chart
 from finstack_quant.reporting.theme import INSTITUTIONAL
+from finstack_quant.statements_analytics import (
+    DcfSensitivityGridSpec,
+    ParameterSpec,
+    SensitivityConfig,
+    dcf_sensitivity_grid,
+    dcf_sensitivity_on_results,
+    generate_tornado_entries,
+    run_sensitivity,
+)
 
 axes = DcfSensitivityGridSpec(
     [0.0876875, 0.1076875],
     [0.015, 0.025, 0.035],
 )
 grid = dcf_sensitivity_grid(valuation_model, valuation_results, base_request, axes).to_pandas()
+
 print(grid.to_string())
 dcf_shocks = dcf_sensitivity_on_results(
     valuation_model,
@@ -228,16 +239,22 @@ dcf_shocks = dcf_sensitivity_on_results(
         "terminal": {"parameter": "stable_growth", "shocks": {"low": "0.005", "high": "0.01"}},
     },
 )
-rows = []
-for pair in dcf_shocks.pairs:
-    low, high = pair.low.change, pair.high.change
-    rows.append((pair.parameter_id, low.amount, high.amount))
+shock_table = dcf_shocks.to_pandas()
+
+print("Native EV under lower/higher parameter shocks:")
 print(
-    "Native EV deltas under lower/higher parameter shocks:",
-    pd.DataFrame(rows, columns=["parameter", "low", "high"]),
+    shock_table[["parameter_id", "direction", "level", "enterprise_value", "change"]].to_string(
+        index=False
+    )
 )
+
+# One bar per parameter, in USD millions.
+changes = [
+    (pair.parameter_id, pair.low.change.amount, pair.high.change.amount)
+    for pair in dcf_shocks.pairs
+]
 dcf_svg = tornado_chart(
-    [(parameter, min(low, high) / 1e6, max(low, high) / 1e6) for parameter, low, high in rows],
+    [(parameter, min(low, high) / 1e6, max(low, high) / 1e6) for parameter, low, high in changes],
     theme=INSTITUTIONAL,
 )
 Path("dcf-tornado-usd-millions.svg").write_text(dcf_svg + "\n")
@@ -254,6 +271,7 @@ operating_sensitivity = run_sensitivity(
     ),
 )
 operating_entries = generate_tornado_entries(operating_sensitivity, "ufcf", "2025Q4")
+
 print(
     "Operating sensitivity is quarterly UFCF, not EV:",
     [(e.parameter_id, e.downside, e.upside) for e in operating_entries],
@@ -282,6 +300,11 @@ The second chart comes from `run_sensitivity` and `generate_tornado_entries`. It
 
 {/* notebook-block notebook="04_statement_modeling/models/dcf_valuation.ipynb" cell="borrower-scenario-set" role="build" */}
 ```python exec id=borrower-scenario-set role=build
+import pandas as pd
+
+from finstack_quant.core.money import Money
+from finstack_quant.statements_analytics import ScenarioSet, evaluate_dcf, evaluate_scenario_set
+
 scenario_set = ScenarioSet({
     "base": {},
     "bull": {"revenue_growth": 0.04},
@@ -296,11 +319,11 @@ def price_ufcf_path(forecast_values):
         (
             p,
             Money(
-                valuation_results.get("ufcf", p) if p in PERIODS[:4] else float(forecast_values[p]),
+                valuation_results.get("ufcf", p) if p in reported else float(forecast_values[p]),
                 "USD",
             ),
         )
-        for p in PERIODS
+        for p in borrower.periods
     ]
     priced_builder = (
         ModelBuilder
@@ -314,7 +337,7 @@ def price_ufcf_path(forecast_values):
 scenario_rows = []
 for name in scenario_results.names:
     result = scenario_results.get(name)
-    value = price_ufcf_path({p: result.get("ufcf", p) for p in PERIODS[4:]})
+    value = price_ufcf_path({p: result.get("ufcf", p) for p in forecast})
     scenario_rows.append({
         "scenario": name,
         "2025Q4_UFCF_usd": result.get("ufcf", "2025Q4"),
@@ -335,14 +358,18 @@ Suppose the comparison equity price is USD 130 million. Add the same net debt to
 
 {/* notebook-block notebook="04_statement_modeling/models/dcf_valuation.ipynb" cell="implied-terminal-growth" role="build" */}
 ```python exec id=implied-terminal-growth role=build
+from finstack_quant.statements_analytics import GoalSeekSpec, goal_seek
+
 goal_builder = ModelBuilder.from_spec(valuation_model)
-goal_builder.value("wacc_assumption", [(p, cost_of_capital) for p in PERIODS[4:]])
-goal_builder.value("terminal_growth_assumption", [(p, terminal_growth) for p in PERIODS[4:]])
-goal_builder.compute("ufcf_ttm", "ufcf + lag(ufcf,1) + lag(ufcf,2) + lag(ufcf,3)")
+
+goal_builder.value("wacc_assumption", [(p, cost_of_capital) for p in forecast])
+goal_builder.value("terminal_growth_assumption", [(p, terminal_growth) for p in forecast])
+goal_builder.compute("ufcf_ttm", "ttm(ufcf)")
 goal_builder.as_money(
     "terminal_ev_hook",
     "ufcf_ttm * (1+terminal_growth_assumption)/(wacc_assumption-terminal_growth_assumption)",
 )
+
 goal_model = goal_builder.build()
 market_equity = 130_000_000.0
 market_enterprise = market_equity + base_dcf.net_debt.amount + base_dcf.other_equity_claims.amount
@@ -363,10 +390,12 @@ implied = goal_seek(
     ),
     market,
 )
+
 implied_request = valuation_request(
     TerminalValueSpec.gordon_growth(implied.solved_value), growth_projection
 )
 repriced = evaluate_dcf_from_results(valuation_model, valuation_results, implied_request)
+
 print(
     f"Target equity={market_equity:,.2f}; implied perpetual growth={implied.solved_value:.6%}; native reprice={repriced.equity_value.amount:,.2f}"
 )
@@ -379,24 +408,13 @@ The solved perpetual growth is approximately 2.92365%. The cents-level native re
 
 ### 5. Separate enterprise-value creation from financing returns
 
-The acquisition example compares implied sponsor funding with documented commitments. At the December 2025 close, entry enterprise value is USD 800 and total cash uses are USD 820. The debt funds USD 500 of cash against USD 520 of opening face, so the deal needs USD 320 of sponsor cash.
+The acquisition example has its own small annual model: EBITDA at the December 2025 close and at the 2028 exit, cash eligible at exit, and a term loan and a junior loan that roll forward from USD 520 of opening face. The reported year is dated to the close.
 
-{/* notebook-block notebook="04_statement_modeling/models/lbo_analysis.ipynb" cell="dated-lbo-model" role="build" */}
-```python exec id=dated-lbo-model role=build
-import pandas as pd
-
+{/* notebook-block notebook="04_statement_modeling/models/lbo_analysis.ipynb" cell="dated-buyout-model" role="build" */}
+```python exec id=dated-buyout-model role=build
 from finstack_quant.core.money import Money
-from finstack_quant.portfolio import mwr_xirr
 from finstack_quant.statements import ModelBuilder
-from finstack_quant.statements_analytics import (
-    LboDebtFunding,
-    LboEarnings,
-    LboFunding,
-    LboRequest,
-    StatementValuationCut,
-    add_roll_forward,
-    evaluate_lbo,
-)
+from finstack_quant.statements_analytics import add_roll_forward
 
 ENTRY_DATE, EXIT_DATE = "2025-12-31", "2028-12-31"
 
@@ -407,19 +425,42 @@ def usd(amount):
 
 builder = ModelBuilder("dated-buyout").periods("2025..2028", "2025").currency("USD")
 builder.source_snapshot("training-borrower-2025-close")
+
 builder.value_money("ebitda", [("2025", usd(100)), ("2028", usd(120))])
 builder.availability_dates("ebitda", [("2025", ENTRY_DATE)])
 builder.value_money("eligible_cash", [("2028", usd(40))])
 builder.value("term_amortization", [("2025", 0.0), ("2026", 30.0), ("2027", 30.0), ("2028", 20.0)])
+
 add_roll_forward(builder, "term", [], ["term_amortization"], 420.0)
 add_roll_forward(builder, "junior", [], [], 100.0)
 builder.as_money("closing_debt", "term_end + junior_end")
+
 snapshot = builder.build()
 builder = ModelBuilder.from_spec(snapshot)
 for node in snapshot.nodes:
     if "2025" in (node.values or {}):
         builder.availability_dates(node.node_id, [("2025", ENTRY_DATE)])
 model = builder.build()
+
+columns = ["node_id", "node_type", "value_type", "formula_text"]
+print(model.to_pandas()[columns].fillna("").to_string(index=False))
+```
+{/* /notebook-block */}
+
+<ExecutedOutput lesson="4.2" block="dated-buyout-model" />
+
+The funding compares implied sponsor funding with documented commitments. At the December 2025 close, entry enterprise value is USD 800 and total cash uses are USD 820. The debt funds USD 500 of cash against USD 520 of opening face, so the deal needs USD 320 of sponsor cash.
+
+{/* notebook-block notebook="04_statement_modeling/models/lbo_analysis.ipynb" cell="dated-lbo-model" role="build" */}
+```python exec id=dated-lbo-model role=build
+from finstack_quant.statements_analytics import (
+    LboDebtFunding,
+    LboEarnings,
+    LboFunding,
+    LboRequest,
+    StatementValuationCut,
+    evaluate_lbo,
+)
 
 lbo_cut = StatementValuationCut(ENTRY_DATE, ENTRY_DATE, "USD")
 debt_sources = [
@@ -460,6 +501,8 @@ def price_buyout(entry_multiple="8", exit_multiple="9", sponsor_commitment=None)
 
 {/* notebook-block notebook="04_statement_modeling/models/lbo_analysis.ipynb" cell="dated-lbo-returns" role="build" */}
 ```python exec id=dated-lbo-returns role=build
+from finstack_quant.portfolio import mwr_xirr
+
 sized = price_buyout()
 short = price_buyout(sponsor_commitment=usd(300))
 funded = price_buyout(sponsor_commitment=sized.funding.required_sponsor_cash)
@@ -487,7 +530,9 @@ Divide the undiscounted Gordon terminal value by the final annualized EBITDA met
 
 {/* notebook-block notebook="04_statement_modeling/models/dcf_valuation.ipynb" cell="equivalent-terminal-multiple" role="exercise" */}
 ```python exec id=equivalent-terminal-multiple role=exercise
-exit_ebitda = sum(valuation_results.get("ebitda", p) for p in PERIODS[4:])
+from finstack_quant.statements_analytics import DcfOptions
+
+exit_ebitda = sum(valuation_results.get("ebitda", p) for p in forecast)
 equivalent_multiple = terminal_undiscounted / exit_ebitda
 exit_request = valuation_request(
     TerminalValueSpec.exit_multiple(equivalent_multiple),
@@ -517,6 +562,10 @@ Use after-tax EBIT, depreciation, negative capex and negative working-capital in
 
 {/* notebook-block notebook="04_statement_modeling/models/dcf_valuation.ipynb" cell="borrower-vintage-bridge" role="exercise" */}
 ```python exec id=borrower-vintage-bridge role=exercise
+from _shared.borrower_model import borrower_vintage
+
+from finstack_quant.statements_analytics import variance_bridge
+
 vintage_results = []
 for vintage in ("2024Q3", "2024Q4"):
     builder = ModelBuilder.from_spec(borrower_vintage(vintage))
@@ -551,7 +600,12 @@ The supported method is `Evaluator.evaluate_monte_carlo` with `ForecastSpec.log_
 
 {/* notebook-block notebook="04_statement_modeling/models/dcf_valuation.ipynb" cell="borrower-monte-carlo-dcf" role="exercise" */}
 ```python exec id=borrower-monte-carlo-dcf role=exercise
+import math
+
 import matplotlib.pyplot as plt
+
+from finstack_quant.statements import ForecastSpec, MonteCarloConfig
+from finstack_quant.statements_analytics import evaluate_dcf_monte_carlo
 
 stochastic_model = (
     ModelBuilder
@@ -568,7 +622,9 @@ distribution = evaluate_dcf_monte_carlo(
     stochastic_model, stochastic_baseline, statement_mc, base_request
 )
 path_values = distribution.to_pandas()
+
 enterprise_values = path_values["enterprise_value"].to_numpy()
+
 print(
     "Native statement paths / native DCF EV p5,p50,p95 (USD):",
     distribution.quantiles_to_table().to_pandas()["enterprise_value"].to_list(),
