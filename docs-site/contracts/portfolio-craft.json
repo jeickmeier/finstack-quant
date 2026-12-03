@@ -336,7 +336,10 @@
     "lesson_id": "3.5",
     "notebook": "06_scenarios/scenarios_and_stress_testing.ipynb",
     "cell_ids": [
+      "usd-rate-shock",
       "base-book-scenario",
+      "quote-space-composite",
+      "history-replay",
       "quote-composite-and-history",
       "exercise-twist",
       "exercise-stage-extension-stress"
@@ -344,7 +347,22 @@
     "source_cells": [
       {
         "notebook": "06_scenarios/scenarios_and_stress_testing.ipynb",
+        "id": "usd-rate-shock",
+        "role": "build"
+      },
+      {
+        "notebook": "06_scenarios/scenarios_and_stress_testing.ipynb",
         "id": "base-book-scenario",
+        "role": "build"
+      },
+      {
+        "notebook": "06_scenarios/scenarios_and_stress_testing.ipynb",
+        "id": "quote-space-composite",
+        "role": "build"
+      },
+      {
+        "notebook": "06_scenarios/scenarios_and_stress_testing.ipynb",
+        "id": "history-replay",
         "role": "build"
       },
       {
