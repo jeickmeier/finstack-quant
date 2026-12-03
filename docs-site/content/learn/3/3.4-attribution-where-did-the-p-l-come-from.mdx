@@ -44,9 +44,8 @@ The source table retains opening and closing USD values and dated coupons for ea
 {/* notebook-block notebook="03_analytics/portfolio_returns_and_attribution.ipynb" cell="three-period-attribution" role="build" */}
 ```python exec id=three-period-attribution role=build
 from datetime import date
-import json
 
-from _shared.analyst_book import book_spec
+from _shared.analyst_book import build_book
 from _shared.analyst_history import history_market, history_quotes, performance_history
 import pandas as pd
 
@@ -68,30 +67,37 @@ history_dates = (
     *(date.fromisoformat(period["end"]) for period in history_periods),
 )
 ids = ["USD-CORP", "EUR-GOVT"]
-initial = book_spec("base")
-initial["positions"] = [p for p in initial["positions"] if p["instrument_id"] in ids]
-initial_book = Portfolio.from_json(json.dumps(initial))
-cashflows = aggregate_full_cashflows(initial_book, history_market(AS_OF)).events
+bonds = [position for position in build_book("base").positions if position.instrument_id in ids]
+
+
+def sleeve(as_of: date) -> Portfolio:
+    """The two bond positions of the base book, dated ``as_of``."""
+    builder = Portfolio.builder("ANALYST-BASE", "USD", as_of).entity("FUND")
+    for position in bonds:
+        builder = builder.position(position)
+    return builder.build()
+
+
+cashflows = aggregate_full_cashflows(sleeve(AS_OF), history_market(AS_OF)).events
+
 brinson_periods, rows = [], []
 for start, end in zip(history_dates[:-1], history_dates[1:], strict=True):
-    start_spec, end_spec = (
-        dict(initial, as_of=start.isoformat()),
-        dict(initial, as_of=end.isoformat()),
-    )
-    start_market, end_market = history_market(start), history_market(end)
-    begin = value_portfolio(Portfolio.from_json(json.dumps(start_spec)), start_market, metrics=[])
-    finish = value_portfolio(Portfolio.from_json(json.dumps(end_spec)), end_market, metrics=[])
+    begin = value_portfolio(sleeve(start), history_market(start), metrics=[])
+    finish = value_portfolio(sleeve(end), history_market(end), metrics=[])
     beginning = {iid: begin.position_values[iid].value_base.amount for iid in ids}
     ending = {iid: finish.position_values[iid].value_base.amount for iid in ids}
+
     receipts = dict.fromkeys(ids, 0.0)
     for event in cashflows:
         when = date.fromisoformat(event["date"])
         if start < when <= end and event["position_id"] in ids:
             fx = history_quotes(when)["eur_usd"] if event["amount"]["currency"] == "EUR" else 1.0
             receipts[event["position_id"]] += float(event["amount"]["amount"]) * fx
+
     returns_by_id = {iid: (ending[iid] + receipts[iid]) / beginning[iid] - 1 for iid in ids}
     total_begin = sum(beginning.values())
     weights = {iid: beginning[iid] / total_begin for iid in ids}
+
     # An explicit 50/50 rebalanced benchmark holds the same two sector instruments.
     # Selection is consequently zero; active return measures allocation alone.
     period = [
@@ -107,6 +113,7 @@ for start, end in zip(history_dates[:-1], history_dates[1:], strict=True):
     bf = brinson_fachler(period)
     pnl = sum(ending.values()) + sum(receipts.values()) - total_begin
     brinson_periods.append(bf)
+
     for iid in ids:
         rows.append({
             "period_end": end,
@@ -116,10 +123,13 @@ for start, end in zip(history_dates[:-1], history_dates[1:], strict=True):
             "receipts_usd": receipts[iid],
             "total_return": returns_by_id[iid],
         })
+
 linked = carino_link(brinson_periods)
 active = linked.portfolio_return_compounded - linked.benchmark_return_compounded
+
 print(pd.DataFrame(rows).to_string(index=False))
 print("Carino linked active return:", active)
+
 coupon_period = next(row for row in rows if row["receipts_usd"] > 0)
 omitted_income_return = coupon_period["closing_usd"] / coupon_period["opening_usd"] - 1
 print("Omitted coupon error equals coupon divided by the opening mark.")
@@ -132,72 +142,57 @@ Read each period before the linked total. A quarterly coupon omitted from the ca
 
 ### Session 2: native factor P&L for the whole book
 
-Use 16 January to 16 February 2025, a month with no trades, external flows or scheduled payments for these holdings. This also avoids the opening coupon-date inclusion convention. Each native instrument waterfall reconciles to directly priced closing minus opening value. For EUR holdings, convert native P&L at closing FX and separately add opening value times the FX change. That algebra reconciles exactly to closing USD value minus opening USD value.
+Use 16 January to 16 February 2025, a month with no trades, external flows or scheduled payments for these holdings. This also avoids the opening coupon-date inclusion convention. One call, `attribute_portfolio_pnl`, runs the waterfall for every position of the base book and totals the buckets in USD. Each position's waterfall reconciles to its closing minus opening value. For EUR holdings, convert native P&L at closing FX and separately add opening value times the FX change. That algebra reconciles exactly to closing USD value minus opening USD value, and its second term summed over the book is the translation bucket of the USD waterfall.
 
 {/* notebook-block notebook="03_analytics/portfolio_returns_and_attribution.ipynb" cell="native-book-waterfall" role="build" */}
 ```python exec id=native-book-waterfall role=build
 from pathlib import Path
 
-from _shared.analyst_book import instruments
+from _shared.analyst_book import build_book, instruments
 
 from finstack_quant.attribution import AttributionInputs, attribute_pnl, default_waterfall_order
+from finstack_quant.portfolio import attribute_portfolio_pnl
 from finstack_quant.reporting.charts import waterfall_chart
 from finstack_quant.reporting.theme import INSTITUTIONAL
-from finstack_quant.valuations.instruments import price_instrument
 
 # Avoid coupon-date boundary ambiguity: this month has no external flows, trades or payments.
 a0, a1 = date(2025, 1, 16), date(2025, 2, 16)
 m0, m1 = history_market(a0), history_market(a1)
-fields = [
-    "carry",
-    "rates_curves_pnl",
-    "credit_curves_pnl",
-    "inflation_curves_pnl",
-    "correlations_pnl",
-    "fx_pnl",
-    "vol_pnl",
-    "cross_factor_pnl",
-    "model_params_pnl",
-    "market_scalars_pnl",
-    "residual",
-]
-waterfall_totals = dict.fromkeys(fields, 0.0)
-waterfall_totals["reporting_fx_translation"] = 0.0
-instrument_rows = []
-for iid, env in instruments("base").items():
-    result = attribute_pnl(
-        env,
-        AttributionInputs(
-            market_t0=m0,
-            market_t1=m1,
-            as_of_t0=a0,
-            as_of_t1=a1,
-            method={"waterfall": default_waterfall_order()},
-        ),
-    )
-    p0 = price_instrument(env, m0, a0).value.amount
-    p1 = price_instrument(env, m1, a1).value.amount
-    currency = result.currency
-    fx0 = history_quotes(a0)["eur_usd"] if currency == "EUR" else 1.0
-    fx1 = history_quotes(a1)["eur_usd"] if currency == "EUR" else 1.0
-    for k in fields:
-        waterfall_totals[k] += getattr(result, k) * fx1
-    translation = p0 * (fx1 - fx0)
-    waterfall_totals["reporting_fx_translation"] += translation
-    instrument_rows.append({
-        "position": iid,
-        "currency": currency,
-        "native_pnl": result.total_pnl,
-        "reporting_fx_usd": translation,
-        "usd_pnl": p1 * fx1 - p0 * fx0,
-    })
+
+# One call attributes every position of the base book and totals the buckets in USD.
+attribution = attribute_portfolio_pnl(
+    build_book("base"), m0, m1, a0, a1, {"waterfall": default_waterfall_order()}
+)
+
+# Each position in its own currency. A EUR position reaches USD as its P&L at the
+# closing rate plus its opening value times the change in the rate.
+positions = attribution.to_position_table().to_pandas()
+fx0 = positions.currency.map({"USD": 1.0, "EUR": history_quotes(a0)["eur_usd"]})
+fx1 = positions.currency.map({"USD": 1.0, "EUR": history_quotes(a1)["eur_usd"]})
+instrument_table = pd.DataFrame({
+    "position": positions.position_id,
+    "currency": positions.currency,
+    "native_pnl": positions.total_pnl,
+    "reporting_fx_usd": positions.pv_t0 * (fx1 - fx0),
+    "usd_pnl": positions.pv_t1 * fx1 - positions.pv_t0 * fx0,
+})
+instrument_rows = instrument_table.to_dict("records")
 actual_usd = sum(row["usd_pnl"] for row in instrument_rows)
-print(pd.DataFrame(instrument_rows).to_string(index=False))
+
+# The book's USD waterfall: one bucket per factor, with currency translation as its own bucket.
+book_row = attribution.to_pandas().iloc[0]
+waterfall_totals = (
+    book_row.drop(["currency", "total_pnl", "result_invalid"]).astype(float).to_dict()
+)
+translation = sum(row["reporting_fx_usd"] for row in instrument_rows)
+
+print(instrument_table.to_string(index=False))
 print("USD factor waterfall:", waterfall_totals)
 Path("book-pnl-waterfall.svg").write_text(
     waterfall_chart(list(waterfall_totals), list(waterfall_totals.values()), theme=INSTITUTIONAL)
     + "\n"
 )
+
 taylor = attribute_pnl(
     instruments("base")["USD-CORP"],
     AttributionInputs(
@@ -222,7 +217,7 @@ print("Taylor residual is disclosed approximation error, not added to explained 
 
 <ExecutedOutput lesson="3.4" block="native-book-waterfall" />
 
-The SVG is generated from the reconciled USD factors. The explicitly displayed reporting-FX term is distinct from an instrument's internal FX risk. The Taylor bond comparison reports the same total actual P&L and its approximation residual; it does not conceal the residual inside an alpha category. Reversing a waterfall's factor order can change contributions even when total P&L is unchanged.
+The SVG is generated from the reconciled USD factors. The explicitly displayed translation term (`fx_translation_pnl`) is distinct from an instrument's internal FX risk (`fx_pnl`). The Taylor bond comparison reports the same total actual P&L and its approximation residual; it does not conceal the residual inside an alpha category. Reversing a waterfall's factor order can change contributions even when total P&L is unchanged.
 
 </BuildIt>
 

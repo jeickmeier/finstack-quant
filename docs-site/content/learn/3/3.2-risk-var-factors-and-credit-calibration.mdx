@@ -80,7 +80,7 @@ import math
 from _shared.analyst_history import risk_panel
 import numpy as np
 
-from finstack_quant.analytics import Performance
+from finstack_quant.analytics import AnalyticsError, Performance
 from finstack_quant.core.dates import FiscalConfig
 
 panel = risk_panel()
@@ -90,22 +90,24 @@ performance = Performance.from_returns(
     benchmark_ticker="benchmark",
     initial_date=date(2023, 2, 7),
 )
+
 confidence = 0.95
 measures = {
-    "historical_var": float(performance.value_at_risk(confidence).to_list()[0]),
-    "normal_var": float(performance.parametric_var(confidence).to_list()[0]),
-    "historical_es": float(performance.expected_shortfall(confidence).to_list()[0]),
+    "historical_var": performance.value_at_risk(confidence)["portfolio"],
+    "normal_var": performance.parametric_var(confidence)["portfolio"],
+    "historical_es": performance.expected_shortfall(confidence)["portfolio"],
 }
-from finstack_quant.analytics import AnalyticsError
 
 try:
-    measures["cornish_fisher_var"] = float(performance.cornish_fisher_var(confidence).to_list()[0])
+    measures["cornish_fisher_var"] = performance.cornish_fisher_var(confidence)["portfolio"]
 except AnalyticsError as error:
     print("Cornish–Fisher estimate rejected:", error)
+
 factors = panel[["market", "rates", "credit"]]
 fit = performance.multi_factor_greeks(0, factors, risk_free_rate=0.0)
 design = np.column_stack([np.ones(len(panel)), panel[["market", "rates", "credit"]]])
 ols = np.linalg.lstsq(design, panel["portfolio"].to_numpy(), rcond=None)[0]
+
 print("Daily return-risk measures:", measures)
 print("Factor loadings [market,rates,credit]:", fit.betas, "R-squared:", fit.r_squared)
 print("Incorrect 95% one-day VaR times sqrt(10) (not 99%):", measures["normal_var"] * math.sqrt(10))
@@ -124,6 +126,7 @@ h = (len(ordered) - 1) * (1 - confidence)
 k = int(math.floor(h))
 manual_var = ordered[k] + (h - k) * (ordered[k + 1] - ordered[k])
 manual_es = ordered[ordered <= manual_var].mean()
+
 mass = (1 - confidence) * len(ordered)
 whole = min(int(math.floor(mass)), len(ordered))
 closed_tail = float(
@@ -132,15 +135,18 @@ closed_tail = float(
     else ordered[:whole].sum() / mass
     + (0 if whole >= len(ordered) else ordered[whole] * ((mass - whole) / mass))
 )
+
 design = np.column_stack((np.ones(len(returns)), panel[["market", "rates", "credit"]].to_numpy()))
 ols = np.linalg.lstsq(design, returns, rcond=None)[0]
 residual = returns - design.dot(ols)
 manual_r_squared = 1 - float(residual @ residual) / float(
     (returns - returns.mean()) @ (returns - returns.mean())
 )
+
 factor_observations = panel[["market", "rates", "credit"]].to_numpy()
 shrunk, intensity = linalg.ledoit_wolf_shrinkage(factor_observations)
 shrunk = np.asarray(shrunk)
+
 print(f"Manual R-7 lower quantile={manual_var:.8f}; closed-tail mean={closed_tail:.8f}")
 print(
     f"Daily residual volatility={residual.std(ddof=1):.8f}; Ledoit-Wolf intensity={intensity:.6f}"
@@ -176,16 +182,16 @@ skewed_performance = Performance.from_returns(
     frequency="daily",
     initial_date=date(2023, 2, 7),
 )
+
 skewed_measures = {
-    "historical": float(skewed_performance.value_at_risk(0.95).to_list()[0]),
-    "Gaussian": float(skewed_performance.parametric_var(0.95).to_list()[0]),
+    "historical": skewed_performance.value_at_risk(0.95)["skewed"],
+    "Gaussian": skewed_performance.parametric_var(0.95)["skewed"],
 }
 try:
-    skewed_measures["Cornish-Fisher"] = float(
-        skewed_performance.cornish_fisher_var(0.95).to_list()[0]
-    )
+    skewed_measures["Cornish-Fisher"] = float(skewed_performance.cornish_fisher_var(0.95)["skewed"])
 except AnalyticsError as error:
     print("Cornish–Fisher estimate rejected:", error)
+
 print("Controlled skewed daily returns:", skewed_measures)
 print(
     "A correction changes the model; closeness to one empirical quantile is not a guarantee out of sample."
@@ -206,6 +212,7 @@ loss_a = np.zeros(100)
 loss_a[:4] = 0.1
 loss_b = np.zeros(100)
 loss_b[4:8] = 0.1
+
 state_returns = pd.DataFrame(
     {"A": -loss_a, "B": -loss_b, "AplusB": -(loss_a + loss_b)},
     index=pd.bdate_range("2025-01-01", periods=100),
@@ -214,10 +221,12 @@ discrete = Performance.from_returns(
     state_returns, frequency="daily", initial_date=date(2024, 12, 31)
 )
 var_values = discrete.value_at_risk(0.95)
+
 # Exact 95% ES averages exactly five worst equiprobable states, including partial threshold mass if needed.
 exact_es_a = np.sort(loss_a)[-5:].mean()
 exact_es_b = np.sort(loss_b)[-5:].mean()
 exact_es_sum = np.sort(loss_a + loss_b)[-5:].mean()
+
 print("Loss-positive VaR:", (-var_values.to_pandas()).to_dict())
 print("Exact tail-mass ES:", {"A": exact_es_a, "B": exact_es_b, "AplusB": exact_es_sum})
 print(
@@ -531,8 +540,10 @@ mu = returns.mean()
 sigma = returns.std(ddof=1)
 z99 = NormalDist().inv_cdf(0.99)
 manual_ten_day = 10 * mu - z99 * sigma * math.sqrt(10)
-native_ten_day = float(performance.parametric_var(0.99, horizon_periods=10).to_list()[0])
+native_ten_day = performance.parametric_var(0.99, horizon_periods=10)["portfolio"]
+
 naive = measures["normal_var"] * math.sqrt(10)
+
 print(f"99%/10-period Gaussian return VaR={native_ten_day:.6%}")
 print(f"Incorrect 95%/1-period sqrt(10) shortcut={naive:.6%}")
 print(
