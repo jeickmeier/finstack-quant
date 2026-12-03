@@ -4,7 +4,7 @@ title: "Structured Products and Correlation"
 description: "Decompose structured coupons and redemption, reconcile a real pool waterfall, and trace correlation through portfolio and tranche losses."
 desk_question: "Which risks did the structure redistribute, and which assumptions generated the quoted tranche value?"
 references: ["#li-2000-gaussian-copula", "#vasicek-2002-loan-portfolio", "#laurent-gregory-2005-factor-copulas", "#andersen-sidenius-basu-2003", "#gibson-2004-synthetic-cdos", "#hull-white-2004-cdo", "#krekel-stumpp-2006-correlation-products", "#overhaus-2007-equity-derivatives", "#richard-roll-1989", "#schwartz-torous-1989"]
-api: ["finstack_quant.valuations.instruments.tranche_metrics", "finstack_quant.models.correlation.simulate_portfolio_loss", "finstack_quant.core.market_data.BaseCorrelationCurve", "finstack_quant.valuations.instruments.price_instrument"]
+api: ["finstack_quant.valuations.instruments.StructuredCredit", "finstack_quant.valuations.instruments.tranche_metrics", "finstack_quant.models.correlation.simulate_portfolio_loss", "finstack_quant.core.market_data.BaseCorrelationCurve", "finstack_quant.valuations.instruments.price_instrument"]
 status: "published"
 ---
 
@@ -43,7 +43,7 @@ $$
 L_{a,d}=N\min\{\max(L/N-a,0),d-a\}.
 $$
 
-The equity loss tranche attaches first at zero. Do not transfer those coordinates into the cash-stack builder without reading its contract: the native structured-credit fixture's senior `attach_pct`/`detach_pct` describe capital-stack ordering. Its AAA 0–80% coordinates are not an equity first-loss 0–80% tranche. The displayed copula experiment uses explicit loss attachment/detachment fractions in a separate object.
+The equity loss tranche attaches first at zero. The cash deal below uses the same coordinates. Its notes declare no attachment points, so the library derives `attach_pct` and `detach_pct` from the note faces: equity at 0–5%, BBB at 5–20% and AAA at 20–100%. The waterfall does not read them. It pays the notes by seniority off their balances, so the coordinates label the stack and do not allocate cash. The displayed copula experiment uses explicit loss attachment/detachment fractions in a separate object.
 
 ### Correlation changes joint outcomes while marginal default risk stays fixed
 
@@ -71,7 +71,7 @@ Base correlation quotes cumulative zero-to-detachment tranches. A tranche's expe
 
 <FixtureBuild fixture="waterfall" sources="_shared/analyst_tracks.py">
 
-This lesson introduces the deterministic pool, waterfall, index-tranche and structured-market inputs used by the common structured-products material. `build_structured_market()` extends only the already introduced base market; it does not add the later credit holdings or term loan to the common dependency chain. Asset balances, tranche terms, cash available, and the manual allocation are displayed before the tranche API is called.
+This lesson introduces the pool, waterfall, index-tranche and structured-market inputs used by the common structured-products material. The deal is built in view in section 2: the loans, the notes and the deal itself, each with its typed builder. The index tranche, the index credit curve and the index market are built in view in section 4. `tracks.clo_deal()`, `tracks.structured_index_inputs()` and `tracks.build_structured_market()` return the same deal, tranche and market for later lessons, and a check in each lab notebook keeps them equal. The index market extends only the already introduced base market; it does not add the later credit holdings or term loan to the common dependency chain.
 
 </FixtureBuild>
 
@@ -207,10 +207,15 @@ def callable_range_accrual_accrued(lower, upper, observations, coupon_rate, day_
 
 
 coupon_tarn = tarn_coupon_profile(0.05, 0.0, [0.02, 0.03, 0.04], 0.025, 0.5)
+
 # First payment is (5%-2%)*0.5=1.5%; only 1% remains of the 2.5% target.
+
 coupon_snowball = snowball_coupon_profile(0.03, 0.04, [0.02, 0.03, 0.05], 0, 0.10)
+
 coupon_inverse = inverse_floater_coupon_profile(0.08, [0.02, 0.03, 0.05], 0, 0.10, 1.5)
+
 coupon_range = callable_range_accrual_accrued(0.01, 0.03, [0.005, 0.02, 0.03, 0.04], 0.08, 0.25)
+
 print("TARN payments and target:", coupon_tarn)
 print("Snowball coupons:", coupon_snowball)
 print("Inverse floater coupons:", coupon_inverse)
@@ -222,41 +227,194 @@ print(f"Uncalled range-accrual coupon: {coupon_range:.2%} of notional")
 
 ### 2. Reconcile a real two-asset pool by hand
 
-Use two positive USD 50 million `PoolAsset` balances, not metadata-only representative lines. Over 90 actual days on a 360-day accrual basis, the 8% pool produces USD 102 million including principal. Allocate USD 80.8 million to AAA, USD 15.225 million to BBB, and the residual USD 5.975 million to equity. Discount each receipt with the native USD curve and compare each native tranche PV to the hand allocation within one cent.
+Three blocks build the deal. The first makes the pool: `first_lien_loan` returns one `PoolAsset`. Use two positive USD 50 million balances, not metadata-only representative lines. Both loans repay on the first payment date, so the deal pays once.
+
+{/* notebook-block notebook="02_pricing/instruments/structured_products_foundations.ipynb" cell="clo-loans" role="build" */}
+```python exec id=clo-loans role=build
+from datetime import date
+
+import pandas as pd
+
+from finstack_quant.cashflows.builder import (
+    DefaultModelSpec,
+    PrepaymentModelSpec,
+    RecoveryModelSpec,
+)
+from finstack_quant.core.dates import DayCount, Tenor
+from finstack_quant.core.money import Money
+from finstack_quant.valuations.instruments import (
+    AssetPool,
+    PoolAsset,
+    StructuredCredit,
+    Tranche,
+    TrancheStructure,
+)
+
+AS_OF = date(2025, 1, 15)
+FIRST_PAYMENT = date(2025, 4, 15)
+INDUSTRIES = ["software", "healthcare", "industrials", "consumer", "services"]
+
+
+def first_lien_loan(number: int, balance: float, maturity: date) -> PoolAsset:
+    """Loan ``number`` of the pool: a fixed 8% on ACT/360, repaid in full at maturity."""
+    return PoolAsset(
+        id=f"CLO-ASSET-{number}",
+        asset_type={"type": "first_lien_loan"},
+        balance=Money(balance, "USD"),
+        rate=0.08,
+        maturity=maturity,
+        day_count=DayCount.ACT_360,
+        industry=INDUSTRIES[number - 1],
+        obligor_id=f"POOL-OBLIGOR-{number}",
+        acquisition_date=AS_OF,
+    )
+
+
+# Two loans of USD 50m that repay on the first payment date, so the deal pays once.
+two_loans = [first_lien_loan(number, 50_000_000, FIRST_PAYMENT) for number in (1, 2)]
+
+print(
+    pd.DataFrame([
+        {
+            "loan": loan.id,
+            "balance_usd": loan.balance.amount,
+            "rate": loan.rate,
+            "maturity": loan.maturity,
+            "industry": loan.industry,
+        }
+        for loan in two_loans
+    ]).to_string(index=False)
+)
+```
+{/* /notebook-block */}
+
+<ExecutedOutput lesson="2.8" block="clo-loans" />
+
+`fixed_note` returns one `Tranche`. The capital structure has three: USD 80 million of AAA at 4%, USD 15 million of BBB at 6% and USD 5 million of equity with no coupon.
+
+{/* notebook-block notebook="02_pricing/instruments/structured_products_foundations.ipynb" cell="clo-notes" role="build" */}
+```python exec id=clo-notes role=build
+# Class, seniority, face in USD and fixed coupon.
+CAPITAL_STRUCTURE = [
+    ("AAA", "senior", 80_000_000, 0.04),
+    ("BBB", "mezzanine", 15_000_000, 0.06),
+    ("EQUITY", "equity", 5_000_000, 0.0),
+]
+
+
+def fixed_note(name: str, seniority: str, face: float, coupon: float, maturity: date) -> Tranche:
+    """One note of the capital structure, paying a fixed coupon quarterly."""
+    return (
+        Tranche
+        .builder()
+        .id(name)
+        .seniority(seniority)
+        .balance(Money(face, "USD"))
+        .coupon({"fixed": {"rate": coupon}})
+        .maturity(maturity)
+        .day_count(DayCount.ACT_360)
+        .frequency(Tenor.quarterly())
+        .build()
+    )
+
+
+# The three notes of the one-payment deal, most senior first.
+one_payment_notes = [fixed_note(*terms, FIRST_PAYMENT) for terms in CAPITAL_STRUCTURE]
+
+print(
+    pd.DataFrame([
+        {
+            "class": note.id,
+            "seniority": note.seniority,
+            "face_usd": note.original_balance.amount,
+            "coupon": note.coupon["fixed"]["rate"],
+            "maturity": note.maturity,
+        }
+        for note in one_payment_notes
+    ]).to_string(index=False)
+)
+```
+{/* /notebook-block */}
+
+<ExecutedOutput lesson="2.8" block="clo-notes" />
+
+`clo_deal` joins a list of loans and the three notes into a `StructuredCredit`. The notes declare no attachment points; the printed table shows the ones the library derives from the faces.
+
+{/* notebook-block notebook="02_pricing/instruments/structured_products_foundations.ipynb" cell="two-asset-deal" role="build" */}
+```python exec id=two-asset-deal role=build
+def clo_deal(loans: list[PoolAsset], maturity: date) -> StructuredCredit:
+    """The loans funding three notes, with no prepayment, default, fee or coverage test."""
+    notes = [fixed_note(*terms, maturity) for terms in CAPITAL_STRUCTURE]
+
+    return (
+        StructuredCredit
+        .builder()
+        .id("ANALYST-CLO")
+        .deal_type("clo")
+        .pool(AssetPool("ANALYST-CLO-POOL", "clo", "USD").with_assets(loans))
+        .tranches(TrancheStructure(notes))
+        .closing_date(AS_OF)
+        .first_payment_date(FIRST_PAYMENT)
+        .maturity(maturity)
+        .frequency(Tenor.quarterly())
+        .calendar_id("weekends_only")
+        .business_day_convention("unadjusted")
+        .discount_curve_id("USD-OIS")
+        .prepayment_spec(PrepaymentModelSpec.constant_cpr(0.0))
+        .default_spec(DefaultModelSpec.constant_cdr(0.0))
+        .recovery_spec(RecoveryModelSpec(0.4, 0))
+        .build()
+    )
+
+
+lesson28_deal = clo_deal(two_loans, FIRST_PAYMENT)
+
+# The notes declare no attachment points: the library derives them from the faces.
+print(
+    pd.DataFrame([
+        {
+            "class": note.id,
+            "face_usd": note.original_balance.amount,
+            "attach_pct": note.attach_pct,
+            "detach_pct": note.detach_pct,
+        }
+        for note in lesson28_deal.tranches.tranches
+    ]).to_string(index=False)
+)
+```
+{/* /notebook-block */}
+
+<ExecutedOutput lesson="2.8" block="two-asset-deal" />
+
+Over 90 actual days on a 360-day accrual basis, the 8% pool produces USD 102 million including principal. Allocate USD 80.8 million to AAA, USD 15.225 million to BBB, and the residual USD 5.975 million to equity. Discount each receipt with the native USD curve and compare each native tranche PV to the hand allocation within one cent.
 
 {/* notebook-block notebook="02_pricing/instruments/structured_products_foundations.ipynb" cell="two-asset-waterfall" role="build" */}
 ```python exec id=two-asset-waterfall role=build
-from datetime import date
-
-from _shared import analyst_tracks as tracks
-import pandas as pd
+from _shared.analyst_book import build_market
 
 from finstack_quant.valuations.instruments import tranche_metrics
 
-AS_OF = date(2025, 1, 15)
-
-lesson28_market = tracks.build_structured_market(AS_OF)
-lesson28_deal = tracks.clo_deal(one_period=True)
-lesson28_spec = lesson28_deal["instrument"]["spec"]
-lesson28_spec["pool"]["assets"] = lesson28_spec["pool"]["assets"][:2]
-for asset in lesson28_spec["pool"]["assets"]:
-    asset["balance"]["amount"] = "50000000"
-accrual = (date(2025, 4, 15) - AS_OF).days / 360
+accrual = (FIRST_PAYMENT - AS_OF).days / 360
 cash_available = 100_000_000 * (1 + 0.08 * accrual)
 receipts = {"AAA": 80_000_000 * (1 + 0.04 * accrual), "BBB": 15_000_000 * (1 + 0.06 * accrual)}
 receipts["EQUITY"] = cash_available - sum(receipts.values())
-flow_df = lesson28_market.get_discount("USD-OIS").df((date(2025, 4, 15) - AS_OF).days / 365)
+
+# The base-stage market of lesson 2.5: the cash deal reads only its USD-OIS discount curve.
+lesson28_market = build_market("base")
+flow_df = lesson28_market.get_discount("USD-OIS").df((FIRST_PAYMENT - AS_OF).days / 365)
+
 waterfall_rows = []
 for tranche, receipt in receipts.items():
     native = tranche_metrics(lesson28_deal, tranche, lesson28_market, AS_OF)
     waterfall_rows.append({"tranche": tranche, "receipt_usd": receipt, "native_pv_usd": native.pv})
+
 print(pd.DataFrame(waterfall_rows).to_string(index=False))
 ```
 {/* /notebook-block */}
 
 <ExecutedOutput lesson="2.8" block="two-asset-waterfall" />
 
-This intentionally one-payment fixture removes default, prepayment and trigger timing from the reconciliation. Its strength is an exact cash identity. It does not establish a realistic five-year CLO valuation. The required stress exercise returns to the full multi-period deal and reads PV, price, WAL, OAS and writedown together.
+This intentionally one-payment deal removes default, prepayment and trigger timing from the reconciliation. Its strength is an exact cash identity. It does not establish a realistic five-year CLO valuation. The required stress exercise returns to the full multi-period deal and reads PV, price, WAL, OAS and writedown together.
 
 ### 3. Hold PD and LGD fixed; change only dependence
 
@@ -278,11 +436,17 @@ from finstack_quant.models.correlation import (
     simulate_portfolio_loss,
 )
 
+# A descriptor of a factor process. The loss simulation below does not take it as an engine.
 latent = LatentSingleFactor(0.15, 0.5)
+print("Latent factor descriptor:", latent)
+
 pool_notional = 100_000_000.0
 tranche_bounds = [("equity", 0.0, 0.03), ("mezz", 0.03, 0.15), ("senior", 0.15, 1.0)]
+
 correlation_rows, loss_samples = [], {}
 for rho in (0.1, 0.5):
+    # 125 equal names with a 5% default probability and a 60% loss given default. Each name
+    # loads on the one common factor with the square root of the asset correlation.
     exposures = [
         CreditExposure(f"NAME-{i:03}", pool_notional / 125, 0.05, 0.6, [math.sqrt(rho)])
         for i in range(125)
@@ -292,14 +456,10 @@ for rho in (0.1, 0.5):
     )
     losses = np.asarray(result.losses)
     loss_samples[rho] = losses / pool_notional
-    standard_error = losses.std(ddof=1) / math.sqrt(len(losses))
-    allocated = 0.0
+
+    # Carve each simulated pool loss into the three loss tranches.
     for name, attachment, detachment in tranche_bounds:
         stats = result.tranche_loss_statistics(100 * attachment, 100 * detachment, pool_notional)
-        hand = (
-            np.clip(losses / pool_notional - attachment, 0, detachment - attachment) * pool_notional
-        )
-        allocated += stats.expected_loss_amount
         correlation_rows.append({
             "rho": rho,
             "tranche": name,
@@ -307,12 +467,15 @@ for rho in (0.1, 0.5):
             "expected_principal_usd": (detachment - attachment) * pool_notional
             - stats.expected_loss_amount,
         })
+
 correlation_table = pd.DataFrame(correlation_rows)
 print(correlation_table.to_string(index=False))
+
+# The same expected loss, spread over very different outcomes.
 fig, ax = plt.subplots(figsize=(8, 3.6))
-for rho, values in loss_samples.items():
+for rho, loss_shares in loss_samples.items():
     ax.hist(
-        values * 100,
+        loss_shares * 100,
         bins=np.arange(0, 62, 2),
         density=True,
         histtype="step",
@@ -327,6 +490,7 @@ ax.set(
 ax.legend()
 fig.tight_layout()
 
+# Expected loss by tranche at each correlation.
 loss_stack = (
     correlation_table.pivot(index="rho", columns="tranche", values="expected_loss_usd")[
         ["equity", "mezz", "senior"]
@@ -353,31 +517,164 @@ Higher correlation produces more near-clean outcomes and more severe common-loss
 
 ### 4. Reprice a supported synthetic-tranche quote
 
-The CDX 0–3% protection claim is a synthetic contract, distinct from the cash pool above. Reuse its supported instrument envelope and registry model `hazard_rate`; no unsupported builder is invented. `BaseCorrelationCurve` detachment knots are percentage points such as 3 and 7, while correlation values are decimals such as 0.25.
+The CDX 0–3% protection claim is a synthetic contract, distinct from the cash pool above. Build it with `CdsTranche.builder()`: the buyer pays a 500 bp running coupon on USD 1 million of tranche notional and receives the index losses between 0% and 3%. The contract names its discount curve and its index data by identifier; it holds no curve.
 
-{/* notebook-block notebook="07_advanced_quant/correlation_and_credit_models.ipynb" cell="base-correlation-quote" role="build" */}
-```python exec id=base-correlation-quote role=build
+{/* notebook-block notebook="07_advanced_quant/correlation_and_credit_models.ipynb" cell="cdx-equity-tranche" role="build" */}
+```python exec id=cdx-equity-tranche role=build
 from datetime import date
 
-from _shared import analyst_tracks as tracks
-
-from finstack_quant.core.market_data import BaseCorrelationCurve
-from finstack_quant.valuations.instruments import price_instrument
+from finstack_quant.core.money import Money
+from finstack_quant.valuations.instruments import CdsTranche
 
 AS_OF = date(2025, 1, 15)
 
-synthetic = tracks.structured_index_inputs()["CDX-0-3"]
+# Protection bought on the first 3% of losses of a 125-name index: USD 1m of tranche notional
+# and a 500 bp running coupon, paid quarterly on ACT/360, five years from the December 2024 roll.
+equity_tranche = (
+    CdsTranche
+    .builder()
+    .id("CDX-0-3")
+    .index_name("CDX.NA.IG")
+    .series(43)
+    .attach_pct(0.0)
+    .detach_pct(3.0)
+    .notional(Money(1_000_000, "USD"))
+    .side("pay")
+    .coupon_bp(500.0)
+    .start_date("2024-12-20")
+    .maturity("2029-12-20")
+    .frequency("3M")
+    .day_count("act_360")
+    .business_day_convention("following")
+    .calendar_id("nyse")
+    .date_regime("standard")
+    .discount_curve_id("USD-OIS")
+    .credit_index_id("CDX-INDEX-DATA")
+    .build()
+)
+
+print({
+    "tranche": equity_tranche.id,
+    "losses_covered_pct": (equity_tranche.attach_pct, equity_tranche.detach_pct),
+    "notional": equity_tranche.notional,
+    "coupon_bp": equity_tranche.coupon_bp,
+    "maturity": equity_tranche.maturity,
+})
+```
+{/* /notebook-block */}
+
+<ExecutedOutput lesson="2.8" block="cdx-equity-tranche" />
+
+The tranche needs one credit curve for the whole index. Bootstrap it from five par spreads of 120 bp at 40% recovery. The plan has two steps: USD-OIS from the six quotes of lesson 1.4, then the index hazard curve on that discount curve.
+
+{/* notebook-block notebook="07_advanced_quant/correlation_and_credit_models.ipynb" cell="cdx-index-hazard" role="build" */}
+```python exec id=cdx-index-hazard role=build
+from finstack_quant.calibration import (
+    CalibrationEnvelope,
+    CalibrationPlan,
+    CalibrationStep,
+    CdsQuote,
+    DiscountCurveParams,
+    HazardCurveParams,
+    RateQuote,
+    calibrate,
+)
+
+# The hazard step discounts on a curve its own plan builds first: the six USD-OIS quotes of
+# lesson 1.4.
+OIS_QUOTES = [
+    RateQuote.deposit("USD-SOFR-DEP-1M", "USD-SOFR-OIS", "1M", 0.0525),
+    RateQuote.deposit("USD-SOFR-DEP-3M", "USD-SOFR-OIS", "3M", 0.052),
+    RateQuote.swap("USD-OIS-SWAP-1Y", "USD-SOFR-OIS", "1Y", 0.051),
+    RateQuote.swap("USD-OIS-SWAP-2Y", "USD-SOFR-OIS", "2Y", 0.049),
+    RateQuote.swap("USD-OIS-SWAP-5Y", "USD-SOFR-OIS", "5Y", 0.045),
+    RateQuote.swap("USD-OIS-SWAP-10Y", "USD-SOFR-OIS", "10Y", 0.041),
+]
+
+# One curve for the whole index: par spreads of 120 bp at 40% recovery. The curve keeps the ids
+# of its quotes, so they are the ids later lessons find on it.
+index_quotes = [
+    CdsQuote.par_spread(f"ISSUER-A-CDS-{tenor}", "CDX.NA.IG", "USD", "isda_na", tenor, 120.0, 0.4)
+    for tenor in ("1Y", "3Y", "5Y", "7Y", "10Y")
+]
+
+index_plan = CalibrationPlan(
+    [
+        CalibrationStep(
+            "USD-OIS",
+            DiscountCurveParams(curve_id="USD-OIS", currency="USD", base_date=AS_OF),
+            quote_set="usd_rate_quotes",
+        ),
+        CalibrationStep(
+            "CDX-HAZ",
+            HazardCurveParams(
+                curve_id="CDX-HAZ",
+                entity="CDX.NA.IG",
+                currency="USD",
+                base_date=AS_OF,
+                discount_curve_id="USD-OIS",
+                recovery_rate=0.4,
+            ),
+            quote_set="index_cds_quotes",
+        ),
+    ],
+    quote_sets={
+        "usd_rate_quotes": [quote.id for quote in OIS_QUOTES],
+        "index_cds_quotes": [quote.id for quote in index_quotes],
+    },
+)
+index_fit = calibrate(CalibrationEnvelope(index_plan, [*OIS_QUOTES, *index_quotes]))
+index_hazard = index_fit.market.get_hazard("CDX-HAZ")
+
+print({
+    "index_5y_survival": index_hazard.sp(5.0),
+    "index_5y_default_probability": 1 - index_hazard.sp(5.0),
+})
+```
+{/* /notebook-block */}
+
+<ExecutedOutput lesson="2.8" block="cdx-index-hazard" />
+
+Add the hazard curve, a base correlation curve and the index data to the base market of lesson 2.5. `BaseCorrelationCurve` detachment knots are percentage points such as 3 and 7, while correlation values are decimals such as 0.25. Then reprice the tranche with registry model `hazard_rate` at three flat correlations, replacing the curve on a copy of the market each time.
+
+{/* notebook-block notebook="07_advanced_quant/correlation_and_credit_models.ipynb" cell="base-correlation-quote" role="build" */}
+```python exec id=base-correlation-quote role=build
+from _shared.analyst_book import build_market
+
+from finstack_quant.core.market_data import BaseCorrelationCurve, CreditIndexData
+from finstack_quant.valuations.instruments import price_instrument
+
+
+def flat_base_correlation(rho: float) -> BaseCorrelationCurve:
+    """Base correlation ``rho`` at every detachment point (3%, 7%, 15% and 100%)."""
+    return BaseCorrelationCurve(
+        "CDX-BASE-CORR", [(3.0, rho), (7.0, rho), (15.0, rho), (100.0, rho)]
+    )
+
+
+# The base-stage market of lesson 2.5 plus what the tranche reads: the index hazard curve, a base
+# correlation curve, and the index data that ties both to 125 names at 40% recovery.
+index_market = build_market("base")
+index_market.insert(index_hazard)
+index_market.insert(flat_base_correlation(0.25))
+index_market.insert_credit_index(
+    "CDX-INDEX-DATA", CreditIndexData(125, 0.4, index_hazard, flat_base_correlation(0.25))
+)
+
+# Reprice with the correlation curve replaced, on a copy of the market each time.
 base_correlation_rows = []
 for rho in (0.15, 0.25, 0.40):
-    tranche_market = tracks.build_structured_market(AS_OF)
-    tranche_market.insert(
-        BaseCorrelationCurve("CDX-BASE-CORR", [(3.0, rho), (7.0, rho), (15.0, rho), (100.0, rho)])
+    repriced = price_instrument(
+        equity_tranche,
+        index_market.copy().insert(flat_base_correlation(rho)),
+        AS_OF,
+        model="hazard_rate",
     )
-    tranche_value = price_instrument(synthetic, tranche_market, AS_OF, model="hazard_rate")
     base_correlation_rows.append({
         "base_correlation": rho,
-        "protection_pv_usd": tranche_value.value.amount,
+        "protection_pv_usd": repriced.value.amount,
     })
+
 print(pd.DataFrame(base_correlation_rows).to_string(index=False))
 ```
 {/* /notebook-block */}
@@ -414,12 +711,10 @@ print(
 
 <Exercise title="2. Locate the mezzanine's first-writedown CDR" question="Read the full deal's BBB metrics and CDR scenario table. Bracket the first-writedown rate, reconcile model-price OAS and explain why discount margin is rejected for this coupon contract.">
 
-The grid fixes zero CPR, 60% severity and a six-month recovery lag. BBB has no writedown at 1% CDR and positive writedown at 2%; the native threshold is approximately 1.7258%. This is the first-principal-writedown threshold under the specified deal and scenarios, not a CDR that makes market price equal par.
+The exercise calls `clo_deal` again with five USD 20 million loans that repay in January 2030, which gives the full five-year deal. The grid fixes zero CPR, 60% severity and a six-month recovery lag. BBB has no writedown at 1% CDR and positive writedown at 2%; the native threshold is approximately 1.7258%. This is the first-principal-writedown threshold under the specified deal and scenarios, not a CDR that makes market price equal par.
 
 {/* notebook-block notebook="02_pricing/instruments/structured_products_foundations.ipynb" cell="tranche-loss-threshold" role="exercise" */}
 ```python exec id=tranche-loss-threshold role=exercise
-from datetime import date
-
 from finstack_quant.valuations.instruments import (
     tranche_breakeven_cdr,
     tranche_discount_margin,
@@ -427,21 +722,27 @@ from finstack_quant.valuations.instruments import (
     tranche_scenario_table,
 )
 
-AS_OF = date(2025, 1, 15)
+# The full deal: five loans of USD 20m that repay in January 2030, funding the same notes.
+maturity = date(2030, 1, 15)
+long_deal = clo_deal(
+    [first_lien_loan(number, 20_000_000, maturity) for number in range(1, 6)], maturity
+)
 
-long_deal = tracks.clo_deal()
 mezzanine = tranche_metrics(long_deal, "BBB", lesson28_market, AS_OF)
 breakeven = tranche_breakeven_cdr(long_deal, "BBB", lesson28_market, AS_OF)
 grid = {"cprs": [0.0], "cdrs": [0.0, 0.01, 0.02, 0.05], "severities": [0.6], "recovery_lag": 6}
 scenario_table = tranche_scenario_table(long_deal, "BBB", lesson28_market, AS_OF, grid)
 scenario_rows = scenario_table.cells
+
 oas = tranche_oas(long_deal, "BBB", lesson28_market, AS_OF, mezzanine.clean_price_pct)
+
 # This BBB contract pays a fixed coupon. A floating-tranche margin is inapplicable.
 discount_margin_error = None
 try:
     tranche_discount_margin(long_deal, "BBB", lesson28_market, AS_OF, mezzanine.clean_price_pct)
 except ValueError as error:
     discount_margin_error = str(error)
+
 print("Fixed-coupon discount-margin rejection:", discount_margin_error)
 print("Native tranche metrics:", mezzanine.to_json())
 print(pd.DataFrame(scenario_rows).to_string(index=False))

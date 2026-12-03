@@ -76,32 +76,56 @@ The notebooks use several deliberately separate market fixtures. `analyst_book.b
 
 ### Reprice the same strip under two interpolations
 
-This is where the course builds the calibration input used by later shared market stages. The envelope exposes quote identifiers, quote sets, solve order, base date, curve role, and interpolation. Both fits must reproduce their inputs. Forward differences between pillars are legitimate model differences, not evidence of a failed fit.
+This is where the course builds the calibration input used by later shared market stages. The block writes out the six quotes and a function that returns the plan for one interpolation, so quote identifiers, the quote set, the base date, the curve role and the interpolation are all in view. Both fits must reproduce their inputs. Forward differences between pillars are legitimate model differences, not evidence of a failed fit.
 
 {/* notebook-block notebook="01_foundations/market_bootstrap_tour.ipynb" cell="bootstrap-proof" role="build" */}
 ```python exec id=bootstrap-proof role=build
-import json
+from datetime import date
 
-from _shared.analyst_book import build_market, calibration_envelope
+from finstack_quant.calibration import (
+    CalibrationEnvelope,
+    CalibrationPlan,
+    CalibrationStep,
+    DiscountCurveParams,
+    RateQuote,
+    calibrate,
+)
 
-from finstack_quant.calibration import calibrate
+AS_OF = date(2025, 1, 15)
 
-calibrations = {}
-for interpolation in ("linear", "log_linear"):
-    envelope = calibration_envelope("foundations")
-    envelope["plan"]["steps"][0]["interpolation"] = interpolation
-    result = calibrate(envelope)
-    calibrations[interpolation] = result
+# The six USD-OIS quotes that lesson 1.1 fitted in one call: two deposits and four OIS swaps.
+OIS_QUOTES = [
+    RateQuote.deposit("USD-SOFR-DEP-1M", "USD-SOFR-OIS", "1M", 0.0525),
+    RateQuote.deposit("USD-SOFR-DEP-3M", "USD-SOFR-OIS", "3M", 0.052),
+    RateQuote.swap("USD-OIS-SWAP-1Y", "USD-SOFR-OIS", "1Y", 0.051),
+    RateQuote.swap("USD-OIS-SWAP-2Y", "USD-SOFR-OIS", "2Y", 0.049),
+    RateQuote.swap("USD-OIS-SWAP-5Y", "USD-SOFR-OIS", "5Y", 0.045),
+    RateQuote.swap("USD-OIS-SWAP-10Y", "USD-SOFR-OIS", "10Y", 0.041),
+]
+
+
+def ois_envelope(interpolation: str = "log_linear") -> CalibrationEnvelope:
+    """One discount step over the six quotes, with the interpolation used between its pillars."""
+    discount = DiscountCurveParams(
+        curve_id="USD-OIS", currency="USD", base_date=AS_OF, interpolation=interpolation
+    )
+    plan = CalibrationPlan(
+        [CalibrationStep("USD-OIS", discount, quote_set="usd_rate_quotes")],
+        quote_sets={"usd_rate_quotes": [quote.id for quote in OIS_QUOTES]},
+    )
+    return CalibrationEnvelope(plan, OIS_QUOTES)
+
+
+# Both interpolations reprice all six quotes.
+calibrations = {mode: calibrate(ois_envelope(mode)) for mode in ("linear", "log_linear")}
 linear = calibrations["linear"].market.get_discount("USD-OIS")
 loglinear = calibrations["log_linear"].market.get_discount("USD-OIS")
+
+# Between the pillars the two curves imply different forwards.
 forwards = [
     (t, linear.forward(t, t + 0.1), loglinear.forward(t, t + 0.1)) for t in (0.6, 1.4, 3.4, 7.4)
 ]
-reduced = calibration_envelope("foundations")
-removed = "USD-OIS-SWAP-5Y"
-reduced["market_data"] = [quote for quote in reduced["market_data"] if quote["id"] != removed]
-reduced["plan"]["quote_sets"]["usd_rate_quotes"].remove(removed)
-reduced_result = calibrate(reduced)
+
 print("forward comparisons:", forwards)
 ```
 {/* /notebook-block */}
@@ -115,14 +139,13 @@ This annual-pay single-curve example isolates the last DF from known earlier pay
 
 {/* notebook-block notebook="01_foundations/market_bootstrap_tour.ipynb" cell="bootstrap-annuity-step" role="build" */}
 ```python exec id=bootstrap-annuity-step role=build
-from _shared.analyst_book import build_market
+annual_dfs = [loglinear.df(t) for t in range(1, 6)]
 
-curve = build_market("foundations").get_discount("USD-OIS")
-annual_dfs = [curve.df(t) for t in range(1, 6)]
 # Transparent annual-pay, single-curve teaching swap: no claim of OIS coupon conventions.
 par = (1 - annual_dfs[-1]) / sum(annual_dfs)
 known_annuity = sum(annual_dfs[:-1])
 solved_df = (1 - par * known_annuity) / (1 + par)
+
 print({
     "annual_pay_par_rate": par,
     "known_1_to_4y_annuity": known_annuity,
@@ -136,51 +159,57 @@ print({
 
 ### Build separate FRA and futures projection curves
 
-The canonical dated FRA inputs are rolled consistently to the shared valuation date. The second plan calibrates a futures projection strip with an explicit one-basis-point adjustment; its native residual verifies the supported quote path. Both are standalone calibration experiments and leave the earlier book unchanged.
+The five FRAs are dated from the shared valuation date. Their plan has two steps: USD-OIS from the six quotes above, then the 3M SOFR projection curve from the FRAs on that discount curve. `projection_envelope` takes the projection quotes as its argument, so the futures strip below reuses the same plan.
 
-{/* notebook-block notebook="01_foundations/market_bootstrap_tour.ipynb" cell="projection-curve-quotes" role="build" */}
-```python exec id=projection-curve-quotes role=build
-from datetime import date
-import json
-from pathlib import Path
-
-import _shared
-
-from finstack_quant.calibration import calibrate
-
-AS_OF = date(2025, 1, 15)
-repository = Path(_shared.__file__).resolve().parents[4]
-forward_input = json.loads(
-    (
-        repository
-        / "finstack-quant/calibration/examples/market_bootstrap/02_usd_3m_forward_curve.json"
-    ).read_text()
-)
+{/* notebook-block notebook="01_foundations/market_bootstrap_tour.ipynb" cell="fra-projection-curve" role="build" */}
+```python exec id=fra-projection-curve role=build
+from finstack_quant.calibration import ForwardCurveParams
 from finstack_quant.core.dates import Tenor
 
-anchor = date.fromisoformat(forward_input["plan"]["steps"][0]["base_date"])
-for quote in forward_input["market_data"]:
-    if quote["type"] == "fra":
-        for boundary in ("start", "end"):
-            original = date.fromisoformat(quote[boundary]["date"])
-            months = 12 * (original.year - anchor.year) + original.month - anchor.month
-            quote[boundary]["date"] = (
-                AS_OF
-                if months == 0
-                else Tenor.parse(f"{months}M").add_to_date(
-                    AS_OF, business_day_convention="unadjusted"
-                )
-            ).isoformat()
-for step in forward_input["plan"]["steps"]:
-    step["base_date"] = AS_OF.isoformat()
-forward_fit = calibrate(forward_input)
+# Five FRAs on 3M SOFR, each dated from the valuation date: 0x3, 3x6, 6x9, 9x12 and 12x18 months.
+fra_quotes = [
+    RateQuote.fra("FRA-SOFR-3M-0X3", "USD-SOFR-3M", "2025-01-15", "2025-04-15", 0.0495),
+    RateQuote.fra("FRA-SOFR-3M-3X6", "USD-SOFR-3M", "2025-04-15", "2025-07-15", 0.05),
+    RateQuote.fra("FRA-SOFR-3M-6X9", "USD-SOFR-3M", "2025-07-15", "2025-10-15", 0.051),
+    RateQuote.fra("FRA-SOFR-3M-9X12", "USD-SOFR-3M", "2025-10-15", "2026-01-15", 0.0515),
+    RateQuote.fra("FRA-SOFR-3M-12X18", "USD-SOFR-3M", "2026-01-15", "2026-07-15", 0.052),
+]
+
+
+def projection_envelope(projection_quotes: list[RateQuote]) -> CalibrationEnvelope:
+    """USD-OIS from the six quotes, then USD-SOFR-3M from `projection_quotes` on that curve."""
+    discount = DiscountCurveParams(curve_id="USD-OIS", currency="USD", base_date=AS_OF)
+    projection = ForwardCurveParams(
+        curve_id="USD-SOFR-3M",
+        currency="USD",
+        base_date=AS_OF,
+        index_tenor=Tenor.parse("3M"),
+        discount_curve_id="USD-OIS",
+        interpolation="cubic_hermite",
+    )
+    plan = CalibrationPlan(
+        [
+            CalibrationStep("USD-OIS", discount, quote_set="usd_rate_quotes"),
+            CalibrationStep("USD-SOFR-3M", projection, quote_set="sofr_3m_quotes"),
+        ],
+        quote_sets={
+            "usd_rate_quotes": [quote.id for quote in OIS_QUOTES],
+            "sofr_3m_quotes": [quote.id for quote in projection_quotes],
+        },
+    )
+    return CalibrationEnvelope(plan, [*OIS_QUOTES, *projection_quotes])
+
+
+forward_fit = calibrate(projection_envelope(fra_quotes))
 forward_curve = forward_fit.market.get_forward("USD-SOFR-3M")
 discount_curve = forward_fit.market.get_discount("USD-OIS")
+
 # Hull convention, explicitly assumed adjustment of one basis point.
-fra_quote = next(q["rate"] for q in forward_input["market_data"] if q["type"] == "fra")
+fra_quote = fra_quotes[0].value
 convexity_adjustment = 0.0001
 futures_price = 100 - 100 * (fra_quote + convexity_adjustment)
 recovered_forward = (100 - futures_price) / 100 - convexity_adjustment
+
 # act_360 projection curve: [1, 1.25] is the 90-day 3M index period starting in one year.
 print({
     "discount_zero_1y": discount_curve.zero_rate(1, "continuous"),
@@ -189,32 +218,38 @@ print({
     "explicit_convexity_bp": 1,
     "recovered_forward": recovered_forward,
 })
+```
+{/* /notebook-block */}
 
-import copy
+<ExecutedOutput lesson="1.4" block="fra-projection-curve" />
+
+The second plan calibrates a futures projection strip with an explicit one-basis-point adjustment; its native residual verifies the supported quote path. Both are standalone calibration experiments and leave the earlier book unchanged.
+
+{/* notebook-block notebook="01_foundations/market_bootstrap_tour.ipynb" cell="projection-curve-quotes" role="build" */}
+```python exec id=projection-curve-quotes role=build
 from datetime import timedelta
 
 from finstack_quant.core.dates import next_imm
 
-futures_input = copy.deepcopy(forward_input)
-fra_rates = [q["rate"] for q in futures_input["market_data"] if q["type"] == "fra"][:3]
-futures_input["market_data"] = [q for q in futures_input["market_data"] if q["type"] != "fra"]
-futures_input["plan"]["quote_sets"]["sofr_3m_quotes"] = []
-for month, forward in zip((6, 9, 12), fra_rates):
-    quote = {
-        "kind": "rate_quote",
-        "type": "futures",
-        "id": f"SR3-{month}",
-        "contract": "CME:SR3",
-        "expiry": (next_imm(date(AS_OF.year, month, 1)) - timedelta(days=1)).isoformat(),
-        "price": 100 - 100 * (forward + convexity_adjustment),
-        "convexity_adjustment": convexity_adjustment,
-    }
-    futures_input["market_data"].append(quote)
-    futures_input["plan"]["quote_sets"]["sofr_3m_quotes"].append(quote["id"])
-futures_fit = calibrate(futures_input)
+# The first three FRA rates as SR3 futures prices: the June, September and December 2025
+# contracts, each expiring the day before its IMM date and carrying the same adjustment.
+futures_quotes = [
+    RateQuote.futures(
+        f"SR3-{month}",
+        "CME:SR3",
+        (next_imm(date(AS_OF.year, month, 1)) - timedelta(days=1)).isoformat(),
+        100 - 100 * (fra.value + convexity_adjustment),
+        convexity_adjustment,
+    )
+    for month, fra in zip((6, 9, 12), fra_quotes)
+]
+
+# The same two-step plan, with the futures strip as the projection quotes.
+futures_fit = calibrate(projection_envelope(futures_quotes))
+
 print({
     "deposit_swap_discount_plus_futures_projection_residual": futures_fit.report.max_residual,
-    "futures_quotes": [q for q in futures_input["market_data"] if q["type"] == "futures"],
+    "futures_prices": {quote.id: quote.value for quote in futures_quotes},
 })
 ```
 {/* /notebook-block */}
@@ -228,35 +263,29 @@ Compare short-interval forwards across the same maturity grid. Then replace the 
 
 {/* notebook-block notebook="01_foundations/market_bootstrap_tour.ipynb" cell="bootstrap-forward-plots" role="build" */}
 ```python exec id=bootstrap-forward-plots role=build
-from datetime import date
-import json
-import math
-
-from _shared.analyst_book import build_market, calibration_envelope, instruments
+from _shared.analyst_book import instruments
 import matplotlib.pyplot as plt
 
-from finstack_quant.calibration import calibrate
-from finstack_quant.core.market_data import DiscountCurve
+from finstack_quant.core.market_data import DiscountCurve, MarketContext
 from finstack_quant.valuations.instruments import price_instrument
 
-AS_OF = date(2025, 1, 15)
 fig, ax = plt.subplots(figsize=(8, 3.6))
-for mode in ("linear", "log_linear"):
-    envelope = calibration_envelope("foundations")
-    envelope["plan"]["steps"][0]["interpolation"] = mode
-    fit = calibrate(envelope)
+grid = [0.3 + i * 0.05 for i in range(190)]
+for mode, fit in calibrations.items():
     curve = fit.market.get_discount("USD-OIS")
-    grid = [0.3 + i * 0.05 for i in range(190)]
     ax.plot(grid, [100 * curve.forward(t, t + 0.02) for t in grid], label=mode)
 ax.set(xlabel="Years", ylabel="Short-interval forward (%)")
 ax.legend()
 fig.tight_layout()
-market = build_market("foundations")
+
+# The USD corporate bond of lesson 1.1, on the fitted curve and on a flat curve at its 1-year zero rate.
 bond = instruments("foundations")["USD-CORP"]
-calibrated_pv = price_instrument(bond, market, AS_OF).price
-hand_rate = market.get_discount("USD-OIS").zero_rate(1, "continuous")
-market.insert(DiscountCurve.flat("USD-OIS", AS_OF, hand_rate, "act_365f"))
-hand_pv = price_instrument(bond, market, AS_OF).price
+calibrated_pv = price_instrument(bond, calibrations["log_linear"].market, AS_OF).price
+
+hand_rate = loglinear.zero_rate(1, "continuous")
+hand_market = MarketContext().insert(DiscountCurve.flat("USD-OIS", AS_OF, hand_rate, "act_365f"))
+hand_pv = price_instrument(bond, hand_market, AS_OF).price
+
 print({
     "calibrated_PV": calibrated_pv,
     "flat_hand_curve_PV": hand_pv,
@@ -280,18 +309,10 @@ Inspect DF and forward changes together. The remaining quotes still fit, but the
 
 {/* notebook-block notebook="01_foundations/market_bootstrap_tour.ipynb" cell="exercise-missing-quote" role="exercise" */}
 ```python exec id=exercise-missing-quote role=exercise
-import json
-
-from _shared.analyst_book import calibration_envelope
-
-from finstack_quant.calibration import calibrate
-
-complete = calibration_envelope("foundations")
-reduced = calibration_envelope("foundations")
-removed = "USD-OIS-SWAP-5Y"
-reduced["market_data"] = [q for q in reduced["market_data"] if q["id"] != removed]
-reduced["plan"]["quote_sets"]["usd_rate_quotes"].remove(removed)
+complete = ois_envelope()
+reduced = complete.without_quote("USD-OIS-SWAP-5Y")
 first, second = [calibrate(x) for x in (complete, reduced)]
+
 curves = [x.market.get_discount("USD-OIS") for x in (first, second)]
 rows = [
     {
@@ -302,6 +323,7 @@ rows = [
     }
     for t in (1, 2, 3, 5, 7, 9)
 ]
+
 print(rows)
 ```
 {/* /notebook-block */}
@@ -316,18 +338,18 @@ The interpolated 9y zero receives 4/5 of the endpoint move. Its instantaneous fo
 
 {/* notebook-block notebook="01_foundations/market_bootstrap_tour.ipynb" cell="exercise-zero-interpolation-segment" role="exercise" */}
 ```python exec id=exercise-zero-interpolation-segment role=exercise
-from _shared.analyst_book import build_market
+z5, z10 = loglinear.zero_rate(5, "continuous"), loglinear.zero_rate(10, "continuous")
 
-curve = build_market("foundations").get_discount("USD-OIS")
-z5, z10 = curve.zero_rate(5, "continuous"), curve.zero_rate(10, "continuous")
 # For linear z(t), instantaneous f(t)=z(t)+t*zprime(t).
 t = 9.0
 weight = (t - 5) / 5
 z9 = z5 + weight * (z10 - z5)
 forward9 = z9 + t * (z10 - z5) / 5
+
 bump = 0.0004
 bumped_z9 = z5 + weight * (z10 + bump - z5)
 bumped_forward9 = bumped_z9 + t * (z10 + bump - z5) / 5
+
 print({
     "zero_10y_shock_bp": 4,
     "zero_9y_shock_bp": 10000 * (bumped_z9 - z9),

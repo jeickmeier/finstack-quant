@@ -11,6 +11,18 @@
     "build_workflows": [
       {
         "notebook": "02_pricing/instruments/complex_cashflows.ipynb",
+        "cell_id": "c1-credit-stage",
+        "role": "build",
+        "status": "proven"
+      },
+      {
+        "notebook": "02_pricing/instruments/complex_cashflows.ipynb",
+        "cell_id": "complex-bond-contract",
+        "role": "build",
+        "status": "proven"
+      },
+      {
+        "notebook": "02_pricing/instruments/complex_cashflows.ipynb",
         "cell_id": "complex-bond-pricing",
         "role": "build",
         "status": "proven"
@@ -494,6 +506,18 @@
     "build_workflows": [
       {
         "notebook": "02_pricing/instruments/futures_and_listed_options.ipynb",
+        "cell_id": "v1-market",
+        "role": "build",
+        "status": "proven"
+      },
+      {
+        "notebook": "02_pricing/instruments/futures_and_listed_options.ipynb",
+        "cell_id": "v1-deliverables",
+        "role": "build",
+        "status": "proven"
+      },
+      {
+        "notebook": "02_pricing/instruments/futures_and_listed_options.ipynb",
         "cell_id": "v1-workflow-1",
         "role": "build",
         "status": "proven"
@@ -712,6 +736,18 @@
       },
       {
         "notebook": "02_pricing/instruments/commodities.ipynb",
+        "cell_id": "v3-linear-contracts",
+        "role": "build",
+        "status": "proven"
+      },
+      {
+        "notebook": "02_pricing/instruments/commodities.ipynb",
+        "cell_id": "v3-option-contracts",
+        "role": "build",
+        "status": "proven"
+      },
+      {
+        "notebook": "02_pricing/instruments/commodities.ipynb",
         "cell_id": "v3-workflow-3",
         "role": "build",
         "status": "proven"
@@ -793,7 +829,7 @@
     "concepts": [
       "Eight-stage deliverables, correctness/judgment rubric and independent common-book track extensions",
       "Individual/portfolio pricing and current FX reconciliation, separate actual BBB ownership, and independent BSM valuation of the actual equity call",
-      "Strict supported sensitivity risk with physical-future theta and IR-subcurve limitations explicit",
+      "Strict supported sensitivity risk with variance-swap theta and IR-subcurve limitations explicit",
       "Full repricing under 504 seeded eight-factor scenarios, native versus independent VaR/ES, 500-resample uncertainty and factor covariance plus nonlinear-residual reconciliation",
       "Fresh native and BBB composed stress/date repricing with exact subtotal/PnL identities; separate fixed-date replay of a synthetic historical observation pattern",
       "Actual eligible IRS schedule/SIMM and below-MTA VM; no exchange or all-risk-class margin claim",
@@ -837,6 +873,18 @@
       {
         "notebook": "08_capstone/end_to_end_credit_portfolio_workflow.ipynb",
         "cell_id": "credit-risk-coverage",
+        "role": "build",
+        "status": "proven"
+      },
+      {
+        "notebook": "08_capstone/end_to_end_credit_portfolio_workflow.ipynb",
+        "cell_id": "credit-factor-scenarios",
+        "role": "build",
+        "status": "proven"
+      },
+      {
+        "notebook": "08_capstone/end_to_end_credit_portfolio_workflow.ipynb",
+        "cell_id": "credit-scenario-var-es",
         "role": "build",
         "status": "proven"
       },
@@ -951,6 +999,18 @@
       {
         "notebook": "08_capstone/end_to_end_volatility_portfolio_workflow.ipynb",
         "cell_id": "vol-risk-coverage",
+        "role": "build",
+        "status": "proven"
+      },
+      {
+        "notebook": "08_capstone/end_to_end_volatility_portfolio_workflow.ipynb",
+        "cell_id": "vol-factor-scenarios",
+        "role": "build",
+        "status": "proven"
+      },
+      {
+        "notebook": "08_capstone/end_to_end_volatility_portfolio_workflow.ipynb",
+        "cell_id": "vol-scenario-var-es",
         "role": "build",
         "status": "proven"
       },

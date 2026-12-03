@@ -71,40 +71,5 @@
       }
     ],
     "total_capital": 1000000.0
-  },
-  "portfolio_spec": {
-    "as_of": "2025-01-15",
-    "base_currency": "USD",
-    "entities": {
-      "BOOK": {
-        "id": "BOOK"
-      }
-    },
-    "id": "factor-engine-demo",
-    "positions": [
-      {
-        "entity_id": "BOOK",
-        "instrument_id": "DEP-1",
-        "instrument_spec": {
-          "spec": {
-            "attributes": {},
-            "day_count": "act_360",
-            "discount_curve_id": "USD-OIS",
-            "id": "DEP-1",
-            "maturity": "2025-07-15",
-            "notional": {
-              "amount": "1000000",
-              "currency": "USD"
-            },
-            "fixed_rate": "0.05",
-            "start_date": "2025-01-15"
-          },
-          "type": "deposit"
-        },
-        "position_id": "DEP_LONG",
-        "quantity": 1.0,
-        "unit": "units"
-      }
-    ]
   }
 }

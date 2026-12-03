@@ -40,16 +40,16 @@ The independent 5 bp repricing checks the local Taylor approximation within USD 
 
 ### Session 1: define the shock and compare full repricing
 
-Preview the typed operations and validate the scenario. The 100bp shock is compared with composed 40bp and 60bp shifts. The book's own ±1bp valuations supply the first and second differences. The original market's JSON snapshot provides a check that applying the scenario leaves that market unchanged.
+Write the shock as a typed operation and preview it before applying it. `rate_scenario(bp)` is the one definition every experiment in this session uses: a parallel shift of the USD discount zero curve, with no other curve moved. Full repricing is written out once: apply the scenario to the market, value the book on the shocked market, and subtract the base value. The 100bp shock is then compared with composed 40bp and 60bp shifts. The book is the base book of lesson 3.3 and the market is the base-stage market of lesson 2.5.
 
-{/* notebook-block notebook="06_scenarios/scenarios_and_stress_testing.ipynb" cell="base-book-scenario" role="build" */}
-```python exec id=base-book-scenario role=build
+{/* notebook-block notebook="06_scenarios/scenarios_and_stress_testing.ipynb" cell="usd-rate-shock" role="build" */}
+```python exec id=usd-rate-shock role=build
 from datetime import date
-import math
 
 from _shared.analyst_book import build_book, build_market
+import pandas as pd
 
-from finstack_quant.portfolio import value_portfolio
+from finstack_quant.portfolio import scenario_pnl, value_portfolio
 from finstack_quant.scenarios import (
     CurveKind,
     OperationSpec,
@@ -59,92 +59,99 @@ from finstack_quant.scenarios import (
 )
 
 AS_OF = date(2025, 1, 15)
+
+# The base book that lesson 3.3 builds and the base-stage market of lesson 2.5.
 book, market = build_book("base"), build_market("base")
 unchanged = market.to_json()
 base = value_portfolio(book, market, metrics=[]).total_value
 
 
 def rate_scenario(bp):
+    """A parallel shift of the USD discount zero curve by `bp` basis points."""
     return ScenarioSpec(
         "usd-discount-shock",
         [OperationSpec.curve_parallel_bp(CurveKind.DISCOUNT, "USD-OIS", bp)],
-        f"USD discount +{bp}bp",
+        name=f"USD discount {bp:+}bp",
     )
-
-
-def reprice(bp):
-    applied = apply_scenario(rate_scenario(bp), market, AS_OF)
-    result = value_portfolio(book, applied.market, strict_risk=True, metrics=[])
-    report = applied.report
-    return result.total_value
 
 
 scenario = rate_scenario(100)
 print("Previewed operations:", scenario.operations)
+
+# Full repricing, written out once: apply the scenario, value the book on the shocked
+# market, subtract the base value.
+applied = apply_scenario(scenario, market, AS_OF)
+shocked = value_portfolio(book, applied.market, strict_risk=True, metrics=[])
+full_pnl_100 = shocked.total_value - base
+print("Full repricing, +100 bp (USD):", full_pnl_100)
+
+# Two additive shifts of one unchanged zero curve compose to their sum.
 composed = compose_scenarios([rate_scenario(40), rate_scenario(60)])
-compound_market = apply_scenario(composed, market, AS_OF)
-compound_value = value_portfolio(book, compound_market.market, strict_risk=True, metrics=[])
-up, down = reprice(1), reprice(-1)
-signed_dv01 = (up - down) / 2
-curvature_per_bp2 = up - 2 * base + down
-rows = []
-for bp in [1, 5, 25, 100]:
-    exact = reprice(bp) - base
-    taylor = signed_dv01 * bp + 0.5 * curvature_per_bp2 * bp**2
-    rows.append({
-        "bump_bp": bp,
-        "full_pnl_usd": exact,
-        "taylor_pnl_usd": taylor,
-        "residual_usd": exact - taylor,
-    })
-small = next(row for row in rows if row["bump_bp"] == 5)
-large = next(row for row in rows if row["bump_bp"] == 100)
-# Independent 5 bp repricing: Taylor approximation within one USD cent in this fixture.
-# Higher-order error is material at 100 bp for this same fixed-hazard experiment.
-print("Matched scenario P&L:", rows)
+compound_market = apply_scenario(composed, market, AS_OF).market
+compound = value_portfolio(book, compound_market, strict_risk=True, metrics=[])
+print("Composed +40 bp and +60 bp (USD):", compound.total_value - base)
+```
+{/* /notebook-block */}
+
+<ExecutedOutput lesson="3.5" block="usd-rate-shock" />
+
+`scenario_pnl` runs the same three steps for each scenario in a list and returns one P&L per scenario, with the P&L of every position. It values PV only and stops with an error when a position cannot be priced. The book's own ±1bp results supply the first and second differences. The original market's JSON snapshot provides a check that no scenario changed that market.
+
+{/* notebook-block notebook="06_scenarios/scenarios_and_stress_testing.ipynb" cell="base-book-scenario" role="build" */}
+```python exec id=base-book-scenario role=build
+# `scenario_pnl` runs the same three steps for each scenario of a list and returns one
+# P&L per scenario, in the order given.
+bumps = [-1, 1, 5, 25, 100]
+ladder = scenario_pnl(book, [rate_scenario(bp) for bp in bumps], market)
+pnl = dict(zip(bumps, (item.pnl.total for item in ladder)))
+
+# Central differences at one basis point give the slope and the curvature.
+signed_dv01 = (pnl[1] - pnl[-1]) / 2
+curvature_per_bp2 = pnl[1] + pnl[-1]
+
+# The second-order estimate at each bump, against full repricing.
+taylor = pd.DataFrame({"full_pnl_usd": pnl}).rename_axis("bump_bp").drop(index=-1)
+bp = taylor.index.to_series()
+taylor["taylor_pnl_usd"] = signed_dv01 * bp + 0.5 * curvature_per_bp2 * bp**2
+taylor["residual_usd"] = taylor.full_pnl_usd - taylor.taylor_pnl_usd
+
+print(taylor.reset_index().to_string(index=False))
 ```
 {/* /notebook-block */}
 
 <ExecutedOutput lesson="3.5" block="base-book-scenario" />
 
-The Taylor residual is reported in USD for 1, 25 and 100bp. Do not require a universally monotone error pattern across instruments; inspect the observed approximation error and any option exercise changes.
+The Taylor residual is reported in USD for 1, 5, 25 and 100bp. Do not require a universally monotone error pattern across instruments; inspect the observed approximation error and any option exercise changes.
 
 ### Session 2: recalibration, replay and time roll
 
-The composite changes OIS calibration quotes by 100bp and CDS quotes by 50bp, rebuilds their curves together, and reduces `SPX-SPOT` by 15%. This preserves a coherent quote replay recipe. The template is printed before any attempted application. The dated replay uses four weekly synthetic snapshots within a quiet contractual window and must have no skipped dates.
+The composite changes OIS calibration quotes by 100bp and CDS quotes by 50bp, rebuilds their curves together, and reduces `SPX-SPOT` by 15%. `bump_quotes_bp` moves every quote of a named quote set, and the two recalibrated curves replace the base curves in a copy of the market, so the base market stays as it was. This preserves a coherent quote replay recipe. The template is printed before any attempted application.
 
-{/* notebook-block notebook="06_scenarios/scenarios_and_stress_testing.ipynb" cell="quote-composite-and-history" role="build" */}
-```python exec id=quote-composite-and-history role=build
-from datetime import date, timedelta
+{/* notebook-block notebook="06_scenarios/scenarios_and_stress_testing.ipynb" cell="quote-space-composite" role="build" */}
+```python exec id=quote-space-composite role=build
+import json
 
-from _shared.analyst_book import calibration_envelope, instruments
-from _shared.analyst_history import history_market
-import pandas as pd
+from _shared.analyst_book import calibration_envelope
 
-from finstack_quant.attribution import default_waterfall_order
-from finstack_quant.calibration import calibrate
-from finstack_quant.portfolio import Portfolio, ReplayConfig, replay_portfolio
-from finstack_quant.scenarios import (
-    build_from_template,
-    compute_horizon_return,
-    list_builtin_template_metadata,
-)
+from finstack_quant.calibration import CalibrationEnvelope, calibrate
+from finstack_quant.scenarios import build_from_template, list_builtin_template_metadata
 
-# Quote-space stress rebuilds discount and hazard curves together. It is not an exact parallel zero shift.
-quoted = calibration_envelope("base")
-quote_changes = []
-for quote in quoted["market_data"]:
-    if quote["kind"] == "rate_quote":
-        quote["rate"] += 0.01
-        quote_changes.append({"kind": "OIS quote", "shock": "+100bp"})
-    elif quote["kind"] == "cds_quote":
-        quote["spread_bp"] += 50
-        quote_changes.append({"kind": "CDS quote", "shock": "+50bp"})
-print("Quote-space operation preview:", quote_changes)
-calibrated = calibrate(quoted).market
-composite_market = build_market("base")
+# Quote-space stress rebuilds discount and hazard curves together. It is not an exact
+# parallel zero shift. The base-stage quotes of lesson 2.5 arrive in wire form.
+quotes = CalibrationEnvelope.from_json(json.dumps(calibration_envelope("base")))
+quote_shocks_bp = {"usd_rate_quotes": 100.0, "issuer_a_cds_quotes": 50.0}
+
+shocked_quotes = quotes
+for quote_set, bp in quote_shocks_bp.items():
+    shocked_quotes = shocked_quotes.bump_quotes_bp(quote_set, bp)
+calibrated = calibrate(shocked_quotes).market
+print("Quote sets shocked (bp):", quote_shocks_bp)
+
+# The recalibrated curves replace the base ones in a copy of the market.
+composite_market = market.copy()
 composite_market.insert(calibrated.get_discount("USD-OIS"))
 composite_market.insert(calibrated.get_hazard("ACME-HZD"))
+
 equity_shock = ScenarioSpec("equity-down", [OperationSpec.equity_price_pct(["SPX-SPOT"], -15)])
 applied = apply_scenario(equity_shock, composite_market, AS_OF)
 composite_value = value_portfolio(book, applied.market, metrics=[], strict_risk=True)
@@ -153,12 +160,29 @@ print({
     "quoted_composite_usd": composite_value.total_value,
     "pnl_usd": composite_value.total_value - base,
 })
+
 print("Available templates:", [template.id for template in list_builtin_template_metadata()])
 template = build_from_template("rate_shock_2022")
 print("Template preview (illustrative operations):", template.operations)
+```
+{/* /notebook-block */}
+
+<ExecutedOutput lesson="3.5" block="quote-space-composite" />
+
+The dated replay uses four weekly synthetic snapshots within a quiet contractual window and must have no skipped dates. Holdings are constant and each date is valued PV only. The replay table is observed within the teaching fixture, not a claim about market history.
+
+{/* notebook-block notebook="06_scenarios/scenarios_and_stress_testing.ipynb" cell="history-replay" role="build" */}
+```python exec id=history-replay role=build
+from datetime import timedelta
+
+from _shared.analyst_history import history_market
+
+from finstack_quant.portfolio import ReplayConfig, replay_portfolio
+
 # Dated synthetic market history; constant holdings and no intervening payments/flows/trades.
 replay_dates = [date(2025, 1, 16) + timedelta(days=7 * k) for k in range(4)]
 snapshots = [(d, history_market(d)) for d in replay_dates]
+
 replay = replay_portfolio(
     book,
     snapshots,
@@ -166,8 +190,22 @@ replay = replay_portfolio(
         "pv_and_pnl", valuation_options={"metrics": {"mode": "only", "metrics": []}}
     ),
 )
-print(replay.to_pandas().to_string(index=False))
-summary = replay.summary
+print(replay.to_pandas().to_string(index=False, float_format="{:,.2f}".format))
+```
+{/* /notebook-block */}
+
+<ExecutedOutput lesson="3.5" block="history-replay" />
+
+The horizon return starts from the first replayed snapshot. It holds the USD corporate bond for one calendar month and then applies a 25bp discount-curve shock.
+
+{/* notebook-block notebook="06_scenarios/scenarios_and_stress_testing.ipynb" cell="quote-composite-and-history" role="build" */}
+```python exec id=quote-composite-and-history role=build
+from _shared.analyst_book import instruments
+
+from finstack_quant.attribution import default_waterfall_order
+from finstack_quant.scenarios import compute_horizon_return
+
+# One month held, then +25 bp on the discount curve, from the first replayed snapshot.
 horizon = ScenarioSpec(
     "one-month-hold",
     [
@@ -175,10 +213,12 @@ horizon = ScenarioSpec(
         OperationSpec.curve_parallel_bp("discount", "USD-OIS", 25),
     ],
 )
+start_date, start_market = snapshots[0]
+
 horizon_result = compute_horizon_return(
     instruments("base")["USD-CORP"],
-    history_market(replay_dates[0]),
-    replay_dates[0],
+    start_market,
+    start_date,
     horizon,
     method={"waterfall": default_waterfall_order()},
 )
@@ -193,7 +233,7 @@ print({
 
 <ExecutedOutput lesson="3.5" block="quote-composite-and-history" />
 
-The replay table is observed within the teaching fixture, not a claim about market history. The horizon result separately shows a one-calendar-month bond hold plus a 25bp discount-curve shock. Its annualized return is an extrapolation of that short-window result, not a forecast. State both the horizon and the assumption that intervening markets follow the specified scenario.
+The annualized return is an extrapolation of the one-month result, not a forecast. State both the horizon and the assumption that intervening markets follow the specified scenario.
 
 </BuildIt>
 
@@ -215,19 +255,12 @@ shape = ScenarioSpec(
     ],
 )
 print("Preview:", shape.operations)
-shocked = apply_scenario(shape, market, AS_OF)
-v0 = value_portfolio(book, market, metrics=[])
-v1 = value_portfolio(book, shocked.market, metrics=[])
-stressed_positions = v1.position_values
-rank = pd.DataFrame([
-    {
-        "position": pid,
-        "pnl_usd": stressed_positions[pid].value_base.amount - position.value_base.amount,
-    }
-    for pid, position in v0.position_values.items()
-]).sort_values("pnl_usd", ascending=False)
+
+[twist] = scenario_pnl(book, [shape], market)
+
+rank = twist.pnl.to_pandas().sort_values("pnl", ascending=False)
 print(rank.to_string(index=False))
-print("Largest winner for this exact curve-shape/holding convention:", rank.iloc[0].position)
+print("Largest winner for this exact curve-shape/holding convention:", rank.iloc[0].position_id)
 ```
 {/* /notebook-block */}
 
@@ -240,42 +273,35 @@ The ranking gives the winner for this fixture and interpolated shape. A payer sw
 
 {/* notebook-block notebook="06_scenarios/scenarios_and_stress_testing.ipynb" cell="exercise-stage-extension-stress" role="exercise" */}
 ```python exec id=exercise-stage-extension-stress role=exercise
-from _shared.analyst_book import book_spec
-
 # Apply the same +100 bp USD discount-curve operation before and after the
 # already introduced rates, options, and CDS stages are added to foundations.
 foundations_book = build_book("foundations")
 foundations_market = build_market("foundations")
-foundations_before = value_portfolio(foundations_book, foundations_market, metrics=[]).total_value
-foundations_shocked_market = apply_scenario(rate_scenario(100), foundations_market, AS_OF).market
-foundations_after = value_portfolio(
-    foundations_book, foundations_shocked_market, strict_risk=True, metrics=[]
-).total_value
-base_after = reprice(100)
-foundations_ids = [row["instrument_id"] for row in book_spec("foundations")["positions"]]
-base_ids = [row["instrument_id"] for row in book_spec("base")["positions"]]
-added_positions = [identifier for identifier in base_ids if identifier not in foundations_ids]
-comparison = pd.DataFrame([
-    {
-        "book_stage": "foundations",
-        "position_count": len(foundations_ids),
-        "before_usd": foundations_before,
-        "after_usd": foundations_after,
-    },
-    {
-        "book_stage": "base",
-        "position_count": len(base_ids),
-        "before_usd": base,
-        "after_usd": base_after,
-    },
-])
-comparison["pnl_usd"] = comparison.after_usd - comparison.before_usd
+
+stage_rows = []
+for stage, stage_book, stage_market in [
+    ("foundations", foundations_book, foundations_market),
+    ("base", book, market),
+]:
+    before = value_portfolio(stage_book, stage_market, metrics=[]).total_value
+    [shock] = scenario_pnl(stage_book, [rate_scenario(100)], stage_market)
+    stage_rows.append({
+        "book_stage": stage,
+        "position_count": len(stage_book),
+        "before_usd": before,
+        "after_usd": before + shock.pnl.total,
+        "pnl_usd": shock.pnl.total,
+    })
+comparison = pd.DataFrame(stage_rows)
+
+foundations_ids, base_ids = foundations_book.position_ids, book.position_ids
 stage_reconciliation = {
     "foundations_are_prefix": base_ids[: len(foundations_ids)] == foundations_ids,
-    "added_positions": added_positions,
-    "distinct_stress_pnl_usd": float(comparison.iloc[1].pnl_usd - comparison.iloc[0].pnl_usd),
+    "added_positions": [pid for pid in base_ids if pid not in foundations_ids],
+    "distinct_stress_pnl_usd": float(comparison.pnl_usd[1] - comparison.pnl_usd[0]),
 }
-print(comparison.to_string(index=False))
+
+print(comparison.to_string(index=False, float_format="{:,.2f}".format))
 print(stage_reconciliation)
 print("Same market operation; the added IRS, option, and CDS change portfolio stress P&L.")
 ```

@@ -59,6 +59,18 @@
     "build_workflows": [
       {
         "notebook": "05_portfolio/portfolio_construction_and_valuation.ipynb",
+        "cell_id": "base-book",
+        "role": "build",
+        "status": "proven"
+      },
+      {
+        "notebook": "05_portfolio/portfolio_construction_and_valuation.ipynb",
+        "cell_id": "base-book-valuation",
+        "role": "build",
+        "status": "proven"
+      },
+      {
+        "notebook": "05_portfolio/portfolio_construction_and_valuation.ipynb",
         "cell_id": "base-book-reconciliation",
         "role": "build",
         "status": "proven"
@@ -155,7 +167,25 @@
     "build_workflows": [
       {
         "notebook": "06_scenarios/scenarios_and_stress_testing.ipynb",
+        "cell_id": "usd-rate-shock",
+        "role": "build",
+        "status": "proven"
+      },
+      {
+        "notebook": "06_scenarios/scenarios_and_stress_testing.ipynb",
         "cell_id": "base-book-scenario",
+        "role": "build",
+        "status": "proven"
+      },
+      {
+        "notebook": "06_scenarios/scenarios_and_stress_testing.ipynb",
+        "cell_id": "quote-space-composite",
+        "role": "build",
+        "status": "proven"
+      },
+      {
+        "notebook": "06_scenarios/scenarios_and_stress_testing.ipynb",
+        "cell_id": "history-replay",
         "role": "build",
         "status": "proven"
       },
@@ -222,13 +252,37 @@
       },
       {
         "notebook": "07_advanced_quant/margin_collateral_and_xva.ipynb",
+        "cell_id": "acme-quote-grid",
+        "role": "build",
+        "status": "proven"
+      },
+      {
+        "notebook": "07_advanced_quant/margin_collateral_and_xva.ipynb",
         "cell_id": "cds-target-grid",
         "role": "build",
         "status": "proven"
       },
       {
         "notebook": "07_advanced_quant/margin_collateral_and_xva.ipynb",
+        "cell_id": "schedule-im-and-vm",
+        "role": "build",
+        "status": "proven"
+      },
+      {
+        "notebook": "07_advanced_quant/margin_collateral_and_xva.ipynb",
+        "cell_id": "sa-ccr-exposure",
+        "role": "build",
+        "status": "proven"
+      },
+      {
+        "notebook": "07_advanced_quant/margin_collateral_and_xva.ipynb",
         "cell_id": "netting-margin-capital-xva",
+        "role": "build",
+        "status": "proven"
+      },
+      {
+        "notebook": "07_advanced_quant/margin_collateral_and_xva.ipynb",
+        "cell_id": "capital-quote-strips",
         "role": "build",
         "status": "proven"
       },
@@ -285,6 +339,18 @@
     "build_workflows": [
       {
         "notebook": "04_statement_modeling/statement_modeling.ipynb",
+        "cell_id": "borrower-lines",
+        "role": "build",
+        "status": "proven"
+      },
+      {
+        "notebook": "04_statement_modeling/statement_modeling.ipynb",
+        "cell_id": "borrower-statements",
+        "role": "build",
+        "status": "proven"
+      },
+      {
+        "notebook": "04_statement_modeling/statement_modeling.ipynb",
         "cell_id": "borrower-articulation",
         "role": "build",
         "status": "proven"
@@ -292,6 +358,18 @@
       {
         "notebook": "04_statement_modeling/statement_modeling.ipynb",
         "cell_id": "precedence-and-dependency",
+        "role": "build",
+        "status": "proven"
+      },
+      {
+        "notebook": "04_statement_modeling/statement_modeling.ipynb",
+        "cell_id": "three-statement-checks",
+        "role": "build",
+        "status": "proven"
+      },
+      {
+        "notebook": "04_statement_modeling/statement_modeling.ipynb",
+        "cell_id": "balance-corkscrew",
         "role": "build",
         "status": "proven"
       },
@@ -352,6 +430,12 @@
       },
       {
         "notebook": "05_portfolio/liquidity_risk.ipynb",
+        "cell_id": "position-risk-budget",
+        "role": "build",
+        "status": "proven"
+      },
+      {
+        "notebook": "05_portfolio/liquidity_risk.ipynb",
         "cell_id": "risk-budget-and-liquidity",
         "role": "build",
         "status": "proven"
@@ -404,6 +488,12 @@
     "build_workflows": [
       {
         "notebook": "09_reporting/reporting_performance_tearsheet.ipynb",
+        "cell_id": "common-book-holdings",
+        "role": "build",
+        "status": "proven"
+      },
+      {
+        "notebook": "09_reporting/reporting_performance_tearsheet.ipynb",
         "cell_id": "native-pm-report",
         "role": "build",
         "status": "proven"
@@ -422,7 +512,25 @@
       },
       {
         "notebook": "09_reporting/reporting_performance_tearsheet.ipynb",
+        "cell_id": "performance-report-primitives",
+        "role": "build",
+        "status": "proven"
+      },
+      {
+        "notebook": "09_reporting/reporting_performance_tearsheet.ipynb",
+        "cell_id": "attribution-and-proxy-risk",
+        "role": "build",
+        "status": "proven"
+      },
+      {
+        "notebook": "09_reporting/reporting_performance_tearsheet.ipynb",
         "cell_id": "report-pack-and-primitives",
+        "role": "build",
+        "status": "proven"
+      },
+      {
+        "notebook": "09_reporting/reporting_performance_tearsheet.ipynb",
+        "cell_id": "six-pm-kpis",
         "role": "build",
         "status": "proven"
       },

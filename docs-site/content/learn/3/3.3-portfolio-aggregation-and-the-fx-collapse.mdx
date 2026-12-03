@@ -19,7 +19,7 @@ The base book now contains both bonds, two cash deposits, the payer swap, equity
 
 <Standard>
 
-A position consists of a contract, quantity, entity and valuation date. The quantity is a count of the complete fixture contract: a one-unit USD corporate bond already contains USD 2 million notional. Multiplying by that notional again would overstate every result. `Portfolio.from_spec` validates the complete serialized positions. `value_portfolio` returns `PortfolioValuation`; aggregate metrics separately, and only then construct a `PortfolioResult` reporting envelope if required.
+A position consists of a contract, quantity, entity and valuation date. The quantity is a count of the complete fixture contract: a one-unit USD corporate bond already contains USD 2 million notional. Multiplying by that notional again would overstate every result. `Portfolio.builder` takes one `Position` per holding and validates the book when it is built. `value_portfolio` returns `PortfolioValuation`; aggregate metrics separately, and only then construct a `PortfolioResult` reporting envelope if required.
 
 Keep native currency values intact until the declared reporting conversion. With EURUSD quoted as USD per EUR, $V_{USD}=V_{USD,native}+1.08V_{EUR,native}$. Use `Money.amount_decimal` to sum native amounts at full stored precision. Pricing algorithms still use the recorded numeric mode, so exact storage does not imply exact analytical pricing. The reconciliation allowance is one reporting cent for aggregation and rounding.
 
@@ -33,98 +33,173 @@ Materialization caches retain decoded contracts by content identity. They save r
 
 <BuildIt>
 
-### Price, preserve currencies and reconcile
+### Build the base book
 
-The factory creates a new seven-position book and a calibrated market. Request the declared risk families with strict calculation, verify applicability per position, then inspect every aggregated key. Both native and USD subtotals are retained. The two independent totals—summing base-currency positions and converting native-currency subtotals—must agree with the reported total within USD 0.01.
+`base_book` holds one unit of each of the seven base-stage contracts for a single fund, with USD as the reporting currency. `Portfolio.builder` takes the book id, the base currency and the valuation date; each `Position` names its contract, its quantity and the entity that owns it. The contracts are the wire forms that lessons 1.1 to 2.5 built, and the market is the calibrated base-stage market of lesson 2.5.
 
-{/* notebook-block notebook="05_portfolio/portfolio_construction_and_valuation.ipynb" cell="base-book-reconciliation" role="build" */}
-```python exec id=base-book-reconciliation role=build
+{/* notebook-block notebook="05_portfolio/portfolio_construction_and_valuation.ipynb" cell="base-book" role="build" */}
+```python exec id=base-book role=build
 from datetime import date
 from decimal import Decimal
 
-from _shared.analyst_book import build_book, build_market, expected_metrics
+from _shared.analyst_book import build_market, expected_metrics, instruments
 
-from finstack_quant.portfolio import aggregate_full_cashflows, aggregate_metrics, value_portfolio
+from finstack_quant.portfolio import (
+    Portfolio,
+    Position,
+    aggregate_full_cashflows,
+    aggregate_metrics,
+    value_portfolio,
+)
 
 AS_OF = date(2025, 1, 15)
 
-book, market = build_book("base"), build_market("base")
+# The seven contracts that lessons 1.1 to 2.5 built, in wire form.
+contracts = instruments("base")
+
+
+def base_book() -> Portfolio:
+    """One unit of each base-stage contract, held by one fund and reported in USD."""
+    builder = Portfolio.builder("ANALYST-BASE", "USD", AS_OF).entity("FUND")
+
+    for contract_id, contract in contracts.items():
+        builder.position(Position(contract_id, contract, 1.0, entity_id="FUND"))
+
+    return builder.build()
+
+
+book = base_book()
+market = build_market("base")
+
+print(book.positions_table().to_pandas().drop(columns="book_id").to_string(index=False))
+```
+{/* /notebook-block */}
+
+<ExecutedOutput lesson="3.3" block="base-book" />
+
+### Price, preserve currencies and reconcile
+
+Request the declared risk families with strict calculation, verify applicability per position, then inspect every aggregated key. Both native and USD subtotals are retained. The two independent totals—summing base-currency positions and converting native-currency subtotals—must agree with the reported total within USD 0.01.
+
+{/* notebook-block notebook="05_portfolio/portfolio_construction_and_valuation.ipynb" cell="base-book-valuation" role="build" */}
+```python exec id=base-book-valuation role=build
 metric_applicability = expected_metrics("base")
 requested_metrics = sorted({
     metric for families in metric_applicability.values() for metric in families
 })
 print("Requested metric families:", requested_metrics)
+
 valuation = value_portfolio(book, market, strict_risk=True, metrics=requested_metrics)
+
+# One row per position: its value in its own currency, the FX rate applied once, the USD value.
+positions = valuation.to_pandas()
+print(
+    positions[
+        ["position_id", "currency_native", "value_native", "fx_rate", "value_base"]
+    ].to_string(index=False, float_format="{:,.2f}".format)
+)
+
+# A declared risk family counts as present under its plain key or a qualified one.
+missing = [
+    (position_id, family)
+    for position_id, position in valuation.position_values.items()
+    for family in metric_applicability[position_id]
+    if not any(
+        key == family or key.startswith(family + "::") for key in position.valuation_result.metrics
+    )
+]
+print("Declared risk families missing from a position:", missing)
+
+# Sum native amounts at full stored precision, then convert the EUR subtotal once.
 currency_subtotals = {}
-base_sum = Decimal("0")
-for position_id, position in valuation.position_values.items():
-    result = position.valuation_result
-    measures = result.metrics
-    for family in metric_applicability[position_id]:
-        pass
+for position in valuation.position_values.values():
     native = position.value_native
     currency = str(native.currency)
-    amount = native.amount_decimal
-    currency_subtotals[currency] = currency_subtotals.get(currency, Decimal("0")) + amount
-    base_sum += position.value_base.amount_decimal
+    currency_subtotals[currency] = (
+        currency_subtotals.get(currency, Decimal("0")) + native.amount_decimal
+    )
+
+base_sum = sum(p.value_base.amount_decimal for p in valuation.position_values.values())
 total = valuation.total_base_currency.amount_decimal
 fx_total = currency_subtotals["USD"] + currency_subtotals["EUR"] * Decimal("1.08")
+
 print("Native currency subtotals:", currency_subtotals)
 print("USD total:", total)
+
 aggregated = aggregate_metrics(valuation, market)
-print(
-    "Selected qualified aggregate metrics:",
-    {
-        key: value
-        for key, value in sorted(aggregated.aggregated.items())
-        if key.startswith(("cs01::", "pv01::", "dv01::"))
-    },
-)
-print("Complete qualified key count:", len(aggregated.aggregated))
+
+# A qualified key keeps the curve or the issuer that the risk belongs to.
+totals = aggregated.to_pandas().sort_values("metric_id")
+qualified = totals[totals.metric_id.str.startswith(("cs01::", "pv01::", "dv01::"))]
+
+print(qualified.to_string(index=False))
+print("Complete qualified key count:", len(totals))
+```
+{/* /notebook-block */}
+
+<ExecutedOutput lesson="3.3" block="base-book-valuation" />
+
+### Reconcile the cashflow ladder and repeat the run
+
+In each currency the dated ladder must carry the same cash as the single events, within one cent. The repeated run then builds a second book and a second market from scratch.
+
+{/* notebook-block notebook="05_portfolio/portfolio_construction_and_valuation.ipynb" cell="base-book-reconciliation" role="build" */}
+```python exec id=base-book-reconciliation role=build
 ladder = aggregate_full_cashflows(book, market, allow_partial=False)
 print(
     "Cashflow representations:",
     {key: summary.representation for key, summary in ladder.position_summaries.items()},
 )
+
+# In each currency the dated ladder must carry the same cash as the single events.
 for currency in ["USD", "EUR"]:
-    exact = sum(
+    events = sum(
         Decimal(event["amount"]["amount"])
         for event in ladder.events
         if event["amount"]["currency"] == currency
     )
-    reported = sum(Decimal(str(amount)) for _, amount in ladder.net_in_currency_by_date(currency))
+    dated = sum(Decimal(str(amount)) for _, amount in ladder.net_in_currency_by_date(currency))
     print(currency, "first five ladder dates:", ladder.net_in_currency_by_date(currency)[:5])
+
+# A second book and a second market, built from scratch, must reproduce every number.
 again = value_portfolio(
-    build_book("base"), build_market("base"), strict_risk=True, metrics=requested_metrics
+    base_book(), build_market("base"), strict_risk=True, metrics=requested_metrics
 )
-for key, position in valuation.position_values.items():
-    repeated = again.position_values[key]
-    first_result, repeated_result = position.valuation_result, repeated.valuation_result
+same_values = all(
+    position.value_base == again.position_values[key].value_base
+    for key, position in valuation.position_values.items()
+)
+same_risk = all(
+    position.valuation_result.metrics == again.position_values[key].valuation_result.metrics
+    for key, position in valuation.position_values.items()
+)
+
+print({"same_values": same_values, "same_risk": same_risk})
 print("Fresh-factory repeated-run monetary and risk equality passed.")
 ```
 {/* /notebook-block */}
 
 <ExecutedOutput lesson="3.3" block="base-book-reconciliation" />
 
-The repeated fresh-factory run compares native monetary values and calculated risk measures, excluding timing metadata. This proves reproducibility of these inputs and operations. Lesson 2.6 compares serial and parallel Monte Carlo execution.
+The repeated run compares native monetary values and calculated risk measures, excluding timing metadata. This proves reproducibility of these inputs and operations. Lesson 2.6 compares serial and parallel Monte Carlo execution.
 
 ### Inspect result stamps and materialization
 
-The generated envelope records numeric mode and rounding metadata. The visible reporting policy separately states the dated FX conversion used above; do not infer a configurable FX policy stamp that this valuation result does not expose. Constructing an unrelated configuration object would not alter this pricing call.
+The generated envelope records numeric mode and rounding metadata. The visible reporting policy separately states the dated FX conversion used above; do not infer a configurable FX policy stamp that this valuation result does not expose. Constructing an unrelated configuration object would not alter this pricing call. The materialization bundle is written from the book itself: each contract once, and one pointer per position.
 
 {/* notebook-block notebook="05_portfolio/portfolio_construction_and_valuation.ipynb" cell="portfolio-stamps-and-cache" role="build" */}
 ```python exec id=portfolio-stamps-and-cache role=build
 import json
 
-from _shared.analyst_book import book_spec, instruments
 import pandas as pd
 
-from finstack_quant.portfolio import InstrumentArtifactCache, Portfolio, PortfolioResult
+from finstack_quant.portfolio import InstrumentArtifactCache, PortfolioResult
 
 # value_portfolio returns PortfolioValuation. Assemble the reporting envelope explicitly.
 envelope = PortfolioResult(valuation, aggregated)
 meta = envelope.meta
 # No financial rounding mode was configured, so the stamp records none.
+
 stable_meta = {key: value for key, value in meta.items() if key != "timestamp"}
 stable_meta["timestamp"] = "<generated during valuation>"
 print("Generated result metadata:", stable_meta)
@@ -132,47 +207,50 @@ print(
     "Explicit reporting conversion policy: dated spot EURUSD = 1.08 USD per EUR; one conversion to USD."
 )
 print("Native position IDs:", list(valuation.position_values))
-spec = book_spec("base")
-artifacts = instruments("base")
+
+# A materialization bundle stores each contract once; a position points at its contract.
 bundle = {
     "schema": "finstack_quant.portfolio_materialization/1",
-    "portfolio": {key: value for key, value in spec.items() if key != "positions"},
-    "instruments": [{"artifact_id": key, "envelope": value} for key, value in artifacts.items()],
+    "portfolio": {
+        "id": book.id,
+        "as_of": book.as_of.isoformat(),
+        "base_currency": book.base_currency,
+        "entities": {entity: {"id": entity} for entity in book.entity_ids},
+    },
+    "instruments": [
+        {"artifact_id": contract_id, "envelope": contract}
+        for contract_id, contract in contracts.items()
+    ],
     "positions": [
         {
-            "id": p["position_id"],
-            "entity_id": p["entity_id"],
-            "instrument_id": p["instrument_id"],
-            "artifact_id": p["instrument_id"],
-            "quantity": p["quantity"],
-            "unit": p["unit"],
+            "id": p.position_id,
+            "entity_id": p.entity_id,
+            "instrument_id": p.instrument_id,
+            "artifact_id": p.instrument_id,
+            "quantity": p.quantity,
+            "unit": p.unit,
         }
-        for p in spec["positions"]
+        for p in book.positions
     ],
 }
-cache = InstrumentArtifactCache(len(artifacts))
 bundle_json = json.dumps(bundle)
+
+# The second load finds every decoded contract in the cache.
+cache = InstrumentArtifactCache(len(contracts))
 cold_book, cold = Portfolio.from_materialization(bundle_json, cache)
 count = cache.decode_count
 warm_book, warm = Portfolio.from_materialization(bundle_json, cache)
+
 cold_warm = pd.concat([cold.to_pandas(), warm.to_pandas()], ignore_index=True).set_axis([
     "cold",
     "warm",
 ])
 print(cold_warm.drop(columns=[c for c in cold_warm.columns if c.startswith("phase_")]).to_string())
-# Print each qualified bucket in its native instrument currency.
-bucket_rows = []
-for pid, p in valuation.position_values.items():
-    result = p.valuation_result
-    for key, value in result.metrics.items():
-        if key.startswith("bucketed_dv01::"):
-            bucket_rows.append({
-                "position": pid,
-                "currency": str(p.value_native.currency),
-                "key": key,
-                "native_change_per_bp": value,
-            })
-print(pd.DataFrame(bucket_rows).to_string(index=False))
+
+# Each qualified bucket in the position's own currency.
+buckets = aggregated.to_position_table().to_pandas()
+buckets = buckets[buckets.metric_id.str.startswith("bucketed_dv01::")]
+print(buckets.to_string(index=False))
 ```
 {/* /notebook-block */}
 
@@ -203,15 +281,15 @@ The quote is USD/EUR; multiplication cancels EUR. The wrong total leaves a large
 
 {/* notebook-block notebook="05_portfolio/portfolio_construction_and_valuation.ipynb" cell="exercise-ten-year-bucket" role="exercise" */}
 ```python exec id=exercise-ten-year-bucket role=exercise
-# Compare qualified10Y risk in a common reporting currency, retaining the factor IDs.
-ten_year = []
-for row in bucket_rows:
-    if row["key"].split("::")[-1].lower() == "10y":
-        fx = 1.08 if row["currency"] == "EUR" else 1.0
-        ten_year.append({**row, "usd_change_per_bp": row["native_change_per_bp"] * fx})
-ranked = pd.DataFrame(ten_year).sort_values("usd_change_per_bp", key=abs, ascending=False)
+# Compare qualified 10Y risk in a common reporting currency, retaining the factor IDs.
+ten_year = buckets[buckets.metric_id.str.lower().str.endswith("::10y")].copy()
+
+usd_per_unit = ten_year.currency.map({"USD": 1.0, "EUR": 1.08})
+ten_year["usd_change_per_bp"] = ten_year.value * usd_per_unit
+
+ranked = ten_year.sort_values("usd_change_per_bp", key=abs, ascending=False)
 print(ranked.to_string(index=False))
-print("Largest absolute10Y contribution:", ranked.iloc[0].position, ranked.iloc[0].key)
+print("Largest absolute 10Y contribution:", ranked.iloc[0].position_id, ranked.iloc[0].metric_id)
 ```
 {/* /notebook-block */}
 

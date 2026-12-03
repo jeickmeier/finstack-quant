@@ -12,9 +12,27 @@
     "build_workflows": [
       {
         "notebook": "01_foundations/core_types_and_money.ipynb",
+        "cell_id": "decimal-money-and-fx-pairs",
+        "status": "proven",
+        "coverage": "Decimal Money, ValueError mismatch, FX cross through a USD pivot, inverse and pip convention."
+      },
+      {
+        "notebook": "01_foundations/core_types_and_money.ipynb",
+        "cell_id": "first-holdings",
+        "status": "proven",
+        "coverage": "Typed bond and deposit builders for the four foundation holdings."
+      },
+      {
+        "notebook": "01_foundations/core_types_and_money.ipynb",
+        "cell_id": "first-market",
+        "status": "proven",
+        "coverage": "Foundation market: USD-OIS bootstrap from six typed quotes, EUR-OIS knots, EUR/USD, overnight SOFR curve and fixings."
+      },
+      {
+        "notebook": "01_foundations/core_types_and_money.ipynb",
         "cell_id": "money-proof",
         "status": "proven",
-        "coverage": "Decimal Money, ValueError mismatch, FX cross/inverse/pip, config/result stamps and four-position foundation book."
+        "coverage": "Four-position foundation book, repeated valuation, config and result stamps, holdings table."
       },
       {
         "notebook": "01_foundations/core_types_and_money.ipynb",
@@ -208,9 +226,15 @@
       },
       {
         "notebook": "01_foundations/market_bootstrap_tour.ipynb",
+        "cell_id": "fra-projection-curve",
+        "status": "proven",
+        "coverage": "Dated FRA quotes and a two-step plan: USD-OIS, then the 3M SOFR projection curve on it."
+      },
+      {
+        "notebook": "01_foundations/market_bootstrap_tour.ipynb",
         "cell_id": "projection-curve-quotes",
         "status": "proven",
-        "coverage": "Reuse the canonical FRA/forward calibration envelope for separate projection; explain futures quote and convexity adjustment assumptions."
+        "coverage": "Futures strip on the same two-step plan; futures quote and convexity adjustment assumptions."
       },
       {
         "notebook": "01_foundations/market_bootstrap_tour.ipynb",
@@ -270,13 +294,13 @@
         "notebook": "01_foundations/market_data/hazard_curves.ipynb",
         "cell_id": "recovery-proof",
         "status": "proven",
-        "coverage": "Fixed-hazard versus fixed-quote recovery experiments with lossless calibration replay."
+        "coverage": "Fixed-hazard versus fixed-quote recovery experiments: typed OIS and CDS quotes and a two-step plan bootstrapped at two recovery rates."
       },
       {
         "notebook": "01_foundations/market_data/hazard_curves.ipynb",
         "cell_id": "survival-world-snapshot",
         "status": "proven",
-        "coverage": "Annual survival/PD table and a fresh context holding independent curve/surface objects."
+        "coverage": "Annual survival/PD table on the lesson 1.1 market with an equity surface and a hazard curve added."
       }
     ],
     "exercises": [
@@ -321,9 +345,15 @@
     "build_workflows": [
       {
         "notebook": "02_pricing/instruments/bonds_and_fixed_income.ipynb",
+        "cell_id": "bond-contract",
+        "status": "proven",
+        "coverage": "Typed USD corporate bond from Bond.builder() and the foundations-stage market."
+      },
+      {
+        "notebook": "02_pricing/instruments/bonds_and_fixed_income.ipynb",
         "cell_id": "bond-price-proof",
         "status": "proven",
-        "coverage": "Typed Bond, result/registry access, price-yield round trip, fixed-quote and fixed-curve settlement experiments."
+        "coverage": "Result/registry access, price-yield round trip, fixed-quote and fixed-curve settlement experiments."
       },
       {
         "notebook": "02_pricing/instruments/bonds_and_fixed_income.ipynb",
@@ -393,6 +423,12 @@
       "Taylor P&L approximation, curve versus yield shocks and residual interpretation."
     ],
     "build_workflows": [
+      {
+        "notebook": "02_pricing/instruments/bond_risk.ipynb",
+        "cell_id": "bond-risk-contract",
+        "status": "proven",
+        "coverage": "Typed rebuild of the lesson 2.1 bond and the foundations-stage market."
+      },
       {
         "notebook": "02_pricing/instruments/bond_risk.ipynb",
         "cell_id": "bond-risk-proof",
@@ -467,6 +503,12 @@
     "build_workflows": [
       {
         "notebook": "02_pricing/instruments/rates_derivatives.ipynb",
+        "cell_id": "swap-contract",
+        "status": "proven",
+        "coverage": "Typed payer swap from FixedLegSpec and FloatLegSpec on the rates-stage market, with its printed terms."
+      },
+      {
+        "notebook": "02_pricing/instruments/rates_derivatives.ipynb",
         "cell_id": "swap-proof",
         "status": "proven",
         "coverage": "Native payer swap, zero NPV at par, signed USD-bond hedge and qualified forward PV01."
@@ -481,7 +523,7 @@
         "notebook": "02_pricing/instruments/rates_derivatives.ipynb",
         "cell_id": "swap-legs-annuity",
         "status": "proven",
-        "coverage": "Typed leg builder and visible fixed annuity/projected float PV algebra; settlement and normal-vol alternative discussion."
+        "coverage": "Cashflow listing of the payer swap on a weekends-only calendar: reset dates, signed amounts, discount factors and per-flow PVs behind the fixed annuity and projected float PV algebra."
       },
       {
         "notebook": "02_pricing/instruments/rates_derivatives.ipynb",
@@ -539,6 +581,18 @@
       "COS transform agreement; native equity options and Garman-Kohlhagen FX options."
     ],
     "build_workflows": [
+      {
+        "notebook": "02_pricing/instruments/equity_and_options.ipynb",
+        "cell_id": "option-market",
+        "status": "proven",
+        "coverage": "Options-stage inputs added to the rates-stage market in view: index level, dividend yield, SPX surface and EUR/USD smile."
+      },
+      {
+        "notebook": "02_pricing/instruments/equity_and_options.ipynb",
+        "cell_id": "option-contract",
+        "status": "proven",
+        "coverage": "Typed SPX call from EquityOption.builder() on the options-stage inputs, with its printed terms."
+      },
       {
         "notebook": "02_pricing/instruments/equity_and_options.ipynb",
         "cell_id": "option-proof",
@@ -629,9 +683,21 @@
     "build_workflows": [
       {
         "notebook": "02_pricing/instruments/credit_derivatives.ipynb",
+        "cell_id": "cds-contract",
+        "status": "proven",
+        "coverage": "Typed CDS from premium and protection legs, with its printed contract terms."
+      },
+      {
+        "notebook": "02_pricing/instruments/credit_derivatives.ipynb",
+        "cell_id": "cds-bootstrap",
+        "status": "proven",
+        "coverage": "Typed OIS and CDS quote bootstrap of the ACME hazard curve, added to the options-stage market."
+      },
+      {
+        "notebook": "02_pricing/instruments/credit_derivatives.ipynb",
         "cell_id": "cds-proof",
         "status": "proven",
-        "coverage": "Typed CDS, par spread in bp, zero par NPV, replay CS01, upfront PV fraction and interval protection PV decomposition."
+        "coverage": "Par spread in bp, zero par NPV, replay CS01, upfront PV fraction and interval protection PV decomposition."
       },
       {
         "notebook": "02_pricing/instruments/credit_derivatives.ipynb",

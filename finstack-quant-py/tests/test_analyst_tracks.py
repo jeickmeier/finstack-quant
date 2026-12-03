@@ -118,10 +118,10 @@ def test_structured_helpers_are_fresh_and_use_the_base_stage(
 
 def test_real_clo_one_payment_cash_conservation_and_separate_bbb(tracks: ModuleType) -> None:
     deal = tracks.clo_deal(one_period=True)
-    assets = deal["instrument"]["spec"]["pool"]["assets"]
+    assets = deal.pool.assets
     assert len(assets) == 5
-    assert all(float(asset["balance"]["amount"]) > 0 for asset in assets)
-    principal = sum(float(asset["balance"]["amount"]) for asset in assets)
+    assert all(asset.balance.amount > 0 for asset in assets)
+    principal = sum(asset.balance.amount for asset in assets)
     accrual = (date(2025, 4, 15) - tracks.AS_OF).days / 360.0
     interest = principal * 0.08 * accrual
     receipts = {"AAA": 80e6 * (1 + 0.04 * accrual), "BBB": 15e6 * (1 + 0.06 * accrual)}

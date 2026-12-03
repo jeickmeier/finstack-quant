@@ -17,7 +17,6 @@ api:
 - finstack_quant.core.dates.DayCount
 - finstack_quant.core.dates.Tenor
 - finstack_quant.core.market_data.ForwardCurve
-- finstack_quant.core.market_data.MarketContext
 - finstack_quant.core.money.Money
 - finstack_quant.valuations.instruments.CapFloor
 - finstack_quant.valuations.instruments.FixedLegSpec
@@ -83,50 +82,110 @@ In a cross-currency swap, each leg projects and discounts in its own currency be
 
 <FixtureBuild fixture="rates" sources="_shared/analyst_book.py · _shared/instrument_fixtures.py">
 
-This lesson extends a fresh foundations snapshot with the payer IRS and the rates-volatility inputs required here. The first workflow reads the raw swap envelope and market objects before valuation; later factories cannot mutate this stage.
+This lesson extends the foundations stage with the SOFR projection curve, its fixings and two rates-volatility surfaces. `build_market("rates")` in `_shared/analyst_book.py` loads that market: the projection curve is integrated from rate pillars, which would take about forty lines here. The payer swap is built in view in the first block. `instruments("rates")` returns the same swap in wire form for later lessons, and a check in the lab notebook keeps the two equal.
 
 </FixtureBuild>
 
 
-### Price the staged swap and solve its par coupon
+### Build the payer swap
+
+`payer_swap` builds the book's swap from two typed legs. `FixedLegSpec` pays 4.5% semiannually on 30/360, and `FloatLegSpec` receives SOFR quarterly on ACT/360 with a two-day reset lag. Both legs discount on USD-OIS and the floating leg projects on USD-SOFR-3M. The fixed rate is an argument, so the next block can build the same swap again at its par rate.
+
+{/* notebook-block notebook="02_pricing/instruments/rates_derivatives.ipynb" cell="swap-contract" role="build" */}
+```python exec id=swap-contract role=build
+from datetime import date
+
+from _shared.analyst_book import build_market, instruments
+
+from finstack_quant.core.dates import DayCount, Tenor
+from finstack_quant.core.money import Money
+from finstack_quant.valuations.instruments import (
+    FixedLegSpec,
+    FloatLegSpec,
+    InterestRateSwap,
+    price_instrument,
+)
+
+AS_OF = date(2025, 1, 15)
+
+# The rates stage adds a 3M SOFR projection curve, its fixings and two flat 25% volatility
+# surfaces to the foundations market. The two bonds come from the foundations book.
+market = build_market("rates")
+bonds = instruments("foundations")
+
+
+def payer_swap(
+    rate: str,
+    end: str = "2028-04-15",
+    fixed_frequency: Tenor | None = None,
+    fixed_day_count: DayCount = DayCount.THIRTY_360,
+    calendar_id: str | None = None,
+) -> InterestRateSwap:
+    """Pay fixed on USD 2m from 15 April 2025 against 3M SOFR, both legs discounted on USD-OIS."""
+    schedule = {"start": "2025-04-15", "end": end, "stub": "none", "calendar_id": calendar_id}
+    fixed_leg = FixedLegSpec(
+        discount_curve_id="USD-OIS",
+        rate=rate,
+        frequency=fixed_frequency or Tenor.semi_annual(),
+        day_count=fixed_day_count,
+        **schedule,
+    )
+    float_leg = FloatLegSpec(
+        discount_curve_id="USD-OIS",
+        index_id="USD-SOFR-3M",
+        forward_curve_id="USD-SOFR-3M",
+        spread_bp="0",
+        frequency=Tenor.quarterly(),
+        day_count=DayCount.ACT_360,
+        reset_lag_days=2,
+        **schedule,
+    )
+
+    return (
+        InterestRateSwap
+        .builder()
+        .id("USD-PAYER-IRS")
+        .notional(Money(2_000_000, "USD"))
+        .side("pay")
+        .fixed_leg(fixed_leg)
+        .float_leg(float_leg)
+        .attributes({"tags": ["rates"], "meta": {}})
+        .build()
+    )
+
+
+# The book's swap: a 4.5% coupon paid semiannually on 30/360, to April 2028.
+swap = payer_swap("0.045")
+print({
+    "id": swap.id,
+    "notional": str(swap.notional),
+    "side": swap.side,
+    "fixed_rate_decimal": swap.fixed_leg.rate,
+    "fixed_leg_end": swap.fixed_leg.end.isoformat(),
+    "discount_curve": swap.fixed_leg.discount_curve_id,
+    "projection_curve": swap.float_leg.forward_curve_id,
+})
+```
+{/* /notebook-block */}
+
+<ExecutedOutput lesson="2.3" block="swap-contract" />
+
+### Price the swap and solve its par coupon
 
 The native result supplies curve-qualified PV01 and DV01. Replacing the fixed rate with the reported par rate reprices to zero, then the USD corporate bond hedge is sized from its signed DV01.
 
 {/* notebook-block notebook="02_pricing/instruments/rates_derivatives.ipynb" cell="swap-proof" role="build" */}
 ```python exec id=swap-proof role=build
-import copy
-from datetime import date
-
-from _shared.analyst_book import build_market, instruments
-
-from finstack_quant.valuations.instruments import InterestRateSwap, price_instrument
-
-AS_OF = date(2025, 1, 15)
-
-market = build_market("rates")
-foundation_ids = set(instruments("foundations"))
-rates_inputs = instruments("rates")
-swap = rates_inputs["USD-PAYER-IRS"]
-swap_terms = swap["instrument"]["spec"]
-print({
-    "rates_stage_added": sorted(set(rates_inputs) - foundation_ids),
-    "swap_terms": {
-        "id": swap_terms["id"],
-        "currency": swap_terms["notional"]["currency"],
-        "notional": swap_terms["notional"]["amount"],
-        "fixed_rate_decimal": swap_terms["fixed_leg"]["rate"],
-        "discount_curve": swap_terms["fixed_leg"]["discount_curve_id"],
-        "projection_curve": swap_terms["float_leg"]["forward_curve_id"],
-    },
-})
 priced = price_instrument(
     swap, market, AS_OF, metrics=["par_rate", "dv01", "pv01", "bucketed_dv01"]
 )
-par = copy.deepcopy(swap)
-par["instrument"]["spec"]["fixed_leg"]["rate"] = str(priced.get_metric("par_rate"))
+
+par = payer_swap(str(priced.get_metric("par_rate")))
 par_price = price_instrument(par, market, AS_OF).price
-bond = price_instrument(instruments("rates")["USD-CORP"], market, AS_OF, metrics=["dv01"])
+
+bond = price_instrument(bonds["USD-CORP"], market, AS_OF, metrics=["dv01"])
 hedge_units = -bond.get_metric("dv01") / priced.get_metric("dv01")
+
 print({
     "par_rate_decimal": priced.get_metric("par_rate"),
     "par_npv": par_price,
@@ -138,60 +197,19 @@ print({
 <ExecutedOutput lesson="2.3" block="swap-proof" />
 
 
-### Construct typed fixed and floating legs
+### List the swap's cashflows on a business-day calendar
 
-This builder example exposes both calendars and conventions. The printed native envelope includes reset dates, signed amounts, discount factors and per-flow PVs; inspect them before using a simplified par formula.
+`payer_swap` also takes a calendar. On the weekends-only calendar no payment date falls on a Saturday or Sunday. `instrument_cashflows` lists each flow with its reset date, signed amount, discount factor and PV; inspect them before using a simplified par formula.
 
 {/* notebook-block notebook="02_pricing/instruments/rates_derivatives.ipynb" cell="swap-legs-annuity" role="build" */}
 ```python exec id=swap-legs-annuity role=build
-from datetime import date
+from finstack_quant.valuations.instruments import instrument_cashflows
 
-from _shared.analyst_book import build_market
+# The book's swap on a weekends-only calendar, so that no payment date falls on a weekend.
+leg_swap = payer_swap("0.045", calendar_id="weekends_only")
 
-from finstack_quant.core.dates import DayCount, Tenor
-from finstack_quant.core.money import Money
-from finstack_quant.valuations.instruments import (
-    FixedLegSpec,
-    FloatLegSpec,
-    InterestRateSwap,
-    instrument_cashflows,
-    price_instrument,
-)
-
-AS_OF = date(2025, 1, 15)
-fixed = FixedLegSpec(
-    discount_curve_id="USD-OIS",
-    rate="0.045",
-    frequency=Tenor.semi_annual(),
-    day_count=DayCount.THIRTY_360,
-    start="2025-04-15",
-    end="2028-04-15",
-    calendar_id="weekends_only",
-)
-floating = FloatLegSpec(
-    discount_curve_id="USD-OIS",
-    index_id="USD-SOFR-3M",
-    forward_curve_id="USD-SOFR-3M",
-    spread_bp="0",
-    frequency=Tenor.quarterly(),
-    day_count=DayCount.ACT_360,
-    start="2025-04-15",
-    end="2028-04-15",
-    calendar_id="weekends_only",
-)
-leg_swap = (
-    InterestRateSwap
-    .builder()
-    .id("TYPED-IRS")
-    .notional(Money(2_000_000, "USD"))
-    .side("pay")
-    .fixed_leg(fixed)
-    .float_leg(floating)
-    .build()
-)
-leg_market = build_market("rates")
-leg_value = price_instrument(leg_swap, leg_market, AS_OF, metrics=["par_rate"])
-leg_flows = instrument_cashflows(leg_swap, leg_market, AS_OF, "discounting").flows
+leg_value = price_instrument(leg_swap, market, AS_OF, metrics=["par_rate"])
+leg_flows = instrument_cashflows(leg_swap, market, AS_OF, "discounting").flows
 print({"par_rate_decimal": leg_value.get_metric("par_rate"), "cashflows": leg_flows})
 ```
 {/* /notebook-block */}
@@ -201,23 +219,14 @@ print({"par_rate_decimal": leg_value.get_metric("par_rate"), "cashflows": leg_fl
 
 ### Price a strip and verify parity
 
-The same matched forward grid is used for caplets, cap, floor and payer swap. The sum of four native caplet prices equals the cap. A separate native swaption is priced using the rates market.
+The same matched forward grid is used for caplets, cap, floor and payer swap. The matched swap is `payer_swap` again, with a one-year end date and a quarterly ACT/360 fixed leg. The sum of four native caplet prices equals the cap.
 
 {/* notebook-block notebook="02_pricing/instruments/rates_derivatives.ipynb" cell="rates-option-proof" role="build" */}
 ```python exec id=rates-option-proof role=build
-from datetime import date
+from finstack_quant.core.market_data import ForwardCurve
+from finstack_quant.valuations.instruments import CapFloor
 
-from _shared.analyst_book import build_market, instruments
-from _shared.instrument_fixtures import instrument_envelope, swaption
-
-from finstack_quant.core.dates import DayCount, Tenor
-from finstack_quant.core.market_data import ForwardCurve, MarketContext
-from finstack_quant.core.money import Money
-from finstack_quant.valuations.instruments import CapFloor, price_instrument
-
-AS_OF = date(2025, 1, 15)
-
-market = build_market("rates")
+# A projection curve whose knots sit on the accrual boundaries: every quarterly fixing is 5%.
 boundaries = [
     AS_OF,
     date(2025, 4, 15),
@@ -230,6 +239,7 @@ knot_times = [DayCount.ACT_360.year_fraction(AS_OF, boundary) for boundary in bo
 factors = [1.0]
 for t0, t1 in zip(knot_times, knot_times[1:]):
     factors.append(factors[-1] / (1.0 + 0.05 * (t1 - t0)))
+
 matched_forward = ForwardCurve(
     id="USD-SOFR-3M",
     base_date=AS_OF,
@@ -240,6 +250,7 @@ matched_forward = ForwardCurve(
     index_tenor="3M",
 )
 parity_market = market.copy().insert(matched_forward)
+
 cap = (
     CapFloor
     .builder()
@@ -259,16 +270,21 @@ cap = (
     .vol_type("lognormal")
     .build()
 )
-cap_result = price_instrument(cap, parity_market, AS_OF, model="black76", metrics=["vega"])
 floor = cap.to_builder().rate_option_type("floor").build()
+
+# The matching swap: one year, both legs quarterly on ACT/360 and on the cap's calendar.
+parity_swap = payer_swap(
+    "0.045",
+    end="2026-04-15",
+    fixed_frequency=Tenor.quarterly(),
+    fixed_day_count=DayCount.ACT_360,
+    calendar_id="weekends_only",
+)
+
+cap_result = price_instrument(cap, parity_market, AS_OF, model="black76", metrics=["vega"])
 floor_result = price_instrument(floor, parity_market, AS_OF, model="black76")
-swap = instruments("rates")["USD-PAYER-IRS"]
-for leg in ("fixed_leg", "float_leg"):
-    swap["instrument"]["spec"][leg]["end"] = "2026-04-15"
-    swap["instrument"]["spec"][leg]["frequency"] = {"count": 3, "unit": "months"}
-    swap["instrument"]["spec"][leg]["day_count"] = "act_360"
-    swap["instrument"]["spec"][leg]["calendar_id"] = "weekends_only"
-swap_result = price_instrument(swap, parity_market, AS_OF)
+swap_result = price_instrument(parity_swap, parity_market, AS_OF)
+
 caplet_values = []
 start = date(2025, 4, 15)
 for index in range(4):
@@ -284,15 +300,12 @@ for index in range(4):
     )
     caplet_values.append(price_instrument(caplet, parity_market, AS_OF, model="black76").price)
     start = end
-_, swaption_spec = swaption(0)
-swaption_result = price_instrument(
-    instrument_envelope(swaption_spec), market, AS_OF, model="black76", metrics=["vega"]
-)
+
 print({
     "cap": cap_result.price,
     "floor": floor_result.price,
     "payer_swap": swap_result.price,
-    "payer_swaption": swaption_result.price,
+    "caplet_sum": sum(caplet_values),
 })
 ```
 {/* /notebook-block */}
@@ -307,20 +320,8 @@ The call option type is the payer right. Physical settlement is selected explici
 
 {/* notebook-block notebook="02_pricing/instruments/rates_derivatives.ipynb" cell="swaption-typed-builder" role="build" */}
 ```python exec id=swaption-typed-builder role=build
-from datetime import date
+from finstack_quant.valuations.instruments import Swaption
 
-from _shared.analyst_book import build_market
-
-from finstack_quant.core.dates import DayCount, Tenor
-from finstack_quant.core.money import Money
-from finstack_quant.valuations.instruments import (
-    FixedLegSpec,
-    FloatLegSpec,
-    Swaption,
-    price_instrument,
-)
-
-AS_OF = date(2025, 1, 15)
 fixed = FixedLegSpec(
     discount_curve_id="USD-OIS",
     rate="0.045",
@@ -356,7 +357,8 @@ payer = (
     .underlying_float_leg(floating)
     .build()
 )
-value = price_instrument(payer, build_market("rates"), AS_OF, model="black76", metrics=["vega"])
+
+value = price_instrument(payer, market, AS_OF, model="black76", metrics=["vega"])
 print({
     "settlement": payer.settlement,
     "strike_decimal": payer.get_strike(),
@@ -378,24 +380,14 @@ The calculation holds EURUSD fixed at 1.08 and shocks both rate curves in parall
 
 {/* notebook-block notebook="02_pricing/instruments/rates_derivatives.ipynb" cell="exercise-bond-sleeve-hedge" role="exercise" */}
 ```python exec id=exercise-bond-sleeve-hedge role=exercise
-from datetime import date
-
-from _shared.analyst_book import build_market, instruments
-
-from finstack_quant.valuations.instruments import price_instrument
-
-AS_OF = date(2025, 1, 15)
-market = build_market("rates")
-contracts = instruments("rates")
 bond_risk = {
-    id: price_instrument(contracts[id], market, AS_OF, metrics=["dv01"]).get_metric("dv01")
-    for id in ("USD-CORP", "EUR-GOVT")
+    name: price_instrument(bonds[name], market, AS_OF, metrics=["dv01"]).get_metric("dv01")
+    for name in ("USD-CORP", "EUR-GOVT")
 }
 base_risk = bond_risk["USD-CORP"] + 1.08 * bond_risk["EUR-GOVT"]
-swap_risk = price_instrument(
-    contracts["USD-PAYER-IRS"], market, AS_OF, metrics=["dv01"]
-).get_metric("dv01")
+swap_risk = price_instrument(swap, market, AS_OF, metrics=["dv01"]).get_metric("dv01")
 units = -base_risk / swap_risk
+
 print({
     "native_bond_DV01": bond_risk,
     "USD_parallel_risk": base_risk,
@@ -412,74 +404,17 @@ print({
 
 <Exercise id="exercise-cap-floor-parity" title="B. Make the parity inputs identical" question={"Reprice a matched cap, floor and swap, and show that the four caplets sum to the cap."}>
 
-The strike, notional, schedule, payment convention, day count and period projections match. Parity is checked in currency units to a cent. If you replace the explicit calendar projection grid by evenly spaced numeric quarter-years, first inspect the changed forwards before blaming option pricing.
+The exercise reprices the cap, the floor and the matched swap that the parity block built, and lists the four caplets. The strike, notional, schedule, payment convention, day count and period projections match. Parity is checked in currency units to a cent. If you replace the explicit calendar projection grid by evenly spaced numeric quarter-years, first inspect the changed forwards before blaming option pricing.
 
 {/* notebook-block notebook="02_pricing/instruments/rates_derivatives.ipynb" cell="exercise-cap-floor-parity" role="exercise" */}
 ```python exec id=exercise-cap-floor-parity role=exercise
-from datetime import date
+# Reprice the matched cap, floor and swap of the build, then the cap's four caplets.
+values = {
+    "cap": price_instrument(cap, parity_market, AS_OF, model="black76").price,
+    "floor": price_instrument(floor, parity_market, AS_OF, model="black76").price,
+    "payer_swap": price_instrument(parity_swap, parity_market, AS_OF).price,
+}
 
-from _shared.analyst_book import build_market, instruments
-from _shared.instrument_fixtures import instrument_envelope, swaption
-
-from finstack_quant.core.dates import DayCount, Tenor
-from finstack_quant.core.market_data import ForwardCurve, MarketContext
-from finstack_quant.core.money import Money
-from finstack_quant.valuations.instruments import CapFloor, price_instrument
-
-AS_OF = date(2025, 1, 15)
-
-market = build_market("rates")
-boundaries = [
-    AS_OF,
-    date(2025, 4, 15),
-    date(2025, 7, 15),
-    date(2025, 10, 15),
-    date(2026, 1, 15),
-    date(2026, 4, 15),
-]
-knot_times = [DayCount.ACT_360.year_fraction(AS_OF, boundary) for boundary in boundaries]
-factors = [1.0]
-for t0, t1 in zip(knot_times, knot_times[1:]):
-    factors.append(factors[-1] / (1.0 + 0.05 * (t1 - t0)))
-matched_forward = ForwardCurve(
-    id="USD-SOFR-3M",
-    base_date=AS_OF,
-    knots=list(zip(knot_times, factors)),
-    interp="log_linear",
-    extrapolation="extend",
-    day_count="act_360",
-    index_tenor="3M",
-)
-parity_market = market.copy().insert(matched_forward)
-cap = (
-    CapFloor
-    .builder()
-    .id("LESSON-CAP")
-    .rate_option_type("cap")
-    .notional(Money(2_000_000.0, "USD"))
-    .strike(0.045)
-    .start_date(date(2025, 4, 15))
-    .maturity(date(2026, 4, 15))
-    .frequency(Tenor.quarterly())
-    .day_count(DayCount.ACT_360)
-    .business_day_convention("modified_following")
-    .calendar_id("weekends_only")
-    .discount_curve_id("USD-OIS")
-    .forward_curve_id("USD-SOFR-3M")
-    .vol_surface_id("USD-CAP-VOL")
-    .vol_type("lognormal")
-    .build()
-)
-cap_result = price_instrument(cap, parity_market, AS_OF, model="black76", metrics=["vega"])
-floor = cap.to_builder().rate_option_type("floor").build()
-floor_result = price_instrument(floor, parity_market, AS_OF, model="black76")
-swap = instruments("rates")["USD-PAYER-IRS"]
-for leg in ("fixed_leg", "float_leg"):
-    swap["instrument"]["spec"][leg]["end"] = "2026-04-15"
-    swap["instrument"]["spec"][leg]["frequency"] = {"count": 3, "unit": "months"}
-    swap["instrument"]["spec"][leg]["day_count"] = "act_360"
-    swap["instrument"]["spec"][leg]["calendar_id"] = "weekends_only"
-swap_result = price_instrument(swap, parity_market, AS_OF)
 caplet_values = []
 start = date(2025, 4, 15)
 for index in range(4):
@@ -495,16 +430,8 @@ for index in range(4):
     )
     caplet_values.append(price_instrument(caplet, parity_market, AS_OF, model="black76").price)
     start = end
-_, swaption_spec = swaption(0)
-swaption_result = price_instrument(
-    instrument_envelope(swaption_spec), market, AS_OF, model="black76", metrics=["vega"]
-)
-print({
-    "cap": cap_result.price,
-    "floor": floor_result.price,
-    "payer_swap": swap_result.price,
-    "payer_swaption": swaption_result.price,
-})
+
+print({**values, "caplets": caplet_values})
 ```
 {/* /notebook-block */}
 
@@ -518,19 +445,9 @@ The fixed-leg PV is negative for a payer. Its absolute PV divided by the positiv
 
 {/* notebook-block notebook="02_pricing/instruments/rates_derivatives.ipynb" cell="exercise-forward-par-rate" role="exercise" */}
 ```python exec id=exercise-forward-par-rate role=exercise
-from datetime import date
-
-from _shared.analyst_book import build_market, instruments
-
-from finstack_quant.core.dates import DayCount
-from finstack_quant.valuations.instruments import instrument_cashflows, price_instrument
-
-AS_OF = date(2025, 1, 15)
-market = build_market("rates")
-contract = instruments("rates")["USD-PAYER-IRS"]
-raw = contract["instrument"]["spec"]
-flows = instrument_cashflows(contract, market, AS_OF, "discounting").flows
+flows = instrument_cashflows(swap, market, AS_OF, "discounting").flows
 curve = market.get_discount("USD-OIS")
+
 fixed_pv = 0.0
 float_pv = 0.0
 for flow in flows:
@@ -540,9 +457,11 @@ for flow in flows:
         fixed_pv += pv
     elif flow["kind"] == "floating":
         float_pv += pv
-annuity = abs(fixed_pv) / float(raw["fixed_leg"]["rate"])
+
+annuity = abs(fixed_pv) / swap.fixed_leg.rate
 derived = abs(float_pv) / annuity
-native = price_instrument(contract, market, AS_OF, metrics=["par_rate"]).get_metric("par_rate")
+native = price_instrument(swap, market, AS_OF, metrics=["par_rate"]).get_metric("par_rate")
+
 print({
     "fixed_leg_PV_USD": fixed_pv,
     "floating_leg_PV_USD": float_pv,

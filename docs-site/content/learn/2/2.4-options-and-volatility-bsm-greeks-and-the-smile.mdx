@@ -17,7 +17,8 @@ references:
 - '#fang-oosterlee-2008'
 - '#haug-2007-option-pricing-formulas'
 api:
-- finstack_quant.core.currency.Currency
+- finstack_quant.core.market_data.FxDeltaVolSurface
+- finstack_quant.core.market_data.VolSurface
 - finstack_quant.core.money.Money
 - finstack_quant.models.bs_cos_price
 - finstack_quant.models.bs_greeks
@@ -103,10 +104,113 @@ Garman–Kohlhagen treats foreign currency like an asset paying the foreign rate
 
 <FixtureBuild fixture="options" sources="_shared/analyst_book.py · _shared/instrument_fixtures.py">
 
-This lesson extends a fresh rates snapshot with the SPX call, spot, dividend yield, and volatility surface. The displayed contract multiplier and market identifiers are inputs to the public pricer rather than values hidden inside a helper.
+This lesson extends the rates-stage market of lesson 2.3 with the index level, its dividend yield, the SPX surface and the EUR/USD smile. The first block adds those four inputs and builds the SPX call in view, so the contract multiplier and market identifiers are inputs to the public pricer rather than values hidden inside a helper. `build_market("options")` and `instruments("options")` in `_shared/analyst_book.py` return the same market and call for later lessons, and a check in the lab notebook keeps them equal.
 
 </FixtureBuild>
 
+
+### Build the options-stage market
+
+The options stage is the rates-stage market plus four inputs. `insert_price` stores the index level and its dividend yield. `VolSurface` holds lognormal volatility on a grid of expiry by strike. `FxDeltaVolSurface` holds the EUR/USD smile by expiry as at-the-money volatility, risk reversal and butterfly.
+
+{/* notebook-block notebook="02_pricing/instruments/equity_and_options.ipynb" cell="option-market" role="build" */}
+```python exec id=option-market role=build
+from datetime import date
+import math
+
+from _shared.analyst_book import build_market
+
+from finstack_quant.core.market_data import FxDeltaVolSurface, VolSurface
+from finstack_quant.models import bs_cos_price, bs_greeks, bs_greeks_many, bs_implied_vol, bs_price
+from finstack_quant.valuations.instruments import EquityOption, price_instrument
+
+AS_OF = date(2025, 1, 15)
+
+# The options stage adds four inputs to the rates-stage market of lesson 2.3: the index
+# level, its dividend yield as a decimal, and two smiles.
+market = build_market("rates")
+market.insert_price("SPX-SPOT", 5200.0, "USD")
+market.insert_price("SPX-DIV", 0.015)
+
+# Lognormal volatility by expiry in years and strike: 25% at 4000, 20% at 5200, 19% at 6400.
+market.insert(
+    VolSurface(
+        "SPX-VOL",
+        [0.25, 0.5, 1.0, 2.0],
+        [4000.0, 5200.0, 6400.0],
+        [[0.25, 0.20, 0.19]] * 4,
+        secondary_axis="strike",
+        quote_type="black_lognormal",
+        interpolation_mode="vol",
+    )
+)
+
+# EUR/USD by expiry in years: at-the-money volatility, 25-delta risk reversal and butterfly.
+market.insert(
+    FxDeltaVolSurface(
+        "EURUSD-VOL",
+        "EUR/USD",
+        [0.5, 1.0, 2.0],
+        [0.10, 0.11, 0.12],
+        [0.01, 0.012, 0.012],
+        [0.003, 0.004, 0.004],
+        delta_convention="forward_unadjusted",
+        atm_convention="delta_neutral_straddle",
+        butterfly_convention="smile",
+    )
+)
+
+print({
+    "index_level": str(market.get_price("SPX-SPOT")),
+    "dividend_yield": market.get_price("SPX-DIV"),
+    "smiles": [
+        market.get_surface("SPX-VOL").id,
+        market.get_fx_delta_vol_surface("EURUSD-VOL").id,
+    ],
+})
+```
+{/* /notebook-block */}
+
+<ExecutedOutput lesson="2.4" block="option-market" />
+
+### Build the book's call
+
+`EquityOption.builder()` names each market input the call reads: the discount curve, the spot price, the dividend yield and the surface.
+
+{/* notebook-block notebook="02_pricing/instruments/equity_and_options.ipynb" cell="option-contract" role="build" */}
+```python exec id=option-contract role=build
+# The book's option: 100 units of a cash-settled European call struck at the index level.
+option = (
+    EquityOption
+    .builder()
+    .id("SPX-CALL")
+    .underlying_ticker("SPX")
+    .strike(5200.0)
+    .option_type("call")
+    .expiry(date(2025, 12, 19))
+    .quantity(100.0)
+    .currency("USD")
+    .discount_curve_id("USD-OIS")
+    .spot_id("SPX-SPOT")
+    .div_yield_id("SPX-DIV")
+    .vol_surface_id("SPX-VOL")
+    .attributes({"tags": ["equity-option"], "meta": {"sector": "equity"}})
+    .build()
+)
+
+print({
+    "id": option.id,
+    "strike": option.strike,
+    "option_type": option.option_type,
+    "exercise_style": option.exercise_style,
+    "expiry": option.expiry.isoformat(),
+    "settlement": option.settlement,
+    "contract_units": (option.quantity, str(option.currency)),
+})
+```
+{/* /notebook-block */}
+
+<ExecutedOutput lesson="2.4" block="option-contract" />
 
 ### Reconcile the option, its implied volatility and its hedge
 
@@ -114,105 +218,54 @@ The complete calculation compares native notional-scaled price, analytic price, 
 
 {/* notebook-block notebook="02_pricing/instruments/equity_and_options.ipynb" cell="option-proof" role="build" */}
 ```python exec id=option-proof role=build
-from datetime import date
-import math
-
-from _shared.analyst_book import build_market, instruments
-
-from finstack_quant.models import bs_cos_price, bs_greeks, bs_implied_vol, bs_price
-from finstack_quant.valuations.instruments import price_instrument
-
-AS_OF = date(2025, 1, 15)
-
-market = build_market("options")
-rates_ids = set(instruments("rates"))
-option_inputs = instruments("options")
-option_wire = option_inputs["SPX-CALL"]
-option_terms = option_wire["instrument"]["spec"]
-print({
-    "options_stage_added": sorted(set(option_inputs) - rates_ids),
-    "option_terms": {
-        key: option_terms[key]
-        for key in [
-            "id",
-            "underlying_ticker",
-            "strike",
-            "option_type",
-            "expiry",
-            "discount_curve_id",
-            "spot_id",
-            "vol_surface_id",
-            "div_yield_id",
-        ]
-    },
-    "contract_units": (option_terms["quantity"], option_terms["currency"]),
-})
-priced = price_instrument(option_wire, market, AS_OF, metrics=["delta", "gamma", "vega", "theta"])
-expiry = (date.fromisoformat(option_terms["expiry"]) - AS_OF).days / 365.0
+priced = price_instrument(option, market, AS_OF, metrics=["delta", "gamma", "vega", "theta"])
+expiry = (option.expiry - AS_OF).days / 365.0
 r = market.get_discount("USD-OIS").zero_rate(expiry, "continuous")
 spot, strike, q, vol = 5200.0, 5200.0, 0.015, 0.20
-analytical = bs_price(
-    dict(
-        spot=spot,
-        strike=strike,
-        rate=r,
-        dividend_yield=q,
-        volatility=vol,
-        time_to_expiry=expiry,
-        option_type="call",
-    )
-)
-spots = [5200.0, 5220.0, 5190.0, 5230.0, 5210.0, 5240.0]
-g = bs_greeks(
-    {
-        "spot": spots[0],
+
+
+def bsm(spot_level: float, time_to_expiry: float) -> dict:
+    """Black-Scholes-Merton inputs for one unit of the call at a spot level and a time to expiry."""
+    return {
+        "spot": spot_level,
         "strike": strike,
         "rate": r,
         "dividend_yield": q,
         "volatility": vol,
-        "time_to_expiry": expiry,
+        "time_to_expiry": time_to_expiry,
         "option_type": "call",
-    },
-)
+    }
+
+
+analytical = bs_price(bsm(spot, expiry))
+
+# A short call hedged with delta shares and a financing account, rebalanced daily.
+spots = [5200.0, 5220.0, 5190.0, 5230.0, 5210.0, 5240.0]
+g = bs_greeks(bsm(spots[0], expiry))
 delta = g.delta
 cash = analytical - delta * spots[0]
 wealth, rows = 0.0, []
+
 for day in range(1, len(spots)):
     dt, previous_spot = 1 / 365.0, spots[day - 1]
     financing = cash * math.expm1(r * dt)
     dividends = delta * previous_spot * math.expm1(q * dt)
     cash += financing + dividends
+
     time_left = expiry - day / 365.0
-    value = bs_price(
-        dict(
-            spot=spots[day],
-            strike=strike,
-            rate=r,
-            dividend_yield=q,
-            volatility=vol,
-            time_to_expiry=time_left,
-            option_type="call",
-        )
-    )
+    value = bs_price(bsm(spots[day], time_left))
     before_rebalance = cash + delta * spots[day] - value
     ds = spots[day] - previous_spot
     approximate_pnl = financing + dividends - 0.5 * g.gamma * ds**2 - g.theta
-    g = bs_greeks(
-        {
-            "spot": spots[day],
-            "strike": strike,
-            "rate": r,
-            "dividend_yield": q,
-            "volatility": vol,
-            "time_to_expiry": time_left,
-            "option_type": "call",
-        },
-    )
+
+    g = bs_greeks(bsm(spots[day], time_left))
     cash -= (g.delta - delta) * spots[day]
     delta = g.delta
     after_rebalance = cash + delta * spots[day] - value
+
     rows.append((day, before_rebalance - wealth, approximate_pnl, cash))
     wealth = after_rebalance
+
 print(rows)
 ```
 {/* /notebook-block */}
@@ -222,76 +275,36 @@ print(rows)
 
 ### Plot the Greek profiles
 
-The finite-difference rate bump independently checks the per-rate-point rho convention. The charts show delta, gamma, vega and daily theta over a spot grid at fixed strike and expiry.
+`bs_greeks_many` returns the Greeks at every spot of the grid in one call. The finite-difference rate bump independently checks the per-rate-point rho convention. The charts show delta, gamma, vega and daily theta over a spot grid at fixed strike and expiry.
 
 {/* notebook-block notebook="02_pricing/instruments/equity_and_options.ipynb" cell="greeks-spot-grid" role="build" */}
 ```python exec id=greeks-spot-grid role=build
-import math
-
 import matplotlib.pyplot as plt
 
-from finstack_quant.models import bs_greeks, bs_price
-
+# One unit of the call at the money, with a flat 4% rate and one year to expiry.
+atm = {
+    "spot": 5200,
+    "strike": 5200,
+    "rate": 0.04,
+    "dividend_yield": 0.015,
+    "volatility": 0.20,
+    "time_to_expiry": 1.0,
+    "option_type": "call",
+}
 spots = [4000 + 100 * i for i in range(25)]
-greeks = [
-    bs_greeks(
-        {
-            "spot": s,
-            "strike": 5200,
-            "rate": 0.04,
-            "dividend_yield": 0.015,
-            "volatility": 0.20,
-            "time_to_expiry": 1.0,
-            "option_type": "call",
-        },
-    )
-    for s in spots
-]
+greeks = bs_greeks_many(atm, spots=spots)
+
 fig, axes = plt.subplots(2, 2, figsize=(9, 6))
 for ax, name in zip(axes.flat, ("delta", "gamma", "vega", "theta")):
     ax.plot(spots, [getattr(g, name) for g in greeks])
     ax.set(xlabel="Spot USD", ylabel=name)
     ax.grid(alpha=0.25)
 fig.tight_layout()
-g = bs_greeks(
-    {
-        "spot": 5200,
-        "strike": 5200,
-        "rate": 0.04,
-        "dividend_yield": 0.015,
-        "volatility": 0.20,
-        "time_to_expiry": 1.0,
-        "option_type": "call",
-    },
-)
-rho_fd = (
-    (
-        bs_price(
-            dict(
-                spot=5200,
-                strike=5200,
-                rate=0.04001,
-                dividend_yield=0.015,
-                volatility=0.20,
-                time_to_expiry=1.0,
-                option_type="call",
-            )
-        )
-        - bs_price(
-            dict(
-                spot=5200,
-                strike=5200,
-                rate=0.03999,
-                dividend_yield=0.015,
-                volatility=0.20,
-                time_to_expiry=1.0,
-                option_type="call",
-            )
-        )
-    )
-    / 0.00002
-    * 0.01
-)
+
+# Rho is quoted per rate point: check it against a central difference of one basis point.
+g = bs_greeks(atm)
+rho_fd = (bs_price({**atm, "rate": 0.04001}) - bs_price({**atm, "rate": 0.03999})) / 0.00002 * 0.01
+
 print({
     "ATM_delta": g.delta,
     "gamma_per_USD": g.gamma,
@@ -313,14 +326,16 @@ The synthetic quotes come from a known parameter set, making quote reproduction 
 ```python exec id=sabr-proof role=build
 from finstack_quant.models.volatility import SabrCalibrator, SabrParameters, SabrSmile
 
+# Five SPX strikes around a 5,200 forward, quoted from a known SABR parameter set.
 forward, expiry = 5200.0, 1.0
 strikes = [4160.0, 4680.0, 5200.0, 5720.0, 6240.0]
 truth = SabrParameters(0.20, 1.0, 0.30, -0.20)
 quotes = SabrSmile(truth, forward, expiry, "black_lognormal").generate_smile(strikes)
-fitted = (
-    SabrCalibrator().calibrate(forward, strikes, quotes, expiry, 1.0, "black_lognormal").parameters
-)
-repriced = SabrSmile(fitted, forward, expiry, "black_lognormal").generate_smile(strikes)
+
+# Refit alpha, rho and nu with beta held at one.
+outcome = SabrCalibrator().calibrate(forward, strikes, quotes, expiry, 1.0, "black_lognormal")
+fitted = outcome.parameters
+
 print({"alpha": fitted.alpha, "beta": fitted.beta, "rho": fitted.rho, "nu": fitted.nu})
 ```
 {/* /notebook-block */}
@@ -340,6 +355,7 @@ import matplotlib.pyplot as plt
 
 from finstack_quant.models.volatility import SabrParameters, SabrSmile, SviParams
 
+# SABR on a 100 forward: rho tilts the smile, nu deepens its curvature.
 strikes = [80 + 2 * i for i in range(21)]
 fig, axes = plt.subplots(1, 2, figsize=(10, 4))
 for rho in (-0.5, 0.0, 0.5):
@@ -353,9 +369,12 @@ for ax in axes:
     ax.legend()
     ax.grid(alpha=0.25)
 fig.tight_layout()
+
+# SVI states total variance directly, as a function of log-moneyness k.
 svi = SviParams(0.04, 0.1, -0.3, 0.0, 0.2)
 k = 0.1
 manual = 0.04 + 0.1 * (-0.3 * k + math.sqrt(k * k + 0.2**2))
+
 print({"SVI_total_variance_at_k_0.1": manual, "SVI_vol_1y": svi.implied_vol(k, 1.0)})
 ```
 {/* /notebook-block */}
@@ -364,50 +383,24 @@ print({"SVI_total_variance_at_k_0.1": manual, "SVI_vol_1y": svi.implied_vol(k, 1
 
 
 
-### Construct the native book option
+### Query the book option's smile and position Greeks
 
-The builder exposes the 100-unit multiplier, spot, dividend, discount and volatility identifiers. It matches the canonical book option and queries the three surface smile points at the actual expiry. Native Greeks include position scaling.
+The block queries the three smile points of the surface at the option's actual expiry and reads the position Greeks from the pricing result of the proof block. Native Greeks include position scaling: each is for the 100-unit contract.
 
 {/* notebook-block notebook="02_pricing/instruments/equity_and_options.ipynb" cell="equity-typed-builder" role="build" */}
 ```python exec id=equity-typed-builder role=build
-from datetime import date
-import json
-
-from _shared.analyst_book import build_market, instruments
-
 from finstack_quant.models.volatility import get_surface_vol
-from finstack_quant.valuations.instruments import EquityOption, price_instrument
 
-AS_OF = date(2025, 1, 15)
-market = build_market("options")
-raw = instruments("options")["SPX-CALL"]["instrument"]["spec"]
-option = (
-    EquityOption
-    .builder()
-    .id("TYPED-SPX-CALL")
-    .underlying_ticker("SPX")
-    .strike(5200)
-    .option_type("call")
-    .expiry(raw["expiry"])
-    .quantity(100.0)
-    .currency("USD")
-    .discount_curve_id("USD-OIS")
-    .spot_id("SPX-SPOT")
-    .div_yield_id("SPX-DIV")
-    .vol_surface_id("SPX-VOL")
-    .build()
-)
-r = price_instrument(option, market, AS_OF, metrics=["delta", "gamma", "vega", "theta"])
-original = price_instrument(instruments("options")["SPX-CALL"], market, AS_OF)
 t = (option.expiry - AS_OF).days / 365
 smile = {
     strike: get_surface_vol(market.get_surface("SPX-VOL"), t, strike)
     for strike in (4000, 5200, 6400)
 }
+
 print({
-    "native_price_USD": r.price,
+    "native_price_USD": priced.price,
     "smile_decimal": smile,
-    "position_greeks": {key: r.get_metric(key) for key in ("delta", "gamma", "vega", "theta")},
+    "position_greeks": {key: priced.get_metric(key) for key in ("delta", "gamma", "vega", "theta")},
 })
 ```
 {/* /notebook-block */}
@@ -425,12 +418,14 @@ import matplotlib.pyplot as plt
 
 from finstack_quant.models.volatility import SabrCalibrator, SabrParameters, SabrSmile
 
+# The five SPX quotes of the first block, refitted and repriced for the chart.
 strikes = [4160.0, 4680.0, 5200.0, 5720.0, 6240.0]
 quotes = SabrSmile(
     SabrParameters(0.2, 1.0, 0.3, -0.2), 5200.0, 1.0, "black_lognormal"
 ).generate_smile(strikes)
 fitted = SabrCalibrator().calibrate(5200.0, strikes, quotes, 1.0, 1.0, "black_lognormal").parameters
 fit = SabrSmile(fitted, 5200.0, 1.0, "black_lognormal").generate_smile(strikes)
+
 fig, ax = plt.subplots(figsize=(7, 4))
 ax.scatter(strikes, quotes, label="Synthetic quotes")
 ax.plot(strikes, fit, label="Fitted SABR")
@@ -438,6 +433,7 @@ ax.set(xlabel="SPX strike", ylabel="Implied volatility decimal")
 ax.legend()
 ax.grid(alpha=0.25)
 fig.tight_layout()
+
 print({"fit_residuals_vol_bp": [(a - b) * 1e4 for a, b in zip(quotes, fit)]})
 ```
 {/* /notebook-block */}
@@ -452,89 +448,40 @@ print({"fit_residuals_vol_bp": [(a - b) * 1e4 for a, b in zip(quotes, fit)]})
 
 <Exercise id="exercise-financed-delta-hedge" title="A. Account for five days of hedging" question={"Recreate the five-day short-call hedge, including borrowing, dividends and rebalancing cash. Compare exact daily P&L with gamma/theta and carry."}>
 
-The baseline is reconstructed for this exercise; it does not inherit cash from another exercise. The signs refer to a short option and long delta shares. Rebalancing has zero instantaneous P&L, while financing and dividends enter before the trade. The local approximation is checked per day, not only after netting a week of errors.
+The exercise takes the contract, the rate and the Black–Scholes–Merton inputs from the proof block and starts its own ledger; it does not inherit cash from another exercise. The signs refer to a short option and long delta shares. Rebalancing has zero instantaneous P&L, while financing and dividends enter before the trade. The local approximation is checked per day, not only after netting a week of errors.
 
 {/* notebook-block notebook="02_pricing/instruments/equity_and_options.ipynb" cell="exercise-financed-delta-hedge" role="exercise" */}
 ```python exec id=exercise-financed-delta-hedge role=exercise
-from datetime import date
-import math
+# The contract, the rate and the `bsm` inputs come from the blocks above.
+expiry = (option.expiry - AS_OF).days / 365.0
+analytical = bs_price(bsm(spot, expiry))
 
-from _shared.analyst_book import build_market, instruments
-
-from finstack_quant.models import bs_cos_price, bs_greeks, bs_implied_vol, bs_price
-from finstack_quant.valuations.instruments import price_instrument
-
-AS_OF = date(2025, 1, 15)
-
-market = build_market("options")
-option = instruments("options")["SPX-CALL"]
-priced = price_instrument(option, market, AS_OF, metrics=["delta", "gamma", "vega", "theta"])
-expiry_date = date.fromisoformat(option["instrument"]["spec"]["expiry"])
-expiry = (expiry_date - AS_OF).days / 365.0
-r = market.get_discount("USD-OIS").zero_rate(expiry, "continuous")
-spot, strike, q, vol = 5200.0, 5200.0, 0.015, 0.20
-analytical = bs_price(
-    dict(
-        spot=spot,
-        strike=strike,
-        rate=r,
-        dividend_yield=q,
-        volatility=vol,
-        time_to_expiry=expiry,
-        option_type="call",
-    )
-)
 spots = [5200.0, 5220.0, 5190.0, 5230.0, 5210.0, 5240.0]
-g = bs_greeks(
-    {
-        "spot": spots[0],
-        "strike": strike,
-        "rate": r,
-        "dividend_yield": q,
-        "volatility": vol,
-        "time_to_expiry": expiry,
-        "option_type": "call",
-    },
-)
+g = bs_greeks(bsm(spots[0], expiry))
 delta = g.delta
 cash = analytical - delta * spots[0]
 wealth, rows = 0.0, []
+
 for day in range(1, len(spots)):
     dt, previous_spot = 1 / 365.0, spots[day - 1]
     financing = cash * math.expm1(r * dt)
     dividends = delta * previous_spot * math.expm1(q * dt)
     cash += financing + dividends
+
     time_left = expiry - day / 365.0
-    value = bs_price(
-        dict(
-            spot=spots[day],
-            strike=strike,
-            rate=r,
-            dividend_yield=q,
-            volatility=vol,
-            time_to_expiry=time_left,
-            option_type="call",
-        )
-    )
+    value = bs_price(bsm(spots[day], time_left))
     before_rebalance = cash + delta * spots[day] - value
     ds = spots[day] - previous_spot
     approximate_pnl = financing + dividends - 0.5 * g.gamma * ds**2 - g.theta
-    g = bs_greeks(
-        {
-            "spot": spots[day],
-            "strike": strike,
-            "rate": r,
-            "dividend_yield": q,
-            "volatility": vol,
-            "time_to_expiry": time_left,
-            "option_type": "call",
-        },
-    )
+
+    g = bs_greeks(bsm(spots[day], time_left))
     cash -= (g.delta - delta) * spots[day]
     delta = g.delta
     after_rebalance = cash + delta * spots[day] - value
+
     rows.append((day, before_rebalance - wealth, approximate_pnl, cash))
     wealth = after_rebalance
+
 print(rows)
 ```
 {/* /notebook-block */}
@@ -554,7 +501,6 @@ import math
 
 from _shared.analyst_book import build_market
 
-from finstack_quant.core.currency import Currency
 from finstack_quant.core.money import Money
 from finstack_quant.models import bs_price
 from finstack_quant.models.volatility import get_fx_delta_vol
@@ -562,6 +508,8 @@ from finstack_quant.valuations.instruments import FxOption, price_instrument
 
 AS_OF = date(2025, 1, 15)
 market = build_market("options")
+
+# Continuously compounded USD and EUR rates to expiry, then the forward and its smile volatility.
 expiry = date(2025, 12, 15)
 t = (expiry - AS_OF).days / 365
 rd = -math.log(market.get_discount("USD-OIS").df_between_dates(AS_OF, expiry)) / t
@@ -570,14 +518,15 @@ spot = 1.08
 strike = 1.12
 forward = spot * math.exp((rd - rf) * t)
 vol = get_fx_delta_vol(market.get_fx_delta_vol_surface("EURUSD-VOL"), t, strike, forward)
+
 option = (
     FxOption
     .builder()
     .spot_basis({"type": "cash"})
     .delivery({"type": "cash_at_expiry"})
     .id("EURUSD-GK")
-    .base_currency(Currency("EUR"))
-    .quote_currency(Currency("USD"))
+    .base_currency("EUR")
+    .quote_currency("USD")
     .strike(strike)
     .option_type("call")
     .delta_convention({"kind": "forward", "premium_currency": "USD", "venue": "generic_interbank"})
@@ -589,6 +538,7 @@ option = (
     .instrument_pricing_overrides({"market_quotes": {"implied_volatility": vol}})
     .build()
 )
+
 native = price_instrument(option, market, AS_OF).price
 manual = 1_000_000 * bs_price(
     dict(
@@ -601,6 +551,7 @@ manual = 1_000_000 * bs_price(
         option_type="call",
     )
 )
+
 print({
     "USD_rate": rd,
     "EUR_rate": rf,
@@ -624,22 +575,20 @@ Both fits reproduce this small quote set within the stated tolerance, while alph
 ```python exec id=exercise-sabr-beta-identification role=exercise
 from finstack_quant.models.volatility import SabrCalibrator, SabrParameters, SabrSmile
 
-forward = 100.0
+forward, expiry = 100.0, 1.0
 strikes = [80.0, 90.0, 100.0, 110.0, 120.0]
-expiry = 1.0
 quotes = SabrSmile(
     SabrParameters(0.2, 1.0, 0.3, -0.2), forward, expiry, "black_lognormal"
 ).generate_smile(strikes)
+
 fits = []
 for beta in (0.5, 1.0):
-    fitted = (
+    outcome = (
         SabrCalibrator()
         .with_tolerance(0.002 / max(quotes))
         .calibrate(forward, strikes, quotes, expiry, beta, "black_lognormal")
-        .parameters
     )
-    values = SabrSmile(fitted, forward, expiry, "black_lognormal").generate_smile(strikes)
-    error = max(abs(a - b) for a, b in zip(quotes, values))
+    fitted, error = outcome.parameters, max(map(abs, outcome.quote_errors))
     fits.append({
         "beta": beta,
         "alpha": fitted.alpha,
@@ -647,6 +596,7 @@ for beta in (0.5, 1.0):
         "nu": fitted.nu,
         "max_vol_error": error,
     })
+
 print(fits)
 ```
 {/* /notebook-block */}

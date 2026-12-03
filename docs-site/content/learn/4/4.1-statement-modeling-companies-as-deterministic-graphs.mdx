@@ -36,45 +36,153 @@ Native check reports distinguish failures from warnings. A near-zero or sign-cha
 
 <FixtureBuild fixture="borrower" sources="_shared/borrower_model.py">
 
-This lesson introduces the borrower model from 2024Q1 through 2025Q4, with actuals through 2024Q4. The notebook derives and prints the period IDs from the returned model, exposes USD inputs and forecast rules, and then evaluates the public statement graph.
+This lesson builds the borrower model from 2024Q1 through 2025Q4, with actuals through 2024Q4. The first two blocks write out the reported USD lines, the forecast rules and the statement formulas, and print the periods of the built model. Later lessons load the same model with `borrower_model()` from the companion lab's shared source, and the notebook checks that the two are equal.
 
 </FixtureBuild>
 
 
 ### Session 1: build the borrower and explain the result
 
-The factory contains the visible native model definitions in the companion lab's shared source. Inspect its revenue, cost and operating-expense forecasts before running the evaluation. The output table checks every balance-sheet residual within USD1e-6, verifies first-quarter interest and year-end debt, and confirms that evaluation leaves the model specification unchanged.
+Start from what the company reported. The first block holds the four reported quarters of 2024 as a table with one row per line, and gives each line its forecast rule: sales and cost of sales grow at one rate, operating expense and working-capital investment at their own, and the flat lines repeat their last reported value. `borrower_lines` takes the last reported quarter and the sales growth as arguments, so the model as known at an earlier date is the same definition with other arguments.
+
+{/* notebook-block notebook="04_statement_modeling/statement_modeling.ipynb" cell="borrower-lines" role="build" */}
+```python exec id=borrower-lines role=build
+import pandas as pd
+
+from finstack_quant.statements import ForecastSpec, ModelBuilder
+
+# The four reported quarters of 2024, one row per line. Amounts are USD; the two rates are decimals.
+REPORTED = pd.DataFrame.from_dict(
+    {
+        "revenue": [20_000_000.0, 22_000_000.0, 23_000_000.0, 24_000_000.0],
+        "cogs": [12_000_000.0, 13_200_000.0, 13_800_000.0, 14_400_000.0],
+        "opex": [3_000_000.0, 3_200_000.0, 3_300_000.0, 3_400_000.0],
+        "depreciation": [1_000_000.0] * 4,
+        "capex": [1_200_000.0] * 4,
+        "amortization": [2_500_000.0] * 4,
+        "change_nwc": [100_000.0, 200_000.0, 150_000.0, 150_000.0],
+        "interest_rate": [0.075] * 4,
+        "tax_rate": [0.25] * 4,
+    },
+    orient="index",
+    columns=["2024Q1", "2024Q2", "2024Q3", "2024Q4"],
+)
+
+
+def borrower_lines(actual_through: str = "2024Q4", sales_growth: float = 0.02) -> ModelBuilder:
+    """The lines reported up to one quarter, and the forecast rule of each line after it."""
+    reported = REPORTED.loc[:, :actual_through]
+
+    builder = ModelBuilder("analyst-borrower")
+    builder.periods("2024Q1..2025Q4", actual_through)
+    builder.with_meta("currency", "USD")
+
+    # The income statement down to EBITDA, then the other reported lines.
+    builder.from_dataframe(reported.loc[["revenue", "cogs"]])
+    builder.compute("gross_profit", "revenue - cogs")
+    builder.from_dataframe(reported.loc[["opex"]])
+    builder.compute("ebitda", "gross_profit - opex")
+    builder.from_dataframe(reported.loc["depreciation":])
+
+    # Sales and cost of sales grow at one rate; the flat lines repeat their last reported value.
+    builder.forecast("revenue", ForecastSpec.growth(sales_growth))
+    builder.forecast("cogs", ForecastSpec.growth(sales_growth))
+    builder.forecast("opex", ForecastSpec.growth(0.015))
+    builder.forecast("change_nwc", ForecastSpec.growth(0.02))
+    for line in ["depreciation", "capex", "amortization", "interest_rate", "tax_rate"]:
+        builder.forecast(line, ForecastSpec.forward_fill())
+
+    return builder
+
+
+print(REPORTED.to_string(float_format="{:,.10g}".format))
+```
+{/* /notebook-block */}
+
+<ExecutedOutput lesson="4.1" block="borrower-lines" />
+
+Every other line is a formula over the lines above it. The second block adds earnings, cash flow, the balance sheet with its residual, the credit ratios and unlevered free cash flow, then builds the model. Inspect the revenue, cost and operating-expense forecasts and the formulas before running the evaluation.
+
+{/* notebook-block notebook="04_statement_modeling/statement_modeling.ipynb" cell="borrower-statements" role="build" */}
+```python exec id=borrower-statements role=build
+from finstack_quant.statements import FinancialModelSpec
+
+# Every other line is a formula over the lines above it. The opening balances sit in the
+# roll-forwards: USD 110m of debt, USD 10m of cash, USD 100m of fixed assets, and USD 3m each
+# of working capital and equity before 2024Q1.
+STATEMENTS = {
+    # Earnings, with interest charged on the debt at the start of the quarter.
+    "ebitda_margin": "ebitda / revenue",
+    "ebit": "ebitda - depreciation",
+    "debt_end": "110000000 - cumsum(amortization)",
+    "debt_begin": "debt_end + amortization",
+    "cash_interest": "debt_begin * interest_rate / 4",
+    "pretax_income": "ebit - cash_interest",
+    "cash_taxes": "max(pretax_income, 0) * tax_rate",
+    "net_income": "pretax_income - cash_taxes",
+    # Cash flow.
+    "cash_from_operations": "net_income + depreciation - change_nwc",
+    "free_cash_flow": "cash_from_operations - capex",
+    "change_cash": "free_cash_flow - amortization",
+    # Balance sheet, and the residual that must be zero.
+    "cash_end": "10000000 + cumsum(change_cash)",
+    "ppe_end": "100000000 + cumsum(capex) - cumsum(depreciation)",
+    "nwc_end": "3000000 + cumsum(change_nwc)",
+    "equity_end": "3000000 + cumsum(net_income)",
+    "assets": "cash_end + ppe_end + nwc_end",
+    "liabilities_and_equity": "debt_end + equity_end",
+    "balance_check": "assets - liabilities_and_equity",
+    # Credit ratios, and headroom against a 4.5x leverage cap and a 1.1x DSCR floor.
+    "annualized_ebitda": "ebitda * 4",
+    "net_debt": "debt_end - cash_end",
+    "net_leverage": "net_debt / annualized_ebitda",
+    "interest_coverage": "ebitda / cash_interest",
+    "dscr": "(ebitda - cash_taxes - capex - change_nwc) / (cash_interest + amortization)",
+    "leverage_headroom": "4.5 - net_leverage",
+    "dscr_headroom": "dscr - 1.1",
+    # Unlevered free cash flow, which lesson 4.2 values.
+    "ufcf": "ebit * (1 - tax_rate) + depreciation - capex - change_nwc",
+}
+
+
+def borrower_model(
+    actual_through: str = "2024Q4", sales_growth: float = 0.02
+) -> FinancialModelSpec:
+    """The borrower as known at one quarter: reported lines, forecasts and statement formulas."""
+    builder = borrower_lines(actual_through, sales_growth)
+    for node, formula in STATEMENTS.items():
+        builder.compute(node, formula)
+    return builder.build()
+
+
+model = borrower_model()
+
+print("Actual quarters:  ", model.actual_periods)
+print("Forecast quarters:", model.forecast_periods)
+print(model.to_pandas().node_type.value_counts().to_string())
+```
+{/* /notebook-block */}
+
+<ExecutedOutput lesson="4.1" block="borrower-statements" />
+
+Evaluate the model. The block checks every balance-sheet residual within USD1e-6, verifies first-quarter interest and year-end debt, and confirms that evaluation leaves the model unchanged. It then builds the model as it stood a quarter earlier, with 2024Q3 as the last reported quarter and sales forecast to grow 1% a quarter.
 
 {/* notebook-block notebook="04_statement_modeling/statement_modeling.ipynb" cell="borrower-articulation" role="build" */}
 ```python exec id=borrower-articulation role=build
-from _shared.borrower_model import borrower_model, borrower_vintage
-import pandas as pd
-
 from finstack_quant.statements import Evaluator
 
-model = borrower_model()
-PERIODS = tuple(model.periods)
-model_before = model.content_hash()
 evaluation = Evaluator().evaluate(model)
-rows = []
-for period in PERIODS:
-    rows.append({
-        "period": period,
-        **{
-            key: evaluation.get(key, period)
-            for key in [
-                "revenue",
-                "ebitda",
-                "cash_end",
-                "debt_end",
-                "net_leverage",
-                "dscr",
-                "balance_check",
-            ]
-        },
-    })
-old = Evaluator().evaluate(borrower_vintage("2024Q3"))
-print(pd.DataFrame(rows).to_string(index=False))
+
+statement = evaluation.to_pandas(orient="wide").T
+
+columns = ["revenue", "ebitda", "cash_end", "debt_end", "net_leverage", "dscr", "balance_check"]
+usd = dict.fromkeys(["revenue", "ebitda", "cash_end", "debt_end"], "{:,.2f}".format)
+print(statement[columns].to_string(formatters=usd))
+
+# The model as it stood a quarter earlier: 2024Q4 is not yet reported, and sales were
+# forecast to grow 1% a quarter.
+old = Evaluator().evaluate(borrower_model("2024Q3", sales_growth=0.01))
+
 print(
     "Q4 revenue revision, USD:", evaluation.get("revenue", "2024Q4") - old.get("revenue", "2024Q4")
 )
@@ -87,24 +195,30 @@ The prior vintage excludes the later actual revenue. Its revision is a forecast-
 
 {/* notebook-block notebook="04_statement_modeling/statement_modeling.ipynb" cell="precedence-and-dependency" role="build" */}
 ```python exec id=precedence-and-dependency role=build
-from finstack_quant.statements import ForecastSpec, ModelBuilder
 from finstack_quant.statements_analytics import DependencyTracer, explain_formula
 
-b = ModelBuilder("precedence")
-b.periods("2025Q1..Q3", "2025Q1")
-b.value("fallback", [(p, 900.0) for p in ["2025Q1", "2025Q2", "2025Q3"]])
-x = b.mixed("revenue")
-x.values([("2025Q1", 100.0)])
-x.forecast(ForecastSpec.growth(0.10))
-x.formula("fallback")
-precedence_model = x.build().build()
+# One node holds a reported value, a growth forecast and a formula that would give 900.
+builder = ModelBuilder("precedence")
+builder.periods("2025Q1..Q3", "2025Q1")
+builder.constant("fallback", 900.0)
+
+revenue = builder.mixed("revenue")
+revenue.values([("2025Q1", 100.0)])
+revenue.forecast(ForecastSpec.growth(0.10))
+revenue.formula("fallback")
+precedence_model = revenue.build().build()
+
 precedence_result = Evaluator().evaluate(precedence_model)
+
 print(
     "Value overrides forecast, which overrides the 900-unit formula:",
-    [precedence_result.get("revenue", period) for period in ["2025Q1", "2025Q2", "2025Q3"]],
+    [precedence_result.get("revenue", period) for period in precedence_model.periods],
 )
+
 print(DependencyTracer(model).dependency_tree_text("dscr"))
+
 explanation = explain_formula(model, evaluation, "dscr", "2025Q1")
+
 print("DSCR explained:")
 print(explanation.to_text())
 ```
@@ -114,35 +228,28 @@ print(explanation.to_text())
 
 ### Session 2: validate identities and challenge the model
 
-Use all five balance accounts in the corkscrew extension so its aggregate check has a complete balance sheet. Its opening observation establishes the seed; subsequent periods must roll forward within USD0.01. The native three-statement mapping also enables cash, retained earnings, depreciation and tax consistency checks. The growth warnings in cash changes are displayed alongside the successful accounting checks.
+The native three-statement mapping names the node that plays each accounting role, which enables cash, retained earnings, depreciation and tax consistency checks. The checks read four flows the model has not yet named, so the block adds them to a copy of the model first. The growth warnings in cash changes are displayed alongside the successful accounting checks.
 
-{/* notebook-block notebook="04_statement_modeling/statement_modeling.ipynb" cell="statement-checks-and-failure" role="build" */}
-```python exec id=statement-checks-and-failure role=build
-from _shared.borrower_model import borrower_builder
-
+{/* notebook-block notebook="04_statement_modeling/statement_modeling.ipynb" cell="three-statement-checks" role="build" */}
+```python exec id=three-statement-checks role=build
 from finstack_quant.statements import CheckConfig
-
-# Identity checks compare exactly unless the suite states a tolerance.
 from finstack_quant.statements_analytics import (
-    AccountType,
-    CorkscrewAccount,
-    CorkscrewConfig,
-    CorkscrewExtension,
     ThreeStatementMapping,
     render_check_report_text,
     run_three_statement_checks,
 )
 
-b = borrower_builder()
-for node, formula in {
-    "cfi": "-capex",
-    "cff": "-amortization",
-    "debt_change": "-amortization",
-    "ppe_change": "capex-depreciation",
-}.items():
-    b.compute(node, formula)
-checked_model = b.build()
+# The checks read four flows the model has not named: investing and financing cash flow,
+# and the change of the quarter in debt and in fixed assets.
+checked = ModelBuilder.from_spec(model)
+checked.compute("cfi", "-capex")
+checked.compute("cff", "-amortization")
+checked.compute("debt_change", "-amortization")
+checked.compute("ppe_change", "capex-depreciation")
+checked_model = checked.build()
 checked_result = Evaluator().evaluate(checked_model)
+
+# Identity checks compare exactly unless the suite states a tolerance.
 check_mapping = ThreeStatementMapping(
     cash_node="cash_end",
     retained_earnings_node="equity_end",
@@ -161,33 +268,58 @@ check_mapping = ThreeStatementMapping(
     capex_node="capex",
     config=CheckConfig(default_tolerance=0.01, default_relative_tolerance=1e-9),
 )
+
 checks = run_three_statement_checks(checked_model, check_mapping, checked_result)
+
 print("Native accounting checks and disclosed warnings:")
 print(render_check_report_text(checks))
+```
+{/* /notebook-block */}
+
+<ExecutedOutput lesson="4.1" block="three-statement-checks" />
+
+Use all five balance accounts in the corkscrew extension so its aggregate check has a complete balance sheet. Its opening observation establishes the seed; subsequent periods must roll forward within USD0.01.
+
+{/* notebook-block notebook="04_statement_modeling/statement_modeling.ipynb" cell="balance-corkscrew" role="build" */}
+```python exec id=balance-corkscrew role=build
+from finstack_quant.statements_analytics import (
+    AccountType,
+    CorkscrewAccount,
+    CorkscrewConfig,
+    CorkscrewExtension,
+)
+
+# Each balance rolls from its opening value through one signed change.
 accounts = [
-    CorkscrewAccount(node, kind, [change])
-    for node, kind, change in [
-        ("cash_end", AccountType.ASSET, "change_cash"),
-        ("nwc_end", AccountType.ASSET, "change_nwc"),
-        ("ppe_end", AccountType.ASSET, "ppe_change"),
-        ("debt_end", AccountType.LIABILITY, "debt_change"),
-        ("equity_end", AccountType.EQUITY, "net_income"),
-    ]
+    CorkscrewAccount("cash_end", AccountType.ASSET, ["change_cash"]),
+    CorkscrewAccount("nwc_end", AccountType.ASSET, ["change_nwc"]),
+    CorkscrewAccount("ppe_end", AccountType.ASSET, ["ppe_change"]),
+    CorkscrewAccount("debt_end", AccountType.LIABILITY, ["debt_change"]),
+    CorkscrewAccount("equity_end", AccountType.EQUITY, ["net_income"]),
 ]
+
 corkscrew = CorkscrewExtension(CorkscrewConfig(accounts, tolerance=0.01)).execute(
     checked_model, checked_result
 )
+
 print(corkscrew.to_validations_table().to_pandas().to_string(index=False))
+```
+{/* /notebook-block */}
+
+<ExecutedOutput lesson="4.1" block="balance-corkscrew" />
+
+Now break the model on purpose. One edit changes the assets formula and leaves every other node as it was.
+
+{/* notebook-block notebook="04_statement_modeling/statement_modeling.ipynb" cell="statement-checks-and-failure" role="build" */}
+```python exec id=statement-checks-and-failure role=build
 # Add USD 1 million to assets without financing it.
 assets_formula = checked_model.get_node("assets").formula_text
 bad_model = checked_model.apply_edits([
-    {
-        "edit": "set_formula",
-        "node_id": "assets",
-        "formula": assets_formula + " + 1000000",
-    }
+    {"edit": "set_formula", "node_id": "assets", "formula": assets_formula + " + 1000000"}
 ])
+
 bad_checks = run_three_statement_checks(bad_model, check_mapping)
+
 print("Expected accounting failure:")
 print(render_check_report_text(bad_checks))
 ```
@@ -206,21 +338,27 @@ The invalid variant adds USD1m to assets without financing. The test requires th
 {/* notebook-block notebook="04_statement_modeling/statement_modeling.ipynb" cell="exercise-working-capital" role="exercise" */}
 ```python exec id=exercise-working-capital role=exercise
 # Add explicit AR/inventory/AP balances and a reconciled NWC roll-forward.
+balances = pd.DataFrame.from_dict(
+    {
+        "ar": [4e6, 4.4e6, 4.8e6],
+        "inventory": [3e6, 3.1e6, 3.3e6],
+        "ap": [2e6, 2.2e6, 2.4e6],
+    },
+    orient="index",
+    columns=["2025Q1", "2025Q2", "2025Q3"],
+)
+
 wc = ModelBuilder("working-capital-exercise")
 wc.periods("2025Q1..Q3")
-periods = ["2025Q1", "2025Q2", "2025Q3"]
-for name, values in {
-    "ar": [4e6, 4.4e6, 4.8e6],
-    "inventory": [3e6, 3.1e6, 3.3e6],
-    "ap": [2e6, 2.2e6, 2.4e6],
-}.items():
-    wc.value(name, list(zip(periods, values)))
+wc.from_dataframe(balances)
+
 wc.compute("nwc", "ar+inventory-ap")
 wc.compute("nwc_begin", "coalesce(lag(nwc,1),4800000)")
 wc.compute("nwc_investment", "nwc-nwc_begin")
 wc.compute("cash_effect", "-nwc_investment")
 wc_model = wc.build()
 wc_result = Evaluator().evaluate(wc_model)
+
 report = CorkscrewExtension(
     CorkscrewConfig([
         CorkscrewAccount(
@@ -228,6 +366,7 @@ report = CorkscrewExtension(
         )
     ])
 ).execute(wc_model, wc_result)
+
 print(wc_result.to_pandas().to_string())
 print(
     "One-account roll-forward only; aggregate-balance warning is expected because this toy is not a complete balance sheet:",
@@ -245,26 +384,24 @@ Net working capital is AR plus inventory less AP. In the second quarter it rises
 
 {/* notebook-block notebook="04_statement_modeling/statement_modeling.ipynb" cell="exercise-forecast-method" role="exercise" */}
 ```python exec id=exercise-forecast-method role=exercise
-# Same actual operating expenses; compare a growth forecast with a revenue-margin formula.
-b = borrower_builder()
-actuals = [(p, evaluation.get("opex", p)) for p in PERIODS[:4]]
-b.remove_node("opex")
-x = b.mixed("opex")
-x.values(actuals)
-x.formula("revenue * 0.14")
-margin_model = x.build().build()
+# Same reported operating expenses; a 14%-of-revenue rule in place of the growth forecast.
+margin_model = model.apply_edits([
+    {"edit": "remove_forecast", "node_id": "opex"},
+    {"edit": "set_formula", "node_id": "opex", "formula": "revenue * 0.14"},
+])
 margin_result = Evaluator().evaluate(margin_model)
-for p in PERIODS[:4]:
-    pass
-forecast_rows = []
-for p in PERIODS[4:]:
-    forecast_rows.append({
-        "period": p,
-        "growth_opex_usd": evaluation.get("opex", p),
-        "margin_opex_usd": margin_result.get("opex", p),
-        "ebitda_change_usd": margin_result.get("ebitda", p) - evaluation.get("ebitda", p),
-    })
-print(pd.DataFrame(forecast_rows).to_string(index=False))
+
+growth = evaluation.to_pandas(orient="wide")
+margin = margin_result.to_pandas(orient="wide")
+reported, forecast = model.actual_periods, model.forecast_periods
+
+comparison = pd.DataFrame({
+    "growth_opex_usd": growth.loc["opex", forecast],
+    "margin_opex_usd": margin.loc["opex", forecast],
+    "ebitda_change_usd": margin.loc["ebitda", forecast] - growth.loc["ebitda", forecast],
+})
+
+print(comparison.to_string(float_format="{:,.2f}".format))
 print(DependencyTracer(margin_model).dependency_tree_text("opex"))
 ```
 {/* /notebook-block */}

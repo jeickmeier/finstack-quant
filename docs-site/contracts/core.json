@@ -3,6 +3,9 @@
     "lesson_id": "1.1",
     "notebook": "01_foundations/core_types_and_money.ipynb",
     "cell_ids": [
+      "decimal-money-and-fx-pairs",
+      "first-holdings",
+      "first-market",
       "money-proof",
       "money-units-rounding",
       "exercise-fx-triangulation",
@@ -10,6 +13,21 @@
       "exercise-gbp-cash-extension"
     ],
     "source_cells": [
+      {
+        "notebook": "01_foundations/core_types_and_money.ipynb",
+        "cell_id": "decimal-money-and-fx-pairs",
+        "role": "build"
+      },
+      {
+        "notebook": "01_foundations/core_types_and_money.ipynb",
+        "cell_id": "first-holdings",
+        "role": "build"
+      },
+      {
+        "notebook": "01_foundations/core_types_and_money.ipynb",
+        "cell_id": "first-market",
+        "role": "build"
+      },
       {
         "notebook": "01_foundations/core_types_and_money.ipynb",
         "cell_id": "money-proof",
@@ -217,6 +235,7 @@
     "cell_ids": [
       "bootstrap-proof",
       "bootstrap-annuity-step",
+      "fra-projection-curve",
       "projection-curve-quotes",
       "bootstrap-forward-plots",
       "exercise-missing-quote",
@@ -231,6 +250,11 @@
       {
         "notebook": "01_foundations/market_bootstrap_tour.ipynb",
         "cell_id": "bootstrap-annuity-step",
+        "role": "build"
+      },
+      {
+        "notebook": "01_foundations/market_bootstrap_tour.ipynb",
+        "cell_id": "fra-projection-curve",
         "role": "build"
       },
       {
@@ -353,6 +377,7 @@
     "lesson_id": "2.1",
     "notebook": "02_pricing/instruments/bonds_and_fixed_income.ipynb",
     "cell_ids": [
+      "bond-contract",
       "bond-price-proof",
       "amortizer-proof",
       "bond-builder-and-workouts",
@@ -362,6 +387,11 @@
       "exercise-street-true-yield"
     ],
     "source_cells": [
+      {
+        "notebook": "02_pricing/instruments/bonds_and_fixed_income.ipynb",
+        "cell_id": "bond-contract",
+        "role": "build"
+      },
       {
         "notebook": "02_pricing/instruments/bonds_and_fixed_income.ipynb",
         "cell_id": "bond-price-proof",
@@ -444,6 +474,7 @@
     "lesson_id": "2.2",
     "notebook": "02_pricing/instruments/bond_risk.ipynb",
     "cell_ids": [
+      "bond-risk-contract",
       "bond-risk-proof",
       "duration-convexity-units",
       "bond-spread-ladder",
@@ -452,6 +483,11 @@
       "exercise-amortizer-duration"
     ],
     "source_cells": [
+      {
+        "notebook": "02_pricing/instruments/bond_risk.ipynb",
+        "cell_id": "bond-risk-contract",
+        "role": "build"
+      },
       {
         "notebook": "02_pricing/instruments/bond_risk.ipynb",
         "cell_id": "bond-risk-proof",
@@ -528,6 +564,7 @@
     "lesson_id": "2.3",
     "notebook": "02_pricing/instruments/rates_derivatives.ipynb",
     "cell_ids": [
+      "swap-contract",
       "swap-proof",
       "rates-option-proof",
       "swap-legs-annuity",
@@ -537,6 +574,11 @@
       "swaption-typed-builder"
     ],
     "source_cells": [
+      {
+        "notebook": "02_pricing/instruments/rates_derivatives.ipynb",
+        "cell_id": "swap-contract",
+        "role": "build"
+      },
       {
         "notebook": "02_pricing/instruments/rates_derivatives.ipynb",
         "cell_id": "swap-proof",
@@ -623,6 +665,8 @@
       "sabr-svi-interpretation",
       "exercise-sabr-beta-identification",
       "sabr-quote-fit-plot",
+      "option-market",
+      "option-contract",
       "option-proof",
       "greeks-spot-grid",
       "exercise-financed-delta-hedge",
@@ -648,6 +692,16 @@
       {
         "notebook": "01_foundations/market_data/sabr_volatility.ipynb",
         "cell_id": "sabr-quote-fit-plot",
+        "role": "build"
+      },
+      {
+        "notebook": "02_pricing/instruments/equity_and_options.ipynb",
+        "cell_id": "option-market",
+        "role": "build"
+      },
+      {
+        "notebook": "02_pricing/instruments/equity_and_options.ipynb",
+        "cell_id": "option-contract",
         "role": "build"
       },
       {
@@ -725,6 +779,8 @@
     "lesson_id": "2.5",
     "notebook": "02_pricing/instruments/credit_derivatives.ipynb",
     "cell_ids": [
+      "cds-contract",
+      "cds-bootstrap",
       "cds-proof",
       "cds-isda-quote-conversion",
       "cds-flat-hazard-approximation",
@@ -734,6 +790,16 @@
       "cds-typed-calibration"
     ],
     "source_cells": [
+      {
+        "notebook": "02_pricing/instruments/credit_derivatives.ipynb",
+        "cell_id": "cds-contract",
+        "role": "build"
+      },
+      {
+        "notebook": "02_pricing/instruments/credit_derivatives.ipynb",
+        "cell_id": "cds-bootstrap",
+        "role": "build"
+      },
       {
         "notebook": "02_pricing/instruments/credit_derivatives.ipynb",
         "cell_id": "cds-proof",

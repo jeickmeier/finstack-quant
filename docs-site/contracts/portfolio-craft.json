@@ -196,12 +196,24 @@
     "lesson_id": "3.3",
     "notebook": "05_portfolio/portfolio_construction_and_valuation.ipynb",
     "cell_ids": [
+      "base-book",
+      "base-book-valuation",
       "base-book-reconciliation",
       "portfolio-stamps-and-cache",
       "exercise-fx-direction",
       "exercise-ten-year-bucket"
     ],
     "source_cells": [
+      {
+        "notebook": "05_portfolio/portfolio_construction_and_valuation.ipynb",
+        "id": "base-book",
+        "role": "build"
+      },
+      {
+        "notebook": "05_portfolio/portfolio_construction_and_valuation.ipynb",
+        "id": "base-book-valuation",
+        "role": "build"
+      },
       {
         "notebook": "05_portfolio/portfolio_construction_and_valuation.ipynb",
         "id": "base-book-reconciliation",
@@ -324,7 +336,10 @@
     "lesson_id": "3.5",
     "notebook": "06_scenarios/scenarios_and_stress_testing.ipynb",
     "cell_ids": [
+      "usd-rate-shock",
       "base-book-scenario",
+      "quote-space-composite",
+      "history-replay",
       "quote-composite-and-history",
       "exercise-twist",
       "exercise-stage-extension-stress"
@@ -332,7 +347,22 @@
     "source_cells": [
       {
         "notebook": "06_scenarios/scenarios_and_stress_testing.ipynb",
+        "id": "usd-rate-shock",
+        "role": "build"
+      },
+      {
+        "notebook": "06_scenarios/scenarios_and_stress_testing.ipynb",
         "id": "base-book-scenario",
+        "role": "build"
+      },
+      {
+        "notebook": "06_scenarios/scenarios_and_stress_testing.ipynb",
+        "id": "quote-space-composite",
+        "role": "build"
+      },
+      {
+        "notebook": "06_scenarios/scenarios_and_stress_testing.ipynb",
+        "id": "history-replay",
         "role": "build"
       },
       {
@@ -392,7 +422,10 @@
       "margin-proof-1",
       "margin-proof-2",
       "margin-proof-3",
+      "acme-quote-grid",
       "cds-target-grid",
+      "schedule-im-and-vm",
+      "sa-ccr-exposure",
       "netting-margin-capital-xva",
       "exercise-drop-one-im",
       "exercise-vm-threshold-mta",
@@ -416,7 +449,22 @@
       },
       {
         "notebook": "07_advanced_quant/margin_collateral_and_xva.ipynb",
+        "id": "acme-quote-grid",
+        "role": "build"
+      },
+      {
+        "notebook": "07_advanced_quant/margin_collateral_and_xva.ipynb",
         "id": "cds-target-grid",
+        "role": "build"
+      },
+      {
+        "notebook": "07_advanced_quant/margin_collateral_and_xva.ipynb",
+        "id": "schedule-im-and-vm",
+        "role": "build"
+      },
+      {
+        "notebook": "07_advanced_quant/margin_collateral_and_xva.ipynb",
+        "id": "sa-ccr-exposure",
         "role": "build"
       },
       {
@@ -476,13 +524,27 @@
     "lesson_id": "4.1",
     "notebook": "04_statement_modeling/statement_modeling.ipynb",
     "cell_ids": [
+      "borrower-lines",
+      "borrower-statements",
       "borrower-articulation",
       "precedence-and-dependency",
+      "three-statement-checks",
+      "balance-corkscrew",
       "statement-checks-and-failure",
       "exercise-working-capital",
       "exercise-forecast-method"
     ],
     "source_cells": [
+      {
+        "notebook": "04_statement_modeling/statement_modeling.ipynb",
+        "id": "borrower-lines",
+        "role": "build"
+      },
+      {
+        "notebook": "04_statement_modeling/statement_modeling.ipynb",
+        "id": "borrower-statements",
+        "role": "build"
+      },
       {
         "notebook": "04_statement_modeling/statement_modeling.ipynb",
         "id": "borrower-articulation",
@@ -491,6 +553,16 @@
       {
         "notebook": "04_statement_modeling/statement_modeling.ipynb",
         "id": "precedence-and-dependency",
+        "role": "build"
+      },
+      {
+        "notebook": "04_statement_modeling/statement_modeling.ipynb",
+        "id": "three-statement-checks",
+        "role": "build"
+      },
+      {
+        "notebook": "04_statement_modeling/statement_modeling.ipynb",
+        "id": "balance-corkscrew",
         "role": "build"
       },
       {
@@ -542,10 +614,12 @@
     "lesson_id": "4.2",
     "notebook": "04_statement_modeling/models/dcf_valuation.ipynb",
     "cell_ids": [
+      "borrower-valuation-model",
       "native-dcf",
       "dcf-sensitivity",
       "borrower-scenario-set",
       "implied-terminal-growth",
+      "dated-buyout-model",
       "dated-lbo-model",
       "dated-lbo-returns",
       "equivalent-terminal-multiple",
@@ -553,6 +627,11 @@
       "borrower-monte-carlo-dcf"
     ],
     "source_cells": [
+      {
+        "notebook": "04_statement_modeling/models/dcf_valuation.ipynb",
+        "id": "borrower-valuation-model",
+        "role": "build"
+      },
       {
         "notebook": "04_statement_modeling/models/dcf_valuation.ipynb",
         "id": "native-dcf",
@@ -571,6 +650,11 @@
       {
         "notebook": "04_statement_modeling/models/dcf_valuation.ipynb",
         "id": "implied-terminal-growth",
+        "role": "build"
+      },
+      {
+        "notebook": "04_statement_modeling/models/lbo_analysis.ipynb",
+        "id": "dated-buyout-model",
         "role": "build"
       },
       {
@@ -652,11 +736,17 @@
     "lesson_id": "4.3",
     "notebook": "04_statement_modeling/models/ecl_ifrs9_and_cecl.ipynb",
     "cell_ids": [
+      "borrower-term-loan",
       "priced-term-loan",
+      "borrower-underwriting-scenarios",
       "borrower-covenant-forecast",
+      "borrower-annual-statement",
+      "borrower-accounting-scores",
       "borrower-score-and-pit",
       "rating-generator-term-structure",
       "workout-and-downturn-lgd",
+      "borrower-staging",
+      "performing-and-lifetime-ecl",
       "staged-borrower-ecl",
       "amortizing-loan-ecl",
       "merton-market-signal",
@@ -667,12 +757,32 @@
     "source_cells": [
       {
         "notebook": "04_statement_modeling/models/ecl_ifrs9_and_cecl.ipynb",
+        "id": "borrower-term-loan",
+        "role": "build"
+      },
+      {
+        "notebook": "04_statement_modeling/models/ecl_ifrs9_and_cecl.ipynb",
         "id": "priced-term-loan",
         "role": "build"
       },
       {
         "notebook": "04_statement_modeling/models/ecl_ifrs9_and_cecl.ipynb",
+        "id": "borrower-underwriting-scenarios",
+        "role": "build"
+      },
+      {
+        "notebook": "04_statement_modeling/models/ecl_ifrs9_and_cecl.ipynb",
         "id": "borrower-covenant-forecast",
+        "role": "build"
+      },
+      {
+        "notebook": "04_statement_modeling/models/ecl_ifrs9_and_cecl.ipynb",
+        "id": "borrower-annual-statement",
+        "role": "build"
+      },
+      {
+        "notebook": "04_statement_modeling/models/ecl_ifrs9_and_cecl.ipynb",
+        "id": "borrower-accounting-scores",
         "role": "build"
       },
       {
@@ -688,6 +798,16 @@
       {
         "notebook": "04_statement_modeling/models/ecl_ifrs9_and_cecl.ipynb",
         "id": "workout-and-downturn-lgd",
+        "role": "build"
+      },
+      {
+        "notebook": "04_statement_modeling/models/ecl_ifrs9_and_cecl.ipynb",
+        "id": "borrower-staging",
+        "role": "build"
+      },
+      {
+        "notebook": "04_statement_modeling/models/ecl_ifrs9_and_cecl.ipynb",
+        "id": "performing-and-lifetime-ecl",
         "role": "build"
       },
       {
@@ -797,6 +917,7 @@
     "cell_ids": [
       "common-book-liquidity",
       "constrained-common-universe",
+      "position-risk-budget",
       "risk-budget-and-liquidity",
       "exercise-tighten-constraint",
       "exercise-liquidation-ranking",
@@ -811,6 +932,11 @@
       {
         "notebook": "05_portfolio/liquidity_risk.ipynb",
         "id": "constrained-common-universe",
+        "role": "build"
+      },
+      {
+        "notebook": "05_portfolio/liquidity_risk.ipynb",
+        "id": "position-risk-budget",
         "role": "build"
       },
       {
@@ -874,15 +1000,24 @@
     "lesson_id": "4.5",
     "notebook": "09_reporting/reporting_performance_tearsheet.ipynb",
     "cell_ids": [
+      "common-book-holdings",
       "native-pm-report",
       "report-source-replay",
       "report-date-acquisition",
+      "performance-report-primitives",
+      "attribution-and-proxy-risk",
       "report-pack-and-primitives",
+      "six-pm-kpis",
       "one-page-pm-report",
       "exercise-redesign-report",
       "exercise-add-stress-row"
     ],
     "source_cells": [
+      {
+        "notebook": "09_reporting/reporting_performance_tearsheet.ipynb",
+        "id": "common-book-holdings",
+        "role": "build"
+      },
       {
         "notebook": "09_reporting/reporting_performance_tearsheet.ipynb",
         "id": "native-pm-report",
@@ -900,7 +1035,22 @@
       },
       {
         "notebook": "09_reporting/reporting_performance_tearsheet.ipynb",
+        "id": "performance-report-primitives",
+        "role": "build"
+      },
+      {
+        "notebook": "09_reporting/reporting_performance_tearsheet.ipynb",
+        "id": "attribution-and-proxy-risk",
+        "role": "build"
+      },
+      {
+        "notebook": "09_reporting/reporting_performance_tearsheet.ipynb",
         "id": "report-pack-and-primitives",
+        "role": "build"
+      },
+      {
+        "notebook": "09_reporting/reporting_performance_tearsheet.ipynb",
+        "id": "six-pm-kpis",
         "role": "build"
       },
       {

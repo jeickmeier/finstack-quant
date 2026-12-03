@@ -22,6 +22,11 @@ import math
 from typing import Any
 
 from finstack_quant.calibration import calibrate
+from finstack_quant.cashflows.builder import (
+    DefaultModelSpec,
+    PrepaymentModelSpec,
+    RecoveryModelSpec,
+)
 from finstack_quant.core.dates import DayCount, Tenor
 from finstack_quant.core.market_data import (
     BaseCorrelationCurve,
@@ -38,7 +43,7 @@ from finstack_quant.portfolio import Portfolio, Position
 from finstack_quant.valuations.instruments import (
     AssetPool,
     ConvertibleBond,
-    StandardDealParams,
+    PoolAsset,
     StructuredCredit,
     Tranche,
     TrancheStructure,
@@ -391,8 +396,8 @@ def convertible_limit() -> dict[str, Any]:
     return payload
 
 
-def clo_deal(*, one_period: bool = False, oc_trigger: float | None = None) -> dict[str, Any]:
-    """Return a real cashflow-producing CLO backed by five positive pool assets.
+def clo_deal(*, one_period: bool = False, oc_trigger: float | None = None) -> StructuredCredit:
+    """Return the cashflow-producing CLO of lesson C3, backed by five positive pool assets.
 
     Args:
         one_period: If true, all collateral and notes mature on 2025-04-15;
@@ -402,86 +407,71 @@ def clo_deal(*, one_period: bool = False, oc_trigger: float | None = None) -> di
             ratio (1.30 means 130 percent), not a percentage-point input.
 
     Returns:
-        Fresh canonical whole-deal envelope with 100m assets, 80m AAA, 15m
-        BBB and 5m equity. Notes attach at 0/80/95/100 percentage points.
+        Fresh typed deal with 100m assets, 80m AAA, 15m BBB and 5m equity.
+        Attachment points are not declared, so they come from the balance
+        shares with first loss at zero: equity 0 to 5, BBB 5 to 20 and AAA
+        20 to 100 percent.
 
     Raises:
         ValueError: If native pool, tranche or deal validation fails.
 
-    >>> len(clo_deal()["instrument"]["spec"]["pool"]["assets"])
+    >>> len(clo_deal().pool.assets)
     5
     """
     maturity = date(2025, 4, 15) if one_period else date(2030, 1, 15)
-    assets = [
-        {
-            "id": f"CLO-ASSET-{i + 1}",
-            "asset_type": {"type": "first_lien_loan"},
-            "balance": {"amount": "20000000", "currency": "USD"},
-            "rate": 0.08,
-            "spread_bp": None,
-            "forward_curve_id": None,
-            "maturity": maturity.isoformat(),
-            "rating": None,
-            "industry": industry,
-            "obligor_id": f"POOL-OBLIGOR-{i + 1}",
-            "defaulted": False,
-            "recovery_amount": None,
-            "purchase_price": None,
-            "acquisition_date": AS_OF.isoformat(),
-            "day_count": "act_360",
-            "smm_override": None,
-            "mdr_override": None,
-            "contractual_payment": None,
-        }
-        for i, industry in enumerate((
-            "software",
-            "healthcare",
-            "industrials",
-            "consumer",
-            "services",
-        ))
-    ]
-    pool = AssetPool("ANALYST-CLO-POOL", "clo", "USD").with_assets(assets)
-    notes = []
-    for iid, seniority, amount, coupon, attach, detach in (
-        ("AAA", "senior", 80_000_000.0, 0.04, 0.0, 80.0),
-        ("BBB", "mezzanine", 15_000_000.0, 0.06, 80.0, 95.0),
-        ("EQUITY", "equity", 5_000_000.0, 0.0, 95.0, 100.0),
-    ):
-        notes.append(
-            Tranche
-            .builder()
-            .id(iid)
-            .seniority(seniority)
-            .balance(Money(amount, "USD"))
-            .coupon({"fixed": {"rate": coupon}})
-            .maturity(maturity)
-            .day_count(DayCount.ACT_360)
-            .frequency(Tenor.quarterly())
-            .attach_pct(attach)
-            .detach_pct(detach)
-            .build()
-        )
-    deal = StructuredCredit.new_standard(
-        "clo",
-        StandardDealParams(
-            id="ANALYST-CLO",
-            pool=pool,
-            tranches=TrancheStructure(notes),
-            closing_date=AS_OF,
+    loans = [
+        PoolAsset(
+            id=f"CLO-ASSET-{number}",
+            asset_type={"type": "first_lien_loan"},
+            balance=Money(20_000_000, "USD"),
+            rate=0.08,
             maturity=maturity,
-            discount_curve_id="USD-OIS",
-        ),
+            day_count=DayCount.ACT_360,
+            industry=industry,
+            obligor_id=f"POOL-OBLIGOR-{number}",
+            acquisition_date=AS_OF,
+        )
+        for number, industry in enumerate(
+            ("software", "healthcare", "industrials", "consumer", "services"), start=1
+        )
+    ]
+    notes = [
+        Tranche
+        .builder()
+        .id(iid)
+        .seniority(seniority)
+        .balance(Money(amount, "USD"))
+        .coupon({"fixed": {"rate": coupon}})
+        .maturity(maturity)
+        .day_count(DayCount.ACT_360)
+        .frequency(Tenor.quarterly())
+        .build()
+        for iid, seniority, amount, coupon in (
+            ("AAA", "senior", 80_000_000.0, 0.04),
+            ("BBB", "mezzanine", 15_000_000.0, 0.06),
+            ("EQUITY", "equity", 5_000_000.0, 0.0),
+        )
+    ]
+    builder = (
+        StructuredCredit
+        .builder()
+        .id("ANALYST-CLO")
+        .deal_type("clo")
+        .pool(AssetPool("ANALYST-CLO-POOL", "clo", "USD").with_assets(loans))
+        .tranches(TrancheStructure(notes))
+        .closing_date(AS_OF)
+        .first_payment_date(date(2025, 4, 15))
+        .maturity(maturity)
+        .frequency(Tenor.quarterly())
+        .calendar_id("weekends_only")
+        .business_day_convention("unadjusted")
+        .discount_curve_id("USD-OIS")
+        .prepayment_spec(PrepaymentModelSpec.constant_cpr(0.0))
+        .default_spec(DefaultModelSpec.constant_cdr(0.0))
+        .recovery_spec(RecoveryModelSpec(0.4, 0))
     )
-    spec = deal.to_dict()
-    spec.update({
-        "first_payment_date": "2025-04-15",
-        "calendar_id": "weekends_only",
-        "business_day_convention": "unadjusted",
-        "fees": None,
-        "coverage_triggers": []
-        if oc_trigger is None
-        else [
+    if oc_trigger is not None:
+        builder = builder.coverage_triggers([
             {
                 "id": "OC_AAA",
                 "tranche_id": "AAA",
@@ -489,21 +479,15 @@ def clo_deal(*, one_period: bool = False, oc_trigger: float | None = None) -> di
                 "trigger_level": oc_trigger,
                 "action": "pay_down_senior",
             }
-        ],
-    })
-    spec.update({
-        "prepayment_spec": {"cpr": 0.0, "curve": "constant"},
-        "default_spec": {"cdr": 0.0, "curve": "constant"},
-        "recovery_spec": {"rate": 0.4, "recovery_lag": 0},
-    })
-    return instrument_envelope({"type": "structured_credit", "spec": spec})
+        ])
+    return builder.build()
 
 
 def clo_bbb_holding() -> dict[str, Any]:
     """Return inputs for the independently priced BBB reporting sleeve.
 
     Returns:
-        A plain record containing deal envelope, tranche identifier, quantity
+        A plain record containing the typed deal, tranche identifier, quantity
         one and USD currency; it is not a native Portfolio position.
 
     Raises:

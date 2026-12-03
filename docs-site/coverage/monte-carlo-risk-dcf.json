@@ -265,6 +265,24 @@
       },
       {
         "notebook": "02_pricing/instruments/structured_products_foundations.ipynb",
+        "cell_id": "clo-loans",
+        "role": "build",
+        "status": "proven"
+      },
+      {
+        "notebook": "02_pricing/instruments/structured_products_foundations.ipynb",
+        "cell_id": "clo-notes",
+        "role": "build",
+        "status": "proven"
+      },
+      {
+        "notebook": "02_pricing/instruments/structured_products_foundations.ipynb",
+        "cell_id": "two-asset-deal",
+        "role": "build",
+        "status": "proven"
+      },
+      {
+        "notebook": "02_pricing/instruments/structured_products_foundations.ipynb",
         "cell_id": "two-asset-waterfall",
         "role": "build",
         "status": "proven"
@@ -272,6 +290,18 @@
       {
         "notebook": "07_advanced_quant/correlation_and_credit_models.ipynb",
         "cell_id": "copula-tranche-losses",
+        "role": "build",
+        "status": "proven"
+      },
+      {
+        "notebook": "07_advanced_quant/correlation_and_credit_models.ipynb",
+        "cell_id": "cdx-equity-tranche",
+        "role": "build",
+        "status": "proven"
+      },
+      {
+        "notebook": "07_advanced_quant/correlation_and_credit_models.ipynb",
+        "cell_id": "cdx-index-hazard",
         "role": "build",
         "status": "proven"
       },
@@ -483,6 +513,12 @@
     "build_workflows": [
       {
         "notebook": "04_statement_modeling/models/dcf_valuation.ipynb",
+        "cell_id": "borrower-valuation-model",
+        "role": "build",
+        "status": "proven"
+      },
+      {
+        "notebook": "04_statement_modeling/models/dcf_valuation.ipynb",
         "cell_id": "native-dcf",
         "role": "build",
         "status": "proven"
@@ -502,6 +538,12 @@
       {
         "notebook": "04_statement_modeling/models/dcf_valuation.ipynb",
         "cell_id": "implied-terminal-growth",
+        "role": "build",
+        "status": "proven"
+      },
+      {
+        "notebook": "04_statement_modeling/models/lbo_analysis.ipynb",
+        "cell_id": "dated-buyout-model",
         "role": "build",
         "status": "proven"
       },

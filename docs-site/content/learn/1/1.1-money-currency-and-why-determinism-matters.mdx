@@ -72,66 +72,222 @@ The foundation market and instruments are deterministic synthetic teaching input
 
 <FixtureBuild fixture="foundations" sources="_shared/__init__.py · _shared/analyst_book.py · _shared/instrument_fixtures.py · _shared/market.py · _shared/notebook_helpers.py · _shared/paths.py · _shared/synthetic.py">
 
-This lesson establishes the shared valuation contract before any later lesson consumes it. The valuation date stays visible in each notebook as \`AS_OF = date(2025, 1, 15)\`. The factory returns fresh bond, deposit, market, and portfolio inputs; the code below projects their IDs, types, currencies, notionals, and quantities before pricing them.
+This lesson builds the first stage that every later lesson consumes: four holdings, the market that values them and their book. The valuation date stays visible in each notebook as \`AS_OF = date(2025, 1, 15)\`. The blocks below write out both bonds and both deposits, the quotes and curves of the market, and the book, and print each before pricing. Later lessons load the same objects with \`build_book("foundations")\` and \`build_market("foundations")\` from the companion lab's shared source, and the notebook checks that they are equal.
 
 </FixtureBuild>
 
 
-### The first book and its valuation stamp
+### Decimal money and ordered FX pairs
 
-The caught exception is part of the demonstration. The holdings table identifies the currency and contractual notional; each portfolio quantity is one complete instrument, not one dollar. Cash holdings are dated deposits whose maturity must later be settled.
+The caught exception is part of the demonstration: adding EUR to USD raises instead of returning a number. The EUR/JPY cross is read from a matrix with an explicit USD pivot, and the pair convention states its own pip size.
 
-{/* notebook-block notebook="01_foundations/core_types_and_money.ipynb" cell="money-proof" role="build" */}
-```python exec id=money-proof role=build
+{/* notebook-block notebook="01_foundations/core_types_and_money.ipynb" cell="decimal-money-and-fx-pairs" role="build" */}
+```python exec id=decimal-money-and-fx-pairs role=build
 from datetime import date
 from decimal import Decimal
-import json
 
-from _shared.analyst_book import book_spec, build_book, build_market, instruments
-
-from finstack_quant.core.config import FinstackConfig, RoundingMode
-from finstack_quant.core.currency import Currency
 from finstack_quant.core.market_data import FxMatrix, FxPairConvention, invert_fx_rate
 from finstack_quant.core.money import Money
-from finstack_quant.valuations.instruments import price_instrument
 
 AS_OF = date(2025, 1, 15)
 
+# Binary floats miss one tenth plus two tenths. Decimal money does not.
 cash = Money.from_decimal(Decimal("0.1"), "USD") + Money.from_decimal(Decimal("0.2"), "USD")
+
 mixed_currency_error = None
 try:
     cash + Money.from_decimal(Decimal("0.3"), "EUR")
 except ValueError as error:
     mixed_currency_error = str(error)
 print("Mixed-currency addition rejected:", mixed_currency_error)
+
 # Crosses route through an explicit USD pivot (no implicit hub).
 fx = FxMatrix("USD")
-fx.set_quotes([(Currency("EUR"), Currency("USD"), 1.08)])
-fx.set_quotes([(Currency("USD"), Currency("JPY"), 150.0)])
+fx.set_quotes([("EUR", "USD", 1.08), ("USD", "JPY", 150.0)])
 cross = fx.rate("EUR", "JPY", AS_OF, "cashflow_date")
+print("EUR/JPY through the USD pivot:", cross.rate, "| triangulated:", cross.triangulated)
+print("EUR per JPY:", invert_fx_rate(cross.rate))
+
 # Quote metadata keeps the order you state; the pip size is explicit, not inferred.
 eur_jpy_quote = FxPairConvention("EUR", "JPY", 0.01)
-config = FinstackConfig(rounding_mode=RoundingMode.BANKERS)
-market = build_market("foundations")
-bond = instruments("foundations")["USD-CORP"]
-first = price_instrument(bond, market, AS_OF)
-second = price_instrument(bond, market, AS_OF)
+print("50 points on EUR/JPY:", eur_jpy_quote.rate_points(50.0))
+```
+{/* /notebook-block */}
+
+<ExecutedOutput lesson="1.1" block="decimal-money-and-fx-pairs" />
+
+
+### The first four holdings
+
+Two bonds and two deposits are enough for every unit question in Part 1. Each bond takes its coupon as an exact decimal and its schedule conventions by name. Cash holdings are dated deposits whose maturity must later be settled. Both builders name the discount curve of the instrument's own currency.
+
+{/* notebook-block notebook="01_foundations/core_types_and_money.ipynb" cell="first-holdings" role="build" */}
+```python exec id=first-holdings role=build
+from finstack_quant.cashflows.builder import FixedCouponSpec, ScheduleParams
+from finstack_quant.core.dates import DayCount, Tenor
+from finstack_quant.valuations.instruments import Bond, Deposit
+
+
+def fixed_bond(bond_id: str, notional: Money, coupon: str, sector: str) -> Bond:
+    """A bullet bond maturing in January 2030: semiannual 30/360 coupons, T+1 settlement."""
+    coupons = FixedCouponSpec(
+        Decimal(coupon),
+        ScheduleParams(
+            frequency=Tenor.parse("6M"),
+            day_count=DayCount.THIRTY_360,
+            business_day_convention="following",
+            calendar_id="weekends_only",
+            stub="none",
+        ),
+    )
+    return (
+        Bond
+        .builder()
+        .id(bond_id)
+        .notional(notional)
+        .issue_date(date(2024, 1, 15))
+        .maturity(date(2030, 1, 15))
+        .cashflow_spec({"fixed": coupons})
+        .quote_compounding("semi_annual")
+        .settlement_convention({"settlement_days": 1, "ex_coupon_days": 0})
+        .discount_curve_id(f"{notional.currency}-OIS")
+        .attributes({"tags": ["fixed-income"], "meta": {"sector": sector}})
+        .build()
+    )
+
+
+def cash_deposit(deposit_id: str, notional: Money, rate: str) -> Deposit:
+    """A deposit to 15 July 2025 at a simple ACT/360 rate, placed the day before the valuation date."""
+    return (
+        Deposit
+        .builder()
+        .id(deposit_id)
+        .notional(notional)
+        .start_date(date(2025, 1, 14))
+        .maturity(date(2025, 7, 15))
+        .day_count("act_360")
+        .fixed_rate(Decimal(rate))
+        .discount_curve_id(f"{notional.currency}-OIS")
+        .attributes({"tags": ["cash-deposit"], "meta": {"sector": "cash"}})
+        .build()
+    )
+
+
+usd_corp = fixed_bond("USD-CORP", Money(2_000_000, "USD"), "0.055", "corporate")
+eur_govt = fixed_bond("EUR-GOVT", Money(1_500_000, "EUR"), "0.0325", "government")
+usd_cash = cash_deposit("USD-CASH", Money(500_000, "USD"), "0.045")
+eur_cash = cash_deposit("EUR-CASH", Money(250_000, "EUR"), "0.03")
+first_holdings = [usd_corp, eur_govt, usd_cash, eur_cash]
+
+for holding in first_holdings:
+    print(f"{holding.id:9s} {holding.notional}  discounted on {holding.discount_curve_id}")
+```
+{/* /notebook-block */}
+
+<ExecutedOutput lesson="1.1" block="first-holdings" />
+
+
+### The first market
+
+The market holds what those four contracts need: a discount curve per currency, one FX quote, and the overnight inputs that lesson 1.3 compounds. USD-OIS is fitted to six quotes in one call here; lesson 1.4 takes that step apart. EUR-OIS is entered directly as discount factors.
+
+{/* notebook-block notebook="01_foundations/core_types_and_money.ipynb" cell="first-market" role="build" */}
+```python exec id=first-market role=build
+from datetime import timedelta
+
+from finstack_quant.calibration import (
+    CalibrationEnvelope,
+    CalibrationPlan,
+    CalibrationStep,
+    DiscountCurveParams,
+    RateQuote,
+    calibrate,
+)
+from finstack_quant.core.market_data import DiscountCurve, ForwardCurve, ScalarTimeSeries
+
+# USD-OIS is bootstrapped from two deposits and four OIS swaps. Lesson 1.4 opens up this step.
+ois_quotes = [
+    RateQuote.deposit("USD-SOFR-DEP-1M", "USD-SOFR-OIS", "1M", 0.0525),
+    RateQuote.deposit("USD-SOFR-DEP-3M", "USD-SOFR-OIS", "3M", 0.052),
+    RateQuote.swap("USD-OIS-SWAP-1Y", "USD-SOFR-OIS", "1Y", 0.051),
+    RateQuote.swap("USD-OIS-SWAP-2Y", "USD-SOFR-OIS", "2Y", 0.049),
+    RateQuote.swap("USD-OIS-SWAP-5Y", "USD-SOFR-OIS", "5Y", 0.045),
+    RateQuote.swap("USD-OIS-SWAP-10Y", "USD-SOFR-OIS", "10Y", 0.041),
+]
+discount = DiscountCurveParams(curve_id="USD-OIS", currency="USD", base_date=AS_OF)
+plan = CalibrationPlan(
+    [CalibrationStep("USD-OIS", discount, quote_set="usd_rate_quotes")],
+    quote_sets={"usd_rate_quotes": [quote.id for quote in ois_quotes]},
+)
+market = calibrate(CalibrationEnvelope(plan, ois_quotes)).market
+
+# EUR-OIS is entered as discount factors at one, three, five and ten years.
+market.insert(
+    DiscountCurve(
+        "EUR-OIS",
+        AS_OF,
+        [(0.0, 1.0), (1.0, 0.97), (3.0, 0.91), (5.0, 0.85), (10.0, 0.72)],
+        day_count="act_365f",
+        interp="monotone_convex",
+        extrapolation="extend",
+    )
+)
+
+# One FX quote: USD 1.08 per EUR.
+book_fx = FxMatrix(None)
+book_fx.set_quotes([("EUR", "USD", 1.08)])
+market.insert_fx(book_fx)
+
+# Overnight SOFR at a flat 5%: the projection curve, and one fixing a day since 1 January 2024.
+market.insert(ForwardCurve.flat("USD-SOFR", AS_OF, 0.05, "act_360"))
+first_fixing = date(2024, 1, 1)
+fixing_days = (AS_OF - first_fixing).days + 1
+market.insert_series(
+    ScalarTimeSeries(
+        "FIXING:USD-SOFR",
+        [(first_fixing + timedelta(days=day), 0.05) for day in range(fixing_days)],
+        "step",
+        "error",
+    )
+)
+
+print(market)
+```
+{/* /notebook-block */}
+
+<ExecutedOutput lesson="1.1" block="first-market" />
+
+
+### The first book and its valuation stamp
+
+The holdings table identifies the contractual notional with its currency; each portfolio quantity is one complete instrument, not one dollar. Valuing the same bond twice on the same market gives the same price to the last bit, and the result records the numeric mode it was computed in.
+
+{/* notebook-block notebook="01_foundations/core_types_and_money.ipynb" cell="money-proof" role="build" */}
+```python exec id=money-proof role=build
+from finstack_quant.core.config import FinstackConfig, RoundingMode
+from finstack_quant.portfolio import Portfolio, Position
+from finstack_quant.valuations.instruments import price_instrument
+
+# One unit of each holding: the contract notional, not the quantity, sets the exposure.
+book_builder = Portfolio.builder("ANALYST-FOUNDATIONS", "USD", AS_OF).entity("FUND")
+for holding in first_holdings:
+    book_builder.position(Position(holding.id, holding, 1.0, entity_id="FUND"))
+book = book_builder.build()
+
+# The same inputs give the same price, to the last bit.
+first = price_instrument(usd_corp, market, AS_OF)
+second = price_instrument(usd_corp, market, AS_OF)
+print("USD-CORP valued twice:", first.price, "|", second.price)
+
 # No financial rounding mode is selected unless configured, so the stamp omits it;
 # an explicit FinstackConfig records the chosen mode.
-foundation_spec = book_spec("foundations")
-holdings = []
-for position in foundation_spec["positions"]:
-    terms = position["instrument_spec"]["spec"]
-    holdings.append({
-        "position_id": position["position_id"],
-        "instrument_type": position["instrument_spec"]["type"],
-        "quantity": position["quantity"],
-        "currency": terms["notional"]["currency"],
-        "contract_notional": terms["notional"]["amount"],
-    })
-print(
-    json.dumps({"as_of": AS_OF.isoformat(), "stage": "foundations", "holdings": holdings}, indent=2)
-)
+config = FinstackConfig(rounding_mode=RoundingMode.BANKERS)
+print("Valuation stamp:", first.meta["numeric_mode"], "arithmetic, as of", first.as_of)
+print("Output scales:", {ccy: config.output_scale(ccy) for ccy in ("USD", "JPY")})
+
+holdings = book.positions_table().to_pandas()[["position_id", "instrument_type", "quantity"]]
+holdings["contract_notional"] = [str(holding.notional) for holding in first_holdings]
+print(holdings.to_string(index=False))
 ```
 {/* /notebook-block */}
 
@@ -180,15 +336,14 @@ The intermediate USD units cancel. The reciprocal is EUR per JPY, so multiplying
 ```python exec id=exercise-fx-triangulation role=exercise
 from datetime import date
 
-from finstack_quant.core.currency import Currency
 from finstack_quant.core.market_data import FxMatrix, FxPairConvention, invert_fx_rate
 
 AS_OF = date(2025, 1, 15)
 crosses = FxMatrix("USD")  # explicit USD pivot for the EUR/JPY cross
-crosses.set_quotes([(Currency("EUR"), Currency("USD"), 1.08)])
-crosses.set_quotes([(Currency("USD"), Currency("JPY"), 150.0)])
+crosses.set_quotes([("EUR", "USD", 1.08), ("USD", "JPY", 150.0)])
 eur_jpy = crosses.rate("EUR", "JPY", AS_OF, "cashflow_date").rate
 eur_jpy_quote = FxPairConvention("EUR", "JPY", 0.01)  # explicit pip size for this ordered pair
+
 print({
     "JPY_per_EUR": eur_jpy,
     "JPY_pip": eur_jpy_quote.pip_size,
@@ -214,9 +369,7 @@ from finstack_quant.core.money import Money
 binary_total = 0.0
 for _ in range(10000):
     binary_total += 0.01
-decimal_total = sum(
-    (Money.from_decimal(Decimal("0.01"), "USD") for _ in range(10000)), Money(0, "USD")
-)
+decimal_total = sum(Money.from_decimal(Decimal("0.01"), "USD") for _ in range(10000))
 print({
     "binary_total": repr(binary_total),
     "binary_residual": binary_total - 100.0,
@@ -235,38 +388,21 @@ The exercise assumes GBPUSD = 1.25 and a flat 4% GBP discount curve for the addi
 
 {/* notebook-block notebook="01_foundations/core_types_and_money.ipynb" cell="exercise-gbp-cash-extension" role="exercise" */}
 ```python exec id=exercise-gbp-cash-extension role=exercise
-import copy
-from datetime import date
+from finstack_quant.portfolio import value_portfolio
 
-from _shared.analyst_book import book_spec, build_market
+# A fifth holding and its inputs go into copies: the book and the market above stay as built.
+gbp_cash = cash_deposit("GBP-CASH", Money(100_000, "GBP"), "0.03")
+extended = book.with_position(Position("GBP-CASH", gbp_cash, 1.0, entity_id="FUND"))
 
-from finstack_quant.core.currency import Currency
-from finstack_quant.core.market_data import DiscountCurve, FxMatrix
-from finstack_quant.portfolio import Portfolio, value_portfolio
-
-AS_OF = date(2025, 1, 15)
-original = book_spec("foundations")
-original_snapshot = copy.deepcopy(original)
-extended = copy.deepcopy(original)
-gbp = copy.deepcopy(next(p for p in extended["positions"] if p["position_id"] == "EUR-CASH"))
-gbp.update(position_id="GBP-CASH", instrument_id="GBP-CASH")
-gbp["instrument_spec"]["spec"].update(
-    id="GBP-CASH", notional={"amount": "100000", "currency": "GBP"}, discount_curve_id="GBP-OIS"
-)
-extended["positions"].append(gbp)
-gbp_market = build_market("foundations").insert(
-    DiscountCurve.flat("GBP-OIS", AS_OF, 0.04, "act_365f")
-)
+gbp_market = market.copy().insert(DiscountCurve.flat("GBP-OIS", AS_OF, 0.04, "act_365f"))
 quotes = FxMatrix(None)
-quotes.set_quotes([(Currency("EUR"), Currency("USD"), 1.08)])
-quotes.set_quotes([(Currency("GBP"), Currency("USD"), 1.25)])
+quotes.set_quotes([("EUR", "USD", 1.08), ("GBP", "USD", 1.25)])
 gbp_market.insert_fx(quotes)
-valuation = value_portfolio(Portfolio.from_json(json.dumps(extended)), gbp_market, metrics=[])
+
+valuation = value_portfolio(extended, gbp_market, metrics=[])
 holding = valuation.position_values["GBP-CASH"]
-print([
-    {"id": p["position_id"], "currency": p["instrument_spec"]["spec"]["notional"]["currency"]}
-    for p in extended["positions"]
-])
+
+print(extended.position_ids)
 print({"GBP_value": holding.value_native, "USD_value": holding.value_base})
 ```
 {/* /notebook-block */}

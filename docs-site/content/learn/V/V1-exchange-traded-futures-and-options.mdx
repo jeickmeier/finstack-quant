@@ -11,6 +11,8 @@ references:
 - '#tuckman-serrat-fixed-income'
 - '#sifma-tba-good-delivery'
 api:
+- finstack_quant.core.market_data.DiscountCurve
+- finstack_quant.valuations.instruments.BondFuture
 - finstack_quant.valuations.instruments.price_instrument
 - finstack_quant.models.monte_carlo.LsmcPricer
 - finstack_quant.core.dates.next_imm
@@ -63,77 +65,176 @@ An IMM date, an option expiry and a delivery date are different lifecycle events
 
 <FixtureBuild fixture="volatility" sources="_shared/analyst_tracks.py">
 
-This lesson introduces the volatility extension from a fresh base-book snapshot, so it does not pull the term loan or any credit-track holding into V1–V3. The contract and delivery-basket terms are displayed before pricing. The volatility capstone later opts into the common book explicitly.
+Lessons V1 to V3 each add their own market inputs to the base market of lesson 2.5 in view, so none pulls the term loan or a credit-track holding into the track. This lesson adds the flat Treasury and repo curves and builds its delivery basket, bond future and listed call with the typed builders. `tracks.build_market("vol")` and `tracks.futures_inputs()` return the same inputs and contracts for the volatility capstone, which opts into the common book explicitly. A check in the lab notebook keeps them equal.
 
 </FixtureBuild>
 
 
-### Establish the independent volatility market and delivery basket
+### Add the Treasury and repo curves to the base market
 
-{/* notebook-block notebook="02_pricing/instruments/futures_and_listed_options.ipynb" cell="v1-workflow-1" role="build" */}
-```python exec id=v1-workflow-1 role=build
-from copy import deepcopy
+`flat_curve` wraps `DiscountCurve.from_zero_rates` for the two curves this lesson adds: Treasuries at 4% and repo at 4.2%, each a continuously compounded zero rate. The base book is loaded because the hedge exercise sizes the future against its corporate bond.
+
+{/* notebook-block notebook="02_pricing/instruments/futures_and_listed_options.ipynb" cell="v1-market" role="build" */}
+```python exec id=v1-market role=build
 from datetime import date
-import json
+from decimal import Decimal
 import math
-from pathlib import Path
-import sys
 
-from _shared import analyst_tracks as tracks
-from _shared.analyst_book import instruments as base_instruments
+from _shared.analyst_book import build_market, instruments as base_instruments
 import numpy as np
 import pandas as pd
 
-from finstack_quant.valuations.instruments import price_instrument
+from finstack_quant.cashflows.builder import FixedCouponSpec, ScheduleParams
+from finstack_quant.core.dates import DayCount, Tenor
+from finstack_quant.core.market_data import DiscountCurve
+from finstack_quant.core.money import Money
+from finstack_quant.valuations.instruments import (
+    Bond,
+    BondFuture,
+    ListedFutureTerms,
+    price_instrument,
+)
 
 AS_OF = date(2025, 1, 15)
-inputs = tracks.futures_inputs()
-base_ids = list(base_instruments("base"))
-vol_ids = [position["instrument_id"] for position in tracks.book_spec("vol")["positions"]]
-vol_added = [instrument_id for instrument_id in vol_ids if instrument_id not in base_ids]
-contract_rows = []
-for instrument_id, envelope in inputs.items():
-    terms = envelope["instrument"]["spec"]
-    contract_rows.append({
-        "id": instrument_id,
-        "type": envelope["instrument"]["type"],
-        "currency": (terms.get("notional") or terms.get("terms", {})).get("currency"),
-        "expiry": terms.get("expiry")
-        or terms.get("terms", {}).get("expiry")
-        or terms.get("terms", {}).get("last_trading_date"),
+
+
+def flat_curve(curve_id: str, zero_rate: float) -> DiscountCurve:
+    """A flat zero curve: continuous compounding on ACT/365F, with pillars out to 20 years."""
+    return DiscountCurve.from_zero_rates(
+        curve_id,
+        AS_OF,
+        [(t, zero_rate) for t in (1.0, 5.0, 10.0, 20.0)],
+        "continuous",
+        "act_365f",
+        "monotone_convex",
+        "extend",
+    )
+
+
+# The base market of lesson 2.5 plus this lesson's two inputs: Treasuries at 4% and repo at
+# 4.2%. The base book supplies the bond that the hedge exercise uses.
+market = build_market("base")
+market.insert(flat_curve("USD-TREASURY", 0.04))
+market.insert(flat_curve("USD-REPO", 0.042))
+base_book = base_instruments("base")
+
+print({"as_of": AS_OF.isoformat(), "base_positions": list(base_book)})
+print({
+    "ten_year_zero_rate": {
+        curve_id: round(market.get_discount(curve_id).zero_rate(10.0, "continuous"), 6)
+        for curve_id in ("USD-TREASURY", "USD-REPO")
+    }
+})
+```
+{/* /notebook-block */}
+
+<ExecutedOutput lesson="V1" block="v1-market" />
+
+### Build the delivery basket
+
+`deliverable_bond` builds each Treasury with `Bond.builder()`: USD 100,000 of face, a semiannual 30/360 coupon and the Treasury curve for discounting. The basket pairs each bond with its conversion factor.
+
+{/* notebook-block notebook="02_pricing/instruments/futures_and_listed_options.ipynb" cell="v1-deliverables" role="build" */}
+```python exec id=v1-deliverables role=build
+def deliverable_bond(bond_id: str, coupon: str, maturity: date) -> Bond:
+    """USD 100,000 face with semiannual 30/360 coupons, discounted on the Treasury curve."""
+    schedule = ScheduleParams(
+        frequency=Tenor.parse("6M"),
+        day_count=DayCount.THIRTY_360,
+        business_day_convention="following",
+        calendar_id="weekends_only",
+        stub="none",
+    )
+
+    return (
+        Bond
+        .builder()
+        .id(bond_id)
+        .notional(Money(100_000, "USD"))
+        .issue_date(date(2024, 2, 15))
+        .maturity(maturity)
+        .cashflow_spec({"fixed": FixedCouponSpec(Decimal(coupon), schedule)})
+        .quote_compounding("semi_annual")
+        .settlement_convention({"settlement_days": 1, "ex_coupon_days": 0})
+        .discount_curve_id("USD-TREASURY")
+        .attributes({"tags": ["fixed-income"], "meta": {"sector": "IG"}})
+        .build()
+    )
+
+
+# The two bonds the short may deliver, each with a synthetic conversion factor.
+deliverables = {
+    "UST-DELIVERABLE-A": deliverable_bond("UST-DELIVERABLE-A", "0.025", date(2032, 2, 15)),
+    "UST-DELIVERABLE-B": deliverable_bond("UST-DELIVERABLE-B", "0.045", date(2034, 2, 15)),
+}
+basket = [
+    {"bond_id": "UST-DELIVERABLE-A", "conversion_factor": 0.845},
+    {"bond_id": "UST-DELIVERABLE-B", "conversion_factor": 0.95},
+]
+
+print(
+    pd.DataFrame([
+        {
+            "deliverable": entry["bond_id"],
+            "coupon": deliverables[entry["bond_id"]].cashflow_spec["fixed"]["rate"],
+            "maturity": deliverables[entry["bond_id"]].maturity,
+            "conversion_factor": entry["conversion_factor"],
+        }
+        for entry in basket
+    ]).to_string(index=False)
+)
+```
+{/* /notebook-block */}
+
+<ExecutedOutput lesson="V1" block="v1-deliverables" />
+
+### Build the bond future
+
+`ListedFutureTerms` holds the listed terms: ten long contracts entered at 108, a multiplier of 1,000 per quoted point and a last trading date of 19 September 2025. `BondFuture.builder()` adds the start of delivery, the basket and the bond assumed cheapest to deliver.
+
+{/* notebook-block notebook="02_pricing/instruments/futures_and_listed_options.ipynb" cell="v1-workflow-1" role="build" */}
+```python exec id=v1-workflow-1 role=build
+# Ten long contracts entered at 108, each with a multiplier of 1,000 per quoted point.
+base_future = (
+    BondFuture
+    .builder()
+    .id("UST-FUTURE")
+    .terms(ListedFutureTerms(10, 1000, "USD", 108.0, "2025-09-19", "2025-09-30", "long"))
+    .delivery_start("2025-09-22")
+    .contract_specs({
+        "standard_coupon": 0.06,
+        "standard_maturity_years": 10.0,
+        "repo_day_count": "act_360",
     })
-print({"as_of": AS_OF.isoformat(), "base_positions": base_ids, "volatility_extension": vol_added})
-print(pd.DataFrame(contract_rows).to_string(index=False))
+    .deliverable_basket(basket)
+    .ctd_bond_id("UST-DELIVERABLE-A")
+    .ctd_bond(deliverables["UST-DELIVERABLE-A"])
+    .discount_curve_id("USD-TREASURY")
+    .repo_curve_id("USD-REPO")
+    .build()
+)
+
+print({
+    "id": base_future.id,
+    "delivery_start": base_future.delivery_start.isoformat(),
+    "expiry": base_future.expiry.isoformat(),
+    "ctd_bond_id": base_future.ctd_bond_id,
+    "discount_curve": base_future.discount_curve_id,
+    "repo_curve": base_future.repo_curve_id,
+})
 ```
 {/* /notebook-block */}
 
 <ExecutedOutput lesson="V1" block="v1-workflow-1" />
 {/* notebook-block notebook="02_pricing/instruments/futures_and_listed_options.ipynb" cell="v1-workflow-2" role="build" */}
 ```python exec id=v1-workflow-2 role=build
-from finstack_quant.core.market_data import DiscountCurve
-from finstack_quant.valuations.instruments import Bond, BondFuture
-
-market = tracks.build_market("vol")
-base_future = BondFuture.from_json(json.dumps(inputs["UST-FUTURE"]))
-deliverables = {
-    iid: Bond.from_json(json.dumps(inputs[iid]))
-    for iid in ("UST-DELIVERABLE-A", "UST-DELIVERABLE-B")
-}
 rows = []
 for rate in [0.04, 0.055]:
-    scenario_market = tracks.build_market("vol")
-    scenario_market.insert(
-        DiscountCurve(
-            "USD-TREASURY",
-            AS_OF,
-            [(t, math.exp(-rate * t)) for t in [0.0, 1.0, 5.0, 10.0, 20.0]],
-            interp="monotone_convex",
-            extrapolation="extend",
-            day_count="act_365f",
-        )
-    )
-    for iid, deliverable in deliverables.items():
-        future = base_future.to_builder().ctd_bond_id(iid).ctd_bond(deliverable).build()
+    scenario_market = market.copy()
+    scenario_market.insert(flat_curve("USD-TREASURY", rate))
+
+    for iid, bond in deliverables.items():
+        future = base_future.to_builder().ctd_bond_id(iid).ctd_bond(bond).build()
         value = price_instrument(
             future,
             scenario_market,
@@ -142,6 +243,7 @@ for rate in [0.04, 0.055]:
             metrics=["futures_price", "dv01", "conversion_factor"],
         )
         rows.append({"treasury_rate": rate, "deliverable": iid, **value.metrics})
+
 delivery = pd.DataFrame(rows)
 cheapest = delivery.loc[delivery.groupby("treasury_rate")["futures_price"].idxmin()]
 print(delivery)
@@ -165,14 +267,38 @@ The CTD selection changes after the curve shock. The displayed DV01 therefore ch
 ```python exec id=v1-workflow-4 role=build
 from finstack_quant.valuations.instruments import EquityFutureOption, FutureOptionTerms
 
-option = EquityFutureOption.from_json(json.dumps(inputs["SPX-FUTURE-CALL"]))
+# Two long contracts of a European call on the September future, paid for up front.
+call_terms = {
+    "underlying": "SPX-SEP25",
+    "futures_price": 5300.0,
+    "strike": 5300.0,
+    "contracts": 2.0,
+    "multiplier": 50.0,
+    "currency": "USD",
+    "option_type": "call",
+    "position": "long",
+    "exercise_style": "european",
+    "expiry": "2025-09-19",
+    "settlement": {"type": "cash", "payment_date": "2025-09-19"},
+    "model": "black76",
+    "premium_style": "premium_paid",
+    "day_count": "act_365f",
+    "discount_curve_id": "USD-OIS",
+}
+option = (
+    EquityFutureOption
+    .builder()
+    .id("SPX-FUTURE-CALL")
+    .terms(FutureOptionTerms(**call_terms))
+    .instrument_pricing_overrides({"market_quotes": {"implied_volatility": 0.20}})
+    .build()
+)
 european = price_instrument(option, market, AS_OF).value.amount
-american_terms = FutureOptionTerms(**{
-    **json.loads(option.terms.to_json()),
-    "exercise_style": "american",
-})
+
+american_terms = FutureOptionTerms(**{**call_terms, "exercise_style": "american"})
 american_option = option.to_builder().terms(american_terms).build()
 american = price_instrument(american_option, market, AS_OF).value.amount
+
 print(
     pd.Series({
         "European_USD": european,
@@ -241,7 +367,7 @@ ir_future = (
 )
 convexity_rows = []
 for normal_vol in [0.0, 0.005, 0.01]:
-    m = tracks.build_market("vol")
+    m = market.copy()
     # The futures convexity adjustment reads absolute (normal) rate vols; the surface must be
     # tagged as such, because the default quote type is Black lognormal and is rejected here.
     m.insert(
@@ -259,6 +385,7 @@ for normal_vol in [0.0, 0.005, 0.01]:
         ir_future, m, AS_OF, metrics=["futures_price", "implied_forward", "convexity_adjustment"]
     )
     convexity_rows.append({"normal_rate_vol": normal_vol, **future_result.metrics})
+
 print(pd.DataFrame(convexity_rows))
 print({"next_IMM": next_imm(AS_OF)})
 ```
@@ -358,10 +485,8 @@ The parallel solution first normalizes the future to one contract. The key-rate 
 
 {/* notebook-block notebook="02_pricing/instruments/futures_and_listed_options.ipynb" cell="v1-exercise-hedge" role="exercise" */}
 ```python exec id=v1-exercise-hedge role=exercise
-from _shared.analyst_book import instruments as base_instruments
-
 # Match the native base-book corporate bond's rate risk to one future contract.
-corporate = base_instruments("base")["USD-CORP"]
+corporate = base_book["USD-CORP"]
 bond_risk = price_instrument(corporate, market, AS_OF, metrics=["dv01", "bucketed_dv01"])
 one_future = base_future.to_builder().terms(base_future.terms.with_contracts(1.0)).build()
 future_risk = price_instrument(
@@ -369,6 +494,7 @@ future_risk = price_instrument(
 )
 contracts_to_short = bond_risk.metrics["dv01"] / future_risk.metrics["dv01"]
 residual = bond_risk.metrics["dv01"] - round(contracts_to_short) * future_risk.metrics["dv01"]
+
 print({
     "exact_contracts_to_short": contracts_to_short,
     "rounded_contracts": round(contracts_to_short),
@@ -376,14 +502,16 @@ print({
 })
 print({k: v for k, v in bond_risk.metrics.items() if k.startswith("bucketed_dv01::")})
 book_ten_year = 0.0
-for iid, payload in base_instruments("base").items():
+for iid, payload in base_book.items():
     buckets = price_instrument(payload, market, AS_OF, metrics=["bucketed_dv01"]).metrics
     book_ten_year += buckets.get("bucketed_dv01::USD-OIS::10y", 0.0)
 future_buckets = price_instrument(
     one_future, market, AS_OF, model="bond_future_clean_price_proxy", metrics=["bucketed_dv01"]
 ).metrics
 future_ten_year = future_buckets["bucketed_dv01::USD-TREASURY::10y"]
+
 ten_year_contracts = book_ten_year / future_ten_year
+
 print({
     "base_book_USD_10y_dv01": book_ten_year,
     "future_10y_dv01": future_ten_year,
@@ -448,12 +576,14 @@ The quote difference is displayed separately from the new contract's zero mark. 
 near, far = 5300.0, 5325.0
 contracts, multiplier = 2, 50.0
 quoted_roll = contracts * multiplier * (far - near)
+
 # Closing the near future realizes its existing VM; opening the far future at its fair quote has zero initial model mark.
 rolled_terms = ListedFutureTerms(
     contracts, multiplier, "USD", far, "2025-12-19", "2025-12-22", "long"
 ).with_marks(far, None)
 rolled = equity_future.to_builder().terms(rolled_terms).build()
 initial_mark = price_instrument(rolled, market, AS_OF).value.amount
+
 print({"far_minus_near_quote_dollars": quoted_roll, "new_contract_initial_mark": initial_mark})
 print(
     "The quoted roll is a carry/basis comparison, not an upfront premium paid for a fair futures contract. Realized P&L and collateral financing must be tracked separately."
@@ -474,6 +604,6 @@ print(
 - Where is equity or FX carry represented when pricing an option from its forward?
 - Why are a far-minus-near quote and a cash payment to open a fair future different quantities?
 
-The physical UST future's standalone cashflow theta is unavailable. The volatility portfolio reports that limitation and requests its other supported metrics strictly. Do not fill the absent theta with zero. Its [capstone](/learn/capstone) preserves daily-settlement wealth accounting and keeps CCP initial margin distinct from the bilateral IRS margin example.
+The UST future reports theta under its clean-price proxy. The volatility portfolio still leaves theta out of its strict request, because the variance swap's one-day roll needs an index close that is not observed on the trade date; it reports that limitation. Do not fill the absent theta with zero. Its [capstone](/learn/capstone) preserves daily-settlement wealth accounting and keeps CCP initial margin distinct from the bilateral IRS margin example.
 
 </CheckYourself>
