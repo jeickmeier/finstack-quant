@@ -353,6 +353,7 @@
     "lesson_id": "2.1",
     "notebook": "02_pricing/instruments/bonds_and_fixed_income.ipynb",
     "cell_ids": [
+      "bond-contract",
       "bond-price-proof",
       "amortizer-proof",
       "bond-builder-and-workouts",
@@ -362,6 +363,11 @@
       "exercise-street-true-yield"
     ],
     "source_cells": [
+      {
+        "notebook": "02_pricing/instruments/bonds_and_fixed_income.ipynb",
+        "cell_id": "bond-contract",
+        "role": "build"
+      },
       {
         "notebook": "02_pricing/instruments/bonds_and_fixed_income.ipynb",
         "cell_id": "bond-price-proof",
@@ -444,6 +450,7 @@
     "lesson_id": "2.2",
     "notebook": "02_pricing/instruments/bond_risk.ipynb",
     "cell_ids": [
+      "bond-risk-contract",
       "bond-risk-proof",
       "duration-convexity-units",
       "bond-spread-ladder",
@@ -452,6 +459,11 @@
       "exercise-amortizer-duration"
     ],
     "source_cells": [
+      {
+        "notebook": "02_pricing/instruments/bond_risk.ipynb",
+        "cell_id": "bond-risk-contract",
+        "role": "build"
+      },
       {
         "notebook": "02_pricing/instruments/bond_risk.ipynb",
         "cell_id": "bond-risk-proof",
@@ -725,6 +737,8 @@
     "lesson_id": "2.5",
     "notebook": "02_pricing/instruments/credit_derivatives.ipynb",
     "cell_ids": [
+      "cds-contract",
+      "cds-bootstrap",
       "cds-proof",
       "cds-isda-quote-conversion",
       "cds-flat-hazard-approximation",
@@ -734,6 +748,16 @@
       "cds-typed-calibration"
     ],
     "source_cells": [
+      {
+        "notebook": "02_pricing/instruments/credit_derivatives.ipynb",
+        "cell_id": "cds-contract",
+        "role": "build"
+      },
+      {
+        "notebook": "02_pricing/instruments/credit_derivatives.ipynb",
+        "cell_id": "cds-bootstrap",
+        "role": "build"
+      },
       {
         "notebook": "02_pricing/instruments/credit_derivatives.ipynb",
         "cell_id": "cds-proof",

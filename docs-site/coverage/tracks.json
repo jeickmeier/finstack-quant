@@ -11,6 +11,18 @@
     "build_workflows": [
       {
         "notebook": "02_pricing/instruments/complex_cashflows.ipynb",
+        "cell_id": "c1-credit-stage",
+        "role": "build",
+        "status": "proven"
+      },
+      {
+        "notebook": "02_pricing/instruments/complex_cashflows.ipynb",
+        "cell_id": "complex-bond-contract",
+        "role": "build",
+        "status": "proven"
+      },
+      {
+        "notebook": "02_pricing/instruments/complex_cashflows.ipynb",
         "cell_id": "complex-bond-pricing",
         "role": "build",
         "status": "proven"

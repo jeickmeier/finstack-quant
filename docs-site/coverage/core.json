@@ -321,9 +321,15 @@
     "build_workflows": [
       {
         "notebook": "02_pricing/instruments/bonds_and_fixed_income.ipynb",
+        "cell_id": "bond-contract",
+        "status": "proven",
+        "coverage": "Typed USD corporate bond from Bond.builder() and the foundations-stage market."
+      },
+      {
+        "notebook": "02_pricing/instruments/bonds_and_fixed_income.ipynb",
         "cell_id": "bond-price-proof",
         "status": "proven",
-        "coverage": "Typed Bond, result/registry access, price-yield round trip, fixed-quote and fixed-curve settlement experiments."
+        "coverage": "Result/registry access, price-yield round trip, fixed-quote and fixed-curve settlement experiments."
       },
       {
         "notebook": "02_pricing/instruments/bonds_and_fixed_income.ipynb",
@@ -393,6 +399,12 @@
       "Taylor P&L approximation, curve versus yield shocks and residual interpretation."
     ],
     "build_workflows": [
+      {
+        "notebook": "02_pricing/instruments/bond_risk.ipynb",
+        "cell_id": "bond-risk-contract",
+        "status": "proven",
+        "coverage": "Typed rebuild of the lesson 2.1 bond and the foundations-stage market."
+      },
       {
         "notebook": "02_pricing/instruments/bond_risk.ipynb",
         "cell_id": "bond-risk-proof",
@@ -629,9 +641,21 @@
     "build_workflows": [
       {
         "notebook": "02_pricing/instruments/credit_derivatives.ipynb",
+        "cell_id": "cds-contract",
+        "status": "proven",
+        "coverage": "Typed CDS from premium and protection legs, with its printed contract terms."
+      },
+      {
+        "notebook": "02_pricing/instruments/credit_derivatives.ipynb",
+        "cell_id": "cds-bootstrap",
+        "status": "proven",
+        "coverage": "Typed OIS and CDS quote bootstrap of the ACME hazard curve, added to the options-stage market."
+      },
+      {
+        "notebook": "02_pricing/instruments/credit_derivatives.ipynb",
         "cell_id": "cds-proof",
         "status": "proven",
-        "coverage": "Typed CDS, par spread in bp, zero par NPV, replay CS01, upfront PV fraction and interval protection PV decomposition."
+        "coverage": "Par spread in bp, zero par NPV, replay CS01, upfront PV fraction and interval protection PV decomposition."
       },
       {
         "notebook": "02_pricing/instruments/credit_derivatives.ipynb",

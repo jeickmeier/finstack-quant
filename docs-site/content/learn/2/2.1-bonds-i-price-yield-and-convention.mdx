@@ -83,50 +83,91 @@ Yield to worst compares yields across eligible redemption paths under a quoting 
 
 ### Read the quote and reconcile the cash
 
-`_shared.instrument_fixtures` is introduced here as the fresh contract-input layer used by later instrument lessons. Its factories return ordinary dictionaries and `instrument_envelope` adds the canonical schema wrapper; neither function prices or selects a model. This calculation prints the bond's raw identity, currency, notional, schedule, and curve IDs before it discovers registrations, prices the typed bond, round-trips a yield quote, and runs both settlement experiments. In the output, `fixed_quote=True` means the clean quote stays at 99; all reported price metrics remain currency amounts.
+The first block builds the book's USD corporate bond with `Bond.builder()`: USD 2m of principal, a 5.5% coupon paid semiannually on 30/360, T+1 settlement and the USD-OIS discount curve. It also loads the foundations-stage market from lesson 1.1.
+
+{/* notebook-block notebook="02_pricing/instruments/bonds_and_fixed_income.ipynb" cell="bond-contract" role="build" */}
+```python exec id=bond-contract role=build
+from datetime import date
+from decimal import Decimal
+
+from _shared.analyst_book import build_market
+
+from finstack_quant.cashflows.builder import FixedCouponSpec, ScheduleParams
+from finstack_quant.core.dates import DayCount, Tenor
+from finstack_quant.core.money import Money
+from finstack_quant.valuations.instruments import Bond
+
+AS_OF = date(2025, 1, 15)
+market = build_market("foundations")
+
+# The book's USD corporate bond: 5.5% paid semiannually on 30/360, settling T+1.
+coupon = FixedCouponSpec(
+    Decimal("0.055"),
+    ScheduleParams(
+        frequency=Tenor.parse("6M"),
+        day_count=DayCount.THIRTY_360,
+        business_day_convention="following",
+        calendar_id="weekends_only",
+        stub="none",
+    ),
+)
+usd_corp = (
+    Bond
+    .builder()
+    .id("USD-CORP")
+    .notional(Money(2_000_000, "USD"))
+    .issue_date(date(2024, 1, 15))
+    .maturity(date(2030, 1, 15))
+    .cashflow_spec({"fixed": coupon})
+    .quote_compounding("semi_annual")
+    .settlement_convention({"settlement_days": 1, "ex_coupon_days": 0})
+    .discount_curve_id("USD-OIS")
+    .attributes({"tags": ["fixed-income"], "meta": {"sector": "corporate"}})
+    .build()
+)
+```
+{/* /notebook-block */}
+
+<ExecutedOutput lesson="2.1" block="bond-contract" />
+
+The second block prices the bond, feeds its own yield back as a quote to recover the same dirty price, and runs both settlement experiments. In the output, `fixed_quote=True` means the clean quote stays at 99; all reported price metrics remain currency amounts.
 
 {/* notebook-block notebook="02_pricing/instruments/bonds_and_fixed_income.ipynb" cell="bond-price-proof" role="build" */}
 ```python exec id=bond-price-proof role=build
-import copy
-from datetime import date
-
-from _shared.analyst_book import build_market, instruments
-
 from finstack_quant.valuations.instruments import (
-    Bond,
     list_models_grouped,
     list_standard_metrics,
     price_instrument,
 )
 
-AS_OF = date(2025, 1, 15)
-
-market = build_market("foundations")
-base = instruments("foundations")["USD-CORP"]
 metrics = ["clean_price", "dirty_price", "accrued", "ytm"]
-priced = price_instrument(base, market, AS_OF, metrics=metrics)
-yield_quote = copy.deepcopy(base)
-yield_quote["instrument"]["spec"]["instrument_pricing_overrides"] = {
-    "market_quotes": {"quoted_ytm": priced.get_metric("ytm")}
+priced = price_instrument(usd_corp, market, AS_OF, metrics=metrics)
+
+# A yield quote reproduces the price it was read from.
+yield_quote = {
+    "instrument_pricing_overrides": {"market_quotes": {"quoted_ytm": priced.get_metric("ytm")}}
 }
-roundtrip = price_instrument(yield_quote, market, AS_OF, metrics=metrics)
+roundtrip = price_instrument(usd_corp, market, AS_OF, metrics=metrics, extras=yield_quote)
+
+# Move settlement from T+1 to T+2 on a fixed curve, then at a fixed 99 clean quote.
+clean_quote = {"instrument_pricing_overrides": {"market_quotes": {"quoted_clean_price_pct": 99.0}}}
 settlement_rows = []
 for fixed_quote in (False, True):
     rows = []
     for days in (1, 2):
-        bond = copy.deepcopy(base)
-        bond["instrument"]["spec"]["settlement_days"] = days
-        if fixed_quote:
-            bond["instrument"]["spec"]["instrument_pricing_overrides"] = {
-                "market_quotes": {"quoted_clean_price_pct": 99.0}
-            }
-        result = price_instrument(bond, market, AS_OF, metrics=metrics)
+        settlement = {"settlement_days": days, "ex_coupon_days": 0}
+        bond = usd_corp.to_builder().settlement_convention(settlement).build()
+        result = price_instrument(
+            bond, market, AS_OF, metrics=metrics, extras=clean_quote if fixed_quote else None
+        )
         rows.append({name: result.get_metric(name) for name in metrics})
+
     if fixed_quote:
         pass
     else:
         pass
     settlement_rows.append((fixed_quote, rows))
+
 print(settlement_rows)
 ```
 {/* /notebook-block */}
@@ -134,46 +175,36 @@ print(settlement_rows)
 <ExecutedOutput lesson="2.1" block="bond-price-proof" />
 
 
-### Build a bond and inspect possible workouts
+### Add a call schedule and inspect possible workouts
 
-The builder makes the required contractual fields visible. The call schedule belongs to an independent copy; the foundation book stays unchanged. Yield-to-worst requires a market clean quote, which we provide explicitly.
+`to_builder()` copies the bond, so the call schedule belongs to an independent copy and the book's bond stays unchanged. Yield-to-worst requires a market clean quote, which we provide explicitly for this one pricing call together with the short-rate model settings.
 
 {/* notebook-block notebook="02_pricing/instruments/bonds_and_fixed_income.ipynb" cell="bond-builder-and-workouts" role="build" */}
 ```python exec id=bond-builder-and-workouts role=build
-from datetime import date
-
-from _shared.analyst_book import build_market, instruments
-
-from finstack_quant.core.money import Money
-from finstack_quant.valuations.instruments import Bond, price_instrument
-
-AS_OF = date(2025, 1, 15)
-raw = instruments("foundations")["USD-CORP"]["instrument"]["spec"]
-built = (
-    Bond
-    .builder()
-    .id("TYPED-BOND")
-    .notional(Money(2_000_000, "USD"))
-    .issue_date(raw["issue_date"])
-    .maturity(raw["maturity"])
-    .cashflow_spec(raw["cashflow_spec"])
-    .quote_compounding("semi_annual")
-    .discount_curve_id("USD-OIS")
+# `to_builder()` copies the bond, so the call schedule leaves `usd_corp` unchanged.
+callable_bond = (
+    usd_corp
+    .to_builder()
+    .call_put({
+        "calls": [{"start": "2027-01-15", "end": "2029-01-15", "price_pct_of_par": 101.0}],
+        "puts": [],
+    })
     .build()
 )
-market = build_market("foundations")
-callable_spec = instruments("foundations")["USD-CORP"]
-callable_spec["instrument"]["spec"]["call_put"] = {
-    "calls": [{"start": "2027-01-15", "end": "2029-01-15", "price_pct_of_par": 101.0}],
-    "puts": [],
+
+# Yield to worst needs a clean quote; the call needs a short-rate model.
+quote_and_model = {
+    "instrument_pricing_overrides": {
+        "market_quotes": {"quoted_clean_price_pct": 102.0},
+        "model_config": {"hw1f_sigma": 0.01, "hw1f_mean_reversion": 0.03},
+    }
 }
-callable_spec["instrument"]["spec"]["instrument_pricing_overrides"] = {
-    "market_quotes": {"quoted_clean_price_pct": 102.0},
-    "model_config": {"hw1f_sigma": 0.01, "hw1f_mean_reversion": 0.03},
-}
-workouts = price_instrument(callable_spec, market, AS_OF, metrics=["ytm", "ytw"])
+workouts = price_instrument(
+    callable_bond, market, AS_OF, metrics=["ytm", "ytw"], extras=quote_and_model
+)
+
 print({
-    "typed_price": price_instrument(built, market, AS_OF).price,
+    "typed_price": price_instrument(usd_corp, market, AS_OF).price,
     "ytm_decimal": workouts.get_metric("ytm"),
     "ytw_decimal": workouts.get_metric("ytw"),
 })
@@ -189,23 +220,8 @@ The native cashflow builder applies amortization to the principal schedule befor
 
 {/* notebook-block notebook="02_pricing/instruments/bonds_and_fixed_income.ipynb" cell="amortizer-proof" role="build" */}
 ```python exec id=amortizer-proof role=build
-from datetime import date
-from decimal import Decimal
+from finstack_quant.cashflows.builder import AmortizationSpec, CashFlowSchedule
 
-from _shared.analyst_book import build_market, instruments
-
-from finstack_quant.cashflows.builder import (
-    AmortizationSpec,
-    CashFlowSchedule,
-    FixedCouponSpec,
-    ScheduleParams,
-)
-from finstack_quant.core.money import Money
-from finstack_quant.valuations.instruments import Bond, price_instrument
-
-AS_OF = date(2025, 1, 15)
-
-market = build_market("foundations")
 schedule = (
     CashFlowSchedule
     .builder()
@@ -215,10 +231,10 @@ schedule = (
     .build()
 )
 amortizer = Bond.from_cashflows("LESSON-AMORTIZER", schedule, "semi_annual", "USD-OIS")
+
 amortized = price_instrument(amortizer, market, AS_OF, metrics=["duration_mod", "ytm"])
-bullet = price_instrument(
-    instruments("foundations")["USD-CORP"], market, AS_OF, metrics=["duration_mod"]
-)
+bullet = price_instrument(usd_corp, market, AS_OF, metrics=["duration_mod"])
+
 print({
     "amortizer_duration": amortized.get_metric("duration_mod"),
     "bullet_duration": bullet.get_metric("duration_mod"),
@@ -235,16 +251,9 @@ The coupon changes from 5.5% to 6.5% in January 2027. Exported flows make the co
 
 {/* notebook-block notebook="02_pricing/instruments/bonds_and_fixed_income.ipynb" cell="bond-step-up-yield" role="build" */}
 ```python exec id=bond-step-up-yield role=build
-from datetime import date
+from finstack_quant.cashflows.builder import CashFlowSchedule, StepUpCouponSpec
+from finstack_quant.valuations.instruments import instrument_cashflows
 
-from _shared.analyst_book import build_market
-
-from finstack_quant.cashflows.builder import CashFlowSchedule, ScheduleParams, StepUpCouponSpec
-from finstack_quant.core.dates import DayCount, Tenor
-from finstack_quant.core.money import Money
-from finstack_quant.valuations.instruments import Bond, instrument_cashflows, price_instrument
-
-AS_OF = date(2025, 1, 15)
 step_schedule = (
     CashFlowSchedule
     .builder()
@@ -264,14 +273,14 @@ step_schedule = (
     .build()
 )
 step_bond = Bond.from_cashflows("STEP-UP", step_schedule, "semi_annual", "USD-OIS")
-step_price = price_instrument(step_bond, build_market("foundations"), AS_OF, metrics=["ytm"])
+
+step_price = price_instrument(step_bond, market, AS_OF, metrics=["ytm"])
 print({
     "stepup_price_USD": step_price.price,
     "curve_implied_street_ytm": step_price.get_metric("ytm"),
 })
-step_flows = instrument_cashflows(
-    step_bond, build_market("foundations"), AS_OF, "discounting"
-).flows
+
+step_flows = instrument_cashflows(step_bond, market, AS_OF, "discounting").flows
 print(step_flows[:3])
 ```
 {/* /notebook-block */}
@@ -291,46 +300,26 @@ For the fixed quote, the clean currency amount is unchanged and accrued interest
 
 {/* notebook-block notebook="02_pricing/instruments/bonds_and_fixed_income.ipynb" cell="exercise-settlement-assumptions" role="exercise" */}
 ```python exec id=exercise-settlement-assumptions role=exercise
-import copy
-from datetime import date
-
-from _shared.analyst_book import build_market, instruments
-
-from finstack_quant.valuations.instruments import (
-    Bond,
-    list_models_grouped,
-    list_standard_metrics,
-    price_instrument,
-)
-
-AS_OF = date(2025, 1, 15)
-
-market = build_market("foundations")
-base = instruments("foundations")["USD-CORP"]
+# Move settlement from T+1 to T+2 on a fixed curve, then at a fixed 99 clean quote.
+clean_quote = {"instrument_pricing_overrides": {"market_quotes": {"quoted_clean_price_pct": 99.0}}}
 metrics = ["clean_price", "dirty_price", "accrued", "ytm"]
-priced = price_instrument(base, market, AS_OF, metrics=metrics)
-yield_quote = copy.deepcopy(base)
-yield_quote["instrument"]["spec"]["instrument_pricing_overrides"] = {
-    "market_quotes": {"quoted_ytm": priced.get_metric("ytm")}
-}
-roundtrip = price_instrument(yield_quote, market, AS_OF, metrics=metrics)
 settlement_rows = []
 for fixed_quote in (False, True):
     rows = []
     for days in (1, 2):
-        bond = copy.deepcopy(base)
-        bond["instrument"]["spec"]["settlement_days"] = days
-        if fixed_quote:
-            bond["instrument"]["spec"]["instrument_pricing_overrides"] = {
-                "market_quotes": {"quoted_clean_price_pct": 99.0}
-            }
-        result = price_instrument(bond, market, AS_OF, metrics=metrics)
+        settlement = {"settlement_days": days, "ex_coupon_days": 0}
+        bond = usd_corp.to_builder().settlement_convention(settlement).build()
+        result = price_instrument(
+            bond, market, AS_OF, metrics=metrics, extras=clean_quote if fixed_quote else None
+        )
         rows.append({name: result.get_metric(name) for name in metrics})
+
     if fixed_quote:
         pass
     else:
         pass
     settlement_rows.append((fixed_quote, rows))
+
 print(settlement_rows)
 ```
 {/* /notebook-block */}
@@ -345,22 +334,15 @@ The exercise applies the same observed quote to the displayed step-up bond and t
 
 {/* notebook-block notebook="02_pricing/instruments/bonds_and_fixed_income.ipynb" cell="exercise-step-up-coupon" role="exercise" */}
 ```python exec id=exercise-step-up-coupon role=exercise
-from datetime import date
-
-from _shared.analyst_book import build_market, instruments
-
-from finstack_quant.valuations.instruments import price_instrument
-
-AS_OF = date(2025, 1, 15)
 # Price both contracts at the same observed quote without changing their terms.
-bullet = instruments("foundations")["USD-CORP"]
-extras = {"instrument_pricing_overrides": {"market_quotes": {"quoted_clean_price_pct": 100.0}}}
+par_quote = {"instrument_pricing_overrides": {"market_quotes": {"quoted_clean_price_pct": 100.0}}}
 yields = {}
-for name, contract in [("bullet", bullet), ("stepup", step_bond)]:
+for name, contract in [("bullet", usd_corp), ("stepup", step_bond)]:
     result = price_instrument(
-        contract, build_market("foundations"), AS_OF, metrics=["ytm", "clean_price"], extras=extras
+        contract, market, AS_OF, metrics=["ytm", "clean_price"], extras=par_quote
     )
     yields[name] = result.get_metric("ytm")
+
 print({"same_clean_price_pct": 100.0, "street_yields_decimal": yields})
 ```
 {/* /notebook-block */}
@@ -375,37 +357,34 @@ First export the contract cashflows without a price-pinning quote, then use thos
 
 {/* notebook-block notebook="02_pricing/instruments/bonds_and_fixed_income.ipynb" cell="exercise-street-true-yield" role="exercise" */}
 ```python exec id=exercise-street-true-yield role=exercise
-from datetime import date
-
-from _shared.analyst_book import build_market, instruments
-
 from finstack_quant.core.dates import add_business_days
 from finstack_quant.portfolio import mwr_xirr
-from finstack_quant.valuations.instruments import instrument_cashflows, price_instrument
+from finstack_quant.valuations.instruments import instrument_cashflows
 
-AS_OF = date(2025, 1, 15)
-contract = instruments("foundations")["USD-CORP"]
-contract["instrument"]["spec"]["instrument_pricing_overrides"] = {
-    "market_quotes": {"quoted_clean_price_pct": 99.0}
-}
-market = build_market("foundations")
-result = price_instrument(contract, market, AS_OF, metrics=["ytm", "dirty_price"])
+# Street yield and dirty price at a 99 clean quote.
+clean_quote = {"instrument_pricing_overrides": {"market_quotes": {"quoted_clean_price_pct": 99.0}}}
+result = price_instrument(
+    usd_corp, market, AS_OF, metrics=["ytm", "dirty_price"], extras=clean_quote
+)
+price = result.get_metric("dirty_price")
+street = result.get_metric("ytm")
+
+# Actual-date IRR of the contract's cashflows after settlement, bought at that dirty price.
 settle = add_business_days(AS_OF, 1, "usny")
-flow_contract = instruments("foundations")["USD-CORP"]
-flows = instrument_cashflows(flow_contract, market, AS_OF, "discounting").flows
+flows = instrument_cashflows(usd_corp, market, AS_OF, "discounting").flows
 dated = [
     (date.fromisoformat(f["date"]), float(f["amount"]))
     for f in flows
     if date.fromisoformat(f["date"]) > settle
 ]
-price = result.get_metric("dirty_price")
 xirr = mwr_xirr([(settle, -price)] + dated)
 npv = -price + sum(amount / (1 + xirr) ** ((day - settle).days / 365) for day, amount in dated)
-street = result.get_metric("ytm")
 equivalent = 2 * ((1 + xirr) ** 0.5 - 1)
-contract["instrument"]["spec"]["instrument_pricing_overrides"] = {
-    "market_quotes": {"quoted_ytm": street}
-}
+
+# Quoting the street yield back reproduces the dirty price.
+yield_quote = {"instrument_pricing_overrides": {"market_quotes": {"quoted_ytm": street}}}
+requoted = price_instrument(usd_corp, market, AS_OF, metrics=["dirty_price"], extras=yield_quote)
+
 print({
     "settlement": settle,
     "street_semiannual_yield": street,

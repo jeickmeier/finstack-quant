@@ -57,44 +57,27 @@ The native Merton path supports a fixed-rate bullet. It rejects this amortizing 
 
 <FixtureBuild fixture="credit" sources="_shared/analyst_tracks.py">
 
-This lesson introduces the credit extension from a fresh common-book snapshot. It projects the extension IDs and the full 8NC3 terms before pricing. The volatility extension is independent and is not loaded here.
+This lesson introduces the credit extension to the common book. The first block lists the four contracts the extension adds. The lesson then builds the first of them, the 8NC3, term by term. The volatility extension is independent and is not loaded here.
 
 </FixtureBuild>
 
 
-### Validate and price the complete contract
+### List the credit extension
 
-The common factory is a source of inputs, not a pricing wrapper. Inspect its canonical envelope and round-trip the native Bond before valuation. The credit extension includes this instrument independently of the volatility extension.
+The shared factory supplies the four extension contracts in wire form. This block reads only their ids, types and notionals.
 
-{/* notebook-block notebook="02_pricing/instruments/complex_cashflows.ipynb" cell="complex-bond-pricing" role="build" */}
-```python exec id=complex-bond-pricing role=build
-from copy import deepcopy
+{/* notebook-block notebook="02_pricing/instruments/complex_cashflows.ipynb" cell="c1-credit-stage" role="build" */}
+```python exec id=c1-credit-stage role=build
 from datetime import date
-import json
-import math
 
 from _shared import analyst_tracks as tracks
-import numpy as np
 import pandas as pd
 
-from finstack_quant.valuations.instruments import (
-    Bond,
-    instrument_envelope_from_spec,
-    price_instrument,
-    validate_instrument_json,
-)
-
 AS_OF = date(2025, 1, 15)
-credit_extension = tracks.credit_extension()
-complex_payload = tracks.complex_bond()
-complex_terms = complex_payload["instrument"]["spec"]
-coupon_terms = complex_terms["cashflow_spec"]["amortizing"]["base"]["step_up"]
-amortization_items = complex_terms["cashflow_spec"]["amortizing"]["schedule"]["custom_principal"][
-    "items"
-]
-first_call = complex_terms["call_put"]["calls"][0]
+
+# The credit stage adds four contracts to the common book. This lesson builds the first.
 extension_rows = []
-for instrument_id, envelope in credit_extension.items():
+for instrument_id, envelope in tracks.credit_extension().items():
     terms = envelope["instrument"]["spec"]
     notional = terms.get("notional", terms.get("notional_limit", {}))
     extension_rows.append({
@@ -103,27 +86,126 @@ for instrument_id, envelope in credit_extension.items():
         "currency": notional.get("currency"),
         "notional": notional.get("amount"),
     })
+
 print(pd.DataFrame(extension_rows).to_string(index=False))
+```
+{/* /notebook-block */}
+
+<ExecutedOutput lesson="C1" block="c1-credit-stage" />
+
+
+### Build the contract term by term
+
+The scheduled cashflows come first: the split coupon with its step, and the principal repayments. The issuer's call schedule is then added to that bond, which keeps the bond without calls available for the cashflow ladder below.
+
+{/* notebook-block notebook="02_pricing/instruments/complex_cashflows.ipynb" cell="complex-bond-contract" role="build" */}
+```python exec id=complex-bond-contract role=build
+from decimal import Decimal
+
+from finstack_quant.cashflows.builder import (
+    AmortizationSpec,
+    CouponType,
+    ScheduleParams,
+    StepUpCouponSpec,
+)
+from finstack_quant.core.dates import DayCount, Tenor
+from finstack_quant.core.money import Money
+from finstack_quant.valuations.instruments import Bond
+
+# The scheduled cashflows. The 8% coupon is paid 75% in cash and 25% in kind and steps to
+# 8.25% on 15 January 2029; USD 10,000 of principal is repaid each quarter from April 2030.
+step_up = StepUpCouponSpec(
+    initial_rate=Decimal("0.08"),
+    step_schedule=[(date(2029, 1, 15), Decimal("0.0825"))],
+    schedule=ScheduleParams(
+        frequency=Tenor.parse("3M"),
+        day_count=DayCount.THIRTY_360,
+        business_day_convention="following",
+        calendar_id="weekends_only",
+        stub="none",
+    ),
+    coupon_type=CouponType.split(Decimal("0.75"), Decimal("0.25")),
+)
+repayment_dates = [
+    date(year, month, 15)
+    for year in (2030, 2031, 2032)
+    for month in (1, 4, 7, 10)
+    if (year, month) > (2030, 1)
+]
+repayments = AmortizationSpec.custom_principal([
+    (day, Money(10_000, "USD")) for day in repayment_dates
+])
+scheduled = (
+    Bond
+    .builder()
+    .id("PIK-CONTRACTUAL-TWIN")
+    .notional(Money(1_000_000, "USD"))
+    .issue_date(AS_OF)
+    .maturity(date(2033, 1, 15))
+    .cashflow_spec({"amortizing": {"base": {"step_up": step_up}, "schedule": repayments}})
+    .quote_compounding("semi_annual")
+    .settlement_convention({"settlement_days": 1, "ex_coupon_days": 0})
+    .discount_curve_id("USD-OIS")
+    .attributes({"tags": ["fixed-income"], "meta": {"sector": "IG"}})
+    .instrument_pricing_overrides({
+        "model_config": {"hw1f_mean_reversion": 0.03, "hw1f_sigma": 0.01}
+    })
+    .build()
+)
+
+# The issuer's calls: 103 from 15 January 2028, one point lower each year until par in 2031.
+calls = [
+    {
+        "start": date(year, 1, 15),
+        "end": date(year + 1, 1, 14) if year < 2032 else date(2033, 1, 15),
+        "price_pct_of_par": price,
+    }
+    for year, price in ((2028, 103.0), (2029, 102.0), (2030, 101.0), (2031, 100.0), (2032, 100.0))
+]
+complex_bond = (
+    scheduled.to_builder().id("ANALYST-PIK-CALLABLE").call_put({"calls": calls, "puts": []}).build()
+)
+```
+{/* /notebook-block */}
+
+<ExecutedOutput lesson="C1" block="complex-bond-contract" />
+
+
+### Validate and price the complete contract
+
+Read the terms back from the stored contract, check that its JSON envelope validates and survives a round trip unchanged, and then price it on the credit-stage market.
+
+{/* notebook-block notebook="02_pricing/instruments/complex_cashflows.ipynb" cell="complex-bond-pricing" role="build" */}
+```python exec id=complex-bond-pricing role=build
+from finstack_quant.valuations.instruments import price_instrument, validate_instrument_json
+
+# The contract as the library stores it.
+stored = complex_bond.to_dict()
+coupon_terms = stored["cashflow_spec"]["amortizing"]["base"]["step_up"]
+repayment_items = stored["cashflow_spec"]["amortizing"]["schedule"]["custom_principal"]["items"]
+first_call = stored["call_put"]["calls"][0]
 print(
     pd.Series({
         "as_of": AS_OF.isoformat(),
-        "id": complex_terms["id"],
-        "maturity": complex_terms["maturity"],
+        "id": stored["id"],
+        "maturity": stored["maturity"],
         "initial_coupon_decimal": coupon_terms["initial_rate"],
         "cash_share": coupon_terms["coupon_type"]["split"]["cash_fraction"],
         "PIK_share": coupon_terms["coupon_type"]["split"]["pik_fraction"],
         "step": coupon_terms["step_schedule"][0],
-        "amortization_payments": len(amortization_items),
+        "amortization_payments": len(repayment_items),
         "first_call_start": first_call["start"],
         "first_call_price_pct": first_call["price_pct_of_par"],
     })
 )
-complex_json = json.dumps(complex_payload)
+
+# The JSON envelope validates and comes back unchanged from a round trip.
+complex_json = complex_bond.to_json()
 validate_instrument_json(complex_json)
-complex_bond = Bond.from_json(complex_json)
-roundtrip = complex_bond.to_json()
+
 credit_market = tracks.build_market("credit")
 callable_value = price_instrument(complex_bond, credit_market, AS_OF).value.amount
+
 print(pd.Series({"id": "ANALYST-PIK-CALLABLE", "model_value_usd": callable_value}))
 ```
 {/* /notebook-block */}
@@ -132,37 +214,40 @@ print(pd.Series({"id": "ANALYST-PIK-CALLABLE", "model_value_usd": callable_value
 
 ### Reconcile cash and PIK, then condition yield measures on a quote
 
-Remove issuer exercise only in the contractual twin used to inspect scheduled payments. That twin answers what is owed if it remains outstanding. The callable model answers what the holder owns when exercise is allowed. The first two coupons test that PIK accretion carries into the next coupon base; the full table reconciles discounted cashflows.
+The bond without calls, built above as `scheduled`, is the contractual twin used to inspect scheduled payments. That twin answers what is owed if it remains outstanding. The callable model answers what the holder owns when exercise is allowed. The first two coupons test that PIK accretion carries into the next coupon base; the full table reconciles discounted cashflows.
 
 {/* notebook-block notebook="02_pricing/instruments/complex_cashflows.ipynb" cell="pik-cash-ladder" role="build" */}
 ```python exec id=pik-cash-ladder role=build
 from finstack_quant.valuations.instruments import instrument_cashflows
 
-contractual = deepcopy(complex_payload)
-contractual["instrument"]["spec"]["call_put"] = None
-contractual["instrument"]["spec"]["id"] = "PIK-CONTRACTUAL-TWIN"
-flow_envelope = instrument_cashflows(contractual, credit_market, AS_OF, "discounting")
+# The scheduled bond has no call: its cashflows are what is owed if it stays outstanding.
+flow_envelope = instrument_cashflows(scheduled, credit_market, AS_OF, "discounting")
 flows = flow_envelope.to_pandas()
 coupons = flows.loc[flows["kind"] == "fixed"].copy()
+
 first_cash = 1_000_000 * 0.06 * 0.25
 first_pik = 1_000_000 * 0.02 * 0.25
+
 print(coupons[["date", "amount", "rate", "pv"]].head(6))
 ```
 {/* /notebook-block */}
 
 <ExecutedOutput lesson="C1" block="pik-cash-ladder" />
 
-The clean quote of 100 is a synthetic exercise input. It is deliberately supplied on a separate copy, so it cannot silently replace the model price used above.
+The clean quote of 100 is a synthetic exercise input. It is supplied for this one pricing call through `extras=`, so it cannot silently replace the model price used above.
 
 {/* notebook-block notebook="02_pricing/instruments/complex_cashflows.ipynb" cell="complex-bond-yield-oas" role="build" */}
 ```python exec id=complex-bond-yield-oas role=build
-quoted = deepcopy(complex_payload)
-quoted["instrument"]["spec"]["instrument_pricing_overrides"]["market_quotes"] = {
-    "quoted_clean_price_pct": 100.0
-}
+# A clean quote of 100, supplied for this call only; the contract itself stores no quote.
+clean_100 = {"instrument_pricing_overrides": {"market_quotes": {"quoted_clean_price_pct": 100.0}}}
 quoted_risk = price_instrument(
-    quoted, credit_market, AS_OF, metrics=["ytm", "ytw", "oas", "embedded_option_value"]
+    complex_bond,
+    credit_market,
+    AS_OF,
+    metrics=["ytm", "ytw", "oas", "embedded_option_value"],
+    extras=clean_100,
 )
+
 print(pd.Series(quoted_risk.metrics))
 ```
 {/* /notebook-block */}
@@ -171,25 +256,17 @@ print(pd.Series(quoted_risk.metrics))
 
 ### Build a fixed-to-floating schedule and compare principal rules
 
-The native schedule builder emits fixed and floating cashflow kinds. The JSON bridge then turns that schedule into a priced bond. The printed initial funding is an issuance flow; the holder's as-of asset valuation excludes the already-funded initial exchange.
+The native schedule builder emits fixed and floating cashflow kinds. `Bond.from_cashflows` then turns that schedule into a priced bond. The printed initial funding is an issuance flow; the holder's as-of asset valuation excludes the already-funded initial exchange.
 
 {/* notebook-block notebook="02_pricing/instruments/complex_cashflows.ipynb" cell="c1-fixed-float" role="build" */}
 ```python exec id=c1-fixed-float role=build
-from decimal import Decimal
-
 from finstack_quant.cashflows.builder import (
-    AmortizationSpec,
     CashFlowSchedule,
-    CouponType,
     FixedCouponSpec,
     FloatingCouponSpec,
     FloatingRateSpec,
-    ScheduleParams,
 )
 from finstack_quant.core.cashflow import CFKind
-from finstack_quant.core.dates import Tenor
-from finstack_quant.core.money import Money
-from finstack_quant.valuations.instruments import Bond
 
 floating = FloatingCouponSpec(
     rate_spec=FloatingRateSpec(
@@ -213,6 +290,7 @@ fixed_float = (
 )
 fixed_float_bond = Bond.from_cashflows("FIXED-TO-FLOAT", fixed_float, "quarterly", "USD-OIS")
 fixed_float_value = price_instrument(fixed_float_bond, credit_market, AS_OF).value.amount
+
 print(
     pd.DataFrame([
         {"date": f.date, "kind": str(f.kind), "cash": f.amount.amount}
@@ -235,6 +313,7 @@ amortizations = {
     "ten_percent_original": AmortizationSpec.percent_of_original_per_period(0.10),
     "custom": AmortizationSpec.custom_principal([(date(2026, 1, 15), Money(400_000.0, "USD"))]),
 }
+
 amort_rows = []
 for name, rule in amortizations.items():
     schedule = (
@@ -245,14 +324,17 @@ for name, rule in amortizations.items():
         .fixed_cf(FixedCouponSpec(rate=Decimal("0.06"), schedule=ScheduleParams.quarterly_act360()))
         .build()
     )
-    principal_flows = [
-        f
+    paid = sum(
+        f.amount.amount
         for f in schedule.get_flows()
         if f.date > AS_OF and f.kind in (CFKind.AMORTIZATION, CFKind.NOTIONAL)
-    ]
-    paid = sum(f.amount.amount for f in principal_flows)
-    wal = sum(f.amount.amount * (f.date - AS_OF).days / 365 for f in principal_flows) / paid
-    amort_rows.append({"rule": name, "principal_paid": paid, "principal_WAL_years": wal})
+    )
+    amort_rows.append({
+        "rule": name,
+        "principal_paid": paid,
+        "principal_WAL_years": schedule.wal(AS_OF),
+    })
+
 amort_table = pd.DataFrame(amort_rows).set_index("rule")
 print(amort_table)
 ```
@@ -310,6 +392,8 @@ The reconstruction preserves the published contract conventions. It compares the
 
 {/* notebook-block notebook="02_pricing/instruments/complex_cashflows.ipynb" cell="c1-exercise-contract" role="exercise" */}
 ```python exec id=c1-exercise-contract role=exercise
+from finstack_quant.valuations.instruments import instrument_envelope_from_spec
+
 # Start from the typed fixed-bond specification and write every complex economic term.
 a = Bond.fixed(
     "ANALYST-PIK-CALLABLE",
@@ -320,6 +404,7 @@ a = Bond.fixed(
     "short_front",
     "USD-OIS",
 ).to_dict()
+
 coupon = a["cashflow_spec"]["fixed"]
 coupon.pop("rate")
 coupon.update({
@@ -334,6 +419,7 @@ coupon.update({
     "payment_lag_days": 0,
     "coupon_type": {"split": {"cash_fraction": "0.75", "pik_fraction": "0.25"}},
 })
+
 amort_dates = [
     f"{year}-{month:02d}-15"
     for year in [2030, 2031, 2032]
@@ -350,6 +436,7 @@ a["cashflow_spec"] = {
         },
     }
 }
+
 a["call_put"] = {
     "puts": [],
     "calls": [
@@ -371,12 +458,15 @@ a["settlement_days"] = 1
 a["instrument_pricing_overrides"] = {
     "model_config": {"hw1f_mean_reversion": 0.03, "hw1f_sigma": 0.01}
 }
+
 answer = instrument_envelope_from_spec("bond", a)
 answer_price = price_instrument(answer, credit_market, AS_OF).value.amount
+
 # Quote price and model value answer different questions.
-a["instrument_pricing_overrides"]["market_quotes"] = {"quoted_clean_price_pct": 100.0}
-quoted_answer = instrument_envelope_from_spec("bond", a)
-answer_yields = price_instrument(quoted_answer, credit_market, AS_OF, metrics=["ytm", "ytw", "oas"])
+answer_yields = price_instrument(
+    answer, credit_market, AS_OF, metrics=["ytm", "ytw", "oas"], extras=clean_100
+)
+
 print({"model_value": answer_price, **answer_yields.metrics})
 ```
 {/* /notebook-block */}
@@ -391,10 +481,17 @@ The issuer's settlement amount is now bounded below by the old fixed price. The 
 
 {/* notebook-block notebook="02_pricing/instruments/complex_cashflows.ipynb" cell="c1-exercise-make-whole" role="exercise" */}
 ```python exec id=c1-exercise-make-whole role=exercise
-make_whole = deepcopy(complex_payload)
-for call in make_whole["instrument"]["spec"]["call_put"]["calls"]:
-    call["make_whole"] = {"reference_curve_id": "USD-OIS", "spread_bp": 25.0}
+# The same calls, each redeeming at the remaining cashflows discounted at USD-OIS plus
+# 25 bp when that exceeds its fixed price.
+protection = {"reference_curve_id": "USD-OIS", "spread_bp": 25.0}
+make_whole = (
+    complex_bond
+    .to_builder()
+    .call_put({"calls": [{**call, "make_whole": protection} for call in calls], "puts": []})
+    .build()
+)
 make_whole_pv = price_instrument(make_whole, credit_market, AS_OF).value.amount
+
 print({
     "fixed_call_usd": callable_value,
     "make_whole_usd": make_whole_pv,

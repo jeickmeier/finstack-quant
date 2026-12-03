@@ -80,7 +80,7 @@ These are different units and dates. There is no native `upfront` metric used he
 
 Calibration solves survival parameters so the chosen CDS quotes reprice under the specified discount curve and recovery. Repricing residuals are the first numerical check; monotone nonnegative survival and sensible hazards are separate financial checks. A small residual does not identify recovery independently of hazard, nor prove that the curve interpolates sensibly between quoted maturities.
 
-Quote-space CS01 perturbs the calibrated market CDS spreads and rebuilds survival. That requires the market's stored quote/replay recipe, not just a hand-inserted hazard curve with similar numbers. The build serializes and restores the complete market before requesting `cs01::ACME-HZD` and bucketed CS01, proving replay survives that boundary. The flat-hazard approximation deliberately requests only price/par spread: its manually inserted hazard is an explicit model experiment, not a substitute quote-replay calibration.
+Quote-space CS01 perturbs the calibrated market CDS spreads and rebuilds survival. That requires the market's stored quote/replay recipe, not just a hand-inserted hazard curve with similar numbers. The build bootstraps ACME's curve from its quotes and keeps that fitted curve in the market, so the recipe is there when `cs01::ACME-HZD` and bucketed CS01 are requested. The flat-hazard approximation deliberately requests only price/par spread: its manually inserted hazard is an explicit model experiment, not a substitute quote-replay calibration.
 
 The reported CDS CS01 is positive for purchased protection: wider market CDS spreads make the existing fixed-premium protection more valuable. A long unhedged corporate bond usually has negative spread sensitivity. But the two bond fixtures use individual z-spread factors, while ACME-CDS uses a calibrated hazard-quote factor. Keep `cs01::USD-CORP`, `cs01::EUR-GOVT` and `cs01::ACME-HZD` separate in the book report. A sum is meaningful only after defining a joint scenario for these factors and translating currency units.
 
@@ -103,34 +103,20 @@ This lesson completes the base priced book by adding the CDS and its replayable 
 </FixtureBuild>
 
 
-### Reconcile native CDS legs and quote risk
+### Build the contract and bootstrap its curve
 
-The first block builds the contract from its premium and protection legs, bootstraps the ACME hazard curve from its CDS quote strip, and adds that curve to the options-stage market. The native CDS is priced with the `hazard_rate` registry path and retained calibration replay. The par premium reprices to zero. Successive native maturity truncations expose the protection-value distribution across quarterly intervals.
+The first block builds the contract from its premium and protection legs.
 
-{/* notebook-block notebook="02_pricing/instruments/credit_derivatives.ipynb" cell="cds-proof" role="build" */}
-```python exec id=cds-proof role=build
+{/* notebook-block notebook="02_pricing/instruments/credit_derivatives.ipynb" cell="cds-contract" role="build" */}
+```python exec id=cds-contract role=build
 from datetime import date
 
-from _shared.analyst_book import build_market
-
-from finstack_quant.calibration import (
-    CalibrationEnvelope,
-    CalibrationPlan,
-    CalibrationResultEnvelope,
-    CalibrationStep,
-    CdsQuote,
-    DiscountCurveParams,
-    HazardCurveParams,
-    RateQuote,
-    calibrate,
-)
 from finstack_quant.core.dates import DayCount, Tenor
 from finstack_quant.core.money import Money
 from finstack_quant.valuations.instruments import (
     CreditDefaultSwap,
     PremiumLegSpec,
     ProtectionLegSpec,
-    price_instrument,
 )
 
 AS_OF = date(2025, 1, 15)
@@ -165,6 +151,42 @@ def acme_cds(coupon_bp: float = 100.0, end: date = date(2030, 3, 20)) -> CreditD
         .build()
     )
 
+
+# The contract the base stage adds to the book.
+cds = acme_cds()
+
+print({
+    "base_stage_added": [cds.id],
+    "cds_terms": {
+        "id": cds.id,
+        "notional": cds.notional,
+        "coupon_bp": cds.premium_leg.coupon_bp,
+        "discount_curve": cds.premium_leg.discount_curve_id,
+        "credit_curve": cds.protection_leg.credit_curve_id,
+    },
+})
+```
+{/* /notebook-block */}
+
+<ExecutedOutput lesson="2.5" block="cds-contract" />
+
+The second block bootstraps the ACME hazard curve from its CDS quote strip and adds that curve to the options-stage market.
+
+{/* notebook-block notebook="02_pricing/instruments/credit_derivatives.ipynb" cell="cds-bootstrap" role="build" */}
+```python exec id=cds-bootstrap role=build
+from _shared.analyst_book import build_market
+
+from finstack_quant.calibration import (
+    CalibrationEnvelope,
+    CalibrationPlan,
+    CalibrationResultEnvelope,
+    CalibrationStep,
+    CdsQuote,
+    DiscountCurveParams,
+    HazardCurveParams,
+    RateQuote,
+    calibrate,
+)
 
 # The hazard step discounts on a curve its own plan builds first, so the plan
 # starts with the six USD-OIS quotes and then takes the five CDS par spreads.
@@ -210,21 +232,22 @@ def bootstrap_acme(recovery_rate: float = 0.4) -> CalibrationResultEnvelope:
     return calibrate(CalibrationEnvelope(plan, [*OIS_QUOTES, *cds_quotes]))
 
 
-# The base stage: the contract, and the options-stage market plus ACME's hazard curve.
-cds = acme_cds()
+# The base-stage market: the options-stage market plus ACME's hazard curve.
 fit = bootstrap_acme()
 market = build_market("options").insert(fit.market.get_hazard("ACME-HZD"))
+```
+{/* /notebook-block */}
 
-print({
-    "base_stage_added": [cds.id],
-    "cds_terms": {
-        "id": cds.id,
-        "notional": cds.notional,
-        "coupon_bp": cds.premium_leg.coupon_bp,
-        "discount_curve": cds.premium_leg.discount_curve_id,
-        "credit_curve": cds.protection_leg.credit_curve_id,
-    },
-})
+<ExecutedOutput lesson="2.5" block="cds-bootstrap" />
+
+
+### Reconcile native CDS legs and quote risk
+
+The native CDS is priced with the `hazard_rate` registry path and retained calibration replay. The par premium reprices to zero. Successive native maturity truncations expose the protection-value distribution across quarterly intervals.
+
+{/* notebook-block notebook="02_pricing/instruments/credit_derivatives.ipynb" cell="cds-proof" role="build" */}
+```python exec id=cds-proof role=build
+from finstack_quant.valuations.instruments import price_instrument
 
 priced = price_instrument(
     cds,
@@ -334,12 +357,11 @@ print({
 
 ### Check the bootstrap and the roll dates
 
-The contract and the bootstrap come from the first block. The quote strip is displayed beside the next CDS roll date and the next futures IMM date. A maximum residual-to-tolerance ratio below one passes its numerical gate; the forward-starting contract has different dates from the spot calibration pillars, so its par spread need not equal the five-year input quote.
+The contract and the bootstrap come from the first two blocks. The quote strip is displayed beside the next CDS roll date and the next futures IMM date. A maximum residual-to-tolerance ratio below one passes its numerical gate; the forward-starting contract has different dates from the spot calibration pillars, so its par spread need not equal the five-year input quote.
 
 {/* notebook-block notebook="02_pricing/instruments/credit_derivatives.ipynb" cell="cds-typed-calibration" role="build" */}
 ```python exec id=cds-typed-calibration role=build
 from finstack_quant.core.dates import next_cds_date, next_imm
-
 
 value = price_instrument(cds, fit.market, AS_OF, model="hazard_rate", metrics=["par_spread"])
 

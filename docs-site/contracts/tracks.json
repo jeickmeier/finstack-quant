@@ -3,6 +3,8 @@
     "lesson_id": "C1",
     "notebook": "02_pricing/instruments/complex_cashflows.ipynb",
     "cell_ids": [
+      "c1-credit-stage",
+      "complex-bond-contract",
       "complex-bond-pricing",
       "pik-cash-ladder",
       "complex-bond-yield-oas",
@@ -14,6 +16,16 @@
       "c1-exercise-toggle"
     ],
     "source_cells": [
+      {
+        "notebook": "02_pricing/instruments/complex_cashflows.ipynb",
+        "cell_id": "c1-credit-stage",
+        "role": "build"
+      },
+      {
+        "notebook": "02_pricing/instruments/complex_cashflows.ipynb",
+        "cell_id": "complex-bond-contract",
+        "role": "build"
+      },
       {
         "notebook": "02_pricing/instruments/complex_cashflows.ipynb",
         "cell_id": "complex-bond-pricing",
