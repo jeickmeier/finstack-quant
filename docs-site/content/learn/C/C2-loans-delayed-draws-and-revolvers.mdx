@@ -77,7 +77,10 @@ AS_OF = date(2025, 1, 15)
 revolver_payload = tracks.credit_extension()["ANALYST-REVOLVER"]
 credit_market = tracks.build_market("credit")
 revolver_value = price_instrument(
-    revolver_payload, credit_market, AS_OF, metrics=["available_capacity", "utilization_rate", "weighted_average_cost"]
+    revolver_payload,
+    credit_market,
+    AS_OF,
+    metrics=["available_capacity", "utilization_rate", "weighted_average_cost"],
 )
 print(pd.Series(revolver_value.metrics))
 ```
@@ -115,8 +118,12 @@ print(pd.DataFrame(wwr_rows))
 mc_rows = []
 for rho in [0.0, 0.30]:
     payload = tracks.stochastic_revolver(correlation=rho, num_paths=512)
-    first = price_instrument(payload, credit_market, AS_OF, model="monte_carlo_three_factor").value.amount
-    repeated = price_instrument(payload, credit_market, AS_OF, model="monte_carlo_three_factor").value.amount
+    first = price_instrument(
+        payload, credit_market, AS_OF, model="monte_carlo_three_factor"
+    ).value.amount
+    repeated = price_instrument(
+        payload, credit_market, AS_OF, model="monte_carlo_three_factor"
+    ).value.amount
     mc_rows.append({"correlation": rho, "seeded_native_pv_usd": first})
 print(pd.DataFrame(mc_rows))
 ```
@@ -153,10 +160,16 @@ loan_quote["instrument"]["spec"]["instrument_pricing_overrides"] = {
     "market_quotes": {"quoted_clean_price_pct": 98.5, "implied_volatility": 0.01}
 }
 loan_measures = price_instrument(
-    loan_quote, credit_market, AS_OF, metrics=["ytc", "ytw", "all_in_rate", "discount_margin", "oid_eir_rate"]
+    loan_quote,
+    credit_market,
+    AS_OF,
+    metrics=["ytc", "ytw", "all_in_rate", "discount_margin", "oid_eir_rate"],
 )
 print(
-    pd.Series({k: loan_measures.metrics[k] for k in ["ytc", "ytw", "all_in_rate", "discount_margin", "oid_eir_rate"]})
+    pd.Series({
+        k: loan_measures.metrics[k]
+        for k in ["ytc", "ytw", "all_in_rate", "discount_margin", "oid_eir_rate"]
+    })
 )
 ```
 {/* /notebook-block */}
@@ -175,7 +188,10 @@ contract["instrument"]["spec"]["settlement_days"] = 0
 penalty = deepcopy(contract)
 penalty["instrument"]["spec"]["covenants"] = {
     "margin_steps": [{"date": "2025-07-15", "delta_bp": "100"}],
-    "pik_toggles": [{"date": "2025-07-15", "enable_pik": True}, {"date": "2026-01-15", "enable_pik": False}],
+    "pik_toggles": [
+        {"date": "2025-07-15", "enable_pik": True},
+        {"date": "2026-01-15", "enable_pik": False},
+    ],
     "cash_sweeps": [],
     "draw_stop_dates": [],
 }
@@ -243,11 +259,18 @@ scheduled = deepcopy(revolver_payload)
 scheduled["instrument"]["spec"]["draw_repay_spec"] = {
     "deterministic": [
         {"date": "2025-04-15", "amount": {"amount": "2000000", "currency": "USD"}, "is_draw": True},
-        {"date": "2026-04-15", "amount": {"amount": "1000000", "currency": "USD"}, "is_draw": False},
+        {
+            "date": "2026-04-15",
+            "amount": {"amount": "1000000", "currency": "USD"},
+            "is_draw": False,
+        },
     ]
 }
 scheduled_value = price_instrument(
-    scheduled, credit_market, AS_OF, metrics=["available_capacity", "utilization_rate", "weighted_average_cost"]
+    scheduled,
+    credit_market,
+    AS_OF,
+    metrics=["available_capacity", "utilization_rate", "weighted_average_cost"],
 )
 print({
     "static_pv": revolver_value.value.amount,
@@ -279,7 +302,11 @@ no_floor = deepcopy(floor_case)
 no_floor["instrument"]["spec"]["rate"]["floating"]["index_floor_bp"] = None
 floor_pv = price_instrument(floor_case, low, AS_OF).value.amount
 unfloored_pv = price_instrument(no_floor, low, AS_OF).value.amount
-print({"zero_floor_usd": floor_pv, "no_floor_usd": unfloored_pv, "floor_value_usd": floor_pv - unfloored_pv})
+print({
+    "zero_floor_usd": floor_pv,
+    "no_floor_usd": unfloored_pv,
+    "floor_value_usd": floor_pv - unfloored_pv,
+})
 ```
 {/* /notebook-block */}
 

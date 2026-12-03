@@ -92,7 +92,12 @@ from datetime import date
 
 from _shared.analyst_book import build_market, instruments
 
-from finstack_quant.valuations.instruments import Bond, list_models_grouped, list_standard_metrics, price_instrument
+from finstack_quant.valuations.instruments import (
+    Bond,
+    list_models_grouped,
+    list_standard_metrics,
+    price_instrument,
+)
 
 AS_OF = date(2025, 1, 15)
 
@@ -189,7 +194,12 @@ from decimal import Decimal
 
 from _shared.analyst_book import build_market, instruments
 
-from finstack_quant.cashflows.builder import AmortizationSpec, CashFlowSchedule, FixedCouponSpec, ScheduleParams
+from finstack_quant.cashflows.builder import (
+    AmortizationSpec,
+    CashFlowSchedule,
+    FixedCouponSpec,
+    ScheduleParams,
+)
 from finstack_quant.core.money import Money
 from finstack_quant.valuations.instruments import Bond, price_instrument
 
@@ -206,7 +216,9 @@ schedule = (
 )
 amortizer = Bond.from_cashflows("LESSON-AMORTIZER", schedule, "semi_annual", "USD-OIS")
 amortized = price_instrument(amortizer, market, AS_OF, metrics=["duration_mod", "ytm"])
-bullet = price_instrument(instruments("foundations")["USD-CORP"], market, AS_OF, metrics=["duration_mod"])
+bullet = price_instrument(
+    instruments("foundations")["USD-CORP"], market, AS_OF, metrics=["duration_mod"]
+)
 print({
     "amortizer_duration": amortized.get_metric("duration_mod"),
     "bullet_duration": bullet.get_metric("duration_mod"),
@@ -253,8 +265,13 @@ step_schedule = (
 )
 step_bond = Bond.from_cashflows("STEP-UP", step_schedule, "semi_annual", "USD-OIS")
 step_price = price_instrument(step_bond, build_market("foundations"), AS_OF, metrics=["ytm"])
-print({"stepup_price_USD": step_price.price, "curve_implied_street_ytm": step_price.get_metric("ytm")})
-step_flows = instrument_cashflows(step_bond, build_market("foundations"), AS_OF, "discounting").flows
+print({
+    "stepup_price_USD": step_price.price,
+    "curve_implied_street_ytm": step_price.get_metric("ytm"),
+})
+step_flows = instrument_cashflows(
+    step_bond, build_market("foundations"), AS_OF, "discounting"
+).flows
 print(step_flows[:3])
 ```
 {/* /notebook-block */}
@@ -279,7 +296,12 @@ from datetime import date
 
 from _shared.analyst_book import build_market, instruments
 
-from finstack_quant.valuations.instruments import Bond, list_models_grouped, list_standard_metrics, price_instrument
+from finstack_quant.valuations.instruments import (
+    Bond,
+    list_models_grouped,
+    list_standard_metrics,
+    price_instrument,
+)
 
 AS_OF = date(2025, 1, 15)
 
@@ -363,19 +385,27 @@ from finstack_quant.valuations.instruments import instrument_cashflows, price_in
 
 AS_OF = date(2025, 1, 15)
 contract = instruments("foundations")["USD-CORP"]
-contract["instrument"]["spec"]["instrument_pricing_overrides"] = {"market_quotes": {"quoted_clean_price_pct": 99.0}}
+contract["instrument"]["spec"]["instrument_pricing_overrides"] = {
+    "market_quotes": {"quoted_clean_price_pct": 99.0}
+}
 market = build_market("foundations")
 result = price_instrument(contract, market, AS_OF, metrics=["ytm", "dirty_price"])
 settle = add_business_days(AS_OF, 1, "usny")
 flow_contract = instruments("foundations")["USD-CORP"]
 flows = instrument_cashflows(flow_contract, market, AS_OF, "discounting").flows
-dated = [(date.fromisoformat(f["date"]), float(f["amount"])) for f in flows if date.fromisoformat(f["date"]) > settle]
+dated = [
+    (date.fromisoformat(f["date"]), float(f["amount"]))
+    for f in flows
+    if date.fromisoformat(f["date"]) > settle
+]
 price = result.get_metric("dirty_price")
 xirr = mwr_xirr([(settle, -price)] + dated)
 npv = -price + sum(amount / (1 + xirr) ** ((day - settle).days / 365) for day, amount in dated)
 street = result.get_metric("ytm")
 equivalent = 2 * ((1 + xirr) ** 0.5 - 1)
-contract["instrument"]["spec"]["instrument_pricing_overrides"] = {"market_quotes": {"quoted_ytm": street}}
+contract["instrument"]["spec"]["instrument_pricing_overrides"] = {
+    "market_quotes": {"quoted_ytm": street}
+}
 print({
     "settlement": settle,
     "street_semiannual_yield": street,

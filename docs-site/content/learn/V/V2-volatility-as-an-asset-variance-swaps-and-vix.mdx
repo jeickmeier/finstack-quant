@@ -183,7 +183,12 @@ for method in ["parkinson", "garman_klass", "rogers_satchell", "yang_zhang"]:
         annualization_factor=252.0,
         previous_close=arrays["SPX-CLOSE"][0] if method == "yang_zhang" else None,
     )
-print(pd.DataFrame({"variance": estimates, "vol_percent": {k: 100 * math.sqrt(v) for k, v in estimates.items()}}))
+print(
+    pd.DataFrame({
+        "variance": estimates,
+        "vol_percent": {k: 100 * math.sqrt(v) for k, v in estimates.items()},
+    })
+)
 ```
 {/* /notebook-block */}
 
@@ -234,8 +239,12 @@ from finstack_quant.core.market_data import ScalarTimeSeries
 
 seasoned_date = AS_OF + timedelta(days=219)
 seasoned_market = tracks.build_market("vol", seasoned_date)
-observed_dates = [AS_OF + timedelta(days=i) for i in range(220) if (AS_OF + timedelta(days=i)).weekday() < 5]
-closes = [(day, 5200 * math.exp(0.012 * math.sin(i * 0.71))) for i, day in enumerate(observed_dates)]
+observed_dates = [
+    AS_OF + timedelta(days=i) for i in range(220) if (AS_OF + timedelta(days=i)).weekday() < 5
+]
+closes = [
+    (day, 5200 * math.exp(0.012 * math.sin(i * 0.71))) for i, day in enumerate(observed_dates)
+]
 seasoned_market.insert_series(ScalarTimeSeries("SPX-CLOSE", closes, "step", "error"))
 # Explicitly choose a flat 20% forward-volatility assumption to isolate accrued-versus-forward accounting.
 seasoned_result = price_instrument(
@@ -244,19 +253,29 @@ seasoned_result = price_instrument(
     seasoned_date,
     model="discounting",
     extras={"instrument_pricing_overrides": {"market_quotes": {"implied_volatility": 0.20}}},
-    metrics=["variance_expected", "variance_realized", "variance_vega", "vega", "variance_strike_vol"],
+    metrics=[
+        "variance_expected",
+        "variance_realized",
+        "variance_vega",
+        "vega",
+        "variance_strike_vol",
+    ],
 )
 elapsed = (seasoned_date - AS_OF).days / 365
 remaining = 1 - elapsed
 # Settlement counts N daily returns on the weekday schedule and pays 252/N * sum(r^2).
 maturity = AS_OF + timedelta(days=365)
 schedule = [
-    AS_OF + timedelta(days=i) for i in range((maturity - AS_OF).days + 1) if (AS_OF + timedelta(days=i)).weekday() < 5
+    AS_OF + timedelta(days=i)
+    for i in range((maturity - AS_OF).days + 1)
+    if (AS_OF + timedelta(days=i)).weekday() < 5
 ]
 total_returns = len(schedule) - 1
 observed_returns = sum(day <= seasoned_date for day in schedule) - 1
 observed_fraction = observed_returns / total_returns
-accrued = 252 / total_returns * float(np.square(np.diff(np.log([value for _, value in closes]))).sum())
+accrued = (
+    252 / total_returns * float(np.square(np.diff(np.log([value for _, value in closes]))).sum())
+)
 blended = accrued + (1 - observed_fraction) * 0.20**2
 remaining_df = seasoned_market.get_discount("USD-OIS").df(remaining)
 print(
@@ -309,7 +328,9 @@ print({
     "convexity_adjustment": variance_strike_vol - volatility_strike,
     "second_order_approximation": second_order,
 })
-print("This disclosed two-state payoff calculation is not a native volatility-swap model or a VIX-futures calibration.")
+print(
+    "This disclosed two-state payoff calculation is not a native volatility-swap model or a VIX-futures calibration."
+)
 ```
 {/* /notebook-block */}
 
@@ -361,7 +382,9 @@ The inverse conversion must recover the starting variance notional. The exact re
 ```python exec id=v2-exercise-notional role=exercise
 strike_vol, realized_vol = 0.20, 0.18
 variance_notional = 1_000_000.0
-vega_notional = variance_notional * 2 * strike_vol * 0.01  # USD per one volatility point near strike.
+vega_notional = (
+    variance_notional * 2 * strike_vol * 0.01
+)  # USD per one volatility point near strike.
 recovered = vega_notional / (2 * strike_vol * 0.01)
 terminal_pnl = variance_notional * (realized_vol**2 - strike_vol**2)
 linear_approx = vega_notional * ((realized_vol - strike_vol) / 0.01)
@@ -384,9 +407,17 @@ Keep the original anchor and correction; only remove the identified positive put
 
 {/* notebook-block notebook="02_pricing/instruments/vix_and_variance.ipynb" cell="v2-exercise-put-wing" role="exercise" */}
 ```python exec id=v2-exercise-put-wing role=exercise
-put_wing = 2 / (T * df) * np.sum(widths[:k0_index] * np.array(option_prices[:k0_index]) / strikes[:k0_index] ** 2)
+put_wing = (
+    2
+    / (T * df)
+    * np.sum(widths[:k0_index] * np.array(option_prices[:k0_index]) / strikes[:k0_index] ** 2)
+)
 without_puts = strip_variance - put_wing
-print({"full_variance_strike": strip_variance, "without_put_wing": without_puts, "downward_bias": put_wing})
+print({
+    "full_variance_strike": strip_variance,
+    "without_put_wing": without_puts,
+    "downward_bias": put_wing,
+})
 print(
     "Low-strike option prices receive large 1/K^2 weights. Wing truncation is model and quote dependent; matching only ATM volatility cannot validate the strip."
 )
@@ -439,8 +470,13 @@ fx_swap = (
     .build()
 )
 fx_market.insert_price("EURUSD-SPOT", 1.08)
-fx_result = price_instrument(fx_swap, fx_market, AS_OF, model="discounting", metrics=["variance_expected"])
-print({"EURUSD_expected_variance": fx_result.metrics["variance_expected"], "USD_pv": fx_result.value.amount})
+fx_result = price_instrument(
+    fx_swap, fx_market, AS_OF, model="discounting", metrics=["variance_expected"]
+)
+print({
+    "EURUSD_expected_variance": fx_result.metrics["variance_expected"],
+    "USD_pv": fx_result.value.amount,
+})
 ```
 {/* /notebook-block */}
 

@@ -143,7 +143,10 @@ def complex_bond() -> dict[str, Any]:
         "step_schedule": [["2029-01-15", "0.0825"]],
     })
     amort_dates = [
-        f"{year}-{month:02d}-15" for year in (2030, 2031, 2032) for month in (1, 4, 7, 10) if (year, month) > (2030, 1)
+        f"{year}-{month:02d}-15"
+        for year in (2030, 2031, 2032)
+        for month in (1, 4, 7, 10)
+        if (year, month) > (2030, 1)
     ]
     spec.update({
         "id": "ANALYST-PIK-CALLABLE",
@@ -154,7 +157,9 @@ def complex_bond() -> dict[str, Any]:
                 "base": {"step_up": schedule},
                 "schedule": {
                     "custom_principal": {
-                        "items": [[day, {"amount": "10000", "currency": "USD"}] for day in amort_dates]
+                        "items": [
+                            [day, {"amount": "10000", "currency": "USD"}] for day in amort_dates
+                        ]
                     }
                 },
             }
@@ -167,10 +172,18 @@ def complex_bond() -> dict[str, Any]:
                     "end": f"{year + 1}-01-{15 if year == 2032 else 14}",
                     "price_pct_of_par": price,
                 }
-                for year, price in ((2028, 103.0), (2029, 102.0), (2030, 101.0), (2031, 100.0), (2032, 100.0))
+                for year, price in (
+                    (2028, 103.0),
+                    (2029, 102.0),
+                    (2030, 101.0),
+                    (2031, 100.0),
+                    (2032, 100.0),
+                )
             ],
         },
-        "instrument_pricing_overrides": {"model_config": {"hw1f_mean_reversion": 0.03, "hw1f_sigma": 0.01}},
+        "instrument_pricing_overrides": {
+            "model_config": {"hw1f_mean_reversion": 0.03, "hw1f_sigma": 0.01}
+        },
     })
     return instrument_envelope(bond)
 
@@ -188,8 +201,16 @@ def structured_index_inputs() -> dict[str, dict[str, Any]]:
     3.0
     """
     _, index = cds_index(0)
-    index["spec"].update({"id": "ANALYST-CDX", "series": 43, "notional": {"amount": "1000000", "currency": "USD"}})
-    index["spec"]["premium_leg"].update({"start": "2024-12-20", "end": "2029-12-20", "coupon_bp": "100"})
+    index["spec"].update({
+        "id": "ANALYST-CDX",
+        "series": 43,
+        "notional": {"amount": "1000000", "currency": "USD"},
+    })
+    index["spec"]["premium_leg"].update({
+        "start": "2024-12-20",
+        "end": "2029-12-20",
+        "coupon_bp": "100",
+    })
     tranche = {
         "type": "cds_tranche",
         "spec": {
@@ -363,7 +384,10 @@ def convertible_limit() -> dict[str, Any]:
         "div_yield_id": "CONVERT-LIMIT-DIVYIELD",
     })
     spec["cashflow_spec"]["fixed"]["rate"] = "0"  # zero coupon
-    spec["conversion"].update({"ratio": 10.0, "policy": {"window": {"start": "2026-01-15", "end": "2026-01-15"}}})
+    spec["conversion"].update({
+        "ratio": 10.0,
+        "policy": {"window": {"start": "2026-01-15", "end": "2026-01-15"}},
+    })
     return payload
 
 
@@ -409,7 +433,13 @@ def clo_deal(*, one_period: bool = False, oc_trigger: float | None = None) -> di
             "mdr_override": None,
             "contractual_payment": None,
         }
-        for i, industry in enumerate(("software", "healthcare", "industrials", "consumer", "services"))
+        for i, industry in enumerate((
+            "software",
+            "healthcare",
+            "industrials",
+            "consumer",
+            "services",
+        ))
     ]
     pool = AssetPool("ANALYST-CLO-POOL", "clo", "USD").with_assets(assets)
     notes = []
@@ -482,7 +512,13 @@ def clo_bbb_holding() -> dict[str, Any]:
     >>> clo_bbb_holding()["tranche_id"]
     'BBB'
     """
-    return {"holding_id": "CLO-BBB", "deal": clo_deal(), "tranche_id": "BBB", "quantity": 1.0, "currency": "USD"}
+    return {
+        "holding_id": "CLO-BBB",
+        "deal": clo_deal(),
+        "tranche_id": "BBB",
+        "quantity": 1.0,
+        "currency": "USD",
+    }
 
 
 def futures_inputs() -> dict[str, dict[str, Any]]:
@@ -569,7 +605,10 @@ def futures_inputs() -> dict[str, dict[str, Any]]:
             "instrument_pricing_overrides": {"market_quotes": {"implied_volatility": 0.20}},
         },
     }
-    raw.update({"UST-FUTURE": instrument_envelope(future), "SPX-FUTURE-CALL": instrument_envelope(listed)})
+    raw.update({
+        "UST-FUTURE": instrument_envelope(future),
+        "SPX-FUTURE-CALL": instrument_envelope(listed),
+    })
     return raw
 
 
@@ -644,8 +683,14 @@ def variance_inputs() -> dict[str, dict[str, Any]]:
         "expiry": "2025-03-19",
         "settlement": {"payment_date": "2025-03-19", "type": "cash"},
     })
-    option["instrument"]["spec"]["instrument_pricing_overrides"] = {"market_quotes": {"implied_volatility": 0.60}}
-    return {"SPX-VARIANCE": instrument_envelope(swap), "VIX-FUTURE": instrument_envelope(future), "VIX-CALL": option}
+    option["instrument"]["spec"]["instrument_pricing_overrides"] = {
+        "market_quotes": {"implied_volatility": 0.60}
+    }
+    return {
+        "SPX-VARIANCE": instrument_envelope(swap),
+        "VIX-FUTURE": instrument_envelope(future),
+        "VIX-CALL": option,
+    }
 
 
 def commodity_inputs() -> dict[str, dict[str, Any]]:
@@ -715,7 +760,14 @@ def commodity_inputs() -> dict[str, dict[str, Any]]:
             "day_count": "act_365f",
             "discount_curve_id": "USD-OIS",
             "expiry": "2025-07-02",
-            "fixing_dates": ["2025-01-31", "2025-02-28", "2025-03-31", "2025-04-30", "2025-05-30", "2025-06-30"],
+            "fixing_dates": [
+                "2025-01-31",
+                "2025-02-28",
+                "2025-03-31",
+                "2025-04-30",
+                "2025-05-30",
+                "2025-06-30",
+            ],
             "forward_curve_id": "WTI-FORWARD",
             "option_type": "call",
             "quantity": 1000.0,
@@ -789,7 +841,8 @@ def commodity_inputs() -> dict[str, dict[str, Any]]:
         },
     }
     return {
-        item["spec"]["id"]: instrument_envelope(item) for item in (spread, vanilla, asian, forward, future, gas_swap)
+        item["spec"]["id"]: instrument_envelope(item)
+        for item in (spread, vanilla, asian, forward, future, gas_swap)
     }
 
 
@@ -831,7 +884,9 @@ def book_spec(stage: str, *, core_stage: str | None = None) -> dict[str, Any]:
 
     >>> "BORROWER-TL" in {row["instrument_id"] for row in book_spec("vol")["positions"]}
     False
-    >>> "BORROWER-TL" in {row["instrument_id"] for row in book_spec("vol", core_stage="common")["positions"]}
+    >>> "BORROWER-TL" in {
+    ...     row["instrument_id"] for row in book_spec("vol", core_stage="common")["positions"]
+    ... }
     True
     """
     resolved_core_stage = _resolve_core_stage(stage, core_stage)
@@ -872,7 +927,12 @@ def build_book(stage: str, *, core_stage: str | None = None) -> Portfolio:
     """
     resolved_core_stage = _resolve_core_stage(stage, core_stage)
     extension = credit_extension() if stage == "credit" else vol_extension()
-    builder = Portfolio.builder(f"ANALYST-{stage.upper()}", "USD", AS_OF).entity("FUND").tag("stage", stage)
+    builder = (
+        Portfolio
+        .builder(f"ANALYST-{stage.upper()}", "USD", AS_OF)
+        .entity("FUND")
+        .tag("stage", stage)
+    )
     for instruments in (common.instruments(resolved_core_stage), extension):
         for iid, instrument in instruments.items():
             builder.position(Position(iid, instrument, 1.0, entity_id="FUND"))
@@ -889,7 +949,9 @@ def ohlc_observations() -> dict[str, list[tuple[date, float]]]:
     >>> sorted(ohlc_observations())
     ['SPX-CLOSE', 'SPX-HIGH', 'SPX-LOW', 'SPX-OPEN']
     """
-    rows: dict[str, list[tuple[date, float]]] = {key: [] for key in ("SPX-OPEN", "SPX-HIGH", "SPX-LOW", "SPX-CLOSE")}
+    rows: dict[str, list[tuple[date, float]]] = {
+        key: [] for key in ("SPX-OPEN", "SPX-HIGH", "SPX-LOW", "SPX-CLOSE")
+    }
     day, last, i = date(2024, 12, 2), 5100.0, 0
     while day <= AS_OF:
         if day.weekday() < 5:
@@ -941,7 +1003,9 @@ def build_structured_market(as_of: date = AS_OF, *, core_stage: str = "base") ->
     return market
 
 
-def build_market(stage: str, as_of: date = AS_OF, *, core_stage: str | None = None) -> MarketContext:
+def build_market(
+    stage: str, as_of: date = AS_OF, *, core_stage: str | None = None
+) -> MarketContext:
     """Build a fresh market sufficient for a track and its proof exercises.
 
     Args:

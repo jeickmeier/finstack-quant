@@ -52,9 +52,13 @@ from finstack_quant.reporting.theme import INSTITUTIONAL
 AS_OF = date(2025, 1, 15)
 market = build_market("common")
 metric_applicability = expected_metrics("common")
-requested_metrics = sorted({metric for families in metric_applicability.values() for metric in families})
+requested_metrics = sorted({
+    metric for families in metric_applicability.values() for metric in families
+})
 print("Requested metric families:", requested_metrics)
-valuation = value_portfolio(build_book("common"), market, strict_risk=True, metrics=requested_metrics)
+valuation = value_portfolio(
+    build_book("common"), market, strict_risk=True, metrics=requested_metrics
+)
 total = valuation.total_base_currency.amount_decimal
 rows = [
     {
@@ -79,9 +83,12 @@ report = TearSheet(
         ),
         Section.from_dataframe("Holdings and currency reconciliation", frame),
         Section.from_dataframe(
-            "Credit risk by qualified key", pd.DataFrame(list(credit.items()), columns=["key", "USD per bp"])
+            "Credit risk by qualified key",
+            pd.DataFrame(list(credit.items()), columns=["key", "USD per bp"]),
         ),
-        Section.from_dataframe("Liquidity evidence", liquidity_panel()[["source", "daily_capacity"]].reset_index()),
+        Section.from_dataframe(
+            "Liquidity evidence", liquidity_panel()[["source", "daily_capacity"]].reset_index()
+        ),
     ],
     kpis=[KPI("Native common-book PV", f"{total:,.2f} USD"), KPI("Positions", str(len(rows)))],
     generated=AS_OF,
@@ -118,7 +125,9 @@ def source_baseline(name, ids):
     namespace = {"__name__": "__main__"}
     for identifier in ids:
         cells = [
-            c for c in notebook["cells"] if c.get("metadata", {}).get("analyst_program", {}).get("id") == identifier
+            c
+            for c in notebook["cells"]
+            if c.get("metadata", {}).get("analyst_program", {}).get("id") == identifier
         ]
         exec(compile("".join(cells[0]["source"]), name + "#" + identifier, "exec"), namespace)
     return namespace
@@ -133,9 +142,12 @@ history_dates = (
     *(date.fromisoformat(period["end"]) for period in history_periods),
 )
 attr_source = source_baseline(
-    "03_analytics/portfolio_returns_and_attribution.ipynb", ["three-period-attribution", "native-book-waterfall"]
+    "03_analytics/portfolio_returns_and_attribution.ipynb",
+    ["three-period-attribution", "native-book-waterfall"],
 )
-print("Report sources: three-quarter account history and separately dated January-February native attribution.")
+print(
+    "Report sources: three-quarter account history and separately dated January-February native attribution."
+)
 ```
 {/* /notebook-block */}
 
@@ -156,14 +168,19 @@ report_market = history_market(report_date)
 report_spec = history_spec(report_date)
 common_spec = book_spec("common")
 metric_applicability = expected_metrics("common")
-requested_metrics = sorted({metric for families in metric_applicability.values() for metric in families})
+requested_metrics = sorted({
+    metric for families in metric_applicability.values() for metric in families
+})
 print("Requested metric families:", requested_metrics)
 loan_position = next(p for p in common_spec["positions"] if p["position_id"] == "BORROWER-TL")
 report_spec["positions"].append(loan_position)
 # Add the new envelope while retaining historical quantities and retired deposits.
 # The instrument_spec is carried inside loan_position.
 report_valuation = value_portfolio(
-    Portfolio.from_json(json.dumps(report_spec)), report_market, strict_risk=True, metrics=requested_metrics
+    Portfolio.from_json(json.dumps(report_spec)),
+    report_market,
+    strict_risk=True,
+    metrics=requested_metrics,
 )
 loan_cost = report_valuation.position_values["BORROWER-TL"].value_base.amount_decimal
 settled_cash = Decimal(str(perf_source["cash"])) - loan_cost
@@ -180,7 +197,8 @@ for pid, item in report_valuation.position_values.items():
     })
 report_risk = aggregate_metrics(report_valuation, report_market)
 report_shock = ScenarioSpec(
-    id="report-usd-zero-plus100", operations=[OperationSpec.curve_parallel_bp(CurveKind.DISCOUNT, "USD-OIS", 100.0)]
+    id="report-usd-zero-plus100",
+    operations=[OperationSpec.curve_parallel_bp(CurveKind.DISCOUNT, "USD-OIS", 100.0)],
 )
 shocked_market = apply_scenario(report_shock, report_market, report_date).market
 shocked = value_portfolio(Portfolio.from_json(json.dumps(report_spec)), shocked_market, metrics=[])
@@ -254,7 +272,8 @@ primitive.save("performance-primitives.html")
 # Also reconstruct the data behind the cumulative-return chart independently.
 curve = np.r_[0.0, np.cumprod(1 + np.array(perf_source["returns"])) - 1]
 Path("performance-primitive-curve.svg").write_text(
-    line_chart(list(history_dates), curve.tolist(), theme=INSTITUTIONAL, y_pct=True, zero=True) + "\n"
+    line_chart(list(history_dates), curve.tolist(), theme=INSTITUTIONAL, y_pct=True, zero=True)
+    + "\n"
 )
 attr_report = attribution_tearsheet(
     attr_source["taylor"],
@@ -264,7 +283,9 @@ attr_report = attribution_tearsheet(
 )
 attr_report.save("instrument-attribution.html")
 wf = attr_source["waterfall_totals"]
-Path("whole-book-attribution.svg").write_text(waterfall_chart(list(wf), list(wf.values()), theme=INSTITUTIONAL) + "\n")
+Path("whole-book-attribution.svg").write_text(
+    waterfall_chart(list(wf), list(wf.values()), theme=INSTITUTIONAL) + "\n"
+)
 # Same 3.2/4.4 synthetic proxy method, applied to the current surviving holdings.
 proxy_panel = position_factor_panel()
 report_ids = [p["position_id"] for p in report_spec["positions"]]
@@ -288,7 +309,9 @@ scenario_report = scenario_tearsheet(
     subtitle="Immediate curve-space shock; unchanged cash; no quote-space risk request",
     generated=report_date,
 )
-scenario_report.meta_lines = ["Native currency PVs and f64 scenario differences; display formatting only"]
+scenario_report.meta_lines = [
+    "Native currency PVs and f64 scenario differences; display formatting only"
+]
 scenario_report.save("stress-report.html")
 provenance = pd.DataFrame([
     {
@@ -318,7 +341,9 @@ provenance = pd.DataFrame([
 ])
 provenance.to_csv("report-provenance.csv", index=False)
 print(provenance.to_string(index=False))
-print("Primitive reconstruction matches the convenience report exactly; the independent return curve closes to 1e-12.")
+print(
+    "Primitive reconstruction matches the convenience report exactly; the independent return curve closes to 1e-12."
+)
 ```
 {/* /notebook-block */}
 
@@ -332,8 +357,14 @@ Choose account NAV, linked TWR, annualized investor XIRR, sum of qualified USD-O
 ```python exec id=one-page-pm-report role=build
 from finstack_quant.reporting.tables import data_table
 
-qualified_dv01 = {k: v["total"] for k, v in report_risk.aggregated.items() if k.startswith("bucketed_dv01::USD-OIS::")}
-qualified_cs01 = {k: v["total"] for k, v in report_risk.aggregated.items() if k.startswith("cs01::")}
+qualified_dv01 = {
+    k: v["total"]
+    for k, v in report_risk.aggregated.items()
+    if k.startswith("bucketed_dv01::USD-OIS::")
+}
+qualified_cs01 = {
+    k: v["total"] for k, v in report_risk.aggregated.items() if k.startswith("cs01::")
+}
 # The source history has a withdrawal followed by a subscription, so `mwr_xirr` rejects it
 # (more than one sign change). Report the flow-weighted Modified Dietz return instead.
 linked_dietz = float(np.prod([1.0 + value for value in perf_source["dietz_returns"]]) - 1.0)
@@ -345,7 +376,9 @@ kpi_values = {
     "ACME-HZD CS01 USD/bp": qualified_cs01["cs01::ACME-HZD"],
     "USD-OIS +100 bp P&L USD": float(stress_pnl),
 }
-kpis = [KPI(k, f"{v:.2%}" if "TWR" in k or "Dietz" in k else f"{v:,.2f}") for k, v in kpi_values.items()]
+kpis = [
+    KPI(k, f"{v:.2%}" if "TWR" in k or "Dietz" in k else f"{v:,.2f}") for k, v in kpi_values.items()
+]
 reconciliation = pd.DataFrame([
     {"component": "Native current positions", "USD": native_total},
     {"component": "Settled USD cash after loan acquisition", "USD": settled_cash},
@@ -361,16 +394,21 @@ stress_row = pd.DataFrame([
 ])
 # Preserve Decimal values for reconciliation; round only the HTML display.
 reconciliation_html = data_table(
-    reconciliation.rename(columns={"component": "Component", "USD": "Amount (USD)"}).to_dict("records"),
+    reconciliation.rename(columns={"component": "Component", "USD": "Amount (USD)"}).to_dict(
+        "records"
+    ),
     columns=["Component", "Amount (USD)"],
     formats={"Amount (USD)": lambda value: f"{value:,.2f}"},
 )
 stress_html = data_table(
-    stress_row.rename(columns={"scenario": "Scenario", "PnL_USD": "P&L (USD)", "NAV_change": "NAV impact"}).to_dict(
-        "records"
-    ),
+    stress_row.rename(
+        columns={"scenario": "Scenario", "PnL_USD": "P&L (USD)", "NAV_change": "NAV impact"}
+    ).to_dict("records"),
     columns=["Scenario", "P&L (USD)", "NAV impact"],
-    formats={"P&L (USD)": lambda value: f"{value:,.2f}", "NAV impact": lambda value: f"{value:.2%}"},
+    formats={
+        "P&L (USD)": lambda value: f"{value:,.2f}",
+        "NAV impact": lambda value: f"{value:.2%}",
+    },
 )
 # Local presentation rules travel with this standalone brief and its redesigns.
 # Existing table primitives retain the institutional theme; finance inputs are unchanged.
@@ -422,12 +460,19 @@ pm_report = TearSheet(
     kpis=kpis,
     generated=report_date,
     subtitle="Common-book account after deposit maturities; synthetic teaching case",
-    meta_lines=["As of " + str(report_date), "Amounts in USD; qualified sensitivities retain their sign"],
+    meta_lines=[
+        "As of " + str(report_date),
+        "Amounts in USD; qualified sensitivities retain their sign",
+    ],
     footer_left="Source pack: holdings, provenance, performance, attribution, proxy risk and stress",
 )
 pm_report.save("one-page-pm-report.html")
 Path("one-page-kpis.json").write_text(json.dumps(kpi_values, indent=2) + "\n")
-print(pd.DataFrame(list(kpi_values.items()), columns=["KPI", "unrounded_value"]).to_string(index=False))
+print(
+    pd.DataFrame(list(kpi_values.items()), columns=["KPI", "unrounded_value"]).to_string(
+        index=False
+    )
+)
 print("Saved one-page-pm-report.html; every displayed number comes from this execution.")
 ```
 {/* /notebook-block */}
@@ -450,11 +495,20 @@ bad = TearSheet(
     "Amazing performance!",
     [
         Section(
-            "Chart", '<div style="height:240px;background:linear-gradient(45deg,red,cyan);font-size:52px">UP!</div>'
+            "Chart",
+            '<div style="height:240px;background:linear-gradient(45deg,red,cyan);font-size:52px">UP!</div>',
         ),
-        Section("Numbers", pd.DataFrame(list(kpi_values.items()), columns=["metric", "value"]).to_html(index=False)),
+        Section(
+            "Numbers",
+            pd.DataFrame(list(kpi_values.items()), columns=["metric", "value"]).to_html(
+                index=False
+            ),
+        ),
     ],
-    kpis=[KPI("Return", str(perf_source["linked"].cumulative)), KPI("VaR", str(report_var.portfolio_var))],
+    kpis=[
+        KPI("Return", str(perf_source["linked"].cumulative)),
+        KPI("VaR", str(report_var.portfolio_var)),
+    ],
 )
 bad.save("deliberately-bad-report.html")
 # Reuse checked calculations; change presentation, labels and hierarchy only.
@@ -488,7 +542,9 @@ equity_shock = ScenarioSpec(
     id="report-equity-minus20", operations=[OperationSpec.equity_price_pct(["SPX-SPOT"], -20.0)]
 )
 equity_market = apply_scenario(equity_shock, report_market, report_date).market
-equity_value = value_portfolio(Portfolio.from_json(json.dumps(report_spec)), equity_market, metrics=[])
+equity_value = value_portfolio(
+    Portfolio.from_json(json.dumps(report_spec)), equity_market, metrics=[]
+)
 equity_pnl = equity_value.total_base_currency.amount_decimal - native_total
 option_before = report_valuation.position_values["SPX-CALL"].value_base.amount_decimal
 option_after = equity_value.position_values["SPX-CALL"].value_base.amount_decimal
@@ -502,18 +558,23 @@ additional = pd.DataFrame([
 ])
 additional.to_csv("additional-stress-row.csv", index=False)
 additional_html = data_table(
-    additional.rename(columns={"scenario": "Scenario", "PnL_USD": "P&L (USD)", "NAV_change": "NAV impact"}).to_dict(
-        "records"
-    ),
+    additional.rename(
+        columns={"scenario": "Scenario", "PnL_USD": "P&L (USD)", "NAV_change": "NAV impact"}
+    ).to_dict("records"),
     columns=["Scenario", "P&L (USD)", "NAV impact"],
-    formats={"P&L (USD)": lambda value: f"{Decimal(value):,.2f}", "NAV impact": lambda value: f"{value:.2%}"},
+    formats={
+        "P&L (USD)": lambda value: f"{Decimal(value):,.2f}",
+        "NAV impact": lambda value: f"{value:.2%}",
+    },
 )
 expanded = TearSheet(
     INSTITUTIONAL,
     "PM brief with equity stress",
     [
         *pm_report.sections,
-        Section("Additional actionable stress", additional_html, subtitle=additional.assumptions.iloc[0]),
+        Section(
+            "Additional actionable stress", additional_html, subtitle=additional.assumptions.iloc[0]
+        ),
     ],
     kpis=list(pm_report.kpis),
     generated=report_date,

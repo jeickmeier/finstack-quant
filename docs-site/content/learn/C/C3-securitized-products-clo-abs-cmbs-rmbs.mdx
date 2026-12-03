@@ -80,7 +80,11 @@ import math
 from _shared import analyst_tracks as tracks
 import pandas as pd
 
-from finstack_quant.cashflows.builder import DefaultModelSpec, PrepaymentModelSpec, RecoveryModelSpec
+from finstack_quant.cashflows.builder import (
+    DefaultModelSpec,
+    PrepaymentModelSpec,
+    RecoveryModelSpec,
+)
 from finstack_quant.core.dates import DayCount, Tenor
 from finstack_quant.core.money import Money
 from finstack_quant.valuations.instruments import (
@@ -309,7 +313,9 @@ fees = {
     "subordinated_mgmt_fee_bp": 20.0,
     "servicing_fee_bp": 0.0,
 }
-fee_deal = deal.to_builder().fees(fees).prepayment_spec(PrepaymentModelSpec.constant_cpr(0.15)).build()
+fee_deal = (
+    deal.to_builder().fees(fees).prepayment_spec(PrepaymentModelSpec.constant_cpr(0.15)).build()
+)
 
 reinvestment = {
     "end": date(2027, 1, 15),
@@ -356,7 +362,12 @@ oc_rows = []
 for scenario, variant in [("base", deal), ("OC_130", breach)]:
     for tranche in ["AAA", "BBB", "EQUITY"]:
         result = tranche_metrics(variant, tranche, market, AS_OF)
-        oc_rows.append({"scenario": scenario, "tranche": tranche, "pv_usd": result.pv, "wal_years": result.wal})
+        oc_rows.append({
+            "scenario": scenario,
+            "tranche": tranche,
+            "pv_usd": result.pv,
+            "wal_years": result.wal,
+        })
 
 oc = pd.DataFrame(oc_rows).set_index(["scenario", "tranche"])
 print(oc)
@@ -376,10 +387,18 @@ for cdr in [0.0, 0.08]:
 
         for tranche in ["AAA", "BBB"]:
             out = tranche_metrics(variant, tranche, market, AS_OF)
-            loss_oc_rows.append({"CDR": cdr, "OC_trigger": trigger, "tranche": tranche, "PV": out.pv, "WAL": out.wal})
+            loss_oc_rows.append({
+                "CDR": cdr,
+                "OC_trigger": trigger,
+                "tranche": tranche,
+                "PV": out.pv,
+                "WAL": out.wal,
+            })
 
 stress_without = next(
-    r for r in loss_oc_rows if math.isclose(r["CDR"], 0.08) and r["OC_trigger"] is None and r["tranche"] == "AAA"
+    r
+    for r in loss_oc_rows
+    if math.isclose(r["CDR"], 0.08) and r["OC_trigger"] is None and r["tranche"] == "AAA"
 )
 stress_with = next(
     r
@@ -409,7 +428,13 @@ abs_rules = {
     "step_down": {"step_down_date": date(2027, 1, 15), "triggers": [{"max_cumulative_loss": 0.04}]},
     "excess_spread": {"target_balance": Money(1_000_000, "USD")},
 }
-abs_deal = presets["abs"].to_builder().prepayment_spec(PrepaymentModelSpec.psa(1.5)).waterfall_rules(abs_rules).build()
+abs_deal = (
+    presets["abs"]
+    .to_builder()
+    .prepayment_spec(PrepaymentModelSpec.psa(1.5))
+    .waterfall_rules(abs_rules)
+    .build()
+)
 
 abs_price = price_instrument(abs_deal, market, AS_OF, metrics=["prepayment01"])
 print({"ABS_PV": abs_price.value.amount, **abs_price.metrics})
@@ -470,7 +495,11 @@ print(pd.DataFrame(scenario_rows))
 {/* notebook-block notebook="02_pricing/instruments/structured_credit.ipynb" cell="c3-workflow-7" role="build" */}
 ```python exec id=c3-workflow-7 role=build
 severe = tranche_scenario_table(
-    deal, "BBB", market, AS_OF, {"cprs": [0.0], "cdrs": [0.10], "severities": [0.80], "recovery_lag": 6}
+    deal,
+    "BBB",
+    market,
+    AS_OF,
+    {"cprs": [0.0], "cdrs": [0.10], "severities": [0.80], "recovery_lag": 6},
 )
 print(pd.DataFrame(severe.cells))
 ```
@@ -566,7 +595,12 @@ for name, variant in [
     for cdr in [0.0, 0.05]:
         stressed = variant.to_builder().default_spec(DefaultModelSpec.constant_cdr(cdr)).build()
         out = tranche_metrics(stressed, "BBB", market, AS_OF)
-        enhancement_rows.append({"enhancement": name, "CDR": cdr, "BBB_PV": out.pv, "BBB_WAL": out.wal})
+        enhancement_rows.append({
+            "enhancement": name,
+            "CDR": cdr,
+            "BBB_PV": out.pv,
+            "BBB_WAL": out.wal,
+        })
 
 print(pd.DataFrame(enhancement_rows))
 print(

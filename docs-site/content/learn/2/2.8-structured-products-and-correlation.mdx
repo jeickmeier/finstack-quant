@@ -88,7 +88,9 @@ from finstack_quant.core.market_data import DiscountCurve, MarketContext
 from finstack_quant.core.money import Money
 from finstack_quant.valuations.instruments import Autocallable, price_instrument
 
-note_market = MarketContext().insert(DiscountCurve.flat("USD-OIS", dt.date(2026, 1, 1), 0.0, "act_365f"))
+note_market = MarketContext().insert(
+    DiscountCurve.flat("USD-OIS", dt.date(2026, 1, 1), 0.0, "act_365f")
+)
 note_market.insert_price("SPX-SPOT", Money(100.0, "USD"))
 
 
@@ -127,17 +129,27 @@ print("terminal | capital floor/cap | 50% upside | knock-in principal")
 for terminal in (50.0, 70.0, 90.0, 100.0, 125.0, 160.0):
     ratio = terminal / 100.0
     contracts = [
-        ({"capital_protection": {"floor": 1.0, "participation_rate": 1.0}}, max(1.0, min(ratio, 1.5))),
-        ({"participation": {"participation_rate": 0.5}}, 1.0 + 0.5 * max(min(ratio, 1.5) - 1.0, 0.0)),
+        (
+            {"capital_protection": {"floor": 1.0, "participation_rate": 1.0}},
+            max(1.0, min(ratio, 1.5)),
+        ),
+        (
+            {"participation": {"participation_rate": 0.5}},
+            1.0 + 0.5 * max(min(ratio, 1.5) - 1.0, 0.0),
+        ),
         ({"knock_in_put": {"strike_ratio": 1.0}}, ratio if ratio <= 0.7 else 1.0),
     ]
     values = []
     for payoff, expected in contracts:
-        value = price_instrument(realized_note(payoff, 100.0, terminal), note_market, dt.date(2026, 1, 1)).price
+        value = price_instrument(
+            realized_note(payoff, 100.0, terminal), note_market, dt.date(2026, 1, 1)
+        ).price
         values.append(value)
     print(f"{terminal:8.0f} | {values[0]:17.2f} | {values[1]:10.2f} | {values[2]:18.2f}")
 knock_in_payoff = {"knock_in_put": {"strike_ratio": 1.0}}
-recovered = price_instrument(realized_note(knock_in_payoff, 50.0, 100.0), note_market, dt.date(2026, 1, 1)).price
+recovered = price_instrument(
+    realized_note(knock_in_payoff, 50.0, 100.0), note_market, dt.date(2026, 1, 1)
+).price
 print(f"Prior knock-in with full recovery: {recovered:.2f}")
 ```
 {/* /notebook-block */}
@@ -148,7 +160,9 @@ The four coupon rules are arithmetic, not complete callable-note valuation engin
 
 {/* notebook-block notebook="02_pricing/instruments/structured_products_foundations.ipynb" cell="structured-rate-coupon-arithmetic" role="build" */}
 ```python exec id=structured-rate-coupon-arithmetic role=build
-def tarn_coupon_profile(fixed_rate, coupon_floor, floating_fixings, target_coupon, day_count_fraction):
+def tarn_coupon_profile(
+    fixed_rate, coupon_floor, floating_fixings, target_coupon, day_count_fraction
+):
     """Inverse-floater coupons that stop once the cumulative target is reached."""
     coupons, cumulative, paid, redemption_index = [], [], 0.0, None
     for index, fixing in enumerate(floating_fixings):
@@ -269,21 +283,29 @@ pool_notional = 100_000_000.0
 tranche_bounds = [("equity", 0.0, 0.03), ("mezz", 0.03, 0.15), ("senior", 0.15, 1.0)]
 correlation_rows, loss_samples = [], {}
 for rho in (0.1, 0.5):
-    exposures = [CreditExposure(f"NAME-{i:03}", pool_notional / 125, 0.05, 0.6, [math.sqrt(rho)]) for i in range(125)]
-    result = simulate_portfolio_loss(exposures, PortfolioLossConfig(16384, 17, 0.99, CopulaSpec.gaussian()))
+    exposures = [
+        CreditExposure(f"NAME-{i:03}", pool_notional / 125, 0.05, 0.6, [math.sqrt(rho)])
+        for i in range(125)
+    ]
+    result = simulate_portfolio_loss(
+        exposures, PortfolioLossConfig(16384, 17, 0.99, CopulaSpec.gaussian())
+    )
     losses = np.asarray(result.losses)
     loss_samples[rho] = losses / pool_notional
     standard_error = losses.std(ddof=1) / math.sqrt(len(losses))
     allocated = 0.0
     for name, attachment, detachment in tranche_bounds:
         stats = result.tranche_loss_statistics(100 * attachment, 100 * detachment, pool_notional)
-        hand = np.clip(losses / pool_notional - attachment, 0, detachment - attachment) * pool_notional
+        hand = (
+            np.clip(losses / pool_notional - attachment, 0, detachment - attachment) * pool_notional
+        )
         allocated += stats.expected_loss_amount
         correlation_rows.append({
             "rho": rho,
             "tranche": name,
             "expected_loss_usd": stats.expected_loss_amount,
-            "expected_principal_usd": (detachment - attachment) * pool_notional - stats.expected_loss_amount,
+            "expected_principal_usd": (detachment - attachment) * pool_notional
+            - stats.expected_loss_amount,
         })
 correlation_table = pd.DataFrame(correlation_rows)
 print(correlation_table.to_string(index=False))
@@ -306,7 +328,9 @@ ax.legend()
 fig.tight_layout()
 
 loss_stack = (
-    correlation_table.pivot(index="rho", columns="tranche", values="expected_loss_usd")[["equity", "mezz", "senior"]]
+    correlation_table.pivot(index="rho", columns="tranche", values="expected_loss_usd")[
+        ["equity", "mezz", "senior"]
+    ]
     / 1e6
 )
 fig, ax = plt.subplots(figsize=(8, 3.6))
@@ -346,9 +370,14 @@ synthetic = tracks.structured_index_inputs()["CDX-0-3"]
 base_correlation_rows = []
 for rho in (0.15, 0.25, 0.40):
     tranche_market = tracks.build_structured_market(AS_OF)
-    tranche_market.insert(BaseCorrelationCurve("CDX-BASE-CORR", [(3.0, rho), (7.0, rho), (15.0, rho), (100.0, rho)]))
+    tranche_market.insert(
+        BaseCorrelationCurve("CDX-BASE-CORR", [(3.0, rho), (7.0, rho), (15.0, rho), (100.0, rho)])
+    )
     tranche_value = price_instrument(synthetic, tranche_market, AS_OF, model="hazard_rate")
-    base_correlation_rows.append({"base_correlation": rho, "protection_pv_usd": tranche_value.value.amount})
+    base_correlation_rows.append({
+        "base_correlation": rho,
+        "protection_pv_usd": tranche_value.value.amount,
+    })
 print(pd.DataFrame(base_correlation_rows).to_string(index=False))
 ```
 {/* /notebook-block */}
@@ -368,7 +397,9 @@ Subtract expected tranche loss from tranche notional. For this fixed-PD/LGD, los
 
 {/* notebook-block notebook="07_advanced_quant/correlation_and_credit_models.ipynb" cell="correlation-equity-senior" role="exercise" */}
 ```python exec id=correlation-equity-senior role=exercise
-comparison = correlation_table.pivot(index="tranche", columns="rho", values="expected_principal_usd")
+comparison = correlation_table.pivot(
+    index="tranche", columns="rho", values="expected_principal_usd"
+)
 print("Expected undiscounted principal change, higher minus lower correlation (USD):")
 print((comparison[0.5] - comparison[0.1]).to_string())
 print(

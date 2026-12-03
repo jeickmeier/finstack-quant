@@ -85,7 +85,10 @@ from finstack_quant.core.dates import FiscalConfig
 
 panel = risk_panel()
 performance = Performance.from_returns(
-    panel[["portfolio", "benchmark"]], frequency="daily", benchmark_ticker="benchmark", initial_date=date(2023, 2, 7)
+    panel[["portfolio", "benchmark"]],
+    frequency="daily",
+    benchmark_ticker="benchmark",
+    initial_date=date(2023, 2, 7),
 )
 confidence = 0.95
 measures = {
@@ -126,17 +129,22 @@ whole = min(int(math.floor(mass)), len(ordered))
 closed_tail = float(
     ordered[0]
     if whole == 0
-    else ordered[:whole].sum() / mass + (0 if whole >= len(ordered) else ordered[whole] * ((mass - whole) / mass))
+    else ordered[:whole].sum() / mass
+    + (0 if whole >= len(ordered) else ordered[whole] * ((mass - whole) / mass))
 )
 design = np.column_stack((np.ones(len(returns)), panel[["market", "rates", "credit"]].to_numpy()))
 ols = np.linalg.lstsq(design, returns, rcond=None)[0]
 residual = returns - design.dot(ols)
-manual_r_squared = 1 - float(residual @ residual) / float((returns - returns.mean()) @ (returns - returns.mean()))
+manual_r_squared = 1 - float(residual @ residual) / float(
+    (returns - returns.mean()) @ (returns - returns.mean())
+)
 factor_observations = panel[["market", "rates", "credit"]].to_numpy()
 shrunk, intensity = linalg.ledoit_wolf_shrinkage(factor_observations)
 shrunk = np.asarray(shrunk)
 print(f"Manual R-7 lower quantile={manual_var:.8f}; closed-tail mean={closed_tail:.8f}")
-print(f"Daily residual volatility={residual.std(ddof=1):.8f}; Ledoit-Wolf intensity={intensity:.6f}")
+print(
+    f"Daily residual volatility={residual.std(ddof=1):.8f}; Ledoit-Wolf intensity={intensity:.6f}"
+)
 print("Shrunk daily factor covariance:\n", shrunk)
 
 single_beta = performance.beta()[0].beta
@@ -164,18 +172,24 @@ rng = np.random.default_rng(73)
 normal_draws = rng.normal(0, 0.01, 504)
 skewed_returns = normal_draws - 0.002 * ((normal_draws / 0.01) ** 2 - 1)
 skewed_performance = Performance.from_returns(
-    pd.DataFrame({"skewed": skewed_returns}, index=panel.index), frequency="daily", initial_date=date(2023, 2, 7)
+    pd.DataFrame({"skewed": skewed_returns}, index=panel.index),
+    frequency="daily",
+    initial_date=date(2023, 2, 7),
 )
 skewed_measures = {
     "historical": float(skewed_performance.value_at_risk(0.95).to_list()[0]),
     "Gaussian": float(skewed_performance.parametric_var(0.95).to_list()[0]),
 }
 try:
-    skewed_measures["Cornish-Fisher"] = float(skewed_performance.cornish_fisher_var(0.95).to_list()[0])
+    skewed_measures["Cornish-Fisher"] = float(
+        skewed_performance.cornish_fisher_var(0.95).to_list()[0]
+    )
 except AnalyticsError as error:
     print("Cornish–Fisher estimate rejected:", error)
 print("Controlled skewed daily returns:", skewed_measures)
-print("A correction changes the model; closeness to one empirical quantile is not a guarantee out of sample.")
+print(
+    "A correction changes the model; closeness to one empirical quantile is not a guarantee out of sample."
+)
 ```
 {/* /notebook-block */}
 
@@ -193,9 +207,12 @@ loss_a[:4] = 0.1
 loss_b = np.zeros(100)
 loss_b[4:8] = 0.1
 state_returns = pd.DataFrame(
-    {"A": -loss_a, "B": -loss_b, "AplusB": -(loss_a + loss_b)}, index=pd.bdate_range("2025-01-01", periods=100)
+    {"A": -loss_a, "B": -loss_b, "AplusB": -(loss_a + loss_b)},
+    index=pd.bdate_range("2025-01-01", periods=100),
 )
-discrete = Performance.from_returns(state_returns, frequency="daily", initial_date=date(2024, 12, 31))
+discrete = Performance.from_returns(
+    state_returns, frequency="daily", initial_date=date(2024, 12, 31)
+)
 var_values = discrete.value_at_risk(0.95)
 # Exact 95% ES averages exactly five worst equiprobable states, including partial threshold mass if needed.
 exact_es_a = np.sort(loss_a)[-5:].mean()
@@ -203,7 +220,9 @@ exact_es_b = np.sort(loss_b)[-5:].mean()
 exact_es_sum = np.sort(loss_a + loss_b)[-5:].mean()
 print("Loss-positive VaR:", (-var_values.to_pandas()).to_dict())
 print("Exact tail-mass ES:", {"A": exact_es_a, "B": exact_es_b, "AplusB": exact_es_sum})
-print("API exact fractional empirical ES:", (-discrete.expected_shortfall(0.95).to_pandas()).to_dict())
+print(
+    "API exact fractional empirical ES:", (-discrete.expected_shortfall(0.95).to_pandas()).to_dict()
+)
 print(
     "The API integrates exactly the requested empirical tail mass, including fractional observations; tied thresholds do not add extra mass."
 )
@@ -310,7 +329,10 @@ for k, v in as_of_spreads.items():
 import _shared
 
 _NOTEBOOK_DATA = json.loads(
-    (Path(_shared.__file__).resolve().parent.parent / "05_portfolio/data/credit_factor_hierarchy.json").read_text()
+    (
+        Path(_shared.__file__).resolve().parent.parent
+        / "05_portfolio/data/credit_factor_hierarchy.json"
+    ).read_text()
 )
 
 calibration_config = _NOTEBOOK_DATA["calibration_config"]
@@ -464,7 +486,9 @@ allocated = position_risk_report({
     "confidence": 0.95,
     "source": {"kind": "parametric", "weights": exposure.tolist(), "covariance": data},
 }).decomposition
-print(f"Illustrative annual dollar volatility: {dollar_sigma:,.6f}; 95% Gaussian VaR: {allocated.portfolio_var:,.6f}")
+print(
+    f"Illustrative annual dollar volatility: {dollar_sigma:,.6f}; 95% Gaussian VaR: {allocated.portfolio_var:,.6f}"
+)
 ```
 {/* /notebook-block */}
 
@@ -511,7 +535,9 @@ native_ten_day = float(performance.parametric_var(0.99, horizon_periods=10).to_l
 naive = measures["normal_var"] * math.sqrt(10)
 print(f"99%/10-period Gaussian return VaR={native_ten_day:.6%}")
 print(f"Incorrect 95%/1-period sqrt(10) shortcut={naive:.6%}")
-print("Assumptions: independent, stationary Gaussian increments, unchanged positions, additive-return approximation.")
+print(
+    "Assumptions: independent, stationary Gaussian increments, unchanged positions, additive-return approximation."
+)
 ```
 {/* /notebook-block */}
 
@@ -533,7 +559,9 @@ raw_signal = [1.0, 2.0, 2.0, 4.0]
 market_exposure = [0.0, 1.0, 0.0, 1.0]
 scores = np.asarray(neutralize_and_zscore(raw_signal, ["2025-01-15"] * 4, [market_exposure]))
 print("Aligned neutralized population-z-scores:", scores)
-print("Neutrality removes this linear exposure in this cross-section; it is not a forecast of alpha.")
+print(
+    "Neutrality removes this linear exposure in this cross-section; it is not a forecast of alpha."
+)
 ```
 {/* /notebook-block */}
 
@@ -561,7 +589,9 @@ es_reference = position_risk_report({
     "source": {"kind": "parametric", "weights": [1.0], "covariance": [[daily_sigma**2]]},
 }).decomposition
 print(f"Zero-mean normal VaR={es_reference.portfolio_var:.6%}; ES={es_reference.portfolio_es:.6%}")
-print(f"ES/VaR magnitude ratio={phi / ((1 - alpha) * z):.6f}; this ratio depends on confidence and distribution.")
+print(
+    f"ES/VaR magnitude ratio={phi / ((1 - alpha) * z):.6f}; this ratio depends on confidence and distribution."
+)
 ```
 {/* /notebook-block */}
 

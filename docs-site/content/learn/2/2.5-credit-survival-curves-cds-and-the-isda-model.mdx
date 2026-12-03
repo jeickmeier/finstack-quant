@@ -182,7 +182,9 @@ CDS_SPREADS_BP = {"1Y": 80.0, "3Y": 110.0, "5Y": 130.0, "7Y": 145.0, "10Y": 155.
 def bootstrap_acme(recovery_rate: float = 0.4) -> CalibrationResultEnvelope:
     """Bootstrap USD-OIS, then ACME-HZD from the CDS par spreads at one recovery rate."""
     cds_quotes = [
-        CdsQuote.par_spread(f"ISSUER-A-CDS-{tenor}", "ACME", "USD", "isda_na", tenor, spread_bp, recovery_rate)
+        CdsQuote.par_spread(
+            f"ISSUER-A-CDS-{tenor}", "ACME", "USD", "isda_na", tenor, spread_bp, recovery_rate
+        )
         for tenor, spread_bp in CDS_SPREADS_BP.items()
     ]
     discount = DiscountCurveParams(curve_id="USD-OIS", currency="USD", base_date=AS_OF)
@@ -452,7 +454,8 @@ net_after = after["cs01"]["total"]
 eur_govt_cs01 = reports["base"].by_position["EUR-GOVT"]["metrics"]["cs01::EUR-GOVT"]
 
 print({
-    stage: {"aggregated": report.aggregated, "by_position": report.by_position} for stage, report in reports.items()
+    stage: {"aggregated": report.aggregated, "by_position": report.by_position}
+    for stage, report in reports.items()
 })
 print({"joint_parallel_spread_scenario_USD_per_bp_before": net_before, "after": net_after})
 ```

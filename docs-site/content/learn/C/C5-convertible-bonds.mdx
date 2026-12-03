@@ -69,7 +69,11 @@ from _shared import analyst_tracks as tracks
 import numpy as np
 import pandas as pd
 
-from finstack_quant.valuations.instruments import ConvertibleBond, convertible_spot_ladder, price_instrument
+from finstack_quant.valuations.instruments import (
+    ConvertibleBond,
+    convertible_spot_ladder,
+    price_instrument,
+)
 
 AS_OF = date(2025, 1, 15)
 convert = tracks.credit_extension()["ANALYST-CONVERT"]
@@ -82,7 +86,9 @@ credit_market = tracks.build_market("credit")
 {/* notebook-block notebook="02_pricing/instruments/convertible_bonds.ipynb" cell="convertible-regime-proof" role="build" */}
 ```python exec id=convertible-regime-proof role=build
 ladder = convertible_spot_ladder(base_convertible, credit_market, AS_OF, [50.0, 100.0, 150.0])
-regimes = [{"spot": row.spot, "pv_usd": row.price, "bond_floor": row.bond_floor} for row in ladder.rows]
+regimes = [
+    {"spot": row.spot, "pv_usd": row.price, "bond_floor": row.bond_floor} for row in ladder.rows
+]
 print(ladder.to_pandas())
 ```
 {/* /notebook-block */}
@@ -112,8 +118,12 @@ floor_bond["spec"].update({
     "settlement_days": 0,
 })
 floor_payload = instrument_envelope(floor_bond)
-floor_value = price_instrument(floor_payload, credit_market, AS_OF, model="hazard_rate").value.amount
-floor_flows = instrument_cashflows(floor_payload, credit_market, AS_OF, model="hazard_rate").to_pandas()
+floor_value = price_instrument(
+    floor_payload, credit_market, AS_OF, model="hazard_rate"
+).value.amount
+floor_flows = instrument_cashflows(
+    floor_payload, credit_market, AS_OF, model="hazard_rate"
+).to_pandas()
 # The native floor snaps each coupon to the nearest tree step; the matched bond
 # discounts on exact payment dates. The residual is lattice timing, well under 1bp.
 lattice_timing_gap = regimes[1]["bond_floor"] - floor_value
@@ -136,7 +146,13 @@ reference = tracks.convertible_limit()
 tree = price_instrument(reference, credit_market, AS_OF, model="tree").value.amount
 analytical = 1000 * math.exp(-0.04) + 10 * bs_price(
     dict(
-        spot=100.0, strike=100.0, rate=0.04, dividend_yield=0.0, volatility=0.25, time_to_expiry=1.0, option_type="call"
+        spot=100.0,
+        strike=100.0,
+        rate=0.04,
+        dividend_yield=0.0,
+        volatility=0.25,
+        time_to_expiry=1.0,
+        option_type="call",
     )
 )
 print(
@@ -168,7 +184,9 @@ for spot in [90.0, 110.0]:
         "spot": spot,
         "convert_pnl_usd": value - base_value.value.amount,
         "equity_hedge_pnl_usd": -base_value.metrics["delta"] * (spot - 100),
-        "hedged_pnl_usd": value - base_value.value.amount - base_value.metrics["delta"] * (spot - 100),
+        "hedged_pnl_usd": value
+        - base_value.value.amount
+        - base_value.metrics["delta"] * (spot - 100),
     })
 print(pd.DataFrame(hedge_rows))
 ```
@@ -178,7 +196,11 @@ print(pd.DataFrame(hedge_rows))
 {/* notebook-block notebook="02_pricing/instruments/convertible_bonds.ipynb" cell="c5-typed-contract" role="build" */}
 ```python exec id=c5-typed-contract role=build
 from finstack_quant.core.money import Money
-from finstack_quant.valuations.instruments import ConversionSpec, ConvertibleBond, validate_instrument_json
+from finstack_quant.valuations.instruments import (
+    ConversionSpec,
+    ConvertibleBond,
+    validate_instrument_json,
+)
 
 s = convert["instrument"]["spec"]
 rebuilt = (
@@ -190,7 +212,11 @@ rebuilt = (
     .maturity(date(2030, 1, 15))
     .discount_curve_id("USD-OIS")
     .credit_curve_id("CONVERT-RISKY")
-    .conversion(ConversionSpec(ratio=10_000.0, policy="voluntary", anti_dilution="none", dividend_adjustment="none"))
+    .conversion(
+        ConversionSpec(
+            ratio=10_000.0, policy="voluntary", anti_dilution="none", dividend_adjustment="none"
+        )
+    )
     .spot_id("CONVERT")
     .vol_surface_id("CONVERT-VOL")
     .div_yield_id("CONVERT-DIVYIELD")
@@ -199,7 +225,9 @@ rebuilt = (
     .build()
 )
 validate_instrument_json(rebuilt.to_json())
-greeks = price_instrument(rebuilt, credit_market, AS_OF, model="tree", metrics=["delta", "conversion01", "dividend01"])
+greeks = price_instrument(
+    rebuilt, credit_market, AS_OF, model="tree", metrics=["delta", "conversion01", "dividend01"]
+)
 up = deepcopy(convert)
 down = deepcopy(convert)
 up["instrument"]["spec"]["conversion"]["ratio"] *= 1.01
@@ -233,7 +261,11 @@ for threshold, required_days in [(120.0, 20), (130.0, 10), (130.0, 20), (130.0, 
         "required_days_above": required_days,
     }
     value = price_instrument(called, credit_market, AS_OF, model="tree").value.amount
-    call_rows.append({"threshold_pct": threshold, "required_days_of_30": required_days, "pv_usd": value})
+    call_rows.append({
+        "threshold_pct": threshold,
+        "required_days_of_30": required_days,
+        "pv_usd": value,
+    })
 print(pd.DataFrame(call_rows))
 print(
     "The native tree uses an instantaneous-node barrier with a BGK-style heuristic for the k-of-n requirement; it does not count realized path observations. Its one trigger applies to every call window."
@@ -249,7 +281,9 @@ The 112 quote is USD 1.12 million, versus USD 980,000 conversion value at stock 
 ```python exec id=c5-quoted-premium role=build
 quote_market = tracks.build_market("credit")
 quote_market.insert_price("CONVERT", 98.0, "USD")
-quote_risk = price_instrument(convert, quote_market, AS_OF, model="tree", metrics=["delta", "conversion_value"])
+quote_risk = price_instrument(
+    convert, quote_market, AS_OF, model="tree", metrics=["delta", "conversion_value"]
+)
 quoted_bond_value = 1_000_000 * 1.12
 conversion_value = 10_000 * 98.0
 print({
@@ -316,9 +350,15 @@ for spot in [50.0, 100.0, 150.0]:
     base_market.insert_price("CONVERT", spot, "USD")
     widened = tracks.build_market("credit")
     widened.insert_price("CONVERT", spot, "USD")
-    widened.insert(HazardCurve("CONVERT-RISKY", AS_OF, [(1.0, 0.035)], recovery_rate=0.0, day_count="act_365f"))
-    before = price_instrument(convert, base_market, AS_OF, model="tree", metrics=["bond_floor", "conversion_value"])
-    after = price_instrument(convert, widened, AS_OF, model="tree", metrics=["bond_floor", "conversion_value"])
+    widened.insert(
+        HazardCurve("CONVERT-RISKY", AS_OF, [(1.0, 0.035)], recovery_rate=0.0, day_count="act_365f")
+    )
+    before = price_instrument(
+        convert, base_market, AS_OF, model="tree", metrics=["bond_floor", "conversion_value"]
+    )
+    after = price_instrument(
+        convert, widened, AS_OF, model="tree", metrics=["bond_floor", "conversion_value"]
+    )
     credit_rows.append({
         "spot": spot,
         "convert_credit_pnl": after.value.amount - before.value.amount,

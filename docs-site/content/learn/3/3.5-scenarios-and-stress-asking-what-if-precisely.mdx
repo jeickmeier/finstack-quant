@@ -50,7 +50,13 @@ import math
 from _shared.analyst_book import build_book, build_market
 
 from finstack_quant.portfolio import value_portfolio
-from finstack_quant.scenarios import CurveKind, OperationSpec, ScenarioSpec, apply_scenario, compose_scenarios
+from finstack_quant.scenarios import (
+    CurveKind,
+    OperationSpec,
+    ScenarioSpec,
+    apply_scenario,
+    compose_scenarios,
+)
 
 AS_OF = date(2025, 1, 15)
 book, market = build_book("base"), build_market("base")
@@ -85,7 +91,12 @@ rows = []
 for bp in [1, 5, 25, 100]:
     exact = reprice(bp) - base
     taylor = signed_dv01 * bp + 0.5 * curvature_per_bp2 * bp**2
-    rows.append({"bump_bp": bp, "full_pnl_usd": exact, "taylor_pnl_usd": taylor, "residual_usd": exact - taylor})
+    rows.append({
+        "bump_bp": bp,
+        "full_pnl_usd": exact,
+        "taylor_pnl_usd": taylor,
+        "residual_usd": exact - taylor,
+    })
 small = next(row for row in rows if row["bump_bp"] == 5)
 large = next(row for row in rows if row["bump_bp"] == 100)
 # Independent 5 bp repricing: Taylor approximation within one USD cent in this fixture.
@@ -113,7 +124,11 @@ import pandas as pd
 from finstack_quant.attribution import default_waterfall_order
 from finstack_quant.calibration import calibrate
 from finstack_quant.portfolio import Portfolio, ReplayConfig, replay_portfolio
-from finstack_quant.scenarios import build_from_template, compute_horizon_return, list_builtin_template_metadata
+from finstack_quant.scenarios import (
+    build_from_template,
+    compute_horizon_return,
+    list_builtin_template_metadata,
+)
 
 # Quote-space stress rebuilds discount and hazard curves together. It is not an exact parallel zero shift.
 quoted = calibration_envelope("base")
@@ -145,7 +160,11 @@ print("Template preview (illustrative operations):", template.operations)
 replay_dates = [date(2025, 1, 16) + timedelta(days=7 * k) for k in range(4)]
 snapshots = [(d, history_market(d)) for d in replay_dates]
 replay = replay_portfolio(
-    book, snapshots, config=ReplayConfig("pv_and_pnl", valuation_options={"metrics": {"mode": "only", "metrics": []}})
+    book,
+    snapshots,
+    config=ReplayConfig(
+        "pv_and_pnl", valuation_options={"metrics": {"mode": "only", "metrics": []}}
+    ),
 )
 print(replay.to_pandas().to_string(index=False))
 summary = replay.summary
@@ -189,7 +208,11 @@ from finstack_quant.scenarios import TenorMatchMode
 
 shape = ScenarioSpec(
     "2s10s-steepener",
-    [OperationSpec.curve_node_bp("discount", "USD-OIS", [("2Y", -25.0), ("10Y", 25.0)], TenorMatchMode.INTERPOLATE)],
+    [
+        OperationSpec.curve_node_bp(
+            "discount", "USD-OIS", [("2Y", -25.0), ("10Y", 25.0)], TenorMatchMode.INTERPOLATE
+        )
+    ],
 )
 print("Preview:", shape.operations)
 shocked = apply_scenario(shape, market, AS_OF)
@@ -197,7 +220,10 @@ v0 = value_portfolio(book, market, metrics=[])
 v1 = value_portfolio(book, shocked.market, metrics=[])
 stressed_positions = v1.position_values
 rank = pd.DataFrame([
-    {"position": pid, "pnl_usd": stressed_positions[pid].value_base.amount - position.value_base.amount}
+    {
+        "position": pid,
+        "pnl_usd": stressed_positions[pid].value_base.amount - position.value_base.amount,
+    }
     for pid, position in v0.position_values.items()
 ]).sort_values("pnl_usd", ascending=False)
 print(rank.to_string(index=False))

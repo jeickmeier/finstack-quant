@@ -97,7 +97,9 @@ def target_market(curve, grid, selected, bump_decimal):
     )
     # Rebuilding the curve omits quote calibration for this curve-space sensitivity.
     if isinstance(curve, ForwardCurve):
-        shocked = ForwardCurve(curve.id, curve.base_date, knots, index_tenor=curve.index_tenor, **options)
+        shocked = ForwardCurve(
+            curve.id, curve.base_date, knots, index_tenor=curve.index_tenor, **options
+        )
     else:
         shocked = DiscountCurve(curve.id, curve.base_date, knots, **options)
     return market.copy().insert(shocked)
@@ -188,7 +190,11 @@ from datetime import date
 from _shared.analyst_book import calibration_envelope
 
 from finstack_quant.calibration import calibrate
-from finstack_quant.core.dates import next_semiannual_cds_maturity, prev_cds_date, prev_cds_semiannual_roll
+from finstack_quant.core.dates import (
+    next_semiannual_cds_maturity,
+    prev_cds_date,
+    prev_cds_semiannual_roll,
+)
 
 credit_market = build_market("base")
 cds = instruments("base")["ACME-CDS"]
@@ -201,7 +207,9 @@ two_year["instrument"]["spec"]["premium_leg"].update({
     "start": prev_cds_date(AS_OF).isoformat(),
     "end": next_semiannual_cds_maturity(date(roll.year + 2, roll.month, roll.day)).isoformat(),
 })
-synthetic_2y = price_instrument(two_year, credit_market, AS_OF, metrics=["par_spread"]).get_metric("par_spread")
+synthetic_2y = price_instrument(two_year, credit_market, AS_OF, metrics=["par_spread"]).get_metric(
+    "par_spread"
+)
 credit_plan = calibration_envelope("base")
 quote = copy.deepcopy(next(q for q in credit_plan["market_data"] if q["kind"] == "cds_quote"))
 quote.update({"id": "SIMM-CDS-2Y", "spread_bp": synthetic_2y})
@@ -222,7 +230,9 @@ for year in [1, 2, 3, 5, 10]:
     for bp in [1.0, -1.0]:
         shocked = copy.deepcopy(credit_plan)
         selected = [
-            q for q in shocked["market_data"] if q["kind"] == "cds_quote" and q["pillar"]["tenor"]["count"] == year
+            q
+            for q in shocked["market_data"]
+            if q["kind"] == "cds_quote" and q["pillar"]["tenor"]["count"] == year
         ]
         selected[0]["spread_bp"] += bp
         values.append(price_instrument(cds, calibrate(shocked).market, AS_OF).value.amount)
@@ -266,7 +276,9 @@ print(full_mapping.to_string(index=False))
 
 def netting_sensitivities(keep):
     sens = SimmSensitivities("USD")
-    for row in full_mapping[(full_mapping.framework == "SIMM") & full_mapping.position.isin(keep)].itertuples():
+    for row in full_mapping[
+        (full_mapping.framework == "SIMM") & full_mapping.position.isin(keep)
+    ].itertuples():
         if row.factor == "ACME-HZD par CDS":
             sens.add_credit_qualifying_delta("residual", "ACME", row.tenor, row.amount)
         else:
@@ -278,7 +290,8 @@ netting_ids = ["USD-PAYER-IRS", "ACME-CDS"]
 netting_sens = netting_sensitivities(netting_ids)
 netting_im = SimmCalculator("v2_6").calculate_from_sensitivities(netting_sens, "USD", AS_OF)
 print(
-    "Bilateral teaching netting set ACME-DEALER/CSA-ANALYST, residual credit sector; SIMM2.6(2023):", netting_im.amount
+    "Bilateral teaching netting set ACME-DEALER/CSA-ANALYST, residual credit sector; SIMM2.6(2023):",
+    netting_im.amount,
 )
 ```
 {/* /notebook-block */}
@@ -356,10 +369,12 @@ hazard_params = HazardCurveParams(
     recovery_rate=0.4,
 )
 discount_quotes = [
-    RateQuote.deposit(f"ois-{vertex}", "USD-SOFR-OIS", tenor, 0.043) for vertex, tenor in quote_tenors.items()
+    RateQuote.deposit(f"ois-{vertex}", "USD-SOFR-OIS", tenor, 0.043)
+    for vertex, tenor in quote_tenors.items()
 ]
 projection_quotes = [
-    RateQuote.deposit(f"projection-{vertex}", "USD-SOFR-3M", tenor, 0.046) for vertex, tenor in quote_tenors.items()
+    RateQuote.deposit(f"projection-{vertex}", "USD-SOFR-3M", tenor, 0.046)
+    for vertex, tenor in quote_tenors.items()
 ]
 credit_quotes = [
     CdsQuote.par_spread(vertex, "ACME", "USD", "isda_na", maturity, spread, 0.4)
@@ -432,7 +447,11 @@ qualified = portfolio_frtb_sensitivities(
     PortfolioFrtbConfig(girr_targets=rate_sources, csr_sources=[credit_source]),
 )
 capital_result = FrtbSbaEngine().calculate(qualified.sensitivities)
-print("Two-trade ordinary GIRR and CSR delta charge:", capital_result.total, capital_result.binding_scenario)
+print(
+    "Two-trade ordinary GIRR and CSR delta charge:",
+    capital_result.total,
+    capital_result.binding_scenario,
+)
 ```
 {/* /notebook-block */}
 
@@ -472,7 +491,8 @@ trade_terms = [
     },
 ]
 schedule_rows = [
-    {**terms, "maturity_years": (date.fromisoformat(terms["end"]) - AS_OF).days / 365} for terms in trade_terms
+    {**terms, "maturity_years": (date.fromisoformat(terms["end"]) - AS_OF).days / 365}
+    for terms in trade_terms
 ]
 
 for row in schedule_rows:
@@ -484,8 +504,19 @@ gross_schedule = sum(r["gross_schedule_im_usd"] for r in schedule_rows)
 # The credit trade below elects a BBB supervisory category for this example.
 schedule_net = gross_schedule * (0.4 + 0.6 * ngr)
 print(pd.DataFrame(schedule_rows).to_string(index=False))
-print({"net_mtm_usd": net_mtm, "NGR": ngr, "schedule_net_usd": schedule_net, "SIMM_net_usd": netting_im.amount.amount})
-csa = margin_api.CsaSpec.usd_regulatory().to_builder().vm_threshold(Money(0, "USD"), Money(0, "USD")).build()
+print({
+    "net_mtm_usd": net_mtm,
+    "NGR": ngr,
+    "schedule_net_usd": schedule_net,
+    "SIMM_net_usd": netting_im.amount.amount,
+})
+csa = (
+    margin_api.CsaSpec
+    .usd_regulatory()
+    .to_builder()
+    .vm_threshold(Money(0, "USD"), Money(0, "USD"))
+    .build()
+)
 initial_vm = margin_api.VmCalculator(csa).calculate(net_mtm, 0.0, "USD", AS_OF)
 next_vm = margin_api.VmCalculator(csa).calculate(net_mtm + 50_000.0, net_mtm, "USD", AS_OF)
 print("VM initial and controlled +50k mark move:")
@@ -538,7 +569,11 @@ mva = margin_api.compute_mva(im_profile, margin_spread, credit_market.get_discou
 exposure = margin_api.ExposureProfile(
     as_of=AS_OF,
     currency="USD",
-    basis={"kind": "external", "source_id": "analyst-unsecured-grid", "policy_id": "scenario-exercise"},
+    basis={
+        "kind": "external",
+        "source_id": "analyst-unsecured-grid",
+        "policy_id": "scenario-exercise",
+    },
     dates=dates,
     times=grid,
     mtm_values=[net_mtm] * len(grid),
@@ -584,14 +619,21 @@ drop_rows = []
 for removed in netting_ids:
     keep = [pid for pid in netting_ids if pid != removed]
     remaining = (
-        SimmCalculator("v2_6").calculate_from_sensitivities(netting_sensitivities(keep), "USD", AS_OF).amount.amount
+        SimmCalculator("v2_6")
+        .calculate_from_sensitivities(netting_sensitivities(keep), "USD", AS_OF)
+        .amount.amount
     )
     drop_rows.append({
         "removed": removed,
         "remaining_im_usd": remaining,
         "drop_one_change_usd": netting_im.amount.amount - remaining,
     })
-print(pd.DataFrame(drop_rows).sort_values("drop_one_change_usd", ascending=False).to_string(index=False))
+print(
+    pd
+    .DataFrame(drop_rows)
+    .sort_values("drop_one_change_usd", ascending=False)
+    .to_string(index=False)
+)
 print(
     "Drop-one changes are marginal decisions and need not sum to totalIM; diversification can make a removal increaseIM."
 )
@@ -645,7 +687,9 @@ constant = margin_api.ImProfile(
     dates=[AS_OF, AS_OF + timedelta(days=730)],
     im_values=[1_000_000.0, 1_000_000.0],
 )
-funding_cost = margin_api.compute_mva(constant, margin_api.MarginFundingSpread.flat(50.0), flat, None)
+funding_cost = margin_api.compute_mva(
+    constant, margin_api.MarginFundingSpread.flat(50.0), flat, None
+)
 manual = 1_000_000 * 0.005 * 2
 print({"expected_MVA_USD": manual, "native_MVA_USD": funding_cost.mva})
 ```

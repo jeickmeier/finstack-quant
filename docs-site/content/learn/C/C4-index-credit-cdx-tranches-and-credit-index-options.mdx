@@ -107,7 +107,9 @@ print(
 payer = inputs["CDX-PAYER"]
 knockout = deepcopy(payer)
 knockout["instrument"]["spec"]["knockout"] = True
-nonko = price_instrument(payer, market, AS_OF, model="bloomberg_cdso", metrics=["cs01", "bucketed_cs01"])
+nonko = price_instrument(
+    payer, market, AS_OF, model="bloomberg_cdso", metrics=["cs01", "bucketed_cs01"]
+)
 ko = price_instrument(knockout, market, AS_OF, model="bloomberg_cdso")
 fep_increment = nonko.value.amount - ko.value.amount
 print(
@@ -147,20 +149,28 @@ s = constituent_index["instrument"]["spec"]
 s["pricing"] = "constituents"
 s["constituents"] = [
     {
-        "credit": {"credit_curve_id": "CDX-HAZ", "recovery_rate": 0.4, "reference_entity": "SYNTHETIC-CONSTITUENT"},
+        "credit": {
+            "credit_curve_id": "CDX-HAZ",
+            "recovery_rate": 0.4,
+            "reference_entity": "SYNTHETIC-CONSTITUENT",
+        },
         "weight": 1 / 125,
         "defaulted": False,
     }
     for _ in range(125)
 ]
 validate_instrument_json(json.dumps(constituent_index))
-by_name = price_instrument(constituent_index, market, AS_OF, model="hazard_rate", metrics=["par_spread"])
+by_name = price_instrument(
+    constituent_index, market, AS_OF, model="hazard_rate", metrics=["par_spread"]
+)
 post_default = deepcopy(constituent_index)
 p = post_default["instrument"]["spec"]
 p["version"] = 2
 p["index_factor"] = 124 / 125
 p["constituents"][-1]["defaulted"] = True
-survivors = price_instrument(post_default, market, AS_OF, model="hazard_rate", metrics=["par_spread"])
+survivors = price_instrument(
+    post_default, market, AS_OF, model="hazard_rate", metrics=["par_spread"]
+)
 print({
     "single_curve_pv": index.value.amount,
     "constituent_pv": by_name.value.amount,
@@ -176,20 +186,30 @@ print({
 {/* notebook-block notebook="02_pricing/instruments/credit_index_and_options.ipynb" cell="c4-option-risk" role="build" */}
 ```python exec id=c4-option-risk role=build
 quoted = deepcopy(payer)
-quoted["instrument"]["spec"].setdefault("instrument_pricing_overrides", {}).setdefault("market_quotes", {})[
-    "quoted_premium"
-] = nonko.value.amount
+quoted["instrument"]["spec"].setdefault("instrument_pricing_overrides", {}).setdefault(
+    "market_quotes", {}
+)["quoted_premium"] = nonko.value.amount
 option_risk = price_instrument(
-    quoted, market, AS_OF, model="bloomberg_cdso", metrics=["implied_vol", "vega", "spread_dv01", "par_spread"]
+    quoted,
+    market,
+    AS_OF,
+    model="bloomberg_cdso",
+    metrics=["implied_vol", "vega", "spread_dv01", "par_spread"],
 )
 receiver = deepcopy(payer)
 receiver["instrument"]["spec"]["option_type"] = "put"
 receiver_price = price_instrument(receiver, market, AS_OF, model="bloomberg_cdso").value.amount
 post_option = deepcopy(payer)
 post_option["instrument"]["spec"].update({"index_factor": 124 / 125, "realized_loss": 0.6 / 125})
-post_option_price = price_instrument(post_option, market, AS_OF, model="bloomberg_cdso").value.amount
+post_option_price = price_instrument(
+    post_option, market, AS_OF, model="bloomberg_cdso"
+).value.amount
 print(pd.Series(option_risk.metrics))
-print({"payer_pv": nonko.value.amount, "receiver_pv": receiver_price, "post_default_payer_pv": post_option_price})
+print({
+    "payer_pv": nonko.value.amount,
+    "receiver_pv": receiver_price,
+    "post_default_payer_pv": post_option_price,
+})
 print(
     "Implied volatility here inverts the model PV stamped as market_quotes.quoted_premium; it is a consistency diagnostic, not an independent market calibration."
 )
@@ -209,7 +229,9 @@ from finstack_quant.core.market_data import BaseCorrelationCurve
 tranche_rows = []
 for rho in [0.15, 0.25, 0.40]:
     scenario_market = tracks.build_market("credit")
-    scenario_market.insert(BaseCorrelationCurve("CDX-BASE-CORR", [(3.0, rho), (7.0, rho), (15.0, rho), (100.0, rho)]))
+    scenario_market.insert(
+        BaseCorrelationCurve("CDX-BASE-CORR", [(3.0, rho), (7.0, rho), (15.0, rho), (100.0, rho)])
+    )
     result = price_instrument(inputs["CDX-0-3"], scenario_market, AS_OF, model="hazard_rate")
     tranche_rows.append({"base_correlation": rho, "0_3_protection_pv_usd": result.value.amount})
 print(pd.DataFrame(tranche_rows))
@@ -227,10 +249,16 @@ for quote in one_bp["market_data"]:
         quote["spread_bp"] += 1.0
 bumped_market = tracks.build_market("credit")
 bumped_market.insert(calibrate(one_bp).market.get_hazard("CDX-HAZ"))
-index_base = price_instrument(inputs["ANALYST-CDX"], market, AS_OF, model="hazard_rate").value.amount
-index_bumped = price_instrument(inputs["ANALYST-CDX"], bumped_market, AS_OF, model="hazard_rate").value.amount
+index_base = price_instrument(
+    inputs["ANALYST-CDX"], market, AS_OF, model="hazard_rate"
+).value.amount
+index_bumped = price_instrument(
+    inputs["ANALYST-CDX"], bumped_market, AS_OF, model="hazard_rate"
+).value.amount
 tranche_base = price_instrument(inputs["CDX-0-3"], market, AS_OF, model="hazard_rate").value.amount
-tranche_bumped = price_instrument(inputs["CDX-0-3"], bumped_market, AS_OF, model="hazard_rate").value.amount
+tranche_bumped = price_instrument(
+    inputs["CDX-0-3"], bumped_market, AS_OF, model="hazard_rate"
+).value.amount
 tranche_delta = (tranche_bumped - tranche_base) / (index_bumped - index_base)
 print({
     "index_1bp_pnl": index_bumped - index_base,
@@ -280,7 +308,9 @@ from finstack_quant.valuations.instruments import tranche_metrics
 
 holding = tracks.clo_bbb_holding()
 bbb = tranche_metrics(holding["deal"], "BBB", market, AS_OF)
-index_cs = price_instrument(inputs["ANALYST-CDX"], market, AS_OF, model="hazard_rate", metrics=["cs01"])
+index_cs = price_instrument(
+    inputs["ANALYST-CDX"], market, AS_OF, model="hazard_rate", metrics=["cs01"]
+)
 hedge_units = -bbb.cs01 / index_cs.metrics["cs01"]
 print({
     "BBB_zspread_CS01": bbb.cs01,
@@ -305,7 +335,9 @@ ls["default_spec"] = {"curve": "constant", "cdr": 0.05}
 ls["recovery_spec"] = {"rate": 0.25, "recovery_lag": 6}
 stress_bbb = tranche_metrics(loss_deal, "BBB", joint_market, AS_OF)
 stress_index = price_instrument(inputs["ANALYST-CDX"], joint_market, AS_OF, model="hazard_rate")
-residual = stress_bbb.pv - bbb.pv + hedge_units * (stress_index.value.amount - index_cs.value.amount)
+residual = (
+    stress_bbb.pv - bbb.pv + hedge_units * (stress_index.value.amount - index_cs.value.amount)
+)
 print({
     "BBB_stress_pnl": stress_bbb.pv - bbb.pv,
     "index_hedge_pnl": hedge_units * (stress_index.value.amount - index_cs.value.amount),
@@ -333,7 +365,9 @@ stressed_market.insert(calibrate(stressed_calibration).market.get_hazard("CDX-HA
 stressed_strike = deepcopy(payer)
 stressed_strike["instrument"]["spec"]["strike"] = {"spread": "0.022"}
 initial_cost = price_instrument(stressed_strike, market, AS_OF, model="bloomberg_cdso").value.amount
-stress_value = price_instrument(stressed_strike, stressed_market, AS_OF, model="bloomberg_cdso").value.amount
+stress_value = price_instrument(
+    stressed_strike, stressed_market, AS_OF, model="bloomberg_cdso"
+).value.amount
 print({
     "220bp_strike_cost": initial_cost,
     "value_after_100bp_parallel_quote_widening": stress_value,

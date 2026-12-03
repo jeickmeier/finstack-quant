@@ -129,7 +129,9 @@ for position in foundation_spec["positions"]:
         "currency": terms["notional"]["currency"],
         "contract_notional": terms["notional"]["amount"],
     })
-print(json.dumps({"as_of": AS_OF.isoformat(), "stage": "foundations", "holdings": holdings}, indent=2))
+print(
+    json.dumps({"as_of": AS_OF.isoformat(), "stage": "foundations", "holdings": holdings}, indent=2)
+)
 ```
 {/* /notebook-block */}
 
@@ -147,12 +149,16 @@ from decimal import ROUND_HALF_EVEN, Decimal
 from finstack_quant.core.config import FinstackConfig
 from finstack_quant.core.types import Bps, Rate
 
-rounded = [Decimal(x).quantize(Decimal("0.01"), rounding=ROUND_HALF_EVEN) for x in ("1.005", "1.015")]
+rounded = [
+    Decimal(x).quantize(Decimal("0.01"), rounding=ROUND_HALF_EVEN) for x in ("1.005", "1.015")
+]
 print({
     "decimal_rate": Rate.from_percent(5).as_decimal,
     "250bp": Bps(250).as_decimal,
     "banker_rounding": rounded,
-    "currency_output_scales": {ccy: FinstackConfig().output_scale(ccy) for ccy in ("USD", "EUR", "JPY")},
+    "currency_output_scales": {
+        ccy: FinstackConfig().output_scale(ccy) for ccy in ("USD", "EUR", "JPY")
+    },
 })
 ```
 {/* /notebook-block */}
@@ -183,7 +189,11 @@ crosses.set_quotes([(Currency("EUR"), Currency("USD"), 1.08)])
 crosses.set_quotes([(Currency("USD"), Currency("JPY"), 150.0)])
 eur_jpy = crosses.rate("EUR", "JPY", AS_OF, "cashflow_date").rate
 eur_jpy_quote = FxPairConvention("EUR", "JPY", 0.01)  # explicit pip size for this ordered pair
-print({"JPY_per_EUR": eur_jpy, "JPY_pip": eur_jpy_quote.pip_size, "EUR_per_JPY": invert_fx_rate(eur_jpy)})
+print({
+    "JPY_per_EUR": eur_jpy,
+    "JPY_pip": eur_jpy_quote.pip_size,
+    "EUR_per_JPY": invert_fx_rate(eur_jpy),
+})
 ```
 {/* /notebook-block */}
 
@@ -204,7 +214,9 @@ from finstack_quant.core.money import Money
 binary_total = 0.0
 for _ in range(10000):
     binary_total += 0.01
-decimal_total = sum((Money.from_decimal(Decimal("0.01"), "USD") for _ in range(10000)), Money(0, "USD"))
+decimal_total = sum(
+    (Money.from_decimal(Decimal("0.01"), "USD") for _ in range(10000)), Money(0, "USD")
+)
 print({
     "binary_total": repr(binary_total),
     "binary_residual": binary_total - 100.0,
@@ -242,7 +254,9 @@ gbp["instrument_spec"]["spec"].update(
     id="GBP-CASH", notional={"amount": "100000", "currency": "GBP"}, discount_curve_id="GBP-OIS"
 )
 extended["positions"].append(gbp)
-gbp_market = build_market("foundations").insert(DiscountCurve.flat("GBP-OIS", AS_OF, 0.04, "act_365f"))
+gbp_market = build_market("foundations").insert(
+    DiscountCurve.flat("GBP-OIS", AS_OF, 0.04, "act_365f")
+)
 quotes = FxMatrix(None)
 quotes.set_quotes([(Currency("EUR"), Currency("USD"), 1.08)])
 quotes.set_quotes([(Currency("GBP"), Currency("USD"), 1.25)])

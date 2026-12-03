@@ -119,7 +119,9 @@ print({
         "projection_curve": swap_terms["float_leg"]["forward_curve_id"],
     },
 })
-priced = price_instrument(swap, market, AS_OF, metrics=["par_rate", "dv01", "pv01", "bucketed_dv01"])
+priced = price_instrument(
+    swap, market, AS_OF, metrics=["par_rate", "dv01", "pv01", "bucketed_dv01"]
+)
 par = copy.deepcopy(swap)
 par["instrument"]["spec"]["fixed_leg"]["rate"] = str(priced.get_metric("par_rate"))
 par_price = price_instrument(par, market, AS_OF).price
@@ -216,7 +218,14 @@ from finstack_quant.valuations.instruments import CapFloor, price_instrument
 AS_OF = date(2025, 1, 15)
 
 market = build_market("rates")
-boundaries = [AS_OF, date(2025, 4, 15), date(2025, 7, 15), date(2025, 10, 15), date(2026, 1, 15), date(2026, 4, 15)]
+boundaries = [
+    AS_OF,
+    date(2025, 4, 15),
+    date(2025, 7, 15),
+    date(2025, 10, 15),
+    date(2026, 1, 15),
+    date(2026, 4, 15),
+]
 knot_times = [DayCount.ACT_360.year_fraction(AS_OF, boundary) for boundary in boundaries]
 factors = [1.0]
 for t0, t1 in zip(knot_times, knot_times[1:]):
@@ -265,12 +274,20 @@ start = date(2025, 4, 15)
 for index in range(4):
     end = Tenor.quarterly().add_to_date(start, business_day_convention="unadjusted")
     caplet = (
-        cap.to_builder().id(f"LESSON-CAPLET-{index}").rate_option_type("caplet").start_date(start).maturity(end).build()
+        cap
+        .to_builder()
+        .id(f"LESSON-CAPLET-{index}")
+        .rate_option_type("caplet")
+        .start_date(start)
+        .maturity(end)
+        .build()
     )
     caplet_values.append(price_instrument(caplet, parity_market, AS_OF, model="black76").price)
     start = end
 _, swaption_spec = swaption(0)
-swaption_result = price_instrument(instrument_envelope(swaption_spec), market, AS_OF, model="black76", metrics=["vega"])
+swaption_result = price_instrument(
+    instrument_envelope(swaption_spec), market, AS_OF, model="black76", metrics=["vega"]
+)
 print({
     "cap": cap_result.price,
     "floor": floor_result.price,
@@ -296,7 +313,12 @@ from _shared.analyst_book import build_market
 
 from finstack_quant.core.dates import DayCount, Tenor
 from finstack_quant.core.money import Money
-from finstack_quant.valuations.instruments import FixedLegSpec, FloatLegSpec, Swaption, price_instrument
+from finstack_quant.valuations.instruments import (
+    FixedLegSpec,
+    FloatLegSpec,
+    Swaption,
+    price_instrument,
+)
 
 AS_OF = date(2025, 1, 15)
 fixed = FixedLegSpec(
@@ -370,7 +392,9 @@ bond_risk = {
     for id in ("USD-CORP", "EUR-GOVT")
 }
 base_risk = bond_risk["USD-CORP"] + 1.08 * bond_risk["EUR-GOVT"]
-swap_risk = price_instrument(contracts["USD-PAYER-IRS"], market, AS_OF, metrics=["dv01"]).get_metric("dv01")
+swap_risk = price_instrument(
+    contracts["USD-PAYER-IRS"], market, AS_OF, metrics=["dv01"]
+).get_metric("dv01")
 units = -base_risk / swap_risk
 print({
     "native_bond_DV01": bond_risk,
@@ -405,7 +429,14 @@ from finstack_quant.valuations.instruments import CapFloor, price_instrument
 AS_OF = date(2025, 1, 15)
 
 market = build_market("rates")
-boundaries = [AS_OF, date(2025, 4, 15), date(2025, 7, 15), date(2025, 10, 15), date(2026, 1, 15), date(2026, 4, 15)]
+boundaries = [
+    AS_OF,
+    date(2025, 4, 15),
+    date(2025, 7, 15),
+    date(2025, 10, 15),
+    date(2026, 1, 15),
+    date(2026, 4, 15),
+]
 knot_times = [DayCount.ACT_360.year_fraction(AS_OF, boundary) for boundary in boundaries]
 factors = [1.0]
 for t0, t1 in zip(knot_times, knot_times[1:]):
@@ -454,12 +485,20 @@ start = date(2025, 4, 15)
 for index in range(4):
     end = Tenor.quarterly().add_to_date(start, business_day_convention="unadjusted")
     caplet = (
-        cap.to_builder().id(f"LESSON-CAPLET-{index}").rate_option_type("caplet").start_date(start).maturity(end).build()
+        cap
+        .to_builder()
+        .id(f"LESSON-CAPLET-{index}")
+        .rate_option_type("caplet")
+        .start_date(start)
+        .maturity(end)
+        .build()
     )
     caplet_values.append(price_instrument(caplet, parity_market, AS_OF, model="black76").price)
     start = end
 _, swaption_spec = swaption(0)
-swaption_result = price_instrument(instrument_envelope(swaption_spec), market, AS_OF, model="black76", metrics=["vega"])
+swaption_result = price_instrument(
+    instrument_envelope(swaption_spec), market, AS_OF, model="black76", metrics=["vega"]
+)
 print({
     "cap": cap_result.price,
     "floor": floor_result.price,

@@ -148,7 +148,13 @@ def dated_model(builder):
 valuation_model = dated_model(valuation_builder)
 valuation_results = Evaluator().evaluate_with_market(valuation_model, market, AS_OF, AS_OF)
 cost_of_capital = wacc(
-    WaccInputs(equity_weight="0.65", cost_of_equity=0.12, debt_weight="0.35", cost_of_debt=0.075, tax_rate=0.25)
+    WaccInputs(
+        equity_weight="0.65",
+        cost_of_equity=0.12,
+        debt_weight="0.35",
+        cost_of_debt=0.075,
+        tax_rate=0.25,
+    )
 )
 terminal_growth = 0.025
 terminal = TerminalValueSpec.gordon_growth(terminal_growth)
@@ -171,16 +177,22 @@ growth_projection = DcfProjection(
 base_request = valuation_request(terminal, growth_projection)
 base_dcf = evaluate_dcf_from_results(valuation_model, valuation_results, base_request)
 pre_discount_common_equity = (
-    base_dcf.enterprise_value.amount - base_dcf.net_debt.amount - base_dcf.other_equity_claims.amount
+    base_dcf.enterprise_value.amount
+    - base_dcf.net_debt.amount
+    - base_dcf.other_equity_claims.amount
 )
 terminal_annual_ufcf = sum(valuation_results.get("ufcf", p) for p in PERIODS[4:])
-terminal_undiscounted = terminal_annual_ufcf * (1 + terminal_growth) / (cost_of_capital - terminal_growth)
+terminal_undiscounted = (
+    terminal_annual_ufcf * (1 + terminal_growth) / (cost_of_capital - terminal_growth)
+)
 terminal_discount_factor = base_dcf.terminal_value_pv.amount / terminal_undiscounted
 explicit_pv = base_dcf.enterprise_value.amount - base_dcf.terminal_value_pv.amount
 print("Forecast quarterly UFCF (USD):", [valuation_results.get("ufcf", p) for p in PERIODS[4:]])
 print(f"WACC={cost_of_capital:.5%}; annual terminal UFCF={terminal_annual_ufcf:,.2f}")
 print(base_dcf.to_json())
-print(f"Terminal share of enterprise value={base_dcf.terminal_value_pv.amount / base_dcf.enterprise_value.amount:.2%}")
+print(
+    f"Terminal share of enterprise value={base_dcf.terminal_value_pv.amount / base_dcf.enterprise_value.amount:.2%}"
+)
 ```
 {/* /notebook-block */}
 
@@ -220,7 +232,10 @@ rows = []
 for pair in dcf_shocks.pairs:
     low, high = pair.low.change, pair.high.change
     rows.append((pair.parameter_id, low.amount, high.amount))
-print("Native EV deltas under lower/higher parameter shocks:", pd.DataFrame(rows, columns=["parameter", "low", "high"]))
+print(
+    "Native EV deltas under lower/higher parameter shocks:",
+    pd.DataFrame(rows, columns=["parameter", "low", "high"]),
+)
 dcf_svg = tornado_chart(
     [(parameter, min(low, high) / 1e6, max(low, high) / 1e6) for parameter, low, high in rows],
     theme=INSTITUTIONAL,
@@ -244,7 +259,10 @@ print(
     [(e.parameter_id, e.downside, e.upside) for e in operating_entries],
 )
 operating_svg = tornado_chart(
-    [(e.parameter_id, min(e.downside, e.upside) / 1e3, max(e.downside, e.upside) / 1e3) for e in operating_entries],
+    [
+        (e.parameter_id, min(e.downside, e.upside) / 1e3, max(e.downside, e.upside) / 1e3)
+        for e in operating_entries
+    ],
     theme=INSTITUTIONAL,
 )
 Path("operating-tornado-usd-thousands.svg").write_text(operating_svg + "\n")
@@ -264,18 +282,31 @@ The second chart comes from `run_sensitivity` and `generate_tornado_entries`. It
 
 {/* notebook-block notebook="04_statement_modeling/models/dcf_valuation.ipynb" cell="borrower-scenario-set" role="build" */}
 ```python exec id=borrower-scenario-set role=build
-scenario_set = ScenarioSet({"base": {}, "bull": {"revenue_growth": 0.04}, "bear": {"revenue_growth": -0.02}})
+scenario_set = ScenarioSet({
+    "base": {},
+    "bull": {"revenue_growth": 0.04},
+    "bear": {"revenue_growth": -0.02},
+})
 scenario_results = evaluate_scenario_set(valuation_model, scenario_set)
 
 
 def price_ufcf_path(forecast_values):
     """Carry one native quarterly UFCF path into the native DCF without mixing marginal percentiles."""
     money_values = [
-        (p, Money(valuation_results.get("ufcf", p) if p in PERIODS[:4] else float(forecast_values[p]), "USD"))
+        (
+            p,
+            Money(
+                valuation_results.get("ufcf", p) if p in PERIODS[:4] else float(forecast_values[p]),
+                "USD",
+            ),
+        )
         for p in PERIODS
     ]
     priced_builder = (
-        ModelBuilder.from_spec(valuation_model).remove_node("ufcf_usd").value_money("ufcf_usd", money_values)
+        ModelBuilder
+        .from_spec(valuation_model)
+        .remove_node("ufcf_usd")
+        .value_money("ufcf_usd", money_values)
     )
     return evaluate_dcf(dated_model(priced_builder), base_request, market)
 
@@ -309,7 +340,8 @@ goal_builder.value("wacc_assumption", [(p, cost_of_capital) for p in PERIODS[4:]
 goal_builder.value("terminal_growth_assumption", [(p, terminal_growth) for p in PERIODS[4:]])
 goal_builder.compute("ufcf_ttm", "ufcf + lag(ufcf,1) + lag(ufcf,2) + lag(ufcf,3)")
 goal_builder.as_money(
-    "terminal_ev_hook", "ufcf_ttm * (1+terminal_growth_assumption)/(wacc_assumption-terminal_growth_assumption)"
+    "terminal_ev_hook",
+    "ufcf_ttm * (1+terminal_growth_assumption)/(wacc_assumption-terminal_growth_assumption)",
 )
 goal_model = goal_builder.build()
 market_equity = 130_000_000.0
@@ -331,7 +363,9 @@ implied = goal_seek(
     ),
     market,
 )
-implied_request = valuation_request(TerminalValueSpec.gordon_growth(implied.solved_value), growth_projection)
+implied_request = valuation_request(
+    TerminalValueSpec.gordon_growth(implied.solved_value), growth_projection
+)
 repriced = evaluate_dcf_from_results(valuation_model, valuation_results, implied_request)
 print(
     f"Target equity={market_equity:,.2f}; implied perpetual growth={implied.solved_value:.6%}; native reprice={repriced.equity_value.amount:,.2f}"
@@ -408,9 +442,13 @@ def price_buyout(entry_multiple="8", exit_multiple="9", sponsor_commitment=None)
         LboRequest(
             cut=lbo_cut,
             exit_valuation_date=EXIT_DATE,
-            entry=LboEarnings(node="ebitda", period="2025", multiple=entry_multiple, basis="as_observed"),
+            entry=LboEarnings(
+                node="ebitda", period="2025", multiple=entry_multiple, basis="as_observed"
+            ),
             funding=funding,
-            exit=LboEarnings(node="ebitda", period="2028", multiple=exit_multiple, basis="as_observed"),
+            exit=LboEarnings(
+                node="ebitda", period="2028", multiple=exit_multiple, basis="as_observed"
+            ),
             exit_debt_node="closing_debt",
             exit_cash_node="eligible_cash",
         ),
@@ -458,7 +496,9 @@ exit_request = valuation_request(
 )
 exit_value = evaluate_dcf_from_results(valuation_model, valuation_results, exit_request)
 print(f"Equivalent exit EV / trailing-year EBITDA={equivalent_multiple:.6f}x")
-print(f"Gordon EV={base_dcf.enterprise_value.amount:,.2f}; exit-multiple EV={exit_value.enterprise_value.amount:,.2f}")
+print(
+    f"Gordon EV={base_dcf.enterprise_value.amount:,.2f}; exit-multiple EV={exit_value.enterprise_value.amount:,.2f}"
+)
 print(
     "The multiple is implied by this cash-conversion ratio, discount rate and growth; it is not an independent market comparable."
 )
@@ -524,7 +564,9 @@ statement_mc = Evaluator().evaluate_monte_carlo(
     stochastic_model, mc_config, market=market, as_of=AS_OF, observation_cutoff=AS_OF
 )
 stochastic_baseline = Evaluator().evaluate_with_market(stochastic_model, market, AS_OF, AS_OF)
-distribution = evaluate_dcf_monte_carlo(stochastic_model, stochastic_baseline, statement_mc, base_request)
+distribution = evaluate_dcf_monte_carlo(
+    stochastic_model, stochastic_baseline, statement_mc, base_request
+)
 path_values = distribution.to_pandas()
 enterprise_values = path_values["enterprise_value"].to_numpy()
 print(

@@ -105,12 +105,16 @@ curve = market.get_discount("USD-OIS")
 bond = instruments("foundations")["USD-CORP"]
 cashflows = instrument_cashflows(bond, market, AS_OF, "discounting")
 manual_pv = sum(
-    flow["amount"] * curve.df(DayCount.ACT_365F.year_fraction(AS_OF, date.fromisoformat(flow["date"])))
+    flow["amount"]
+    * curve.df(DayCount.ACT_365F.year_fraction(AS_OF, date.fromisoformat(flow["date"])))
     for flow in cashflows.flows
     if date.fromisoformat(flow["date"]) > AS_OF
 )
 native_pv = price_instrument(bond, market, AS_OF).price
-print({"convention_pvs": {basis: notional * df for basis, df in discounts.items()}, "manual_bond_pv": manual_pv})
+print({
+    "convention_pvs": {basis: notional * df for basis, df in discounts.items()},
+    "manual_bond_pv": manual_pv,
+})
 ```
 {/* /notebook-block */}
 
@@ -231,7 +235,12 @@ curve = build_market("foundations").get_discount("USD-OIS")
 a, b = 2.0, 5.0
 continuous = curve.forward(a, b)
 simple = (curve.df(a) / curve.df(b) - 1) / (b - a)
-print({"interval_years": b - a, "continuous_forward": continuous, "simple_forward": simple, "DF_end": curve.df(b)})
+print({
+    "interval_years": b - a,
+    "continuous_forward": continuous,
+    "simple_forward": simple,
+    "DF_end": curve.df(b),
+})
 ```
 {/* /notebook-block */}
 

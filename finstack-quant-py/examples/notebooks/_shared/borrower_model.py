@@ -61,7 +61,12 @@ def _build_borrower(model_id: str, actual_through: str) -> ModelBuilder:
             "tax_rate": [0.25] * actual_count,
         },
     )
-    for node, growth in (("revenue", sales_growth), ("cogs", sales_growth), ("opex", 0.015), ("change_nwc", 0.02)):
+    for node, growth in (
+        ("revenue", sales_growth),
+        ("cogs", sales_growth),
+        ("opex", 0.015),
+        ("change_nwc", 0.02),
+    ):
         b.forecast(node, ForecastSpec.growth(growth))
     for node in ("depreciation", "capex", "amortization", "interest_rate", "tax_rate"):
         b.forecast(node, ForecastSpec.forward_fill())
@@ -133,7 +138,11 @@ def borrower_vintage(vintage: str = "2024Q4") -> FinancialModelSpec:
     """
     if vintage not in ("2024Q3", "2024Q4"):
         raise ValueError("vintage must be '2024Q3' or '2024Q4'")
-    return _build_borrower(f"analyst-borrower-{vintage}", vintage).with_meta("forecast_vintage", vintage).build()
+    return (
+        _build_borrower(f"analyst-borrower-{vintage}", vintage)
+        .with_meta("forecast_vintage", vintage)
+        .build()
+    )
 
 
 def borrower_data() -> dict[str, Any]:
@@ -164,8 +173,20 @@ def borrower_data() -> dict[str, Any]:
             "severe": {"pd": 0.15, "lgd": 0.75},
         },
         "covenants": [
-            {"id": "net-leverage", "node": "net_leverage", "operator": "<=", "limit": 4.5, "unit": "multiple"},
-            {"id": "debt-service", "node": "dscr", "operator": ">=", "limit": 1.1, "unit": "multiple"},
+            {
+                "id": "net-leverage",
+                "node": "net_leverage",
+                "operator": "<=",
+                "limit": 4.5,
+                "unit": "multiple",
+            },
+            {
+                "id": "debt-service",
+                "node": "dscr",
+                "operator": ">=",
+                "limit": 1.1,
+                "unit": "multiple",
+            },
         ],
         "loan": {
             "instrument_id": "BORROWER-TL",

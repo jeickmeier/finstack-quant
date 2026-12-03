@@ -36,7 +36,15 @@ def liquidity_panel() -> pd.DataFrame:
         ("USD-PAYER-IRS", "USD", "rates", 2_000_000, 0.0020, 0.25, "synthetic OTC"),
         ("SPX-CALL", "USD", "equity", 100, 0.0150, 0.50, "synthetic option position capacity"),
         ("ACME-CDS", "USD", "credit", 1_000_000, 0.0075, 0.20, "synthetic OTC"),
-        ("BORROWER-TL", "USD", "private credit", 1_000_000, 0.0200, np.nan, "unavailable capacity; no quote"),
+        (
+            "BORROWER-TL",
+            "USD",
+            "private credit",
+            1_000_000,
+            0.0200,
+            np.nan,
+            "unavailable capacity; no quote",
+        ),
     ]
     frame = pd.DataFrame(
         observations,
@@ -54,7 +62,9 @@ def liquidity_panel() -> pd.DataFrame:
     frame["quantity_unit"] = "full-contract position units"
     frame["capacity_unit"] = "full-contract position units/day"
     frame["spread_unit"] = "fraction of mid value"
-    frame.attrs["assumption"] = "Invented executable teaching data; not observed liquidity or a firm trading limit."
+    frame.attrs["assumption"] = (
+        "Invented executable teaching data; not observed liquidity or a firm trading limit."
+    )
     return frame
 
 
@@ -84,6 +94,10 @@ def position_factor_panel() -> pd.DataFrame:
         ("BORROWER-TL", "corporate", 1.2),
     ]:
         aligned[position] = sign * panel[proxy]
-    aligned.attrs["units"] = "daily modeled P&L / fixed risk capital; factor returns are decimal fractions"
-    aligned.attrs["method"] = "Known synthetic proxy loadings; use dated native repricing for actual book performance."
+    aligned.attrs["units"] = (
+        "daily modeled P&L / fixed risk capital; factor returns are decimal fractions"
+    )
+    aligned.attrs["method"] = (
+        "Known synthetic proxy loadings; use dated native repricing for actual book performance."
+    )
     return aligned

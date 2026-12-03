@@ -150,7 +150,9 @@ for observations in (4, 12, 252):
     observed_spots = fine_paths[:, :: 252 // observations]
     payoffs = terminal_payoffs * (observed_spots.max(axis=1) < 120)
     standard_error = payoffs.std(ddof=1) / math.sqrt(len(payoffs))
-    print(f"{observations:12d} | {payoffs.mean():.6f} | {standard_error:.6f} | {payoffs.mean() - continuous:.6f}")
+    print(
+        f"{observations:12d} | {payoffs.mean():.6f} | {standard_error:.6f} | {payoffs.mean() - continuous:.6f}"
+    )
     previous_payoffs = payoffs
 print(f"Continuous-monitoring analytical value: {continuous:.6f}")
 ```
@@ -242,7 +244,13 @@ for spot in spot_grid:
     price_rows.append((spot, estimate.mean.amount, estimate.stderr, european, intrinsic))
 price_grid = np.asarray(price_rows)
 fig, ax = plt.subplots(figsize=(9, 5.2))
-ax.plot(price_grid[:, 0], price_grid[:, 3], color="#2563eb", linewidth=2, label="European put — exact Black–Scholes")
+ax.plot(
+    price_grid[:, 0],
+    price_grid[:, 3],
+    color="#2563eb",
+    linewidth=2,
+    label="European put — exact Black–Scholes",
+)
 ax.plot(
     price_grid[:, 0],
     price_grid[:, 4],
@@ -499,7 +507,9 @@ bermudan = (
     })
     .build()
 )
-bermudan_market = MarketContext().insert(DiscountCurve.flat("USD-OIS", dt.date(2026, 1, 15), 0.03, "act_365f"))
+bermudan_market = MarketContext().insert(
+    DiscountCurve.flat("USD-OIS", dt.date(2026, 1, 15), 0.03, "act_365f")
+)
 mc_bermudan = price_instrument(bermudan, bermudan_market, "2026-01-15", "monte_carlo_hull_white_1f")
 tree_bermudan = price_instrument(bermudan, bermudan_market, "2026-01-15", "hull_white_1f")
 mc_repeat = price_instrument(bermudan, bermudan_market, "2026-01-15", "monte_carlo_hull_white_1f")
@@ -539,11 +549,21 @@ lookback = simulate_paths({
     "num_paths": 8192,
     "seed": 31,
 })
-lookback_paths = np.asarray(lookback.values).reshape(lookback.num_simulated_paths, len(lookback.times))
+lookback_paths = np.asarray(lookback.values).reshape(
+    lookback.num_simulated_paths, len(lookback.times)
+)
 vanilla_path_value = math.exp(-0.05) * np.maximum(lookback_paths[:, -1] - 100, 0)
 lookback_path_value = math.exp(-0.05) * np.maximum(lookback_paths.max(axis=1) - 100, 0)
 vanilla_exact = bs_price(
-    dict(spot=100, strike=100, rate=0.05, dividend_yield=0, volatility=0.2, time_to_expiry=1, option_type="call")
+    dict(
+        spot=100,
+        strike=100,
+        rate=0.05,
+        dividend_yield=0,
+        volatility=0.2,
+        time_to_expiry=1,
+        option_type="call",
+    )
 )
 lookback_se = lookback_path_value.std(ddof=1) / math.sqrt(len(lookback_paths))
 vanilla_se = vanilla_path_value.std(ddof=1) / math.sqrt(len(lookback_paths))
@@ -599,8 +619,12 @@ for degree in (1, 6):
     train_mean = statistics.mean(a for a, b in observations)
     test_mean = statistics.mean(b for a, b in observations)
     optimism[degree] = train_mean - test_mean
-    print(f"Degree {degree}: training={train_mean:.6f}, held-out={test_mean:.6f}, gap={optimism[degree]:.6f}")
-print("The fixed panel demonstrates training optimism. Its ordering is not a theorem for every sample or basis.")
+    print(
+        f"Degree {degree}: training={train_mean:.6f}, held-out={test_mean:.6f}, gap={optimism[degree]:.6f}"
+    )
+print(
+    "The fixed panel demonstrates training optimism. Its ordering is not a theorem for every sample or basis."
+)
 ```
 {/* /notebook-block */}
 
@@ -651,7 +675,15 @@ quanto_limit = quanto_option_price(
     0,
 )
 vanilla_limit = bs_price(
-    dict(spot=100, strike=100, rate=0.05, dividend_yield=0.01, volatility=0.20, time_to_expiry=1, option_type="call")
+    dict(
+        spot=100,
+        strike=100,
+        rate=0.05,
+        dividend_yield=0.01,
+        volatility=0.20,
+        time_to_expiry=1,
+        option_type="call",
+    )
 )
 print(f"Zero-correlation, equal-rate reduction: {quanto_limit:.6f} = {vanilla_limit:.6f}")
 ```

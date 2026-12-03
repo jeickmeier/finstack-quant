@@ -113,7 +113,10 @@ def instruments(stage: str = "base") -> dict[str, dict[str, Any]]:
         }
     if index >= 1:
         _, swap = irs(0)
-        swap["spec"].update({"id": "USD-PAYER-IRS", "notional": {"amount": "2000000", "currency": "USD"}})
+        swap["spec"].update({
+            "id": "USD-PAYER-IRS",
+            "notional": {"amount": "2000000", "currency": "USD"},
+        })
         swap["spec"]["fixed_leg"]["rate"] = "0.045"
         raw["USD-PAYER-IRS"] = swap
     if index >= 2:
@@ -139,7 +142,10 @@ def instruments(stage: str = "base") -> dict[str, dict[str, Any]]:
         }
     if index >= 3:
         _, credit = cds(0)
-        credit["spec"].update({"id": "ACME-CDS", "notional": {"amount": "1000000", "currency": "USD"}})
+        credit["spec"].update({
+            "id": "ACME-CDS",
+            "notional": {"amount": "1000000", "currency": "USD"},
+        })
         credit["spec"]["premium_leg"]["end"] = "2030-03-20"
         credit["spec"]["premium_leg"]["coupon_bp"] = "100"
         credit["spec"]["protection_leg"]["credit_curve_id"] = "ACME-HZD"
@@ -152,7 +158,10 @@ def instruments(stage: str = "base") -> dict[str, dict[str, Any]]:
             "notional_limit": {"amount": "1000000", "currency": "USD"},
             "issue_date": "2025-01-15",
             "maturity": "2030-01-15",
-            "attributes": {"tags": ["leveraged-loan"], "meta": {"sector": "corporate", "borrower": "ACME"}},
+            "attributes": {
+                "tags": ["leveraged-loan"],
+                "meta": {"sector": "corporate", "borrower": "ACME"},
+            },
         })
         raw["BORROWER-TL"] = loan
     return {iid: instrument_envelope(instrument) for iid, instrument in raw.items()}
@@ -247,7 +256,9 @@ def calibration_envelope(stage: str = "base", as_of: date = AS_OF) -> dict[str, 
     if index < 3:
         envelope["plan"]["steps"] = envelope["plan"]["steps"][:1]
         envelope["plan"]["quote_sets"].pop("issuer_a_cds_quotes")
-        envelope["market_data"] = [quote for quote in envelope["market_data"] if quote["kind"] != "cds_quote"]
+        envelope["market_data"] = [
+            quote for quote in envelope["market_data"] if quote["kind"] != "cds_quote"
+        ]
     return envelope
 
 
@@ -317,7 +328,10 @@ def build_market(stage: str = "base", as_of: date = AS_OF) -> MarketContext:
     market.insert_series(
         ScalarTimeSeries(
             "FIXING:USD-SOFR",
-            [(first_fixing + timedelta(days=offset), 0.05) for offset in range((as_of - first_fixing).days + 1)],
+            [
+                (first_fixing + timedelta(days=offset), 0.05)
+                for offset in range((as_of - first_fixing).days + 1)
+            ],
             "step",
             "error",
         )
@@ -397,4 +411,7 @@ def expected_metrics(stage: str = "base") -> dict[str, tuple[str, ...]]:
         "credit_default_swap": ("dv01", "bucketed_dv01", "cs01", "bucketed_cs01", "theta"),
         "term_loan": ("dv01", "bucketed_dv01", "cs01", "bucketed_cs01", "theta"),
     }
-    return {iid: families[envelope["instrument"]["type"]] for iid, envelope in instruments(stage).items()}
+    return {
+        iid: families[envelope["instrument"]["type"]]
+        for iid, envelope in instruments(stage).items()
+    }

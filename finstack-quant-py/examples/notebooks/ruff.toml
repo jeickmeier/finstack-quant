@@ -5,5 +5,9 @@
 # another notebook replays on its own.
 extend = "../../../pyproject.toml"
 
+# Lesson pages copy these cells into a code column about 100 characters wide,
+# so the notebooks wrap there and not at the repository's 120.
+line-length = 100
+
 [lint]
 select = ["E401", "E701", "E702", "E703", "F821", "I001", "W291", "W293"]

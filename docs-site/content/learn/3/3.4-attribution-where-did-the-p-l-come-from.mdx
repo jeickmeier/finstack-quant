@@ -74,7 +74,10 @@ initial_book = Portfolio.from_json(json.dumps(initial))
 cashflows = aggregate_full_cashflows(initial_book, history_market(AS_OF)).events
 brinson_periods, rows = [], []
 for start, end in zip(history_dates[:-1], history_dates[1:], strict=True):
-    start_spec, end_spec = dict(initial, as_of=start.isoformat()), dict(initial, as_of=end.isoformat())
+    start_spec, end_spec = (
+        dict(initial, as_of=start.isoformat()),
+        dict(initial, as_of=end.isoformat()),
+    )
     start_market, end_market = history_market(start), history_market(end)
     begin = value_portfolio(Portfolio.from_json(json.dumps(start_spec)), start_market, metrics=[])
     finish = value_portfolio(Portfolio.from_json(json.dumps(end_spec)), end_market, metrics=[])
@@ -192,7 +195,8 @@ actual_usd = sum(row["usd_pnl"] for row in instrument_rows)
 print(pd.DataFrame(instrument_rows).to_string(index=False))
 print("USD factor waterfall:", waterfall_totals)
 Path("book-pnl-waterfall.svg").write_text(
-    waterfall_chart(list(waterfall_totals), list(waterfall_totals.values()), theme=INSTITUTIONAL) + "\n"
+    waterfall_chart(list(waterfall_totals), list(waterfall_totals.values()), theme=INSTITUTIONAL)
+    + "\n"
 )
 taylor = attribute_pnl(
     instruments("base")["USD-CORP"],
@@ -201,7 +205,14 @@ taylor = attribute_pnl(
         market_t1=m1,
         as_of_t0=a0,
         as_of_t1=a1,
-        method={"taylor": {"include_gamma": True, "rate_bump_bp": 1.0, "credit_spread_bump_bp": 1.0, "vol_bump": 0.01}},
+        method={
+            "taylor": {
+                "include_gamma": True,
+                "rate_bump_bp": 1.0,
+                "credit_spread_bump_bp": 1.0,
+                "vol_bump": 0.01,
+            }
+        },
     ),
 )
 print("USD bond Taylor residual, USD:", taylor.residual)
@@ -255,10 +266,20 @@ Allocation contributes +1.6 percentage points while selection contributes −2.0
 {/* notebook-block notebook="03_analytics/portfolio_returns_and_attribution.ipynb" cell="exercise-campisi-diagnosis" role="exercise" */}
 ```python exec id=exercise-campisi-diagnosis role=exercise
 from finstack_quant.core.money import Money
-from finstack_quant.portfolio import FiAttributionConfig, FiPositionSnapshot, FiReportingBasis, campisi_attribution
+from finstack_quant.portfolio import (
+    FiAttributionConfig,
+    FiPositionSnapshot,
+    FiReportingBasis,
+    campisi_attribution,
+)
 
 basis = FiReportingBasis(
-    "portfolio", "benchmark", "USD total return", "dirty settlement marks", "USD native", "net of fees"
+    "portfolio",
+    "benchmark",
+    "USD total return",
+    "dirty settlement marks",
+    "USD native",
+    "net of fees",
 )
 config = FiAttributionConfig(date(2025, 1, 1), date(2025, 3, 15), "USD", basis, ["Credit"])
 holding = FiPositionSnapshot("BOND", "Credit", "1", 0.02, Money(100, "USD"), Money(5, "USD"))

@@ -83,8 +83,28 @@ from finstack_quant.models import bs_price
 from finstack_quant.models.monte_carlo import EuropeanPricer
 
 S, K, r, q, vol, T = 100.0, 100.0, 0.05, 0.02, 0.25, 1.0
-c = bs_price(dict(spot=S, strike=K, rate=r, dividend_yield=q, volatility=vol, time_to_expiry=T, option_type="call"))
-p = bs_price(dict(spot=S, strike=K, rate=r, dividend_yield=q, volatility=vol, time_to_expiry=T, option_type="put"))
+c = bs_price(
+    dict(
+        spot=S,
+        strike=K,
+        rate=r,
+        dividend_yield=q,
+        volatility=vol,
+        time_to_expiry=T,
+        option_type="call",
+    )
+)
+p = bs_price(
+    dict(
+        spot=S,
+        strike=K,
+        rate=r,
+        dividend_yield=q,
+        volatility=vol,
+        time_to_expiry=T,
+        option_type="put",
+    )
+)
 print(f"BS call: {c:.8f}")
 print(f"BS put:  {p:.8f}")
 
@@ -106,7 +126,15 @@ from finstack_quant.models.monte_carlo import EuropeanPricer
 
 S, K, r, q, vol, T = 100.0, 100.0, 0.05, 0.0, 0.20, 1.0
 analytical = bs_price(
-    dict(spot=S, strike=K, rate=r, dividend_yield=q, volatility=vol, time_to_expiry=T, option_type="call")
+    dict(
+        spot=S,
+        strike=K,
+        rate=r,
+        dividend_yield=q,
+        volatility=vol,
+        time_to_expiry=T,
+        option_type="call",
+    )
 )
 print(f"Analytical ATM call: {analytical:.8f}")
 counts = [1_000, 5_000, 10_000, 50_000, 100_000]
@@ -183,7 +211,13 @@ mc_call = pr.price_gbm(
 )
 bs = bs_price(
     dict(
-        spot=100.0, strike=100.0, rate=0.05, dividend_yield=0.0, volatility=0.20, time_to_expiry=1.0, option_type="call"
+        spot=100.0,
+        strike=100.0,
+        rate=0.05,
+        dividend_yield=0.0,
+        volatility=0.20,
+        time_to_expiry=1.0,
+        option_type="call",
     )
 )
 print(f"EuropeanPricer ATM call: {mc_call.mean.amount:.6f} (stderr={mc_call.stderr:.6f})")
@@ -226,7 +260,12 @@ gbm_spec = {
 paired = simulate_paths({**gbm_spec, "antithetic": True})
 log_spots = np.log(paired.to_numpy()[:, :, 0])
 shocks = np.diff(log_spots, axis=1) - (0.05 - 0.5 * 0.2**2) / 12
-print("Antithetic capture: streams =", paired.num_paths, "| stored paths =", paired.num_simulated_paths)
+print(
+    "Antithetic capture: streams =",
+    paired.num_paths,
+    "| stored paths =",
+    paired.num_simulated_paths,
+)
 
 captured = simulate_paths({**gbm_spec, "num_paths": 4096})
 terminal_spots = captured.to_pandas()["spot"].xs(1.0, level="time").tolist()
@@ -261,7 +300,14 @@ estimates = [
     for parallel in (False, True, False)
 ]
 signatures = [
-    (e.mean.amount, e.stderr, e.ci_lower.amount, e.ci_upper.amount, e.num_paths, e.num_simulated_paths)
+    (
+        e.mean.amount,
+        e.stderr,
+        e.ci_lower.amount,
+        e.ci_upper.amount,
+        e.num_paths,
+        e.num_simulated_paths,
+    )
     for e in estimates
 ]
 print("Serial = parallel = seeded replay:", signatures[0])
@@ -319,7 +365,9 @@ for antithetic, count, payoffs in [(True, pairs, pair_payoffs), (False, 2 * pair
         f"{estimate.stderr:.6f} | {manual_se:.6f}"
     )
     results.append(estimate)
-print(f"Equal-path-budget variance ratio (plain/paired): {(results[1].stderr / results[0].stderr) ** 2:.4f}")
+print(
+    f"Equal-path-budget variance ratio (plain/paired): {(results[1].stderr / results[0].stderr) ** 2:.4f}"
+)
 ```
 {/* /notebook-block */}
 
@@ -425,7 +473,15 @@ import math
 import statistics
 
 reference = bs_price(
-    dict(spot=100, strike=100, rate=0.05, dividend_yield=0.0, volatility=0.2, time_to_expiry=1.0, option_type="call")
+    dict(
+        spot=100,
+        strike=100,
+        rate=0.05,
+        dividend_yield=0.0,
+        volatility=0.2,
+        time_to_expiry=1.0,
+        option_type="call",
+    )
 )
 scaling = []
 for count in (1024, 4096):
@@ -473,10 +529,14 @@ from finstack_quant.models.monte_carlo import price_heston
 kappa, theta, xi, initial_variance = 1.0, 0.04, 0.7, 0.04
 # A single displayed Euler update can cross zero; the CIR process itself does not.
 euler_variance = (
-    initial_variance + kappa * (theta - initial_variance) * 0.25 + xi * initial_variance**0.5 * 0.25**0.5 * -2
+    initial_variance
+    + kappa * (theta - initial_variance) * 0.25
+    + xi * initial_variance**0.5 * 0.25**0.5 * -2
 )
 outside_feller = price_heston(
-    OptionContractParams(spot=100, strike=100, rate=0.05, dividend_yield=0, time_to_expiry=1, option_type="call"),
+    OptionContractParams(
+        spot=100, strike=100, rate=0.05, dividend_yield=0, time_to_expiry=1, option_type="call"
+    ),
     HestonParams(v0=initial_variance, kappa=kappa, theta=theta, vol_of_vol=xi, rho=-0.7),
     {"num_paths": 8192, "seed": 17},
 )

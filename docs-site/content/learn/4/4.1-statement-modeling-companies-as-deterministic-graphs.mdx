@@ -62,12 +62,22 @@ for period in PERIODS:
         "period": period,
         **{
             key: evaluation.get(key, period)
-            for key in ["revenue", "ebitda", "cash_end", "debt_end", "net_leverage", "dscr", "balance_check"]
+            for key in [
+                "revenue",
+                "ebitda",
+                "cash_end",
+                "debt_end",
+                "net_leverage",
+                "dscr",
+                "balance_check",
+            ]
         },
     })
 old = Evaluator().evaluate(borrower_vintage("2024Q3"))
 print(pd.DataFrame(rows).to_string(index=False))
-print("Q4 revenue revision, USD:", evaluation.get("revenue", "2024Q4") - old.get("revenue", "2024Q4"))
+print(
+    "Q4 revenue revision, USD:", evaluation.get("revenue", "2024Q4") - old.get("revenue", "2024Q4")
+)
 ```
 {/* /notebook-block */}
 
@@ -164,7 +174,9 @@ accounts = [
         ("equity_end", AccountType.EQUITY, "net_income"),
     ]
 ]
-corkscrew = CorkscrewExtension(CorkscrewConfig(accounts, tolerance=0.01)).execute(checked_model, checked_result)
+corkscrew = CorkscrewExtension(CorkscrewConfig(accounts, tolerance=0.01)).execute(
+    checked_model, checked_result
+)
 print(corkscrew.to_validations_table().to_pandas().to_string(index=False))
 # Add USD 1 million to assets without financing it.
 assets_formula = checked_model.get_node("assets").formula_text
@@ -197,7 +209,11 @@ The invalid variant adds USD1m to assets without financing. The test requires th
 wc = ModelBuilder("working-capital-exercise")
 wc.periods("2025Q1..Q3")
 periods = ["2025Q1", "2025Q2", "2025Q3"]
-for name, values in {"ar": [4e6, 4.4e6, 4.8e6], "inventory": [3e6, 3.1e6, 3.3e6], "ap": [2e6, 2.2e6, 2.4e6]}.items():
+for name, values in {
+    "ar": [4e6, 4.4e6, 4.8e6],
+    "inventory": [3e6, 3.1e6, 3.3e6],
+    "ap": [2e6, 2.2e6, 2.4e6],
+}.items():
     wc.value(name, list(zip(periods, values)))
 wc.compute("nwc", "ar+inventory-ap")
 wc.compute("nwc_begin", "coalesce(lag(nwc,1),4800000)")
@@ -207,7 +223,9 @@ wc_model = wc.build()
 wc_result = Evaluator().evaluate(wc_model)
 report = CorkscrewExtension(
     CorkscrewConfig([
-        CorkscrewAccount("nwc", AccountType.ASSET, ["nwc_investment"], beginning_balance_node="nwc_begin")
+        CorkscrewAccount(
+            "nwc", AccountType.ASSET, ["nwc_investment"], beginning_balance_node="nwc_begin"
+        )
     ])
 ).execute(wc_model, wc_result)
 print(wc_result.to_pandas().to_string())

@@ -96,8 +96,21 @@ import pandas as pd
 from finstack_quant.calibration import calibrate
 from finstack_quant.cashflows.builder import DefaultModelSpec, RecoveryModelSpec
 from finstack_quant.core.currency import Currency
-from finstack_quant.core.market_data import DiscountCurve, FxMatrix, HazardCurve, PriceCurve, VolSurface
-from finstack_quant.portfolio import Portfolio, Position, brinson_fachler, carino_link, twrr_linked, value_portfolio
+from finstack_quant.core.market_data import (
+    DiscountCurve,
+    FxMatrix,
+    HazardCurve,
+    PriceCurve,
+    VolSurface,
+)
+from finstack_quant.portfolio import (
+    Portfolio,
+    Position,
+    brinson_fachler,
+    carino_link,
+    twrr_linked,
+    value_portfolio,
+)
 from finstack_quant.valuations.instruments import (
     StructuredCredit,
     StructuredCreditTranche,
@@ -175,9 +188,15 @@ from _shared.instrument_fixtures import instrument_envelope
 
 individual_rows = []
 for position in book_input["positions"]:
-    one = price_instrument(instrument_envelope(position["instrument_spec"]), market, AS_OF, metrics=[])
+    one = price_instrument(
+        instrument_envelope(position["instrument_spec"]), market, AS_OF, metrics=[]
+    )
     currency = str(one.value.currency)
-    fx_rate = 1.0 if currency == "USD" else market.fx_required().rate(currency, "USD", AS_OF, "cashflow_date").rate
+    fx_rate = (
+        1.0
+        if currency == "USD"
+        else market.fx_required().rate(currency, "USD", AS_OF, "cashflow_date").rate
+    )
     direct_native = one.value.amount * position["quantity"]
     portfolio_native = base.position_values[position["instrument_id"]].value_native.amount
     individual_rows.append({
@@ -188,7 +207,8 @@ for position in book_input["positions"]:
     })
 individual_prices = pd.DataFrame(individual_rows)
 direct_total = (
-    individual_prices.direct_USD.sum() + price_instrument(bbb_note, market, AS_OF).price * holding["quantity"]
+    individual_prices.direct_USD.sum()
+    + price_instrument(bbb_note, market, AS_OF).price * holding["quantity"]
 )
 print(individual_prices)
 print({"independent_individual_plus_BBB": direct_total, "native_portfolio_plus_BBB": combined_base})
@@ -234,14 +254,17 @@ print({
 from _shared.analyst_book import expected_metrics as common_expected_metrics
 
 common_metric_map = common_expected_metrics("common")
-common_metric_families = sorted({metric for families in common_metric_map.values() for metric in families})
+common_metric_families = sorted({
+    metric for families in common_metric_map.values() for metric in families
+})
 risk_requests = common_metric_families
 print("Requested metric families:", risk_requests)
 risk = value_portfolio(book, market, strict_risk=True, metrics=risk_requests)
 risk_rows = []
 for iid, row in risk.position_values.items():
     risk_rows.extend(
-        {"position": iid, "metric": metric, "value": value} for metric, value in row.valuation_result.metrics.items()
+        {"position": iid, "metric": metric, "value": value}
+        for metric, value in row.valuation_result.metrics.items()
     )
 risk_rows.extend([
     {"position": "CLO-BBB", "metric": "tranche_z_spread_cs01_USD_per_bp", "value": bbb.cs01},
@@ -290,17 +313,25 @@ def shock_curves(curves, usd, eur, hazard, energy, basis):
     for curve in curves:
         if curve["type"] == "discount":
             shift = eur if curve["id"] == "EUR-OIS" else usd
-            curve["knot_points"] = [[t, df * math.exp(-shift * t)] for t, df in curve["knot_points"]]
+            curve["knot_points"] = [
+                [t, df * math.exp(-shift * t)] for t, df in curve["knot_points"]
+            ]
             curve.pop("rate_calibration", None)
         elif curve["type"] == "forward":
-            curve["knot_points"] = [[t, factor * math.exp(-usd * t)] for t, factor in curve["knot_points"]]
+            curve["knot_points"] = [
+                [t, factor * math.exp(-usd * t)] for t, factor in curve["knot_points"]
+            ]
             curve.pop("rate_calibration", None)
         elif curve["type"] == "hazard":
-            curve["knot_points"] = [[t, intensity * math.exp(hazard)] for t, intensity in curve["knot_points"]]
+            curve["knot_points"] = [
+                [t, intensity * math.exp(hazard)] for t, intensity in curve["knot_points"]
+            ]
             curve.pop("hazard_calibration", None)
         elif curve["type"] == "price":
             log_move = energy + (basis if curve["id"] == "WTI-FORWARD" else 0.0)
-            curve["knot_points"] = [[t, price * math.exp(log_move)] for t, price in curve["knot_points"]]
+            curve["knot_points"] = [
+                [t, price * math.exp(log_move)] for t, price in curve["knot_points"]
+            ]
 
 
 def capstone_scenario_value(shock):
@@ -326,7 +357,9 @@ def capstone_scenario_value(shock):
     # is an explicit synthetic assumption, not an estimated pricing PD.
     cdr = base_cdr + 0.10 * max(hazard, 0.0)
     scenario_deal = base_deal.to_builder().default_spec(DefaultModelSpec.constant_cdr(cdr)).build()
-    shocked = value_portfolio(book.with_position(note_position(scenario_deal)), scenario_market, metrics=[])
+    shocked = value_portfolio(
+        book.with_position(note_position(scenario_deal)), scenario_market, metrics=[]
+    )
     tranche_value = shocked.get_position_value(holding_id).value_base.amount
     return shocked.total_value - tranche_value, tranche_value
 
@@ -356,7 +389,10 @@ bootstrap_risk = []
 for _ in range(500):
     sample = bootstrap_rng.choice(scenario_returns, size=len(scenario_returns), replace=True)
     cutoff = np.quantile(sample, 1 - confidence, method="linear")
-    bootstrap_risk.append([-cutoff * combined_base, -expected_shortfall(sample, confidence) * combined_base])
+    bootstrap_risk.append([
+        -cutoff * combined_base,
+        -expected_shortfall(sample, confidence) * combined_base,
+    ])
 bootstrap_interval = np.quantile(np.array(bootstrap_risk), [0.025, 0.975], axis=0)
 tail_risk_table = pd.DataFrame([
     {
@@ -444,7 +480,9 @@ for quote in index_calibration["market_data"]:
     elif quote["kind"] == "cds_quote":
         quote["spread_bp"] += 100.0
 stress.insert(calibrate(index_calibration).market.get_hazard("CDX-HAZ"))
-stress.insert(HazardCurve("CONVERT-RISKY", AS_OF, [(1.0, 0.055)], recovery_rate=0.0, day_count="act_365f"))
+stress.insert(
+    HazardCurve("CONVERT-RISKY", AS_OF, [(1.0, 0.055)], recovery_rate=0.0, day_count="act_365f")
+)
 stress.insert_price("CONVERT", 80.0, "USD")
 stressed_deal = (
     base_deal
@@ -509,7 +547,11 @@ replay_market.insert(calibrate(index_calibration).market.get_hazard("CDX-HAZ"))
 replay_market.insert_price("CONVERT", 100 * equity_ratio, "USD")
 replay_market.insert(
     HazardCurve(
-        "CONVERT-RISKY", AS_OF, [(1.0, 0.025 + credit_change_bp / 10000)], recovery_rate=0.0, day_count="act_365f"
+        "CONVERT-RISKY",
+        AS_OF,
+        [(1.0, 0.025 + credit_change_bp / 10000)],
+        recovery_rate=0.0,
+        day_count="act_365f",
     )
 )
 replay_native = value_portfolio(held_book, replay_market, metrics=[])
@@ -552,7 +594,11 @@ print(
 {/* notebook-block notebook="08_capstone/end_to_end_credit_portfolio_workflow.ipynb" cell="credit-track-diagnostics" role="build" */}
 ```python exec id=credit-track-diagnostics role=build
 from finstack_quant.models.correlation import CorrelatedBernoulli
-from finstack_quant.valuations.instruments import instrument_cashflows, tranche_breakeven_cdr, tranche_scenario_table
+from finstack_quant.valuations.instruments import (
+    instrument_cashflows,
+    tranche_breakeven_cdr,
+    tranche_scenario_table,
+)
 
 waterfall_rows = []
 for label, payload, m in [("base", base_deal, market), ("joint_stress", stressed_deal, stress)]:
@@ -563,16 +609,28 @@ first_loss_base = tranche_breakeven_cdr(base_deal, "BBB", market, AS_OF)
 first_loss_stress = tranche_breakeven_cdr(stressed_deal, "BBB", stress, AS_OF)
 waterfall_table = pd.DataFrame(waterfall_rows)
 print(waterfall_table.to_string(index=False))
-print({"BBB_first_loss_CDR_base": first_loss_base, "BBB_first_loss_CDR_lower_recovery": first_loss_stress})
+print({
+    "BBB_first_loss_CDR_base": first_loss_base,
+    "BBB_first_loss_CDR_lower_recovery": first_loss_stress,
+})
 # One-period stressed trace has immediate recovery so every distribution shares one known date.
 trace = tracks.clo_deal(one_period=True)
 ts = trace["instrument"]["spec"]
-ts.update(default_spec={"curve": "constant", "cdr": 0.05}, recovery_spec={"rate": 0.25, "recovery_lag": 0})
+ts.update(
+    default_spec={"curve": "constant", "cdr": 0.05}, recovery_spec={"rate": 0.25, "recovery_lag": 0}
+)
 flows = instrument_cashflows(trace, market, AS_OF, "discounting").flows
-cash_flows = [flow for flow in flows if flow["date"] > AS_OF.isoformat() and flow["kind"] != "defaulted_notional"]
+cash_flows = [
+    flow
+    for flow in flows
+    if flow["date"] > AS_OF.isoformat() and flow["kind"] != "defaulted_notional"
+]
 trace_df = market.get_discount("USD-OIS").df(90 / 365)
 trace_rows = [
-    {"tranche": tranche, "stressed_one_period_cash": tranche_metrics(trace, tranche, market, AS_OF).pv / trace_df}
+    {
+        "tranche": tranche,
+        "stressed_one_period_cash": tranche_metrics(trace, tranche, market, AS_OF).pv / trace_df,
+    }
     for tranche in ["AAA", "BBB", "EQUITY"]
 ]
 print(pd.DataFrame(trace_rows).to_string(index=False))
@@ -620,11 +678,15 @@ print(convert_regimes.to_string(index=False))
 from finstack_quant.margin import CsaSpec, ScheduleImCalculator, VmCalculator
 
 irs_position = next(p for p in book_input["positions"] if p["instrument_id"] == "USD-PAYER-IRS")
-irs_notional = float(irs_position["instrument_spec"]["spec"]["notional"]["amount"]) * irs_position["quantity"]
+irs_notional = (
+    float(irs_position["instrument_spec"]["spec"]["notional"]["amount"]) * irs_position["quantity"]
+)
 irs_end = date.fromisoformat(irs_position["instrument_spec"]["spec"]["fixed_leg"]["end"])
 irs_remaining_years = (irs_end - AS_OF).days / 365
 im_schedule = ScheduleImCalculator.from_registry_id("bcbs_iosco")
-schedule_im = im_schedule.calculate_for_notional(irs_notional, "USD", "interest_rate", irs_remaining_years, AS_OF)
+schedule_im = im_schedule.calculate_for_notional(
+    irs_notional, "USD", "interest_rate", irs_remaining_years, AS_OF
+)
 vm_calculator = VmCalculator(CsaSpec.usd_regulatory())
 margin_rows = []
 for label, valuation in [("base", held_base), ("stress", stressed)]:
@@ -650,7 +712,9 @@ print(margin_table)
 import _shared
 import nbformat
 
-source_path = Path(_shared.__file__).parent.parent / "07_advanced_quant/margin_collateral_and_xva.ipynb"
+source_path = (
+    Path(_shared.__file__).parent.parent / "07_advanced_quant/margin_collateral_and_xva.ipynb"
+)
 source = nbformat.read(source_path, as_version=4)
 source_ids = ["margin-proof-1", "margin-proof-2", "margin-proof-3"]
 selected = [
@@ -660,9 +724,19 @@ selected = [
 ]
 margin_proof = {"__name__": "__capstone_margin_proof__"}
 for cell in selected:
-    exec(compile(cell.source, str(source_path) + ":" + cell.metadata["analyst_program"]["id"], "exec"), margin_proof)
+    exec(
+        compile(
+            cell.source, str(source_path) + ":" + cell.metadata["analyst_program"]["id"], "exec"
+        ),
+        margin_proof,
+    )
 simm_im = margin_proof["simm_result"].amount.amount
-print(pd.Series({"native_IRS_SIMM_v2_6_USD": simm_im, "native_IRS_gross_schedule_IM_USD": schedule_im.amount.amount}))
+print(
+    pd.Series({
+        "native_IRS_SIMM_v2_6_USD": simm_im,
+        "native_IRS_gross_schedule_IM_USD": schedule_im.amount.amount,
+    })
+)
 ```
 {/* /notebook-block */}
 
@@ -681,7 +755,9 @@ statements = Evaluator().evaluate(borrower)
 financials = statements.to_pandas(orient="wide")
 period = "2025Q4"
 covenant_engine = CovenantEngine([
-    CovenantSpec(Covenant(CovenantType.max_net_debt_to_ebitda(4.5), "3M", "Net leverage"), "net_leverage"),
+    CovenantSpec(
+        Covenant(CovenantType.max_net_debt_to_ebitda(4.5), "3M", "Net leverage"), "net_leverage"
+    ),
     CovenantSpec(Covenant(CovenantType.min_dscr(1.1), "3M", "DSCR"), "dscr"),
 ])
 reports = covenant_engine.evaluate(
@@ -733,7 +809,9 @@ for scenario_name in ["base", "downside"]:
     )
     forecast = Evaluator().evaluate(builder.build())
     engine = CovenantEngine([
-        CovenantSpec(Covenant(CovenantType.max_net_debt_to_ebitda(4.5), "3M", "Net leverage"), "net_leverage"),
+        CovenantSpec(
+            Covenant(CovenantType.max_net_debt_to_ebitda(4.5), "3M", "Net leverage"), "net_leverage"
+        ),
         CovenantSpec(Covenant(CovenantType.min_dscr(1.1), "3M", "DSCR"), "dscr"),
     ])
     for quarter, day in zip(PERIODS[4:], ["2025-03-31", "2025-06-30", "2025-09-30", "2025-12-31"]):
@@ -746,7 +824,11 @@ for scenario_name in ["base", "downside"]:
             day,
         )
         for name, out in reports.items():
-            headroom = out.threshold - out.actual_value if name == "Net leverage" else out.actual_value - out.threshold
+            headroom = (
+                out.threshold - out.actual_value
+                if name == "Net leverage"
+                else out.actual_value - out.threshold
+            )
             quarter_rows.append({
                 "scenario": scenario_name,
                 "quarter": str(quarter),
@@ -785,7 +867,9 @@ eir = 0.075
 times = np.arange(0, 5.001, 0.25)
 physical_curve = [(float(t), 1 - (1 - physical_pd) ** float(t)) for t in times]
 quarter_amortization = held_ead * borrower_inputs["loan"]["amortization_per_quarter_of_original"]
-midpoints = [(float((times[i] + times[i + 1]) / 2), held_ead - i * quarter_amortization) for i in range(20)]
+midpoints = [
+    (float((times[i] + times[i + 1]) / 2), held_ead - i * quarter_amortization) for i in range(20)
+]
 ead_knots = [(0.0, held_ead), *midpoints, (5.0, 0.0)]
 # Explicit teaching policy: forecast covenant weakness prompts a watchlist/SICR review.
 exposure = Exposure(
@@ -798,7 +882,9 @@ exposure = Exposure(
     ead_schedule=ead_knots,
 )
 current_pd = physical_curve[-1][1]
-stage = classify_stage(exposure, current_pd, current_pd, StagingConfig(pd_delta_absolute=0.05, pd_delta_relative=None))
+stage = classify_stage(
+    exposure, current_pd, current_pd, StagingConfig(pd_delta_absolute=0.05, pd_delta_relative=None)
+)
 physical_loss = compute_ecl(exposure, physical_curve, stage=stage.stage, bucket_width_years=0.25)
 integration_grid = np.union1d(times, [t for t, _ in ead_knots])
 pd_at_boundary = np.interp(integration_grid, *zip(*physical_curve))
@@ -853,12 +939,16 @@ for day in dates:
     dated_spec["as_of"] = day.isoformat()
     dated_book = Portfolio.from_json(json.dumps(dated_spec)).with_position(bbb_position)
     valuation = value_portfolio(dated_book, dated, metrics=[])
-    by_position = {iid: valuation.get_position_value(iid).value_base.amount for iid in dated_book.position_ids}
+    by_position = {
+        iid: valuation.get_position_value(iid).value_base.amount for iid in dated_book.position_ids
+    }
     bbb_dated = by_position.pop(holding_id)
     cumulative_vm_cash = 0.0
     sleeves = {
         "common": sum(value for iid, value in by_position.items() if iid in common_ids),
-        "track_extension": sum(value for iid, value in by_position.items() if iid not in common_ids),
+        "track_extension": sum(
+            value for iid, value in by_position.items() if iid not in common_ids
+        ),
     }
     sleeves["CLO-BBB"] = bbb_dated
     total = valuation.total_value
@@ -937,7 +1027,9 @@ report = TearSheet(
         Section("Supported sensitivities", risk_table.to_html(index=False)),
         Section("Full-repricing scenario VaR and ES", tail_risk_table.to_html(index=False)),
         Section("Factor variance decomposition", factor_risk_table.to_html(index=False)),
-        Section("Historical-pattern fixed-date stress", historical_stress_table.to_html(index=False)),
+        Section(
+            "Historical-pattern fixed-date stress", historical_stress_table.to_html(index=False)
+        ),
         Section("Stress P&L", scenario.to_html(index=False)),
         Section(
             "Bilateral IRS margin",
@@ -1016,7 +1108,12 @@ credit_reference = {
     "linked_return": linked.portfolio_return_compounded,
     "report_html": report_html,
 }
-print({"reference": "credit", "stages": 8, "native_positions": len(book.position_ids), "separate_BBB_USD": bbb_pv})
+print({
+    "reference": "credit",
+    "stages": 8,
+    "native_positions": len(book.position_ids),
+    "separate_BBB_USD": bbb_pv,
+})
 
 credit_reference.update({
     "waterfall": waterfall_table.copy(deep=True),
@@ -1060,8 +1157,20 @@ import pandas as pd
 
 from finstack_quant.calibration import calibrate
 from finstack_quant.core.currency import Currency
-from finstack_quant.core.market_data import DiscountCurve, FxMatrix, HazardCurve, PriceCurve, VolSurface
-from finstack_quant.portfolio import Portfolio, brinson_fachler, carino_link, twrr_linked, value_portfolio
+from finstack_quant.core.market_data import (
+    DiscountCurve,
+    FxMatrix,
+    HazardCurve,
+    PriceCurve,
+    VolSurface,
+)
+from finstack_quant.portfolio import (
+    Portfolio,
+    brinson_fachler,
+    carino_link,
+    twrr_linked,
+    value_portfolio,
+)
 from finstack_quant.valuations.instruments import price_instrument
 
 AS_OF = date(2025, 1, 15)
@@ -1118,9 +1227,15 @@ from _shared.instrument_fixtures import instrument_envelope
 
 individual_rows = []
 for position in book_input["positions"]:
-    one = price_instrument(instrument_envelope(position["instrument_spec"]), market, AS_OF, metrics=[])
+    one = price_instrument(
+        instrument_envelope(position["instrument_spec"]), market, AS_OF, metrics=[]
+    )
     currency = str(one.value.currency)
-    fx_rate = 1.0 if currency == "USD" else market.fx_required().rate(currency, "USD", AS_OF, "cashflow_date").rate
+    fx_rate = (
+        1.0
+        if currency == "USD"
+        else market.fx_required().rate(currency, "USD", AS_OF, "cashflow_date").rate
+    )
     direct_native = one.value.amount * position["quantity"]
     portfolio_native = base.position_values[position["instrument_id"]].value_native.amount
     individual_rows.append({
@@ -1175,14 +1290,17 @@ print({
 from _shared.analyst_book import expected_metrics as common_expected_metrics
 
 common_metric_map = common_expected_metrics("common")
-common_metric_families = sorted({metric for families in common_metric_map.values() for metric in families})
+common_metric_families = sorted({
+    metric for families in common_metric_map.values() for metric in families
+})
 risk_requests = [metric for metric in common_metric_families if metric != "theta"]
 print("Requested metric families:", risk_requests)
 risk = value_portfolio(book, market, strict_risk=True, metrics=risk_requests)
 risk_rows = []
 for iid, row in risk.position_values.items():
     risk_rows.extend(
-        {"position": iid, "metric": metric, "value": value} for metric, value in row.valuation_result.metrics.items()
+        {"position": iid, "metric": metric, "value": value}
+        for metric, value in row.valuation_result.metrics.items()
     )
 risk_table = pd.DataFrame(risk_rows)
 print(risk_table.pivot(index="position", columns="metric", values="value").iloc[:, :12])
@@ -1231,17 +1349,25 @@ def capstone_scenario_value(shock):
     for curve in snapshot["curves"]:
         if curve["type"] == "discount":
             shift = eur if curve["id"] == "EUR-OIS" else usd
-            curve["knot_points"] = [[t, df * math.exp(-shift * t)] for t, df in curve["knot_points"]]
+            curve["knot_points"] = [
+                [t, df * math.exp(-shift * t)] for t, df in curve["knot_points"]
+            ]
             curve.pop("rate_calibration", None)
         elif curve["type"] == "forward":
-            curve["knot_points"] = [[t, factor * math.exp(-usd * t)] for t, factor in curve["knot_points"]]
+            curve["knot_points"] = [
+                [t, factor * math.exp(-usd * t)] for t, factor in curve["knot_points"]
+            ]
             curve.pop("rate_calibration", None)
         elif curve["type"] == "hazard":
-            curve["knot_points"] = [[t, intensity * math.exp(hazard)] for t, intensity in curve["knot_points"]]
+            curve["knot_points"] = [
+                [t, intensity * math.exp(hazard)] for t, intensity in curve["knot_points"]
+            ]
             curve.pop("hazard_calibration", None)
         elif curve["type"] == "price" and curve["level_kind"] == "price":
             log_move = energy + (basis if curve["id"] == "WTI-FORWARD" else 0.0)
-            curve["knot_points"] = [[t, price * math.exp(log_move)] for t, price in curve["knot_points"]]
+            curve["knot_points"] = [
+                [t, price * math.exp(log_move)] for t, price in curve["knot_points"]
+            ]
     for surface in snapshot["surfaces"]:
         surface["vols_row_major"] = [value + volatility for value in surface["vols_row_major"]]
     for ticker, price in snapshot["prices"].items():
@@ -1276,14 +1402,18 @@ whole = min(int(np.floor(mass)), len(ordered))
 manual_tail = float(
     ordered[0]
     if whole == 0
-    else ordered[:whole].sum() / mass + (0 if whole >= len(ordered) else ordered[whole] * ((mass - whole) / mass))
+    else ordered[:whole].sum() / mass
+    + (0 if whole >= len(ordered) else ordered[whole] * ((mass - whole) / mass))
 )
 bootstrap_rng = np.random.default_rng(2025011595)
 bootstrap_risk = []
 for _ in range(500):
     sample = bootstrap_rng.choice(scenario_returns, size=len(scenario_returns), replace=True)
     cutoff = np.quantile(sample, 1 - confidence, method="linear")
-    bootstrap_risk.append([-cutoff * combined_base, -expected_shortfall(sample, confidence) * combined_base])
+    bootstrap_risk.append([
+        -cutoff * combined_base,
+        -expected_shortfall(sample, confidence) * combined_base,
+    ])
 bootstrap_interval = np.quantile(np.array(bootstrap_risk), [0.025, 0.975], axis=0)
 tail_risk_table = pd.DataFrame([
     {
@@ -1387,7 +1517,10 @@ stress.insert(
         interpolation_mode="vol",
     )
 )
-for ticker, levels, sigma in [("WTI", [75.0, 74.0, 72.0, 70.0], 0.35), ("BRENT", [78.0, 77.0, 75.0, 73.0], 0.33)]:
+for ticker, levels, sigma in [
+    ("WTI", [75.0, 74.0, 72.0, 70.0], 0.35),
+    ("BRENT", [78.0, 77.0, 75.0, 73.0], 0.33),
+]:
     stress.insert(
         PriceCurve(
             id=f"{ticker}-FORWARD",
@@ -1412,7 +1545,11 @@ for ticker, levels, sigma in [("WTI", [75.0, 74.0, 72.0, 70.0], 0.35), ("BRENT",
     )
 stressed = value_portfolio(book, stress, metrics=[])
 scenario = pd.DataFrame([
-    {"position": iid, "base_usd": row.value_base.amount, "stress_usd": stressed.position_values[iid].value_base.amount}
+    {
+        "position": iid,
+        "base_usd": row.value_base.amount,
+        "stress_usd": stressed.position_values[iid].value_base.amount,
+    }
     for iid, row in base.position_values.items()
 ])
 scenario["pnl_usd"] = scenario.stress_usd - scenario.base_usd
@@ -1485,7 +1622,10 @@ print({
     "EURUSD_move_pct": 100 * (fx_ratio - 1),
 })
 print(historical_stress_table.to_string(index=False))
-print({"native_replay_USD": replay_native.total_value, "combined_replay_USD": historical_stress_total})
+print({
+    "native_replay_USD": replay_native.total_value,
+    "combined_replay_USD": historical_stress_total,
+})
 print(
     "Synthetic 2025Q2 observation-pattern replay onto the 15 January book: the illustrative observation dates deliberately lie after the held valuation date, so this is a stress lesson, not a contemporaneous backtest or real-market evidence. All curves are rebuilt at AS_OF; contracts and time remain fixed. The fixture provides rates, credit, equity and FX changes only: volatility, energy and the SOFR projection basis remain fixed. Treasury shares the USD rate move, while the volatility extension retains the fixed volatility and commodity inputs. These co-moves are disclosed assumptions; the separate composed stress changes the omitted factors."
 )
@@ -1539,7 +1679,9 @@ for label, m, s, vol in [("base", market, 5200.0, 0.20), ("joint_stress", stress
         )
         options.append(put if i < cut else call if i > cut else 0.5 * (put + call))
     option_strip_pv = 2 * 1_000_000 * float(np.sum(width * np.array(options) / strike_grid**2))
-    forward_cash_correction = -1_000_000 * discount * (2 * ((forward / k0 - 1) - math.log(forward / k0)) + 0.04)
+    forward_cash_correction = (
+        -1_000_000 * discount * (2 * ((forward / k0 - 1) - math.log(forward / k0)) + 0.04)
+    )
     replication = option_strip_pv + forward_cash_correction
     native = price_instrument(variance, m, AS_OF, metrics=["variance_expected"]).value.amount
     replica_rows.append({
@@ -1554,10 +1696,20 @@ for label, m, s, vol in [("base", market, 5200.0, 0.20), ("joint_stress", stress
 replication_table = pd.DataFrame(replica_rows)
 replication_pnl = (
     replication_table.iloc[1][
-        ["fixed_option_inventory_PV", "forward_cash_correction", "replication_PV", "native_variance_PV"]
+        [
+            "fixed_option_inventory_PV",
+            "forward_cash_correction",
+            "replication_PV",
+            "native_variance_PV",
+        ]
     ]
     - replication_table.iloc[0][
-        ["fixed_option_inventory_PV", "forward_cash_correction", "replication_PV", "native_variance_PV"]
+        [
+            "fixed_option_inventory_PV",
+            "forward_cash_correction",
+            "replication_PV",
+            "native_variance_PV",
+        ]
     ]
 )
 print(replication_table.to_string(index=False))
@@ -1593,7 +1745,8 @@ for label, m in [("base", market), ("joint_stress", stress)]:
             "deliverable": deliverable,
             "fair_future": out.metrics["futures_price"],
             "conversion_factor": out.metrics["conversion_factor"],
-            "gross_basis_pct": out.metrics["conversion_factor"] * (out.metrics["futures_price"] - quote),
+            "gross_basis_pct": out.metrics["conversion_factor"]
+            * (out.metrics["futures_price"] - quote),
             "DV01": out.metrics["dv01"],
         })
 delivery_table = pd.DataFrame(delivery_rows)
@@ -1613,11 +1766,15 @@ print(
 from finstack_quant.margin import CsaSpec, ScheduleImCalculator, VmCalculator
 
 irs_position = next(p for p in book_input["positions"] if p["instrument_id"] == "USD-PAYER-IRS")
-irs_notional = float(irs_position["instrument_spec"]["spec"]["notional"]["amount"]) * irs_position["quantity"]
+irs_notional = (
+    float(irs_position["instrument_spec"]["spec"]["notional"]["amount"]) * irs_position["quantity"]
+)
 irs_end = date.fromisoformat(irs_position["instrument_spec"]["spec"]["fixed_leg"]["end"])
 irs_remaining_years = (irs_end - AS_OF).days / 365
 im_schedule = ScheduleImCalculator.from_registry_id("bcbs_iosco")
-schedule_im = im_schedule.calculate_for_notional(irs_notional, "USD", "interest_rate", irs_remaining_years, AS_OF)
+schedule_im = im_schedule.calculate_for_notional(
+    irs_notional, "USD", "interest_rate", irs_remaining_years, AS_OF
+)
 vm_calculator = VmCalculator(CsaSpec.usd_regulatory())
 margin_rows = []
 for label, valued in [("base", base), ("stress", stressed)]:
@@ -1643,7 +1800,9 @@ print(margin_table)
 import _shared
 import nbformat
 
-source_path = Path(_shared.__file__).parent.parent / "07_advanced_quant/margin_collateral_and_xva.ipynb"
+source_path = (
+    Path(_shared.__file__).parent.parent / "07_advanced_quant/margin_collateral_and_xva.ipynb"
+)
 source = nbformat.read(source_path, as_version=4)
 source_ids = ["margin-proof-1", "margin-proof-2", "margin-proof-3"]
 selected = [
@@ -1653,9 +1812,19 @@ selected = [
 ]
 margin_proof = {"__name__": "__capstone_margin_proof__"}
 for cell in selected:
-    exec(compile(cell.source, str(source_path) + ":" + cell.metadata["analyst_program"]["id"], "exec"), margin_proof)
+    exec(
+        compile(
+            cell.source, str(source_path) + ":" + cell.metadata["analyst_program"]["id"], "exec"
+        ),
+        margin_proof,
+    )
 simm_im = margin_proof["simm_result"].amount.amount
-print(pd.Series({"native_IRS_SIMM_v2_6_USD": simm_im, "native_IRS_gross_schedule_IM_USD": schedule_im.amount.amount}))
+print(
+    pd.Series({
+        "native_IRS_SIMM_v2_6_USD": simm_im,
+        "native_IRS_gross_schedule_IM_USD": schedule_im.amount.amount,
+    })
+)
 ```
 {/* /notebook-block */}
 
@@ -1674,7 +1843,9 @@ statements = Evaluator().evaluate(borrower)
 financials = statements.to_pandas(orient="wide")
 period = "2025Q4"
 covenant_engine = CovenantEngine([
-    CovenantSpec(Covenant(CovenantType.max_net_debt_to_ebitda(4.5), "3M", "Net leverage"), "net_leverage"),
+    CovenantSpec(
+        Covenant(CovenantType.max_net_debt_to_ebitda(4.5), "3M", "Net leverage"), "net_leverage"
+    ),
     CovenantSpec(Covenant(CovenantType.min_dscr(1.1), "3M", "DSCR"), "dscr"),
 ])
 reports = covenant_engine.evaluate(
@@ -1726,7 +1897,9 @@ for scenario_name in ["base", "downside"]:
     )
     forecast = Evaluator().evaluate(builder.build())
     engine = CovenantEngine([
-        CovenantSpec(Covenant(CovenantType.max_net_debt_to_ebitda(4.5), "3M", "Net leverage"), "net_leverage"),
+        CovenantSpec(
+            Covenant(CovenantType.max_net_debt_to_ebitda(4.5), "3M", "Net leverage"), "net_leverage"
+        ),
         CovenantSpec(Covenant(CovenantType.min_dscr(1.1), "3M", "DSCR"), "dscr"),
     ])
     for quarter, day in zip(PERIODS[4:], ["2025-03-31", "2025-06-30", "2025-09-30", "2025-12-31"]):
@@ -1739,7 +1912,11 @@ for scenario_name in ["base", "downside"]:
             day,
         )
         for name, out in reports.items():
-            headroom = out.threshold - out.actual_value if name == "Net leverage" else out.actual_value - out.threshold
+            headroom = (
+                out.threshold - out.actual_value
+                if name == "Net leverage"
+                else out.actual_value - out.threshold
+            )
             quarter_rows.append({
                 "scenario": scenario_name,
                 "quarter": str(quarter),
@@ -1778,7 +1955,9 @@ eir = 0.075
 times = np.arange(0, 5.001, 0.25)
 physical_curve = [(float(t), 1 - (1 - physical_pd) ** float(t)) for t in times]
 quarter_amortization = held_ead * borrower_inputs["loan"]["amortization_per_quarter_of_original"]
-midpoints = [(float((times[i] + times[i + 1]) / 2), held_ead - i * quarter_amortization) for i in range(20)]
+midpoints = [
+    (float((times[i] + times[i + 1]) / 2), held_ead - i * quarter_amortization) for i in range(20)
+]
 ead_knots = [(0.0, held_ead), *midpoints, (5.0, 0.0)]
 # Explicit teaching policy: forecast covenant weakness prompts a watchlist/SICR review.
 exposure = Exposure(
@@ -1791,7 +1970,9 @@ exposure = Exposure(
     ead_schedule=ead_knots,
 )
 current_pd = physical_curve[-1][1]
-stage = classify_stage(exposure, current_pd, current_pd, StagingConfig(pd_delta_absolute=0.05, pd_delta_relative=None))
+stage = classify_stage(
+    exposure, current_pd, current_pd, StagingConfig(pd_delta_absolute=0.05, pd_delta_relative=None)
+)
 physical_loss = compute_ecl(exposure, physical_curve, stage=stage.stage, bucket_width_years=0.25)
 integration_grid = np.union1d(times, [t for t, _ in ead_knots])
 pd_at_boundary = np.interp(integration_grid, *zip(*physical_curve))
@@ -1839,13 +2020,20 @@ for day in dates:
     dated.insert_price("SPX", quotes["spx"], "USD")
     # Supply each realized close available on this valuation date, without look-ahead.
     observed_days = [AS_OF + timedelta(days=i) for i in range((day - AS_OF).days + 1)]
-    closes = [(observed, history_quotes(observed)["spx"]) for observed in observed_days if observed.weekday() < 5]
+    closes = [
+        (observed, history_quotes(observed)["spx"])
+        for observed in observed_days
+        if observed.weekday() < 5
+    ]
     dated.insert_series(ScalarTimeSeries("SPX-CLOSE", closes, "step", "error"))
     dated.insert(
         DiscountCurve(
             "USD-TREASURY",
             day,
-            [(t, math.exp(-(0.04 + quotes["rate_shift"]) * t)) for t in [0.0, 1.0, 5.0, 10.0, 20.0]],
+            [
+                (t, math.exp(-(0.04 + quotes["rate_shift"]) * t))
+                for t in [0.0, 1.0, 5.0, 10.0, 20.0]
+            ],
             interp="log_linear",
             extrapolation="extend",
             day_count="act_365f",
@@ -1856,13 +2044,19 @@ for day in dates:
     valuation = value_portfolio(Portfolio.from_json(json.dumps(dated_spec)), dated, metrics=[])
     by_position = {iid: row.value_base.amount for iid, row in valuation.position_values.items()}
     future = deepcopy(tracks.vol_extension()["UST-FUTURE"])
-    future_mark = price_instrument(future, dated, day, model="bond_future_clean_price_proxy", metrics=["futures_price"])
+    future_mark = price_instrument(
+        future, dated, day, model="bond_future_clean_price_proxy", metrics=["futures_price"]
+    )
     cumulative_vm_cash = future_mark.value.amount
     future["instrument"]["spec"]["terms"]["entry_price"] = future_mark.metrics["futures_price"]
-    reset_mark = price_instrument(future, dated, day, model="bond_future_clean_price_proxy").value.amount
+    reset_mark = price_instrument(
+        future, dated, day, model="bond_future_clean_price_proxy"
+    ).value.amount
     sleeves = {
         "common": sum(value for iid, value in by_position.items() if iid in common_ids),
-        "track_extension": sum(value for iid, value in by_position.items() if iid not in common_ids),
+        "track_extension": sum(
+            value for iid, value in by_position.items() if iid not in common_ids
+        ),
     }
     total = valuation.total_value
     nav_rows.append({
@@ -1906,7 +2100,9 @@ initial = price_instrument(variance, market, AS_OF, metrics=["variance_expected"
 # Calendar year fractions are used only to discount to settlement.
 maturity = date.fromisoformat(variance["instrument"]["spec"]["maturity"])
 contract_closes = [
-    AS_OF + timedelta(days=i) for i in range((maturity - AS_OF).days + 1) if (AS_OF + timedelta(days=i)).weekday() < 5
+    AS_OF + timedelta(days=i)
+    for i in range((maturity - AS_OF).days + 1)
+    if (AS_OF + timedelta(days=i)).weekday() < 5
 ]
 total_returns = len(contract_closes) - 1
 observed_returns = len(observed) - 1
@@ -1982,7 +2178,9 @@ trim_row = scenario.loc[scenario.position == "UST-FUTURE"].iloc[0]
 future_spec = tracks.futures_inputs()["UST-FUTURE"]["instrument"]["spec"]
 held_contracts = float(future_spec["terms"]["contracts"])
 trim_contracts = held_contracts * trim_fraction
-trim_base = float(positions.loc[positions.position == "UST-FUTURE", "usd_value"].iloc[0]) * trim_fraction
+trim_base = (
+    float(positions.loc[positions.position == "UST-FUTURE", "usd_value"].iloc[0]) * trim_fraction
+)
 stress_loss_avoided = -float(trim_row.pnl_usd) * trim_fraction
 pm_recommendation = (
     f"Reduce the long Treasury future from 10 to 5 contracts while its delivery-basket basis is reviewed. "
@@ -2001,7 +2199,9 @@ report = TearSheet(
         Section("Supported sensitivities", risk_table.to_html(index=False)),
         Section("Full-repricing scenario VaR and ES", tail_risk_table.to_html(index=False)),
         Section("Factor variance decomposition", factor_risk_table.to_html(index=False)),
-        Section("Historical-pattern fixed-date stress", historical_stress_table.to_html(index=False)),
+        Section(
+            "Historical-pattern fixed-date stress", historical_stress_table.to_html(index=False)
+        ),
         Section("Stress P&L", scenario.to_html(index=False)),
         Section(
             "Bilateral IRS margin",
@@ -2072,7 +2272,12 @@ vol_reference = {
     "linked_return": linked.portfolio_return_compounded,
     "report_html": report_html,
 }
-print({"reference": "vol", "stages": 8, "native_positions": len(book.position_ids), "separate_BBB_USD": 0.0})
+print({
+    "reference": "vol",
+    "stages": 8,
+    "native_positions": len(book.position_ids),
+    "separate_BBB_USD": 0.0,
+})
 
 vol_reference.update({
     "replication": replication_table.copy(deep=True),
@@ -2128,7 +2333,8 @@ ids = [position["instrument_id"] for position in r["book_input"]["positions"]]
 unique_ids = len(ids) == len(set(ids))
 has_term_loan = "BORROWER-TL" in ids
 whole_clo_positions = sum(
-    position["instrument_spec"]["type"] == "structured_credit" for position in r["book_input"]["positions"]
+    position["instrument_spec"]["type"] == "structured_credit"
+    for position in r["book_input"]["positions"]
 )
 identity_conditions = (unique_ids, has_term_loan, whole_clo_positions == 0)
 identity_failures = sum(not ok for ok in identity_conditions)
@@ -2213,14 +2419,18 @@ add_check(
     risk_passed,
 )
 
-composed_stress_residual = abs(float(r["scenario"].pnl_usd.sum() - (r["stress_total"] - r["total_value"])))
+composed_stress_residual = abs(
+    float(r["scenario"].pnl_usd.sum() - (r["stress_total"] - r["total_value"]))
+)
 historical_stress_residual = abs(
     float(r["historical_stress"].PnL_USD.sum() - (r["historical_stress_total"] - r["total_value"]))
 )
 clo_bbb_rows = int((r["scenario"].position == "CLO-BBB").sum())
 clo_row_expected = 1 if r["track"] == "credit" else 0
 clo_row_matches = r["track"] != "credit" or clo_bbb_rows == 1
-stress_passed = composed_stress_residual < 0.01 and historical_stress_residual < 0.01 and clo_row_matches
+stress_passed = (
+    composed_stress_residual < 0.01 and historical_stress_residual < 0.01 and clo_row_matches
+)
 add_check(
     "4 composed stress and historical-pattern replay",
     {
@@ -2272,7 +2482,9 @@ add_check(
 borrower_balance_residual = abs(float(r["borrower_balance_error"]))
 ecl_residual = abs(float(r["physical_ECL"] - r["manual_ECL"]))
 borrower_rows = len(r["borrower"])
-borrower_values_finite = bool(np.isfinite(r["borrower"][["actual", "threshold", "headroom"]]).all().all())
+borrower_values_finite = bool(
+    np.isfinite(r["borrower"][["actual", "threshold", "headroom"]]).all().all()
+)
 borrower_conditions = (
     borrower_balance_residual < 0.01,
     borrower_rows == 16,
@@ -2305,9 +2517,13 @@ add_check(
 )
 
 nav_check = r["NAV"]
-nav_reconciliation = float((nav_check.native_pv_usd + nav_check.BBB_pv_usd - nav_check.combined_nav_usd).abs().max())
+nav_reconciliation = float(
+    (nav_check.native_pv_usd + nav_check.BBB_pv_usd - nav_check.combined_nav_usd).abs().max()
+)
 linked_effects_residual = abs(float(r["linked_effects"] - r["active_return"]))
-linked_return_reference = nav_check.iloc[-1].combined_nav_usd / nav_check.iloc[0].combined_nav_usd - 1
+linked_return_reference = (
+    nav_check.iloc[-1].combined_nav_usd / nav_check.iloc[0].combined_nav_usd - 1
+)
 linked_return_residual = abs(float(r["linked_return"] - linked_return_reference))
 attribution_passed = (
     len(nav_check) == 4
@@ -2338,7 +2554,9 @@ add_check(
     attribution_passed,
 )
 
-report_contains_recommendation = "PM recommendation" in r["report_html"] and bool(r["PM_recommendation"])
+report_contains_recommendation = "PM recommendation" in r["report_html"] and bool(
+    r["PM_recommendation"]
+)
 report_is_html = "<html" in r["report_html"].lower()
 report_contains_total = f"{r['total_value']:,.2f}" in r["report_html"]
 waterfall_rows = len(r["waterfall"])
@@ -2421,7 +2639,8 @@ ids = [position["instrument_id"] for position in r["book_input"]["positions"]]
 unique_ids = len(ids) == len(set(ids))
 has_term_loan = "BORROWER-TL" in ids
 whole_clo_positions = sum(
-    position["instrument_spec"]["type"] == "structured_credit" for position in r["book_input"]["positions"]
+    position["instrument_spec"]["type"] == "structured_credit"
+    for position in r["book_input"]["positions"]
 )
 identity_failures = sum((not unique_ids, not has_term_loan, whole_clo_positions != 0))
 identity_passed = identity_failures == 0
@@ -2504,14 +2723,18 @@ add_check(
     risk_passed,
 )
 
-composed_stress_residual = abs(float(r["scenario"].pnl_usd.sum() - (r["stress_total"] - r["total_value"])))
+composed_stress_residual = abs(
+    float(r["scenario"].pnl_usd.sum() - (r["stress_total"] - r["total_value"]))
+)
 historical_stress_residual = abs(
     float(r["historical_stress"].PnL_USD.sum() - (r["historical_stress_total"] - r["total_value"]))
 )
 clo_bbb_rows = int((r["scenario"].position == "CLO-BBB").sum())
 clo_row_expected = 0
 clo_row_matches = clo_bbb_rows == 0
-stress_passed = composed_stress_residual < 0.01 and historical_stress_residual < 0.01 and clo_row_matches
+stress_passed = (
+    composed_stress_residual < 0.01 and historical_stress_residual < 0.01 and clo_row_matches
+)
 add_check(
     "4 composed stress and historical-pattern replay",
     {
@@ -2562,7 +2785,9 @@ add_check(
 borrower_balance_residual = abs(float(r["borrower_balance_error"]))
 ecl_residual = abs(float(r["physical_ECL"] - r["manual_ECL"]))
 borrower_rows = len(r["borrower"])
-borrower_values_finite = bool(np.isfinite(r["borrower"][["actual", "threshold", "headroom"]]).all().all())
+borrower_values_finite = bool(
+    np.isfinite(r["borrower"][["actual", "threshold", "headroom"]]).all().all()
+)
 borrower_failures = sum((
     not (borrower_balance_residual < 0.01),
     borrower_rows != 16,
@@ -2594,9 +2819,13 @@ add_check(
 )
 
 nav_check = r["NAV"]
-nav_reconciliation = float((nav_check.native_pv_usd + nav_check.BBB_pv_usd - nav_check.combined_nav_usd).abs().max())
+nav_reconciliation = float(
+    (nav_check.native_pv_usd + nav_check.BBB_pv_usd - nav_check.combined_nav_usd).abs().max()
+)
 linked_effects_residual = abs(float(r["linked_effects"] - r["active_return"]))
-linked_return_reference = nav_check.iloc[-1].combined_nav_usd / nav_check.iloc[0].combined_nav_usd - 1
+linked_return_reference = (
+    nav_check.iloc[-1].combined_nav_usd / nav_check.iloc[0].combined_nav_usd - 1
+)
 linked_return_residual = abs(float(r["linked_return"] - linked_return_reference))
 attribution_passed = (
     len(nav_check) == 4
@@ -2627,7 +2856,9 @@ add_check(
     attribution_passed,
 )
 
-report_contains_recommendation = "PM recommendation" in r["report_html"] and bool(r["PM_recommendation"])
+report_contains_recommendation = "PM recommendation" in r["report_html"] and bool(
+    r["PM_recommendation"]
+)
 report_is_html = "<html" in r["report_html"].lower()
 report_contains_total = f"{r['total_value']:,.2f}" in r["report_html"]
 replication_rows = len(r["replication"])

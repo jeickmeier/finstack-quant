@@ -94,7 +94,9 @@ for interpolation in ("linear", "log_linear"):
     calibrations[interpolation] = result
 linear = calibrations["linear"].market.get_discount("USD-OIS")
 loglinear = calibrations["log_linear"].market.get_discount("USD-OIS")
-forwards = [(t, linear.forward(t, t + 0.1), loglinear.forward(t, t + 0.1)) for t in (0.6, 1.4, 3.4, 7.4)]
+forwards = [
+    (t, linear.forward(t, t + 0.1), loglinear.forward(t, t + 0.1)) for t in (0.6, 1.4, 3.4, 7.4)
+]
 reduced = calibration_envelope("foundations")
 removed = "USD-OIS-SWAP-5Y"
 reduced["market_data"] = [quote for quote in reduced["market_data"] if quote["id"] != removed]
@@ -121,7 +123,11 @@ annual_dfs = [curve.df(t) for t in range(1, 6)]
 par = (1 - annual_dfs[-1]) / sum(annual_dfs)
 known_annuity = sum(annual_dfs[:-1])
 solved_df = (1 - par * known_annuity) / (1 + par)
-print({"annual_pay_par_rate": par, "known_1_to_4y_annuity": known_annuity, "solved_5y_DF": solved_df})
+print({
+    "annual_pay_par_rate": par,
+    "known_1_to_4y_annuity": known_annuity,
+    "solved_5y_DF": solved_df,
+})
 ```
 {/* /notebook-block */}
 
@@ -145,7 +151,10 @@ from finstack_quant.calibration import calibrate
 AS_OF = date(2025, 1, 15)
 repository = Path(_shared.__file__).resolve().parents[4]
 forward_input = json.loads(
-    (repository / "finstack-quant/calibration/examples/market_bootstrap/02_usd_3m_forward_curve.json").read_text()
+    (
+        repository
+        / "finstack-quant/calibration/examples/market_bootstrap/02_usd_3m_forward_curve.json"
+    ).read_text()
 )
 from finstack_quant.core.dates import Tenor
 
@@ -158,7 +167,9 @@ for quote in forward_input["market_data"]:
             quote[boundary]["date"] = (
                 AS_OF
                 if months == 0
-                else Tenor.parse(f"{months}M").add_to_date(AS_OF, business_day_convention="unadjusted")
+                else Tenor.parse(f"{months}M").add_to_date(
+                    AS_OF, business_day_convention="unadjusted"
+                )
             ).isoformat()
 for step in forward_input["plan"]["steps"]:
     step["base_date"] = AS_OF.isoformat()
@@ -246,7 +257,11 @@ calibrated_pv = price_instrument(bond, market, AS_OF).price
 hand_rate = market.get_discount("USD-OIS").zero_rate(1, "continuous")
 market.insert(DiscountCurve.flat("USD-OIS", AS_OF, hand_rate, "act_365f"))
 hand_pv = price_instrument(bond, market, AS_OF).price
-print({"calibrated_PV": calibrated_pv, "flat_hand_curve_PV": hand_pv, "difference": calibrated_pv - hand_pv})
+print({
+    "calibrated_PV": calibrated_pv,
+    "flat_hand_curve_PV": hand_pv,
+    "difference": calibrated_pv - hand_pv,
+})
 ```
 {/* /notebook-block */}
 
@@ -282,7 +297,8 @@ rows = [
     {
         "year": t,
         "DF_change": curves[1].df(t) - curves[0].df(t),
-        "forward_change_bp": 10000 * (curves[1].forward(t, t + 0.1) - curves[0].forward(t, t + 0.1)),
+        "forward_change_bp": 10000
+        * (curves[1].forward(t, t + 0.1) - curves[0].forward(t, t + 0.1)),
     }
     for t in (1, 2, 3, 5, 7, 9)
 ]

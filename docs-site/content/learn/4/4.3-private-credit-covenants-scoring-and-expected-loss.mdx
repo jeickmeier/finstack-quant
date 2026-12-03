@@ -81,7 +81,9 @@ from finstack_quant.portfolio import value_portfolio
 data = borrower_data()
 base_ids = set(instruments("base"))
 common_spec = book_spec("common")
-common_added = [position for position in common_spec["positions"] if position["instrument_id"] not in base_ids]
+common_added = [
+    position for position in common_spec["positions"] if position["instrument_id"] not in base_ids
+]
 print(
     "Common-stage additions:",
     [
@@ -95,9 +97,13 @@ print(
     ],
 )
 metric_applicability = expected_metrics("common")
-requested_metrics = sorted({metric for families in metric_applicability.values() for metric in families})
+requested_metrics = sorted({
+    metric for families in metric_applicability.values() for metric in families
+})
 print("Requested metric families:", requested_metrics)
-valuation = value_portfolio(build_book("common"), build_market("common"), strict_risk=True, metrics=requested_metrics)
+valuation = value_portfolio(
+    build_book("common"), build_market("common"), strict_risk=True, metrics=requested_metrics
+)
 loan = valuation.position_values["BORROWER-TL"]
 ead = data["loan"]["holding_notional"]
 losses = {
@@ -144,10 +150,15 @@ credit_actuals = Evaluator().evaluate(credit_model)
 # Templates illustrate package breadth; the two enforceable fixture rules below retain their exact definitions.
 print(
     "Standard LBO package labels:",
-    [s.covenant.label for s in covenant_template(CovenantTemplate.lbo_standard(6.0, 2.0, 1.1, 50_000_000))],
+    [
+        s.covenant.label
+        for s in covenant_template(CovenantTemplate.lbo_standard(6.0, 2.0, 1.1, 50_000_000))
+    ],
 )
 credit_specs = [
-    CovenantSpec(Covenant(CovenantType.max_net_debt_to_ebitda(4.5), "3M", "net-leverage"), "net_leverage"),
+    CovenantSpec(
+        Covenant(CovenantType.max_net_debt_to_ebitda(4.5), "3M", "net-leverage"), "net_leverage"
+    ),
     CovenantSpec(Covenant(CovenantType.min_dscr(1.1), "3M", "debt-service"), "dscr"),
 ]
 credit_engine = CovenantEngine(credit_specs)
@@ -178,7 +189,11 @@ for scenario in ("base", "downside"):
         }
         reports = engine.evaluate(metrics, as_of)
         for identifier, report in reports.items():
-            unit_headroom = 4.5 - metrics["net_leverage"] if identifier == "net-leverage" else metrics["dscr"] - 1.1
+            unit_headroom = (
+                4.5 - metrics["net_leverage"]
+                if identifier == "net-leverage"
+                else metrics["dscr"] - 1.1
+            )
             covenant_rows.append({
                 "scenario": scenario,
                 "period": quarter,
@@ -190,7 +205,9 @@ for scenario in ("base", "downside"):
                 "passed": report.passed,
             })
 covenant_table = pd.DataFrame(covenant_rows)
-base_dscr = covenant_table[(covenant_table.scenario == "base") & (covenant_table.covenant == "debt-service")]
+base_dscr = covenant_table[
+    (covenant_table.scenario == "base") & (covenant_table.covenant == "debt-service")
+]
 print(covenant_table.to_string(index=False))
 print(
     "Run-rate EBITDA is current quarter x4; DSCR includes cash taxes, capex and working capital over cash interest plus amortization."
@@ -213,7 +230,11 @@ Prepare the accounting ratios from the native borrower's latest actual balance s
 from finstack_quant.core.money import Money
 from finstack_quant.models.credit import pd as credit_pd, scoring
 from finstack_quant.statements import Evaluator, ModelBuilder
-from finstack_quant.statements_analytics import CreditScoringModel, StatementScoringMapping, score_statement
+from finstack_quant.statements_analytics import (
+    CreditScoringModel,
+    StatementScoringMapping,
+    score_statement,
+)
 
 q = "2024Q4"
 assets = credit_actuals.get("assets", q)
@@ -268,7 +289,9 @@ score_nodes = StatementScoringMapping(
     current_liabilities="current_liabilities",
     net_income="net_income",
 )
-z_private = score_statement(annual_statement, annual_period, score_nodes, CreditScoringModel.altman_z_prime())
+z_private = score_statement(
+    annual_statement, annual_period, score_nodes, CreditScoringModel.altman_z_prime()
+)
 z_nonmanufacturing = score_statement(
     annual_statement,
     annual_period,
@@ -290,20 +313,31 @@ ohlson = scoring.ohlson_o_score(
         net_income_change=0.05,
     )
 )
-zmijewski = score_statement(annual_statement, annual_period, score_nodes, CreditScoringModel.zmijewski())
+zmijewski = score_statement(
+    annual_statement, annual_period, score_nodes, CreditScoringModel.zmijewski()
+)
 master = credit_pd.MasterScale.default_calibration()
 print(
     "Native accounting scores:",
-    [(x.model, x.score, x.zone, x.implied_pd) for x in [z_public, z_private, z_nonmanufacturing, ohlson, zmijewski]],
+    [
+        (x.model, x.score, x.zone, x.implied_pd)
+        for x in [z_public, z_private, z_nonmanufacturing, ohlson, zmijewski]
+    ],
 )
-print("Illustrative grade mappings:", master.map_score(ohlson).grade, master.map_score(zmijewski).grade)
+print(
+    "Illustrative grade mappings:",
+    master.map_score(ohlson).grade,
+    master.map_score(zmijewski).grade,
+)
 print(
     "Accounting-score probability maps are not the borrower's calibrated underwriting PD; size normalization and sample applicability matter."
 )
 rho, cycle_state, through_cycle_pd = 0.15, -1.5, 0.025
 point_in_time_pd = credit_pd.ttc_to_pit(through_cycle_pd, rho, cycle_state)
 round_trip_pd = credit_pd.pit_to_ttc(point_in_time_pd, rho, cycle_state)
-print(f"TTC physical PD={through_cycle_pd:.4%}; stressed PIT={point_in_time_pd:.4%}; round trip={round_trip_pd:.4%}")
+print(
+    f"TTC physical PD={through_cycle_pd:.4%}; stressed PIT={point_in_time_pd:.4%}; round trip={round_trip_pd:.4%}"
+)
 ```
 {/* /notebook-block */}
 
@@ -322,11 +356,15 @@ from pathlib import Path
 from finstack_quant.models.credit import migration
 
 rating_scale = migration.RatingScale.custom(["A", "B", "D"])
-annual_transition = migration.TransitionMatrix(rating_scale, [[0.94, 0.05, 0.01], [0.01, 0.94, 0.05], [0, 0, 1]], 1.0)
+annual_transition = migration.TransitionMatrix(
+    rating_scale, [[0.94, 0.05, 0.01], [0.01, 0.94, 0.05], [0, 0, 1]], 1.0
+)
 credit_generator = migration.GeneratorMatrix.from_transition_matrix(annual_transition, 1e-8)
 one_year = migration.project(credit_generator, 1.0)
 five_year = migration.project(credit_generator, 5.0)
-pd_term = [(t, migration.project(credit_generator, t).probability("B", "D")) for t in [0.5, 1, 2, 3, 5]]
+pd_term = [
+    (t, migration.project(credit_generator, t).probability("B", "D")) for t in [0.5, 1, 2, 3, 5]
+]
 Path("credit-generator.json").write_text(credit_generator.to_json() + "\n")
 print("Annual generator (per year):", credit_generator.to_rows())
 print(
@@ -404,7 +442,9 @@ ead43 = credit_data["loan"]["holding_notional"]
 eir43, maturity43, lgd43 = 0.075, 5.0, credit_data["credit"]["base"]["lgd"]
 quarterly_times = np.arange(0, 5.001, 0.25)
 physical_schedules = {
-    name: [(float(t), 1 - (1 - credit_data["credit"][name]["pd"]) ** float(t)) for t in quarterly_times]
+    name: [
+        (float(t), 1 - (1 - credit_data["credit"][name]["pd"]) ** float(t)) for t in quarterly_times
+    ]
     for name in ["base", "downside", "severe"]
 }
 base_lifetime_pd = physical_schedules["base"][-1][1]
@@ -422,7 +462,12 @@ watched_borrower = Exposure(
     qualitative_flags=QualitativeFlags(watchlist=True),
 )
 defaulted_comparator = Exposure(
-    id="defaulted-comparator", ead=ead43, lgd=lgd43, eir=eir43, remaining_maturity_years=maturity43, days_past_due=120
+    id="defaulted-comparator",
+    ead=ead43,
+    lgd=lgd43,
+    eir=eir43,
+    remaining_maturity_years=maturity43,
+    days_past_due=120,
 )
 for exposure, current_pd in [
     (performing_comparator, base_lifetime_pd),
@@ -431,8 +476,12 @@ for exposure, current_pd in [
 ]:
     stage = classify_stage(exposure, current_pd, base_lifetime_pd, staging_policy)
     print(exposure.id, stage.stage, stage.triggers)
-base_ecl = compute_ecl(performing_comparator, physical_schedules["base"], stage="stage1", bucket_width_years=0.25)
-lifetime_ecl = compute_ecl(watched_borrower, physical_schedules["base"], stage="stage2", bucket_width_years=0.25)
+base_ecl = compute_ecl(
+    performing_comparator, physical_schedules["base"], stage="stage1", bucket_width_years=0.25
+)
+lifetime_ecl = compute_ecl(
+    watched_borrower, physical_schedules["base"], stage="stage2", bucket_width_years=0.25
+)
 manual_stage1 = sum(
     (physical_schedules["base"][i + 1][1] - physical_schedules["base"][i][1])
     * ead43
@@ -454,8 +503,12 @@ joint_scenarios = [
     )
     for name, weight in scenario_weights.items()
 ]
-weighted_native = compute_ecl_weighted(watched_borrower, fixed_lgd_scenarios, stage="stage2", bucket_width_years=0.25)
-joint_native = compute_ecl_weighted(watched_borrower, joint_scenarios, stage="stage2", bucket_width_years=0.25)
+weighted_native = compute_ecl_weighted(
+    watched_borrower, fixed_lgd_scenarios, stage="stage2", bucket_width_years=0.25
+)
+joint_native = compute_ecl_weighted(
+    watched_borrower, joint_scenarios, stage="stage2", bucket_width_years=0.25
+)
 joint_pd_lgd_ecl = joint_native.ecl
 # Carrying balance and workout proceeds are separate approved observations.
 impaired = ImpairedExposure(
@@ -480,7 +533,9 @@ recovery_scenarios = [
     ImpairedEclScenario(id="suspended case", weight="0"),
 ]
 weighted_stage3 = compute_impaired_ecl_weighted(impaired, recovery_scenarios)
-print("Stage 3 scenario coverage:", [(row["id"], row["status"]) for row in weighted_stage3.outcomes])
+print(
+    "Stage 3 scenario coverage:", [(row["id"], row["status"]) for row in weighted_stage3.outcomes]
+)
 
 stage3_ecl = stage3_measurement.allowance.amount
 print(
@@ -509,7 +564,8 @@ Now carry the held loan's USD 25,000 quarterly amortization into EAD. The native
 # The held slice amortizes USD25,000 at each quarterly payment, with remaining principal redeemed at maturity.
 quarterly_amortization = ead43 * credit_data["loan"]["amortization_per_quarter_of_original"]
 midpoint_ead = [
-    (float((quarterly_times[i] + quarterly_times[i + 1]) / 2), ead43 - i * quarterly_amortization) for i in range(20)
+    (float((quarterly_times[i] + quarterly_times[i + 1]) / 2), ead43 - i * quarterly_amortization)
+    for i in range(20)
 ]
 # Exposure interpolates linearly, so pin every integration midpoint to its contractual pre-payment balance.
 ead_knots = [(0.0, ead43), *midpoint_ead, (5.0, 0.0)]
@@ -522,7 +578,9 @@ amortizing_exposure = Exposure(
     qualitative_flags=QualitativeFlags(watchlist=True),
     ead_schedule=ead_knots,
 )
-amortizing_loss = compute_ecl(amortizing_exposure, physical_schedules["base"], stage="stage2", bucket_width_years=0.25)
+amortizing_loss = compute_ecl(
+    amortizing_exposure, physical_schedules["base"], stage="stage2", bucket_width_years=0.25
+)
 # Independent integration on the union of the quarterly PD and published exposure knots.
 ead_times, ead_balances = zip(*ead_knots)
 pd_times, pd_values = zip(*physical_schedules["base"])
@@ -537,7 +595,9 @@ try:
 except ValueError as error:
     decreasing_pd_error = str(error)
 print("Decreasing cumulative-PD schedule rejected:", decreasing_pd_error)
-print(f"Amortizing lifetime ECL={amortizing_loss.ecl:,.2f}; constant-EAD comparator={lifetime_ecl.ecl:,.2f}")
+print(
+    f"Amortizing lifetime ECL={amortizing_loss.ecl:,.2f}; constant-EAD comparator={lifetime_ecl.ecl:,.2f}"
+)
 print(
     "The loss grid includes both PD and exposure knots. The published balances are interpolated linearly between knots."
 )
@@ -593,7 +653,9 @@ This is intentionally different from the broader underwriting downside. Costs re
 {/* notebook-block notebook="04_statement_modeling/models/ecl_ifrs9_and_cecl.ipynb" cell="bear-covenant-headroom" role="exercise" */}
 ```python exec id=bear-covenant-headroom role=exercise
 # Lesson 4.2 changes only revenue growth to -2%; this differs from the broader underwriting downside above.
-bear_model = ModelBuilder.from_spec(credit_model).forecast("revenue", ForecastSpec.growth(-0.02)).build()
+bear_model = (
+    ModelBuilder.from_spec(credit_model).forecast("revenue", ForecastSpec.growth(-0.02)).build()
+)
 bear_values = Evaluator().evaluate(bear_model)
 headroom_rows = []
 for quarter, as_of in zip(PERIODS[4:], forecast_dates):
@@ -635,10 +697,15 @@ The allowance rises from about USD 13,266 to USD 55,086, a roughly 4.15× ratio.
 {/* notebook-block notebook="04_statement_modeling/models/ecl_ifrs9_and_cecl.ipynb" cell="stage-two-allowance-cliff" role="exercise" */}
 ```python exec id=stage-two-allowance-cliff role=exercise
 # Isolate the stage-horizon effect: same EAD, LGD, discount rate and PD curve, with/without a qualitative SICR flag.
-clean_stage = classify_stage(performing_comparator, base_lifetime_pd, base_lifetime_pd, staging_policy)
+clean_stage = classify_stage(
+    performing_comparator, base_lifetime_pd, base_lifetime_pd, staging_policy
+)
 watch_stage = classify_stage(watched_borrower, base_lifetime_pd, base_lifetime_pd, staging_policy)
 clean_allowance = compute_ecl(
-    performing_comparator, physical_schedules["base"], stage=clean_stage.stage, bucket_width_years=0.25
+    performing_comparator,
+    physical_schedules["base"],
+    stage=clean_stage.stage,
+    bucket_width_years=0.25,
 ).ecl
 watch_allowance = compute_ecl(
     watched_borrower, physical_schedules["base"], stage=watch_stage.stage, bucket_width_years=0.25
@@ -665,9 +732,13 @@ The accounting Z-score improves because measured earnings strengthen. Distance t
 {/* notebook-block notebook="04_statement_modeling/models/ecl_ifrs9_and_cecl.ipynb" cell="distance-versus-accounting-score" role="exercise" */}
 ```python exec id=distance-versus-accounting-score role=exercise
 improved_ratios = dict(score_ratios)
-improved_ratios["ebit_to_total_assets"] *= 1.20  # Better trailing EBIT/assets, with other accounting ratios held fixed.
+improved_ratios["ebit_to_total_assets"] *= (
+    1.20  # Better trailing EBIT/assets, with other accounting ratios held fixed.
+)
 improved_z = scoring.altman_z_score(scoring.AltmanZScoreInput(**improved_ratios))
-volatile_market = MertonModel(structural.asset_value, 0.50, structural.debt_barrier, structural.risk_free_rate)
+volatile_market = MertonModel(
+    structural.asset_value, 0.50, structural.debt_barrier, structural.risk_free_rate
+)
 print(
     f"Accounting Z: {z_public.score:.4f} -> {improved_z.score:.4f}; market DD: {structural_dd:.4f} -> {volatile_market.distance_to_default(1.0):.4f}"
 )

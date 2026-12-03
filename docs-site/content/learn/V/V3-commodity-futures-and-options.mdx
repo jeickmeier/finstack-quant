@@ -91,7 +91,13 @@ AS_OF = date(2025, 1, 15)
 market = tracks.build_market("vol")
 inputs = tracks.commodity_inputs()
 curve_rows = [
-    {"years": t, **{ticker: market.get_price_curve(f"{ticker}-FORWARD").price(t) for ticker in ["WTI", "BRENT", "NG"]}}
+    {
+        "years": t,
+        **{
+            ticker: market.get_price_curve(f"{ticker}-FORWARD").price(t)
+            for ticker in ["WTI", "BRENT", "NG"]
+        },
+    }
     for t in [0.0, 0.5, 1.0, 2.0]
 ]
 print(pd.DataFrame(curve_rows))
@@ -135,7 +141,9 @@ from finstack_quant.models.correlation import LatentMultiFactor
 
 T = (date(2025, 9, 15) - AS_OF).days / 365
 sigma = np.array([0.30, 0.28])
-forwards = np.array([market.get_price_curve(f"{name}-FORWARD").price(T) for name in ["WTI", "BRENT"]])
+forwards = np.array([
+    market.get_price_curve(f"{name}-FORWARD").price(T) for name in ["WTI", "BRENT"]
+])
 rho, strike, quantity = 0.85, -3.0, 10_000.0
 factor_model = LatentMultiFactor(2, sigma.tolist(), [1.0, rho, rho, 1.0])
 z = np.random.default_rng(20250115).standard_normal((30_000, 2))
@@ -150,7 +158,14 @@ df = market.get_discount("USD-OIS").df(T)
 paired_pv = quantity * df * paired_payoff
 mc, se = paired_pv.mean(), paired_pv.std(ddof=1) / math.sqrt(len(paired_pv))
 kirk = prices["WTI-BRENT-SPREAD"]
-print(pd.Series({"Kirk_USD": kirk, "MC_USD": mc, "MC_standard_error_USD": se, "Kirk_minus_MC_USD": kirk - mc}))
+print(
+    pd.Series({
+        "Kirk_USD": kirk,
+        "MC_USD": mc,
+        "MC_standard_error_USD": se,
+        "Kirk_minus_MC_USD": kirk - mc,
+    })
+)
 ```
 {/* /notebook-block */}
 
@@ -181,7 +196,11 @@ for name in ["WTI", "NG"]:
     for t in [0.5, 1.0, 2.0]:
         r = -math.log(market.get_discount("USD-OIS").df(t)) / t
         net_yield = r - math.log(curve.price(t) / spot) / t
-        carry_rows.append({"commodity": name, "years": t, "net_convenience_yield_y_minus_storage": net_yield})
+        carry_rows.append({
+            "commodity": name,
+            "years": t,
+            "net_convenience_yield_y_minus_storage": net_yield,
+        })
 print(pd.DataFrame(carry_rows))
 flat_market = tracks.build_market("vol")
 flat_market.insert(
@@ -200,7 +219,11 @@ asian_expiry = asian_fixture["instrument"]["spec"]["expiry"]
 matched_vanilla = vanilla_option.to_builder().expiry(asian_expiry).build()
 vanilla = price_instrument(matched_vanilla, flat_market, AS_OF, model="black76").price
 asian = price_instrument(asian_fixture, flat_market, AS_OF, model="asian_turnbull_wakeman").price
-print({"matched_expiry_vanilla": vanilla, "arithmetic_average_call": asian, "averaging_premium_gap": vanilla - asian})
+print({
+    "matched_expiry_vanilla": vanilla,
+    "arithmetic_average_call": asian,
+    "averaging_premium_gap": vanilla - asian,
+})
 print(
     "Flat matched forwards, strike, notional, volatility and expiry isolate averaging. The native Asian treatment moment-matches the arithmetic average; fixing and settlement times remain explicit."
 )
@@ -223,7 +246,9 @@ from _shared.instrument_fixtures import instrument_envelope
 
 normal = NormalDist()
 terms = deepcopy(tracks.futures_inputs()["SPX-FUTURE-CALL"]["instrument"]["spec"]["terms"])
-terms.update(contracts=1.0, multiplier=1000.0, underlying="CL-SEP25", futures_price=72.0, strike=75.0)
+terms.update(
+    contracts=1.0, multiplier=1000.0, underlying="CL-SEP25", futures_price=72.0, strike=75.0
+)
 listed = (
     CommodityFutureOption
     .builder()
@@ -237,14 +262,21 @@ expiry = date.fromisoformat(terms["expiry"])
 t = (expiry - AS_OF).days / 365
 d1 = (math.log(72 / 75) + 0.5 * 0.30**2 * t) / (0.30 * math.sqrt(t))
 d2 = d1 - 0.30 * math.sqrt(t)
-listed_manual = 1000 * market.get_discount("USD-OIS").df(t) * (72 * normal.cdf(d1) - 75 * normal.cdf(d2))
+listed_manual = (
+    1000 * market.get_discount("USD-OIS").df(t) * (72 * normal.cdf(d1) - 75 * normal.cdf(d2))
+)
 
 swaption = (
     CommoditySwaption
     .builder()
     .id("NG-SWAPTION")
     .option_type("call")
-    .underlying({"commodity_type": "Energy", "underlying_ticker": "NG", "unit": "MMBTU", "currency": "USD"})
+    .underlying({
+        "commodity_type": "Energy",
+        "underlying_ticker": "NG",
+        "unit": "MMBTU",
+        "currency": "USD",
+    })
     .expiry(date(2025, 6, 16))
     .underlying_start_date(date(2025, 6, 16))
     .underlying_maturity(date(2025, 12, 16))
@@ -287,8 +319,16 @@ eight_types = {payload["instrument"]["type"] for payload in inputs.values()} | {
 }
 print(
     pd.DataFrame([
-        {"contract": "listed commodity future option", "native_PV": listed_value, "manual_PV": listed_manual},
-        {"contract": "commodity swaption, flat forward", "native_PV": flat_value, "manual_PV": swaption_manual},
+        {
+            "contract": "listed commodity future option",
+            "native_PV": listed_value,
+            "manual_PV": listed_manual,
+        },
+        {
+            "contract": "commodity swaption, flat forward",
+            "native_PV": flat_value,
+            "manual_PV": swaption_manual,
+        },
     ])
 )
 print({
@@ -307,7 +347,12 @@ print(
 
 {/* notebook-block notebook="02_pricing/instruments/commodities.ipynb" cell="v3-workflow-5" role="build" */}
 ```python exec id=v3-workflow-5 role=build
-schwartz = vanilla_option.to_builder().instrument_pricing_overrides({"model_config": {"mc_paths": 4096}}).build()
+schwartz = (
+    vanilla_option
+    .to_builder()
+    .instrument_pricing_overrides({"model_config": {"mc_paths": 4096}})
+    .build()
+)
 ss = price_instrument(schwartz, market, AS_OF, model="monte_carlo_schwartz_smith").value.amount
 factor_loading = pd.DataFrame({"years": [0.25, 1.0, 3.0, 5.0]})
 factor_loading["short_loading_kappa_1"] = np.exp(-factor_loading["years"])
@@ -418,7 +463,12 @@ for name, f1, f2 in [("seasonal_curve", front, back), ("flat_curve", 3.2, 3.2)]:
         )
     )
     result = price_instrument(calendar, m, AS_OF, model="black76").price
-    calendar_rows.append({"curve": name, "Jul_forward": f1, "Jan_forward": f2, "calendar_call_USD": result})
+    calendar_rows.append({
+        "curve": name,
+        "Jul_forward": f1,
+        "Jan_forward": f2,
+        "calendar_call_USD": result,
+    })
 print(pd.DataFrame(calendar_rows))
 print(
     "Separate forward-curve IDs pin the two delivery prices while the option expires before either delivery. Seasonality and spread correlation are separate assumptions."
@@ -511,7 +561,9 @@ for sig1, sig2, rho, K in [(0.8, 0.2, 0.99, 0.0), (0.8, 0.8, 0.99, -5.0), (0.3, 
     correlated = np.column_stack([z[:, 0], rho * z[:, 0] + math.sqrt(1 - rho * rho) * z[:, 1]])
     up = F * np.exp(-0.5 * vol**2 * T + math.sqrt(T) * correlated * vol)
     down = F * np.exp(-0.5 * vol**2 * T - math.sqrt(T) * correlated * vol)
-    payoff = (np.maximum(up[:, 0] - up[:, 1] - K, 0) + np.maximum(down[:, 0] - down[:, 1] - K, 0)) / 2
+    payoff = (
+        np.maximum(up[:, 0] - up[:, 1] - K, 0) + np.maximum(down[:, 0] - down[:, 1] - K, 0)
+    ) / 2
     pair_values = 10_000 * m.get_discount("USD-OIS").df(T) * payoff
     estimate = pair_values.mean()
     error = pair_values.std(ddof=1) / math.sqrt(len(pair_values))

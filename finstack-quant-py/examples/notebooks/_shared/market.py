@@ -126,7 +126,13 @@ def usd_sofr_curve(as_of: date) -> ForwardCurve:
     return ForwardCurve(
         id="USD-SOFR-3M",
         base_date=as_of,
-        knots=_projection_factors([(0.0, 0.052), (1.0, 0.048), (3.0, 0.045), (5.0, 0.043), (10.0, 0.041)]),
+        knots=_projection_factors([
+            (0.0, 0.052),
+            (1.0, 0.048),
+            (3.0, 0.045),
+            (5.0, 0.043),
+            (10.0, 0.041),
+        ]),
         interp="log_linear",
         extrapolation="extend",
         day_count="act_360",
@@ -139,7 +145,10 @@ def usd_sofr_fixings(as_of: date) -> ScalarTimeSeries:
     fixing_start = date(2024, 1, 1)
     return ScalarTimeSeries(
         "FIXING:USD-SOFR-3M",
-        [(fixing_start + timedelta(days=offset), 0.05) for offset in range((as_of - fixing_start).days + 1)],
+        [
+            (fixing_start + timedelta(days=offset), 0.05)
+            for offset in range((as_of - fixing_start).days + 1)
+        ],
         "step",
         "error",
     )

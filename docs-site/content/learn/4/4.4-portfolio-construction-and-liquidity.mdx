@@ -65,7 +65,16 @@ liquidity = liquidity_panel()
 panel = position_factor_panel()
 liquidity["days_at_full_capacity"] = liquidity.quantity / liquidity.daily_capacity
 print(
-    liquidity[["currency", "quantity", "daily_capacity", "days_at_full_capacity", "spread_fraction", "source"]]
+    liquidity[
+        [
+            "currency",
+            "quantity",
+            "daily_capacity",
+            "days_at_full_capacity",
+            "spread_fraction",
+            "source",
+        ]
+    ]
     .sort_values("days_at_full_capacity")
     .to_string()
 )
@@ -107,7 +116,9 @@ expected_profit = {pid: float(panel[pid].mean() * 252 * 100_000) for pid in posi
 for p in opt_spec["positions"]:
     p["quantity"] = initial_quantity
     p["attributes"] = {"expected_profit_usd": initial_quantity * expected_profit[p["position_id"]]}
-objective = Objective.maximize(MetricExpr.weighted_sum(PerPositionMetric.attribute("expected_profit_usd")))
+objective = Objective.maximize(
+    MetricExpr.weighted_sum(PerPositionMetric.attribute("expected_profit_usd"))
+)
 
 
 def optimize_units(cap, turnover=None):
@@ -116,13 +127,17 @@ def optimize_units(cap, turnover=None):
         .with_weighting(WeightingScheme.UNIT_SCALING)
         .with_missing_metric_policy(MissingMetricPolicy.STRICT)
         .with_constraint(
-            Constraint.weight_bounds(PositionFilter.all(), 0.0, cap / initial_quantity, label="position_cap")
+            Constraint.weight_bounds(
+                PositionFilter.all(), 0.0, cap / initial_quantity, label="position_cap"
+            )
         )
     )
     # UnitScaling requires an explicit budget: eight starting multipliers represent one full contract.
     spec = spec.with_constraint(Constraint.budget(float(len(position_ids))))
     if turnover is not None:
-        spec = spec.with_constraint(Constraint.max_turnover(turnover / initial_quantity, label="turnover"))
+        spec = spec.with_constraint(
+            Constraint.max_turnover(turnover / initial_quantity, label="turnover")
+        )
     result = optimize_portfolio(spec, build_market("common"))
     if turnover is not None:
         pass
@@ -136,7 +151,9 @@ print(
         "expected_annual_profit_per_full_contract_USD": expected_profit,
         "initial_units": dict.fromkeys(position_ids, initial_quantity),
         "corner_units": {pid: initial_quantity * w for pid, w in corner.optimal_weights.items()},
-        "constrained_units": {pid: initial_quantity * w for pid, w in constrained.optimal_weights.items()},
+        "constrained_units": {
+            pid: initial_quantity * w for pid, w in constrained.optimal_weights.items()
+        },
     }).to_string()
 )
 print({
@@ -163,7 +180,10 @@ The cash-bond LVaR table retains native model loss, spread cost and adjusted los
 from datetime import date
 
 from finstack_quant.analytics import Performance
-from finstack_quant.models.factor.risk import evaluate_risk_budget_from_decomposition, position_risk_report
+from finstack_quant.models.factor.risk import (
+    evaluate_risk_budget_from_decomposition,
+    position_risk_report,
+)
 from finstack_quant.models.liquidity import (
     AlmgrenChrissModel,
     LiquidityProfile,
@@ -181,7 +201,12 @@ exposure = [100_000 * initial_quantity * constrained.optimal_weights[pid] for pi
 decomp = position_risk_report({
     "position_ids": position_ids,
     "confidence": 0.99,
-    "source": {"kind": "parametric", "weights": exposure, "covariance": covariance, "compute_incremental": True},
+    "source": {
+        "kind": "parametric",
+        "weights": exposure,
+        "covariance": covariance,
+        "compute_incremental": True,
+    },
 }).decomposition
 budget = evaluate_risk_budget_from_decomposition(decomp, [1 / 8] * 8)
 print(
@@ -193,13 +218,17 @@ print(
 print("Risk-budget report:", budget.to_json())
 # LVaR's price-spread formula is applied to the cash bonds only.
 # OTC derivative closeout spreads and the unquoted loan need additional conventions/data.
-valuation = value_portfolio(Portfolio.from_json(json.dumps(book_spec("common"))), build_market("common"), metrics=[])
+valuation = value_portfolio(
+    Portfolio.from_json(json.dumps(book_spec("common"))), build_market("common"), metrics=[]
+)
 position_values = valuation.position_values
 lvar_rows = []
 for pid in ["USD-CORP", "EUR-GOVT"]:
     pv = position_values[pid].value_base.amount
     returns_frame = panel[[pid]]
-    proxy = Performance.from_returns(returns_frame, frequency="daily", initial_date=date(2023, 2, 7))
+    proxy = Performance.from_returns(
+        returns_frame, frequency="daily", initial_date=date(2023, 2, 7)
+    )
     var = proxy.parametric_var(0.99).to_list()[0] * 100_000
     spread = float(liquidity.loc[pid, "spread_fraction"])
     result = lvar_bangia(var, spread, spread * 0.25, 0.99, pv)
@@ -220,7 +249,11 @@ dollar_volume = share_volume * reference_price
 roll = roll_effective_spread(micro_r.tolist())
 amihud = amihud_illiquidity(micro_r.tolist(), dollar_volume.tolist())
 kyle = kyle_lambda(micro_r.tolist(), share_volume.tolist(), reference_price)
-print({"Roll_relative_spread": roll, "Amihud_return_per_USD": amihud, "Kyle_USD_per_share_of_volume": kyle})
+print({
+    "Roll_relative_spread": roll,
+    "Amihud_return_per_USD": amihud,
+    "Kyle_USD_per_share_of_volume": kyle,
+})
 profile = LiquidityProfile(
     instrument_id="AC_EXAMPLE",
     mid=50.0,
@@ -268,7 +301,9 @@ The chart reports trading cost and execution risk in USD under fixed illustrativ
 tight = optimize_units(0.25, 0.40)
 loss = constrained.objective_value - tight.objective_value
 contributions = {
-    pid: initial_quantity * expected_profit[pid] * (constrained.optimal_weights[pid] - tight.optimal_weights[pid])
+    pid: initial_quantity
+    * expected_profit[pid]
+    * (constrained.optimal_weights[pid] - tight.optimal_weights[pid])
     for pid in position_ids
 }
 comparison = pd.DataFrame({
@@ -292,8 +327,13 @@ The estimated profit sacrificed is the sum of each coefficient times its reducti
 ```python exec id=exercise-liquidation-ranking role=exercise
 rank = liquidity.sort_values("days_at_full_capacity", ascending=False, na_position="last")
 print(rank[["daily_capacity", "days_at_full_capacity", "source"]].to_string())
-print("Largest modeled cash-bond spread add-on:", max(lvar_rows, key=lambda row: row["spread_cost_USD"])["position"])
-print("Cash is a separate treatment; the loan's missing capacity is unknown, not zero-day liquidity.")
+print(
+    "Largest modeled cash-bond spread add-on:",
+    max(lvar_rows, key=lambda row: row["spread_cost_USD"])["position"],
+)
+print(
+    "Cash is a separate treatment; the loan's missing capacity is unknown, not zero-day liquidity."
+)
 ```
 {/* /notebook-block */}
 

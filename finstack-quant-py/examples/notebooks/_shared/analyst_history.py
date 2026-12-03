@@ -46,8 +46,15 @@ def performance_history() -> list[dict[str, Any]]:
     True
     """
     return [
-        {"start": start.isoformat(), "end": end.isoformat(), "currency": "USD", "benchmark_return": benchmark}
-        for start, end, benchmark in zip(HISTORY_DATES[:-1], HISTORY_DATES[1:], (0.012, -0.004, 0.010), strict=True)
+        {
+            "start": start.isoformat(),
+            "end": end.isoformat(),
+            "currency": "USD",
+            "benchmark_return": benchmark,
+        }
+        for start, end, benchmark in zip(
+            HISTORY_DATES[:-1], HISTORY_DATES[1:], (0.012, -0.004, 0.010), strict=True
+        )
     ]
 
 
@@ -67,10 +74,20 @@ def history_events() -> list[dict[str, Any]]:
     """
     return [
         {"date": "2025-02-28", "type": "external_flow", "amount": 250_000.0},
-        {"date": "2025-04-30", "type": "trade", "instrument_id": "SPX-CALL", "quantity_change": 0.5},
+        {
+            "date": "2025-04-30",
+            "type": "trade",
+            "instrument_id": "SPX-CALL",
+            "quantity_change": 0.5,
+        },
         {"date": "2025-05-30", "type": "external_flow", "amount": -100_000.0},
         {"date": "2025-08-29", "type": "external_flow", "amount": 150_000.0},
-        {"date": "2025-09-15", "type": "trade", "instrument_id": "SPX-CALL", "quantity_change": -0.25},
+        {
+            "date": "2025-09-15",
+            "type": "trade",
+            "instrument_id": "SPX-CALL",
+            "quantity_change": -0.25,
+        },
     ]
 
 
@@ -145,7 +162,10 @@ def history_quotes(as_of: date) -> dict[str, float]:
         "spx": (5200.0, 5350.0, 5000.0, 5500.0),
         "eur_usd": (1.08, 1.07, 1.10, 1.09),
     }
-    return {key: values[index] + fraction * (values[index + 1] - values[index]) for key, values in observations.items()}
+    return {
+        key: values[index] + fraction * (values[index + 1] - values[index])
+        for key, values in observations.items()
+    }
 
 
 def history_market(as_of: date) -> MarketContext:
@@ -207,7 +227,9 @@ def risk_panel() -> pd.DataFrame:
     residual = rng.normal(size=(504, 4)) * np.array([0.0003, 0.0006, 0.002, 0.00001])
     loadings = np.array([[0.02, 1.0, 0.0], [0.10, 0.75, 0.8], [1.05, -0.10, 0.05], [0.0, 0.0, 0.0]])
     asset_returns = factors @ loadings.T + residual + 0.04 / 252.0
-    panel = pd.DataFrame(asset_returns, index=pd.bdate_range("2023-02-08", periods=504), columns=ASSET_COLUMNS)
+    panel = pd.DataFrame(
+        asset_returns, index=pd.bdate_range("2023-02-08", periods=504), columns=ASSET_COLUMNS
+    )
     panel.index.name = "date"
     panel[list(FACTOR_COLUMNS)] = factors
     panel["risk_free"] = 0.04 / 252.0

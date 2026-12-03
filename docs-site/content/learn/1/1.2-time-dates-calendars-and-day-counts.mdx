@@ -154,7 +154,12 @@ adjusted = {
         BusinessDayConvention.PRECEDING,
     )
 }
-print({"ICMA_partial": icma, "ISDA_cross_year": cross_year, "30_360_days": variants, "adjusted_dates": adjusted})
+print({
+    "ICMA_partial": icma,
+    "ISDA_cross_year": cross_year,
+    "30_360_days": variants,
+    "adjusted_dates": adjusted,
+})
 ```
 {/* /notebook-block */}
 
@@ -214,7 +219,9 @@ schedule = (
     .stub_rule(StubKind.LONG_BACK)
     .build()
 )
-accruals = [DayCount.THIRTY_360.year_fraction(a, b) for a, b in zip(schedule.dates[:-1], schedule.dates[1:])]
+accruals = [
+    DayCount.THIRTY_360.year_fraction(a, b) for a, b in zip(schedule.dates[:-1], schedule.dates[1:])
+]
 print({"dates": schedule.dates, "30360_year_fractions": accruals})
 ```
 {/* /notebook-block */}

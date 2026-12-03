@@ -265,7 +265,9 @@ def run_notebook(
         for cell_number, cell in enumerate(nb.cells, start=1):
             if cell.cell_type != "code" or not cell.source.strip():
                 continue
-            if cell.execution_count is None or any(output.output_type == "error" for output in cell.outputs):
+            if cell.execution_count is None or any(
+                output.output_type == "error" for output in cell.outputs
+            ):
                 raise ValueError("Notebook contains a skipped or failed code cell")
             for output in cell.outputs:
                 if output.output_type != "stream" or output.get("name") != "stderr":
@@ -393,7 +395,8 @@ def main() -> int:
         # Processes, not threads: run_notebook sets IPYTHONDIR and sys.path per notebook.
         with ProcessPoolExecutor(max_workers=args.jobs) as pool:
             futures = {
-                pool.submit(run_notebook, nb, timeout_for(nb), args.save_outputs, base_dir): nb for nb in notebooks
+                pool.submit(run_notebook, nb, timeout_for(nb), args.save_outputs, base_dir): nb
+                for nb in notebooks
             }
             for i, future in enumerate(as_completed(futures), 1):
                 nb_path = futures[future]

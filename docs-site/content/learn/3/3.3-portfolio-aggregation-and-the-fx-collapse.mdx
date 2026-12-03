@@ -50,7 +50,9 @@ AS_OF = date(2025, 1, 15)
 
 book, market = build_book("base"), build_market("base")
 metric_applicability = expected_metrics("base")
-requested_metrics = sorted({metric for families in metric_applicability.values() for metric in families})
+requested_metrics = sorted({
+    metric for families in metric_applicability.values() for metric in families
+})
 print("Requested metric families:", requested_metrics)
 valuation = value_portfolio(book, market, strict_risk=True, metrics=requested_metrics)
 currency_subtotals = {}
@@ -80,14 +82,21 @@ print(
 )
 print("Complete qualified key count:", len(aggregated.aggregated))
 ladder = aggregate_full_cashflows(book, market, allow_partial=False)
-print("Cashflow representations:", {key: summary.representation for key, summary in ladder.position_summaries.items()})
+print(
+    "Cashflow representations:",
+    {key: summary.representation for key, summary in ladder.position_summaries.items()},
+)
 for currency in ["USD", "EUR"]:
     exact = sum(
-        Decimal(event["amount"]["amount"]) for event in ladder.events if event["amount"]["currency"] == currency
+        Decimal(event["amount"]["amount"])
+        for event in ladder.events
+        if event["amount"]["currency"] == currency
     )
     reported = sum(Decimal(str(amount)) for _, amount in ladder.net_in_currency_by_date(currency))
     print(currency, "first five ladder dates:", ladder.net_in_currency_by_date(currency)[:5])
-again = value_portfolio(build_book("base"), build_market("base"), strict_risk=True, metrics=requested_metrics)
+again = value_portfolio(
+    build_book("base"), build_market("base"), strict_risk=True, metrics=requested_metrics
+)
 for key, position in valuation.position_values.items():
     repeated = again.position_values[key]
     first_result, repeated_result = position.valuation_result, repeated.valuation_result
@@ -119,7 +128,9 @@ meta = envelope.meta
 stable_meta = {key: value for key, value in meta.items() if key != "timestamp"}
 stable_meta["timestamp"] = "<generated during valuation>"
 print("Generated result metadata:", stable_meta)
-print("Explicit reporting conversion policy: dated spot EURUSD = 1.08 USD per EUR; one conversion to USD.")
+print(
+    "Explicit reporting conversion policy: dated spot EURUSD = 1.08 USD per EUR; one conversion to USD."
+)
 print("Native position IDs:", list(valuation.position_values))
 spec = book_spec("base")
 artifacts = instruments("base")
@@ -144,7 +155,10 @@ bundle_json = json.dumps(bundle)
 cold_book, cold = Portfolio.from_materialization(bundle_json, cache)
 count = cache.decode_count
 warm_book, warm = Portfolio.from_materialization(bundle_json, cache)
-cold_warm = pd.concat([cold.to_pandas(), warm.to_pandas()], ignore_index=True).set_axis(["cold", "warm"])
+cold_warm = pd.concat([cold.to_pandas(), warm.to_pandas()], ignore_index=True).set_axis([
+    "cold",
+    "warm",
+])
 print(cold_warm.drop(columns=[c for c in cold_warm.columns if c.startswith("phase_")]).to_string())
 # Print each qualified bucket in its native instrument currency.
 bucket_rows = []

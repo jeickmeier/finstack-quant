@@ -196,7 +196,11 @@ def revolver(idx: int) -> tuple[str, dict]:
             # issue and valuation dates), so only future events belong here.
             "draw_repay_spec": {
                 "deterministic": [
-                    {"date": "2025-06-01", "amount": {"amount": "3000000", "currency": "USD"}, "is_draw": False},
+                    {
+                        "date": "2025-06-01",
+                        "amount": {"amount": "3000000", "currency": "USD"},
+                        "is_draw": False,
+                    },
                 ]
             },
             "fees": {
@@ -234,7 +238,11 @@ def cds(idx: int) -> tuple[str, dict]:
                 "coupon_bp": str(spread),
                 "discount_curve_id": "USD-OIS",
             },
-            "protection_leg": {"credit_curve_id": "CORP-HAZARD", "recovery_rate": 0.4, "settlement_delay": 3},
+            "protection_leg": {
+                "credit_curve_id": "CORP-HAZARD",
+                "recovery_rate": 0.4,
+                "settlement_delay": 3,
+            },
             "attributes": {"tags": ["credit"], "meta": {}},
         },
     }
@@ -270,7 +278,11 @@ def cds_index(idx: int) -> tuple[str, dict]:
                 "coupon_bp": str(spread),
                 "discount_curve_id": "USD-OIS",
             },
-            "protection_leg": {"credit_curve_id": "CDX-HAZ", "recovery_rate": 0.4, "settlement_delay": 3},
+            "protection_leg": {
+                "credit_curve_id": "CDX-HAZ",
+                "recovery_rate": 0.4,
+                "settlement_delay": 3,
+            },
             "pricing": "single_curve",
             "constituents": [],
             "attributes": {"tags": ["credit-index"], "meta": {}},
@@ -816,7 +828,9 @@ def _describe_ir_future(s: dict) -> str:
 def _describe_variance_swap(s: dict) -> str:
     side = s["side"][:3].title()
     strike_vol = (float(s["strike_variance"]) ** 0.5) * 100
-    return f"VarSwap {s['underlying_ticker']} {side} {_years_to(s['maturity'])}Y σ={strike_vol:.0f}%"
+    return (
+        f"VarSwap {s['underlying_ticker']} {side} {_years_to(s['maturity'])}Y σ={strike_vol:.0f}%"
+    )
 
 
 def _describe_convertible(s: dict) -> str:
