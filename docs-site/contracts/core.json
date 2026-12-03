@@ -540,6 +540,7 @@
     "lesson_id": "2.3",
     "notebook": "02_pricing/instruments/rates_derivatives.ipynb",
     "cell_ids": [
+      "swap-contract",
       "swap-proof",
       "rates-option-proof",
       "swap-legs-annuity",
@@ -549,6 +550,11 @@
       "swaption-typed-builder"
     ],
     "source_cells": [
+      {
+        "notebook": "02_pricing/instruments/rates_derivatives.ipynb",
+        "cell_id": "swap-contract",
+        "role": "build"
+      },
       {
         "notebook": "02_pricing/instruments/rates_derivatives.ipynb",
         "cell_id": "swap-proof",
@@ -635,6 +641,8 @@
       "sabr-svi-interpretation",
       "exercise-sabr-beta-identification",
       "sabr-quote-fit-plot",
+      "option-market",
+      "option-contract",
       "option-proof",
       "greeks-spot-grid",
       "exercise-financed-delta-hedge",
@@ -660,6 +668,16 @@
       {
         "notebook": "01_foundations/market_data/sabr_volatility.ipynb",
         "cell_id": "sabr-quote-fit-plot",
+        "role": "build"
+      },
+      {
+        "notebook": "02_pricing/instruments/equity_and_options.ipynb",
+        "cell_id": "option-market",
+        "role": "build"
+      },
+      {
+        "notebook": "02_pricing/instruments/equity_and_options.ipynb",
+        "cell_id": "option-contract",
         "role": "build"
       },
       {

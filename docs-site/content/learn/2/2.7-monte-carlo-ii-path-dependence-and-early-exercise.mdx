@@ -507,13 +507,16 @@ bermudan = (
     })
     .build()
 )
+
 bermudan_market = MarketContext().insert(
     DiscountCurve.flat("USD-OIS", dt.date(2026, 1, 15), 0.03, "act_365f")
 )
+
 mc_bermudan = price_instrument(bermudan, bermudan_market, "2026-01-15", "monte_carlo_hull_white_1f")
 tree_bermudan = price_instrument(bermudan, bermudan_market, "2026-01-15", "hull_white_1f")
 mc_repeat = price_instrument(bermudan, bermudan_market, "2026-01-15", "monte_carlo_hull_white_1f")
 mc_standard_error = mc_bermudan.get_metric("mc_stderr")
+
 print(f"HW1F tree PV={tree_bermudan.price:,.2f}; HW1F LSMC PV={mc_bermudan.price:,.2f}")
 for metric in ("mc_stderr", "lsmc_num_paths", "lsmc_seed", "lsmc_ci95_low", "lsmc_ci95_high"):
     print(f"{metric}: {mc_bermudan.get_metric(metric):,.6f}")

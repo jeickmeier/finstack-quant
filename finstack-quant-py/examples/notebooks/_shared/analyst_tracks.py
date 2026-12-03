@@ -403,7 +403,9 @@ def clo_deal(*, one_period: bool = False, oc_trigger: float | None = None) -> di
 
     Returns:
         Fresh canonical whole-deal envelope with 100m assets, 80m AAA, 15m
-        BBB and 5m equity. Notes attach at 0/80/95/100 percentage points.
+        BBB and 5m equity. Attachment points are not declared, so they come
+        from the balance shares with first loss at zero: equity 0 to 5, BBB
+        5 to 20 and AAA 20 to 100 percent.
 
     Raises:
         ValueError: If native pool, tranche or deal validation fails.
@@ -443,10 +445,10 @@ def clo_deal(*, one_period: bool = False, oc_trigger: float | None = None) -> di
     ]
     pool = AssetPool("ANALYST-CLO-POOL", "clo", "USD").with_assets(assets)
     notes = []
-    for iid, seniority, amount, coupon, attach, detach in (
-        ("AAA", "senior", 80_000_000.0, 0.04, 0.0, 80.0),
-        ("BBB", "mezzanine", 15_000_000.0, 0.06, 80.0, 95.0),
-        ("EQUITY", "equity", 5_000_000.0, 0.0, 95.0, 100.0),
+    for iid, seniority, amount, coupon in (
+        ("AAA", "senior", 80_000_000.0, 0.04),
+        ("BBB", "mezzanine", 15_000_000.0, 0.06),
+        ("EQUITY", "equity", 5_000_000.0, 0.0),
     ):
         notes.append(
             Tranche
@@ -458,8 +460,6 @@ def clo_deal(*, one_period: bool = False, oc_trigger: float | None = None) -> di
             .maturity(maturity)
             .day_count(DayCount.ACT_360)
             .frequency(Tenor.quarterly())
-            .attach_pct(attach)
-            .detach_pct(detach)
             .build()
         )
     deal = StructuredCredit.new_standard(

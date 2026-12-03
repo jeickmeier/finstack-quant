@@ -13,10 +13,11 @@ references:
 - '#whaley-2009-vix'
 - '#gatheral-volatility-surface'
 api:
+- finstack_quant.valuations.instruments.VarianceSwap
 - finstack_quant.valuations.instruments.price_instrument
 - finstack_quant.core.math.stats.realized_variance
 - finstack_quant.core.math.stats.realized_variance_ohlc
-- finstack_quant.models.bs_price
+- finstack_quant.models.bs_price_many
 - finstack_quant.core.market_data.ScalarTimeSeries
 status: published
 ---
@@ -61,7 +62,7 @@ A volatility swap depends on expected realized volatility, which is generally le
 
 Cboe's VIX measures near-term volatility inferred from SPX options, while VIX futures refer to a future settlement of that index. A VIX future therefore need not equal today's spot VIX, and rolling a futures exposure does not reproduce an investment in the spot index. [Cboe VIX FAQ](https://www.cboe.com/tradable-products/vix/faqs).
 
-The fixture's volatility-index curve stores index points, not decimal volatility. The native VIX listed-option envelope uses a forward index level and Black-76 terms. Its 60% option volatility describes uncertainty in that level; it is not a forecast that SPX realized volatility equals 60%. The fixed-curve roll calculation is a scenario showing movement along an unchanged curve, not a forecast of future settlement.
+The volatility-index curve stores index points, not decimal volatility. The native VIX listed-option envelope uses a forward index level and Black-76 terms. Its 60% option volatility describes uncertainty in that level; it is not a forecast that SPX realized volatility equals 60%. The fixed-curve roll calculation is a scenario showing movement along an unchanged curve, not a forecast of future settlement.
 
 </Standard>
 
@@ -69,40 +70,109 @@ The fixture's volatility-index curve stores index points, not decimal volatility
 
 ### Price and replicate the variance strike
 
+The first block builds the lesson's market: the base market of lesson 2.5 plus the index level, its dividend yield, a flat 20% surface on a dense strike grid, the dated open, high, low and close series and the VIX futures curve. It is a function of the valuation date because the seasoned mark later needs the same market at another date. The second block builds the swap with `VarianceSwap.builder()` and prices it.
+
 {/* notebook-block notebook="02_pricing/instruments/vix_and_variance.ipynb" cell="v2-workflow-1" role="build" */}
 ```python exec id=v2-workflow-1 role=build
-from copy import deepcopy
 from datetime import date
 import math
-from pathlib import Path
-import sys
 
 from _shared import analyst_tracks as tracks
+from _shared.analyst_book import build_market
 import numpy as np
 import pandas as pd
 
+from finstack_quant.core.market_data import MarketContext, PriceCurve, ScalarTimeSeries, VolSurface
 from finstack_quant.core.money import Money
 from finstack_quant.valuations.instruments import FxVarianceSwap, price_instrument
 
 AS_OF = date(2025, 1, 15)
+
+
+def volatility_market(as_of: date) -> MarketContext:
+    """The base market of lesson 2.5 at a date, plus the index inputs this lesson reads."""
+    market = build_market("base", as_of)
+    market.insert_price("SPX", 5200.0, "USD")
+    market.insert_price("SPX-DIVYIELD", 0.015)
+
+    # A flat 20% surface on 121 strikes, 5% apart in log-moneyness, for the replication strip.
+    strikes = [5200.0 * math.exp(-3.0 + i * 0.05) for i in range(121)]
+    market.insert(
+        VolSurface(
+            "SPX_VOL",
+            [0.25, 0.5, 1.0, 2.0],
+            strikes,
+            [[0.20] * len(strikes)] * 4,
+            secondary_axis="strike",
+            quote_type="black_lognormal",
+            interpolation_mode="vol",
+        )
+    )
+
+    # Dated open, high, low and close levels for the realized-variance estimators.
+    for series_id, observations in tracks.ohlc_observations().items():
+        market.insert_series(ScalarTimeSeries(series_id, observations, "step", "error"))
+
+    # The VIX futures curve: index points by time in years.
+    market.insert(
+        PriceCurve(
+            id="VIX",
+            base_date=as_of,
+            knots=[(0.0, 20.0), (0.25, 22.0), (0.5, 23.0), (1.0, 24.0)],
+            kind="vol_index",
+            day_count="act_365f",
+            interp="linear",
+            extrapolation="flat",
+        )
+    )
+
+    return market
+
+
+market = volatility_market(AS_OF)
 ```
 {/* /notebook-block */}
 
 <ExecutedOutput lesson="V2" block="v2-workflow-1" />
 {/* notebook-block notebook="02_pricing/instruments/vix_and_variance.ipynb" cell="v2-workflow-2" role="build" */}
 ```python exec id=v2-workflow-2 role=build
-from finstack_quant.models import bs_price
+from finstack_quant.valuations.instruments import VarianceSwap
 
-market = tracks.build_market("vol")
-inputs = tracks.variance_inputs()
-variance = inputs["SPX-VARIANCE"]
+# Receive realized variance on USD 1m of variance notional against a 0.04 strike, which is
+# 20% volatility squared. Daily closes are observed for one year from the valuation date.
+variance = (
+    VarianceSwap
+    .builder()
+    .id("SPX-VARIANCE")
+    .underlying_ticker("SPX")
+    .notional(Money(1_000_000, "USD"))
+    .side("receive")
+    .strike_variance(0.04)
+    .start_date(AS_OF)
+    .maturity(date(2026, 1, 15))
+    .observation_frequency("1D")
+    .observation_calendar_id("weekends_only")
+    .day_count("act_365f")
+    .price_series_policy("adjusted")
+    .discount_curve_id("USD-OIS")
+    .spot_id("SPX")
+    .vol_surface_id("SPX_VOL")
+    .div_yield_id("SPX-DIVYIELD")
+    .open_series_id("SPX-OPEN")
+    .high_series_id("SPX-HIGH")
+    .low_series_id("SPX-LOW")
+    .close_series_id("SPX-CLOSE")
+    .build()
+)
 result = price_instrument(
     variance, market, AS_OF, model="discounting", metrics=["variance_expected", "variance_realized"]
 )
+
 T, spot, dividend_yield = 1.0, 5200.0, 0.015
 df = market.get_discount("USD-OIS").df(T)
 r = -math.log(df) / T
 native_variance = result.metrics["variance_expected"]
+
 print(
     pd.Series({
         "expected_variance_decimal": native_variance,
@@ -116,6 +186,8 @@ print(
 <ExecutedOutput lesson="V2" block="v2-workflow-2" />
 {/* notebook-block notebook="02_pricing/instruments/vix_and_variance.ipynb" cell="v2-workflow-3" role="build" */}
 ```python exec id=v2-workflow-3 role=build
+from finstack_quant.models import bs_price_many
+
 strikes = np.array([5200.0 * math.exp(-3.0 + i * 0.05) for i in range(121)])
 forward = spot / df * math.exp(-dividend_yield * T)
 k0_index = np.flatnonzero(strikes <= forward)[-1]
@@ -123,33 +195,29 @@ k0 = strikes[k0_index]
 widths = np.empty(len(strikes))
 widths[0], widths[-1] = (strikes[1] - strikes[0]) / 2, (strikes[-1] - strikes[-2]) / 2
 widths[1:-1] = (strikes[2:] - strikes[:-2]) / 2
-option_prices = []
-for i, strike in enumerate(strikes):
-    call = bs_price(
-        dict(
-            spot=spot,
-            strike=float(strike),
-            rate=r,
-            dividend_yield=dividend_yield,
-            volatility=0.20,
-            time_to_expiry=T,
-            option_type="call",
-        )
-    )
-    put = bs_price(
-        dict(
-            spot=spot,
-            strike=float(strike),
-            rate=r,
-            dividend_yield=dividend_yield,
-            volatility=0.20,
-            time_to_expiry=T,
-            option_type="put",
-        )
-    )
-    option_prices.append(put if i < k0_index else call if i > k0_index else (put + call) / 2)
-strip_variance = 2 / (T * df) * np.sum(widths * np.array(option_prices) / strikes**2)
+
+# One-year calls and puts at 20% volatility on every strike of the grid.
+call_terms = {
+    "spot": spot,
+    "strike": spot,
+    "rate": r,
+    "dividend_yield": dividend_yield,
+    "volatility": 0.20,
+    "time_to_expiry": T,
+    "option_type": "call",
+}
+calls = bs_price_many(call_terms, strikes=strikes)
+puts = bs_price_many({**call_terms, "option_type": "put"}, strikes=strikes)
+
+# The strip holds out-of-the-money options: puts below K0, calls above it, their average at K0.
+position = np.arange(len(strikes))
+option_prices = np.where(
+    position < k0_index, puts, np.where(position > k0_index, calls, (puts + calls) / 2)
+)
+
+strip_variance = 2 / (T * df) * np.sum(widths * option_prices / strikes**2)
 strip_variance -= 2 / T * ((forward / k0 - 1) - math.log(forward / k0))
+
 print(
     pd.Series({
         "strip_variance": strip_variance,
@@ -235,10 +303,8 @@ All closes up to the valuation date are provided explicitly, with no later obser
 ```python exec id=v2-seasoned role=build
 from datetime import timedelta
 
-from finstack_quant.core.market_data import ScalarTimeSeries
-
 seasoned_date = AS_OF + timedelta(days=219)
-seasoned_market = tracks.build_market("vol", seasoned_date)
+seasoned_market = volatility_market(seasoned_date)
 observed_dates = [
     AS_OF + timedelta(days=i) for i in range(220) if (AS_OF + timedelta(days=i)).weekday() < 5
 ]
@@ -246,6 +312,7 @@ closes = [
     (day, 5200 * math.exp(0.012 * math.sin(i * 0.71))) for i, day in enumerate(observed_dates)
 ]
 seasoned_market.insert_series(ScalarTimeSeries("SPX-CLOSE", closes, "step", "error"))
+
 # Explicitly choose a flat 20% forward-volatility assumption to isolate accrued-versus-forward accounting.
 seasoned_result = price_instrument(
     variance,
@@ -263,6 +330,7 @@ seasoned_result = price_instrument(
 )
 elapsed = (seasoned_date - AS_OF).days / 365
 remaining = 1 - elapsed
+
 # Settlement counts N daily returns on the weekday schedule and pays 252/N * sum(r^2).
 maturity = AS_OF + timedelta(days=365)
 schedule = [
@@ -277,7 +345,9 @@ accrued = (
     252 / total_returns * float(np.square(np.diff(np.log([value for _, value in closes]))).sum())
 )
 blended = accrued + (1 - observed_fraction) * 0.20**2
+
 remaining_df = seasoned_market.get_discount("USD-OIS").df(remaining)
+
 print(
     pd.Series({
         "elapsed_fraction": elapsed,
@@ -322,6 +392,7 @@ variance_of_variance = float(probabilities @ ((future_variances - mean_variance)
 volatility_strike = float(probabilities @ np.sqrt(future_variances))
 variance_strike_vol = math.sqrt(mean_variance)
 second_order = variance_strike_vol - variance_of_variance / (8 * mean_variance**1.5)
+
 print({
     "sqrt_expected_variance": variance_strike_vol,
     "expected_volatility": volatility_strike,
@@ -337,8 +408,54 @@ print(
 <ExecutedOutput lesson="V2" block="v2-vol-convexity" />
 {/* notebook-block notebook="02_pricing/instruments/vix_and_variance.ipynb" cell="v2-workflow-5" role="build" */}
 ```python exec id=v2-workflow-5 role=build
-vix_future = inputs["VIX-FUTURE"]
-vix_call = inputs["VIX-CALL"]
+from finstack_quant.valuations.instruments import (
+    FutureOptionTerms,
+    ListedFutureTerms,
+    VolatilityIndexFuture,
+    VolatilityIndexFutureOption,
+)
+
+# A long March future sized to USD 100,000 at its 21.5 entry quote, with a 1,000 multiplier.
+vix_future = (
+    VolatilityIndexFuture
+    .builder()
+    .id("VIX-FUTURE")
+    .vol_index_curve_id("VIX")
+    .terms(
+        ListedFutureTerms(
+            100_000 / (1000 * 21.5), 1000, "USD", 21.5, "2025-03-19", "2025-03-19", "long"
+        )
+    )
+    .build()
+)
+
+# Ten European calls on the March future struck at 22, at 60% volatility of the future.
+vix_terms = {
+    "underlying": "VIX-MAR25",
+    "futures_price": 22.0,
+    "strike": 22.0,
+    "contracts": 10.0,
+    "multiplier": 100.0,
+    "currency": "USD",
+    "option_type": "call",
+    "position": "long",
+    "exercise_style": "european",
+    "expiry": "2025-03-19",
+    "settlement": {"type": "cash", "payment_date": "2025-03-19"},
+    "model": "black76",
+    "premium_style": "premium_paid",
+    "day_count": "act_365f",
+    "discount_curve_id": "USD-OIS",
+}
+vix_call = (
+    VolatilityIndexFutureOption
+    .builder()
+    .id("VIX-CALL")
+    .terms(FutureOptionTerms(**vix_terms))
+    .instrument_pricing_overrides({"market_quotes": {"implied_volatility": 0.60}})
+    .build()
+)
+
 vix_values = {
     "VIX-FUTURE": price_instrument(vix_future, market, AS_OF).price,
     "VIX-CALL": price_instrument(vix_call, market, AS_OF).price,
@@ -388,6 +505,7 @@ vega_notional = (
 recovered = vega_notional / (2 * strike_vol * 0.01)
 terminal_pnl = variance_notional * (realized_vol**2 - strike_vol**2)
 linear_approx = vega_notional * ((realized_vol - strike_vol) / 0.01)
+
 print({
     "vega_notional_USD_per_vol_point": vega_notional,
     "terminal_exact_USD": terminal_pnl,
@@ -408,9 +526,7 @@ Keep the original anchor and correction; only remove the identified positive put
 {/* notebook-block notebook="02_pricing/instruments/vix_and_variance.ipynb" cell="v2-exercise-put-wing" role="exercise" */}
 ```python exec id=v2-exercise-put-wing role=exercise
 put_wing = (
-    2
-    / (T * df)
-    * np.sum(widths[:k0_index] * np.array(option_prices[:k0_index]) / strikes[:k0_index] ** 2)
+    2 / (T * df) * np.sum(widths[:k0_index] * option_prices[:k0_index] / strikes[:k0_index] ** 2)
 )
 without_puts = strip_variance - put_wing
 print({
@@ -434,9 +550,7 @@ The quote currency owns the cash payoff. The base and quote calendars jointly de
 
 {/* notebook-block notebook="02_pricing/instruments/vix_and_variance.ipynb" cell="v2-exercise-fx" role="exercise" */}
 ```python exec id=v2-exercise-fx role=exercise
-from finstack_quant.core.market_data import VolSurface
-
-fx_market = tracks.build_market("vol")
+fx_market = market.copy()
 fx_market.insert(
     VolSurface(
         "EURUSD-VAR-VOL",

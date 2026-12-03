@@ -107,11 +107,11 @@ AS_OF = date(2025, 1, 15)
 ```python exec id=c3-workflow-2 role=build
 INDUSTRIES = ["software", "healthcare", "industrials", "consumer", "services"]
 
-# Class, seniority, face in USD, fixed coupon, attachment and detachment in percent.
+# Class, seniority, face in USD and fixed coupon. Attachment points follow from the faces.
 CAPITAL_STRUCTURE = [
-    ("AAA", "senior", 80_000_000, 0.04, 0.0, 80.0),
-    ("BBB", "mezzanine", 15_000_000, 0.06, 80.0, 95.0),
-    ("EQUITY", "equity", 5_000_000, 0.0, 95.0, 100.0),
+    ("AAA", "senior", 80_000_000, 0.04),
+    ("BBB", "mezzanine", 15_000_000, 0.06),
+    ("EQUITY", "equity", 5_000_000, 0.0),
 ]
 
 
@@ -131,15 +131,7 @@ def first_lien_loan(number: int, maturity: date, **terms) -> PoolAsset:
     )
 
 
-def fixed_note(
-    name: str,
-    seniority: str,
-    face: float,
-    coupon: float,
-    attach_pct: float,
-    detach_pct: float,
-    maturity: date,
-) -> Tranche:
+def fixed_note(name: str, seniority: str, face: float, coupon: float, maturity: date) -> Tranche:
     """One note of the capital structure, paying a fixed coupon quarterly."""
     return (
         Tranche
@@ -148,8 +140,6 @@ def fixed_note(
         .seniority(seniority)
         .balance(Money(face, "USD"))
         .coupon({"fixed": {"rate": coupon}})
-        .attach_pct(attach_pct)
-        .detach_pct(detach_pct)
         .maturity(maturity)
         .day_count(DayCount.ACT_360)
         .frequency(Tenor.quarterly())
@@ -574,11 +564,11 @@ The capital structures still sum to the same pool balance. Additional funded equ
 
 {/* notebook-block notebook="02_pricing/instruments/structured_credit.ipynb" cell="c3-exercise-enhancement" role="exercise" */}
 ```python exec id=c3-exercise-enhancement role=exercise
-# Five million moves from AAA to equity; BBB keeps its face and sits five points lower.
+# Five million moves from AAA to equity; BBB keeps its face and gains five points of subordination.
 funded_structure = [
-    ("AAA", "senior", 75_000_000, 0.04, 0.0, 75.0),
-    ("BBB", "mezzanine", 15_000_000, 0.06, 75.0, 90.0),
-    ("EQUITY", "equity", 10_000_000, 0.0, 90.0, 100.0),
+    ("AAA", "senior", 75_000_000, 0.04),
+    ("BBB", "mezzanine", 15_000_000, 0.06),
+    ("EQUITY", "equity", 10_000_000, 0.0),
 ]
 funded_notes = [fixed_note(*terms, date(2030, 1, 15)) for terms in funded_structure]
 subordinated = deal.to_builder().tranches(TrancheStructure(funded_notes)).build()

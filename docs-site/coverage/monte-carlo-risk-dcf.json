@@ -265,6 +265,24 @@
       },
       {
         "notebook": "02_pricing/instruments/structured_products_foundations.ipynb",
+        "cell_id": "clo-loans",
+        "role": "build",
+        "status": "proven"
+      },
+      {
+        "notebook": "02_pricing/instruments/structured_products_foundations.ipynb",
+        "cell_id": "clo-notes",
+        "role": "build",
+        "status": "proven"
+      },
+      {
+        "notebook": "02_pricing/instruments/structured_products_foundations.ipynb",
+        "cell_id": "two-asset-deal",
+        "role": "build",
+        "status": "proven"
+      },
+      {
+        "notebook": "02_pricing/instruments/structured_products_foundations.ipynb",
         "cell_id": "two-asset-waterfall",
         "role": "build",
         "status": "proven"

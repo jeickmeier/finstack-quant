@@ -506,6 +506,18 @@
     "build_workflows": [
       {
         "notebook": "02_pricing/instruments/futures_and_listed_options.ipynb",
+        "cell_id": "v1-market",
+        "role": "build",
+        "status": "proven"
+      },
+      {
+        "notebook": "02_pricing/instruments/futures_and_listed_options.ipynb",
+        "cell_id": "v1-deliverables",
+        "role": "build",
+        "status": "proven"
+      },
+      {
+        "notebook": "02_pricing/instruments/futures_and_listed_options.ipynb",
         "cell_id": "v1-workflow-1",
         "role": "build",
         "status": "proven"
@@ -719,6 +731,18 @@
       {
         "notebook": "02_pricing/instruments/commodities.ipynb",
         "cell_id": "v3-workflow-2",
+        "role": "build",
+        "status": "proven"
+      },
+      {
+        "notebook": "02_pricing/instruments/commodities.ipynb",
+        "cell_id": "v3-linear-contracts",
+        "role": "build",
+        "status": "proven"
+      },
+      {
+        "notebook": "02_pricing/instruments/commodities.ipynb",
+        "cell_id": "v3-option-contracts",
         "role": "build",
         "status": "proven"
       },

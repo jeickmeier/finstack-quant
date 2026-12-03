@@ -228,6 +228,9 @@
     "cell_ids": [
       "structured-note-redemption",
       "structured-rate-coupon-arithmetic",
+      "clo-loans",
+      "clo-notes",
+      "two-asset-deal",
       "two-asset-waterfall",
       "copula-tranche-losses",
       "base-correlation-quote",
@@ -299,6 +302,21 @@
       {
         "notebook": "02_pricing/instruments/structured_products_foundations.ipynb",
         "id": "structured-rate-coupon-arithmetic",
+        "role": "build"
+      },
+      {
+        "notebook": "02_pricing/instruments/structured_products_foundations.ipynb",
+        "id": "clo-loans",
+        "role": "build"
+      },
+      {
+        "notebook": "02_pricing/instruments/structured_products_foundations.ipynb",
+        "id": "clo-notes",
+        "role": "build"
+      },
+      {
+        "notebook": "02_pricing/instruments/structured_products_foundations.ipynb",
+        "id": "two-asset-deal",
         "role": "build"
       },
       {

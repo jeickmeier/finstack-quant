@@ -602,6 +602,8 @@
     "lesson_id": "V1",
     "notebook": "02_pricing/instruments/futures_and_listed_options.ipynb",
     "cell_ids": [
+      "v1-market",
+      "v1-deliverables",
       "v1-workflow-1",
       "v1-workflow-2",
       "v1-workflow-3",
@@ -616,6 +618,16 @@
       "v1-exercise-roll"
     ],
     "source_cells": [
+      {
+        "notebook": "02_pricing/instruments/futures_and_listed_options.ipynb",
+        "cell_id": "v1-market",
+        "role": "build"
+      },
+      {
+        "notebook": "02_pricing/instruments/futures_and_listed_options.ipynb",
+        "cell_id": "v1-deliverables",
+        "role": "build"
+      },
       {
         "notebook": "02_pricing/instruments/futures_and_listed_options.ipynb",
         "cell_id": "v1-workflow-1",
@@ -840,6 +852,8 @@
     "cell_ids": [
       "v3-workflow-1",
       "v3-workflow-2",
+      "v3-linear-contracts",
+      "v3-option-contracts",
       "v3-workflow-3",
       "v3-workflow-4",
       "v3-workflow-6",
@@ -860,6 +874,16 @@
       {
         "notebook": "02_pricing/instruments/commodities.ipynb",
         "cell_id": "v3-workflow-2",
+        "role": "build"
+      },
+      {
+        "notebook": "02_pricing/instruments/commodities.ipynb",
+        "cell_id": "v3-linear-contracts",
+        "role": "build"
+      },
+      {
+        "notebook": "02_pricing/instruments/commodities.ipynb",
+        "cell_id": "v3-option-contracts",
         "role": "build"
       },
       {
