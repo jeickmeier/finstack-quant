@@ -256,6 +256,7 @@ import tempfile
 
 from _shared.instrument_fixtures import fixed_bond, instrument_envelope
 import numpy as np
+import pandas as pd
 
 from finstack_quant.attribution import AttributionInputs, attribute_pnl
 from finstack_quant.core.dates import Schedule
@@ -396,7 +397,6 @@ with tempfile.NamedTemporaryFile(mode="w", suffix=".json", delete=False) as f:
 artifact_json = artifact_path.read_text()
 model_reloaded = CreditFactorModel.from_json(artifact_json)
 
-
 # Clean up
 artifact_path.unlink()
 
@@ -435,17 +435,19 @@ period = decompose_period(snap_t0, snap_t1)
 print(f"Period: {period.from_date} → {period.to_date}")
 print(f"Δ generic (bp): {period.d_generic:.4f}")
 
-for lvl in range(period.n_levels):
-    deltas = period.level_deltas(lvl)
-    level_name = model.level_names()[lvl]
-    print(f"Level {lvl} ({level_name}) Δ bucket values:")
-    for bucket, delta in sorted(deltas.items()):
-        print(f"  {bucket}: {delta:+.4f} bp")
+# One row per calibrated bucket, then one row per issuer adder; both in basis points.
+# A declared level with no calibrated bucket has no row.
+print(f"Declared levels: {model.level_names()}")
+bp = "{:+.4f}".format
+level_moves = period.to_level_table().to_pandas()
+adder_moves = period.to_adder_table().to_pandas()
 
-d_adder = period.d_adder()
-print("Δ adder per issuer (bp):")
-for issuer, delta in sorted(d_adder.items()):
-    print(f"  {issuer}: {delta:+.4f}")
+print(
+    level_moves[["level_index", "dimension", "bucket", "delta"]].to_string(
+        index=False, float_format=bp
+    )
+)
+print(adder_moves[["issuer_id", "d_adder"]].to_string(index=False, float_format=bp))
 ```
 {/* /notebook-block */}
 
@@ -455,6 +457,13 @@ The covariance proof aligns exposures by returned factor ID, checks positive sem
 
 {/* notebook-block notebook="05_portfolio/credit_factor_hierarchy.ipynb" cell="credit-factor-covariance" role="build" */}
 ```python exec id=credit-factor-covariance role=build
+from finstack_quant.models.factor import FactorCovarianceMatrix
+from finstack_quant.models.factor.risk import (
+    PositionRiskRequest,
+    PositionRiskSource,
+    position_risk_report,
+)
+
 fcf = FactorCovarianceForecast(model)
 
 # One-step annualized covariance
@@ -462,39 +471,34 @@ cov_one = fcf.covariance_at("one_step")
 factor_ids = cov_one.factor_ids
 data = cov_one.to_numpy()
 
-print("Factor IDs:")
-for fid in factor_ids:
-    print(f"  {fid}")
-
-print(f"\nCovariance matrix shape: {data.shape}")
+print(f"Covariance matrix shape: {data.shape}")
 print("Diagonal variances (annualized):")
-for fid in factor_ids:
-    print(f"  {fid}: {cov_one.variance(fid):.6f}")
+print(pd.Series(np.diag(data), index=factor_ids).to_string(float_format="{:.6f}".format))
 
 # NSteps(12) covariance = 12 × one-step (Sample vol model); a VolHorizon or a
 # descriptor string such as '{"n_steps": 12}' are both accepted.
-from finstack_quant.models.factor import FactorCovarianceMatrix
-
 cov_12 = fcf.covariance_at(VolHorizon.n_steps(12))
 one_step_variance = cov_one.variance(factor_ids[0])
 ratio = cov_12.variance(factor_ids[0]) / one_step_variance if one_step_variance else float("nan")
 print(f"\nNSteps(12) / OneStep ratio (should be 12.0): {ratio:.4f}")
 
 # Per-issuer idiosyncratic vol
+idiosyncratic = pd.Series({
+    issuer_id: fcf.idiosyncratic_vol(issuer_id, "one_step") for issuer_id in model.issuer_ids()
+})
 print("\nPer-issuer idiosyncratic vol (one-step, annualized):")
-for issuer_id in model.issuer_ids():
-    vol = fcf.idiosyncratic_vol(issuer_id, "one_step")
-    print(f"  {issuer_id}: {vol:.6f}")
-# Explicit illustrative dollar exposures per native factor unit, aligned by ID.
-from finstack_quant.models.factor.risk import position_risk_report
+print(idiosyncratic.to_string(float_format="{:.6f}".format))
 
+# Explicit illustrative dollar exposures per native factor unit, aligned by ID.
 exposure = np.full(len(factor_ids), 1000.0)
 dollar_sigma = float(np.sqrt(exposure @ data @ exposure))
-allocated = position_risk_report({
-    "position_ids": factor_ids,
-    "confidence": 0.95,
-    "source": {"kind": "parametric", "weights": exposure.tolist(), "covariance": data},
-}).decomposition
+allocated = position_risk_report(
+    PositionRiskRequest(
+        factor_ids,
+        PositionRiskSource.parametric(exposure.tolist(), data),
+        confidence=0.95,
+    )
+).decomposition
 print(
     f"Illustrative annual dollar volatility: {dollar_sigma:,.6f}; 95% Gaussian VaR: {allocated.portfolio_var:,.6f}"
 )
@@ -514,7 +518,9 @@ dts_config["bucket_weighting"] = "dts"
 dts_inputs = deepcopy(calibration_inputs)
 dts_inputs["spread_durations"] = dict.fromkeys(as_of_spreads, 5.0)
 dts_model = CreditCalibrator(dts_config).calibrate(dts_inputs)
+
 weights_dts = {issuer: 5.0 * spread * 10_000 for issuer, spread in as_of_spreads.items()}
+
 print("DTS weights (spread-duration years x spread bp):", weights_dts)
 print("Calibrated equal-weight and DTS artifacts:", model.schema, dts_model.schema)
 ```
@@ -588,17 +594,23 @@ With $z_c=\Phi^{-1}(c)$ and standard-normal density $\phi$, return ES is $-\sigm
 ```python exec id=normal-es-reference role=exercise
 from statistics import NormalDist
 
-from finstack_quant.models.factor.risk import position_risk_report
+from finstack_quant.models.factor.risk import (
+    PositionRiskRequest,
+    PositionRiskSource,
+    position_risk_report,
+)
 
 alpha, daily_sigma = 0.95, 0.01
 z = NormalDist().inv_cdf(alpha)
 phi = math.exp(-0.5 * z * z) / math.sqrt(2 * math.pi)
 expected_normal_es = -daily_sigma * phi / (1 - alpha)
-es_reference = position_risk_report({
-    "position_ids": ["unit_exposure"],
-    "confidence": alpha,
-    "source": {"kind": "parametric", "weights": [1.0], "covariance": [[daily_sigma**2]]},
-}).decomposition
+es_reference = position_risk_report(
+    PositionRiskRequest(
+        ["unit_exposure"],
+        PositionRiskSource.parametric([1.0], [[daily_sigma**2]]),
+        confidence=alpha,
+    )
+).decomposition
 print(f"Zero-mean normal VaR={es_reference.portfolio_var:.6%}; ES={es_reference.portfolio_es:.6%}")
 print(
     f"ES/VaR magnitude ratio={phi / ((1 - alpha) * z):.6f}; this ratio depends on confidence and distribution."

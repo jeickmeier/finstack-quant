@@ -196,12 +196,24 @@
     "lesson_id": "3.3",
     "notebook": "05_portfolio/portfolio_construction_and_valuation.ipynb",
     "cell_ids": [
+      "base-book",
+      "base-book-valuation",
       "base-book-reconciliation",
       "portfolio-stamps-and-cache",
       "exercise-fx-direction",
       "exercise-ten-year-bucket"
     ],
     "source_cells": [
+      {
+        "notebook": "05_portfolio/portfolio_construction_and_valuation.ipynb",
+        "id": "base-book",
+        "role": "build"
+      },
+      {
+        "notebook": "05_portfolio/portfolio_construction_and_valuation.ipynb",
+        "id": "base-book-valuation",
+        "role": "build"
+      },
       {
         "notebook": "05_portfolio/portfolio_construction_and_valuation.ipynb",
         "id": "base-book-reconciliation",
@@ -797,6 +809,7 @@
     "cell_ids": [
       "common-book-liquidity",
       "constrained-common-universe",
+      "position-risk-budget",
       "risk-budget-and-liquidity",
       "exercise-tighten-constraint",
       "exercise-liquidation-ranking",
@@ -811,6 +824,11 @@
       {
         "notebook": "05_portfolio/liquidity_risk.ipynb",
         "id": "constrained-common-universe",
+        "role": "build"
+      },
+      {
+        "notebook": "05_portfolio/liquidity_risk.ipynb",
+        "id": "position-risk-budget",
         "role": "build"
       },
       {

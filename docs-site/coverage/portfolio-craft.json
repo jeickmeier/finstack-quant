@@ -59,6 +59,18 @@
     "build_workflows": [
       {
         "notebook": "05_portfolio/portfolio_construction_and_valuation.ipynb",
+        "cell_id": "base-book",
+        "role": "build",
+        "status": "proven"
+      },
+      {
+        "notebook": "05_portfolio/portfolio_construction_and_valuation.ipynb",
+        "cell_id": "base-book-valuation",
+        "role": "build",
+        "status": "proven"
+      },
+      {
+        "notebook": "05_portfolio/portfolio_construction_and_valuation.ipynb",
         "cell_id": "base-book-reconciliation",
         "role": "build",
         "status": "proven"
@@ -347,6 +359,12 @@
       {
         "notebook": "05_portfolio/liquidity_risk.ipynb",
         "cell_id": "constrained-common-universe",
+        "role": "build",
+        "status": "proven"
+      },
+      {
+        "notebook": "05_portfolio/liquidity_risk.ipynb",
+        "cell_id": "position-risk-budget",
         "role": "build",
         "status": "proven"
       },

@@ -53,17 +53,43 @@ This lesson introduces aligned position, factor, benchmark, spread, quantity, an
 
 ### Session 1: preserve identity and optimize the declared units
 
-The liquidity and factor panels align to all eight common-book IDs and contain no missing modeled factor observations. Missing capacity remains a separate explicit condition. Verify the 10-day corporate-bond estimate as one unit divided by 0.10 units/day.
+The block loads the common-stage contracts and market of lesson 4.3 and defines `common_book`, which builds the book with `Portfolio.builder`: one `Position` per contract, at a chosen quantity and with optional attributes. The liquidity and factor panels align to all eight common-book IDs and contain no missing modeled factor observations. Missing capacity remains a separate explicit condition. Verify the 10-day corporate-bond estimate as one unit divided by 0.10 units/day.
 
 {/* notebook-block notebook="05_portfolio/liquidity_risk.ipynb" cell="common-book-liquidity" role="build" */}
 ```python exec id=common-book-liquidity role=build
-from _shared.analyst_book import instruments
+from datetime import date
+
+from _shared.analyst_book import build_market, instruments
 from _shared.analyst_liquidity import liquidity_panel, position_factor_panel
 import numpy as np
 
+from finstack_quant.portfolio import Portfolio, Position
+
+AS_OF = date(2025, 1, 15)
+
+# The common stage of lesson 4.3: the base book's contracts plus the term loan, and its market.
+contracts = instruments("common")
+market = build_market("common")
+
+
+def common_book(quantity: float = 1.0, attributes: dict | None = None) -> Portfolio:
+    """Each common-stage contract at `quantity` units; `attributes` maps a position to its tags."""
+    builder = Portfolio.builder("ANALYST-COMMON", "USD", AS_OF).entity("FUND")
+
+    for position_id, contract in contracts.items():
+        tags = attributes[position_id] if attributes else None
+        builder.position(
+            Position(position_id, contract, quantity, entity_id="FUND", attributes=tags)
+        )
+
+    return builder.build()
+
+
 liquidity = liquidity_panel()
 panel = position_factor_panel()
+
 liquidity["days_at_full_capacity"] = liquidity.quantity / liquidity.daily_capacity
+
 print(
     liquidity[
         [
@@ -84,13 +110,10 @@ print(panel.attrs)
 
 <ExecutedOutput lesson="4.4" block="common-book-liquidity" />
 
-The objective coefficient is the synthetic panel's mean annualized by 252 and multiplied by USD 100,000 per full contract. Compare the unconstrained corner with a 35% unit cap and 0.40 total absolute quantity turnover. Bounds, budget, turnover and objective arithmetic are checked independently. No missing metric is replaced by zero.
+The optimizer works on `common_book(0.125, ...)`: an eighth of each contract, tagged with its expected profit. The objective coefficient is the synthetic panel's mean annualized by 252 and multiplied by USD 100,000 per full contract. Compare the unconstrained corner with a 35% unit cap and 0.40 total absolute quantity turnover. Bounds, budget, turnover and objective arithmetic are checked independently. No missing metric is replaced by zero.
 
 {/* notebook-block notebook="05_portfolio/liquidity_risk.ipynb" cell="constrained-common-universe" role="build" */}
 ```python exec id=constrained-common-universe role=build
-import json
-
-from _shared.analyst_book import book_spec, build_market
 import pandas as pd
 
 from finstack_quant.portfolio import (
@@ -99,7 +122,6 @@ from finstack_quant.portfolio import (
     MissingMetricPolicy,
     Objective,
     PerPositionMetric,
-    Portfolio,
     PortfolioOptimizationSpec,
     PositionFilter,
     WeightingScheme,
@@ -109,13 +131,14 @@ from finstack_quant.portfolio import (
 # A proportional 1/8 copy of the common book. Contract quantities sum to 1.
 # UnitScaling decisions multiply these existing quantities; each starts at 1.
 initial_quantity = 0.125
-# Each full contract is assigned100k USD fixed risk capital for the proxy panel.
-opt_spec = book_spec("common")
-position_ids = [p["position_id"] for p in opt_spec["positions"]]
+position_ids = list(contracts)
+
+# Each full contract is assigned 100k USD fixed risk capital for the proxy panel.
 expected_profit = {pid: float(panel[pid].mean() * 252 * 100_000) for pid in position_ids}
-for p in opt_spec["positions"]:
-    p["quantity"] = initial_quantity
-    p["attributes"] = {"expected_profit_usd": initial_quantity * expected_profit[p["position_id"]]}
+eighth_book = common_book(
+    initial_quantity,
+    {pid: {"expected_profit_usd": initial_quantity * expected_profit[pid]} for pid in position_ids},
+)
 objective = Objective.maximize(
     MetricExpr.weighted_sum(PerPositionMetric.attribute("expected_profit_usd"))
 )
@@ -123,7 +146,7 @@ objective = Objective.maximize(
 
 def optimize_units(cap, turnover=None):
     spec = (
-        PortfolioOptimizationSpec(Portfolio.from_json(json.dumps(opt_spec)), objective)
+        PortfolioOptimizationSpec(eighth_book, objective)
         .with_weighting(WeightingScheme.UNIT_SCALING)
         .with_missing_metric_policy(MissingMetricPolicy.STRICT)
         .with_constraint(
@@ -138,22 +161,23 @@ def optimize_units(cap, turnover=None):
         spec = spec.with_constraint(
             Constraint.max_turnover(turnover / initial_quantity, label="turnover")
         )
-    result = optimize_portfolio(spec, build_market("common"))
+
+    result = optimize_portfolio(spec, market)
     if turnover is not None:
         pass
+
     return result
 
 
 corner = optimize_units(1.0)
 constrained = optimize_units(0.35, 0.40)
+
 print(
     pd.DataFrame({
         "expected_annual_profit_per_full_contract_USD": expected_profit,
         "initial_units": dict.fromkeys(position_ids, initial_quantity),
-        "corner_units": {pid: initial_quantity * w for pid, w in corner.optimal_weights.items()},
-        "constrained_units": {
-            pid: initial_quantity * w for pid, w in constrained.optimal_weights.items()
-        },
+        "corner_units": corner.to_pandas().implied_quantity,
+        "constrained_units": constrained.to_pandas().implied_quantity,
     }).to_string()
 )
 print({
@@ -171,19 +195,47 @@ print({
 
 Use the optimized quantities times their risk-capital scale as currency exposures against the same aligned covariance matrix. The component sum closes within USD1e-8. A position with a small allocation may consume a large risk share because of its volatility and covariance. A binding allocation constraint and a breached risk target describe different limits.
 
+{/* notebook-block notebook="05_portfolio/liquidity_risk.ipynb" cell="position-risk-budget" role="build" */}
+```python exec id=position-risk-budget role=build
+from finstack_quant.models.factor.risk import (
+    PositionRiskRequest,
+    PositionRiskSource,
+    evaluate_risk_budget_from_decomposition,
+    position_risk_report,
+)
+
+covariance = panel[position_ids].cov().to_numpy()
+# Currency exposure is position quantity times the disclosed 100k proxy-risk-capital denominator.
+exposure = (100_000 * constrained.to_pandas().implied_quantity[position_ids]).tolist()
+
+decomp = position_risk_report(
+    PositionRiskRequest(
+        position_ids,
+        PositionRiskSource.parametric(exposure, covariance, compute_incremental=True),
+        confidence=0.99,
+    )
+).decomposition
+contributions = decomp.to_pandas()
+print(contributions[["position_id", "component_var", "relative_var"]].to_string(index=False))
+
+# An equal budget: each of the eight positions may spend one eighth of the portfolio VaR.
+budget = evaluate_risk_budget_from_decomposition(decomp, [1 / 8] * 8)
+print(budget.to_pandas().to_string(index=False))
+print({"has_breach": budget.has_breach, "total_overbudget": budget.total_overbudget})
+```
+{/* /notebook-block */}
+
+<ExecutedOutput lesson="4.4" block="position-risk-budget" />
+
 ### Session 3: quantify liquidation costs with matching units
 
 The cash-bond LVaR table retains native model loss, spread cost and adjusted loss separately. Other instrument types are explicitly outside this particular spread-cost calculation. The microstructure example uses shares for Kyle and share-volume times USD 50 for Amihud. In the impact example both order size and ADV are in shares; the reference price makes cost scaling explicit.
 
 {/* notebook-block notebook="05_portfolio/liquidity_risk.ipynb" cell="risk-budget-and-liquidity" role="build" */}
 ```python exec id=risk-budget-and-liquidity role=build
-from datetime import date
+import matplotlib.pyplot as plt
 
 from finstack_quant.analytics import Performance
-from finstack_quant.models.factor.risk import (
-    evaluate_risk_budget_from_decomposition,
-    position_risk_report,
-)
 from finstack_quant.models.liquidity import (
     AlmgrenChrissModel,
     LiquidityProfile,
@@ -195,42 +247,17 @@ from finstack_quant.models.liquidity import (
 )
 from finstack_quant.portfolio import value_portfolio
 
-covariance = panel[position_ids].cov().to_numpy()
-# Currency exposure is position quantity times the disclosed100k proxy-risk-capital denominator.
-exposure = [100_000 * initial_quantity * constrained.optimal_weights[pid] for pid in position_ids]
-decomp = position_risk_report({
-    "position_ids": position_ids,
-    "confidence": 0.99,
-    "source": {
-        "kind": "parametric",
-        "weights": exposure,
-        "covariance": covariance,
-        "compute_incremental": True,
-    },
-}).decomposition
-budget = evaluate_risk_budget_from_decomposition(decomp, [1 / 8] * 8)
-print(
-    pd.DataFrame([
-        {"position": x.position_id, "component_VaR_USD": x.component_var, "share": x.relative_var}
-        for x in decomp.var_contributions
-    ]).to_string(index=False)
-)
-print("Risk-budget report:", budget.to_json())
 # LVaR's price-spread formula is applied to the cash bonds only.
 # OTC derivative closeout spreads and the unquoted loan need additional conventions/data.
-valuation = value_portfolio(
-    Portfolio.from_json(json.dumps(book_spec("common"))), build_market("common"), metrics=[]
-)
-position_values = valuation.position_values
+valuation = value_portfolio(common_book(), market, metrics=[])
+
 lvar_rows = []
 for pid in ["USD-CORP", "EUR-GOVT"]:
-    pv = position_values[pid].value_base.amount
-    returns_frame = panel[[pid]]
-    proxy = Performance.from_returns(
-        returns_frame, frequency="daily", initial_date=date(2023, 2, 7)
-    )
-    var = proxy.parametric_var(0.99).to_list()[0] * 100_000
+    pv = valuation.position_values[pid].value_base.amount
+    proxy = Performance.from_returns(panel[[pid]], frequency="daily", initial_date=date(2023, 2, 7))
+    var = proxy.parametric_var(0.99)[pid] * 100_000
     spread = float(liquidity.loc[pid, "spread_fraction"])
+
     result = lvar_bangia(var, spread, spread * 0.25, 0.99, pv)
     lvar_rows.append({
         "position": pid,
@@ -239,21 +266,27 @@ for pid in ["USD-CORP", "EUR-GOVT"]:
         "LVaR_USD": result.lvar,
         "PV_USD": pv,
     })
+
 print(pd.DataFrame(lvar_rows).to_string(index=False))
+
 # Visible synthetic microstructure panel; quantity is shares, dollar volume is shares*price.
 rng = np.random.default_rng(44)
 micro_r = 0.0001 + 0.001 * (-1.0) ** np.arange(252) + rng.normal(0, 0.00025, 252)
 share_volume = rng.uniform(80_000, 120_000, 252)
 reference_price = 50.0
 dollar_volume = share_volume * reference_price
+
 roll = roll_effective_spread(micro_r.tolist())
 amihud = amihud_illiquidity(micro_r.tolist(), dollar_volume.tolist())
 kyle = kyle_lambda(micro_r.tolist(), share_volume.tolist(), reference_price)
+
 print({
     "Roll_relative_spread": roll,
     "Amihud_return_per_USD": amihud,
     "Kyle_USD_per_share_of_volume": kyle,
 })
+
+# Execution cost of 10,000 shares over one, five and ten days.
 profile = LiquidityProfile(
     instrument_id="AC_EXAMPLE",
     mid=50.0,
@@ -265,6 +298,7 @@ profile = LiquidityProfile(
 )
 calibrated = AlmgrenChrissModel.from_profile(profile, 0.02)
 model = AlmgrenChrissModel(0.1 * calibrated.gamma, 0.2 * calibrated.eta, 0.5)
+
 impact_rows = []
 for horizon in [1.0, 5.0, 10.0]:
     estimate = model.estimate_cost(TradeParams(10_000.0, horizon, 0.02, profile))
@@ -275,8 +309,8 @@ for horizon in [1.0, 5.0, 10.0]:
         "cost_bp": estimate.cost_bp,
         "execution_risk": estimate.execution_risk,
     })
+
 print(pd.DataFrame(impact_rows).to_string(index=False))
-import matplotlib.pyplot as plt
 
 pd.DataFrame(impact_rows).set_index("horizon_days")[["cost_USD", "execution_risk"]].plot(
     title="Synthetic execution: cost and one-sigma risk", ylabel="USD"
@@ -300,17 +334,15 @@ The chart reports trading cost and execution risk in USD under fixed illustrativ
 ```python exec id=exercise-tighten-constraint role=exercise
 tight = optimize_units(0.25, 0.40)
 loss = constrained.objective_value - tight.objective_value
-contributions = {
-    pid: initial_quantity
-    * expected_profit[pid]
-    * (constrained.optimal_weights[pid] - tight.optimal_weights[pid])
-    for pid in position_ids
-}
+
 comparison = pd.DataFrame({
-    "old_units": {pid: initial_quantity * w for pid, w in constrained.optimal_weights.items()},
-    "new_units": {pid: initial_quantity * w for pid, w in tight.optimal_weights.items()},
-    "objective_loss_USD": contributions,
-}).reindex(position_ids)
+    "old_units": constrained.to_pandas().implied_quantity,
+    "new_units": tight.to_pandas().implied_quantity,
+})
+comparison["objective_loss_USD"] = (comparison.old_units - comparison.new_units) * pd.Series(
+    expected_profit
+)
+
 print(comparison.to_string())
 print({"total_objective_loss_USD": loss, "new_binding_constraints": tight.binding_constraints()})
 ```
@@ -346,7 +378,7 @@ The USD corporate bond is the slowest among the available full-capacity estimate
 
 {/* notebook-block notebook="05_portfolio/liquidity_risk.ipynb" cell="exercise-kyle-interpretation" role="exercise" */}
 ```python exec id=exercise-kyle-interpretation role=exercise
-# Re-express volumes in lots of100shares; coefficient must increase100fold.
+# Re-express volumes in lots of 100 shares; the coefficient must increase 100-fold.
 lot_lambda = kyle_lambda(micro_r.tolist(), (share_volume / 100).tolist(), reference_price)
 print({"USD_per_share_volume": kyle, "USD_per_100_share_lot": lot_lambda})
 print(
