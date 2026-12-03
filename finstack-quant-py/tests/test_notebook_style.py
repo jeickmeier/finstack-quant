@@ -241,7 +241,7 @@ def _notebook(source: str, *, lesson: bool = False, setup: str = "") -> dict[str
         ("first-of-list", "pv = table['pv'].to_list()[0]"),
         ("quote-bump", "quote['spread_bp'] += 25.0"),
         ("quote-bump", 'quote["rate"] += 0.0001'),
-        ("override-write", 'spec["instrument_pricing_overrides"] = {"quoted_clean_price": 99.0}'),
+        ("override-write", 'spec["instrument_pricing_overrides"] = {"market_quotes": {"implied_volatility": 0.2}}'),
         ("knot-exp", "knots = [(0.0, 1.0), (5.0, math.exp(-0.04 * 5.0))]"),
     ],
 )
