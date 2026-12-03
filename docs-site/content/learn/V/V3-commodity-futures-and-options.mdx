@@ -199,7 +199,7 @@ swaption = (
     CommoditySwaption.builder().id("NG-SWAPTION").option_type("call")
     .underlying({"commodity_type": "Energy", "underlying_ticker": "NG", "unit": "MMBTU", "currency": "USD"})
     .expiry(date(2025, 6, 16)).underlying_start_date(date(2025, 6, 16))
-    .underlying_maturity(date(2025, 12, 16)).swap_frequency({"count": 3, "unit": "months"})
+    .underlying_maturity(date(2025, 12, 16)).swap_frequency("3M")
     .fixed_price(3.2).quantity(10_000).forward_curve_id("NG-FORWARD")
     .discount_curve_id("USD-OIS").vol_surface_id("NG-VOL").calendar_id("weekends_only")
     .business_day_convention("modified_following").day_count("act_365f").build()

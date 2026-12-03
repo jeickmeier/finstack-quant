@@ -315,7 +315,7 @@ fx_swap = (
     .base_currency("EUR").quote_currency("USD").spot_id("EURUSD-SPOT")
     .notional(Money(1_000_000, "USD")).strike_variance(0.01)
     .start_date(date(2025, 1, 16)).maturity(date(2026, 1, 15))
-    .observation_frequency({"count": 1, "unit": "days"})
+    .observation_frequency("1D")
     .base_calendar_id("weekends_only").quote_calendar_id("weekends_only")
     .side("receive").domestic_discount_curve_id("USD-OIS").foreign_discount_curve_id("EUR-OIS")
     .vol_surface_id("EURUSD-VAR-VOL").day_count("act_365f").build()

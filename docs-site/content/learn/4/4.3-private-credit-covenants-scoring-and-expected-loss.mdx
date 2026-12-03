@@ -304,7 +304,7 @@ from decimal import Decimal
 from finstack_quant.core.money import Money
 from finstack_quant.statements_analytics import (
     EclScenario, Exposure, ImpairedEclScenario, ImpairedExposure, QualitativeFlags, RecoveryEvidence,
-    StagingConfig, classify_stage, compute_ecl, compute_ecl_weighted, compute_impaired_ecl, compute_impaired_ecl_weighted,
+    Stage, StagingConfig, classify_stage, compute_ecl, compute_ecl_weighted, compute_impaired_ecl, compute_impaired_ecl_weighted,
 )
 
 ead43 = credit_data["loan"]["holding_notional"]
@@ -320,7 +320,7 @@ watched_borrower = Exposure(id="BORROWER-TL",ead=ead43,lgd=lgd43,eir=eir43,remai
 defaulted_comparator = Exposure(id="defaulted-comparator",ead=ead43,lgd=lgd43,eir=eir43,remaining_maturity_years=maturity43,days_past_due=120)
 for exposure, current_pd in [(performing_comparator, base_lifetime_pd), (watched_borrower, base_lifetime_pd), (defaulted_comparator, 1.0)]:
     stage = classify_stage(exposure, current_pd, base_lifetime_pd, staging_policy)
-    print(exposure.id,stage.stage.value,stage.triggers)
+    print(exposure.id,stage.stage,stage.triggers)
 base_ecl = compute_ecl(performing_comparator,physical_schedules["base"],stage="stage1",bucket_width_years=0.25)
 lifetime_ecl = compute_ecl(watched_borrower,physical_schedules["base"],stage="stage2",bucket_width_years=0.25)
 manual_stage1 = sum((physical_schedules["base"][i+1][1]-physical_schedules["base"][i][1])*ead43*lgd43/(1+eir43)**((quarterly_times[i]+quarterly_times[i+1])/2) for i in range(4))

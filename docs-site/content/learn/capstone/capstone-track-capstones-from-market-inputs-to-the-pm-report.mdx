@@ -496,8 +496,8 @@ selected=[cell for cell in source.cells if cell.cell_type=="code" and cell.metad
 margin_proof={"__name__":"__capstone_margin_proof__"}
 for cell in selected:
     exec(compile(cell.source,str(source_path)+":"+cell.metadata["analyst_program"]["id"],"exec"),margin_proof)
-simm_im=margin_proof["simm_result"].amount
-print(pd.Series({"native_IRS_SIMM_v2_6_USD":simm_im,"native_IRS_gross_schedule_IM_USD":schedule_im.amount}))
+simm_im=margin_proof["simm_result"].amount.amount
+print(pd.Series({"native_IRS_SIMM_v2_6_USD":simm_im,"native_IRS_gross_schedule_IM_USD":schedule_im.amount.amount}))
 ```
 {/* /notebook-block */}
 
@@ -561,7 +561,7 @@ print("Base DSCR fails all four forecast tests. Headroom is shown in ratio units
 
 {/* notebook-block notebook="08_capstone/end_to_end_credit_portfolio_workflow.ipynb" cell="credit-physical-ecl" role="build" */}
 ```python exec id=credit-physical-ecl role=build
-from finstack_quant.statements_analytics import Exposure,StagingConfig,QualitativeFlags,classify_stage,compute_ecl
+from finstack_quant.statements_analytics import Exposure,Stage,StagingConfig,QualitativeFlags,classify_stage,compute_ecl
 held_ead=borrower_inputs["loan"]["holding_notional"]
 physical_pd=borrower_inputs["credit"]["base"]["pd"];lgd=borrower_inputs["credit"]["base"]["lgd"]
 eir=.075;times=np.arange(0,5.001,.25)
@@ -580,7 +580,7 @@ pd_at_boundary = np.interp(integration_grid, *zip(*physical_curve))
 bucket_midpoints = (integration_grid[:-1] + integration_grid[1:]) / 2
 bucket_ead = np.interp(bucket_midpoints, *zip(*ead_knots))
 manual_ecl = np.sum(np.diff(pd_at_boundary) * bucket_ead * lgd / (1 + eir) ** bucket_midpoints)
-physical_loss_table=pd.DataFrame([{"holding":"BORROWER-TL","stage":stage.stage.value,"physical_annual_PD":physical_pd,
+physical_loss_table=pd.DataFrame([{"holding":"BORROWER-TL","stage":str(stage.stage),"physical_annual_PD":physical_pd,
     "LGD":lgd,"held_EAD":held_ead,"EIR":eir,"amortizing_lifetime_ECL":physical_loss.ecl,"manual_ECL":manual_ecl}])
 print(physical_loss_table.to_string(index=False))
 print("Physical ECL uses shared borrower PD/LGD and contractual midpoint EAD. It is reported beside market PV, not subtracted from it; no pricing hazard is relabeled a physical PD. The loss integration grid includes both PD and EAD knots.")
@@ -712,7 +712,7 @@ credit_reference={"track":TRACK,"as_of":AS_OF,"book_input":deepcopy(book_input),
     "positions":positions.copy(deep=True),"native_value":base.total_value,"BBB_value":bbb_pv,
     "analytical_error":analytical_price_error,"direct_total":direct_total,"total_value":combined_base,"stress_total":combined_stress,"scenario":scenario.copy(deep=True),
     "risk":risk_table.copy(deep=True),"margin":margin_table.copy(deep=True),"SIMM":simm_im,
-    "schedule_IM":schedule_im.amount,"IRS_notional":irs_notional,"IRS_remaining_years":irs_remaining_years,
+    "schedule_IM":schedule_im.amount.amount,"IRS_notional":irs_notional,"IRS_remaining_years":irs_remaining_years,
     "borrower_balance_error":float(financials.loc["balance_check"].abs().max()),
     "physical_ECL":physical_loss.ecl,"manual_ECL":manual_ecl,"borrower":credit_table.copy(deep=True),"NAV":nav.copy(deep=True),"attribution":attribution_table.copy(deep=True),
     "linked_effects":linked_effects,"active_return":active,"linked_return":linked.portfolio_return_compounded,
@@ -1117,8 +1117,8 @@ selected=[cell for cell in source.cells if cell.cell_type=="code" and cell.metad
 margin_proof={"__name__":"__capstone_margin_proof__"}
 for cell in selected:
     exec(compile(cell.source,str(source_path)+":"+cell.metadata["analyst_program"]["id"],"exec"),margin_proof)
-simm_im=margin_proof["simm_result"].amount
-print(pd.Series({"native_IRS_SIMM_v2_6_USD":simm_im,"native_IRS_gross_schedule_IM_USD":schedule_im.amount}))
+simm_im=margin_proof["simm_result"].amount.amount
+print(pd.Series({"native_IRS_SIMM_v2_6_USD":simm_im,"native_IRS_gross_schedule_IM_USD":schedule_im.amount.amount}))
 ```
 {/* /notebook-block */}
 
@@ -1182,7 +1182,7 @@ print("Base DSCR fails all four forecast tests. Headroom is shown in ratio units
 
 {/* notebook-block notebook="08_capstone/end_to_end_volatility_portfolio_workflow.ipynb" cell="vol-physical-ecl" role="build" */}
 ```python exec id=vol-physical-ecl role=build
-from finstack_quant.statements_analytics import Exposure,StagingConfig,QualitativeFlags,classify_stage,compute_ecl
+from finstack_quant.statements_analytics import Exposure,Stage,StagingConfig,QualitativeFlags,classify_stage,compute_ecl
 held_ead=borrower_inputs["loan"]["holding_notional"]
 physical_pd=borrower_inputs["credit"]["base"]["pd"];lgd=borrower_inputs["credit"]["base"]["lgd"]
 eir=.075;times=np.arange(0,5.001,.25)
@@ -1201,7 +1201,7 @@ pd_at_boundary = np.interp(integration_grid, *zip(*physical_curve))
 bucket_midpoints = (integration_grid[:-1] + integration_grid[1:]) / 2
 bucket_ead = np.interp(bucket_midpoints, *zip(*ead_knots))
 manual_ecl = np.sum(np.diff(pd_at_boundary) * bucket_ead * lgd / (1 + eir) ** bucket_midpoints)
-physical_loss_table=pd.DataFrame([{"holding":"BORROWER-TL","stage":stage.stage.value,"physical_annual_PD":physical_pd,
+physical_loss_table=pd.DataFrame([{"holding":"BORROWER-TL","stage":str(stage.stage),"physical_annual_PD":physical_pd,
     "LGD":lgd,"held_EAD":held_ead,"EIR":eir,"amortizing_lifetime_ECL":physical_loss.ecl,"manual_ECL":manual_ecl}])
 print(physical_loss_table.to_string(index=False))
 print("Physical ECL uses shared borrower PD/LGD and contractual midpoint EAD. It is reported beside market PV, not subtracted from it; no pricing hazard is relabeled a physical PD. The loss integration grid includes both PD and EAD knots.")
@@ -1367,7 +1367,7 @@ vol_reference={"track":TRACK,"as_of":AS_OF,"book_input":deepcopy(book_input),
     "positions":positions.copy(deep=True),"native_value":base.total_value,"BBB_value":0.0,
     "analytical_error":analytical_price_error,"direct_total":direct_total,"total_value":combined_base,"stress_total":combined_stress,"scenario":scenario.copy(deep=True),
     "risk":risk_table.copy(deep=True),"margin":margin_table.copy(deep=True),"SIMM":simm_im,
-    "schedule_IM":schedule_im.amount,"IRS_notional":irs_notional,"IRS_remaining_years":irs_remaining_years,
+    "schedule_IM":schedule_im.amount.amount,"IRS_notional":irs_notional,"IRS_remaining_years":irs_remaining_years,
     "borrower_balance_error":float(financials.loc["balance_check"].abs().max()),
     "physical_ECL":physical_loss.ecl,"manual_ECL":manual_ecl,"borrower":credit_table.copy(deep=True),"NAV":nav.copy(deep=True),"attribution":attribution_table.copy(deep=True),
     "linked_effects":linked_effects,"active_return":active,"linked_return":linked.portfolio_return_compounded,
