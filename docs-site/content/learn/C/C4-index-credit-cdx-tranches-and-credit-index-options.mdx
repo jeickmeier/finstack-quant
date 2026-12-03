@@ -411,10 +411,10 @@ The formal CS01 match is exact in the displayed arithmetic. It deliberately cann
 
 {/* notebook-block notebook="02_pricing/instruments/credit_index_and_options.ipynb" cell="c4-exercise-hedge" role="exercise" */}
 ```python exec id=c4-exercise-hedge role=exercise
-from copy import deepcopy
-
+from finstack_quant.cashflows.builder import DefaultModelSpec, RecoveryModelSpec
 from finstack_quant.valuations.instruments import tranche_metrics
 
+# The CLO of lesson C3, whose BBB note is the held sleeve.
 holding = tracks.clo_bbb_holding()
 bbb = tranche_metrics(holding["deal"], "BBB", market, AS_OF)
 index_cs = price_instrument(cdx, market, AS_OF, model="hazard_rate", metrics=["cs01"])
@@ -432,10 +432,13 @@ print(
 # Joint stress: index par spreads widen 100 bp while the collateral defaults at 5% a year
 # and recovers 25% six months later.
 joint_market = widened(100.0)
-loss_deal = deepcopy(holding["deal"])
-ls = loss_deal["instrument"]["spec"]
-ls["default_spec"] = {"curve": "constant", "cdr": 0.05}
-ls["recovery_spec"] = {"rate": 0.25, "recovery_lag": 6}
+loss_deal = (
+    holding["deal"]
+    .to_builder()
+    .default_spec(DefaultModelSpec.constant_cdr(0.05))
+    .recovery_spec(RecoveryModelSpec(0.25, 6))
+    .build()
+)
 
 stress_bbb = tranche_metrics(loss_deal, "BBB", joint_market, AS_OF)
 stress_index = price_instrument(cdx, joint_market, AS_OF, model="hazard_rate")

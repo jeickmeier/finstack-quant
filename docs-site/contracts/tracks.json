@@ -723,7 +723,7 @@
       "The two-deliverable example uses explicit conversion factors and demonstrates a CTD switch after a Treasury-curve shift. Futures quote points, contract face and dollar tick P&L are reconciled separately.",
       "American and European listed options use the same native terms and forward inputs; American value is at least European value.",
       "Daily variation margin is shown as contract multiplier times settlement-price changes. Exchange initial margin remains qualitative: no clearinghouse calculator or external margin fixture is substituted with bilateral SIMM or the BCBS schedule.",
-      "The physical-delivery UST future has no supported standalone cashflow theta. The volatility portfolio request excludes theta and reports that limitation."
+      "The UST future reports theta under its clean-price proxy. The volatility portfolio request excludes theta, because the variance swap's one-day roll needs an index close that is not observed on the trade date, and reports that limitation."
     ]
   },
   {
@@ -986,6 +986,8 @@
       "credit-direct-pricing",
       "credit-independent-analytical",
       "credit-risk-coverage",
+      "credit-factor-scenarios",
+      "credit-scenario-var-es",
       "credit-risk-factor-tail",
       "credit-stress-repricing",
       "credit-historical-replay",
@@ -1005,6 +1007,8 @@
       "vol-direct-pricing",
       "vol-independent-analytical",
       "vol-risk-coverage",
+      "vol-factor-scenarios",
+      "vol-scenario-var-es",
       "vol-risk-factor-tail",
       "vol-stress-repricing",
       "vol-historical-replay",
@@ -1052,6 +1056,16 @@
       {
         "notebook": "08_capstone/end_to_end_credit_portfolio_workflow.ipynb",
         "cell_id": "credit-risk-coverage",
+        "role": "build"
+      },
+      {
+        "notebook": "08_capstone/end_to_end_credit_portfolio_workflow.ipynb",
+        "cell_id": "credit-factor-scenarios",
+        "role": "build"
+      },
+      {
+        "notebook": "08_capstone/end_to_end_credit_portfolio_workflow.ipynb",
+        "cell_id": "credit-scenario-var-es",
         "role": "build"
       },
       {
@@ -1147,6 +1161,16 @@
       {
         "notebook": "08_capstone/end_to_end_volatility_portfolio_workflow.ipynb",
         "cell_id": "vol-risk-coverage",
+        "role": "build"
+      },
+      {
+        "notebook": "08_capstone/end_to_end_volatility_portfolio_workflow.ipynb",
+        "cell_id": "vol-factor-scenarios",
+        "role": "build"
+      },
+      {
+        "notebook": "08_capstone/end_to_end_volatility_portfolio_workflow.ipynb",
+        "cell_id": "vol-scenario-var-es",
         "role": "build"
       },
       {
@@ -1337,7 +1361,7 @@
       "Both independent submissions execute eight stages: complete market, position pricing, strict supported risk, full repricing stress, bilateral IRS margin, shared borrower statements/covenants, three-period attribution and a native tear sheet.",
       "The credit submission holds the common native book plus credit additions and a separate actual CLO-BBB analytical sleeve. The volatility submission holds the common native book plus volatility additions. BBB is independently repriced at every stress and history date and added exactly once.",
       "The three consecutive weekly periods run 2025-01-15 through 2025-02-05 without external flows or trades. This independent short model-mark history complements Part III\u2019s separate three-quarter proof of external-flow handling.",
-      "Dated FX is applied on every valuation date. The variance swap receives observed closes through that date. UST futures mark-to-VM-cash transfer plus a zero-valued reset contract preserves wealth; physical-future theta remains explicitly unavailable.",
+      "Dated FX is applied on every valuation date. The variance swap receives observed closes through that date. UST futures mark-to-VM-cash transfer plus a zero-valued reset contract preserves wealth; variance-swap theta remains explicitly unavailable.",
       "Stress calls are PV-only. Hazard curves used under simultaneous rate/spread shocks are recalibrated with the shocked discount quotes; quote replay metadata is preserved.",
       "The actual common IRS defines the bilateral netting set for VM and schedule IM. Exact tagged native SIMM cells are loaded from the declared margin notebook dependency in validated order, and the one-factor hand calculation is reconciled. These margins do not describe CCP requirements or cash-security margin.",
       "Brinson-Fachler period effects and Carino linked effects reconcile to actual dated sleeve and combined wealth changes against the disclosed constant-cash 4% annual simple-return comparator.",
