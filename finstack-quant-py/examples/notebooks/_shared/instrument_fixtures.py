@@ -86,7 +86,8 @@ def floating_bond(idx: int) -> tuple[str, dict]:
                     "payment_lag_days": 0,
                     "end_of_month": False,
                     "rate_spec": {
-                        "index_id": "USD-SOFR-3M", "forward_curve_id": "USD-SOFR-3M",
+                        "index_id": "USD-SOFR-3M",
+                        "forward_curve_id": "USD-SOFR-3M",
                         "spread_bp": str(spread),
                         "gearing": "1",
                         "gearing_includes_spread": True,
@@ -126,7 +127,8 @@ def term_loan(idx: int) -> tuple[str, dict]:
             "discount_curve_id": "USD-OIS",
             "rate": {
                 "floating": {
-                    "index_id": "USD-SOFR-3M", "forward_curve_id": "USD-SOFR-3M",
+                    "index_id": "USD-SOFR-3M",
+                    "forward_curve_id": "USD-SOFR-3M",
                     "spread_bp": str(spread),
                     "gearing": "1",
                     "gearing_includes_spread": True,
@@ -176,7 +178,8 @@ def revolver(idx: int) -> tuple[str, dict]:
             "recovery_rate": 0.70,
             "rate": {
                 "floating": {
-                    "index_id": "USD-SOFR-3M", "forward_curve_id": "USD-SOFR-3M",
+                    "index_id": "USD-SOFR-3M",
+                    "forward_curve_id": "USD-SOFR-3M",
                     "spread_bp": str(spread),
                     "gearing": "1",
                     "gearing_includes_spread": True,
@@ -454,11 +457,11 @@ def irs(idx: int) -> tuple[str, dict]:
                 "stub": "none",
                 "start": "2025-04-15",
                 "end": f"{mat_year}-04-15",
-
             },
             "float_leg": {
                 "discount_curve_id": "USD-OIS",
-                "index_id": "USD-SOFR-3M", "forward_curve_id": "USD-SOFR-3M",
+                "index_id": "USD-SOFR-3M",
+                "forward_curve_id": "USD-SOFR-3M",
                 "spread_bp": "0",
                 "frequency": {"count": 3, "unit": "months"},
                 "day_count": "act_360",
@@ -501,13 +504,13 @@ def swaption(idx: int) -> tuple[str, dict]:
                 "stub": "none",
                 "start": "2025-07-17",
                 "end": f"{swap_end_year}-07-17",
-
                 "end_of_month": False,
                 "payment_lag_days": 0,
             },
             "underlying_float_leg": {
                 "discount_curve_id": "USD-OIS",
-                "index_id": "USD-SOFR-3M", "forward_curve_id": "USD-SOFR-3M",
+                "index_id": "USD-SOFR-3M",
+                "forward_curve_id": "USD-SOFR-3M",
                 "spread_bp": "0",
                 "frequency": {"count": 3, "unit": "months"},
                 "day_count": "act_360",

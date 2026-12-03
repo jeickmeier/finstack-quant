@@ -47,16 +47,24 @@ The factory contains the visible native model definitions in the companion lab's
 
 {/* notebook-block notebook="04_statement_modeling/statement_modeling.ipynb" cell="borrower-articulation" role="build" */}
 ```python exec id=borrower-articulation role=build
-import pandas as pd
 from _shared.borrower_model import borrower_model, borrower_vintage
+import pandas as pd
+
 from finstack_quant.statements import Evaluator
+
 model = borrower_model()
 PERIODS = tuple(model.periods)
 model_before = model.content_hash()
 evaluation = Evaluator().evaluate(model)
 rows = []
 for period in PERIODS:
-    rows.append({"period": period, **{key: evaluation.get(key, period) for key in ["revenue", "ebitda", "cash_end", "debt_end", "net_leverage", "dscr", "balance_check"]}})
+    rows.append({
+        "period": period,
+        **{
+            key: evaluation.get(key, period)
+            for key in ["revenue", "ebitda", "cash_end", "debt_end", "net_leverage", "dscr", "balance_check"]
+        },
+    })
 old = Evaluator().evaluate(borrower_vintage("2024Q3"))
 print(pd.DataFrame(rows).to_string(index=False))
 print("Q4 revenue revision, USD:", evaluation.get("revenue", "2024Q4") - old.get("revenue", "2024Q4"))
@@ -69,20 +77,24 @@ The prior vintage excludes the later actual revenue. Its revision is a forecast-
 
 {/* notebook-block notebook="04_statement_modeling/statement_modeling.ipynb" cell="precedence-and-dependency" role="build" */}
 ```python exec id=precedence-and-dependency role=build
-from finstack_quant.statements import ModelBuilder, ForecastSpec
+from finstack_quant.statements import ForecastSpec, ModelBuilder
 from finstack_quant.statements_analytics import DependencyTracer, explain_formula
+
 b = ModelBuilder("precedence")
 b.periods("2025Q1..Q3", "2025Q1")
-b.value("fallback", [(p,900.0) for p in ["2025Q1","2025Q2","2025Q3"]])
-x=b.mixed("revenue"); x.values([("2025Q1",100.0)]); x.forecast(ForecastSpec.growth(.10)); x.formula("fallback")
-precedence_model=x.build().build()
-precedence_result=Evaluator().evaluate(precedence_model)
+b.value("fallback", [(p, 900.0) for p in ["2025Q1", "2025Q2", "2025Q3"]])
+x = b.mixed("revenue")
+x.values([("2025Q1", 100.0)])
+x.forecast(ForecastSpec.growth(0.10))
+x.formula("fallback")
+precedence_model = x.build().build()
+precedence_result = Evaluator().evaluate(precedence_model)
 print(
     "Value overrides forecast, which overrides the 900-unit formula:",
     [precedence_result.get("revenue", period) for period in ["2025Q1", "2025Q2", "2025Q3"]],
 )
 print(DependencyTracer(model).dependency_tree_text("dscr"))
-explanation=explain_formula(model,evaluation,"dscr","2025Q1")
+explanation = explain_formula(model, evaluation, "dscr", "2025Q1")
 print("DSCR explained:")
 print(explanation.to_text())
 ```
@@ -97,7 +109,9 @@ Use all five balance accounts in the corkscrew extension so its aggregate check 
 {/* notebook-block notebook="04_statement_modeling/statement_modeling.ipynb" cell="statement-checks-and-failure" role="build" */}
 ```python exec id=statement-checks-and-failure role=build
 from _shared.borrower_model import borrower_builder
+
 from finstack_quant.statements import CheckConfig
+
 # Identity checks compare exactly unless the suite states a tolerance.
 from finstack_quant.statements_analytics import (
     AccountType,
@@ -108,23 +122,59 @@ from finstack_quant.statements_analytics import (
     render_check_report_text,
     run_three_statement_checks,
 )
-b=borrower_builder()
-for node,formula in {"cfi":"-capex","cff":"-amortization","debt_change":"-amortization","ppe_change":"capex-depreciation"}.items(): b.compute(node,formula)
-checked_model=b.build(); checked_result=Evaluator().evaluate(checked_model)
-check_mapping=ThreeStatementMapping(cash_node="cash_end",retained_earnings_node="equity_end",net_income_node="net_income",assets_nodes=["assets"],liabilities_nodes=["debt_end"],equity_nodes=["equity_end"],ppe_node="ppe_end",depreciation_node="depreciation",tax_expense_node="cash_taxes",pretax_income_node="pretax_income",cfo_node="cash_from_operations",cfi_node="cfi",cff_node="cff",total_cf_node="change_cash",capex_node="capex",config=CheckConfig(default_tolerance=0.01,default_relative_tolerance=1e-9))
+
+b = borrower_builder()
+for node, formula in {
+    "cfi": "-capex",
+    "cff": "-amortization",
+    "debt_change": "-amortization",
+    "ppe_change": "capex-depreciation",
+}.items():
+    b.compute(node, formula)
+checked_model = b.build()
+checked_result = Evaluator().evaluate(checked_model)
+check_mapping = ThreeStatementMapping(
+    cash_node="cash_end",
+    retained_earnings_node="equity_end",
+    net_income_node="net_income",
+    assets_nodes=["assets"],
+    liabilities_nodes=["debt_end"],
+    equity_nodes=["equity_end"],
+    ppe_node="ppe_end",
+    depreciation_node="depreciation",
+    tax_expense_node="cash_taxes",
+    pretax_income_node="pretax_income",
+    cfo_node="cash_from_operations",
+    cfi_node="cfi",
+    cff_node="cff",
+    total_cf_node="change_cash",
+    capex_node="capex",
+    config=CheckConfig(default_tolerance=0.01, default_relative_tolerance=1e-9),
+)
 checks = run_three_statement_checks(checked_model, check_mapping, checked_result)
 print("Native accounting checks and disclosed warnings:")
 print(render_check_report_text(checks))
-accounts=[CorkscrewAccount(node,kind,[change]) for node,kind,change in [("cash_end",AccountType.ASSET,"change_cash"),("nwc_end",AccountType.ASSET,"change_nwc"),("ppe_end",AccountType.ASSET,"ppe_change"),("debt_end",AccountType.LIABILITY,"debt_change"),("equity_end",AccountType.EQUITY,"net_income")]]
-corkscrew=CorkscrewExtension(CorkscrewConfig(accounts,tolerance=.01)).execute(checked_model,checked_result)
+accounts = [
+    CorkscrewAccount(node, kind, [change])
+    for node, kind, change in [
+        ("cash_end", AccountType.ASSET, "change_cash"),
+        ("nwc_end", AccountType.ASSET, "change_nwc"),
+        ("ppe_end", AccountType.ASSET, "ppe_change"),
+        ("debt_end", AccountType.LIABILITY, "debt_change"),
+        ("equity_end", AccountType.EQUITY, "net_income"),
+    ]
+]
+corkscrew = CorkscrewExtension(CorkscrewConfig(accounts, tolerance=0.01)).execute(checked_model, checked_result)
 print(corkscrew.to_validations_table().to_pandas().to_string(index=False))
 # Add USD 1 million to assets without financing it.
 assets_formula = checked_model.get_node("assets").formula_text
-bad_model = checked_model.apply_edits([{
-    "edit": "set_formula",
-    "node_id": "assets",
-    "formula": assets_formula + " + 1000000",
-}])
+bad_model = checked_model.apply_edits([
+    {
+        "edit": "set_formula",
+        "node_id": "assets",
+        "formula": assets_formula + " + 1000000",
+    }
+])
 bad_checks = run_three_statement_checks(bad_model, check_mapping)
 print("Expected accounting failure:")
 print(render_check_report_text(bad_checks))
@@ -144,17 +194,27 @@ The invalid variant adds USD1m to assets without financing. The test requires th
 {/* notebook-block notebook="04_statement_modeling/statement_modeling.ipynb" cell="exercise-working-capital" role="exercise" */}
 ```python exec id=exercise-working-capital role=exercise
 # Add explicit AR/inventory/AP balances and a reconciled NWC roll-forward.
-wc=ModelBuilder("working-capital-exercise");wc.periods("2025Q1..Q3")
-periods=["2025Q1","2025Q2","2025Q3"]
-for name,values in {"ar":[4e6,4.4e6,4.8e6],"inventory":[3e6,3.1e6,3.3e6],"ap":[2e6,2.2e6,2.4e6]}.items(): wc.value(name,list(zip(periods,values)))
-wc.compute("nwc","ar+inventory-ap")
-wc.compute("nwc_begin","coalesce(lag(nwc,1),4800000)")
-wc.compute("nwc_investment","nwc-nwc_begin")
-wc.compute("cash_effect","-nwc_investment")
-wc_model=wc.build();wc_result=Evaluator().evaluate(wc_model)
-report=CorkscrewExtension(CorkscrewConfig([CorkscrewAccount("nwc",AccountType.ASSET,["nwc_investment"],beginning_balance_node="nwc_begin")])).execute(wc_model,wc_result)
+wc = ModelBuilder("working-capital-exercise")
+wc.periods("2025Q1..Q3")
+periods = ["2025Q1", "2025Q2", "2025Q3"]
+for name, values in {"ar": [4e6, 4.4e6, 4.8e6], "inventory": [3e6, 3.1e6, 3.3e6], "ap": [2e6, 2.2e6, 2.4e6]}.items():
+    wc.value(name, list(zip(periods, values)))
+wc.compute("nwc", "ar+inventory-ap")
+wc.compute("nwc_begin", "coalesce(lag(nwc,1),4800000)")
+wc.compute("nwc_investment", "nwc-nwc_begin")
+wc.compute("cash_effect", "-nwc_investment")
+wc_model = wc.build()
+wc_result = Evaluator().evaluate(wc_model)
+report = CorkscrewExtension(
+    CorkscrewConfig([
+        CorkscrewAccount("nwc", AccountType.ASSET, ["nwc_investment"], beginning_balance_node="nwc_begin")
+    ])
+).execute(wc_model, wc_result)
 print(wc_result.to_pandas().to_string())
-print("One-account roll-forward only; aggregate-balance warning is expected because this toy is not a complete balance sheet:",report.warnings)
+print(
+    "One-account roll-forward only; aggregate-balance warning is expected because this toy is not a complete balance sheet:",
+    report.warnings,
+)
 ```
 {/* /notebook-block */}
 
@@ -168,14 +228,24 @@ Net working capital is AR plus inventory less AP. In the second quarter it rises
 {/* notebook-block notebook="04_statement_modeling/statement_modeling.ipynb" cell="exercise-forecast-method" role="exercise" */}
 ```python exec id=exercise-forecast-method role=exercise
 # Same actual operating expenses; compare a growth forecast with a revenue-margin formula.
-b=borrower_builder()
-actuals=[(p,evaluation.get("opex",p)) for p in PERIODS[:4]]
-b.remove_node("opex");x=b.mixed("opex");x.values(actuals);x.formula("revenue * 0.14")
-margin_model=x.build().build();margin_result=Evaluator().evaluate(margin_model)
-for p in PERIODS[:4]: pass
-forecast_rows=[]
+b = borrower_builder()
+actuals = [(p, evaluation.get("opex", p)) for p in PERIODS[:4]]
+b.remove_node("opex")
+x = b.mixed("opex")
+x.values(actuals)
+x.formula("revenue * 0.14")
+margin_model = x.build().build()
+margin_result = Evaluator().evaluate(margin_model)
+for p in PERIODS[:4]:
+    pass
+forecast_rows = []
 for p in PERIODS[4:]:
- forecast_rows.append({"period":p,"growth_opex_usd":evaluation.get("opex",p),"margin_opex_usd":margin_result.get("opex",p),"ebitda_change_usd":margin_result.get("ebitda",p)-evaluation.get("ebitda",p)})
+    forecast_rows.append({
+        "period": p,
+        "growth_opex_usd": evaluation.get("opex", p),
+        "margin_opex_usd": margin_result.get("opex", p),
+        "ebitda_change_usd": margin_result.get("ebitda", p) - evaluation.get("ebitda", p),
+    })
 print(pd.DataFrame(forecast_rows).to_string(index=False))
 print(DependencyTracer(margin_model).dependency_tree_text("opex"))
 ```

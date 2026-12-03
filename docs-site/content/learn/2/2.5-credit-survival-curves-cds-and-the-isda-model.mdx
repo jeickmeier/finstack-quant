@@ -109,40 +109,63 @@ The native CDS is priced with the `hazard_rate` registry path and retained calib
 
 {/* notebook-block notebook="02_pricing/instruments/credit_derivatives.ipynb" cell="cds-proof" role="build" */}
 ```python exec id=cds-proof role=build
-import copy, math
+import copy
 from datetime import date
-from finstack_quant.valuations.instruments import CreditDefaultSwap, price_instrument
+import math
+
 from _shared.analyst_book import build_market, instruments
+
+from finstack_quant.valuations.instruments import CreditDefaultSwap, price_instrument
+
 AS_OF = date(2025, 1, 15)
 
-market = build_market('base')
-option_ids = set(instruments('options'))
-base_inputs = instruments('base')
-cds = base_inputs['ACME-CDS']
-cds_terms = cds['instrument']['spec']
-print({'base_stage_added': sorted(set(base_inputs) - option_ids),
-       'cds_terms': {'id': cds_terms['id'], 'currency': cds_terms['notional']['currency'],
-                     'notional': cds_terms['notional']['amount'],
-                     'coupon_bp': cds_terms['premium_leg']['coupon_bp'],
-                     'discount_curve': cds_terms['premium_leg']['discount_curve_id'],
-                     'credit_curve': cds_terms['protection_leg']['credit_curve_id']}})
-priced = price_instrument(cds, market, AS_OF,
-    metrics=['par_spread', 'cs01', 'bucketed_cs01', 'protection_leg_pv', 'premium_leg_pv', 'risky_annuity'])
-par_spread_bp = priced.get_metric('par_spread')
+market = build_market("base")
+option_ids = set(instruments("options"))
+base_inputs = instruments("base")
+cds = base_inputs["ACME-CDS"]
+cds_terms = cds["instrument"]["spec"]
+print({
+    "base_stage_added": sorted(set(base_inputs) - option_ids),
+    "cds_terms": {
+        "id": cds_terms["id"],
+        "currency": cds_terms["notional"]["currency"],
+        "notional": cds_terms["notional"]["amount"],
+        "coupon_bp": cds_terms["premium_leg"]["coupon_bp"],
+        "discount_curve": cds_terms["premium_leg"]["discount_curve_id"],
+        "credit_curve": cds_terms["protection_leg"]["credit_curve_id"],
+    },
+})
+priced = price_instrument(
+    cds,
+    market,
+    AS_OF,
+    metrics=["par_spread", "cs01", "bucketed_cs01", "protection_leg_pv", "premium_leg_pv", "risky_annuity"],
+)
+par_spread_bp = priced.get_metric("par_spread")
 par = copy.deepcopy(cds)
-par['instrument']['spec']['premium_leg']['coupon_bp'] = str(par_spread_bp)
-notional = float(cds['instrument']['spec']['notional']['amount'])
+par["instrument"]["spec"]["premium_leg"]["coupon_bp"] = str(par_spread_bp)
+notional = float(cds["instrument"]["spec"]["notional"]["amount"])
 upfront_pv_fraction = priced.price / notional
-boundaries = [date(year, month, 20) for year in range(2025, 2031) for month in (3, 6, 9, 12)
-              if date(2025, 3, 20) < date(year, month, 20) <= date(2030, 3, 20)]
+boundaries = [
+    date(year, month, 20)
+    for year in range(2025, 2031)
+    for month in (3, 6, 9, 12)
+    if date(2025, 3, 20) < date(year, month, 20) <= date(2030, 3, 20)
+]
 previous, protection_rows = 0.0, []
 for end in boundaries:
     truncated = copy.deepcopy(cds)
-    truncated['instrument']['spec']['premium_leg']['end'] = end.isoformat()
-    cumulative = price_instrument(truncated, market, AS_OF, metrics=['protection_leg_pv']).get_metric('protection_leg_pv')
+    truncated["instrument"]["spec"]["premium_leg"]["end"] = end.isoformat()
+    cumulative = price_instrument(truncated, market, AS_OF, metrics=["protection_leg_pv"]).get_metric(
+        "protection_leg_pv"
+    )
     protection_rows.append((end.isoformat(), cumulative - previous))
     previous = cumulative
-print({'par_spread_bp': par_spread_bp, 'upfront_pv_fraction': upfront_pv_fraction, 'cs01_per_bp': priced.get_metric('cs01::ACME-HZD')})
+print({
+    "par_spread_bp": par_spread_bp,
+    "upfront_pv_fraction": upfront_pv_fraction,
+    "cs01_per_bp": priced.get_metric("cs01::ACME-HZD"),
+})
 print(protection_rows)
 ```
 {/* /notebook-block */}
@@ -157,15 +180,27 @@ The explicit three-business-day trade settlement date is separate from protectio
 {/* notebook-block notebook="02_pricing/instruments/credit_derivatives.ipynb" cell="cds-isda-quote-conversion" role="build" */}
 ```python exec id=cds-isda-quote-conversion role=build
 from datetime import date
-from finstack_quant.core.dates import add_business_days,DayCount
-from finstack_quant.valuations.instruments import price_instrument
+
 from _shared.analyst_book import build_market, instruments
+
+from finstack_quant.core.dates import DayCount, add_business_days
+from finstack_quant.valuations.instruments import price_instrument
+
 AS_OF = date(2025, 1, 15)
-market=build_market('base');contract=instruments('base')['ACME-CDS']
-result=price_instrument(contract,market,AS_OF,metrics=['par_spread','risky_annuity'])
-settlement=add_business_days(AS_OF,3,'usny');t=DayCount.ACT_365F.year_fraction(AS_OF,settlement)
-upfront_cash=result.price/market.get_discount('USD-OIS').df(t)
-print({'illustrative_trade_upfront_settlement':settlement,'contract_premium_start':contract['instrument']['spec']['premium_leg']['start'],'standard_coupon_bp':100.,'par_spread_bp':result.get_metric('par_spread'),'buyer_upfront_USD':upfront_cash,'buyer_upfront_percent':100*upfront_cash/1_000_000})
+market = build_market("base")
+contract = instruments("base")["ACME-CDS"]
+result = price_instrument(contract, market, AS_OF, metrics=["par_spread", "risky_annuity"])
+settlement = add_business_days(AS_OF, 3, "usny")
+t = DayCount.ACT_365F.year_fraction(AS_OF, settlement)
+upfront_cash = result.price / market.get_discount("USD-OIS").df(t)
+print({
+    "illustrative_trade_upfront_settlement": settlement,
+    "contract_premium_start": contract["instrument"]["spec"]["premium_leg"]["start"],
+    "standard_coupon_bp": 100.0,
+    "par_spread_bp": result.get_metric("par_spread"),
+    "buyer_upfront_USD": upfront_cash,
+    "buyer_upfront_percent": 100 * upfront_cash / 1_000_000,
+})
 ```
 {/* /notebook-block */}
 
@@ -179,15 +214,26 @@ Use flat hazard 2%, recovery 40% and discount rate 4%. The continuous approximat
 {/* notebook-block notebook="02_pricing/instruments/credit_derivatives.ipynb" cell="cds-flat-hazard-approximation" role="build" */}
 ```python exec id=cds-flat-hazard-approximation role=build
 from datetime import date
-from finstack_quant.core.market_data import HazardCurve,DiscountCurve
-from finstack_quant.valuations.instruments import price_instrument
+
 from _shared.analyst_book import build_market, instruments
+
+from finstack_quant.core.market_data import DiscountCurve, HazardCurve
+from finstack_quant.valuations.instruments import price_instrument
+
 AS_OF = date(2025, 1, 15)
-market=build_market('base').insert(HazardCurve.flat('ACME-HZD',AS_OF,.02,.4,'act_365f')).insert(DiscountCurve.flat('USD-OIS',AS_OF,.04,'act_365f'))
-contract=instruments('base')['ACME-CDS']
-result=price_instrument(contract,market,AS_OF,metrics=['par_spread'])
-continuous_approx_bp=.02*(1-.4)*1e4
-print({'continuous_approx_bp':continuous_approx_bp,'native_ISDA_par_bp':result.get_metric('par_spread'),'residual_bp':result.get_metric('par_spread')-continuous_approx_bp})
+market = (
+    build_market("base")
+    .insert(HazardCurve.flat("ACME-HZD", AS_OF, 0.02, 0.4, "act_365f"))
+    .insert(DiscountCurve.flat("USD-OIS", AS_OF, 0.04, "act_365f"))
+)
+contract = instruments("base")["ACME-CDS"]
+result = price_instrument(contract, market, AS_OF, metrics=["par_spread"])
+continuous_approx_bp = 0.02 * (1 - 0.4) * 1e4
+print({
+    "continuous_approx_bp": continuous_approx_bp,
+    "native_ISDA_par_bp": result.get_metric("par_spread"),
+    "residual_bp": result.get_metric("par_spread") - continuous_approx_bp,
+})
 ```
 {/* /notebook-block */}
 
@@ -202,21 +248,54 @@ The native premium/protection builders expose recovery, calendar and start/end d
 {/* notebook-block notebook="02_pricing/instruments/credit_derivatives.ipynb" cell="cds-typed-calibration" role="build" */}
 ```python exec id=cds-typed-calibration role=build
 from datetime import date
-from finstack_quant.core.dates import Tenor,DayCount,next_cds_date,next_imm
-from finstack_quant.cashflows.builder import RollRule
-from finstack_quant.core.money import Money
-from finstack_quant.calibration import calibrate
-from finstack_quant.valuations.instruments import CreditDefaultSwap,PremiumLegSpec,ProtectionLegSpec,price_instrument
+
 from _shared.analyst_book import calibration_envelope
+
+from finstack_quant.calibration import calibrate
+from finstack_quant.cashflows.builder import RollRule
+from finstack_quant.core.dates import DayCount, Tenor, next_cds_date, next_imm
+from finstack_quant.core.money import Money
+from finstack_quant.valuations.instruments import CreditDefaultSwap, PremiumLegSpec, ProtectionLegSpec, price_instrument
+
 AS_OF = date(2025, 1, 15)
-premium=PremiumLegSpec(start='2025-03-20', end='2030-03-20', frequency=Tenor.quarterly(), day_count=DayCount.ACT_360, coupon_bp="100", discount_curve_id='USD-OIS', calendar_id='usny', business_day_convention='following', date_regime="standard")
-protection=ProtectionLegSpec('ACME-HZD',.4,3)
-cds=(CreditDefaultSwap.builder().include_valuation_date_cashflows(False).id('TYPED-ACME-CDS').notional(Money(1_000_000,'USD')).side('pay')
- .convention('isda_na').premium_leg(premium).protection_leg(protection).build())
-inputs=calibration_envelope('base');fit=calibrate(inputs)
-value=price_instrument(cds,fit.market,AS_OF,model='hazard_rate',metrics=['par_spread'])
-print({'next_CDS_roll':next_cds_date(AS_OF),'next_futures_IMM':next_imm(AS_OF),'quote_strip':[q for q in inputs['market_data'] if q['kind']=='cds_quote']})
-print({'calibration_success':fit.success,'max_residual_tolerance_ratio':fit.report.max_residual_ratio,'CDS_price_USD':value.price,'par_spread_bp':value.get_metric('par_spread')})
+premium = PremiumLegSpec(
+    start="2025-03-20",
+    end="2030-03-20",
+    frequency=Tenor.quarterly(),
+    day_count=DayCount.ACT_360,
+    coupon_bp="100",
+    discount_curve_id="USD-OIS",
+    calendar_id="usny",
+    business_day_convention="following",
+    date_regime="standard",
+)
+protection = ProtectionLegSpec("ACME-HZD", 0.4, 3)
+cds = (
+    CreditDefaultSwap
+    .builder()
+    .include_valuation_date_cashflows(False)
+    .id("TYPED-ACME-CDS")
+    .notional(Money(1_000_000, "USD"))
+    .side("pay")
+    .convention("isda_na")
+    .premium_leg(premium)
+    .protection_leg(protection)
+    .build()
+)
+inputs = calibration_envelope("base")
+fit = calibrate(inputs)
+value = price_instrument(cds, fit.market, AS_OF, model="hazard_rate", metrics=["par_spread"])
+print({
+    "next_CDS_roll": next_cds_date(AS_OF),
+    "next_futures_IMM": next_imm(AS_OF),
+    "quote_strip": [q for q in inputs["market_data"] if q["kind"] == "cds_quote"],
+})
+print({
+    "calibration_success": fit.success,
+    "max_residual_tolerance_ratio": fit.report.max_residual_ratio,
+    "CDS_price_USD": value.price,
+    "par_spread_bp": value.get_metric("par_spread"),
+})
 ```
 {/* /notebook-block */}
 
@@ -235,19 +314,24 @@ The fixed-hazard cumulative default probability remains exactly unchanged. For f
 {/* notebook-block notebook="02_pricing/instruments/credit_derivatives.ipynb" cell="exercise-cds-recovery" role="exercise" */}
 ```python exec id=exercise-cds-recovery role=exercise
 from datetime import date
+
+from _shared.analyst_book import calibration_envelope
+
 from finstack_quant.calibration import calibrate
 from finstack_quant.core.market_data import HazardCurve
-from _shared.analyst_book import calibration_envelope
+
 AS_OF = date(2025, 1, 15)
-fixed=HazardCurve.flat('FIXED',AS_OF,0.02,0.4,'act_365f')
-pds={}
-for recovery in (0.4,0.25):
-    envelope=calibration_envelope('base');envelope['plan']['steps'][-1]['recovery_rate']=recovery
-    for quote in envelope['market_data']:
-        if quote['kind']=='cds_quote':quote['recovery_rate']=recovery
-    fit=calibrate(envelope)
-    pds[recovery]=1-fit.market.get_hazard('ACME-HZD').sp(5)
-print({'fixed_hazard_5y_PD':1-fixed.sp(5),'fixed_quote_5y_PD':pds})
+fixed = HazardCurve.flat("FIXED", AS_OF, 0.02, 0.4, "act_365f")
+pds = {}
+for recovery in (0.4, 0.25):
+    envelope = calibration_envelope("base")
+    envelope["plan"]["steps"][-1]["recovery_rate"] = recovery
+    for quote in envelope["market_data"]:
+        if quote["kind"] == "cds_quote":
+            quote["recovery_rate"] = recovery
+    fit = calibrate(envelope)
+    pds[recovery] = 1 - fit.market.get_hazard("ACME-HZD").sp(5)
+print({"fixed_hazard_5y_PD": 1 - fixed.sp(5), "fixed_quote_5y_PD": pds})
 ```
 {/* /notebook-block */}
 
@@ -262,15 +346,26 @@ The displayed result is in basis points. The approximation assumes continuous pr
 {/* notebook-block notebook="02_pricing/instruments/credit_derivatives.ipynb" cell="exercise-flat-hazard-spread" role="exercise" */}
 ```python exec id=exercise-flat-hazard-spread role=exercise
 from datetime import date
-from finstack_quant.core.market_data import HazardCurve,DiscountCurve
-from finstack_quant.valuations.instruments import price_instrument
+
 from _shared.analyst_book import build_market, instruments
+
+from finstack_quant.core.market_data import DiscountCurve, HazardCurve
+from finstack_quant.valuations.instruments import price_instrument
+
 AS_OF = date(2025, 1, 15)
-market=build_market('base').insert(HazardCurve.flat('ACME-HZD',AS_OF,.02,.4,'act_365f')).insert(DiscountCurve.flat('USD-OIS',AS_OF,.04,'act_365f'))
-contract=instruments('base')['ACME-CDS']
-result=price_instrument(contract,market,AS_OF,metrics=['par_spread'])
-continuous_approx_bp=.02*(1-.4)*1e4
-print({'continuous_approx_bp':continuous_approx_bp,'native_ISDA_par_bp':result.get_metric('par_spread'),'residual_bp':result.get_metric('par_spread')-continuous_approx_bp})
+market = (
+    build_market("base")
+    .insert(HazardCurve.flat("ACME-HZD", AS_OF, 0.02, 0.4, "act_365f"))
+    .insert(DiscountCurve.flat("USD-OIS", AS_OF, 0.04, "act_365f"))
+)
+contract = instruments("base")["ACME-CDS"]
+result = price_instrument(contract, market, AS_OF, metrics=["par_spread"])
+continuous_approx_bp = 0.02 * (1 - 0.4) * 1e4
+print({
+    "continuous_approx_bp": continuous_approx_bp,
+    "native_ISDA_par_bp": result.get_metric("par_spread"),
+    "residual_bp": result.get_metric("par_spread") - continuous_approx_bp,
+})
 ```
 {/* /notebook-block */}
 
@@ -285,22 +380,29 @@ The base book adds one CDS holding while preserving the prior holdings. The nati
 {/* notebook-block notebook="02_pricing/instruments/credit_derivatives.ipynb" cell="exercise-book-cs01" role="exercise" */}
 ```python exec id=exercise-book-cs01 role=exercise
 from datetime import date
-from finstack_quant.portfolio import value_portfolio,aggregate_metrics
+
 from _shared.analyst_book import build_book, build_market
+
+from finstack_quant.portfolio import aggregate_metrics, value_portfolio
+
 AS_OF = date(2025, 1, 15)
-reports={}
-stages={
-    'options': (build_book('options'), build_market('options')),
-    'base': (build_book('base'), build_market('base')),
+reports = {}
+stages = {
+    "options": (build_book("options"), build_market("options")),
+    "base": (build_book("base"), build_market("base")),
 }
 for stage, (book, market) in stages.items():
- result=value_portfolio(book,market,metrics=['cs01'],strict_risk=True)
- metrics=aggregate_metrics(result, market)
- reports[stage]=metrics
-before=reports['options'].aggregated;after=reports['base'].aggregated
-net_before=before['cs01']['total'];net_after=after['cs01']['total']
-print({stage: {'aggregated': report.aggregated, 'by_position': report.by_position} for stage, report in reports.items()})
-print({'joint_parallel_spread_scenario_USD_per_bp_before':net_before,'after':net_after})
+    result = value_portfolio(book, market, metrics=["cs01"], strict_risk=True)
+    metrics = aggregate_metrics(result, market)
+    reports[stage] = metrics
+before = reports["options"].aggregated
+after = reports["base"].aggregated
+net_before = before["cs01"]["total"]
+net_after = after["cs01"]["total"]
+print({
+    stage: {"aggregated": report.aggregated, "by_position": report.by_position} for stage, report in reports.items()
+})
+print({"joint_parallel_spread_scenario_USD_per_bp_before": net_before, "after": net_after})
 ```
 {/* /notebook-block */}
 

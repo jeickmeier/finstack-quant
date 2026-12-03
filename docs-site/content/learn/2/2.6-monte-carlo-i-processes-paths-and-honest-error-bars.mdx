@@ -78,6 +78,7 @@ Start with a dividend-paying call and put and reconcile put–call parity to num
 {/* notebook-block notebook="07_advanced_quant/monte_carlo/black_scholes_benchmarks.ipynb" cell="mc-bs-anchor" role="build" */}
 ```python exec id=mc-bs-anchor role=build
 import math
+
 from finstack_quant.models import bs_price
 from finstack_quant.models.monte_carlo import EuropeanPricer
 
@@ -104,7 +105,9 @@ from finstack_quant.models import bs_price
 from finstack_quant.models.monte_carlo import EuropeanPricer
 
 S, K, r, q, vol, T = 100.0, 100.0, 0.05, 0.0, 0.20, 1.0
-analytical = bs_price(dict(spot=S, strike=K, rate=r, dividend_yield=q, volatility=vol, time_to_expiry=T, option_type="call"))
+analytical = bs_price(
+    dict(spot=S, strike=K, rate=r, dividend_yield=q, volatility=vol, time_to_expiry=T, option_type="call")
+)
 print(f"Analytical ATM call: {analytical:.8f}")
 counts = [1_000, 5_000, 10_000, 50_000, 100_000]
 print("paths | mean | standard error | realized absolute error | SE * sqrt(N)")
@@ -121,8 +124,10 @@ for n in counts:
         },
         num_steps=1,
     )
-    print(f"{n:6d} | {est.mean.amount:.8f} | {est.stderr:.8f} | "
-          f"{abs(est.mean.amount - analytical):.8f} | {est.stderr * math.sqrt(n):.8f}")
+    print(
+        f"{n:6d} | {est.mean.amount:.8f} | {est.stderr:.8f} | "
+        f"{abs(est.mean.amount - analytical):.8f} | {est.stderr * math.sqrt(n):.8f}"
+    )
 ```
 {/* /notebook-block */}
 
@@ -136,8 +141,7 @@ The captured path includes the initial state, so twelve steps produce thirteen e
 
 {/* notebook-block notebook="07_advanced_quant/monte_carlo/stochastic_processes.ipynb" cell="mc-process-inputs" role="build" */}
 ```python exec id=mc-process-inputs role=build
-from finstack_quant.models import bs_price
-from finstack_quant.models import HestonParams
+from finstack_quant.models import HestonParams, bs_price
 from finstack_quant.models.monte_carlo import (
     EuropeanPricer,
     simulate_paths,
@@ -153,7 +157,13 @@ heston_params = dict(
     xi=0.3,
     rho=-0.7,
 )
-feller_ok = HestonParams(v0=heston_params["v0"], kappa=heston_params["kappa"], theta=heston_params["theta"], vol_of_vol=heston_params["xi"], rho=heston_params["rho"]).satisfies_feller()
+feller_ok = HestonParams(
+    v0=heston_params["v0"],
+    kappa=heston_params["kappa"],
+    theta=heston_params["theta"],
+    vol_of_vol=heston_params["xi"],
+    rho=heston_params["rho"],
+).satisfies_feller()
 print(f"GBM params: {gbm_params}")
 print(f"Heston params: {heston_params}")
 print(f"Heston Feller (2*kappa*theta >= xi^2): {feller_ok}")
@@ -171,7 +181,11 @@ mc_call = pr.price_gbm(
     },
     num_steps=1,
 )
-bs = bs_price(dict(spot=100.0, strike=100.0, rate=0.05, dividend_yield=0.0, volatility=0.20, time_to_expiry=1.0, option_type="call"))
+bs = bs_price(
+    dict(
+        spot=100.0, strike=100.0, rate=0.05, dividend_yield=0.0, volatility=0.20, time_to_expiry=1.0, option_type="call"
+    )
+)
 print(f"EuropeanPricer ATM call: {mc_call.mean.amount:.6f} (stderr={mc_call.stderr:.6f})")
 print(f"Black–Scholes call:      {bs:.6f}")
 
@@ -247,8 +261,7 @@ estimates = [
     for parallel in (False, True, False)
 ]
 signatures = [
-    (e.mean.amount, e.stderr, e.ci_lower.amount, e.ci_upper.amount,
-     e.num_paths, e.num_simulated_paths)
+    (e.mean.amount, e.stderr, e.ci_lower.amount, e.ci_upper.amount, e.num_paths, e.num_simulated_paths)
     for e in estimates
 ]
 print("Serial = parallel = seeded replay:", signatures[0])
@@ -259,9 +272,9 @@ print("Serial = parallel = seeded replay:", signatures[0])
 
 {/* notebook-block notebook="07_advanced_quant/monte_carlo_simulation.ipynb" cell="antithetic-pair-arithmetic" role="build" */}
 ```python exec id=antithetic-pair-arithmetic role=build
-from finstack_quant.models.monte_carlo import LsmcPricer
 import statistics
-from finstack_quant.models.monte_carlo import simulate_paths
+
+from finstack_quant.models.monte_carlo import LsmcPricer, simulate_paths
 
 pairs = 2048
 seed = 17
@@ -283,24 +296,30 @@ pair_payoffs = [
 print("method | estimators | simulated paths | mean | reported SE | manually calculated SE")
 results = []
 for antithetic, count, payoffs in [(True, pairs, pair_payoffs), (False, 2 * pairs, plain_payoffs)]:
-    estimate = LsmcPricer(count, seed, False, 1, antithetic=antithetic).price_american(
-        {
-            "spot": 100,
-            "strike": 100,
-            "rate": 0.05,
-            "dividend_yield": 0,
-            "volatility": 0.20,
-            "time_to_expiry": 1.0,
-            "option_type": "put",
-        },
-    ).estimate
+    estimate = (
+        LsmcPricer(count, seed, False, 1, antithetic=antithetic)
+        .price_american(
+            {
+                "spot": 100,
+                "strike": 100,
+                "rate": 0.05,
+                "dividend_yield": 0,
+                "volatility": 0.20,
+                "time_to_expiry": 1.0,
+                "option_type": "put",
+            },
+        )
+        .estimate
+    )
     manual_mean = statistics.mean(payoffs)
     manual_se = statistics.stdev(payoffs) / math.sqrt(count)
-    print(f"{'antithetic' if antithetic else 'plain':10s} | {count:10d} | "
-          f"{estimate.num_simulated_paths:15d} | {manual_mean:.6f} | "
-          f"{estimate.stderr:.6f} | {manual_se:.6f}")
+    print(
+        f"{'antithetic' if antithetic else 'plain':10s} | {count:10d} | "
+        f"{estimate.num_simulated_paths:15d} | {manual_mean:.6f} | "
+        f"{estimate.stderr:.6f} | {manual_se:.6f}"
+    )
     results.append(estimate)
-print(f"Equal-path-budget variance ratio (plain/paired): {(results[1].stderr/results[0].stderr)**2:.4f}")
+print(f"Equal-path-budget variance ratio (plain/paired): {(results[1].stderr / results[0].stderr) ** 2:.4f}")
 ```
 {/* /notebook-block */}
 
@@ -327,8 +346,10 @@ kw = {
     "num_paths": 40_000,
     "seed": 7,
 }
-d_est = finite_diff_delta(kw); d, d_se = d_est.mean, d_est.stderr
-g_est = finite_diff_gamma(kw); g, g_se = g_est.mean, g_est.stderr
+d_est = finite_diff_delta(kw)
+d, d_se = d_est.mean, d_est.stderr
+g_est = finite_diff_gamma(kw)
+g, g_se = g_est.mean, g_est.stderr
 # Independence bound: combine the stderrs of separately priced stencil points.
 h = 0.01 * kw["spot"]
 pricer = EuropeanPricer(num_paths=kw["num_paths"], seed=kw["seed"])
@@ -343,13 +364,15 @@ se_up, se_mid, se_dn = (
             "time_to_expiry": 1.0,
             "option_type": "call",
         },
-    ).stderr for s in (100.0 + h, 100.0, 100.0 - h)
+    ).stderr
+    for s in (100.0 + h, 100.0, 100.0 - h)
 )
 d_bound = (se_up**2 + se_dn**2) ** 0.5 / (2 * h)
 g_bound = (se_up**2 + 4 * se_mid**2 + se_dn**2) ** 0.5 / h**2
 print(f"delta = {d:.5f}  (paired stderr={d_se:.5f}; independence bound={d_bound:.5f})")
 print(f"gamma = {g:.5f}  (paired stderr={g_se:.5f}; independence bound={g_bound:.5f})")
 from finstack_quant.models import bs_greeks
+
 exact_delta = bs_greeks(
     {
         "spot": 100,
@@ -401,21 +424,26 @@ For the same payoff variance, SE scales as $N^{-1/2}$, so its population ratio i
 import math
 import statistics
 
-reference = bs_price(dict(spot=100, strike=100, rate=0.05, dividend_yield=0.0, volatility=0.2, time_to_expiry=1.0, option_type="call"))
+reference = bs_price(
+    dict(spot=100, strike=100, rate=0.05, dividend_yield=0.0, volatility=0.2, time_to_expiry=1.0, option_type="call")
+)
 scaling = []
 for count in (1024, 4096):
-    runs = [EuropeanPricer(count, seed, False).price_gbm(
-        {
-            "spot": 100,
-            "strike": 100,
-            "rate": 0.05,
-            "dividend_yield": 0.0,
-            "volatility": 0.2,
-            "time_to_expiry": 1.0,
-            "option_type": "call",
-        },
-        num_steps=1,
-    ) for seed in range(16)]
+    runs = [
+        EuropeanPricer(count, seed, False).price_gbm(
+            {
+                "spot": 100,
+                "strike": 100,
+                "rate": 0.05,
+                "dividend_yield": 0.0,
+                "volatility": 0.2,
+                "time_to_expiry": 1.0,
+                "option_type": "call",
+            },
+            num_steps=1,
+        )
+        for seed in range(16)
+    ]
     average_se = statistics.mean(run.stderr for run in runs)
     rmse = math.sqrt(statistics.mean((run.mean.amount - reference) ** 2 for run in runs))
     scaling.append((average_se, rmse))
@@ -468,6 +496,7 @@ Because $g(Z)=g(-Z)$, the two payoffs are identical. Pairing 8,192 trajectories 
 {/* notebook-block notebook="07_advanced_quant/monte_carlo/discretization_schemes.ipynb" cell="antithetic-even-payoff" role="exercise" */}
 ```python exec id=antithetic-even-payoff role=exercise
 import numpy as np
+
 from finstack_quant.models.monte_carlo import simulate_paths
 
 sample = simulate_paths({
@@ -481,11 +510,11 @@ terminal = np.asarray(sample.values).reshape(sample.num_simulated_paths, len(sam
 z = (np.log(terminal / 100) - (0.05 - 0.5 * 0.2**2)) / 0.2
 # g(z)=z^2 is unchanged under z -> -z. Two reflected trajectories yield only one observation.
 plain_payoffs = z**2
-pair_means = (z[:4096]**2 + (-z[:4096])**2) / 2
+pair_means = (z[:4096] ** 2 + (-z[:4096]) ** 2) / 2
 plain_se = plain_payoffs.std(ddof=1) / np.sqrt(8192)
 paired_se = pair_means.std(ddof=1) / np.sqrt(4096)
 print(f"Same 8192 raw-path budget: plain SE={plain_se:.5f}, paired SE={paired_se:.5f}")
-print(f"Observed ratio={paired_se/plain_se:.3f}; population prediction=sqrt(2)")
+print(f"Observed ratio={paired_se / plain_se:.3f}; population prediction=sqrt(2)")
 ```
 {/* /notebook-block */}
 

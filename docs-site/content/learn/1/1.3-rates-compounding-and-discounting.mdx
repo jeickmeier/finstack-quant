@@ -83,24 +83,34 @@ The USD 100m comparison holds the numerical quote fixed. The bond calculation us
 
 {/* notebook-block notebook="01_foundations/market_data/discount_curves.ipynb" cell="discount-proof" role="build" */}
 ```python exec id=discount-proof role=build
-import math
 from datetime import date
-from finstack_quant.core.dates import DayCount, Tenor
-from finstack_quant.valuations.instruments import price_instrument, instrument_cashflows
+import math
+
 from _shared.analyst_book import build_market, instruments
+
+from finstack_quant.core.dates import DayCount, Tenor
+from finstack_quant.valuations.instruments import instrument_cashflows, price_instrument
+
 AS_OF = date(2025, 1, 15)
 
 r, years, notional = 0.05, 2.0, 100_000_000.0
-discounts = {'simple': 1 / (1 + r * years), 'annual': (1 + r) ** -years,
-             'semiannual': (1 + r / 2) ** (-2 * years), 'continuous': math.exp(-r * years)}
-market = build_market('foundations')
-curve = market.get_discount('USD-OIS')
-bond = instruments('foundations')['USD-CORP']
-cashflows = instrument_cashflows(bond, market, AS_OF, 'discounting')
-manual_pv = sum(flow['amount'] * curve.df(DayCount.ACT_365F.year_fraction(AS_OF, date.fromisoformat(flow['date'])))
-                for flow in cashflows.flows if date.fromisoformat(flow['date']) > AS_OF)
+discounts = {
+    "simple": 1 / (1 + r * years),
+    "annual": (1 + r) ** -years,
+    "semiannual": (1 + r / 2) ** (-2 * years),
+    "continuous": math.exp(-r * years),
+}
+market = build_market("foundations")
+curve = market.get_discount("USD-OIS")
+bond = instruments("foundations")["USD-CORP"]
+cashflows = instrument_cashflows(bond, market, AS_OF, "discounting")
+manual_pv = sum(
+    flow["amount"] * curve.df(DayCount.ACT_365F.year_fraction(AS_OF, date.fromisoformat(flow["date"])))
+    for flow in cashflows.flows
+    if date.fromisoformat(flow["date"]) > AS_OF
+)
 native_pv = price_instrument(bond, market, AS_OF).price
-print({'convention_pvs': {basis: notional * df for basis, df in discounts.items()}, 'manual_bond_pv': manual_pv})
+print({"convention_pvs": {basis: notional * df for basis, df in discounts.items()}, "manual_bond_pv": manual_pv})
 ```
 {/* /notebook-block */}
 
@@ -114,12 +124,25 @@ This second experiment holds economics fixed. The four derived rate numbers diff
 {/* notebook-block notebook="01_foundations/market_data/discount_curves.ipynb" cell="rate-basis-conversions" role="build" */}
 ```python exec id=rate-basis-conversions role=build
 import math
+
 from _shared.analyst_book import build_market
-curve=build_market('foundations').get_discount('USD-OIS')
-t=2.0;df=curve.df(t)
-equivalent={'simple':(1/df-1)/t,'annual':df**(-1/t)-1,'semiannual':2*(df**(-1/(2*t))-1),'continuous':-math.log(df)/t}
-reconstructed=[1/(1+equivalent['simple']*t),(1+equivalent['annual'])**(-t),(1+equivalent['semiannual']/2)**(-2*t),math.exp(-equivalent['continuous']*t)]
-print({'DF':df,'equivalent_decimal_rates':equivalent})
+
+curve = build_market("foundations").get_discount("USD-OIS")
+t = 2.0
+df = curve.df(t)
+equivalent = {
+    "simple": (1 / df - 1) / t,
+    "annual": df ** (-1 / t) - 1,
+    "semiannual": 2 * (df ** (-1 / (2 * t)) - 1),
+    "continuous": -math.log(df) / t,
+}
+reconstructed = [
+    1 / (1 + equivalent["simple"] * t),
+    (1 + equivalent["annual"]) ** (-t),
+    (1 + equivalent["semiannual"] / 2) ** (-2 * t),
+    math.exp(-equivalent["continuous"] * t),
+]
+print({"DF": df, "equivalent_decimal_rates": equivalent})
 ```
 {/* /notebook-block */}
 
@@ -132,35 +155,56 @@ The historical fixing series already belongs to the foundation market. The hand 
 
 {/* notebook-block notebook="01_foundations/market_data/discount_curves.ipynb" cell="overnight-proof" role="build" */}
 ```python exec id=overnight-proof role=build
-import math
 from datetime import date
 from decimal import Decimal
-from finstack_quant.cashflows.builder import CashFlowSchedule, FloatingCouponSpec, FloatingRateSpec, FloatingLegCompounding, ScheduleParams
+import math
+
+from _shared.analyst_book import build_market
+
+from finstack_quant.cashflows.builder import (
+    CashFlowSchedule,
+    FloatingCouponSpec,
+    FloatingLegCompounding,
+    FloatingRateSpec,
+    ScheduleParams,
+)
 from finstack_quant.core.cashflow import CFKind
 from finstack_quant.core.dates import BusinessDayConvention, DayCount
 from finstack_quant.core.market_data import ForwardCurve, MarketContext
 from finstack_quant.core.money import Money
 
-from _shared.analyst_book import build_market
-overnight_market = build_market('foundations')
+overnight_market = build_market("foundations")
 floating_rate = FloatingRateSpec(
-    index_id='USD-SOFR',
-    forward_curve_id='USD-SOFR',
-    spread_bp=Decimal('0'),
-    reset_frequency=Tenor.parse('1W'),
+    index_id="USD-SOFR",
+    forward_curve_id="USD-SOFR",
+    spread_bp=Decimal("0"),
+    reset_frequency=Tenor.parse("1W"),
     reset_lag_days=0,
-    fixing_calendar_id='weekends_only',
+    fixing_calendar_id="weekends_only",
     overnight_basis=DayCount.ACT_360,
     compounding=FloatingLegCompounding.compounded_in_arrears(0),
 )
-schedule = (CashFlowSchedule.builder().principal(Money(1_000_000.0, 'USD'), date(2025, 1, 6), date(2025, 1, 13))
-    .floating_cf(FloatingCouponSpec(rate_spec=floating_rate,
-        schedule=ScheduleParams(frequency=Tenor.parse('1W'), day_count=DayCount.ACT_360, calendar_id='weekends_only', business_day_convention=BusinessDayConvention.UNADJUSTED)))
-    .build(overnight_market))
+schedule = (
+    CashFlowSchedule
+    .builder()
+    .principal(Money(1_000_000.0, "USD"), date(2025, 1, 6), date(2025, 1, 13))
+    .floating_cf(
+        FloatingCouponSpec(
+            rate_spec=floating_rate,
+            schedule=ScheduleParams(
+                frequency=Tenor.parse("1W"),
+                day_count=DayCount.ACT_360,
+                calendar_id="weekends_only",
+                business_day_convention=BusinessDayConvention.UNADJUSTED,
+            ),
+        )
+    )
+    .build(overnight_market)
+)
 overnight_flows = schedule.get_flows()
 coupon = next(flow for flow in overnight_flows if flow.kind == CFKind.FLOATING)
 period_return = math.prod(1 + 0.05 * days / 360 for days in (1, 1, 1, 1, 3)) - 1
-print({'compounded_period_return': period_return, 'coupon': coupon.amount})
+print({"compounded_period_return": period_return, "coupon": coupon.amount})
 ```
 {/* /notebook-block */}
 
@@ -180,12 +224,14 @@ The quote basis changes the forward number, but the reconstructed end DF is iden
 {/* notebook-block notebook="01_foundations/market_data/discount_curves.ipynb" cell="exercise-forward-identity" role="exercise" */}
 ```python exec id=exercise-forward-identity role=exercise
 import math
+
 from _shared.analyst_book import build_market
-curve=build_market('foundations').get_discount('USD-OIS')
-a,b=2.0,5.0
-continuous=curve.forward(a,b)
-simple=(curve.df(a)/curve.df(b)-1)/(b-a)
-print({'interval_years':b-a,'continuous_forward':continuous,'simple_forward':simple,'DF_end':curve.df(b)})
+
+curve = build_market("foundations").get_discount("USD-OIS")
+a, b = 2.0, 5.0
+continuous = curve.forward(a, b)
+simple = (curve.df(a) / curve.df(b) - 1) / (b - a)
+print({"interval_years": b - a, "continuous_forward": continuous, "simple_forward": simple, "DF_end": curve.df(b)})
 ```
 {/* /notebook-block */}
 
@@ -201,13 +247,31 @@ At the explicit 5y knot the zero shock is 5bp. The new PV is the original multip
 ```python exec id=exercise-curve-steepening role=exercise
 from datetime import date
 import math
-from finstack_quant.core.market_data import DiscountCurve
+
 from _shared.analyst_book import build_market
+
+from finstack_quant.core.market_data import DiscountCurve
+
 AS_OF = date(2025, 1, 15)
-curve=build_market('foundations').get_discount('USD-OIS');before=curve.df(5)
-steep=DiscountCurve('USD-STEEP',AS_OF,[(t,curve.df(t)*math.exp(-0.001*(t/10)*t)) for t in sorted(set(curve.knots)|{5.0})],interp='log_linear',extrapolation='extend',day_count=curve.day_count)
-base_pv,shock_pv=1000000*curve.df(5),1000000*steep.df(5)
-print({'cashflow_USD':1000000,'payment_year':5,'zero_shock_bp':5,'base_PV':base_pv,'steepened_PV':shock_pv,'PnL':shock_pv-base_pv})
+curve = build_market("foundations").get_discount("USD-OIS")
+before = curve.df(5)
+steep = DiscountCurve(
+    "USD-STEEP",
+    AS_OF,
+    [(t, curve.df(t) * math.exp(-0.001 * (t / 10) * t)) for t in sorted(set(curve.knots) | {5.0})],
+    interp="log_linear",
+    extrapolation="extend",
+    day_count=curve.day_count,
+)
+base_pv, shock_pv = 1000000 * curve.df(5), 1000000 * steep.df(5)
+print({
+    "cashflow_USD": 1000000,
+    "payment_year": 5,
+    "zero_shock_bp": 5,
+    "base_PV": base_pv,
+    "steepened_PV": shock_pv,
+    "PnL": shock_pv - base_pv,
+})
 ```
 {/* /notebook-block */}
 

@@ -55,7 +55,7 @@ The visible setup supports the independent lesson run. The proof then checks the
 {/* notebook-block notebook="07_advanced_quant/monte_carlo/exotic_payoffs_and_pricers.ipynb" cell="path-payoff-imports" role="build" */}
 ```python exec id=path-payoff-imports role=build
 from finstack_quant.models import bs_price
-from finstack_quant.models.monte_carlo import EuropeanPricer, PathDependentPricer, LsmcPricer
+from finstack_quant.models.monte_carlo import EuropeanPricer, LsmcPricer, PathDependentPricer
 ```
 {/* /notebook-block */}
 
@@ -64,7 +64,9 @@ from finstack_quant.models.monte_carlo import EuropeanPricer, PathDependentPrice
 {/* notebook-block notebook="07_advanced_quant/monte_carlo/exotic_payoffs_and_pricers.ipynb" cell="asian-contract-benchmarks" role="build" */}
 ```python exec id=asian-contract-benchmarks role=build
 import math
+
 import numpy as np
+
 from finstack_quant.models import asian_option_price
 from finstack_quant.models.monte_carlo import simulate_paths
 
@@ -105,8 +107,10 @@ for convention, payoffs in [("arithmetic", arithmetic_payoffs), ("geometric", ge
     reference = asian_option_price(call, 12, convention)
     standard_error = payoffs.std(ddof=1) / math.sqrt(len(payoffs))
     label = "TW approximation" if convention == "arithmetic" else "exact geometric formula"
-    print(f"{convention}: MC={payoffs.mean():.6f}; SE={standard_error:.6f}; "
-          f"{label}={reference:.6f}; difference={payoffs.mean()-reference:.6f}")
+    print(
+        f"{convention}: MC={payoffs.mean():.6f}; SE={standard_error:.6f}; "
+        f"{label}={reference:.6f}; difference={payoffs.mean() - reference:.6f}"
+    )
     if convention == "geometric":
         pass
 ```
@@ -143,11 +147,10 @@ continuous = barrier_option_price(
 previous_payoffs = terminal_payoffs
 print("observations | sampled up-and-out value | SE | gap to continuous")
 for observations in (4, 12, 252):
-    observed_spots = fine_paths[:, ::252 // observations]
+    observed_spots = fine_paths[:, :: 252 // observations]
     payoffs = terminal_payoffs * (observed_spots.max(axis=1) < 120)
     standard_error = payoffs.std(ddof=1) / math.sqrt(len(payoffs))
-    print(f"{observations:12d} | {payoffs.mean():.6f} | {standard_error:.6f} | "
-          f"{payoffs.mean()-continuous:.6f}")
+    print(f"{observations:12d} | {payoffs.mean():.6f} | {standard_error:.6f} | {payoffs.mean() - continuous:.6f}")
     previous_payoffs = payoffs
 print(f"Continuous-monitoring analytical value: {continuous:.6f}")
 ```
@@ -179,9 +182,11 @@ for degree in (1, 3, 6):
     in_sample = trained.price_american(put).estimate
     for pricing_seed in (1017, 2017):
         held_out = trained.price_american_unbiased(put, pricing_seed=pricing_seed).estimate
-        print(f"{degree:12d} | {in_sample.mean.amount:.6f} | {pricing_seed:13d} | "
-              f"{held_out.mean.amount:.6f} | {held_out.stderr:.6f} | "
-              f"{held_out.mean.amount-european_put:.6f}")
+        print(
+            f"{degree:12d} | {in_sample.mean.amount:.6f} | {pricing_seed:13d} | "
+            f"{held_out.mean.amount:.6f} | {held_out.stderr:.6f} | "
+            f"{held_out.mean.amount - european_put:.6f}"
+        )
 seed_reuse_error = None
 try:
     trained.price_american_unbiased(put, pricing_seed=17).estimate
@@ -199,50 +204,86 @@ Sweep initial spot while holding strike, carry, volatility, expiry, exercise gri
 
 {/* notebook-block notebook="07_advanced_quant/monte_carlo/exotic_payoffs_and_pricers.ipynb" cell="lsmc-held-out-price-plot" role="build" */}
 ```python exec id=lsmc-held-out-price-plot role=build
-import matplotlib.pyplot as plt
 from IPython import get_ipython
 from IPython.display import Image, display
+import matplotlib.pyplot as plt
 
 # Each spot is a separately fitted policy with an independent pricing seed.
 # A narrow interval estimates that policy's value; it is not an optimal-boundary certificate.
-spot_grid=np.linspace(60.,140.,9)
-price_rows=[]
+spot_grid = np.linspace(60.0, 140.0, 9)
+price_rows = []
 for spot in spot_grid:
-    pricer=LsmcPricer(4096,17,False,40,"polynomial",3,True)
-    estimate=pricer.price_american_unbiased(
+    pricer = LsmcPricer(4096, 17, False, 40, "polynomial", 3, True)
+    estimate = pricer.price_american_unbiased(
         {
             "spot": float(spot),
-            "strike": 100.,
-            "rate": .05,
-            "dividend_yield": 0.,
-            "volatility": .30,
-            "time_to_expiry": 1.,
+            "strike": 100.0,
+            "rate": 0.05,
+            "dividend_yield": 0.0,
+            "volatility": 0.30,
+            "time_to_expiry": 1.0,
             "option_type": "put",
         },
         pricing_seed=1017,
     ).estimate
-    european=bs_price(dict(spot=float(spot), strike=100., rate=.05, dividend_yield=0., volatility=.30, time_to_expiry=1., option_type="put"))
-    intrinsic=max(100.-float(spot),0.)
+    european = bs_price(
+        dict(
+            spot=float(spot),
+            strike=100.0,
+            rate=0.05,
+            dividend_yield=0.0,
+            volatility=0.30,
+            time_to_expiry=1.0,
+            option_type="put",
+        )
+    )
+    intrinsic = max(100.0 - float(spot), 0.0)
     # Zero sampling error occurs only when the trained policy exercises at time zero.
-    price_rows.append((spot,estimate.mean.amount,estimate.stderr,european,intrinsic))
-price_grid=np.asarray(price_rows)
-fig,ax=plt.subplots(figsize=(9,5.2))
-ax.plot(price_grid[:,0],price_grid[:,3],color="#2563eb",linewidth=2,label="European put — exact Black–Scholes")
-ax.plot(price_grid[:,0],price_grid[:,4],color="#475569",linestyle="--",linewidth=2,label="Immediate exercise: max(100 − spot, 0)")
-ax.errorbar(price_grid[:,0],price_grid[:,1],yerr=1.96*price_grid[:,2],color="#0f766e",
-            fmt="o-",capsize=4,linewidth=1.8,label="Held-out LSMC policy value ± 1.96 SE")
-ax.set(xlabel="Initial spot (USD)",ylabel="Put value per unit (USD)",
-       title="Computed put values across spot — held-out LSMC, European and intrinsic")
-ax.grid(alpha=.2);ax.legend(loc="upper right",fontsize=9)
-fig.text(.5,.005,"K=100, r=5%, q=0%, σ=30%, T=1 year · 40 exercise steps · degree 3 · 4,096 antithetic pairs\nSampling bars exclude policy and exercise-grid error.",
-         ha="center",fontsize=9,color="#334155")
-fig.tight_layout(rect=(0,.065,1,1))
-fig.savefig("lsmc-held-out-price-comparison.png",dpi=144,bbox_inches="tight")
+    price_rows.append((spot, estimate.mean.amount, estimate.stderr, european, intrinsic))
+price_grid = np.asarray(price_rows)
+fig, ax = plt.subplots(figsize=(9, 5.2))
+ax.plot(price_grid[:, 0], price_grid[:, 3], color="#2563eb", linewidth=2, label="European put — exact Black–Scholes")
+ax.plot(
+    price_grid[:, 0],
+    price_grid[:, 4],
+    color="#475569",
+    linestyle="--",
+    linewidth=2,
+    label="Immediate exercise: max(100 − spot, 0)",
+)
+ax.errorbar(
+    price_grid[:, 0],
+    price_grid[:, 1],
+    yerr=1.96 * price_grid[:, 2],
+    color="#0f766e",
+    fmt="o-",
+    capsize=4,
+    linewidth=1.8,
+    label="Held-out LSMC policy value ± 1.96 SE",
+)
+ax.set(
+    xlabel="Initial spot (USD)",
+    ylabel="Put value per unit (USD)",
+    title="Computed put values across spot — held-out LSMC, European and intrinsic",
+)
+ax.grid(alpha=0.2)
+ax.legend(loc="upper right", fontsize=9)
+fig.text(
+    0.5,
+    0.005,
+    "K=100, r=5%, q=0%, σ=30%, T=1 year · 40 exercise steps · degree 3 · 4,096 antithetic pairs\nSampling bars exclude policy and exercise-grid error.",
+    ha="center",
+    fontsize=9,
+    color="#334155",
+)
+fig.tight_layout(rect=(0, 0.065, 1, 1))
+fig.savefig("lsmc-held-out-price-comparison.png", dpi=144, bbox_inches="tight")
 plt.close(fig)
 if get_ipython() is not None:
     display(Image(filename="lsmc-held-out-price-comparison.png"))
 print("spot | held-out policy value | SE | exact European | intrinsic")
-for row in price_rows:print(" | ".join(f"{value:.6f}" for value in row))
+for row in price_rows:
+    print(" | ".join(f"{value:.6f}" for value in row))
 ```
 {/* /notebook-block */}
 
@@ -257,24 +298,38 @@ The fitted put policy compares immediate exercise with continuation on each grid
 import pandas as pd
 
 put_market = {
-    "spot": 100.0, "strike": 100.0, "rate": 0.05, "dividend_yield": 0.0,
-    "volatility": 0.3, "time_to_expiry": 1.0, "option_type": "put",
+    "spot": 100.0,
+    "strike": 100.0,
+    "rate": 0.05,
+    "dividend_yield": 0.0,
+    "volatility": 0.3,
+    "time_to_expiry": 1.0,
+    "option_type": "put",
 }
 result = LsmcPricer(4096, 17, False, 40, "normalized_polynomial", 3, True).price_american_unbiased(
     put_market, pricing_seed=1017
 )
 boundary = pd.DataFrame(
-    {"step": point.step, "years": point.time, "spot": point.critical_spot,
-     "in_the_money": point.itm_paths, "exercised": point.exercised_paths}
+    {
+        "step": point.step,
+        "years": point.time,
+        "spot": point.critical_spot,
+        "in_the_money": point.itm_paths,
+        "exercised": point.exercised_paths,
+    }
     for point in result.exercise_boundary
 )
 fig, ax = plt.subplots(figsize=(9, 5.2))
 ax.plot(boundary.years, boundary.spot, "o-", color="#0f766e", label="Fitted crossings")
 ax.axhline(put_market["strike"], color="#475569", linestyle="--", label="Strike")
-ax.set(xlim=(0, 1), xlabel="Elapsed time (years)", ylabel="Spot (USD)",
-       title="Least-squares Monte Carlo put exercise boundary")
+ax.set(
+    xlim=(0, 1),
+    xlabel="Elapsed time (years)",
+    ylabel="Spot (USD)",
+    title="Least-squares Monte Carlo put exercise boundary",
+)
 ax.legend()
-ax.grid(alpha=.15)
+ax.grid(alpha=0.15)
 fig.tight_layout()
 fig.savefig("lsmc-exercise-boundary.png", dpi=144, bbox_inches="tight")
 plt.close(fig)
@@ -294,43 +349,85 @@ Increase the number of antithetic pairs from 256 to 1,024 to 4,096 while holding
 ```python exec id=lsmc-path-count-study role=build
 # Change training/pricing sample size while retaining the payoff, grid, degree and seed policy.
 # Different path counts can change both the learned rule and its sampling error.
-path_count_rows=[]
-for pairs in (256,1024,4096):
-    pricer=LsmcPricer(pairs,17,False,40,"polynomial",3,True)
-    for pricing_seed in (1017,2017):
-        estimate=pricer.price_american_unbiased(
+path_count_rows = []
+for pairs in (256, 1024, 4096):
+    pricer = LsmcPricer(pairs, 17, False, 40, "polynomial", 3, True)
+    for pricing_seed in (1017, 2017):
+        estimate = pricer.price_american_unbiased(
             {
-                "spot": 100.,
-                "strike": 100.,
-                "rate": .05,
-                "dividend_yield": 0.,
-                "volatility": .30,
-                "time_to_expiry": 1.,
+                "spot": 100.0,
+                "strike": 100.0,
+                "rate": 0.05,
+                "dividend_yield": 0.0,
+                "volatility": 0.30,
+                "time_to_expiry": 1.0,
                 "option_type": "put",
             },
             pricing_seed=pricing_seed,
         ).estimate
-        path_count_rows.append((pairs,pricing_seed,estimate.mean.amount,estimate.stderr,estimate.num_simulated_paths))
-fig,ax=plt.subplots(figsize=(9,5.2))
-for pricing_seed,color in [(1017,"#0f766e"),(2017,"#c2410c")]:
-    rows=np.asarray([row for row in path_count_rows if row[1]==pricing_seed])
-    ax.errorbar(rows[:,0],rows[:,2],yerr=1.96*rows[:,3],fmt="o-",capsize=4,color=color,
-                label=f"Independent pricing seed {pricing_seed}: ±1.96 SE")
-ax.axhline(bs_price(dict(spot=100., strike=100., rate=.05, dividend_yield=0., volatility=.30, time_to_expiry=1., option_type="put")),color="#2563eb",linestyle="--",label="Exact European put (different exercise rights)")
-ax.set_xscale("log",base=4);ax.set_xticks([256,1024,4096],labels=["256","1,024","4,096"])
-ax.set(xlabel="Antithetic pairs (physical paths = 2 × pairs)",ylabel="Put value per unit (USD)",
-       title="Executable path-count study — independently priced LSMC policies")
-ax.grid(alpha=.2);ax.legend(fontsize=9)
-fig.text(.5,.01,"Training seed 17 · degree 3 · 40 exercise steps · S=K=100, r=5%, q=0%, σ=30%, T=1 year\nDo not demand monotone prices or a deterministic √N error ratio; policy error is outside these bars.",
-         ha="center",fontsize=9,color="#334155")
-fig.tight_layout(rect=(0,.07,1,1))
-fig.savefig("lsmc-path-count-study.png",dpi=144,bbox_inches="tight")
+        path_count_rows.append((
+            pairs,
+            pricing_seed,
+            estimate.mean.amount,
+            estimate.stderr,
+            estimate.num_simulated_paths,
+        ))
+fig, ax = plt.subplots(figsize=(9, 5.2))
+for pricing_seed, color in [(1017, "#0f766e"), (2017, "#c2410c")]:
+    rows = np.asarray([row for row in path_count_rows if row[1] == pricing_seed])
+    ax.errorbar(
+        rows[:, 0],
+        rows[:, 2],
+        yerr=1.96 * rows[:, 3],
+        fmt="o-",
+        capsize=4,
+        color=color,
+        label=f"Independent pricing seed {pricing_seed}: ±1.96 SE",
+    )
+ax.axhline(
+    bs_price(
+        dict(
+            spot=100.0,
+            strike=100.0,
+            rate=0.05,
+            dividend_yield=0.0,
+            volatility=0.30,
+            time_to_expiry=1.0,
+            option_type="put",
+        )
+    ),
+    color="#2563eb",
+    linestyle="--",
+    label="Exact European put (different exercise rights)",
+)
+ax.set_xscale("log", base=4)
+ax.set_xticks([256, 1024, 4096], labels=["256", "1,024", "4,096"])
+ax.set(
+    xlabel="Antithetic pairs (physical paths = 2 × pairs)",
+    ylabel="Put value per unit (USD)",
+    title="Executable path-count study — independently priced LSMC policies",
+)
+ax.grid(alpha=0.2)
+ax.legend(fontsize=9)
+fig.text(
+    0.5,
+    0.01,
+    "Training seed 17 · degree 3 · 40 exercise steps · S=K=100, r=5%, q=0%, σ=30%, T=1 year\nDo not demand monotone prices or a deterministic √N error ratio; policy error is outside these bars.",
+    ha="center",
+    fontsize=9,
+    color="#334155",
+)
+fig.tight_layout(rect=(0, 0.07, 1, 1))
+fig.savefig("lsmc-path-count-study.png", dpi=144, bbox_inches="tight")
 plt.close(fig)
 if get_ipython() is not None:
     display(Image(filename="lsmc-path-count-study.png"))
 print("pairs | pricing seed | held-out value | SE | physical pricing paths")
-for row in path_count_rows:print(f"{row[0]:5d} | {row[1]:12d} | {row[2]:.6f} | {row[3]:.6f} | {row[4]:5d}")
-print("The experiment changes sample size, not exercise rights or the 40-date grid. Separate pricing seeds diagnose sampling variability; larger training samples can also improve or change the fitted policy. No finite-sample monotonicity is asserted.")
+for row in path_count_rows:
+    print(f"{row[0]:5d} | {row[1]:12d} | {row[2]:.6f} | {row[3]:.6f} | {row[4]:5d}")
+print(
+    "The experiment changes sample size, not exercise rights or the 40-date grid. Separate pricing seeds diagnose sampling variability; larger training samples can also improve or change the fitted policy. No finite-sample monotonicity is asserted."
+)
 ```
 {/* /notebook-block */}
 
@@ -347,11 +444,16 @@ The explicit Bermudan specification uses valid business dates, co-terminal under
 ```python exec id=bermudan-hw1f-pricing role=build
 import datetime as dt
 import math
+
 from finstack_quant.core.dates import DayCount, Tenor
 from finstack_quant.core.market_data import DiscountCurve, MarketContext
 from finstack_quant.core.money import Money
 from finstack_quant.valuations.instruments import (
-    BermudanSwaption, FixedLegSpec, FloatLegSpec, list_models_grouped, price_instrument,
+    BermudanSwaption,
+    FixedLegSpec,
+    FloatLegSpec,
+    list_models_grouped,
+    price_instrument,
 )
 
 fixed_leg = FixedLegSpec(
@@ -376,7 +478,8 @@ float_leg = FloatLegSpec(
     stub="none",
 )
 bermudan = (
-    BermudanSwaption.builder()
+    BermudanSwaption
+    .builder()
     .id("ANALYST-BERMUDAN")
     .option_type("call")
     .settlement("physical")
@@ -386,9 +489,14 @@ bermudan = (
     .exercise_schedule({"exercise_dates": ["2028-01-18", "2029-01-16"], "lockout_end": None})
     .bermudan_type("co_terminal")
     .vol_surface_id("USD-SWPNVOL")
-    .instrument_pricing_overrides({"model_config": {
-        "hw1f_mean_reversion": 0.05, "hw1f_sigma": 0.01, "mc_paths": 8192, "tree_steps": 160,
-    }})
+    .instrument_pricing_overrides({
+        "model_config": {
+            "hw1f_mean_reversion": 0.05,
+            "hw1f_sigma": 0.01,
+            "mc_paths": 8192,
+            "tree_steps": 160,
+        }
+    })
     .build()
 )
 bermudan_market = MarketContext().insert(DiscountCurve.flat("USD-OIS", dt.date(2026, 1, 15), 0.03, "act_365f"))
@@ -418,7 +526,9 @@ The running maximum includes the terminal observation, so $(\max_j S_{t_j}-K)^+\
 {/* notebook-block notebook="07_advanced_quant/monte_carlo/exotic_payoffs_and_pricers.ipynb" cell="lookback-matched-payoffs" role="exercise" */}
 ```python exec id=lookback-matched-payoffs role=exercise
 import math
+
 import numpy as np
+
 from finstack_quant.models import bs_price
 from finstack_quant.models.monte_carlo import simulate_paths
 
@@ -432,7 +542,9 @@ lookback = simulate_paths({
 lookback_paths = np.asarray(lookback.values).reshape(lookback.num_simulated_paths, len(lookback.times))
 vanilla_path_value = math.exp(-0.05) * np.maximum(lookback_paths[:, -1] - 100, 0)
 lookback_path_value = math.exp(-0.05) * np.maximum(lookback_paths.max(axis=1) - 100, 0)
-vanilla_exact = bs_price(dict(spot=100, strike=100, rate=0.05, dividend_yield=0, volatility=0.2, time_to_expiry=1, option_type="call"))
+vanilla_exact = bs_price(
+    dict(spot=100, strike=100, rate=0.05, dividend_yield=0, volatility=0.2, time_to_expiry=1, option_type="call")
+)
 lookback_se = lookback_path_value.std(ddof=1) / math.sqrt(len(lookback_paths))
 vanilla_se = vanilla_path_value.std(ddof=1) / math.sqrt(len(lookback_paths))
 print(f"Vanilla exact={vanilla_exact:.6f}; matched MC={vanilla_path_value.mean():.6f}")
@@ -481,7 +593,7 @@ for degree in (1, 6):
                 "time_to_expiry": 1,
                 "option_type": "put",
             },
-            pricing_seed=1000+seed,
+            pricing_seed=1000 + seed,
         ).estimate
         observations.append((training.mean.amount, testing.mean.amount))
     train_mean = statistics.mean(a for a, b in observations)
@@ -504,21 +616,23 @@ With FX quoted as domestic currency per unit of foreign currency, foreign-equity
 ```python exec id=quanto-correlation-proof role=exercise
 from finstack_quant.models import bs_price, quanto_option_price
 
-quanto_values = [quanto_option_price(
-    {
-        "spot": 100,
-        "strike": 100,
-        "rate": 0.05,
-        "dividend_yield": 0.01,
-        "volatility": 0.20,
-        "time_to_expiry": 1,
-        "option_type": "call",
-    },
-    0.03,
-    0.10,
-    rho,
-)
-                 for rho in (-0.5, 0.0, 0.5)]
+quanto_values = [
+    quanto_option_price(
+        {
+            "spot": 100,
+            "strike": 100,
+            "rate": 0.05,
+            "dividend_yield": 0.01,
+            "volatility": 0.20,
+            "time_to_expiry": 1,
+            "option_type": "call",
+        },
+        0.03,
+        0.10,
+        rho,
+    )
+    for rho in (-0.5, 0.0, 0.5)
+]
 for rho, value in zip((-0.5, 0.0, 0.5), quanto_values, strict=True):
     adjusted_drift = 0.03 - 0.01 - rho * 0.20 * 0.10
     print(f"rho={rho:+.1f}; adjusted asset drift={adjusted_drift:.2%}; quanto call={value:.6f}")
@@ -536,7 +650,9 @@ quanto_limit = quanto_option_price(
     0.10,
     0,
 )
-vanilla_limit = bs_price(dict(spot=100, strike=100, rate=0.05, dividend_yield=0.01, volatility=0.20, time_to_expiry=1, option_type="call"))
+vanilla_limit = bs_price(
+    dict(spot=100, strike=100, rate=0.05, dividend_yield=0.01, volatility=0.20, time_to_expiry=1, option_type="call")
+)
 print(f"Zero-correlation, equal-rate reduction: {quanto_limit:.6f} = {vanilla_limit:.6f}")
 ```
 {/* /notebook-block */}

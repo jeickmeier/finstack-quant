@@ -230,8 +230,9 @@ exclude = [
     ".coverage",
     "dist/**",
     ".venv/**",
-    "finstack-quant-py/examples/**",
-    "**/*.ipynb",
+    # The notebook tree is formatted and linted under its own ruff.toml.
+    "finstack-quant-py/examples/scripts/**",
+    "finstack-quant-py/examples/reports/**",
 ]
 
 [tool.ruff.lint]

@@ -71,16 +71,19 @@ The fixture's volatility-index curve stores index points, not decimal volatility
 
 {/* notebook-block notebook="02_pricing/instruments/vix_and_variance.ipynb" cell="v2-workflow-1" role="build" */}
 ```python exec id=v2-workflow-1 role=build
-from pathlib import Path
-import sys
 from copy import deepcopy
 from datetime import date
 import math
+from pathlib import Path
+import sys
+
+from _shared import analyst_tracks as tracks
 import numpy as np
 import pandas as pd
-from _shared import analyst_tracks as tracks
+
 from finstack_quant.core.money import Money
 from finstack_quant.valuations.instruments import FxVarianceSwap, price_instrument
+
 AS_OF = date(2025, 1, 15)
 ```
 {/* /notebook-block */}
@@ -89,39 +92,71 @@ AS_OF = date(2025, 1, 15)
 {/* notebook-block notebook="02_pricing/instruments/vix_and_variance.ipynb" cell="v2-workflow-2" role="build" */}
 ```python exec id=v2-workflow-2 role=build
 from finstack_quant.models import bs_price
+
 market = tracks.build_market("vol")
 inputs = tracks.variance_inputs()
 variance = inputs["SPX-VARIANCE"]
-result = price_instrument(variance, market, AS_OF,
-    model="discounting", metrics=["variance_expected", "variance_realized"])
+result = price_instrument(
+    variance, market, AS_OF, model="discounting", metrics=["variance_expected", "variance_realized"]
+)
 T, spot, dividend_yield = 1.0, 5200.0, 0.015
 df = market.get_discount("USD-OIS").df(T)
-r = -math.log(df)/T
+r = -math.log(df) / T
 native_variance = result.metrics["variance_expected"]
-print(pd.Series({"expected_variance_decimal": native_variance, "implied_vol_percent": 100*math.sqrt(native_variance),
-           "pv_usd": result.value.amount}))
+print(
+    pd.Series({
+        "expected_variance_decimal": native_variance,
+        "implied_vol_percent": 100 * math.sqrt(native_variance),
+        "pv_usd": result.value.amount,
+    })
+)
 ```
 {/* /notebook-block */}
 
 <ExecutedOutput lesson="V2" block="v2-workflow-2" />
 {/* notebook-block notebook="02_pricing/instruments/vix_and_variance.ipynb" cell="v2-workflow-3" role="build" */}
 ```python exec id=v2-workflow-3 role=build
-strikes = np.array([5200.0*math.exp(-3.0+i*0.05) for i in range(121)])
-forward = spot/df * math.exp(-dividend_yield*T)
+strikes = np.array([5200.0 * math.exp(-3.0 + i * 0.05) for i in range(121)])
+forward = spot / df * math.exp(-dividend_yield * T)
 k0_index = np.flatnonzero(strikes <= forward)[-1]
 k0 = strikes[k0_index]
 widths = np.empty(len(strikes))
-widths[0], widths[-1] = (strikes[1]-strikes[0])/2, (strikes[-1]-strikes[-2])/2
-widths[1:-1] = (strikes[2:]-strikes[:-2])/2
+widths[0], widths[-1] = (strikes[1] - strikes[0]) / 2, (strikes[-1] - strikes[-2]) / 2
+widths[1:-1] = (strikes[2:] - strikes[:-2]) / 2
 option_prices = []
 for i, strike in enumerate(strikes):
-    call = bs_price(dict(spot=spot, strike=float(strike), rate=r, dividend_yield=dividend_yield, volatility=0.20, time_to_expiry=T, option_type="call"))
-    put = bs_price(dict(spot=spot, strike=float(strike), rate=r, dividend_yield=dividend_yield, volatility=0.20, time_to_expiry=T, option_type="put"))
-    option_prices.append(put if i < k0_index else call if i > k0_index else (put+call)/2)
-strip_variance = 2/(T*df)*np.sum(widths*np.array(option_prices)/strikes**2)
-strip_variance -= 2/T*((forward/k0-1)-math.log(forward/k0))
-print(pd.Series({"strip_variance": strip_variance, "native_variance": native_variance,
-           "grid_discretization_vs_flat_vol_squared": native_variance-0.20**2}))
+    call = bs_price(
+        dict(
+            spot=spot,
+            strike=float(strike),
+            rate=r,
+            dividend_yield=dividend_yield,
+            volatility=0.20,
+            time_to_expiry=T,
+            option_type="call",
+        )
+    )
+    put = bs_price(
+        dict(
+            spot=spot,
+            strike=float(strike),
+            rate=r,
+            dividend_yield=dividend_yield,
+            volatility=0.20,
+            time_to_expiry=T,
+            option_type="put",
+        )
+    )
+    option_prices.append(put if i < k0_index else call if i > k0_index else (put + call) / 2)
+strip_variance = 2 / (T * df) * np.sum(widths * np.array(option_prices) / strikes**2)
+strip_variance -= 2 / T * ((forward / k0 - 1) - math.log(forward / k0))
+print(
+    pd.Series({
+        "strip_variance": strip_variance,
+        "native_variance": native_variance,
+        "grid_discretization_vs_flat_vol_squared": native_variance - 0.20**2,
+    })
+)
 ```
 {/* /notebook-block */}
 
@@ -134,31 +169,52 @@ The first calculation reconciles dollar PV to the reported expected variance. Th
 {/* notebook-block notebook="02_pricing/instruments/vix_and_variance.ipynb" cell="v2-workflow-4" role="build" */}
 ```python exec id=v2-workflow-4 role=build
 from finstack_quant.core.math import stats
+
 observations = tracks.ohlc_observations()
 arrays = {key: np.array([value for _, value in rows]) for key, rows in observations.items()}
 estimates = {"close_to_close": stats.realized_variance(arrays["SPX-CLOSE"])}
 for method in ["parkinson", "garman_klass", "rogers_satchell", "yang_zhang"]:
-    estimates[method] = stats.realized_variance_ohlc(arrays["SPX-OPEN"][1:], arrays["SPX-HIGH"][1:],
-        arrays["SPX-LOW"][1:], arrays["SPX-CLOSE"][1:], method=method, annualization_factor=252.0,
-        previous_close=arrays["SPX-CLOSE"][0] if method == "yang_zhang" else None)
-print(pd.DataFrame({"variance": estimates, "vol_percent": {k:100*math.sqrt(v) for k,v in estimates.items()}}))
+    estimates[method] = stats.realized_variance_ohlc(
+        arrays["SPX-OPEN"][1:],
+        arrays["SPX-HIGH"][1:],
+        arrays["SPX-LOW"][1:],
+        arrays["SPX-CLOSE"][1:],
+        method=method,
+        annualization_factor=252.0,
+        previous_close=arrays["SPX-CLOSE"][0] if method == "yang_zhang" else None,
+    )
+print(pd.DataFrame({"variance": estimates, "vol_percent": {k: 100 * math.sqrt(v) for k, v in estimates.items()}}))
 ```
 {/* /notebook-block */}
 
 <ExecutedOutput lesson="V2" block="v2-workflow-4" />
 {/* notebook-block notebook="02_pricing/instruments/vix_and_variance.ipynb" cell="v2-overnight-gaps" role="build" */}
 ```python exec id=v2-overnight-gaps role=build
-gappy={key:[] for key in ["open","high","low","close"]};last=5200.
+gappy = {key: [] for key in ["open", "high", "low", "close"]}
+last = 5200.0
 for i in range(40):
-    opened=last*math.exp(.03*(-1)**i);closed=opened*math.exp(.008*math.cos(i))
-    for key,value in [("open",opened),("high",max(opened,closed)*1.005),
-                      ("low",min(opened,closed)*.995),("close",closed)]:gappy[key].append(value)
-    last=closed
-gap_estimates={"close_to_close":stats.realized_variance(gappy["close"])}
-for method in ["parkinson","garman_klass","rogers_satchell","yang_zhang"]:
-    gap_estimates[method]=stats.realized_variance_ohlc(gappy["open"][1:],gappy["high"][1:],gappy["low"][1:],gappy["close"][1:],
-        method=method,annualization_factor=252.,previous_close=gappy["close"][0] if method=="yang_zhang" else None)
-print(pd.Series(gap_estimates,name="annualized_variance"))
+    opened = last * math.exp(0.03 * (-1) ** i)
+    closed = opened * math.exp(0.008 * math.cos(i))
+    for key, value in [
+        ("open", opened),
+        ("high", max(opened, closed) * 1.005),
+        ("low", min(opened, closed) * 0.995),
+        ("close", closed),
+    ]:
+        gappy[key].append(value)
+    last = closed
+gap_estimates = {"close_to_close": stats.realized_variance(gappy["close"])}
+for method in ["parkinson", "garman_klass", "rogers_satchell", "yang_zhang"]:
+    gap_estimates[method] = stats.realized_variance_ohlc(
+        gappy["open"][1:],
+        gappy["high"][1:],
+        gappy["low"][1:],
+        gappy["close"][1:],
+        method=method,
+        annualization_factor=252.0,
+        previous_close=gappy["close"][0] if method == "yang_zhang" else None,
+    )
+print(pd.Series(gap_estimates, name="annualized_variance"))
 ```
 {/* /notebook-block */}
 
@@ -173,29 +229,47 @@ All closes up to the valuation date are provided explicitly, with no later obser
 {/* notebook-block notebook="02_pricing/instruments/vix_and_variance.ipynb" cell="v2-seasoned" role="build" */}
 ```python exec id=v2-seasoned role=build
 from datetime import timedelta
+
 from finstack_quant.core.market_data import ScalarTimeSeries
-seasoned_date=AS_OF+timedelta(days=219)
-seasoned_market=tracks.build_market("vol",seasoned_date)
-observed_dates=[AS_OF+timedelta(days=i) for i in range(220) if (AS_OF+timedelta(days=i)).weekday()<5]
-closes=[(day,5200*math.exp(.012*math.sin(i*.71))) for i,day in enumerate(observed_dates)]
-seasoned_market.insert_series(ScalarTimeSeries("SPX-CLOSE",closes,"step","error"))
+
+seasoned_date = AS_OF + timedelta(days=219)
+seasoned_market = tracks.build_market("vol", seasoned_date)
+observed_dates = [AS_OF + timedelta(days=i) for i in range(220) if (AS_OF + timedelta(days=i)).weekday() < 5]
+closes = [(day, 5200 * math.exp(0.012 * math.sin(i * 0.71))) for i, day in enumerate(observed_dates)]
+seasoned_market.insert_series(ScalarTimeSeries("SPX-CLOSE", closes, "step", "error"))
 # Explicitly choose a flat 20% forward-volatility assumption to isolate accrued-versus-forward accounting.
-seasoned_result = price_instrument(variance, seasoned_market, seasoned_date, model="discounting",
+seasoned_result = price_instrument(
+    variance,
+    seasoned_market,
+    seasoned_date,
+    model="discounting",
     extras={"instrument_pricing_overrides": {"market_quotes": {"implied_volatility": 0.20}}},
-    metrics=["variance_expected","variance_realized","variance_vega","vega","variance_strike_vol"])
-elapsed=(seasoned_date-AS_OF).days/365;remaining=1-elapsed
+    metrics=["variance_expected", "variance_realized", "variance_vega", "vega", "variance_strike_vol"],
+)
+elapsed = (seasoned_date - AS_OF).days / 365
+remaining = 1 - elapsed
 # Settlement counts N daily returns on the weekday schedule and pays 252/N * sum(r^2).
-maturity=AS_OF+timedelta(days=365)
-schedule=[AS_OF+timedelta(days=i) for i in range((maturity-AS_OF).days+1) if (AS_OF+timedelta(days=i)).weekday()<5]
-total_returns=len(schedule)-1
-observed_returns=sum(day<=seasoned_date for day in schedule)-1
-observed_fraction=observed_returns/total_returns
-accrued=252/total_returns*float(np.square(np.diff(np.log([value for _,value in closes]))).sum())
-blended=accrued+(1-observed_fraction)*.20**2
-remaining_df=seasoned_market.get_discount("USD-OIS").df(remaining)
-print(pd.Series({"elapsed_fraction":elapsed,"observed_return_fraction":observed_fraction,
-    "accrued_variance_contribution":accrued,"future_variance_contribution":(1-observed_fraction)*.04,
-    "blended_variance":blended,"pv_usd":seasoned_result.value.amount,**seasoned_result.metrics}))
+maturity = AS_OF + timedelta(days=365)
+schedule = [
+    AS_OF + timedelta(days=i) for i in range((maturity - AS_OF).days + 1) if (AS_OF + timedelta(days=i)).weekday() < 5
+]
+total_returns = len(schedule) - 1
+observed_returns = sum(day <= seasoned_date for day in schedule) - 1
+observed_fraction = observed_returns / total_returns
+accrued = 252 / total_returns * float(np.square(np.diff(np.log([value for _, value in closes]))).sum())
+blended = accrued + (1 - observed_fraction) * 0.20**2
+remaining_df = seasoned_market.get_discount("USD-OIS").df(remaining)
+print(
+    pd.Series({
+        "elapsed_fraction": elapsed,
+        "observed_return_fraction": observed_fraction,
+        "accrued_variance_contribution": accrued,
+        "future_variance_contribution": (1 - observed_fraction) * 0.04,
+        "blended_variance": blended,
+        "pv_usd": seasoned_result.value.amount,
+        **seasoned_result.metrics,
+    })
+)
 ```
 {/* /notebook-block */}
 
@@ -206,24 +280,35 @@ print(pd.Series({"elapsed_fraction":elapsed,"observed_return_fraction":observed_
 {/* notebook-block notebook="02_pricing/instruments/vix_and_variance.ipynb" cell="v2-workflow-6" role="build" */}
 ```python exec id=v2-workflow-6 role=build
 vol_levels = np.array([0.20, 0.21, 0.30])
-exact_pnl = 1_000_000*df*(vol_levels**2-0.20**2)
-linear_pnl = 1_000_000*df*2*0.20*(vol_levels-0.20)
-print(pd.DataFrame({"vol_percent": 100*vol_levels, "exact_usd": exact_pnl, "linear_vega_usd": linear_pnl,
-              "convexity_residual_usd": exact_pnl-linear_pnl}))
+exact_pnl = 1_000_000 * df * (vol_levels**2 - 0.20**2)
+linear_pnl = 1_000_000 * df * 2 * 0.20 * (vol_levels - 0.20)
+print(
+    pd.DataFrame({
+        "vol_percent": 100 * vol_levels,
+        "exact_usd": exact_pnl,
+        "linear_vega_usd": linear_pnl,
+        "convexity_residual_usd": exact_pnl - linear_pnl,
+    })
+)
 ```
 {/* /notebook-block */}
 
 <ExecutedOutput lesson="V2" block="v2-workflow-6" />
 {/* notebook-block notebook="02_pricing/instruments/vix_and_variance.ipynb" cell="v2-vol-convexity" role="build" */}
 ```python exec id=v2-vol-convexity role=build
-future_variances=np.array([.10**2,.30**2]);probabilities=np.array([.5,.5])
-mean_variance=float(probabilities@future_variances)
-variance_of_variance=float(probabilities@((future_variances-mean_variance)**2))
-volatility_strike=float(probabilities@np.sqrt(future_variances))
-variance_strike_vol=math.sqrt(mean_variance)
-second_order=variance_strike_vol-variance_of_variance/(8*mean_variance**1.5)
-print({"sqrt_expected_variance":variance_strike_vol,"expected_volatility":volatility_strike,
-       "convexity_adjustment":variance_strike_vol-volatility_strike,"second_order_approximation":second_order})
+future_variances = np.array([0.10**2, 0.30**2])
+probabilities = np.array([0.5, 0.5])
+mean_variance = float(probabilities @ future_variances)
+variance_of_variance = float(probabilities @ ((future_variances - mean_variance) ** 2))
+volatility_strike = float(probabilities @ np.sqrt(future_variances))
+variance_strike_vol = math.sqrt(mean_variance)
+second_order = variance_strike_vol - variance_of_variance / (8 * mean_variance**1.5)
+print({
+    "sqrt_expected_variance": variance_strike_vol,
+    "expected_volatility": volatility_strike,
+    "convexity_adjustment": variance_strike_vol - volatility_strike,
+    "second_order_approximation": second_order,
+})
 print("This disclosed two-state payoff calculation is not a native volatility-swap model or a VIX-futures calibration.")
 ```
 {/* /notebook-block */}
@@ -244,16 +329,21 @@ print(pd.Series(vix_values, name="pv_usd"))
 <ExecutedOutput lesson="V2" block="v2-workflow-5" />
 {/* notebook-block notebook="02_pricing/instruments/vix_and_variance.ipynb" cell="v2-term-structure" role="build" */}
 ```python exec id=v2-term-structure role=build
-vix_curve=market.get_vol_index_curve("VIX")
-term_rows=[]
-for horizon in [0.,.25,.5,1.]:
-    level=vix_curve.price(horizon)
-    rolled_level=vix_curve.price(max(0.,horizon-1/12))
-    term_rows.append({"years":horizon,"forward_index_points":level,
-                     "one_month_rolled_level_if_curve_unchanged":rolled_level,
-                     "curve_roll_points":rolled_level-level})
+vix_curve = market.get_vol_index_curve("VIX")
+term_rows = []
+for horizon in [0.0, 0.25, 0.5, 1.0]:
+    level = vix_curve.price(horizon)
+    rolled_level = vix_curve.price(max(0.0, horizon - 1 / 12))
+    term_rows.append({
+        "years": horizon,
+        "forward_index_points": level,
+        "one_month_rolled_level_if_curve_unchanged": rolled_level,
+        "curve_roll_points": rolled_level - level,
+    })
 print(pd.DataFrame(term_rows))
-print("This fixed-curve roll is a scenario, not a forecast of the future VIX settlement. A long future's P&L also responds to changes in the entire forward curve.")
+print(
+    "This fixed-curve roll is a scenario, not a forecast of the future VIX settlement. A long future's P&L also responds to changes in the entire forward curve."
+)
 ```
 {/* /notebook-block */}
 
@@ -269,14 +359,18 @@ The inverse conversion must recover the starting variance notional. The exact re
 
 {/* notebook-block notebook="02_pricing/instruments/vix_and_variance.ipynb" cell="v2-exercise-notional" role="exercise" */}
 ```python exec id=v2-exercise-notional role=exercise
-strike_vol,realized_vol=.20,.18
-variance_notional=1_000_000.
-vega_notional=variance_notional*2*strike_vol*.01  # USD per one volatility point near strike.
-recovered=vega_notional/(2*strike_vol*.01)
-terminal_pnl=variance_notional*(realized_vol**2-strike_vol**2)
-linear_approx=vega_notional*((realized_vol-strike_vol)/.01)
-print({"vega_notional_USD_per_vol_point":vega_notional,"terminal_exact_USD":terminal_pnl,
-       "linear_USD":linear_approx,"convexity_residual_USD":terminal_pnl-linear_approx})
+strike_vol, realized_vol = 0.20, 0.18
+variance_notional = 1_000_000.0
+vega_notional = variance_notional * 2 * strike_vol * 0.01  # USD per one volatility point near strike.
+recovered = vega_notional / (2 * strike_vol * 0.01)
+terminal_pnl = variance_notional * (realized_vol**2 - strike_vol**2)
+linear_approx = vega_notional * ((realized_vol - strike_vol) / 0.01)
+print({
+    "vega_notional_USD_per_vol_point": vega_notional,
+    "terminal_exact_USD": terminal_pnl,
+    "linear_USD": linear_approx,
+    "convexity_residual_USD": terminal_pnl - linear_approx,
+})
 ```
 {/* /notebook-block */}
 
@@ -290,10 +384,12 @@ Keep the original anchor and correction; only remove the identified positive put
 
 {/* notebook-block notebook="02_pricing/instruments/vix_and_variance.ipynb" cell="v2-exercise-put-wing" role="exercise" */}
 ```python exec id=v2-exercise-put-wing role=exercise
-put_wing=2/(T*df)*np.sum(widths[:k0_index]*np.array(option_prices[:k0_index])/strikes[:k0_index]**2)
-without_puts=strip_variance-put_wing
-print({"full_variance_strike":strip_variance,"without_put_wing":without_puts,"downward_bias":put_wing})
-print("Low-strike option prices receive large 1/K^2 weights. Wing truncation is model and quote dependent; matching only ATM volatility cannot validate the strip.")
+put_wing = 2 / (T * df) * np.sum(widths[:k0_index] * np.array(option_prices[:k0_index]) / strikes[:k0_index] ** 2)
+without_puts = strip_variance - put_wing
+print({"full_variance_strike": strip_variance, "without_put_wing": without_puts, "downward_bias": put_wing})
+print(
+    "Low-strike option prices receive large 1/K^2 weights. Wing truncation is model and quote dependent; matching only ATM volatility cannot validate the strip."
+)
 ```
 {/* /notebook-block */}
 
@@ -308,21 +404,43 @@ The quote currency owns the cash payoff. The base and quote calendars jointly de
 {/* notebook-block notebook="02_pricing/instruments/vix_and_variance.ipynb" cell="v2-exercise-fx" role="exercise" */}
 ```python exec id=v2-exercise-fx role=exercise
 from finstack_quant.core.market_data import VolSurface
-fx_market=tracks.build_market("vol")
-fx_market.insert(VolSurface("EURUSD-VAR-VOL",[.25,.5,1.,2.],[1.08*math.exp(-3+i*.05) for i in range(121)],[[.10]*121]*4,secondary_axis="strike",quote_type="black_lognormal",interpolation_mode="vol"))
-fx_swap = (
-    FxVarianceSwap.builder().id("V2-EURUSD-VAR")
-    .base_currency("EUR").quote_currency("USD").spot_id("EURUSD-SPOT")
-    .notional(Money(1_000_000, "USD")).strike_variance(0.01)
-    .start_date(date(2025, 1, 16)).maturity(date(2026, 1, 15))
-    .observation_frequency("1D")
-    .base_calendar_id("weekends_only").quote_calendar_id("weekends_only")
-    .side("receive").domestic_discount_curve_id("USD-OIS").foreign_discount_curve_id("EUR-OIS")
-    .vol_surface_id("EURUSD-VAR-VOL").day_count("act_365f").build()
+
+fx_market = tracks.build_market("vol")
+fx_market.insert(
+    VolSurface(
+        "EURUSD-VAR-VOL",
+        [0.25, 0.5, 1.0, 2.0],
+        [1.08 * math.exp(-3 + i * 0.05) for i in range(121)],
+        [[0.10] * 121] * 4,
+        secondary_axis="strike",
+        quote_type="black_lognormal",
+        interpolation_mode="vol",
+    )
 )
-fx_market.insert_price("EURUSD-SPOT",1.08)
-fx_result=price_instrument(fx_swap, fx_market, AS_OF, model="discounting", metrics=["variance_expected"])
-print({"EURUSD_expected_variance":fx_result.metrics["variance_expected"],"USD_pv":fx_result.value.amount})
+fx_swap = (
+    FxVarianceSwap
+    .builder()
+    .id("V2-EURUSD-VAR")
+    .base_currency("EUR")
+    .quote_currency("USD")
+    .spot_id("EURUSD-SPOT")
+    .notional(Money(1_000_000, "USD"))
+    .strike_variance(0.01)
+    .start_date(date(2025, 1, 16))
+    .maturity(date(2026, 1, 15))
+    .observation_frequency("1D")
+    .base_calendar_id("weekends_only")
+    .quote_calendar_id("weekends_only")
+    .side("receive")
+    .domestic_discount_curve_id("USD-OIS")
+    .foreign_discount_curve_id("EUR-OIS")
+    .vol_surface_id("EURUSD-VAR-VOL")
+    .day_count("act_365f")
+    .build()
+)
+fx_market.insert_price("EURUSD-SPOT", 1.08)
+fx_result = price_instrument(fx_swap, fx_market, AS_OF, model="discounting", metrics=["variance_expected"])
+print({"EURUSD_expected_variance": fx_result.metrics["variance_expected"], "USD_pv": fx_result.value.amount})
 ```
 {/* /notebook-block */}
 

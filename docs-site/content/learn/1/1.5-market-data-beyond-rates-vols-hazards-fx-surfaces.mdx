@@ -84,19 +84,36 @@ The total-variance reconciliation derives the interpolated value explicitly. The
 {/* notebook-block notebook="01_foundations/market_data/vol_surfaces.ipynb" cell="surface-proof" role="build" */}
 ```python exec id=surface-proof role=build
 import math
-from finstack_quant.core.market_data import VolSurface, FxDeltaVolSurface
-from finstack_quant.models.volatility import get_surface_vol, check_surface_grid, delta_to_strike, get_fx_delta_vol
 
-surface = VolSurface('LESSON-VOL', [0.5, 1.0], [90.0, 100.0, 110.0],
-    [[0.20, 0.20, 0.20], [0.25, 0.25, 0.25]], secondary_axis='strike', quote_type='black_lognormal', interpolation_mode='total_variance')
+from finstack_quant.core.market_data import FxDeltaVolSurface, VolSurface
+from finstack_quant.models.volatility import check_surface_grid, delta_to_strike, get_fx_delta_vol, get_surface_vol
+
+surface = VolSurface(
+    "LESSON-VOL",
+    [0.5, 1.0],
+    [90.0, 100.0, 110.0],
+    [[0.20, 0.20, 0.20], [0.25, 0.25, 0.25]],
+    secondary_axis="strike",
+    quote_type="black_lognormal",
+    interpolation_mode="total_variance",
+)
 interpolated = get_surface_vol(surface, 0.75, 100.0)
-broken = check_surface_grid([0.5, 1.0], [90.0, 100.0, 110.0],
-    [[0.40] * 3, [0.10] * 3], forward_prices=[100.0, 100.0])
-fx_surface = FxDeltaVolSurface('EURUSD-VOL', 'EUR/USD', [0.5, 1.0], [0.10, 0.11], [0.01, 0.012], [0.003, 0.004], delta_convention='forward_unadjusted', atm_convention='delta_neutral_straddle', butterfly_convention='smile')
+broken = check_surface_grid([0.5, 1.0], [90.0, 100.0, 110.0], [[0.40] * 3, [0.10] * 3], forward_prices=[100.0, 100.0])
+fx_surface = FxDeltaVolSurface(
+    "EURUSD-VOL",
+    "EUR/USD",
+    [0.5, 1.0],
+    [0.10, 0.11],
+    [0.01, 0.012],
+    [0.003, 0.004],
+    delta_convention="forward_unadjusted",
+    atm_convention="delta_neutral_straddle",
+    butterfly_convention="smile",
+)
 call_vol = 0.11 + 0.004 + 0.012 / 2
 strike = delta_to_strike(True, 0.25, 1.08, call_vol, 1.0)
 resolved = get_fx_delta_vol(fx_surface, 1.0, strike, 1.08)
-print({'interpolated_vol': interpolated, 'fx_25d_call_strike': strike, 'violations': broken.counts_by_type})
+print({"interpolated_vol": interpolated, "fx_25d_call_strike": strike, "violations": broken.counts_by_type})
 ```
 {/* /notebook-block */}
 
@@ -111,23 +128,26 @@ The first calculation holds hazard fixed. The second holds calibration quotes fi
 ```python exec id=recovery-proof role=build
 from datetime import date
 import math
-from finstack_quant.core.market_data import HazardCurve
-from finstack_quant.calibration import calibrate
+
 from _shared.analyst_book import single_name_calibration_envelope
+
+from finstack_quant.calibration import calibrate
+from finstack_quant.core.market_data import HazardCurve
+
 AS_OF = date(2025, 1, 15)
 
-hazard = HazardCurve.flat('FIXED-HAZARD', AS_OF, 0.02, 0.40, 'act_365f')
+hazard = HazardCurve.flat("FIXED-HAZARD", AS_OF, 0.02, 0.40, "act_365f")
 lower_recovery = hazard.with_recovery_rate(0.25)
 calibrated = {}
 for recovery in (0.40, 0.25):
     envelope = single_name_calibration_envelope(AS_OF)
-    envelope['plan']['steps'][-1]['recovery_rate'] = recovery
-    for quote in envelope['market_data']:
-        if quote['kind'] == 'cds_quote':
-            quote['recovery_rate'] = recovery
+    envelope["plan"]["steps"][-1]["recovery_rate"] = recovery
+    for quote in envelope["market_data"]:
+        if quote["kind"] == "cds_quote":
+            quote["recovery_rate"] = recovery
     result = calibrate(envelope)
     calibrated[recovery] = result.market
-print({recovery: 1 - market.get_hazard('ACME-HZD').sp(5.0) for recovery, market in calibrated.items()})
+print({recovery: 1 - market.get_hazard("ACME-HZD").sp(5.0) for recovery, market in calibrated.items()})
 ```
 {/* /notebook-block */}
 
@@ -142,14 +162,35 @@ The table separates cumulative PD from conditional annual PD. The context uses i
 ```python exec id=survival-world-snapshot role=build
 from datetime import date
 import math
-from finstack_quant.core.market_data import HazardCurve, VolSurface
+
 from _shared.analyst_book import build_market
+
+from finstack_quant.core.market_data import HazardCurve, VolSurface
+
 AS_OF = date(2025, 1, 15)
-world = build_market('foundations')
-world.insert(VolSurface('SPX-VOL', [0.25, 1.0], [4000.0, 5200.0, 6400.0], [[0.25, 0.20, 0.19], [0.25, 0.20, 0.19]], secondary_axis='strike', quote_type='black_lognormal', interpolation_mode='vol'))
-world.insert(HazardCurve.flat('ILLUSTRATIVE-HAZARD',AS_OF,0.02,0.4,'act_365f'))
-hazard=world.get_hazard('ILLUSTRATIVE-HAZARD')
-rows=[{'year':year,'survival':hazard.sp(year),'cumulative_PD':1-hazard.sp(year),'conditional_year_PD':1-hazard.sp(year)/hazard.sp(year-1)} for year in range(1,6)]
+world = build_market("foundations")
+world.insert(
+    VolSurface(
+        "SPX-VOL",
+        [0.25, 1.0],
+        [4000.0, 5200.0, 6400.0],
+        [[0.25, 0.20, 0.19], [0.25, 0.20, 0.19]],
+        secondary_axis="strike",
+        quote_type="black_lognormal",
+        interpolation_mode="vol",
+    )
+)
+world.insert(HazardCurve.flat("ILLUSTRATIVE-HAZARD", AS_OF, 0.02, 0.4, "act_365f"))
+hazard = world.get_hazard("ILLUSTRATIVE-HAZARD")
+rows = [
+    {
+        "year": year,
+        "survival": hazard.sp(year),
+        "cumulative_PD": 1 - hazard.sp(year),
+        "conditional_year_PD": 1 - hazard.sp(year) / hazard.sp(year - 1),
+    }
+    for year in range(1, 6)
+]
 print(rows)
 ```
 {/* /notebook-block */}
@@ -170,10 +211,17 @@ At six months, 40% volatility gives total variance 0.08; at one year, 10% gives 
 {/* notebook-block notebook="01_foundations/market_data/vol_surfaces.ipynb" cell="exercise-calendar-arbitrage" role="exercise" */}
 ```python exec id=exercise-calendar-arbitrage role=exercise
 from finstack_quant.models.volatility import check_surface_grid
-short_t,long_t=0.5,1.0
-short_vol,long_vol=0.4,0.1
-report=check_surface_grid([short_t,long_t],[90.,100.,110.],[[short_vol]*3,[long_vol]*3],forward_prices=[100.,100.])
-print({'short_total_variance':short_vol**2*short_t,'long_total_variance':long_vol**2*long_t,'violations':report.counts_by_type})
+
+short_t, long_t = 0.5, 1.0
+short_vol, long_vol = 0.4, 0.1
+report = check_surface_grid(
+    [short_t, long_t], [90.0, 100.0, 110.0], [[short_vol] * 3, [long_vol] * 3], forward_prices=[100.0, 100.0]
+)
+print({
+    "short_total_variance": short_vol**2 * short_t,
+    "long_total_variance": long_vol**2 * long_t,
+    "violations": report.counts_by_type,
+})
 ```
 {/* /notebook-block */}
 
@@ -188,19 +236,24 @@ The fixed-hazard PD is unchanged. The quote-calibrated PD falls when recovery fa
 {/* notebook-block notebook="01_foundations/market_data/hazard_curves.ipynb" cell="exercise-recovery-experiments" role="exercise" */}
 ```python exec id=exercise-recovery-experiments role=exercise
 from datetime import date
+
+from _shared.analyst_book import single_name_calibration_envelope
+
 from finstack_quant.calibration import calibrate
 from finstack_quant.core.market_data import HazardCurve
-from _shared.analyst_book import single_name_calibration_envelope
+
 AS_OF = date(2025, 1, 15)
-fixed=HazardCurve.flat('FIXED',AS_OF,0.02,0.4,'act_365f')
-pds={}
-for recovery in (0.4,0.25):
-    envelope=single_name_calibration_envelope(AS_OF);envelope['plan']['steps'][-1]['recovery_rate']=recovery
-    for quote in envelope['market_data']:
-        if quote['kind']=='cds_quote':quote['recovery_rate']=recovery
-    fit=calibrate(envelope)
-    pds[recovery] = 1 - fit.market.get_hazard('ACME-HZD').sp(5)
-print({'fixed_hazard_5y_PD':1-fixed.sp(5),'fixed_quote_5y_PD':pds})
+fixed = HazardCurve.flat("FIXED", AS_OF, 0.02, 0.4, "act_365f")
+pds = {}
+for recovery in (0.4, 0.25):
+    envelope = single_name_calibration_envelope(AS_OF)
+    envelope["plan"]["steps"][-1]["recovery_rate"] = recovery
+    for quote in envelope["market_data"]:
+        if quote["kind"] == "cds_quote":
+            quote["recovery_rate"] = recovery
+    fit = calibrate(envelope)
+    pds[recovery] = 1 - fit.market.get_hazard("ACME-HZD").sp(5)
+print({"fixed_hazard_5y_PD": 1 - fixed.sp(5), "fixed_quote_5y_PD": pds})
 ```
 {/* /notebook-block */}
 

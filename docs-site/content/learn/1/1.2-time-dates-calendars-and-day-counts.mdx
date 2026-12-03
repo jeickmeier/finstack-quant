@@ -77,12 +77,41 @@ The first table changes only the time convention. The schedule examples delibera
 {/* notebook-block notebook="01_foundations/dates/schedule_building.ipynb" cell="date-proof" role="build" */}
 ```python exec id=date-proof role=build
 from datetime import date
-from finstack_quant.core.dates import DayCount, Schedule, StubKind, BusinessDayConvention, adjust, next_imm, next_cds_date, third_friday
+
+from finstack_quant.core.dates import (
+    BusinessDayConvention,
+    DayCount,
+    Schedule,
+    StubKind,
+    adjust,
+    next_cds_date,
+    next_imm,
+    third_friday,
+)
 
 start, end = date(2024, 1, 15), date(2024, 7, 15)
-fractions = {str(basis): basis.year_fraction(start, end) for basis in (DayCount.ACT_360, DayCount.ACT_365F, DayCount.THIRTY_360, DayCount.ACT_ACT)}
-short_front = Schedule.builder(date(2025, 2, 10), date(2026, 1, 15)).grid("natural").unadjusted().frequency('6M').stub_rule(StubKind.SHORT_FRONT).build()
-long_back = Schedule.builder(date(2025, 1, 15), date(2026, 2, 10)).grid("natural").unadjusted().frequency('6M').stub_rule(StubKind.LONG_BACK).build()
+fractions = {
+    str(basis): basis.year_fraction(start, end)
+    for basis in (DayCount.ACT_360, DayCount.ACT_365F, DayCount.THIRTY_360, DayCount.ACT_ACT)
+}
+short_front = (
+    Schedule
+    .builder(date(2025, 2, 10), date(2026, 1, 15))
+    .grid("natural")
+    .unadjusted()
+    .frequency("6M")
+    .stub_rule(StubKind.SHORT_FRONT)
+    .build()
+)
+long_back = (
+    Schedule
+    .builder(date(2025, 1, 15), date(2026, 2, 10))
+    .grid("natural")
+    .unadjusted()
+    .frequency("6M")
+    .stub_rule(StubKind.LONG_BACK)
+    .build()
+)
 cds_dates = [next_cds_date(date(2026, month, 1)) for month in (1, 4, 7, 10)]
 print(fractions, short_front.dates, long_back.dates, cds_dates)
 ```
@@ -98,16 +127,34 @@ Supply the ICMA reference coupon explicitly. The ACT/ACT cross-year calculation 
 {/* notebook-block notebook="01_foundations/dates/schedule_building.ipynb" cell="date-reference-periods" role="build" */}
 ```python exec id=date-reference-periods role=build
 from datetime import date
-from finstack_quant.core.dates import DayCount,DayCountContext,adjust,BusinessDayConvention
-reference_start,reference_end=date(2024,1,15),date(2024,7,15)
-partial=date(2024,3,15)
-ctx=DayCountContext(frequency='6M',coupon_period=(reference_start,reference_end))
-icma=DayCount.ACT_ACT_ISMA.year_fraction(reference_start,partial,ctx)
-cross_year=DayCount.ACT_ACT.year_fraction(date(2023,12,15),date(2024,1,15))
-ordinary=DayCountContext(end_is_termination_date=False)
-variants={str(c):round(c.year_fraction(date(2025,2,28),date(2025,3,31),ordinary)*360) for c in (DayCount.THIRTY_360,DayCount.THIRTY_360_ISDA,DayCount.THIRTY_E_360,DayCount.THIRTY_E_360_ISDA,DayCount.THIRTY_360_IT)}
-adjusted={str(c):adjust(date(2025,5,31),c,'usny') for c in (BusinessDayConvention.FOLLOWING,BusinessDayConvention.MODIFIED_FOLLOWING,BusinessDayConvention.PRECEDING)}
-print({'ICMA_partial':icma,'ISDA_cross_year':cross_year,'30_360_days':variants,'adjusted_dates':adjusted})
+
+from finstack_quant.core.dates import BusinessDayConvention, DayCount, DayCountContext, adjust
+
+reference_start, reference_end = date(2024, 1, 15), date(2024, 7, 15)
+partial = date(2024, 3, 15)
+ctx = DayCountContext(frequency="6M", coupon_period=(reference_start, reference_end))
+icma = DayCount.ACT_ACT_ISMA.year_fraction(reference_start, partial, ctx)
+cross_year = DayCount.ACT_ACT.year_fraction(date(2023, 12, 15), date(2024, 1, 15))
+ordinary = DayCountContext(end_is_termination_date=False)
+variants = {
+    str(c): round(c.year_fraction(date(2025, 2, 28), date(2025, 3, 31), ordinary) * 360)
+    for c in (
+        DayCount.THIRTY_360,
+        DayCount.THIRTY_360_ISDA,
+        DayCount.THIRTY_E_360,
+        DayCount.THIRTY_E_360_ISDA,
+        DayCount.THIRTY_360_IT,
+    )
+}
+adjusted = {
+    str(c): adjust(date(2025, 5, 31), c, "usny")
+    for c in (
+        BusinessDayConvention.FOLLOWING,
+        BusinessDayConvention.MODIFIED_FOLLOWING,
+        BusinessDayConvention.PRECEDING,
+    )
+}
+print({"ICMA_partial": icma, "ISDA_cross_year": cross_year, "30_360_days": variants, "adjusted_dates": adjusted})
 ```
 {/* /notebook-block */}
 
@@ -129,14 +176,18 @@ The difference is USD 2m × 5.5% × (182−180)/360 = USD 611.11 before final cu
 {/* notebook-block notebook="01_foundations/dates/schedule_building.ipynb" cell="exercise-coupon-day-count" role="exercise" */}
 ```python exec id=exercise-coupon-day-count role=exercise
 from datetime import date
-from finstack_quant.core.dates import DayCount
+
 from _shared.analyst_book import instruments
-spec=instruments('foundations')['USD-CORP']['instrument']['spec']
-principal=float(spec['notional']['amount']);rate=float(spec['cashflow_spec']['fixed']['rate'])
-a,b=date(2024,1,15),date(2024,7,15)
-actual=principal*rate*DayCount.ACT_360.year_fraction(a,b)
-bond_basis=principal*rate*DayCount.THIRTY_360.year_fraction(a,b)
-print({'ACT360_coupon':actual,'30360_coupon':bond_basis,'difference_USD':actual-bond_basis})
+
+from finstack_quant.core.dates import DayCount
+
+spec = instruments("foundations")["USD-CORP"]["instrument"]["spec"]
+principal = float(spec["notional"]["amount"])
+rate = float(spec["cashflow_spec"]["fixed"]["rate"])
+a, b = date(2024, 1, 15), date(2024, 7, 15)
+actual = principal * rate * DayCount.ACT_360.year_fraction(a, b)
+bond_basis = principal * rate * DayCount.THIRTY_360.year_fraction(a, b)
+print({"ACT360_coupon": actual, "30360_coupon": bond_basis, "difference_USD": actual - bond_basis})
 ```
 {/* /notebook-block */}
 
@@ -151,10 +202,20 @@ The final period runs from 15 July 2025 to 10 February 2026. The builder merges 
 {/* notebook-block notebook="01_foundations/dates/schedule_building.ipynb" cell="exercise-long-back-stub" role="exercise" */}
 ```python exec id=exercise-long-back-stub role=exercise
 from datetime import date
-from finstack_quant.core.dates import Schedule,StubKind,DayCount
-schedule=Schedule.builder(date(2025,1,15),date(2026,2,10)).grid("natural").unadjusted().frequency('6M').stub_rule(StubKind.LONG_BACK).build()
-accruals=[DayCount.THIRTY_360.year_fraction(a,b) for a,b in zip(schedule.dates[:-1],schedule.dates[1:])]
-print({'dates':schedule.dates,'30360_year_fractions':accruals})
+
+from finstack_quant.core.dates import DayCount, Schedule, StubKind
+
+schedule = (
+    Schedule
+    .builder(date(2025, 1, 15), date(2026, 2, 10))
+    .grid("natural")
+    .unadjusted()
+    .frequency("6M")
+    .stub_rule(StubKind.LONG_BACK)
+    .build()
+)
+accruals = [DayCount.THIRTY_360.year_fraction(a, b) for a, b in zip(schedule.dates[:-1], schedule.dates[1:])]
+print({"dates": schedule.dates, "30360_year_fractions": accruals})
 ```
 {/* /notebook-block */}
 
@@ -169,9 +230,11 @@ The four dates are 20 March, 20 June, 20 September and 20 December. Their contra
 {/* notebook-block notebook="01_foundations/dates/schedule_building.ipynb" cell="exercise-cds-roll-dates" role="exercise" */}
 ```python exec id=exercise-cds-roll-dates role=exercise
 from datetime import date
-from finstack_quant.core.dates import next_cds_date,next_imm
-rolls=[next_cds_date(date(2026,m,1)) for m in (1,4,7,10)]
-print({'CDS_rolls':rolls,'first_futures_IMM':next_imm(date(2026,1,1))})
+
+from finstack_quant.core.dates import next_cds_date, next_imm
+
+rolls = [next_cds_date(date(2026, m, 1)) for m in (1, 4, 7, 10)]
+print({"CDS_rolls": rolls, "first_futures_IMM": next_imm(date(2026, 1, 1))})
 ```
 {/* /notebook-block */}
 

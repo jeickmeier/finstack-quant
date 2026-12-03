@@ -83,15 +83,19 @@ The autocallable experiment supplies observed fixings, zero discount rates and z
 {/* notebook-block notebook="02_pricing/instruments/structured_products_foundations.ipynb" cell="structured-note-redemption" role="build" */}
 ```python exec id=structured-note-redemption role=build
 import datetime as dt
+
 from finstack_quant.core.market_data import DiscountCurve, MarketContext
 from finstack_quant.core.money import Money
 from finstack_quant.valuations.instruments import Autocallable, price_instrument
 
 note_market = MarketContext().insert(DiscountCurve.flat("USD-OIS", dt.date(2026, 1, 1), 0.0, "act_365f"))
 note_market.insert_price("SPX-SPOT", Money(100.0, "USD"))
+
+
 def realized_note(payoff, first_fixing, final_fixing):
     return (
-        Autocallable.builder()
+        Autocallable
+        .builder()
         .id("NOTE-PAYOFF-PROOF")
         .underlying_ticker("SPX")
         .observation_dates([dt.date(2025, 12, 30), dt.date(2025, 12, 31)])
@@ -117,6 +121,7 @@ def realized_note(payoff, first_fixing, final_fixing):
         ])
         .build()
     )
+
 
 print("terminal | capital floor/cap | 50% upside | knock-in principal")
 for terminal in (50.0, 70.0, 90.0, 100.0, 125.0, 160.0):
@@ -156,8 +161,12 @@ def tarn_coupon_profile(fixed_rate, coupon_floor, floating_fixings, target_coupo
         coupons.append(coupon)
         cumulative.append(paid)
     redeemed_early = redemption_index is not None and redemption_index + 1 < len(floating_fixings)
-    return {"coupons_paid": coupons, "cumulative": cumulative,
-            "redemption_index": redemption_index, "redeemed_early": redeemed_early}
+    return {
+        "coupons_paid": coupons,
+        "cumulative": cumulative,
+        "redemption_index": redemption_index,
+        "redeemed_early": redeemed_early,
+    }
 
 
 def snowball_coupon_profile(initial_coupon, fixed_rate, floating_fixings, coupon_floor, coupon_cap):
@@ -204,9 +213,12 @@ Use two positive USD 50 million `PoolAsset` balances, not metadata-only represen
 {/* notebook-block notebook="02_pricing/instruments/structured_products_foundations.ipynb" cell="two-asset-waterfall" role="build" */}
 ```python exec id=two-asset-waterfall role=build
 from datetime import date
-import pandas as pd
+
 from _shared import analyst_tracks as tracks
+import pandas as pd
+
 from finstack_quant.valuations.instruments import tranche_metrics
+
 AS_OF = date(2025, 1, 15)
 
 lesson28_market = tracks.build_structured_market(AS_OF)
@@ -217,8 +229,7 @@ for asset in lesson28_spec["pool"]["assets"]:
     asset["balance"]["amount"] = "50000000"
 accrual = (date(2025, 4, 15) - AS_OF).days / 360
 cash_available = 100_000_000 * (1 + 0.08 * accrual)
-receipts = {"AAA": 80_000_000 * (1 + 0.04 * accrual),
-            "BBB": 15_000_000 * (1 + 0.06 * accrual)}
+receipts = {"AAA": 80_000_000 * (1 + 0.04 * accrual), "BBB": 15_000_000 * (1 + 0.06 * accrual)}
 receipts["EQUITY"] = cash_available - sum(receipts.values())
 flow_df = lesson28_market.get_discount("USD-OIS").df((date(2025, 4, 15) - AS_OF).days / 365)
 waterfall_rows = []
@@ -240,11 +251,17 @@ The pool now has 125 equal names, USD 100 million notional, 5% horizon PD and 60
 {/* notebook-block notebook="07_advanced_quant/correlation_and_credit_models.ipynb" cell="copula-tranche-losses" role="build" */}
 ```python exec id=copula-tranche-losses role=build
 import math
+
+import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-import matplotlib.pyplot as plt
+
 from finstack_quant.models.correlation import (
-    CopulaSpec, CreditExposure, PortfolioLossConfig, LatentSingleFactor, simulate_portfolio_loss,
+    CopulaSpec,
+    CreditExposure,
+    LatentSingleFactor,
+    PortfolioLossConfig,
+    simulate_portfolio_loss,
 )
 
 latent = LatentSingleFactor(0.15, 0.5)
@@ -252,8 +269,7 @@ pool_notional = 100_000_000.0
 tranche_bounds = [("equity", 0.0, 0.03), ("mezz", 0.03, 0.15), ("senior", 0.15, 1.0)]
 correlation_rows, loss_samples = [], {}
 for rho in (0.1, 0.5):
-    exposures = [CreditExposure(f"NAME-{i:03}", pool_notional / 125, 0.05, 0.6, [math.sqrt(rho)])
-                 for i in range(125)]
+    exposures = [CreditExposure(f"NAME-{i:03}", pool_notional / 125, 0.05, 0.6, [math.sqrt(rho)]) for i in range(125)]
     result = simulate_portfolio_loss(exposures, PortfolioLossConfig(16384, 17, 0.99, CopulaSpec.gaussian()))
     losses = np.asarray(result.losses)
     loss_samples[rho] = losses / pool_notional
@@ -263,21 +279,45 @@ for rho in (0.1, 0.5):
         stats = result.tranche_loss_statistics(100 * attachment, 100 * detachment, pool_notional)
         hand = np.clip(losses / pool_notional - attachment, 0, detachment - attachment) * pool_notional
         allocated += stats.expected_loss_amount
-        correlation_rows.append({"rho": rho, "tranche": name, "expected_loss_usd": stats.expected_loss_amount,
-                                 "expected_principal_usd": (detachment - attachment) * pool_notional - stats.expected_loss_amount})
+        correlation_rows.append({
+            "rho": rho,
+            "tranche": name,
+            "expected_loss_usd": stats.expected_loss_amount,
+            "expected_principal_usd": (detachment - attachment) * pool_notional - stats.expected_loss_amount,
+        })
 correlation_table = pd.DataFrame(correlation_rows)
 print(correlation_table.to_string(index=False))
 fig, ax = plt.subplots(figsize=(8, 3.6))
 for rho, values in loss_samples.items():
-    ax.hist(values * 100, bins=np.arange(0, 62, 2), density=True, histtype="step", linewidth=2, label=f"Asset correlation {rho:.0%}")
-ax.set(xlabel="Pool loss (% of notional)", ylabel="Density per percentage point", title="Same marginal PD and LGD; different joint tails")
-ax.legend(); fig.tight_layout()
+    ax.hist(
+        values * 100,
+        bins=np.arange(0, 62, 2),
+        density=True,
+        histtype="step",
+        linewidth=2,
+        label=f"Asset correlation {rho:.0%}",
+    )
+ax.set(
+    xlabel="Pool loss (% of notional)",
+    ylabel="Density per percentage point",
+    title="Same marginal PD and LGD; different joint tails",
+)
+ax.legend()
+fig.tight_layout()
 
-loss_stack = correlation_table.pivot(index="rho", columns="tranche", values="expected_loss_usd")[["equity","mezz","senior"]] / 1e6
-fig, ax = plt.subplots(figsize=(8,3.6))
-loss_stack.plot.bar(stacked=True,ax=ax,color=["#a45227","#75b2a4","#154c53"],rot=0)
-ax.set(xlabel="Latent asset correlation",ylabel="Expected loss (USD millions)",title="Tranche losses sum to the same expected pool loss within sampling error")
-ax.legend(title="Loss tranche");fig.tight_layout()
+loss_stack = (
+    correlation_table.pivot(index="rho", columns="tranche", values="expected_loss_usd")[["equity", "mezz", "senior"]]
+    / 1e6
+)
+fig, ax = plt.subplots(figsize=(8, 3.6))
+loss_stack.plot.bar(stacked=True, ax=ax, color=["#a45227", "#75b2a4", "#154c53"], rot=0)
+ax.set(
+    xlabel="Latent asset correlation",
+    ylabel="Expected loss (USD millions)",
+    title="Tranche losses sum to the same expected pool loss within sampling error",
+)
+ax.legend(title="Loss tranche")
+fig.tight_layout()
 ```
 {/* /notebook-block */}
 
@@ -294,9 +334,12 @@ The CDX 0–3% protection claim is a synthetic contract, distinct from the cash 
 {/* notebook-block notebook="07_advanced_quant/correlation_and_credit_models.ipynb" cell="base-correlation-quote" role="build" */}
 ```python exec id=base-correlation-quote role=build
 from datetime import date
+
 from _shared import analyst_tracks as tracks
+
 from finstack_quant.core.market_data import BaseCorrelationCurve
 from finstack_quant.valuations.instruments import price_instrument
+
 AS_OF = date(2025, 1, 15)
 
 synthetic = tracks.structured_index_inputs()["CDX-0-3"]
@@ -328,7 +371,9 @@ Subtract expected tranche loss from tranche notional. For this fixed-PD/LGD, los
 comparison = correlation_table.pivot(index="tranche", columns="rho", values="expected_principal_usd")
 print("Expected undiscounted principal change, higher minus lower correlation (USD):")
 print((comparison[0.5] - comparison[0.1]).to_string())
-print("These signs concern fixed-PD/LGD loss-only principal claims. Coupons, timing and calibrated quotes can change traded-price sensitivities.")
+print(
+    "These signs concern fixed-PD/LGD loss-only principal claims. Coupons, timing and calibrated quotes can change traded-price sensitivities."
+)
 ```
 {/* /notebook-block */}
 
@@ -343,10 +388,14 @@ The grid fixes zero CPR, 60% severity and a six-month recovery lag. BBB has no w
 {/* notebook-block notebook="02_pricing/instruments/structured_products_foundations.ipynb" cell="tranche-loss-threshold" role="exercise" */}
 ```python exec id=tranche-loss-threshold role=exercise
 from datetime import date
+
 from finstack_quant.valuations.instruments import (
-    tranche_breakeven_cdr, tranche_scenario_table,
-    tranche_oas, tranche_discount_margin,
+    tranche_breakeven_cdr,
+    tranche_discount_margin,
+    tranche_oas,
+    tranche_scenario_table,
 )
+
 AS_OF = date(2025, 1, 15)
 
 long_deal = tracks.clo_deal()

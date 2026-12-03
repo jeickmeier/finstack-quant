@@ -84,49 +84,52 @@ The caught exception is part of the demonstration. The holdings table identifies
 {/* notebook-block notebook="01_foundations/core_types_and_money.ipynb" cell="money-proof" role="build" */}
 ```python exec id=money-proof role=build
 from datetime import date
-import json
 from decimal import Decimal
-from finstack_quant.core.money import Money
-from finstack_quant.core.currency import Currency
-from finstack_quant.core.config import FinstackConfig, RoundingMode
-from finstack_quant.core.market_data import FxMatrix, FxPairConvention, invert_fx_rate
-from finstack_quant.valuations.instruments import price_instrument
+import json
+
 from _shared.analyst_book import book_spec, build_book, build_market, instruments
+
+from finstack_quant.core.config import FinstackConfig, RoundingMode
+from finstack_quant.core.currency import Currency
+from finstack_quant.core.market_data import FxMatrix, FxPairConvention, invert_fx_rate
+from finstack_quant.core.money import Money
+from finstack_quant.valuations.instruments import price_instrument
+
 AS_OF = date(2025, 1, 15)
 
-cash = Money.from_decimal(Decimal('0.1'), 'USD') + Money.from_decimal(Decimal('0.2'), 'USD')
+cash = Money.from_decimal(Decimal("0.1"), "USD") + Money.from_decimal(Decimal("0.2"), "USD")
 mixed_currency_error = None
 try:
-    cash + Money.from_decimal(Decimal('0.3'), 'EUR')
+    cash + Money.from_decimal(Decimal("0.3"), "EUR")
 except ValueError as error:
     mixed_currency_error = str(error)
-print('Mixed-currency addition rejected:', mixed_currency_error)
+print("Mixed-currency addition rejected:", mixed_currency_error)
 # Crosses route through an explicit USD pivot (no implicit hub).
-fx = FxMatrix('USD')
-fx.set_quotes([(Currency('EUR'), Currency('USD'), 1.08)])
-fx.set_quotes([(Currency('USD'), Currency('JPY'), 150.0)])
-cross = fx.rate('EUR', 'JPY', AS_OF, "cashflow_date")
+fx = FxMatrix("USD")
+fx.set_quotes([(Currency("EUR"), Currency("USD"), 1.08)])
+fx.set_quotes([(Currency("USD"), Currency("JPY"), 150.0)])
+cross = fx.rate("EUR", "JPY", AS_OF, "cashflow_date")
 # Quote metadata keeps the order you state; the pip size is explicit, not inferred.
-eur_jpy_quote = FxPairConvention('EUR', 'JPY', 0.01)
+eur_jpy_quote = FxPairConvention("EUR", "JPY", 0.01)
 config = FinstackConfig(rounding_mode=RoundingMode.BANKERS)
-market = build_market('foundations')
-bond = instruments('foundations')['USD-CORP']
+market = build_market("foundations")
+bond = instruments("foundations")["USD-CORP"]
 first = price_instrument(bond, market, AS_OF)
 second = price_instrument(bond, market, AS_OF)
 # No financial rounding mode is selected unless configured, so the stamp omits it;
 # an explicit FinstackConfig records the chosen mode.
-foundation_spec = book_spec('foundations')
+foundation_spec = book_spec("foundations")
 holdings = []
-for position in foundation_spec['positions']:
-    terms = position['instrument_spec']['spec']
+for position in foundation_spec["positions"]:
+    terms = position["instrument_spec"]["spec"]
     holdings.append({
-        'position_id': position['position_id'],
-        'instrument_type': position['instrument_spec']['type'],
-        'quantity': position['quantity'],
-        'currency': terms['notional']['currency'],
-        'contract_notional': terms['notional']['amount'],
+        "position_id": position["position_id"],
+        "instrument_type": position["instrument_spec"]["type"],
+        "quantity": position["quantity"],
+        "currency": terms["notional"]["currency"],
+        "contract_notional": terms["notional"]["amount"],
     })
-print(json.dumps({'as_of': AS_OF.isoformat(), 'stage': 'foundations', 'holdings': holdings}, indent=2))
+print(json.dumps({"as_of": AS_OF.isoformat(), "stage": "foundations", "holdings": holdings}, indent=2))
 ```
 {/* /notebook-block */}
 
@@ -139,12 +142,18 @@ Read the accessors as properties. The displayed checks compare exact decimal mid
 
 {/* notebook-block notebook="01_foundations/core_types_and_money.ipynb" cell="money-units-rounding" role="build" */}
 ```python exec id=money-units-rounding role=build
-from decimal import Decimal, ROUND_HALF_EVEN
-from finstack_quant.core.types import Rate, Bps
+from decimal import ROUND_HALF_EVEN, Decimal
+
 from finstack_quant.core.config import FinstackConfig
-rounded = [Decimal(x).quantize(Decimal('0.01'), rounding=ROUND_HALF_EVEN) for x in ('1.005','1.015')]
-print({'decimal_rate': Rate.from_percent(5).as_decimal, '250bp': Bps(250).as_decimal,
-       'banker_rounding': rounded, 'currency_output_scales': {ccy: FinstackConfig().output_scale(ccy) for ccy in ('USD','EUR','JPY')}})
+from finstack_quant.core.types import Bps, Rate
+
+rounded = [Decimal(x).quantize(Decimal("0.01"), rounding=ROUND_HALF_EVEN) for x in ("1.005", "1.015")]
+print({
+    "decimal_rate": Rate.from_percent(5).as_decimal,
+    "250bp": Bps(250).as_decimal,
+    "banker_rounding": rounded,
+    "currency_output_scales": {ccy: FinstackConfig().output_scale(ccy) for ccy in ("USD", "EUR", "JPY")},
+})
 ```
 {/* /notebook-block */}
 
@@ -164,15 +173,17 @@ The intermediate USD units cancel. The reciprocal is EUR per JPY, so multiplying
 {/* notebook-block notebook="01_foundations/core_types_and_money.ipynb" cell="exercise-fx-triangulation" role="exercise" */}
 ```python exec id=exercise-fx-triangulation role=exercise
 from datetime import date
+
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.market_data import FxMatrix, FxPairConvention, invert_fx_rate
+
 AS_OF = date(2025, 1, 15)
-crosses=FxMatrix('USD')  # explicit USD pivot for the EUR/JPY cross
-crosses.set_quotes([(Currency('EUR'),Currency('USD'),1.08)])
-crosses.set_quotes([(Currency('USD'),Currency('JPY'),150.0)])
-eur_jpy=crosses.rate('EUR','JPY',AS_OF,'cashflow_date').rate
-eur_jpy_quote=FxPairConvention('EUR','JPY',0.01)  # explicit pip size for this ordered pair
-print({'JPY_per_EUR':eur_jpy,'JPY_pip':eur_jpy_quote.pip_size,'EUR_per_JPY':invert_fx_rate(eur_jpy)})
+crosses = FxMatrix("USD")  # explicit USD pivot for the EUR/JPY cross
+crosses.set_quotes([(Currency("EUR"), Currency("USD"), 1.08)])
+crosses.set_quotes([(Currency("USD"), Currency("JPY"), 150.0)])
+eur_jpy = crosses.rate("EUR", "JPY", AS_OF, "cashflow_date").rate
+eur_jpy_quote = FxPairConvention("EUR", "JPY", 0.01)  # explicit pip size for this ordered pair
+print({"JPY_per_EUR": eur_jpy, "JPY_pip": eur_jpy_quote.pip_size, "EUR_per_JPY": invert_fx_rate(eur_jpy)})
 ```
 {/* /notebook-block */}
 
@@ -187,11 +198,18 @@ The explicit loop demonstrates naive accumulation; Python versions may use a mor
 {/* notebook-block notebook="01_foundations/core_types_and_money.ipynb" cell="exercise-money-accumulation" role="exercise" */}
 ```python exec id=exercise-money-accumulation role=exercise
 from decimal import Decimal
+
 from finstack_quant.core.money import Money
-binary_total=0.0
-for _ in range(10000):binary_total += 0.01
-decimal_total=sum((Money.from_decimal(Decimal('0.01'),'USD') for _ in range(10000)),Money(0,'USD'))
-print({'binary_total':repr(binary_total),'binary_residual':binary_total-100.0,'money_total':str(decimal_total.amount_decimal)})
+
+binary_total = 0.0
+for _ in range(10000):
+    binary_total += 0.01
+decimal_total = sum((Money.from_decimal(Decimal("0.01"), "USD") for _ in range(10000)), Money(0, "USD"))
+print({
+    "binary_total": repr(binary_total),
+    "binary_residual": binary_total - 100.0,
+    "money_total": str(decimal_total.amount_decimal),
+})
 ```
 {/* /notebook-block */}
 
@@ -205,27 +223,37 @@ The exercise assumes GBPUSD = 1.25 and a flat 4% GBP discount curve for the addi
 
 {/* notebook-block notebook="01_foundations/core_types_and_money.ipynb" cell="exercise-gbp-cash-extension" role="exercise" */}
 ```python exec id=exercise-gbp-cash-extension role=exercise
-from datetime import date
 import copy
-from finstack_quant.core.currency import Currency
-from finstack_quant.core.market_data import DiscountCurve,FxMatrix
-from finstack_quant.portfolio import Portfolio,value_portfolio
+from datetime import date
+
 from _shared.analyst_book import book_spec, build_market
+
+from finstack_quant.core.currency import Currency
+from finstack_quant.core.market_data import DiscountCurve, FxMatrix
+from finstack_quant.portfolio import Portfolio, value_portfolio
+
 AS_OF = date(2025, 1, 15)
-original=book_spec('foundations')
-original_snapshot=copy.deepcopy(original)
-extended=copy.deepcopy(original)
-gbp=copy.deepcopy(next(p for p in extended['positions'] if p['position_id']=='EUR-CASH'))
-gbp.update(position_id='GBP-CASH',instrument_id='GBP-CASH')
-gbp['instrument_spec']['spec'].update(id='GBP-CASH',notional={'amount':'100000','currency':'GBP'},discount_curve_id='GBP-OIS')
-extended['positions'].append(gbp)
-gbp_market=build_market('foundations').insert(DiscountCurve.flat('GBP-OIS',AS_OF,0.04,'act_365f'))
-quotes=FxMatrix(None);quotes.set_quotes([(Currency('EUR'),Currency('USD'),1.08)]);quotes.set_quotes([(Currency('GBP'),Currency('USD'),1.25)])
+original = book_spec("foundations")
+original_snapshot = copy.deepcopy(original)
+extended = copy.deepcopy(original)
+gbp = copy.deepcopy(next(p for p in extended["positions"] if p["position_id"] == "EUR-CASH"))
+gbp.update(position_id="GBP-CASH", instrument_id="GBP-CASH")
+gbp["instrument_spec"]["spec"].update(
+    id="GBP-CASH", notional={"amount": "100000", "currency": "GBP"}, discount_curve_id="GBP-OIS"
+)
+extended["positions"].append(gbp)
+gbp_market = build_market("foundations").insert(DiscountCurve.flat("GBP-OIS", AS_OF, 0.04, "act_365f"))
+quotes = FxMatrix(None)
+quotes.set_quotes([(Currency("EUR"), Currency("USD"), 1.08)])
+quotes.set_quotes([(Currency("GBP"), Currency("USD"), 1.25)])
 gbp_market.insert_fx(quotes)
-valuation=value_portfolio(Portfolio.from_json(json.dumps(extended)),gbp_market,metrics=[])
-holding=valuation.position_values['GBP-CASH']
-print([{'id':p['position_id'],'currency':p['instrument_spec']['spec']['notional']['currency']} for p in extended['positions']])
-print({'GBP_value':holding.value_native,'USD_value':holding.value_base})
+valuation = value_portfolio(Portfolio.from_json(json.dumps(extended)), gbp_market, metrics=[])
+holding = valuation.position_values["GBP-CASH"]
+print([
+    {"id": p["position_id"], "currency": p["instrument_spec"]["spec"]["notional"]["currency"]}
+    for p in extended["positions"]
+])
+print({"GBP_value": holding.value_native, "USD_value": holding.value_base})
 ```
 {/* /notebook-block */}
 

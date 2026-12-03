@@ -141,7 +141,7 @@ repos:
         name: Python lint and binding docs (mise run python-lint)
         entry: mise run python-lint
         language: system
-        files: (\.(py|pyi)|^finstack-quant-py/src/.*\.rs)$
+        files: (\.(py|pyi|ipynb)|^finstack-quant-py/src/.*\.rs)$
         pass_filenames: false
 
       - id: python-typecheck

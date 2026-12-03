@@ -73,37 +73,39 @@ The code starts with `borrower_model()`, preserves all actual periods, and expos
 import json
 import math
 from pathlib import Path
+
+from _shared.borrower_model import borrower_model, borrower_vintage
 import numpy as np
 import pandas as pd
-from _shared.borrower_model import borrower_model, borrower_vintage
+
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.money import Money
-from finstack_quant.statements import ModelBuilder, Evaluator, ForecastSpec, MonteCarloConfig
+from finstack_quant.statements import Evaluator, ForecastSpec, ModelBuilder, MonteCarloConfig
 from finstack_quant.statements_analytics import (
     CorporateDcfRequest,
     DcfInputs,
     DcfOptions,
     DcfProjection,
     DcfSensitivityGridSpec,
+    GoalSeekSpec,
+    ParameterSpec,
+    ScenarioSet,
+    SensitivityConfig,
     StatementValuationCut,
     TerminalFcffBasis,
     TerminalValueSpec,
     WaccInputs,
     dcf_sensitivity_grid,
+    dcf_sensitivity_on_results,
     evaluate_dcf,
     evaluate_dcf_from_results,
     evaluate_dcf_monte_carlo,
-    dcf_sensitivity_on_results,
-    wacc,
-    ScenarioSet,
     evaluate_scenario_set,
-    ParameterSpec,
-    SensitivityConfig,
-    run_sensitivity,
     generate_tornado_entries,
-    GoalSeekSpec,
     goal_seek,
+    run_sensitivity,
     variance_bridge,
+    wacc,
 )
 
 borrower = borrower_model()
@@ -194,9 +196,10 @@ The 3×3 grid reprices the same native model at WACC 8.76875%, 9.76875% and 10.7
 
 {/* notebook-block notebook="04_statement_modeling/models/dcf_valuation.ipynb" cell="dcf-sensitivity" role="build" */}
 ```python exec id=dcf-sensitivity role=build
+from IPython.display import SVG, display
+
 from finstack_quant.reporting.charts import tornado_chart
 from finstack_quant.reporting.theme import INSTITUTIONAL
-from IPython.display import SVG, display
 
 axes = DcfSensitivityGridSpec(
     [0.0876875, 0.1076875],
@@ -271,7 +274,9 @@ def price_ufcf_path(forecast_values):
         (p, Money(valuation_results.get("ufcf", p) if p in PERIODS[:4] else float(forecast_values[p]), "USD"))
         for p in PERIODS
     ]
-    priced_builder = ModelBuilder.from_spec(valuation_model).remove_node("ufcf_usd").value_money("ufcf_usd", money_values)
+    priced_builder = (
+        ModelBuilder.from_spec(valuation_model).remove_node("ufcf_usd").value_money("ufcf_usd", money_values)
+    )
     return evaluate_dcf(dated_model(priced_builder), base_request, market)
 
 
@@ -317,9 +322,12 @@ implied = goal_seek(
         target_value=Money(required_terminal, "USD"),
         target_tolerance=Money(0.01, "USD"),
         driver={"node": "terminal_growth_assumption", "period": "2025Q4"},
-        driver_tolerance=1e-15, max_iterations=100,
+        driver_tolerance=1e-15,
+        max_iterations=100,
         search={"kind": "bracket", "lower": -0.02, "upper": 0.045},
-        as_of=AS_OF, observed_through=AS_OF, update_model=True,
+        as_of=AS_OF,
+        observed_through=AS_OF,
+        update_model=True,
     ),
     market,
 )
@@ -358,8 +366,10 @@ from finstack_quant.statements_analytics import (
 
 ENTRY_DATE, EXIT_DATE = "2025-12-31", "2028-12-31"
 
+
 def usd(amount):
     return Money(amount, "USD")
+
 
 builder = ModelBuilder("dated-buyout").periods("2025..2028", "2025").currency("USD")
 builder.source_snapshot("training-borrower-2025-close")
@@ -383,6 +393,7 @@ debt_sources = [
     LboDebtFunding(name="junior", cash_proceeds=usd(95), opening_face=usd(100)),
 ]
 
+
 def price_buyout(entry_multiple="8", exit_multiple="9", sponsor_commitment=None):
     funding = LboFunding(
         date=ENTRY_DATE,
@@ -395,11 +406,13 @@ def price_buyout(entry_multiple="8", exit_multiple="9", sponsor_commitment=None)
     return evaluate_lbo(
         model,
         LboRequest(
-            cut=lbo_cut, exit_valuation_date=EXIT_DATE,
+            cut=lbo_cut,
+            exit_valuation_date=EXIT_DATE,
             entry=LboEarnings(node="ebitda", period="2025", multiple=entry_multiple, basis="as_observed"),
             funding=funding,
             exit=LboEarnings(node="ebitda", period="2028", multiple=exit_multiple, basis="as_observed"),
-            exit_debt_node="closing_debt", exit_cash_node="eligible_cash",
+            exit_debt_node="closing_debt",
+            exit_cash_node="eligible_cash",
         ),
     )
 ```
@@ -501,7 +514,10 @@ The supported method is `Evaluator.evaluate_monte_carlo` with `ForecastSpec.log_
 import matplotlib.pyplot as plt
 
 stochastic_model = (
-    ModelBuilder.from_spec(valuation_model).forecast("revenue", ForecastSpec.log_normal(math.log(1.02), 0.025, 17)).build()
+    ModelBuilder
+    .from_spec(valuation_model)
+    .forecast("revenue", ForecastSpec.log_normal(math.log(1.02), 0.025, 17))
+    .build()
 )
 mc_config = MonteCarloConfig(1024, 17, ["ufcf_usd"], [0.05, 0.5, 0.95], True)
 statement_mc = Evaluator().evaluate_monte_carlo(

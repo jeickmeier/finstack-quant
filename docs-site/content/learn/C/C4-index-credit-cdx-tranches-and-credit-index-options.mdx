@@ -60,16 +60,19 @@ All input envelopes and curves come from a fresh independent credit stage. The o
 
 {/* notebook-block notebook="02_pricing/instruments/credit_index_and_options.ipynb" cell="c4-workflow-1" role="build" */}
 ```python exec id=c4-workflow-1 role=build
-from pathlib import Path
-import sys
 from copy import deepcopy
 from datetime import date
 import json
 import math
+from pathlib import Path
+import sys
+
+from _shared import analyst_tracks as tracks
 import numpy as np
 import pandas as pd
-from _shared import analyst_tracks as tracks
+
 from finstack_quant.valuations.instruments import price_instrument
+
 AS_OF = date(2025, 1, 15)
 ```
 {/* /notebook-block */}
@@ -78,13 +81,23 @@ AS_OF = date(2025, 1, 15)
 {/* notebook-block notebook="02_pricing/instruments/credit_index_and_options.ipynb" cell="c4-workflow-2" role="build" */}
 ```python exec id=c4-workflow-2 role=build
 from finstack_quant.calibration import calibrate
+
 inputs = tracks.credit_index_inputs()
 market = tracks.build_market("credit")
 calibration = calibrate(tracks.credit_calibration_envelope())
 index = price_instrument(inputs["ANALYST-CDX"], market, AS_OF, model="hazard_rate")
 hazard_approx = 120 / 10000 / (1 - 0.4)
-print(pd.DataFrame([{"names": 125, "coupon_bp": 100, "calibration_par_bp": 120,
-               "hazard_approx_decimal": hazard_approx, "index_pv_usd": index.value.amount}]))
+print(
+    pd.DataFrame([
+        {
+            "names": 125,
+            "coupon_bp": 100,
+            "calibration_par_bp": 120,
+            "hazard_approx_decimal": hazard_approx,
+            "index_pv_usd": index.value.amount,
+        }
+    ])
+)
 ```
 {/* /notebook-block */}
 
@@ -97,8 +110,12 @@ knockout["instrument"]["spec"]["knockout"] = True
 nonko = price_instrument(payer, market, AS_OF, model="bloomberg_cdso", metrics=["cs01", "bucketed_cs01"])
 ko = price_instrument(knockout, market, AS_OF, model="bloomberg_cdso")
 fep_increment = nonko.value.amount - ko.value.amount
-print(pd.DataFrame({"case": ["non-knockout payer", "knockout payer", "front-end increment"],
-              "usd": [nonko.value.amount, ko.value.amount, fep_increment]}))
+print(
+    pd.DataFrame({
+        "case": ["non-knockout payer", "knockout payer", "front-end increment"],
+        "usd": [nonko.value.amount, ko.value.amount, fep_increment],
+    })
+)
 ```
 {/* /notebook-block */}
 
@@ -124,37 +141,58 @@ The homogeneous basket isolates factor accounting. After a default the survivor 
 {/* notebook-block notebook="02_pricing/instruments/credit_index_and_options.ipynb" cell="c4-constituents" role="build" */}
 ```python exec id=c4-constituents role=build
 from finstack_quant.valuations.instruments import validate_instrument_json
-constituent_index=deepcopy(inputs["ANALYST-CDX"])
-s=constituent_index["instrument"]["spec"]
-s["pricing"]="constituents"
-s["constituents"]=[{"credit":{"credit_curve_id":"CDX-HAZ","recovery_rate":.4,"reference_entity":"SYNTHETIC-CONSTITUENT"},
-                     "weight":1/125,"defaulted":False} for _ in range(125)]
+
+constituent_index = deepcopy(inputs["ANALYST-CDX"])
+s = constituent_index["instrument"]["spec"]
+s["pricing"] = "constituents"
+s["constituents"] = [
+    {
+        "credit": {"credit_curve_id": "CDX-HAZ", "recovery_rate": 0.4, "reference_entity": "SYNTHETIC-CONSTITUENT"},
+        "weight": 1 / 125,
+        "defaulted": False,
+    }
+    for _ in range(125)
+]
 validate_instrument_json(json.dumps(constituent_index))
-by_name=price_instrument(constituent_index,market,AS_OF,model="hazard_rate",metrics=["par_spread"])
-post_default=deepcopy(constituent_index)
-p=post_default["instrument"]["spec"];p["version"]=2;p["index_factor"]=124/125;p["constituents"][-1]["defaulted"]=True
-survivors=price_instrument(post_default,market,AS_OF,model="hazard_rate",metrics=["par_spread"])
-print({"single_curve_pv":index.value.amount,"constituent_pv":by_name.value.amount,
-       "survivor_pv":survivors.value.amount,"settled_default_cash_usd":1_000_000*.6/125,
-       "par_spread_before":by_name.metrics["par_spread"],"par_spread_after":survivors.metrics["par_spread"]})
+by_name = price_instrument(constituent_index, market, AS_OF, model="hazard_rate", metrics=["par_spread"])
+post_default = deepcopy(constituent_index)
+p = post_default["instrument"]["spec"]
+p["version"] = 2
+p["index_factor"] = 124 / 125
+p["constituents"][-1]["defaulted"] = True
+survivors = price_instrument(post_default, market, AS_OF, model="hazard_rate", metrics=["par_spread"])
+print({
+    "single_curve_pv": index.value.amount,
+    "constituent_pv": by_name.value.amount,
+    "survivor_pv": survivors.value.amount,
+    "settled_default_cash_usd": 1_000_000 * 0.6 / 125,
+    "par_spread_before": by_name.metrics["par_spread"],
+    "par_spread_after": survivors.metrics["par_spread"],
+})
 ```
 {/* /notebook-block */}
 
 <ExecutedOutput lesson="C4" block="c4-constituents" />
 {/* notebook-block notebook="02_pricing/instruments/credit_index_and_options.ipynb" cell="c4-option-risk" role="build" */}
 ```python exec id=c4-option-risk role=build
-quoted=deepcopy(payer)
-quoted["instrument"]["spec"].setdefault("instrument_pricing_overrides",{}).setdefault("market_quotes",{})["quoted_premium"]=nonko.value.amount
-option_risk=price_instrument(quoted,market,AS_OF,model="bloomberg_cdso",
-    metrics=["implied_vol","vega","spread_dv01","par_spread"])
-receiver=deepcopy(payer);receiver["instrument"]["spec"]["option_type"]="put"
-receiver_price=price_instrument(receiver,market,AS_OF,model="bloomberg_cdso").value.amount
-post_option=deepcopy(payer)
-post_option["instrument"]["spec"].update({"index_factor":124/125,"realized_loss":.6/125})
-post_option_price=price_instrument(post_option,market,AS_OF,model="bloomberg_cdso").value.amount
+quoted = deepcopy(payer)
+quoted["instrument"]["spec"].setdefault("instrument_pricing_overrides", {}).setdefault("market_quotes", {})[
+    "quoted_premium"
+] = nonko.value.amount
+option_risk = price_instrument(
+    quoted, market, AS_OF, model="bloomberg_cdso", metrics=["implied_vol", "vega", "spread_dv01", "par_spread"]
+)
+receiver = deepcopy(payer)
+receiver["instrument"]["spec"]["option_type"] = "put"
+receiver_price = price_instrument(receiver, market, AS_OF, model="bloomberg_cdso").value.amount
+post_option = deepcopy(payer)
+post_option["instrument"]["spec"].update({"index_factor": 124 / 125, "realized_loss": 0.6 / 125})
+post_option_price = price_instrument(post_option, market, AS_OF, model="bloomberg_cdso").value.amount
 print(pd.Series(option_risk.metrics))
-print({"payer_pv":nonko.value.amount,"receiver_pv":receiver_price,"post_default_payer_pv":post_option_price})
-print("Implied volatility here inverts the model PV stamped as market_quotes.quoted_premium; it is a consistency diagnostic, not an independent market calibration.")
+print({"payer_pv": nonko.value.amount, "receiver_pv": receiver_price, "post_default_payer_pv": post_option_price})
+print(
+    "Implied volatility here inverts the model PV stamped as market_quotes.quoted_premium; it is a consistency diagnostic, not an independent market calibration."
+)
 ```
 {/* /notebook-block */}
 
@@ -167,6 +205,7 @@ The base-correlation sweep holds all non-correlation inputs fixed. The one-basis
 {/* notebook-block notebook="02_pricing/instruments/credit_index_and_options.ipynb" cell="c4-workflow-5" role="build" */}
 ```python exec id=c4-workflow-5 role=build
 from finstack_quant.core.market_data import BaseCorrelationCurve
+
 tranche_rows = []
 for rho in [0.15, 0.25, 0.40]:
     scenario_market = tracks.build_market("credit")
@@ -181,21 +220,34 @@ print(pd.DataFrame(tranche_rows))
 {/* notebook-block notebook="02_pricing/instruments/credit_index_and_options.ipynb" cell="c4-tranche-delta" role="build" */}
 ```python exec id=c4-tranche-delta role=build
 from finstack_quant.models.volatility import get_surface_vol
-one_bp=tracks.credit_calibration_envelope()
+
+one_bp = tracks.credit_calibration_envelope()
 for quote in one_bp["market_data"]:
-    if quote["kind"]=="cds_quote":quote["spread_bp"]+=1.
-bumped_market=tracks.build_market("credit")
+    if quote["kind"] == "cds_quote":
+        quote["spread_bp"] += 1.0
+bumped_market = tracks.build_market("credit")
 bumped_market.insert(calibrate(one_bp).market.get_hazard("CDX-HAZ"))
-index_base=price_instrument(inputs["ANALYST-CDX"],market,AS_OF,model="hazard_rate").value.amount
-index_bumped=price_instrument(inputs["ANALYST-CDX"],bumped_market,AS_OF,model="hazard_rate").value.amount
-tranche_base=price_instrument(inputs["CDX-0-3"],market,AS_OF,model="hazard_rate").value.amount
-tranche_bumped=price_instrument(inputs["CDX-0-3"],bumped_market,AS_OF,model="hazard_rate").value.amount
-tranche_delta=(tranche_bumped-tranche_base)/(index_bumped-index_base)
-print({"index_1bp_pnl":index_bumped-index_base,"tranche_1bp_pnl":tranche_bumped-tranche_base,
-       "tranche_delta_in_index_units":tranche_delta})
-print(pd.DataFrame([{"expiry_years":t,"spread_strike_decimal":k,
-    "lognormal_spread_vol":get_surface_vol(market.get_surface("CDX-OPTION-VOL"),t,k)}
-    for t in [.25,.5,1.] for k in [.0025,.01,.03]]))
+index_base = price_instrument(inputs["ANALYST-CDX"], market, AS_OF, model="hazard_rate").value.amount
+index_bumped = price_instrument(inputs["ANALYST-CDX"], bumped_market, AS_OF, model="hazard_rate").value.amount
+tranche_base = price_instrument(inputs["CDX-0-3"], market, AS_OF, model="hazard_rate").value.amount
+tranche_bumped = price_instrument(inputs["CDX-0-3"], bumped_market, AS_OF, model="hazard_rate").value.amount
+tranche_delta = (tranche_bumped - tranche_base) / (index_bumped - index_base)
+print({
+    "index_1bp_pnl": index_bumped - index_base,
+    "tranche_1bp_pnl": tranche_bumped - tranche_base,
+    "tranche_delta_in_index_units": tranche_delta,
+})
+print(
+    pd.DataFrame([
+        {
+            "expiry_years": t,
+            "spread_strike_decimal": k,
+            "lognormal_spread_vol": get_surface_vol(market.get_surface("CDX-OPTION-VOL"), t, k),
+        }
+        for t in [0.25, 0.5, 1.0]
+        for k in [0.0025, 0.01, 0.03]
+    ])
+)
 ```
 {/* /notebook-block */}
 
@@ -225,28 +277,40 @@ The formal CS01 match is exact in the displayed arithmetic. It deliberately cann
 {/* notebook-block notebook="02_pricing/instruments/credit_index_and_options.ipynb" cell="c4-exercise-hedge" role="exercise" */}
 ```python exec id=c4-exercise-hedge role=exercise
 from finstack_quant.valuations.instruments import tranche_metrics
-holding=tracks.clo_bbb_holding()
-bbb=tranche_metrics(holding["deal"],"BBB",market,AS_OF)
-index_cs=price_instrument(inputs["ANALYST-CDX"],market,AS_OF,model="hazard_rate",metrics=["cs01"])
-hedge_units=-bbb.cs01/index_cs.metrics["cs01"]
-print({"BBB_zspread_CS01":bbb.cs01,"index_quote_CS01_per_1m":index_cs.metrics["cs01"],
-       "formal_index_units":hedge_units})
-print("This formal parallel match equates different risk coordinates. It leaves collateral defaults, recovery, cashflow timing, OC diversion, correlation and index/bond basis. Reprice joint scenarios before using it as a trade hedge.")
+
+holding = tracks.clo_bbb_holding()
+bbb = tranche_metrics(holding["deal"], "BBB", market, AS_OF)
+index_cs = price_instrument(inputs["ANALYST-CDX"], market, AS_OF, model="hazard_rate", metrics=["cs01"])
+hedge_units = -bbb.cs01 / index_cs.metrics["cs01"]
+print({
+    "BBB_zspread_CS01": bbb.cs01,
+    "index_quote_CS01_per_1m": index_cs.metrics["cs01"],
+    "formal_index_units": hedge_units,
+})
+print(
+    "This formal parallel match equates different risk coordinates. It leaves collateral defaults, recovery, cashflow timing, OC diversion, correlation and index/bond basis. Reprice joint scenarios before using it as a trade hedge."
+)
 
 
 # Joint stress: market index quotes and collateral assumptions move together.
-joint_quotes=tracks.credit_calibration_envelope()
+joint_quotes = tracks.credit_calibration_envelope()
 for quote in joint_quotes["market_data"]:
-    if quote["kind"]=="cds_quote":quote["spread_bp"]+=100.
-joint_market=tracks.build_market("credit")
+    if quote["kind"] == "cds_quote":
+        quote["spread_bp"] += 100.0
+joint_market = tracks.build_market("credit")
 joint_market.insert(calibrate(joint_quotes).market.get_hazard("CDX-HAZ"))
-loss_deal=deepcopy(holding["deal"]);ls=loss_deal["instrument"]["spec"]
-ls["default_spec"]={"curve":"constant","cdr":.05};ls["recovery_spec"]={"rate":.25,"recovery_lag":6}
-stress_bbb=tranche_metrics(loss_deal,"BBB",joint_market,AS_OF)
-stress_index=price_instrument(inputs["ANALYST-CDX"],joint_market,AS_OF,model="hazard_rate")
-residual=stress_bbb.pv-bbb.pv+hedge_units*(stress_index.value.amount-index_cs.value.amount)
-print({"BBB_stress_pnl":stress_bbb.pv-bbb.pv,
-       "index_hedge_pnl":hedge_units*(stress_index.value.amount-index_cs.value.amount),"joint_residual":residual})
+loss_deal = deepcopy(holding["deal"])
+ls = loss_deal["instrument"]["spec"]
+ls["default_spec"] = {"curve": "constant", "cdr": 0.05}
+ls["recovery_spec"] = {"rate": 0.25, "recovery_lag": 6}
+stress_bbb = tranche_metrics(loss_deal, "BBB", joint_market, AS_OF)
+stress_index = price_instrument(inputs["ANALYST-CDX"], joint_market, AS_OF, model="hazard_rate")
+residual = stress_bbb.pv - bbb.pv + hedge_units * (stress_index.value.amount - index_cs.value.amount)
+print({
+    "BBB_stress_pnl": stress_bbb.pv - bbb.pv,
+    "index_hedge_pnl": hedge_units * (stress_index.value.amount - index_cs.value.amount),
+    "joint_residual": residual,
+})
 ```
 {/* /notebook-block */}
 
@@ -260,16 +324,21 @@ The stressed strike lowers upfront option cost and leaves a larger initial deduc
 
 {/* notebook-block notebook="02_pricing/instruments/credit_index_and_options.ipynb" cell="c4-exercise-stressed-strike" role="exercise" */}
 ```python exec id=c4-exercise-stressed-strike role=exercise
-stressed_calibration=tracks.credit_calibration_envelope()
+stressed_calibration = tracks.credit_calibration_envelope()
 for quote in stressed_calibration["market_data"]:
-    if quote["kind"]=="cds_quote":quote["spread_bp"]+=100.
-stressed_market=tracks.build_market("credit")
+    if quote["kind"] == "cds_quote":
+        quote["spread_bp"] += 100.0
+stressed_market = tracks.build_market("credit")
 stressed_market.insert(calibrate(stressed_calibration).market.get_hazard("CDX-HAZ"))
-stressed_strike=deepcopy(payer);stressed_strike["instrument"]["spec"]["strike"]={"spread":"0.022"}
-initial_cost=price_instrument(stressed_strike,market,AS_OF,model="bloomberg_cdso").value.amount
-stress_value=price_instrument(stressed_strike,stressed_market,AS_OF,model="bloomberg_cdso").value.amount
-print({"220bp_strike_cost":initial_cost,"value_after_100bp_parallel_quote_widening":stress_value,
-       "scenario_gain_before_financing":stress_value-initial_cost})
+stressed_strike = deepcopy(payer)
+stressed_strike["instrument"]["spec"]["strike"] = {"spread": "0.022"}
+initial_cost = price_instrument(stressed_strike, market, AS_OF, model="bloomberg_cdso").value.amount
+stress_value = price_instrument(stressed_strike, stressed_market, AS_OF, model="bloomberg_cdso").value.amount
+print({
+    "220bp_strike_cost": initial_cost,
+    "value_after_100bp_parallel_quote_widening": stress_value,
+    "scenario_gain_before_financing": stress_value - initial_cost,
+})
 ```
 {/* /notebook-block */}
 
@@ -283,12 +352,19 @@ The factor is applied once to survivor notional; realized loss is stated on orig
 
 {/* notebook-block notebook="02_pricing/instruments/credit_index_and_options.ipynb" cell="c4-exercise-default" role="exercise" */}
 ```python exec id=c4-exercise-default role=exercise
-original_notional=1_000_000.;one_name=1/125;recovery=.4
-survivor_notional=original_notional*(1-one_name)
-settled_loss=original_notional*one_name*(1-recovery)
-print({"surviving_index_notional":survivor_notional,"already_realized_loss":settled_loss,
-       "post_default_factor":post_option["instrument"]["spec"]["index_factor"]})
-print("Exercise delivers protection on the surviving index subject to the option's settlement terms. Non-knockout front-end protection also recognizes relevant loss before expiry; knockout treatment differs. Do not pay an already-settled loss twice or apply the survivor factor twice.")
+original_notional = 1_000_000.0
+one_name = 1 / 125
+recovery = 0.4
+survivor_notional = original_notional * (1 - one_name)
+settled_loss = original_notional * one_name * (1 - recovery)
+print({
+    "surviving_index_notional": survivor_notional,
+    "already_realized_loss": settled_loss,
+    "post_default_factor": post_option["instrument"]["spec"]["index_factor"],
+})
+print(
+    "Exercise delivers protection on the surviving index subject to the option's settlement terms. Non-knockout front-end protection also recognizes relevant loss before expiry; knockout treatment differs. Do not pay an already-settled loss twice or apply the survivor factor twice."
+)
 ```
 {/* /notebook-block */}
 

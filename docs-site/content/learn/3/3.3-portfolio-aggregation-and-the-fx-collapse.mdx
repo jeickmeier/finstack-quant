@@ -43,13 +43,15 @@ from datetime import date
 from decimal import Decimal
 
 from _shared.analyst_book import build_book, build_market, expected_metrics
+
 from finstack_quant.portfolio import aggregate_full_cashflows, aggregate_metrics, value_portfolio
+
 AS_OF = date(2025, 1, 15)
 
 book, market = build_book("base"), build_market("base")
-metric_applicability = expected_metrics('base')
+metric_applicability = expected_metrics("base")
 requested_metrics = sorted({metric for families in metric_applicability.values() for metric in families})
-print('Requested metric families:', requested_metrics)
+print("Requested metric families:", requested_metrics)
 valuation = value_portfolio(book, market, strict_risk=True, metrics=requested_metrics)
 currency_subtotals = {}
 base_sum = Decimal("0")
@@ -68,12 +70,21 @@ fx_total = currency_subtotals["USD"] + currency_subtotals["EUR"] * Decimal("1.08
 print("Native currency subtotals:", currency_subtotals)
 print("USD total:", total)
 aggregated = aggregate_metrics(valuation, market)
-print("Selected qualified aggregate metrics:", {key: value for key, value in sorted(aggregated.aggregated.items()) if key.startswith(("cs01::", "pv01::", "dv01::"))})
+print(
+    "Selected qualified aggregate metrics:",
+    {
+        key: value
+        for key, value in sorted(aggregated.aggregated.items())
+        if key.startswith(("cs01::", "pv01::", "dv01::"))
+    },
+)
 print("Complete qualified key count:", len(aggregated.aggregated))
 ladder = aggregate_full_cashflows(book, market, allow_partial=False)
 print("Cashflow representations:", {key: summary.representation for key, summary in ladder.position_summaries.items()})
 for currency in ["USD", "EUR"]:
-    exact = sum(Decimal(event["amount"]["amount"]) for event in ladder.events if event["amount"]["currency"] == currency)
+    exact = sum(
+        Decimal(event["amount"]["amount"]) for event in ladder.events if event["amount"]["currency"] == currency
+    )
     reported = sum(Decimal(str(amount)) for _, amount in ladder.net_in_currency_by_date(currency))
     print(currency, "first five ladder dates:", ladder.net_in_currency_by_date(currency)[:5])
 again = value_portfolio(build_book("base"), build_market("base"), strict_risk=True, metrics=requested_metrics)
@@ -96,9 +107,11 @@ The generated envelope records numeric mode and rounding metadata. The visible r
 ```python exec id=portfolio-stamps-and-cache role=build
 import json
 
-import pandas as pd
 from _shared.analyst_book import book_spec, instruments
-from finstack_quant.portfolio import Portfolio, PortfolioResult, InstrumentArtifactCache
+import pandas as pd
+
+from finstack_quant.portfolio import InstrumentArtifactCache, Portfolio, PortfolioResult
+
 # value_portfolio returns PortfolioValuation. Assemble the reporting envelope explicitly.
 envelope = PortfolioResult(valuation, aggregated)
 meta = envelope.meta
@@ -110,21 +123,41 @@ print("Explicit reporting conversion policy: dated spot EURUSD = 1.08 USD per EU
 print("Native position IDs:", list(valuation.position_values))
 spec = book_spec("base")
 artifacts = instruments("base")
-bundle = {"schema":"finstack_quant.portfolio_materialization/1", "portfolio":{key:value for key,value in spec.items() if key!="positions"}, "instruments":[{"artifact_id":key,"envelope":value} for key,value in artifacts.items()], "positions":[{"id":p["position_id"],"entity_id":p["entity_id"],"instrument_id":p["instrument_id"],"artifact_id":p["instrument_id"],"quantity":p["quantity"],"unit":p["unit"]} for p in spec["positions"]]}
+bundle = {
+    "schema": "finstack_quant.portfolio_materialization/1",
+    "portfolio": {key: value for key, value in spec.items() if key != "positions"},
+    "instruments": [{"artifact_id": key, "envelope": value} for key, value in artifacts.items()],
+    "positions": [
+        {
+            "id": p["position_id"],
+            "entity_id": p["entity_id"],
+            "instrument_id": p["instrument_id"],
+            "artifact_id": p["instrument_id"],
+            "quantity": p["quantity"],
+            "unit": p["unit"],
+        }
+        for p in spec["positions"]
+    ],
+}
 cache = InstrumentArtifactCache(len(artifacts))
 bundle_json = json.dumps(bundle)
 cold_book, cold = Portfolio.from_materialization(bundle_json, cache)
 count = cache.decode_count
 warm_book, warm = Portfolio.from_materialization(bundle_json, cache)
-cold_warm=pd.concat([cold.to_pandas(),warm.to_pandas()],ignore_index=True).set_axis(["cold","warm"])
+cold_warm = pd.concat([cold.to_pandas(), warm.to_pandas()], ignore_index=True).set_axis(["cold", "warm"])
 print(cold_warm.drop(columns=[c for c in cold_warm.columns if c.startswith("phase_")]).to_string())
 # Print each qualified bucket in its native instrument currency.
-bucket_rows=[]
-for pid,p in valuation.position_values.items():
- result = p.valuation_result
- for key,value in result.metrics.items():
-  if key.startswith("bucketed_dv01::"):
-   bucket_rows.append({"position":pid,"currency":str(p.value_native.currency),"key":key,"native_change_per_bp":value})
+bucket_rows = []
+for pid, p in valuation.position_values.items():
+    result = p.valuation_result
+    for key, value in result.metrics.items():
+        if key.startswith("bucketed_dv01::"):
+            bucket_rows.append({
+                "position": pid,
+                "currency": str(p.value_native.currency),
+                "key": key,
+                "native_change_per_bp": value,
+            })
 print(pd.DataFrame(bucket_rows).to_string(index=False))
 ```
 {/* /notebook-block */}
@@ -142,7 +175,7 @@ A warm decode reuses seven contracts while preserving seven positions. Multiple 
 ```python exec id=exercise-fx-direction role=exercise
 wrong = currency_subtotals["USD"] + currency_subtotals["EUR"] / Decimal("1.08")
 correct = currency_subtotals["USD"] + currency_subtotals["EUR"] * Decimal("1.08")
-print({"wrong_usd":str(wrong),"correct_usd":str(correct),"residual_usd":str(wrong-total)})
+print({"wrong_usd": str(wrong), "correct_usd": str(correct), "residual_usd": str(wrong - total)})
 print("EUR times USD/EUR gives USD. Dividing by USD/EUR has the wrong dimensions.")
 ```
 {/* /notebook-block */}
@@ -157,14 +190,14 @@ The quote is USD/EUR; multiplication cancels EUR. The wrong total leaves a large
 {/* notebook-block notebook="05_portfolio/portfolio_construction_and_valuation.ipynb" cell="exercise-ten-year-bucket" role="exercise" */}
 ```python exec id=exercise-ten-year-bucket role=exercise
 # Compare qualified10Y risk in a common reporting currency, retaining the factor IDs.
-ten_year=[]
+ten_year = []
 for row in bucket_rows:
- if row["key"].split("::")[-1].lower()=="10y":
-  fx=1.08 if row["currency"]=="EUR" else 1.0
-  ten_year.append({**row,"usd_change_per_bp":row["native_change_per_bp"]*fx})
-ranked = pd.DataFrame(ten_year).sort_values("usd_change_per_bp",key=abs,ascending=False)
+    if row["key"].split("::")[-1].lower() == "10y":
+        fx = 1.08 if row["currency"] == "EUR" else 1.0
+        ten_year.append({**row, "usd_change_per_bp": row["native_change_per_bp"] * fx})
+ranked = pd.DataFrame(ten_year).sort_values("usd_change_per_bp", key=abs, ascending=False)
 print(ranked.to_string(index=False))
-print("Largest absolute10Y contribution:",ranked.iloc[0].position,ranked.iloc[0].key)
+print("Largest absolute10Y contribution:", ranked.iloc[0].position, ranked.iloc[0].key)
 ```
 {/* /notebook-block */}
 
