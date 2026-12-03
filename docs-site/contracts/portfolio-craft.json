@@ -1000,15 +1000,24 @@
     "lesson_id": "4.5",
     "notebook": "09_reporting/reporting_performance_tearsheet.ipynb",
     "cell_ids": [
+      "common-book-holdings",
       "native-pm-report",
       "report-source-replay",
       "report-date-acquisition",
+      "performance-report-primitives",
+      "attribution-and-proxy-risk",
       "report-pack-and-primitives",
+      "six-pm-kpis",
       "one-page-pm-report",
       "exercise-redesign-report",
       "exercise-add-stress-row"
     ],
     "source_cells": [
+      {
+        "notebook": "09_reporting/reporting_performance_tearsheet.ipynb",
+        "id": "common-book-holdings",
+        "role": "build"
+      },
       {
         "notebook": "09_reporting/reporting_performance_tearsheet.ipynb",
         "id": "native-pm-report",
@@ -1026,7 +1035,22 @@
       },
       {
         "notebook": "09_reporting/reporting_performance_tearsheet.ipynb",
+        "id": "performance-report-primitives",
+        "role": "build"
+      },
+      {
+        "notebook": "09_reporting/reporting_performance_tearsheet.ipynb",
+        "id": "attribution-and-proxy-risk",
+        "role": "build"
+      },
+      {
+        "notebook": "09_reporting/reporting_performance_tearsheet.ipynb",
         "id": "report-pack-and-primitives",
+        "role": "build"
+      },
+      {
+        "notebook": "09_reporting/reporting_performance_tearsheet.ipynb",
+        "id": "six-pm-kpis",
         "role": "build"
       },
       {

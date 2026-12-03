@@ -488,6 +488,12 @@
     "build_workflows": [
       {
         "notebook": "09_reporting/reporting_performance_tearsheet.ipynb",
+        "cell_id": "common-book-holdings",
+        "role": "build",
+        "status": "proven"
+      },
+      {
+        "notebook": "09_reporting/reporting_performance_tearsheet.ipynb",
         "cell_id": "native-pm-report",
         "role": "build",
         "status": "proven"
@@ -506,7 +512,25 @@
       },
       {
         "notebook": "09_reporting/reporting_performance_tearsheet.ipynb",
+        "cell_id": "performance-report-primitives",
+        "role": "build",
+        "status": "proven"
+      },
+      {
+        "notebook": "09_reporting/reporting_performance_tearsheet.ipynb",
+        "cell_id": "attribution-and-proxy-risk",
+        "role": "build",
+        "status": "proven"
+      },
+      {
+        "notebook": "09_reporting/reporting_performance_tearsheet.ipynb",
         "cell_id": "report-pack-and-primitives",
+        "role": "build",
+        "status": "proven"
+      },
+      {
+        "notebook": "09_reporting/reporting_performance_tearsheet.ipynb",
+        "cell_id": "six-pm-kpis",
         "role": "build",
         "status": "proven"
       },
