@@ -74,18 +74,25 @@ The program holds only the BBB tranche. It remains a separate analytical sleeve 
 
 {/* notebook-block notebook="02_pricing/instruments/structured_credit.ipynb" cell="c3-workflow-1" role="build" */}
 ```python exec id=c3-workflow-1 role=build
-from copy import deepcopy
 from datetime import date
-import json
 import math
-from pathlib import Path
-import sys
 
 from _shared import analyst_tracks as tracks
-import numpy as np
 import pandas as pd
 
-from finstack_quant.valuations.instruments import price_instrument
+from finstack_quant.cashflows.builder import DefaultModelSpec, PrepaymentModelSpec, RecoveryModelSpec
+from finstack_quant.core.dates import DayCount, Tenor
+from finstack_quant.core.money import Money
+from finstack_quant.valuations.instruments import (
+    AssetPool,
+    PoolAsset,
+    StructuredCredit,
+    Tranche,
+    TrancheStructure,
+    price_instrument,
+    tranche_metrics,
+    tranche_scenario_table,
+)
 
 AS_OF = date(2025, 1, 15)
 ```
@@ -94,14 +101,97 @@ AS_OF = date(2025, 1, 15)
 <ExecutedOutput lesson="C3" block="c3-workflow-1" />
 {/* notebook-block notebook="02_pricing/instruments/structured_credit.ipynb" cell="c3-workflow-2" role="build" */}
 ```python exec id=c3-workflow-2 role=build
-from finstack_quant.valuations.instruments import StructuredCredit, tranche_metrics, tranche_scenario_table
+INDUSTRIES = ["software", "healthcare", "industrials", "consumer", "services"]
+
+# Class, seniority, face in USD, fixed coupon, attachment and detachment in percent.
+CAPITAL_STRUCTURE = [
+    ("AAA", "senior", 80_000_000, 0.04, 0.0, 80.0),
+    ("BBB", "mezzanine", 15_000_000, 0.06, 80.0, 95.0),
+    ("EQUITY", "equity", 5_000_000, 0.0, 95.0, 100.0),
+]
+
+
+def first_lien_loan(number: int, maturity: date, **terms) -> PoolAsset:
+    """Loan ``number`` of five: USD 20m at a fixed 8%, repaid at maturity. ``terms`` adds fields."""
+    return PoolAsset(
+        id=f"CLO-ASSET-{number}",
+        asset_type={"type": "first_lien_loan"},
+        balance=Money(20_000_000, "USD"),
+        rate=0.08,
+        maturity=maturity,
+        day_count=DayCount.ACT_360,
+        industry=INDUSTRIES[number - 1],
+        obligor_id=f"POOL-OBLIGOR-{number}",
+        acquisition_date=AS_OF,
+        **terms,
+    )
+
+
+def fixed_note(
+    name: str,
+    seniority: str,
+    face: float,
+    coupon: float,
+    attach_pct: float,
+    detach_pct: float,
+    maturity: date,
+) -> Tranche:
+    """One note of the capital structure, paying a fixed coupon quarterly."""
+    return (
+        Tranche
+        .builder()
+        .id(name)
+        .seniority(seniority)
+        .balance(Money(face, "USD"))
+        .coupon({"fixed": {"rate": coupon}})
+        .attach_pct(attach_pct)
+        .detach_pct(detach_pct)
+        .maturity(maturity)
+        .day_count(DayCount.ACT_360)
+        .frequency(Tenor.quarterly())
+        .build()
+    )
+
+
+def clo_deal(maturity: date = date(2030, 1, 15)) -> StructuredCredit:
+    """Five loans funding three notes, with no prepayment, default, fee or coverage test."""
+    loans = [first_lien_loan(number, maturity) for number in range(1, 6)]
+    notes = [fixed_note(*terms, maturity) for terms in CAPITAL_STRUCTURE]
+
+    return (
+        StructuredCredit
+        .builder()
+        .id("ANALYST-CLO")
+        .deal_type("clo")
+        .pool(AssetPool("ANALYST-CLO-POOL", "clo", "USD").with_assets(loans))
+        .tranches(TrancheStructure(notes))
+        .closing_date(AS_OF)
+        .first_payment_date(date(2025, 4, 15))
+        .maturity(maturity)
+        .frequency(Tenor.quarterly())
+        .calendar_id("weekends_only")
+        .business_day_convention("unadjusted")
+        .discount_curve_id("USD-OIS")
+        .prepayment_spec(PrepaymentModelSpec.constant_cpr(0.0))
+        .default_spec(DefaultModelSpec.constant_cdr(0.0))
+        .recovery_spec(RecoveryModelSpec(0.4, 0))
+        .build()
+    )
+
 
 market = tracks.build_market("credit")
-deal = tracks.clo_deal()
-base_deal = StructuredCredit.from_json(json.dumps(deal))
-spec = deal["instrument"]["spec"]
-assets = pd.DataFrame(spec["pool"]["assets"])
-assets["balance_usd"] = assets["balance"].map(lambda money: float(money["amount"]))
+deal = clo_deal()
+
+assets = pd.DataFrame([
+    {
+        "id": asset.id,
+        "industry": asset.industry,
+        "balance_usd": asset.balance.amount,
+        "rate": asset.rate,
+        "maturity": asset.maturity,
+    }
+    for asset in deal.pool.assets
+])
 print(assets[["id", "industry", "balance_usd", "rate", "maturity"]])
 ```
 {/* /notebook-block */}
@@ -109,13 +199,15 @@ print(assets[["id", "industry", "balance_usd", "rate", "maturity"]])
 <ExecutedOutput lesson="C3" block="c3-workflow-2" />
 {/* notebook-block notebook="02_pricing/instruments/structured_credit.ipynb" cell="c3-workflow-3" role="build" */}
 ```python exec id=c3-workflow-3 role=build
-short_deal = tracks.clo_deal(one_period=True)
+short_deal = clo_deal(maturity=date(2025, 4, 15))
+
 accrual = (date(2025, 4, 15) - AS_OF).days / 360
 principal = 100_000_000.0
 interest = principal * 0.08 * accrual
 receipts = {"AAA": 80_000_000 * (1 + 0.04 * accrual), "BBB": 15_000_000 * (1 + 0.06 * accrual)}
 receipts["EQUITY"] = principal + interest - sum(receipts.values())
 df = market.get_discount("USD-OIS").df((date(2025, 4, 15) - AS_OF).days / 365)
+
 rows = []
 for tranche, receipt in receipts.items():
     native = tranche_metrics(short_deal, tranche, market, AS_OF)
@@ -125,6 +217,7 @@ for tranche, receipt in receipts.items():
         "hand_pv_usd": receipt * df,
         "native_pv_usd": native.pv,
     })
+
 print(pd.DataFrame(rows))
 ```
 {/* /notebook-block */}
@@ -137,47 +230,61 @@ The floating/rated copy exists only for its explicitly stated collateral-statist
 
 {/* notebook-block notebook="02_pricing/instruments/structured_credit.ipynb" cell="c3-pool-models" role="build" */}
 ```python exec id=c3-pool-models role=build
-from finstack_quant.cashflows.builder import PrepaymentModelSpec
-from finstack_quant.valuations.instruments import AssetPool, StandardDealParams, instrument_envelope_from_spec
+from finstack_quant.valuations.instruments import StandardDealParams
 
-rated = deepcopy(deal)
-for asset, rating, spread in zip(
-    rated["instrument"]["spec"]["pool"]["assets"], ["BB", "BB-", "B+", "B", "B-"], [325.0, 350.0, 400.0, 450.0, 500.0]
-):
-    asset.update(rating=rating, spread_bp=spread, forward_curve_id="USD-SOFR-3M", reset_lag_days=2)
+ratings = ["BB", "BB-", "B+", "B", "B-"]
+spreads_bp = [325.0, 350.0, 400.0, 450.0, 500.0]
+rated_loans = [
+    first_lien_loan(
+        number,
+        date(2030, 1, 15),
+        rating=rating,
+        spread_bp=spread_bp,
+        forward_curve_id="USD-SOFR-3M",
+        reset_lag_days=2,
+    )
+    for number, (rating, spread_bp) in enumerate(zip(ratings, spreads_bp), start=1)
+]
+rated_pool = AssetPool("ANALYST-CLO-POOL", "clo", "USD").with_assets(rated_loans)
+rated = deal.to_builder().pool(rated_pool).build()
+
 pool_metrics = price_instrument(rated, market, AS_OF, metrics=["clo_warf", "clo_was", "wal"])
 print(pd.Series(pool_metrics.metrics))
+
+
+def curve_params(model: dict) -> dict:
+    """The parameters of a prepayment or default model, without the name of its curve."""
+    return {key: value for key, value in model.items() if key != "curve"}
+
+
 preset_rows = []
 presets = {}
-pool = base_deal.pool
-tr = base_deal.tranches
 for kind in ["clo", "abs", "cmbs", "rmbs"]:
-    p = AssetPool(pool.id, kind, pool.currency).with_assets(pool.assets)
-    native_deal = StructuredCredit.new_standard(
+    standard = StructuredCredit.new_standard(
         kind,
         StandardDealParams(
             id="C3-" + kind,
-            pool=p,
-            tranches=tr,
+            pool=AssetPool("ANALYST-CLO-POOL", kind, "USD").with_assets(deal.pool.assets),
+            tranches=deal.tranches,
             closing_date=AS_OF,
             maturity=date(2030, 1, 15),
             discount_curve_id="USD-OIS",
             calendar_id="weekends_only",
         ),
     )
-    s = native_deal.to_dict()
-    s.update(calendar_id="weekends_only", business_day_convention="following")
-    presets[kind] = instrument_envelope_from_spec("structured_credit", s)
-    curve_params = lambda m: {k: v for k, v in m.items() if k != "curve"}
+    presets[kind] = standard.to_builder().business_day_convention("following").build()
+
+    terms = presets[kind].to_dict()
     preset_rows.append({
         "deal_type": kind,
-        "prepayment_curve": s["prepayment_spec"]["curve"],
-        "prepayment_params": curve_params(s["prepayment_spec"]),
-        "default_curve": s["default_spec"]["curve"],
-        "default_params": curve_params(s["default_spec"]),
-        "recovery": s["recovery_spec"]["rate"],
-        "recovery_lag_months": s["recovery_spec"]["recovery_lag"],
+        "prepayment_curve": terms["prepayment_spec"]["curve"],
+        "prepayment_params": curve_params(terms["prepayment_spec"]),
+        "default_curve": terms["default_spec"]["curve"],
+        "default_params": curve_params(terms["default_spec"]),
+        "recovery": terms["recovery_spec"]["rate"],
+        "recovery_lag_months": terms["recovery_spec"]["recovery_lag"],
     })
+
 print(pd.DataFrame(preset_rows))
 print(
     pd.DataFrame([
@@ -196,28 +303,27 @@ print(
 <ExecutedOutput lesson="C3" block="c3-pool-models" />
 {/* notebook-block notebook="02_pricing/instruments/structured_credit.ipynb" cell="c3-fees-reinvestment" role="build" */}
 ```python exec id=c3-fees-reinvestment role=build
-fee_deal = deepcopy(deal)
-fee_deal["instrument"]["spec"]["fees"] = {
-    "trustee_fee": {"amount": "50000", "currency": "USD"},
+fees = {
+    "trustee_fee": Money(50_000, "USD"),
     "senior_mgmt_fee_bp": 40.0,
     "subordinated_mgmt_fee_bp": 20.0,
     "servicing_fee_bp": 0.0,
-    "master_servicer_fee_bp": None,
-    "special_servicer_fee_bp": None,
 }
-reinvest = deepcopy(fee_deal)
-reinvest["instrument"]["spec"]["pool"]["reinvestment_period"] = {
-    "end": "2027-01-15",
+fee_deal = deal.to_builder().fees(fees).prepayment_spec(PrepaymentModelSpec.constant_cpr(0.15)).build()
+
+reinvestment = {
+    "end": date(2027, 1, 15),
     "is_active": True,
     "criteria": {"max_price_pct": 100.0, "min_yield": 0.0},
 }
-for payload in [fee_deal, reinvest]:
-    payload["instrument"]["spec"]["prepayment_spec"] = {"curve": "constant", "cpr": 0.15}
+reinvest = fee_deal.to_builder().pool(fee_deal.pool.with_reinvestment_period(reinvestment)).build()
+
 fee_rows = []
-for name, payload in [("fees_no_reinvestment", fee_deal), ("fees_reinvest_2y", reinvest)]:
+for name, variant in [("fees_no_reinvestment", fee_deal), ("fees_reinvest_2y", reinvest)]:
     for tranche in ["AAA", "BBB", "EQUITY"]:
-        out = tranche_metrics(payload, tranche, market, AS_OF)
+        out = tranche_metrics(variant, tranche, market, AS_OF)
         fee_rows.append({"case": name, "tranche": tranche, "PV": out.pv, "WAL": out.wal})
+
 print(pd.DataFrame(fee_rows))
 print(
     "Fees are explicit synthetic inputs matching the library CLO standard: $50k trustee, 40bp senior and 20bp subordinate management. Constructor defaults alone do not populate these fees."
@@ -233,12 +339,25 @@ The output reports all three tranche prices for the initial breach and senior/me
 
 {/* notebook-block notebook="02_pricing/instruments/structured_credit.ipynb" cell="c3-workflow-4" role="build" */}
 ```python exec id=c3-workflow-4 role=build
-breach = tracks.clo_deal(oc_trigger=1.30)
+def senior_oc_test(trigger_level: float) -> dict:
+    """An AAA overcollateralization test; while it fails, cash is diverted to repay AAA."""
+    return {
+        "id": "OC_AAA",
+        "tranche_id": "AAA",
+        "kind": "oc",
+        "trigger_level": trigger_level,
+        "action": "pay_down_senior",
+    }
+
+
+breach = deal.to_builder().coverage_triggers([senior_oc_test(1.30)]).build()
+
 oc_rows = []
-for scenario, payload in [("base", deal), ("OC_130", breach)]:
+for scenario, variant in [("base", deal), ("OC_130", breach)]:
     for tranche in ["AAA", "BBB", "EQUITY"]:
-        result = tranche_metrics(payload, tranche, market, AS_OF)
+        result = tranche_metrics(variant, tranche, market, AS_OF)
         oc_rows.append({"scenario": scenario, "tranche": tranche, "pv_usd": result.pv, "wal_years": result.wal})
+
 oc = pd.DataFrame(oc_rows).set_index(["scenario", "tranche"])
 print(oc)
 ```
@@ -250,12 +369,15 @@ print(oc)
 loss_oc_rows = []
 for cdr in [0.0, 0.08]:
     for trigger in [None, 1.249]:
-        payload = tracks.clo_deal(oc_trigger=trigger)
-        s = payload["instrument"]["spec"]
-        s["default_spec"] = {"curve": "constant", "cdr": cdr}
+        stressed = deal.to_builder().default_spec(DefaultModelSpec.constant_cdr(cdr))
+        if trigger is not None:
+            stressed = stressed.coverage_triggers([senior_oc_test(trigger)])
+        variant = stressed.build()
+
         for tranche in ["AAA", "BBB"]:
-            out = tranche_metrics(payload, tranche, market, AS_OF)
+            out = tranche_metrics(variant, tranche, market, AS_OF)
             loss_oc_rows.append({"CDR": cdr, "OC_trigger": trigger, "tranche": tranche, "PV": out.pv, "WAL": out.wal})
+
 stress_without = next(
     r for r in loss_oc_rows if math.isclose(r["CDR"], 0.08) and r["OC_trigger"] is None and r["tranche"] == "AAA"
 )
@@ -267,6 +389,7 @@ stress_with = next(
     and math.isclose(r["OC_trigger"], 1.249)
     and r["tranche"] == "AAA"
 )
+
 print(pd.DataFrame(loss_oc_rows))
 print(
     "The 124.9% trigger passes at closing. Compare enabled/disabled rows at the same stressed CDR to isolate the additional waterfall effect; compare CDR rows to see total deterioration. The public output is tranche PV/WAL, not a period-by-period diversion log."
@@ -282,26 +405,31 @@ These are separate deal variants. PSA is used to demonstrate a supported seasoni
 
 {/* notebook-block notebook="02_pricing/instruments/structured_credit.ipynb" cell="c3-abs-cmbs" role="build" */}
 ```python exec id=c3-abs-cmbs role=build
-abs_deal = deepcopy(presets["abs"])
-a = abs_deal["instrument"]["spec"]
-a["prepayment_spec"] = json.loads(PrepaymentModelSpec.psa(1.5).to_json())
-a["waterfall_rules"] = {
-    "step_down": {"step_down_date": "2027-01-15", "triggers": [{"max_cumulative_loss": 0.04}]},
-    "excess_spread": {"target_balance": {"amount": "1000000", "currency": "USD"}},
+abs_rules = {
+    "step_down": {"step_down_date": date(2027, 1, 15), "triggers": [{"max_cumulative_loss": 0.04}]},
+    "excess_spread": {"target_balance": Money(1_000_000, "USD")},
 }
+abs_deal = presets["abs"].to_builder().prepayment_spec(PrepaymentModelSpec.psa(1.5)).waterfall_rules(abs_rules).build()
+
 abs_price = price_instrument(abs_deal, market, AS_OF, metrics=["prepayment01"])
 print({"ABS_PV": abs_price.value.amount, **abs_price.metrics})
-cmbs = deepcopy(presets["cmbs"])
-c = cmbs["instrument"]["spec"]
-c["prepayment_spec"] = json.loads(PrepaymentModelSpec.cmbs_with_lockout(60, 0.10).to_json())
-c["fees"] = {
-    "trustee_fee": {"amount": "75000", "currency": "USD"},
+
+cmbs_fees = {
+    "trustee_fee": Money(75_000, "USD"),
     "senior_mgmt_fee_bp": 0.0,
     "subordinated_mgmt_fee_bp": 0.0,
     "servicing_fee_bp": 0.0,
     "master_servicer_fee_bp": 25.0,
     "special_servicer_fee_bp": 25.0,
 }
+cmbs = (
+    presets["cmbs"]
+    .to_builder()
+    .prepayment_spec(PrepaymentModelSpec.cmbs_with_lockout(60, 0.10))
+    .fees(cmbs_fees)
+    .build()
+)
+
 cmbs_price = price_instrument(cmbs, market, AS_OF, metrics=["prepayment01"])
 print({"CMBS_PV": cmbs_price.value.amount, **cmbs_price.metrics})
 print(
@@ -354,12 +482,14 @@ print(pd.DataFrame(severe.cells))
 from finstack_quant.portfolio import Position, value_portfolio
 from finstack_quant.valuations.instruments import StructuredCreditTranche
 
-holding = tracks.clo_bbb_holding()
-note = StructuredCreditTranche.from_deal(base_deal, holding["tranche_id"])
-book = tracks.build_book("credit").with_position(Position(holding["holding_id"], note, holding["quantity"]))
+# One unit of the BBB note, carved out of the deal built above.
+note = StructuredCreditTranche.from_deal(deal, "BBB")
+book = tracks.build_book("credit").with_position(Position("CLO-BBB", note, 1.0))
+
 priced = value_portfolio(book, market, metrics=[])
-bbb_pv = priced.get_position_value(holding["holding_id"]).value_base.amount
+bbb_pv = priced.get_position_value("CLO-BBB").value_base.amount
 standalone = price_instrument(note, market, AS_OF).value.amount
+
 report = pd.DataFrame([
     {"component": "BBB note", "pv_usd": bbb_pv},
     {"component": "Remaining credit positions", "pv_usd": priced.total_value - bbb_pv},
@@ -415,35 +545,29 @@ The capital structures still sum to the same pool balance. Additional funded equ
 
 {/* notebook-block notebook="02_pricing/instruments/structured_credit.ipynb" cell="c3-exercise-enhancement" role="exercise" */}
 ```python exec id=c3-exercise-enhancement role=exercise
-subordinated = deepcopy(deal)
-ss = subordinated["instrument"]["spec"]
-ss["tranches"]["tranches"][0].update(
-    detach_pct=75.0,
-    original_balance={"amount": "75000000", "currency": "USD"},
-    current_balance={"amount": "75000000", "currency": "USD"},
-)
-ss["tranches"]["tranches"][1].update(attach_pct=75.0, detach_pct=90.0)
-ss["tranches"]["tranches"][2].update(
-    attach_pct=90.0,
-    original_balance={"amount": "10000000", "currency": "USD"},
-    current_balance={"amount": "10000000", "currency": "USD"},
-)
-spread_enhanced = deepcopy(deal)
-spread_enhanced["instrument"]["spec"]["waterfall_rules"] = {
-    "excess_spread": {"target_balance": {"amount": "5000000", "currency": "USD"}}
-}
+# Five million moves from AAA to equity; BBB keeps its face and sits five points lower.
+funded_structure = [
+    ("AAA", "senior", 75_000_000, 0.04, 0.0, 75.0),
+    ("BBB", "mezzanine", 15_000_000, 0.06, 75.0, 90.0),
+    ("EQUITY", "equity", 10_000_000, 0.0, 90.0, 100.0),
+]
+funded_notes = [fixed_note(*terms, date(2030, 1, 15)) for terms in funded_structure]
+subordinated = deal.to_builder().tranches(TrancheStructure(funded_notes)).build()
+
+spread_account = {"excess_spread": {"target_balance": Money(5_000_000, "USD")}}
+spread_enhanced = deal.to_builder().waterfall_rules(spread_account).build()
+
 enhancement_rows = []
-for name, payload in [
+for name, variant in [
     ("original_5m_equity", deal),
     ("10m_equity_funded", subordinated),
     ("5m_spread_account_target", spread_enhanced),
 ]:
     for cdr in [0.0, 0.05]:
-        x = deepcopy(payload)
-        z = x["instrument"]["spec"]
-        z["default_spec"] = {"curve": "constant", "cdr": cdr}
-        out = tranche_metrics(x, "BBB", market, AS_OF)
+        stressed = variant.to_builder().default_spec(DefaultModelSpec.constant_cdr(cdr)).build()
+        out = tranche_metrics(stressed, "BBB", market, AS_OF)
         enhancement_rows.append({"enhancement": name, "CDR": cdr, "BBB_PV": out.pv, "BBB_WAL": out.wal})
+
 print(pd.DataFrame(enhancement_rows))
 print(
     "Extra equity is funded at closing; excess spread must first be earned and retained. A target is not an upfront reserve balance. Their timing and protection are different even when both headline amounts are $5m."
@@ -461,23 +585,23 @@ The lower senior share slows its repayment in this setup. Check both WAL and pri
 
 {/* notebook-block notebook="02_pricing/instruments/structured_credit.ipynb" cell="c3-exercise-rmbs" role="exercise" */}
 ```python exec id=c3-exercise-rmbs role=exercise
-rmbs = deepcopy(presets["rmbs"])
-rmbs["instrument"]["spec"]["prepayment_spec"] = json.loads(PrepaymentModelSpec.psa(2).to_json())
-shifted = deepcopy(rmbs)
-shifted["instrument"]["spec"]["waterfall_rules"] = {
-    "shifting_interest": {
-        "senior_id": "AAA",
-        "schedule": [
-            {"months_from_closing": 0, "senior_decimal": 1.0},
-            {"months_from_closing": 24, "senior_decimal": 0.80},
-            {"months_from_closing": 36, "senior_decimal": 0.65},
-        ],
-    }
+rmbs = presets["rmbs"].to_builder().prepayment_spec(PrepaymentModelSpec.psa(2)).build()
+
+shifting_interest = {
+    "senior_id": "AAA",
+    "schedule": [
+        {"months_from_closing": 0, "senior_decimal": 1.0},
+        {"months_from_closing": 24, "senior_decimal": 0.80},
+        {"months_from_closing": 36, "senior_decimal": 0.65},
+    ],
 }
+shifted = rmbs.to_builder().waterfall_rules({"shifting_interest": shifting_interest}).build()
+
 rmbs_rows = []
-for name, payload in [("sequential", rmbs), ("shifting_interest", shifted)]:
-    out = tranche_metrics(payload, "AAA", market, AS_OF)
+for name, variant in [("sequential", rmbs), ("shifting_interest", shifted)]:
+    out = tranche_metrics(variant, "AAA", market, AS_OF)
     rmbs_rows.append({"allocation": name, "senior_WAL": out.wal, "senior_PV": out.pv})
+
 print(pd.DataFrame(rmbs_rows))
 print(
     "The native rule allocates all principal by scheduled weights. It is a first-order non-agency treatment, not an agency scheduled-principal/prepayment split."

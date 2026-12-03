@@ -649,7 +649,7 @@
         "notebook": "02_pricing/instruments/credit_derivatives.ipynb",
         "cell_id": "cds-typed-calibration",
         "status": "proven",
-        "coverage": "Build the regional contract and bootstrap its quotes. The native premium/protection builders expose recovery, calendar and start/end dates. The fresh calibration input displays the complete CDS quote strip and returns a CalibrationResult. A maximum residual-to-tolerance ratio below one passes its numerical gate; the forward-starting contract has different dates from the spot calibration pillars, so its par spread need not equal the five-year input quote."
+        "coverage": "Check the bootstrap and the roll dates. The contract and the bootstrap come from the first block. The quote strip is displayed beside the next CDS roll date and the next futures IMM date. A maximum residual-to-tolerance ratio below one passes its numerical gate; the forward-starting contract has different dates from the spot calibration pillars, so its par spread need not equal the five-year input quote."
       }
     ],
     "exercises": [
