@@ -70,12 +70,16 @@ Roughly one module per binding area. The recurring groups:
 | `test_pickle_roundtrip`, `test_empty_frame_dtypes` | wrapper pickling and empty-frame dtype stability |
 | `test_binding_ergonomics`, `test_binding_audit_fixes` | cross-cutting quant-facing contracts, and regression pins from the binding audit |
 
-Five modules police the example tree rather than the bindings:
+Six modules police the example tree rather than the bindings:
 
 - `test_notebook_hygiene.py` — AST scan of `../examples/notebooks/` for
   failure-hiding constructs (bare `except` over finstack calls and friends).
   Cells that demonstrate a failure on purpose carry the `intentional-negative`
   tag.
+- `test_notebook_style.py` — how notebook cells are written: long forms the
+  library has a short form for, paragraphs of more than 8 statements, and
+  lesson cells that load a finished object from `_shared`. Cells that do not
+  comply yet are listed in `notebook_style_sites.toml`, which only shrinks.
 - `test_run_all_notebooks.py` / `test_run_all_scripts.py` — unit-test the two
   example runners, plus targeted end-to-end executions of a few notebooks.
 - `test_notebook_instrument_fixtures.py` — every instrument factory used by the

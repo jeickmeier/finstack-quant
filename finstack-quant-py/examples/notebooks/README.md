@@ -123,6 +123,31 @@ Exception`) does not evade it. The only exemption is a deliberately failing
 teaching cell tagged `intentional-negative`, recorded in the test's
 `ALLOWLIST`, which is currently empty.
 
+## Notebook style rules
+
+Notebook cells are copied into the curriculum lessons, so they are formatted and
+held to a short style. `mise run python-fmt` formats every code cell and sorts
+its imports under [`ruff.toml`](ruff.toml); `mise run python-lint` checks them.
+
+`finstack-quant-py/tests/test_notebook_style.py` adds three rules a formatter
+cannot apply:
+
+| Rule | What it asks |
+|------|--------------|
+| `layout` | A paragraph (lines with no blank line between them) holds at most 8 top-level statements. Put a blank line between the steps of a cell: inputs, build, compute, check, show. Imports are not counted. |
+| `load` | A lesson cell builds the instrument, book, market or model it teaches with the typed API. It calls `_shared` only for plain data (quotes, history, panels), which the test lists in `PLAIN_DATA`. |
+| `json-round-trip` | No `T.from_json(json.dumps(d))`: build the object with its typed constructor or builder. |
+| `first-of-list` | No `.to_list()[0]`: look the value up by its label, or take the row from `to_pandas()`. |
+| `quote-bump` | No `+=` on a quote dict's `rate` or `spread_bp`: use `CalibrationEnvelope.bump_quotes_bp`. |
+| `override-write` | No write to `instrument_pricing_overrides` in a spec dict: use `price_instrument(..., extras=...)`. |
+| `knot-exp` | No `(t, math.exp(-...))` knot tuples: use `DiscountCurve.from_zero_rates`. |
+
+Cells that do not meet a rule yet are named in
+`finstack-quant-py/tests/notebook_style_sites.toml`, one entry per notebook,
+cell id and rule. The test fails for a site that is not listed and for an entry
+that no longer matches, so the list only shrinks: fix the cell, then delete its
+entry or lower its `count`.
+
 ## Level 1 — Foundations (`01_foundations/`)
 
 | Path | Topics |

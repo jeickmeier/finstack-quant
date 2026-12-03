@@ -1,0 +1,341 @@
+"""Enforce how example notebook cells are written.
+
+The notebooks are teaching material and their cells are copied into the
+curriculum lessons, so a cell is held to three rules:
+
+* **Idioms.** A cell does not use a long form the library has a short form
+  for (``IDIOMS``).
+* **Layout.** A paragraph, a run of lines with no blank line in it, holds at
+  most ``MAX_PARAGRAPH_STATEMENTS`` of the cell's top-level statements. A loop
+  or a function with its body is one statement; imports are not counted.
+* **Loads.** A lesson cell builds what it teaches. It does not call a
+  ``_shared`` helper for a finished object; helpers that return plain data
+  (``PLAIN_DATA``) are not loads.
+
+``notebook_style_sites.toml`` names every place that does not meet a rule
+yet. The test fails for a site that is not listed and for a listed site that
+has changed, so the list only shrinks: fix the cell and delete its entry.
+"""
+
+from __future__ import annotations
+
+import ast
+from collections import Counter
+from collections.abc import Iterator, Mapping
+import json
+from pathlib import Path
+import re
+import tomllib
+from typing import Any, Final
+
+import pytest
+
+NOTEBOOKS_DIR: Final = Path(__file__).resolve().parents[1] / "examples" / "notebooks"
+SITES_FILE: Final = Path(__file__).with_name("notebook_style_sites.toml")
+MAX_PARAGRAPH_STATEMENTS: Final = 8
+
+LAYOUT: Final = "layout"
+LOAD: Final = "load"
+
+# Long forms that are never right in a notebook, with the short form to use.
+IDIOMS: Final[dict[str, tuple[re.Pattern[str], str]]] = {
+    "json-round-trip": (
+        re.compile(r"from_json\(\s*json\.dumps\("),
+        "build the object with its typed constructor or builder",
+    ),
+    "first-of-list": (
+        re.compile(r"\.to_list\(\)\[0\]"),
+        "look the value up by its label, or take the row from `to_pandas()`",
+    ),
+    "quote-bump": (
+        re.compile(r"""\[["'](?:spread_bp|rate)["']\]\s*\+="""),
+        "bump the quotes with `CalibrationEnvelope.bump_quotes_bp`",
+    ),
+    "override-write": (
+        re.compile(r"""instrument_pricing_overrides["']\]\s*=(?!=)"""),
+        "pass the override through `price_instrument(..., extras=...)`",
+    ),
+    "knot-exp": (
+        re.compile(r"\(\s*\d+(?:\.\d+)?\s*,\s*math\.exp\(-"),
+        "build the curve with `DiscountCurve.from_zero_rates`",
+    ),
+}
+
+# `_shared` functions that hand back plain data or only print. Every other
+# `_shared` function called from a lesson cell is a load.
+PLAIN_DATA: Final = frozenset({
+    "banner",
+    "borrower_data",
+    "expected_metrics",
+    "history_events",
+    "history_quotes",
+    "instrument_description",
+    "liquidity_panel",
+    "ohlc_observations",
+    "performance_history",
+    "position_factor_panel",
+    "print_metrics",
+    "random_walk_panel",
+    "risk_panel",
+    "series",
+})
+
+Site = tuple[str, str, str]
+"""Notebook path below the notebook root, cell id, rule."""
+
+
+def idiom_counts(source: str) -> Counter[str]:
+    """Count each listed long form in one cell."""
+    return Counter({rule: len(pattern.findall(source)) for rule, (pattern, _) in IDIOMS.items()})
+
+
+def long_paragraphs(source: str) -> int:
+    """Count the paragraphs of a cell that hold more top-level statements than allowed."""
+    starts = Counter(node.lineno for node in ast.parse(source).body if not _is_import(node))
+    found = 0
+    statements = 0
+    for number, line in enumerate([*source.splitlines(), ""], start=1):
+        if line.strip():
+            statements += starts[number]
+            continue
+        found += statements > MAX_PARAGRAPH_STATEMENTS
+        statements = 0
+    return found
+
+
+def _is_import(node: ast.stmt) -> bool:
+    return isinstance(node, ast.Import | ast.ImportFrom)
+
+
+def shared_names(trees: list[ast.Module]) -> dict[str, str | None]:
+    """Map each name a notebook binds from ``_shared`` to the function it names.
+
+    ``None`` marks a name bound to a helper module, whose functions are reached
+    as attributes.
+    """
+    names: dict[str, str | None] = {}
+    for tree in trees:
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    if alias.name.startswith("_shared.") and alias.asname:
+                        names[alias.asname] = None
+            elif isinstance(node, ast.ImportFrom) and node.module == "_shared":
+                for alias in node.names:
+                    is_module = (NOTEBOOKS_DIR / "_shared" / f"{alias.name}.py").is_file()
+                    names[alias.asname or alias.name] = None if is_module else alias.name
+            elif isinstance(node, ast.ImportFrom) and (node.module or "").startswith("_shared."):
+                for alias in node.names:
+                    names[alias.asname or alias.name] = alias.name
+    return names
+
+
+def loader_calls(tree: ast.Module, names: Mapping[str, str | None]) -> int:
+    """Count calls in one cell to ``_shared`` functions that are not plain data."""
+    found = 0
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        target = node.func
+        function = None
+        if isinstance(target, ast.Name):
+            function = names.get(target.id)
+        elif isinstance(target, ast.Attribute) and isinstance(target.value, ast.Name):
+            module = target.value.id
+            if module in names and names[module] is None:
+                function = target.attr
+        if function is not None and function not in PLAIN_DATA:
+            found += 1
+    return found
+
+
+def scan_notebook(notebook: Mapping[str, Any], name: str) -> Counter[Site]:
+    """Return the sites of one notebook, keyed by cell and rule."""
+    cells = [
+        (cell, "".join(cell["source"]))
+        for cell in notebook["cells"]
+        if cell["cell_type"] == "code" and "".join(cell["source"]).strip()
+    ]
+    trees = [ast.parse(source) for _, source in cells]
+    names = shared_names(trees)
+    sites: Counter[Site] = Counter()
+    for (cell, source), tree in zip(cells, trees, strict=True):
+        found = idiom_counts(source)
+        found[LAYOUT] = long_paragraphs(source)
+        if "analyst_program" in cell.get("metadata", {}):
+            found[LOAD] = loader_calls(tree, names)
+        for rule, count in found.items():
+            if count:
+                sites[name, cell["id"], rule] = count
+    return sites
+
+
+def scan_notebooks(root: Path = NOTEBOOKS_DIR) -> Counter[Site]:
+    """Return every site in the notebook tree."""
+    sites: Counter[Site] = Counter()
+    for path in _notebook_paths(root):
+        sites.update(scan_notebook(json.loads(path.read_text(encoding="utf-8")), path.relative_to(root).as_posix()))
+    return sites
+
+
+def _notebook_paths(root: Path) -> Iterator[Path]:
+    return (path for path in sorted(root.rglob("*.ipynb")) if ".ipynb_checkpoints" not in path.parts)
+
+
+def listed_sites(path: Path = SITES_FILE) -> dict[Site, int]:
+    """Read the site list; a repeated or reasonless entry is an error."""
+    sites: dict[Site, int] = {}
+    for entry in tomllib.loads(path.read_text(encoding="utf-8"))["site"]:
+        site = (entry["notebook"], entry["cell"], entry["rule"])
+        if site in sites:
+            raise ValueError(f"{path.name} lists {site} twice")
+        if not entry["reason"].strip():
+            raise ValueError(f"{path.name} gives no reason for {site}")
+        sites[site] = entry["count"]
+    return sites
+
+
+def problems(found: Mapping[Site, int], listed: Mapping[Site, int]) -> list[str]:
+    """Describe every difference between the tree and the site list."""
+    lines = []
+    for site in sorted(set(found) | set(listed)):
+        notebook, cell, rule = site
+        here, allowed = found.get(site, 0), listed.get(site, 0)
+        if here == allowed:
+            continue
+        where = f"{notebook} [{cell}] {rule}"
+        if here > allowed:
+            lines.append(f"{where}: {here} found, {allowed} listed. {_advice(rule)}")
+        elif here:
+            lines.append(f"{where}: {here} found, {allowed} listed. Lower `count` in {SITES_FILE.name}.")
+        else:
+            lines.append(f"{where}: listed but no longer found. Delete the entry from {SITES_FILE.name}.")
+    return lines
+
+
+def _advice(rule: str) -> str:
+    if rule == LAYOUT:
+        return f"Put a blank line between the steps: at most {MAX_PARAGRAPH_STATEMENTS} statements in a paragraph."
+    if rule == LOAD:
+        return "Build the object in the cell; `_shared` hands lesson cells plain data only."
+    return f"Instead, {IDIOMS[rule][1]}."
+
+
+def test_notebooks_match_the_site_list() -> None:
+    """The tree holds exactly the listed sites: no new one, no stale entry."""
+    found = problems(scan_notebooks(), listed_sites())
+    assert not found, "Notebook style:\n" + "\n".join(found)
+
+
+def _notebook(source: str, *, lesson: bool = False, setup: str = "") -> dict[str, Any]:
+    metadata = {"analyst_program": {"id": "planted", "lesson": "0.0", "role": "main"}} if lesson else {}
+    cells = [{"cell_type": "code", "id": "setup", "metadata": {}, "source": setup}] if setup else []
+    return {"cells": [*cells, {"cell_type": "code", "id": "planted", "metadata": metadata, "source": source}]}
+
+
+@pytest.mark.parametrize(
+    ("rule", "source"),
+    [
+        ("json-round-trip", "book = Portfolio.from_json(json.dumps(spec))"),
+        ("json-round-trip", "book = Portfolio.from_json(\n    json.dumps(spec)\n)"),
+        ("first-of-list", "pv = table['pv'].to_list()[0]"),
+        ("quote-bump", "quote['spread_bp'] += 25.0"),
+        ("quote-bump", 'quote["rate"] += 0.0001'),
+        ("override-write", 'spec["instrument_pricing_overrides"] = {"quoted_clean_price": 99.0}'),
+        ("knot-exp", "knots = [(0.0, 1.0), (5.0, math.exp(-0.04 * 5.0))]"),
+    ],
+)
+def test_a_planted_long_form_is_a_site(rule: str, source: str) -> None:
+    """Each listed long form is found, wherever the formatter breaks the line."""
+    assert scan_notebook(_notebook(source), "planted.ipynb") == {("planted.ipynb", "planted", rule): 1}
+
+
+def test_a_comparison_is_not_an_override_write() -> None:
+    """Reading or comparing the override entry is not a write."""
+    source = 'assert spec["instrument_pricing_overrides"] == {}'
+    assert not scan_notebook(_notebook(source), "planted.ipynb")
+
+
+def test_a_paragraph_over_the_limit_is_a_site() -> None:
+    """Nine statements in a row are one site; a blank line between steps clears it."""
+    statements = [f"value_{index} = {index}" for index in range(MAX_PARAGRAPH_STATEMENTS + 1)]
+    dense = "\n".join(statements)
+    spaced = "\n".join([*statements[:4], "", *statements[4:]])
+
+    assert scan_notebook(_notebook(dense), "planted.ipynb") == {("planted.ipynb", "planted", LAYOUT): 1}
+    assert not scan_notebook(_notebook(spaced), "planted.ipynb")
+
+
+def test_imports_and_wrapped_calls_do_not_fill_a_paragraph() -> None:
+    """Imports are not counted, and a call spread over many lines is one statement."""
+    imports = "\n".join(f"import module_{index}" for index in range(MAX_PARAGRAPH_STATEMENTS + 4))
+    wrapped = "result = build(\n" + "\n".join(f"    field_{index}={index}," for index in range(20)) + "\n)"
+
+    assert not scan_notebook(_notebook(imports), "planted.ipynb")
+    assert not scan_notebook(_notebook(wrapped), "planted.ipynb")
+
+
+def test_a_block_is_one_statement() -> None:
+    """A loop with its body is one step of the cell, however long the body is."""
+    body = "\n".join(f"    total += row[{index}]" for index in range(MAX_PARAGRAPH_STATEMENTS + 4))
+    source = f"for row in rows:\n{body}"
+
+    assert not scan_notebook(_notebook(source), "planted.ipynb")
+
+
+@pytest.mark.parametrize(
+    ("setup", "source"),
+    [
+        ("from _shared.analyst_book import build_market", "market = build_market('base')"),
+        ("from _shared import analyst_tracks as tracks", "deal = tracks.clo_deal()"),
+        ("import _shared.analyst_tracks as tracks", "deal = tracks.clo_deal()"),
+        ("from _shared.analyst_book import instruments as load", "cds = load('base')['ACME-CDS']"),
+    ],
+)
+def test_a_helper_load_in_a_lesson_cell_is_a_site(setup: str, source: str) -> None:
+    """A lesson cell that calls a `_shared` loader is a site, however the helper was imported."""
+    found = scan_notebook(_notebook(source, lesson=True, setup=setup), "planted.ipynb")
+
+    assert found == {("planted.ipynb", "planted", LOAD): 1}
+
+
+def test_plain_data_and_cells_outside_lessons_are_not_loads() -> None:
+    """Plain data may be loaded anywhere; the load rule covers lesson cells only."""
+    data = _notebook(
+        "quotes = history_quotes()", lesson=True, setup="from _shared.analyst_history import history_quotes"
+    )
+    recipe = _notebook("market = build_market('base')", setup="from _shared.analyst_book import build_market")
+
+    assert not scan_notebook(data, "planted.ipynb")
+    assert not scan_notebook(recipe, "planted.ipynb")
+
+
+def test_the_list_fails_for_a_new_site_and_for_a_stale_entry() -> None:
+    """An unlisted site, a fixed site still listed, and a changed count each fail."""
+    site = ("planted.ipynb", "planted", LAYOUT)
+
+    assert problems({site: 1}, {}) == [
+        f"planted.ipynb [planted] layout: 1 found, 0 listed. Put a blank line between the steps: "
+        f"at most {MAX_PARAGRAPH_STATEMENTS} statements in a paragraph."
+    ]
+    assert problems({}, {site: 1}) == [
+        f"planted.ipynb [planted] layout: listed but no longer found. Delete the entry from {SITES_FILE.name}."
+    ]
+    assert problems({site: 1}, {site: 2}) == [
+        f"planted.ipynb [planted] layout: 1 found, 2 listed. Lower `count` in {SITES_FILE.name}."
+    ]
+    assert not problems({site: 2}, {site: 2})
+
+
+def test_the_list_rejects_a_repeated_or_reasonless_entry(tmp_path: Path) -> None:
+    """Two entries for one site would hide a count; an entry without a reason explains nothing."""
+    entry = '{ notebook = "a.ipynb", cell = "c", rule = "layout", count = 1, reason = "%s" }'
+    repeated = tmp_path / "repeated.toml"
+    repeated.write_text(f"site = [\n  {entry % 'kept'},\n  {entry % 'kept'},\n]\n", encoding="utf-8")
+    reasonless = tmp_path / "reasonless.toml"
+    reasonless.write_text(f"site = [\n  {entry % ' '},\n]\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="twice"):
+        listed_sites(repeated)
+    with pytest.raises(ValueError, match="no reason"):
+        listed_sites(reasonless)

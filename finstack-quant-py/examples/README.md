@@ -108,6 +108,9 @@ The examples are tested, not merely shipped. From
 - `test_notebook_hygiene.py` — AST scan of every notebook for failure-hiding
   constructs around `finstack_quant` calls. A cell that demonstrates a failure
   on purpose must carry the `intentional-negative` tag.
+- `test_notebook_style.py` — the notebook style rules (short forms, paragraphs,
+  objects built in the lesson cell); see
+  [`notebooks/README.md`](notebooks/README.md#notebook-style-rules).
 - `test_run_all_notebooks.py` — unit-tests the notebook runner and executes a
   few notebooks end to end.
 - `test_run_all_scripts.py` — unit-tests `run_all_scripts.py` and pins the
