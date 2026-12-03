@@ -7,6 +7,7 @@ The selector must never skip a stage a change can break.
 from __future__ import annotations
 
 from pathlib import Path
+import sys
 import tomllib
 
 import pytest
@@ -17,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[2]
 TASKS = tomllib.loads((ROOT / "mise.toml").read_text(encoding="utf-8"))["tasks"]
 ALL = tuple(slice_gate.STAGES)
 RUST_LIBRARY = ["lint", "rust-test", "gen-check", "python-test", "python-examples", "wasm-test", "ui-check"]
-PYTHON = ["lint", "python-test", "python-examples"]
+PYTHON = ["lint", "gen-check", "python-test", "python-examples"]
 
 
 def test_every_stage_task_exists() -> None:
@@ -35,13 +36,15 @@ def test_every_stage_task_exists() -> None:
         ("finstack-quant/core/data/calendars/asx.json", RUST_LIBRARY),
         # A JSON fixture under tests/ can be a generated artifact other hosts read.
         ("finstack-quant/valuations/tests/instruments/json_examples/bond.json", RUST_LIBRARY),
-        ("finstack-quant/valuations/tests/golden/theta.rs", ["lint", "rust-test"]),
-        ("finstack-quant/calibration/benches/calibration.rs", ["lint", "rust-test"]),
+        # The retired-key check of gen-check reads test sources as well.
+        ("finstack-quant/valuations/tests/golden/theta.rs", ["lint", "rust-test", "gen-check"]),
+        ("finstack-quant/calibration/benches/calibration.rs", ["lint", "rust-test", "gen-check"]),
         ("finstack-quant-py/src/bindings/core/types.rs", PYTHON),
         ("finstack-quant-py/finstack_quant/core/__init__.pyi", PYTHON),
         ("finstack-quant-py/parity_contract.toml", PYTHON),
         ("finstack-quant-py/examples/notebooks/03_analytics/return_contribution.ipynb", PYTHON),
-        ("finstack-quant-py/wire_host_types.toml", ["lint", "gen-check", "python-test", "python-examples"]),
+        ("finstack-quant-py/tests/test_notebook_style.py", PYTHON),
+        ("finstack-quant-py/wire_host_types.toml", PYTHON),
         ("finstack-quant-wasm/exports/core.js", ["lint", "gen-check", "python-test", "wasm-test", "ui-check"]),
         (
             "finstack-quant-wasm/src/api/core/types.rs",
@@ -51,7 +54,7 @@ def test_every_stage_task_exists() -> None:
         ("docs-site/content/docs/index.mdx", ["lint"]),
         # The notebooks read neither the WASM facade nor the checkers.
         ("scripts/check_loc.py", ["lint", "gen-check", "python-test"]),
-        ("docs/decisions/financial/README.md", ["lint"]),
+        ("docs/decisions/financial/README.md", ["lint", "gen-check"]),
         ("INVARIANTS.md", ["lint"]),
         (".agents/rules/selective-test-running.mdc", ["lint"]),
     ],
@@ -93,12 +96,24 @@ def test_selection_is_the_union_in_run_order_with_reasons() -> None:
     selected = slice_gate.select(["finstack-quant-ui/src/a.tsx", "finstack-quant-py/tests/test_a.py"])
     assert selected == {
         "lint": "finstack-quant-ui/src/a.tsx",
+        "gen-check": "finstack-quant-py/tests/test_a.py",
         "python-test": "finstack-quant-py/tests/test_a.py",
         "python-examples": "finstack-quant-py/tests/test_a.py",
         "ui-check": "finstack-quant-ui/src/a.tsx",
     }
-    assert list(selected) == ["lint", "python-test", "python-examples", "ui-check"]
+    assert list(selected) == ["lint", "gen-check", "python-test", "python-examples", "ui-check"]
     assert slice_gate.select([]) == {}
+
+
+def test_every_tree_the_retired_key_check_reads_selects_gen_check() -> None:
+    """A retired wire key in any file `check_schema_residue.py` scans is caught by the slice gate."""
+    sys.path.insert(0, str(ROOT / "scripts"))
+    from check_schema_residue import CONTRACT_ROOTS
+
+    for root in CONTRACT_ROOTS:
+        relative = root.relative_to(ROOT).as_posix()
+        for name in ("src/sample.rs", "tests/sample.rs", "tests/sample.py", "notes.md"):
+            assert "gen-check" in slice_gate.select([f"{relative}/{name}"]), f"{relative}/{name}"
 
 
 def test_the_notebooks_run_after_python_test_builds_the_extension() -> None:

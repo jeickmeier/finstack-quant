@@ -46,7 +46,8 @@ STAGES = {
 WASM_PACKAGES = ("wasm-build", "wasm-build-node")
 
 RUST_LIBRARY = ("lint", "rust-test", "gen-check", "python-test", "python-examples", "wasm-test", "ui-check")
-RUST_TESTS_ONLY = ("lint", "rust-test")
+# gen-check reads every source file for retired wire keys, tests included.
+RUST_TESTS_ONLY = ("lint", "rust-test", "gen-check")
 RUST_TEST_DIRS = {"tests", "benches", "examples"}
 
 # Build, toolchain, dependency and CI inputs: any stage can change with them.
@@ -63,14 +64,14 @@ EVERYTHING = (
     ".github/",
     "scripts/slice_gate.py",
 )
-# Prose and assistant configuration: only the lint hooks read them.
-LINT_ONLY = ("docs/", ".agents/", ".claude/", ".cursor/", ".kilo/", "LICENSE", ".gitignore")
+# Assistant configuration and repository metadata: only the lint hooks read them.
+LINT_ONLY = (".agents/", ".claude/", ".cursor/", ".kilo/", "LICENSE", ".gitignore")
 # First match wins; the Rust workspace rule is in `stages_for`.
 PREFIX_RULES = (
-    # Inputs of the Python wire-type generator, which gen-check re-runs.
-    ("finstack-quant-py/wire_host_types.toml", ("lint", "gen-check", "python-test", "python-examples")),
-    # The bindings, the package and the example notebooks themselves.
-    ("finstack-quant-py/", ("lint", "python-test", "python-examples")),
+    # The bindings, the package, its tests and the example notebooks. gen-check
+    # re-runs the wire-type generator on its inputs here and reads every source,
+    # test, notebook and document for retired wire keys.
+    ("finstack-quant-py/", ("lint", "gen-check", "python-test", "python-examples")),
     # The Python parity ledger and schema golden read the WASM facade surface.
     ("finstack-quant-wasm/", ("lint", "gen-check", "python-test", "wasm-test", "ui-check")),
     ("finstack-quant-ui/", ("lint", "ui-check")),
@@ -78,6 +79,8 @@ PREFIX_RULES = (
     ("docs-site/", ("lint",)),
     # scripts/tests runs in the Python suite; the generators live here too.
     ("scripts/", ("lint", "gen-check", "python-test")),
+    # Prose; gen-check reads it for retired wire keys.
+    ("docs/", ("lint", "gen-check")),
 )
 
 
