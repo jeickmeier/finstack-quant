@@ -3,6 +3,9 @@
     "lesson_id": "1.1",
     "notebook": "01_foundations/core_types_and_money.ipynb",
     "cell_ids": [
+      "decimal-money-and-fx-pairs",
+      "first-holdings",
+      "first-market",
       "money-proof",
       "money-units-rounding",
       "exercise-fx-triangulation",
@@ -10,6 +13,21 @@
       "exercise-gbp-cash-extension"
     ],
     "source_cells": [
+      {
+        "notebook": "01_foundations/core_types_and_money.ipynb",
+        "cell_id": "decimal-money-and-fx-pairs",
+        "role": "build"
+      },
+      {
+        "notebook": "01_foundations/core_types_and_money.ipynb",
+        "cell_id": "first-holdings",
+        "role": "build"
+      },
+      {
+        "notebook": "01_foundations/core_types_and_money.ipynb",
+        "cell_id": "first-market",
+        "role": "build"
+      },
       {
         "notebook": "01_foundations/core_types_and_money.ipynb",
         "cell_id": "money-proof",
@@ -217,6 +235,7 @@
     "cell_ids": [
       "bootstrap-proof",
       "bootstrap-annuity-step",
+      "fra-projection-curve",
       "projection-curve-quotes",
       "bootstrap-forward-plots",
       "exercise-missing-quote",
@@ -231,6 +250,11 @@
       {
         "notebook": "01_foundations/market_bootstrap_tour.ipynb",
         "cell_id": "bootstrap-annuity-step",
+        "role": "build"
+      },
+      {
+        "notebook": "01_foundations/market_bootstrap_tour.ipynb",
+        "cell_id": "fra-projection-curve",
         "role": "build"
       },
       {

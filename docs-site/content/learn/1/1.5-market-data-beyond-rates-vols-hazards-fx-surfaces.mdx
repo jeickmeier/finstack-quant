@@ -83,8 +83,6 @@ The total-variance reconciliation derives the interpolated value explicitly. The
 
 {/* notebook-block notebook="01_foundations/market_data/vol_surfaces.ipynb" cell="surface-proof" role="build" */}
 ```python exec id=surface-proof role=build
-import math
-
 from finstack_quant.core.market_data import FxDeltaVolSurface, VolSurface
 from finstack_quant.models.volatility import (
     check_surface_grid,
@@ -93,6 +91,7 @@ from finstack_quant.models.volatility import (
     get_surface_vol,
 )
 
+# Two expiries, flat in strike: total variance, not volatility, is interpolated in time.
 surface = VolSurface(
     "LESSON-VOL",
     [0.5, 1.0],
@@ -103,9 +102,13 @@ surface = VolSurface(
     interpolation_mode="total_variance",
 )
 interpolated = get_surface_vol(surface, 0.75, 100.0)
+
+# A grid whose total variance falls with expiry fails the calendar check.
 broken = check_surface_grid(
     [0.5, 1.0], [90.0, 100.0, 110.0], [[0.40] * 3, [0.10] * 3], forward_prices=[100.0, 100.0]
 )
+
+# EUR/USD quoted the FX way: ATM, 25-delta risk reversal and butterfly at each expiry.
 fx_surface = FxDeltaVolSurface(
     "EURUSD-VOL",
     "EUR/USD",
@@ -120,9 +123,11 @@ fx_surface = FxDeltaVolSurface(
 call_vol = 0.11 + 0.004 + 0.012 / 2
 strike = delta_to_strike(True, 0.25, 1.08, call_vol, 1.0)
 resolved = get_fx_delta_vol(fx_surface, 1.0, strike, 1.08)
+
 print({
     "interpolated_vol": interpolated,
     "fx_25d_call_strike": strike,
+    "fx_25d_call_vol": resolved,
     "violations": broken.counts_by_type,
 })
 ```
@@ -140,27 +145,76 @@ The first calculation holds hazard fixed. The second holds calibration quotes fi
 from datetime import date
 import math
 
-from _shared.analyst_book import single_name_calibration_envelope
-
-from finstack_quant.calibration import calibrate
+from finstack_quant.calibration import (
+    CalibrationEnvelope,
+    CalibrationPlan,
+    CalibrationResultEnvelope,
+    CalibrationStep,
+    CdsQuote,
+    DiscountCurveParams,
+    HazardCurveParams,
+    RateQuote,
+    calibrate,
+)
 from finstack_quant.core.market_data import HazardCurve
 
 AS_OF = date(2025, 1, 15)
 
+# A fixed hazard rate: survival is exp(-hazard x time), whatever the recovery assumption.
 hazard = HazardCurve.flat("FIXED-HAZARD", AS_OF, 0.02, 0.40, "act_365f")
-lower_recovery = hazard.with_recovery_rate(0.25)
-calibrated = {}
-for recovery in (0.40, 0.25):
-    envelope = single_name_calibration_envelope(AS_OF)
-    envelope["plan"]["steps"][-1]["recovery_rate"] = recovery
-    for quote in envelope["market_data"]:
-        if quote["kind"] == "cds_quote":
-            quote["recovery_rate"] = recovery
-    result = calibrate(envelope)
-    calibrated[recovery] = result.market
-print({
-    recovery: 1 - market.get_hazard("ACME-HZD").sp(5.0) for recovery, market in calibrated.items()
-})
+print({"fixed_hazard_5y_survival": hazard.sp(5.0), "exp(-0.02 x 5)": math.exp(-0.02 * 5)})
+
+# Fixed quotes: the hazard step discounts on a curve its own plan builds first, so the plan
+# starts with the six USD-OIS quotes of lesson 1.4 and then takes five CDS par spreads.
+OIS_QUOTES = [
+    RateQuote.deposit("USD-SOFR-DEP-1M", "USD-SOFR-OIS", "1M", 0.0525),
+    RateQuote.deposit("USD-SOFR-DEP-3M", "USD-SOFR-OIS", "3M", 0.052),
+    RateQuote.swap("USD-OIS-SWAP-1Y", "USD-SOFR-OIS", "1Y", 0.051),
+    RateQuote.swap("USD-OIS-SWAP-2Y", "USD-SOFR-OIS", "2Y", 0.049),
+    RateQuote.swap("USD-OIS-SWAP-5Y", "USD-SOFR-OIS", "5Y", 0.045),
+    RateQuote.swap("USD-OIS-SWAP-10Y", "USD-SOFR-OIS", "10Y", 0.041),
+]
+CDS_SPREADS_BP = {"1Y": 80.0, "3Y": 110.0, "5Y": 130.0, "7Y": 145.0, "10Y": 155.0}
+
+
+def bootstrap_acme(recovery_rate: float) -> CalibrationResultEnvelope:
+    """Bootstrap USD-OIS, then ACME-HZD from the CDS par spreads at one recovery rate."""
+    cds_quotes = [
+        CdsQuote.par_spread(
+            f"ISSUER-A-CDS-{tenor}", "ACME", "USD", "isda_na", tenor, spread_bp, recovery_rate
+        )
+        for tenor, spread_bp in CDS_SPREADS_BP.items()
+    ]
+    discount = DiscountCurveParams(curve_id="USD-OIS", currency="USD", base_date=AS_OF)
+    hazard_step = HazardCurveParams(
+        curve_id="ACME-HZD",
+        entity="ACME",
+        currency="USD",
+        base_date=AS_OF,
+        discount_curve_id="USD-OIS",
+        recovery_rate=recovery_rate,
+    )
+    plan = CalibrationPlan(
+        [
+            CalibrationStep("USD-OIS", discount, quote_set="usd_rate_quotes"),
+            CalibrationStep("ACME-HZD", hazard_step, quote_set="issuer_a_cds_quotes"),
+        ],
+        quote_sets={
+            "usd_rate_quotes": [quote.id for quote in OIS_QUOTES],
+            "issuer_a_cds_quotes": [quote.id for quote in cds_quotes],
+        },
+    )
+
+    return calibrate(CalibrationEnvelope(plan, [*OIS_QUOTES, *cds_quotes]))
+
+
+# The same spreads under a lower recovery imply a lower default probability.
+calibrated = {recovery: bootstrap_acme(recovery) for recovery in (0.40, 0.25)}
+survival = {
+    recovery: fit.market.get_hazard("ACME-HZD").sp(5.0) for recovery, fit in calibrated.items()
+}
+
+print({recovery: 1 - five_year for recovery, five_year in survival.items()})
 ```
 {/* /notebook-block */}
 
@@ -173,14 +227,11 @@ The table separates cumulative PD from conditional annual PD. The context uses i
 
 {/* notebook-block notebook="01_foundations/market_data/hazard_curves.ipynb" cell="survival-world-snapshot" role="build" */}
 ```python exec id=survival-world-snapshot role=build
-from datetime import date
-import math
-
 from _shared.analyst_book import build_market
 
-from finstack_quant.core.market_data import HazardCurve, VolSurface
+from finstack_quant.core.market_data import VolSurface
 
-AS_OF = date(2025, 1, 15)
+# The market of lesson 1.1, with one equity surface and one credit curve added.
 world = build_market("foundations")
 world.insert(
     VolSurface(
@@ -194,6 +245,7 @@ world.insert(
     )
 )
 world.insert(HazardCurve.flat("ILLUSTRATIVE-HAZARD", AS_OF, 0.02, 0.4, "act_365f"))
+
 hazard = world.get_hazard("ILLUSTRATIVE-HAZARD")
 rows = [
     {
@@ -204,6 +256,7 @@ rows = [
     }
     for year in range(1, 6)
 ]
+
 print(rows)
 ```
 {/* /notebook-block */}
@@ -251,24 +304,11 @@ The fixed-hazard PD is unchanged. The quote-calibrated PD falls when recovery fa
 
 {/* notebook-block notebook="01_foundations/market_data/hazard_curves.ipynb" cell="exercise-recovery-experiments" role="exercise" */}
 ```python exec id=exercise-recovery-experiments role=exercise
-from datetime import date
-
-from _shared.analyst_book import single_name_calibration_envelope
-
-from finstack_quant.calibration import calibrate
-from finstack_quant.core.market_data import HazardCurve
-
-AS_OF = date(2025, 1, 15)
 fixed = HazardCurve.flat("FIXED", AS_OF, 0.02, 0.4, "act_365f")
-pds = {}
-for recovery in (0.4, 0.25):
-    envelope = single_name_calibration_envelope(AS_OF)
-    envelope["plan"]["steps"][-1]["recovery_rate"] = recovery
-    for quote in envelope["market_data"]:
-        if quote["kind"] == "cds_quote":
-            quote["recovery_rate"] = recovery
-    fit = calibrate(envelope)
-    pds[recovery] = 1 - fit.market.get_hazard("ACME-HZD").sp(5)
+
+fits = {recovery: bootstrap_acme(recovery) for recovery in (0.4, 0.25)}
+pds = {recovery: 1 - fit.market.get_hazard("ACME-HZD").sp(5) for recovery, fit in fits.items()}
+
 print({"fixed_hazard_5y_PD": 1 - fixed.sp(5), "fixed_quote_5y_PD": pds})
 ```
 {/* /notebook-block */}
