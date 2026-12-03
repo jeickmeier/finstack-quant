@@ -128,15 +128,17 @@ def test_all_runs_exactly_the_checks_workflow(tmp_path: Path) -> None:
         ["gen-check", "ui-check", "all-audit"],
         ["rust-test"],
         ["python-test"],
+        ["python-examples"],
     ]
 
 
 @pytest.mark.parametrize(
     ("start", "expected"),
     [
-        ("ui-check", [["ui-check", "all-audit"], ["rust-test"], ["python-test"]]),
-        ("rust-test", [["rust-test"], ["python-test"]]),
-        ("python-test", [["python-test"]]),
+        ("ui-check", [["ui-check", "all-audit"], ["rust-test"], ["python-test"], ["python-examples"]]),
+        ("rust-test", [["rust-test"], ["python-test"], ["python-examples"]]),
+        ("python-test", [["python-test"], ["python-examples"]]),
+        ("python-examples", [["python-examples"]]),
     ],
 )
 def test_all_resumes_at_the_selected_pr_stage(tmp_path: Path, start: str, expected: list[list[str]]) -> None:

@@ -377,7 +377,7 @@ every checker to the convention it enforces and the stage that runs it.
 | `mise run python-test` | Build the dev extension, then run fast Python tests |
 | `mise run python-test-file -- <file-or-node-id>` | Rerun a focused Python test against the already built extension |
 | `mise run python-typecheck` | Type-check the Python bindings with `ty` |
-| `mise run python-examples` | Execute every example notebook |
+| `mise run python-examples` | Execute every example notebook on a copy, against the already built extension |
 | `mise run python-bench` | Benchmark the Python bindings against a release build |
 | `mise run wasm-build` | Build the WASM web package for development (fast profile) |
 | `mise run wasm-pkg` | Build the optimized release web and Node WASM packages |

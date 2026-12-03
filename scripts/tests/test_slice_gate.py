@@ -16,7 +16,8 @@ from scripts import slice_gate
 ROOT = Path(__file__).resolve().parents[2]
 TASKS = tomllib.loads((ROOT / "mise.toml").read_text(encoding="utf-8"))["tasks"]
 ALL = tuple(slice_gate.STAGES)
-RUST_LIBRARY = ["lint", "rust-test", "gen-check", "python-test", "wasm-test", "ui-check"]
+RUST_LIBRARY = ["lint", "rust-test", "gen-check", "python-test", "python-examples", "wasm-test", "ui-check"]
+PYTHON = ["lint", "python-test", "python-examples"]
 
 
 def test_every_stage_task_exists() -> None:
@@ -36,9 +37,11 @@ def test_every_stage_task_exists() -> None:
         ("finstack-quant/valuations/tests/instruments/json_examples/bond.json", RUST_LIBRARY),
         ("finstack-quant/valuations/tests/golden/theta.rs", ["lint", "rust-test"]),
         ("finstack-quant/calibration/benches/calibration.rs", ["lint", "rust-test"]),
-        ("finstack-quant-py/src/bindings/core/types.rs", ["lint", "python-test"]),
-        ("finstack-quant-py/finstack_quant/core/__init__.pyi", ["lint", "python-test"]),
-        ("finstack-quant-py/parity_contract.toml", ["lint", "python-test"]),
+        ("finstack-quant-py/src/bindings/core/types.rs", PYTHON),
+        ("finstack-quant-py/finstack_quant/core/__init__.pyi", PYTHON),
+        ("finstack-quant-py/parity_contract.toml", PYTHON),
+        ("finstack-quant-py/examples/notebooks/03_analytics/return_contribution.ipynb", PYTHON),
+        ("finstack-quant-py/wire_host_types.toml", ["lint", "gen-check", "python-test", "python-examples"]),
         ("finstack-quant-wasm/exports/core.js", ["lint", "gen-check", "python-test", "wasm-test", "ui-check"]),
         (
             "finstack-quant-wasm/src/api/core/types.rs",
@@ -46,6 +49,7 @@ def test_every_stage_task_exists() -> None:
         ),
         ("finstack-quant-ui/src/components/Bond.tsx", ["lint", "ui-check"]),
         ("docs-site/content/docs/index.mdx", ["lint"]),
+        # The notebooks read neither the WASM facade nor the checkers.
         ("scripts/check_loc.py", ["lint", "gen-check", "python-test"]),
         ("docs/decisions/financial/README.md", ["lint"]),
         ("INVARIANTS.md", ["lint"]),
@@ -90,10 +94,22 @@ def test_selection_is_the_union_in_run_order_with_reasons() -> None:
     assert selected == {
         "lint": "finstack-quant-ui/src/a.tsx",
         "python-test": "finstack-quant-py/tests/test_a.py",
+        "python-examples": "finstack-quant-py/tests/test_a.py",
         "ui-check": "finstack-quant-ui/src/a.tsx",
     }
-    assert list(selected) == ["lint", "python-test", "ui-check"]
+    assert list(selected) == ["lint", "python-test", "python-examples", "ui-check"]
     assert slice_gate.select([]) == {}
+
+
+def test_the_notebooks_run_after_python_test_builds_the_extension() -> None:
+    """python-examples does not build, so no rule selects it without python-test before it."""
+    order = list(slice_gate.STAGES)
+    assert order.index("python-test") < order.index("python-examples")
+    rules = [slice_gate.RUST_LIBRARY, slice_gate.RUST_TESTS_ONLY, *(stages for _, stages in slice_gate.PREFIX_RULES)]
+    for stages in rules:
+        assert "python-examples" not in stages or "python-test" in stages, stages
+    assert "mise run python-build" not in TASKS["python-examples"]["run"]
+    assert "mise run python-build" in TASKS["python-test"]["run"]
 
 
 def test_ui_check_builds_the_wasm_packages_unless_wasm_test_does() -> None:

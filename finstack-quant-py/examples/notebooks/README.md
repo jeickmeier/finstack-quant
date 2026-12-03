@@ -27,8 +27,19 @@ Batch, from the repository root:
 
 ```bash
 mise run python-examples
-# equivalently:
-uv run python finstack-quant-py/examples/notebooks/run_all_notebooks.py
+```
+
+The task is a stage of the pre-PR gate (`mise run all`) and a step of the Test
+Python job in CI. It copies this directory to `target/python-examples/notebooks`
+and executes the copy, four notebooks at a time, so the reports and charts the
+notebooks export beside themselves are written to the copy and the checkout
+stays as it was. It runs against the extension that is already installed: run
+`mise run python-build` first after a Rust change.
+
+To execute the notebooks where they are, call the runner:
+
+```bash
+uv run --no-sync python finstack-quant-py/examples/notebooks/run_all_notebooks.py
 ```
 
 `run_all_notebooks.py` executes each notebook with `nbclient` over an IPC
@@ -39,14 +50,16 @@ fails.
 | Flag | Effect |
 |------|--------|
 | `--directory PATH` | Restrict to one subdirectory (recursively) or a single `.ipynb` file, resolved relative to the notebooks root |
+| `--notebook-root PATH` | Execute another copy of the tree (default: this directory); `_shared` and the notebooks another notebook reads are taken from it |
+| `--jobs N` | Notebooks to execute at once, each in its own process (default 1) |
 | `--timeout N` | Per-notebook timeout in seconds (default 300) |
 | `--fail-fast` | Stop after the first failure |
 | `--save-outputs` | Write each *successful* notebook back with fresh outputs; failed notebooks are never written |
 | `--verbose` | Dump full per-notebook output at the end |
 
 ```bash
-uv run python finstack-quant-py/examples/notebooks/run_all_notebooks.py --directory 05_portfolio
-uv run python finstack-quant-py/examples/notebooks/run_all_notebooks.py \
+uv run --no-sync python finstack-quant-py/examples/notebooks/run_all_notebooks.py --directory 05_portfolio
+uv run --no-sync python finstack-quant-py/examples/notebooks/run_all_notebooks.py \
     --directory 02_pricing/pricing_fundamentals.ipynb --verbose
 ```
 

@@ -22,7 +22,11 @@ enforces, the task that runs it, and its tier.
 
 `mise run all` runs one stage per `checks.yml` job (`pre-commit-run`,
 `gen-check`, `rust-test`, `python-test`, `wasm-test`, `ui-check`,
-`all-audit`); `scripts/tests/test_gate_parity.py` keeps the two equal.
+`all-audit`) and `python-examples`, the second step of the Test Python job;
+`scripts/tests/test_gate_parity.py` keeps the two equal. `python-examples`
+executes every example notebook on a copy under `target/python-examples`, so
+the files the notebooks export do not change the checkout. It uses the
+extension `python-test` built.
 Generated files are refreshed by one command, `mise run gen-write`.
 The lint stage checks formatting without editing files. Run `mise run all-fmt`
 to apply Rust, Python, WASM, text and Markdown formatting fixes.

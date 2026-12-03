@@ -71,6 +71,8 @@ fails the run on its own:
 - **Test Rust** (`rust-test`) runs under `NEXTEST_PROFILE=ci`. **Test Rust**,
   **Test Python** (`python-test`) and **Test WASM** (`wasm-test`) write Job
   Summaries with `scripts/ci_report.py`.
+- **Test Python** then runs `python-examples`: every example notebook, executed
+  on a copy against the extension the tests built.
 - **Test UI** (`ui-check`) builds the dev web and Node WASM packages first
   (`wasm-build`, `wasm-build-node`, after `ui-sync`) and restores Test WASM's
   Rust cache read-only.

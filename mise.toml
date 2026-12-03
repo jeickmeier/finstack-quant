@@ -79,6 +79,7 @@ flag "--from <stage>" help="Resume at a PR stage when earlier results and build 
 '''
 # One stage per job of .github/workflows/checks.yml, which runs the same tasks
 # split across runners (scripts/tests/test_gate_parity.py keeps the two equal);
+# python-examples is the second step of the Test Python job.
 # full-checks.yml is `--full`. The only local/CI difference is CI's per-test
 # time cap (NEXTEST_PROFILE=ci). The slow suites (`--slow`) run under nextest's
 # `slow` profile, a 10-minute per-test cap instead of the 60 s one.
@@ -92,6 +93,7 @@ flag "--from <stage>" help="Resume at a PR stage when earlier results and build 
 # run them. ui-check (the longest stage) overlaps only gen-check and
 # all-audit, which are light: beside the core-saturating rust-test or
 # python-test its tests outrun their time budgets. Those two run alone after.
+# python-examples runs last, against the extension python-test built.
 run = '''
   set -eu
   resume_from=${usage_from:-}
@@ -112,6 +114,7 @@ run = '''
   run_stage gen-check ::: ui-check ::: all-audit
   run_stage rust-test
   run_stage python-test
+  run_stage python-examples
   if [ -n "$resume_from" ]; then
     printf 'Unknown PR gate stage: %s\n' "$resume_from" >&2
     exit 2
@@ -658,8 +661,21 @@ description = "Type-check the Python package with ty"
 run = "uv run --no-sync ty check finstack-quant-py/finstack_quant"
 
 [tasks.python-examples]
-description = "Run every example notebook; fail on errors, warnings or stderr"
-run = "uv run python finstack-quant-py/examples/notebooks/run_all_notebooks.py --jobs 4"
+# A stage of `mise run all`. The notebooks run on a copy, so the files they
+# export leave the checkout unchanged. The copy sits three directories below the
+# repository root, as the source tree does: `_shared` and one notebook find
+# repository data from their own path. Matplotlib builds its font cache first: a
+# kernel that builds it says so on stderr, which the runner counts as a failure,
+# and every CI runner starts without the cache. The task does not build the
+# extension; `python-test` runs before it in the gate and does.
+description = "Run every example notebook on a copy, against the already built extension; fail on errors, warnings or stderr"
+run = [
+  "rm -rf target/python-examples",
+  "mkdir -p target/python-examples",
+  "cp -R finstack-quant-py/examples/notebooks target/python-examples/notebooks",
+  "uv run --no-sync python -c 'import matplotlib.font_manager'",
+  "uv run --no-sync python finstack-quant-py/examples/notebooks/run_all_notebooks.py --notebook-root target/python-examples/notebooks --jobs 4",
+]
 
 [tasks.python-bench]
 description = "Release-build the bindings, then run the Python benchmarks"

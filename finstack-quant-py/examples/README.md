@@ -32,8 +32,8 @@ conventions. Not repeated here.
 Batch execution:
 
 ```bash
-mise run python-examples                                   # runs every notebook
-uv run python finstack-quant-py/examples/notebooks/run_all_notebooks.py --help
+mise run python-examples                                   # runs every notebook, on a copy
+uv run --no-sync python finstack-quant-py/examples/notebooks/run_all_notebooks.py --help
 ```
 
 `run_all_notebooks.py` executes each notebook with `nbclient` and prints a

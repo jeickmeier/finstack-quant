@@ -1,12 +1,13 @@
 name: Checks
 
 # The fast tier, and `mise run all` split across runners: each job runs one
-# stage of `mise run all`, so change both together
-# (scripts/tests/test_gate_parity.py fails when they differ). Lint,
-# generated-artifact drift, the uninstrumented fast tests on all three
-# surfaces, the component-registry check, and the supply-chain audit, all in
-# parallel after prime-cache. Budget: under 15 minutes wall clock on a warm
-# master cache. No coverage, doctests or slow tests; full-checks.yml runs those.
+# stage of `mise run all` (Test Python runs two, the tests and then the example
+# notebooks), so change both together (scripts/tests/test_gate_parity.py fails
+# when they differ). Lint, generated-artifact drift, the uninstrumented fast
+# tests on all three surfaces, the example notebooks, the component-registry
+# check, and the supply-chain audit, all in parallel after prime-cache. Budget:
+# under 15 minutes wall clock on a warm master cache. No coverage, doctests or
+# slow tests; full-checks.yml runs those.
 # The per-test time cap is CI-only and reproduces with
 # `NEXTEST_PROFILE=ci mise run rust-test`. pr.yml runs it for every pull request,
 # nightly.yml every night on master (saving the caches pull requests restore),
@@ -279,7 +280,8 @@ jobs:
         run: python3 scripts/ci_report.py rust
 
   # ============================================
-  # Test Python — maturin build + the fast pytest suite
+  # Test Python — maturin build + the fast pytest suite, then every example
+  # notebook against that build
   # ============================================
   test-python:
     name: Test Python
@@ -333,6 +335,11 @@ jobs:
 
       - name: Build extension and run fast Python tests
         run: mise run python-test
+
+      # Uses the extension the step above built. The notebooks run on a copy
+      # under target/, so the files they export are not written to the checkout.
+      - name: Run the example notebooks
+        run: mise run python-examples
 
       - name: Report Python test results
         if: always()

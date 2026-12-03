@@ -34,6 +34,9 @@ STAGES = {
     "rust-test": "rust-test",
     "gen-check": "gen-check",
     "python-test": "python-test",
+    # The notebooks run against the extension python-test builds, so every rule
+    # that selects them selects python-test too.
+    "python-examples": "python-examples",
     "wasm-test": "wasm-test",
     "ui-check": "ui-check",
     "all-audit": "all-audit",
@@ -42,7 +45,7 @@ STAGES = {
 # these two tasks do (a few seconds when the packages are current).
 WASM_PACKAGES = ("wasm-build", "wasm-build-node")
 
-RUST_LIBRARY = ("lint", "rust-test", "gen-check", "python-test", "wasm-test", "ui-check")
+RUST_LIBRARY = ("lint", "rust-test", "gen-check", "python-test", "python-examples", "wasm-test", "ui-check")
 RUST_TESTS_ONLY = ("lint", "rust-test")
 RUST_TEST_DIRS = {"tests", "benches", "examples"}
 
@@ -65,8 +68,9 @@ LINT_ONLY = ("docs/", ".agents/", ".claude/", ".cursor/", ".kilo/", "LICENSE", "
 # First match wins; the Rust workspace rule is in `stages_for`.
 PREFIX_RULES = (
     # Inputs of the Python wire-type generator, which gen-check re-runs.
-    ("finstack-quant-py/wire_host_types.toml", ("lint", "gen-check", "python-test")),
-    ("finstack-quant-py/", ("lint", "python-test")),
+    ("finstack-quant-py/wire_host_types.toml", ("lint", "gen-check", "python-test", "python-examples")),
+    # The bindings, the package and the example notebooks themselves.
+    ("finstack-quant-py/", ("lint", "python-test", "python-examples")),
     # The Python parity ledger and schema golden read the WASM facade surface.
     ("finstack-quant-wasm/", ("lint", "gen-check", "python-test", "wasm-test", "ui-check")),
     ("finstack-quant-ui/", ("lint", "ui-check")),
@@ -217,7 +221,7 @@ def main() -> int:
     selected = select(paths, generated)
     print(f"slice-gate: {len(paths)} changed paths against {args.base}")
     for stage in STAGES:
-        print(f"  {stage:<12} " + (f"run   ({selected[stage]})" if stage in selected else "skip"))
+        print(f"  {stage:<15} " + (f"run   ({selected[stage]})" if stage in selected else "skip"))
     if args.dry_run or not selected:
         return 0
 
@@ -231,7 +235,7 @@ def main() -> int:
     for stage in todo:
         passed, seconds = run_stage(stage, commands_for(stage, selected, paths), env)
         total += seconds
-        print(f"  {stage:<12} {'ok' if passed else 'FAILED':<6} {seconds:6.1f}s", flush=True)
+        print(f"  {stage:<15} {'ok' if passed else 'FAILED':<6} {seconds:6.1f}s", flush=True)
         if not passed:
             log = LOG_DIR / f"{stage}.log"
             print("\n".join(log.read_text(encoding="utf-8", errors="replace").splitlines()[-40:]))
