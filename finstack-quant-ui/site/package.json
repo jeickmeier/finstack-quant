@@ -29,7 +29,7 @@
     "d3-scale": "4.0.2",
     "date-fns": "4.4.0",
     "finstack-quant-wasm": "file:../../finstack-quant-wasm",
-    "fumadocs-core": "16.15.5",
+    "fumadocs-core": "16.19.7",
     "fumadocs-mdx": "15.4.0",
     "fumadocs-ui": "npm:@fumadocs/base-ui@16.15.5",
     "lossless-json": "4.3.1",
