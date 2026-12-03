@@ -171,7 +171,7 @@
       "finstack_quant.models.factor.credit.VolHorizon",
       "finstack_quant.models.factor.credit.decompose_levels",
       "finstack_quant.models.factor.credit.decompose_period",
-      "finstack_quant.models.factor.risk.parametric_var_decomposition"
+      "finstack_quant.models.factor.risk.position_risk_report"
     ],
     "models": [],
     "metrics": [],
@@ -546,7 +546,8 @@
       "dcf-sensitivity",
       "borrower-scenario-set",
       "implied-terminal-growth",
-      "borrower-lbo-financing",
+      "dated-lbo-model",
+      "dated-lbo-returns",
       "equivalent-terminal-multiple",
       "borrower-vintage-bridge",
       "borrower-monte-carlo-dcf"
@@ -574,7 +575,12 @@
       },
       {
         "notebook": "04_statement_modeling/models/lbo_analysis.ipynb",
-        "id": "borrower-lbo-financing",
+        "id": "dated-lbo-model",
+        "role": "build"
+      },
+      {
+        "notebook": "04_statement_modeling/models/lbo_analysis.ipynb",
+        "id": "dated-lbo-returns",
         "role": "build"
       },
       {
@@ -727,7 +733,7 @@
       "finstack_quant.covenants.CovenantEngine",
       "finstack_quant.covenants.CovenantSpec",
       "finstack_quant.covenants.CovenantType",
-      "finstack_quant.covenants.lbo_standard",
+      "finstack_quant.covenants.CovenantTemplate.lbo_standard",
       "finstack_quant.models.credit.MertonModel",
       "finstack_quant.models.credit.lgd",
       "finstack_quant.models.credit.migration",
@@ -837,7 +843,7 @@
       "_shared.analyst_liquidity.position_factor_panel",
       "finstack_quant.analytics.Performance",
       "finstack_quant.models.factor.risk.evaluate_risk_budget",
-      "finstack_quant.models.factor.risk.parametric_var_decomposition",
+      "finstack_quant.models.factor.risk.position_risk_report",
       "finstack_quant.models.liquidity.AlmgrenChrissModel.estimate_cost",
       "finstack_quant.models.liquidity.amihud_illiquidity",
       "finstack_quant.models.liquidity.kyle_lambda",
@@ -925,7 +931,7 @@
       "_shared.analyst_history.history_spec",
       "_shared.analyst_liquidity.liquidity_panel",
       "_shared.analyst_liquidity.position_factor_panel",
-      "finstack_quant.models.factor.risk.parametric_var_decomposition",
+      "finstack_quant.models.factor.risk.position_risk_report",
       "finstack_quant.portfolio.Portfolio",
       "finstack_quant.portfolio.aggregate_metrics",
       "finstack_quant.portfolio.value_portfolio",

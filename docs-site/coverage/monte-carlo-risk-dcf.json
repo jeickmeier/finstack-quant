@@ -507,7 +507,13 @@
       },
       {
         "notebook": "04_statement_modeling/models/lbo_analysis.ipynb",
-        "cell_id": "borrower-lbo-financing",
+        "cell_id": "dated-lbo-model",
+        "role": "build",
+        "status": "proven"
+      },
+      {
+        "notebook": "04_statement_modeling/models/lbo_analysis.ipynb",
+        "cell_id": "dated-lbo-returns",
         "role": "build",
         "status": "proven"
       }

@@ -231,6 +231,12 @@
         "cell_id": "netting-margin-capital-xva",
         "role": "build",
         "status": "proven"
+      },
+      {
+        "notebook": "07_advanced_quant/margin_collateral_and_xva.ipynb",
+        "cell_id": "ordinary-frtb-book",
+        "role": "build",
+        "status": "proven"
       }
     ],
     "exercises": [
