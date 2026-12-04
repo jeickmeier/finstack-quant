@@ -36,7 +36,8 @@ fn validated_act_act_isma(ctx: DayCountContext<'_>) -> crate::Result<(i32, (Date
         + (i32::from(u8::from(period_end.month())) - i32::from(u8::from(period_start.month())));
     let shares_nominal_grid = month_span == period_months
         && (period_start.add_months(period_months) == Ok(period_end)
-            || period_end.add_months(-period_months) == Ok(period_start));
+            || period_end.add_months(-period_months) == Ok(period_start)
+            || (crate::dates::is_imm_date(period_start) && crate::dates::is_imm_date(period_end)));
     if !shares_nominal_grid {
         return Err(crate::Error::Validation(
             "ACT/ACT ISMA coupon_period endpoints must share one unadjusted nominal month grid of frequency"

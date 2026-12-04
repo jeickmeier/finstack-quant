@@ -260,13 +260,13 @@ impl<'a> TryFrom<DayCountContext<'a>> for DayCountContextState {
                 canonical_calendar_id(&id)
             })
             .transpose()?;
-        Ok(Self {
+        Self::new(
             calendar_id,
-            frequency: value.frequency,
-            bus_basis: value.bus_basis,
-            coupon_period: value.coupon_period,
-            end_is_termination_date: value.end_is_termination_date,
-        })
+            value.frequency,
+            value.bus_basis,
+            value.coupon_period,
+            value.end_is_termination_date,
+        )
     }
 }
 
@@ -355,6 +355,28 @@ mod tests {
             .expect_err("a zero Bus/252 divisor must be rejected at construction");
         assert!(err.to_string().contains("Invalid Bus/252 basis"), "{err}");
         assert!(DayCountContextState::new(None, None, Some(252), None, None).is_ok());
+    }
+
+    #[test]
+    fn snapshots_validate_fields_of_directly_constructed_contexts() {
+        let earlier = date!(2025 - 01 - 01);
+        let later = date!(2025 - 07 - 01);
+        for context in [
+            DayCountContext {
+                bus_basis: Some(0),
+                ..Default::default()
+            },
+            DayCountContext {
+                coupon_period: Some((later, earlier)),
+                ..Default::default()
+            },
+            DayCountContext {
+                coupon_period: Some((earlier, earlier)),
+                ..Default::default()
+            },
+        ] {
+            assert!(DayCountContextState::try_from(context).is_err());
+        }
     }
 
     #[test]

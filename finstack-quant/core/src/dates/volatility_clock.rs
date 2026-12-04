@@ -78,7 +78,7 @@ impl VolatilityClock {
     /// # Errors
     ///
     /// Returns [`crate::Error`] when `context` references an unknown calendar,
-    /// fails structural validation, or violates `day_count.validate_context(...)`.
+    /// fails structural validation, or cannot evaluate the day count at the reference date.
     pub fn new(
         reference_date: Date,
         day_count: DayCount,
@@ -86,7 +86,7 @@ impl VolatilityClock {
     ) -> crate::Result<Self> {
         day_count.validate_annualized_clock()?;
         let ctx = context.to_ctx()?;
-        day_count.validate_context(ctx)?;
+        day_count.year_fraction(reference_date, reference_date, ctx)?;
         let canonical_context = DayCountContextState::try_from(ctx)?;
         Ok(Self {
             reference_date,
@@ -237,5 +237,21 @@ mod tests {
             "extra": true
         });
         assert!(serde_json::from_value::<VolatilityClock>(unknown_field).is_err());
+    }
+
+    #[test]
+    fn coupon_clock_must_be_defined_at_its_reference_date() {
+        let start = date!(2025 - 03 - 19);
+        let end = date!(2025 - 06 - 18);
+        let context =
+            DayCountContextState::new(None, None, None, Some((start, end)), None).unwrap();
+        let clock = VolatilityClock::new(start, DayCount::Act365L, context.clone()).unwrap();
+        assert_eq!(clock.expiry_time(start).unwrap(), 0.0);
+
+        let outside = date!(2026 - 01 - 01);
+        assert!(VolatilityClock::new(outside, DayCount::Act365L, context).is_err());
+        let mut state = serde_json::to_value(clock).unwrap();
+        state["reference_date"] = serde_json::json!("2026-01-01");
+        assert!(serde_json::from_value::<VolatilityClock>(state).is_err());
     }
 }

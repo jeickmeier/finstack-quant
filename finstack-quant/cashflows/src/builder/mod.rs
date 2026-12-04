@@ -59,7 +59,7 @@ pub use credit_rates::{
     PSA_RAMP_MONTHS, PSA_TERMINAL_CPR, SDA_PEAK_CDR, abs_to_smm, annual_to_monthly,
     monthly_to_annual, psa_cpr,
 };
-pub use date_generation::{icma_reference_period, icma_year_fraction};
+pub use date_generation::{icma_coupon_period, icma_reference_period, icma_year_fraction};
 pub use floating_replay::{
     CompiledFloatingCoupon, FloatingCouponEconomics, FloatingCouponPeriod,
     FloatingCouponReplayState, FloatingCouponSettlement, FloatingRateObservation,
@@ -71,7 +71,7 @@ pub use overnight::{
 };
 pub use periods::{
     BuildPeriodsParams, SchedulePeriod, build_periods, build_single_period, compute_reset_date,
-    period_accrual,
+    period_accrual, schedule_cashflow_accrual,
 };
 pub use rate_helpers::{
     FloatingRateParams, apply_bp_bounds, calculate_floating_rate, observed_index_fixing,

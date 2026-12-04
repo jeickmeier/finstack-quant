@@ -358,7 +358,14 @@ pub enum TableColumnData {
         Vec<f64>,
     ),
     /// Nullable floating-point column.
-    NullableFloat64(Vec<Option<f64>>),
+    NullableFloat64(
+        #[serde(with = "crate::wire::nullable_non_finite_f64_seq")]
+        #[cfg_attr(
+            feature = "json-schema",
+            schemars(with = "Vec<Option<crate::wire::NonFiniteF64Wire>>")
+        )]
+        Vec<Option<f64>>,
+    ),
     /// Non-null unsigned 32-bit integer column.
     UInt32(Vec<u32>),
     /// Nullable unsigned 32-bit integer column.
@@ -713,6 +720,28 @@ mod tests {
         assert!(values[1].is_nan());
         assert_eq!(values[2], f64::INFINITY);
         assert_eq!(values[3], f64::NEG_INFINITY);
+    }
+
+    #[test]
+    fn nullable_float_results_distinguish_missing_from_nonfinite_values() {
+        let data = TableColumnData::NullableFloat64(vec![
+            None,
+            Some(-0.0),
+            Some(f64::NAN),
+            Some(f64::INFINITY),
+            Some(f64::NEG_INFINITY),
+        ]);
+        let json = serde_json::to_value(&data).expect("serialize column");
+        assert_eq!(json["values"], json!([null, -0.0, "nan", "inf", "-inf"]));
+        let TableColumnData::NullableFloat64(values) =
+            serde_json::from_value(json).expect("restore column")
+        else {
+            panic!("nullable float column");
+        };
+        assert_eq!(values[0], None);
+        assert_eq!(values[1].map(f64::to_bits), Some((-0.0_f64).to_bits()));
+        assert!(values[2].is_some_and(f64::is_nan));
+        assert_eq!(values[3..], [Some(f64::INFINITY), Some(f64::NEG_INFINITY)]);
     }
 
     #[test]

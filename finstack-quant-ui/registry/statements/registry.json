@@ -1206,7 +1206,7 @@
       "type": "registry:hook",
       "title": "useStatementResultTable",
       "description": "Builds a native table of an evaluated statement result, wide or long, through the WASM worker.",
-      "docs": "statements.statementResultToTableWide or statementResultToTableLong, by the requested layout, of the host-serialized StatementResult. In a live table a node with no value holds NaN. Keyed by the complete immutable request and worker session; null disables the query. Native errors are returned unchanged.",
+      "docs": "statements.statementResultToTableWide or statementResultToTableLong, by the requested layout, of the host-serialized StatementResult. A node with no value has a null cell. Keyed by the complete immutable request and worker session; null disables the query. Native errors are returned unchanged.",
       "files": [
         {
           "path": "hooks/use-statement-result-table/use-statement-result-table.ts",

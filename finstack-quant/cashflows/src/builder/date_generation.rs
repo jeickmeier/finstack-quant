@@ -231,7 +231,7 @@ pub fn icma_year_fraction(
 /// # Errors
 ///
 /// Returns an error when the reference coupon lies outside the date range.
-pub(crate) fn icma_coupon_period(
+pub fn icma_coupon_period(
     accrual_start: Date,
     accrual_end: Date,
     frequency: Tenor,
