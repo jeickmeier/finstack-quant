@@ -12,6 +12,7 @@ use finstack_quant_core::currency::Currency;
 use finstack_quant_core::money::Money;
 use finstack_quant_margin::types::{ImMethodology, NettingSetId, SimmSensitivities};
 use finstack_quant_portfolio::optimization::TradeUniverse;
+use finstack_quant_portfolio::{Portfolio, PortfolioSpec};
 use finstack_quant_portfolio::{margin::NettingSetMargin, margin::PortfolioMarginResult};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -80,6 +81,97 @@ fn trade_universe_candidate_validates_against_published_instrument_schema() {
     }))
     .expect("candidate universe deserializes");
     assert_wire_matches_schema("TradeUniverse", &universe);
+}
+
+/// A two-position book with one sub-book, a tag and a position attribute.
+fn portfolio_spec_document() -> Value {
+    let deposit: Value = serde_json::from_str(include_str!(
+        "../../valuations/tests/instruments/json_examples/deposit.json"
+    ))
+    .expect("canonical deposit example parses");
+    let instrument_id = &deposit["instrument"]["spec"]["id"];
+    json!({
+        "id": "JSON-BOOK",
+        "name": "Document book",
+        "base_currency": "USD",
+        "as_of": "2025-01-15",
+        "entities": {"FUND": {"id": "FUND", "name": "Fund"}},
+        "positions": [
+            {
+                "position_id": "POS-1",
+                "entity_id": "FUND",
+                "instrument_id": instrument_id,
+                "instrument_spec": deposit["instrument"].clone(),
+                "quantity": 1.0,
+                "unit": "units",
+                "book_id": "CASH",
+                "attributes": {"sector": "cash"}
+            },
+            {
+                "position_id": "POS-2",
+                "entity_id": "FUND",
+                "instrument_id": instrument_id,
+                "instrument_spec": deposit["instrument"].clone(),
+                "quantity": -0.5,
+                "unit": "units"
+            }
+        ],
+        "books": {
+            "CASH": {
+                "id": "CASH",
+                "name": "Cash",
+                "parent_id": null,
+                "position_ids": ["POS-1"],
+                "child_book_ids": []
+            }
+        },
+        "tags": {"desk": "rates"}
+    })
+}
+
+#[test]
+fn portfolio_spec_is_a_root_artifact_and_describes_what_the_loader_reads() {
+    let artifact = finstack_quant_portfolio::schema::ARTIFACTS
+        .iter()
+        .find(|artifact| artifact.type_name() == "PortfolioSpec")
+        .expect("PortfolioSpec is a root artifact, not only a definition of another");
+    assert_eq!(
+        artifact.relative_path,
+        "schemas/portfolio/1/portfolio_spec.schema.json"
+    );
+
+    // A document with a book, a tag and an attribute validates, round-trips
+    // and loads.
+    let spec: PortfolioSpec =
+        serde_json::from_value(portfolio_spec_document()).expect("document deserializes");
+    assert_wire_matches_schema("PortfolioSpec", &spec);
+    let portfolio = Portfolio::from_spec(spec).expect("document loads");
+    assert_eq!(portfolio.positions().len(), 2);
+
+    // What `to_spec` writes validates too.
+    assert_wire_matches_schema("PortfolioSpec", &portfolio.to_spec());
+
+    // The schema and the loader refuse the same mistakes: an unknown key and a
+    // missing required key.
+    let validator = jsonschema::options()
+        .should_validate_formats(true)
+        .with_resources(external_schema_resources().into_iter())
+        .build(&schema_for("PortfolioSpec"))
+        .expect("schema compiles");
+    let mut unknown_key = portfolio_spec_document();
+    unknown_key["valuation_date"] = json!("2025-01-15");
+    let mut missing_key = portfolio_spec_document();
+    missing_key
+        .as_object_mut()
+        .expect("document is an object")
+        .remove("base_currency");
+    for wrong in [unknown_key, missing_key] {
+        assert!(!validator.is_valid(&wrong), "schema accepts {wrong}");
+        assert!(
+            serde_json::from_value::<PortfolioSpec>(wrong).is_err(),
+            "loader accepts a document the schema refuses"
+        );
+    }
 }
 
 #[test]

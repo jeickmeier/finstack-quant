@@ -2179,6 +2179,13 @@
             "bytes": 45542
           },
           {
+            "path": "schemas/portfolio/1/portfolio_spec.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_spec.schema.json",
+            "type_name": "PortfolioSpec",
+            "kind": "input",
+            "bytes": 33211
+          },
+          {
             "path": "schemas/portfolio/1/position_change.schema.json",
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/position_change.schema.json",
             "type_name": "PositionChange",
@@ -5309,6 +5316,14 @@
             "type_name": "PortfolioResult",
             "kind": "output",
             "bytes": 45542
+          },
+          {
+            "domain": "portfolio",
+            "path": "schemas/portfolio/1/portfolio_spec.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_spec.schema.json",
+            "type_name": "PortfolioSpec",
+            "kind": "input",
+            "bytes": 33211
           },
           {
             "domain": "portfolio",

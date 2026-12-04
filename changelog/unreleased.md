@@ -2,6 +2,17 @@
 
 ## Itemized changes
 
+### A published schema for the portfolio spec
+
+- `portfolio_spec.schema.json` is published in the portfolio family, with an
+  example. It describes the bare document `Portfolio::from_spec` reads and
+  `Portfolio::to_spec` writes (Python `Portfolio.from_json` / `to_json`, WASM
+  `Portfolio.fromSpec` / `toSpec`). The type was published before only as a
+  definition inside `portfolio_optimization_spec.schema.json`, so a portfolio
+  document could be checked only by loading it. `schema.validate(
+  "portfolio_spec.schema.json", text)` now lists every failure with a pointer,
+  as it does for instruments, scenarios and envelopes.
+
 ### `ListedFutureTerms`: a property for every term (Python)
 
 - `ListedFutureTerms` gains read-only properties for its ten wire fields:
