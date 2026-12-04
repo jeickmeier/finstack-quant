@@ -228,6 +228,10 @@ coupons = flows.loc[flows["kind"] == "fixed"].copy()
 first_cash = 1_000_000 * 0.06 * 0.25
 first_pik = 1_000_000 * 0.02 * 0.25
 
+print(
+    f"By hand: first cash coupon {first_cash:,.2f}; the second, on the balance after "
+    f"{first_pik:,.2f} of PIK, {(1_000_000 + first_pik) * 0.06 * 0.25:,.2f}"
+)
 print(coupons[["date", "amount", "rate", "pv"]].head(6))
 ```
 {/* /notebook-block */}

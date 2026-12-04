@@ -64,7 +64,6 @@ from _shared.analyst_history import (
     performance_history,
 )
 import pandas as pd
-from pytest import approx
 
 from finstack_quant.portfolio import (
     Portfolio,
@@ -160,7 +159,6 @@ for when in timeline:
             unit_value = valuation.position_values[event["instrument_id"]].value_base.amount
             unit_value /= position.quantity
             trade_cost = event["quantity_change"] * unit_value
-            before_trade = valuation.total_value - trade_cost + cash
             cash -= trade_cost
         else:
             # An external flow ends one linking segment and starts the next.
@@ -231,6 +229,7 @@ print(
 )
 print({
     "linked_return": linked.cumulative,
+    "compounded_subperiod_returns": math.prod(1 + value for value in returns) - 1,
     "xirr_status": "rejected nonconventional investor cashflows",
 })
 ```
@@ -287,6 +286,12 @@ metrics_table = pd.DataFrame({
 manual_vol = np.std(returns, ddof=1) * np.sqrt(4)
 manual_sharpe = np.mean(returns) * 4 / manual_vol
 active = return_panel.BOOK - return_panel.BENCH
+
+print({
+    "volatility_by_hand": float(manual_vol),
+    "sharpe_by_hand": float(manual_sharpe),
+    "tracking_error_by_hand": float(active.std(ddof=1) * 2),
+})
 
 print(
     "Illustrative benchmark; only three observed book periods; frequency-based annualization, zero risk-free rate"

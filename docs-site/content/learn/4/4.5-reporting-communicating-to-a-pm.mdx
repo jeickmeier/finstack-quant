@@ -274,9 +274,13 @@ Path("performance-primitive-curve.svg").write_text(
     + "\n"
 )
 
-print(
-    "Primitive reconstruction matches the convenience report exactly; the independent return curve closes to 1e-12."
-)
+print({
+    "sections": len(primitive.sections),
+    "kpis": len(primitive.kpis),
+    "same_html_as_the_convenience_report": primitive.to_html() == perf_report.to_html(),
+    "independent_curve_end": float(curve[-1]),
+    "linked_cumulative_return": perf_source["linked"].cumulative,
+})
 ```
 {/* /notebook-block */}
 

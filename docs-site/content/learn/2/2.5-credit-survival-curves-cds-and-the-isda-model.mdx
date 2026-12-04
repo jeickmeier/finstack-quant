@@ -287,6 +287,8 @@ for end in quarter_ends:
 print({
     "par_spread_bp": par_spread_bp,
     "upfront_pv_fraction": upfront_pv_fraction,
+    "protection_leg_pv": protection_pv,
+    "premium_leg_pv": premium_pv,
     "cs01_per_bp": priced.get_metric("cs01::ACME-HZD"),
 })
 print(protection_rows)
@@ -480,6 +482,10 @@ print({
     for stage, report in reports.items()
 })
 print({"joint_parallel_spread_scenario_USD_per_bp_before": net_before, "after": net_after})
+print({
+    "EUR-GOVT_cs01_per_bp_EUR": eur_govt_cs01,
+    "EUR-GOVT_cs01_per_bp_USD": after["cs01::EUR-GOVT"]["total"],
+})
 ```
 {/* /notebook-block */}
 

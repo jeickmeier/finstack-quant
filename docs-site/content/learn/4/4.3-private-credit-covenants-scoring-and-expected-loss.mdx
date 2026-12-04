@@ -445,7 +445,6 @@ annual_transition = migration.TransitionMatrix(
     rating_scale, [[0.94, 0.05, 0.01], [0.01, 0.94, 0.05], [0, 0, 1]], 1.0
 )
 credit_generator = migration.GeneratorMatrix.from_transition_matrix(annual_transition, 1e-8)
-one_year = migration.project(credit_generator, 1.0)
 five_year = migration.project(credit_generator, 5.0)
 
 pd_term = [
@@ -460,6 +459,12 @@ print(
     credit_generator.round_trip_error,
 )
 print("B cumulative PD term structure:", pd_term)
+print(
+    "B five-year PD:",
+    five_year.probability("B", "D"),
+    "against five times the annual PD:",
+    5 * annual_transition.probability("B", "D"),
+)
 ```
 {/* /notebook-block */}
 
@@ -494,7 +499,7 @@ manual_recovery = (min(liquidation, 1_000_000) - 0.05 * 1_000_000) / (1.08**2)
 stressed_lgd = lgd.DownturnLgd.stressed(0.15, 0.4, 0.999).adjust(workout.lgd)
 
 print(
-    f"Liquidation={liquidation:,.2f}; delayed net recovery={workout.net_recovery:,.2f}; workout LGD={workout.lgd:.4%}; stressed approximation={stressed_lgd:.4%}"
+    f"Liquidation={liquidation:,.2f}; delayed net recovery={workout.net_recovery:,.2f} (by hand {manual_recovery:,.2f}); workout LGD={workout.lgd:.4%}; stressed approximation={stressed_lgd:.4%}"
 )
 print(
     "The downturn helper is a mean-plus-stress approximation; it is not an empirical recovery calibration or a Frye-Jacobs model."
@@ -707,7 +712,7 @@ except ValueError as error:
 
 print("Decreasing cumulative-PD schedule rejected:", decreasing_pd_error)
 print(
-    f"Amortizing lifetime ECL={amortizing_loss.ecl:,.2f}; constant-EAD comparator={lifetime_ecl.ecl:,.2f}"
+    f"Amortizing lifetime ECL={amortizing_loss.ecl:,.2f} (independent integration {manual_amortizing_loss:,.2f}); constant-EAD comparator={lifetime_ecl.ecl:,.2f}"
 )
 print(
     "The loss grid includes both PD and exposure knots. The published balances are interpolated linearly between knots."
@@ -738,7 +743,7 @@ physical_dd = structural.distance_to_default_with_drift(0.08, 1.0)
 physical_pd = structural.default_probability_with_drift(0.08, 1.0)
 
 print(
-    f"Risk-neutral DD={structural_dd:.6f}; PD={structural_pd:.6%}; assumed-drift physical DD={physical_dd:.6f}; theoretical physical PD={physical_pd:.6%}"
+    f"Risk-neutral DD={structural_dd:.6f}; PD={structural_pd:.6%}; N(-DD)={NormalDist().cdf(-structural_dd):.6%}; assumed-drift physical DD={physical_dd:.6f}; theoretical physical PD={physical_pd:.6%}"
 )
 print(
     f"Equity-option duality: E={implied_equity:,.2f}; equity vol={implied_equity_vol:.6%}; recovered assets={recovered.asset_value:,.2f}"

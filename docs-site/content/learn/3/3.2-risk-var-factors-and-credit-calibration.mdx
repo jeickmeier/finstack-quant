@@ -81,7 +81,6 @@ from _shared.analyst_history import risk_panel
 import numpy as np
 
 from finstack_quant.analytics import AnalyticsError, Performance
-from finstack_quant.core.dates import FiscalConfig
 
 panel = risk_panel()
 performance = Performance.from_returns(
@@ -125,7 +124,6 @@ ordered = np.sort(returns)
 h = (len(ordered) - 1) * (1 - confidence)
 k = int(math.floor(h))
 manual_var = ordered[k] + (h - k) * (ordered[k + 1] - ordered[k])
-manual_es = ordered[ordered <= manual_var].mean()
 
 mass = (1 - confidence) * len(ordered)
 whole = min(int(math.floor(mass)), len(ordered))
@@ -148,6 +146,7 @@ shrunk, intensity = linalg.ledoit_wolf_shrinkage(factor_observations)
 shrunk = np.asarray(shrunk)
 
 print(f"Manual R-7 lower quantile={manual_var:.8f}; closed-tail mean={closed_tail:.8f}")
+print(f"R-squared by hand={manual_r_squared:.8f}; native fit={fit.r_squared:.8f}")
 print(
     f"Daily residual volatility={residual.std(ddof=1):.8f}; Ledoit-Wolf intensity={intensity:.6f}"
 )
@@ -254,19 +253,14 @@ import math
 from pathlib import Path
 import tempfile
 
-from _shared.instrument_fixtures import fixed_bond, instrument_envelope
 import numpy as np
 import pandas as pd
 
-from finstack_quant.attribution import AttributionInputs, attribute_pnl
 from finstack_quant.core.dates import Schedule
-from finstack_quant.core.market_data import DiscountCurve, MarketContext
 from finstack_quant.models.factor.credit import (
     CreditCalibrator,
     CreditFactorModel,
     FactorCovarianceForecast,
-    LevelsAtDate,
-    PeriodDecomposition,
     VolHorizon,
     decompose_levels,
     decompose_period,
@@ -457,7 +451,6 @@ The covariance proof aligns exposures by returned factor ID, checks positive sem
 
 {/* notebook-block notebook="05_portfolio/credit_factor_hierarchy.ipynb" cell="credit-factor-covariance" role="build" */}
 ```python exec id=credit-factor-covariance role=build
-from finstack_quant.models.factor import FactorCovarianceMatrix
 from finstack_quant.models.factor.risk import (
     PositionRiskRequest,
     PositionRiskSource,
@@ -550,7 +543,7 @@ native_ten_day = performance.parametric_var(0.99, horizon_periods=10)["portfolio
 
 naive = measures["normal_var"] * math.sqrt(10)
 
-print(f"99%/10-period Gaussian return VaR={native_ten_day:.6%}")
+print(f"99%/10-period Gaussian return VaR={native_ten_day:.6%}; by hand={manual_ten_day:.6%}")
 print(f"Incorrect 95%/1-period sqrt(10) shortcut={naive:.6%}")
 print(
     "Assumptions: independent, stationary Gaussian increments, unchanged positions, additive-return approximation."
@@ -611,7 +604,10 @@ es_reference = position_risk_report(
         confidence=alpha,
     )
 ).decomposition
-print(f"Zero-mean normal VaR={es_reference.portfolio_var:.6%}; ES={es_reference.portfolio_es:.6%}")
+print(
+    f"Zero-mean normal VaR={es_reference.portfolio_var:.6%}; ES={es_reference.portfolio_es:.6%}; "
+    f"closed-form ES={expected_normal_es:.6%}"
+)
 print(
     f"ES/VaR magnitude ratio={phi / ((1 - alpha) * z):.6f}; this ratio depends on confidence and distribution."
 )

@@ -125,6 +125,8 @@ fx_total = currency_subtotals["USD"] + currency_subtotals["EUR"] * Decimal("1.08
 
 print("Native currency subtotals:", currency_subtotals)
 print("USD total:", total)
+print("Sum of position values in USD:", base_sum)
+print("USD subtotal plus EUR subtotal at 1.08:", fx_total)
 
 aggregated = aggregate_metrics(valuation, market)
 
@@ -159,6 +161,7 @@ for currency in ["USD", "EUR"]:
         if event["amount"]["currency"] == currency
     )
     dated = sum(Decimal(str(amount)) for _, amount in ladder.net_in_currency_by_date(currency))
+    print(currency, "single events:", events, "| dated ladder:", dated)
     print(currency, "first five ladder dates:", ladder.net_in_currency_by_date(currency)[:5])
 
 # A second book and a second market, built from scratch, must reproduce every number.
@@ -240,6 +243,12 @@ cache = InstrumentArtifactCache(len(contracts))
 cold_book, cold = Portfolio.from_materialization(bundle_json, cache)
 count = cache.decode_count
 warm_book, warm = Portfolio.from_materialization(bundle_json, cache)
+print({
+    "positions_cold_load": len(cold_book),
+    "positions_warm_load": len(warm_book),
+    "decodes_after_cold_load": count,
+    "decodes_after_warm_load": cache.decode_count,
+})
 
 cold_warm = pd.concat([cold.to_pandas(), warm.to_pandas()], ignore_index=True).set_axis([
     "cold",

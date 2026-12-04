@@ -206,6 +206,7 @@ dmac = risk.get_metric("duration_mac")
 dmod = risk.get_metric("duration_mod")
 
 print({
+    "ytm_decimal": y,
     "Macaulay_years": dmac,
     "modified_years": dmod,
     "native_convexity": risk.get_metric("convexity"),

@@ -166,6 +166,7 @@ lattice_timing_gap = regimes[1]["bond_floor"] - floor_value
 print(
     pd.Series({
         "matched_bond_floor_usd": floor_value,
+        "matched_bond_cashflow_pv_usd": floor_flows["pv"].sum(),
         "native_convert_floor_usd": regimes[1]["bond_floor"],
         "lattice_timing_gap_usd": lattice_timing_gap,
     })
@@ -285,6 +286,7 @@ manual_conversion01 = (
 ) / 2
 
 print(pd.Series(greeks.metrics))
+print(f"conversion01 by central difference: {manual_conversion01:,.2f}")
 ```
 {/* /notebook-block */}
 
@@ -472,6 +474,10 @@ for policy in ["none", "weighted_average", "full_ratchet"]:
 wa_price = 100.0 * (1_000_000 + 100_000 * 80 / 100) / (1_000_000 + 100_000)
 
 print(pd.DataFrame(adjusted))
+print(
+    f"Weighted-average price by hand: {wa_price:.4f}; the ratio it implies: "
+    f"{1_000_000 / wa_price:,.4f}"
+)
 print(
     "The event is already effective at valuation. Apply the contract's actual corporate-action terms once; a hypothetical future financing belongs in a scenario."
 )

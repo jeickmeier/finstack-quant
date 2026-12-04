@@ -430,6 +430,7 @@ for name, future, entry, contracts, multiplier in [
     carry_results[name] = {
         "fair_future": result.metrics["futures_price"],
         "mark_usd": result.value.amount,
+        "mark_by_hand_usd": expected,
     }
 print(pd.DataFrame(carry_results).T)
 ```

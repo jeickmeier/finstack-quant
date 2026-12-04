@@ -65,7 +65,6 @@ The native revolver's `utilization_rate` is the observed ratio. The two-state pr
 ```python exec id=revolver-observed-state role=build
 from datetime import date
 from decimal import Decimal
-import math
 
 from _shared import analyst_tracks as tracks
 import numpy as np
@@ -189,9 +188,6 @@ for rho in [0.0, 0.30]:
     )
 
     first = price_instrument(
-        stochastic, credit_market, AS_OF, model="monte_carlo_three_factor"
-    ).value.amount
-    repeated = price_instrument(
         stochastic, credit_market, AS_OF, model="monte_carlo_three_factor"
     ).value.amount
     mc_rows.append({"correlation": rho, "seeded_native_pv_usd": first})

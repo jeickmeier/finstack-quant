@@ -116,6 +116,7 @@ taylor["taylor_pnl_usd"] = signed_dv01 * bp + 0.5 * curvature_per_bp2 * bp**2
 taylor["residual_usd"] = taylor.full_pnl_usd - taylor.taylor_pnl_usd
 
 print(taylor.reset_index().to_string(index=False))
+print("Base market unchanged by every scenario:", market.to_json() == unchanged)
 ```
 {/* /notebook-block */}
 

@@ -238,6 +238,12 @@ def bsm(spot_level: float, time_to_expiry: float) -> dict:
 
 
 analytical = bs_price(bsm(spot, expiry))
+print({
+    "native_price_per_contract": priced.price,
+    "closed_form_per_share": analytical,
+    "implied_vol_from_closed_form": bs_implied_vol(spot, strike, r, q, expiry, analytical, True),
+    "cos_price_per_share": bs_cos_price(bsm(spot, expiry), n_terms=256),
+})
 
 # A short call hedged with delta shares and a financing account, rebalanced daily.
 spots = [5200.0, 5220.0, 5190.0, 5230.0, 5210.0, 5240.0]
@@ -311,6 +317,7 @@ print({
     "vega_per_vol_point": g.vega,
     "theta_per_day": g.theta,
     "rho_per_rate_point": g.rho_r,
+    "rho_by_central_difference": rho_fd,
 })
 ```
 {/* /notebook-block */}

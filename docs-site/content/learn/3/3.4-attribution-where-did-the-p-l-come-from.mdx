@@ -111,7 +111,6 @@ for start, end in zip(history_dates[:-1], history_dates[1:], strict=True):
         for iid in ids
     ]
     bf = brinson_fachler(period)
-    pnl = sum(ending.values()) + sum(receipts.values()) - total_begin
     brinson_periods.append(bf)
 
     for iid in ids:
@@ -132,7 +131,11 @@ print("Carino linked active return:", active)
 
 coupon_period = next(row for row in rows if row["receipts_usd"] > 0)
 omitted_income_return = coupon_period["closing_usd"] / coupon_period["opening_usd"] - 1
-print("Omitted coupon error equals coupon divided by the opening mark.")
+print({
+    "total_return": coupon_period["total_return"],
+    "price_return_without_the_coupon": omitted_income_return,
+    "coupon_over_opening_mark": coupon_period["receipts_usd"] / coupon_period["opening_usd"],
+})
 ```
 {/* /notebook-block */}
 
@@ -188,6 +191,11 @@ translation = sum(row["reporting_fx_usd"] for row in instrument_rows)
 
 print(instrument_table.to_string(index=False))
 print("USD factor waterfall:", waterfall_totals)
+print({
+    "sum_of_position_usd_pnl": actual_usd,
+    "sum_of_waterfall_buckets": sum(waterfall_totals.values()),
+    "translation_by_position": translation,
+})
 Path("book-pnl-waterfall.svg").write_text(
     waterfall_chart(list(waterfall_totals), list(waterfall_totals.values()), theme=INSTITUTIONAL)
     + "\n"

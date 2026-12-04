@@ -125,7 +125,7 @@ def realized_note(payoff, first_fixing, final_fixing):
     )
 
 
-print("terminal | capital floor/cap | 50% upside | knock-in principal")
+print("terminal | capital floor/cap | 50% upside | knock-in principal | the three payoff formulas")
 for terminal in (50.0, 70.0, 90.0, 100.0, 125.0, 160.0):
     ratio = terminal / 100.0
     contracts = [
@@ -139,13 +139,17 @@ for terminal in (50.0, 70.0, 90.0, 100.0, 125.0, 160.0):
         ),
         ({"knock_in_put": {"strike_ratio": 1.0}}, ratio if ratio <= 0.7 else 1.0),
     ]
-    values = []
+    values, formulas = [], []
     for payoff, expected in contracts:
         value = price_instrument(
             realized_note(payoff, 100.0, terminal), note_market, dt.date(2026, 1, 1)
         ).price
         values.append(value)
-    print(f"{terminal:8.0f} | {values[0]:17.2f} | {values[1]:10.2f} | {values[2]:18.2f}")
+        formulas.append(1000 * expected)
+    print(
+        f"{terminal:8.0f} | {values[0]:17.2f} | {values[1]:10.2f} | {values[2]:18.2f} | "
+        + ", ".join(f"{formula:.2f}" for formula in formulas)
+    )
 knock_in_payoff = {"knock_in_put": {"strike_ratio": 1.0}}
 recovered = price_instrument(
     realized_note(knock_in_payoff, 50.0, 100.0), note_market, dt.date(2026, 1, 1)
@@ -406,7 +410,12 @@ flow_df = lesson28_market.get_discount("USD-OIS").df((FIRST_PAYMENT - AS_OF).day
 waterfall_rows = []
 for tranche, receipt in receipts.items():
     native = tranche_metrics(lesson28_deal, tranche, lesson28_market, AS_OF)
-    waterfall_rows.append({"tranche": tranche, "receipt_usd": receipt, "native_pv_usd": native.pv})
+    waterfall_rows.append({
+        "tranche": tranche,
+        "receipt_usd": receipt,
+        "receipt_discounted_usd": receipt * flow_df,
+        "native_pv_usd": native.pv,
+    })
 
 print(pd.DataFrame(waterfall_rows).to_string(index=False))
 ```

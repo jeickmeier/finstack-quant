@@ -511,6 +511,9 @@ irr = mwr_xirr([
     (ENTRY_DATE, -float(funded.funding.required_sponsor_cash.amount)),
     (EXIT_DATE, float(funded.exit.sponsor_proceeds.amount)),
 ])
+print(
+    f"A sponsor commitment of 300 leaves a funding gap of {short.funding.funding_gap.amount:,.0f}"
+)
 print(f"Funded MOIC {funded.exit.funded_moic:.3f}x and dated equity IRR {irr:.2%}")
 ```
 {/* /notebook-block */}

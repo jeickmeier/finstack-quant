@@ -148,6 +148,10 @@ yield_quote = {
     "instrument_pricing_overrides": {"market_quotes": {"quoted_ytm": priced.get_metric("ytm")}}
 }
 roundtrip = price_instrument(usd_corp, market, AS_OF, metrics=metrics, extras=yield_quote)
+print({
+    "dirty_price": priced.get_metric("dirty_price"),
+    "dirty_price_from_yield_quote": roundtrip.get_metric("dirty_price"),
+})
 
 # Move settlement from T+1 to T+2 on a fixed curve, then at a fixed 99 clean quote.
 clean_quote = {"instrument_pricing_overrides": {"market_quotes": {"quoted_clean_price_pct": 99.0}}}
@@ -162,12 +166,12 @@ for fixed_quote in (False, True):
         )
         rows.append({name: result.get_metric(name) for name in metrics})
 
-    if fixed_quote:
-        pass
-    else:
-        pass
     settlement_rows.append((fixed_quote, rows))
 
+# The model and every metric requested above are registry names.
+registered = set(list_standard_metrics())
+print("Bond models:", list_models_grouped()["bond"])
+print("Registered metric names:", [name for name in metrics if name in registered])
 print(settlement_rows)
 ```
 {/* /notebook-block */}
@@ -314,10 +318,6 @@ for fixed_quote in (False, True):
         )
         rows.append({name: result.get_metric(name) for name in metrics})
 
-    if fixed_quote:
-        pass
-    else:
-        pass
     settlement_rows.append((fixed_quote, rows))
 
 print(settlement_rows)
@@ -392,6 +392,8 @@ print({
     "actual_date_semiannual_equivalent": equivalent,
     "difference_bp": (equivalent - street) * 1e4,
     "XIRR_NPV_USD": npv,
+    "dirty_price": price,
+    "dirty_price_from_street_yield_quote": requoted.get_metric("dirty_price"),
 })
 ```
 {/* /notebook-block */}

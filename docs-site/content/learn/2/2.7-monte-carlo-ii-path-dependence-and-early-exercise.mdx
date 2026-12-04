@@ -493,7 +493,6 @@ The explicit Bermudan specification uses valid business dates, co-terminal under
 {/* notebook-block notebook="02_pricing/instruments/exotic_rates.ipynb" cell="bermudan-hw1f-pricing" role="build" */}
 ```python exec id=bermudan-hw1f-pricing role=build
 import datetime as dt
-import math
 
 from finstack_quant.core.dates import DayCount, Tenor
 from finstack_quant.core.market_data import DiscountCurve, MarketContext
@@ -553,13 +552,21 @@ bermudan = (
 bermudan_market = MarketContext().insert(
     DiscountCurve.flat("USD-OIS", dt.date(2026, 1, 15), 0.03, "act_365f")
 )
+print("Bermudan swaption models:", list_models_grouped()["bermudan_swaption"])
 
 mc_bermudan = price_instrument(bermudan, bermudan_market, "2026-01-15", "monte_carlo_hull_white_1f")
 tree_bermudan = price_instrument(bermudan, bermudan_market, "2026-01-15", "hull_white_1f")
 mc_repeat = price_instrument(bermudan, bermudan_market, "2026-01-15", "monte_carlo_hull_white_1f")
 mc_standard_error = mc_bermudan.get_metric("mc_stderr")
 
-print(f"HW1F tree PV={tree_bermudan.price:,.2f}; HW1F LSMC PV={mc_bermudan.price:,.2f}")
+print(
+    f"HW1F tree PV={tree_bermudan.price:,.2f}; HW1F LSMC PV={mc_bermudan.price:,.2f}; "
+    f"repeated LSMC PV={mc_repeat.price:,.2f}"
+)
+print(
+    f"LSMC minus tree={mc_bermudan.price - tree_bermudan.price:,.2f}; "
+    f"four standard errors={4 * mc_standard_error:,.2f}"
+)
 for metric in ("mc_stderr", "lsmc_num_paths", "lsmc_seed", "lsmc_ci95_low", "lsmc_ci95_high"):
     print(f"{metric}: {mc_bermudan.get_metric(metric):,.6f}")
 ```

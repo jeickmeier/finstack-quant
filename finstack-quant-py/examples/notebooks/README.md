@@ -162,6 +162,15 @@ cell id and rule. The test fails for a site that is not listed and for an entry
 that no longer matches, so the list only shrinks: fix the cell, then delete its
 entry or lower its `count`.
 
+A lesson page shows a lesson cell without its `assert` statements, so whatever
+only an `assert` used would be left on the page with no reader. The lesson
+site's own test, `test_lesson_page_residue.py`, fails on a `pass`, an import or
+a name that no block of the page reads. In the notebook cell, print the hand
+figure beside the library's number, write a value used once inside its
+`assert`, or turn a branch that only asserts into one conditional `assert`.
+A lesson page runs its lesson cells alone, so an `assert` they need stays in a
+lesson cell.
+
 ## Level 1 — Foundations (`01_foundations/`)
 
 | Path | Topics |

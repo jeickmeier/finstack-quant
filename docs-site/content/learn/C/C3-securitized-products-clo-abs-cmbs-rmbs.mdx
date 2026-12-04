@@ -400,6 +400,10 @@ stress_with = next(
 )
 
 print(pd.DataFrame(loss_oc_rows))
+print({
+    "AAA_WAL_at_8pct_CDR_trigger_off": stress_without["WAL"],
+    "AAA_WAL_at_8pct_CDR_trigger_on": stress_with["WAL"],
+})
 print(
     "The 124.9% trigger passes at closing. Compare enabled/disabled rows at the same stressed CDR to isolate the additional waterfall effect; compare CDR rows to see total deterioration. The public output is tranche PV/WAL, not a period-by-period diversion log."
 )
@@ -507,7 +511,6 @@ book = tracks.build_book("credit").with_position(Position("CLO-BBB", note, 1.0))
 
 priced = value_portfolio(book, market, metrics=[])
 bbb_pv = priced.get_position_value("CLO-BBB").value_base.amount
-standalone = price_instrument(note, market, AS_OF).value.amount
 
 report = pd.DataFrame([
     {"component": "BBB note", "pv_usd": bbb_pv},
