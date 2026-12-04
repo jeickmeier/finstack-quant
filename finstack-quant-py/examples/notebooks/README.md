@@ -87,19 +87,11 @@ directories are the reading order.
 
 ## Shared helpers and data
 
-Bulk payloads live in `data/<notebook_name>.json` next to the notebook that
-uses them, loaded with a cwd-relative path (the runner sets cwd to the
-notebook's directory):
-
-```python
-from pathlib import Path
-import json
-
-payload = json.loads(Path("data/portfolio_risk_decomposition.json").read_text())
-```
-
-Keep one representative spec inline when the JSON shape is part of the lesson;
-move catalogs and repeated payloads into the data file.
+A notebook's inputs are on the page: quotes, contracts and specs are typed into
+the cell that uses them, as a literal, a DataFrame or a typed object. There is
+no `data/` folder beside the notebooks, and the style test fails if one appears
+(rule `input-file` below). The JSON, CSV, HTML and image files in the tree are
+outputs that notebooks write, tracked so a change in them shows in review.
 
 Reuse across notebooks goes through the example-only `_shared` package, which sits
 deliberately outside the public `finstack_quant` API. A lesson cell loads from it
@@ -156,6 +148,9 @@ cannot apply:
 |------|--------------|
 | `layout` | A paragraph (lines with no blank line between them) holds at most 8 top-level statements. Put a blank line between the steps of a cell: inputs, build, compute, check, show. Imports are not counted. |
 | `load` | A lesson cell builds the instrument, book, market or model it teaches with the typed API. It calls `_shared` only for plain data (quotes, history, panels), which the test lists in `PLAIN_DATA`. |
+| `reference-load` | A cell outside a lesson uses nothing from `_shared`, plain data included, so it runs from the installed library alone. Not held to it: `multi_asset_portfolio_at_scale`, which loads the instrument factories, and a check cell, whose id ends in `-parity` or `-check` and which asserts that what a lesson builds equals what a helper returns. |
+| `input-file` | No file in a `data` folder beside the notebooks: type the input into the cell. |
+| `exec` | No `exec(...)` of another notebook's code: call the library, or load what an earlier lesson built. |
 | `json-round-trip` | No `T.from_json(json.dumps(d))`: build the object with its typed constructor or builder. |
 | `first-of-list` | No `.to_list()[0]`: look the value up by its label, or take the row from `to_pandas()`. |
 | `quote-bump` | No `+=` on a quote dict's `rate` or `spread_bp`: use `CalibrationEnvelope.bump_quotes_bp`. |
@@ -205,12 +200,15 @@ Deep dives:
 | `pricing_across_asset_classes.ipynb` | A deposit, a swap, a CDS, an equity option, an FX option and a commodity forward through one pricing call |
 | `pnl_attribution.ipynb` | Decomposing daily MTM changes by risk factor |
 
-Deep dives — `instruments/` (15): complex cashflows, bonds and fixed income,
-rates derivatives (deposits / FRA / IRS), FX spot and forwards, equity options,
-credit derivatives (CDS), credit events and restructuring, structured credit,
-inflation-linked bonds, loans and credit facilities, repo and secured
-financing, convertible bonds, Fourier pricing, exotic rates, total-return and
-variance swaps.
+Deep dives — `instruments/` (22): complex cashflows, bonds and fixed income,
+bond risk with curve buckets and spread measures, rates derivatives (deposits /
+FRA / IRS), FX spot and forwards, equity options, credit derivatives (CDS),
+credit events and restructuring, credit index, tranches and index options,
+structured-products and correlation foundations, structured credit, loan-pool
+tranching, inflation-linked bonds, loans and credit facilities, repo and
+secured financing, convertible bonds, Fourier pricing, exotic rates,
+total-return and variance swaps, futures delivery and listed options, variance
+replication and VIX, commodity curves and spread options.
 
 ## Level 3 — Performance and risk analytics (`03_analytics/`)
 
@@ -288,7 +286,8 @@ Deep dives:
 
 | Path | Topics |
 |------|--------|
-| `end_to_end_credit_portfolio_workflow.ipynb` | One linear pass over the whole stack: market setup, credit instrument pricing, risk metrics, portfolio aggregation, scenarios, P&L attribution, statement modeling, and JSON / dependency-trace export |
+| `end_to_end_credit_portfolio_workflow.ipynb` | The credit-track reference submission, in eight stages: market construction, pricing, risk, stress, margin, borrower credit, three-period attribution and the PM tear sheet, on the common book with the credit-track positions and a CLO note |
+| `end_to_end_volatility_portfolio_workflow.ipynb` | The volatility-track reference submission, the same eight stages on the common book with a bond future, a variance swap and a commodity spread option |
 
 ## Level 9 — Reporting (`09_reporting/`)
 
