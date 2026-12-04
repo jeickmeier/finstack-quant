@@ -58,7 +58,7 @@
 .fq-ts svg .fq-mk { fill:#7c2230; stroke:#fff; stroke-width:1; pointer-events:none; }
 .fq-ts .fq-scroll { max-height:240px; overflow:auto; border:1px solid #e4e1d8; border-radius:4px; }
 .fq-ts .fq-scroll table.dd th { position:sticky; top:0; background:#f3f1ea; }
-</style></head><body style="margin:0;padding:24px;background:#e8e9ec;"><div class="fq-ts"><div class="head"><div><div class="eyebrow"></div><div class="title">Analyst vol capstone — reference submission</div><div class="subtitle">Synthetic inputs; actual native repricing. Variance swap theta is unavailable.</div></div><div class="meta">Generated 15 Jan 2025</div></div><div class="kpis"><div class="kpi"><div class="lbl">Combined value</div><div class="val ">USD 5,689,285.97</div></div><div class="kpi"><div class="lbl">Stress P&amp;L</div><div class="val ">USD -224,659.56</div></div><div class="kpi"><div class="lbl">IRS SIMM v2.6</div><div class="val ">USD 36,532.32</div></div><div class="kpi"><div class="lbl">Linked active return</div><div class="val ">0.1139%</div></div></div><div class="secttl">PM recommendation</div>Reduce the long Treasury future from 10 to 5 contracts while its delivery-basket basis is reviewed. Closing 5 contracts at the model mark transfers USD 1,302.67 into cash and reduces this composed stress loss by USD 51,171.04; initial mark-plus-cash wealth is unchanged before costs. The benefit is scenario-specific, not a forecast of expected profit. The remaining 5 contracts still carry duration, repo and CTD-switch risk, and the native fixed-deliverable proxy omits the delivery option. Recompute the delivery ranking and gross basis on every candidate price update; a changed CTD blocks new exposure until the basket economics are reviewed. Retain the variance position only with its stated USD 1m variance notional, and recheck the finite-strike replication if its residual exceeds USD 1,000. That bound is an analytical diagnostic, not a stop-loss or a guarantee of hedge liquidity. Add USD 0 to the borrower loan until the four DSCR forecasts clear 1.10x or underwriting remediation is documented.<div class="secttl">Position values</div><table border="1" class="dataframe">
+</style></head><body style="margin:0;padding:24px;background:#e8e9ec;"><div class="fq-ts"><div class="head"><div><div class="eyebrow"></div><div class="title">Analyst vol capstone — reference submission</div><div class="subtitle">Synthetic inputs; actual native repricing. Variance swap theta is unavailable.</div></div><div class="meta">Generated 15 Jan 2025</div></div><div class="kpis"><div class="kpi"><div class="lbl">Combined value</div><div class="val ">USD 5,689,286.10</div></div><div class="kpi"><div class="lbl">Stress P&amp;L</div><div class="val ">USD -224,659.44</div></div><div class="kpi"><div class="lbl">IRS SIMM v2.6</div><div class="val ">USD 36,532.32</div></div><div class="kpi"><div class="lbl">Linked active return</div><div class="val ">0.1139%</div></div></div><div class="secttl">PM recommendation</div>Reduce the long Treasury future from 10 to 5 contracts while its delivery-basket basis is reviewed. Closing 5 contracts at the model mark transfers USD 1,302.67 into cash and reduces this composed stress loss by USD 51,171.04; initial mark-plus-cash wealth is unchanged before costs. The benefit is scenario-specific, not a forecast of expected profit. The remaining 5 contracts still carry duration, repo and CTD-switch risk, and the native fixed-deliverable proxy omits the delivery option. Recompute the delivery ranking and gross basis on every candidate price update; a changed CTD blocks new exposure until the basket economics are reviewed. Retain the variance position only with its stated USD 1m variance notional, and recheck the finite-strike replication if its residual exceeds USD 1,000. That bound is an analytical diagnostic, not a stop-loss or a guarantee of hedge liquidity. Add USD 0 to the borrower loan until the four DSCR forecasts clear 1.10x or underwriting remediation is documented.<div class="secttl">Position values</div><table border="1" class="dataframe">
   <thead>
     <tr style="text-align: right;">
       <th>position</th>
@@ -107,8 +107,8 @@
     <tr>
       <td>ACME-CDS</td>
       <td>USD</td>
-      <td>1.468736e+04</td>
-      <td>1.468736e+04</td>
+      <td>1.468749e+04</td>
+      <td>1.468749e+04</td>
     </tr>
     <tr>
       <td>BORROWER-TL</td>
@@ -657,27 +657,27 @@
     <tr>
       <td>ACME-CDS</td>
       <td>bucketed_cs01</td>
-      <td>418.790103</td>
+      <td>418.790879</td>
     </tr>
     <tr>
       <td>ACME-CDS</td>
       <td>bucketed_dv01</td>
-      <td>-3.574280</td>
+      <td>-3.574025</td>
     </tr>
     <tr>
       <td>ACME-CDS</td>
       <td>cs01</td>
-      <td>418.790132</td>
+      <td>418.790908</td>
     </tr>
     <tr>
       <td>ACME-CDS</td>
       <td>dv01</td>
-      <td>-3.574280</td>
+      <td>-3.574025</td>
     </tr>
     <tr>
       <td>ACME-CDS</td>
       <td>bucketed_cs01::ACME-HZD::11m</td>
-      <td>-18.096138</td>
+      <td>-18.096762</td>
     </tr>
     <tr>
       <td>ACME-CDS</td>
@@ -687,52 +687,52 @@
     <tr>
       <td>ACME-CDS</td>
       <td>bucketed_cs01::ACME-HZD::36m</td>
-      <td>-2.482319</td>
+      <td>-2.481693</td>
     </tr>
     <tr>
       <td>ACME-CDS</td>
       <td>bucketed_cs01::ACME-HZD::5y</td>
-      <td>365.676160</td>
+      <td>365.677085</td>
     </tr>
     <tr>
       <td>ACME-CDS</td>
       <td>bucketed_cs01::ACME-HZD::84m</td>
-      <td>73.692401</td>
+      <td>73.692249</td>
     </tr>
     <tr>
       <td>ACME-CDS</td>
       <td>bucketed_dv01::USD-OIS::0.09315068493150686y</td>
-      <td>-0.014777</td>
+      <td>-0.014778</td>
     </tr>
     <tr>
       <td>ACME-CDS</td>
       <td>bucketed_dv01::USD-OIS::0.25205479452054796y</td>
-      <td>-0.060163</td>
+      <td>-0.060152</td>
     </tr>
     <tr>
       <td>ACME-CDS</td>
       <td>bucketed_dv01::USD-OIS::1.0191780821917809y</td>
-      <td>-0.194847</td>
+      <td>-0.195008</td>
     </tr>
     <tr>
       <td>ACME-CDS</td>
       <td>bucketed_dv01::USD-OIS::10.016438356164384y</td>
-      <td>0.114657</td>
+      <td>0.114619</td>
     </tr>
     <tr>
       <td>ACME-CDS</td>
       <td>bucketed_dv01::USD-OIS::2.0164383561643837y</td>
-      <td>-1.004228</td>
+      <td>-1.004188</td>
     </tr>
     <tr>
       <td>ACME-CDS</td>
       <td>bucketed_dv01::USD-OIS::5.021917808219178y</td>
-      <td>-2.414922</td>
+      <td>-2.414518</td>
     </tr>
     <tr>
       <td>ACME-CDS</td>
       <td>cs01::ACME-HZD</td>
-      <td>418.790132</td>
+      <td>418.790908</td>
     </tr>
     <tr>
       <td>BORROWER-TL</td>
@@ -1210,14 +1210,14 @@
     <tr>
       <td>0.95</td>
       <td>504</td>
-      <td>24722.482107</td>
-      <td>33286.788268</td>
+      <td>24722.481246</td>
+      <td>33286.790521</td>
       <td>26</td>
-      <td>21630.041152</td>
-      <td>29869.80311</td>
-      <td>29030.282082</td>
-      <td>36547.866647</td>
-      <td>-109.232494</td>
+      <td>21630.047769</td>
+      <td>29869.797754</td>
+      <td>29030.284878</td>
+      <td>36547.868378</td>
+      <td>-109.232559</td>
       <td>11</td>
     </tr>
   </tbody>
@@ -1246,14 +1246,14 @@
     <tr>
       <td>hazard_log_change</td>
       <td>0.009784</td>
-      <td>5.566365e+04</td>
-      <td>2.305664e-07</td>
+      <td>5.566377e+04</td>
+      <td>2.305676e-07</td>
     </tr>
     <tr>
       <td>equity_log_return</td>
       <td>0.054534</td>
       <td>3.102570e+05</td>
-      <td>1.095411e-07</td>
+      <td>1.095409e-07</td>
     </tr>
     <tr>
       <td>absolute_volatility_change</td>
@@ -1277,13 +1277,13 @@
       <td>WTI_basis_log_return</td>
       <td>0.065535</td>
       <td>3.728473e+05</td>
-      <td>3.066810e-07</td>
+      <td>3.066809e-07</td>
     </tr>
     <tr>
       <td>nonlinear_residual</td>
       <td>0.000000</td>
       <td>0.000000e+00</td>
-      <td>1.799386e-09</td>
+      <td>1.799388e-09</td>
     </tr>
   </tbody>
 </table><div class="secttl">Historical-pattern fixed-date stress</div><table border="1" class="dataframe">
@@ -1334,9 +1334,9 @@
     </tr>
     <tr>
       <td>ACME-CDS</td>
-      <td>1.468736e+04</td>
-      <td>2.279339e+04</td>
-      <td>8106.037074</td>
+      <td>1.468749e+04</td>
+      <td>2.279355e+04</td>
+      <td>8106.062091</td>
     </tr>
     <tr>
       <td>BORROWER-TL</td>
@@ -1411,9 +1411,9 @@
     </tr>
     <tr>
       <td>ACME-CDS</td>
-      <td>1.468736e+04</td>
-      <td>5.281826e+04</td>
-      <td>38130.906836</td>
+      <td>1.468749e+04</td>
+      <td>5.281852e+04</td>
+      <td>38131.032127</td>
     </tr>
     <tr>
       <td>BORROWER-TL</td>

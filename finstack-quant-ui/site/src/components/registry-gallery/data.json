@@ -487,11 +487,11 @@
           "day_count": "act_360",
           "recovery_rate": 0.4,
           "knot_points": [
-            [1.1333333333333333, 0.008281414431872197],
-            [3.1638888888888888, 0.014969844589257137],
-            [5.191666666666666, 0.024149828285374306],
-            [7.222222222222222, 0.023558385398844972],
-            [10.266666666666667, 0.025312484499630927]
+            [1.1333333333333333, 0.008281343707996899],
+            [3.1638888888888888, 0.01496984478573512],
+            [5.191666666666666, 0.02414982882035368],
+            [7.222222222222222, 0.023558166568504166],
+            [10.266666666666667, 0.025312517301727833]
           ],
           "issuer": "CDX.NA.IG.46",
           "seniority": "senior",
@@ -793,8 +793,8 @@
           "id": "CDX-NA-IG-46_CORR",
           "detachment_points": [3, 7.000000000000001, 10, 15, 30],
           "correlations": [
-            0.20066202917964365, 0.2111498942406591, 0.21967934115492083,
-            0.23177041604877802, 0.2489649890981802
+            0.20066159845992781, 0.21114922464911445, 0.21967836561974835,
+            0.23176855947340513, 0.24894632217786566
           ]
         },
         {
@@ -1050,11 +1050,11 @@
           "day_count": "act_360",
           "recovery_rate": 0.4,
           "knot_points": [
-            [1.1333333333333333, 0.008281414431872197],
-            [3.1638888888888888, 0.014969844589257137],
-            [5.191666666666666, 0.024149828285374306],
-            [7.222222222222222, 0.023558385398844972],
-            [10.266666666666667, 0.025312484499630927]
+            [1.1333333333333333, 0.008281343707996899],
+            [3.1638888888888888, 0.01496984478573512],
+            [5.191666666666666, 0.02414982882035368],
+            [7.222222222222222, 0.023558166568504166],
+            [10.266666666666667, 0.025312517301727833]
           ],
           "issuer": "CDX.NA.IG.46",
           "seniority": "senior",
@@ -1356,8 +1356,8 @@
           "id": "CDX-NA-IG-46_CORR",
           "detachment_points": [3, 7.000000000000001, 10, 15, 30],
           "correlations": [
-            0.20066202917964365, 0.2111498942406591, 0.21967934115492083,
-            0.23177041604877802, 0.2489649890981802
+            0.20066159845992781, 0.21114922464911445, 0.21967836561974835,
+            0.23176855947340513, 0.24894632217786566
           ]
         },
         {
@@ -4746,11 +4746,11 @@
                 "day_count": "act_360",
                 "recovery_rate": 0.4,
                 "knot_points": [
-                  [1.1333333333333333, 0.013249799741950662],
-                  [3.1638888888888888, 0.021307831291897464],
-                  [5.191666666666666, 0.027701010927558493],
-                  [7.222222222222222, 0.03219345836414907],
-                  [10.266666666666667, 0.031316991414853605]
+                  [1.1333333333333333, 0.0132496848178248],
+                  [3.1638888888888888, 0.021307833008017987],
+                  [5.191666666666666, 0.02770101281159049],
+                  [7.222222222222222, 0.03219314388062833],
+                  [10.266666666666667, 0.03131703086273286]
                 ],
                 "issuer": "Issuer-A",
                 "seniority": "senior",
@@ -5282,11 +5282,11 @@
           "report": {
             "success": true,
             "residuals": {
-              "ISSUER-A-CDS:ISSUER-A-CDS-10Y:tolerance_ratio": 3.1225022567582528e-9,
-              "ISSUER-A-CDS:ISSUER-A-CDS-1Y:tolerance_ratio": 1.2318705083780301e-7,
-              "ISSUER-A-CDS:ISSUER-A-CDS-3Y:tolerance_ratio": 5.2692225582795515e-9,
-              "ISSUER-A-CDS:ISSUER-A-CDS-5Y:tolerance_ratio": 3.5865407865820487e-8,
-              "ISSUER-A-CDS:ISSUER-A-CDS-7Y:tolerance_ratio": 3.40916531116342e-7,
+              "ISSUER-A-CDS:ISSUER-A-CDS-10Y:tolerance_ratio": 1.5612511283791264e-8,
+              "ISSUER-A-CDS:ISSUER-A-CDS-1Y:tolerance_ratio": 1.4157511968315717e-7,
+              "ISSUER-A-CDS:ISSUER-A-CDS-3Y:tolerance_ratio": 1.3465790982269965e-8,
+              "ISSUER-A-CDS:ISSUER-A-CDS-5Y:tolerance_ratio": 8.109832250191573e-9,
+              "ISSUER-A-CDS:ISSUER-A-CDS-7Y:tolerance_ratio": 3.2703874330852756e-7,
               "USD-OIS:USD-OIS-SWAP-10Y:tolerance_ratio": 7.450580596923828e-7,
               "USD-OIS:USD-OIS-SWAP-1Y:tolerance_ratio": 2.0299921743571758e-7,
               "USD-OIS:USD-OIS-SWAP-2Y:tolerance_ratio": 2.0809238776564598e-7,
@@ -5295,11 +5295,11 @@
               "USD-OIS:USD-SOFR-DEP-3M:tolerance_ratio": 6.002665031701326e-9
             },
             "iterations": 402,
-            "objective_value": 0.000006390284758193998,
+            "objective_value": 0.000006390247526344939,
             "max_residual": 2.1175947040319444e-13,
-            "rmse": 6.390284758193999e-14,
+            "rmse": 6.390247526344939e-14,
             "max_residual_ratio": 0.000021175947040319443,
-            "rmse_ratio": 0.000006390284758193998,
+            "rmse_ratio": 0.000006390247526344939,
             "validation_passed": true,
             "convergence_reason": "Plan execution completed",
             "metadata": {
@@ -5336,18 +5336,18 @@
             "ISSUER-A-CDS": {
               "success": true,
               "residuals": {
-                "ISSUER-A-CDS-10Y": -3.122502256758253e-17,
-                "ISSUER-A-CDS-1Y": -1.2318705083780301e-15,
-                "ISSUER-A-CDS-3Y": 5.2692225582795515e-17,
-                "ISSUER-A-CDS-5Y": -3.5865407865820487e-16,
-                "ISSUER-A-CDS-7Y": -3.40916531116342e-15
+                "ISSUER-A-CDS-10Y": -1.5612511283791264e-16,
+                "ISSUER-A-CDS-1Y": -1.4157511968315717e-15,
+                "ISSUER-A-CDS-3Y": -1.3465790982269965e-16,
+                "ISSUER-A-CDS-5Y": -8.109832250191573e-17,
+                "ISSUER-A-CDS-7Y": -3.2703874330852756e-15
               },
               "iterations": 349,
-              "objective_value": 1.6292511954306437e-15,
-              "max_residual": 3.40916531116342e-15,
-              "rmse": 1.6292511954306437e-15,
+              "objective_value": 1.596801187077541e-15,
+              "max_residual": 3.2703874330852756e-15,
+              "rmse": 1.596801187077541e-15,
               "validation_passed": true,
-              "convergence_reason": "generic bootstrap calibration converged: max_residual (3.41e-15) within tolerance (1.00e-8)",
+              "convergence_reason": "generic bootstrap calibration converged: max_residual (3.27e-15) within tolerance (1.00e-8)",
               "metadata": {
                 "calibration_type": "hazard_curve",
                 "curve_id": "ISSUER-A-CDS",
@@ -5375,7 +5375,7 @@
               },
               "model_version": "ISDA Standard Model v1.8.2",
               "worst_quote_id": "ISSUER-A-CDS-7Y",
-              "worst_quote_residual": -3.40916531116342e-15,
+              "worst_quote_residual": -3.2703874330852756e-15,
               "success_tolerance": 1e-8,
               "solver_method": "sequential_bootstrap",
               "residual_units": "pv_per_unit_notional"
@@ -5756,11 +5756,11 @@
                 "day_count": "act_360",
                 "recovery_rate": 0.4,
                 "knot_points": [
-                  [1.1333333333333333, 0.008281414431872197],
-                  [3.1638888888888888, 0.014969844589257137],
-                  [5.191666666666666, 0.024149828285374306],
-                  [7.222222222222222, 0.023558385398844972],
-                  [10.266666666666667, 0.025312484499630927]
+                  [1.1333333333333333, 0.008281343707996899],
+                  [3.1638888888888888, 0.01496984478573512],
+                  [5.191666666666666, 0.02414982882035368],
+                  [7.222222222222222, 0.023558166568504166],
+                  [10.266666666666667, 0.025312517301727833]
                 ],
                 "issuer": "CDX.NA.IG.46",
                 "seniority": "senior",
@@ -6292,11 +6292,11 @@
           "report": {
             "success": true,
             "residuals": {
-              "CDX-NA-IG-46:CDX-IG-46-10Y:tolerance_ratio": 6.628812082576374e-8,
-              "CDX-NA-IG-46:CDX-IG-46-1Y:tolerance_ratio": 1.8919327909872052e-8,
-              "CDX-NA-IG-46:CDX-IG-46-3Y:tolerance_ratio": 0.000005797814485453134,
-              "CDX-NA-IG-46:CDX-IG-46-5Y:tolerance_ratio": 1.8923664718561994e-7,
-              "CDX-NA-IG-46:CDX-IG-46-7Y:tolerance_ratio": 3.220080452281948e-8,
+              "CDX-NA-IG-46:CDX-IG-46-10Y:tolerance_ratio": 2.3266978621538925e-8,
+              "CDX-NA-IG-46:CDX-IG-46-1Y:tolerance_ratio": 2.959871930885427e-9,
+              "CDX-NA-IG-46:CDX-IG-46-3Y:tolerance_ratio": 0.0000058075289369186045,
+              "CDX-NA-IG-46:CDX-IG-46-5Y:tolerance_ratio": 1.8715497901444778e-7,
+              "CDX-NA-IG-46:CDX-IG-46-7Y:tolerance_ratio": 2.66496893996937e-8,
               "USD-OIS:USD-OIS-SWAP-10Y:tolerance_ratio": 3.4924596548080444e-7,
               "USD-OIS:USD-OIS-SWAP-1Y:tolerance_ratio": 1.8189894035458565e-7,
               "USD-OIS:USD-OIS-SWAP-2Y:tolerance_ratio": 2.4738255888223648e-8,
@@ -6305,11 +6305,11 @@
               "USD-OIS:USD-SOFR-DEP-3M:tolerance_ratio": 2.7284841053187847e-9
             },
             "iterations": 400,
-            "objective_value": 0.0000017543365888874021,
-            "max_residual": 5.797814485453134e-14,
-            "rmse": 1.7543365888874026e-14,
-            "max_residual_ratio": 0.000005797814485453134,
-            "rmse_ratio": 0.0000017543365888874021,
+            "objective_value": 0.000001757117808760248,
+            "max_residual": 5.807528936918605e-14,
+            "rmse": 1.757117808760248e-14,
+            "max_residual_ratio": 0.0000058075289369186045,
+            "rmse_ratio": 0.000001757117808760248,
             "validation_passed": true,
             "convergence_reason": "Plan execution completed",
             "metadata": {
@@ -6338,7 +6338,7 @@
               "version": "0.11.0"
             },
             "worst_quote_id": "CDX-NA-IG-46:CDX-IG-46-3Y:tolerance_ratio",
-            "worst_quote_residual": 0.000005797814485453134,
+            "worst_quote_residual": 0.0000058075289369186045,
             "solver_method": "plan_execution",
             "residual_units": "absolute_residual_over_step_tolerance"
           },
@@ -6346,18 +6346,18 @@
             "CDX-NA-IG-46": {
               "success": true,
               "residuals": {
-                "CDX-IG-46-10Y": -6.628812082576374e-16,
-                "CDX-IG-46-1Y": -1.8919327909872052e-16,
-                "CDX-IG-46-3Y": 5.797814485453134e-14,
-                "CDX-IG-46-5Y": 1.8923664718561994e-15,
-                "CDX-IG-46-7Y": -3.220080452281948e-16
+                "CDX-IG-46-10Y": -2.3266978621538925e-16,
+                "CDX-IG-46-1Y": -2.959871930885427e-17,
+                "CDX-IG-46-3Y": 5.807528936918605e-14,
+                "CDX-IG-46-5Y": 1.8715497901444778e-15,
+                "CDX-IG-46-7Y": -2.66496893996937e-16
               },
               "iterations": 348,
-              "objective_value": 2.5944653500908944e-14,
-              "max_residual": 5.797814485453134e-14,
-              "rmse": 2.5944653500908944e-14,
+              "objective_value": 2.5986026883076205e-14,
+              "max_residual": 5.807528936918605e-14,
+              "rmse": 2.5986026883076205e-14,
               "validation_passed": true,
-              "convergence_reason": "generic bootstrap calibration converged: max_residual (5.80e-14) within tolerance (1.00e-8)",
+              "convergence_reason": "generic bootstrap calibration converged: max_residual (5.81e-14) within tolerance (1.00e-8)",
               "metadata": {
                 "calibration_type": "hazard_curve",
                 "curve_id": "CDX-NA-IG-46",
@@ -6385,7 +6385,7 @@
               },
               "model_version": "ISDA Standard Model v1.8.2",
               "worst_quote_id": "CDX-IG-46-3Y",
-              "worst_quote_residual": 5.797814485453134e-14,
+              "worst_quote_residual": 5.807528936918605e-14,
               "success_tolerance": 1e-8,
               "solver_method": "sequential_bootstrap",
               "residual_units": "pv_per_unit_notional"
@@ -6901,11 +6901,11 @@
                 "day_count": "act_360",
                 "recovery_rate": 0.4,
                 "knot_points": [
-                  [1.1333333333333333, 0.008281414431872197],
-                  [3.1638888888888888, 0.014969844589257137],
-                  [5.191666666666666, 0.024149828285374306],
-                  [7.222222222222222, 0.023558385398844972],
-                  [10.266666666666667, 0.025312484499630927]
+                  [1.1333333333333333, 0.008281343707996899],
+                  [3.1638888888888888, 0.01496984478573512],
+                  [5.191666666666666, 0.02414982882035368],
+                  [7.222222222222222, 0.023558166568504166],
+                  [10.266666666666667, 0.025312517301727833]
                 ],
                 "issuer": "CDX.NA.IG.46",
                 "seniority": "senior",
@@ -7207,8 +7207,8 @@
                 "id": "CDX-NA-IG-46_CORR",
                 "detachment_points": [3, 7.000000000000001, 10, 15, 30],
                 "correlations": [
-                  0.20066202917964365, 0.2111498942406591, 0.21967934115492083,
-                  0.23177041604877802, 0.2489649890981802
+                  0.20066159845992781, 0.21114922464911445, 0.21967836561974835,
+                  0.23176855947340513, 0.24894632217786566
                 ]
               },
               {
@@ -7457,16 +7457,16 @@
           "report": {
             "success": true,
             "residuals": {
-              "CDX-NA-IG-46-BASE-CORR-STEP:CDX-IG-46-0-3:tolerance_ratio": 1.1564823173333334e-13,
-              "CDX-NA-IG-46-BASE-CORR-STEP:CDX-IG-46-10-15:tolerance_ratio": 9.202274359188002e-11,
-              "CDX-NA-IG-46-BASE-CORR-STEP:CDX-IG-46-15-30:tolerance_ratio": 3.359581131808667e-12,
-              "CDX-NA-IG-46-BASE-CORR-STEP:CDX-IG-46-3-7:tolerance_ratio": 1.3010426069749997e-13,
-              "CDX-NA-IG-46-BASE-CORR-STEP:CDX-IG-46-7-10:tolerance_ratio": 5.348730717600001e-13,
-              "CDX-NA-IG-46:CDX-IG-46-10Y:tolerance_ratio": 6.628812082576374e-8,
-              "CDX-NA-IG-46:CDX-IG-46-1Y:tolerance_ratio": 1.8919327909872052e-8,
-              "CDX-NA-IG-46:CDX-IG-46-3Y:tolerance_ratio": 0.000005797814485453134,
-              "CDX-NA-IG-46:CDX-IG-46-5Y:tolerance_ratio": 1.8923664718561994e-7,
-              "CDX-NA-IG-46:CDX-IG-46-7Y:tolerance_ratio": 3.220080452281948e-8,
+              "CDX-NA-IG-46-BASE-CORR-STEP:CDX-IG-46-0-3:tolerance_ratio": 3.4694469519666666e-13,
+              "CDX-NA-IG-46-BASE-CORR-STEP:CDX-IG-46-10-15:tolerance_ratio": 9.202708040057002e-11,
+              "CDX-NA-IG-46-BASE-CORR-STEP:CDX-IG-46-15-30:tolerance_ratio": 3.4694469519533335e-12,
+              "CDX-NA-IG-46-BASE-CORR-STEP:CDX-IG-46-3-7:tolerance_ratio": 8.673617379999998e-14,
+              "CDX-NA-IG-46-BASE-CORR-STEP:CDX-IG-46-7-10:tolerance_ratio": 5.926971876266667e-13,
+              "CDX-NA-IG-46:CDX-IG-46-10Y:tolerance_ratio": 2.3266978621538925e-8,
+              "CDX-NA-IG-46:CDX-IG-46-1Y:tolerance_ratio": 2.959871930885427e-9,
+              "CDX-NA-IG-46:CDX-IG-46-3Y:tolerance_ratio": 0.0000058075289369186045,
+              "CDX-NA-IG-46:CDX-IG-46-5Y:tolerance_ratio": 1.8715497901444778e-7,
+              "CDX-NA-IG-46:CDX-IG-46-7Y:tolerance_ratio": 2.66496893996937e-8,
               "USD-OIS:USD-OIS-SWAP-10Y:tolerance_ratio": 3.4924596548080444e-7,
               "USD-OIS:USD-OIS-SWAP-1Y:tolerance_ratio": 1.8189894035458565e-7,
               "USD-OIS:USD-OIS-SWAP-2Y:tolerance_ratio": 2.4738255888223648e-8,
@@ -7475,11 +7475,11 @@
               "USD-OIS:USD-SOFR-DEP-3M:tolerance_ratio": 2.7284841053187847e-9
             },
             "iterations": 436,
-            "objective_value": 0.0000014546190555150458,
-            "max_residual": 9.202274359188003e-14,
-            "rmse": 2.723193789952014e-14,
-            "max_residual_ratio": 0.000005797814485453134,
-            "rmse_ratio": 0.0000014546190555150458,
+            "objective_value": 0.0000014569251212092215,
+            "max_residual": 9.202708040057002e-14,
+            "rmse": 2.7246225731965665e-14,
+            "max_residual_ratio": 0.0000058075289369186045,
+            "rmse_ratio": 0.0000014569251212092215,
             "validation_passed": true,
             "convergence_reason": "Plan execution completed",
             "metadata": {
@@ -7508,7 +7508,7 @@
               "version": "0.11.0"
             },
             "worst_quote_id": "CDX-NA-IG-46:CDX-IG-46-3Y:tolerance_ratio",
-            "worst_quote_residual": 0.000005797814485453134,
+            "worst_quote_residual": 0.0000058075289369186045,
             "solver_method": "plan_execution",
             "residual_units": "absolute_residual_over_step_tolerance"
           },
@@ -7516,18 +7516,18 @@
             "CDX-NA-IG-46": {
               "success": true,
               "residuals": {
-                "CDX-IG-46-10Y": -6.628812082576374e-16,
-                "CDX-IG-46-1Y": -1.8919327909872052e-16,
-                "CDX-IG-46-3Y": 5.797814485453134e-14,
-                "CDX-IG-46-5Y": 1.8923664718561994e-15,
-                "CDX-IG-46-7Y": -3.220080452281948e-16
+                "CDX-IG-46-10Y": -2.3266978621538925e-16,
+                "CDX-IG-46-1Y": -2.959871930885427e-17,
+                "CDX-IG-46-3Y": 5.807528936918605e-14,
+                "CDX-IG-46-5Y": 1.8715497901444778e-15,
+                "CDX-IG-46-7Y": -2.66496893996937e-16
               },
               "iterations": 348,
-              "objective_value": 2.5944653500908944e-14,
-              "max_residual": 5.797814485453134e-14,
-              "rmse": 2.5944653500908944e-14,
+              "objective_value": 2.5986026883076205e-14,
+              "max_residual": 5.807528936918605e-14,
+              "rmse": 2.5986026883076205e-14,
               "validation_passed": true,
-              "convergence_reason": "generic bootstrap calibration converged: max_residual (5.80e-14) within tolerance (1.00e-8)",
+              "convergence_reason": "generic bootstrap calibration converged: max_residual (5.81e-14) within tolerance (1.00e-8)",
               "metadata": {
                 "calibration_type": "hazard_curve",
                 "curve_id": "CDX-NA-IG-46",
@@ -7555,7 +7555,7 @@
               },
               "model_version": "ISDA Standard Model v1.8.2",
               "worst_quote_id": "CDX-IG-46-3Y",
-              "worst_quote_residual": 5.797814485453134e-14,
+              "worst_quote_residual": 5.807528936918605e-14,
               "success_tolerance": 1e-8,
               "solver_method": "sequential_bootstrap",
               "residual_units": "pv_per_unit_notional"
@@ -7563,16 +7563,16 @@
             "CDX-NA-IG-46-BASE-CORR-STEP": {
               "success": true,
               "residuals": {
-                "CDX-IG-46-0-3": 1.1564823173333334e-16,
-                "CDX-IG-46-10-15": 9.202274359188003e-14,
-                "CDX-IG-46-15-30": 3.359581131808667e-15,
-                "CDX-IG-46-3-7": 1.3010426069749997e-16,
-                "CDX-IG-46-7-10": 5.3487307176e-16
+                "CDX-IG-46-0-3": 3.469446951966667e-16,
+                "CDX-IG-46-10-15": 9.202708040057002e-14,
+                "CDX-IG-46-15-30": 3.4694469519533337e-15,
+                "CDX-IG-46-3-7": 8.673617379999998e-17,
+                "CDX-IG-46-7-10": 5.926971876266667e-16
               },
               "iterations": 36,
-              "objective_value": 4.1182007028296106e-14,
-              "max_residual": 9.202274359188003e-14,
-              "rmse": 4.1182007028296106e-14,
+              "objective_value": 4.118616217359173e-14,
+              "max_residual": 9.202708040057002e-14,
+              "rmse": 4.118616217359173e-14,
               "validation_passed": true,
               "convergence_reason": "generic bootstrap calibration converged: max_residual (9.20e-14) within tolerance (1.00e-3)",
               "metadata": {
@@ -7598,7 +7598,7 @@
                 "version": "0.11.0"
               },
               "worst_quote_id": "CDX-IG-46-10-15",
-              "worst_quote_residual": 9.202274359188003e-14,
+              "worst_quote_residual": 9.202708040057002e-14,
               "success_tolerance": 0.001,
               "solver_method": "sequential_bootstrap",
               "residual_units": "discounted_upfront_fraction"
@@ -8106,11 +8106,11 @@
                 "day_count": "act_360",
                 "recovery_rate": 0.4,
                 "knot_points": [
-                  [1.1333333333333333, 0.008281414431872197],
-                  [3.1638888888888888, 0.014969844589257137],
-                  [5.191666666666666, 0.024149828285374306],
-                  [7.222222222222222, 0.023558385398844972],
-                  [10.266666666666667, 0.025312484499630927]
+                  [1.1333333333333333, 0.008281343707996899],
+                  [3.1638888888888888, 0.01496984478573512],
+                  [5.191666666666666, 0.02414982882035368],
+                  [7.222222222222222, 0.023558166568504166],
+                  [10.266666666666667, 0.025312517301727833]
                 ],
                 "issuer": "CDX.NA.IG.46",
                 "seniority": "senior",
@@ -8678,11 +8678,11 @@
               "CDX-NA-IG-46-CDSO-VOL-STEP:CDX-NA-IG-46-VOL-20261217-0.004:tolerance_ratio": 0.0003895820135380035,
               "CDX-NA-IG-46-CDSO-VOL-STEP:CDX-NA-IG-46-VOL-20261217-0.0100:tolerance_ratio": 0.00000782929165943358,
               "CDX-NA-IG-46-CDSO-VOL-STEP:CDX-NA-IG-46-VOL-20261217-0.0125:tolerance_ratio": 0.000006905561511505454,
-              "CDX-NA-IG-46:CDX-IG-46-10Y:tolerance_ratio": 6.628812082576374e-8,
-              "CDX-NA-IG-46:CDX-IG-46-1Y:tolerance_ratio": 1.8919327909872052e-8,
-              "CDX-NA-IG-46:CDX-IG-46-3Y:tolerance_ratio": 0.000005797814485453134,
-              "CDX-NA-IG-46:CDX-IG-46-5Y:tolerance_ratio": 1.8923664718561994e-7,
-              "CDX-NA-IG-46:CDX-IG-46-7Y:tolerance_ratio": 3.220080452281948e-8,
+              "CDX-NA-IG-46:CDX-IG-46-10Y:tolerance_ratio": 2.3266978621538925e-8,
+              "CDX-NA-IG-46:CDX-IG-46-1Y:tolerance_ratio": 2.959871930885427e-9,
+              "CDX-NA-IG-46:CDX-IG-46-3Y:tolerance_ratio": 0.0000058075289369186045,
+              "CDX-NA-IG-46:CDX-IG-46-5Y:tolerance_ratio": 1.8715497901444778e-7,
+              "CDX-NA-IG-46:CDX-IG-46-7Y:tolerance_ratio": 2.66496893996937e-8,
               "USD-OIS:USD-OIS-SWAP-10Y:tolerance_ratio": 3.4924596548080444e-7,
               "USD-OIS:USD-OIS-SWAP-1Y:tolerance_ratio": 1.8189894035458565e-7,
               "USD-OIS:USD-OIS-SWAP-2Y:tolerance_ratio": 2.4738255888223648e-8,
@@ -8691,11 +8691,11 @@
               "USD-OIS:USD-SOFR-DEP-3M:tolerance_ratio": 2.7284841053187847e-9
             },
             "iterations": 1710,
-            "objective_value": 0.00017382925740890633,
+            "objective_value": 0.000173829272859037,
             "max_residual": 4.829537194050992e-7,
             "rmse": 1.7382438838682874e-7,
             "max_residual_ratio": 0.00048295371940509924,
-            "rmse_ratio": 0.00017382925740890633,
+            "rmse_ratio": 0.000173829272859037,
             "validation_passed": true,
             "convergence_reason": "Plan execution completed",
             "metadata": {
@@ -8732,18 +8732,18 @@
             "CDX-NA-IG-46": {
               "success": true,
               "residuals": {
-                "CDX-IG-46-10Y": -6.628812082576374e-16,
-                "CDX-IG-46-1Y": -1.8919327909872052e-16,
-                "CDX-IG-46-3Y": 5.797814485453134e-14,
-                "CDX-IG-46-5Y": 1.8923664718561994e-15,
-                "CDX-IG-46-7Y": -3.220080452281948e-16
+                "CDX-IG-46-10Y": -2.3266978621538925e-16,
+                "CDX-IG-46-1Y": -2.959871930885427e-17,
+                "CDX-IG-46-3Y": 5.807528936918605e-14,
+                "CDX-IG-46-5Y": 1.8715497901444778e-15,
+                "CDX-IG-46-7Y": -2.66496893996937e-16
               },
               "iterations": 348,
-              "objective_value": 2.5944653500908944e-14,
-              "max_residual": 5.797814485453134e-14,
-              "rmse": 2.5944653500908944e-14,
+              "objective_value": 2.5986026883076205e-14,
+              "max_residual": 5.807528936918605e-14,
+              "rmse": 2.5986026883076205e-14,
               "validation_passed": true,
-              "convergence_reason": "generic bootstrap calibration converged: max_residual (5.80e-14) within tolerance (1.00e-8)",
+              "convergence_reason": "generic bootstrap calibration converged: max_residual (5.81e-14) within tolerance (1.00e-8)",
               "metadata": {
                 "calibration_type": "hazard_curve",
                 "curve_id": "CDX-NA-IG-46",
@@ -8771,7 +8771,7 @@
               },
               "model_version": "ISDA Standard Model v1.8.2",
               "worst_quote_id": "CDX-IG-46-3Y",
-              "worst_quote_residual": 5.797814485453134e-14,
+              "worst_quote_residual": 5.807528936918605e-14,
               "success_tolerance": 1e-8,
               "solver_method": "sequential_bootstrap",
               "residual_units": "pv_per_unit_notional"
@@ -12435,11 +12435,11 @@
                 "day_count": "act_360",
                 "recovery_rate": 0.4,
                 "knot_points": [
-                  [1.1333333333333333, 0.000009937935283073802],
-                  [3.1638888888888888, 0.000033815783114808597],
-                  [5.191666666666666, 0.0001021692412057024],
-                  [7.222222222222222, 0.00013185284196128467],
-                  [10.266666666666667, 0.00017617931001832424]
+                  [1.1333333333333333, 0.000009937849972274836],
+                  [3.1638888888888888, 0.00003381578311415651],
+                  [5.191666666666666, 0.00010216924121554811],
+                  [7.222222222222222, 0.00013185162218152174],
+                  [10.266666666666667, 0.00017617954769071995]
                 ],
                 "issuer": "CDX.NA.IG.46",
                 "seniority": "senior",
@@ -12745,8 +12745,8 @@
                 "id": "CDX-NA-IG-46_CORR",
                 "detachment_points": [3, 7.000000000000001, 10, 15, 30],
                 "correlations": [
-                  0, 0.16621187973220364, 0.16621187973220364,
-                  0.2486232041337043, 0.2486232041337043
+                  0, 0.1662118953550234, 0.1662118953550234,
+                  0.24862321821051586, 0.24862321821051586
                 ]
               },
               {
@@ -13012,16 +13012,16 @@
           "report": {
             "success": true,
             "residuals": {
-              "CDX-NA-IG-46-BASE-CORR-STEP:CDX-IG-46-0-3:tolerance_ratio": 0.07938759357013046,
-              "CDX-NA-IG-46-BASE-CORR-STEP:CDX-IG-46-10-15:tolerance_ratio": 0.09209522472897888,
-              "CDX-NA-IG-46-BASE-CORR-STEP:CDX-IG-46-15-30:tolerance_ratio": 0.0920985266226968,
-              "CDX-NA-IG-46-BASE-CORR-STEP:CDX-IG-46-3-7:tolerance_ratio": 0.09209541005846822,
-              "CDX-NA-IG-46-BASE-CORR-STEP:CDX-IG-46-7-10:tolerance_ratio": 0.09209053111266582,
-              "CDX-NA-IG-46:CDX-IG-46-10Y:tolerance_ratio": 0.0000020571811262934045,
-              "CDX-NA-IG-46:CDX-IG-46-1Y:tolerance_ratio": 0.0000019879470142891785,
-              "CDX-NA-IG-46:CDX-IG-46-3Y:tolerance_ratio": 5.437189191720079e-9,
-              "CDX-NA-IG-46:CDX-IG-46-5Y:tolerance_ratio": 1.5999520637391754e-8,
-              "CDX-NA-IG-46:CDX-IG-46-7Y:tolerance_ratio": 4.0902331638315546e-7,
+              "CDX-NA-IG-46-BASE-CORR-STEP:CDX-IG-46-0-3:tolerance_ratio": 0.0793895509582955,
+              "CDX-NA-IG-46-BASE-CORR-STEP:CDX-IG-46-10-15:tolerance_ratio": 0.09209522474296943,
+              "CDX-NA-IG-46-BASE-CORR-STEP:CDX-IG-46-15-30:tolerance_ratio": 0.09209852662293966,
+              "CDX-NA-IG-46-BASE-CORR-STEP:CDX-IG-46-3-7:tolerance_ratio": 0.09209541005228827,
+              "CDX-NA-IG-46-BASE-CORR-STEP:CDX-IG-46-7-10:tolerance_ratio": 0.09209053111275256,
+              "CDX-NA-IG-46:CDX-IG-46-10Y:tolerance_ratio": 0.000002057452176836526,
+              "CDX-NA-IG-46:CDX-IG-46-1Y:tolerance_ratio": 0.0000019959311468499975,
+              "CDX-NA-IG-46:CDX-IG-46-3Y:tolerance_ratio": 2.796691033596886e-8,
+              "CDX-NA-IG-46:CDX-IG-46-5Y:tolerance_ratio": 1.0587827137384029e-8,
+              "CDX-NA-IG-46:CDX-IG-46-7Y:tolerance_ratio": 4.169271502205748e-7,
               "USD-OIS:USD-OIS-SWAP-10Y:tolerance_ratio": 3.4924596548080444e-7,
               "USD-OIS:USD-OIS-SWAP-1Y:tolerance_ratio": 1.8189894035458565e-7,
               "USD-OIS:USD-OIS-SWAP-2Y:tolerance_ratio": 2.4738255888223648e-8,
@@ -13029,12 +13029,12 @@
               "USD-OIS:USD-SOFR-DEP-1M:tolerance_ratio": 5.911715561524033e-9,
               "USD-OIS:USD-SOFR-DEP-3M:tolerance_ratio": 2.7284841053187847e-9
             },
-            "iterations": 700,
-            "objective_value": 0.05014247795021773,
-            "max_residual": 0.0000920985266226968,
-            "rmse": 0.00005014247794488923,
-            "max_residual_ratio": 0.0920985266226968,
-            "rmse_ratio": 0.05014247795021773,
+            "iterations": 701,
+            "objective_value": 0.05014267164168417,
+            "max_residual": 0.00009209852662293966,
+            "rmse": 0.0000501426716363307,
+            "max_residual_ratio": 0.09209852662293966,
+            "rmse_ratio": 0.05014267164168417,
             "validation_passed": true,
             "convergence_reason": "Plan execution completed",
             "metadata": {
@@ -13063,7 +13063,7 @@
               "version": "0.11.0"
             },
             "worst_quote_id": "CDX-NA-IG-46-BASE-CORR-STEP:CDX-IG-46-15-30:tolerance_ratio",
-            "worst_quote_residual": 0.0920985266226968,
+            "worst_quote_residual": 0.09209852662293966,
             "solver_method": "plan_execution",
             "residual_units": "absolute_residual_over_step_tolerance"
           },
@@ -13071,16 +13071,16 @@
             "CDX-NA-IG-46": {
               "success": true,
               "residuals": {
-                "CDX-IG-46-10Y": 2.0571811262934045e-14,
-                "CDX-IG-46-1Y": 1.9879470142891785e-14,
-                "CDX-IG-46-3Y": 5.437189191720079e-17,
-                "CDX-IG-46-5Y": 1.5999520637391754e-16,
-                "CDX-IG-46-7Y": 4.090233163831555e-15
+                "CDX-IG-46-10Y": 2.057452176836526e-14,
+                "CDX-IG-46-1Y": 1.9959311468499975e-14,
+                "CDX-IG-46-3Y": 2.796691033596886e-16,
+                "CDX-IG-46-5Y": -1.0587827137384029e-16,
+                "CDX-IG-46-7Y": 4.169271502205748e-15
               },
               "iterations": 344,
-              "objective_value": 1.2924018832415146e-14,
-              "max_residual": 2.0571811262934045e-14,
-              "rmse": 1.2924018832415146e-14,
+              "objective_value": 1.2954978272219205e-14,
+              "max_residual": 2.057452176836526e-14,
+              "rmse": 1.2954978272219205e-14,
               "validation_passed": true,
               "convergence_reason": "generic bootstrap calibration converged: max_residual (2.06e-14) within tolerance (1.00e-8)",
               "metadata": {
@@ -13110,7 +13110,7 @@
               },
               "model_version": "ISDA Standard Model v1.8.2",
               "worst_quote_id": "CDX-IG-46-10Y",
-              "worst_quote_residual": 2.0571811262934045e-14,
+              "worst_quote_residual": 2.057452176836526e-14,
               "success_tolerance": 1e-8,
               "solver_method": "sequential_bootstrap",
               "residual_units": "pv_per_unit_notional"
@@ -13118,16 +13118,16 @@
             "CDX-NA-IG-46-BASE-CORR-STEP": {
               "success": true,
               "residuals": {
-                "CDX-IG-46-0-3": -0.00007938759357013047,
-                "CDX-IG-46-10-15": -0.00009209522472897888,
-                "CDX-IG-46-15-30": -0.0000920985266226968,
-                "CDX-IG-46-3-7": -0.00009209541005846822,
-                "CDX-IG-46-7-10": -0.00009209053111266583
+                "CDX-IG-46-0-3": -0.0000793895509582955,
+                "CDX-IG-46-10-15": -0.00009209522474296942,
+                "CDX-IG-46-15-30": -0.00009209852662293966,
+                "CDX-IG-46-3-7": -0.00009209541005228827,
+                "CDX-IG-46-7-10": -0.00009209053111275257
               },
-              "iterations": 304,
-              "objective_value": 0.000089697591396045,
-              "max_residual": 0.0000920985266226968,
-              "rmse": 0.000089697591396045,
+              "iterations": 305,
+              "objective_value": 0.00008969793788182885,
+              "max_residual": 0.00009209852662293966,
+              "rmse": 0.00008969793788182885,
               "validation_passed": true,
               "convergence_reason": "generic bootstrap calibration converged: max_residual (9.21e-5) within tolerance (1.00e-3)",
               "metadata": {
@@ -13154,7 +13154,7 @@
                 "version": "0.11.0"
               },
               "worst_quote_id": "CDX-IG-46-15-30",
-              "worst_quote_residual": -0.0000920985266226968,
+              "worst_quote_residual": -0.00009209852662293966,
               "success_tolerance": 0.001,
               "solver_method": "sequential_bootstrap",
               "residual_units": "discounted_upfront_fraction"
@@ -50595,7 +50595,7 @@
     "sources": [
       {
         "path": "finstack-quant/attribution/tests/fixtures/production_convertible_credit.json",
-        "sha256": "415cd43d23a8318883f3ad90a090e059cc8344fae6fb76474483ad046524a0df"
+        "sha256": "24c5a1bcf68873f804fd3d10e482620b35f1585047fb8bd08a30e5bbd241d138"
       },
       {
         "path": "finstack-quant-ui/src/fixtures/results/bond.json",
@@ -50612,23 +50612,23 @@
         "method": "parallel",
         "attribution": {
           "total_pnl": {
-            "amount": "-60.4226521407616",
+            "amount": "-60.4227468040563",
             "currency": "USD"
           },
           "mark_to_market_pnl": {
-            "amount": "-60.4226521407616",
+            "amount": "-60.4227468040563",
             "currency": "USD"
           },
           "pv_t0": {
-            "amount": "1045.6794191564359",
+            "amount": "1045.6793005378463",
             "currency": "USD"
           },
           "pv_t1": {
-            "amount": "985.2567670156743",
+            "amount": "985.25655373379",
             "currency": "USD"
           },
           "carry": {
-            "amount": "0.1010547996707",
+            "amount": "0.1010547785893",
             "currency": "USD"
           },
           "rates_curves_pnl": {
@@ -50636,7 +50636,7 @@
             "currency": "USD"
           },
           "credit_curves_pnl": {
-            "amount": "-60.5237069404323",
+            "amount": "-60.5238015826456",
             "currency": "USD"
           },
           "inflation_curves_pnl": {
@@ -50677,7 +50677,7 @@
           },
           "carry_detail": {
             "total": {
-              "amount": "0.1010547996707",
+              "amount": "0.1010547785893",
               "currency": "USD"
             },
             "coupon_income": {
@@ -50688,7 +50688,7 @@
             },
             "roll_down": {
               "total": {
-                "amount": "-0.035931501699163",
+                "amount": "-0.035931522780563",
                 "currency": "USD"
               }
             }
@@ -50732,10 +50732,10 @@
           {
             "field": "carry",
             "amount": {
-              "amount": "0.1010547996707",
+              "amount": "0.1010547785893",
               "currency": "USD"
             },
-            "pct_of_total": -0.16724654759490049
+            "pct_of_total": -0.16724625068272464
           },
           {
             "field": "rates_curves_pnl",
@@ -50748,10 +50748,10 @@
           {
             "field": "credit_curves_pnl",
             "amount": {
-              "amount": "-60.5237069404323",
+              "amount": "-60.5238015826456",
               "currency": "USD"
             },
-            "pct_of_total": 100.1672465475949
+            "pct_of_total": 100.16724625068272
           },
           {
             "field": "inflation_curves_pnl",
@@ -50844,23 +50844,23 @@
         },
         "attribution": {
           "total_pnl": {
-            "amount": "-60.4226521407616",
+            "amount": "-60.4227468040563",
             "currency": "USD"
           },
           "mark_to_market_pnl": {
-            "amount": "-60.4226521407616",
+            "amount": "-60.4227468040563",
             "currency": "USD"
           },
           "pv_t0": {
-            "amount": "1045.6794191564359",
+            "amount": "1045.6793005378463",
             "currency": "USD"
           },
           "pv_t1": {
-            "amount": "985.2567670156743",
+            "amount": "985.25655373379",
             "currency": "USD"
           },
           "carry": {
-            "amount": "0.1010547996707",
+            "amount": "0.1010547785893",
             "currency": "USD"
           },
           "rates_curves_pnl": {
@@ -50868,7 +50868,7 @@
             "currency": "USD"
           },
           "credit_curves_pnl": {
-            "amount": "-60.5237069404323",
+            "amount": "-60.5238015826456",
             "currency": "USD"
           },
           "inflation_curves_pnl": {
@@ -50909,7 +50909,7 @@
           },
           "carry_detail": {
             "total": {
-              "amount": "0.1010547996707",
+              "amount": "0.1010547785893",
               "currency": "USD"
             },
             "coupon_income": {
@@ -50920,7 +50920,7 @@
             },
             "roll_down": {
               "total": {
-                "amount": "-0.035931501699163",
+                "amount": "-0.035931522780563",
                 "currency": "USD"
               }
             }
@@ -50939,15 +50939,15 @@
               "step_index": 0,
               "factor": "carry",
               "pv_before": {
-                "amount": "1045.6794191564359",
+                "amount": "1045.6793005378463",
                 "currency": "USD"
               },
               "pv_after": {
-                "amount": "1045.7804739561066",
+                "amount": "1045.7803553164356",
                 "currency": "USD"
               },
               "step_pnl": {
-                "amount": "0.1010547996707",
+                "amount": "0.1010547785893",
                 "currency": "USD"
               }
             },
@@ -50955,11 +50955,11 @@
               "step_index": 1,
               "factor": "rates_curves",
               "pv_before": {
-                "amount": "1045.7804739561066",
+                "amount": "1045.7803553164356",
                 "currency": "USD"
               },
               "pv_after": {
-                "amount": "1045.7804739561066",
+                "amount": "1045.7803553164356",
                 "currency": "USD"
               },
               "step_pnl": {
@@ -50971,15 +50971,15 @@
               "step_index": 2,
               "factor": "credit_curves",
               "pv_before": {
-                "amount": "1045.7804739561066",
+                "amount": "1045.7803553164356",
                 "currency": "USD"
               },
               "pv_after": {
-                "amount": "985.2567670156743",
+                "amount": "985.25655373379",
                 "currency": "USD"
               },
               "step_pnl": {
-                "amount": "-60.5237069404323",
+                "amount": "-60.5238015826456",
                 "currency": "USD"
               }
             },
@@ -50987,11 +50987,11 @@
               "step_index": 3,
               "factor": "inflation_curves",
               "pv_before": {
-                "amount": "985.2567670156743",
+                "amount": "985.25655373379",
                 "currency": "USD"
               },
               "pv_after": {
-                "amount": "985.2567670156743",
+                "amount": "985.25655373379",
                 "currency": "USD"
               },
               "step_pnl": {
@@ -51003,11 +51003,11 @@
               "step_index": 4,
               "factor": "correlations",
               "pv_before": {
-                "amount": "985.2567670156743",
+                "amount": "985.25655373379",
                 "currency": "USD"
               },
               "pv_after": {
-                "amount": "985.2567670156743",
+                "amount": "985.25655373379",
                 "currency": "USD"
               },
               "step_pnl": {
@@ -51019,11 +51019,11 @@
               "step_index": 5,
               "factor": "fx",
               "pv_before": {
-                "amount": "985.2567670156743",
+                "amount": "985.25655373379",
                 "currency": "USD"
               },
               "pv_after": {
-                "amount": "985.2567670156743",
+                "amount": "985.25655373379",
                 "currency": "USD"
               },
               "step_pnl": {
@@ -51035,11 +51035,11 @@
               "step_index": 6,
               "factor": "volatility",
               "pv_before": {
-                "amount": "985.2567670156743",
+                "amount": "985.25655373379",
                 "currency": "USD"
               },
               "pv_after": {
-                "amount": "985.2567670156743",
+                "amount": "985.25655373379",
                 "currency": "USD"
               },
               "step_pnl": {
@@ -51051,11 +51051,11 @@
               "step_index": 7,
               "factor": "model_parameters",
               "pv_before": {
-                "amount": "985.2567670156743",
+                "amount": "985.25655373379",
                 "currency": "USD"
               },
               "pv_after": {
-                "amount": "985.2567670156743",
+                "amount": "985.25655373379",
                 "currency": "USD"
               },
               "step_pnl": {
@@ -51067,11 +51067,11 @@
               "step_index": 8,
               "factor": "market_scalars",
               "pv_before": {
-                "amount": "985.2567670156743",
+                "amount": "985.25655373379",
                 "currency": "USD"
               },
               "pv_after": {
-                "amount": "985.2567670156743",
+                "amount": "985.25655373379",
                 "currency": "USD"
               },
               "step_pnl": {
@@ -51129,10 +51129,10 @@
           {
             "field": "carry",
             "amount": {
-              "amount": "0.1010547996707",
+              "amount": "0.1010547785893",
               "currency": "USD"
             },
-            "pct_of_total": -0.16724654759490049
+            "pct_of_total": -0.16724625068272464
           },
           {
             "field": "rates_curves_pnl",
@@ -51145,10 +51145,10 @@
           {
             "field": "credit_curves_pnl",
             "amount": {
-              "amount": "-60.5237069404323",
+              "amount": "-60.5238015826456",
               "currency": "USD"
             },
-            "pct_of_total": 100.1672465475949
+            "pct_of_total": 100.16724625068272
           },
           {
             "field": "inflation_curves_pnl",
@@ -51229,23 +51229,23 @@
         "method": "metrics_based",
         "attribution": {
           "total_pnl": {
-            "amount": "-60.4226521407616",
+            "amount": "-60.4227468040563",
             "currency": "USD"
           },
           "mark_to_market_pnl": {
-            "amount": "-60.4226521407616",
+            "amount": "-60.4227468040563",
             "currency": "USD"
           },
           "pv_t0": {
-            "amount": "1045.6794191564359",
+            "amount": "1045.6793005378463",
             "currency": "USD"
           },
           "pv_t1": {
-            "amount": "985.2567670156743",
+            "amount": "985.25655373379",
             "currency": "USD"
           },
           "carry": {
-            "amount": "0.10105479967160136",
+            "amount": "0.10105477858860468",
             "currency": "USD"
           },
           "rates_curves_pnl": {
@@ -51253,7 +51253,7 @@
             "currency": "USD"
           },
           "credit_curves_pnl": {
-            "amount": "-63.505895817093005",
+            "amount": "-63.50600204352759",
             "currency": "USD"
           },
           "inflation_curves_pnl": {
@@ -51289,17 +51289,17 @@
             "currency": "USD"
           },
           "residual": {
-            "amount": "2.98218887665980364",
+            "amount": "2.98220046088268532",
             "currency": "USD"
           },
           "carry_detail": {
             "total": {
-              "amount": "0.10105479967160136",
+              "amount": "0.10105477858860468",
               "currency": "USD"
             },
             "roll_down": {
               "total": {
-                "amount": "0.10105479967160136",
+                "amount": "0.10105477858860468",
                 "currency": "USD"
               }
             }
@@ -51329,7 +51329,7 @@
                 {
                   "tenor_years": 0.5,
                   "sensitivity": {
-                    "amount": "-0.0011827107712178986",
+                    "amount": "-0.001182710769512596",
                     "currency": "USD"
                   },
                   "market_move": 0
@@ -51337,7 +51337,7 @@
                 {
                   "tenor_years": 1,
                   "sensitivity": {
-                    "amount": "-0.004156861917863353",
+                    "amount": "-0.004156861842716353",
                     "currency": "USD"
                   },
                   "market_move": 0
@@ -51345,7 +51345,7 @@
                 {
                   "tenor_years": 2,
                   "sensitivity": {
-                    "amount": "-0.00911188843895161",
+                    "amount": "-0.009111887961466891",
                     "currency": "USD"
                   },
                   "market_move": 0
@@ -51353,7 +51353,7 @@
                 {
                   "tenor_years": 3,
                   "sensitivity": {
-                    "amount": "-0.021383660256219628",
+                    "amount": "-0.021383658043532705",
                     "currency": "USD"
                   },
                   "market_move": 0
@@ -51361,7 +51361,7 @@
                 {
                   "tenor_years": 5,
                   "sensitivity": {
-                    "amount": "-0.38271758483676876",
+                    "amount": "-0.3827175130039677",
                     "currency": "USD"
                   },
                   "market_move": 0
@@ -51369,7 +51369,7 @@
                 {
                   "tenor_years": 7,
                   "sensitivity": {
-                    "amount": "-0.0005072186544339274",
+                    "amount": "-0.0005072185567769338",
                     "currency": "USD"
                   },
                   "market_move": 0
@@ -51419,7 +51419,7 @@
                 {
                   "tenor_years": 0.9805555555555555,
                   "sensitivity": {
-                    "amount": "-0.0009963241562900294",
+                    "amount": "-0.0009960376460185216",
                     "currency": "USD"
                   },
                   "market_move": 150
@@ -51427,7 +51427,7 @@
                 {
                   "tenor_years": 3.0083333333333333,
                   "sensitivity": {
-                    "amount": "-0.0043925755951477186",
+                    "amount": "-0.004392992701582443",
                     "currency": "USD"
                   },
                   "market_move": 150
@@ -51435,7 +51435,7 @@
                 {
                   "tenor_years": 5.038888888888889,
                   "sensitivity": {
-                    "amount": "-0.40836336258121264",
+                    "amount": "-0.40836395687017557",
                     "currency": "USD"
                   },
                   "market_move": 150
@@ -51443,7 +51443,7 @@
                 {
                   "tenor_years": 7.066666666666666,
                   "sensitivity": {
-                    "amount": "-0.009620376447969647",
+                    "amount": "-0.009620359739074047",
                     "currency": "USD"
                   },
                   "market_move": 150
@@ -51458,7 +51458,7 @@
                 }
               ],
               "explained_pnl": {
-                "amount": "-63.505895817093005",
+                "amount": "-63.50600204352759",
                 "currency": "USD"
               }
             },
@@ -51466,7 +51466,7 @@
               "factor": "Vol",
               "move_unit": "vol_point",
               "sensitivity": {
-                "amount": "3.0814336158091438",
+                "amount": "3.081434196293455",
                 "currency": "USD"
               },
               "market_move": 0,
@@ -51479,7 +51479,7 @@
               "factor": "Spot",
               "move_unit": "price_unit",
               "sensitivity": {
-                "amount": "2.0910091960697628",
+                "amount": "2.091009898561424",
                 "currency": "USD"
               },
               "market_move": 0,
@@ -51510,7 +51510,7 @@
             "num_repricings": 2,
             "tolerance_abs": 10,
             "tolerance_pct": 1,
-            "residual_pct": -4.935547797062015,
+            "residual_pct": -4.935559236579566,
             "rounding": {
               "ingest_scale_by_currency": {},
               "output_scale_by_currency": {},
@@ -51534,10 +51534,10 @@
           {
             "field": "carry",
             "amount": {
-              "amount": "0.10105479967160136",
+              "amount": "0.10105477858860468",
               "currency": "USD"
             },
-            "pct_of_total": -0.16724654759639224
+            "pct_of_total": -0.1672462506815739
           },
           {
             "field": "rates_curves_pnl",
@@ -51550,10 +51550,10 @@
           {
             "field": "credit_curves_pnl",
             "amount": {
-              "amount": "-63.505895817093005",
+              "amount": "-63.50600204352759",
               "currency": "USD"
             },
-            "pct_of_total": 105.1027943446584
+            "pct_of_total": 105.10280548726114
           },
           {
             "field": "inflation_curves_pnl",
@@ -51622,10 +51622,10 @@
           {
             "field": "residual",
             "amount": {
-              "amount": "2.98218887665980364",
+              "amount": "2.98220046088268532",
               "currency": "USD"
             },
-            "pct_of_total": -4.935547797062015
+            "pct_of_total": -4.935559236579566
           }
         ]
       },
@@ -51636,23 +51636,23 @@
         },
         "attribution": {
           "total_pnl": {
-            "amount": "-60.4226521407616",
+            "amount": "-60.4227468040563",
             "currency": "USD"
           },
           "mark_to_market_pnl": {
-            "amount": "-60.4226521407616",
+            "amount": "-60.4227468040563",
             "currency": "USD"
           },
           "pv_t0": {
-            "amount": "1045.6794191564359",
+            "amount": "1045.6793005378463",
             "currency": "USD"
           },
           "pv_t1": {
-            "amount": "985.2567670156743",
+            "amount": "985.25655373379",
             "currency": "USD"
           },
           "carry": {
-            "amount": "0.10105479967069186",
+            "amount": "0.1010547785892868",
             "currency": "USD"
           },
           "rates_curves_pnl": {
@@ -51660,7 +51660,7 @@
             "currency": "USD"
           },
           "credit_curves_pnl": {
-            "amount": "-63.505895817093005",
+            "amount": "-63.50600204352759",
             "currency": "USD"
           },
           "inflation_curves_pnl": {
@@ -51696,12 +51696,12 @@
             "currency": "USD"
           },
           "residual": {
-            "amount": "2.98218887666071314",
+            "amount": "2.9822004608820032",
             "currency": "USD"
           },
           "carry_detail": {
             "total": {
-              "amount": "0.10105479967069186",
+              "amount": "0.1010547785892868",
               "currency": "USD"
             },
             "coupon_income": {
@@ -51712,7 +51712,7 @@
             },
             "roll_down": {
               "total": {
-                "amount": "0.10105479967069186",
+                "amount": "0.1010547785892868",
                 "currency": "USD"
               }
             }
@@ -51742,7 +51742,7 @@
                 {
                   "tenor_years": 0.5,
                   "sensitivity": {
-                    "amount": "-0.0011827107712178986",
+                    "amount": "-0.001182710769512596",
                     "currency": "USD"
                   },
                   "market_move": 0
@@ -51750,7 +51750,7 @@
                 {
                   "tenor_years": 1,
                   "sensitivity": {
-                    "amount": "-0.004156861917863353",
+                    "amount": "-0.004156861842716353",
                     "currency": "USD"
                   },
                   "market_move": 0
@@ -51758,7 +51758,7 @@
                 {
                   "tenor_years": 2,
                   "sensitivity": {
-                    "amount": "-0.00911188843895161",
+                    "amount": "-0.009111887961466891",
                     "currency": "USD"
                   },
                   "market_move": 0
@@ -51766,7 +51766,7 @@
                 {
                   "tenor_years": 3,
                   "sensitivity": {
-                    "amount": "-0.021383660256219628",
+                    "amount": "-0.021383658043532705",
                     "currency": "USD"
                   },
                   "market_move": 0
@@ -51774,7 +51774,7 @@
                 {
                   "tenor_years": 5,
                   "sensitivity": {
-                    "amount": "-0.38271758483676876",
+                    "amount": "-0.3827175130039677",
                     "currency": "USD"
                   },
                   "market_move": 0
@@ -51782,7 +51782,7 @@
                 {
                   "tenor_years": 7,
                   "sensitivity": {
-                    "amount": "-0.0005072186544339274",
+                    "amount": "-0.0005072185567769338",
                     "currency": "USD"
                   },
                   "market_move": 0
@@ -51832,7 +51832,7 @@
                 {
                   "tenor_years": 0.9805555555555555,
                   "sensitivity": {
-                    "amount": "-0.0009963241562900294",
+                    "amount": "-0.0009960376460185216",
                     "currency": "USD"
                   },
                   "market_move": 150
@@ -51840,7 +51840,7 @@
                 {
                   "tenor_years": 3.0083333333333333,
                   "sensitivity": {
-                    "amount": "-0.0043925755951477186",
+                    "amount": "-0.004392992701582443",
                     "currency": "USD"
                   },
                   "market_move": 150
@@ -51848,7 +51848,7 @@
                 {
                   "tenor_years": 5.038888888888889,
                   "sensitivity": {
-                    "amount": "-0.40836336258121264",
+                    "amount": "-0.40836395687017557",
                     "currency": "USD"
                   },
                   "market_move": 150
@@ -51856,7 +51856,7 @@
                 {
                   "tenor_years": 7.066666666666666,
                   "sensitivity": {
-                    "amount": "-0.009620376447969647",
+                    "amount": "-0.009620359739074047",
                     "currency": "USD"
                   },
                   "market_move": 150
@@ -51871,14 +51871,14 @@
                 }
               ],
               "explained_pnl": {
-                "amount": "-63.505895817093005",
+                "amount": "-63.50600204352759",
                 "currency": "USD"
               }
             },
             {
               "factor": "Vol:scalars",
               "repriced_pv": {
-                "amount": "985.2567670156743",
+                "amount": "985.25655373379",
                 "currency": "USD"
               },
               "explained_pnl": {
@@ -51889,7 +51889,7 @@
             {
               "factor": "MarketScalars",
               "repriced_pv": {
-                "amount": "985.2567670156743",
+                "amount": "985.25655373379",
                 "currency": "USD"
               },
               "explained_pnl": {
@@ -51900,7 +51900,7 @@
             {
               "factor": "ModelParameters",
               "repriced_pv": {
-                "amount": "985.2567670156743",
+                "amount": "985.25655373379",
                 "currency": "USD"
               },
               "explained_pnl": {
@@ -51911,11 +51911,11 @@
             {
               "factor": "Theta",
               "repriced_pv": {
-                "amount": "1045.7804739561066",
+                "amount": "1045.7803553164356",
                 "currency": "USD"
               },
               "explained_pnl": {
-                "amount": "0.10105479967069186",
+                "amount": "0.1010547785892868",
                 "currency": "USD"
               }
             }
@@ -51935,7 +51935,7 @@
             "num_repricings": 29,
             "tolerance_abs": 10,
             "tolerance_pct": 5,
-            "residual_pct": -4.935547797063521,
+            "residual_pct": -4.935559236578437,
             "rounding": {
               "ingest_scale_by_currency": {},
               "output_scale_by_currency": {},
@@ -51958,10 +51958,10 @@
           {
             "field": "carry",
             "amount": {
-              "amount": "0.10105479967069186",
+              "amount": "0.1010547785892868",
               "currency": "USD"
             },
-            "pct_of_total": -0.167246547594887
+            "pct_of_total": -0.1672462506827028
           },
           {
             "field": "rates_curves_pnl",
@@ -51974,10 +51974,10 @@
           {
             "field": "credit_curves_pnl",
             "amount": {
-              "amount": "-63.505895817093005",
+              "amount": "-63.50600204352759",
               "currency": "USD"
             },
-            "pct_of_total": 105.1027943446584
+            "pct_of_total": 105.10280548726114
           },
           {
             "field": "inflation_curves_pnl",
@@ -52046,10 +52046,10 @@
           {
             "field": "residual",
             "amount": {
-              "amount": "2.98218887666071314",
+              "amount": "2.9822004608820032",
               "currency": "USD"
             },
-            "pct_of_total": -4.935547797063521
+            "pct_of_total": -4.935559236578437
           }
         ]
       }
@@ -72878,7 +72878,7 @@
     "sources": [
       {
         "path": "finstack-quant/valuations/tests/instruments/pricing-cases.json",
-        "sha256": "0555d82cef3444ac3244950e5a7348f3ff64e028b1e1f90db848ed9506a12dde"
+        "sha256": "cb3f072c0b26beaaf4b16000a697caf25636df195609e2b040dcb7eeef8abf96"
       },
       {
         "path": "finstack-quant/valuations/tests/instruments/json_examples/interest_rate_swap.json",
@@ -73300,7 +73300,7 @@
     "sources": [
       {
         "path": "finstack-quant-ui/tests/portfolio/margin/cases.json",
-        "sha256": "2a94c2df2e47add73eb05f9fe44dd577dc5bc43b03b646c027f3639c54af3d58"
+        "sha256": "1e210e332398ba8f350b0fa61f6f44c968b60c74117696f98795106b05300f53"
       },
       {
         "path": "finstack-quant/valuations/tests/instruments/pricing-market.json",
@@ -74785,7 +74785,7 @@
     "sources": [
       {
         "path": "finstack-quant-ui/tests/portfolio/workbench/cases.json",
-        "sha256": "2a5e0308a28e667c91e9fa21cf147162117b6a5f651a1ec3573e01b418389ef3"
+        "sha256": "e12409ea58250468297dfb2dd68b91ea4ac170098eb26126322940575171df61"
       },
       {
         "path": "finstack-quant/valuations/tests/instruments/pricing-market.json",
@@ -75054,7 +75054,7 @@
     "sources": [
       {
         "path": "finstack-quant-ui/tests/portfolio/workbench/cases.json",
-        "sha256": "2a5e0308a28e667c91e9fa21cf147162117b6a5f651a1ec3573e01b418389ef3"
+        "sha256": "e12409ea58250468297dfb2dd68b91ea4ac170098eb26126322940575171df61"
       },
       {
         "path": "finstack-quant/valuations/tests/instruments/pricing-market.json",
@@ -87967,7 +87967,7 @@
       },
       {
         "path": "finstack-quant/valuations/tests/instruments/json_examples/credit_default_swap.json",
-        "sha256": "e038a6bc3563bbeeebafbbb2008459cd754c0e6941a2868872517be6f327f80f"
+        "sha256": "d37e1dd6a084520130a33afff19393250aa02a31e8698402478c5f79770e40a9"
       },
       {
         "path": "finstack-quant/valuations/tests/instruments/json_examples/fx_option.json",
@@ -88006,14 +88006,14 @@
       {
         "type": "credit_default_swap",
         "request": {
-          "instrumentJson": "{\"instrument\":{\"spec\":{\"attributes\":{},\"convention\":\"isda_na\",\"id\":\"CDS-CORP-5Y\",\"include_valuation_date_cashflows\":false,\"notional\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"premium_leg\":{\"business_day_convention\":\"modified_following\",\"calendar_id\":\"nyse\",\"coupon_bp\":\"100\",\"date_regime\":\"standard\",\"day_count\":\"act_360\",\"discount_curve_id\":\"USD-OIS\",\"end\":\"2029-03-20\",\"frequency\":{\"count\":3,\"unit\":\"months\"},\"start\":\"2024-03-20\",\"stub\":\"short_front\"},\"protection_leg\":{\"credit_curve_id\":\"CORP-HAZARD\",\"recovery_rate\":0.4,\"settlement_delay\":3},\"side\":\"pay\",\"valuation_convention\":\"bloomberg_cdsw_clean\"},\"type\":\"credit_default_swap\"},\"schema\":\"finstack_quant.instrument/1\"}",
+          "instrumentJson": "{\"instrument\":{\"spec\":{\"attributes\":{},\"convention\":\"isda_na\",\"id\":\"CDS-CORP-5Y\",\"include_valuation_date_cashflows\":false,\"notional\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"premium_leg\":{\"business_day_convention\":\"following\",\"calendar_id\":\"usny\",\"coupon_bp\":\"100\",\"date_regime\":\"standard\",\"day_count\":\"act_360\",\"discount_curve_id\":\"USD-OIS\",\"end\":\"2029-03-20\",\"frequency\":{\"count\":3,\"unit\":\"months\"},\"start\":\"2024-03-20\",\"stub\":\"short_front\"},\"protection_leg\":{\"credit_curve_id\":\"CORP-HAZARD\",\"recovery_rate\":0.4,\"settlement_delay\":3},\"side\":\"pay\",\"valuation_convention\":\"bloomberg_cdsw_clean\"},\"type\":\"credit_default_swap\"},\"schema\":\"finstack_quant.instrument/1\"}",
           "marketJson": "{\"schema_version\":1,\"curves\":[{\"type\":\"discount\",\"id\":\"USD-OIS\",\"base\":\"2023-12-28\",\"day_count\":\"act_365f\",\"knot_points\":[[0,1],[1,0.97],[40,0.3]],\"interp_style\":\"log_linear\",\"extrapolation\":\"extend\",\"rate_calibration\":null,\"fx_policy\":null},{\"type\":\"discount\",\"id\":\"USD-TREASURY\",\"base\":\"2023-12-28\",\"day_count\":\"act_365f\",\"knot_points\":[[0,1],[1,0.97],[40,0.3]],\"interp_style\":\"log_linear\",\"extrapolation\":\"extend\",\"rate_calibration\":null,\"fx_policy\":null},{\"type\":\"discount\",\"id\":\"USD-IG\",\"base\":\"2023-12-28\",\"day_count\":\"act_365f\",\"knot_points\":[[0,1],[1,0.97],[40,0.3]],\"interp_style\":\"log_linear\",\"extrapolation\":\"extend\",\"rate_calibration\":null,\"fx_policy\":null},{\"type\":\"discount\",\"id\":\"USD\",\"base\":\"2023-12-28\",\"day_count\":\"act_365f\",\"knot_points\":[[0,1],[1,0.97],[40,0.3]],\"interp_style\":\"log_linear\",\"extrapolation\":\"extend\",\"rate_calibration\":null,\"fx_policy\":null},{\"type\":\"discount\",\"id\":\"EUR-OIS\",\"base\":\"2023-12-28\",\"day_count\":\"act_365f\",\"knot_points\":[[0,1],[1,0.97],[40,0.3]],\"interp_style\":\"log_linear\",\"extrapolation\":\"extend\",\"rate_calibration\":null,\"fx_policy\":null},{\"type\":\"discount\",\"id\":\"JPY-OIS\",\"base\":\"2023-12-28\",\"day_count\":\"act_365f\",\"knot_points\":[[0,1],[1,0.97],[40,0.3]],\"interp_style\":\"log_linear\",\"extrapolation\":\"extend\",\"rate_calibration\":null,\"fx_policy\":null},{\"type\":\"forward\",\"id\":\"USD-SOFR-3M\",\"base\":\"2023-12-28\",\"day_count\":\"act_365f\",\"index_tenor\":{\"count\":3,\"unit\":\"months\"},\"knot_points\":[[0,1],[40.25,0.20149247013311578]],\"interp_style\":\"log_linear\",\"extrapolation\":\"extend\",\"rate_calibration\":null,\"fx_policy\":null},{\"type\":\"forward\",\"id\":\"USD-SOFR-1M\",\"base\":\"2023-12-28\",\"day_count\":\"act_365f\",\"index_tenor\":{\"count\":1,\"unit\":\"months\"},\"knot_points\":[[0,1],[40.08333333333338,0.2463813559374612]],\"interp_style\":\"log_linear\",\"extrapolation\":\"extend\",\"rate_calibration\":null,\"fx_policy\":null},{\"type\":\"forward\",\"id\":\"USD-SOFR-6M\",\"base\":\"2023-12-28\",\"day_count\":\"act_365f\",\"index_tenor\":{\"count\":6,\"unit\":\"months\"},\"knot_points\":[[0,1],[40.5,0.2010879687908384]],\"interp_style\":\"log_linear\",\"extrapolation\":\"extend\",\"rate_calibration\":null,\"fx_policy\":null},{\"type\":\"forward\",\"id\":\"USD-LIBOR-3M\",\"base\":\"2023-12-28\",\"day_count\":\"act_365f\",\"index_tenor\":{\"count\":3,\"unit\":\"months\"},\"knot_points\":[[0,1],[40.25,0.20149247013311578]],\"interp_style\":\"log_linear\",\"extrapolation\":\"extend\",\"rate_calibration\":null,\"fx_policy\":null},{\"type\":\"forward\",\"id\":\"EUR-EURIBOR-3M\",\"base\":\"2023-12-28\",\"day_count\":\"act_365f\",\"index_tenor\":{\"count\":3,\"unit\":\"months\"},\"knot_points\":[[0,1],[40.25,0.30029366822983944]],\"interp_style\":\"log_linear\",\"extrapolation\":\"extend\",\"rate_calibration\":null,\"fx_policy\":null},{\"type\":\"hazard\",\"id\":\"CDX.NA.IG.HAZARD\",\"base\":\"2023-12-28\",\"knot_points\":[[40,0.02]],\"recovery_rate\":0.4,\"issuer\":null,\"seniority\":null,\"currency\":null,\"day_count\":\"act_365f\",\"hazard_calibration\":null},{\"type\":\"hazard\",\"id\":\"CORP-HAZARD\",\"base\":\"2023-12-28\",\"knot_points\":[[40,0.02]],\"recovery_rate\":0.4,\"issuer\":null,\"seniority\":null,\"currency\":null,\"day_count\":\"act_365f\",\"hazard_calibration\":null},{\"type\":\"hazard\",\"id\":\"USD-CREDIT-BBB\",\"base\":\"2023-12-28\",\"knot_points\":[[40,0.02]],\"recovery_rate\":0.4,\"issuer\":null,\"seniority\":null,\"currency\":null,\"day_count\":\"act_365f\",\"hazard_calibration\":null},{\"type\":\"hazard\",\"id\":\"ACME-HAZARD\",\"base\":\"2023-12-28\",\"knot_points\":[[40,0.02]],\"recovery_rate\":0.4,\"issuer\":null,\"seniority\":null,\"currency\":null,\"day_count\":\"act_365f\",\"hazard_calibration\":null},{\"type\":\"price\",\"id\":\"WTI-FORWARD\",\"base\":\"2023-12-28\",\"day_count\":\"act_365f\",\"level_kind\":\"price\",\"knot_points\":[[0,80],[40,80]],\"interp_style\":\"linear\",\"extrapolation\":\"extend\"},{\"type\":\"price\",\"id\":\"CL-FORWARD\",\"base\":\"2023-12-28\",\"day_count\":\"act_365f\",\"level_kind\":\"price\",\"knot_points\":[[0,80],[40,80]],\"interp_style\":\"linear\",\"extrapolation\":\"extend\"},{\"type\":\"price\",\"id\":\"NG-SPOT-AVG\",\"base\":\"2023-12-28\",\"day_count\":\"act_365f\",\"level_kind\":\"price\",\"knot_points\":[[0,4],[40,4]],\"interp_style\":\"linear\",\"extrapolation\":\"extend\"},{\"type\":\"price\",\"id\":\"NG-FORWARD\",\"base\":\"2023-12-28\",\"day_count\":\"act_365f\",\"level_kind\":\"price\",\"knot_points\":[[0,4],[40,4]],\"interp_style\":\"linear\",\"extrapolation\":\"extend\"},{\"type\":\"price\",\"id\":\"RBOB-FORWARD\",\"base\":\"2023-12-28\",\"day_count\":\"act_365f\",\"level_kind\":\"price\",\"knot_points\":[[0,90],[40,90]],\"interp_style\":\"linear\",\"extrapolation\":\"extend\"},{\"type\":\"price\",\"id\":\"IRON-ORE-FORWARD\",\"base\":\"2023-12-28\",\"day_count\":\"act_365f\",\"level_kind\":\"price\",\"knot_points\":[[0,110],[40,110]],\"interp_style\":\"linear\",\"extrapolation\":\"extend\"},{\"type\":\"price\",\"id\":\"VIX\",\"base\":\"2023-12-28\",\"day_count\":\"act_365f\",\"level_kind\":\"vol_index\",\"knot_points\":[[0,20],[40,22]],\"interp_style\":\"linear\",\"extrapolation\":\"extend\"},{\"type\":\"inflation\",\"id\":\"US-CPI\",\"base_date\":\"2023-10-01\",\"day_count\":\"act_365f\",\"knot_points\":[[0,300],[4,330],[40,500]],\"interp_style\":\"linear\",\"extrapolation\":\"flat\"}],\"fx\":{\"config\":{\"cache_capacity\":256,\"pivot_currency\":\"USD\"},\"pinned_quotes\":[],\"provider_quotes\":[],\"quotes\":[[\"EUR\",\"USD\",1.1],[\"JPY\",\"USD\",0.007142857142857143]],\"provider_pinned_quotes\":[]},\"surfaces\":[{\"id\":\"SPX-VOL\",\"expiries\":[0.01,1,40],\"secondary_values\":[450,4500,9000],\"secondary_axis\":\"strike\",\"quote_type\":\"black_lognormal\",\"interpolation_mode\":\"vol\",\"vols_row_major\":[0.2,0.2,0.2,0.2,0.2,0.2,0.2,0.2,0.2]},{\"id\":\"SPX\",\"expiries\":[0.01,1,40],\"secondary_values\":[450,4500,9000],\"secondary_axis\":\"strike\",\"quote_type\":\"black_lognormal\",\"interpolation_mode\":\"vol\",\"vols_row_major\":[0.2,0.2,0.2,0.2,0.2,0.2,0.2,0.2,0.2]},{\"id\":\"SX5E-VOL\",\"expiries\":[0.01,1,40],\"secondary_values\":[500,5000,10000],\"secondary_axis\":\"strike\",\"quote_type\":\"black_lognormal\",\"interpolation_mode\":\"vol\",\"vols_row_major\":[0.2,0.2,0.2,0.2,0.2,0.2,0.2,0.2,0.2]},{\"id\":\"NKY-VOL\",\"expiries\":[0.01,1,40],\"secondary_values\":[3500,35000,70000],\"secondary_axis\":\"strike\",\"quote_type\":\"black_lognormal\",\"interpolation_mode\":\"vol\",\"vols_row_major\":[0.2,0.2,0.2,0.2,0.2,0.2,0.2,0.2,0.2]},{\"id\":\"EURUSD-VOL\",\"expiries\":[0.01,1,40],\"secondary_values\":[0.11000000000000001,1.1,2.2],\"secondary_axis\":\"strike\",\"quote_type\":\"black_lognormal\",\"interpolation_mode\":\"vol\",\"vols_row_major\":[0.15,0.15,0.15,0.15,0.15,0.15,0.15,0.15,0.15]},{\"id\":\"JPYUSD-VOL\",\"expiries\":[0.01,1,40],\"secondary_values\":[0.0007000000000000001,0.007,0.014],\"secondary_axis\":\"strike\",\"quote_type\":\"black_lognormal\",\"interpolation_mode\":\"vol\",\"vols_row_major\":[0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1]},{\"id\":\"WTI-VOL\",\"expiries\":[0.01,1,40],\"secondary_values\":[8,80,160],\"secondary_axis\":\"strike\",\"quote_type\":\"black_lognormal\",\"interpolation_mode\":\"vol\",\"vols_row_major\":[0.3,0.3,0.3,0.3,0.3,0.3,0.3,0.3,0.3]},{\"id\":\"CL-VOL\",\"expiries\":[0.01,1,40],\"secondary_values\":[8,80,160],\"secondary_axis\":\"strike\",\"quote_type\":\"black_lognormal\",\"interpolation_mode\":\"vol\",\"vols_row_major\":[0.3,0.3,0.3,0.3,0.3,0.3,0.3,0.3,0.3]},{\"id\":\"RBOB-VOL\",\"expiries\":[0.01,1,40],\"secondary_values\":[9,90,180],\"secondary_axis\":\"strike\",\"quote_type\":\"black_lognormal\",\"interpolation_mode\":\"vol\",\"vols_row_major\":[0.3,0.3,0.3,0.3,0.3,0.3,0.3,0.3,0.3]},{\"id\":\"NG-VOL\",\"expiries\":[0.01,1,40],\"secondary_values\":[0.4,4,8],\"secondary_axis\":\"strike\",\"quote_type\":\"black_lognormal\",\"interpolation_mode\":\"vol\",\"vols_row_major\":[0.3,0.3,0.3,0.3,0.3,0.3,0.3,0.3,0.3]},{\"id\":\"USD-CAPFLOOR-VOL\",\"expiries\":[0.01,1,40],\"secondary_values\":[0.003,0.03,0.06],\"secondary_axis\":\"strike\",\"quote_type\":\"black_lognormal\",\"interpolation_mode\":\"vol\",\"vols_row_major\":[0.2,0.2,0.2,0.2,0.2,0.2,0.2,0.2,0.2]},{\"id\":\"USD-SWPNVOL\",\"expiries\":[0.01,1,40],\"secondary_values\":[0.003,0.03,0.06],\"secondary_axis\":\"strike\",\"quote_type\":\"black_lognormal\",\"interpolation_mode\":\"vol\",\"vols_row_major\":[0.2,0.2,0.2,0.2,0.2,0.2,0.2,0.2,0.2]},{\"id\":\"USD-CMS10Y-VOL\",\"expiries\":[0.01,1,40],\"secondary_values\":[0.003,0.03,0.06],\"secondary_axis\":\"strike\",\"quote_type\":\"black_lognormal\",\"interpolation_mode\":\"vol\",\"vols_row_major\":[0.2,0.2,0.2,0.2,0.2,0.2,0.2,0.2,0.2]},{\"id\":\"USD-SWAPTION-VOL-10Y\",\"expiries\":[0.01,1,40],\"secondary_values\":[0.003,0.03,0.06],\"secondary_axis\":\"strike\",\"quote_type\":\"black_lognormal\",\"interpolation_mode\":\"vol\",\"vols_row_major\":[0.2,0.2,0.2,0.2,0.2,0.2,0.2,0.2,0.2]},{\"id\":\"USD-SWAPTION-VOL-2Y\",\"expiries\":[0.01,1,40],\"secondary_values\":[0.003,0.03,0.06],\"secondary_axis\":\"strike\",\"quote_type\":\"black_lognormal\",\"interpolation_mode\":\"vol\",\"vols_row_major\":[0.2,0.2,0.2,0.2,0.2,0.2,0.2,0.2,0.2]},{\"id\":\"USD-INFL-VOL\",\"expiries\":[0.01,1,40],\"secondary_values\":[0.003,0.03,0.06],\"secondary_axis\":\"strike\",\"quote_type\":\"black_lognormal\",\"interpolation_mode\":\"vol\",\"vols_row_major\":[0.2,0.2,0.2,0.2,0.2,0.2,0.2,0.2,0.2]},{\"id\":\"CDSOPT-VOL\",\"expiries\":[0.01,1,40],\"secondary_values\":[0.001,0.01,0.02],\"secondary_axis\":\"strike\",\"quote_type\":\"black_lognormal\",\"interpolation_mode\":\"vol\",\"vols_row_major\":[0.4,0.4,0.4,0.4,0.4,0.4,0.4,0.4,0.4]},{\"id\":\"SOFR-VOL\",\"expiries\":[0.01,1,40],\"secondary_values\":[0.005000000000000001,0.05,0.1],\"secondary_axis\":\"strike\",\"quote_type\":\"black_lognormal\",\"interpolation_mode\":\"vol\",\"vols_row_major\":[0.01,0.01,0.01,0.01,0.01,0.01,0.01,0.01,0.01]},{\"id\":\"USD-SOFR-HW-VOL\",\"expiries\":[0.01,1,40],\"secondary_values\":[0.004,0.04,0.08],\"secondary_axis\":\"strike\",\"quote_type\":\"black_lognormal\",\"interpolation_mode\":\"vol\",\"vols_row_major\":[0.01,0.01,0.01,0.01,0.01,0.01,0.01,0.01,0.01]},{\"id\":\"EQUITY-VOL\",\"expiries\":[0.01,1,40],\"secondary_values\":[450,4500,9000],\"secondary_axis\":\"strike\",\"quote_type\":\"black_lognormal\",\"interpolation_mode\":\"vol\",\"vols_row_major\":[0.2,0.2,0.2,0.2,0.2,0.2,0.2,0.2,0.2]},{\"id\":\"US-CPI-FLOOR-VOL\",\"expiries\":[0.01,40],\"secondary_values\":[0.5,1.5],\"secondary_axis\":\"strike\",\"quote_type\":\"black_lognormal\",\"interpolation_mode\":\"vol\",\"vols_row_major\":[0,0,0,0]}],\"prices\":{\"SPX-SPOT\":{\"unitless\":4500},\"SPX\":{\"unitless\":4500},\"SPX-DIV\":{\"unitless\":0.02},\"SPX-DIVYIELD\":{\"unitless\":0.02},\"AAPL-SPOT\":{\"unitless\":180},\"AAPL-DIV\":{\"unitless\":0.01},\"UST10Y-PRICE\":{\"unitless\":98},\"UST_10Y_PRICE\":{\"unitless\":100},\"US91282CJL54\":{\"unitless\":98},\"TECH\":{\"unitless\":50},\"SX5E-SPOT\":{\"unitless\":5000},\"SX5E-CLOSE\":{\"unitless\":5300},\"SX5E-DIV\":{\"unitless\":0.02},\"EURUSD-SPOT\":{\"unitless\":1.1},\"EURUSD\":{\"unitless\":1.1},\"NKY-SPOT\":{\"unitless\":35000},\"NKY-DIV\":{\"unitless\":0.01},\"JPYUSD-SPOT\":{\"unitless\":0.007142857142857143},\"US-CORP-INDEX\":{\"unitless\":100},\"US-CORP-DURATION\":{\"unitless\":5},\"US-CORP-YIELD\":{\"unitless\":0.05},\"TESX-ACCRUED-DISTRIBUTIONS\":{\"unitless\":80},\"TESX-ACCRUED-FUNDING\":{\"unitless\":30},\"TESX-SPREAD-BPS\":{\"unitless\":15},\"SOFR-RATE\":{\"unitless\":0.05},\"EQUITY-SPOT\":{\"unitless\":4500},\"EQUITY-DIVYIELD\":{\"unitless\":0.02}},\"series\":[],\"inflation_indices\":[{\"id\":\"US-CPI\",\"currency\":\"USD\",\"knowledge_date\":\"2023-12-28\",\"observations\":[{\"reference_month\":\"2023-09-01\",\"value\":299,\"available_on\":\"2023-10-12\"},{\"reference_month\":\"2023-10-01\",\"value\":300,\"available_on\":\"2023-11-14\"},{\"reference_month\":\"2023-11-01\",\"value\":301,\"available_on\":\"2023-12-12\"}],\"expected_releases\":[{\"reference_month\":\"2023-12-01\",\"expected_release\":\"2024-01-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2024-01-01\",\"expected_release\":\"2024-02-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2024-02-01\",\"expected_release\":\"2024-03-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2024-03-01\",\"expected_release\":\"2024-04-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2024-04-01\",\"expected_release\":\"2024-05-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2024-05-01\",\"expected_release\":\"2024-06-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2024-06-01\",\"expected_release\":\"2024-07-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2024-07-01\",\"expected_release\":\"2024-08-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2024-08-01\",\"expected_release\":\"2024-09-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2024-09-01\",\"expected_release\":\"2024-10-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2024-10-01\",\"expected_release\":\"2024-11-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2024-11-01\",\"expected_release\":\"2024-12-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2024-12-01\",\"expected_release\":\"2025-01-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2025-01-01\",\"expected_release\":\"2025-02-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2025-02-01\",\"expected_release\":\"2025-03-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2025-03-01\",\"expected_release\":\"2025-04-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2025-04-01\",\"expected_release\":\"2025-05-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2025-05-01\",\"expected_release\":\"2025-06-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2025-06-01\",\"expected_release\":\"2025-07-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2025-07-01\",\"expected_release\":\"2025-08-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2025-08-01\",\"expected_release\":\"2025-09-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2025-09-01\",\"expected_release\":\"2025-10-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2025-10-01\",\"expected_release\":\"2025-11-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2025-11-01\",\"expected_release\":\"2025-12-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2025-12-01\",\"expected_release\":\"2026-01-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2026-01-01\",\"expected_release\":\"2026-02-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2026-02-01\",\"expected_release\":\"2026-03-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2026-03-01\",\"expected_release\":\"2026-04-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2026-04-01\",\"expected_release\":\"2026-05-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2026-05-01\",\"expected_release\":\"2026-06-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2026-06-01\",\"expected_release\":\"2026-07-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2026-07-01\",\"expected_release\":\"2026-08-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2026-08-01\",\"expected_release\":\"2026-09-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2026-09-01\",\"expected_release\":\"2026-10-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2026-10-01\",\"expected_release\":\"2026-11-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2026-11-01\",\"expected_release\":\"2026-12-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2026-12-01\",\"expected_release\":\"2027-01-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2027-01-01\",\"expected_release\":\"2027-02-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2027-02-01\",\"expected_release\":\"2027-03-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2027-03-01\",\"expected_release\":\"2027-04-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2027-04-01\",\"expected_release\":\"2027-05-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2027-05-01\",\"expected_release\":\"2027-06-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2027-06-01\",\"expected_release\":\"2027-07-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2027-07-01\",\"expected_release\":\"2027-08-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2027-08-01\",\"expected_release\":\"2027-09-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2027-09-01\",\"expected_release\":\"2027-10-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2027-10-01\",\"expected_release\":\"2027-11-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2027-11-01\",\"expected_release\":\"2027-12-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2027-12-01\",\"expected_release\":\"2028-01-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2028-01-01\",\"expected_release\":\"2028-02-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2028-02-01\",\"expected_release\":\"2028-03-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2028-03-01\",\"expected_release\":\"2028-04-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2028-04-01\",\"expected_release\":\"2028-05-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2028-05-01\",\"expected_release\":\"2028-06-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2028-06-01\",\"expected_release\":\"2028-07-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2028-07-01\",\"expected_release\":\"2028-08-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2028-08-01\",\"expected_release\":\"2028-09-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2028-09-01\",\"expected_release\":\"2028-10-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2028-10-01\",\"expected_release\":\"2028-11-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2028-11-01\",\"expected_release\":\"2028-12-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2028-12-01\",\"expected_release\":\"2029-01-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2029-01-01\",\"expected_release\":\"2029-02-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2029-02-01\",\"expected_release\":\"2029-03-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2029-03-01\",\"expected_release\":\"2029-04-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2029-04-01\",\"expected_release\":\"2029-05-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2029-05-01\",\"expected_release\":\"2029-06-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2029-06-01\",\"expected_release\":\"2029-07-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2029-07-01\",\"expected_release\":\"2029-08-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2029-08-01\",\"expected_release\":\"2029-09-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2029-09-01\",\"expected_release\":\"2029-10-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2029-10-01\",\"expected_release\":\"2029-11-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2029-11-01\",\"expected_release\":\"2029-12-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2029-12-01\",\"expected_release\":\"2030-01-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2030-01-01\",\"expected_release\":\"2030-02-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2030-02-01\",\"expected_release\":\"2030-03-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2030-03-01\",\"expected_release\":\"2030-04-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2030-04-01\",\"expected_release\":\"2030-05-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2030-05-01\",\"expected_release\":\"2030-06-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2030-06-01\",\"expected_release\":\"2030-07-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2030-07-01\",\"expected_release\":\"2030-08-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2030-08-01\",\"expected_release\":\"2030-09-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2030-09-01\",\"expected_release\":\"2030-10-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2030-10-01\",\"expected_release\":\"2030-11-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2030-11-01\",\"expected_release\":\"2030-12-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2030-12-01\",\"expected_release\":\"2031-01-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2031-01-01\",\"expected_release\":\"2031-02-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2031-02-01\",\"expected_release\":\"2031-03-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2031-03-01\",\"expected_release\":\"2031-04-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2031-04-01\",\"expected_release\":\"2031-05-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2031-05-01\",\"expected_release\":\"2031-06-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2031-06-01\",\"expected_release\":\"2031-07-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2031-07-01\",\"expected_release\":\"2031-08-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2031-08-01\",\"expected_release\":\"2031-09-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2031-09-01\",\"expected_release\":\"2031-10-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2031-10-01\",\"expected_release\":\"2031-11-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2031-11-01\",\"expected_release\":\"2031-12-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2031-12-01\",\"expected_release\":\"2032-01-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2032-01-01\",\"expected_release\":\"2032-02-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2032-02-01\",\"expected_release\":\"2032-03-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2032-03-01\",\"expected_release\":\"2032-04-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2032-04-01\",\"expected_release\":\"2032-05-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2032-05-01\",\"expected_release\":\"2032-06-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2032-06-01\",\"expected_release\":\"2032-07-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2032-07-01\",\"expected_release\":\"2032-08-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2032-08-01\",\"expected_release\":\"2032-09-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2032-09-01\",\"expected_release\":\"2032-10-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2032-10-01\",\"expected_release\":\"2032-11-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2032-11-01\",\"expected_release\":\"2032-12-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2032-12-01\",\"expected_release\":\"2033-01-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2033-01-01\",\"expected_release\":\"2033-02-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2033-02-01\",\"expected_release\":\"2033-03-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2033-03-01\",\"expected_release\":\"2033-04-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2033-04-01\",\"expected_release\":\"2033-05-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2033-05-01\",\"expected_release\":\"2033-06-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2033-06-01\",\"expected_release\":\"2033-07-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2033-07-01\",\"expected_release\":\"2033-08-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2033-08-01\",\"expected_release\":\"2033-09-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2033-09-01\",\"expected_release\":\"2033-10-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2033-10-01\",\"expected_release\":\"2033-11-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2033-11-01\",\"expected_release\":\"2033-12-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2033-12-01\",\"expected_release\":\"2034-01-15\",\"known_on\":\"2023-12-28\"},{\"reference_month\":\"2034-01-01\",\"expected_release\":\"2034-02-15\",\"known_on\":\"2023-12-28\"}]}],\"dividends\":[],\"credit_indices\":[],\"fx_delta_vol_surfaces\":[],\"vol_cubes\":[],\"hierarchy\":null}",
           "asOf": "2023-12-28",
           "model": "hazard_rate",
           "metrics": []
         },
         "detailType": "credit_derivative",
-        "resultJson": "{\"schema_version\":1,\"instrument_id\":\"CDS-CORP-5Y\",\"as_of\":\"2023-12-28\",\"value\":{\"amount\":\"82667.83216052596\",\"currency\":\"USD\"},\"measures\":{},\"details\":{\"type\":\"credit_derivative\",\"data\":{\"model_key\":\"hazard_rate\",\"integration_method\":\"isda_standard_model\"}},\"meta\":{\"numeric_mode\":\"f64\",\"rounding\":{\"ingest_scale_by_currency\":{},\"output_scale_by_currency\":{},\"tolerances\":{\"generic_epsilon\":1e-10},\"version\":1},\"fx_policy_applied\":null,\"version\":\"0.11.0\"},\"provenance\":{\"model\":\"hazard_rate\",\"requested_as_of\":\"2023-12-28\",\"market_dependencies\":{\"curves\":{\"discount_curves\":[\"USD-OIS\"],\"forward_curves\":[],\"credit_curves\":[\"CORP-HAZARD\"],\"inflation_curves\":[]},\"market_scalar_ids\":[],\"volatility_dependencies\":[],\"fx_pairs\":[],\"series_ids\":[]}}}"
+        "resultJson": "{\"schema_version\":1,\"instrument_id\":\"CDS-CORP-5Y\",\"as_of\":\"2023-12-28\",\"value\":{\"amount\":\"82666.37051186984\",\"currency\":\"USD\"},\"measures\":{},\"details\":{\"type\":\"credit_derivative\",\"data\":{\"model_key\":\"hazard_rate\",\"integration_method\":\"isda_standard_model\"}},\"meta\":{\"numeric_mode\":\"f64\",\"rounding\":{\"ingest_scale_by_currency\":{},\"output_scale_by_currency\":{},\"tolerances\":{\"generic_epsilon\":1e-10},\"version\":1},\"fx_policy_applied\":null,\"version\":\"0.11.0\"},\"provenance\":{\"model\":\"hazard_rate\",\"requested_as_of\":\"2023-12-28\",\"market_dependencies\":{\"curves\":{\"discount_curves\":[\"USD-OIS\"],\"forward_curves\":[],\"credit_curves\":[\"CORP-HAZARD\"],\"inflation_curves\":[]},\"market_scalar_ids\":[],\"volatility_dependencies\":[],\"fx_pairs\":[],\"series_ids\":[]}}}"
       },
       {
         "type": "fx_option",
@@ -136844,8 +136844,8 @@
             },
             "num_constituents": 125,
             "premium_leg": {
-              "business_day_convention": "modified_following",
-              "calendar_id": "nyse",
+              "business_day_convention": "following",
+              "calendar_id": "usny",
               "coupon_bp": "60",
               "date_regime": "standard",
               "day_count": "act_360",
@@ -137318,8 +137318,8 @@
               "currency": "USD"
             },
             "premium_leg": {
-              "business_day_convention": "modified_following",
-              "calendar_id": "nyse",
+              "business_day_convention": "following",
+              "calendar_id": "usny",
               "coupon_bp": "100",
               "date_regime": "standard",
               "day_count": "act_360",

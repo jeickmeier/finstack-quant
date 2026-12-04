@@ -2,6 +2,25 @@
 
 ## Itemized changes
 
+### CDS conventions: North American terms are Following on `usny`
+
+- **Breaking.** The North American CDS convention (`isda_na`: `ANY`, `USD`,
+  `CAD` and `MXN`, and the fallback for an unlisted currency under a 2014
+  clause) adjusts by the Following rule on the `usny` calendar. It was
+  Modified Following on `nyse`. The convention data version is 4.
+- The record is read by hazard calibration from CDS quotes, base-correlation
+  calibration from tranche quotes, `CdsIndex.from_preset`, the synthetic
+  underlying of a CDS option, and the example CDS and CDS index. A leg that
+  states its own rule and calendar keeps them.
+- CDS values move by one to three parts in 100,000. The rule moves no
+  quarterly coupon date from 2020 to 2035; the calendar changes the
+  settlement lag on the days the two calendars differ.
+- A hazard curve stored with its calibration record and solved from North
+  American quotes before this change no longer equals a replay of that
+  record. Quote-space CS01, and every other replay of the record, refuses it
+  with "zero-shock hazard replay ... does not reproduce the stored curve".
+  Calibrate the curve again from its quotes.
+
 ### Component registry: its own site and a pre-beta preview
 
 - The registry's guide pages and gallery are their own application in

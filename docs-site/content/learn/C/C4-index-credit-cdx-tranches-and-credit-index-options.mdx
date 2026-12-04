@@ -112,7 +112,7 @@ def widened(bp: float) -> MarketContext:
 ```python exec id=c4-workflow-2 role=build
 # Protection bought on USD 1m of the 125-name index: series 43, version 1, a 100 bp running
 # coupon, five years from 20 December 2024. The preset fills in the index's standard terms:
-# quarterly ACT/360 premiums on the NYSE calendar and three-day protection settlement.
+# quarterly ACT/360 premiums on the New York bank calendar and three-day protection settlement.
 cdx = CdsIndex.from_preset(
     CdsIndexParams.cdx_na_ig(43, 1, 100.0),
     {

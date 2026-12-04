@@ -19,12 +19,13 @@ use time::Month;
 /// Verify that all CDS convention calendar IDs resolve to valid calendars.
 #[test]
 fn test_cds_convention_calendars_resolve() {
-    // North American convention should resolve to NYSE calendar
+    // North American convention names the New York bank-holiday calendar
     let na_calendar_id = CdsConvention::IsdaNa
         .get_spec()
         .expect("CDS registry")
         .calendar_id
         .as_str();
+    assert_eq!(na_calendar_id, "usny");
     let na_calendar = calendar_by_id_strict(na_calendar_id);
     assert!(
         na_calendar.is_ok(),
@@ -134,10 +135,11 @@ fn test_cds_day_count_conventions() {
     );
 }
 
-/// Verify that the NYSE calendar correctly identifies US market holidays.
+/// Verify that the North American CDS calendar (`usny`) is the New York
+/// bank-holiday calendar, not the stock-exchange one.
 #[test]
-fn test_nyse_calendar_holidays() {
-    let calendar = calendar_by_id_strict("nyse").expect("NYSE calendar should exist");
+fn test_usny_calendar_holidays() {
+    let calendar = calendar_by_id_strict("usny").expect("usny calendar should exist");
 
     // US Independence Day (July 4th)
     let independence_day = Date::from_calendar_date(2025, Month::July, 4).unwrap();
@@ -145,21 +147,35 @@ fn test_nyse_calendar_holidays() {
         calendar
             .is_holiday(independence_day)
             .expect("calendar lookup"),
-        "July 4th should be a NYSE holiday"
+        "July 4th should be a usny holiday"
     );
 
     // Christmas Day
     let christmas = Date::from_calendar_date(2025, Month::December, 25).unwrap();
     assert!(
         calendar.is_holiday(christmas).expect("calendar lookup"),
-        "December 25th should be a NYSE holiday"
+        "December 25th should be a usny holiday"
+    );
+
+    // Columbus Day: banks close, the exchange trades
+    let columbus_day = Date::from_calendar_date(2025, Month::October, 13).unwrap();
+    assert!(
+        calendar.is_holiday(columbus_day).expect("calendar lookup"),
+        "Columbus Day should be a usny holiday"
+    );
+
+    // Good Friday: the exchange closes, banks open
+    let good_friday = Date::from_calendar_date(2025, Month::April, 18).unwrap();
+    assert!(
+        !calendar.is_holiday(good_friday).expect("calendar lookup"),
+        "Good Friday should not be a usny holiday"
     );
 
     // Regular business day
     let regular_day = Date::from_calendar_date(2025, Month::March, 10).unwrap();
     assert!(
         !calendar.is_holiday(regular_day).expect("calendar lookup"),
-        "March 10, 2025 (Monday) should not be a NYSE holiday"
+        "March 10, 2025 (Monday) should not be a usny holiday"
     );
 }
 
@@ -227,10 +243,18 @@ fn test_tokyo_calendar_holidays() {
 /// Verify all CDS conventions have consistent settings.
 #[test]
 fn test_cds_conventions_consistency() {
-    for convention in [
-        CdsConvention::IsdaNa,
-        CdsConvention::IsdaEu,
-        CdsConvention::IsdaAs,
+    use finstack_quant_core::dates::BusinessDayConvention;
+
+    for (convention, expected_business_day_convention) in [
+        (CdsConvention::IsdaNa, BusinessDayConvention::Following),
+        (
+            CdsConvention::IsdaEu,
+            BusinessDayConvention::ModifiedFollowing,
+        ),
+        (
+            CdsConvention::IsdaAs,
+            BusinessDayConvention::ModifiedFollowing,
+        ),
     ] {
         // All conventions should have quarterly payment frequency
         let frequency = convention.get_spec().expect("CDS registry").frequency;
@@ -241,15 +265,16 @@ fn test_cds_conventions_consistency() {
             convention
         );
 
-        // All conventions should use Modified Following BDC
+        // North America rolls Following; the other regional records carry
+        // Modified Following. Standard CDS dates are 20ths, so the two rules
+        // give the same coupon dates.
         let business_day_convention = convention
             .get_spec()
             .expect("CDS registry")
             .business_day_convention;
         assert_eq!(
-            business_day_convention,
-            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
-            "{:?} should use Modified Following business day convention",
+            business_day_convention, expected_business_day_convention,
+            "{:?} business day convention",
             convention
         );
 

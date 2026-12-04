@@ -18,7 +18,7 @@
 //!
 //! | Region | Convention | Day Count | Payment Frequency | Settlement | Calendar |
 //! |--------|-----------|-----------|-------------------|------------|----------|
-//! | North America | `IsdaNa` | ACT/360 | Quarterly | T+3 | NYSE |
+//! | North America | `IsdaNa` | ACT/360 | Quarterly | T+3 | New York banks (`usny`) |
 //! | Europe | `IsdaEu` | ACT/360 | Quarterly | T+1 | TARGET2 |
 //! | Asia | `IsdaAs` | ACT/365F | Quarterly | T+3 | Tokyo |
 //!
@@ -104,7 +104,8 @@ fn resolve_doc_clause(clause: CdsDocClause) -> CdsDocClause {
 /// The pricing engine implements the **ISDA CDS Standard Model (2009)**:
 /// - Quarterly premium payments (20th of Mar/Jun/Sep/Dec - IMM dates)
 /// - ACT/360 day count
-/// - Modified Following business day convention
+/// - Business-day rule and payment calendar from the region's record in the
+///   CDS convention registry (North America: Following on `usny`)
 /// - Accrual-on-default included in premium leg
 /// - Settlement: T+3 (North America), T+1 (Europe post-2009)
 ///
