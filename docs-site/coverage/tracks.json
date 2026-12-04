@@ -412,6 +412,12 @@
     "build_workflows": [
       {
         "notebook": "02_pricing/instruments/convertible_bonds.ipynb",
+        "cell_id": "convertible-market",
+        "role": "build",
+        "status": "proven"
+      },
+      {
+        "notebook": "02_pricing/instruments/convertible_bonds.ipynb",
         "cell_id": "convertible-setup",
         "role": "build",
         "status": "proven"

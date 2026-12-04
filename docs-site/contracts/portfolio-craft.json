@@ -3,12 +3,18 @@
     "lesson_id": "3.1",
     "notebook": "03_analytics/performance_analytics.ipynb",
     "cell_ids": [
+      "dated-market",
       "dated-native-performance",
       "performance-measures",
       "exercise-same-sharpe",
       "exercise-flow-before-rally"
     ],
     "source_cells": [
+      {
+        "notebook": "03_analytics/performance_analytics.ipynb",
+        "id": "dated-market",
+        "role": "build"
+      },
       {
         "notebook": "03_analytics/performance_analytics.ipynb",
         "id": "dated-native-performance",
@@ -31,6 +37,10 @@
       }
     ],
     "imports": [
+      "_shared.analyst_book.build_market",
+      "_shared.analyst_book.calibration_envelope",
+      "finstack_quant.calibration.calibrate",
+      "finstack_quant.core.market_data.FxMatrix",
       "_shared.analyst_history.HISTORY_DATES",
       "_shared.analyst_history.history_events",
       "_shared.analyst_history.history_market",

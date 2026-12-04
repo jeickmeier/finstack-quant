@@ -563,6 +563,7 @@
     "lesson_id": "2.3",
     "notebook": "02_pricing/instruments/rates_derivatives.ipynb",
     "cell_ids": [
+      "rates-market",
       "swap-contract",
       "swap-proof",
       "rates-option-proof",
@@ -573,6 +574,11 @@
       "swaption-typed-builder"
     ],
     "source_cells": [
+      {
+        "notebook": "02_pricing/instruments/rates_derivatives.ipynb",
+        "cell_id": "rates-market",
+        "role": "build"
+      },
       {
         "notebook": "02_pricing/instruments/rates_derivatives.ipynb",
         "cell_id": "swap-contract",
@@ -624,6 +630,8 @@
       "finstack_quant.core.dates.Tenor",
       "finstack_quant.core.market_data.ForwardCurve",
       "finstack_quant.core.market_data.MarketContext",
+      "finstack_quant.core.market_data.ScalarTimeSeries",
+      "finstack_quant.core.market_data.VolSurface",
       "finstack_quant.core.money.Money",
       "finstack_quant.valuations.instruments.CapFloor",
       "finstack_quant.valuations.instruments.FixedLegSpec",

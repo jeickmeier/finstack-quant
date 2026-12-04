@@ -49,7 +49,71 @@ This lesson introduces the four dated portfolio snapshots, trades, contractual p
 
 ### Session 1: reconstruct the account
 
-The block first builds the book held on each date: the base book of lesson 2.5 after the trades executed so far, without the two six-month deposits once they have repaid. The shared history module supplies the events, the EUR/USD quotes and one market snapshot per date. The calculation prices the holdings, settles due payments, funds purchases and observes NAV around subscriptions. Its visible reconciliations separately check trade self-financing, external-flow changes and linked returns. Monetary comparisons use a USD 1e-8 reconciliation tolerance for this float-valued analytics ledger. XIRR is requested on the actual investor cashflows and rejects them, because their sign changes more than once; the block prints that validation error.
+The first block prints the dated records: three periods, the quotes on their four dates, and the external flows and trades between them. It then builds the market of one date in view, 15 April 2025. The base quotes of lesson 2.5 are solved on that date with every OIS quote 25 bp lower and every ACME CDS quote 20 bp wider, and the two curves go into the base market with that day's index level and exchange rate. `history_market` in the shared history module builds the market of every other date from the same shifted quotes, and a check in the lab notebook keeps the two equal.
+
+{/* notebook-block notebook="03_analytics/performance_analytics.ipynb" cell="dated-market" role="build" */}
+```python exec id=dated-market role=build
+from datetime import date
+
+from _shared.analyst_book import build_market, calibration_envelope
+from _shared.analyst_history import history_events, history_quotes, performance_history
+import pandas as pd
+
+from finstack_quant.calibration import calibrate
+from finstack_quant.core.market_data import FxMatrix
+
+# The dated records: three periods, the quotes on their four dates, then the external flows
+# and the trades. A rate shift is a decimal rate; a credit shift is in basis points.
+periods = pd.DataFrame(performance_history())
+quote_dates = [date.fromisoformat(day) for day in (periods.start[0], *periods.end)]
+dated_quotes = pd.DataFrame([{"date": day, **history_quotes(day)} for day in quote_dates])
+ledger = pd.DataFrame(history_events())
+
+flows = ledger.loc[ledger.type == "external_flow", ["date", "amount"]]
+trades = ledger.loc[ledger.type == "trade", ["date", "instrument_id", "quantity_change"]]
+
+for table in (periods, dated_quotes, flows, trades):
+    print(table.to_string(index=False))
+
+# One dated market in view, 15 April 2025: the base quotes of lesson 2.5 solved on that date,
+# with every OIS quote 25 bp lower and every ACME CDS quote 20 bp wider.
+quote_date = quote_dates[1]
+quote = history_quotes(quote_date)
+shifted = (
+    calibration_envelope("base", quote_date)
+    .bump_quotes_bp("usd_rate_quotes", quote["rate_shift"] * 1e4)
+    .bump_quotes_bp("issuer_a_cds_quotes", quote["credit_shift_bp"])
+)
+solved = calibrate(shifted).market
+
+# The rest is the base market on that date. Read two levels before the day's curves replace it.
+dated_market = build_market("base", quote_date)
+unshifted = {
+    "usd_ois_5y_factor": dated_market.get_discount("USD-OIS").df(5.0),
+    "acme_5y_survival": dated_market.get_hazard("ACME-HZD").sp(5.0),
+}
+
+dated_market.insert(solved.get_discount("USD-OIS"))
+dated_market.insert(solved.get_hazard("ACME-HZD"))
+dated_market.insert_price("SPX-SPOT", quote["spx"], "USD")
+fx = FxMatrix(None)
+fx.set_quotes([("EUR", "USD", quote["eur_usd"])])
+dated_market.insert_fx(fx)
+
+levels = pd.DataFrame({
+    "base_quotes": unshifted,
+    "dated_quotes": {
+        "usd_ois_5y_factor": dated_market.get_discount("USD-OIS").df(5.0),
+        "acme_5y_survival": dated_market.get_hazard("ACME-HZD").sp(5.0),
+    },
+})
+print(levels)
+```
+{/* /notebook-block */}
+
+<ExecutedOutput lesson="3.1" block="dated-market" />
+
+The second block first builds the book held on each date: the base book of lesson 2.5 after the trades executed so far, without the two six-month deposits once they have repaid. The shared history module supplies the events, the EUR/USD quotes and one market snapshot per date. The calculation prices the holdings, settles due payments, funds purchases and observes NAV around subscriptions. Its visible reconciliations separately check trade self-financing, external-flow changes and linked returns. Monetary comparisons use a USD 1e-8 reconciliation tolerance for this float-valued analytics ledger. XIRR is requested on the actual investor cashflows and rejects them, because their sign changes more than once; the block prints that validation error.
 
 {/* notebook-block notebook="03_analytics/performance_analytics.ipynb" cell="dated-native-performance" role="build" */}
 ```python exec id=dated-native-performance role=build

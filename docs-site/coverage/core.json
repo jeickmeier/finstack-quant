@@ -503,6 +503,12 @@
     "build_workflows": [
       {
         "notebook": "02_pricing/instruments/rates_derivatives.ipynb",
+        "cell_id": "rates-market",
+        "status": "proven",
+        "coverage": "Rates-stage market built in view on the foundations market: 3M SOFR projection curve integrated from forward-rate pillars, flat fixings and two flat volatility surfaces."
+      },
+      {
+        "notebook": "02_pricing/instruments/rates_derivatives.ipynb",
         "cell_id": "swap-contract",
         "status": "proven",
         "coverage": "Typed payer swap from FixedLegSpec and FloatLegSpec on the rates-stage market, with its printed terms."

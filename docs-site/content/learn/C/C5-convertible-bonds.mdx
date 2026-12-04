@@ -54,16 +54,92 @@ A finite tree can produce locally uneven delta estimates. A small bump is not au
 
 ### Establish the debt and equity inputs
 
-The shared credit market contains the risk-free discount curve, the issuer hazard curve, the stock price and the convertible volatility/dividend inputs. The block builds the convertible itself with `ConvertibleBond.builder()`. A later block that changes a market input works on a copy of the market, so one scenario cannot alter the next.
+The first block builds the market. It loads the common market of lesson 4.3 for the risk-free USD-OIS curve. It then solves the issuer's hazard curve from one five-year CDS quote at zero recovery, on the six OIS quotes of lesson 1.1: a par spread of 251.34 bp gives a flat 2.5% default intensity. Last, it adds a flat 4% curve for the analytical limit, and a price, a volatility and a dividend yield for each of two stocks.
+
+{/* notebook-block notebook="02_pricing/instruments/convertible_bonds.ipynb" cell="convertible-market" role="build" */}
+```python exec id=convertible-market role=build
+from datetime import date
+
+from _shared.analyst_book import build_market, ois_quotes
+import pandas as pd
+
+from finstack_quant.calibration import (
+    CalibrationEnvelope,
+    CalibrationPlan,
+    CalibrationStep,
+    CdsQuote,
+    DiscountCurveParams,
+    HazardCurveParams,
+    calibrate,
+)
+from finstack_quant.core.market_data import DiscountCurve
+
+AS_OF = date(2025, 1, 15)
+
+# The common market of lesson 4.3 holds USD-OIS, the curve the convertible's debt discounts on.
+credit_market = build_market("common")
+
+# The issuer's hazard curve is solved from one five-year CDS quote at zero recovery, on the
+# six OIS quotes of lesson 1.1. A par spread of 251.34 bp gives a flat 2.5% default intensity.
+rate_quotes = ois_quotes()
+issuer_quote = CdsQuote.par_spread(
+    "ISSUER-A-CDS-5Y", "CONVERT-ISSUER", "USD", "isda_na", "5Y", 251.34108361292067, 0.0
+)
+discount = DiscountCurveParams(curve_id="USD-OIS", currency="USD", base_date=AS_OF)
+hazard = HazardCurveParams(
+    curve_id="CONVERT-RISKY",
+    entity="CONVERT-ISSUER",
+    currency="USD",
+    base_date=AS_OF,
+    discount_curve_id="USD-OIS",
+    recovery_rate=0.0,
+)
+
+plan = CalibrationPlan(
+    [
+        CalibrationStep("USD-OIS", discount, quote_set="usd_rate_quotes"),
+        CalibrationStep("CONVERT-RISKY", hazard, quote_set="issuer_a_cds_quotes"),
+    ],
+    quote_sets={
+        "usd_rate_quotes": [quote.id for quote in rate_quotes],
+        "issuer_a_cds_quotes": [issuer_quote.id],
+    },
+)
+solved = calibrate(CalibrationEnvelope(plan, [*rate_quotes, issuer_quote])).market
+issuer_curve = solved.get_hazard("CONVERT-RISKY")
+credit_market.insert(issuer_curve)
+
+# The analytical limit of the third check carries no credit risk and discounts at a flat 4%.
+flat_4pct = [(years, 0.04) for years in (1.0, 5.0, 10.0)]
+limit_curve = DiscountCurve.from_zero_rates(
+    "CONVERT-LIMIT-DF", AS_OF, flat_4pct, "continuous", "act_365f", "monotone_convex", "extend"
+)
+credit_market.insert(limit_curve)
+
+# The issuer's stock and the limit's stock: a price of 100, 25% volatility, no dividend yield.
+for underlying in ("CONVERT", "CONVERT-LIMIT"):
+    credit_market.insert_price(underlying, 100.0, "USD")
+    credit_market.insert_price(f"{underlying}-VOL", 0.25)
+    credit_market.insert_price(f"{underlying}-DIVYIELD", 0.0)
+
+print(
+    pd.Series({
+        "issuer_hazard_rate_5y": issuer_curve.hazard_rate(5.0),
+        "issuer_survival_5y": issuer_curve.sp(5.0),
+        "limit_discount_factor_5y": limit_curve.df(5.0),
+    })
+)
+```
+{/* /notebook-block */}
+
+<ExecutedOutput lesson="C5" block="convertible-market" />
+
+The second block builds the convertible itself with `ConvertibleBond.builder()`. A later block that changes a market input works on a copy of the market, so one scenario cannot alter the next.
 
 {/* notebook-block notebook="02_pricing/instruments/convertible_bonds.ipynb" cell="convertible-setup" role="build" */}
 ```python exec id=convertible-setup role=build
-from datetime import date
 from decimal import Decimal
 import math
-
-from _shared import analyst_tracks as tracks
-import pandas as pd
 
 from finstack_quant.cashflows.builder import FixedCouponSpec, ScheduleParams
 from finstack_quant.core.dates import DayCount, Tenor
@@ -74,9 +150,6 @@ from finstack_quant.valuations.instruments import (
     convertible_spot_ladder,
     price_instrument,
 )
-
-AS_OF = date(2025, 1, 15)
-credit_market = tracks.build_market("credit")
 
 
 def semiannual_30360(rate: str) -> FixedCouponSpec:
