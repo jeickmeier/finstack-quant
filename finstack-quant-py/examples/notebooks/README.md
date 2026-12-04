@@ -114,10 +114,10 @@ deliberately outside the public `finstack_quant` API:
 
 Import via the package root: `from _shared import build_demo_market`.
 
-`finstack-quant-py/tests/test_notebook_instrument_fixtures.py` deserializes
-every instrument factory in `_shared.instrument_fixtures` through the canonical
-serde path, so a fixture that drifts from the wire contract fails in CI rather
-than in a notebook.
+`finstack-quant-py/tests/test_notebook_instrument_fixtures.py` calls every
+instrument factory in `_shared.instrument_fixtures` and round-trips a book
+holding its instrument through `to_json()` / `from_json()`, so a factory the
+library no longer accepts fails in CI rather than in a notebook.
 
 ## Notebook hygiene rules
 

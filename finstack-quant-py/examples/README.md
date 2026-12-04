@@ -118,7 +118,8 @@ The examples are tested, not merely shipped. From
   statements_analytics, valuations}`, so a binding rename breaks the test
   rather than the example.
 - `test_notebook_instrument_fixtures.py` — every instrument factory in
-  `notebooks/_shared/instrument_fixtures.py` must still deserialize.
+  `notebooks/_shared/instrument_fixtures.py` returns a typed instrument and a
+  label, and a book holding it survives `to_json()` / `from_json()`.
 - `test_statements_test_a_example.py` — drives `statements_test_a.py` as a
   subprocess and asserts the report write is atomic and that a default run
   leaves `reports/statements_test_a_report.md` untouched.
