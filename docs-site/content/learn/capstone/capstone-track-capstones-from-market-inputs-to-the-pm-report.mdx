@@ -92,7 +92,7 @@ from _shared.analyst_history import history_market, history_quotes
 import numpy as np
 import pandas as pd
 
-from finstack_quant.calibration import CalibrationEnvelope, calibrate
+from finstack_quant.calibration import calibrate
 from finstack_quant.cashflows.builder import DefaultModelSpec, RecoveryModelSpec
 from finstack_quant.core.market_data import FxMatrix, HazardCurve, VolSurface
 from finstack_quant.portfolio import (
@@ -148,10 +148,10 @@ def note_position(deal):
 bbb_position = Position(holding_id, bbb_note, holding["quantity"])
 held_book = book.with_position(bbb_position)
 
-# The calibration quotes of lessons 2.5 and 2.8 arrive in wire form; the typed envelope takes
-# the quote bumps of the stress stages.
-base_quotes = CalibrationEnvelope.from_json(json.dumps(common_calibration_envelope("base")))
-index_quotes = CalibrationEnvelope.from_json(json.dumps(tracks.credit_calibration_envelope()))
+# The calibration quotes that lessons 2.5 and 2.8 build. Each envelope takes the quote bumps
+# of the stress stages.
+base_quotes = common_calibration_envelope("base")
+index_quotes = tracks.credit_calibration_envelope()
 
 
 def bump_quotes(quotes, rate_bp, credit_bp):
@@ -960,8 +960,8 @@ def dated_market(day):
     dated.insert_fx(fx)
 
     dated_index_quotes = (
-        CalibrationEnvelope
-        .from_json(json.dumps(tracks.credit_calibration_envelope(day)))
+        tracks
+        .credit_calibration_envelope(day)
         .bump_quotes_bp("usd_rate_quotes", quotes["rate_shift"] * 1e4)
         .bump_quotes_bp("issuer_a_cds_quotes", quotes["credit_shift_bp"])
     )
@@ -1196,7 +1196,7 @@ from _shared.analyst_history import history_market, history_quotes
 import numpy as np
 import pandas as pd
 
-from finstack_quant.calibration import CalibrationEnvelope, calibrate
+from finstack_quant.calibration import calibrate
 from finstack_quant.core.market_data import DiscountCurve, FxMatrix, PriceCurve, VolSurface
 from finstack_quant.portfolio import (
     ReplayConfig,
@@ -1231,9 +1231,9 @@ common_ids = set(common_instruments("common"))
 # The book's own table names the type of each position.
 instrument_types = book.positions_table().to_pandas().set_index("position_id").instrument_type
 
-# The calibration quotes of lesson 2.5 arrive in wire form; the typed envelope takes the
-# quote bumps of the stress stages.
-base_quotes = CalibrationEnvelope.from_json(json.dumps(common_calibration_envelope("base")))
+# The calibration quotes that lesson 2.5 builds. The envelope takes the quote bumps of the
+# stress stages.
+base_quotes = common_calibration_envelope("base")
 
 
 def bump_quotes(quotes, rate_bp, credit_bp):

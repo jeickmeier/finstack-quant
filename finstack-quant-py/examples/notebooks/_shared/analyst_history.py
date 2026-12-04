@@ -25,7 +25,13 @@ from finstack_quant.core.market_data import FxMatrix, MarketContext
 from finstack_quant.portfolio import Portfolio, Position
 from finstack_quant.valuations.instruments import Deposit
 
-from .analyst_book import AS_OF, build_market, calibration_envelope, instruments
+from .analyst_book import (
+    ACME_CDS_SPREADS_BP,
+    AS_OF,
+    build_market,
+    hazard_envelope,
+    instruments,
+)
 
 RISK_SEED = 20260824
 ASSET_COLUMNS = ("government", "corporate", "equity", "cash")
@@ -184,19 +190,20 @@ def history_market(as_of: date) -> MarketContext:
     Raises:
         ValueError: If the date is outside the window or market data is invalid.
         RuntimeError: If native calibration fails.
-        OSError: If the canonical calibration example cannot be read.
 
     >>> history_market(AS_OF).get_discount("USD-OIS").id
     'USD-OIS'
     """
     quotes = history_quotes(as_of)
     market = build_market("base", as_of)
-    envelope = calibration_envelope("base", as_of)
-    for quote in envelope["market_data"]:
-        if quote["kind"] == "rate_quote":
-            quote["rate"] += quotes["rate_shift"]
-        elif quote["kind"] == "cds_quote":
-            quote["spread_bp"] += quotes["credit_shift_bp"]
+    envelope = hazard_envelope(
+        as_of,
+        "ACME",
+        "ACME-HZD",
+        ACME_CDS_SPREADS_BP,
+        rate_shift=quotes["rate_shift"],
+        credit_shift_bp=quotes["credit_shift_bp"],
+    )
     calibrated = calibrate(envelope).market
     market.insert(calibrated.get_discount("USD-OIS"))
     market.insert(calibrated.get_hazard("ACME-HZD"))

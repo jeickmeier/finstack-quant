@@ -15,13 +15,20 @@ False
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from datetime import date, timedelta
 from decimal import Decimal
-import json
-from pathlib import Path
-from typing import Any
 
-from finstack_quant.calibration import calibrate
+from finstack_quant.calibration import (
+    CalibrationEnvelope,
+    CalibrationPlan,
+    CalibrationStep,
+    CdsQuote,
+    DiscountCurveParams,
+    HazardCurveParams,
+    RateQuote,
+    calibrate,
+)
 from finstack_quant.cashflows.builder import FixedCouponSpec, ScheduleParams
 from finstack_quant.core.dates import DayCount, Tenor
 from finstack_quant.core.market_data import (
@@ -66,10 +73,8 @@ RISK_METRICS = (
     "theta",
     "pv01",
 )
-_CALIBRATION_EXAMPLE = (
-    Path(__file__).resolve().parents[4]
-    / "finstack-quant/calibration/examples/market_bootstrap/03_single_name_hazard.json"
-)
+ACME_CDS_SPREADS_BP = {"1Y": 80.0, "3Y": 110.0, "5Y": 130.0, "7Y": 145.0, "10Y": 155.0}
+_PLAN_NOTE = "Deterministic teaching quotes; not observed market data."
 
 
 def _stage_index(stage: str) -> int:
@@ -292,59 +297,144 @@ def build_book(stage: str = "base") -> Portfolio:
     return builder.build()
 
 
-def calibration_envelope(stage: str = "base", as_of: date = AS_OF) -> dict[str, Any]:
-    """Return the quote-backed USD calibration input used by a market stage.
+def ois_quotes(rate_shift: float = 0.0) -> list[RateQuote]:
+    """Return the six USD-OIS quotes lesson 1.1 builds: two deposits and four swaps.
 
     Args:
-        stage: Curriculum stage; ``base`` and ``common`` add ACME CDS quotes.
+        rate_shift: Parallel shift added to every quoted rate, as a decimal
+            (0.0001 is one basis point).
+
+    Returns:
+        New typed quotes on the ``USD-SOFR-OIS`` index, shortest tenor first.
+
+    >>> [quote.id for quote in ois_quotes()][:2]
+    ['USD-SOFR-DEP-1M', 'USD-SOFR-DEP-3M']
+    """
+    return [
+        RateQuote.deposit("USD-SOFR-DEP-1M", "USD-SOFR-OIS", "1M", 0.0525 + rate_shift),
+        RateQuote.deposit("USD-SOFR-DEP-3M", "USD-SOFR-OIS", "3M", 0.052 + rate_shift),
+        RateQuote.swap("USD-OIS-SWAP-1Y", "USD-SOFR-OIS", "1Y", 0.051 + rate_shift),
+        RateQuote.swap("USD-OIS-SWAP-2Y", "USD-SOFR-OIS", "2Y", 0.049 + rate_shift),
+        RateQuote.swap("USD-OIS-SWAP-5Y", "USD-SOFR-OIS", "5Y", 0.045 + rate_shift),
+        RateQuote.swap("USD-OIS-SWAP-10Y", "USD-SOFR-OIS", "10Y", 0.041 + rate_shift),
+    ]
+
+
+def _ois_step(as_of: date) -> CalibrationStep:
+    discount = DiscountCurveParams(curve_id="USD-OIS", currency="USD", base_date=as_of)
+    return CalibrationStep("USD-OIS", discount, quote_set="usd_rate_quotes")
+
+
+def hazard_envelope(
+    as_of: date,
+    entity: str,
+    curve_id: str,
+    spreads_bp: Mapping[str, float],
+    *,
+    recovery_rate: float = 0.4,
+    rate_shift: float = 0.0,
+    credit_shift_bp: float = 0.0,
+    plan_id: str = "analyst-market",
+) -> CalibrationEnvelope:
+    """Return the two-step calibration lesson 2.5 builds: USD-OIS, then one hazard curve.
+
+    Args:
+        as_of: Base date of both curves. Quote tenors stay fixed.
+        entity: Reference entity of the CDS quotes and of the hazard curve.
+        curve_id: Id of the hazard curve and of its calibration step.
+        spreads_bp: CDS par spreads in basis points by tenor, such as
+            ``{"5Y": 130.0}``.
+        recovery_rate: Recovery the quotes and the curve assume, a fraction of
+            notional.
+        rate_shift: Parallel shift of the six OIS quotes, as a decimal.
+        credit_shift_bp: Parallel shift of the CDS par spreads, in basis points.
+        plan_id: Identifier recorded on the plan.
+
+    Returns:
+        New typed envelope. Whatever the entity, the quote sets are named
+        ``usd_rate_quotes`` and ``issuer_a_cds_quotes`` and the CDS quotes
+        ``ISSUER-A-CDS-<tenor>``, so one quote bump works on every envelope.
+
+    Raises:
+        ValueError: If the entity is empty or the recovery rate lies outside [0, 1).
+
+    >>> hazard_envelope(AS_OF, "ACME", "ACME-HZD", {"5Y": 130.0}).plan.step_ids
+    ['USD-OIS', 'ACME-HZD']
+    """
+    rates = ois_quotes(rate_shift)
+    cds = [
+        CdsQuote.par_spread(
+            f"ISSUER-A-CDS-{tenor}",
+            entity,
+            "USD",
+            "isda_na",
+            tenor,
+            spread_bp + credit_shift_bp,
+            recovery_rate,
+        )
+        for tenor, spread_bp in spreads_bp.items()
+    ]
+    hazard = HazardCurveParams(
+        curve_id=curve_id,
+        entity=entity,
+        currency="USD",
+        base_date=as_of,
+        discount_curve_id="USD-OIS",
+        recovery_rate=recovery_rate,
+    )
+    plan = CalibrationPlan(
+        [_ois_step(as_of), CalibrationStep(curve_id, hazard, quote_set="issuer_a_cds_quotes")],
+        id=plan_id,
+        description=_PLAN_NOTE,
+        quote_sets={
+            "usd_rate_quotes": [quote.id for quote in rates],
+            "issuer_a_cds_quotes": [quote.id for quote in cds],
+        },
+    )
+    return CalibrationEnvelope(plan, [*rates, *cds])
+
+
+def calibration_envelope(stage: str = "base", as_of: date = AS_OF) -> CalibrationEnvelope:
+    """Return the USD calibration quotes and plan a market stage is built from.
+
+    Args:
+        stage: Curriculum stage; ``base`` and ``common`` add the ACME CDS quotes
+            and the hazard step of lesson 2.5.
         as_of: Base date for every calibrated curve. Quote tenors stay fixed.
 
     Returns:
-        Fresh canonical calibration envelope. It reuses the repository's
-        deposit/IRS/CDS example and retains the full hazard replay recipe.
+        New typed envelope: the six OIS quotes of lesson 1.1 and, from ``base``
+        on, ACME's five CDS par spreads.
 
     Raises:
         ValueError: If the stage is unknown.
-        OSError: If the repository example cannot be read.
 
-    >>> calibration_envelope("base")["plan"]["steps"][-1]["curve_id"]
-    'ACME-HZD'
+    >>> calibration_envelope("base").plan.step_ids
+    ['USD-OIS', 'ACME-HZD']
     """
-    index = _stage_index(stage)
-    envelope = json.loads(_CALIBRATION_EXAMPLE.read_text())
-    envelope.pop("$schema", None)
-    envelope["plan"]["id"] = "analyst-market"
-    envelope["plan"]["description"] = "Deterministic teaching quotes; not observed market data."
-    for step in envelope["plan"]["steps"]:
-        step["base_date"] = as_of.isoformat()
-        if step["kind"] == "hazard":
-            step.update({"id": "ACME-HZD", "curve_id": "ACME-HZD", "entity": "ACME"})
-    for quote in envelope["market_data"]:
-        if quote["kind"] == "cds_quote":
-            quote["entity"] = "ACME"
-    if index < 3:
-        envelope["plan"]["steps"] = envelope["plan"]["steps"][:1]
-        envelope["plan"]["quote_sets"].pop("issuer_a_cds_quotes")
-        envelope["market_data"] = [
-            quote for quote in envelope["market_data"] if quote["kind"] != "cds_quote"
-        ]
-    return envelope
+    if _stage_index(stage) >= 3:
+        return hazard_envelope(as_of, "ACME", "ACME-HZD", ACME_CDS_SPREADS_BP)
+    rates = ois_quotes()
+    plan = CalibrationPlan(
+        [_ois_step(as_of)],
+        id="analyst-market",
+        description=_PLAN_NOTE,
+        quote_sets={"usd_rate_quotes": [quote.id for quote in rates]},
+    )
+    return CalibrationEnvelope(plan, rates)
 
 
-def single_name_calibration_envelope(as_of: date = AS_OF) -> dict[str, Any]:
-    """Return the quote-backed single-name hazard inputs introduced in 1.5.
+def single_name_calibration_envelope(as_of: date = AS_OF) -> CalibrationEnvelope:
+    """Return the single-name hazard calibration introduced in lesson 1.5.
 
     Args:
         as_of: Base date for the discount and hazard calibration curves.
 
     Returns:
-        Fresh OIS and ACME CDS quote inputs with the lossless hazard replay
-        recipe. This market-data fixture does not add a CDS holding to a book.
+        New typed envelope with the OIS quotes and ACME's CDS par spreads. It
+        adds no CDS holding to a book.
 
-    Raises:
-        OSError: If the repository calibration example cannot be read.
-
-    >>> single_name_calibration_envelope()["plan"]["steps"][-1]["curve_id"]
+    >>> single_name_calibration_envelope().plan.step_ids[-1]
     'ACME-HZD'
     """
     return calibration_envelope("base", as_of)
@@ -364,7 +454,6 @@ def build_market(stage: str = "base", as_of: date = AS_OF) -> MarketContext:
     Raises:
         ValueError: If the stage is unknown or market input validation fails.
         RuntimeError: If native calibration cannot solve the teaching quotes.
-        OSError: If the canonical calibration example cannot be read.
 
     >>> build_market("foundations").get_discount("USD-OIS").id
     'USD-OIS'

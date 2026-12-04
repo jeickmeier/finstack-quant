@@ -24,7 +24,7 @@ from decimal import Decimal
 import math
 from typing import Any
 
-from finstack_quant.calibration import calibrate
+from finstack_quant.calibration import CalibrationEnvelope, calibrate
 from finstack_quant.cashflows.builder import (
     AmortizationSpec,
     CouponType,
@@ -366,32 +366,24 @@ def credit_index_inputs() -> dict[str, CdsIndex | CdsTranche | CdsOption]:
     return inputs
 
 
-def credit_calibration_envelope(as_of: date = AS_OF) -> dict[str, Any]:
-    """Return quote-backed index hazard calibration inputs.
+def credit_calibration_envelope(as_of: date = AS_OF) -> CalibrationEnvelope:
+    """Return the index hazard calibration lesson 2.8 builds.
 
     Args:
         as_of: Curve base date. Tenor quotes retain the same synthetic levels.
 
     Returns:
-        Canonical calibration envelope with 1/3/5/7/10-year CDX par spreads
-        of 120 basis points and the common USD discount quotes. The resulting
-        hazard curve retains the lossless recipe needed for quote-space CS01.
+        New typed envelope with 1/3/5/7/10-year CDX par spreads of 120 basis
+        points and the common USD discount quotes. The resulting hazard curve
+        keeps the recipe needed for quote-space CS01.
 
-    Raises:
-        OSError: If the common calibration example cannot be read.
-
-    >>> credit_calibration_envelope()["plan"]["steps"][-1]["curve_id"]
+    >>> credit_calibration_envelope().plan.step_ids[-1]
     'CDX-HAZ'
     """
-    envelope = common.calibration_envelope("base", as_of)
-    envelope["plan"]["id"] = "analyst-index-market"
-    for step in envelope["plan"]["steps"]:
-        if step["kind"] == "hazard":
-            step.update({"id": "CDX-HAZ", "curve_id": "CDX-HAZ", "entity": "CDX.NA.IG"})
-    for quote in envelope["market_data"]:
-        if quote["kind"] == "cds_quote":
-            quote.update({"entity": "CDX.NA.IG", "spread_bp": 120.0})
-    return envelope
+    spreads_bp = dict.fromkeys(("1Y", "3Y", "5Y", "7Y", "10Y"), 120.0)
+    return common.hazard_envelope(
+        as_of, "CDX.NA.IG", "CDX-HAZ", spreads_bp, plan_id="analyst-index-market"
+    )
 
 
 def clo_deal(*, one_period: bool = False, oc_trigger: float | None = None) -> StructuredCredit:
@@ -879,7 +871,6 @@ def build_structured_market(as_of: date = AS_OF, *, core_stage: str = "base") ->
     Raises:
         ValueError: If ``core_stage`` is not ``base`` or ``common``.
         RuntimeError: If the shared market calibration fails.
-        OSError: If the shared calibration fixture cannot be read.
 
     >>> build_structured_market().get_credit_index("CDX-INDEX-DATA").num_constituents
     125
@@ -918,7 +909,6 @@ def build_market(
     Raises:
         ValueError: If the stage or native market input is invalid.
         RuntimeError: If common market calibration fails.
-        OSError: If the common calibration fixture cannot be read.
 
     >>> build_market("vol").get_price_curve("WTI-FORWARD").id
     'WTI-FORWARD'
@@ -941,30 +931,15 @@ def build_market(
         # zero recovery (the zero-recovery risky discount factor is DF_OIS x S),
         # calibrated from a single 5Y zero-recovery CDS quote so quote-space CS01
         # replays cleanly while preserving the exact 2.5% flat hazard rate.
-        convert_env = common.calibration_envelope("base", as_of)
-        convert_env["plan"]["id"] = "analyst-convert-market"
-        convert_env["plan"]["quote_sets"]["issuer_a_cds_quotes"] = ["ISSUER-A-CDS-5Y"]
-        for step in convert_env["plan"]["steps"]:
-            if step["kind"] == "hazard":
-                step.update({
-                    "id": "CONVERT-RISKY",
-                    "curve_id": "CONVERT-RISKY",
-                    "entity": "CONVERT-ISSUER",
-                    "recovery_rate": 0.0,
-                })
-        convert_env["market_data"] = [
-            quote
-            for quote in convert_env["market_data"]
-            if quote["kind"] != "cds_quote" or quote["id"] == "ISSUER-A-CDS-5Y"
-        ]
-        for quote in convert_env["market_data"]:
-            if quote["kind"] == "cds_quote":
-                quote.update({
-                    "entity": "CONVERT-ISSUER",
-                    "spread_bp": 251.34108361292067,
-                    "recovery_rate": 0.0,
-                })
-        market.insert(calibrate(convert_env).market.get_hazard("CONVERT-RISKY"))
+        convert_quotes = common.hazard_envelope(
+            as_of,
+            "CONVERT-ISSUER",
+            "CONVERT-RISKY",
+            {"5Y": 251.34108361292067},
+            recovery_rate=0.0,
+            plan_id="analyst-convert-market",
+        )
+        market.insert(calibrate(convert_quotes).market.get_hazard("CONVERT-RISKY"))
         market.insert(
             DiscountCurve(
                 "CONVERT-LIMIT-DF",

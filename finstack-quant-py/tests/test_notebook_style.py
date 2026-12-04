@@ -5,7 +5,9 @@ curriculum lessons, so a code cell is held to three rules and a markdown cell
 to one:
 
 * **Idioms.** A cell does not use a long form the library has a short form
-  for (``IDIOMS``).
+  for (``IDIOMS``). The helper package ``_shared`` is held to this rule too,
+  one site per file: its loaders build typed objects, they do not parse or
+  edit wire dicts.
 * **Layout.** A paragraph, a run of lines with no blank line in it, holds at
   most ``MAX_PARAGRAPH_STATEMENTS`` of the cell's top-level statements. A loop
   or a function with its body is one statement; imports are not counted.
@@ -107,6 +109,9 @@ PLAIN_DATA: Final = frozenset({
 
 Site = tuple[str, str, str]
 """Notebook path below the notebook root, cell id, rule."""
+
+# The cell id of a site in a `_shared` helper module, which has no cells.
+HELPER_MODULE: Final = "module"
 
 
 def idiom_counts(source: str) -> Counter[str]:
@@ -247,6 +252,16 @@ def _notebook_paths(root: Path) -> Iterator[Path]:
     return (path for path in sorted(root.rglob("*.ipynb")) if ".ipynb_checkpoints" not in path.parts)
 
 
+def scan_helpers(root: Path = NOTEBOOKS_DIR) -> Counter[Site]:
+    """Return the idiom sites of the ``_shared`` helper modules, one per file and rule."""
+    sites: Counter[Site] = Counter()
+    for path in sorted((root / "_shared").glob("*.py")):
+        for rule, count in idiom_counts(path.read_text(encoding="utf-8")).items():
+            if count:
+                sites[path.relative_to(root).as_posix(), HELPER_MODULE, rule] = count
+    return sites
+
+
 def listed_sites(path: Path = SITES_FILE) -> dict[Site, int]:
     """Read the site list; a repeated or reasonless entry is an error."""
     sites: dict[Site, int] = {}
@@ -290,7 +305,7 @@ def _advice(rule: str) -> str:
 
 def test_notebooks_match_the_site_list() -> None:
     """The tree holds exactly the listed sites: no new one, no stale entry."""
-    found = problems(scan_notebooks(), listed_sites())
+    found = problems(scan_notebooks() + scan_helpers(), listed_sites())
     assert not found, "Notebook style:\n" + "\n".join(found)
 
 
@@ -315,6 +330,16 @@ def _notebook(source: str, *, lesson: bool = False, setup: str = "") -> dict[str
 def test_a_planted_long_form_is_a_site(rule: str, source: str) -> None:
     """Each listed long form is found, wherever the formatter breaks the line."""
     assert scan_notebook(_notebook(source), "planted.ipynb") == {("planted.ipynb", "planted", rule): 1}
+
+
+def test_a_planted_long_form_in_a_helper_module_is_a_site(tmp_path: Path) -> None:
+    """A helper that parses a wire dict is found; one that builds typed objects is not."""
+    helpers = tmp_path / "_shared"
+    helpers.mkdir()
+    (helpers / "wire.py").write_text("book = Portfolio.from_json(json.dumps(spec))\n", encoding="utf-8")
+    (helpers / "typed.py").write_text("book = Portfolio.builder('B', 'USD', AS_OF).build()\n", encoding="utf-8")
+
+    assert scan_helpers(tmp_path) == {("_shared/wire.py", HELPER_MODULE, "json-round-trip"): 1}
 
 
 def test_a_comparison_is_not_an_override_write() -> None:
