@@ -108,23 +108,18 @@ IDIOMS: Final[dict[str, tuple[re.Pattern[str], str]]] = {
     ),
 }
 
-# `_shared` functions that hand back plain data or only print. Every other
-# `_shared` function called from a lesson cell is a load.
+# `_shared` functions that hand back plain data. Every other `_shared` function
+# called from a lesson cell is a load.
 PLAIN_DATA: Final = frozenset({
-    "banner",
     "borrower_data",
     "expected_metrics",
     "history_events",
     "history_quotes",
-    "instrument_description",
     "liquidity_panel",
     "ohlc_observations",
     "performance_history",
     "position_factor_panel",
-    "print_metrics",
-    "random_walk_panel",
     "risk_panel",
-    "series",
 })
 
 Site = tuple[str, str, str]
@@ -459,7 +454,7 @@ def test_plain_data_in_a_lesson_cell_is_not_a_load() -> None:
     ("setup", "source", "reads"),
     [
         ("from _shared.analyst_book import build_market", "market = build_market('base')", 1),
-        ("from _shared import banner", "banner('Recovery')\nbanner('Exchange')", 2),
+        ("from _shared.analyst_history import history_quotes", "a = history_quotes()\nb = history_quotes()", 2),
         ("from _shared import analyst_tracks as tracks", "deal = tracks.clo_deal()", 1),
         ("from _shared import REPOSITORY_ROOT", "path = REPOSITORY_ROOT / 'examples'", 1),
     ],

@@ -41,7 +41,6 @@
       "_shared.analyst_book.calibration_envelope",
       "finstack_quant.calibration.calibrate",
       "finstack_quant.core.market_data.FxMatrix",
-      "_shared.analyst_history.HISTORY_DATES",
       "_shared.analyst_history.history_events",
       "_shared.analyst_history.history_market",
       "_shared.analyst_history.history_quotes",
@@ -165,7 +164,6 @@
     ],
     "imports": [
       "_shared.analyst_history.risk_panel",
-      "_shared.instrument_fixtures.fixed_bond",
       "finstack_quant.analytics.Performance",
       "finstack_quant.attribution.attribute_pnl_envelope",
       "finstack_quant.core.dates.Schedule",
@@ -246,8 +244,6 @@
       }
     ],
     "imports": [
-      "_shared.analyst_book.AS_OF",
-      "_shared.analyst_book.RISK_METRICS",
       "_shared.analyst_book.build_book",
       "_shared.analyst_book.build_market",
       "_shared.analyst_book.expected_metrics",
@@ -306,9 +302,7 @@
       }
     ],
     "imports": [
-      "_shared.analyst_book.AS_OF",
       "_shared.analyst_book.instruments",
-      "_shared.analyst_history.HISTORY_DATES",
       "_shared.analyst_history.history_market",
       "_shared.analyst_history.history_quotes",
       "finstack_quant.attribution.attribute_pnl",
@@ -390,7 +384,6 @@
       }
     ],
     "imports": [
-      "_shared.analyst_book.AS_OF",
       "_shared.analyst_book.build_book",
       "_shared.analyst_book.build_market",
       "_shared.analyst_book.calibration_envelope",
@@ -496,9 +489,7 @@
       }
     ],
     "imports": [
-      "_shared.analyst_book.AS_OF",
       "_shared.analyst_book.build_market",
-      "_shared.analyst_book.calibration_envelope",
       "_shared.analyst_book.instruments",
       "finstack_quant.calibration.calibrate",
       "finstack_quant.core.dates.next_semiannual_cds_maturity",
@@ -589,9 +580,6 @@
       }
     ],
     "imports": [
-      "_shared.borrower_model.PERIODS",
-      "_shared.borrower_model.borrower_builder",
-      "_shared.borrower_model.borrower_data",
       "_shared.borrower_model.borrower_model",
       "_shared.borrower_model.borrower_vintage",
       "finstack_quant.statements.Evaluator",
@@ -691,7 +679,6 @@
       }
     ],
     "imports": [
-      "_shared.borrower_model.PERIODS",
       "_shared.borrower_model.borrower_model",
       "_shared.borrower_model.borrower_vintage",
       "finstack_quant.core.money.Money",
@@ -849,11 +836,9 @@
       }
     ],
     "imports": [
-      "_shared.analyst_book.RISK_METRICS",
       "_shared.analyst_book.build_book",
       "_shared.analyst_book.build_market",
       "_shared.analyst_book.instruments",
-      "_shared.borrower_model.PERIODS",
       "_shared.borrower_model.borrower_data",
       "_shared.borrower_model.borrower_model",
       "finstack_quant.covenants.Covenant",
@@ -969,7 +954,6 @@
       }
     ],
     "imports": [
-      "_shared.analyst_book.AS_OF",
       "_shared.analyst_book.build_market",
       "_shared.analyst_book.instruments",
       "_shared.analyst_liquidity.liquidity_panel",
@@ -1083,13 +1067,10 @@
       }
     ],
     "imports": [
-      "_shared.analyst_book.AS_OF",
-      "_shared.analyst_book.RISK_METRICS",
       "_shared.analyst_book.build_book",
       "_shared.analyst_book.build_market",
       "_shared.analyst_book.expected_metrics",
       "_shared.analyst_book.instruments",
-      "_shared.analyst_history.HISTORY_DATES",
       "_shared.analyst_history.history_events",
       "_shared.analyst_history.history_market",
       "_shared.analyst_history.history_quotes",

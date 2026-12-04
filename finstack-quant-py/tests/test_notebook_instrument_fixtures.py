@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from datetime import date
 import importlib.util
-import json
 from pathlib import Path
 from types import ModuleType
 
@@ -65,26 +64,3 @@ def test_notebook_instrument_factory_builds_a_position(factory_name: str) -> Non
 
     assert len(reloaded) == 1
     assert reloaded.to_json() == portfolio.to_json()
-
-
-def test_acme_bond_fixture_deserializes() -> None:
-    instrument = FIXTURES.acme_bond()
-    portfolio = {
-        "id": "fixture-acme-bond",
-        "as_of": "2026-03-01",
-        "base_currency": "USD",
-        "entities": {"examples": {"id": "examples"}},
-        "positions": [
-            {
-                "position_id": "position-0",
-                "entity_id": "examples",
-                "instrument_id": instrument["spec"]["id"],
-                "instrument_spec": instrument,
-                "quantity": 1.0,
-                "unit": "units",
-            }
-        ],
-    }
-
-    loaded = Portfolio.from_json(json.dumps(portfolio))
-    assert len(loaded) == 1

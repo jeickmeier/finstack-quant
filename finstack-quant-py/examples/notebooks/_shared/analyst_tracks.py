@@ -41,7 +41,6 @@ from finstack_quant.core.market_data import (
     BaseCorrelationCurve,
     CreditIndexData,
     DiscountCurve,
-    HazardCurve,
     MarketContext,
     PriceCurve,
     ScalarTimeSeries,

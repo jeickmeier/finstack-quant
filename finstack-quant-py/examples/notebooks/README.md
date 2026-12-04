@@ -101,18 +101,25 @@ payload = json.loads(Path("data/portfolio_risk_decomposition.json").read_text())
 Keep one representative spec inline when the JSON shape is part of the lesson;
 move catalogs and repeated payloads into the data file.
 
-Cross-level reuse goes through the example-only `_shared` package, which sits
-deliberately outside the public `finstack_quant` API:
+Reuse across notebooks goes through the example-only `_shared` package, which sits
+deliberately outside the public `finstack_quant` API. A lesson cell loads from it
+what an earlier lesson built in view; a cell outside a lesson does not use it
+(see the style rules below).
 
-| Module | Exports |
-|--------|---------|
-| `_shared.paths` | `NOTEBOOKS_ROOT`, `REPOSITORY_ROOT` (and `PYTHON_PACKAGE_ROOT`) |
-| `_shared.market` | `DEMO_AS_OF`, `build_demo_market()`, `usd_ois_curve`, `usd_sofr_curve`, `usd_sofr_fixings`, `usd_ois_2026` — the canonical deterministic cross-asset `MarketContext`, including the SOFR historical fixings floating-rate examples need |
-| `_shared.instrument_fixtures` | `acme_bond`, `instrument_envelope`, `instrument_envelope_json`, plus parameterized per-asset-class factories used by the scale lab |
-| `_shared.synthetic` | `random_walk_panel`, `demo_pl_builder`, `demo_pl_model` — deterministic synthetic panels and statement models |
-| `_shared.notebook_helpers` | `banner`, `print_metrics`, `series` — presentation only; they never wrap `finstack_quant` logic |
+| Module | What notebooks load from it |
+|--------|-----------------------------|
+| `_shared.analyst_book` | The staged book and market of the core lessons: `instruments(stage)`, `build_book(stage)`, `build_market(stage, as_of)`, `ois_quotes()`, `calibration_envelope(stage, as_of)`, `single_name_calibration_envelope(as_of)`, `expected_metrics(stage)` |
+| `_shared.analyst_tracks` | The credit and volatility tracks: `build_book`, `build_market`, `build_structured_market`, the track contracts (`credit_extension`, `vol_extension`, `complex_bond`, `clo_deal`, `clo_bbb_holding`) and inputs (`credit_index_inputs`, `structured_index_inputs`, `credit_calibration_envelope`, `futures_inputs`, `variance_inputs`, `commodity_inputs`, `ohlc_observations`) |
+| `_shared.analyst_history` | The dated history: `history_quotes`, `history_events`, `history_market`, `history_spec`, `performance_history`, `risk_panel` |
+| `_shared.analyst_liquidity` | `liquidity_panel()`, `position_factor_panel()` |
+| `_shared.borrower_model` | `borrower_model()`, `borrower_vintage(vintage)`, `borrower_data()`, built on the quarterly P&L of `_shared.synthetic` |
+| `_shared.instrument_fixtures` | Seventeen typed instrument factories and `INSTRUMENT_FACTORIES`, for `multi_asset_portfolio_at_scale` |
+| `_shared.market` | `build_demo_market()`, the cross-asset market of the at-scale notebook |
+| `_shared.paths` | `REPOSITORY_ROOT`, for the foundations notebooks that read repository example files |
 
-Import via the package root: `from _shared import build_demo_market`.
+Import a helper from the module that defines it, for example
+`from _shared.analyst_book import build_market`. The package root re-exports only
+`REPOSITORY_ROOT` and `DEMO_AS_OF`.
 
 `finstack-quant-py/tests/test_notebook_instrument_fixtures.py` calls every
 instrument factory in `_shared.instrument_fixtures` and round-trips a book

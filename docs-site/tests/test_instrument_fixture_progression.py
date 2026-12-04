@@ -68,19 +68,19 @@ def test_mapped_lab_checks_recursive_notebook_dependencies(tmp_path: Path) -> No
     ]
 
 
-def test_available_instrument_family_and_generic_envelope_pass(tmp_path: Path) -> None:
+def test_available_instrument_family_passes(tmp_path: Path) -> None:
     _write_notebook(
         tmp_path / "allowed.ipynb",
-        "from _shared.instrument_fixtures import fixed_bond, instrument_envelope\n"
-        "_, bond = fixed_bond(0)\n"
-        "instrument_envelope(bond)\n",
+        "from _shared.instrument_fixtures import fixed_bond\nbond, label = fixed_bond(0)\n",
     )
 
     assert validate_instrument_fixture_usage(_records(labs=["allowed.ipynb"]), tmp_path) == []
 
 
 def test_shared_package_wildcard_uses_only_actual_reexports(tmp_path: Path) -> None:
-    _write_notebook(tmp_path / "allowed.ipynb", "from _shared import *\nacme_bond()\n")
+    # The package re-exports no instrument factory, so a wildcard import binds none: the name
+    # below is not an import of the later `common` family.
+    _write_notebook(tmp_path / "allowed.ipynb", "from _shared import *\nterm_loan(0)\n")
 
     assert validate_instrument_fixture_usage(_records(labs=["allowed.ipynb"]), tmp_path) == []
 

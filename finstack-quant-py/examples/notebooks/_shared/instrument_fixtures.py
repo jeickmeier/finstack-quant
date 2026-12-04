@@ -12,10 +12,8 @@ basis points, and tranche attachment points are percentages.
 
 from __future__ import annotations
 
-import copy
 from datetime import date
 from decimal import Decimal
-import json
 
 from finstack_quant.cashflows.builder import (
     DefaultModelSpec,
@@ -57,21 +55,6 @@ from finstack_quant.valuations.instruments import (
 )
 
 AS_OF = date(2025, 1, 15)
-AS_OF_STR = AS_OF.isoformat()
-INSTRUMENT_SCHEMA = "finstack_quant.instrument/1"
-
-
-def instrument_envelope(instrument: dict) -> dict:
-    """Wrap an ``InstrumentJson`` payload in the canonical v1 envelope."""
-    return {
-        "schema": INSTRUMENT_SCHEMA,
-        "instrument": copy.deepcopy(instrument),
-    }
-
-
-def instrument_envelope_json(instrument: dict) -> str:
-    """Serialize an ``InstrumentJson`` payload as a canonical v1 envelope."""
-    return json.dumps(instrument_envelope(instrument))
 
 
 def _years(year: int) -> int:
@@ -666,159 +649,6 @@ def convertible_bond(index: int, suffix: str = "") -> tuple[ConvertibleBond, str
         .build()
     )
     return bond, f"CB TECH {_years(maturity_year)}Y {coupon * 100:.1f}%"
-
-
-def acme_bond() -> dict:
-    """The "ACME 4.25% 2034" USD fixed-rate bond wire payload used by tear sheets.
-
-    Pairs with :func:`_shared.market.usd_ois_2026`, whose curve id this
-    references. Returns a fresh dict on each call, so callers may mutate it.
-    """
-    return {
-        "type": "bond",
-        "spec": {
-            "id": "ACME 4.25% 2034",
-            "notional": {"amount": "10000000", "currency": "USD"},
-            "issue_date": "2024-03-15",
-            "maturity": "2034-03-15",
-            "cashflow_spec": {
-                "fixed": {
-                    "coupon_type": "cash",
-                    "rate": "0.0425",
-                    "frequency": {"count": 6, "unit": "months"},
-                    "day_count": "30_360",
-                    "business_day_convention": "following",
-                    "calendar_id": "weekends_only",
-                    "stub": "none",
-                    "end_of_month": False,
-                    "payment_lag_days": 0,
-                }
-            },
-            "quote_compounding": {"periodic": 2},
-            "discount_curve_id": "USD-OIS",
-            "call_put": None,
-            "attributes": {"tags": [], "meta": {}},
-        },
-    }
-
-
-def _years_to(date_text: str) -> int:
-    """Whole calendar years from the fixture as-of date to an ISO date."""
-    return int(date_text[:4]) - AS_OF.year
-
-
-def _describe_bond(s: dict) -> str:
-    tenor = _years_to(s["maturity"])
-    cf = s["cashflow_spec"]
-    if "fixed" in cf:
-        cpn = float(cf["fixed"]["rate"]) * 100
-        return f"Fixed {tenor}Y {cpn:.1f}%"
-    sp = cf["floating"]["rate_spec"]["spread_bp"]
-    return f"FRN {tenor}Y SOFR+{sp}bp"
-
-
-def _describe_term_loan(s: dict) -> str:
-    tenor = _years_to(s["maturity"])
-    rate = s["rate"]
-    if "fixed" in rate:
-        return f"TL Fixed {tenor}Y {rate['fixed']['rate'] * 10_000:.0f}bp"
-    flt = rate["floating"]
-    sp = flt["spread_bp"]
-    floor = flt.get("index_floor_bp", "0")
-    return f"TL Flt {tenor}Y SOFR+{sp}bp (fl {floor}bp)"
-
-
-def _describe_revolver(s: dict) -> str:
-    drawn = float(s["drawn"]["amount"]) / 1e6
-    commit = float(s["commitment"]["amount"]) / 1e6
-    return f"Revolver {_years_to(s['maturity'])}Y {drawn:.0f}/{commit:.0f}M"
-
-
-def _describe_cds(s: dict, label: str) -> str:
-    tenor = _years_to(s["premium_leg"]["end"])
-    spread = float(s["premium_leg"]["coupon_bp"])
-    side = s["side"][:3].title()
-    return f"{label} {side} {tenor}Y {spread:.0f}bp"
-
-
-def _describe_cds_tranche(s: dict) -> str:
-    a, d = float(s["attach_pct"]), float(s["detach_pct"])
-    return f"CDX Tr {a:.0f}-{d:.0f}%"
-
-
-def _describe_cds_option(s: dict) -> str:
-    strike = s["strike"]
-    opt = s["option_type"].title()
-    if "clean_price_pct" in strike:
-        return f"CDS Opt {opt} K={float(strike['clean_price_pct']):.1f}"
-    strike_bp = float(strike["spread"]) * 10000
-    return f"CDS Opt {opt} K={strike_bp:.0f}bp"
-
-
-def _describe_structured_credit(s: dict) -> str:
-    deal = s["deal_type"]
-    cpn = s["tranches"]["tranches"][0]["coupon"]
-    if "fixed" in cpn:
-        rate = float(cpn["fixed"]["rate"]) * 100
-        return f"{deal} Snr {rate:.1f}%"
-    return f"{deal} Snr"
-
-
-def _describe_irs(s: dict) -> str:
-    tenor = _years_to(s["fixed_leg"]["end"])
-    rate = float(s["fixed_leg"]["rate"]) * 100
-    return f"IRS {s['side'].title()} {tenor}Y {rate:.1f}%"
-
-
-def _describe_swaption(s: dict) -> str:
-    fixed_leg = s["underlying_fixed_leg"]
-    strike = float(fixed_leg["rate"]) * 100
-    return f"Swpn {s['option_type'].title()} {_years_to(fixed_leg['end'])}Y K={strike:.1f}%"
-
-
-def _describe_ir_future(s: dict) -> str:
-    terms = s["terms"]
-    price = float(terms["entry_price"])
-    return f"SOFR Fut {terms['last_trading_date'][:7]} {terms['position'][:1].upper()} @{price:.2f}"
-
-
-def _describe_variance_swap(s: dict) -> str:
-    side = s["side"][:3].title()
-    strike_vol = (float(s["strike_variance"]) ** 0.5) * 100
-    return (
-        f"VarSwap {s['underlying_ticker']} {side} {_years_to(s['maturity'])}Y σ={strike_vol:.0f}%"
-    )
-
-
-def _describe_convertible(s: dict) -> str:
-    cpn = float(s["cashflow_spec"]["fixed"]["rate"]) * 100
-    return f"CB {s['spot_id']} {_years_to(s['maturity'])}Y {cpn:.1f}%"
-
-
-_DESCRIBERS = {
-    "bond": _describe_bond,
-    "term_loan": _describe_term_loan,
-    "revolving_credit": _describe_revolver,
-    "credit_default_swap": lambda s: _describe_cds(s, "CDS"),
-    "cds_index": lambda s: _describe_cds(s, "CDX IG"),
-    "cds_tranche": _describe_cds_tranche,
-    "cds_option": _describe_cds_option,
-    "structured_credit": _describe_structured_credit,
-    "interest_rate_swap": _describe_irs,
-    "swaption": _describe_swaption,
-    "interest_rate_future": _describe_ir_future,
-    "equity": lambda s: f"{s['ticker']} {s['quantity']:.0f}sh",
-    "variance_swap": _describe_variance_swap,
-    "fx_swap": lambda s: f"FX {s['base_currency']}/{s['quote_currency']} {s['far_date'][:7]}",
-    "convertible_bond": _describe_convertible,
-}
-
-
-def instrument_description(instrument_spec: dict) -> str:
-    """One-line analyst-readable label for a portfolio position."""
-    itype = instrument_spec["type"]
-    describe = _DESCRIBERS.get(itype)
-    return itype if describe is None else describe(instrument_spec["spec"])
 
 
 INSTRUMENT_FACTORIES = [

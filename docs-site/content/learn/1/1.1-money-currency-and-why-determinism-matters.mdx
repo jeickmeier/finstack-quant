@@ -70,7 +70,7 @@ The foundation market and instruments are deterministic synthetic teaching input
 
 <BuildIt>
 
-<FixtureBuild fixture="foundations" sources="_shared/__init__.py · _shared/analyst_book.py · _shared/instrument_fixtures.py · _shared/market.py · _shared/notebook_helpers.py · _shared/paths.py · _shared/synthetic.py">
+<FixtureBuild fixture="foundations" sources="_shared/__init__.py · _shared/analyst_book.py · _shared/instrument_fixtures.py · _shared/market.py · _shared/paths.py · _shared/synthetic.py">
 
 This lesson builds the first stage that every later lesson consumes: four holdings, the market that values them and their book. The valuation date stays visible in each notebook as \`AS_OF = date(2025, 1, 15)\`. The blocks below write out both bonds and both deposits, the quotes and curves of the market, and the book, and print each before pricing. Later lessons load the same objects with \`build_book("foundations")\` and \`build_market("foundations")\` from the companion lab's shared source, and the notebook checks that they are equal.
 

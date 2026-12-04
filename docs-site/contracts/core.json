@@ -55,10 +55,8 @@
       }
     ],
     "imports": [
-      "_shared.analyst_book.AS_OF",
       "_shared.analyst_book.build_book",
       "_shared.analyst_book.build_market",
-      "_shared.analyst_book.instruments",
       "finstack_quant.core.config.FinstackConfig",
       "finstack_quant.core.config.RoundingMode",
       "finstack_quant.core.currency.Currency",
@@ -134,7 +132,6 @@
       }
     ],
     "imports": [
-      "_shared.analyst_book.instruments",
       "finstack_quant.core.dates.BusinessDayConvention",
       "finstack_quant.core.dates.DayCount",
       "finstack_quant.core.dates.DayCountContext",
@@ -195,7 +192,6 @@
       }
     ],
     "imports": [
-      "_shared.analyst_book.AS_OF",
       "_shared.analyst_book.build_market",
       "_shared.analyst_book.instruments",
       "finstack_quant.cashflows.builder.CashFlowSchedule",
@@ -278,9 +274,7 @@
       }
     ],
     "imports": [
-      "_shared.analyst_book.AS_OF",
       "_shared.analyst_book.build_market",
-      "_shared.analyst_book.calibration_envelope",
       "_shared.analyst_book.instruments",
       "finstack_quant.calibration.calibrate",
       "finstack_quant.core.dates.Tenor",
@@ -341,9 +335,7 @@
       }
     ],
     "imports": [
-      "_shared.analyst_book.AS_OF",
       "_shared.analyst_book.build_market",
-      "_shared.analyst_book.calibration_envelope",
       "finstack_quant.calibration.calibrate",
       "finstack_quant.core.market_data.FxDeltaVolSurface",
       "finstack_quant.core.market_data.HazardCurve",
@@ -428,7 +420,6 @@
       }
     ],
     "imports": [
-      "_shared.analyst_book.AS_OF",
       "_shared.analyst_book.build_market",
       "_shared.analyst_book.instruments",
       "finstack_quant.cashflows.builder.AmortizationSpec",
@@ -519,11 +510,8 @@
       }
     ],
     "imports": [
-      "_shared.analyst_book.AS_OF",
       "_shared.analyst_book.build_market",
       "_shared.analyst_book.instruments",
-      "_shared.instrument_fixtures.floating_bond",
-      "_shared.instrument_fixtures.instrument_envelope",
       "finstack_quant.cashflows.builder.AmortizationSpec",
       "finstack_quant.cashflows.builder.CashFlowSchedule",
       "finstack_quant.cashflows.builder.FixedCouponSpec",
@@ -621,11 +609,8 @@
       }
     ],
     "imports": [
-      "_shared.analyst_book.AS_OF",
       "_shared.analyst_book.build_market",
       "_shared.analyst_book.instruments",
-      "_shared.instrument_fixtures.instrument_envelope",
-      "_shared.instrument_fixtures.swaption",
       "finstack_quant.core.dates.DayCount",
       "finstack_quant.core.dates.Tenor",
       "finstack_quant.core.market_data.ForwardCurve",
@@ -738,7 +723,6 @@
       }
     ],
     "imports": [
-      "_shared.analyst_book.AS_OF",
       "_shared.analyst_book.build_market",
       "_shared.analyst_book.instruments",
       "finstack_quant.core.currency.Currency",
@@ -844,11 +828,8 @@
       }
     ],
     "imports": [
-      "_shared.analyst_book.AS_OF",
       "_shared.analyst_book.build_book",
       "_shared.analyst_book.build_market",
-      "_shared.analyst_book.calibration_envelope",
-      "_shared.analyst_book.instruments",
       "finstack_quant.calibration.calibrate",
       "finstack_quant.core.dates.DayCount",
       "finstack_quant.core.dates.Tenor",

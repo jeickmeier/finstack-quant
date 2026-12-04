@@ -68,7 +68,7 @@ The discount curve $D_d$ prices payment timing; the projection curve supplies co
 
 Curve risk consequently has several coordinates: which quote, which curve role, which pillar, and which bump unit. Lesson 2.2 formalizes that information in qualified DV01 keys. Today we preserve those identities in the input envelope, calibrated market and comparison tables.
 
-The notebooks use several deliberately separate market fixtures. `analyst_book.build_market` constructs the staged, quote-calibrated analyst market. `_shared.market.build_demo_market` is a compact cross-asset demonstration, while `usd_ois_curve` is the instrument-lab curve and `usd_ois_2026` is a reporting-date curve. A repeated curve ID does not imply repeated values. Compare base date, pillars, interpolation, and role before comparing results across those examples.
+The notebooks use several deliberately separate markets. `analyst_book.build_market` constructs the staged, quote-calibrated analyst market. `_shared.market.build_demo_market` is a compact cross-asset market for the at-scale notebook, and many tours type a small curve of their own into the cell. A repeated curve ID does not imply repeated values. Compare base date, pillars, interpolation, and role before comparing results across those examples.
 
 </Standard>
 
