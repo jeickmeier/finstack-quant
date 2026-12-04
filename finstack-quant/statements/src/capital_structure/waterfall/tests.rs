@@ -92,6 +92,7 @@ fn test_execute_waterfall_applies_ecf_sweep_and_updates_state() {
             sweep_percentage: 0.5,
             facilities: crate::capital_structure::FacilitySelection::Named(vec!["TL-1".into()]),
             payment_lag_days: None,
+            step_down: None,
         }),
         pik_toggle: None,
         ..Default::default()
@@ -575,6 +576,7 @@ fn test_ecf_sweep_deducts_fees_before_sweep_percentage() {
             sweep_percentage: 0.5,
             facilities: crate::capital_structure::FacilitySelection::Named(vec!["TL-1".into()]),
             payment_lag_days: None,
+            step_down: None,
         }),
         pik_toggle: None,
         ..Default::default()
@@ -623,6 +625,7 @@ fn test_ecf_sweep_request_is_rounded_to_the_minor_unit() {
             sweep_percentage: 0.5,
             facilities: crate::capital_structure::FacilitySelection::Named(vec!["TL-1".into()]),
             payment_lag_days: None,
+            step_down: None,
         }),
         pik_toggle: None,
         ..Default::default()
@@ -692,6 +695,7 @@ fn test_execute_waterfall_conserves_sweep_across_multiple_instruments() {
             sweep_percentage: 0.5,
             facilities: crate::capital_structure::FacilitySelection::AllEligible,
             payment_lag_days: None,
+            step_down: None,
         }),
         pik_toggle: None,
         ..Default::default()
@@ -882,6 +886,7 @@ fn test_sweep_before_amortization_does_not_produce_negative_balance() {
             sweep_percentage: 1.0,
             facilities: crate::capital_structure::FacilitySelection::Named(vec!["TL-1".into()]),
             payment_lag_days: None,
+            step_down: None,
         }),
         pik_toggle: None,
         ..Default::default()
@@ -943,6 +948,7 @@ fn test_ecf_defaults_cash_interest_from_contractual_flows() {
             sweep_percentage: 0.5,
             facilities: crate::capital_structure::FacilitySelection::Named(vec!["TL-1".into()]),
             payment_lag_days: None,
+            step_down: None,
         }),
         pik_toggle: None,
         ..Default::default()
@@ -1000,6 +1006,7 @@ fn a_negative_interest_claim_is_rejected() {
             sweep_percentage: 0.5,
             facilities: crate::capital_structure::FacilitySelection::Named(vec!["TL-1".into()]),
             payment_lag_days: None,
+            step_down: None,
         }),
         pik_toggle: None,
         ..Default::default()
@@ -1363,6 +1370,7 @@ fn mandatory_and_sweep_rungs_apply_independently() {
             sweep_percentage: 1.0,
             facilities: crate::capital_structure::FacilitySelection::Named(vec!["TL-1".into()]),
             payment_lag_days: None,
+            step_down: None,
         }),
         pik_toggle: None,
         ..Default::default()
@@ -1439,6 +1447,7 @@ fn principal_components_sum_to_principal_payment() {
             sweep_percentage: 1.0,
             facilities: crate::capital_structure::FacilitySelection::Named(vec!["TL-1".into()]),
             payment_lag_days: None,
+            step_down: None,
         }),
         pik_toggle: None,
         ..Default::default()
@@ -1642,8 +1651,14 @@ fn the_waterfall_reports_its_postings_and_pik_request() {
     // 200 prepaid. The toggle only records its request: the 30 coupon
     // due now is paid in cash, not capitalized.
     let mut state = initial;
-    let result =
-        execute_waterfall(&context, &spec, &mut state, &contractual, None).expect("waterfall");
+    let result = execute_waterfall(
+        &context,
+        &spec,
+        &mut state,
+        &contractual,
+        &WaterfallRuntimeMeta::default(),
+    )
+    .expect("waterfall");
     assert_eq!(result.postings["TL-1"], usd(-200));
     assert_eq!(result.pik_request, Some(true));
     assert_eq!(state.closing_balances["TL-1"], usd(800));

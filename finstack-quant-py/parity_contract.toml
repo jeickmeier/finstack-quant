@@ -1348,6 +1348,7 @@ public = [
     "MetricDefinition",
     "MixedNodeBuilder",
     "ModelBuilder",
+    "MonteCarloBreachResult",
     "MonteCarloConfig",
     "MonteCarloResults",
     "NodeId",
@@ -1423,6 +1424,7 @@ public = [
     "CorporateAnalysis",
     "CorporateDcfRequest",
     "CorporateValuationResult",
+    "CovenantCushionRow",
     "CreditAssessment",
     "CreditAssessmentPoint",
     "CreditContextReport",
@@ -1468,6 +1470,7 @@ public = [
     "LboFundingResult",
     "LeaseGrowthConvention",
     "LeaseSpec",
+    "LeveragedTaxNodes",
     "ManagementFeeBase",
     "ManagementFeeSpec",
     "MaturityWallBucket",
@@ -1479,6 +1482,7 @@ public = [
     "PropertyTemplateNodes",
     "QualitativeFlags",
     "RecoveryEvidence",
+    "RecoveryWaterfallReport",
     "RegressionResult",
     "RelativeValueCompany",
     "RelativeValueDimension",
@@ -1517,16 +1521,20 @@ public = [
     "WaccInputs",
     "WeightedEclResult",
     "WeightedImpairedEclResult",
+    "WorkingCapitalNodes",
+    "add_leveraged_tax_schedule",
     "add_ncf_buildup",
     "add_noi_buildup",
     "add_property_operating_statement",
     "add_rent_roll",
     "add_roll_forward",
     "add_vintage_buildup",
+    "add_working_capital_schedule",
     "assess_statement_covenants",
     "backtest_forecast",
     "capital_structure_summary",
     "classify_stage",
+    "compute_covenant_cushions",
     "compute_ecl",
     "compute_ecl_weighted",
     "compute_impaired_ecl",
@@ -1548,6 +1556,7 @@ public = [
     "peer_stats",
     "percentile_rank",
     "pl_summary_report",
+    "recovery_waterfall",
     "regression_fair_value",
     "relative_value_report",
     "render_check_report_html",
@@ -2311,7 +2320,7 @@ js = "schema"
 
 [parity.modules."finstack_quant.statements"]
 js = "statements"
-types = { Adjustment = "Adjustment", AppliedAdjustment = "AppliedAdjustment", CapitalStructureCashflows = "CapitalStructureCashflows", CheckConfig = "CheckConfig", CheckFinding = "CheckFinding", CheckReport = "CheckReport", CheckSuiteSpec = "CheckSuiteSpec", EcfSweepSpec = "EcfSweepSpec", FinancialModelSpec = "FinancialModelSpec", ForecastMethod = "ForecastMethod", ForecastSpec = "ForecastSpec", FormulaCheckSpec = "FormulaCheckSpec", MetricDefinition = "MetricDefinition", MonteCarloConfig = "MonteCarloConfig", MonteCarloResults = "MonteCarloResults", NodeId = "Id", NodeSpec = "NodeSpec", NodeType = "NodeType", NormalizationConfig = "NormalizationConfig", NormalizationResult = "NormalizationResult", NumericMode = "StatementNumericMode", PaymentClassSpec = "PaymentClassSpec", PikToggleSpec = "PikToggleSpec", RollupSpec = "RollupSpec", StatementResult = "StatementResult", WaterfallSpec = "WaterfallSpec" }
+types = { Adjustment = "Adjustment", AppliedAdjustment = "AppliedAdjustment", CapitalStructureCashflows = "CapitalStructureCashflows", CheckConfig = "CheckConfig", CheckFinding = "CheckFinding", CheckReport = "CheckReport", CheckSuiteSpec = "CheckSuiteSpec", EcfSweepSpec = "EcfSweepSpec", FinancialModelSpec = "FinancialModelSpec", ForecastMethod = "ForecastMethod", ForecastSpec = "ForecastSpec", FormulaCheckSpec = "FormulaCheckSpec", MetricDefinition = "MetricDefinition", MonteCarloBreachResult = "MonteCarloBreachResult", MonteCarloConfig = "MonteCarloConfig", MonteCarloResults = "MonteCarloResults", NodeId = "Id", NodeSpec = "NodeSpec", NodeType = "NodeType", NormalizationConfig = "NormalizationConfig", NormalizationResult = "NormalizationResult", NumericMode = "StatementNumericMode", PaymentClassSpec = "PaymentClassSpec", PikToggleSpec = "PikToggleSpec", RollupSpec = "RollupSpec", StatementResult = "StatementResult", WaterfallSpec = "WaterfallSpec" }
 
 [parity.modules."finstack_quant.statements.schema"]
 js = "statements.schema"
@@ -2320,7 +2329,7 @@ js = "statements.schema"
 [parity.modules."finstack_quant.statements_analytics"]
 js = "statements_analytics"
 renames = { PLSummaryReport = { js = "statements_analytics.plSummaryReport", reason = "the Rust PLSummaryReport borrows the statement result, so it is not a WASM handle; plSummaryReport returns its to_table TableEnvelope and plSummaryReportText its text rendering" } }
-types = { GoalSeekSpec = "GoalSeekSpec", ImpairedEclScenario = "ImpairedEclScenario", WeightedImpairedEclResult = "WeightedImpairedEclResult", ImpairedExposure = "ImpairedExposure", RecoveryEvidence = "RecoveryEvidence", ImpairedEclResult = "ImpairedEclResult", StatementCovenantSpec = "StatementCovenantSpec", StatementCovenantAssessment = "StatementCovenantAssessment", StatementCovenantForecast = "StatementCovenantForecast", StatementScoringMapping = "StatementScoringMapping", CreditScoringModel = "CreditScoringModel", CreditContextReport = "CreditContextReport", CreditContextSpec = "CreditContextSpec", CreditMeasureRow = "CreditMeasureRow", LboRequest = "LboRequest", LboResult = "LboResult", LboEarnings = "LboEarnings", LboDebtFunding = "LboDebtFunding", LboFunding = "LboFunding", LboFundingResult = "LboFundingResult", LboExitBridge = "LboExitBridge", EclScenario = "EclScenario", EclScenarioOutcome = "EclScenarioOutcome", CorporateDcfRequest = "CorporateDcfRequest", StatementValuationCut = "StatementValuationCut", DcfProjection = "DcfProjection", TerminalFcffBasis = "TerminalFcffBasis", DcfInputs = "DcfInputs", DcfOptions = "DcfOptions", DcfSensitivityGridSpec = "DcfSensitivityGridSpec", DcfSensitivityGridResult = "DcfSensitivityGridResult", DcfDistributionResult = "DcfDistributionResult", AccountType = "AccountType", BridgeChart = "BridgeChart", BridgeStep = "BridgeStep", CapitalStructureSummary = "CapitalStructureSummary", CapitalStructureTranche = "CapitalStructureTranche", CompanyMetrics = "CompanyMetrics", CorkscrewAccount = "CorkscrewAccount", CorkscrewConfig = "CorkscrewConfig", CorkscrewReport = "CorkscrewReport", CorporateAnalysis = "CorporateAnalysis", CorporateValuationResult = "CorporateValuationResult", CreditAssessment = "CreditAssessment", CreditAssessmentPoint = "CreditAssessmentPoint", CreditMapping = "CreditMapping", DcfSensitivityEndpoint = "DcfSensitivityEndpoint", DcfSensitivityPair = "DcfSensitivityPair", DcfShockReport = "DcfShockReport", DependencyTree = "DependencyTree", DimensionScore = "DimensionScore", EclBucket = "EclBucket", EclResult = "EclResult", EquityBridge = "EquityBridge", Explanation = "Explanation", ExplanationStep = "ExplanationStep", Exposure = "Exposure", ForecastMetrics = "ForecastMetrics", FreeRentWindowSpec = "FreeRentWindowSpec", GoalSeekResult = "GoalSeekResult", LboCheckMappings = "LboCheckMappings", LeaseGrowthConvention = "LeaseGrowthConvention", LeaseSpec = "LeaseSpec", ManagementFeeBase = "ManagementFeeBase", ManagementFeeSpec = "ManagementFeeSpec", MaturityWallBucket = "MaturityWallBucket", ParameterSpec = "ParameterSpec", PeerFilter = "PeerFilter", PeerSet = "PeerSet", PeerStats = "PeerStats", PropertyTemplateNodes = "PropertyTemplateNodes", QualitativeFlags = "QualitativeFlags", RegressionResult = "RegressionResult", RelativeValueCompany = "RelativeValueCompany", RelativeValueDimension = "RelativeValueDimension", RelativeValueMultiple = "RelativeValueMultiple", RelativeValuePoint = "RelativeValuePoint", RelativeValueReport = "RelativeValueReport", RelativeValueResult = "RelativeValueResult", RenewalSpec = "RenewalSpec", RentRollOutputNodes = "RentRollOutputNodes", RentStepSpec = "RentStepSpec", ScenarioDiff = "ScenarioDiff", ScenarioResults = "ScenarioResults", ScenarioSet = "ScenarioSet", ScorecardConfig = "ScorecardConfig", ScorecardMetric = "ScorecardMetric", ScorecardReport = "ScorecardReport", ScoringDimension = "ScoringDimension", SensitivityConfig = "SensitivityConfig", SensitivityResult = "SensitivityResult", Stage = "Stage", StageResult = "StageResult", StagingConfig = "StagingConfig", TerminalValueSpec = "TerminalValueSpec", ThreeStatementMapping = "ThreeStatementMapping", TornadoEntry = "TornadoEntry", ValuationDiscounts = "ValuationDiscounts", VarianceConfig = "VarianceConfig", VarianceReport = "VarianceReport", VarianceRow = "VarianceRow", WeightedEclResult = "WeightedEclResult", WaccInputs = "WaccInputs"}
+types = { GoalSeekSpec = "GoalSeekSpec", CovenantCushionRow = "CovenantCushionRow", LeveragedTaxNodes = "LeveragedTaxNodes", RecoveryWaterfallReport = "RecoveryWaterfallReport", WorkingCapitalNodes = "WorkingCapitalNodes", ImpairedEclScenario = "ImpairedEclScenario", WeightedImpairedEclResult = "WeightedImpairedEclResult", ImpairedExposure = "ImpairedExposure", RecoveryEvidence = "RecoveryEvidence", ImpairedEclResult = "ImpairedEclResult", StatementCovenantSpec = "StatementCovenantSpec", StatementCovenantAssessment = "StatementCovenantAssessment", StatementCovenantForecast = "StatementCovenantForecast", StatementScoringMapping = "StatementScoringMapping", CreditScoringModel = "CreditScoringModel", CreditContextReport = "CreditContextReport", CreditContextSpec = "CreditContextSpec", CreditMeasureRow = "CreditMeasureRow", LboRequest = "LboRequest", LboResult = "LboResult", LboEarnings = "LboEarnings", LboDebtFunding = "LboDebtFunding", LboFunding = "LboFunding", LboFundingResult = "LboFundingResult", LboExitBridge = "LboExitBridge", EclScenario = "EclScenario", EclScenarioOutcome = "EclScenarioOutcome", CorporateDcfRequest = "CorporateDcfRequest", StatementValuationCut = "StatementValuationCut", DcfProjection = "DcfProjection", TerminalFcffBasis = "TerminalFcffBasis", DcfInputs = "DcfInputs", DcfOptions = "DcfOptions", DcfSensitivityGridSpec = "DcfSensitivityGridSpec", DcfSensitivityGridResult = "DcfSensitivityGridResult", DcfDistributionResult = "DcfDistributionResult", AccountType = "AccountType", BridgeChart = "BridgeChart", BridgeStep = "BridgeStep", CapitalStructureSummary = "CapitalStructureSummary", CapitalStructureTranche = "CapitalStructureTranche", CompanyMetrics = "CompanyMetrics", CorkscrewAccount = "CorkscrewAccount", CorkscrewConfig = "CorkscrewConfig", CorkscrewReport = "CorkscrewReport", CorporateAnalysis = "CorporateAnalysis", CorporateValuationResult = "CorporateValuationResult", CreditAssessment = "CreditAssessment", CreditAssessmentPoint = "CreditAssessmentPoint", CreditMapping = "CreditMapping", DcfSensitivityEndpoint = "DcfSensitivityEndpoint", DcfSensitivityPair = "DcfSensitivityPair", DcfShockReport = "DcfShockReport", DependencyTree = "DependencyTree", DimensionScore = "DimensionScore", EclBucket = "EclBucket", EclResult = "EclResult", EquityBridge = "EquityBridge", Explanation = "Explanation", ExplanationStep = "ExplanationStep", Exposure = "Exposure", ForecastMetrics = "ForecastMetrics", FreeRentWindowSpec = "FreeRentWindowSpec", GoalSeekResult = "GoalSeekResult", LboCheckMappings = "LboCheckMappings", LeaseGrowthConvention = "LeaseGrowthConvention", LeaseSpec = "LeaseSpec", ManagementFeeBase = "ManagementFeeBase", ManagementFeeSpec = "ManagementFeeSpec", MaturityWallBucket = "MaturityWallBucket", ParameterSpec = "ParameterSpec", PeerFilter = "PeerFilter", PeerSet = "PeerSet", PeerStats = "PeerStats", PropertyTemplateNodes = "PropertyTemplateNodes", QualitativeFlags = "QualitativeFlags", RegressionResult = "RegressionResult", RelativeValueCompany = "RelativeValueCompany", RelativeValueDimension = "RelativeValueDimension", RelativeValueMultiple = "RelativeValueMultiple", RelativeValuePoint = "RelativeValuePoint", RelativeValueReport = "RelativeValueReport", RelativeValueResult = "RelativeValueResult", RenewalSpec = "RenewalSpec", RentRollOutputNodes = "RentRollOutputNodes", RentStepSpec = "RentStepSpec", ScenarioDiff = "ScenarioDiff", ScenarioResults = "ScenarioResults", ScenarioSet = "ScenarioSet", ScorecardConfig = "ScorecardConfig", ScorecardMetric = "ScorecardMetric", ScorecardReport = "ScorecardReport", ScoringDimension = "ScoringDimension", SensitivityConfig = "SensitivityConfig", SensitivityResult = "SensitivityResult", Stage = "Stage", StageResult = "StageResult", StagingConfig = "StagingConfig", TerminalValueSpec = "TerminalValueSpec", ThreeStatementMapping = "ThreeStatementMapping", TornadoEntry = "TornadoEntry", ValuationDiscounts = "ValuationDiscounts", VarianceConfig = "VarianceConfig", VarianceReport = "VarianceReport", VarianceRow = "VarianceRow", WeightedEclResult = "WeightedEclResult", WaccInputs = "WaccInputs"}
 constructors = { GoalSeekSpec = "statements_analytics.goalSeekSpec", DcfInputs = "statements_analytics.dcfInputs", DcfOptions = "statements_analytics.dcfOptions", DcfSensitivityGridSpec = "statements_analytics.dcfSensitivityGridSpec" }
 
 [parity.modules."finstack_quant.valuations"]
@@ -2475,6 +2484,8 @@ evaluateDcfWithSensitivity = "WASM batching entry point for the browser worker. 
 explainFormulaText = "Text rendering of explain_formula in one call; Python calls Explanation.to_text on the returned explanation"
 plSummaryReportText = "Text rendering of a PLSummaryReport in one call; Python calls PLSummaryReport.to_text on the returned report"
 capitalStructureSummaryTable = "twin of Python CapitalStructureSummary.to_arrow / to_pandas (WASM summaries are plain objects, so Rust CapitalStructureSummary::to_table is a function taking it)"
+recoveryWaterfallTable = "twin of Python RecoveryWaterfallReport.to_arrow / to_pandas (WASM reports are plain objects, so Rust RecoveryWaterfallReport::to_table is a function taking it)"
+covenantCushionsTable = "Rust CovenantCushionRow::to_table exported for JS/TS callers over CovenantCushionRow arrays"
 lboResultTable = "twin of Python LboResult.to_arrow; the JavaScript function takes the plain result value and calls Rust LboResult::to_table"
 statementCovenantForecastTable = "twin of Python StatementCovenantForecast.to_arrow; the JavaScript function takes the plain forecast value and calls Rust StatementCovenantForecast::to_table"
 relativeValueReportTable = "twin of Python RelativeValueReport.to_arrow / to_pandas (WASM reports are plain objects, so Rust RelativeValueReport::to_table is a function taking it)"
@@ -2839,14 +2850,14 @@ excluded = { forward_fill = "literal", growth = "literal", curve = "literal", no
 
 [parity.members."finstack_quant.statements.MonteCarloResults"]
 excluded = { to_paths_table = "arrow" }
-renames = { breach_probability = { js = "statements.monteCarloBreachProbability", reason = "WASM Monte Carlo results are plain objects; the Rust MonteCarloResults::breach_probability method is a free function taking the object" }, percentile_by_period = { js = "statements.monteCarloPercentileByPeriod", reason = "WASM Monte Carlo results are plain objects; the Rust MonteCarloResults::percentile_by_period method is a free function taking the object" } }
+renames = { breach_probability = { js = "statements.monteCarloBreachProbability", reason = "WASM Monte Carlo results are plain objects; the Rust MonteCarloResults::breach_probability method is a free function taking the object" }, evaluate_breach = { js = "statements.monteCarloEvaluateBreach", reason = "WASM Monte Carlo results are plain objects; the Rust MonteCarloResults::evaluate_breach method is a free function taking the object and breach spec" }, percentile_by_period = { js = "statements.monteCarloPercentileByPeriod", reason = "WASM Monte Carlo results are plain objects; the Rust MonteCarloResults::percentile_by_period method is a free function taking the object" } }
 
 [parity.members."finstack_quant.statements.NodeSpec"]
 # Wire projections. `currency` reads `value_type.currency`.
 excluded = { currency = "literal" }
 
 [parity.members."finstack_quant.statements.NormalizationConfig"]
-renames = { add_adjustment = { js = "statements.normalizationConfigAddAdjustment", reason = "WASM normalization configs are plain objects; the Rust NormalizationConfig::add_adjustment method is a free function taking the object" }, validate = { js = "statements.validateNormalizationConfigJson", reason = "WASM normalization configs are plain objects; the Rust NormalizationConfig::validate method runs inside the JSON validation function" }, adjustment_count = { js = "statements.normalizationConfigAdjustmentCount", reason = "The Rust NormalizationConfig::adjustment_count accessor is a free function on the WASM wire value" } }
+renames = { add_adjustment = { js = "statements.normalizationConfigAddAdjustment", reason = "WASM normalization configs are plain objects; the Rust NormalizationConfig::add_adjustment method is a free function taking the object" }, add_basket_cap = { js = "statements.normalizationConfigAddBasketCap", reason = "WASM normalization configs are plain objects; the Rust NormalizationConfig::add_basket_cap method is a free function taking the object" }, validate = { js = "statements.validateNormalizationConfigJson", reason = "WASM normalization configs are plain objects; the Rust NormalizationConfig::validate method runs inside the JSON validation function" }, adjustment_count = { js = "statements.normalizationConfigAdjustmentCount", reason = "The Rust NormalizationConfig::adjustment_count accessor is a free function on the WASM wire value" } }
 
 [parity.members."finstack_quant.statements.NormalizationResult"]
 # Wire projections. `currency` reads `value_type.currency`.
@@ -2901,8 +2912,8 @@ renames = { summary = { js = "statements_analytics.forecastMetricsSummaryText", 
 renames = { validate = { js = "statements_analytics.validateLeaseSpecJson", reason = "WASM lease specs are plain objects; the Rust LeaseSpec::validate method runs inside the JSON validation function" } }
 
 [parity.members."finstack_quant.statements_analytics.ParameterSpec"]
-renames = { with_percentages = { js = "statements_analytics.parameterSpecWithPercentages", reason = "WASM parameter specs are plain objects; Rust ParameterSpec::with_percentages is a free function computing and validating absolute perturbations" } }
-excluded = { period = "literal" }
+renames = { with_percentages = { js = "statements_analytics.parameterSpecWithPercentages", reason = "WASM parameter specs are plain objects; Rust ParameterSpec::with_percentages is a free function computing and validating absolute perturbations" }, forecast_path = { js = "statements_analytics.parameterSpecForecastPath", reason = "WASM parameter specs are plain objects; Rust ParameterSpec::forecast_path is a free function building a path-wide sensitivity parameter" }, curve_parallel_bp = { js = "statements_analytics.parameterSpecCurveParallelBp", reason = "WASM parameter specs are plain objects; Rust ParameterSpec::curve_parallel_bp is a free function building a parallel rate-curve shift parameter" }, parameter_key = { js = "statements_analytics.parameterSpecParameterKey", reason = "WASM decodes the wire object and calls Rust ParameterSpec::parameter_key" } }
+excluded = { node_id = "literal", period = "literal" }
 
 [parity.members."finstack_quant.statements_analytics.PeerFilter"]
 renames = { accepts = { js = "statements_analytics.peerFilterAccepts", reason = "WASM peer filters are plain objects; the Rust PeerFilter::accepts method is a free function taking the object" } }

@@ -377,10 +377,10 @@ required_terminal = (market_enterprise - explicit_pv) / terminal_discount_factor
 implied = goal_seek(
     goal_model,
     GoalSeekSpec(
-        target={"node": "terminal_ev_hook", "period": "2025Q4"},
+        target={"kind": "cell", "node": "terminal_ev_hook", "period": "2025Q4"},
         target_value=Money(required_terminal, "USD"),
         target_tolerance=Money(0.01, "USD"),
-        driver={"node": "terminal_growth_assumption", "period": "2025Q4"},
+        driver={"kind": "cell", "node": "terminal_growth_assumption", "period": "2025Q4"},
         driver_tolerance=1e-15,
         max_iterations=100,
         search={"kind": "bracket", "lower": -0.02, "upper": 0.045},

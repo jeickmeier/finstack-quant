@@ -24,6 +24,72 @@ pub struct NormalizationConfig {
     /// Adjustments, applied in this order
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub adjustments: Vec<Adjustment>,
+
+    /// Optional shared aggregate cap baskets constraining groups of adjustments
+    /// (for example a combined 25% of EBITDA basket for synergies and
+    /// restructuring). Each adjustment may belong to at most one basket, and
+    /// basket headroom is consumed in adjustment declaration order after any
+    /// per-adjustment cap.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub basket_caps: Vec<AdjustmentBasketCap>,
+}
+
+/// Selects which adjustments share an aggregate cap basket.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum BasketSelector {
+    /// Explicit adjustment IDs sharing this basket (non-empty, unique).
+    AdjustmentIds {
+        /// Identifiers matching [`Adjustment::id`].
+        ids: Vec<String>,
+    },
+    /// Every adjustment whose [`Adjustment::category`] matches one of these
+    /// labels (non-empty, unique).
+    Categories {
+        /// Category labels matched against [`Adjustment::category`].
+        categories: Vec<String>,
+    },
+}
+
+/// Shared aggregate cap across a group of adjustments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct AdjustmentBasketCap {
+    /// Unique identifier for the shared basket.
+    pub id: String,
+    /// Human-readable label shown in the normalization bridge.
+    pub name: String,
+    /// Which adjustments share this basket's cap headroom.
+    pub selector: BasketSelector,
+    /// Aggregate limit on the summed magnitudes of member adjustments.
+    pub cap: AdjustmentCap,
+}
+
+/// Applied aggregate headroom and haircut summary for one shared cap basket in
+/// a single reporting period.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct AppliedBasketCap {
+    /// Identifier of the shared basket.
+    pub basket_id: String,
+    /// Display name of the shared basket.
+    pub name: String,
+    /// Signed sum of member raw amounts before individual or basket caps.
+    pub raw_total: AmountOrScalar,
+    /// Value the basket cap was sized against, for a reference cap.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cap_base: Option<AmountOrScalar>,
+    /// Non-negative aggregate limit on member adjustment magnitudes.
+    pub cap_limit: AmountOrScalar,
+    /// Signed sum of member applied amounts after individual and basket caps.
+    pub applied_total: AmountOrScalar,
+    /// Non-negative magnitude haircut specifically imposed by this basket cap.
+    pub haircut: AmountOrScalar,
+    /// Whether this basket cap reduced at least one member adjustment.
+    pub is_capped: bool,
 }
 
 /// Specification for a single adjustment (add-back or deduction).
@@ -159,6 +225,32 @@ pub struct NormalizationResult {
     /// when the period has a value.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unavailable: Option<UnavailableReason>,
+
+    /// Signed sum of all raw adjustment amounts before individual or basket
+    /// caps. Absent when the period is unavailable.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub total_raw_adjustments: Option<AmountOrScalar>,
+
+    /// Signed sum of all applied adjustment amounts after individual and
+    /// basket caps (`final_value - base_value`). Absent when unavailable.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub total_applied_adjustments: Option<AmountOrScalar>,
+
+    /// Non-negative total magnitude removed by individual and shared basket
+    /// caps (`Σ (|raw_i| - |applied_i|)`). Absent when unavailable.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub total_cap_haircut: Option<AmountOrScalar>,
+
+    /// Share of the adjusted metric attributable to applied adjustments
+    /// (`total_applied_adjustments / final_value`) as a decimal fraction when
+    /// `final_value > 0`. `None` when unavailable or when `final_value <= 0`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub addbacks_pct_of_adjusted: Option<f64>,
+
+    /// Per-basket cap utilization and haircut summaries, in basket declaration
+    /// order. Empty when no baskets are configured or the period is unavailable.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub baskets: Vec<AppliedBasketCap>,
 }
 
 /// One row of a normalization bridge.
@@ -214,7 +306,30 @@ impl NormalizationConfig {
             target_node: target_node.into(),
             output_node: output_node.into(),
             adjustments: Vec::new(),
+            basket_caps: Vec::new(),
         }
+    }
+
+    /// Add a shared aggregate cap basket to the configuration.
+    ///
+    /// # Arguments
+    ///
+    /// * `basket` - Shared cap basket constraining a disjoint set of
+    ///   adjustments by ID or category.
+    ///
+    /// # Errors
+    ///
+    /// Returns an invalid-input error if another basket already uses
+    /// `basket.id`.
+    pub fn add_basket_cap(mut self, basket: AdjustmentBasketCap) -> crate::error::Result<Self> {
+        if self.basket_caps.iter().any(|b| b.id == basket.id) {
+            return Err(crate::error::Error::invalid_input(format!(
+                "Duplicate basket cap ID '{}' — each basket cap must have a unique id",
+                basket.id
+            )));
+        }
+        self.basket_caps.push(basket);
+        Ok(self)
     }
     /// Add an adjustment to the configuration.
     ///
@@ -275,6 +390,85 @@ impl NormalizationConfig {
                      Applying both would double-count the adjustment.",
                     adjustment.id
                 )));
+            }
+        }
+        let mut seen_baskets: IndexSet<&str> = IndexSet::with_capacity(self.basket_caps.len());
+        let mut assigned: IndexMap<&str, &str> = IndexMap::new();
+        for basket in &self.basket_caps {
+            if basket.id.trim().is_empty() {
+                return Err(crate::error::Error::invalid_input(
+                    "Basket cap ID must be non-empty",
+                ));
+            }
+            if !seen_baskets.insert(basket.id.as_str()) {
+                return Err(crate::error::Error::invalid_input(format!(
+                    "Duplicate basket cap ID '{}' — each basket cap must have a unique id.",
+                    basket.id
+                )));
+            }
+            match &basket.selector {
+                BasketSelector::AdjustmentIds { ids } => {
+                    if ids.is_empty() {
+                        return Err(crate::error::Error::invalid_input(format!(
+                            "Basket cap '{}' must list at least one adjustment ID",
+                            basket.id
+                        )));
+                    }
+                    let mut local = IndexSet::with_capacity(ids.len());
+                    for id in ids {
+                        if !local.insert(id.as_str()) {
+                            return Err(crate::error::Error::invalid_input(format!(
+                                "Basket cap '{}' repeats adjustment ID '{id}'",
+                                basket.id
+                            )));
+                        }
+                        if !seen.contains(id.as_str()) {
+                            return Err(crate::error::Error::invalid_input(format!(
+                                "Basket cap '{}' references unknown adjustment ID '{id}'",
+                                basket.id
+                            )));
+                        }
+                        if let Some(prev) = assigned.insert(id.as_str(), basket.id.as_str()) {
+                            return Err(crate::error::Error::invalid_input(format!(
+                                "Adjustment '{id}' belongs to both basket '{prev}' and basket \
+                                 '{}'; basket memberships must be disjoint",
+                                basket.id
+                            )));
+                        }
+                    }
+                }
+                BasketSelector::Categories { categories } => {
+                    if categories.is_empty() {
+                        return Err(crate::error::Error::invalid_input(format!(
+                            "Basket cap '{}' must list at least one category",
+                            basket.id
+                        )));
+                    }
+                    let mut local = IndexSet::with_capacity(categories.len());
+                    for cat in categories {
+                        if cat.trim().is_empty() || !local.insert(cat.as_str()) {
+                            return Err(crate::error::Error::invalid_input(format!(
+                                "Basket cap '{}' contains an empty or duplicate category '{cat}'",
+                                basket.id
+                            )));
+                        }
+                    }
+                    for adjustment in &self.adjustments {
+                        if adjustment
+                            .category
+                            .as_deref()
+                            .is_some_and(|c| local.contains(c))
+                            && let Some(prev) =
+                                assigned.insert(adjustment.id.as_str(), basket.id.as_str())
+                        {
+                            return Err(crate::error::Error::invalid_input(format!(
+                                "Adjustment '{}' belongs to both basket '{prev}' and basket \
+                                 '{}'; basket memberships must be disjoint",
+                                adjustment.id, basket.id
+                            )));
+                        }
+                    }
+                }
             }
         }
         Ok(())

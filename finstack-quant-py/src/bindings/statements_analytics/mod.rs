@@ -15,6 +15,7 @@ mod covenants;
 mod credit_context;
 pub(crate) mod ecl;
 mod lbo;
+mod recovery_waterfall;
 mod relative_value;
 mod reports;
 mod scorecards;
@@ -39,6 +40,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     valuation::register(py, &m)?;
     checks::register(py, &m)?;
     capital_structure::register(py, &m)?;
+    recovery_waterfall::register(py, &m)?;
     relative_value::register(py, &m)?;
     covenants::register(py, &m)?;
     credit_context::register(&m)?;
@@ -66,6 +68,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "CorkscrewReport",
             "CorporateAnalysis",
             "CorporateValuationResult",
+            "CovenantCushionRow",
             "CreditContextSpec",
             "CreditContextReport",
             "CreditMeasureRow",
@@ -94,6 +97,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "LboCheckMappings",
             "LeaseGrowthConvention",
             "LeaseSpec",
+            "LeveragedTaxNodes",
             "ManagementFeeBase",
             "ManagementFeeSpec",
             "MaturityWallBucket",
@@ -104,6 +108,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "PeerStats",
             "PropertyTemplateNodes",
             "QualitativeFlags",
+            "RecoveryWaterfallReport",
             "RegressionResult",
             "RelativeValueCompany",
             "RelativeValueDimension",
@@ -143,15 +148,19 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "EclScenario",
             "EclScenarioOutcome",
             "WeightedEclResult",
+            "WorkingCapitalNodes",
+            "add_leveraged_tax_schedule",
             "add_ncf_buildup",
             "add_noi_buildup",
             "add_property_operating_statement",
             "add_rent_roll",
             "add_roll_forward",
             "add_vintage_buildup",
+            "add_working_capital_schedule",
             "backtest_forecast",
             "capital_structure_summary",
             "classify_stage",
+            "compute_covenant_cushions",
             "compute_ecl",
             "compute_ecl_weighted",
             "compute_multiple",
@@ -193,6 +202,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "peer_stats",
             "percentile_rank",
             "pl_summary_report",
+            "recovery_waterfall",
             "regression_fair_value",
             "relative_value_report",
             "render_check_report_html",

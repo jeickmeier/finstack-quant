@@ -886,6 +886,75 @@ pub fn parameter_spec_with_percentages(
     to_js_value(&spec)
 }
 
+/// Build a forecast-path sensitivity parameter shocking every forecast period of `nodeId`.
+///
+/// Twin of Python `ParameterSpec.forecast_path` (Rust `ParameterSpec::forecast_path`).
+/// @param nodeId - Statement node identifier whose forecast path is shocked.
+/// @param mode - Shock mode: `"absolute"`, `"additive"`, or `"multiplicative_pct"`.
+/// @param perturbations - Ordered shock values applied one scenario at a time.
+/// @returns `ParameterSpec` ready for `runSensitivity`.
+/// @throws Error with kind `invalid_type` or `validation` when arguments are invalid.
+#[wasm_bindgen(
+    js_name = parameterSpecForecastPath,
+    unchecked_return_type = "generated.statements_analytics.ParameterSpec"
+)]
+pub fn parameter_spec_forecast_path(
+    #[wasm_bindgen(js_name = "nodeId", unchecked_param_type = "string")] node_id: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "'absolute' | 'additive' | 'multiplicative_pct'")]
+    mode: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "number[]")] perturbations: JsValue,
+) -> Result<JsValue, JsValue> {
+    let node_id = js_string(&node_id, "nodeId")?;
+    let mode_label = js_string(&mode, "mode")?;
+    let mode: fa::PathShockMode =
+        serde_json::from_value(serde_json::Value::String(mode_label)).map_err(to_js_err)?;
+    let perturbations = js_f64_seq(&perturbations, "perturbations")?;
+    let spec = fa::ParameterSpec::forecast_path(node_id, mode, perturbations);
+    to_js_value(&spec)
+}
+
+/// Build a parallel interest-rate curve shift sensitivity parameter in basis points.
+///
+/// Twin of Python `ParameterSpec.curve_parallel_bp` (Rust `ParameterSpec::curve_parallel_bp`).
+/// @param curveId - Forward or discount curve identifier in `MarketContext`.
+/// @param curveKind - Curve target kind: `"forward"` or `"discount"`.
+/// @param perturbations - Ordered parallel shifts in basis points (e.g. `[-100, 0, 200]`).
+/// @returns `ParameterSpec` ready for `runSensitivity` with a `market` context.
+/// @throws Error with kind `invalid_type` or `validation` when arguments are invalid.
+#[wasm_bindgen(
+    js_name = parameterSpecCurveParallelBp,
+    unchecked_return_type = "generated.statements_analytics.ParameterSpec"
+)]
+pub fn parameter_spec_curve_parallel_bp(
+    #[wasm_bindgen(js_name = "curveId", unchecked_param_type = "string")] curve_id: JsValue,
+    #[wasm_bindgen(js_name = "curveKind", unchecked_param_type = "'forward' | 'discount'")]
+    curve_kind: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "number[]")] perturbations: JsValue,
+) -> Result<JsValue, JsValue> {
+    let curve_id = js_string(&curve_id, "curveId")?;
+    let curve_kind_label = js_string(&curve_kind, "curveKind")?;
+    let curve_kind: fa::RateShockCurveKind =
+        serde_json::from_value(serde_json::Value::String(curve_kind_label)).map_err(to_js_err)?;
+    let perturbations = js_f64_seq(&perturbations, "perturbations")?;
+    let spec = fa::ParameterSpec::curve_parallel_bp(curve_id, curve_kind, perturbations);
+    to_js_value(&spec)
+}
+
+/// Return the canonical parameter key recorded in `SensitivityResult` and tornado entries.
+///
+/// Twin of Python `ParameterSpec.parameter_key` (Rust `ParameterSpec::parameter_key`).
+/// @param spec - `ParameterSpec` object or JSON text.
+/// @returns Canonical key (`"{node}@{period}"`, `"{node}@forecast"`, or `"curve:{kind}:{id}"`).
+/// @throws Error with kind `validation` if `spec` cannot be decoded as `ParameterSpec`.
+#[wasm_bindgen(js_name = parameterSpecParameterKey)]
+pub fn parameter_spec_parameter_key(
+    #[wasm_bindgen(unchecked_param_type = "generated.statements_analytics.ParameterSpec | string")]
+    spec: JsValue,
+) -> Result<String, JsValue> {
+    let spec: fa::ParameterSpec = from_js_json(&spec, "spec")?;
+    Ok(spec.parameter_key())
+}
+
 /// Collect the statement nodes used by the three-statement reconciliation.
 ///
 /// @param mapping - Three-statement check mapping with required and available optional node identifiers (object or JSON).

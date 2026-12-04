@@ -1187,6 +1187,69 @@ export default [
     "description": "Identifier for a Gregorian period like `2025Q1` or a fiscal period like\n`FY2025W53`."
   },
   {
+    "path": "#/$defs/d_82f78d72b493a19ab4f6",
+    "source": "https://finstack_quant.dev/schemas/statements/1/normalization_result.schema.json#/$defs/AppliedBasketCap",
+    "description": "Applied aggregate headroom and haircut summary for one shared cap basket in\na single reporting period."
+  },
+  {
+    "path": "#/$defs/d_82f78d72b493a19ab4f6/properties/applied_total",
+    "source": "https://finstack_quant.dev/schemas/statements/1/normalization_result.schema.json#/$defs/AppliedBasketCap/properties/applied_total",
+    "description": "Signed sum of member applied amounts after individual and basket caps.",
+    "ref": "#/$defs/AmountOrScalar",
+    "resolvedRef": "https://finstack_quant.dev/schemas/statements/1/normalization_result.schema.json#/$defs/AmountOrScalar"
+  },
+  {
+    "path": "#/$defs/d_82f78d72b493a19ab4f6/properties/basket_id",
+    "source": "https://finstack_quant.dev/schemas/statements/1/normalization_result.schema.json#/$defs/AppliedBasketCap/properties/basket_id",
+    "description": "Identifier of the shared basket."
+  },
+  {
+    "path": "#/$defs/d_82f78d72b493a19ab4f6/properties/cap_base",
+    "source": "https://finstack_quant.dev/schemas/statements/1/normalization_result.schema.json#/$defs/AppliedBasketCap/properties/cap_base",
+    "description": "Value the basket cap was sized against, for a reference cap."
+  },
+  {
+    "path": "#/$defs/d_82f78d72b493a19ab4f6/properties/cap_base/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/statements/1/normalization_result.schema.json#/$defs/AppliedBasketCap/properties/cap_base/anyOf/0",
+    "ref": "#/$defs/AmountOrScalar",
+    "resolvedRef": "https://finstack_quant.dev/schemas/statements/1/normalization_result.schema.json#/$defs/AmountOrScalar"
+  },
+  {
+    "path": "#/$defs/d_82f78d72b493a19ab4f6/properties/cap_base/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/statements/1/normalization_result.schema.json#/$defs/AppliedBasketCap/properties/cap_base/anyOf/1"
+  },
+  {
+    "path": "#/$defs/d_82f78d72b493a19ab4f6/properties/cap_limit",
+    "source": "https://finstack_quant.dev/schemas/statements/1/normalization_result.schema.json#/$defs/AppliedBasketCap/properties/cap_limit",
+    "description": "Non-negative aggregate limit on member adjustment magnitudes.",
+    "ref": "#/$defs/AmountOrScalar",
+    "resolvedRef": "https://finstack_quant.dev/schemas/statements/1/normalization_result.schema.json#/$defs/AmountOrScalar"
+  },
+  {
+    "path": "#/$defs/d_82f78d72b493a19ab4f6/properties/haircut",
+    "source": "https://finstack_quant.dev/schemas/statements/1/normalization_result.schema.json#/$defs/AppliedBasketCap/properties/haircut",
+    "description": "Non-negative magnitude haircut specifically imposed by this basket cap.",
+    "ref": "#/$defs/AmountOrScalar",
+    "resolvedRef": "https://finstack_quant.dev/schemas/statements/1/normalization_result.schema.json#/$defs/AmountOrScalar"
+  },
+  {
+    "path": "#/$defs/d_82f78d72b493a19ab4f6/properties/is_capped",
+    "source": "https://finstack_quant.dev/schemas/statements/1/normalization_result.schema.json#/$defs/AppliedBasketCap/properties/is_capped",
+    "description": "Whether this basket cap reduced at least one member adjustment."
+  },
+  {
+    "path": "#/$defs/d_82f78d72b493a19ab4f6/properties/name",
+    "source": "https://finstack_quant.dev/schemas/statements/1/normalization_result.schema.json#/$defs/AppliedBasketCap/properties/name",
+    "description": "Display name of the shared basket."
+  },
+  {
+    "path": "#/$defs/d_82f78d72b493a19ab4f6/properties/raw_total",
+    "source": "https://finstack_quant.dev/schemas/statements/1/normalization_result.schema.json#/$defs/AppliedBasketCap/properties/raw_total",
+    "description": "Signed sum of member raw amounts before individual or basket caps.",
+    "ref": "#/$defs/AmountOrScalar",
+    "resolvedRef": "https://finstack_quant.dev/schemas/statements/1/normalization_result.schema.json#/$defs/AmountOrScalar"
+  },
+  {
     "path": "#/$defs/d_c3896cb08b179a9d0375",
     "source": "https://finstack_quant.dev/schemas/statements/1/normalization_result.schema.json#/$defs/Money",
     "description": "Currency-tagged monetary amount with safe arithmetic.\n\nValues retain decimal precision independently of ISO 4217 display precision.\n\nWhen you need configurable rounding during ingestion, use\n[`Money::new_with_config`].\n\n# Examples\n```rust\nuse finstack_quant_core::money::Money;\nuse finstack_quant_core::currency::Currency;\n\nlet notional = Money::from((1_000_000_i64, Currency::EUR));\nassert_eq!(notional.currency(), Currency::EUR);\nassert_eq!(notional.amount(), 1_000_000.0);\n```"
@@ -1210,6 +1273,12 @@ export default [
     "source": "https://finstack_quant.dev/schemas/statements/1/normalization_result.schema.json#/$defs/DecimalWire",
     "description": "Exact decimal encoded only as a JSON string.\n\nRestoration routes through [`crate::decimal::parse_decimal`], the single\nexact text-admission rule: JSON numbers, malformed text and inexact values\nare rejected rather than rounded. Serialization writes canonical\nfixed-point text with trailing zeros removed and signed zero normalized\n(`\"1.5\"`, `\"0\"`), never scientific notation.",
     "pattern": "^[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?$"
+  },
+  {
+    "path": "#/properties/addbacks_pct_of_adjusted",
+    "source": "https://finstack_quant.dev/schemas/statements/1/normalization_result.schema.json#/properties/addbacks_pct_of_adjusted",
+    "description": "Share of the adjusted metric attributable to applied adjustments\n(`total_applied_adjustments / final_value`) as a decimal fraction when\n`final_value > 0`. `None` when unavailable or when `final_value <= 0`.",
+    "format": "double"
   },
   {
     "path": "#/properties/adjustments",
@@ -1238,6 +1307,17 @@ export default [
     "source": "https://finstack_quant.dev/schemas/statements/1/normalization_result.schema.json#/properties/base_value/anyOf/1"
   },
   {
+    "path": "#/properties/baskets",
+    "source": "https://finstack_quant.dev/schemas/statements/1/normalization_result.schema.json#/properties/baskets",
+    "description": "Per-basket cap utilization and haircut summaries, in basket declaration\norder. Empty when no baskets are configured or the period is unavailable."
+  },
+  {
+    "path": "#/properties/baskets/items",
+    "source": "https://finstack_quant.dev/schemas/statements/1/normalization_result.schema.json#/properties/baskets/items",
+    "ref": "#/$defs/AppliedBasketCap",
+    "resolvedRef": "https://finstack_quant.dev/schemas/statements/1/normalization_result.schema.json#/$defs/AppliedBasketCap"
+  },
+  {
     "path": "#/properties/final_value",
     "source": "https://finstack_quant.dev/schemas/statements/1/normalization_result.schema.json#/properties/final_value",
     "description": "The adjusted value. Absent when the period is unavailable."
@@ -1258,6 +1338,51 @@ export default [
     "description": "The period this result applies to",
     "ref": "#/$defs/PeriodId",
     "resolvedRef": "https://finstack_quant.dev/schemas/statements/1/normalization_result.schema.json#/$defs/PeriodId"
+  },
+  {
+    "path": "#/properties/total_applied_adjustments",
+    "source": "https://finstack_quant.dev/schemas/statements/1/normalization_result.schema.json#/properties/total_applied_adjustments",
+    "description": "Signed sum of all applied adjustment amounts after individual and\nbasket caps (`final_value - base_value`). Absent when unavailable."
+  },
+  {
+    "path": "#/properties/total_applied_adjustments/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/statements/1/normalization_result.schema.json#/properties/total_applied_adjustments/anyOf/0",
+    "ref": "#/$defs/AmountOrScalar",
+    "resolvedRef": "https://finstack_quant.dev/schemas/statements/1/normalization_result.schema.json#/$defs/AmountOrScalar"
+  },
+  {
+    "path": "#/properties/total_applied_adjustments/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/statements/1/normalization_result.schema.json#/properties/total_applied_adjustments/anyOf/1"
+  },
+  {
+    "path": "#/properties/total_cap_haircut",
+    "source": "https://finstack_quant.dev/schemas/statements/1/normalization_result.schema.json#/properties/total_cap_haircut",
+    "description": "Non-negative total magnitude removed by individual and shared basket\ncaps (`Σ (|raw_i| - |applied_i|)`). Absent when unavailable."
+  },
+  {
+    "path": "#/properties/total_cap_haircut/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/statements/1/normalization_result.schema.json#/properties/total_cap_haircut/anyOf/0",
+    "ref": "#/$defs/AmountOrScalar",
+    "resolvedRef": "https://finstack_quant.dev/schemas/statements/1/normalization_result.schema.json#/$defs/AmountOrScalar"
+  },
+  {
+    "path": "#/properties/total_cap_haircut/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/statements/1/normalization_result.schema.json#/properties/total_cap_haircut/anyOf/1"
+  },
+  {
+    "path": "#/properties/total_raw_adjustments",
+    "source": "https://finstack_quant.dev/schemas/statements/1/normalization_result.schema.json#/properties/total_raw_adjustments",
+    "description": "Signed sum of all raw adjustment amounts before individual or basket\ncaps. Absent when the period is unavailable."
+  },
+  {
+    "path": "#/properties/total_raw_adjustments/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/statements/1/normalization_result.schema.json#/properties/total_raw_adjustments/anyOf/0",
+    "ref": "#/$defs/AmountOrScalar",
+    "resolvedRef": "https://finstack_quant.dev/schemas/statements/1/normalization_result.schema.json#/$defs/AmountOrScalar"
+  },
+  {
+    "path": "#/properties/total_raw_adjustments/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/statements/1/normalization_result.schema.json#/properties/total_raw_adjustments/anyOf/1"
   },
   {
     "path": "#/properties/unavailable",

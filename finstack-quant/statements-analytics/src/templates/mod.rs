@@ -6,6 +6,8 @@
 //! [`ModelBuilder`](finstack_quant_statements::builder::ModelBuilder).
 //!
 //! - [`crate::templates::roll_forward`] — beginning + changes = ending balance pattern
+//! - [`crate::templates::working_capital`] — DSO / DIO / DPO working-capital and ΔNWC schedule
+//! - [`crate::templates::cash_tax`] — IRC §163(j) interest-limitation and NOL cash-tax schedule
 //! - [`crate::templates::real_estate`] — NOI/NCF/rent-roll/property operating statement builders
 //! - [`crate::templates::vintage`] — cohort/vintage buildup via convolution
 //!
@@ -23,6 +25,8 @@
 //! | Template | Build-time | Runtime Validation |
 //! |----------|------------|-------------------|
 //! | Roll-forward | [`crate::templates::roll_forward::add_roll_forward`] | [`crate::extensions::CorkscrewExtension`] |
+//! | Working capital | [`crate::templates::working_capital::add_working_capital_schedule`] | [`crate::analysis::WorkingCapitalConsistency`] |
+//! | Leveraged cash tax | [`crate::templates::cash_tax::add_leveraged_tax_schedule`] | [`crate::extensions::CorkscrewExtension`] |
 //! | Vintage | [`crate::templates::vintage::add_vintage_buildup`] | N/A |
 //! | Real estate | [`crate::templates::real_estate::add_property_operating_statement`] | Model-specific |
 //!
@@ -66,9 +70,11 @@
 //! # }
 //! ```
 
+pub mod cash_tax;
 pub mod real_estate;
 pub mod roll_forward;
 pub mod vintage;
+pub mod working_capital;
 
 mod format;
 

@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 import pandas as pd
 import polars as pl
 from finstack_quant._factory_only import _FactoryOnly
+from finstack_quant._wire.statements import MonteCarloBreachSpec
 from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable
 
@@ -27,6 +29,9 @@ class MonteCarloConfig:
         ``None`` uses the engine defaults.
     include_path_data : bool
         Whether to retain individual path data in addition to summary outputs.
+    undefined_base_as_tail : bool
+        Whether ``UndefinedBase`` ratio cells are retained as distressed-tail
+        counts instead of marking the simulation run incomplete.
 
     Examples
     --------
@@ -43,6 +48,7 @@ class MonteCarloConfig:
         metrics: list[str],
         percentiles: list[float] | None = ...,
         include_path_data: bool = ...,
+        undefined_base_as_tail: bool = ...,
     ) -> None:
         """
         Configure a Monte Carlo run over a statement model's forecast periods.
@@ -71,8 +77,13 @@ class MonteCarloConfig:
             [0, 1] or is repeated. ``None`` or an empty list uses the engine
             default ``[0.05, 0.5, 0.95]``.
         include_path_data : bool, default False
-            Whether to retain the full per-path long table. Off by default
+            Whether to retain the full per-path table alongside percentiles. Off by default
             because it grows as ``n_paths * metrics * forecast periods``.
+        undefined_base_as_tail : bool, default False
+            When ``True``, ratio cells that fail with ``UndefinedBase`` (e.g.,
+            non-positive EBITDA on a leverage ratio) do not abort percentiles;
+            instead finite paths populate percentiles and distressed-tail counts
+            are tracked for :meth:`MonteCarloResults.evaluate_breach`.
 
         Notes
         -----
@@ -200,6 +211,23 @@ class MonteCarloConfig:
         ...
 
     @property
+    def undefined_base_as_tail(self) -> bool:
+        """
+        Whether ``UndefinedBase`` ratio observations are recorded as distressed tails.
+
+        Returns
+        -------
+        bool
+            ``True`` when non-positive ratio denominators are counted rather than
+            marking the Monte Carlo run incomplete.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
     def metrics(self) -> list[str]:
         """
         Node identifiers the run reports, as supplied.
@@ -217,6 +245,173 @@ class MonteCarloConfig:
         """
         ...
 
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
+
+class MonteCarloBreachResult(_FactoryOnly):
+    """
+    Overall and per-period covenant or risk breach probabilities across simulated paths.
+
+    Examples
+    --------
+    >>> from finstack_quant.statements import MonteCarloBreachResult
+    >>> payload = '{"metric":"leverage","overall_probability":0.25,"by_period":{"2025Q1":0.25},"breached_paths":25,"undefined_base_paths":2,"n_paths":100}'
+    >>> res = MonteCarloBreachResult.from_json(payload)
+    >>> (res.metric, res.overall_probability, res.breached_paths)
+    ('leverage', 0.25, 25)
+
+    """
+
+    @staticmethod
+    def from_json(json: str) -> MonteCarloBreachResult:
+        """
+        Deserialize a Monte Carlo breach summary from canonical JSON.
+
+        Parameters
+        ----------
+        json : str
+            Canonical JSON matching ``MonteCarloBreachResult``.
+
+        Returns
+        -------
+        MonteCarloBreachResult
+            Reconstructed breach probability summary.
+
+        Raises
+        ------
+        ValueError
+            If ``json`` is malformed or does not match the schema.
+
+        Examples
+        --------
+        >>> from finstack_quant.statements import MonteCarloBreachResult
+        >>> payload = '{"metric":"leverage","overall_probability":0.1,"by_period":{"2025Q1":0.1},"breached_paths":10,"undefined_base_paths":0,"n_paths":100}'
+        >>> MonteCarloBreachResult.from_json(payload).overall_probability
+        0.1
+
+        """
+        ...
+
+    def to_json(self) -> str:
+        """
+        Serialize this breach result to canonical JSON.
+
+        Returns
+        -------
+        str
+            Canonical JSON accepted by :meth:`from_json`.
+
+        Raises
+        ------
+        ValueError
+            If serialization fails.
+        """
+        ...
+
+    @property
+    def metric(self) -> str:
+        """
+        Metric node identifier tested for breaches.
+
+        Returns
+        -------
+        str
+            Node id from the ``MonteCarloBreachSpec``.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def overall_probability(self) -> float:
+        """
+        Fraction of simulated paths that breached in at least one tested period.
+
+        Returns
+        -------
+        float
+            Decimal probability in ``[0, 1]`` equal to ``breached_paths / n_paths``.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def by_period(self) -> dict[str, float]:
+        """
+        Per-period marginal breach probability across all simulated paths.
+
+        Returns
+        -------
+        dict[str, float]
+            Period identifier mapped to decimal breach probability in ``[0, 1]``.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def breached_paths(self) -> int:
+        """
+        Count of distinct paths that breached in at least one forecast period.
+
+        Returns
+        -------
+        int
+            Integer path count in ``[0, n_paths]``.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def undefined_base_paths(self) -> int:
+        """
+        Count of distinct paths with at least one ``UndefinedBase`` observation.
+
+        Returns
+        -------
+        int
+            Integer path count of distressed-tail undefined-base observations.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def n_paths(self) -> int:
+        """
+        Total simulated paths evaluated.
+
+        Returns
+        -------
+        int
+            Simulation path count.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    def __repr__(self) -> str: ...
     def __reduce__(self) -> tuple[object, tuple[str]]:
         """Return the reconstruction callable and its arguments for pickle.
 
@@ -475,6 +670,33 @@ class MonteCarloResults(_FactoryOnly):
             If the threshold is not finite or not in the metric's units, or a
             restored path table does not hold exactly one finite sample for
             every path and forecast period.
+        """
+        ...
+
+    def evaluate_breach(self, spec: MonteCarloBreachSpec) -> MonteCarloBreachResult | None:
+        """
+        Evaluate directional, step-down, and distressed-tail breach probabilities.
+
+        Parameters
+        ----------
+        spec : MonteCarloBreachSpec
+            Serialized ``MonteCarloBreachSpec`` with ``metric``, ``direction``
+            (``"above"`` or ``"below"``), ``threshold`` (default threshold across
+            forecast periods), optional ``period_thresholds`` map of period-specific
+            step-downs, and optional ``count_undefined_base_as_breach`` boolean.
+
+        Returns
+        -------
+        MonteCarloBreachResult | None
+            Overall and per-period breach probabilities plus path counts, or
+            ``None`` when the run is incomplete, the metric was not requested,
+            or ``include_path_data`` was ``False``.
+
+        Raises
+        ------
+        ValueError
+            If ``spec`` is malformed, thresholds have non-finite values or unit
+            mismatches, or retained path data is inconsistent.
         """
         ...
 

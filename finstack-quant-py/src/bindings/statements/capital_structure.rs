@@ -59,7 +59,7 @@ impl PyEcfSweepSpec {
     #[new]
     #[pyo3(
         signature = (**fields),
-        text_signature = "(*, cash_measure, sweep_percentage, facilities, deductions=[], credits=[], payment_lag_days=None)"
+        text_signature = "(*, cash_measure, sweep_percentage, facilities, deductions=[], credits=[], payment_lag_days=None, step_down=None)"
     )]
     fn new(py: Python<'_>, fields: Option<&Bound<'_, pyo3::types::PyDict>>) -> PyResult<Self> {
         Ok(Self {
@@ -89,6 +89,7 @@ serde_getters!(
             deductions = &s.inner.deductions;
             credits = &s.inner.credits;
             facilities = &s.inner.facilities;
+            step_down = &s.inner.step_down;
         }
 );
 
@@ -221,7 +222,7 @@ impl PyWaterfallSpec {
     #[new]
     #[pyo3(
         signature = (**fields),
-        text_signature = "(*, priority_of_payments=['fees', 'interest', 'amortization', 'equity'], available_cash_node='cash', ecf_sweep=None, pik_toggle=None, payment_classes=[], mandatory_prepayment=None, voluntary_prepayment=None)"
+        text_signature = "(*, priority_of_payments=['fees', 'interest', 'amortization', 'equity'], available_cash_node='cash', ecf_sweep=None, pik_toggle=None, payment_classes=[], mandatory_prepayment=None, voluntary_prepayment=None, minimum_cash_node=None, distribution_gate=None, revolver_liquidity=None)"
     )]
     fn new(py: Python<'_>, fields: Option<&Bound<'_, PyDict>>) -> PyResult<Self> {
         let merged = match fields {
@@ -259,6 +260,7 @@ py_getters!(PyWaterfallSpec("WaterfallSpec", module = "finstack_quant.statements
         .map(|priority| label(&priority))
         .collect();
     available_cash_node -> &str = s.inner.available_cash_node.as_str();
+    minimum_cash_node -> Option<&str> = s.inner.minimum_cash_node.as_deref();
     ecf_sweep -> Option<PyEcfSweepSpec> = s
         .inner
         .ecf_sweep
@@ -288,6 +290,14 @@ py_py_getters!(PyWaterfallSpec("WaterfallSpec", module = "finstack_quant.stateme
     voluntary_prepayment -> PyResult<Option<Bound<'py, PyAny>>> = crate::bindings::json_bridge::opt_serde_to_py(py, s
         .inner
         .voluntary_prepayment
+        .as_ref());
+    distribution_gate -> PyResult<Option<Bound<'py, PyAny>>> = crate::bindings::json_bridge::opt_serde_to_py(py, s
+        .inner
+        .distribution_gate
+        .as_ref());
+    revolver_liquidity -> PyResult<Option<Bound<'py, PyAny>>> = crate::bindings::json_bridge::opt_serde_to_py(py, s
+        .inner
+        .revolver_liquidity
         .as_ref());
 });
 

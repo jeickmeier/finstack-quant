@@ -49,10 +49,10 @@ const request: GoalSeekRequest = {
 
 function nativeSolve(updateModel: boolean): GoalSeekResult {
   return native.goalSeek(modelJson, {
-    target: { node: run.targetNode, period: run.targetPeriod },
+    target: { kind: "cell", node: run.targetNode, period: run.targetPeriod },
     target_value: run.targetValue,
     target_tolerance: run.targetTolerance,
-    driver: { node: run.driverNode, period: run.driverPeriod },
+    driver: { kind: "cell", node: run.driverNode, period: run.driverPeriod },
     driver_tolerance: run.driverTolerance,
     max_iterations: run.maxIterations,
     as_of: run.asOf,

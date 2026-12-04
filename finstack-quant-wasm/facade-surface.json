@@ -3930,10 +3930,12 @@
       "mergeIntoResults",
       "modelNodeIds",
       "monteCarloBreachProbability",
+      "monteCarloEvaluateBreach",
       "monteCarloPercentileByPeriod",
       "nodeToDatedSchedule",
       "nodeToPricingFlows",
       "normalizationConfigAddAdjustment",
+      "normalizationConfigAddBasketCap",
       "normalizationConfigAdjustmentCount",
       "normalize",
       "parseAndCompile",
@@ -4061,6 +4063,9 @@
   "statements.monteCarloBreachProbability": {
     "kind": "function"
   },
+  "statements.monteCarloEvaluateBreach": {
+    "kind": "function"
+  },
   "statements.monteCarloPercentileByPeriod": {
     "kind": "function"
   },
@@ -4140,6 +4145,9 @@
     "kind": "function"
   },
   "statements.normalizationConfigAddAdjustment": {
+    "kind": "function"
+  },
+  "statements.normalizationConfigAddBasketCap": {
     "kind": "function"
   },
   "statements.validateNormalizationConfigJson": {
@@ -4227,23 +4235,27 @@
       "CorkscrewExtension",
       "CreditScorecardExtension",
       "DependencyTracer",
+      "addLeveragedTaxSchedule",
       "addNcfBuildup",
       "addNoiBuildup",
       "addPropertyOperatingStatement",
       "addRentRoll",
       "addRollForward",
       "addVintageBuildup",
+      "addWorkingCapitalSchedule",
       "assessStatementCovenants",
       "backtestForecast",
       "capitalStructureSummary",
       "capitalStructureSummaryTable",
       "classifyStage",
       "companyMetricsGet",
+      "computeCovenantCushions",
       "computeEcl",
       "computeEclWeighted",
       "computeImpairedEcl",
       "computeImpairedEclWeighted",
       "computeMultiple",
+      "covenantCushionsTable",
       "creditAssessment",
       "creditAssessmentToText",
       "dcfInputs",
@@ -4271,6 +4283,9 @@
       "goalSeekSpec",
       "impairedEclResultTable",
       "lboResultTable",
+      "parameterSpecCurveParallelBp",
+      "parameterSpecForecastPath",
+      "parameterSpecParameterKey",
       "parameterSpecWithPercentages",
       "peerFilterAccepts",
       "peerSetFromUniverse",
@@ -4281,6 +4296,8 @@
       "plSummaryReportText",
       "qualitativeFlagsActiveDefaultEvidence",
       "qualitativeFlagsActiveFlags",
+      "recoveryWaterfall",
+      "recoveryWaterfallTable",
       "regressionFairValue",
       "relativeValueReport",
       "relativeValueReportTable",
@@ -4409,6 +4426,12 @@
   "statements_analytics.capitalStructureSummaryTable": {
     "kind": "function"
   },
+  "statements_analytics.recoveryWaterfall": {
+    "kind": "function"
+  },
+  "statements_analytics.recoveryWaterfallTable": {
+    "kind": "function"
+  },
   "statements_analytics.assessStatementCovenants": {
     "kind": "function"
   },
@@ -4416,6 +4439,12 @@
     "kind": "function"
   },
   "statements_analytics.statementCovenantForecastTable": {
+    "kind": "function"
+  },
+  "statements_analytics.computeCovenantCushions": {
+    "kind": "function"
+  },
+  "statements_analytics.covenantCushionsTable": {
     "kind": "function"
   },
   "statements_analytics.runChecks": {
@@ -4485,6 +4514,12 @@
     "kind": "function"
   },
   "statements_analytics.addRollForward": {
+    "kind": "function"
+  },
+  "statements_analytics.addWorkingCapitalSchedule": {
+    "kind": "function"
+  },
+  "statements_analytics.addLeveragedTaxSchedule": {
     "kind": "function"
   },
   "statements_analytics.addNoiBuildup": {
@@ -4593,6 +4628,15 @@
     "kind": "function"
   },
   "statements_analytics.parameterSpecWithPercentages": {
+    "kind": "function"
+  },
+  "statements_analytics.parameterSpecForecastPath": {
+    "kind": "function"
+  },
+  "statements_analytics.parameterSpecCurveParallelBp": {
+    "kind": "function"
+  },
+  "statements_analytics.parameterSpecParameterKey": {
     "kind": "function"
   },
   "statements_analytics.sensitivityConfigParameterCount": {

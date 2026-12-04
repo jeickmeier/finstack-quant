@@ -140,6 +140,7 @@ impl ModelBuilder {
     ///         sweep_percentage: 0.5, // 50% sweep
     ///         facilities: FacilitySelection::Named(vec!["TL-A".to_string()]),
     ///         payment_lag_days: None,
+    ///         step_down: None,
     ///     }),
     ///     ..WaterfallSpec::default()
     /// };

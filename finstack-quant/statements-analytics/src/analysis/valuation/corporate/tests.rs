@@ -156,6 +156,7 @@ fn dated_dcf_matches_independent_value_and_rejects_another_cut() {
         metrics: vec!["ufcf".to_owned()],
         percentiles: vec![0.10, 0.90],
         include_path_data: true,
+        undefined_base_as_tail: false,
     };
     let paths = Evaluator::new()
         .evaluate_monte_carlo(&model, &config, context)

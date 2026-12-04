@@ -17,13 +17,18 @@ mod sensitivity;
 mod templates;
 mod valuation;
 
-pub use capital_structure::capital_structure_summary;
+pub use capital_structure::{
+    capital_structure_summary, recovery_waterfall, recovery_waterfall_table,
+};
 pub use checks::*;
 pub use comps::{
     compute_multiple, peer_stats, percentile_rank, regression_fair_value, relative_value_report,
     score_relative_value, z_score,
 };
-pub use covenants::{assess_statement_covenants, forecast_statement_covenants};
+pub use covenants::{
+    assess_statement_covenants, compute_covenant_cushions, covenant_cushions_table,
+    forecast_statement_covenants,
+};
 pub use handles::{JsCorkscrewExtension, JsCreditScorecardExtension, JsDependencyTracer};
 pub use sensitivity::*;
 pub use valuation::*;

@@ -1,0 +1,62 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/credit_assessment_config.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Explicit statement node bindings for credit assessment ratios and liquidity.",
+  "properties": {
+    "capex_node": {
+      "description": "Optional statement node holding single-period capital expenditures (positive).",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "cash_interest_node": {
+      "description": "Optional statement node holding single-period cash interest (excluding PIK)\nfor cash interest coverage.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "cash_node": {
+      "description": "Optional statement node holding period-end cash for net leverage.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "debt_node": {
+      "description": "Statement node holding period-end gross debt (e.g., `\"total_debt\"`).",
+      "type": "string"
+    },
+    "ebitda_node": {
+      "description": "Statement node holding single-period EBITDA (summed over TTM).",
+      "type": "string"
+    },
+    "fcf_node": {
+      "description": "Optional statement node holding single-period free cash flow.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "interest_expense_node": {
+      "description": "Statement node holding single-period statement interest expense (summed over TTM).",
+      "type": "string"
+    },
+    "liquidity_node": {
+      "description": "Optional statement node holding period-end total liquidity (cash + undrawn revolver).",
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "debt_node",
+    "ebitda_node",
+    "interest_expense_node"
+  ],
+  "title": "CreditAssessmentConfig",
+  "type": "object"
+}

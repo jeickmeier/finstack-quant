@@ -7,41 +7,169 @@ export default [
     "title": "CapitalStructureSummary"
   },
   {
+    "path": "#/$defs/d_00bff215c0dfe80950fc",
+    "source": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/DebtRateKind",
+    "description": "Rate structure classification of a debt tranche."
+  },
+  {
+    "path": "#/$defs/d_00bff215c0dfe80950fc/oneOf/0",
+    "source": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/DebtRateKind/oneOf/0",
+    "const": "fixed",
+    "description": "Fixed coupon or step-up fixed schedule."
+  },
+  {
+    "path": "#/$defs/d_00bff215c0dfe80950fc/oneOf/1",
+    "source": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/DebtRateKind/oneOf/1",
+    "const": "floating",
+    "description": "Floating benchmark index plus spread."
+  },
+  {
+    "path": "#/$defs/d_34715c743f86339ce7db",
+    "source": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/FxConversionRecord",
+    "description": "One FX conversion applied to consolidate capital-structure totals."
+  },
+  {
+    "path": "#/$defs/d_34715c743f86339ce7db/properties/date",
+    "source": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/FxConversionRecord/properties/date",
+    "description": "Inclusive period-close date the rate was read on.",
+    "ref": "#/$defs/DateWire",
+    "resolvedRef": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/DateWire"
+  },
+  {
+    "path": "#/$defs/d_34715c743f86339ce7db/properties/from",
+    "source": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/FxConversionRecord/properties/from",
+    "description": "Native currency converted from.",
+    "ref": "#/$defs/Currency",
+    "resolvedRef": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/Currency"
+  },
+  {
+    "path": "#/$defs/d_34715c743f86339ce7db/properties/rate",
+    "source": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/FxConversionRecord/properties/rate",
+    "description": "Units of `to` per unit of `from` (1.20 converts EUR 1 to USD 1.20).",
+    "format": "double"
+  },
+  {
+    "path": "#/$defs/d_34715c743f86339ce7db/properties/source",
+    "source": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/FxConversionRecord/properties/source",
+    "description": "How the rate was obtained: `direct` for a quoted pair, `triangulated`\nwhen it was built through the FX matrix's pivot currency."
+  },
+  {
+    "path": "#/$defs/d_34715c743f86339ce7db/properties/to",
+    "source": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/FxConversionRecord/properties/to",
+    "description": "Reporting currency converted to.",
+    "ref": "#/$defs/Currency",
+    "resolvedRef": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/Currency"
+  },
+  {
+    "path": "#/$defs/d_3f8abc54a07deae33603",
+    "source": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/DebtRateMix",
+    "description": "Fixed, floating, and interest-rate-hedged composition of the debt stack."
+  },
+  {
+    "path": "#/$defs/d_3f8abc54a07deae33603/properties/fixed_and_hedged_share",
+    "source": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/DebtRateMix/properties/fixed_and_hedged_share",
+    "description": "`(fixed_debt + min(floating_debt, hedged_notional)) / total_debt` as a\ndecimal in `[0, 1]`; `None` when `total_debt` is not positive.",
+    "format": "double"
+  },
+  {
+    "path": "#/$defs/d_3f8abc54a07deae33603/properties/fixed_debt",
+    "source": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/DebtRateMix/properties/fixed_debt",
+    "description": "Total reporting-currency balance of fixed-rate debt tranches.",
+    "ref": "#/$defs/Money",
+    "resolvedRef": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/Money"
+  },
+  {
+    "path": "#/$defs/d_3f8abc54a07deae33603/properties/floating_debt",
+    "source": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/DebtRateMix/properties/floating_debt",
+    "description": "Total reporting-currency balance of floating-rate debt tranches.",
+    "ref": "#/$defs/Money",
+    "resolvedRef": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/Money"
+  },
+  {
+    "path": "#/$defs/d_3f8abc54a07deae33603/properties/hedged_notional",
+    "source": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/DebtRateMix/properties/hedged_notional",
+    "description": "Active pay-fixed swap and interest-rate cap notional in the reporting\ncurrency as of the reporting period close.",
+    "ref": "#/$defs/Money",
+    "resolvedRef": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/Money"
+  },
+  {
     "path": "#/$defs/d_6697ab3cbab022589879",
     "source": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/CapitalStructureTranche",
-    "description": "One debt instrument's row in a [`CapitalStructureSummary`].\n\nTranches in one payment class are pari passu, so the figures \"through this\nclass\" are the same on every tranche of the class: they count the whole\nclass and every class senior to it."
+    "description": "One debt instrument or debt-like claim's row in a [`CapitalStructureSummary`].\n\nTranches in one payment class are pari passu, so the figures \"through this\nclass\" are the same on every tranche of the class: they count the whole\nclass and every class senior to it."
   },
   {
     "path": "#/$defs/d_6697ab3cbab022589879/properties/balance",
     "source": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/CapitalStructureTranche/properties/balance",
-    "description": "Debt balance at the end of the reporting period. For a revolver this is\nthe drawn balance, not the commitment.",
+    "description": "Debt balance at the end of the reporting period in the summary's\nreporting currency (`summary.currency`).",
     "ref": "#/$defs/Money",
     "resolvedRef": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/Money"
+  },
+  {
+    "path": "#/$defs/d_6697ab3cbab022589879/properties/cash_interest_coverage",
+    "source": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/CapitalStructureTranche/properties/cash_interest_coverage",
+    "description": "LTM EBITDA over the LTM cash interest (excluding PIK) of this class and\nevery class senior to it, in turns; `None` when LTM EBITDA is partial or\nnot positive, or cumulative cash interest is unavailable or not positive.",
+    "format": "double"
+  },
+  {
+    "path": "#/$defs/d_6697ab3cbab022589879/properties/commitment",
+    "source": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/CapitalStructureTranche/properties/commitment",
+    "description": "Revolving-credit total commitment at the reporting period in the\nreporting currency (`None` for non-revolvers or when unpopulated)."
+  },
+  {
+    "path": "#/$defs/d_6697ab3cbab022589879/properties/commitment/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/CapitalStructureTranche/properties/commitment/anyOf/0",
+    "ref": "#/$defs/Money",
+    "resolvedRef": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/Money"
+  },
+  {
+    "path": "#/$defs/d_6697ab3cbab022589879/properties/commitment/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/CapitalStructureTranche/properties/commitment/anyOf/1"
   },
   {
     "path": "#/$defs/d_6697ab3cbab022589879/properties/cumulative_debt",
     "source": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/CapitalStructureTranche/properties/cumulative_debt",
-    "description": "Total balance of this payment class and every class senior to it.",
+    "description": "Total reporting-currency balance of this payment class and every class\nsenior to it.",
     "ref": "#/$defs/Money",
     "resolvedRef": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/Money"
   },
   {
+    "path": "#/$defs/d_6697ab3cbab022589879/properties/effective_rate",
+    "source": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/CapitalStructureTranche/properties/effective_rate",
+    "description": "Realized annual effective cost of debt (`ltm_interest / balance`) as a\ndecimal (`0.065` means 6.5%); `None` when `ltm_interest` is unavailable\nor `balance` is not positive.",
+    "format": "double"
+  },
+  {
     "path": "#/$defs/d_6697ab3cbab022589879/properties/id",
     "source": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/CapitalStructureTranche/properties/id",
-    "description": "Instrument identifier in the capital structure."
+    "description": "Instrument or claim identifier in the capital structure."
   },
   {
     "path": "#/$defs/d_6697ab3cbab022589879/properties/interest_coverage",
     "source": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/CapitalStructureTranche/properties/interest_coverage",
-    "description": "LTM EBITDA over the LTM interest of this class and every class senior to\nit, in turns; `None` when LTM EBITDA is partial or not positive, or that\ninterest is unavailable or not positive.",
+    "description": "LTM EBITDA over the LTM total (cash plus PIK) interest of this class and\nevery class senior to it, in turns; `None` when LTM EBITDA is partial or\nnot positive, or that interest is unavailable or not positive.",
     "format": "double"
   },
   {
     "path": "#/$defs/d_6697ab3cbab022589879/properties/kind",
     "source": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/CapitalStructureTranche/properties/kind",
-    "description": "Instrument type.",
+    "description": "Instrument or claim type.",
     "ref": "#/$defs/DebtInstrumentKind",
     "resolvedRef": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/DebtInstrumentKind"
+  },
+  {
+    "path": "#/$defs/d_6697ab3cbab022589879/properties/lc_outstanding",
+    "source": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/CapitalStructureTranche/properties/lc_outstanding",
+    "description": "Revolving-credit letters of credit outstanding at the reporting period\nin the reporting currency (`None` for non-revolvers or when unpopulated)."
+  },
+  {
+    "path": "#/$defs/d_6697ab3cbab022589879/properties/lc_outstanding/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/CapitalStructureTranche/properties/lc_outstanding/anyOf/0",
+    "ref": "#/$defs/Money",
+    "resolvedRef": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/Money"
+  },
+  {
+    "path": "#/$defs/d_6697ab3cbab022589879/properties/lc_outstanding/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/CapitalStructureTranche/properties/lc_outstanding/anyOf/1"
   },
   {
     "path": "#/$defs/d_6697ab3cbab022589879/properties/leverage",
@@ -50,9 +178,24 @@ export default [
     "format": "double"
   },
   {
+    "path": "#/$defs/d_6697ab3cbab022589879/properties/ltm_cash_interest",
+    "source": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/CapitalStructureTranche/properties/ltm_cash_interest",
+    "description": "This tranche's cash interest expense summed over the LTM window in the\nreporting currency; `None` when `ltm_interest` is unavailable."
+  },
+  {
+    "path": "#/$defs/d_6697ab3cbab022589879/properties/ltm_cash_interest/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/CapitalStructureTranche/properties/ltm_cash_interest/anyOf/0",
+    "ref": "#/$defs/Money",
+    "resolvedRef": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/Money"
+  },
+  {
+    "path": "#/$defs/d_6697ab3cbab022589879/properties/ltm_cash_interest/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/CapitalStructureTranche/properties/ltm_cash_interest/anyOf/1"
+  },
+  {
     "path": "#/$defs/d_6697ab3cbab022589879/properties/ltm_interest",
     "source": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/CapitalStructureTranche/properties/ltm_interest",
-    "description": "This tranche's cash plus PIK interest expense summed over the LTM window;\n`None` when the window is short or the instrument has no cashflows in\none of its periods."
+    "description": "This tranche's cash plus PIK interest expense summed over the LTM window\nin the reporting currency; `None` when the window is short or the\ninstrument has no cashflows in one of its periods."
   },
   {
     "path": "#/$defs/d_6697ab3cbab022589879/properties/ltm_interest/anyOf/0",
@@ -65,11 +208,47 @@ export default [
     "source": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/CapitalStructureTranche/properties/ltm_interest/anyOf/1"
   },
   {
+    "path": "#/$defs/d_6697ab3cbab022589879/properties/ltm_pik_interest",
+    "source": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/CapitalStructureTranche/properties/ltm_pik_interest",
+    "description": "This tranche's PIK interest expense summed over the LTM window in the\nreporting currency; `None` when `ltm_interest` is unavailable."
+  },
+  {
+    "path": "#/$defs/d_6697ab3cbab022589879/properties/ltm_pik_interest/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/CapitalStructureTranche/properties/ltm_pik_interest/anyOf/0",
+    "ref": "#/$defs/Money",
+    "resolvedRef": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/Money"
+  },
+  {
+    "path": "#/$defs/d_6697ab3cbab022589879/properties/ltm_pik_interest/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/CapitalStructureTranche/properties/ltm_pik_interest/anyOf/1"
+  },
+  {
     "path": "#/$defs/d_6697ab3cbab022589879/properties/maturity",
     "source": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/CapitalStructureTranche/properties/maturity",
-    "description": "Final contractual maturity of the instrument.",
+    "description": "Final contractual maturity of the instrument (`None` for perpetual\npreferred equity or unscheduled claims)."
+  },
+  {
+    "path": "#/$defs/d_6697ab3cbab022589879/properties/maturity/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/CapitalStructureTranche/properties/maturity/anyOf/0",
     "ref": "#/$defs/DateWire",
     "resolvedRef": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/DateWire"
+  },
+  {
+    "path": "#/$defs/d_6697ab3cbab022589879/properties/maturity/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/CapitalStructureTranche/properties/maturity/anyOf/1"
+  },
+  {
+    "path": "#/$defs/d_6697ab3cbab022589879/properties/native_balance",
+    "source": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/CapitalStructureTranche/properties/native_balance",
+    "description": "Debt balance at the end of the reporting period in the tranche's native\ncurrency. For a revolver this is the drawn balance, not the commitment.",
+    "ref": "#/$defs/Money",
+    "resolvedRef": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/Money"
+  },
+  {
+    "path": "#/$defs/d_6697ab3cbab022589879/properties/net_leverage",
+    "source": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/CapitalStructureTranche/properties/net_leverage",
+    "description": "`(cumulative_debt - cash)` over LTM EBITDA, in turns; `None` without a\n`cash_node` or when LTM EBITDA is partial or not positive.",
+    "format": "double"
   },
   {
     "path": "#/$defs/d_6697ab3cbab022589879/properties/payment_class",
@@ -84,9 +263,45 @@ export default [
     "minimum": 0
   },
   {
+    "path": "#/$defs/d_6697ab3cbab022589879/properties/rate_kind",
+    "source": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/CapitalStructureTranche/properties/rate_kind",
+    "description": "Fixed vs. floating coupon classification of the tranche."
+  },
+  {
+    "path": "#/$defs/d_6697ab3cbab022589879/properties/rate_kind/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/CapitalStructureTranche/properties/rate_kind/anyOf/0",
+    "ref": "#/$defs/DebtRateKind",
+    "resolvedRef": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/DebtRateKind"
+  },
+  {
+    "path": "#/$defs/d_6697ab3cbab022589879/properties/rate_kind/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/CapitalStructureTranche/properties/rate_kind/anyOf/1"
+  },
+  {
     "path": "#/$defs/d_6697ab3cbab022589879/properties/share_of_debt",
     "source": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/CapitalStructureTranche/properties/share_of_debt",
     "description": "`balance` over total debt as a decimal (`0.25` means 25%); `None` when\ntotal debt is not positive.",
+    "format": "double"
+  },
+  {
+    "path": "#/$defs/d_6697ab3cbab022589879/properties/undrawn_capacity",
+    "source": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/CapitalStructureTranche/properties/undrawn_capacity",
+    "description": "Revolving-credit undrawn cash availability at the reporting period in\nthe reporting currency (`None` for non-revolvers or when unpopulated)."
+  },
+  {
+    "path": "#/$defs/d_6697ab3cbab022589879/properties/undrawn_capacity/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/CapitalStructureTranche/properties/undrawn_capacity/anyOf/0",
+    "ref": "#/$defs/Money",
+    "resolvedRef": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/Money"
+  },
+  {
+    "path": "#/$defs/d_6697ab3cbab022589879/properties/undrawn_capacity/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/CapitalStructureTranche/properties/undrawn_capacity/anyOf/1"
+  },
+  {
+    "path": "#/$defs/d_6697ab3cbab022589879/properties/utilization",
+    "source": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/CapitalStructureTranche/properties/utilization",
+    "description": "Revolving-credit utilization `(balance + lc_outstanding) / commitment`\nas a decimal (`0.40` means 40%); `None` when `commitment` is absent or\nnot positive.",
     "format": "double"
   },
   {
@@ -97,7 +312,7 @@ export default [
   {
     "path": "#/$defs/d_b7bf11ba94317af7c9c0",
     "source": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/DebtInstrumentKind",
-    "description": "Instrument type of a tranche in the debt stack."
+    "description": "Instrument or claim type of a tranche in the debt stack."
   },
   {
     "path": "#/$defs/d_b7bf11ba94317af7c9c0/oneOf/0",
@@ -122,6 +337,30 @@ export default [
     "source": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/DebtInstrumentKind/oneOf/3",
     "const": "revolving_credit",
     "description": "Revolving credit facility, counted at its drawn balance."
+  },
+  {
+    "path": "#/$defs/d_b7bf11ba94317af7c9c0/oneOf/4",
+    "source": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/DebtInstrumentKind/oneOf/4",
+    "const": "operating_lease",
+    "description": "Operating lease liability (ASC 842 / IFRS 16), sourced from statement nodes."
+  },
+  {
+    "path": "#/$defs/d_b7bf11ba94317af7c9c0/oneOf/5",
+    "source": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/DebtInstrumentKind/oneOf/5",
+    "const": "finance_lease",
+    "description": "Finance / capital lease liability, sourced from statement nodes."
+  },
+  {
+    "path": "#/$defs/d_b7bf11ba94317af7c9c0/oneOf/6",
+    "source": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/DebtInstrumentKind/oneOf/6",
+    "const": "preferred_equity",
+    "description": "Debt-like or mandatorily redeemable preferred equity, sourced from statement nodes."
+  },
+  {
+    "path": "#/$defs/d_b7bf11ba94317af7c9c0/oneOf/7",
+    "source": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/DebtInstrumentKind/oneOf/7",
+    "const": "other_debt_like",
+    "description": "Other debt-like obligation (e.g., pension deficit, factoring, seller note)."
   },
   {
     "path": "#/$defs/d_baffe25629f0268d1551",
@@ -1128,12 +1367,12 @@ export default [
   {
     "path": "#/$defs/d_fd89f746320dc4ab090f",
     "source": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/MaturityWallBucket",
-    "description": "Outstanding balance falling due in one calendar year."
+    "description": "Outstanding or scheduled principal falling due in one calendar year."
   },
   {
     "path": "#/$defs/d_fd89f746320dc4ab090f/properties/amount",
     "source": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/MaturityWallBucket/properties/amount",
-    "description": "Balance at the reporting period of the tranches maturing in `year`.",
+    "description": "Reporting-currency principal amount falling due in `year`.",
     "ref": "#/$defs/Money",
     "resolvedRef": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/Money"
   },
@@ -1146,7 +1385,7 @@ export default [
   {
     "path": "#/$defs/d_fd89f746320dc4ab090f/properties/year",
     "source": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/MaturityWallBucket/properties/year",
-    "description": "Calendar year of the final maturities in this bucket.",
+    "description": "Calendar year of the principal due in this bucket.",
     "format": "int32"
   },
   {
@@ -1174,9 +1413,26 @@ export default [
   {
     "path": "#/properties/currency",
     "source": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/properties/currency",
-    "description": "Currency every tranche and monetary node is in.",
+    "description": "Reporting currency every consolidated figure is expressed in.",
     "ref": "#/$defs/Currency",
     "resolvedRef": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/Currency"
+  },
+  {
+    "path": "#/properties/ebitda_less_capex_coverage",
+    "source": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/properties/ebitda_less_capex_coverage",
+    "description": "`(LTM EBITDA - LTM CapEx)` over LTM cash interest of every tranche, in\nturns; `None` without `capex_node`, when the LTM window is short, or\nwhen cash interest is unavailable or not positive.",
+    "format": "double"
+  },
+  {
+    "path": "#/properties/fx_conversions",
+    "source": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/properties/fx_conversions",
+    "description": "Audited FX conversions from `cs_cashflows.fx_conversions` applied at the\nreporting period to convert foreign-currency tranches or hedges into\n`currency`. Empty for single-currency stacks."
+  },
+  {
+    "path": "#/properties/fx_conversions/items",
+    "source": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/properties/fx_conversions/items",
+    "ref": "#/$defs/FxConversionRecord",
+    "resolvedRef": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/FxConversionRecord"
   },
   {
     "path": "#/properties/ltm_ebitda",
@@ -1210,13 +1466,27 @@ export default [
   {
     "path": "#/properties/maturity_wall",
     "source": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/properties/maturity_wall",
-    "description": "Non-zero balances by calendar year of final maturity, ascending. Uses the\nbalance at the reporting period and ignores any scheduled amortization\nafter it."
+    "description": "Non-zero balances by calendar year of final contractual maturity,\nascending. Uses the balance at the reporting period and ignores any\nscheduled amortization after it; omits perpetual/undated claims."
   },
   {
     "path": "#/properties/maturity_wall/items",
     "source": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/properties/maturity_wall/items",
     "ref": "#/$defs/MaturityWallBucket",
     "resolvedRef": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/MaturityWallBucket"
+  },
+  {
+    "path": "#/properties/near_term_maturities_12m",
+    "source": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/properties/near_term_maturities_12m",
+    "description": "Scheduled principal (amortization plus bullet maturities) falling due\nwithin 12 calendar months of the reporting period close (including any\npast-due balances).",
+    "ref": "#/$defs/Money",
+    "resolvedRef": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/Money"
+  },
+  {
+    "path": "#/properties/near_term_maturities_24m",
+    "source": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/properties/near_term_maturities_24m",
+    "description": "Scheduled principal (amortization plus bullet maturities) falling due\nwithin 24 calendar months of the reporting period close (including any\npast-due balances).",
+    "ref": "#/$defs/Money",
+    "resolvedRef": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/Money"
   },
   {
     "path": "#/properties/net_debt",
@@ -1240,15 +1510,46 @@ export default [
     "format": "double"
   },
   {
+    "path": "#/properties/rate_mix",
+    "source": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/properties/rate_mix",
+    "description": "Fixed vs. floating debt composition and active interest-rate hedge\ncoverage at the reporting period close.",
+    "ref": "#/$defs/DebtRateMix",
+    "resolvedRef": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/DebtRateMix"
+  },
+  {
+    "path": "#/properties/scheduled_maturity_wall",
+    "source": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/properties/scheduled_maturity_wall",
+    "description": "Amortization-aware principal maturity wall combining future model\n`scheduled_principal_due` payments with unamortized bullet residuals at\nfinal contractual maturity, grouped by calendar year ascending."
+  },
+  {
+    "path": "#/properties/scheduled_maturity_wall/items",
+    "source": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/properties/scheduled_maturity_wall/items",
+    "ref": "#/$defs/MaturityWallBucket",
+    "resolvedRef": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/MaturityWallBucket"
+  },
+  {
+    "path": "#/properties/total_cash_coverage",
+    "source": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/properties/total_cash_coverage",
+    "description": "LTM EBITDA over the LTM cash interest (excluding PIK) of every tranche,\nin turns; `None` when LTM EBITDA is partial or not positive, or cash\ninterest is unavailable or not positive.",
+    "format": "double"
+  },
+  {
+    "path": "#/properties/total_commitment",
+    "source": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/properties/total_commitment",
+    "description": "Sum of revolving-credit commitments at the reporting period (zero when\nno revolver commitments are present).",
+    "ref": "#/$defs/Money",
+    "resolvedRef": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/Money"
+  },
+  {
     "path": "#/properties/total_coverage",
     "source": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/properties/total_coverage",
-    "description": "LTM EBITDA over the LTM interest of every tranche, in turns; `None` when\nLTM EBITDA is partial or not positive, or that interest is unavailable or\nnot positive.",
+    "description": "LTM EBITDA over the LTM total (cash plus PIK) interest of every tranche,\nin turns; `None` when LTM EBITDA is partial or not positive, or that\ninterest is unavailable or not positive.",
     "format": "double"
   },
   {
     "path": "#/properties/total_debt",
     "source": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/properties/total_debt",
-    "description": "Sum of tranche balances at the reporting period.",
+    "description": "Sum of reporting-currency tranche balances at the reporting period.",
     "ref": "#/$defs/Money",
     "resolvedRef": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/Money"
   },
@@ -1259,14 +1560,48 @@ export default [
     "format": "double"
   },
   {
+    "path": "#/properties/total_liquidity",
+    "source": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/properties/total_liquidity",
+    "description": "`cash + total_undrawn_capacity` at the reporting period; `None` without\na `cash_node`."
+  },
+  {
+    "path": "#/properties/total_liquidity/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/properties/total_liquidity/anyOf/0",
+    "ref": "#/$defs/Money",
+    "resolvedRef": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/Money"
+  },
+  {
+    "path": "#/properties/total_liquidity/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/properties/total_liquidity/anyOf/1"
+  },
+  {
+    "path": "#/properties/total_undrawn_capacity",
+    "source": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/properties/total_undrawn_capacity",
+    "description": "Sum of revolving-credit undrawn availability at the reporting period\n(zero when no revolver availability is present).",
+    "ref": "#/$defs/Money",
+    "resolvedRef": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/Money"
+  },
+  {
     "path": "#/properties/tranches",
     "source": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/properties/tranches",
-    "description": "Tranches by rank, then model declaration order."
+    "description": "Tranches by rank, then model declaration order (with `other_claims`\nappended after instruments of the same rank)."
   },
   {
     "path": "#/properties/tranches/items",
     "source": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/properties/tranches/items",
     "ref": "#/$defs/CapitalStructureTranche",
     "resolvedRef": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/$defs/CapitalStructureTranche"
+  },
+  {
+    "path": "#/properties/weighted_average_cost_of_debt",
+    "source": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/properties/weighted_average_cost_of_debt",
+    "description": "Balance-weighted average effective annual cost of debt across\npositive-balance tranches (decimal); `None` when any positive-balance\ntranche lacks an LTM effective rate or total debt is not positive.",
+    "format": "double"
+  },
+  {
+    "path": "#/properties/weighted_average_maturity_years",
+    "source": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json#/properties/weighted_average_maturity_years",
+    "description": "Balance-weighted average remaining maturity in years (`ACT/365.25`)\nacross positive-balance tranches with a contractual maturity date; `None`\nwhen no dated positive-balance debt exists.",
+    "format": "double"
   }
 ];

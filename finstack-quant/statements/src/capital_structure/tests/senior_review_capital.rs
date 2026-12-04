@@ -503,6 +503,7 @@ fn ecf_sweep() -> EcfSweepSpec {
         sweep_percentage: 0.5,
         facilities: crate::capital_structure::FacilitySelection::Named(vec!["TL".into()]),
         payment_lag_days: None,
+        step_down: None,
     }
 }
 

@@ -23,10 +23,10 @@ def test_goal_seek_rejects_unattainable_target_without_mutation() -> None:
             goal_seek(
                 model,
                 GoalSeekSpec(
-                    target={"node": "target", "period": "2025Q1"},
+                    target={"kind": "cell", "node": "target", "period": "2025Q1"},
                     target_value=0.5,
                     target_tolerance=1e-7,
-                    driver={"node": "driver", "period": "2025Q1"},
+                    driver={"kind": "cell", "node": "driver", "period": "2025Q1"},
                     driver_tolerance=1e-10,
                     max_iterations=100,
                     search=search,

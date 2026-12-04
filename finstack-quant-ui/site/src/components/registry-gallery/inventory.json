@@ -1876,7 +1876,7 @@
     },
     {
       "path": "finstack-quant-ui/src/fixtures/statements/analyst-result.json",
-      "sha256": "fda359fa2d17348c1506594e967ae6a83a5debb5d6b66180c09a520ea7635d56"
+      "sha256": "ae84e1fa07311c9081f38c393beb61dc1ec095c538642802946b1b3d1eda2bb5"
     },
     {
       "path": "finstack-quant-ui/src/fixtures/statements/analyst-check-report.json",
@@ -1888,7 +1888,7 @@
     },
     {
       "path": "finstack-quant-ui/src/fixtures/statements/analyst-credit-assessment.json",
-      "sha256": "4bdc4b14b25c7c1ce44a9520389dcba49411da97a420872274cfe0da3f2a3c0d"
+      "sha256": "a8ec61d0ec036f7c11dd1d273b77f9c785e0e318944b412525fdd5a1ad150ba5"
     },
     {
       "path": "finstack-quant-ui/src/fixtures/statements/analyst-dcf-assumptions.json",
@@ -1908,7 +1908,7 @@
     },
     {
       "path": "finstack-quant-ui/src/fixtures/statements/analyst-lbo.json",
-      "sha256": "650cd50903c71bc23d337abda66365ee78d7b446abd5fe432a97c623738d94bf"
+      "sha256": "1b06b99510b5039cf672df7131cf8731cb97af813ef348622eda001dd24990b3"
     },
     {
       "path": "finstack-quant-ui/src/fixtures/statements/analyst-sensitivity-run.json",
@@ -1916,7 +1916,7 @@
     },
     {
       "path": "finstack-quant-ui/src/fixtures/statements/analyst-sensitivity.json",
-      "sha256": "0cd1d19bdeb463c581b1fd85b625dc9304161f8b1223d64a9e15565575584925"
+      "sha256": "9d8096bd7c14693a9abf703fa6121d557f11e6ec06bd0c56734defda89a1b7b3"
     },
     {
       "path": "finstack-quant-ui/src/fixtures/statements/analyst-goal-seek-run.json",
@@ -1972,11 +1972,11 @@
     },
     {
       "path": "finstack-quant-ui/tests/statements/normalization/cases.json",
-      "sha256": "5e9e2a31fc19b933eefdeb0f9d1afcc077591b05eb45aadebe023d1f4e0838f4"
+      "sha256": "e9f2827c100c820f3dcc183006261bc9a88f4a05433fe811bced24d65b0613c6"
     },
     {
       "path": "finstack-quant-ui/tests/statements/capital-structure/cases.json",
-      "sha256": "e2126154638c3f3de463061b9e7007c90f8ddeb255c533263a9335158034d43e"
+      "sha256": "5c4dcde689100e8a1224542df517e6182d62d3c25bee30b51232ec9250ec025b"
     },
     {
       "path": "finstack-quant-ui/tests/statements/relative-value/cases.json",

@@ -1,6 +1,6 @@
 # Built-in metric registry (`fin.*`)
 
-JSON metric definitions for the `finstack-quant-statements` registry. These four
+JSON metric definitions for the `finstack-quant-statements` registry. These five
 files are `include_str!`-embedded at compile time (by the crate-private
 `registry::builtins` module), so `Registry::with_builtins()` /
 `Registry::load_builtins()` / `ModelBuilder::with_builtin_metrics()` work in
@@ -11,11 +11,12 @@ packaged binaries and WASM builds with no runtime `data/metrics` directory.
 | File | Metrics |
 |------|---------|
 | `fin_basic.json` | `gross_profit`, `operating_income`, `ebitda`, `ebit`, `ebt`, `net_income` |
+| `fin_credit.json` | `net_debt`, `net_debt_to_ebitda`, `cash_interest_coverage`, `ebitda_less_capex_coverage`, `fixed_charge_coverage`, `fcf_to_debt`, `ffo_to_debt`, `fcf_conversion`, `dso`, `dio`, `dpo`, `cash_conversion_cycle` |
 | `fin_margins.json` | `gross_margin`, `operating_margin`, `ebitda_margin`, `net_margin`, `cogs_as_pct_revenue`, `opex_as_pct_revenue` |
 | `fin_returns.json` | `roe`, `roa`, `roic`, `roce` |
 | `fin_leverage.json` | `debt_to_equity`, `debt_to_assets`, `equity_multiplier`, `debt_to_ebitda`, `interest_coverage`, `debt_service_coverage` |
 
-All four declare `"namespace": "fin"` and `"schema_version": 1`, so every metric
+All five declare `"namespace": "fin"` and `"schema_version": 1`, so every metric
 lands under a qualified id such as `fin.ebitda`.
 
 ## File format
@@ -122,11 +123,27 @@ the run. Zero debt is a valid zero and a negative EBITDA gives a negative
 coverage over a positive denominator.
 
 The balance ratios read period-end values. `debt_to_ebitda`,
-`interest_coverage` and `debt_service_coverage` read trailing-twelve-month
-aggregates (`ttm(ebitda)`, `ttm(interest_expense)`,
-`ttm(scheduled_cash_interest_due + scheduled_principal_due)`). `ttm()` needs a
-complete year of history, 4 quarters or 12 months with no gap, and is
-unavailable before that, so early periods legitimately show no value.
+`net_debt_to_ebitda`, `interest_coverage`, `cash_interest_coverage`,
+`ebitda_less_capex_coverage`, `fixed_charge_coverage`, `debt_service_coverage`,
+`fcf_to_debt`, `ffo_to_debt`, `fcf_conversion`, `dso`, `dio`, `dpo`, and
+`cash_conversion_cycle` read trailing-twelve-month aggregates (`ttm(...)`).
+`ttm()` needs a complete year of history, 4 quarters or 12 months with no gap,
+and is unavailable before that, so early periods legitimately show no value.
+
+### Credit, cash-flow and working-capital inputs (`fin_credit.json`)
+
+- `cash`: period-end unrestricted cash and cash equivalents (`period_end` rollup).
+- `cash_interest`: cash interest paid/accrued excluding PIK (`sum` rollup; with
+  a capital structure, `cs.interest_expense_cash.total`).
+- `capex`: positive capital expenditure cash outflow (`sum` rollup).
+- `cash_taxes`: positive cash income taxes paid (`sum` rollup).
+- `free_cash_flow`: levered free cash flow (`sum` rollup).
+- `funds_from_operations`: operating cash flow before working-capital changes
+  (`sum` rollup).
+- `accounts_receivable`, `inventory`, `accounts_payable`: period-end working
+  capital balances (`period_end` rollup); `dso`, `dio`, `dpo`, and
+  `cash_conversion_cycle` use a 365-day year against trailing-twelve-month
+  revenue or COGS.
 
 ### Interest expense
 

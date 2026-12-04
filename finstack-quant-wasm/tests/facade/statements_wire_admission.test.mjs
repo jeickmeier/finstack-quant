@@ -139,7 +139,11 @@ test('scenario application, sensitivity analysis, and formula explanations accep
     const config = {
       mode: 'diagonal',
       parameters: [
-        { node_id: 'revenue', period_id: period, base_value: 100, perturbations: [90, 100, 110] },
+        {
+          target: { kind: 'cell', node_id: 'revenue', period_id: period },
+          base_value: 100,
+          perturbations: [90, 100, 110],
+        },
       ],
       target_metrics: ['revenue'],
     };

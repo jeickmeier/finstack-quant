@@ -8845,6 +8845,24 @@ export interface StatementsNamespace {
    */
   readonly monteCarloBreachProbability: typeof wasm.monteCarloBreachProbability;
   /**
+   * Evaluate directional, step-down, and distressed-tail breach probabilities over Monte Carlo paths.
+   *
+   * Free-function twin of Python `MonteCarloResults.evaluate_breach` (Rust
+   * `MonteCarloResults::evaluate_breach`). Supports upper bounds (`"above"`),
+   * lower bounds (`"below"`), per-period step-down `period_thresholds`, and
+   * counting `UndefinedBase` observations as distressed breaches when
+   * `count_undefined_base_as_breach` is true.
+   * @param resultsJson - `MonteCarloResults` returned by `Evaluator.evaluateMonteCarlo` with `include_path_data: true` (object or JSON).
+   * @param spec - `MonteCarloBreachSpec` (object or JSON) naming `metric`, `direction`, `threshold`, optional `period_thresholds`, and optional `count_undefined_base_as_breach`.
+   * @returns `MonteCarloBreachResult` with `overall_probability`, `by_period`, `breached_paths`, `undefined_base_paths`, and `n_paths`, or `undefined` when path samples are unavailable.
+   *
+   * # Errors
+   *
+   * Throws with kind `validation` if the results or breach spec is malformed,
+   * thresholds have non-finite values or unit mismatches, or path data is inconsistent.
+   */
+  readonly monteCarloEvaluateBreach: typeof wasm.monteCarloEvaluateBreach;
+  /**
    * Percentile time series of one metric across the forecast periods.
    *
    * Free-function twin of Python `MonteCarloResults.percentile_by_period` (Rust
@@ -9289,6 +9307,21 @@ export interface StatementsNamespace {
    */
   readonly normalizationConfigAddAdjustment: typeof wasm.normalizationConfigAddAdjustment;
   /**
+   * Copy of a normalization configuration with one more shared add-back basket cap.
+   *
+   * Free-function twin of Python `NormalizationConfig.add_basket_cap` (Rust
+   * `NormalizationConfig::add_basket_cap`), rejecting duplicate basket IDs.
+   * @param config - `NormalizationConfig` (object or JSON).
+   * @param basketCap - `AdjustmentBasketCap` with `id`, `name`, `selector`, and `cap` (object or JSON).
+   * @returns New plain `NormalizationConfig` object including the basket cap.
+   *
+   * # Errors
+   *
+   * Throws with kind `validation` if an input is malformed or the basket identifier
+   * already exists in the configuration.
+   */
+  readonly normalizationConfigAddBasketCap: typeof wasm.normalizationConfigAddBasketCap;
+  /**
    * Validate a `NormalizationConfig` and return its canonical JSON.
    *
    * JSON wire twin of Python `NormalizationConfig.from_json` followed by
@@ -9513,29 +9546,25 @@ export interface StatementsAnalyticsNamespace {
   readonly CorkscrewExtension: typeof wasm.CorkscrewExtension;
   readonly CreditScorecardExtension: typeof wasm.CreditScorecardExtension;
   /**
-   * Run a sensitivity analysis on a financial model.
+   * Run a sensitivity analysis on a financial model with optional market context.
    *
-   * Accepts objects or JSON text for the model spec and sensitivity configuration,
-   * evaluates all perturbation scenarios, and returns the `SensitivityResult`
-   * as a structured JavaScript object. `generateTornadoEntries` still takes the
-   * result as JSON, so pass `JSON.stringify(result)` when chaining the two.
-   *
-   * Each perturbation replaces its node's value in its one forecast period
-   * (Value > Forecast > Formula). It does not re-anchor the node's own
-   * forecast: later periods of a growth, seasonal or stochastic forecast keep
-   * their unshocked base. Formula nodes that read the shocked cell move, in its
-   * period and in later periods reached through `lag`, `ttm` or `cumsum`. Add
-   * one parameter per period to shock a whole forecast path.
+   * Supports single-cell perturbations, forecast-path shocks
+   * (`parameterSpecForecastPath`), and parallel interest-rate curve shifts
+   * (`parameterSpecCurveParallelBp`). Supply `market`, `asOf`, and
+   * `observationCutoff` together whenever capital-structure instruments or
+   * rate-curve shocks require market data.
    *
    * # Errors
    *
-   * Rejects malformed model or configuration JSON, invalid sensitivity modes or
-   * parameter perturbations, duplicate parameters, non-finite values, requests
-   * over 128 parameters, 10,000 scenarios or 10 million model node-period
-   * evaluation cells, missing model nodes or periods, model-evaluation failures,
+   * Rejects malformed model or configuration JSON, partially supplied context
+   * arguments, missing `market` for curve shocks, duplicate parameters,
+   * non-finite values, missing model nodes or periods, model-evaluation failures,
    * or failure to serialize the sensitivity result to JavaScript.
    * @param modelJson - Financial-model specification object or JSON text. A BigInt forecast seed in an object is read exactly as decimal text.
-   * @param configJson - `SensitivityConfig` object or JSON text: `mode` (`diagonal`, `full_grid` or `tornado`), `parameters` (each `node_id`, `period_id`, `base_value` and exactly one of absolute `perturbations` or `pct_range` percentage moves of `base_value`, `10` meaning +10%) and `target_metrics`.
+   * @param configJson - `SensitivityConfig` object or JSON text (`mode`, `parameters`, `target_metrics`).
+   * @param market - Optional market context object or JSON text with curves, fixings, and FX shared across scenarios.
+   * @param asOf - Optional ISO YYYY-MM-DD capital-structure pricing date.
+   * @param observationCutoff - Optional ISO YYYY-MM-DD publication cutoff date or `"full_snapshot"`.
    * @returns Sensitivity results for each perturbation scenario.
    */
   readonly runSensitivity: typeof wasm.runSensitivity;
@@ -9730,7 +9759,7 @@ export interface StatementsAnalyticsNamespace {
    * Format the assessment-period credit metrics without evaluating the statements again.
    *
    * @param assessment - Structured report returned by `creditAssessment`, or its JSON encoding.
-   * @returns Multiline text headed by the assessment period, with available ratios in turns and free cash flow in millions.
+   * @returns Multiline text headed by the assessment period, with available ratios in turns and cash/liquidity figures in native statement units tagged with the ISO currency code when monetary.
    * @throws FinstackError with kind `validation` if the assessment does not match its JSON schema, or TypeError if the input contains a non-JSON value.
    */
   readonly creditAssessmentToText: typeof wasm.creditAssessmentToText;
@@ -9781,42 +9810,73 @@ export interface StatementsAnalyticsNamespace {
    * window on a weekly plan, or failure to serialize the assessment to JavaScript.
    * @param resultsJson - Evaluated statement-result JSON.
    * @param period - Statement period identifier, such as `2025Q4`, that is a period of the results in the model's own frequency: `2025` is the annual period, not the last quarter of a quarterly model.
+   * @param config - Optional `CreditAssessmentConfig` (object or JSON) mapping debt, EBITDA, interest, cash, cash interest, CapEx, FCF, and liquidity node names. Omit to use standard node names.
    * @returns Credit-assessment result object from the statement results.
    */
   readonly creditAssessment: typeof wasm.creditAssessment;
   /**
    * Summarize the debt stack by seniority at one period (mirrors Rust `capital_structure_summary`).
    *
-   * Only bonds, convertible bonds, term loans and revolvers are debt; swaps,
-   * cap/floors and swaptions are left out of balances and interest, including
-   * when a payment class names them. Seniority is the rank of the waterfall's
+   * Only bonds, convertible bonds, term loans, revolvers, and any configured
+   * `other_claims` enter the debt stack; swaps, cap/floors, and swaptions are
+   * left out of balances and interest (active pay-fixed swaps and caps are
+   * measured separately in `rate_mix`). Seniority is the rank of the waterfall's
    * payment classes; a model with no waterfall or no payment classes has one
    * implicit class, every tranche at rank `0` with a null class.
    *
-   * LTM EBITDA and LTM interest sum the trailing periods of one year ending at
-   * the reporting period (4 quarters, 12 months), the slots `ttm()` reads in a
-   * formula. A window with a slot missing from the model or a slot where the
-   * EBITDA node has no value is never annualised or partially summed: LTM EBITDA
-   * and every ratio are null and `ltm_periods_found` says how many slots held. A
-   * zero or negative LTM EBITDA also gives null ratios, not a negative multiple.
-   * Interest is cash plus PIK.
+   * Multi-currency stacks are consolidated into `config.reporting_currency` (or
+   * `cs_cashflows.reporting_currency`) using only the audited FX rates recorded
+   * in `cs_cashflows.fx_conversions`.
    *
-   * @param results - Evaluated `StatementResult` (object or JSON) holding `cs_cashflows` and both configured nodes. A scalar EBITDA or cash node is read as an amount in the debt currency.
-   * @param model - `FinancialModelSpec` (object or JSON) whose capital structure gives the instruments, their declaration order and the payment classes, and whose periods bound the LTM window.
-   * @param config - `CapitalStructureSummaryConfig` (object or JSON): `period` (the reporting period, such as `"2025Q4"`), `ebitda_node` (required; the node holding EBITDA for each single period, never inferred from a conventional name) and `cash_node` (optional; the node holding the period-end cash balance, omitted means null cash, net debt and net leverage).
-   * @returns `CapitalStructureSummary` plain object: `as_of`, `currency`, `total_debt`, `cash`, `net_debt` and `ltm_ebitda` as money, `ltm_periods_required`, `ltm_periods_found`, `total_leverage`, `net_leverage` and `total_coverage` in turns, `tranches` by rank then declaration order (`id`, `kind`, `rank`, `payment_class`, `balance` with a revolver at its drawn balance, `share_of_debt` as a decimal, `maturity`, `cumulative_debt`, `leverage` and `interest_coverage` through the class, `ltm_interest`) and `maturity_wall` by calendar year of final maturity, ascending (`year`, `amount`, `share_of_debt`), using the balance at the period and ignoring any scheduled amortization after it.
-   * @throws If an argument is malformed, the model has no capital structure or no debt instruments once hedges are excluded, `cs_cashflows` is absent, the period is not in the model, a configured node is not in the results or the cash node has no value at the period, an instrument has no cashflows at the period or is in no class while payment classes are declared, a consumed value or ratio is non-finite, tranches are in more than one currency (no FX is applied), or the EBITDA or cash node is monetary in another currency (kind `validation`).
+   * LTM EBITDA, LTM CapEx, and LTM interest sum the trailing periods of one year
+   * ending at the reporting period (4 quarters, 12 months), the slots `ttm()`
+   * reads in a formula. A window with a slot missing from the model or a slot
+   * where the EBITDA node has no value is never annualised or partially summed:
+   * LTM EBITDA and every ratio are null and `ltm_periods_found` says how many
+   * slots held. A zero or negative LTM EBITDA also gives null ratios, not a
+   * negative multiple. Total interest is cash plus PIK, while cash interest
+   * coverage uses cash interest alone.
+   *
+   * @param results - Evaluated `StatementResult` (object or JSON) holding `cs_cashflows` and all configured nodes. A scalar EBITDA, cash, or CapEx node is read as an amount in the reporting currency.
+   * @param model - `FinancialModelSpec` (object or JSON) whose capital structure gives the instruments, their declaration order, hedges, and payment classes, and whose periods bound the LTM window and scheduled maturity wall.
+   * @param config - `CapitalStructureSummaryConfig` (object or JSON): `period` (such as `"2025Q4"`), `ebitda_node` (required), optional `cash_node`, optional `capex_node`, optional `reporting_currency`, and optional `other_claims` (debt-like claims such as leases, preferred equity, or pension liabilities).
+   * @returns `CapitalStructureSummary` plain object containing debt/cash/net-debt/liquidity totals, LTM EBITDA, gross/net leverage, total/cash/(EBITDA-CapEx) coverage, WAM, WACD, `rate_mix`, 12m/24m near-term maturities, ordered `tranches`, contractual `maturity_wall`, amortization-aware `scheduled_maturity_wall`, and applied `fx_conversions`.
+   * @throws If an argument is malformed, the model has no capital structure or no debt instruments once hedges are excluded, `cs_cashflows` is absent, the period is not in the model, a configured node is missing or non-finite, an instrument has no cashflows at the period or is in no class while payment classes are declared, an `other_claims` entry is invalid or duplicated, or foreign currency conversion is needed without a matching `fx_conversions` entry (kind `validation`).
    */
   readonly capitalStructureSummary: typeof wasm.capitalStructureSummary;
   /**
    * One row per tranche of a capital structure summary (mirrors Rust `CapitalStructureSummary::to_table`).
    *
-   * Python reaches the same table through `CapitalStructureSummary.to_dataframe`.
+   * Python reaches the same table through `CapitalStructureSummary.to_pandas` / `to_arrow`.
    * @param summary - `CapitalStructureSummary` plain object or JSON string, as `capitalStructureSummary` returns it.
-   * @returns `TableEnvelope` in tranche order (rank, then model declaration order) with columns `id`, `kind` (`bond`, `convertible_bond`, `term_loan` or `revolving_credit`), `rank` (integer), `payment_class` (nullable string), `balance`, `share_of_debt` (nullable decimal), `maturity` (ISO date string), `cumulative_debt`, `leverage` and `interest_coverage` (nullable, in turns) and `ltm_interest` (nullable); amounts are floats in the summary's `currency`, which the table does not state. The columns remain when there are no tranches.
+   * @returns `TableEnvelope` in tranche order (rank, then model declaration order) with 23 columns: `id`, `kind`, `rank`, `payment_class`, `native_currency`, `native_balance`, `balance`, `share_of_debt`, `maturity`, `rate_kind`, `effective_rate`, `cumulative_debt`, `leverage`, `net_leverage`, `interest_coverage`, `cash_interest_coverage`, `ltm_interest`, `ltm_cash_interest`, `ltm_pik_interest`, `commitment`, `lc_outstanding`, `undrawn_capacity`, and `utilization`. Reporting-currency amounts are floats in `summary.currency`. The columns remain when there are no tranches.
    * @throws Error - Throws with kind `validation` if `summary` does not match the `CapitalStructureSummary` schema.
    */
   readonly capitalStructureSummaryTable: typeof wasm.capitalStructureSummaryTable;
+  /**
+   * Run an absolute-priority (APR) EV-to-tranche recovery waterfall (mirrors Rust `recovery_waterfall`).
+   *
+   * Sizes default claims (balance plus optional accrued/arrears and revolver default draw policy),
+   * deducts administrative/restructuring fees, adds eligible estate cash, allocates strictly by
+   * payment-class seniority rank with exact minor-unit pro-rata tie-breaking inside pari-passu
+   * classes, detects fulcrum securities, and computes market-implied creation multiples when
+   * secondary prices are provided.
+   * @param results - Evaluated `StatementResult` (object or JSON) containing `cs_cashflows` and configured EBITDA/cash nodes.
+   * @param model - `FinancialModelSpec` (object or JSON) defining the capital structure, payment classes, and period plan.
+   * @param spec - `RecoveryWaterfallSpec` (object or JSON) naming `summary_config`, valuation `cases`, `admin_cost_pct`, `include_cash`, `include_accrued_interest`, `revolver_default_draw`, and optional `market_prices_pct`.
+   * @returns `RecoveryWaterfallReport` plain object with sized `claims` and per-case APR recovery `cases`.
+   * @throws Error with kind `validation` if inputs are malformed, `cases` is empty, `admin_cost_pct` is outside `[0, 1]`, or EBITDA-multiple cases lack positive LTM EBITDA.
+   */
+  readonly recoveryWaterfall: typeof wasm.recoveryWaterfall;
+  /**
+   * Long-format recovery waterfall table across all cases and tranches (mirrors Rust `RecoveryWaterfallReport::to_table`).
+   *
+   * Twin of Python `RecoveryWaterfallReport.to_arrow` / `to_pandas`.
+   * @param report - `RecoveryWaterfallReport` plain object or JSON string returned by `recoveryWaterfall`.
+   * @returns `TableEnvelope` with columns `case`, `id`, `rank`, `payment_class`, `claim`, `recovered`, `recovery_pct`, `shortfall`, `is_fulcrum`, `attachment_multiple`, `detachment_multiple`, and `equity_cushion_before_impairment`.
+   * @throws Error with kind `validation` if `report` does not match the `RecoveryWaterfallReport` schema.
+   */
+  readonly recoveryWaterfallTable: typeof wasm.recoveryWaterfallTable;
   /**
    * Assess the selected statement covenant tests on qualified reporting dates.
    *
@@ -9848,6 +9908,25 @@ export interface StatementsAnalyticsNamespace {
    * @throws If the result does not decode or its table is malformed.
    */
   readonly statementCovenantForecastTable: typeof wasm.statementCovenantForecastTable;
+  /**
+   * Compute per-period EBITDA percentage cushions, dollar EBITDA cushions, equity cures, and debt paydowns.
+   *
+   * Twin of Python `compute_covenant_cushions` (Rust `compute_covenant_cushions`).
+   * @param assessment - `StatementCovenantAssessment` returned by `assessStatementCovenants` (object or JSON).
+   * @param results - Evaluated `StatementResult` (object or JSON) holding any monetary numerator/denominator nodes referenced in `bindings`.
+   * @param bindings - Optional array of `CovenantCushionBinding` objects (`covenant_id`, optional `numerator_node`, optional `denominator_node`); omitted computes percentage cushions only.
+   * @returns Array of `CovenantCushionRow` objects in period and covenant order.
+   * @throws Error with kind `validation` if inputs are malformed, `bindings` duplicates a covenant ID, or bound nodes have mismatched currencies.
+   */
+  readonly computeCovenantCushions: typeof wasm.computeCovenantCushions;
+  /**
+   * Export covenant cushion rows using the Rust `CovenantCushionRow::to_table` contract.
+   *
+   * @param rows - Array of `CovenantCushionRow` objects returned by `computeCovenantCushions` (or JSON).
+   * @returns `TableEnvelope` with period, date, covenant_id, passed, actual_value, threshold, ebitda_cushion_pct, dollar cushion, cure, paydown, and currency columns.
+   * @throws Error with kind `validation` if `rows` does not decode or table construction fails.
+   */
+  readonly covenantCushionsTable: typeof wasm.covenantCushionsTable;
   /**
    * Run checks from a suite spec against a model.
    *
@@ -10163,6 +10242,34 @@ export interface StatementsAnalyticsNamespace {
    * FinstackError if the builder has been consumed. Its build step validates generated formulas, including the opening balance.
    */
   readonly addRollForward: typeof wasm.addRollForward;
+  /**
+   * Add a DSO / DIO / DPO working-capital and delta-NWC schedule to an active builder.
+   *
+   * Twin of Python `add_working_capital_schedule` (Rust `working_capital::add_working_capital_schedule`).
+   * @param builder - Active `ModelBuilder` configured with uniform Annual, SemiAnnual, Quarterly, or Monthly periods.
+   * @param spec - Optional `WorkingCapitalSpec` (object or JSON); omit to use standard node names and a 365-day basis.
+   * @returns `WorkingCapitalNodes` object naming the generated AR, inventory, AP, NWC, and `change_in_nwc` nodes.
+   *
+   * # Errors
+   *
+   * Throws with kind `validation` if the builder has no periods or an unsupported
+   * cadence, `days_basis` is non-positive, or `spec` is invalid.
+   */
+  readonly addWorkingCapitalSchedule: typeof wasm.addWorkingCapitalSchedule;
+  /**
+   * Add an IRC 163(j) interest-limitation and NOL cash-tax schedule to an active builder.
+   *
+   * Twin of Python `add_leveraged_tax_schedule` (Rust `cash_tax::add_leveraged_tax_schedule`).
+   * @param builder - Active `ModelBuilder` whose periods have already been configured.
+   * @param spec - `LeveragedTaxSpec` (object or JSON) naming `ebit_node`, `interest_expense_node`, `ati_node`, `statutory_tax_rate`, and optional caps/opening balances/prefix.
+   * @returns `LeveragedTaxNodes` object naming all 13 generated interest-cap, NOL, taxable-income, and cash-tax nodes.
+   *
+   * # Errors
+   *
+   * Throws with kind `validation` if the builder has no periods or `spec` has
+   * empty node names or rates outside `[0, 1]`.
+   */
+  readonly addLeveragedTaxSchedule: typeof wasm.addLeveragedTaxSchedule;
   /**
    * Add a net-operating-income buildup: total revenue, total expenses and NOI.
    *
@@ -10603,6 +10710,37 @@ export interface StatementsAnalyticsNamespace {
    * @throws Error with kind `invalid_type` when an argument has the wrong JS type, or `validation` when `period` does not parse, `baseValue` or any shock is non-finite, or a converted shock overflows.
    */
   readonly parameterSpecWithPercentages: typeof wasm.parameterSpecWithPercentages;
+  /**
+   * Build a forecast-path sensitivity parameter shocking every forecast period of `nodeId`.
+   *
+   * Twin of Python `ParameterSpec.forecast_path` (Rust `ParameterSpec::forecast_path`).
+   * @param nodeId - Statement node identifier whose forecast path is shocked.
+   * @param mode - Shock mode: `"absolute"`, `"additive"`, or `"multiplicative_pct"`.
+   * @param perturbations - Ordered shock values applied one scenario at a time.
+   * @returns `ParameterSpec` ready for `runSensitivity`.
+   * @throws Error with kind `invalid_type` or `validation` when arguments are invalid.
+   */
+  readonly parameterSpecForecastPath: typeof wasm.parameterSpecForecastPath;
+  /**
+   * Build a parallel interest-rate curve shift sensitivity parameter in basis points.
+   *
+   * Twin of Python `ParameterSpec.curve_parallel_bp` (Rust `ParameterSpec::curve_parallel_bp`).
+   * @param curveId - Forward or discount curve identifier in `MarketContext`.
+   * @param curveKind - Curve target kind: `"forward"` or `"discount"`.
+   * @param perturbations - Ordered parallel shifts in basis points (e.g. `[-100, 0, 200]`).
+   * @returns `ParameterSpec` ready for `runSensitivity` with a `market` context.
+   * @throws Error with kind `invalid_type` or `validation` when arguments are invalid.
+   */
+  readonly parameterSpecCurveParallelBp: typeof wasm.parameterSpecCurveParallelBp;
+  /**
+   * Return the canonical parameter key recorded in `SensitivityResult` and tornado entries.
+   *
+   * Twin of Python `ParameterSpec.parameter_key` (Rust `ParameterSpec::parameter_key`).
+   * @param spec - `ParameterSpec` object or JSON text.
+   * @returns Canonical key (`"{node}@{period}"`, `"{node}@forecast"`, or `"curve:{kind}:{id}"`).
+   * @throws Error with kind `validation` if `spec` cannot be decoded as `ParameterSpec`.
+   */
+  readonly parameterSpecParameterKey: typeof wasm.parameterSpecParameterKey;
   /**
    * Count the authored parameters of a statement sensitivity sweep.
    *

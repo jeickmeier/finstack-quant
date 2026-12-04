@@ -255,6 +255,24 @@ export type AdjustmentValue =
       [k: string]: unknown;
     };
 /**
+ * Selects which adjustments share an aggregate cap basket.
+ */
+export type BasketSelector =
+  | {
+      /**
+       * Identifiers matching [`Adjustment::id`].
+       */
+      ids: string[];
+      type: "adjustment_ids";
+    }
+  | {
+      /**
+       * Category labels matched against [`Adjustment::category`].
+       */
+      categories: string[];
+      type: "categories";
+    };
+/**
  * The explicit selection of every modeled node (`"all"`).
  */
 export type AllNodes = "all";
@@ -1197,6 +1215,10 @@ export type ProtectionWindow =
  */
 export type ForecastBootstrapMode = "growth" | "diff";
 /**
+ * Direction of a Monte Carlo threshold breach test.
+ */
+export type BreachDirection = "above" | "below";
+/**
  * Tagged enum describing any built-in check in a serializable form.
  *
  * Each variant wraps its check struct, so the struct is the single schema;
@@ -1720,6 +1742,17 @@ export type OptionType = "call" | "put";
  */
 export type VolatilityModel = "black" | "normal";
 /**
+ * The facilities a prepayment may repay.
+ *
+ * Eligibility is elected, never implied: either every eligible facility of
+ * the structure (its term loans and revolvers), or the named ones.
+ */
+export type FacilitySelection =
+  | "all_eligible"
+  | {
+      named: string[];
+    };
+/**
  * One elected deduction from, or credit to, the excess-cash-flow measure.
  */
 export type EcfTerm =
@@ -1738,17 +1771,9 @@ export type EcfTerm =
     }
   | {
       type: "paid_scheduled_principal";
-    };
-/**
- * The facilities a prepayment may repay.
- *
- * Eligibility is elected, never implied: either every eligible facility of
- * the structure (its term loans and revolvers), or the named ones.
- */
-export type FacilitySelection =
-  | "all_eligible"
+    }
   | {
-      named: string[];
+      type: "paid_voluntary_prepayment";
     };
 /**
  * Typed reason for a capital-structure evaluation warning.
@@ -1800,6 +1825,22 @@ export type CapitalStructureWarning =
        */
       instrument_id: string;
       kind: "principal_shortfall";
+      [k: string]: unknown;
+    }
+  | {
+      /**
+       * Blocked cash amount in the waterfall currency (retained or swept).
+       */
+      amount: number;
+      kind: "distribution_blocked";
+      [k: string]: unknown;
+    }
+  | {
+      kind: "revolver_exhausted";
+      /**
+       * Remaining uncovered cash deficit in the waterfall currency.
+       */
+      shortfall: number;
       [k: string]: unknown;
     };
 /**
@@ -2357,6 +2398,27 @@ export interface Money {
   currency: Currency;
 }
 /**
+ * Shared aggregate cap across a group of adjustments.
+ */
+export interface AdjustmentBasketCap {
+  /**
+   * Aggregate limit on the summed magnitudes of member adjustments.
+   */
+  cap: AdjustmentCap;
+  /**
+   * Unique identifier for the shared basket.
+   */
+  id: string;
+  /**
+   * Human-readable label shown in the normalization bridge.
+   */
+  name: string;
+  /**
+   * Which adjustments share this basket's cap headroom.
+   */
+  selector: BasketSelector;
+}
+/**
  * One row of a normalization bridge.
  */
 export interface AppliedAdjustment {
@@ -2396,6 +2458,44 @@ export interface AppliedAdjustment {
    * The signed amount before capping
    */
   raw_amount: AmountOrScalar;
+}
+/**
+ * Applied aggregate headroom and haircut summary for one shared cap basket in
+ * a single reporting period.
+ */
+export interface AppliedBasketCap {
+  /**
+   * Signed sum of member applied amounts after individual and basket caps.
+   */
+  applied_total: AmountOrScalar;
+  /**
+   * Identifier of the shared basket.
+   */
+  basket_id: string;
+  /**
+   * Value the basket cap was sized against, for a reference cap.
+   */
+  cap_base?: AmountOrScalar | null;
+  /**
+   * Non-negative aggregate limit on member adjustment magnitudes.
+   */
+  cap_limit: AmountOrScalar;
+  /**
+   * Non-negative magnitude haircut specifically imposed by this basket cap.
+   */
+  haircut: AmountOrScalar;
+  /**
+   * Whether this basket cap reduced at least one member adjustment.
+   */
+  is_capped: boolean;
+  /**
+   * Display name of the shared basket.
+   */
+  name: string;
+  /**
+   * Signed sum of member raw amounts before individual or basket caps.
+   */
+  raw_total: AmountOrScalar;
 }
 /**
  * User-defined tags and key-value metadata for instrument classification.
@@ -4826,6 +4926,16 @@ export interface CapitalStructureCashflows {
     [k: string]: Money;
   };
   /**
+   * Total dynamic revolving-credit liquidity draws funded by the waterfall
+   * in each period, in the waterfall currency.
+   *
+   * Populated only for periods in which a waterfall with
+   * `revolver_liquidity` ran; zero when no draw was needed.
+   */
+  revolver_draws?: {
+    [k: string]: Money;
+  };
+  /**
    * Total cashflows across all instruments in the reporting currency (if available)
    */
   totals?: {
@@ -4867,6 +4977,12 @@ export interface CashflowBreakdown {
    * Hedge-leg accrual valuation is outside the debt-service contract and is zero.
    */
   accrued_interest: Money;
+  /**
+   * Revolving-credit facility commitment in force at the period close
+   * (`0` before issue or on/after maturity). `Some` on evaluator-produced
+   * breakdowns of a revolving credit facility.
+   */
+  commitment?: Money | null;
   /**
    * Outstanding debt balance at period end
    */
@@ -4926,6 +5042,12 @@ export interface CashflowBreakdown {
    */
   interest_income_cash?: Money | null;
   /**
+   * Letters of credit outstanding at the period close on a revolving
+   * credit facility. `Some` on evaluator-produced breakdowns of a
+   * revolving credit facility.
+   */
+  lc_outstanding?: Money | null;
+  /**
    * Part of `principal_payment` paid at the waterfall's
    * `MandatoryPrepayment` priority (`WaterfallSpec.mandatory_prepayment`).
    * Zero when no waterfall ran. Same sign, currency and absence rule as
@@ -4976,6 +5098,12 @@ export interface CashflowBreakdown {
    */
   repayment_refunds?: Money | null;
   /**
+   * Dynamic liquidity draw funded by the waterfall on a revolving credit
+   * facility in this period (`0` when no dynamic draw occurred). `Some` on
+   * evaluator-produced breakdowns of a revolving credit facility.
+   */
+  revolver_draw?: Money | null;
+  /**
    * Scheduled cash interest that fell due in the period under the
    * borrowing's contractual schedule, recognized once on its due date
    * whether or not it was paid. It excludes PIK, fees, arrears settled
@@ -5014,6 +5142,12 @@ export interface CashflowBreakdown {
    * currency and absence rule as [`Self::scheduled_principal`].
    */
   sweep_prepayment?: Money | null;
+  /**
+   * Undrawn borrowing capacity at the period close:
+   * `max(commitment - debt_balance - lc_outstanding, 0)`. `Some` on
+   * evaluator-produced breakdowns of a revolving credit facility.
+   */
+  undrawn_capacity?: Money | null;
   /**
    * Part of `principal_payment` paid at the waterfall's
    * `VoluntaryPrepayment` priority (`WaterfallSpec.voluntary_prepayment`).
@@ -6966,6 +7100,11 @@ export interface WaterfallSpec {
    */
   available_cash_node: string;
   /**
+   * Optional boolean gate controlling whether residual cash may be
+   * distributed to equity. Requires `Equity` in `priority_of_payments`.
+   */
+  distribution_gate?: DistributionGateSpec | null;
+  /**
    * Excess Cash Flow (ECF) sweep specification.
    * This specification and the `Sweep` payment priority must be supplied together.
    */
@@ -6977,6 +7116,13 @@ export interface WaterfallSpec {
    * `priority_of_payments`: neither is valid without the other.
    */
   mandatory_prepayment?: PrepaymentSpec | null;
+  /**
+   * Optional minimum cash reserve held before prepayments, sweeps, and
+   * equity distributions: a node ID or inline formula in the waterfall
+   * currency. Must be finite and non-negative and may not depend on a
+   * same-period `cs` component.
+   */
+  minimum_cash_node?: string | null;
   /**
    * Payment classes for intra-category seniority (e.g. 1L then 2L).
    *
@@ -6995,12 +7141,39 @@ export interface WaterfallSpec {
    */
   priority_of_payments?: PaymentPriority[];
   /**
+   * Optional dynamic revolving-credit liquidity plug that auto-draws to
+   * cover cash shortfalls / minimum-cash deficits and auto-repays drawn
+   * revolvers from excess cash above `minimum_cash_node`.
+   */
+  revolver_liquidity?: RevolverLiquiditySpec | null;
+  /**
    * The at-par voluntary prepayment: its amount and eligible facilities.
    *
    * Supplied together with `VoluntaryPrepayment` in
    * `priority_of_payments`: neither is valid without the other.
    */
   voluntary_prepayment?: PrepaymentSpec | null;
+}
+/**
+ * Conditional gate controlling whether residual cash may be distributed to equity.
+ *
+ * In each period with residual cash after the payment stack, `condition` is
+ * evaluated as a strict Boolean expression (truthiness is never inferred).
+ * When `true`, residual cash flows to `Equity`; when `false`, distributions
+ * are blocked and residual cash is either swept to `trap_sweep_facilities`
+ * (if set) or retained on the balance sheet in `retained_cash`.
+ */
+export interface DistributionGateSpec {
+  /**
+   * Strict Boolean DSL expression (e.g., `"lag(dscr, 1) >= 1.25"`).
+   * May not depend on a same-period `cs` component.
+   */
+  condition: string;
+  /**
+   * Optional facilities to sweep trapped cash into when the gate is closed.
+   * When `None`, trapped cash stays in `retained_cash`.
+   */
+  trap_sweep_facilities?: FacilitySelection | null;
 }
 /**
  * Excess Cash Flow (ECF) sweep specification.
@@ -7051,7 +7224,51 @@ export interface EcfSweepSpec {
    */
   payment_lag_days?: number | null;
   /**
+   * Optional metric-driven step-down schedule (for example 50% sweep
+   * stepping down to 25% at 4.0x leverage and 0% at 3.5x). When set, the
+   * matching tier's percentage overrides `sweep_percentage`; values above
+   * every tier keep `sweep_percentage`.
+   */
+  step_down?: EcfStepDownSpec | null;
+  /**
    * Fraction of positive ECF to sweep: a decimal in `[0, 1]` (0.5 for 50%).
+   */
+  sweep_percentage: number;
+}
+/**
+ * Metric-driven step-down schedule for an excess-cash-flow sweep.
+ *
+ * The metric expression is evaluated each period and compared against `tiers`
+ * in ascending `max_threshold` order. The first tier satisfying
+ * `metric <= tier.max_threshold` supplies the effective sweep percentage;
+ * values strictly above the highest tier use [`EcfSweepSpec::sweep_percentage`].
+ */
+export interface EcfStepDownSpec {
+  /**
+   * Node reference or formula (for example `"lag(first_lien_net_leverage, 1)"`).
+   * Must evaluate to a finite number and may not depend on a same-period `cs`
+   * component.
+   */
+  metric: string;
+  /**
+   * Non-empty tiers ordered strictly ascending by `max_threshold`.
+   *
+   * @minItems 1
+   */
+  tiers: [EcfSweepTier, ...EcfSweepTier[]];
+}
+/**
+ * One threshold rung of an excess-cash-flow step-down schedule.
+ */
+export interface EcfSweepTier {
+  /**
+   * Inclusive upper bound on the step-down metric (e.g. `3.5` for 3.5x
+   * leverage). Tiers must be strictly ascending.
+   */
+  max_threshold: number;
+  /**
+   * Fraction of positive ECF to sweep when this tier matches: a decimal
+   * in `[0, 1]` (`0.25` for 25%).
    */
   sweep_percentage: number;
 }
@@ -7151,6 +7368,34 @@ export interface PikElectionSpec {
    * (`0.4` capitalizes 40% and pays 60% in cash; `1` is full PIK).
    */
   pik_fraction: DecimalWire;
+}
+/**
+ * Dynamic revolving-credit liquidity plug for the waterfall.
+ *
+ * In forecast periods, `auto_draw` draws listed revolvers (in order, up to
+ * each facility's period-close undrawn commitment) whenever pre-debt-service
+ * cash is below scheduled debt service plus `minimum_cash_node`. Excess cash
+ * above `minimum_cash_node` automatically repays drawn balances on listed
+ * revolvers ahead of other prepayments when `auto_repay` is enabled. Actual
+ * periods are never modified.
+ */
+export interface RevolverLiquiditySpec {
+  /**
+   * Automatically draw available commitment to cover operating shortfalls,
+   * scheduled debt service, and `minimum_cash_node`. Defaults to `true`.
+   */
+  auto_draw?: boolean;
+  /**
+   * Automatically repay drawn balances on `facility_ids` from excess cash
+   * above `minimum_cash_node`. Defaults to `true`.
+   */
+  auto_repay?: boolean;
+  /**
+   * Non-empty, unique list of revolving-credit facility IDs in draw order.
+   *
+   * @minItems 1
+   */
+  facility_ids: [string, ...string[]];
 }
 /**
  * The two values a check compared, their difference and the tolerance it
@@ -8066,6 +8311,68 @@ export interface MetricRegistry {
   schema_version: SchemaVersion;
 }
 /**
+ * Overall and per-period breach probabilities, breached path counts, and undefined-base counts from Monte Carlo evaluation.
+ */
+export interface MonteCarloBreachResult {
+  /**
+   * Number of distinct paths that breached in at least one forecast period.
+   */
+  breached_paths: number;
+  /**
+   * Per-forecast-period breach probability in timeline order.
+   */
+  by_period: {
+    [k: string]: number;
+  };
+  /**
+   * Simulated metric / node identifier tested.
+   */
+  metric: string;
+  /**
+   * Total number of simulated paths.
+   */
+  n_paths: number;
+  /**
+   * Fraction of simulated paths breaching in at least one forecast period.
+   */
+  overall_probability: number;
+  /**
+   * Number of distinct paths that produced an `UndefinedBase` observation in
+   * at least one forecast period.
+   */
+  undefined_base_paths: number;
+}
+/**
+ * Directional breach test (above or below threshold, optional step-downs and distressed-tail counting) over Monte Carlo paths.
+ */
+export interface MonteCarloBreachSpec {
+  /**
+   * When `true`, treat `Unavailable(UndefinedBase)` samples (such as
+   * leverage when EBITDA turns zero or negative) as breaches.
+   */
+  count_undefined_base_as_breach?: boolean;
+  /**
+   * Breach comparison direction (`above` or `below`).
+   */
+  direction: BreachDirection;
+  /**
+   * Simulated metric / node identifier to test.
+   */
+  metric: string;
+  /**
+   * Optional per-period step-down or step-up thresholds overriding
+   * `threshold` for specific forecast periods.
+   */
+  period_thresholds?: {
+    [k: string]: AmountOrScalar;
+  };
+  /**
+   * Uniform threshold in the metric's units applied to every forecast period
+   * not overridden in `period_thresholds`.
+   */
+  threshold: AmountOrScalar;
+}
+/**
  * Path count, seed and reported percentiles of a Monte Carlo statement-model evaluation.
  */
 export interface MonteCarloConfig {
@@ -8094,6 +8401,15 @@ export interface MonteCarloConfig {
    * number `42`) so every host carries it exactly.
    */
   seed: string;
+  /**
+   * Treat `Unavailable(UndefinedBase)` samples (for example `debt_to_ebitda`
+   * when a severe recession path produces non-positive EBITDA) as distressed
+   * tail observations rather than marking the entire run incomplete.
+   *
+   * Other unavailability reasons (`MissingInput`, `Masked`, etc.) still
+   * produce `MonteCarloIncomplete`. Defaults to `false`.
+   */
+  undefined_base_as_tail?: boolean;
 }
 /**
  * Why a Monte Carlo run published no statistics.
@@ -8243,12 +8559,23 @@ export interface PercentileSeries {
    */
   sample_count: number;
   /**
+   * Count of `Unavailable(UndefinedBase)` tail observations per forecast
+   * period when `undefined_base_as_tail` is enabled. Omitted for periods
+   * with zero undefined-base samples.
+   */
+  undefined_base_counts?: {
+    [k: string]: number;
+  };
+  /**
    * Units of every value: scalar, or money in one currency.
    */
   value_type: NodeValueType;
   /**
    * Period → `(probability, value)` pairs in ascending probability. The
-   * value is the R-7 sample quantile, in `value_type` units.
+   * value is the R-7 sample quantile, in `value_type` units. When
+   * `undefined_base_as_tail` is enabled, quantiles are computed over finite
+   * observations and periods where all paths were `UndefinedBase` hold an
+   * empty vector.
    */
   values: {
     [k: string]: [number, number][];
@@ -8309,6 +8636,14 @@ export interface NormalizationConfig {
    */
   adjustments?: Adjustment[];
   /**
+   * Optional shared aggregate cap baskets constraining groups of adjustments
+   * (for example a combined 25% of EBITDA basket for synergies and
+   * restructuring). Each adjustment may belong to at most one basket, and
+   * basket headroom is consumed in adjustment declaration order after any
+   * per-adjustment cap.
+   */
+  basket_caps?: AdjustmentBasketCap[];
+  /**
    * The new node the adjusted metric is published under (e.g.,
    * "adjusted_ebitda"). It must differ from `target_node` and from every
    * node the result already holds.
@@ -8325,6 +8660,12 @@ export interface NormalizationConfig {
  */
 export interface NormalizationResult {
   /**
+   * Share of the adjusted metric attributable to applied adjustments
+   * (`total_applied_adjustments / final_value`) as a decimal fraction when
+   * `final_value > 0`. `None` when unavailable or when `final_value <= 0`.
+   */
+  addbacks_pct_of_adjusted?: number | null;
+  /**
    * The bridge rows in declaration order. Empty when the period is
    * unavailable.
    */
@@ -8335,6 +8676,11 @@ export interface NormalizationResult {
    */
   base_value?: AmountOrScalar | null;
   /**
+   * Per-basket cap utilization and haircut summaries, in basket declaration
+   * order. Empty when no baskets are configured or the period is unavailable.
+   */
+  baskets?: AppliedBasketCap[];
+  /**
    * The adjusted value. Absent when the period is unavailable.
    */
   final_value?: AmountOrScalar | null;
@@ -8342,6 +8688,21 @@ export interface NormalizationResult {
    * The period this result applies to
    */
   period: PeriodId;
+  /**
+   * Signed sum of all applied adjustment amounts after individual and
+   * basket caps (`final_value - base_value`). Absent when unavailable.
+   */
+  total_applied_adjustments?: AmountOrScalar | null;
+  /**
+   * Non-negative total magnitude removed by individual and shared basket
+   * caps (`Σ (|raw_i| - |applied_i|)`). Absent when unavailable.
+   */
+  total_cap_haircut?: AmountOrScalar | null;
+  /**
+   * Signed sum of all raw adjustment amounts before individual or basket
+   * caps. Absent when the period is unavailable.
+   */
+  total_raw_adjustments?: AmountOrScalar | null;
   /**
    * Why the period has no adjusted value: the target, a percentage
    * reference or a cap base is missing, masked or unavailable. Absent

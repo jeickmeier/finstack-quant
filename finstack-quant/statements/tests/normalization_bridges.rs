@@ -6,7 +6,8 @@ use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{PeriodId, PeriodKind};
 use finstack_quant_core::money::Money;
 use finstack_quant_statements::adjustments::{
-    Adjustment, AdjustmentCap, CapBaseMode, NormalizationConfig, merge_into_results, normalize,
+    Adjustment, AdjustmentBasketCap, AdjustmentCap, BasketSelector, CapBaseMode,
+    NormalizationConfig, merge_into_results, normalize,
 };
 use finstack_quant_statements::builder::ModelBuilder;
 use finstack_quant_statements::checks::{
@@ -432,4 +433,137 @@ fn a_rolled_result_is_normalized_after_the_rollup() {
         .expect_err("published node has no method")
         .to_string();
     assert!(error.contains("adjusted_ebitda"), "{error}");
+}
+
+#[test]
+fn shared_basket_caps_enforce_fifo_headroom_and_emit_quality_diagnostics() {
+    let (_, results) = usd_model();
+
+    // Reported EBITDA = USD 100 in Q1.
+    // Three add-backs:
+    //   1. "sbc": USD 10 (uncapped, outside basket)
+    //   2. "cost_synergy": USD 20, category "synergies"
+    //   3. "restructuring": USD 15, category "restructuring"
+    // Shared basket over categories ["synergies", "restructuring"] capped at 25%
+    // of reported EBITDA (= USD 25):
+    //   - cost_synergy consumes USD 20 of basket (0 haircut, 5 remaining)
+    //   - restructuring gets only USD 5 of its USD 15 (10 haircut, capped)
+    // Total raw = 45, total applied = 35, haircut = 10, adjusted = 135,
+    // addbacks_pct_of_adjusted = 35 / 135.
+    let bridge = NormalizationConfig::new("ebitda", "adjusted_ebitda")
+        .add_adjustment(fixed("sbc", &[(1, "10")]).with_category("sbc"))
+        .expect("sbc")
+        .add_adjustment(fixed("cost_synergy", &[(1, "20")]).with_category("synergies"))
+        .expect("synergy")
+        .add_adjustment(fixed("restructuring", &[(1, "15")]).with_category("restructuring"))
+        .expect("restructuring")
+        .add_basket_cap(AdjustmentBasketCap {
+            id: "synergy_and_restructuring".into(),
+            name: "25% Combined Synergy & Restructuring Basket".into(),
+            selector: BasketSelector::Categories {
+                categories: vec!["synergies".into(), "restructuring".into()],
+            },
+            cap: target_cap(0.25, CapBaseMode::Reported),
+        })
+        .expect("basket");
+
+    let rows = normalize(&results, &bridge).expect("bridge");
+    let q1 = &rows[0];
+    assert_eq!(q1.final_value, Some(usd("135")));
+    assert_eq!(q1.total_raw_adjustments, Some(usd("45")));
+    assert_eq!(q1.total_applied_adjustments, Some(usd("35")));
+    assert_eq!(q1.total_cap_haircut, Some(usd("10")));
+    let pct = q1.addbacks_pct_of_adjusted.expect("positive adjusted base");
+    assert!((pct - (35.0 / 135.0)).abs() < 1e-12, "pct = {pct}");
+
+    assert_eq!(q1.adjustments[1].capped_amount, usd("20"));
+    assert!(!q1.adjustments[1].is_capped);
+    assert_eq!(q1.adjustments[2].capped_amount, usd("5"));
+    assert!(q1.adjustments[2].is_capped);
+    assert_eq!(q1.baskets.len(), 1);
+    let basket = &q1.baskets[0];
+    assert_eq!(basket.basket_id, "synergy_and_restructuring");
+    assert_eq!(basket.cap_base, Some(usd("100")));
+    assert_eq!(basket.cap_limit, usd("25"));
+    assert_eq!(basket.raw_total, usd("35"));
+    assert_eq!(basket.applied_total, usd("25"));
+    assert_eq!(basket.haircut, usd("10"));
+    assert!(basket.is_capped);
+
+    // Progressive basket base: evaluated once on entering the basket's first
+    // member (after sbc = +10 -> progressive base = 110 -> 25% limit = 27.5).
+    let progressive = NormalizationConfig::new("ebitda", "adjusted_ebitda")
+        .add_adjustment(fixed("sbc", &[(1, "10")]).with_category("sbc"))
+        .expect("sbc")
+        .add_adjustment(fixed("cost_synergy", &[(1, "20")]))
+        .expect("synergy")
+        .add_adjustment(fixed("restructuring", &[(1, "15")]))
+        .expect("restructuring")
+        .add_basket_cap(AdjustmentBasketCap {
+            id: "id_basket".into(),
+            name: "Progressive ID Basket".into(),
+            selector: BasketSelector::AdjustmentIds {
+                ids: vec!["cost_synergy".into(), "restructuring".into()],
+            },
+            cap: target_cap(0.25, CapBaseMode::Progressive),
+        })
+        .expect("basket");
+    let prog_q1 = &normalize(&results, &progressive).expect("progressive")[0];
+    assert_eq!(prog_q1.baskets[0].cap_base, Some(usd("110")));
+    assert_eq!(prog_q1.baskets[0].cap_limit, usd("27.5"));
+    assert_eq!(prog_q1.baskets[0].applied_total, usd("27.5"));
+    assert_eq!(prog_q1.final_value, Some(usd("137.5")));
+
+    // Q2 has negative adjusted EBITDA (-50) so `addbacks_pct_of_adjusted` is None.
+    assert_eq!(rows[1].addbacks_pct_of_adjusted, None);
+}
+
+#[test]
+fn overlapping_or_unknown_basket_caps_are_rejected() {
+    let (_, results) = usd_model();
+
+    // Overlapping baskets (same adjustment selected by ID and by category).
+    let overlapping = NormalizationConfig::new("ebitda", "adjusted_ebitda")
+        .add_adjustment(fixed("a", &[(1, "10")]).with_category("synergies"))
+        .expect("a")
+        .add_basket_cap(AdjustmentBasketCap {
+            id: "b1".into(),
+            name: "B1".into(),
+            selector: BasketSelector::AdjustmentIds {
+                ids: vec!["a".into()],
+            },
+            cap: target_cap(0.20, CapBaseMode::Reported),
+        })
+        .expect("b1")
+        .add_basket_cap(AdjustmentBasketCap {
+            id: "b2".into(),
+            name: "B2".into(),
+            selector: BasketSelector::Categories {
+                categories: vec!["synergies".into()],
+            },
+            cap: target_cap(0.25, CapBaseMode::Reported),
+        })
+        .expect("b2");
+    let err = normalize(&results, &overlapping)
+        .expect_err("overlapping baskets")
+        .to_string();
+    assert!(err.contains("disjoint"), "{err}");
+
+    // Unknown adjustment ID in basket selector.
+    let unknown = NormalizationConfig::new("ebitda", "adjusted_ebitda")
+        .add_adjustment(fixed("a", &[(1, "10")]))
+        .expect("a")
+        .add_basket_cap(AdjustmentBasketCap {
+            id: "b1".into(),
+            name: "B1".into(),
+            selector: BasketSelector::AdjustmentIds {
+                ids: vec!["missing".into()],
+            },
+            cap: target_cap(0.20, CapBaseMode::Reported),
+        })
+        .expect("b1");
+    let err = normalize(&results, &unknown)
+        .expect_err("unknown id")
+        .to_string();
+    assert!(err.contains("missing"), "{err}");
 }

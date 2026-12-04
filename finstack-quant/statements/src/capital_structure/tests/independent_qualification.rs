@@ -287,6 +287,7 @@ impl Agreement {
                 sweep_percentage: 0.5,
                 facilities: FacilitySelection::AllEligible,
                 payment_lag_days: None,
+                step_down: None,
             }),
             pik_toggle: Some(PikToggleSpec {
                 liquidity_metric: "liquidity".into(),

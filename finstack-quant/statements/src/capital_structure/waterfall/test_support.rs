@@ -1,6 +1,6 @@
 //! Test-only waterfall drivers.
 
-use super::{WaterfallPeriodResult, execute_waterfall};
+use super::{WaterfallPeriodResult, WaterfallRuntimeMeta, execute_waterfall};
 use crate::capital_structure::{CapitalStructureState, CashflowBreakdown, WaterfallSpec};
 use crate::error::Result;
 use crate::evaluator::EvaluationContext;
@@ -18,12 +18,16 @@ pub(crate) fn execute_waterfall_staged(
 ) -> Result<WaterfallPeriodResult> {
     waterfall_spec.validate()?;
     let mut staged = state.clone();
+    let runtime = WaterfallRuntimeMeta {
+        pool_currency,
+        ..WaterfallRuntimeMeta::default()
+    };
     let result = execute_waterfall(
         context,
         waterfall_spec,
         &mut staged,
         contractual_flows,
-        pool_currency,
+        &runtime,
     )?;
     *state = staged;
     Ok(result)
@@ -71,7 +75,8 @@ pub(crate) fn execute_waterfall_same_period(
         };
         staged.set_period_principal_flows(instrument_id.clone(), &period, claims)?;
     }
-    let result = execute_waterfall(context, waterfall_spec, &mut staged, &dated, None)?;
+    let runtime = WaterfallRuntimeMeta::default();
+    let result = execute_waterfall(context, waterfall_spec, &mut staged, &dated, &runtime)?;
     *state = staged;
     Ok(result)
 }

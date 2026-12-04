@@ -38,6 +38,7 @@ from finstack_quant.statements_analytics import CorkscrewConfig as _host_Corkscr
 from finstack_quant.statements_analytics import CorkscrewReport as _host_CorkscrewReport
 from finstack_quant.statements_analytics import CorporateDcfRequest as _host_CorporateDcfRequest
 from finstack_quant.statements_analytics import CorporateValuationResult as _host_CorporateValuationResult
+from finstack_quant.statements_analytics import CovenantCushionRow as _host_CovenantCushionRow
 from finstack_quant.statements_analytics import CreditAssessment as _host_CreditAssessment
 from finstack_quant.statements_analytics import CreditAssessmentPoint as _host_CreditAssessmentPoint
 from finstack_quant.statements_analytics import CreditContextSpec as _host_CreditContextSpec
@@ -78,6 +79,7 @@ from finstack_quant.statements_analytics import PeerStats as _host_PeerStats
 from finstack_quant.statements_analytics import PropertyTemplateNodes as _host_PropertyTemplateNodes
 from finstack_quant.statements_analytics import QualitativeFlags as _host_QualitativeFlags
 from finstack_quant.statements_analytics import RecoveryEvidence as _host_RecoveryEvidence
+from finstack_quant.statements_analytics import RecoveryWaterfallReport as _host_RecoveryWaterfallReport
 from finstack_quant.statements_analytics import RegressionResult as _host_RegressionResult
 from finstack_quant.statements_analytics import RelativeValueCompany as _host_RelativeValueCompany
 from finstack_quant.statements_analytics import RelativeValueDimension as _host_RelativeValueDimension
@@ -109,6 +111,7 @@ from finstack_quant.statements_analytics import ValuationDiscounts as _host_Valu
 from finstack_quant.statements_analytics import WaccInputs as _host_WaccInputs
 from finstack_quant.statements_analytics import WeightedEclResult as _host_WeightedEclResult
 from finstack_quant.statements_analytics import WeightedImpairedEclResult as _host_WeightedImpairedEclResult
+from finstack_quant.statements_analytics import WorkingCapitalNodes as _host_WorkingCapitalNodes
 from typing import TypeAlias
 import datetime
 
@@ -504,6 +507,26 @@ class CovenantConsequenceRequireCollateral(TypedDict):
 
     require_collateral: RequireCollateral
 
+class CovenantCushionBinding(TypedDict):
+    """
+    Statement node identifiers supplying a covenant's numerator and denominator for cushion and cure sizing.
+    """
+
+    covenant_id: str
+    """
+    Covenant instance identifier matching `CovenantAssessment::covenant_id`.
+    """
+    denominator_node: NotRequired[str | None]
+    """
+    Statement node holding the ratio denominator (e.g., LTM EBITDA for
+    max-leverage tests, or LTM cash interest / debt service for min-coverage tests).
+    """
+    numerator_node: NotRequired[str | None]
+    """
+    Statement node holding the ratio numerator (e.g., gross/net debt for
+    max-leverage tests, or LTM EBITDA for min-coverage/DSCR tests).
+    """
+
 CovenantScope: TypeAlias = Literal["maintenance", "incurrence"]
 """
 Whether a covenant is tested periodically or only upon an action.
@@ -689,6 +712,45 @@ class CovenantTypeMinLiquidity(TypedDict):
 
     min_liquidity: MinLiquidity
 
+class CreditAssessmentConfig(TypedDict):
+    """
+    Explicit statement node bindings for credit assessment ratios and liquidity.
+    """
+
+    capex_node: NotRequired[str | None]
+    """
+    Optional statement node holding single-period capital expenditures (positive).
+    """
+    cash_interest_node: NotRequired[str | None]
+    """
+    Optional statement node holding single-period cash interest (excluding PIK)
+    for cash interest coverage.
+    """
+    cash_node: NotRequired[str | None]
+    """
+    Optional statement node holding period-end cash for net leverage.
+    """
+    debt_node: str
+    """
+    Statement node holding period-end gross debt (e.g., `"total_debt"`).
+    """
+    ebitda_node: str
+    """
+    Statement node holding single-period EBITDA (summed over TTM).
+    """
+    fcf_node: NotRequired[str | None]
+    """
+    Optional statement node holding single-period free cash flow.
+    """
+    interest_expense_node: str
+    """
+    Statement node holding single-period statement interest expense (summed over TTM).
+    """
+    liquidity_node: NotRequired[str | None]
+    """
+    Optional statement node holding period-end total liquidity (cash + undrawn revolver).
+    """
+
 class CreditAssessmentPointDict(TypedDict):
     """
     One period's structured credit metrics. Each metric is `None` when it
@@ -696,21 +758,42 @@ class CreditAssessmentPointDict(TypedDict):
     scalar/monetary representations, or different input currencies).
     """
 
+    cash_interest_coverage: NotRequired[float | None]
+    """
+    TTM EBITDA / TTM cash interest expense (excluding PIK).
+    """
+    ebitda_less_capex_coverage: NotRequired[float | None]
+    """
+    `(TTM EBITDA - TTM CapEx) / TTM interest` using `cash_interest_node` when
+    configured or `interest_expense_node` otherwise.
+    """
+    fcf_to_debt: NotRequired[float | None]
+    """
+    TTM free cash flow / period-end gross debt.
+    """
     free_cash_flow: NotRequired[float | None]
     """
     Free cash flow at this period.
     """
     interest_coverage: NotRequired[float | None]
     """
-    TTM EBITDA / TTM interest expense.
+    TTM EBITDA / TTM statement interest expense.
     """
     leverage_ratio: NotRequired[float | None]
     """
     Total debt / TTM EBITDA.
     """
+    net_leverage: NotRequired[float | None]
+    """
+    Net debt (`total_debt - cash`) / TTM EBITDA.
+    """
     period: str
     """
     Period identifier rendered as a string (e.g. `"2025Q4"`).
+    """
+    total_liquidity: NotRequired[float | None]
+    """
+    Total liquidity (cash plus undrawn revolver availability) at this period.
     """
 
 CreditMeasure: TypeAlias = Literal[
@@ -1171,9 +1254,23 @@ class DcfSensitivityGridSpecDict(TypedDict):
     Annual effective WACC decimal rates, in row order.
     """
 
-DebtInstrumentKind: TypeAlias = Literal["bond", "convertible_bond", "term_loan", "revolving_credit"]
+DebtInstrumentKind: TypeAlias = Literal[
+    "bond",
+    "convertible_bond",
+    "term_loan",
+    "revolving_credit",
+    "operating_lease",
+    "finance_lease",
+    "preferred_equity",
+    "other_debt_like",
+]
 """
-Instrument type of a tranche in the debt stack.
+Instrument or claim type of a tranche in the debt stack.
+"""
+
+DebtRateKind: TypeAlias = Literal["fixed", "floating"]
+"""
+Rate structure classification of a debt tranche.
 """
 
 DecimalWire: TypeAlias = Decimal | str
@@ -1477,6 +1574,11 @@ class EquityBridgeDict(TypedDict):
     Total interest-bearing debt.
     """
 
+ExtremeKind: TypeAlias = Literal["min", "max"]
+"""
+Direction of an extreme over a multi-period horizon target.
+"""
+
 ForecastBootstrapMode: TypeAlias = Literal["growth", "diff"]
 """
 What a bootstrap resamples from its historical series.
@@ -1597,6 +1699,17 @@ class FutureBreach(TypedDict):
     """
     Threshold value
     """
+
+FxConversionRecord = TypedDict(
+    "FxConversionRecord",
+    {
+        "date": DateWire,
+        "from": Currency,
+        "rate": float,
+        "source": str,
+        "to": Currency,
+    },
+)
 
 class GoalSeekSearchBracket(TypedDict):
     """
@@ -1796,6 +1909,65 @@ class LeverageRangeCheck(TypedDict):
     warn_range: tuple[float, float] | list[float]
     """
     `(min, max)` range that triggers a warning when exceeded.
+    """
+
+class LeveragedTaxNodes(TypedDict):
+    """
+    Generated node identifiers for a leveraged cash-tax schedule.
+    """
+
+    cash_taxes: str
+    """
+    Cash income taxes payable (`taxable_income * statutory_tax_rate`).
+    """
+    deductible_interest: str
+    """
+    Total interest deducted for tax purposes in the period.
+    """
+    disallowed_interest_added: str
+    """
+    Current-period interest expense disallowed above the §163(j) cap.
+    """
+    disallowed_interest_beg: str
+    """
+    Beginning disallowed-interest carryforward balance.
+    """
+    disallowed_interest_end: str
+    """
+    Ending disallowed-interest carryforward balance (`beg + added - utilized`).
+    """
+    disallowed_interest_utilized: str
+    """
+    Prior disallowed-interest carryforward utilized against excess cap headroom.
+    """
+    ebt_before_nol: str
+    """
+    Pre-NOL tax-basis earnings before taxes (`ebit - deductible_interest`).
+    """
+    interest_deduction_cap: str
+    """
+    Period §163(j) interest deductibility ceiling (`max(ati, 0) * interest_limit_pct`).
+    """
+    nol_beg: str
+    """
+    Beginning NOL carryforward balance.
+    """
+    nol_end: str
+    """
+    Ending NOL carryforward balance (`beg + generated - utilized`).
+    """
+    nol_generated: str
+    """
+    New NOL generated when `ebt_before_nol < 0` (positive balance addition).
+    """
+    nol_utilized: str
+    """
+    NOL carryforward utilized against positive `ebt_before_nol`, capped by
+    `nol_utilization_cap_pct`.
+    """
+    taxable_income: str
+    """
+    Final positive taxable income after NOL utilization.
     """
 
 LgdType: TypeAlias = Literal["point_in_time", "through_the_cycle", "downturn"]
@@ -2084,6 +2256,11 @@ class OverrideParams(TypedDict):
     Exact levels by period id, in the line's base units; other periods carry forward.
     """
 
+PathShockMode: TypeAlias = Literal["absolute", "additive", "multiplicative_pct"]
+"""
+How a forecast-path shock transforms each forecast period's baseline value.
+"""
+
 class PeerFilterDict(TypedDict):
     """
     Criteria for filtering companies into a peer set.
@@ -2257,6 +2434,11 @@ class QualitativeFlagsDict(TypedDict):
     On internal watchlist.
     """
 
+RateShockCurveKind: TypeAlias = Literal["forward", "discount"]
+"""
+Interest-rate curve family targeted by a parallel rate shock.
+"""
+
 class RawPdCurve(TypedDict):
     """
     Raw user-supplied PD term structure with linear interpolation.
@@ -2299,6 +2481,79 @@ class RecoveryEvidenceDict(TypedDict):
     source_id: str
     """
     Approved recovery estimate or sourced cash-recovery record.
+    """
+
+class RecoveryTrancheClaim(TypedDict):
+    """
+    Default claim sizing, attachment/detachment points, and optional market
+    creation metrics for one tranche in a [`RecoveryWaterfallReport`].
+    """
+
+    accrued_claim: Money
+    """
+    Accrued interest plus interest arrears added to the claim (zero when
+    `include_accrued_interest` is `false` or for off-instrument claims).
+    """
+    attachment_amount: Money
+    """
+    Sum of `total_claim` across all ranks strictly senior to `rank`.
+    """
+    attachment_multiple: NotRequired[float | None]
+    """
+    `attachment_amount / ltm_ebitda` in turns (`None` if LTM EBITDA is
+    unavailable or not positive).
+    """
+    balance: Money
+    """
+    Reporting-currency principal balance from [`capital_structure_summary`].
+    """
+    detachment_amount: Money
+    """
+    Sum of `total_claim` across `rank` and all ranks senior to it.
+    """
+    detachment_multiple: NotRequired[float | None]
+    """
+    `detachment_amount / ltm_ebitda` in turns (`None` if LTM EBITDA is
+    unavailable or not positive).
+    """
+    id: str
+    """
+    Tranche identifier.
+    """
+    implied_creation_multiple: NotRequired[float | None]
+    """
+    Implied enterprise-value creation multiple when acquiring this class at
+    market price: `(senior_claims_at_par + class_at_market - estate_cash) / ltm_ebitda`.
+    `None` without a market price or positive LTM EBITDA.
+    """
+    kind: DebtInstrumentKind
+    """
+    Instrument or claim kind.
+    """
+    market_price_pct: NotRequired[float | None]
+    """
+    Supplied secondary-market trading price in `% of par`, if provided.
+    """
+    market_value: NotRequired[Money | None]
+    """
+    Implied market value of the claim (`total_claim * market_price_pct / 100`).
+    """
+    payment_class: NotRequired[str | None]
+    """
+    Optional payment-class label.
+    """
+    rank: int
+    """
+    Seniority rank (`0` is most senior).
+    """
+    revolver_draw_claim: Money
+    """
+    Additional default revolver draw added to the claim per
+    `revolver_default_draw`.
+    """
+    total_claim: Money
+    """
+    Total default claim (`balance + accrued_claim + revolver_draw_claim`).
     """
 
 class RegressionResultDict(TypedDict):
@@ -2528,6 +2783,11 @@ ReversionMethod: TypeAlias = Literal["immediate"] | ReversionMethodLinear
 How the PD curve reverts from forecast to historical after the R&S period.
 """
 
+RevolverDefaultDrawPolicy: TypeAlias = Literal["drawn_only", "full_draw_cash_retained", "full_draw_cash_burned"]
+"""
+How undrawn revolving-credit availability is treated in default claim sizing.
+"""
+
 RoundingMode: TypeAlias = (
     _host_RoundingMode | Literal["bankers", "midpoint_away_from_zero", "toward_zero", "floor", "ceil"]
 )
@@ -2688,6 +2948,59 @@ class SensitivityScenario(TypedDict):
     """
     Full evaluation results
     """
+
+class SensitivityTargetCell(TypedDict):
+    """
+    Point override on a single `(node_id, period_id)` forecast cell.
+    """
+
+    kind: Literal["cell"]
+    node_id: str
+    """
+    Exact statement node identifier.
+    """
+    period_id: PeriodId
+    """
+    Forecast period identifier to override.
+    """
+
+class SensitivityTargetForecastPath(TypedDict):
+    """
+    Uniform shock applied across every forecast period of `node_id` relative
+    to its baseline evaluated path (upgrades `Calculated` nodes to `Mixed`
+    on the trial clone so EBITDA, margin, or revenue paths can all be shocked).
+    """
+
+    kind: Literal["forecast_path"]
+    mode: PathShockMode
+    """
+    How each perturbation transforms the baseline forecast path.
+    """
+    node_id: str
+    """
+    Exact statement node identifier.
+    """
+
+class SensitivityTargetCurveParallelBp(TypedDict):
+    """
+    Parallel interest-rate curve shift in basis points (`100.0` = +100 bp)
+    applied to a scenario-local bumped [`MarketContext`](finstack_quant_core::market_data::context::MarketContext).
+    """
+
+    curve_id: str
+    """
+    Curve identifier in the supplied market context (e.g., `"USD-SOFR-3M"`).
+    """
+    curve_kind: RateShockCurveKind
+    """
+    Whether the curve is a forward or discount curve.
+    """
+    kind: Literal["curve_parallel_bp"]
+
+SensitivityTarget: TypeAlias = SensitivityTargetCell | SensitivityTargetForecastPath | SensitivityTargetCurveParallelBp
+"""
+Target varied by one [`ParameterSpec`] in sensitivity analysis.
+"""
 
 class SignConventionCheck(TypedDict):
     """
@@ -2982,7 +3295,7 @@ enabling regulatory reporting and model governance review.
 
 class StatementScoringMappingDict(TypedDict):
     """
-    Annual monetary statement sources for a canonical credit score.
+    Monetary statement stock and LTM flow sources for a canonical credit score.
     """
 
     book_equity: NotRequired[str | None]
@@ -3231,11 +3544,70 @@ class TornadoEntryDict(TypedDict):
     """
     parameter_id: str
     """
-    Statement sensitivity parameter identifier in `node@period` form.
+    Sensitivity parameter identifier (`node@period`, `node@forecast`, or
+    `curve:<kind>:<id>`).
     """
     upside: float
     """
     Upside impact (metric change when parameter is at its maximum).
+    """
+
+class TrancheRecovery(TypedDict):
+    """
+    One tranche's recovery outcome under one valuation case.
+    """
+
+    attachment_multiple: NotRequired[float | None]
+    """
+    Attachment multiple (`attachment_amount / ltm_ebitda`).
+    """
+    claim: Money
+    """
+    Default claim sized for this tranche.
+    """
+    detachment_multiple: NotRequired[float | None]
+    """
+    Detachment multiple (`detachment_amount / ltm_ebitda`).
+    """
+    equity_cushion_before_impairment: Money
+    """
+    Signed value cushion above full recovery of this class
+    (`distributable_value - detachment_amount`). Positive values indicate
+    residual value below this class; negative values indicate the value
+    deficit to par recovery.
+    """
+    id: str
+    """
+    Tranche identifier.
+    """
+    is_fulcrum: bool
+    """
+    `true` when the tranche is partially impaired (`0 < recovered < claim`),
+    identifying the fulcrum security.
+    """
+    kind: DebtInstrumentKind
+    """
+    Instrument or claim kind.
+    """
+    payment_class: NotRequired[str | None]
+    """
+    Optional payment-class label.
+    """
+    rank: int
+    """
+    Seniority rank (`0` is most senior).
+    """
+    recovered: Money
+    """
+    Value recovered under strict absolute priority (APR).
+    """
+    recovery_pct: NotRequired[float | None]
+    """
+    `recovered / claim` as a decimal in `[0, 1]` (`None` when `claim == 0`).
+    """
+    shortfall: Money
+    """
+    Unrecovered deficiency (`claim - recovered`).
     """
 
 TrendDirection: TypeAlias = Literal["increasing_is_good", "decreasing_is_good"]
@@ -3269,6 +3641,33 @@ class ValuationDiscountsDict(TypedDict):
     """
     Additional discount (0.0–1.0).
     """
+
+class ValuationInputEnterpriseValue(TypedDict):
+    """
+    Explicit enterprise value in the reporting currency.
+    """
+
+    amount: Money
+    """
+    Reorganization enterprise value (before restructuring fees and cash).
+    """
+    kind: Literal["enterprise_value"]
+
+class ValuationInputEbitdaMultiple(TypedDict):
+    """
+    Enterprise value sized as a multiple of positive LTM EBITDA.
+    """
+
+    kind: Literal["ebitda_multiple"]
+    multiple: float
+    """
+    Non-negative finite EV / LTM EBITDA multiple (`5.0` means 5.0x).
+    """
+
+ValuationInput: TypeAlias = ValuationInputEnterpriseValue | ValuationInputEbitdaMultiple
+"""
+Valuation input defining reorganization enterprise value for one recovery case.
+"""
 
 class VarianceConfig(TypedDict):
     """
@@ -3383,6 +3782,32 @@ class WorkingCapitalConsistency(TypedDict):
     wc_change_cf_node: Id
     """
     Working-capital change node from the cash flow statement.
+    """
+
+class WorkingCapitalNodesDict(TypedDict):
+    """
+    Generated node identifiers for a working-capital schedule.
+    """
+
+    ap_node: str
+    """
+    Period-end Accounts Payable node ID.
+    """
+    ar_node: str
+    """
+    Period-end Accounts Receivable node ID.
+    """
+    change_in_nwc_node: str
+    """
+    Per-period change in Net Working Capital node ID.
+    """
+    inventory_node: str
+    """
+    Period-end Inventory node ID.
+    """
+    nwc_node: str
+    """
+    Period-end Net Working Capital node ID (`AR + Inventory - AP`).
     """
 
 AmountOrScalar: TypeAlias = Money | float
@@ -3601,29 +4026,90 @@ class CapexReconciliation(TypedDict):
     [`finstack_quant_statements::checks::CheckConfig::default_tolerance`].
     """
 
+class CapitalStructureAdjustment(TypedDict):
+    """
+    Off-instrument debt-like, lease, or preferred claim sourced from statement
+    nodes and included alongside modeled debt instruments in
+    [`capital_structure_summary`].
+    """
+
+    balance_node: str
+    """
+    Statement node holding the claim's period-end balance.
+    """
+    id: str
+    """
+    Unique identifier for this claim in the capital structure table.
+    """
+    interest_node: NotRequired[str | None]
+    """
+    Optional statement node holding single-period interest, lease-interest,
+    or preferred-dividend expense (summed over the LTM window). When `None`,
+    the claim contributes zero interest to coverage ratios.
+    """
+    kind: DebtInstrumentKind
+    """
+    Claim classification (`operating_lease`, `finance_lease`,
+    `preferred_equity`, or `other_debt_like`).
+    """
+    maturity: NotRequired[DateWire | None]
+    """
+    Optional final contractual maturity date (`None` for perpetual preferred
+    or unscheduled obligations).
+    """
+    payment_class: NotRequired[str | None]
+    """
+    Optional payment-class label.
+    """
+    rank: int
+    """
+    Seniority rank (`0` is most senior).
+    """
+    rate_kind: NotRequired[DebtRateKind | None]
+    """
+    Optional interest-rate classification (`fixed` or `floating`).
+    """
+
 class CapitalStructureSummaryConfig(TypedDict):
     """
     Reporting period and statement nodes for a capital structure summary.
     """
 
+    capex_node: NotRequired[str | None]
+    """
+    Optional statement node holding single-period capital expenditures
+    (positive cash outflow) for `(LTM EBITDA - LTM CapEx) / LTM Cash Interest`.
+    """
     cash_node: NotRequired[str | None]
     """
     Statement node holding the cash balance at the end of each period.
-    Omitted, the summary has no cash, net debt or net leverage.
+    Omitted, the summary has no cash, net debt, net leverage, or total liquidity.
     """
     ebitda_node: str
     """
     Statement node holding EBITDA for each single period (not already
     trailing). Never inferred from a conventional name.
     """
+    other_claims: NotRequired[list[CapitalStructureAdjustment]]
+    """
+    Optional debt-like, lease, or preferred claims read from statement nodes
+    and merged into the ordered debt stack by `rank`.
+    """
     period: PeriodId
     """
     Reporting period: balances are read at it and the LTM window ends at it.
     """
+    reporting_currency: NotRequired[Currency | None]
+    """
+    Optional reporting currency for consolidating multi-currency tranches
+    using the evaluated run's `cs_cashflows.fx_conversions`. Defaults to
+    `cs_cashflows.reporting_currency` when set, or the single shared tranche
+    currency when all tranches match.
+    """
 
 class CapitalStructureTrancheDict(TypedDict):
     """
-    One debt instrument's row in a [`CapitalStructureSummary`].
+    One debt instrument or debt-like claim's row in a [`CapitalStructureSummary`].
 
     Tranches in one payment class are pari passu, so the figures "through this
     class" are the same on every tranche of the class: they count the whole
@@ -3632,41 +4118,85 @@ class CapitalStructureTrancheDict(TypedDict):
 
     balance: Money
     """
-    Debt balance at the end of the reporting period. For a revolver this is
-    the drawn balance, not the commitment.
+    Debt balance at the end of the reporting period in the summary's
+    reporting currency (`summary.currency`).
+    """
+    cash_interest_coverage: NotRequired[float | None]
+    """
+    LTM EBITDA over the LTM cash interest (excluding PIK) of this class and
+    every class senior to it, in turns; `None` when LTM EBITDA is partial or
+    not positive, or cumulative cash interest is unavailable or not positive.
+    """
+    commitment: NotRequired[Money | None]
+    """
+    Revolving-credit total commitment at the reporting period in the
+    reporting currency (`None` for non-revolvers or when unpopulated).
     """
     cumulative_debt: Money
     """
-    Total balance of this payment class and every class senior to it.
+    Total reporting-currency balance of this payment class and every class
+    senior to it.
+    """
+    effective_rate: NotRequired[float | None]
+    """
+    Realized annual effective cost of debt (`ltm_interest / balance`) as a
+    decimal (`0.065` means 6.5%); `None` when `ltm_interest` is unavailable
+    or `balance` is not positive.
     """
     id: str
     """
-    Instrument identifier in the capital structure.
+    Instrument or claim identifier in the capital structure.
     """
     interest_coverage: NotRequired[float | None]
     """
-    LTM EBITDA over the LTM interest of this class and every class senior to
-    it, in turns; `None` when LTM EBITDA is partial or not positive, or that
-    interest is unavailable or not positive.
+    LTM EBITDA over the LTM total (cash plus PIK) interest of this class and
+    every class senior to it, in turns; `None` when LTM EBITDA is partial or
+    not positive, or that interest is unavailable or not positive.
     """
     kind: DebtInstrumentKind
     """
-    Instrument type.
+    Instrument or claim type.
+    """
+    lc_outstanding: NotRequired[Money | None]
+    """
+    Revolving-credit letters of credit outstanding at the reporting period
+    in the reporting currency (`None` for non-revolvers or when unpopulated).
     """
     leverage: NotRequired[float | None]
     """
     `cumulative_debt` over LTM EBITDA, in turns (`3.5` means 3.5x); `None`
     when LTM EBITDA is partial or not positive.
     """
+    ltm_cash_interest: NotRequired[Money | None]
+    """
+    This tranche's cash interest expense summed over the LTM window in the
+    reporting currency; `None` when `ltm_interest` is unavailable.
+    """
     ltm_interest: NotRequired[Money | None]
     """
-    This tranche's cash plus PIK interest expense summed over the LTM window;
-    `None` when the window is short or the instrument has no cashflows in
-    one of its periods.
+    This tranche's cash plus PIK interest expense summed over the LTM window
+    in the reporting currency; `None` when the window is short or the
+    instrument has no cashflows in one of its periods.
     """
-    maturity: DateWire
+    ltm_pik_interest: NotRequired[Money | None]
     """
-    Final contractual maturity of the instrument.
+    This tranche's PIK interest expense summed over the LTM window in the
+    reporting currency; `None` when `ltm_interest` is unavailable.
+    """
+    maturity: NotRequired[DateWire | None]
+    """
+    Final contractual maturity of the instrument (`None` for perpetual
+    preferred equity or unscheduled claims).
+    """
+    native_balance: Money
+    """
+    Debt balance at the end of the reporting period in the tranche's native
+    currency. For a revolver this is the drawn balance, not the commitment.
+    """
+    net_leverage: NotRequired[float | None]
+    """
+    `(cumulative_debt - cash)` over LTM EBITDA, in turns; `None` without a
+    `cash_node` or when LTM EBITDA is partial or not positive.
     """
     payment_class: NotRequired[str | None]
     """
@@ -3678,10 +4208,25 @@ class CapitalStructureTrancheDict(TypedDict):
     Seniority rank of the payment class; `0` is most senior. Every tranche
     has rank `0` when the waterfall declares no payment classes.
     """
+    rate_kind: NotRequired[DebtRateKind | None]
+    """
+    Fixed vs. floating coupon classification of the tranche.
+    """
     share_of_debt: NotRequired[float | None]
     """
     `balance` over total debt as a decimal (`0.25` means 25%); `None` when
     total debt is not positive.
+    """
+    undrawn_capacity: NotRequired[Money | None]
+    """
+    Revolving-credit undrawn cash availability at the reporting period in
+    the reporting currency (`None` for non-revolvers or when unpopulated).
+    """
+    utilization: NotRequired[float | None]
+    """
+    Revolving-credit utilization `(balance + lc_outstanding) / commitment`
+    as a decimal (`0.40` means 40%); `None` when `commitment` is absent or
+    not positive.
     """
 
 class CeclConfig(TypedDict):
@@ -3968,6 +4513,60 @@ CovenantConsequence: TypeAlias = (
 Consequence of covenant breach
 """
 
+class CovenantCushionRowDict(TypedDict):
+    """
+    Per-period covenant headroom, EBITDA cushion, equity cure required, and debt paydown required.
+    """
+
+    actual_value: NotRequired[float | None]
+    """
+    Observed covenant metric value (`None` if unassessed).
+    """
+    covenant_id: str
+    """
+    Covenant instance identifier.
+    """
+    date: DateWire
+    """
+    Inclusive period-end observation date.
+    """
+    debt_paydown_required: NotRequired[Money | None]
+    """
+    Non-negative monetary debt paydown required to satisfy a max-leverage
+    test (`0` when passing; `debt - threshold * ebitda` when breaching;
+    `None` for non-leverage covenants or when debt/EBITDA bindings are absent).
+    """
+    denominator_cushion_amount: NotRequired[Money | None]
+    """
+    Signed monetary EBITDA cushion before breach (negative when in breach),
+    derived from the bound component nodes in their currency.
+    """
+    ebitda_cushion_pct: NotRequired[float | None]
+    """
+    Percentage drop in EBITDA before breaching as a decimal (`0.25` means
+    EBITDA can fall 25% before breach; negative means EBITDA must rise to
+    cure). Computed as `1 - actual / threshold` for max-leverage tests and
+    `1 - threshold / actual` for min-coverage/DSCR tests.
+    """
+    equity_cure_required: NotRequired[Money | None]
+    """
+    Non-negative monetary EBITDA equity cure required to satisfy the test
+    (`0` when passing; `debt / threshold - ebitda` for max-leverage breaches
+    and `threshold * service - ebitda` for min-coverage breaches).
+    """
+    passed: NotRequired[bool | None]
+    """
+    Whether the covenant passed (`None` if unassessed/waived/inactive).
+    """
+    period: PeriodId
+    """
+    Assessment period identifier.
+    """
+    threshold: NotRequired[float | None]
+    """
+    Effective covenant threshold after schedules and waivers (`None` if unassessed).
+    """
+
 class CovenantStatementUnitMoney(TypedDict):
     """
     Monetary amount whose denomination must match the covenant terms.
@@ -4046,20 +4645,40 @@ class CoverageFloorCheck(TypedDict):
 
 class CreditAssessmentDict(TypedDict):
     """
-    Structured credit assessment: leverage, interest coverage, and free cash flow at a `period` plus a per-period series for trend display.
+    Structured credit assessment: gross/net leverage, total/cash/EBITDA-less-CapEx coverage, FCF/Debt, free cash flow, and liquidity plus a per-period trend series.
     """
 
+    cash_interest_coverage: NotRequired[float | None]
+    """
+    Cash interest coverage at `period`.
+    """
+    currency: NotRequired[Currency | None]
+    """
+    Reporting currency inferred from monetary nodes (`None` for scalar models).
+    """
+    ebitda_less_capex_coverage: NotRequired[float | None]
+    """
+    `(TTM EBITDA - TTM CapEx) / TTM interest` at `period`.
+    """
+    fcf_to_debt: NotRequired[float | None]
+    """
+    TTM free cash flow to gross debt at `period`.
+    """
     free_cash_flow: NotRequired[float | None]
     """
     Free cash flow at `period`.
     """
     interest_coverage: NotRequired[float | None]
     """
-    Interest coverage at `period`.
+    Total interest coverage at `period`.
     """
     leverage_ratio: NotRequired[float | None]
     """
-    Leverage ratio at `period`.
+    Gross leverage ratio at `period`.
+    """
+    net_leverage: NotRequired[float | None]
+    """
+    Net leverage ratio at `period`.
     """
     period: str
     """
@@ -4068,6 +4687,10 @@ class CreditAssessmentDict(TypedDict):
     series: list[CreditAssessmentPoint]
     """
     Per-period series (ascending) for trend display.
+    """
+    total_liquidity: NotRequired[float | None]
+    """
+    Total liquidity at `period`.
     """
 
 class CreditMappingDict(TypedDict):
@@ -4524,6 +5147,30 @@ DcfTerminalShocks: TypeAlias = DcfTerminalShocksStableGrowth | DcfTerminalShocks
 Terminal dimension selected for fixed-statement DCF sensitivity.
 """
 
+class DebtRateMix(TypedDict):
+    """
+    Fixed, floating, and interest-rate-hedged composition of the debt stack.
+    """
+
+    fixed_and_hedged_share: NotRequired[float | None]
+    """
+    `(fixed_debt + min(floating_debt, hedged_notional)) / total_debt` as a
+    decimal in `[0, 1]`; `None` when `total_debt` is not positive.
+    """
+    fixed_debt: Money
+    """
+    Total reporting-currency balance of fixed-rate debt tranches.
+    """
+    floating_debt: Money
+    """
+    Total reporting-currency balance of floating-rate debt tranches.
+    """
+    hedged_notional: Money
+    """
+    Active pay-fixed swap and interest-rate cap notional in the reporting
+    currency as of the reporting period close.
+    """
+
 class DepreciationReconciliation(TypedDict):
     """
     Verifies PP&E(t) = PP&E(t−1) + Capex(t) − D&A(t) − Disposals(t).
@@ -4936,19 +5583,58 @@ class FreeRentWindowSpecDict(TypedDict):
     Period (inclusive) when free rent starts.
     """
 
-class GoalSeekCell(TypedDict):
+class GoalSeekDriverCell(TypedDict):
     """
-    Explicit cell address for the goal-seek driver or target.
+    Single explicit editable assumption cell in a forecast period.
     """
 
+    kind: Literal["cell"]
     node: str
     """
     Exact node identifier in the prepared financial statement.
     """
     period: PeriodId
     """
-    Existing row of the statement forecast.
+    Existing forecast period identifier.
     """
+
+class GoalSeekDriverForecastPath(TypedDict):
+    """
+    Uniform shock applied across every forecast period of `node` relative
+    to its baseline evaluated path (`Absolute`, `Additive`, or
+    `MultiplicativePct` where `-15.0` = -15% haircut).
+    """
+
+    kind: Literal["forecast_path"]
+    mode: PathShockMode
+    """
+    Transformation applied to every forecast period's baseline value.
+    """
+    node: str
+    """
+    Exact statement node identifier (explicit, forecast, or calculated).
+    """
+
+class GoalSeekDriverCurveParallelBp(TypedDict):
+    """
+    Parallel interest-rate curve shift in basis points (`100.0` = +100 bp)
+    applied to the supplied [`MarketContext`].
+    """
+
+    curve_id: str
+    """
+    Curve identifier in the supplied market context (e.g., `"USD-SOFR-3M"`).
+    """
+    curve_kind: RateShockCurveKind
+    """
+    Whether the curve is a forward or discount curve.
+    """
+    kind: Literal["curve_parallel_bp"]
+
+GoalSeekDriver: TypeAlias = GoalSeekDriverCell | GoalSeekDriverForecastPath | GoalSeekDriverCurveParallelBp
+"""
+Editable driver solved by [`goal_seek`].
+"""
 
 class GoalSeekResult(TypedDict):
     """
@@ -4969,7 +5655,7 @@ class GoalSeekResult(TypedDict):
     """
     market_hash: str
     """
-    Fingerprint of the held market used for all evaluation calls.
+    Fingerprint of the market snapshot at the verified solution.
     """
     model: NotRequired[FinancialModelSpec | None]
     """
@@ -4989,7 +5675,9 @@ class GoalSeekResult(TypedDict):
     """
     solved_value: AmountOrScalar
     """
-    Exact reported driver in its original scalar or monetary type.
+    Exact reported driver in its native units (node units for `Cell` and
+    `Absolute`/`Additive` paths; scalar percentage for `MultiplicativePct`;
+    scalar basis points for `CurveParallelBp`).
     """
     target_tolerance: AmountOrScalar
     """
@@ -5000,51 +5688,45 @@ class GoalSeekResult(TypedDict):
     Requested amount or scalar in target units.
     """
 
-class GoalSeekSpecDict(TypedDict):
+class GoalSeekTargetCell(TypedDict):
     """
-    Target node, period and value, driver node and period, model write-back flag and optional bracket of a `goal_seek` solve.
+    Single cell at `(node, period)`.
     """
 
-    as_of: DateWire
+    kind: Literal["cell"]
+    node: str
     """
-    Market pricing day for all trial and final statement evaluations.
+    Exact target node identifier.
     """
-    driver: GoalSeekCell
+    period: PeriodId
     """
-    Editable, selected explicit assumption in a forecast period.
+    Target period identifier.
     """
-    driver_tolerance: float
+
+class GoalSeekTargetHorizonExtreme(TypedDict):
     """
-    Finite positive root tolerance in the driver cell's units.
+    Minimum or maximum of `node` across an explicit non-empty horizon of
+    periods (e.g., minimum cash or minimum DSCR across `2025Q2..2027Q4`).
     """
-    max_iterations: int
+
+    extreme: ExtremeKind
     """
-    Budget for the Brent iterations following the bracket check or search.
+    Whether to target the horizon minimum or maximum.
     """
-    observed_through: DateWire
+    kind: Literal["horizon_extreme"]
+    node: str
     """
-    Inclusive publication cutoff held fixed throughout the solve.
+    Exact target node identifier.
     """
-    search: GoalSeekSearch
+    periods: list[PeriodId]
     """
-    Selected range or bounded search in the driver dimension.
+    Distinct model periods defining the monitoring horizon.
     """
-    target: GoalSeekCell
-    """
-    Target cell in the same or a later forecast period.
-    """
-    target_tolerance: AmountOrScalar
-    """
-    Absolute residual tolerance in the exact type and units of the target.
-    """
-    target_value: AmountOrScalar
-    """
-    Desired amount or scalar, in the target cell's native units.
-    """
-    update_model: bool
-    """
-    Return the validated trial model with the verified driver installed.
-    """
+
+GoalSeekTarget: TypeAlias = GoalSeekTargetCell | GoalSeekTargetHorizonExtreme
+"""
+Target metric matched by [`goal_seek`].
+"""
 
 class GrowthRateConsistency(TypedDict):
     """
@@ -5193,9 +5875,16 @@ class LboExitBridge(TypedDict):
     """
     Enterprise value at the elected exit date.
     """
+    funded_irr: NotRequired[float | None]
+    """
+    Annualized ACT/365F sponsor XIRR on actual funded sponsor cash when the
+    commitment reconciles transaction uses (`funding_gap == 0`), or `None`
+    otherwise.
+    """
     funded_moic: NotRequired[float | None]
     """
-    Proceeds over actual cash only when the commitment reconciles the uses.
+    Proceeds (including any elected interim distributions) over actual cash
+    only when the commitment reconciles the uses.
     """
     net_debt: Money
     """
@@ -5205,9 +5894,16 @@ class LboExitBridge(TypedDict):
     """
     Other signed claims deducted ahead of common equity.
     """
+    sized_irr: NotRequired[float | None]
+    """
+    Annualized ACT/365F sponsor XIRR on implied required sponsor cash
+    (including dated interim distributions and exit proceeds), or `None` on
+    nonpositive required cash, total wipeout with no inflows, or undated bridges.
+    """
     sized_moic: NotRequired[float | None]
     """
-    Proceeds over implied required cash, when required cash is positive.
+    Proceeds (including any elected interim distributions) over implied
+    required cash, when required cash is positive.
     """
     sponsor_proceeds: Money
     """
@@ -5330,14 +6026,84 @@ class LeaseSpecDict(TypedDict):
     First period (inclusive) when the lease is active.
     """
 
+class LeveragedTaxSpec(TypedDict):
+    """
+    IRC 163(j) interest-limitation and NOL carryforward cash-tax schedule configuration.
+    """
+
+    ati_node: str
+    """
+    Statement node ID holding Adjusted Taxable Income (ATI) used as the base
+    for the §163(j) interest deductibility cap (e.g., `"ebitda"` or `"ebit"`).
+    """
+    ebit_node: str
+    """
+    Statement node ID holding operating income (EBIT) before interest expense.
+    """
+    interest_expense_node: str
+    """
+    Statement node ID holding total tax-relevant interest expense (positive outflow).
+    """
+    interest_limit_pct: NotRequired[float]
+    """
+    Maximum deductible interest as a decimal share of positive ATI
+    (e.g., `0.30` for 30% under US IRC §163(j); must lie in `[0.0, 1.0]`).
+    """
+    nol_utilization_cap_pct: NotRequired[float]
+    """
+    Maximum decimal share of positive pre-NOL taxable income offsettable by
+    NOL carryforwards (e.g., `0.80` for 80% under post-TCJA US IRC §172;
+    must lie in `[0.0, 1.0]`).
+    """
+    opening_disallowed_interest: NotRequired[AmountOrScalar | None]
+    """
+    Optional opening disallowed-interest carryforward entering the first
+    model period, in the same currency or scalar unit as `interest_expense_node`.
+    Defaults to zero when `None`.
+    """
+    opening_nol: NotRequired[AmountOrScalar | None]
+    """
+    Optional opening NOL carryforward entering the first model period, in
+    the same currency or scalar unit as `ebit_node`. Defaults to zero when `None`.
+    """
+    prefix: NotRequired[str | None]
+    """
+    Optional node-ID prefix for multi-entity schedules. When `None`,
+    standard unprefixed IDs (`cash_taxes`, `taxable_income`, `nol_end`, ...)
+    are generated.
+    """
+    statutory_tax_rate: float
+    """
+    Statutory cash income tax rate in decimal form (e.g., `0.21` for 21%;
+    must lie in `[0.0, 1.0]`).
+    """
+
+class MarketRateShock(TypedDict):
+    """
+    Parallel interest-rate curve shift applied inside a [`ScenarioDefinition`].
+    """
+
+    curve_id: str
+    """
+    Curve identifier in the supplied [`MarketContext`] (e.g., `"USD-SOFR-3M"`).
+    """
+    curve_kind: RateShockCurveKind
+    """
+    Whether the curve is a forward or discount curve.
+    """
+    shift_bp: float
+    """
+    Parallel shift in basis points (`100.0` = +100 bp = +1.00%).
+    """
+
 class MaturityWallBucketDict(TypedDict):
     """
-    Outstanding balance falling due in one calendar year.
+    Outstanding or scheduled principal falling due in one calendar year.
     """
 
     amount: Money
     """
-    Balance at the reporting period of the tranches maturing in `year`.
+    Reporting-currency principal amount falling due in `year`.
     """
     share_of_debt: NotRequired[float | None]
     """
@@ -5346,7 +6112,7 @@ class MaturityWallBucketDict(TypedDict):
     """
     year: int
     """
-    Calendar year of the final maturities in this bucket.
+    Calendar year of the principal due in this bucket.
     """
 
 class MetricExtractorMultiple(TypedDict):
@@ -5402,33 +6168,30 @@ class ParameterSpecDict(TypedDict):
     """
     Parameter to vary in sensitivity analysis.
 
-    The wire form carries exactly one of `perturbations` (absolute values) or
-    `pct_range` (percentage moves of `base_value`, converted on deserialization
-    as by [`Self::with_percentages`]); it always serializes the absolute values.
+    The wire form carries `target` plus exactly one of `perturbations` (direct
+    shock values in the target's units) or `pct_range` (percentage moves of
+    `base_value`, converted on deserialization as by [`Self::with_percentages`]);
+    it always serializes `perturbations`.
     """
 
-    base_value: float
+    base_value: NotRequired[float]
     """
-    Base value in the node's units; `pct_range` moves are applied to it.
-    """
-    node_id: str
-    """
-    Node identifier
+    Base value in target units (`0.0` default for relative shifts and curve bumps).
     """
     pct_range: NotRequired[list[float] | None]
     """
     Percentage moves of `base_value` (`10.0` is a 10% increase), each
-    substituted as `base_value * (1 + pct / 100)`; give exactly one of
+    converted as `base_value * (1 + pct / 100)`; give exactly one of
     `perturbations` and `pct_range`.
-    """
-    period_id: PeriodId
-    """
-    Period to vary
     """
     perturbations: NotRequired[list[float] | None]
     """
-    Absolute values to substitute for this node/period; give exactly one of
+    Direct shock values applied to `target`; give exactly one of
     `perturbations` and `pct_range`.
+    """
+    target: SensitivityTarget
+    """
+    Target varied by this parameter.
     """
 
 class PeerSetDict(TypedDict):
@@ -5497,6 +6260,141 @@ class RatingPdMap(TypedDict):
     Cumulative PD curves keyed by the rating label
     [`PdTermStructure::cumulative_pd`] looks up. Lookup uses the map
     key; the curve's own rating label need not match the key.
+    """
+
+class RecoveryCaseResult(TypedDict):
+    """
+    Recovery allocation results for a single valuation case.
+    """
+
+    admin_costs: Money
+    """
+    Restructuring and professional fees deducted (`enterprise_value * admin_cost_pct`).
+    """
+    case_name: str
+    """
+    Valuation case label.
+    """
+    distributable_value: Money
+    """
+    Net value distributed down the waterfall (`max(0, enterprise_value - admin_costs + eligible_cash)`).
+    """
+    eligible_cash: Money
+    """
+    Estate cash added to distributable value (including retained revolver
+    draws under `FullDrawCashRetained`).
+    """
+    enterprise_value: Money
+    """
+    Reorganization enterprise value before fees and cash.
+    """
+    fulcrum_tranche_ids: list[str]
+    """
+    Identifiers of all fulcrum tranches (`0 < recovered < claim`).
+    """
+    residual_equity_value: Money
+    """
+    Residual value left for common equity (`distributable_value - total_recovered`).
+    """
+    total_claims: Money
+    """
+    Sum of default claims across all tranches.
+    """
+    total_recovered: Money
+    """
+    Sum of recoveries across all tranches.
+    """
+    total_recovery_pct: NotRequired[float | None]
+    """
+    Aggregate debt recovery fraction (`total_recovered / total_claims`);
+    `None` when `total_claims == 0`.
+    """
+    tranches: list[TrancheRecovery]
+    """
+    Per-tranche recoveries in seniority and declaration order.
+    """
+
+class RecoveryValuationCase(TypedDict):
+    """
+    One reorganization valuation scenario in a [`RecoveryWaterfallSpec`].
+    """
+
+    name: str
+    """
+    Unique case label (e.g., `"downside_4x"`, `"base_6x"`).
+    """
+    valuation: ValuationInput
+    """
+    Reorganization enterprise value input for this case.
+    """
+
+class RecoveryWaterfallReportDict(TypedDict):
+    """
+    Absolute-priority tranche recovery waterfall across valuation cases with fulcrum detection and market-implied creation multiples.
+    """
+
+    as_of: PeriodId
+    """
+    Reporting period.
+    """
+    cases: list[RecoveryCaseResult]
+    """
+    Evaluated recovery waterfall per valuation case, in input order.
+    """
+    claims: list[RecoveryTrancheClaim]
+    """
+    Sized default claims and structural attachment/detachment points.
+    """
+    currency: Currency
+    """
+    Reporting currency for every monetary value in the report.
+    """
+    ltm_ebitda: NotRequired[Money | None]
+    """
+    LTM EBITDA from the underlying capital-structure summary.
+    """
+
+class RecoveryWaterfallSpec(TypedDict):
+    """
+    Enterprise-value and EBITDA-multiple recovery waterfall specification with revolver draw, admin cost, and market price assumptions.
+    """
+
+    admin_cost_pct: NotRequired[float]
+    """
+    Restructuring and professional fees as a decimal fraction of enterprise
+    value in `[0.0, 1.0)` (default `0.0`, e.g., `0.05` = 5% admin costs).
+    """
+    cases: list[RecoveryValuationCase]
+    """
+    Non-empty list of reorganization enterprise valuation cases to evaluate.
+    """
+    include_accrued_interest: NotRequired[bool]
+    """
+    Whether `accrued_interest + interest_arrears` from `cs_cashflows` at the
+    reporting period are added to each modeled instrument's default claim
+    (default `false`).
+    """
+    include_cash: NotRequired[bool]
+    """
+    Whether estate cash (`summary_config.cash_node`) is added to
+    distributable value (default `true`).
+    """
+    market_prices_pct: NotRequired[dict[str, float]]
+    """
+    Optional secondary-market trading prices by tranche identifier as a
+    percentage of par (`82.5` means 82.5 cents on the dollar). Used to
+    compute market values and implied enterprise-value creation multiples.
+    """
+    revolver_default_draw: NotRequired[RevolverDefaultDrawPolicy]
+    """
+    Policy governing undrawn revolving-credit draws at default (default
+    [`RevolverDefaultDrawPolicy::DrawnOnly`]).
+    """
+    summary_config: CapitalStructureSummaryConfig
+    """
+    Capital-structure summary configuration defining the reporting period,
+    EBITDA node, optional cash node, optional reporting currency, and any
+    off-instrument debt-like claims.
     """
 
 class RelativeValueDimensionDict(TypedDict):
@@ -5713,15 +6611,16 @@ class ScenarioDefinition(TypedDict):
     Definition for a single named scenario.
 
     Scenarios are attached to a base [`FinancialModelSpec`] and specify an
-    optional parent plus typed scalar or monetary value overrides and forecast
-    specification overrides for named nodes.
+    optional parent plus typed scalar or monetary value overrides, forecast
+    specification overrides, and optional parallel interest-rate market shocks.
 
     The JSON representation mirrors the design docs example:
 
     ```json
     "downside": {
       "parent": "base",
-      "overrides": { "revenue_growth": -0.05, "margin": -0.02 }
+      "overrides": { "revenue_growth": -0.05, "margin": -0.02 },
+      "market_shocks": [{ "curve_id": "USD-SOFR-3M", "curve_kind": "forward", "shift_bp": 200.0 }]
     }
     ```
     """
@@ -5741,6 +6640,12 @@ class ScenarioDefinition(TypedDict):
     win (`Value > Forecast > Formula`): a value override, a per-period
     override or a model value in a forecast period hides the forecast in
     that period.
+    """
+    market_shocks: NotRequired[list[MarketRateShock]]
+    """
+    Optional parallel interest-rate curve shocks applied to the supplied
+    [`MarketContext`] for this scenario. Across a parent chain, a child's
+    shock replaces its parent's shock for the same `(curve_kind, curve_id)`.
     """
     overrides: NotRequired[dict[str, AmountOrScalar]]
     """
@@ -6130,6 +7035,64 @@ class VarianceReport(TypedDict):
     Per-metric, per-period variance rows.
     """
 
+class WorkingCapitalSpec(TypedDict):
+    """
+    DSO, DIO, and DPO driver configuration for generating a working-capital and delta-NWC schedule.
+    """
+
+    ap_node: NotRequired[str]
+    """
+    Output node ID for period-end Accounts Payable.
+    """
+    ar_node: NotRequired[str]
+    """
+    Output node ID for period-end Accounts Receivable.
+    """
+    change_in_nwc_node: NotRequired[str]
+    """
+    Output node ID for per-period change in Net Working Capital
+    (`NWC - prior NWC`; positive denotes a cash outflow / NWC build).
+    """
+    cogs_node: str
+    """
+    Statement node ID holding per-period cost of goods sold (positive flow).
+    """
+    days_basis: NotRequired[float]
+    """
+    Annual day-count basis used to scale annualized flows into balances
+    (must be finite and positive; defaults to `365.0`).
+    """
+    dio_node: str
+    """
+    Statement node ID holding Days Inventory Outstanding (DIO), in days.
+    """
+    dpo_node: str
+    """
+    Statement node ID holding Days Payable Outstanding (DPO), in days.
+    """
+    dso_node: str
+    """
+    Statement node ID holding Days Sales Outstanding (DSO), in days.
+    """
+    inventory_node: NotRequired[str]
+    """
+    Output node ID for period-end Inventory.
+    """
+    nwc_node: NotRequired[str]
+    """
+    Output node ID for period-end Net Working Capital (`AR + Inventory - AP`).
+    """
+    opening_nwc: NotRequired[AmountOrScalar | None]
+    """
+    Optional opening Net Working Capital immediately prior to the first model
+    period, in the same currency or scalar unit as `revenue_node` and `cogs_node`.
+    When `None`, the opening balance defaults to zero.
+    """
+    revenue_node: str
+    """
+    Statement node ID holding per-period revenue (positive flow).
+    """
+
 class BuiltinCheckSpec2(TypedDict):
     """
     Retained earnings reconciliation across periods.
@@ -6239,7 +7202,19 @@ class CapitalStructureSummary(TypedDict):
     """
     currency: Currency
     """
-    Currency every tranche and monetary node is in.
+    Reporting currency every consolidated figure is expressed in.
+    """
+    ebitda_less_capex_coverage: NotRequired[float | None]
+    """
+    `(LTM EBITDA - LTM CapEx)` over LTM cash interest of every tranche, in
+    turns; `None` without `capex_node`, when the LTM window is short, or
+    when cash interest is unavailable or not positive.
+    """
+    fx_conversions: NotRequired[list[FxConversionRecord]]
+    """
+    Audited FX conversions from `cs_cashflows.fx_conversions` applied at the
+    reporting period to convert foreign-currency tranches or hedges into
+    `currency`. Empty for single-currency stacks.
     """
     ltm_ebitda: NotRequired[Money | None]
     """
@@ -6258,9 +7233,21 @@ class CapitalStructureSummary(TypedDict):
     """
     maturity_wall: list[MaturityWallBucket]
     """
-    Non-zero balances by calendar year of final maturity, ascending. Uses the
-    balance at the reporting period and ignores any scheduled amortization
-    after it.
+    Non-zero balances by calendar year of final contractual maturity,
+    ascending. Uses the balance at the reporting period and ignores any
+    scheduled amortization after it; omits perpetual/undated claims.
+    """
+    near_term_maturities_12m: Money
+    """
+    Scheduled principal (amortization plus bullet maturities) falling due
+    within 12 calendar months of the reporting period close (including any
+    past-due balances).
+    """
+    near_term_maturities_24m: Money
+    """
+    Scheduled principal (amortization plus bullet maturities) falling due
+    within 24 calendar months of the reporting period close (including any
+    past-due balances).
     """
     net_debt: NotRequired[Money | None]
     """
@@ -6273,24 +7260,69 @@ class CapitalStructureSummary(TypedDict):
     when LTM EBITDA is partial or not positive. Negative when cash exceeds
     debt.
     """
+    rate_mix: DebtRateMix
+    """
+    Fixed vs. floating debt composition and active interest-rate hedge
+    coverage at the reporting period close.
+    """
+    scheduled_maturity_wall: NotRequired[list[MaturityWallBucket]]
+    """
+    Amortization-aware principal maturity wall combining future model
+    `scheduled_principal_due` payments with unamortized bullet residuals at
+    final contractual maturity, grouped by calendar year ascending.
+    """
+    total_cash_coverage: NotRequired[float | None]
+    """
+    LTM EBITDA over the LTM cash interest (excluding PIK) of every tranche,
+    in turns; `None` when LTM EBITDA is partial or not positive, or cash
+    interest is unavailable or not positive.
+    """
+    total_commitment: Money
+    """
+    Sum of revolving-credit commitments at the reporting period (zero when
+    no revolver commitments are present).
+    """
     total_coverage: NotRequired[float | None]
     """
-    LTM EBITDA over the LTM interest of every tranche, in turns; `None` when
-    LTM EBITDA is partial or not positive, or that interest is unavailable or
-    not positive.
+    LTM EBITDA over the LTM total (cash plus PIK) interest of every tranche,
+    in turns; `None` when LTM EBITDA is partial or not positive, or that
+    interest is unavailable or not positive.
     """
     total_debt: Money
     """
-    Sum of tranche balances at the reporting period.
+    Sum of reporting-currency tranche balances at the reporting period.
     """
     total_leverage: NotRequired[float | None]
     """
     `total_debt` over LTM EBITDA, in turns; `None` when LTM EBITDA is
     partial or not positive.
     """
+    total_liquidity: NotRequired[Money | None]
+    """
+    `cash + total_undrawn_capacity` at the reporting period; `None` without
+    a `cash_node`.
+    """
+    total_undrawn_capacity: Money
+    """
+    Sum of revolving-credit undrawn availability at the reporting period
+    (zero when no revolver availability is present).
+    """
     tranches: list[CapitalStructureTranche]
     """
-    Tranches by rank, then model declaration order.
+    Tranches by rank, then model declaration order (with `other_claims`
+    appended after instruments of the same rank).
+    """
+    weighted_average_cost_of_debt: NotRequired[float | None]
+    """
+    Balance-weighted average effective annual cost of debt across
+    positive-balance tranches (decimal); `None` when any positive-balance
+    tranche lacks an LTM effective rate or total debt is not positive.
+    """
+    weighted_average_maturity_years: NotRequired[float | None]
+    """
+    Balance-weighted average remaining maturity in years (`ACT/365.25`)
+    across positive-balance tranches with a contractual maturity date; `None`
+    when no dated positive-balance debt exists.
     """
 
 class CashReconciliation(TypedDict):
@@ -6837,6 +7869,53 @@ class ForecastMetricsDict(TypedDict):
     every denominator is below that threshold.
     """
 
+class GoalSeekSpecDict(TypedDict):
+    """
+    Driver (single cell, forecast path, or parallel rate curve shift), target (cell or horizon min/max), tolerances, and search bounds of a `goal_seek` solve.
+    """
+
+    as_of: DateWire
+    """
+    Market pricing day for all trial and final statement evaluations.
+    """
+    driver: GoalSeekDriver
+    """
+    Driver varied by the solver (forecast cell, full forecast path, or
+    parallel interest-rate curve shock in basis points).
+    """
+    driver_tolerance: float
+    """
+    Finite positive root tolerance in the driver's units.
+    """
+    max_iterations: int
+    """
+    Budget for the Brent iterations following the bracket check or search.
+    """
+    observed_through: DateWire
+    """
+    Inclusive publication cutoff held fixed throughout the solve.
+    """
+    search: GoalSeekSearch
+    """
+    Selected range or bounded search in the driver dimension.
+    """
+    target: GoalSeekTarget
+    """
+    Target cell or horizon extreme (`Min` / `Max`) matched to `target_value`.
+    """
+    target_tolerance: AmountOrScalar
+    """
+    Absolute residual tolerance in the exact type and units of the target.
+    """
+    target_value: AmountOrScalar
+    """
+    Desired amount or scalar, in the target's native units.
+    """
+    update_model: bool
+    """
+    Return the validated trial model with the verified driver installed.
+    """
+
 class ImpairedEclResultDict(TypedDict):
     """
     Signed recovery shortfall and nonnegative credit-impaired allowance.
@@ -6972,6 +8051,18 @@ class LboRequestDict(TypedDict):
     funding: LboFunding
     """
     Date, actual closing uses and named admissible cash sources.
+    """
+    include_waterfall_equity_distributions: NotRequired[bool]
+    """
+    When `true`, read dated interim sponsor equity distributions from the
+    evaluated capital-structure waterfall (`cs_cashflows.equity_distribution`).
+    Mutually exclusive with `interim_distributions_node`.
+    """
+    interim_distributions_node: NotRequired[str | None]
+    """
+    Optional statement node holding dated interim sponsor equity distributions
+    (nonnegative monetary inflows between `entry_date` and `exit_valuation_date`).
+    Mutually exclusive with `include_waterfall_equity_distributions`.
     """
 
 class LboResult(TypedDict):
@@ -7562,6 +8653,8 @@ CorporateValuationResult: TypeAlias = _host_CorporateValuationResult | Corporate
 
 Covenant: TypeAlias = _host_Covenant | CovenantDict
 
+CovenantCushionRow: TypeAlias = _host_CovenantCushionRow | CovenantCushionRowDict
+
 CovenantReport: TypeAlias = _host_CovenantReport | CovenantReportDict
 
 CovenantSpec: TypeAlias = _host_CovenantSpec | CovenantSpecDict
@@ -7644,6 +8737,8 @@ QualitativeFlags: TypeAlias = _host_QualitativeFlags | QualitativeFlagsDict
 
 RecoveryEvidence: TypeAlias = _host_RecoveryEvidence | RecoveryEvidenceDict
 
+RecoveryWaterfallReport: TypeAlias = _host_RecoveryWaterfallReport | RecoveryWaterfallReportDict
+
 RegressionResult: TypeAlias = _host_RegressionResult | RegressionResultDict
 
 RelativeValueCompany: TypeAlias = _host_RelativeValueCompany | RelativeValueCompanyDict
@@ -7704,6 +8799,8 @@ WeightedEclResult: TypeAlias = _host_WeightedEclResult | WeightedEclResultDict
 
 WeightedImpairedEclResult: TypeAlias = _host_WeightedImpairedEclResult | WeightedImpairedEclResultDict
 
+WorkingCapitalNodes: TypeAlias = _host_WorkingCapitalNodes | WorkingCapitalNodesDict
+
 __all__ = [
     "AccountType",
     "AllNodes",
@@ -7716,6 +8813,7 @@ __all__ = [
     "BridgeStep",
     "BuiltinCheckSpec",
     "CapexReconciliation",
+    "CapitalStructureAdjustment",
     "CapitalStructureSummary",
     "CapitalStructureSummaryConfig",
     "CapitalStructureTranche",
@@ -7750,6 +8848,8 @@ __all__ = [
     "CovenantAssessment",
     "CovenantAssessmentState",
     "CovenantConsequence",
+    "CovenantCushionBinding",
+    "CovenantCushionRow",
     "CovenantObservationBinding",
     "CovenantReport",
     "CovenantScope",
@@ -7758,6 +8858,7 @@ __all__ = [
     "CovenantType",
     "CoverageFloorCheck",
     "CreditAssessment",
+    "CreditAssessmentConfig",
     "CreditAssessmentPoint",
     "CreditContextReport",
     "CreditContextSpec",
@@ -7790,6 +8891,8 @@ __all__ = [
     "DcfShockReport",
     "DcfTerminalShocks",
     "DebtInstrumentKind",
+    "DebtRateKind",
+    "DebtRateMix",
     "DecimalWire",
     "DependencyTree",
     "DepreciationReconciliation",
@@ -7810,6 +8913,7 @@ __all__ = [
     "Explanation",
     "ExplanationStep",
     "Exposure",
+    "ExtremeKind",
     "FadeToTargetParams",
     "FcfSignCheck",
     "ForecastBootstrapMode",
@@ -7822,10 +8926,12 @@ __all__ = [
     "FormulaCheckSpec",
     "FreeRentWindowSpec",
     "FutureBreach",
-    "GoalSeekCell",
+    "FxConversionRecord",
+    "GoalSeekDriver",
     "GoalSeekResult",
     "GoalSeekSearch",
     "GoalSeekSpec",
+    "GoalSeekTarget",
     "GrowthPctParams",
     "GrowthRateConsistency",
     "Id",
@@ -7849,10 +8955,13 @@ __all__ = [
     "LeaseGrowthConvention",
     "LeaseSpec",
     "LeverageRangeCheck",
+    "LeveragedTaxNodes",
+    "LeveragedTaxSpec",
     "LgdType",
     "LiquidityRunwayCheck",
     "ManagementFeeBase",
     "ManagementFeeSpec",
+    "MarketRateShock",
     "Materiality",
     "MaturityWallBucket",
     "MeanRevertingParams",
@@ -7868,6 +8977,7 @@ __all__ = [
     "ObservationCutoff",
     "OverrideParams",
     "ParameterSpec",
+    "PathShockMode",
     "PeerFilter",
     "PeerSet",
     "PeerStats",
@@ -7877,9 +8987,15 @@ __all__ = [
     "PositiveF64Wire",
     "PropertyTemplateNodes",
     "QualitativeFlags",
+    "RateShockCurveKind",
     "RatingPdMap",
     "RawPdCurve",
+    "RecoveryCaseResult",
     "RecoveryEvidence",
+    "RecoveryTrancheClaim",
+    "RecoveryValuationCase",
+    "RecoveryWaterfallReport",
+    "RecoveryWaterfallSpec",
     "RegressionResult",
     "RelativeValueCompany",
     "RelativeValueDimension",
@@ -7894,6 +9010,7 @@ __all__ = [
     "ResultsMeta",
     "RetainedEarningsReconciliation",
     "ReversionMethod",
+    "RevolverDefaultDrawPolicy",
     "RoundingContext",
     "RoundingMode",
     "RunProvenance",
@@ -7913,6 +9030,7 @@ __all__ = [
     "SensitivityMode",
     "SensitivityResult",
     "SensitivityScenario",
+    "SensitivityTarget",
     "SignConventionCheck",
     "SignConventionPolicy",
     "SpringingCondition",
@@ -7936,9 +9054,11 @@ __all__ = [
     "TimeSeriesParams",
     "ToleranceConfig",
     "TornadoEntry",
+    "TrancheRecovery",
     "TrendCheck",
     "TrendDirection",
     "ValuationDiscounts",
+    "ValuationInput",
     "VarianceConfig",
     "VarianceReport",
     "VarianceRow",
@@ -7946,4 +9066,6 @@ __all__ = [
     "WeightedEclResult",
     "WeightedImpairedEclResult",
     "WorkingCapitalConsistency",
+    "WorkingCapitalNodes",
+    "WorkingCapitalSpec",
 ]

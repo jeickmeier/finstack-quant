@@ -1,13 +1,13 @@
 //! Sensitivity, variance, and scenario-set configuration Python bindings.
 
 use crate::bindings::extract::{label, parse_label};
-use crate::bindings::macros::{py_getters, serde_repr, wire_methods};
+use crate::bindings::macros::{py_getters, serde_getters, serde_repr, wire_methods};
 use crate::bindings::statements::types::PyForecastSpec;
 use crate::bindings::statements::{extract_amount_or_scalar, parse_period_id};
 use finstack_quant_statements_analytics::analysis::{
-    ParameterSpec as RustParameterSpec, ScenarioDefinition, ScenarioSet as RustScenarioSet,
-    SensitivityConfig as RustSensitivityConfig, SensitivityMode,
-    VarianceConfig as RustVarianceConfig,
+    MarketRateShock, ParameterSpec as RustParameterSpec, PathShockMode, RateShockCurveKind,
+    ScenarioDefinition, ScenarioSet as RustScenarioSet, SensitivityConfig as RustSensitivityConfig,
+    SensitivityMode, SensitivityTarget, VarianceConfig as RustVarianceConfig,
 };
 use indexmap::IndexMap;
 use pyo3::prelude::*;
@@ -98,14 +98,56 @@ impl PyParameterSpec {
             .map_err(crate::errors::statements_to_py)?,
         })
     }
+
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.config", "ParameterSpec.forecast_path")]
+    #[staticmethod]
+    #[pyo3(text_signature = "(node_id, mode, perturbations)")]
+    fn forecast_path(node_id: &str, mode: &str, perturbations: Vec<f64>) -> PyResult<Self> {
+        let mode = parse_label::<PathShockMode>(mode, "mode")?;
+        Ok(Self {
+            inner: RustParameterSpec::forecast_path(node_id, mode, perturbations),
+        })
+    }
+
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.config", "ParameterSpec.curve_parallel_bp")]
+    #[staticmethod]
+    #[pyo3(text_signature = "(curve_id, curve_kind, perturbations)")]
+    fn curve_parallel_bp(
+        curve_id: &str,
+        curve_kind: &str,
+        perturbations: Vec<f64>,
+    ) -> PyResult<Self> {
+        let curve_kind = parse_label::<RateShockCurveKind>(curve_kind, "curve_kind")?;
+        Ok(Self {
+            inner: RustParameterSpec::curve_parallel_bp(curve_id, curve_kind, perturbations),
+        })
+    }
 }
 
 py_getters!(PyParameterSpec("ParameterSpec", module = "finstack_quant.statements_analytics._analysis.config") |s| {
-    node_id -> &str = &s.inner.node_id;
-    period -> String = s.inner.period_id.to_string();
+    node_id -> &str = match &s.inner.target {
+        SensitivityTarget::Cell { node_id, .. }
+        | SensitivityTarget::ForecastPath { node_id, .. } => node_id.as_str(),
+        SensitivityTarget::CurveParallelBp { curve_id, .. } => curve_id.as_str(),
+    };
+    period -> Option<String> = match &s.inner.target {
+        SensitivityTarget::Cell { period_id, .. } => Some(period_id.to_string()),
+        SensitivityTarget::ForecastPath { .. } | SensitivityTarget::CurveParallelBp { .. } => None,
+    };
     base_value -> f64 = s.inner.base_value;
     perturbations -> Vec<f64> = s.inner.perturbations.clone();
+    parameter_key -> String = s.inner.parameter_key();
 });
+
+serde_getters!(
+    PyParameterSpec(
+        "ParameterSpec",
+        module = "finstack_quant.statements_analytics._analysis.config"
+    ) | s
+        | {
+            target = &s.inner.target;
+        }
+);
 
 wire_methods!(
     PyParameterSpec,
@@ -236,8 +278,13 @@ serde_repr!(PyScenarioSet, "ScenarioSet", field_order);
 #[pymethods]
 impl PyScenarioSet {
     #[new]
-    #[pyo3(signature = (scenarios, parents=None))]
-    fn new(scenarios: &Bound<'_, PyDict>, parents: Option<&Bound<'_, PyDict>>) -> PyResult<Self> {
+    #[pyo3(signature = (scenarios, parents=None, market_shocks=None))]
+    fn new(
+        py: Python<'_>,
+        scenarios: &Bound<'_, PyDict>,
+        parents: Option<&Bound<'_, PyDict>>,
+        market_shocks: Option<&Bound<'_, PyDict>>,
+    ) -> PyResult<Self> {
         let mut definitions = IndexMap::with_capacity(scenarios.len());
         for (name, overrides) in scenarios.iter() {
             let name = name.extract::<String>()?;
@@ -247,6 +294,13 @@ impl PyScenarioSet {
                 .transpose()?
                 .map(|value| value.extract::<String>())
                 .transpose()?;
+            if let Some(shocks_map) = market_shocks
+                && let Some(raw_shocks) = shocks_map.get_item(&name)?
+            {
+                definition.market_shocks = crate::bindings::json_bridge::py_to_serde::<
+                    Vec<MarketRateShock>,
+                >(py, &raw_shocks, "market_shocks")?;
+            }
             definitions.insert(name, definition);
         }
         if let Some(parents) = parents {
@@ -255,6 +309,16 @@ impl PyScenarioSet {
                 if !definitions.contains_key(&child) {
                     return Err(crate::errors::value_error(format!(
                         "unknown scenario '{child}' in parents"
+                    )));
+                }
+            }
+        }
+        if let Some(shocks_map) = market_shocks {
+            for (name, _) in shocks_map.iter() {
+                let name = name.extract::<String>()?;
+                if !definitions.contains_key(&name) {
+                    return Err(crate::errors::value_error(format!(
+                        "unknown scenario '{name}' in market_shocks"
                     )));
                 }
             }

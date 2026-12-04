@@ -2481,7 +2481,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json",
             "type_name": "FinancialModelSpec",
             "kind": "input",
-            "bytes": 411266
+            "bytes": 417836
           },
           {
             "path": "schemas/statements/1/forecast_method.schema.json",
@@ -2512,32 +2512,46 @@
             "bytes": 58483
           },
           {
+            "path": "schemas/statements/1/monte_carlo_breach_result.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/statements/1/monte_carlo_breach_result.schema.json",
+            "type_name": "MonteCarloBreachResult",
+            "kind": "output",
+            "bytes": 1911
+          },
+          {
+            "path": "schemas/statements/1/monte_carlo_breach_spec.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/statements/1/monte_carlo_breach_spec.schema.json",
+            "type_name": "MonteCarloBreachSpec",
+            "kind": "input",
+            "bytes": 24087
+          },
+          {
             "path": "schemas/statements/1/monte_carlo_config.schema.json",
             "$id": "https://finstack_quant.dev/schemas/statements/1/monte_carlo_config.schema.json",
             "type_name": "MonteCarloConfig",
             "kind": "input",
-            "bytes": 1905
+            "bytes": 2393
           },
           {
             "path": "schemas/statements/1/monte_carlo_results.schema.json",
             "$id": "https://finstack_quant.dev/schemas/statements/1/monte_carlo_results.schema.json",
             "type_name": "MonteCarloResults",
             "kind": "output",
-            "bytes": 53154
+            "bytes": 54961
           },
           {
             "path": "schemas/statements/1/normalization_config.schema.json",
             "$id": "https://finstack_quant.dev/schemas/statements/1/normalization_config.schema.json",
             "type_name": "NormalizationConfig",
             "kind": "component",
-            "bytes": 29517
+            "bytes": 32271
           },
           {
             "path": "schemas/statements/1/normalization_result.schema.json",
             "$id": "https://finstack_quant.dev/schemas/statements/1/normalization_result.schema.json",
             "type_name": "NormalizationResult",
             "kind": "output",
-            "bytes": 29741
+            "bytes": 33153
           },
           {
             "path": "schemas/statements/1/pricing_flow_selection.schema.json",
@@ -2558,7 +2572,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json",
             "type_name": "StatementResult",
             "kind": "output",
-            "bytes": 111562
+            "bytes": 117820
           }
         ]
       },
@@ -2635,6 +2649,7 @@
           "DebtInstrumentSpec",
           "DecimalWire",
           "DilutionEvent",
+          "DistributionGateSpec",
           "DistributionParams",
           "DividendAdjustment",
           "DrawEvent",
@@ -2642,7 +2657,9 @@
           "DrawRepaySpec",
           "DynamicRecoveryModel",
           "DynamicRecoverySpec",
+          "EcfStepDownSpec",
           "EcfSweepSpec",
+          "EcfSweepTier",
           "EcfTerm",
           "EligibleCollateralSchedule",
           "EndogenousHazardSpec",
@@ -2729,6 +2746,7 @@
           "RateSpec",
           "ReturnFloorKind",
           "ReturnFloorSpec",
+          "RevolverLiquiditySpec",
           "RevolvingCredit",
           "RevolvingCreditFees",
           "RollRule",
@@ -2841,6 +2859,7 @@
           "DebtInstrumentSpec",
           "DecimalWire",
           "DilutionEvent",
+          "DistributionGateSpec",
           "DistributionParams",
           "DividendAdjustment",
           "DrawEvent",
@@ -2848,7 +2867,9 @@
           "DrawRepaySpec",
           "DynamicRecoveryModel",
           "DynamicRecoverySpec",
+          "EcfStepDownSpec",
           "EcfSweepSpec",
+          "EcfSweepTier",
           "EcfTerm",
           "EligibleCollateralSchedule",
           "EndogenousHazardSpec",
@@ -2935,6 +2956,7 @@
           "RateSpec",
           "ReturnFloorKind",
           "ReturnFloorSpec",
+          "RevolverLiquiditySpec",
           "RevolvingCredit",
           "RevolvingCreditFees",
           "RollRule",
@@ -5516,7 +5538,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json",
             "type_name": "FinancialModelSpec",
             "kind": "input",
-            "bytes": 411266
+            "bytes": 417836
           },
           {
             "domain": "statements",
@@ -5552,11 +5574,27 @@
           },
           {
             "domain": "statements",
+            "path": "schemas/statements/1/monte_carlo_breach_result.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/statements/1/monte_carlo_breach_result.schema.json",
+            "type_name": "MonteCarloBreachResult",
+            "kind": "output",
+            "bytes": 1911
+          },
+          {
+            "domain": "statements",
+            "path": "schemas/statements/1/monte_carlo_breach_spec.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/statements/1/monte_carlo_breach_spec.schema.json",
+            "type_name": "MonteCarloBreachSpec",
+            "kind": "input",
+            "bytes": 24087
+          },
+          {
+            "domain": "statements",
             "path": "schemas/statements/1/monte_carlo_config.schema.json",
             "$id": "https://finstack_quant.dev/schemas/statements/1/monte_carlo_config.schema.json",
             "type_name": "MonteCarloConfig",
             "kind": "input",
-            "bytes": 1905
+            "bytes": 2393
           },
           {
             "domain": "statements",
@@ -5564,7 +5602,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements/1/monte_carlo_results.schema.json",
             "type_name": "MonteCarloResults",
             "kind": "output",
-            "bytes": 53154
+            "bytes": 54961
           },
           {
             "domain": "statements",
@@ -5572,7 +5610,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements/1/normalization_config.schema.json",
             "type_name": "NormalizationConfig",
             "kind": "component",
-            "bytes": 29517
+            "bytes": 32271
           },
           {
             "domain": "statements",
@@ -5580,7 +5618,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements/1/normalization_result.schema.json",
             "type_name": "NormalizationResult",
             "kind": "output",
-            "bytes": 29741
+            "bytes": 33153
           },
           {
             "domain": "statements",
@@ -5604,7 +5642,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json",
             "type_name": "StatementResult",
             "kind": "output",
-            "bytes": 111562
+            "bytes": 117820
           },
           {
             "domain": "valuations",

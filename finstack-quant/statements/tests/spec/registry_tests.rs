@@ -101,6 +101,11 @@ fn returns_model(
         ("amortization", [0.0; 4], RollupMethod::Sum),
         ("scheduled_cash_interest_due", [10.0; 4], RollupMethod::Sum),
         ("scheduled_principal_due", [0.0; 4], RollupMethod::Sum),
+        ("cash_interest", [10.0; 4], RollupMethod::Sum),
+        ("capex", [5.0; 4], RollupMethod::Sum),
+        ("cash_taxes", [4.0; 4], RollupMethod::Sum),
+        ("free_cash_flow", [20.0; 4], RollupMethod::Sum),
+        ("funds_from_operations", [25.0; 4], RollupMethod::Sum),
         ("operating_tax", [8.0, 8.0, -4.0, 8.0], RollupMethod::Sum),
         (
             "total_equity",
@@ -114,6 +119,10 @@ fn returns_model(
         ),
         ("current_liabilities", [100.0; 4], RollupMethod::PeriodEnd),
         ("total_debt", [400.0; 4], RollupMethod::PeriodEnd),
+        ("cash", [50.0; 4], RollupMethod::PeriodEnd),
+        ("accounts_receivable", [40.0; 4], RollupMethod::PeriodEnd),
+        ("inventory", [20.0; 4], RollupMethod::PeriodEnd),
+        ("accounts_payable", [16.0; 4], RollupMethod::PeriodEnd),
         (
             "operating_invested_capital",
             [300.0, 340.0, 380.0, -400.0],
@@ -1135,8 +1144,17 @@ fn parity_add_metric_matches_with_builtin_metrics_for_same_nodes() {
         model_builder.value("amortization", &zero_periods(0.0));
         model_builder.value("scheduled_cash_interest_due", &zero_periods(0.0));
         model_builder.value("scheduled_principal_due", &zero_periods(0.0));
+        model_builder.value("cash_interest", &zero_periods(0.0));
+        model_builder.value("capex", &zero_periods(0.0));
+        model_builder.value("cash_taxes", &zero_periods(0.0));
+        model_builder.value("free_cash_flow", &zero_periods(0.0));
+        model_builder.value("funds_from_operations", &zero_periods(0.0));
         model_builder.value("total_assets", &zero_periods(2.0));
         model_builder.value("total_debt", &zero_periods(0.0));
+        model_builder.value("cash", &zero_periods(0.0));
+        model_builder.value("accounts_receivable", &zero_periods(0.0));
+        model_builder.value("inventory", &zero_periods(0.0));
+        model_builder.value("accounts_payable", &zero_periods(0.0));
         model_builder.value("total_equity", &zero_periods(1.0));
         model_builder.value("operating_tax", &zero_periods(0.0));
         model_builder.value("operating_invested_capital", &zero_periods(1.0));
@@ -1457,6 +1475,31 @@ fn parity_with_builtin_metrics_qualifies_intra_namespace_refs() {
                 ),
             ],
         );
+        for extra in [
+            "cash_interest",
+            "capex",
+            "cash_taxes",
+            "free_cash_flow",
+            "funds_from_operations",
+            "cash",
+            "accounts_receivable",
+            "inventory",
+            "accounts_payable",
+        ] {
+            model_builder.value(
+                extra,
+                &[
+                    (
+                        PeriodId::quarter(2025, 1).expect("valid period fixture"),
+                        AmountOrScalar::scalar(0.0),
+                    ),
+                    (
+                        PeriodId::quarter(2025, 2).expect("valid period fixture"),
+                        AmountOrScalar::scalar(0.0),
+                    ),
+                ],
+            );
+        }
         model_builder.with_builtin_metrics().unwrap();
         model_builder.build().unwrap()
     };
@@ -1635,4 +1678,106 @@ fn bundled_leverage_and_coverage_use_complete_windows_and_positive_denominators(
             assert!(!description.contains(claim), "{id}: {claim}");
         }
     }
+}
+
+#[test]
+fn bundled_credit_metrics_compute_and_roll_up_consistently() {
+    use finstack_quant_core::dates::{PeriodId, PeriodKind};
+    use finstack_quant_statements::evaluator::RollupSpec;
+    use indexmap::IndexMap;
+
+    // Quarterly model using `returns_model`:
+    //   revenue = 100/q (400 LTM), cogs = 40/q (160 LTM), opex = 20/q,
+    //   depreciation = 0, amortization = 0 -> ebitda = 40/q (160 LTM).
+    //   total_debt = 400, cash = 50 -> net_debt = 350.
+    //   cash_interest = 10/q (40 LTM), capex = 5/q (20 LTM), cash_taxes = 4/q (16 LTM),
+    //   scheduled_cash_interest_due = 10/q, scheduled_principal_due = 0/q -> debt service = 40 LTM.
+    //   free_cash_flow = 20/q (80 LTM), funds_from_operations = 25/q (100 LTM).
+    //   accounts_receivable = 40, inventory = 20, accounts_payable = 16.
+    let model = returns_model([100.0; 4], |_| {});
+    let results = Evaluator::new().evaluate(&model).expect("evaluation");
+    let q4 = PeriodId::quarter(2025, 4).expect("q4");
+    let close = |actual: Option<f64>, expected: f64, label: &str| {
+        let actual = actual.unwrap_or_else(|| panic!("missing {label}"));
+        assert!(
+            (actual - expected).abs() < 1e-10,
+            "{label}: expected {expected}, got {actual}"
+        );
+    };
+
+    close(results.get("fin.net_debt", &q4), 350.0, "net_debt");
+    close(
+        results.get("fin.net_debt_to_ebitda", &q4),
+        350.0 / 160.0,
+        "net_debt_to_ebitda",
+    );
+    close(
+        results.get("fin.cash_interest_coverage", &q4),
+        160.0 / 40.0,
+        "cash_interest_coverage",
+    );
+    close(
+        results.get("fin.ebitda_less_capex_coverage", &q4),
+        (160.0 - 20.0) / 40.0,
+        "ebitda_less_capex_coverage",
+    );
+    close(
+        results.get("fin.fixed_charge_coverage", &q4),
+        (160.0 - 20.0 - 16.0) / 40.0,
+        "fixed_charge_coverage",
+    );
+    close(
+        results.get("fin.fcf_to_debt", &q4),
+        80.0 / 400.0,
+        "fcf_to_debt",
+    );
+    close(
+        results.get("fin.ffo_to_debt", &q4),
+        100.0 / 400.0,
+        "ffo_to_debt",
+    );
+    close(
+        results.get("fin.fcf_conversion", &q4),
+        80.0 / 160.0,
+        "fcf_conversion",
+    );
+    let expected_dso = (40.0 / 400.0) * 365.0;
+    let expected_dio = (20.0 / 160.0) * 365.0;
+    let expected_dpo = (16.0 / 160.0) * 365.0;
+    close(results.get("fin.dso", &q4), expected_dso, "dso");
+    close(results.get("fin.dio", &q4), expected_dio, "dio");
+    close(results.get("fin.dpo", &q4), expected_dpo, "dpo");
+    close(
+        results.get("fin.cash_conversion_cycle", &q4),
+        expected_dso + expected_dio - expected_dpo,
+        "cash_conversion_cycle",
+    );
+
+    // Annual rollup should preserve exact formulas and period-end net_debt.
+    let annual = results
+        .rollup(
+            &model,
+            &RollupSpec {
+                frequency: PeriodKind::Annual,
+                methods: IndexMap::new(),
+            },
+        )
+        .expect("annual rollup");
+    let fy25 = PeriodId::annual(2025).expect("fy25");
+    close(annual.get("fin.net_debt", &fy25), 350.0, "annual net_debt");
+    close(
+        annual.get("fin.net_debt_to_ebitda", &fy25),
+        350.0 / 160.0,
+        "annual net_debt_to_ebitda",
+    );
+    close(
+        annual.get("fin.fixed_charge_coverage", &fy25),
+        (160.0 - 20.0 - 16.0) / 40.0,
+        "annual fixed_charge_coverage",
+    );
+    close(
+        annual.get("fin.cash_conversion_cycle", &fy25),
+        expected_dso + expected_dio - expected_dpo,
+        "annual ccc",
+    );
 }

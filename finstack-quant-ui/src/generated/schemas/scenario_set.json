@@ -74,7 +74,7 @@
     },
     "d_1aa28628f45df66f024e": {
       "additionalProperties": false,
-      "description": "Definition for a single named scenario.\n\nScenarios are attached to a base [`FinancialModelSpec`] and specify an\noptional parent plus typed scalar or monetary value overrides and forecast\nspecification overrides for named nodes.\n\nThe JSON representation mirrors the design docs example:\n\n```json\n\"downside\": {\n  \"parent\": \"base\",\n  \"overrides\": { \"revenue_growth\": -0.05, \"margin\": -0.02 }\n}\n```",
+      "description": "Definition for a single named scenario.\n\nScenarios are attached to a base [`FinancialModelSpec`] and specify an\noptional parent plus typed scalar or monetary value overrides, forecast\nspecification overrides, and optional parallel interest-rate market shocks.\n\nThe JSON representation mirrors the design docs example:\n\n```json\n\"downside\": {\n  \"parent\": \"base\",\n  \"overrides\": { \"revenue_growth\": -0.05, \"margin\": -0.02 },\n  \"market_shocks\": [{ \"curve_id\": \"USD-SOFR-3M\", \"curve_kind\": \"forward\", \"shift_bp\": 200.0 }]\n}\n```",
       "properties": {
         "forecast_overrides": {
           "additionalProperties": {
@@ -82,6 +82,13 @@
           },
           "description": "Forecast overrides for model nodes, keyed by `node_id`.\n\nEach entry replaces the node's whole [`ForecastSpec`] in this scenario:\nthe method and every parameter it reads (growth rates, `curve`\npaths, `seed`, `std_dev` and other stochastic parameters, external\n`series`, `min` / `max` bounds). A node without a forecast gains one.\nAcross a parent chain the child's spec replaces the parent's for the\nsame node. Parameters are validated when the scenario is evaluated.\n\nThe forecast fills forecast periods only, and explicit values still\nwin (`Value > Forecast > Formula`): a value override, a per-period\noverride or a model value in a forecast period hides the forecast in\nthat period.",
           "type": "object"
+        },
+        "market_shocks": {
+          "description": "Optional parallel interest-rate curve shocks applied to the supplied\n[`MarketContext`] for this scenario. Across a parent chain, a child's\nshock replaces its parent's shock for the same `(curve_kind, curve_id)`.",
+          "items": {
+            "$ref": "#/$defs/d_afd18910848662475f7d"
+          },
+          "type": "array"
         },
         "overrides": {
           "additionalProperties": {
@@ -230,6 +237,21 @@
         }
       ],
       "description": "Value that can be currency-aware or unitless.\n\nUsed for node values that can represent:\n- **Amount**: Currency-aware monetary values (e.g., USD 1,000,000)\n- **Scalar**: Unitless values (e.g., ratios, percentages, counts)"
+    },
+    "d_59ca6d0fd928e96a7a40": {
+      "description": "Interest-rate curve family targeted by a parallel rate shock.",
+      "oneOf": [
+        {
+          "const": "forward",
+          "description": "Forward/projection rate curve (e.g., SOFR, EURIBOR).",
+          "type": "string"
+        },
+        {
+          "const": "discount",
+          "description": "Discounting curve (e.g., USD-OIS).",
+          "type": "string"
+        }
+      ]
     },
     "d_64bfae777a8ae7e8ab2b": {
       "additionalProperties": false,
@@ -1485,6 +1507,31 @@
         "historical",
         "mode",
         "seed"
+      ],
+      "type": "object"
+    },
+    "d_afd18910848662475f7d": {
+      "additionalProperties": false,
+      "description": "Parallel interest-rate curve shift applied inside a [`ScenarioDefinition`].",
+      "properties": {
+        "curve_id": {
+          "description": "Curve identifier in the supplied [`MarketContext`] (e.g., `\"USD-SOFR-3M\"`).",
+          "type": "string"
+        },
+        "curve_kind": {
+          "$ref": "#/$defs/d_59ca6d0fd928e96a7a40",
+          "description": "Whether the curve is a forward or discount curve."
+        },
+        "shift_bp": {
+          "description": "Parallel shift in basis points (`100.0` = +100 bp = +1.00%).",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "curve_id",
+        "curve_kind",
+        "shift_bp"
       ],
       "type": "object"
     },

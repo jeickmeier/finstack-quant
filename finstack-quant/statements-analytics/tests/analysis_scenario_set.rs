@@ -107,6 +107,7 @@ fn evaluate_all_applies_overrides_and_evaluates() {
             period_overrides: IndexMap::new(),
             forecast_overrides: IndexMap::new(),
             overrides: IndexMap::new(),
+            ..ScenarioDefinition::default()
         },
     );
 
@@ -119,6 +120,7 @@ fn evaluate_all_applies_overrides_and_evaluates() {
             period_overrides: IndexMap::new(),
             forecast_overrides: IndexMap::new(),
             overrides: downside_overrides,
+            ..ScenarioDefinition::default()
         },
     );
 
@@ -171,6 +173,7 @@ fn diff_uses_variance_analyzer() {
             period_overrides: IndexMap::new(),
             forecast_overrides: IndexMap::new(),
             overrides: IndexMap::new(),
+            ..ScenarioDefinition::default()
         },
     );
 
@@ -183,6 +186,7 @@ fn diff_uses_variance_analyzer() {
             period_overrides: IndexMap::new(),
             forecast_overrides: IndexMap::new(),
             overrides: downside_overrides,
+            ..ScenarioDefinition::default()
         },
     );
 
@@ -260,6 +264,7 @@ fn evaluate_all_preserves_actual_history_when_applying_overrides() {
             period_overrides: IndexMap::new(),
             forecast_overrides: IndexMap::new(),
             overrides: IndexMap::new(),
+            ..ScenarioDefinition::default()
         },
     );
 
@@ -272,6 +277,7 @@ fn evaluate_all_preserves_actual_history_when_applying_overrides() {
             period_overrides: IndexMap::new(),
             forecast_overrides: IndexMap::new(),
             overrides: downside_overrides,
+            ..ScenarioDefinition::default()
         },
     );
 
@@ -345,6 +351,7 @@ fn comparison_table_emits_null_frac_on_zero_baseline() {
             period_overrides: IndexMap::new(),
             forecast_overrides: IndexMap::new(),
             overrides: IndexMap::new(),
+            ..ScenarioDefinition::default()
         },
     );
     let mut upside_overrides = IndexMap::new();
@@ -356,6 +363,7 @@ fn comparison_table_emits_null_frac_on_zero_baseline() {
             period_overrides: IndexMap::new(),
             forecast_overrides: IndexMap::new(),
             overrides: upside_overrides,
+            ..ScenarioDefinition::default()
         },
     );
 
@@ -409,6 +417,7 @@ fn monetary_scenario_overrides_preserve_and_validate_currency() {
                     "revenue".to_string(),
                     AmountOrScalar::amount(110_000.0, Currency::USD).expect("valid amount fixture"),
                 )]),
+                ..ScenarioDefinition::default()
             },
         )]),
     };
@@ -433,6 +442,7 @@ fn monetary_scenario_overrides_preserve_and_validate_currency() {
                     "revenue".to_string(),
                     AmountOrScalar::amount(110_000.0, Currency::EUR).expect("valid amount fixture"),
                 )]),
+                ..ScenarioDefinition::default()
             },
         )]),
     };
@@ -455,6 +465,7 @@ fn per_period_overrides_apply_to_one_forecast_period_and_win_over_model_wide() {
             overrides: IndexMap::new(),
             period_overrides: IndexMap::new(),
             forecast_overrides: IndexMap::new(),
+            ..ScenarioDefinition::default()
         },
     );
     let mut q2_only = IndexMap::new();
@@ -470,6 +481,7 @@ fn per_period_overrides_apply_to_one_forecast_period_and_win_over_model_wide() {
             overrides,
             period_overrides,
             forecast_overrides: IndexMap::new(),
+            ..ScenarioDefinition::default()
         },
     );
 
@@ -508,6 +520,7 @@ fn per_period_overrides_apply_to_one_forecast_period_and_win_over_model_wide() {
             overrides: IndexMap::new(),
             period_overrides: bad,
             forecast_overrides: IndexMap::new(),
+            ..ScenarioDefinition::default()
         },
     );
     let err = evaluate_scenario_set(&model, &ScenarioSet { scenarios }, None, None, None)
@@ -780,6 +793,98 @@ fn scenarios_evaluate_the_capital_structure() {
     assert_eq!(
         plain.scenarios["base"].get("interest", &q(3)),
         priced.scenarios["base"].get("interest", &q(3))
+    );
+}
+
+#[test]
+fn scenario_market_shocks_reprice_floating_debt_and_require_market_context() {
+    use finstack_quant_core::dates::{Date, DayCount, Tenor};
+    use finstack_quant_core::market_data::context::MarketContext;
+    use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve};
+    use finstack_quant_core::types::{CurveId, InstrumentId};
+    use finstack_quant_statements::evaluator::ObservationCutoff;
+    use finstack_quant_statements::types::FinancialStatementInstrument;
+    use finstack_quant_statements_analytics::analysis::{MarketRateShock, RateShockCurveKind};
+    use finstack_quant_valuations::instruments::fixed_income::bond::{Bond, CashflowSpec};
+    use time::Month;
+
+    let issue = Date::from_calendar_date(2024, Month::December, 15).expect("valid date");
+    let mut flt_bond = Bond::example().expect("example bond");
+    flt_bond.id = InstrumentId::new("FLT-FRN");
+    flt_bond.notional = Money::new(10_000_000.0, Currency::USD).expect("notional");
+    flt_bond.issue_date = issue;
+    flt_bond.maturity = Date::from_calendar_date(2027, Month::December, 15).expect("maturity");
+    flt_bond.discount_curve_id = CurveId::new("USD-OIS");
+    flt_bond.cashflow_spec = CashflowSpec::floating(
+        "USD-SOFR-3M",
+        300.0,
+        Tenor::quarterly(),
+        DayCount::Act360,
+        Some(0),
+    )
+    .expect("floating spec");
+
+    let mut b = ModelBuilder::new("rate_scenarios");
+    b.periods("2025Q1..Q4", None).expect("periods");
+    b.add_debt("FLT-FRN", FinancialStatementInstrument::Bond(flt_bond));
+    b.compute("interest", "cs.interest_expense_cash.FLT-FRN")
+        .expect("formula");
+    let model = b.build().expect("model");
+
+    let set = ScenarioSet {
+        scenarios: IndexMap::from([
+            ("base".to_string(), ScenarioDefinition::default()),
+            (
+                "higher_for_longer".to_string(),
+                ScenarioDefinition {
+                    parent: Some("base".to_string()),
+                    market_shocks: vec![MarketRateShock {
+                        curve_id: "USD-SOFR-3M".into(),
+                        curve_kind: RateShockCurveKind::Forward,
+                        shift_bp: 250.0,
+                    }],
+                    ..ScenarioDefinition::default()
+                },
+            ),
+        ]),
+    };
+
+    // Without a market context, market_shocks must be rejected.
+    let err = evaluate_scenario_set(&model, &set, None, None, None)
+        .expect_err("market_shocks require market");
+    assert!(err.to_string().contains("market_shocks"), "{err}");
+
+    let ois = DiscountCurve::builder("USD-OIS")
+        .base_date(issue)
+        .day_count(DayCount::Act365F)
+        .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+        .knots([(0.0, 1.0), (5.0, (-0.04_f64 * 5.0).exp())])
+        .build()
+        .expect("ois");
+    let sofr = ForwardCurve::flat("USD-SOFR-3M", issue, 0.04, DayCount::Act360).expect("sofr");
+    let market = MarketContext::new()
+        .insert(ois)
+        .expect("ois")
+        .insert(sofr)
+        .expect("sofr");
+
+    let results = evaluate_scenario_set(
+        &model,
+        &set,
+        Some(&market),
+        Some(issue),
+        Some(ObservationCutoff::FullSnapshot),
+    )
+    .expect("rate scenario evaluation");
+
+    let base_q2 = results.scenarios["base"].get("interest", &q(2)).unwrap();
+    let stressed_q2 = results.scenarios["higher_for_longer"]
+        .get("interest", &q(2))
+        .unwrap();
+    assert!(
+        stressed_q2 > base_q2,
+        "expected +250bp SOFR shock to raise Q2 interest: {stressed_q2} vs {base_q2}"
     );
 }
 

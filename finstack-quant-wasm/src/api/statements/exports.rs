@@ -125,6 +125,44 @@ pub fn monte_carlo_breach_probability(
         .map_err(to_js_err)
 }
 
+/// Evaluate directional, step-down, and distressed-tail breach probabilities over Monte Carlo paths.
+///
+/// Free-function twin of Python `MonteCarloResults.evaluate_breach` (Rust
+/// `MonteCarloResults::evaluate_breach`). Supports upper bounds (`"above"`),
+/// lower bounds (`"below"`), per-period step-down `period_thresholds`, and
+/// counting `UndefinedBase` observations as distressed breaches when
+/// `count_undefined_base_as_breach` is true.
+/// @param resultsJson - `MonteCarloResults` returned by `Evaluator.evaluateMonteCarlo` with `include_path_data: true` (object or JSON).
+/// @param spec - `MonteCarloBreachSpec` (object or JSON) naming `metric`, `direction`, `threshold`, optional `period_thresholds`, and optional `count_undefined_base_as_breach`.
+/// @returns `MonteCarloBreachResult` with `overall_probability`, `by_period`, `breached_paths`, `undefined_base_paths`, and `n_paths`, or `undefined` when path samples are unavailable.
+///
+/// # Errors
+///
+/// Throws with kind `validation` if the results or breach spec is malformed,
+/// thresholds have non-finite values or unit mismatches, or path data is inconsistent.
+#[wasm_bindgen(
+    js_name = monteCarloEvaluateBreach,
+    unchecked_return_type = "generated.statements.MonteCarloBreachResult | undefined"
+)]
+pub fn monte_carlo_evaluate_breach(
+    #[wasm_bindgen(
+        js_name = "resultsJson",
+        unchecked_param_type = "MonteCarloResults | string"
+    )]
+    results_json: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "generated.statements.MonteCarloBreachSpec | string")]
+    spec: JsValue,
+) -> Result<JsValue, JsValue> {
+    let results: finstack_quant_statements::evaluator::MonteCarloResults =
+        serde_json::from_str(&json_text(&results_json, "resultsJson")?).map_err(to_js_err)?;
+    let spec: finstack_quant_statements::evaluator::MonteCarloBreachSpec =
+        from_js_json(&spec, "spec")?;
+    match results.evaluate_breach(&spec).map_err(to_js_err)? {
+        Some(outcome) => crate::utils::to_js_value(&outcome),
+        None => Ok(JsValue::UNDEFINED),
+    }
+}
+
 /// Percentile time series of one metric across the forecast periods.
 ///
 /// Free-function twin of Python `MonteCarloResults.percentile_by_period` (Rust

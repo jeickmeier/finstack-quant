@@ -25,6 +25,7 @@ class CapitalStructureTranche(_FactoryOnly):
     >>> from finstack_quant.statements_analytics import CapitalStructureTranche
     >>> tranche = CapitalStructureTranche.from_json(
     ...     '{"id": "TLB", "kind": "term_loan", "rank": 0, "payment_class": "1L",'
+    ...     ' "native_balance": {"amount": "400", "currency": "USD"},'
     ...     ' "balance": {"amount": "400", "currency": "USD"}, "share_of_debt": 0.5,'
     ...     ' "maturity": "2029-06-30", "cumulative_debt": {"amount": "800", "currency": "USD"},'
     ...     ' "leverage": 2.0, "interest_coverage": 10.0,'
@@ -128,14 +129,25 @@ class CapitalStructureTranche(_FactoryOnly):
         ...
 
     @property
-    def kind(self) -> Literal["bond", "convertible_bond", "term_loan", "revolving_credit"]:
+    def kind(
+        self,
+    ) -> Literal[
+        "bond",
+        "convertible_bond",
+        "term_loan",
+        "revolving_credit",
+        "operating_lease",
+        "finance_lease",
+        "preferred_equity",
+        "other_debt_like",
+    ]:
         """
-        Instrument type.
+        Instrument or claim type.
 
         Returns
         -------
-        Literal["bond", "convertible_bond", "term_loan", "revolving_credit"]
-            Bonds, convertibles, term loans and revolvers are debt; hedges never appear.
+        Literal["bond", "convertible_bond", "term_loan", "revolving_credit", "operating_lease", "finance_lease", "preferred_equity", "other_debt_like"]
+            Debt instrument or debt-like claim classification; hedges never appear.
         Notes
         -----
         This accessor does not raise; it returns the stored value.
@@ -173,6 +185,21 @@ class CapitalStructureTranche(_FactoryOnly):
         ...
 
     @property
+    def native_balance(self) -> Money:
+        """
+        Debt balance at the reporting period in the tranche's native currency.
+
+        Returns
+        -------
+        Money
+            Native-currency balance before any reporting-currency FX conversion.
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
     def balance(self) -> Money:
         """
         Debt balance at the end of the reporting period.
@@ -203,14 +230,14 @@ class CapitalStructureTranche(_FactoryOnly):
         ...
 
     @property
-    def maturity(self) -> datetime.date:
+    def maturity(self) -> datetime.date | None:
         """
-        Final contractual maturity of the instrument.
+        Final contractual maturity of the instrument, or ``None`` for perpetual/undated claims.
 
         Returns
         -------
-        datetime.date
-            The maturity date.
+        datetime.date | None
+            The maturity date, or ``None`` when the claim has no fixed maturity.
         Notes
         -----
         This accessor does not raise; it returns the stored value.
@@ -248,6 +275,22 @@ class CapitalStructureTranche(_FactoryOnly):
         ...
 
     @property
+    def net_leverage(self) -> float | None:
+        """
+        Cumulative debt minus cash over LTM EBITDA, in turns.
+
+        Returns
+        -------
+        float | None
+            Net leverage through this class, or ``None`` without ``cash_node``
+            or positive LTM EBITDA.
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
     def interest_coverage(self) -> float | None:
         """
         LTM EBITDA over the LTM interest of this class and every class senior to it, in turns.
@@ -263,6 +306,22 @@ class CapitalStructureTranche(_FactoryOnly):
         ...
 
     @property
+    def cash_interest_coverage(self) -> float | None:
+        """
+        LTM EBITDA over cumulative LTM cash interest (excluding PIK) through this class.
+
+        Returns
+        -------
+        float | None
+            Cash interest coverage in turns, or ``None`` when LTM EBITDA or
+            cumulative cash interest is unavailable or non-positive.
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
     def ltm_interest(self) -> Money | None:
         """
         This tranche's cash plus PIK interest expense over the LTM window.
@@ -271,6 +330,129 @@ class CapitalStructureTranche(_FactoryOnly):
         -------
         Money | None
             The sum, or ``None`` when the window is short or the instrument has no cashflows in one of its periods.
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def ltm_cash_interest(self) -> Money | None:
+        """
+        This tranche's LTM cash interest expense (excluding PIK) in reporting currency.
+
+        Returns
+        -------
+        Money | None
+            LTM cash interest, or ``None`` when LTM interest is unavailable.
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def ltm_pik_interest(self) -> Money | None:
+        """
+        This tranche's LTM PIK interest expense in reporting currency.
+
+        Returns
+        -------
+        Money | None
+            LTM PIK accrual, or ``None`` when LTM interest is unavailable.
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def commitment(self) -> Money | None:
+        """
+        Revolving-credit total commitment in reporting currency, or ``None`` for non-revolvers.
+
+        Returns
+        -------
+        Money | None
+            Total facility commitment at the reporting period.
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def lc_outstanding(self) -> Money | None:
+        """
+        Revolving-credit letters of credit outstanding in reporting currency.
+
+        Returns
+        -------
+        Money | None
+            Outstanding LC balance reducing revolver availability, or ``None``.
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def undrawn_capacity(self) -> Money | None:
+        """
+        Revolving-credit undrawn cash availability in reporting currency.
+
+        Returns
+        -------
+        Money | None
+            Undrawn availability ``commitment - drawn - lc_outstanding``, or ``None``.
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def utilization(self) -> float | None:
+        """
+        Revolver utilization ``(balance + lc_outstanding) / commitment`` as a decimal.
+
+        Returns
+        -------
+        float | None
+            Decimal utilization share in ``[0, 1]``, or ``None`` when commitment
+            is absent or non-positive.
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def rate_kind(self) -> Literal["fixed", "floating"] | None:
+        """
+        Fixed versus floating coupon rate classification.
+
+        Returns
+        -------
+        Literal["fixed", "floating"] | None
+            ``"fixed"``, ``"floating"``, or ``None`` when unclassified.
+        Raises
+        ------
+        ValueError
+            If the stored variant cannot be converted to its canonical label.
+        """
+        ...
+
+    @property
+    def effective_rate(self) -> float | None:
+        """
+        Realized annual effective cost of debt (``ltm_interest / balance``) as a decimal.
+
+        Returns
+        -------
+        float | None
+            Decimal annualized rate (``0.065`` means 6.5%), or ``None`` when
+            LTM interest is unavailable or balance is non-positive.
         Notes
         -----
         This accessor does not raise; it returns the stored value.
@@ -677,6 +859,51 @@ class CapitalStructureSummary(_FactoryOnly):
         ...
 
     @property
+    def total_commitment(self) -> Money:
+        """
+        Sum of revolving-credit commitments at the reporting period.
+
+        Returns
+        -------
+        Money
+            Total commitment in reporting currency (zero when no revolvers exist).
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def total_undrawn_capacity(self) -> Money:
+        """
+        Sum of revolving-credit undrawn cash availability at the reporting period.
+
+        Returns
+        -------
+        Money
+            Total undrawn capacity in reporting currency (zero when none exists).
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def total_liquidity(self) -> Money | None:
+        """
+        Cash plus total undrawn revolver capacity at the reporting period.
+
+        Returns
+        -------
+        Money | None
+            Total liquidity in reporting currency, or ``None`` without ``cash_node``.
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
     def ltm_ebitda(self) -> Money | None:
         """
         EBITDA summed over the LTM window.
@@ -768,6 +995,117 @@ class CapitalStructureSummary(_FactoryOnly):
         ...
 
     @property
+    def total_cash_coverage(self) -> float | None:
+        """
+        LTM EBITDA over total LTM cash interest (excluding PIK), in turns.
+
+        Returns
+        -------
+        float | None
+            Cash interest coverage, or ``None`` when EBITDA or cash interest is
+            unavailable or non-positive.
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def ebitda_less_capex_coverage(self) -> float | None:
+        """
+        ``(LTM EBITDA - LTM CapEx) / LTM cash interest`` across all tranches.
+
+        Returns
+        -------
+        float | None
+            Coverage multiple in turns, or ``None`` without ``capex_node`` or
+            when inputs are unavailable or non-positive.
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def weighted_average_maturity_years(self) -> float | None:
+        """
+        Balance-weighted average remaining maturity in years (ACT/365.25).
+
+        Returns
+        -------
+        float | None
+            Weighted average maturity in years across dated positive-balance tranches,
+            or ``None`` when none exist.
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def weighted_average_cost_of_debt(self) -> float | None:
+        """
+        Balance-weighted average effective annual cost of debt as a decimal.
+
+        Returns
+        -------
+        float | None
+            Decimal rate (``0.075`` means 7.5%), or ``None`` when effective rates
+            are unavailable or total debt is non-positive.
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def rate_mix(self) -> dict[str, Any]:
+        """
+        Fixed versus floating debt composition and active interest-rate hedge coverage.
+
+        Returns
+        -------
+        dict[str, Any]
+            Serialized ``DebtRateMix`` with ``fixed_debt``, ``floating_debt``,
+            ``hedged_notional``, and ``fixed_and_hedged_share``.
+        Raises
+        ------
+        ValueError
+            If the stored rate mix cannot be serialized.
+        """
+        ...
+
+    @property
+    def near_term_maturities_12m(self) -> Money:
+        """
+        Scheduled principal (amortization plus maturities) due within 12 calendar months.
+
+        Returns
+        -------
+        Money
+            Near-term principal due within 12 months in reporting currency.
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def near_term_maturities_24m(self) -> Money:
+        """
+        Scheduled principal (amortization plus maturities) due within 24 calendar months.
+
+        Returns
+        -------
+        Money
+            Near-term principal due within 24 months in reporting currency.
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
     def tranches(self) -> list[CapitalStructureTranche]:
         """
         Tranches by rank, then model declaration order.
@@ -794,6 +1132,37 @@ class CapitalStructureSummary(_FactoryOnly):
         Notes
         -----
         This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def scheduled_maturity_wall(self) -> list[MaturityWallBucket]:
+        """
+        Amortization-aware scheduled principal due by calendar year, ascending.
+
+        Returns
+        -------
+        list[MaturityWallBucket]
+            Yearly scheduled principal amortization plus residual bullet maturities.
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def fx_conversions(self) -> list[dict[str, Any]]:
+        """
+        Audited period-end FX conversions applied when consolidating multi-currency debt.
+
+        Returns
+        -------
+        list[dict[str, Any]]
+            Serialized ``FxConversionRecord`` entries applied at ``as_of``.
+        Raises
+        ------
+        ValueError
+            If the stored FX records cannot be serialized.
         """
         ...
 

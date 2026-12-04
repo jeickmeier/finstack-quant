@@ -1107,8 +1107,16 @@
           "$ref": "#/$defs/d_f0101272ae2f9a75933d",
           "description": "Enterprise value at the elected exit date."
         },
+        "funded_irr": {
+          "description": "Annualized ACT/365F sponsor XIRR on actual funded sponsor cash when the\ncommitment reconciles transaction uses (`funding_gap == 0`), or `None`\notherwise.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "funded_moic": {
-          "description": "Proceeds over actual cash only when the commitment reconciles the uses.",
+          "description": "Proceeds (including any elected interim distributions) over actual cash\nonly when the commitment reconciles the uses.",
           "format": "double",
           "type": [
             "number",
@@ -1123,8 +1131,16 @@
           "$ref": "#/$defs/d_f0101272ae2f9a75933d",
           "description": "Other signed claims deducted ahead of common equity."
         },
+        "sized_irr": {
+          "description": "Annualized ACT/365F sponsor XIRR on implied required sponsor cash\n(including dated interim distributions and exit proceeds), or `None` on\nnonpositive required cash, total wipeout with no inflows, or undated bridges.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "sized_moic": {
-          "description": "Proceeds over implied required cash, when required cash is positive.",
+          "description": "Proceeds (including any elected interim distributions) over implied\nrequired cash, when required cash is positive.",
           "format": "double",
           "type": [
             "number",

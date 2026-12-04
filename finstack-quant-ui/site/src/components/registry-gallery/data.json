@@ -92778,6 +92778,22 @@
             "funding_principal": {
               "amount": "0",
               "currency": "USD"
+            },
+            "commitment": {
+              "amount": "100000000",
+              "currency": "USD"
+            },
+            "lc_outstanding": {
+              "amount": "0",
+              "currency": "USD"
+            },
+            "undrawn_capacity": {
+              "amount": "40000000",
+              "currency": "USD"
+            },
+            "revolver_draw": {
+              "amount": "0",
+              "currency": "USD"
             }
           },
           "2024Q2": {
@@ -92866,6 +92882,22 @@
               "currency": "USD"
             },
             "funding_principal": {
+              "amount": "0",
+              "currency": "USD"
+            },
+            "commitment": {
+              "amount": "100000000",
+              "currency": "USD"
+            },
+            "lc_outstanding": {
+              "amount": "0",
+              "currency": "USD"
+            },
+            "undrawn_capacity": {
+              "amount": "40000000",
+              "currency": "USD"
+            },
+            "revolver_draw": {
               "amount": "0",
               "currency": "USD"
             }
@@ -92958,6 +92990,22 @@
             "funding_principal": {
               "amount": "0",
               "currency": "USD"
+            },
+            "commitment": {
+              "amount": "100000000",
+              "currency": "USD"
+            },
+            "lc_outstanding": {
+              "amount": "0",
+              "currency": "USD"
+            },
+            "undrawn_capacity": {
+              "amount": "40000000",
+              "currency": "USD"
+            },
+            "revolver_draw": {
+              "amount": "0",
+              "currency": "USD"
             }
           },
           "2024Q4": {
@@ -93046,6 +93094,22 @@
               "currency": "USD"
             },
             "funding_principal": {
+              "amount": "0",
+              "currency": "USD"
+            },
+            "commitment": {
+              "amount": "100000000",
+              "currency": "USD"
+            },
+            "lc_outstanding": {
+              "amount": "0",
+              "currency": "USD"
+            },
+            "undrawn_capacity": {
+              "amount": "40000000",
+              "currency": "USD"
+            },
+            "revolver_draw": {
               "amount": "0",
               "currency": "USD"
             }
@@ -93138,6 +93202,22 @@
             "funding_principal": {
               "amount": "0",
               "currency": "USD"
+            },
+            "commitment": {
+              "amount": "100000000",
+              "currency": "USD"
+            },
+            "lc_outstanding": {
+              "amount": "0",
+              "currency": "USD"
+            },
+            "undrawn_capacity": {
+              "amount": "40000000",
+              "currency": "USD"
+            },
+            "revolver_draw": {
+              "amount": "0",
+              "currency": "USD"
             }
           },
           "2025Q2": {
@@ -93226,6 +93306,22 @@
               "currency": "USD"
             },
             "funding_principal": {
+              "amount": "0",
+              "currency": "USD"
+            },
+            "commitment": {
+              "amount": "100000000",
+              "currency": "USD"
+            },
+            "lc_outstanding": {
+              "amount": "0",
+              "currency": "USD"
+            },
+            "undrawn_capacity": {
+              "amount": "40000000",
+              "currency": "USD"
+            },
+            "revolver_draw": {
               "amount": "0",
               "currency": "USD"
             }
@@ -93318,6 +93414,22 @@
             "funding_principal": {
               "amount": "0",
               "currency": "USD"
+            },
+            "commitment": {
+              "amount": "100000000",
+              "currency": "USD"
+            },
+            "lc_outstanding": {
+              "amount": "0",
+              "currency": "USD"
+            },
+            "undrawn_capacity": {
+              "amount": "40000000",
+              "currency": "USD"
+            },
+            "revolver_draw": {
+              "amount": "0",
+              "currency": "USD"
             }
           },
           "2025Q4": {
@@ -93406,6 +93518,22 @@
               "currency": "USD"
             },
             "funding_principal": {
+              "amount": "0",
+              "currency": "USD"
+            },
+            "commitment": {
+              "amount": "100000000",
+              "currency": "USD"
+            },
+            "lc_outstanding": {
+              "amount": "0",
+              "currency": "USD"
+            },
+            "undrawn_capacity": {
+              "amount": "40000000",
+              "currency": "USD"
+            },
+            "revolver_draw": {
               "amount": "0",
               "currency": "USD"
             }
@@ -93501,6 +93629,22 @@
           "funding_principal": {
             "amount": "360000000",
             "currency": "USD"
+          },
+          "commitment": {
+            "amount": "100000000",
+            "currency": "USD"
+          },
+          "lc_outstanding": {
+            "amount": "0",
+            "currency": "USD"
+          },
+          "undrawn_capacity": {
+            "amount": "40000000",
+            "currency": "USD"
+          },
+          "revolver_draw": {
+            "amount": "0",
+            "currency": "USD"
           }
         },
         "2024Q2": {
@@ -93589,6 +93733,22 @@
             "currency": "USD"
           },
           "funding_principal": {
+            "amount": "0",
+            "currency": "USD"
+          },
+          "commitment": {
+            "amount": "100000000",
+            "currency": "USD"
+          },
+          "lc_outstanding": {
+            "amount": "0",
+            "currency": "USD"
+          },
+          "undrawn_capacity": {
+            "amount": "40000000",
+            "currency": "USD"
+          },
+          "revolver_draw": {
             "amount": "0",
             "currency": "USD"
           }
@@ -93681,6 +93841,22 @@
           "funding_principal": {
             "amount": "0",
             "currency": "USD"
+          },
+          "commitment": {
+            "amount": "100000000",
+            "currency": "USD"
+          },
+          "lc_outstanding": {
+            "amount": "0",
+            "currency": "USD"
+          },
+          "undrawn_capacity": {
+            "amount": "40000000",
+            "currency": "USD"
+          },
+          "revolver_draw": {
+            "amount": "0",
+            "currency": "USD"
           }
         },
         "2024Q4": {
@@ -93769,6 +93945,22 @@
             "currency": "USD"
           },
           "funding_principal": {
+            "amount": "0",
+            "currency": "USD"
+          },
+          "commitment": {
+            "amount": "100000000",
+            "currency": "USD"
+          },
+          "lc_outstanding": {
+            "amount": "0",
+            "currency": "USD"
+          },
+          "undrawn_capacity": {
+            "amount": "40000000",
+            "currency": "USD"
+          },
+          "revolver_draw": {
             "amount": "0",
             "currency": "USD"
           }
@@ -93861,6 +94053,22 @@
           "funding_principal": {
             "amount": "0",
             "currency": "USD"
+          },
+          "commitment": {
+            "amount": "100000000",
+            "currency": "USD"
+          },
+          "lc_outstanding": {
+            "amount": "0",
+            "currency": "USD"
+          },
+          "undrawn_capacity": {
+            "amount": "40000000",
+            "currency": "USD"
+          },
+          "revolver_draw": {
+            "amount": "0",
+            "currency": "USD"
           }
         },
         "2025Q2": {
@@ -93949,6 +94157,22 @@
             "currency": "USD"
           },
           "funding_principal": {
+            "amount": "0",
+            "currency": "USD"
+          },
+          "commitment": {
+            "amount": "100000000",
+            "currency": "USD"
+          },
+          "lc_outstanding": {
+            "amount": "0",
+            "currency": "USD"
+          },
+          "undrawn_capacity": {
+            "amount": "40000000",
+            "currency": "USD"
+          },
+          "revolver_draw": {
             "amount": "0",
             "currency": "USD"
           }
@@ -94041,6 +94265,22 @@
           "funding_principal": {
             "amount": "0",
             "currency": "USD"
+          },
+          "commitment": {
+            "amount": "100000000",
+            "currency": "USD"
+          },
+          "lc_outstanding": {
+            "amount": "0",
+            "currency": "USD"
+          },
+          "undrawn_capacity": {
+            "amount": "40000000",
+            "currency": "USD"
+          },
+          "revolver_draw": {
+            "amount": "0",
+            "currency": "USD"
           }
         },
         "2025Q4": {
@@ -94129,6 +94369,22 @@
             "currency": "USD"
           },
           "funding_principal": {
+            "amount": "0",
+            "currency": "USD"
+          },
+          "commitment": {
+            "amount": "100000000",
+            "currency": "USD"
+          },
+          "lc_outstanding": {
+            "amount": "0",
+            "currency": "USD"
+          },
+          "undrawn_capacity": {
+            "amount": "40000000",
+            "currency": "USD"
+          },
+          "revolver_draw": {
             "amount": "0",
             "currency": "USD"
           }
@@ -94224,6 +94480,22 @@
             "funding_principal": {
               "amount": "360000000",
               "currency": "USD"
+            },
+            "commitment": {
+              "amount": "100000000",
+              "currency": "USD"
+            },
+            "lc_outstanding": {
+              "amount": "0",
+              "currency": "USD"
+            },
+            "undrawn_capacity": {
+              "amount": "40000000",
+              "currency": "USD"
+            },
+            "revolver_draw": {
+              "amount": "0",
+              "currency": "USD"
             }
           },
           "2024Q2": {
@@ -94312,6 +94584,22 @@
               "currency": "USD"
             },
             "funding_principal": {
+              "amount": "0",
+              "currency": "USD"
+            },
+            "commitment": {
+              "amount": "100000000",
+              "currency": "USD"
+            },
+            "lc_outstanding": {
+              "amount": "0",
+              "currency": "USD"
+            },
+            "undrawn_capacity": {
+              "amount": "40000000",
+              "currency": "USD"
+            },
+            "revolver_draw": {
               "amount": "0",
               "currency": "USD"
             }
@@ -94404,6 +94692,22 @@
             "funding_principal": {
               "amount": "0",
               "currency": "USD"
+            },
+            "commitment": {
+              "amount": "100000000",
+              "currency": "USD"
+            },
+            "lc_outstanding": {
+              "amount": "0",
+              "currency": "USD"
+            },
+            "undrawn_capacity": {
+              "amount": "40000000",
+              "currency": "USD"
+            },
+            "revolver_draw": {
+              "amount": "0",
+              "currency": "USD"
             }
           },
           "2024Q4": {
@@ -94492,6 +94796,22 @@
               "currency": "USD"
             },
             "funding_principal": {
+              "amount": "0",
+              "currency": "USD"
+            },
+            "commitment": {
+              "amount": "100000000",
+              "currency": "USD"
+            },
+            "lc_outstanding": {
+              "amount": "0",
+              "currency": "USD"
+            },
+            "undrawn_capacity": {
+              "amount": "40000000",
+              "currency": "USD"
+            },
+            "revolver_draw": {
               "amount": "0",
               "currency": "USD"
             }
@@ -94584,6 +94904,22 @@
             "funding_principal": {
               "amount": "0",
               "currency": "USD"
+            },
+            "commitment": {
+              "amount": "100000000",
+              "currency": "USD"
+            },
+            "lc_outstanding": {
+              "amount": "0",
+              "currency": "USD"
+            },
+            "undrawn_capacity": {
+              "amount": "40000000",
+              "currency": "USD"
+            },
+            "revolver_draw": {
+              "amount": "0",
+              "currency": "USD"
             }
           },
           "2025Q2": {
@@ -94672,6 +95008,22 @@
               "currency": "USD"
             },
             "funding_principal": {
+              "amount": "0",
+              "currency": "USD"
+            },
+            "commitment": {
+              "amount": "100000000",
+              "currency": "USD"
+            },
+            "lc_outstanding": {
+              "amount": "0",
+              "currency": "USD"
+            },
+            "undrawn_capacity": {
+              "amount": "40000000",
+              "currency": "USD"
+            },
+            "revolver_draw": {
               "amount": "0",
               "currency": "USD"
             }
@@ -94764,6 +95116,22 @@
             "funding_principal": {
               "amount": "0",
               "currency": "USD"
+            },
+            "commitment": {
+              "amount": "100000000",
+              "currency": "USD"
+            },
+            "lc_outstanding": {
+              "amount": "0",
+              "currency": "USD"
+            },
+            "undrawn_capacity": {
+              "amount": "40000000",
+              "currency": "USD"
+            },
+            "revolver_draw": {
+              "amount": "0",
+              "currency": "USD"
             }
           },
           "2025Q4": {
@@ -94852,6 +95220,22 @@
               "currency": "USD"
             },
             "funding_principal": {
+              "amount": "0",
+              "currency": "USD"
+            },
+            "commitment": {
+              "amount": "100000000",
+              "currency": "USD"
+            },
+            "lc_outstanding": {
+              "amount": "0",
+              "currency": "USD"
+            },
+            "undrawn_capacity": {
+              "amount": "40000000",
+              "currency": "USD"
+            },
+            "revolver_draw": {
               "amount": "0",
               "currency": "USD"
             }
@@ -95359,8 +95743,11 @@
   },
   "statementCreditAssessment": {
     "period": "2025Q4",
+    "currency": "USD",
     "leverage_ratio": 1.9188563760404618,
+    "net_leverage": 1.4119212962307026,
     "interest_coverage": 6.194873653258922,
+    "fcf_to_debt": 0.3335344491995159,
     "free_cash_flow": 39354332.670604356,
     "series": [
       {
@@ -95384,31 +95771,41 @@
       {
         "period": "2024Q4",
         "leverage_ratio": 2.215696743192739,
+        "net_leverage": 1.6374799786438867,
         "interest_coverage": 5.132034113093811,
+        "fcf_to_debt": 0.2875900451807229,
         "free_cash_flow": 34726731.25
       },
       {
         "period": "2025Q1",
         "leverage_ratio": 2.166028611726778,
+        "net_leverage": 1.5937940761636107,
         "interest_coverage": 5.415535702107345,
+        "fcf_to_debt": 0.2947861918604651,
         "free_cash_flow": 32827381.25
       },
       {
         "period": "2025Q2",
         "leverage_ratio": 2.0224928898239174,
+        "net_leverage": 1.4754567177191626,
         "interest_coverage": 5.664993862101889,
+        "fcf_to_debt": 0.31596929181547617,
         "free_cash_flow": 34662352.5625
       },
       {
         "period": "2025Q3",
         "leverage_ratio": 1.888721960602909,
+        "net_leverage": 1.3654077783480543,
         "interest_coverage": 5.992078049478986,
+        "fcf_to_debt": 0.3385175895980182,
         "free_cash_flow": 36575746.672687486
       },
       {
         "period": "2025Q4",
         "leverage_ratio": 1.9188563760404618,
+        "net_leverage": 1.4119212962307026,
         "interest_coverage": 6.194873653258922,
+        "fcf_to_debt": 0.3335344491995159,
         "free_cash_flow": 39354332.670604356
       }
     ]
@@ -95723,7 +96120,9 @@
         "currency": "USD"
       },
       "sized_moic": 1.1309070545377986,
-      "funded_moic": 1.1309070545377986
+      "funded_moic": 1.1309070545377986,
+      "sized_irr": 0.17736761216673977,
+      "funded_irr": 0.17736761216673977
     },
     "checks": null
   },
@@ -95750,14 +96149,20 @@
         "mode": "diagonal",
         "parameters": [
           {
-            "node_id": "revenue",
-            "period_id": "2025Q4",
+            "target": {
+              "kind": "cell",
+              "node_id": "revenue",
+              "period_id": "2025Q4"
+            },
             "base_value": 231384660.02999997,
             "perturbations": [208246194.02699998, 254523126.033]
           },
           {
-            "node_id": "opex",
-            "period_id": "2025Q4",
+            "target": {
+              "kind": "cell",
+              "node_id": "opex",
+              "period_id": "2025Q4"
+            },
             "base_value": 91908533.99280001,
             "perturbations": [82717680.59352002, 101099387.39208002]
           }
@@ -98334,6 +98739,22 @@
                     "funding_principal": {
                       "amount": "0",
                       "currency": "USD"
+                    },
+                    "commitment": {
+                      "amount": "100000000",
+                      "currency": "USD"
+                    },
+                    "lc_outstanding": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "undrawn_capacity": {
+                      "amount": "40000000",
+                      "currency": "USD"
+                    },
+                    "revolver_draw": {
+                      "amount": "0",
+                      "currency": "USD"
                     }
                   },
                   "2024Q2": {
@@ -98422,6 +98843,22 @@
                       "currency": "USD"
                     },
                     "funding_principal": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "commitment": {
+                      "amount": "100000000",
+                      "currency": "USD"
+                    },
+                    "lc_outstanding": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "undrawn_capacity": {
+                      "amount": "40000000",
+                      "currency": "USD"
+                    },
+                    "revolver_draw": {
                       "amount": "0",
                       "currency": "USD"
                     }
@@ -98514,6 +98951,22 @@
                     "funding_principal": {
                       "amount": "0",
                       "currency": "USD"
+                    },
+                    "commitment": {
+                      "amount": "100000000",
+                      "currency": "USD"
+                    },
+                    "lc_outstanding": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "undrawn_capacity": {
+                      "amount": "40000000",
+                      "currency": "USD"
+                    },
+                    "revolver_draw": {
+                      "amount": "0",
+                      "currency": "USD"
                     }
                   },
                   "2024Q4": {
@@ -98602,6 +99055,22 @@
                       "currency": "USD"
                     },
                     "funding_principal": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "commitment": {
+                      "amount": "100000000",
+                      "currency": "USD"
+                    },
+                    "lc_outstanding": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "undrawn_capacity": {
+                      "amount": "40000000",
+                      "currency": "USD"
+                    },
+                    "revolver_draw": {
                       "amount": "0",
                       "currency": "USD"
                     }
@@ -98694,6 +99163,22 @@
                     "funding_principal": {
                       "amount": "0",
                       "currency": "USD"
+                    },
+                    "commitment": {
+                      "amount": "100000000",
+                      "currency": "USD"
+                    },
+                    "lc_outstanding": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "undrawn_capacity": {
+                      "amount": "40000000",
+                      "currency": "USD"
+                    },
+                    "revolver_draw": {
+                      "amount": "0",
+                      "currency": "USD"
                     }
                   },
                   "2025Q2": {
@@ -98782,6 +99267,22 @@
                       "currency": "USD"
                     },
                     "funding_principal": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "commitment": {
+                      "amount": "100000000",
+                      "currency": "USD"
+                    },
+                    "lc_outstanding": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "undrawn_capacity": {
+                      "amount": "40000000",
+                      "currency": "USD"
+                    },
+                    "revolver_draw": {
                       "amount": "0",
                       "currency": "USD"
                     }
@@ -98874,6 +99375,22 @@
                     "funding_principal": {
                       "amount": "0",
                       "currency": "USD"
+                    },
+                    "commitment": {
+                      "amount": "100000000",
+                      "currency": "USD"
+                    },
+                    "lc_outstanding": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "undrawn_capacity": {
+                      "amount": "40000000",
+                      "currency": "USD"
+                    },
+                    "revolver_draw": {
+                      "amount": "0",
+                      "currency": "USD"
                     }
                   },
                   "2025Q4": {
@@ -98962,6 +99479,22 @@
                       "currency": "USD"
                     },
                     "funding_principal": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "commitment": {
+                      "amount": "100000000",
+                      "currency": "USD"
+                    },
+                    "lc_outstanding": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "undrawn_capacity": {
+                      "amount": "40000000",
+                      "currency": "USD"
+                    },
+                    "revolver_draw": {
                       "amount": "0",
                       "currency": "USD"
                     }
@@ -99057,6 +99590,22 @@
                   "funding_principal": {
                     "amount": "360000000",
                     "currency": "USD"
+                  },
+                  "commitment": {
+                    "amount": "100000000",
+                    "currency": "USD"
+                  },
+                  "lc_outstanding": {
+                    "amount": "0",
+                    "currency": "USD"
+                  },
+                  "undrawn_capacity": {
+                    "amount": "40000000",
+                    "currency": "USD"
+                  },
+                  "revolver_draw": {
+                    "amount": "0",
+                    "currency": "USD"
                   }
                 },
                 "2024Q2": {
@@ -99145,6 +99694,22 @@
                     "currency": "USD"
                   },
                   "funding_principal": {
+                    "amount": "0",
+                    "currency": "USD"
+                  },
+                  "commitment": {
+                    "amount": "100000000",
+                    "currency": "USD"
+                  },
+                  "lc_outstanding": {
+                    "amount": "0",
+                    "currency": "USD"
+                  },
+                  "undrawn_capacity": {
+                    "amount": "40000000",
+                    "currency": "USD"
+                  },
+                  "revolver_draw": {
                     "amount": "0",
                     "currency": "USD"
                   }
@@ -99237,6 +99802,22 @@
                   "funding_principal": {
                     "amount": "0",
                     "currency": "USD"
+                  },
+                  "commitment": {
+                    "amount": "100000000",
+                    "currency": "USD"
+                  },
+                  "lc_outstanding": {
+                    "amount": "0",
+                    "currency": "USD"
+                  },
+                  "undrawn_capacity": {
+                    "amount": "40000000",
+                    "currency": "USD"
+                  },
+                  "revolver_draw": {
+                    "amount": "0",
+                    "currency": "USD"
                   }
                 },
                 "2024Q4": {
@@ -99325,6 +99906,22 @@
                     "currency": "USD"
                   },
                   "funding_principal": {
+                    "amount": "0",
+                    "currency": "USD"
+                  },
+                  "commitment": {
+                    "amount": "100000000",
+                    "currency": "USD"
+                  },
+                  "lc_outstanding": {
+                    "amount": "0",
+                    "currency": "USD"
+                  },
+                  "undrawn_capacity": {
+                    "amount": "40000000",
+                    "currency": "USD"
+                  },
+                  "revolver_draw": {
                     "amount": "0",
                     "currency": "USD"
                   }
@@ -99417,6 +100014,22 @@
                   "funding_principal": {
                     "amount": "0",
                     "currency": "USD"
+                  },
+                  "commitment": {
+                    "amount": "100000000",
+                    "currency": "USD"
+                  },
+                  "lc_outstanding": {
+                    "amount": "0",
+                    "currency": "USD"
+                  },
+                  "undrawn_capacity": {
+                    "amount": "40000000",
+                    "currency": "USD"
+                  },
+                  "revolver_draw": {
+                    "amount": "0",
+                    "currency": "USD"
                   }
                 },
                 "2025Q2": {
@@ -99505,6 +100118,22 @@
                     "currency": "USD"
                   },
                   "funding_principal": {
+                    "amount": "0",
+                    "currency": "USD"
+                  },
+                  "commitment": {
+                    "amount": "100000000",
+                    "currency": "USD"
+                  },
+                  "lc_outstanding": {
+                    "amount": "0",
+                    "currency": "USD"
+                  },
+                  "undrawn_capacity": {
+                    "amount": "40000000",
+                    "currency": "USD"
+                  },
+                  "revolver_draw": {
                     "amount": "0",
                     "currency": "USD"
                   }
@@ -99597,6 +100226,22 @@
                   "funding_principal": {
                     "amount": "0",
                     "currency": "USD"
+                  },
+                  "commitment": {
+                    "amount": "100000000",
+                    "currency": "USD"
+                  },
+                  "lc_outstanding": {
+                    "amount": "0",
+                    "currency": "USD"
+                  },
+                  "undrawn_capacity": {
+                    "amount": "40000000",
+                    "currency": "USD"
+                  },
+                  "revolver_draw": {
+                    "amount": "0",
+                    "currency": "USD"
                   }
                 },
                 "2025Q4": {
@@ -99685,6 +100330,22 @@
                     "currency": "USD"
                   },
                   "funding_principal": {
+                    "amount": "0",
+                    "currency": "USD"
+                  },
+                  "commitment": {
+                    "amount": "100000000",
+                    "currency": "USD"
+                  },
+                  "lc_outstanding": {
+                    "amount": "0",
+                    "currency": "USD"
+                  },
+                  "undrawn_capacity": {
+                    "amount": "40000000",
+                    "currency": "USD"
+                  },
+                  "revolver_draw": {
                     "amount": "0",
                     "currency": "USD"
                   }
@@ -99780,6 +100441,22 @@
                     "funding_principal": {
                       "amount": "360000000",
                       "currency": "USD"
+                    },
+                    "commitment": {
+                      "amount": "100000000",
+                      "currency": "USD"
+                    },
+                    "lc_outstanding": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "undrawn_capacity": {
+                      "amount": "40000000",
+                      "currency": "USD"
+                    },
+                    "revolver_draw": {
+                      "amount": "0",
+                      "currency": "USD"
                     }
                   },
                   "2024Q2": {
@@ -99868,6 +100545,22 @@
                       "currency": "USD"
                     },
                     "funding_principal": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "commitment": {
+                      "amount": "100000000",
+                      "currency": "USD"
+                    },
+                    "lc_outstanding": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "undrawn_capacity": {
+                      "amount": "40000000",
+                      "currency": "USD"
+                    },
+                    "revolver_draw": {
                       "amount": "0",
                       "currency": "USD"
                     }
@@ -99960,6 +100653,22 @@
                     "funding_principal": {
                       "amount": "0",
                       "currency": "USD"
+                    },
+                    "commitment": {
+                      "amount": "100000000",
+                      "currency": "USD"
+                    },
+                    "lc_outstanding": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "undrawn_capacity": {
+                      "amount": "40000000",
+                      "currency": "USD"
+                    },
+                    "revolver_draw": {
+                      "amount": "0",
+                      "currency": "USD"
                     }
                   },
                   "2024Q4": {
@@ -100048,6 +100757,22 @@
                       "currency": "USD"
                     },
                     "funding_principal": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "commitment": {
+                      "amount": "100000000",
+                      "currency": "USD"
+                    },
+                    "lc_outstanding": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "undrawn_capacity": {
+                      "amount": "40000000",
+                      "currency": "USD"
+                    },
+                    "revolver_draw": {
                       "amount": "0",
                       "currency": "USD"
                     }
@@ -100140,6 +100865,22 @@
                     "funding_principal": {
                       "amount": "0",
                       "currency": "USD"
+                    },
+                    "commitment": {
+                      "amount": "100000000",
+                      "currency": "USD"
+                    },
+                    "lc_outstanding": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "undrawn_capacity": {
+                      "amount": "40000000",
+                      "currency": "USD"
+                    },
+                    "revolver_draw": {
+                      "amount": "0",
+                      "currency": "USD"
                     }
                   },
                   "2025Q2": {
@@ -100228,6 +100969,22 @@
                       "currency": "USD"
                     },
                     "funding_principal": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "commitment": {
+                      "amount": "100000000",
+                      "currency": "USD"
+                    },
+                    "lc_outstanding": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "undrawn_capacity": {
+                      "amount": "40000000",
+                      "currency": "USD"
+                    },
+                    "revolver_draw": {
                       "amount": "0",
                       "currency": "USD"
                     }
@@ -100320,6 +101077,22 @@
                     "funding_principal": {
                       "amount": "0",
                       "currency": "USD"
+                    },
+                    "commitment": {
+                      "amount": "100000000",
+                      "currency": "USD"
+                    },
+                    "lc_outstanding": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "undrawn_capacity": {
+                      "amount": "40000000",
+                      "currency": "USD"
+                    },
+                    "revolver_draw": {
+                      "amount": "0",
+                      "currency": "USD"
                     }
                   },
                   "2025Q4": {
@@ -100408,6 +101181,22 @@
                       "currency": "USD"
                     },
                     "funding_principal": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "commitment": {
+                      "amount": "100000000",
+                      "currency": "USD"
+                    },
+                    "lc_outstanding": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "undrawn_capacity": {
+                      "amount": "40000000",
+                      "currency": "USD"
+                    },
+                    "revolver_draw": {
                       "amount": "0",
                       "currency": "USD"
                     }
@@ -103146,6 +103935,22 @@
                     "funding_principal": {
                       "amount": "0",
                       "currency": "USD"
+                    },
+                    "commitment": {
+                      "amount": "100000000",
+                      "currency": "USD"
+                    },
+                    "lc_outstanding": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "undrawn_capacity": {
+                      "amount": "40000000",
+                      "currency": "USD"
+                    },
+                    "revolver_draw": {
+                      "amount": "0",
+                      "currency": "USD"
                     }
                   },
                   "2024Q2": {
@@ -103234,6 +104039,22 @@
                       "currency": "USD"
                     },
                     "funding_principal": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "commitment": {
+                      "amount": "100000000",
+                      "currency": "USD"
+                    },
+                    "lc_outstanding": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "undrawn_capacity": {
+                      "amount": "40000000",
+                      "currency": "USD"
+                    },
+                    "revolver_draw": {
                       "amount": "0",
                       "currency": "USD"
                     }
@@ -103326,6 +104147,22 @@
                     "funding_principal": {
                       "amount": "0",
                       "currency": "USD"
+                    },
+                    "commitment": {
+                      "amount": "100000000",
+                      "currency": "USD"
+                    },
+                    "lc_outstanding": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "undrawn_capacity": {
+                      "amount": "40000000",
+                      "currency": "USD"
+                    },
+                    "revolver_draw": {
+                      "amount": "0",
+                      "currency": "USD"
                     }
                   },
                   "2024Q4": {
@@ -103414,6 +104251,22 @@
                       "currency": "USD"
                     },
                     "funding_principal": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "commitment": {
+                      "amount": "100000000",
+                      "currency": "USD"
+                    },
+                    "lc_outstanding": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "undrawn_capacity": {
+                      "amount": "40000000",
+                      "currency": "USD"
+                    },
+                    "revolver_draw": {
                       "amount": "0",
                       "currency": "USD"
                     }
@@ -103506,6 +104359,22 @@
                     "funding_principal": {
                       "amount": "0",
                       "currency": "USD"
+                    },
+                    "commitment": {
+                      "amount": "100000000",
+                      "currency": "USD"
+                    },
+                    "lc_outstanding": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "undrawn_capacity": {
+                      "amount": "40000000",
+                      "currency": "USD"
+                    },
+                    "revolver_draw": {
+                      "amount": "0",
+                      "currency": "USD"
                     }
                   },
                   "2025Q2": {
@@ -103594,6 +104463,22 @@
                       "currency": "USD"
                     },
                     "funding_principal": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "commitment": {
+                      "amount": "100000000",
+                      "currency": "USD"
+                    },
+                    "lc_outstanding": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "undrawn_capacity": {
+                      "amount": "40000000",
+                      "currency": "USD"
+                    },
+                    "revolver_draw": {
                       "amount": "0",
                       "currency": "USD"
                     }
@@ -103686,6 +104571,22 @@
                     "funding_principal": {
                       "amount": "0",
                       "currency": "USD"
+                    },
+                    "commitment": {
+                      "amount": "100000000",
+                      "currency": "USD"
+                    },
+                    "lc_outstanding": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "undrawn_capacity": {
+                      "amount": "40000000",
+                      "currency": "USD"
+                    },
+                    "revolver_draw": {
+                      "amount": "0",
+                      "currency": "USD"
                     }
                   },
                   "2025Q4": {
@@ -103774,6 +104675,22 @@
                       "currency": "USD"
                     },
                     "funding_principal": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "commitment": {
+                      "amount": "100000000",
+                      "currency": "USD"
+                    },
+                    "lc_outstanding": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "undrawn_capacity": {
+                      "amount": "40000000",
+                      "currency": "USD"
+                    },
+                    "revolver_draw": {
                       "amount": "0",
                       "currency": "USD"
                     }
@@ -103869,6 +104786,22 @@
                   "funding_principal": {
                     "amount": "360000000",
                     "currency": "USD"
+                  },
+                  "commitment": {
+                    "amount": "100000000",
+                    "currency": "USD"
+                  },
+                  "lc_outstanding": {
+                    "amount": "0",
+                    "currency": "USD"
+                  },
+                  "undrawn_capacity": {
+                    "amount": "40000000",
+                    "currency": "USD"
+                  },
+                  "revolver_draw": {
+                    "amount": "0",
+                    "currency": "USD"
                   }
                 },
                 "2024Q2": {
@@ -103957,6 +104890,22 @@
                     "currency": "USD"
                   },
                   "funding_principal": {
+                    "amount": "0",
+                    "currency": "USD"
+                  },
+                  "commitment": {
+                    "amount": "100000000",
+                    "currency": "USD"
+                  },
+                  "lc_outstanding": {
+                    "amount": "0",
+                    "currency": "USD"
+                  },
+                  "undrawn_capacity": {
+                    "amount": "40000000",
+                    "currency": "USD"
+                  },
+                  "revolver_draw": {
                     "amount": "0",
                     "currency": "USD"
                   }
@@ -104049,6 +104998,22 @@
                   "funding_principal": {
                     "amount": "0",
                     "currency": "USD"
+                  },
+                  "commitment": {
+                    "amount": "100000000",
+                    "currency": "USD"
+                  },
+                  "lc_outstanding": {
+                    "amount": "0",
+                    "currency": "USD"
+                  },
+                  "undrawn_capacity": {
+                    "amount": "40000000",
+                    "currency": "USD"
+                  },
+                  "revolver_draw": {
+                    "amount": "0",
+                    "currency": "USD"
                   }
                 },
                 "2024Q4": {
@@ -104137,6 +105102,22 @@
                     "currency": "USD"
                   },
                   "funding_principal": {
+                    "amount": "0",
+                    "currency": "USD"
+                  },
+                  "commitment": {
+                    "amount": "100000000",
+                    "currency": "USD"
+                  },
+                  "lc_outstanding": {
+                    "amount": "0",
+                    "currency": "USD"
+                  },
+                  "undrawn_capacity": {
+                    "amount": "40000000",
+                    "currency": "USD"
+                  },
+                  "revolver_draw": {
                     "amount": "0",
                     "currency": "USD"
                   }
@@ -104229,6 +105210,22 @@
                   "funding_principal": {
                     "amount": "0",
                     "currency": "USD"
+                  },
+                  "commitment": {
+                    "amount": "100000000",
+                    "currency": "USD"
+                  },
+                  "lc_outstanding": {
+                    "amount": "0",
+                    "currency": "USD"
+                  },
+                  "undrawn_capacity": {
+                    "amount": "40000000",
+                    "currency": "USD"
+                  },
+                  "revolver_draw": {
+                    "amount": "0",
+                    "currency": "USD"
                   }
                 },
                 "2025Q2": {
@@ -104317,6 +105314,22 @@
                     "currency": "USD"
                   },
                   "funding_principal": {
+                    "amount": "0",
+                    "currency": "USD"
+                  },
+                  "commitment": {
+                    "amount": "100000000",
+                    "currency": "USD"
+                  },
+                  "lc_outstanding": {
+                    "amount": "0",
+                    "currency": "USD"
+                  },
+                  "undrawn_capacity": {
+                    "amount": "40000000",
+                    "currency": "USD"
+                  },
+                  "revolver_draw": {
                     "amount": "0",
                     "currency": "USD"
                   }
@@ -104409,6 +105422,22 @@
                   "funding_principal": {
                     "amount": "0",
                     "currency": "USD"
+                  },
+                  "commitment": {
+                    "amount": "100000000",
+                    "currency": "USD"
+                  },
+                  "lc_outstanding": {
+                    "amount": "0",
+                    "currency": "USD"
+                  },
+                  "undrawn_capacity": {
+                    "amount": "40000000",
+                    "currency": "USD"
+                  },
+                  "revolver_draw": {
+                    "amount": "0",
+                    "currency": "USD"
                   }
                 },
                 "2025Q4": {
@@ -104497,6 +105526,22 @@
                     "currency": "USD"
                   },
                   "funding_principal": {
+                    "amount": "0",
+                    "currency": "USD"
+                  },
+                  "commitment": {
+                    "amount": "100000000",
+                    "currency": "USD"
+                  },
+                  "lc_outstanding": {
+                    "amount": "0",
+                    "currency": "USD"
+                  },
+                  "undrawn_capacity": {
+                    "amount": "40000000",
+                    "currency": "USD"
+                  },
+                  "revolver_draw": {
                     "amount": "0",
                     "currency": "USD"
                   }
@@ -104592,6 +105637,22 @@
                     "funding_principal": {
                       "amount": "360000000",
                       "currency": "USD"
+                    },
+                    "commitment": {
+                      "amount": "100000000",
+                      "currency": "USD"
+                    },
+                    "lc_outstanding": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "undrawn_capacity": {
+                      "amount": "40000000",
+                      "currency": "USD"
+                    },
+                    "revolver_draw": {
+                      "amount": "0",
+                      "currency": "USD"
                     }
                   },
                   "2024Q2": {
@@ -104680,6 +105741,22 @@
                       "currency": "USD"
                     },
                     "funding_principal": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "commitment": {
+                      "amount": "100000000",
+                      "currency": "USD"
+                    },
+                    "lc_outstanding": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "undrawn_capacity": {
+                      "amount": "40000000",
+                      "currency": "USD"
+                    },
+                    "revolver_draw": {
                       "amount": "0",
                       "currency": "USD"
                     }
@@ -104772,6 +105849,22 @@
                     "funding_principal": {
                       "amount": "0",
                       "currency": "USD"
+                    },
+                    "commitment": {
+                      "amount": "100000000",
+                      "currency": "USD"
+                    },
+                    "lc_outstanding": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "undrawn_capacity": {
+                      "amount": "40000000",
+                      "currency": "USD"
+                    },
+                    "revolver_draw": {
+                      "amount": "0",
+                      "currency": "USD"
                     }
                   },
                   "2024Q4": {
@@ -104860,6 +105953,22 @@
                       "currency": "USD"
                     },
                     "funding_principal": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "commitment": {
+                      "amount": "100000000",
+                      "currency": "USD"
+                    },
+                    "lc_outstanding": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "undrawn_capacity": {
+                      "amount": "40000000",
+                      "currency": "USD"
+                    },
+                    "revolver_draw": {
                       "amount": "0",
                       "currency": "USD"
                     }
@@ -104952,6 +106061,22 @@
                     "funding_principal": {
                       "amount": "0",
                       "currency": "USD"
+                    },
+                    "commitment": {
+                      "amount": "100000000",
+                      "currency": "USD"
+                    },
+                    "lc_outstanding": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "undrawn_capacity": {
+                      "amount": "40000000",
+                      "currency": "USD"
+                    },
+                    "revolver_draw": {
+                      "amount": "0",
+                      "currency": "USD"
                     }
                   },
                   "2025Q2": {
@@ -105040,6 +106165,22 @@
                       "currency": "USD"
                     },
                     "funding_principal": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "commitment": {
+                      "amount": "100000000",
+                      "currency": "USD"
+                    },
+                    "lc_outstanding": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "undrawn_capacity": {
+                      "amount": "40000000",
+                      "currency": "USD"
+                    },
+                    "revolver_draw": {
                       "amount": "0",
                       "currency": "USD"
                     }
@@ -105132,6 +106273,22 @@
                     "funding_principal": {
                       "amount": "0",
                       "currency": "USD"
+                    },
+                    "commitment": {
+                      "amount": "100000000",
+                      "currency": "USD"
+                    },
+                    "lc_outstanding": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "undrawn_capacity": {
+                      "amount": "40000000",
+                      "currency": "USD"
+                    },
+                    "revolver_draw": {
+                      "amount": "0",
+                      "currency": "USD"
                     }
                   },
                   "2025Q4": {
@@ -105220,6 +106377,22 @@
                       "currency": "USD"
                     },
                     "funding_principal": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "commitment": {
+                      "amount": "100000000",
+                      "currency": "USD"
+                    },
+                    "lc_outstanding": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "undrawn_capacity": {
+                      "amount": "40000000",
+                      "currency": "USD"
+                    },
+                    "revolver_draw": {
                       "amount": "0",
                       "currency": "USD"
                     }
@@ -107958,6 +109131,22 @@
                     "funding_principal": {
                       "amount": "0",
                       "currency": "USD"
+                    },
+                    "commitment": {
+                      "amount": "100000000",
+                      "currency": "USD"
+                    },
+                    "lc_outstanding": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "undrawn_capacity": {
+                      "amount": "40000000",
+                      "currency": "USD"
+                    },
+                    "revolver_draw": {
+                      "amount": "0",
+                      "currency": "USD"
                     }
                   },
                   "2024Q2": {
@@ -108046,6 +109235,22 @@
                       "currency": "USD"
                     },
                     "funding_principal": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "commitment": {
+                      "amount": "100000000",
+                      "currency": "USD"
+                    },
+                    "lc_outstanding": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "undrawn_capacity": {
+                      "amount": "40000000",
+                      "currency": "USD"
+                    },
+                    "revolver_draw": {
                       "amount": "0",
                       "currency": "USD"
                     }
@@ -108138,6 +109343,22 @@
                     "funding_principal": {
                       "amount": "0",
                       "currency": "USD"
+                    },
+                    "commitment": {
+                      "amount": "100000000",
+                      "currency": "USD"
+                    },
+                    "lc_outstanding": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "undrawn_capacity": {
+                      "amount": "40000000",
+                      "currency": "USD"
+                    },
+                    "revolver_draw": {
+                      "amount": "0",
+                      "currency": "USD"
                     }
                   },
                   "2024Q4": {
@@ -108226,6 +109447,22 @@
                       "currency": "USD"
                     },
                     "funding_principal": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "commitment": {
+                      "amount": "100000000",
+                      "currency": "USD"
+                    },
+                    "lc_outstanding": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "undrawn_capacity": {
+                      "amount": "40000000",
+                      "currency": "USD"
+                    },
+                    "revolver_draw": {
                       "amount": "0",
                       "currency": "USD"
                     }
@@ -108318,6 +109555,22 @@
                     "funding_principal": {
                       "amount": "0",
                       "currency": "USD"
+                    },
+                    "commitment": {
+                      "amount": "100000000",
+                      "currency": "USD"
+                    },
+                    "lc_outstanding": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "undrawn_capacity": {
+                      "amount": "40000000",
+                      "currency": "USD"
+                    },
+                    "revolver_draw": {
+                      "amount": "0",
+                      "currency": "USD"
                     }
                   },
                   "2025Q2": {
@@ -108406,6 +109659,22 @@
                       "currency": "USD"
                     },
                     "funding_principal": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "commitment": {
+                      "amount": "100000000",
+                      "currency": "USD"
+                    },
+                    "lc_outstanding": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "undrawn_capacity": {
+                      "amount": "40000000",
+                      "currency": "USD"
+                    },
+                    "revolver_draw": {
                       "amount": "0",
                       "currency": "USD"
                     }
@@ -108498,6 +109767,22 @@
                     "funding_principal": {
                       "amount": "0",
                       "currency": "USD"
+                    },
+                    "commitment": {
+                      "amount": "100000000",
+                      "currency": "USD"
+                    },
+                    "lc_outstanding": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "undrawn_capacity": {
+                      "amount": "40000000",
+                      "currency": "USD"
+                    },
+                    "revolver_draw": {
+                      "amount": "0",
+                      "currency": "USD"
                     }
                   },
                   "2025Q4": {
@@ -108586,6 +109871,22 @@
                       "currency": "USD"
                     },
                     "funding_principal": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "commitment": {
+                      "amount": "100000000",
+                      "currency": "USD"
+                    },
+                    "lc_outstanding": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "undrawn_capacity": {
+                      "amount": "40000000",
+                      "currency": "USD"
+                    },
+                    "revolver_draw": {
                       "amount": "0",
                       "currency": "USD"
                     }
@@ -108681,6 +109982,22 @@
                   "funding_principal": {
                     "amount": "360000000",
                     "currency": "USD"
+                  },
+                  "commitment": {
+                    "amount": "100000000",
+                    "currency": "USD"
+                  },
+                  "lc_outstanding": {
+                    "amount": "0",
+                    "currency": "USD"
+                  },
+                  "undrawn_capacity": {
+                    "amount": "40000000",
+                    "currency": "USD"
+                  },
+                  "revolver_draw": {
+                    "amount": "0",
+                    "currency": "USD"
                   }
                 },
                 "2024Q2": {
@@ -108769,6 +110086,22 @@
                     "currency": "USD"
                   },
                   "funding_principal": {
+                    "amount": "0",
+                    "currency": "USD"
+                  },
+                  "commitment": {
+                    "amount": "100000000",
+                    "currency": "USD"
+                  },
+                  "lc_outstanding": {
+                    "amount": "0",
+                    "currency": "USD"
+                  },
+                  "undrawn_capacity": {
+                    "amount": "40000000",
+                    "currency": "USD"
+                  },
+                  "revolver_draw": {
                     "amount": "0",
                     "currency": "USD"
                   }
@@ -108861,6 +110194,22 @@
                   "funding_principal": {
                     "amount": "0",
                     "currency": "USD"
+                  },
+                  "commitment": {
+                    "amount": "100000000",
+                    "currency": "USD"
+                  },
+                  "lc_outstanding": {
+                    "amount": "0",
+                    "currency": "USD"
+                  },
+                  "undrawn_capacity": {
+                    "amount": "40000000",
+                    "currency": "USD"
+                  },
+                  "revolver_draw": {
+                    "amount": "0",
+                    "currency": "USD"
                   }
                 },
                 "2024Q4": {
@@ -108949,6 +110298,22 @@
                     "currency": "USD"
                   },
                   "funding_principal": {
+                    "amount": "0",
+                    "currency": "USD"
+                  },
+                  "commitment": {
+                    "amount": "100000000",
+                    "currency": "USD"
+                  },
+                  "lc_outstanding": {
+                    "amount": "0",
+                    "currency": "USD"
+                  },
+                  "undrawn_capacity": {
+                    "amount": "40000000",
+                    "currency": "USD"
+                  },
+                  "revolver_draw": {
                     "amount": "0",
                     "currency": "USD"
                   }
@@ -109041,6 +110406,22 @@
                   "funding_principal": {
                     "amount": "0",
                     "currency": "USD"
+                  },
+                  "commitment": {
+                    "amount": "100000000",
+                    "currency": "USD"
+                  },
+                  "lc_outstanding": {
+                    "amount": "0",
+                    "currency": "USD"
+                  },
+                  "undrawn_capacity": {
+                    "amount": "40000000",
+                    "currency": "USD"
+                  },
+                  "revolver_draw": {
+                    "amount": "0",
+                    "currency": "USD"
                   }
                 },
                 "2025Q2": {
@@ -109129,6 +110510,22 @@
                     "currency": "USD"
                   },
                   "funding_principal": {
+                    "amount": "0",
+                    "currency": "USD"
+                  },
+                  "commitment": {
+                    "amount": "100000000",
+                    "currency": "USD"
+                  },
+                  "lc_outstanding": {
+                    "amount": "0",
+                    "currency": "USD"
+                  },
+                  "undrawn_capacity": {
+                    "amount": "40000000",
+                    "currency": "USD"
+                  },
+                  "revolver_draw": {
                     "amount": "0",
                     "currency": "USD"
                   }
@@ -109221,6 +110618,22 @@
                   "funding_principal": {
                     "amount": "0",
                     "currency": "USD"
+                  },
+                  "commitment": {
+                    "amount": "100000000",
+                    "currency": "USD"
+                  },
+                  "lc_outstanding": {
+                    "amount": "0",
+                    "currency": "USD"
+                  },
+                  "undrawn_capacity": {
+                    "amount": "40000000",
+                    "currency": "USD"
+                  },
+                  "revolver_draw": {
+                    "amount": "0",
+                    "currency": "USD"
                   }
                 },
                 "2025Q4": {
@@ -109309,6 +110722,22 @@
                     "currency": "USD"
                   },
                   "funding_principal": {
+                    "amount": "0",
+                    "currency": "USD"
+                  },
+                  "commitment": {
+                    "amount": "100000000",
+                    "currency": "USD"
+                  },
+                  "lc_outstanding": {
+                    "amount": "0",
+                    "currency": "USD"
+                  },
+                  "undrawn_capacity": {
+                    "amount": "40000000",
+                    "currency": "USD"
+                  },
+                  "revolver_draw": {
                     "amount": "0",
                     "currency": "USD"
                   }
@@ -109404,6 +110833,22 @@
                     "funding_principal": {
                       "amount": "360000000",
                       "currency": "USD"
+                    },
+                    "commitment": {
+                      "amount": "100000000",
+                      "currency": "USD"
+                    },
+                    "lc_outstanding": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "undrawn_capacity": {
+                      "amount": "40000000",
+                      "currency": "USD"
+                    },
+                    "revolver_draw": {
+                      "amount": "0",
+                      "currency": "USD"
                     }
                   },
                   "2024Q2": {
@@ -109492,6 +110937,22 @@
                       "currency": "USD"
                     },
                     "funding_principal": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "commitment": {
+                      "amount": "100000000",
+                      "currency": "USD"
+                    },
+                    "lc_outstanding": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "undrawn_capacity": {
+                      "amount": "40000000",
+                      "currency": "USD"
+                    },
+                    "revolver_draw": {
                       "amount": "0",
                       "currency": "USD"
                     }
@@ -109584,6 +111045,22 @@
                     "funding_principal": {
                       "amount": "0",
                       "currency": "USD"
+                    },
+                    "commitment": {
+                      "amount": "100000000",
+                      "currency": "USD"
+                    },
+                    "lc_outstanding": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "undrawn_capacity": {
+                      "amount": "40000000",
+                      "currency": "USD"
+                    },
+                    "revolver_draw": {
+                      "amount": "0",
+                      "currency": "USD"
                     }
                   },
                   "2024Q4": {
@@ -109672,6 +111149,22 @@
                       "currency": "USD"
                     },
                     "funding_principal": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "commitment": {
+                      "amount": "100000000",
+                      "currency": "USD"
+                    },
+                    "lc_outstanding": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "undrawn_capacity": {
+                      "amount": "40000000",
+                      "currency": "USD"
+                    },
+                    "revolver_draw": {
                       "amount": "0",
                       "currency": "USD"
                     }
@@ -109764,6 +111257,22 @@
                     "funding_principal": {
                       "amount": "0",
                       "currency": "USD"
+                    },
+                    "commitment": {
+                      "amount": "100000000",
+                      "currency": "USD"
+                    },
+                    "lc_outstanding": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "undrawn_capacity": {
+                      "amount": "40000000",
+                      "currency": "USD"
+                    },
+                    "revolver_draw": {
+                      "amount": "0",
+                      "currency": "USD"
                     }
                   },
                   "2025Q2": {
@@ -109852,6 +111361,22 @@
                       "currency": "USD"
                     },
                     "funding_principal": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "commitment": {
+                      "amount": "100000000",
+                      "currency": "USD"
+                    },
+                    "lc_outstanding": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "undrawn_capacity": {
+                      "amount": "40000000",
+                      "currency": "USD"
+                    },
+                    "revolver_draw": {
                       "amount": "0",
                       "currency": "USD"
                     }
@@ -109944,6 +111469,22 @@
                     "funding_principal": {
                       "amount": "0",
                       "currency": "USD"
+                    },
+                    "commitment": {
+                      "amount": "100000000",
+                      "currency": "USD"
+                    },
+                    "lc_outstanding": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "undrawn_capacity": {
+                      "amount": "40000000",
+                      "currency": "USD"
+                    },
+                    "revolver_draw": {
+                      "amount": "0",
+                      "currency": "USD"
                     }
                   },
                   "2025Q4": {
@@ -110032,6 +111573,22 @@
                       "currency": "USD"
                     },
                     "funding_principal": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "commitment": {
+                      "amount": "100000000",
+                      "currency": "USD"
+                    },
+                    "lc_outstanding": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "undrawn_capacity": {
+                      "amount": "40000000",
+                      "currency": "USD"
+                    },
+                    "revolver_draw": {
                       "amount": "0",
                       "currency": "USD"
                     }
@@ -112770,6 +114327,22 @@
                     "funding_principal": {
                       "amount": "0",
                       "currency": "USD"
+                    },
+                    "commitment": {
+                      "amount": "100000000",
+                      "currency": "USD"
+                    },
+                    "lc_outstanding": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "undrawn_capacity": {
+                      "amount": "40000000",
+                      "currency": "USD"
+                    },
+                    "revolver_draw": {
+                      "amount": "0",
+                      "currency": "USD"
                     }
                   },
                   "2024Q2": {
@@ -112858,6 +114431,22 @@
                       "currency": "USD"
                     },
                     "funding_principal": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "commitment": {
+                      "amount": "100000000",
+                      "currency": "USD"
+                    },
+                    "lc_outstanding": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "undrawn_capacity": {
+                      "amount": "40000000",
+                      "currency": "USD"
+                    },
+                    "revolver_draw": {
                       "amount": "0",
                       "currency": "USD"
                     }
@@ -112950,6 +114539,22 @@
                     "funding_principal": {
                       "amount": "0",
                       "currency": "USD"
+                    },
+                    "commitment": {
+                      "amount": "100000000",
+                      "currency": "USD"
+                    },
+                    "lc_outstanding": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "undrawn_capacity": {
+                      "amount": "40000000",
+                      "currency": "USD"
+                    },
+                    "revolver_draw": {
+                      "amount": "0",
+                      "currency": "USD"
                     }
                   },
                   "2024Q4": {
@@ -113038,6 +114643,22 @@
                       "currency": "USD"
                     },
                     "funding_principal": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "commitment": {
+                      "amount": "100000000",
+                      "currency": "USD"
+                    },
+                    "lc_outstanding": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "undrawn_capacity": {
+                      "amount": "40000000",
+                      "currency": "USD"
+                    },
+                    "revolver_draw": {
                       "amount": "0",
                       "currency": "USD"
                     }
@@ -113130,6 +114751,22 @@
                     "funding_principal": {
                       "amount": "0",
                       "currency": "USD"
+                    },
+                    "commitment": {
+                      "amount": "100000000",
+                      "currency": "USD"
+                    },
+                    "lc_outstanding": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "undrawn_capacity": {
+                      "amount": "40000000",
+                      "currency": "USD"
+                    },
+                    "revolver_draw": {
+                      "amount": "0",
+                      "currency": "USD"
                     }
                   },
                   "2025Q2": {
@@ -113218,6 +114855,22 @@
                       "currency": "USD"
                     },
                     "funding_principal": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "commitment": {
+                      "amount": "100000000",
+                      "currency": "USD"
+                    },
+                    "lc_outstanding": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "undrawn_capacity": {
+                      "amount": "40000000",
+                      "currency": "USD"
+                    },
+                    "revolver_draw": {
                       "amount": "0",
                       "currency": "USD"
                     }
@@ -113310,6 +114963,22 @@
                     "funding_principal": {
                       "amount": "0",
                       "currency": "USD"
+                    },
+                    "commitment": {
+                      "amount": "100000000",
+                      "currency": "USD"
+                    },
+                    "lc_outstanding": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "undrawn_capacity": {
+                      "amount": "40000000",
+                      "currency": "USD"
+                    },
+                    "revolver_draw": {
+                      "amount": "0",
+                      "currency": "USD"
                     }
                   },
                   "2025Q4": {
@@ -113398,6 +115067,22 @@
                       "currency": "USD"
                     },
                     "funding_principal": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "commitment": {
+                      "amount": "100000000",
+                      "currency": "USD"
+                    },
+                    "lc_outstanding": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "undrawn_capacity": {
+                      "amount": "40000000",
+                      "currency": "USD"
+                    },
+                    "revolver_draw": {
                       "amount": "0",
                       "currency": "USD"
                     }
@@ -113493,6 +115178,22 @@
                   "funding_principal": {
                     "amount": "360000000",
                     "currency": "USD"
+                  },
+                  "commitment": {
+                    "amount": "100000000",
+                    "currency": "USD"
+                  },
+                  "lc_outstanding": {
+                    "amount": "0",
+                    "currency": "USD"
+                  },
+                  "undrawn_capacity": {
+                    "amount": "40000000",
+                    "currency": "USD"
+                  },
+                  "revolver_draw": {
+                    "amount": "0",
+                    "currency": "USD"
                   }
                 },
                 "2024Q2": {
@@ -113581,6 +115282,22 @@
                     "currency": "USD"
                   },
                   "funding_principal": {
+                    "amount": "0",
+                    "currency": "USD"
+                  },
+                  "commitment": {
+                    "amount": "100000000",
+                    "currency": "USD"
+                  },
+                  "lc_outstanding": {
+                    "amount": "0",
+                    "currency": "USD"
+                  },
+                  "undrawn_capacity": {
+                    "amount": "40000000",
+                    "currency": "USD"
+                  },
+                  "revolver_draw": {
                     "amount": "0",
                     "currency": "USD"
                   }
@@ -113673,6 +115390,22 @@
                   "funding_principal": {
                     "amount": "0",
                     "currency": "USD"
+                  },
+                  "commitment": {
+                    "amount": "100000000",
+                    "currency": "USD"
+                  },
+                  "lc_outstanding": {
+                    "amount": "0",
+                    "currency": "USD"
+                  },
+                  "undrawn_capacity": {
+                    "amount": "40000000",
+                    "currency": "USD"
+                  },
+                  "revolver_draw": {
+                    "amount": "0",
+                    "currency": "USD"
                   }
                 },
                 "2024Q4": {
@@ -113761,6 +115494,22 @@
                     "currency": "USD"
                   },
                   "funding_principal": {
+                    "amount": "0",
+                    "currency": "USD"
+                  },
+                  "commitment": {
+                    "amount": "100000000",
+                    "currency": "USD"
+                  },
+                  "lc_outstanding": {
+                    "amount": "0",
+                    "currency": "USD"
+                  },
+                  "undrawn_capacity": {
+                    "amount": "40000000",
+                    "currency": "USD"
+                  },
+                  "revolver_draw": {
                     "amount": "0",
                     "currency": "USD"
                   }
@@ -113853,6 +115602,22 @@
                   "funding_principal": {
                     "amount": "0",
                     "currency": "USD"
+                  },
+                  "commitment": {
+                    "amount": "100000000",
+                    "currency": "USD"
+                  },
+                  "lc_outstanding": {
+                    "amount": "0",
+                    "currency": "USD"
+                  },
+                  "undrawn_capacity": {
+                    "amount": "40000000",
+                    "currency": "USD"
+                  },
+                  "revolver_draw": {
+                    "amount": "0",
+                    "currency": "USD"
                   }
                 },
                 "2025Q2": {
@@ -113941,6 +115706,22 @@
                     "currency": "USD"
                   },
                   "funding_principal": {
+                    "amount": "0",
+                    "currency": "USD"
+                  },
+                  "commitment": {
+                    "amount": "100000000",
+                    "currency": "USD"
+                  },
+                  "lc_outstanding": {
+                    "amount": "0",
+                    "currency": "USD"
+                  },
+                  "undrawn_capacity": {
+                    "amount": "40000000",
+                    "currency": "USD"
+                  },
+                  "revolver_draw": {
                     "amount": "0",
                     "currency": "USD"
                   }
@@ -114033,6 +115814,22 @@
                   "funding_principal": {
                     "amount": "0",
                     "currency": "USD"
+                  },
+                  "commitment": {
+                    "amount": "100000000",
+                    "currency": "USD"
+                  },
+                  "lc_outstanding": {
+                    "amount": "0",
+                    "currency": "USD"
+                  },
+                  "undrawn_capacity": {
+                    "amount": "40000000",
+                    "currency": "USD"
+                  },
+                  "revolver_draw": {
+                    "amount": "0",
+                    "currency": "USD"
                   }
                 },
                 "2025Q4": {
@@ -114121,6 +115918,22 @@
                     "currency": "USD"
                   },
                   "funding_principal": {
+                    "amount": "0",
+                    "currency": "USD"
+                  },
+                  "commitment": {
+                    "amount": "100000000",
+                    "currency": "USD"
+                  },
+                  "lc_outstanding": {
+                    "amount": "0",
+                    "currency": "USD"
+                  },
+                  "undrawn_capacity": {
+                    "amount": "40000000",
+                    "currency": "USD"
+                  },
+                  "revolver_draw": {
                     "amount": "0",
                     "currency": "USD"
                   }
@@ -114216,6 +116029,22 @@
                     "funding_principal": {
                       "amount": "360000000",
                       "currency": "USD"
+                    },
+                    "commitment": {
+                      "amount": "100000000",
+                      "currency": "USD"
+                    },
+                    "lc_outstanding": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "undrawn_capacity": {
+                      "amount": "40000000",
+                      "currency": "USD"
+                    },
+                    "revolver_draw": {
+                      "amount": "0",
+                      "currency": "USD"
                     }
                   },
                   "2024Q2": {
@@ -114304,6 +116133,22 @@
                       "currency": "USD"
                     },
                     "funding_principal": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "commitment": {
+                      "amount": "100000000",
+                      "currency": "USD"
+                    },
+                    "lc_outstanding": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "undrawn_capacity": {
+                      "amount": "40000000",
+                      "currency": "USD"
+                    },
+                    "revolver_draw": {
                       "amount": "0",
                       "currency": "USD"
                     }
@@ -114396,6 +116241,22 @@
                     "funding_principal": {
                       "amount": "0",
                       "currency": "USD"
+                    },
+                    "commitment": {
+                      "amount": "100000000",
+                      "currency": "USD"
+                    },
+                    "lc_outstanding": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "undrawn_capacity": {
+                      "amount": "40000000",
+                      "currency": "USD"
+                    },
+                    "revolver_draw": {
+                      "amount": "0",
+                      "currency": "USD"
                     }
                   },
                   "2024Q4": {
@@ -114484,6 +116345,22 @@
                       "currency": "USD"
                     },
                     "funding_principal": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "commitment": {
+                      "amount": "100000000",
+                      "currency": "USD"
+                    },
+                    "lc_outstanding": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "undrawn_capacity": {
+                      "amount": "40000000",
+                      "currency": "USD"
+                    },
+                    "revolver_draw": {
                       "amount": "0",
                       "currency": "USD"
                     }
@@ -114576,6 +116453,22 @@
                     "funding_principal": {
                       "amount": "0",
                       "currency": "USD"
+                    },
+                    "commitment": {
+                      "amount": "100000000",
+                      "currency": "USD"
+                    },
+                    "lc_outstanding": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "undrawn_capacity": {
+                      "amount": "40000000",
+                      "currency": "USD"
+                    },
+                    "revolver_draw": {
+                      "amount": "0",
+                      "currency": "USD"
                     }
                   },
                   "2025Q2": {
@@ -114664,6 +116557,22 @@
                       "currency": "USD"
                     },
                     "funding_principal": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "commitment": {
+                      "amount": "100000000",
+                      "currency": "USD"
+                    },
+                    "lc_outstanding": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "undrawn_capacity": {
+                      "amount": "40000000",
+                      "currency": "USD"
+                    },
+                    "revolver_draw": {
                       "amount": "0",
                       "currency": "USD"
                     }
@@ -114756,6 +116665,22 @@
                     "funding_principal": {
                       "amount": "0",
                       "currency": "USD"
+                    },
+                    "commitment": {
+                      "amount": "100000000",
+                      "currency": "USD"
+                    },
+                    "lc_outstanding": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "undrawn_capacity": {
+                      "amount": "40000000",
+                      "currency": "USD"
+                    },
+                    "revolver_draw": {
+                      "amount": "0",
+                      "currency": "USD"
                     }
                   },
                   "2025Q4": {
@@ -114844,6 +116769,22 @@
                       "currency": "USD"
                     },
                     "funding_principal": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "commitment": {
+                      "amount": "100000000",
+                      "currency": "USD"
+                    },
+                    "lc_outstanding": {
+                      "amount": "0",
+                      "currency": "USD"
+                    },
+                    "undrawn_capacity": {
+                      "amount": "40000000",
+                      "currency": "USD"
+                    },
+                    "revolver_draw": {
                       "amount": "0",
                       "currency": "USD"
                     }
@@ -117579,6 +119520,22 @@
                 "funding_principal": {
                   "amount": "0",
                   "currency": "USD"
+                },
+                "commitment": {
+                  "amount": "100000000",
+                  "currency": "USD"
+                },
+                "lc_outstanding": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "undrawn_capacity": {
+                  "amount": "40000000",
+                  "currency": "USD"
+                },
+                "revolver_draw": {
+                  "amount": "0",
+                  "currency": "USD"
                 }
               },
               "2024Q2": {
@@ -117667,6 +119624,22 @@
                   "currency": "USD"
                 },
                 "funding_principal": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "commitment": {
+                  "amount": "100000000",
+                  "currency": "USD"
+                },
+                "lc_outstanding": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "undrawn_capacity": {
+                  "amount": "40000000",
+                  "currency": "USD"
+                },
+                "revolver_draw": {
                   "amount": "0",
                   "currency": "USD"
                 }
@@ -117759,6 +119732,22 @@
                 "funding_principal": {
                   "amount": "0",
                   "currency": "USD"
+                },
+                "commitment": {
+                  "amount": "100000000",
+                  "currency": "USD"
+                },
+                "lc_outstanding": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "undrawn_capacity": {
+                  "amount": "40000000",
+                  "currency": "USD"
+                },
+                "revolver_draw": {
+                  "amount": "0",
+                  "currency": "USD"
                 }
               },
               "2024Q4": {
@@ -117847,6 +119836,22 @@
                   "currency": "USD"
                 },
                 "funding_principal": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "commitment": {
+                  "amount": "100000000",
+                  "currency": "USD"
+                },
+                "lc_outstanding": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "undrawn_capacity": {
+                  "amount": "40000000",
+                  "currency": "USD"
+                },
+                "revolver_draw": {
                   "amount": "0",
                   "currency": "USD"
                 }
@@ -117939,6 +119944,22 @@
                 "funding_principal": {
                   "amount": "0",
                   "currency": "USD"
+                },
+                "commitment": {
+                  "amount": "100000000",
+                  "currency": "USD"
+                },
+                "lc_outstanding": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "undrawn_capacity": {
+                  "amount": "40000000",
+                  "currency": "USD"
+                },
+                "revolver_draw": {
+                  "amount": "0",
+                  "currency": "USD"
                 }
               },
               "2025Q2": {
@@ -118027,6 +120048,22 @@
                   "currency": "USD"
                 },
                 "funding_principal": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "commitment": {
+                  "amount": "100000000",
+                  "currency": "USD"
+                },
+                "lc_outstanding": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "undrawn_capacity": {
+                  "amount": "40000000",
+                  "currency": "USD"
+                },
+                "revolver_draw": {
                   "amount": "0",
                   "currency": "USD"
                 }
@@ -118119,6 +120156,22 @@
                 "funding_principal": {
                   "amount": "0",
                   "currency": "USD"
+                },
+                "commitment": {
+                  "amount": "100000000",
+                  "currency": "USD"
+                },
+                "lc_outstanding": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "undrawn_capacity": {
+                  "amount": "40000000",
+                  "currency": "USD"
+                },
+                "revolver_draw": {
+                  "amount": "0",
+                  "currency": "USD"
                 }
               },
               "2025Q4": {
@@ -118207,6 +120260,22 @@
                   "currency": "USD"
                 },
                 "funding_principal": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "commitment": {
+                  "amount": "100000000",
+                  "currency": "USD"
+                },
+                "lc_outstanding": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "undrawn_capacity": {
+                  "amount": "40000000",
+                  "currency": "USD"
+                },
+                "revolver_draw": {
                   "amount": "0",
                   "currency": "USD"
                 }
@@ -118302,6 +120371,22 @@
               "funding_principal": {
                 "amount": "360000000",
                 "currency": "USD"
+              },
+              "commitment": {
+                "amount": "100000000",
+                "currency": "USD"
+              },
+              "lc_outstanding": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "undrawn_capacity": {
+                "amount": "40000000",
+                "currency": "USD"
+              },
+              "revolver_draw": {
+                "amount": "0",
+                "currency": "USD"
               }
             },
             "2024Q2": {
@@ -118390,6 +120475,22 @@
                 "currency": "USD"
               },
               "funding_principal": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "commitment": {
+                "amount": "100000000",
+                "currency": "USD"
+              },
+              "lc_outstanding": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "undrawn_capacity": {
+                "amount": "40000000",
+                "currency": "USD"
+              },
+              "revolver_draw": {
                 "amount": "0",
                 "currency": "USD"
               }
@@ -118482,6 +120583,22 @@
               "funding_principal": {
                 "amount": "0",
                 "currency": "USD"
+              },
+              "commitment": {
+                "amount": "100000000",
+                "currency": "USD"
+              },
+              "lc_outstanding": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "undrawn_capacity": {
+                "amount": "40000000",
+                "currency": "USD"
+              },
+              "revolver_draw": {
+                "amount": "0",
+                "currency": "USD"
               }
             },
             "2024Q4": {
@@ -118570,6 +120687,22 @@
                 "currency": "USD"
               },
               "funding_principal": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "commitment": {
+                "amount": "100000000",
+                "currency": "USD"
+              },
+              "lc_outstanding": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "undrawn_capacity": {
+                "amount": "40000000",
+                "currency": "USD"
+              },
+              "revolver_draw": {
                 "amount": "0",
                 "currency": "USD"
               }
@@ -118662,6 +120795,22 @@
               "funding_principal": {
                 "amount": "0",
                 "currency": "USD"
+              },
+              "commitment": {
+                "amount": "100000000",
+                "currency": "USD"
+              },
+              "lc_outstanding": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "undrawn_capacity": {
+                "amount": "40000000",
+                "currency": "USD"
+              },
+              "revolver_draw": {
+                "amount": "0",
+                "currency": "USD"
               }
             },
             "2025Q2": {
@@ -118750,6 +120899,22 @@
                 "currency": "USD"
               },
               "funding_principal": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "commitment": {
+                "amount": "100000000",
+                "currency": "USD"
+              },
+              "lc_outstanding": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "undrawn_capacity": {
+                "amount": "40000000",
+                "currency": "USD"
+              },
+              "revolver_draw": {
                 "amount": "0",
                 "currency": "USD"
               }
@@ -118842,6 +121007,22 @@
               "funding_principal": {
                 "amount": "0",
                 "currency": "USD"
+              },
+              "commitment": {
+                "amount": "100000000",
+                "currency": "USD"
+              },
+              "lc_outstanding": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "undrawn_capacity": {
+                "amount": "40000000",
+                "currency": "USD"
+              },
+              "revolver_draw": {
+                "amount": "0",
+                "currency": "USD"
               }
             },
             "2025Q4": {
@@ -118930,6 +121111,22 @@
                 "currency": "USD"
               },
               "funding_principal": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "commitment": {
+                "amount": "100000000",
+                "currency": "USD"
+              },
+              "lc_outstanding": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "undrawn_capacity": {
+                "amount": "40000000",
+                "currency": "USD"
+              },
+              "revolver_draw": {
                 "amount": "0",
                 "currency": "USD"
               }
@@ -119025,6 +121222,22 @@
                 "funding_principal": {
                   "amount": "360000000",
                   "currency": "USD"
+                },
+                "commitment": {
+                  "amount": "100000000",
+                  "currency": "USD"
+                },
+                "lc_outstanding": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "undrawn_capacity": {
+                  "amount": "40000000",
+                  "currency": "USD"
+                },
+                "revolver_draw": {
+                  "amount": "0",
+                  "currency": "USD"
                 }
               },
               "2024Q2": {
@@ -119113,6 +121326,22 @@
                   "currency": "USD"
                 },
                 "funding_principal": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "commitment": {
+                  "amount": "100000000",
+                  "currency": "USD"
+                },
+                "lc_outstanding": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "undrawn_capacity": {
+                  "amount": "40000000",
+                  "currency": "USD"
+                },
+                "revolver_draw": {
                   "amount": "0",
                   "currency": "USD"
                 }
@@ -119205,6 +121434,22 @@
                 "funding_principal": {
                   "amount": "0",
                   "currency": "USD"
+                },
+                "commitment": {
+                  "amount": "100000000",
+                  "currency": "USD"
+                },
+                "lc_outstanding": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "undrawn_capacity": {
+                  "amount": "40000000",
+                  "currency": "USD"
+                },
+                "revolver_draw": {
+                  "amount": "0",
+                  "currency": "USD"
                 }
               },
               "2024Q4": {
@@ -119293,6 +121538,22 @@
                   "currency": "USD"
                 },
                 "funding_principal": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "commitment": {
+                  "amount": "100000000",
+                  "currency": "USD"
+                },
+                "lc_outstanding": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "undrawn_capacity": {
+                  "amount": "40000000",
+                  "currency": "USD"
+                },
+                "revolver_draw": {
                   "amount": "0",
                   "currency": "USD"
                 }
@@ -119385,6 +121646,22 @@
                 "funding_principal": {
                   "amount": "0",
                   "currency": "USD"
+                },
+                "commitment": {
+                  "amount": "100000000",
+                  "currency": "USD"
+                },
+                "lc_outstanding": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "undrawn_capacity": {
+                  "amount": "40000000",
+                  "currency": "USD"
+                },
+                "revolver_draw": {
+                  "amount": "0",
+                  "currency": "USD"
                 }
               },
               "2025Q2": {
@@ -119473,6 +121750,22 @@
                   "currency": "USD"
                 },
                 "funding_principal": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "commitment": {
+                  "amount": "100000000",
+                  "currency": "USD"
+                },
+                "lc_outstanding": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "undrawn_capacity": {
+                  "amount": "40000000",
+                  "currency": "USD"
+                },
+                "revolver_draw": {
                   "amount": "0",
                   "currency": "USD"
                 }
@@ -119565,6 +121858,22 @@
                 "funding_principal": {
                   "amount": "0",
                   "currency": "USD"
+                },
+                "commitment": {
+                  "amount": "100000000",
+                  "currency": "USD"
+                },
+                "lc_outstanding": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "undrawn_capacity": {
+                  "amount": "40000000",
+                  "currency": "USD"
+                },
+                "revolver_draw": {
+                  "amount": "0",
+                  "currency": "USD"
                 }
               },
               "2025Q4": {
@@ -119653,6 +121962,22 @@
                   "currency": "USD"
                 },
                 "funding_principal": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "commitment": {
+                  "amount": "100000000",
+                  "currency": "USD"
+                },
+                "lc_outstanding": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "undrawn_capacity": {
+                  "amount": "40000000",
+                  "currency": "USD"
+                },
+                "revolver_draw": {
                   "amount": "0",
                   "currency": "USD"
                 }
@@ -123409,7 +125734,20 @@
         "final_value": {
           "amount": "49676000",
           "currency": "USD"
-        }
+        },
+        "total_raw_adjustments": {
+          "amount": "10260000",
+          "currency": "USD"
+        },
+        "total_applied_adjustments": {
+          "amount": "9516000",
+          "currency": "USD"
+        },
+        "total_cap_haircut": {
+          "amount": "744000",
+          "currency": "USD"
+        },
+        "addbacks_pct_of_adjusted": 0.1915613173363395
       },
       {
         "value_type": {
@@ -123506,7 +125844,20 @@
         "final_value": {
           "amount": "47500000",
           "currency": "USD"
-        }
+        },
+        "total_raw_adjustments": {
+          "amount": "2990000",
+          "currency": "USD"
+        },
+        "total_applied_adjustments": {
+          "amount": "2500000",
+          "currency": "USD"
+        },
+        "total_cap_haircut": {
+          "amount": "490000",
+          "currency": "USD"
+        },
+        "addbacks_pct_of_adjusted": 0.05263157894736842
       },
       {
         "value_type": {
@@ -123603,7 +125954,20 @@
         "final_value": {
           "amount": "55547000",
           "currency": "USD"
-        }
+        },
+        "total_raw_adjustments": {
+          "amount": "8195000",
+          "currency": "USD"
+        },
+        "total_applied_adjustments": {
+          "amount": "7777000",
+          "currency": "USD"
+        },
+        "total_cap_haircut": {
+          "amount": "418000",
+          "currency": "USD"
+        },
+        "addbacks_pct_of_adjusted": 0.14000756116441931
       },
       {
         "value_type": {
@@ -123700,7 +126064,20 @@
         "final_value": {
           "amount": "60732500",
           "currency": "USD"
-        }
+        },
+        "total_raw_adjustments": {
+          "amount": "6562500",
+          "currency": "USD"
+        },
+        "total_applied_adjustments": {
+          "amount": "6362500",
+          "currency": "USD"
+        },
+        "total_cap_haircut": {
+          "amount": "200000",
+          "currency": "USD"
+        },
+        "addbacks_pct_of_adjusted": 0.1047626888404067
       },
       {
         "value_type": {
@@ -123797,7 +126174,20 @@
         "final_value": {
           "amount": "56518000",
           "currency": "USD"
-        }
+        },
+        "total_raw_adjustments": {
+          "amount": "5207500",
+          "currency": "USD"
+        },
+        "total_applied_adjustments": {
+          "amount": "5138000",
+          "currency": "USD"
+        },
+        "total_cap_haircut": {
+          "amount": "69500",
+          "currency": "USD"
+        },
+        "addbacks_pct_of_adjusted": 0.09090909090909091
       },
       {
         "value_type": {
@@ -123894,7 +126284,20 @@
         "final_value": {
           "amount": "59508237.5",
           "currency": "USD"
-        }
+        },
+        "total_raw_adjustments": {
+          "amount": "5363725",
+          "currency": "USD"
+        },
+        "total_applied_adjustments": {
+          "amount": "5363725",
+          "currency": "USD"
+        },
+        "total_cap_haircut": {
+          "amount": "0",
+          "currency": "USD"
+        },
+        "addbacks_pct_of_adjusted": 0.09013415999759697
       },
       {
         "value_type": {
@@ -123991,7 +126394,20 @@
         "final_value": {
           "amount": "62734950.412499979375",
           "currency": "USD"
-        }
+        },
+        "total_raw_adjustments": {
+          "amount": "5551455.37499999925",
+          "currency": "USD"
+        },
+        "total_applied_adjustments": {
+          "amount": "5551455.37499999925",
+          "currency": "USD"
+        },
+        "total_cap_haircut": {
+          "amount": "0",
+          "currency": "USD"
+        },
+        "addbacks_pct_of_adjusted": 0.08849063143427413
       },
       {
         "value_type": {
@@ -124088,7 +126504,20 @@
         "final_value": {
           "amount": "67168419.777824969375",
           "currency": "USD"
-        }
+        },
+        "total_raw_adjustments": {
+          "amount": "5784616.50074999925",
+          "currency": "USD"
+        },
+        "total_applied_adjustments": {
+          "amount": "5784616.50074999925",
+          "currency": "USD"
+        },
+        "total_cap_haircut": {
+          "amount": "0",
+          "currency": "USD"
+        },
+        "addbacks_pct_of_adjusted": 0.0861210747533432
       }
     ],
     "unavailable": [
@@ -124148,7 +126577,20 @@
         "final_value": {
           "amount": "187300000",
           "currency": "USD"
-        }
+        },
+        "total_raw_adjustments": {
+          "amount": "0",
+          "currency": "USD"
+        },
+        "total_applied_adjustments": {
+          "amount": "0",
+          "currency": "USD"
+        },
+        "total_cap_haircut": {
+          "amount": "0",
+          "currency": "USD"
+        },
+        "addbacks_pct_of_adjusted": 0
       },
       {
         "value_type": {
@@ -124182,7 +126624,20 @@
         "final_value": {
           "amount": "198520000",
           "currency": "USD"
-        }
+        },
+        "total_raw_adjustments": {
+          "amount": "0",
+          "currency": "USD"
+        },
+        "total_applied_adjustments": {
+          "amount": "0",
+          "currency": "USD"
+        },
+        "total_cap_haircut": {
+          "amount": "0",
+          "currency": "USD"
+        },
+        "addbacks_pct_of_adjusted": 0
       },
       {
         "value_type": {
@@ -124216,7 +126671,20 @@
         "final_value": {
           "amount": "207664512.5",
           "currency": "USD"
-        }
+        },
+        "total_raw_adjustments": {
+          "amount": "0",
+          "currency": "USD"
+        },
+        "total_applied_adjustments": {
+          "amount": "0",
+          "currency": "USD"
+        },
+        "total_cap_haircut": {
+          "amount": "0",
+          "currency": "USD"
+        },
+        "addbacks_pct_of_adjusted": 0
       },
       {
         "value_type": {
@@ -124250,7 +126718,20 @@
         "final_value": {
           "amount": "217078007.537499980125",
           "currency": "USD"
-        }
+        },
+        "total_raw_adjustments": {
+          "amount": "0",
+          "currency": "USD"
+        },
+        "total_applied_adjustments": {
+          "amount": "0",
+          "currency": "USD"
+        },
+        "total_cap_haircut": {
+          "amount": "0",
+          "currency": "USD"
+        },
+        "addbacks_pct_of_adjusted": 0
       },
       {
         "value_type": {
@@ -124284,7 +126765,20 @@
         "final_value": {
           "amount": "224091810.81457495025",
           "currency": "USD"
-        }
+        },
+        "total_raw_adjustments": {
+          "amount": "0",
+          "currency": "USD"
+        },
+        "total_applied_adjustments": {
+          "amount": "0",
+          "currency": "USD"
+        },
+        "total_cap_haircut": {
+          "amount": "0",
+          "currency": "USD"
+        },
+        "addbacks_pct_of_adjusted": 0
       }
     ],
     "errors": {
@@ -126697,6 +129191,18 @@
             "amount": "770000",
             "currency": "USD"
           },
+          "total_commitment": {
+            "amount": "0",
+            "currency": "USD"
+          },
+          "total_undrawn_capacity": {
+            "amount": "0",
+            "currency": "USD"
+          },
+          "total_liquidity": {
+            "amount": "150000",
+            "currency": "USD"
+          },
           "ltm_ebitda": {
             "amount": "460000",
             "currency": "USD"
@@ -126706,12 +129212,42 @@
           "total_leverage": 2,
           "net_leverage": 1.673913043478261,
           "total_coverage": 7.849829351535837,
+          "total_cash_coverage": 7.849829351535837,
+          "weighted_average_maturity_years": 4.173496414010654,
+          "weighted_average_cost_of_debt": 0.06369565217391304,
+          "rate_mix": {
+            "fixed_debt": {
+              "amount": "920000",
+              "currency": "USD"
+            },
+            "floating_debt": {
+              "amount": "0",
+              "currency": "USD"
+            },
+            "hedged_notional": {
+              "amount": "0",
+              "currency": "USD"
+            },
+            "fixed_and_hedged_share": 1
+          },
+          "near_term_maturities_12m": {
+            "amount": "0",
+            "currency": "USD"
+          },
+          "near_term_maturities_24m": {
+            "amount": "0",
+            "currency": "USD"
+          },
           "tranches": [
             {
               "id": "SR-A",
               "kind": "bond",
               "rank": 0,
               "payment_class": "1L",
+              "native_balance": {
+                "amount": "400000",
+                "currency": "USD"
+              },
               "balance": {
                 "amount": "400000",
                 "currency": "USD"
@@ -126723,17 +129259,33 @@
                 "currency": "USD"
               },
               "leverage": 1.0869565217391304,
+              "net_leverage": 0.7608695652173914,
               "interest_coverage": 18.4,
+              "cash_interest_coverage": 18.4,
               "ltm_interest": {
                 "amount": "20000",
                 "currency": "USD"
-              }
+              },
+              "ltm_cash_interest": {
+                "amount": "20000",
+                "currency": "USD"
+              },
+              "ltm_pik_interest": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "rate_kind": "fixed",
+              "effective_rate": 0.05
             },
             {
               "id": "SR-B",
               "kind": "bond",
               "rank": 0,
               "payment_class": "1L",
+              "native_balance": {
+                "amount": "100000",
+                "currency": "USD"
+              },
               "balance": {
                 "amount": "100000",
                 "currency": "USD"
@@ -126745,17 +129297,33 @@
                 "currency": "USD"
               },
               "leverage": 1.0869565217391304,
+              "net_leverage": 0.7608695652173914,
               "interest_coverage": 18.4,
+              "cash_interest_coverage": 18.4,
               "ltm_interest": {
                 "amount": "5000",
                 "currency": "USD"
-              }
+              },
+              "ltm_cash_interest": {
+                "amount": "5000",
+                "currency": "USD"
+              },
+              "ltm_pik_interest": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "rate_kind": "fixed",
+              "effective_rate": 0.05
             },
             {
               "id": "SUB",
               "kind": "bond",
               "rank": 1,
               "payment_class": "2L",
+              "native_balance": {
+                "amount": "420000",
+                "currency": "USD"
+              },
               "balance": {
                 "amount": "420000",
                 "currency": "USD"
@@ -126767,14 +129335,44 @@
                 "currency": "USD"
               },
               "leverage": 2,
+              "net_leverage": 1.673913043478261,
               "interest_coverage": 7.849829351535837,
+              "cash_interest_coverage": 7.849829351535837,
               "ltm_interest": {
                 "amount": "33600",
                 "currency": "USD"
-              }
+              },
+              "ltm_cash_interest": {
+                "amount": "33600",
+                "currency": "USD"
+              },
+              "ltm_pik_interest": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "rate_kind": "fixed",
+              "effective_rate": 0.08
             }
           ],
           "maturity_wall": [
+            {
+              "year": 2029,
+              "amount": {
+                "amount": "500000",
+                "currency": "USD"
+              },
+              "share_of_debt": 0.5434782608695652
+            },
+            {
+              "year": 2031,
+              "amount": {
+                "amount": "420000",
+                "currency": "USD"
+              },
+              "share_of_debt": 0.45652173913043476
+            }
+          ],
+          "scheduled_maturity_wall": [
             {
               "year": 2029,
               "amount": {
@@ -126815,18 +129413,58 @@
             "amount": "770000",
             "currency": "USD"
           },
+          "total_commitment": {
+            "amount": "0",
+            "currency": "USD"
+          },
+          "total_undrawn_capacity": {
+            "amount": "0",
+            "currency": "USD"
+          },
+          "total_liquidity": {
+            "amount": "150000",
+            "currency": "USD"
+          },
           "ltm_ebitda": null,
           "ltm_periods_required": 4,
           "ltm_periods_found": 3,
           "total_leverage": null,
           "net_leverage": null,
           "total_coverage": null,
+          "weighted_average_maturity_years": 4.425378686426806,
+          "rate_mix": {
+            "fixed_debt": {
+              "amount": "920000",
+              "currency": "USD"
+            },
+            "floating_debt": {
+              "amount": "0",
+              "currency": "USD"
+            },
+            "hedged_notional": {
+              "amount": "0",
+              "currency": "USD"
+            },
+            "fixed_and_hedged_share": 1
+          },
+          "near_term_maturities_12m": {
+            "amount": "0",
+            "currency": "USD"
+          },
+          "near_term_maturities_24m": {
+            "amount": "0",
+            "currency": "USD"
+          },
           "tranches": [
             {
               "id": "SR-A",
               "kind": "bond",
               "rank": 0,
               "payment_class": "1L",
+              "native_balance": {
+                "amount": "400000",
+                "currency": "USD"
+              },
               "balance": {
                 "amount": "400000",
                 "currency": "USD"
@@ -126839,13 +129477,18 @@
               },
               "leverage": null,
               "interest_coverage": null,
-              "ltm_interest": null
+              "ltm_interest": null,
+              "rate_kind": "fixed"
             },
             {
               "id": "SR-B",
               "kind": "bond",
               "rank": 0,
               "payment_class": "1L",
+              "native_balance": {
+                "amount": "100000",
+                "currency": "USD"
+              },
               "balance": {
                 "amount": "100000",
                 "currency": "USD"
@@ -126858,13 +129501,18 @@
               },
               "leverage": null,
               "interest_coverage": null,
-              "ltm_interest": null
+              "ltm_interest": null,
+              "rate_kind": "fixed"
             },
             {
               "id": "SUB",
               "kind": "bond",
               "rank": 1,
               "payment_class": "2L",
+              "native_balance": {
+                "amount": "420000",
+                "currency": "USD"
+              },
               "balance": {
                 "amount": "420000",
                 "currency": "USD"
@@ -126877,10 +129525,29 @@
               },
               "leverage": null,
               "interest_coverage": null,
-              "ltm_interest": null
+              "ltm_interest": null,
+              "rate_kind": "fixed"
             }
           ],
           "maturity_wall": [
+            {
+              "year": 2029,
+              "amount": {
+                "amount": "500000",
+                "currency": "USD"
+              },
+              "share_of_debt": 0.5434782608695652
+            },
+            {
+              "year": 2031,
+              "amount": {
+                "amount": "420000",
+                "currency": "USD"
+              },
+              "share_of_debt": 0.45652173913043476
+            }
+          ],
+          "scheduled_maturity_wall": [
             {
               "year": 2029,
               "amount": {
@@ -126914,6 +129581,14 @@
           },
           "cash": null,
           "net_debt": null,
+          "total_commitment": {
+            "amount": "0",
+            "currency": "USD"
+          },
+          "total_undrawn_capacity": {
+            "amount": "0",
+            "currency": "USD"
+          },
           "ltm_ebitda": {
             "amount": "460000",
             "currency": "USD"
@@ -126923,12 +129598,42 @@
           "total_leverage": 2,
           "net_leverage": null,
           "total_coverage": 7.849829351535837,
+          "total_cash_coverage": 7.849829351535837,
+          "weighted_average_maturity_years": 4.173496414010654,
+          "weighted_average_cost_of_debt": 0.06369565217391304,
+          "rate_mix": {
+            "fixed_debt": {
+              "amount": "920000",
+              "currency": "USD"
+            },
+            "floating_debt": {
+              "amount": "0",
+              "currency": "USD"
+            },
+            "hedged_notional": {
+              "amount": "0",
+              "currency": "USD"
+            },
+            "fixed_and_hedged_share": 1
+          },
+          "near_term_maturities_12m": {
+            "amount": "0",
+            "currency": "USD"
+          },
+          "near_term_maturities_24m": {
+            "amount": "0",
+            "currency": "USD"
+          },
           "tranches": [
             {
               "id": "SR-A",
               "kind": "bond",
               "rank": 0,
               "payment_class": "1L",
+              "native_balance": {
+                "amount": "400000",
+                "currency": "USD"
+              },
               "balance": {
                 "amount": "400000",
                 "currency": "USD"
@@ -126941,16 +129646,31 @@
               },
               "leverage": 1.0869565217391304,
               "interest_coverage": 18.4,
+              "cash_interest_coverage": 18.4,
               "ltm_interest": {
                 "amount": "20000",
                 "currency": "USD"
-              }
+              },
+              "ltm_cash_interest": {
+                "amount": "20000",
+                "currency": "USD"
+              },
+              "ltm_pik_interest": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "rate_kind": "fixed",
+              "effective_rate": 0.05
             },
             {
               "id": "SR-B",
               "kind": "bond",
               "rank": 0,
               "payment_class": "1L",
+              "native_balance": {
+                "amount": "100000",
+                "currency": "USD"
+              },
               "balance": {
                 "amount": "100000",
                 "currency": "USD"
@@ -126963,16 +129683,31 @@
               },
               "leverage": 1.0869565217391304,
               "interest_coverage": 18.4,
+              "cash_interest_coverage": 18.4,
               "ltm_interest": {
                 "amount": "5000",
                 "currency": "USD"
-              }
+              },
+              "ltm_cash_interest": {
+                "amount": "5000",
+                "currency": "USD"
+              },
+              "ltm_pik_interest": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "rate_kind": "fixed",
+              "effective_rate": 0.05
             },
             {
               "id": "SUB",
               "kind": "bond",
               "rank": 1,
               "payment_class": "2L",
+              "native_balance": {
+                "amount": "420000",
+                "currency": "USD"
+              },
               "balance": {
                 "amount": "420000",
                 "currency": "USD"
@@ -126985,13 +129720,42 @@
               },
               "leverage": 2,
               "interest_coverage": 7.849829351535837,
+              "cash_interest_coverage": 7.849829351535837,
               "ltm_interest": {
                 "amount": "33600",
                 "currency": "USD"
-              }
+              },
+              "ltm_cash_interest": {
+                "amount": "33600",
+                "currency": "USD"
+              },
+              "ltm_pik_interest": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "rate_kind": "fixed",
+              "effective_rate": 0.08
             }
           ],
           "maturity_wall": [
+            {
+              "year": 2029,
+              "amount": {
+                "amount": "500000",
+                "currency": "USD"
+              },
+              "share_of_debt": 0.5434782608695652
+            },
+            {
+              "year": 2031,
+              "amount": {
+                "amount": "420000",
+                "currency": "USD"
+              },
+              "share_of_debt": 0.45652173913043476
+            }
+          ],
+          "scheduled_maturity_wall": [
             {
               "year": 2029,
               "amount": {
@@ -127032,6 +129796,18 @@
             "amount": "-60000",
             "currency": "USD"
           },
+          "total_commitment": {
+            "amount": "0",
+            "currency": "USD"
+          },
+          "total_undrawn_capacity": {
+            "amount": "0",
+            "currency": "USD"
+          },
+          "total_liquidity": {
+            "amount": "980000",
+            "currency": "USD"
+          },
           "ltm_ebitda": {
             "amount": "460000",
             "currency": "USD"
@@ -127041,12 +129817,42 @@
           "total_leverage": 2,
           "net_leverage": -0.13043478260869565,
           "total_coverage": 7.849829351535837,
+          "total_cash_coverage": 7.849829351535837,
+          "weighted_average_maturity_years": 4.173496414010654,
+          "weighted_average_cost_of_debt": 0.06369565217391304,
+          "rate_mix": {
+            "fixed_debt": {
+              "amount": "920000",
+              "currency": "USD"
+            },
+            "floating_debt": {
+              "amount": "0",
+              "currency": "USD"
+            },
+            "hedged_notional": {
+              "amount": "0",
+              "currency": "USD"
+            },
+            "fixed_and_hedged_share": 1
+          },
+          "near_term_maturities_12m": {
+            "amount": "0",
+            "currency": "USD"
+          },
+          "near_term_maturities_24m": {
+            "amount": "0",
+            "currency": "USD"
+          },
           "tranches": [
             {
               "id": "SR-A",
               "kind": "bond",
               "rank": 0,
               "payment_class": "1L",
+              "native_balance": {
+                "amount": "400000",
+                "currency": "USD"
+              },
               "balance": {
                 "amount": "400000",
                 "currency": "USD"
@@ -127058,17 +129864,33 @@
                 "currency": "USD"
               },
               "leverage": 1.0869565217391304,
+              "net_leverage": -1.0434782608695652,
               "interest_coverage": 18.4,
+              "cash_interest_coverage": 18.4,
               "ltm_interest": {
                 "amount": "20000",
                 "currency": "USD"
-              }
+              },
+              "ltm_cash_interest": {
+                "amount": "20000",
+                "currency": "USD"
+              },
+              "ltm_pik_interest": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "rate_kind": "fixed",
+              "effective_rate": 0.05
             },
             {
               "id": "SR-B",
               "kind": "bond",
               "rank": 0,
               "payment_class": "1L",
+              "native_balance": {
+                "amount": "100000",
+                "currency": "USD"
+              },
               "balance": {
                 "amount": "100000",
                 "currency": "USD"
@@ -127080,17 +129902,33 @@
                 "currency": "USD"
               },
               "leverage": 1.0869565217391304,
+              "net_leverage": -1.0434782608695652,
               "interest_coverage": 18.4,
+              "cash_interest_coverage": 18.4,
               "ltm_interest": {
                 "amount": "5000",
                 "currency": "USD"
-              }
+              },
+              "ltm_cash_interest": {
+                "amount": "5000",
+                "currency": "USD"
+              },
+              "ltm_pik_interest": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "rate_kind": "fixed",
+              "effective_rate": 0.05
             },
             {
               "id": "SUB",
               "kind": "bond",
               "rank": 1,
               "payment_class": "2L",
+              "native_balance": {
+                "amount": "420000",
+                "currency": "USD"
+              },
               "balance": {
                 "amount": "420000",
                 "currency": "USD"
@@ -127102,14 +129940,44 @@
                 "currency": "USD"
               },
               "leverage": 2,
+              "net_leverage": -0.13043478260869565,
               "interest_coverage": 7.849829351535837,
+              "cash_interest_coverage": 7.849829351535837,
               "ltm_interest": {
                 "amount": "33600",
                 "currency": "USD"
-              }
+              },
+              "ltm_cash_interest": {
+                "amount": "33600",
+                "currency": "USD"
+              },
+              "ltm_pik_interest": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "rate_kind": "fixed",
+              "effective_rate": 0.08
             }
           ],
           "maturity_wall": [
+            {
+              "year": 2029,
+              "amount": {
+                "amount": "500000",
+                "currency": "USD"
+              },
+              "share_of_debt": 0.5434782608695652
+            },
+            {
+              "year": 2031,
+              "amount": {
+                "amount": "420000",
+                "currency": "USD"
+              },
+              "share_of_debt": 0.45652173913043476
+            }
+          ],
+          "scheduled_maturity_wall": [
             {
               "year": 2029,
               "amount": {

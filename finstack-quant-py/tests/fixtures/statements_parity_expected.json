@@ -250,6 +250,7 @@
     },
     "normalize": [
       {
+        "addbacks_pct_of_adjusted": 0.2,
         "adjustments": [
           {
             "adjusted_value": 65.0,
@@ -271,11 +272,15 @@
         "base_value": 60.0,
         "final_value": 75.0,
         "period": "2025Q1",
+        "total_applied_adjustments": 15.0,
+        "total_cap_haircut": 0.0,
+        "total_raw_adjustments": 15.0,
         "value_type": {
           "type": "scalar"
         }
       },
       {
+        "addbacks_pct_of_adjusted": 0.14634146341463414,
         "adjustments": [
           {
             "adjusted_value": 70.0,
@@ -297,13 +302,16 @@
         "base_value": 70.0,
         "final_value": 82.0,
         "period": "2025Q2",
+        "total_applied_adjustments": 12.0,
+        "total_cap_haircut": 0.0,
+        "total_raw_adjustments": 12.0,
         "value_type": {
           "type": "scalar"
         }
       }
     ],
     "registry": {
-      "count": 22,
+      "count": 34,
       "definition": {
         "category": "income_statement",
         "description": "Revenue minus cost of goods sold",
@@ -567,38 +575,108 @@
             "year": 2031
           }
         ],
+        "near_term_maturities_12m": {
+          "amount": "0",
+          "currency": "USD"
+        },
+        "near_term_maturities_24m": {
+          "amount": "0",
+          "currency": "USD"
+        },
         "net_debt": {
           "amount": "770000",
           "currency": "USD"
         },
         "net_leverage": 1.673913043478261,
+        "rate_mix": {
+          "fixed_and_hedged_share": 1.0,
+          "fixed_debt": {
+            "amount": "920000",
+            "currency": "USD"
+          },
+          "floating_debt": {
+            "amount": "0",
+            "currency": "USD"
+          },
+          "hedged_notional": {
+            "amount": "200000",
+            "currency": "USD"
+          }
+        },
+        "scheduled_maturity_wall": [
+          {
+            "amount": {
+              "amount": "500000",
+              "currency": "USD"
+            },
+            "share_of_debt": 0.5434782608695652,
+            "year": 2029
+          },
+          {
+            "amount": {
+              "amount": "420000",
+              "currency": "USD"
+            },
+            "share_of_debt": 0.45652173913043476,
+            "year": 2031
+          }
+        ],
+        "total_cash_coverage": 7.849829351535837,
+        "total_commitment": {
+          "amount": "0",
+          "currency": "USD"
+        },
         "total_coverage": 7.849829351535837,
         "total_debt": {
           "amount": "920000",
           "currency": "USD"
         },
         "total_leverage": 2.0,
+        "total_liquidity": {
+          "amount": "150000",
+          "currency": "USD"
+        },
+        "total_undrawn_capacity": {
+          "amount": "0",
+          "currency": "USD"
+        },
         "tranches": [
           {
             "balance": {
               "amount": "400000",
               "currency": "USD"
             },
+            "cash_interest_coverage": 18.4,
             "cumulative_debt": {
               "amount": "500000",
               "currency": "USD"
             },
+            "effective_rate": 0.05,
             "id": "SR-A",
             "interest_coverage": 18.4,
             "kind": "bond",
             "leverage": 1.0869565217391304,
+            "ltm_cash_interest": {
+              "amount": "20000",
+              "currency": "USD"
+            },
             "ltm_interest": {
               "amount": "20000",
               "currency": "USD"
             },
+            "ltm_pik_interest": {
+              "amount": "0",
+              "currency": "USD"
+            },
             "maturity": "2029-06-01",
+            "native_balance": {
+              "amount": "400000",
+              "currency": "USD"
+            },
+            "net_leverage": 0.7608695652173914,
             "payment_class": "1L",
             "rank": 0,
+            "rate_kind": "fixed",
             "share_of_debt": 0.43478260869565216
           },
           {
@@ -606,21 +684,37 @@
               "amount": "100000",
               "currency": "USD"
             },
+            "cash_interest_coverage": 18.4,
             "cumulative_debt": {
               "amount": "500000",
               "currency": "USD"
             },
+            "effective_rate": 0.05,
             "id": "SR-B",
             "interest_coverage": 18.4,
             "kind": "bond",
             "leverage": 1.0869565217391304,
+            "ltm_cash_interest": {
+              "amount": "5000",
+              "currency": "USD"
+            },
             "ltm_interest": {
               "amount": "5000",
               "currency": "USD"
             },
+            "ltm_pik_interest": {
+              "amount": "0",
+              "currency": "USD"
+            },
             "maturity": "2029-01-15",
+            "native_balance": {
+              "amount": "100000",
+              "currency": "USD"
+            },
+            "net_leverage": 0.7608695652173914,
             "payment_class": "1L",
             "rank": 0,
+            "rate_kind": "fixed",
             "share_of_debt": 0.10869565217391304
           },
           {
@@ -628,24 +722,42 @@
               "amount": "420000",
               "currency": "USD"
             },
+            "cash_interest_coverage": 7.849829351535837,
             "cumulative_debt": {
               "amount": "920000",
               "currency": "USD"
             },
+            "effective_rate": 0.08,
             "id": "SUB",
             "interest_coverage": 7.849829351535837,
             "kind": "bond",
             "leverage": 2.0,
+            "ltm_cash_interest": {
+              "amount": "33600",
+              "currency": "USD"
+            },
             "ltm_interest": {
               "amount": "33600",
               "currency": "USD"
             },
+            "ltm_pik_interest": {
+              "amount": "0",
+              "currency": "USD"
+            },
             "maturity": "2031-03-01",
+            "native_balance": {
+              "amount": "420000",
+              "currency": "USD"
+            },
+            "net_leverage": 1.673913043478261,
             "payment_class": "2L",
             "rank": 1,
+            "rate_kind": "fixed",
             "share_of_debt": 0.45652173913043476
           }
-        ]
+        ],
+        "weighted_average_cost_of_debt": 0.06369565217391304,
+        "weighted_average_maturity_years": 4.173496414010654
       },
       "short_window": {
         "as_of": "2025Q3",
@@ -672,14 +784,63 @@
             "year": 2031
           }
         ],
+        "near_term_maturities_12m": {
+          "amount": "0",
+          "currency": "USD"
+        },
+        "near_term_maturities_24m": {
+          "amount": "0",
+          "currency": "USD"
+        },
         "net_debt": null,
         "net_leverage": null,
+        "rate_mix": {
+          "fixed_and_hedged_share": 1.0,
+          "fixed_debt": {
+            "amount": "920000",
+            "currency": "USD"
+          },
+          "floating_debt": {
+            "amount": "0",
+            "currency": "USD"
+          },
+          "hedged_notional": {
+            "amount": "200000",
+            "currency": "USD"
+          }
+        },
+        "scheduled_maturity_wall": [
+          {
+            "amount": {
+              "amount": "500000",
+              "currency": "USD"
+            },
+            "share_of_debt": 0.5434782608695652,
+            "year": 2029
+          },
+          {
+            "amount": {
+              "amount": "420000",
+              "currency": "USD"
+            },
+            "share_of_debt": 0.45652173913043476,
+            "year": 2031
+          }
+        ],
+        "total_commitment": {
+          "amount": "0",
+          "currency": "USD"
+        },
         "total_coverage": null,
         "total_debt": {
           "amount": "920000",
           "currency": "USD"
         },
         "total_leverage": null,
+        "total_undrawn_capacity": {
+          "amount": "0",
+          "currency": "USD"
+        },
         "tranches": [
           {
             "balance": {
@@ -696,8 +857,13 @@
             "leverage": null,
             "ltm_interest": null,
             "maturity": "2029-06-01",
+            "native_balance": {
+              "amount": "400000",
+              "currency": "USD"
+            },
             "payment_class": "1L",
             "rank": 0,
+            "rate_kind": "fixed",
             "share_of_debt": 0.43478260869565216
           },
           {
@@ -715,8 +881,13 @@
             "leverage": null,
             "ltm_interest": null,
             "maturity": "2029-01-15",
+            "native_balance": {
+              "amount": "100000",
+              "currency": "USD"
+            },
             "payment_class": "1L",
             "rank": 0,
+            "rate_kind": "fixed",
             "share_of_debt": 0.10869565217391304
           },
           {
@@ -734,11 +905,17 @@
             "leverage": null,
             "ltm_interest": null,
             "maturity": "2031-03-01",
+            "native_balance": {
+              "amount": "420000",
+              "currency": "USD"
+            },
             "payment_class": "2L",
             "rank": 1,
+            "rate_kind": "fixed",
             "share_of_debt": 0.45652173913043476
           }
-        ]
+        ],
+        "weighted_average_maturity_years": 4.425378686426806
       }
     },
     "company_get": [
@@ -826,7 +1003,7 @@
       "equity_value": 1341.4281163299675
     },
     "ecl": {
-      "lifetime": 33.126146531106,
+      "lifetime": 33.126146531105995,
       "single": 7.807926574140965,
       "stage": "stage1",
       "weighted": 39.7513758373272
@@ -1132,6 +1309,7 @@
             "amount": "0",
             "currency": "USD"
           },
+          "sized_irr": 1.8387096774193534,
           "sized_moic": 2.838709677419355,
           "sponsor_proceeds": {
             "amount": "880",
@@ -1195,6 +1373,7 @@
             "amount": "1080",
             "currency": "USD"
           },
+          "funded_irr": 0.28534609681709033,
           "funded_moic": 2.125,
           "net_debt": {
             "amount": "400",
@@ -1204,6 +1383,7 @@
             "amount": "0",
             "currency": "USD"
           },
+          "sized_irr": 0.28534609681709033,
           "sized_moic": 2.125,
           "sponsor_proceeds": {
             "amount": "680",
@@ -1360,6 +1540,7 @@
             "amount": "0",
             "currency": "USD"
           },
+          "sized_irr": 0.28534609681709033,
           "sized_moic": 2.125,
           "sponsor_proceeds": {
             "amount": "680",
@@ -1438,6 +1619,7 @@
             "amount": "0",
             "currency": "USD"
           },
+          "sized_irr": 0.28534609681709033,
           "sized_moic": 2.125,
           "sponsor_proceeds": {
             "amount": "680",
@@ -2226,21 +2408,27 @@
         "parameters": [
           {
             "base_value": 120.0,
-            "node_id": "revenue",
-            "period_id": "2025Q2",
             "perturbations": [
               110.0,
               130.0
-            ]
+            ],
+            "target": {
+              "kind": "cell",
+              "node_id": "revenue",
+              "period_id": "2025Q2"
+            }
           },
           {
             "base_value": 50.0,
-            "node_id": "cogs",
-            "period_id": "2025Q2",
             "perturbations": [
               45.0,
               55.0
-            ]
+            ],
+            "target": {
+              "kind": "cell",
+              "node_id": "cogs",
+              "period_id": "2025Q2"
+            }
           }
         ],
         "target_metrics": [

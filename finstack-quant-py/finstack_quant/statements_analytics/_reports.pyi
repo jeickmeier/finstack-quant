@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 import pandas as pd
 import polars as pl
 from finstack_quant._factory_only import _FactoryOnly
+from finstack_quant._wire.statements_analytics import CreditAssessmentConfig
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.statements import StatementResult
 
@@ -42,9 +44,21 @@ class CreditAssessment(_FactoryOnly):
             Assessment period-id string (e.g. ``"2025Q4"``).
         """
     @property
+    def currency(self) -> str | None:
+        """
+        ISO-4217 currency inferred from monetary nodes, or ``None`` for scalar models.
+
+        This property does not raise.
+
+        Returns
+        -------
+        str | None
+            ISO-4217 currency code such as ``"USD"`` or ``"EUR"``, or ``None``.
+        """
+    @property
     def leverage_ratio(self) -> float | None:
         """
-        Leverage ratio at ``period`` in turns, or ``None``.
+        Gross leverage ratio (debt / TTM EBITDA) at ``period`` in turns, or ``None``.
 
         This property does not raise.
 
@@ -54,9 +68,21 @@ class CreditAssessment(_FactoryOnly):
             Leverage ratio at ``period`` in turns, or ``None``.
         """
     @property
+    def net_leverage(self) -> float | None:
+        """
+        Net leverage ratio ((debt - cash) / TTM EBITDA) at ``period`` in turns, or ``None``.
+
+        This property does not raise.
+
+        Returns
+        -------
+        float | None
+            Net leverage ratio in turns, or ``None``.
+        """
+    @property
     def interest_coverage(self) -> float | None:
         """
-        Interest coverage at ``period`` in turns, or ``None``.
+        Total interest coverage at ``period`` in turns, or ``None``.
 
         This property does not raise.
 
@@ -66,9 +92,45 @@ class CreditAssessment(_FactoryOnly):
             Interest coverage at ``period`` in turns, or ``None``.
         """
     @property
+    def cash_interest_coverage(self) -> float | None:
+        """
+        Cash interest coverage (TTM EBITDA / TTM cash interest) at ``period`` in turns, or ``None``.
+
+        This property does not raise.
+
+        Returns
+        -------
+        float | None
+            Cash interest coverage in turns, or ``None``.
+        """
+    @property
+    def ebitda_less_capex_coverage(self) -> float | None:
+        """
+        ``(TTM EBITDA - TTM CapEx) / TTM interest`` at ``period`` in turns, or ``None``.
+
+        This property does not raise.
+
+        Returns
+        -------
+        float | None
+            EBITDA-less-CapEx coverage in turns, or ``None``.
+        """
+    @property
+    def fcf_to_debt(self) -> float | None:
+        """
+        TTM free cash flow over period-end gross debt at ``period`` (decimal), or ``None``.
+
+        This property does not raise.
+
+        Returns
+        -------
+        float | None
+            Decimal FCF-to-debt ratio (``0.10`` = 10%), or ``None``.
+        """
+    @property
     def free_cash_flow(self) -> float | None:
         """
-        Free cash flow at ``period``, or ``None``.
+        Free cash flow at ``period`` in model units, or ``None``.
 
         This property does not raise.
 
@@ -76,6 +138,18 @@ class CreditAssessment(_FactoryOnly):
         -------
         float | None
             Free cash flow at ``period``, or ``None``.
+        """
+    @property
+    def total_liquidity(self) -> float | None:
+        """
+        Total liquidity (cash plus undrawn revolver) at ``period`` in model units, or ``None``.
+
+        This property does not raise.
+
+        Returns
+        -------
+        float | None
+            Total liquidity at ``period``, or ``None``.
         """
     @property
     def series(self) -> list[CreditAssessmentPoint]:
@@ -92,8 +166,10 @@ class CreditAssessment(_FactoryOnly):
     def to_text(self) -> str:
         """Format this period's available headline credit metrics.
 
-        Ratios use multiples (for example, 3.00x). Free cash flow is shown in
-        millions. Unavailable metrics are omitted. This method does not raise.
+        Ratios use multiples (for example, 3.00x) and FCF/Debt uses percentages.
+        Monetary amounts are printed in native units prefixed by ISO currency code
+        when monetary (never assuming ``$`` or silently scaling by ``1e6``).
+        Unavailable metrics are omitted. This method does not raise.
 
         Returns
         -------
@@ -269,6 +345,18 @@ class CreditAssessmentPoint(_FactoryOnly):
             Total debt / TTM EBITDA in turns, or ``None`` without a full window.
         """
     @property
+    def net_leverage(self) -> float | None:
+        """
+        Net debt / TTM EBITDA in turns, or ``None``.
+
+        This property does not raise.
+
+        Returns
+        -------
+        float | None
+            Net leverage ratio in turns, or ``None``.
+        """
+    @property
     def interest_coverage(self) -> float | None:
         """
         TTM EBITDA / TTM interest expense in turns, or ``None``.
@@ -281,6 +369,42 @@ class CreditAssessmentPoint(_FactoryOnly):
             TTM EBITDA / TTM interest expense in turns, or ``None``.
         """
     @property
+    def cash_interest_coverage(self) -> float | None:
+        """
+        TTM EBITDA / TTM cash interest expense in turns, or ``None``.
+
+        This property does not raise.
+
+        Returns
+        -------
+        float | None
+            Cash interest coverage in turns, or ``None``.
+        """
+    @property
+    def ebitda_less_capex_coverage(self) -> float | None:
+        """
+        ``(TTM EBITDA - TTM CapEx) / TTM interest`` in turns, or ``None``.
+
+        This property does not raise.
+
+        Returns
+        -------
+        float | None
+            EBITDA-less-CapEx coverage in turns, or ``None``.
+        """
+    @property
+    def fcf_to_debt(self) -> float | None:
+        """
+        TTM free cash flow / gross debt as a decimal, or ``None``.
+
+        This property does not raise.
+
+        Returns
+        -------
+        float | None
+            Decimal FCF-to-debt ratio, or ``None``.
+        """
+    @property
     def free_cash_flow(self) -> float | None:
         """
         Free cash flow at the period in model units, or ``None``.
@@ -291,6 +415,18 @@ class CreditAssessmentPoint(_FactoryOnly):
         -------
         float | None
             Free cash flow at the period in model units, or ``None``.
+        """
+    @property
+    def total_liquidity(self) -> float | None:
+        """
+        Total liquidity at the period in model units, or ``None``.
+
+        This property does not raise.
+
+        Returns
+        -------
+        float | None
+            Total liquidity at the period in model units, or ``None``.
         """
 
     def to_json(self) -> str:
@@ -478,19 +614,27 @@ class PLSummaryReport(_FactoryOnly):
         """
         ...
 
-def credit_assessment(results: StatementResult, period: str) -> CreditAssessment:
-    """Compute a structured credit assessment (leverage, interest coverage, FCF).
+def credit_assessment(
+    results: StatementResult,
+    period: str,
+    config: CreditAssessmentConfig | None = None,
+) -> CreditAssessment:
+    """Compute a structured credit assessment (gross/net leverage, total/cash/CapEx coverage, FCF/Debt, liquidity).
 
     Parameters
     ----------
     results : StatementResult
-        A ``StatementResult`` with ``ebitda``,
-        ``total_debt``, ``interest_expense`` and ``free_cash_flow`` nodes.
+        Evaluated statement results containing the configured credit nodes.
     period : str
         Period identifier for the assessment (``"2025Q4"``, ``"2025M03"``,
         ``"FY2025"``). This is a ``PeriodId``, not a date, and it must be a
         period of ``results`` in the model's own frequency: ``"2025"`` is the
         annual period, not the last quarter of a quarterly model.
+    config : CreditAssessmentConfig | None, default None
+        Optional ``CreditAssessmentConfig`` mapping overriding node names
+        (``debt_node``, ``ebitda_node``, ``interest_expense_node``, and optional
+        ``cash_node``, ``cash_interest_node``, ``capex_node``, ``fcf_node``,
+        ``liquidity_node``). When ``None``, conventional standard names are used.
 
     Returns
     -------

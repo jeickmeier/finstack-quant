@@ -79,6 +79,24 @@ pub struct WaterfallSpec {
     /// `priority_of_payments`: neither is valid without the other.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub voluntary_prepayment: Option<PrepaymentSpec>,
+
+    /// Optional boolean gate controlling whether residual cash may be
+    /// distributed to equity. Requires `Equity` in `priority_of_payments`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub distribution_gate: Option<DistributionGateSpec>,
+
+    /// Optional minimum cash reserve held before prepayments, sweeps, and
+    /// equity distributions: a node ID or inline formula in the waterfall
+    /// currency. Must be finite and non-negative and may not depend on a
+    /// same-period `cs` component.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub minimum_cash_node: Option<String>,
+
+    /// Optional dynamic revolving-credit liquidity plug that auto-draws to
+    /// cover cash shortfalls / minimum-cash deficits and auto-repays drawn
+    /// revolvers from excess cash above `minimum_cash_node`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revolver_liquidity: Option<RevolverLiquiditySpec>,
 }
 
 /// A seniority class for intra-category waterfall allocation.
@@ -105,6 +123,9 @@ impl Default for WaterfallSpec {
             payment_classes: Vec::new(),
             mandatory_prepayment: None,
             voluntary_prepayment: None,
+            distribution_gate: None,
+            minimum_cash_node: None,
+            revolver_liquidity: None,
         }
     }
 }
@@ -254,12 +275,59 @@ impl WaterfallSpec {
             pik.validate()?;
         }
 
+        if let Some(min_cash) = &self.minimum_cash_node
+            && min_cash.trim().is_empty()
+        {
+            return Err(Error::build(
+                "WaterfallSpec: `minimum_cash_node` must name a node or formula when set.",
+            ));
+        }
+
+        if let Some(gate) = &self.distribution_gate {
+            if !self.priority_of_payments.contains(&PaymentPriority::Equity) {
+                return Err(Error::build(
+                    "WaterfallSpec: `distribution_gate` requires `Equity` in \
+                     `priority_of_payments`.",
+                ));
+            }
+            gate.validate()?;
+        }
+
+        if let Some(revolver) = &self.revolver_liquidity {
+            revolver.validate()?;
+        }
+
         // (Prepayment-after-Equity is already rejected by the "Equity must be
         // last" rule above: if Equity is terminal, no prepayment can follow it.)
 
         let has_sweep = self.priority_of_payments.contains(&PaymentPriority::Sweep);
         match (&self.ecf_sweep, has_sweep) {
-            (Some(ecf), true) => ecf.validate(),
+            (Some(ecf), true) => {
+                ecf.validate()?;
+                let uses_paid_voluntary = ecf
+                    .deductions
+                    .iter()
+                    .chain(&ecf.credits)
+                    .any(|term| matches!(term, EcfTerm::PaidVoluntaryPrepayment));
+                if uses_paid_voluntary {
+                    let vol_pos = self
+                        .priority_of_payments
+                        .iter()
+                        .position(|p| *p == PaymentPriority::VoluntaryPrepayment);
+                    let sweep_pos = self
+                        .priority_of_payments
+                        .iter()
+                        .position(|p| *p == PaymentPriority::Sweep);
+                    if !matches!((vol_pos, sweep_pos), (Some(v), Some(s)) if v < s) {
+                        return Err(Error::build(
+                            "WaterfallSpec: `PaidVoluntaryPrepayment` in `ecf_sweep` requires \
+                             `VoluntaryPrepayment` to appear ahead of `Sweep` in \
+                             `priority_of_payments`.",
+                        ));
+                    }
+                }
+                Ok(())
+            }
             (Some(_), false) => Err(Error::build(
                 "WaterfallSpec: `ecf_sweep` requires the `Sweep` priority in `priority_of_payments`.",
             )),
@@ -512,6 +580,203 @@ pub enum EcfTerm {
     /// Scheduled principal actually paid by the priorities ahead of the
     /// sweep, including carried arrears. Other prepayments are not included.
     PaidScheduledPrincipal,
+    /// Voluntary prepayments actually paid by a `VoluntaryPrepayment` rung
+    /// ranking ahead of the sweep in this period (dollar-for-dollar credit).
+    PaidVoluntaryPrepayment,
+}
+
+/// One threshold rung of an excess-cash-flow step-down schedule.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct EcfSweepTier {
+    /// Inclusive upper bound on the step-down metric (e.g. `3.5` for 3.5x
+    /// leverage). Tiers must be strictly ascending.
+    pub max_threshold: f64,
+    /// Fraction of positive ECF to sweep when this tier matches: a decimal
+    /// in `[0, 1]` (`0.25` for 25%).
+    pub sweep_percentage: f64,
+}
+
+/// Metric-driven step-down schedule for an excess-cash-flow sweep.
+///
+/// The metric expression is evaluated each period and compared against `tiers`
+/// in ascending `max_threshold` order. The first tier satisfying
+/// `metric <= tier.max_threshold` supplies the effective sweep percentage;
+/// values strictly above the highest tier use [`EcfSweepSpec::sweep_percentage`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct EcfStepDownSpec {
+    /// Node reference or formula (for example `"lag(first_lien_net_leverage, 1)"`).
+    /// Must evaluate to a finite number and may not depend on a same-period `cs`
+    /// component.
+    pub metric: String,
+    /// Non-empty tiers ordered strictly ascending by `max_threshold`.
+    #[cfg_attr(feature = "json-schema", schemars(length(min = 1)))]
+    pub tiers: Vec<EcfSweepTier>,
+}
+
+impl EcfStepDownSpec {
+    /// Validate the step-down schedule on its own.
+    ///
+    /// # Errors
+    ///
+    /// Returns a build error when `metric` is empty, `tiers` is empty, any
+    /// threshold is non-finite or not strictly ascending, or any tier's
+    /// `sweep_percentage` lies outside `[0.0, 1.0]`.
+    pub fn validate(&self) -> Result<()> {
+        if self.metric.trim().is_empty() {
+            return Err(Error::build(
+                "EcfStepDownSpec: `metric` must name a node or formula.",
+            ));
+        }
+        if self.tiers.is_empty() {
+            return Err(Error::build(
+                "EcfStepDownSpec: `tiers` must list at least one step-down tier.",
+            ));
+        }
+        let mut prev: Option<f64> = None;
+        for tier in &self.tiers {
+            if !tier.max_threshold.is_finite() {
+                return Err(Error::build(format!(
+                    "EcfStepDownSpec: `max_threshold` must be finite, got {}",
+                    tier.max_threshold
+                )));
+            }
+            if prev.is_some_and(|prior| tier.max_threshold <= prior) {
+                return Err(Error::build(
+                    "EcfStepDownSpec: `tiers` must be ordered strictly ascending by `max_threshold`.",
+                ));
+            }
+            if !(0.0..=1.0).contains(&tier.sweep_percentage) {
+                return Err(Error::build(format!(
+                    "EcfStepDownSpec: tier `sweep_percentage` must be in [0.0, 1.0], got {}",
+                    tier.sweep_percentage
+                )));
+            }
+            prev = Some(tier.max_threshold);
+        }
+        Ok(())
+    }
+
+    /// Resolve the effective sweep percentage for `metric_value`, falling back
+    /// to `default_percentage` when `metric_value` exceeds every tier bound.
+    ///
+    /// # Arguments
+    ///
+    /// * `metric_value` - Finite evaluated value of [`Self::metric`] in its own units.
+    /// * `default_percentage` - Top-tier sweep percentage from [`EcfSweepSpec::sweep_percentage`].
+    #[must_use]
+    pub fn resolve_percentage(&self, metric_value: f64, default_percentage: f64) -> f64 {
+        for tier in &self.tiers {
+            if metric_value <= tier.max_threshold {
+                return tier.sweep_percentage;
+            }
+        }
+        default_percentage
+    }
+}
+
+/// Conditional gate controlling whether residual cash may be distributed to equity.
+///
+/// In each period with residual cash after the payment stack, `condition` is
+/// evaluated as a strict Boolean expression (truthiness is never inferred).
+/// When `true`, residual cash flows to `Equity`; when `false`, distributions
+/// are blocked and residual cash is either swept to `trap_sweep_facilities`
+/// (if set) or retained on the balance sheet in `retained_cash`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct DistributionGateSpec {
+    /// Strict Boolean DSL expression (e.g., `"lag(dscr, 1) >= 1.25"`).
+    /// May not depend on a same-period `cs` component.
+    pub condition: String,
+    /// Optional facilities to sweep trapped cash into when the gate is closed.
+    /// When `None`, trapped cash stays in `retained_cash`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trap_sweep_facilities: Option<FacilitySelection>,
+}
+
+impl DistributionGateSpec {
+    /// Validate the distribution gate on its own.
+    ///
+    /// # Errors
+    ///
+    /// Returns a build error when `condition` is empty or
+    /// `trap_sweep_facilities` is invalid.
+    pub fn validate(&self) -> Result<()> {
+        if self.condition.trim().is_empty() {
+            return Err(Error::build(
+                "DistributionGateSpec: `condition` must name a Boolean node or formula.",
+            ));
+        }
+        if let Some(facilities) = &self.trap_sweep_facilities {
+            facilities.validate("distribution_gate.trap_sweep_facilities")?;
+        }
+        Ok(())
+    }
+}
+
+fn default_true() -> bool {
+    true
+}
+
+/// Dynamic revolving-credit liquidity plug for the waterfall.
+///
+/// In forecast periods, `auto_draw` draws listed revolvers (in order, up to
+/// each facility's period-close undrawn commitment) whenever pre-debt-service
+/// cash is below scheduled debt service plus `minimum_cash_node`. Excess cash
+/// above `minimum_cash_node` automatically repays drawn balances on listed
+/// revolvers ahead of other prepayments when `auto_repay` is enabled. Actual
+/// periods are never modified.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct RevolverLiquiditySpec {
+    /// Non-empty, unique list of revolving-credit facility IDs in draw order.
+    #[cfg_attr(feature = "json-schema", schemars(length(min = 1)))]
+    pub facility_ids: Vec<String>,
+    /// Automatically draw available commitment to cover operating shortfalls,
+    /// scheduled debt service, and `minimum_cash_node`. Defaults to `true`.
+    #[serde(default = "default_true")]
+    pub auto_draw: bool,
+    /// Automatically repay drawn balances on `facility_ids` from excess cash
+    /// above `minimum_cash_node`. Defaults to `true`.
+    #[serde(default = "default_true")]
+    pub auto_repay: bool,
+}
+
+impl RevolverLiquiditySpec {
+    /// Validate the liquidity plug specification on its own.
+    ///
+    /// # Errors
+    ///
+    /// Returns a build error when `facility_ids` is empty or contains blank
+    /// or repeated IDs, or when both `auto_draw` and `auto_repay` are false.
+    pub fn validate(&self) -> Result<()> {
+        if self.facility_ids.is_empty() {
+            return Err(Error::build(
+                "RevolverLiquiditySpec: `facility_ids` must name at least one revolving credit \
+                 facility.",
+            ));
+        }
+        if !self.auto_draw && !self.auto_repay {
+            return Err(Error::build(
+                "RevolverLiquiditySpec: at least one of `auto_draw` or `auto_repay` must be true.",
+            ));
+        }
+        let mut seen = HashSet::new();
+        for id in &self.facility_ids {
+            if id.trim().is_empty() || !seen.insert(id.as_str()) {
+                return Err(Error::build(format!(
+                    "RevolverLiquiditySpec: `facility_ids` lists an empty or repeated facility id \
+                     '{id}'."
+                )));
+            }
+        }
+        Ok(())
+    }
 }
 
 /// Excess Cash Flow (ECF) sweep specification.
@@ -563,6 +828,13 @@ pub struct EcfSweepSpec {
     /// amount is reported, not carried.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub payment_lag_days: Option<u32>,
+
+    /// Optional metric-driven step-down schedule (for example 50% sweep
+    /// stepping down to 25% at 4.0x leverage and 0% at 3.5x). When set, the
+    /// matching tier's percentage overrides `sweep_percentage`; values above
+    /// every tier keep `sweep_percentage`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step_down: Option<EcfStepDownSpec>,
 }
 
 impl EcfSweepSpec {
@@ -570,14 +842,16 @@ impl EcfSweepSpec {
     ///
     /// `sweep_percentage` must be a finite decimal fraction in `[0.0, 1.0]`
     /// (`0.5` sweeps half of excess cash flow), the cash measure and every
-    /// input term must name an expression, and a named facility list must be
-    /// non-empty and free of repeats. [`WaterfallSpec::validate`] calls this
-    /// and additionally requires the `Sweep` priority.
+    /// input term must name an expression, any `step_down` schedule must be
+    /// valid, and a named facility list must be non-empty and free of repeats.
+    /// [`WaterfallSpec::validate`] calls this and additionally requires the
+    /// `Sweep` priority.
     ///
     /// # Errors
     ///
     /// Returns a build error for a percentage outside `[0.0, 1.0]` or not
-    /// finite, an empty expression, or an invalid facility list.
+    /// finite, an empty expression, an invalid step-down schedule, or an
+    /// invalid facility list.
     pub fn validate(&self) -> Result<()> {
         if !(0.0..=1.0).contains(&self.sweep_percentage) {
             return Err(Error::build(format!(
@@ -593,21 +867,26 @@ impl EcfSweepSpec {
                 "EcfSweepSpec: the cash measure and every input term must name a node or formula.",
             ));
         }
+        if let Some(step_down) = &self.step_down {
+            step_down.validate()?;
+        }
         self.facilities.validate("ecf_sweep")
     }
 
-    /// The model expressions the sweep reads: the cash measure and every
-    /// input deduction and credit.
+    /// The model expressions the sweep reads: the cash measure, every input
+    /// deduction and credit, and any step-down metric.
     pub(crate) fn expressions(&self) -> impl Iterator<Item = &str> {
-        std::iter::once(self.cash_measure.as_str()).chain(
-            self.deductions
-                .iter()
-                .chain(&self.credits)
-                .filter_map(|term| match term {
-                    EcfTerm::Input { expression } => Some(expression.as_str()),
-                    _ => None,
-                }),
-        )
+        std::iter::once(self.cash_measure.as_str())
+            .chain(
+                self.deductions
+                    .iter()
+                    .chain(&self.credits)
+                    .filter_map(|term| match term {
+                        EcfTerm::Input { expression } => Some(expression.as_str()),
+                        _ => None,
+                    }),
+            )
+            .chain(self.step_down.iter().map(|spec| spec.metric.as_str()))
     }
 }
 
@@ -633,6 +912,15 @@ impl WaterfallSpec {
         if let Some(spec) = &self.ecf_sweep {
             prepayments.push((PaymentPriority::Sweep, "ecf_sweep", &spec.facilities));
         }
+        if let Some(gate) = &self.distribution_gate
+            && let Some(facilities) = &gate.trap_sweep_facilities
+        {
+            prepayments.push((
+                PaymentPriority::Sweep,
+                "distribution_gate.trap_sweep_facilities",
+                facilities,
+            ));
+        }
         prepayments
     }
 
@@ -640,6 +928,9 @@ impl WaterfallSpec {
     /// of the setting that holds it.
     pub(crate) fn sizing_expressions(&self) -> Vec<(&'static str, &str)> {
         let mut expressions = vec![("available_cash_node", self.available_cash_node.as_str())];
+        if let Some(min_cash) = &self.minimum_cash_node {
+            expressions.push(("minimum_cash_node", min_cash.as_str()));
+        }
         if let Some(spec) = &self.mandatory_prepayment {
             expressions.push(("mandatory_prepayment.amount", spec.amount.as_str()));
         }
@@ -656,6 +947,9 @@ impl WaterfallSpec {
                 "pik_toggle.liquidity_metric",
                 spec.liquidity_metric.as_str(),
             ));
+        }
+        if let Some(gate) = &self.distribution_gate {
+            expressions.push(("distribution_gate.condition", gate.condition.as_str()));
         }
         expressions
     }
@@ -814,6 +1108,7 @@ mod tests {
             sweep_percentage: percentage,
             facilities: crate::capital_structure::FacilitySelection::AllEligible,
             payment_lag_days: None,
+            step_down: None,
         }
     }
 

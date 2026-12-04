@@ -20,7 +20,22 @@
     },
     "currency": {
       "$ref": "#/$defs/d_f0af7b28b586a98d8c96",
-      "description": "Currency every tranche and monetary node is in."
+      "description": "Reporting currency every consolidated figure is expressed in."
+    },
+    "ebitda_less_capex_coverage": {
+      "description": "`(LTM EBITDA - LTM CapEx)` over LTM cash interest of every tranche, in\nturns; `None` without `capex_node`, when the LTM window is short, or\nwhen cash interest is unavailable or not positive.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "fx_conversions": {
+      "description": "Audited FX conversions from `cs_cashflows.fx_conversions` applied at the\nreporting period to convert foreign-currency tranches or hedges into\n`currency`. Empty for single-currency stacks.",
+      "items": {
+        "$ref": "#/$defs/d_34715c743f86339ce7db"
+      },
+      "type": "array"
     },
     "ltm_ebitda": {
       "anyOf": [
@@ -46,11 +61,19 @@
       "type": "integer"
     },
     "maturity_wall": {
-      "description": "Non-zero balances by calendar year of final maturity, ascending. Uses the\nbalance at the reporting period and ignores any scheduled amortization\nafter it.",
+      "description": "Non-zero balances by calendar year of final contractual maturity,\nascending. Uses the balance at the reporting period and ignores any\nscheduled amortization after it; omits perpetual/undated claims.",
       "items": {
         "$ref": "#/$defs/d_fd89f746320dc4ab090f"
       },
       "type": "array"
+    },
+    "near_term_maturities_12m": {
+      "$ref": "#/$defs/d_db1b86f16bb587385f68",
+      "description": "Scheduled principal (amortization plus bullet maturities) falling due\nwithin 12 calendar months of the reporting period close (including any\npast-due balances)."
+    },
+    "near_term_maturities_24m": {
+      "$ref": "#/$defs/d_db1b86f16bb587385f68",
+      "description": "Scheduled principal (amortization plus bullet maturities) falling due\nwithin 24 calendar months of the reporting period close (including any\npast-due balances)."
     },
     "net_debt": {
       "anyOf": [
@@ -71,8 +94,31 @@
         "null"
       ]
     },
+    "rate_mix": {
+      "$ref": "#/$defs/d_3f8abc54a07deae33603",
+      "description": "Fixed vs. floating debt composition and active interest-rate hedge\ncoverage at the reporting period close."
+    },
+    "scheduled_maturity_wall": {
+      "description": "Amortization-aware principal maturity wall combining future model\n`scheduled_principal_due` payments with unamortized bullet residuals at\nfinal contractual maturity, grouped by calendar year ascending.",
+      "items": {
+        "$ref": "#/$defs/d_fd89f746320dc4ab090f"
+      },
+      "type": "array"
+    },
+    "total_cash_coverage": {
+      "description": "LTM EBITDA over the LTM cash interest (excluding PIK) of every tranche,\nin turns; `None` when LTM EBITDA is partial or not positive, or cash\ninterest is unavailable or not positive.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "total_commitment": {
+      "$ref": "#/$defs/d_db1b86f16bb587385f68",
+      "description": "Sum of revolving-credit commitments at the reporting period (zero when\nno revolver commitments are present)."
+    },
     "total_coverage": {
-      "description": "LTM EBITDA over the LTM interest of every tranche, in turns; `None` when\nLTM EBITDA is partial or not positive, or that interest is unavailable or\nnot positive.",
+      "description": "LTM EBITDA over the LTM total (cash plus PIK) interest of every tranche,\nin turns; `None` when LTM EBITDA is partial or not positive, or that\ninterest is unavailable or not positive.",
       "format": "double",
       "type": [
         "number",
@@ -81,7 +127,7 @@
     },
     "total_debt": {
       "$ref": "#/$defs/d_db1b86f16bb587385f68",
-      "description": "Sum of tranche balances at the reporting period."
+      "description": "Sum of reporting-currency tranche balances at the reporting period."
     },
     "total_leverage": {
       "description": "`total_debt` over LTM EBITDA, in turns; `None` when LTM EBITDA is\npartial or not positive.",
@@ -91,20 +137,56 @@
         "null"
       ]
     },
+    "total_liquidity": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/d_db1b86f16bb587385f68"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "`cash + total_undrawn_capacity` at the reporting period; `None` without\na `cash_node`."
+    },
+    "total_undrawn_capacity": {
+      "$ref": "#/$defs/d_db1b86f16bb587385f68",
+      "description": "Sum of revolving-credit undrawn availability at the reporting period\n(zero when no revolver availability is present)."
+    },
     "tranches": {
-      "description": "Tranches by rank, then model declaration order.",
+      "description": "Tranches by rank, then model declaration order (with `other_claims`\nappended after instruments of the same rank).",
       "items": {
         "$ref": "#/$defs/d_6697ab3cbab022589879"
       },
       "type": "array"
+    },
+    "weighted_average_cost_of_debt": {
+      "description": "Balance-weighted average effective annual cost of debt across\npositive-balance tranches (decimal); `None` when any positive-balance\ntranche lacks an LTM effective rate or total debt is not positive.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "weighted_average_maturity_years": {
+      "description": "Balance-weighted average remaining maturity in years (`ACT/365.25`)\nacross positive-balance tranches with a contractual maturity date; `None`\nwhen no dated positive-balance debt exists.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
     }
   },
   "required": [
     "as_of",
     "currency",
     "total_debt",
+    "total_commitment",
+    "total_undrawn_capacity",
     "ltm_periods_required",
     "ltm_periods_found",
+    "rate_mix",
+    "near_term_maturities_12m",
+    "near_term_maturities_24m",
     "tranches",
     "maturity_wall"
   ],
@@ -112,24 +194,133 @@
   "type": "object",
   "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json",
   "$defs": {
+    "d_00bff215c0dfe80950fc": {
+      "description": "Rate structure classification of a debt tranche.",
+      "oneOf": [
+        {
+          "const": "fixed",
+          "description": "Fixed coupon or step-up fixed schedule.",
+          "type": "string"
+        },
+        {
+          "const": "floating",
+          "description": "Floating benchmark index plus spread.",
+          "type": "string"
+        }
+      ]
+    },
+    "d_34715c743f86339ce7db": {
+      "additionalProperties": false,
+      "description": "One FX conversion applied to consolidate capital-structure totals.",
+      "properties": {
+        "date": {
+          "$ref": "#/$defs/d_e3ed3e9ced67557ef9e4",
+          "description": "Inclusive period-close date the rate was read on."
+        },
+        "from": {
+          "$ref": "#/$defs/d_f0af7b28b586a98d8c96",
+          "description": "Native currency converted from."
+        },
+        "rate": {
+          "description": "Units of `to` per unit of `from` (1.20 converts EUR 1 to USD 1.20).",
+          "format": "double",
+          "type": "number"
+        },
+        "source": {
+          "description": "How the rate was obtained: `direct` for a quoted pair, `triangulated`\nwhen it was built through the FX matrix's pivot currency.",
+          "type": "string"
+        },
+        "to": {
+          "$ref": "#/$defs/d_f0af7b28b586a98d8c96",
+          "description": "Reporting currency converted to."
+        }
+      },
+      "required": [
+        "from",
+        "to",
+        "rate",
+        "date",
+        "source"
+      ],
+      "type": "object"
+    },
+    "d_3f8abc54a07deae33603": {
+      "additionalProperties": false,
+      "description": "Fixed, floating, and interest-rate-hedged composition of the debt stack.",
+      "properties": {
+        "fixed_and_hedged_share": {
+          "description": "`(fixed_debt + min(floating_debt, hedged_notional)) / total_debt` as a\ndecimal in `[0, 1]`; `None` when `total_debt` is not positive.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "fixed_debt": {
+          "$ref": "#/$defs/d_db1b86f16bb587385f68",
+          "description": "Total reporting-currency balance of fixed-rate debt tranches."
+        },
+        "floating_debt": {
+          "$ref": "#/$defs/d_db1b86f16bb587385f68",
+          "description": "Total reporting-currency balance of floating-rate debt tranches."
+        },
+        "hedged_notional": {
+          "$ref": "#/$defs/d_db1b86f16bb587385f68",
+          "description": "Active pay-fixed swap and interest-rate cap notional in the reporting\ncurrency as of the reporting period close."
+        }
+      },
+      "required": [
+        "fixed_debt",
+        "floating_debt",
+        "hedged_notional"
+      ],
+      "type": "object"
+    },
     "d_6697ab3cbab022589879": {
       "additionalProperties": false,
-      "description": "One debt instrument's row in a [`CapitalStructureSummary`].\n\nTranches in one payment class are pari passu, so the figures \"through this\nclass\" are the same on every tranche of the class: they count the whole\nclass and every class senior to it.",
+      "description": "One debt instrument or debt-like claim's row in a [`CapitalStructureSummary`].\n\nTranches in one payment class are pari passu, so the figures \"through this\nclass\" are the same on every tranche of the class: they count the whole\nclass and every class senior to it.",
       "properties": {
         "balance": {
           "$ref": "#/$defs/d_db1b86f16bb587385f68",
-          "description": "Debt balance at the end of the reporting period. For a revolver this is\nthe drawn balance, not the commitment."
+          "description": "Debt balance at the end of the reporting period in the summary's\nreporting currency (`summary.currency`)."
+        },
+        "cash_interest_coverage": {
+          "description": "LTM EBITDA over the LTM cash interest (excluding PIK) of this class and\nevery class senior to it, in turns; `None` when LTM EBITDA is partial or\nnot positive, or cumulative cash interest is unavailable or not positive.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "commitment": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/d_db1b86f16bb587385f68"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Revolving-credit total commitment at the reporting period in the\nreporting currency (`None` for non-revolvers or when unpopulated)."
         },
         "cumulative_debt": {
           "$ref": "#/$defs/d_db1b86f16bb587385f68",
-          "description": "Total balance of this payment class and every class senior to it."
+          "description": "Total reporting-currency balance of this payment class and every class\nsenior to it."
+        },
+        "effective_rate": {
+          "description": "Realized annual effective cost of debt (`ltm_interest / balance`) as a\ndecimal (`0.065` means 6.5%); `None` when `ltm_interest` is unavailable\nor `balance` is not positive.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
         },
         "id": {
-          "description": "Instrument identifier in the capital structure.",
+          "description": "Instrument or claim identifier in the capital structure.",
           "type": "string"
         },
         "interest_coverage": {
-          "description": "LTM EBITDA over the LTM interest of this class and every class senior to\nit, in turns; `None` when LTM EBITDA is partial or not positive, or that\ninterest is unavailable or not positive.",
+          "description": "LTM EBITDA over the LTM total (cash plus PIK) interest of this class and\nevery class senior to it, in turns; `None` when LTM EBITDA is partial or\nnot positive, or that interest is unavailable or not positive.",
           "format": "double",
           "type": [
             "number",
@@ -138,7 +329,18 @@
         },
         "kind": {
           "$ref": "#/$defs/d_b7bf11ba94317af7c9c0",
-          "description": "Instrument type."
+          "description": "Instrument or claim type."
+        },
+        "lc_outstanding": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/d_db1b86f16bb587385f68"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Revolving-credit letters of credit outstanding at the reporting period\nin the reporting currency (`None` for non-revolvers or when unpopulated)."
         },
         "leverage": {
           "description": "`cumulative_debt` over LTM EBITDA, in turns (`3.5` means 3.5x); `None`\nwhen LTM EBITDA is partial or not positive.",
@@ -147,6 +349,17 @@
             "number",
             "null"
           ]
+        },
+        "ltm_cash_interest": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/d_db1b86f16bb587385f68"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "This tranche's cash interest expense summed over the LTM window in the\nreporting currency; `None` when `ltm_interest` is unavailable."
         },
         "ltm_interest": {
           "anyOf": [
@@ -157,11 +370,41 @@
               "type": "null"
             }
           ],
-          "description": "This tranche's cash plus PIK interest expense summed over the LTM window;\n`None` when the window is short or the instrument has no cashflows in\none of its periods."
+          "description": "This tranche's cash plus PIK interest expense summed over the LTM window\nin the reporting currency; `None` when the window is short or the\ninstrument has no cashflows in one of its periods."
+        },
+        "ltm_pik_interest": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/d_db1b86f16bb587385f68"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "This tranche's PIK interest expense summed over the LTM window in the\nreporting currency; `None` when `ltm_interest` is unavailable."
         },
         "maturity": {
-          "$ref": "#/$defs/d_e3ed3e9ced67557ef9e4",
-          "description": "Final contractual maturity of the instrument."
+          "anyOf": [
+            {
+              "$ref": "#/$defs/d_e3ed3e9ced67557ef9e4"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Final contractual maturity of the instrument (`None` for perpetual\npreferred equity or unscheduled claims)."
+        },
+        "native_balance": {
+          "$ref": "#/$defs/d_db1b86f16bb587385f68",
+          "description": "Debt balance at the end of the reporting period in the tranche's native\ncurrency. For a revolver this is the drawn balance, not the commitment."
+        },
+        "net_leverage": {
+          "description": "`(cumulative_debt - cash)` over LTM EBITDA, in turns; `None` without a\n`cash_node` or when LTM EBITDA is partial or not positive.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
         },
         "payment_class": {
           "description": "Identifier of the payment class; `None` when the waterfall declares no\npayment classes.",
@@ -176,8 +419,38 @@
           "minimum": 0,
           "type": "integer"
         },
+        "rate_kind": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/d_00bff215c0dfe80950fc"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Fixed vs. floating coupon classification of the tranche."
+        },
         "share_of_debt": {
           "description": "`balance` over total debt as a decimal (`0.25` means 25%); `None` when\ntotal debt is not positive.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "undrawn_capacity": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/d_db1b86f16bb587385f68"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Revolving-credit undrawn cash availability at the reporting period in\nthe reporting currency (`None` for non-revolvers or when unpopulated)."
+        },
+        "utilization": {
+          "description": "Revolving-credit utilization `(balance + lc_outstanding) / commitment`\nas a decimal (`0.40` means 40%); `None` when `commitment` is absent or\nnot positive.",
           "format": "double",
           "type": [
             "number",
@@ -189,8 +462,8 @@
         "id",
         "kind",
         "rank",
+        "native_balance",
         "balance",
-        "maturity",
         "cumulative_debt"
       ],
       "type": "object"
@@ -200,7 +473,7 @@
       "type": "string"
     },
     "d_b7bf11ba94317af7c9c0": {
-      "description": "Instrument type of a tranche in the debt stack.",
+      "description": "Instrument or claim type of a tranche in the debt stack.",
       "oneOf": [
         {
           "const": "bond",
@@ -220,6 +493,26 @@
         {
           "const": "revolving_credit",
           "description": "Revolving credit facility, counted at its drawn balance.",
+          "type": "string"
+        },
+        {
+          "const": "operating_lease",
+          "description": "Operating lease liability (ASC 842 / IFRS 16), sourced from statement nodes.",
+          "type": "string"
+        },
+        {
+          "const": "finance_lease",
+          "description": "Finance / capital lease liability, sourced from statement nodes.",
+          "type": "string"
+        },
+        {
+          "const": "preferred_equity",
+          "description": "Debt-like or mandatorily redeemable preferred equity, sourced from statement nodes.",
+          "type": "string"
+        },
+        {
+          "const": "other_debt_like",
+          "description": "Other debt-like obligation (e.g., pension deficit, factoring, seller note).",
           "type": "string"
         }
       ]
@@ -1065,11 +1358,11 @@
     },
     "d_fd89f746320dc4ab090f": {
       "additionalProperties": false,
-      "description": "Outstanding balance falling due in one calendar year.",
+      "description": "Outstanding or scheduled principal falling due in one calendar year.",
       "properties": {
         "amount": {
           "$ref": "#/$defs/d_db1b86f16bb587385f68",
-          "description": "Balance at the reporting period of the tranches maturing in `year`."
+          "description": "Reporting-currency principal amount falling due in `year`."
         },
         "share_of_debt": {
           "description": "`amount` over total debt as a decimal; `None` when total debt is not\npositive.",
@@ -1080,7 +1373,7 @@
           ]
         },
         "year": {
-          "description": "Calendar year of the final maturities in this bucket.",
+          "description": "Calendar year of the principal due in this bucket.",
           "format": "int32",
           "type": "integer"
         }

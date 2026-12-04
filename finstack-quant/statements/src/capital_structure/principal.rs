@@ -199,6 +199,24 @@ impl PrincipalAllocation {
         Ok(())
     }
 
+    /// Record a dynamic liquidity draw posted by the waterfall onto a
+    /// revolving credit facility, increasing closing economic principal.
+    pub(crate) fn record_draw(&mut self, amount: Money) -> Result<()> {
+        if amount.currency() != self.economic.currency() {
+            return Err(Error::CurrencyMismatch(
+                self.economic.currency(),
+                amount.currency(),
+            ));
+        }
+        if amount.amount_decimal().is_sign_negative() && !amount.amount_decimal().is_zero() {
+            return Err(Error::capital_structure(
+                "Dynamic revolver draw cannot be negative",
+            ));
+        }
+        self.economic = self.economic.checked_add(amount)?;
+        Ok(())
+    }
+
     pub(crate) fn get_scheduled_capacity(&self) -> Result<Money> {
         let mut total = Money::from((0_i64, self.economic.currency()));
         for (_, payable) in self.payable()? {

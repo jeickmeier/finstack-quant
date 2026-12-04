@@ -329,6 +329,22 @@ export type D_76Adf23Abc095Fd56514 =
               instrument_id: string;
               kind: "principal_shortfall";
               [k: string]: unknown;
+            }
+          | {
+              /**
+               * Blocked cash amount in the waterfall currency (retained or swept).
+               */
+              amount: number;
+              kind: "distribution_blocked";
+              [k: string]: unknown;
+            }
+          | {
+              kind: "revolver_exhausted";
+              /**
+               * Remaining uncovered cash deficit in the waterfall currency.
+               */
+              shortfall: number;
+              [k: string]: unknown;
             };
         [k: string]: unknown;
       };
@@ -1173,6 +1189,10 @@ export interface D_033184211Bfcc772Ee94 {
  *         funding_principal: None,
  *         scheduled_cash_interest_due: None,
  *         scheduled_principal_due: None,
+ *         commitment: None,
+ *         lc_outstanding: None,
+ *         undrawn_capacity: None,
+ *         revolver_draw: None,
  *     });
  * cs.totals.insert(period, CashflowBreakdown {
  *     interest_expense_cash: Money::from((10_000_i64, Currency::USD)),
@@ -1197,6 +1217,10 @@ export interface D_033184211Bfcc772Ee94 {
  *     funding_principal: None,
  *     scheduled_cash_interest_due: None,
  *     scheduled_principal_due: None,
+ *     commitment: None,
+ *     lc_outstanding: None,
+ *     undrawn_capacity: None,
+ *     revolver_draw: None,
  * });
  *
  * assert_eq!(cs.get_component("interest_expense", "total", &period).unwrap(), 12_500.0);
@@ -1290,6 +1314,16 @@ export interface DF840Db5F4C38222F7Ca7 {
    * Only populated for periods in which a waterfall ran.
    */
   retained_cash?: {
+    [k: string]: D_1B5716Dde9957A614F3C1;
+  };
+  /**
+   * Total dynamic revolving-credit liquidity draws funded by the waterfall
+   * in each period, in the waterfall currency.
+   *
+   * Populated only for periods in which a waterfall with
+   * `revolver_liquidity` ran; zero when no draw was needed.
+   */
+  revolver_draws?: {
     [k: string]: D_1B5716Dde9957A614F3C1;
   };
   /**
@@ -1520,6 +1554,12 @@ export interface D_1B5716Dde9957A614F3C1 {
  */
 export interface D_677810Bf9653Cfb0A467 {
   accrued_interest: D_1B5716Dde9957A614F3C2;
+  /**
+   * Revolving-credit facility commitment in force at the period close
+   * (`0` before issue or on/after maturity). `Some` on evaluator-produced
+   * breakdowns of a revolving credit facility.
+   */
+  commitment?: D_1B5716Dde9957A614F3C1 | null;
   debt_balance: D_1B5716Dde9957A614F3C3;
   /**
    * Fee cash the company received in the period: a rebate of a fee it
@@ -1566,6 +1606,12 @@ export interface D_677810Bf9653Cfb0A467 {
    * is more convenient than an optional value.
    */
   interest_income_cash?: D_1B5716Dde9957A614F3C1 | null;
+  /**
+   * Letters of credit outstanding at the period close on a revolving
+   * credit facility. `Some` on evaluator-produced breakdowns of a
+   * revolving credit facility.
+   */
+  lc_outstanding?: D_1B5716Dde9957A614F3C1 | null;
   /**
    * Part of `principal_payment` paid at the waterfall's
    * `MandatoryPrepayment` priority (`WaterfallSpec.mandatory_prepayment`).
@@ -1614,6 +1660,12 @@ export interface D_677810Bf9653Cfb0A467 {
    */
   repayment_refunds?: D_1B5716Dde9957A614F3C1 | null;
   /**
+   * Dynamic liquidity draw funded by the waterfall on a revolving credit
+   * facility in this period (`0` when no dynamic draw occurred). `Some` on
+   * evaluator-produced breakdowns of a revolving credit facility.
+   */
+  revolver_draw?: D_1B5716Dde9957A614F3C1 | null;
+  /**
    * Scheduled cash interest that fell due in the period under the
    * borrowing's contractual schedule, recognized once on its due date
    * whether or not it was paid. It excludes PIK, fees, arrears settled
@@ -1652,6 +1704,12 @@ export interface D_677810Bf9653Cfb0A467 {
    * currency and absence rule as [`Self::scheduled_principal`].
    */
   sweep_prepayment?: D_1B5716Dde9957A614F3C1 | null;
+  /**
+   * Undrawn borrowing capacity at the period close:
+   * `max(commitment - debt_balance - lc_outstanding, 0)`. `Some` on
+   * evaluator-produced breakdowns of a revolving credit facility.
+   */
+  undrawn_capacity?: D_1B5716Dde9957A614F3C1 | null;
   /**
    * Part of `principal_payment` paid at the waterfall's
    * `VoluntaryPrepayment` priority (`WaterfallSpec.voluntary_prepayment`).
@@ -4223,6 +4281,14 @@ export interface D_6D88C3Cd9765D62Eaff0 {
    */
   adjustments?: D_88C9Bc8Df9Daae33F80E[];
   /**
+   * Optional shared aggregate cap baskets constraining groups of adjustments
+   * (for example a combined 25% of EBITDA basket for synergies and
+   * restructuring). Each adjustment may belong to at most one basket, and
+   * basket headroom is consumed in adjustment declaration order after any
+   * per-adjustment cap.
+   */
+  basket_caps?: DAaebe0Fbf5Dfce4B9Dc9[];
+  /**
    * The new node the adjusted metric is published under (e.g.,
    * "adjusted_ebitda"). It must differ from `target_node` and from every
    * node the result already holds.
@@ -4279,6 +4345,72 @@ export interface D_88C9Bc8Df9Daae33F80E {
         percentage: number;
         type: "percentage_of_node";
         [k: string]: unknown;
+      };
+}
+/**
+ * Shared aggregate cap across a group of adjustments.
+ */
+export interface DAaebe0Fbf5Dfce4B9Dc9 {
+  /**
+   * A cap on the magnitude of one adjustment. The adjustment keeps its sign.
+   * Each cap applies to its own adjustment only; it is not a shared basket.
+   */
+  cap:
+    | {
+        /**
+         * Value that can be currency-aware or unitless.
+         *
+         * Used for node values that can represent:
+         * - **Amount**: Currency-aware monetary values (e.g., USD 1,000,000)
+         * - **Scalar**: Unitless values (e.g., ratios, percentages, counts)
+         */
+        amount: D_1B5716Dde9957A614F3C | number;
+        type: "absolute";
+      }
+    | {
+        /**
+         * When `base_node` is the target: size the cap against its reported
+         * value (the default) or against the reported value plus every
+         * earlier applied adjustment. Any other base node is always read at
+         * its reported value.
+         */
+        base_mode?: "reported" | "progressive";
+        /**
+         * Node the cap is sized against; it must share the target's units.
+         */
+        base_node: string;
+        /**
+         * Non-negative decimal fraction of the base (0.30 for 30%). It may
+         * exceed 1.
+         */
+        fraction: number;
+        type: "reference";
+      };
+  /**
+   * Unique identifier for the shared basket.
+   */
+  id: string;
+  /**
+   * Human-readable label shown in the normalization bridge.
+   */
+  name: string;
+  /**
+   * Which adjustments share this basket's cap headroom.
+   */
+  selector:
+    | {
+        /**
+         * Identifiers matching [`Adjustment::id`].
+         */
+        ids: string[];
+        type: "adjustment_ids";
+      }
+    | {
+        /**
+         * Category labels matched against [`Adjustment::category`].
+         */
+        categories: string[];
+        type: "categories";
       };
 }
 /**
@@ -4506,34 +4638,64 @@ export interface DFeab1608Ae875B3Fa417 {
 /**
  * Parameter to vary in sensitivity analysis.
  *
- * The wire form carries exactly one of `perturbations` (absolute values) or
- * `pct_range` (percentage moves of `base_value`, converted on deserialization
- * as by [`Self::with_percentages`]); it always serializes the absolute values.
+ * The wire form carries `target` plus exactly one of `perturbations` (direct
+ * shock values in the target's units) or `pct_range` (percentage moves of
+ * `base_value`, converted on deserialization as by [`Self::with_percentages`]);
+ * it always serializes `perturbations`.
  */
 export interface D_6Df778C161860D725Fb3 {
   /**
-   * Base value in the node's units; `pct_range` moves are applied to it.
+   * Base value in target units (`0.0` default for relative shifts and curve bumps).
    */
-  base_value: number;
-  /**
-   * Node identifier
-   */
-  node_id: string;
+  base_value?: number;
   /**
    * Percentage moves of `base_value` (`10.0` is a 10% increase), each
-   * substituted as `base_value * (1 + pct / 100)`; give exactly one of
+   * converted as `base_value * (1 + pct / 100)`; give exactly one of
    * `perturbations` and `pct_range`.
    */
   pct_range?: number[] | null;
   /**
-   * Period to vary
-   */
-  period_id: string;
-  /**
-   * Absolute values to substitute for this node/period; give exactly one of
+   * Direct shock values applied to `target`; give exactly one of
    * `perturbations` and `pct_range`.
    */
   perturbations?: number[] | null;
+  /**
+   * Target varied by this parameter.
+   */
+  target:
+    | {
+        kind: "cell";
+        /**
+         * Exact statement node identifier.
+         */
+        node_id: string;
+        /**
+         * Forecast period identifier to override.
+         */
+        period_id: string;
+      }
+    | {
+        kind: "forecast_path";
+        /**
+         * How each perturbation transforms the baseline forecast path.
+         */
+        mode: "absolute" | "additive" | "multiplicative_pct";
+        /**
+         * Exact statement node identifier.
+         */
+        node_id: string;
+      }
+    | {
+        /**
+         * Curve identifier in the supplied market context (e.g., `"USD-SOFR-3M"`).
+         */
+        curve_id: string;
+        /**
+         * Whether the curve is a forward or discount curve.
+         */
+        curve_kind: "forward" | "discount";
+        kind: "curve_parallel_bp";
+      };
 }
 /**
  * Result of a single sensitivity scenario.

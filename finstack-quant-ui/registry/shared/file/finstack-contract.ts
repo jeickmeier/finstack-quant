@@ -368,7 +368,7 @@ export interface RelativeValueReportRequest {
 /** A sensitivity run of one model: the Rust SensitivityConfig, and the target metric and period its tornado reads. */
 export interface RunSensitivityRequest {
   readonly modelJson: string;
-  /** Rust SensitivityConfig, passed through unchanged: mode, parameters in the order Rust varies them (each node_id, period_id, base_value and either absolute perturbations or pct_range percentage moves of base_value) and target_metrics. */
+  /** Rust SensitivityConfig, passed through unchanged: mode, parameters in the order Rust varies them (each target, base_value and either absolute perturbations or pct_range percentage moves of base_value) and target_metrics. */
   readonly config: statementsAnalyticsWire.SensitivityConfig;
   /** Target metric node the tornado reads (generateTornadoEntries). */
   readonly targetMetric: string;

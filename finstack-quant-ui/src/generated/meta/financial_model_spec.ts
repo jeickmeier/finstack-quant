@@ -597,6 +597,16 @@ export default [
     "const": "paid_scheduled_principal"
   },
   {
+    "path": "#/$defs/d_14123cfe6730f5769328/oneOf/4",
+    "source": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json#/$defs/EcfTerm/oneOf/4",
+    "description": "Voluntary prepayments actually paid by a `VoluntaryPrepayment` rung\nranking ahead of the sweep in this period (dollar-for-dollar credit)."
+  },
+  {
+    "path": "#/$defs/d_14123cfe6730f5769328/oneOf/4/properties/type",
+    "source": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json#/$defs/EcfTerm/oneOf/4/properties/type",
+    "const": "paid_voluntary_prepayment"
+  },
+  {
     "path": "#/$defs/d_14e07e1641eb164f0229",
     "source": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json#/$defs/FacilitySelection",
     "description": "The facilities a prepayment may repay.\n\nEligibility is elected, never implied: either every eligible facility of\nthe structure (its term loans and revolvers), or the named ones."
@@ -1460,6 +1470,57 @@ export default [
     "source": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json#/$defs/PriceTrigger/properties/threshold_pct",
     "description": "Trigger level as a percent of the conversion price (`130.0` = 130%);\nmust exceed 100.",
     "format": "double"
+  },
+  {
+    "path": "#/$defs/d_2c3180f2d76b1c24c44c",
+    "source": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json#/$defs/DistributionGateSpec",
+    "description": "Conditional gate controlling whether residual cash may be distributed to equity.\n\nIn each period with residual cash after the payment stack, `condition` is\nevaluated as a strict Boolean expression (truthiness is never inferred).\nWhen `true`, residual cash flows to `Equity`; when `false`, distributions\nare blocked and residual cash is either swept to `trap_sweep_facilities`\n(if set) or retained on the balance sheet in `retained_cash`."
+  },
+  {
+    "path": "#/$defs/d_2c3180f2d76b1c24c44c/properties/condition",
+    "source": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json#/$defs/DistributionGateSpec/properties/condition",
+    "description": "Strict Boolean DSL expression (e.g., `\"lag(dscr, 1) >= 1.25\"`).\nMay not depend on a same-period `cs` component."
+  },
+  {
+    "path": "#/$defs/d_2c3180f2d76b1c24c44c/properties/trap_sweep_facilities",
+    "source": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json#/$defs/DistributionGateSpec/properties/trap_sweep_facilities",
+    "description": "Optional facilities to sweep trapped cash into when the gate is closed.\nWhen `None`, trapped cash stays in `retained_cash`."
+  },
+  {
+    "path": "#/$defs/d_2c3180f2d76b1c24c44c/properties/trap_sweep_facilities/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json#/$defs/DistributionGateSpec/properties/trap_sweep_facilities/anyOf/0",
+    "ref": "#/$defs/FacilitySelection",
+    "resolvedRef": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json#/$defs/FacilitySelection"
+  },
+  {
+    "path": "#/$defs/d_2c3180f2d76b1c24c44c/properties/trap_sweep_facilities/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json#/$defs/DistributionGateSpec/properties/trap_sweep_facilities/anyOf/1"
+  },
+  {
+    "path": "#/$defs/d_3052df5b35858ebfa2a0",
+    "source": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json#/$defs/RevolverLiquiditySpec",
+    "description": "Dynamic revolving-credit liquidity plug for the waterfall.\n\nIn forecast periods, `auto_draw` draws listed revolvers (in order, up to\neach facility's period-close undrawn commitment) whenever pre-debt-service\ncash is below scheduled debt service plus `minimum_cash_node`. Excess cash\nabove `minimum_cash_node` automatically repays drawn balances on listed\nrevolvers ahead of other prepayments when `auto_repay` is enabled. Actual\nperiods are never modified."
+  },
+  {
+    "path": "#/$defs/d_3052df5b35858ebfa2a0/properties/auto_draw",
+    "source": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json#/$defs/RevolverLiquiditySpec/properties/auto_draw",
+    "default": true,
+    "description": "Automatically draw available commitment to cover operating shortfalls,\nscheduled debt service, and `minimum_cash_node`. Defaults to `true`."
+  },
+  {
+    "path": "#/$defs/d_3052df5b35858ebfa2a0/properties/auto_repay",
+    "source": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json#/$defs/RevolverLiquiditySpec/properties/auto_repay",
+    "default": true,
+    "description": "Automatically repay drawn balances on `facility_ids` from excess cash\nabove `minimum_cash_node`. Defaults to `true`."
+  },
+  {
+    "path": "#/$defs/d_3052df5b35858ebfa2a0/properties/facility_ids",
+    "source": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json#/$defs/RevolverLiquiditySpec/properties/facility_ids",
+    "description": "Non-empty, unique list of revolving-credit facility IDs in draw order."
+  },
+  {
+    "path": "#/$defs/d_3052df5b35858ebfa2a0/properties/facility_ids/items",
+    "source": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json#/$defs/RevolverLiquiditySpec/properties/facility_ids/items"
   },
   {
     "path": "#/$defs/d_321bf35b4a9ae99f3cf3",
@@ -5191,6 +5252,21 @@ export default [
     "minimum": 0
   },
   {
+    "path": "#/$defs/d_7a9d5ee9143003a0618a/properties/step_down",
+    "source": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json#/$defs/EcfSweepSpec/properties/step_down",
+    "description": "Optional metric-driven step-down schedule (for example 50% sweep\nstepping down to 25% at 4.0x leverage and 0% at 3.5x). When set, the\nmatching tier's percentage overrides `sweep_percentage`; values above\nevery tier keep `sweep_percentage`."
+  },
+  {
+    "path": "#/$defs/d_7a9d5ee9143003a0618a/properties/step_down/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json#/$defs/EcfSweepSpec/properties/step_down/anyOf/0",
+    "ref": "#/$defs/EcfStepDownSpec",
+    "resolvedRef": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json#/$defs/EcfStepDownSpec"
+  },
+  {
+    "path": "#/$defs/d_7a9d5ee9143003a0618a/properties/step_down/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json#/$defs/EcfSweepSpec/properties/step_down/anyOf/1"
+  },
+  {
     "path": "#/$defs/d_7a9d5ee9143003a0618a/properties/sweep_percentage",
     "source": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json#/$defs/EcfSweepSpec/properties/sweep_percentage",
     "description": "Fraction of positive ECF to sweep: a decimal in `[0, 1]` (0.5 for 50%).",
@@ -5596,6 +5672,21 @@ export default [
     "description": "Formula or node reference for the cash available to allocate.\n\nThis is the cash pool **before debt service**: cash before the fees,\ninterest, amortization and prepayments this waterfall allocates. Point\nit at a standalone cash or free-cash-flow node (`cash`,\n`cash_available`, `free_cash_flow`). It may not depend on any\nsame-period `cs` component, directly or through the formulas and masks\nof the nodes it names: every such component is an output of this\nwaterfall. A prior period read with `lag(...)` is allowed.\n\nA negative pool is a funding shortfall: it is reported and nothing is\nallocated. The cash left after the payment stack is an equity\ndistribution when `Equity` is the terminal priority and retained cash\nwhen `Equity` is absent."
   },
   {
+    "path": "#/$defs/d_7d9f94bbd332b01035f6/properties/distribution_gate",
+    "source": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json#/$defs/WaterfallSpec/properties/distribution_gate",
+    "description": "Optional boolean gate controlling whether residual cash may be\ndistributed to equity. Requires `Equity` in `priority_of_payments`."
+  },
+  {
+    "path": "#/$defs/d_7d9f94bbd332b01035f6/properties/distribution_gate/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json#/$defs/WaterfallSpec/properties/distribution_gate/anyOf/0",
+    "ref": "#/$defs/DistributionGateSpec",
+    "resolvedRef": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json#/$defs/DistributionGateSpec"
+  },
+  {
+    "path": "#/$defs/d_7d9f94bbd332b01035f6/properties/distribution_gate/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json#/$defs/WaterfallSpec/properties/distribution_gate/anyOf/1"
+  },
+  {
     "path": "#/$defs/d_7d9f94bbd332b01035f6/properties/ecf_sweep",
     "source": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json#/$defs/WaterfallSpec/properties/ecf_sweep",
     "description": "Excess Cash Flow (ECF) sweep specification.\nThis specification and the `Sweep` payment priority must be supplied together."
@@ -5624,6 +5715,11 @@ export default [
   {
     "path": "#/$defs/d_7d9f94bbd332b01035f6/properties/mandatory_prepayment/anyOf/1",
     "source": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json#/$defs/WaterfallSpec/properties/mandatory_prepayment/anyOf/1"
+  },
+  {
+    "path": "#/$defs/d_7d9f94bbd332b01035f6/properties/minimum_cash_node",
+    "source": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json#/$defs/WaterfallSpec/properties/minimum_cash_node",
+    "description": "Optional minimum cash reserve held before prepayments, sweeps, and\nequity distributions: a node ID or inline formula in the waterfall\ncurrency. Must be finite and non-negative and may not depend on a\nsame-period `cs` component."
   },
   {
     "path": "#/$defs/d_7d9f94bbd332b01035f6/properties/payment_classes",
@@ -5667,6 +5763,21 @@ export default [
     "source": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json#/$defs/WaterfallSpec/properties/priority_of_payments/items",
     "ref": "#/$defs/PaymentPriority",
     "resolvedRef": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json#/$defs/PaymentPriority"
+  },
+  {
+    "path": "#/$defs/d_7d9f94bbd332b01035f6/properties/revolver_liquidity",
+    "source": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json#/$defs/WaterfallSpec/properties/revolver_liquidity",
+    "description": "Optional dynamic revolving-credit liquidity plug that auto-draws to\ncover cash shortfalls / minimum-cash deficits and auto-repays drawn\nrevolvers from excess cash above `minimum_cash_node`."
+  },
+  {
+    "path": "#/$defs/d_7d9f94bbd332b01035f6/properties/revolver_liquidity/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json#/$defs/WaterfallSpec/properties/revolver_liquidity/anyOf/0",
+    "ref": "#/$defs/RevolverLiquiditySpec",
+    "resolvedRef": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json#/$defs/RevolverLiquiditySpec"
+  },
+  {
+    "path": "#/$defs/d_7d9f94bbd332b01035f6/properties/revolver_liquidity/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json#/$defs/WaterfallSpec/properties/revolver_liquidity/anyOf/1"
   },
   {
     "path": "#/$defs/d_7d9f94bbd332b01035f6/properties/voluntary_prepayment",
@@ -7346,6 +7457,23 @@ export default [
     "description": "Use callable/putable option model repricing under the bond's OAS/tree configuration."
   },
   {
+    "path": "#/$defs/d_aca053ab57285ac1a9ee",
+    "source": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json#/$defs/EcfSweepTier",
+    "description": "One threshold rung of an excess-cash-flow step-down schedule."
+  },
+  {
+    "path": "#/$defs/d_aca053ab57285ac1a9ee/properties/max_threshold",
+    "source": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json#/$defs/EcfSweepTier/properties/max_threshold",
+    "description": "Inclusive upper bound on the step-down metric (e.g. `3.5` for 3.5x\nleverage). Tiers must be strictly ascending.",
+    "format": "double"
+  },
+  {
+    "path": "#/$defs/d_aca053ab57285ac1a9ee/properties/sweep_percentage",
+    "source": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json#/$defs/EcfSweepTier/properties/sweep_percentage",
+    "description": "Fraction of positive ECF to sweep when this tier matches: a decimal\nin `[0, 1]` (`0.25` for 25%).",
+    "format": "double"
+  },
+  {
     "path": "#/$defs/d_acc9d81464188cf6dba2",
     "source": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json#/$defs/MarginCallTiming",
     "description": "Margin call timing parameters.\n\nSpecifies the operational timing for margin calls including\nnotification and dispute resolution windows."
@@ -8201,6 +8329,27 @@ export default [
     "source": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json#/$defs/StubKind/oneOf/4",
     "const": "long_back",
     "description": "Long stub period at the end of the schedule (merges final two periods)."
+  },
+  {
+    "path": "#/$defs/d_c47aa30fe0c67e4b6a78",
+    "source": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json#/$defs/EcfStepDownSpec",
+    "description": "Metric-driven step-down schedule for an excess-cash-flow sweep.\n\nThe metric expression is evaluated each period and compared against `tiers`\nin ascending `max_threshold` order. The first tier satisfying\n`metric <= tier.max_threshold` supplies the effective sweep percentage;\nvalues strictly above the highest tier use [`EcfSweepSpec::sweep_percentage`]."
+  },
+  {
+    "path": "#/$defs/d_c47aa30fe0c67e4b6a78/properties/metric",
+    "source": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json#/$defs/EcfStepDownSpec/properties/metric",
+    "description": "Node reference or formula (for example `\"lag(first_lien_net_leverage, 1)\"`).\nMust evaluate to a finite number and may not depend on a same-period `cs`\ncomponent."
+  },
+  {
+    "path": "#/$defs/d_c47aa30fe0c67e4b6a78/properties/tiers",
+    "source": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json#/$defs/EcfStepDownSpec/properties/tiers",
+    "description": "Non-empty tiers ordered strictly ascending by `max_threshold`."
+  },
+  {
+    "path": "#/$defs/d_c47aa30fe0c67e4b6a78/properties/tiers/items",
+    "source": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json#/$defs/EcfStepDownSpec/properties/tiers/items",
+    "ref": "#/$defs/EcfSweepTier",
+    "resolvedRef": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json#/$defs/EcfSweepTier"
   },
   {
     "path": "#/$defs/d_cc937fbaa12e32d4187e",

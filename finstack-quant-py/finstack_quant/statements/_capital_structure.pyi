@@ -10,7 +10,12 @@ import polars as pl
 from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable
-from finstack_quant._wire.statements import PrepaymentSpec
+from finstack_quant._wire.statements import (
+    DistributionGateSpec,
+    EcfStepDownSpec,
+    PrepaymentSpec,
+    RevolverLiquiditySpec,
+)
 
 class EcfSweepSpec:
     """
@@ -49,6 +54,7 @@ class EcfSweepSpec:
         deductions: list[Mapping[str, str]] = ...,
         credits: list[Mapping[str, str]] = ...,
         payment_lag_days: int | None = None,
+        step_down: EcfStepDownSpec | None = None,
     ) -> None:
         """
         Configure an excess-cash-flow debt sweep from its canonical fields.
@@ -85,6 +91,11 @@ class EcfSweepSpec:
             ``0`` is due at the close of the measured period. ``None`` pays
             the sweep in the period it is measured and reports, without
             carrying, an unpaid amount.
+        step_down : EcfStepDownSpec | None, default None
+            Optional leverage-based ECF sweep step-down grid
+            (``{"metric": ..., "tiers": [{"max_threshold": ..., "sweep_percentage": ...}]}``).
+            When set, overrides ``sweep_percentage`` whenever the evaluated metric
+            falls at or below a tier's ``max_threshold``.
 
         Raises
         ------
@@ -256,6 +267,24 @@ class EcfSweepSpec:
         Notes
         -----
         This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def step_down(self) -> dict[str, Any] | None:
+        """
+        Optional leverage-based step-down grid overriding ``sweep_percentage``.
+
+        Returns
+        -------
+        dict[str, Any] | None
+            Serialized ``EcfStepDownSpec`` (``metric`` and ordered
+            ``tiers``), or ``None`` when a flat ``sweep_percentage`` applies.
+
+        Raises
+        ------
+        ValueError
+            If the stored step-down specification cannot be serialized.
         """
         ...
 
@@ -642,6 +671,9 @@ class WaterfallSpec:
         payment_classes: list[PaymentClassSpec] = ...,
         mandatory_prepayment: PrepaymentSpec | None = None,
         voluntary_prepayment: PrepaymentSpec | None = None,
+        minimum_cash_node: str | None = None,
+        distribution_gate: DistributionGateSpec | None = None,
+        revolver_liquidity: RevolverLiquiditySpec | None = None,
     ) -> None:
         """
         Configure dynamic cash allocation for a financial-model waterfall.
@@ -678,6 +710,17 @@ class WaterfallSpec:
             The at-par voluntary prepayment, in the same form. Required when
             ``voluntary_prepayment`` is a listed priority, and invalid without
             it.
+        minimum_cash_node : str | None, default None
+            Optional node or formula specifying the minimum operating cash floor
+            retained before discretionary equity distributions (and targeted by
+            dynamic revolver draws/repayments when ``revolver_liquidity`` is set).
+        distribution_gate : Mapping[str, Any] | None, default None
+            Optional restricted-payments gate (``{"condition": ..., "trap_sweep_facilities": ...}``)
+            blocking equity distributions whenever ``condition`` evaluates false.
+        revolver_liquidity : Mapping[str, Any] | None, default None
+            Optional dynamic revolver auto-draw / auto-repay specification
+            (``{"facility_ids": [...], "auto_draw": bool, "auto_repay": bool}``)
+            covering forecast-period cash shortfalls up to undrawn commitment.
 
         Raises
         ------
@@ -787,6 +830,22 @@ class WaterfallSpec:
         ...
 
     @property
+    def minimum_cash_node(self) -> str | None:
+        """
+        Optional minimum operating cash balance retained before equity distributions.
+
+        Returns
+        -------
+        str | None
+            Node id or formula for the minimum cash floor, or ``None`` when unset.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
     def payment_classes(self) -> list[PaymentClassSpec]:
         """
         Intra-category seniority classes.
@@ -831,6 +890,42 @@ class WaterfallSpec:
         dict[str, Any] | None
             ``{"amount": ..., "facilities": ...}``, or ``None`` when that
             priority is unused.
+
+        Raises
+        ------
+        ValueError
+            If the stored specification cannot be serialized.
+        """
+        ...
+
+    @property
+    def distribution_gate(self) -> dict[str, Any] | None:
+        """
+        Optional restricted-payments distribution gate specification.
+
+        Returns
+        -------
+        dict[str, Any] | None
+            Serialized ``DistributionGateSpec`` (``condition`` and optional
+            ``trap_sweep_facilities``), or ``None`` when ungated.
+
+        Raises
+        ------
+        ValueError
+            If the stored specification cannot be serialized.
+        """
+        ...
+
+    @property
+    def revolver_liquidity(self) -> dict[str, Any] | None:
+        """
+        Optional dynamic revolver liquidity plug specification.
+
+        Returns
+        -------
+        dict[str, Any] | None
+            Serialized ``RevolverLiquiditySpec`` (``facility_ids``,
+            ``auto_draw``, ``auto_repay``), or ``None`` when disabled.
 
         Raises
         ------

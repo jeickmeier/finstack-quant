@@ -760,6 +760,17 @@ export type D_8Ef975540682A003034E =
  */
 export type D_930Fc8236360A9964431 = "period_end";
 /**
+ * The facilities a prepayment may repay.
+ *
+ * Eligibility is elected, never implied: either every eligible facility of
+ * the structure (its term loans and revolvers), or the named ones.
+ */
+export type D_14E07E1641Eb164F0229 =
+  | "all_eligible"
+  | {
+      named: string[];
+    };
+/**
  * One elected deduction from, or credit to, the excess-cash-flow measure.
  */
 export type D_14123Cfe6730F5769328 =
@@ -778,6 +789,9 @@ export type D_14123Cfe6730F5769328 =
     }
   | {
       type: "paid_scheduled_principal";
+    }
+  | {
+      type: "paid_voluntary_prepayment";
     };
 /**
  * Payment priority levels in the waterfall.
@@ -16034,6 +16048,11 @@ export interface D_7D9F94Bbd332B01035F6 {
    */
   available_cash_node: string;
   /**
+   * Optional boolean gate controlling whether residual cash may be
+   * distributed to equity. Requires `Equity` in `priority_of_payments`.
+   */
+  distribution_gate?: D_2C3180F2D76B1C24C44C | null;
+  /**
    * Excess Cash Flow (ECF) sweep specification.
    * This specification and the `Sweep` payment priority must be supplied together.
    */
@@ -16045,6 +16064,13 @@ export interface D_7D9F94Bbd332B01035F6 {
    * `priority_of_payments`: neither is valid without the other.
    */
   mandatory_prepayment?: D_9Bd124F6Bce33F68Ae22 | null;
+  /**
+   * Optional minimum cash reserve held before prepayments, sweeps, and
+   * equity distributions: a node ID or inline formula in the waterfall
+   * currency. Must be finite and non-negative and may not depend on a
+   * same-period `cs` component.
+   */
+  minimum_cash_node?: string | null;
   /**
    * Payment classes for intra-category seniority (e.g. 1L then 2L).
    *
@@ -16063,12 +16089,39 @@ export interface D_7D9F94Bbd332B01035F6 {
    */
   priority_of_payments?: D_75Eaaaa2F753Dbeee283[];
   /**
+   * Optional dynamic revolving-credit liquidity plug that auto-draws to
+   * cover cash shortfalls / minimum-cash deficits and auto-repays drawn
+   * revolvers from excess cash above `minimum_cash_node`.
+   */
+  revolver_liquidity?: D_3052Df5B35858Ebfa2A0 | null;
+  /**
    * The at-par voluntary prepayment: its amount and eligible facilities.
    *
    * Supplied together with `VoluntaryPrepayment` in
    * `priority_of_payments`: neither is valid without the other.
    */
   voluntary_prepayment?: D_9Bd124F6Bce33F68Ae22 | null;
+}
+/**
+ * Conditional gate controlling whether residual cash may be distributed to equity.
+ *
+ * In each period with residual cash after the payment stack, `condition` is
+ * evaluated as a strict Boolean expression (truthiness is never inferred).
+ * When `true`, residual cash flows to `Equity`; when `false`, distributions
+ * are blocked and residual cash is either swept to `trap_sweep_facilities`
+ * (if set) or retained on the balance sheet in `retained_cash`.
+ */
+export interface D_2C3180F2D76B1C24C44C {
+  /**
+   * Strict Boolean DSL expression (e.g., `"lag(dscr, 1) >= 1.25"`).
+   * May not depend on a same-period `cs` component.
+   */
+  condition: string;
+  /**
+   * Optional facilities to sweep trapped cash into when the gate is closed.
+   * When `None`, trapped cash stays in `retained_cash`.
+   */
+  trap_sweep_facilities?: D_14E07E1641Eb164F0229 | null;
 }
 /**
  * Excess Cash Flow (ECF) sweep specification.
@@ -16105,7 +16158,10 @@ export interface D_7A9D5Ee9143003A0618A {
    */
   deductions?: D_14123Cfe6730F5769328[];
   /**
-   * The facilities the sweep may repay.
+   * The facilities a prepayment may repay.
+   *
+   * Eligibility is elected, never implied: either every eligible facility of
+   * the structure (its term loans and revolvers), or the named ones.
    */
   facilities:
     | "all_eligible"
@@ -16123,7 +16179,51 @@ export interface D_7A9D5Ee9143003A0618A {
    */
   payment_lag_days?: number | null;
   /**
+   * Optional metric-driven step-down schedule (for example 50% sweep
+   * stepping down to 25% at 4.0x leverage and 0% at 3.5x). When set, the
+   * matching tier's percentage overrides `sweep_percentage`; values above
+   * every tier keep `sweep_percentage`.
+   */
+  step_down?: DC47Aa30Fe0C67E4B6A78 | null;
+  /**
    * Fraction of positive ECF to sweep: a decimal in `[0, 1]` (0.5 for 50%).
+   */
+  sweep_percentage: number;
+}
+/**
+ * Metric-driven step-down schedule for an excess-cash-flow sweep.
+ *
+ * The metric expression is evaluated each period and compared against `tiers`
+ * in ascending `max_threshold` order. The first tier satisfying
+ * `metric <= tier.max_threshold` supplies the effective sweep percentage;
+ * values strictly above the highest tier use [`EcfSweepSpec::sweep_percentage`].
+ */
+export interface DC47Aa30Fe0C67E4B6A78 {
+  /**
+   * Node reference or formula (for example `"lag(first_lien_net_leverage, 1)"`).
+   * Must evaluate to a finite number and may not depend on a same-period `cs`
+   * component.
+   */
+  metric: string;
+  /**
+   * Non-empty tiers ordered strictly ascending by `max_threshold`.
+   *
+   * @minItems 1
+   */
+  tiers: [DAca053Ab57285Ac1A9Ee, ...DAca053Ab57285Ac1A9Ee[]];
+}
+/**
+ * One threshold rung of an excess-cash-flow step-down schedule.
+ */
+export interface DAca053Ab57285Ac1A9Ee {
+  /**
+   * Inclusive upper bound on the step-down metric (e.g. `3.5` for 3.5x
+   * leverage). Tiers must be strictly ascending.
+   */
+  max_threshold: number;
+  /**
+   * Fraction of positive ECF to sweep when this tier matches: a decimal
+   * in `[0, 1]` (`0.25` for 25%).
    */
   sweep_percentage: number;
 }
@@ -16139,7 +16239,10 @@ export interface D_9Bd124F6Bce33F68Ae22 {
    */
   amount: string;
   /**
-   * The facilities the prepayment may repay.
+   * The facilities a prepayment may repay.
+   *
+   * Eligibility is elected, never implied: either every eligible facility of
+   * the structure (its term loans and revolvers), or the named ones.
    */
   facilities:
     | "all_eligible"
@@ -16232,6 +16335,34 @@ export interface DB19F3A94967E48A6E9B7 {
    * (`"1.5"`, `"0"`), never scientific notation.
    */
   pik_fraction: string;
+}
+/**
+ * Dynamic revolving-credit liquidity plug for the waterfall.
+ *
+ * In forecast periods, `auto_draw` draws listed revolvers (in order, up to
+ * each facility's period-close undrawn commitment) whenever pre-debt-service
+ * cash is below scheduled debt service plus `minimum_cash_node`. Excess cash
+ * above `minimum_cash_node` automatically repays drawn balances on listed
+ * revolvers ahead of other prepayments when `auto_repay` is enabled. Actual
+ * periods are never modified.
+ */
+export interface D_3052Df5B35858Ebfa2A0 {
+  /**
+   * Automatically draw available commitment to cover operating shortfalls,
+   * scheduled debt service, and `minimum_cash_node`. Defaults to `true`.
+   */
+  auto_draw?: boolean;
+  /**
+   * Automatically repay drawn balances on `facility_ids` from excess cash
+   * above `minimum_cash_node`. Defaults to `true`.
+   */
+  auto_repay?: boolean;
+  /**
+   * Non-empty, unique list of revolving-credit facility IDs in draw order.
+   *
+   * @minItems 1
+   */
+  facility_ids: [string, ...string[]];
 }
 /**
  * Specification for a single node (metric/line item) in the financial model.

@@ -648,6 +648,21 @@ export default [
     "resolvedRef": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/Money"
   },
   {
+    "path": "#/$defs/d_677810bf9653cfb0a467/properties/commitment",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/CashflowBreakdown/properties/commitment",
+    "description": "Revolving-credit facility commitment in force at the period close\n(`0` before issue or on/after maturity). `Some` on evaluator-produced\nbreakdowns of a revolving credit facility."
+  },
+  {
+    "path": "#/$defs/d_677810bf9653cfb0a467/properties/commitment/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/CashflowBreakdown/properties/commitment/anyOf/0",
+    "ref": "#/$defs/Money",
+    "resolvedRef": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/Money"
+  },
+  {
+    "path": "#/$defs/d_677810bf9653cfb0a467/properties/commitment/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/CashflowBreakdown/properties/commitment/anyOf/1"
+  },
+  {
     "path": "#/$defs/d_677810bf9653cfb0a467/properties/debt_balance",
     "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/CashflowBreakdown/properties/debt_balance",
     "description": "Outstanding debt balance at period end",
@@ -751,6 +766,21 @@ export default [
     "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/CashflowBreakdown/properties/interest_income_cash/anyOf/1"
   },
   {
+    "path": "#/$defs/d_677810bf9653cfb0a467/properties/lc_outstanding",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/CashflowBreakdown/properties/lc_outstanding",
+    "description": "Letters of credit outstanding at the period close on a revolving\ncredit facility. `Some` on evaluator-produced breakdowns of a\nrevolving credit facility."
+  },
+  {
+    "path": "#/$defs/d_677810bf9653cfb0a467/properties/lc_outstanding/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/CashflowBreakdown/properties/lc_outstanding/anyOf/0",
+    "ref": "#/$defs/Money",
+    "resolvedRef": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/Money"
+  },
+  {
+    "path": "#/$defs/d_677810bf9653cfb0a467/properties/lc_outstanding/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/CashflowBreakdown/properties/lc_outstanding/anyOf/1"
+  },
+  {
     "path": "#/$defs/d_677810bf9653cfb0a467/properties/mandatory_prepayment",
     "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/CashflowBreakdown/properties/mandatory_prepayment",
     "description": "Part of `principal_payment` paid at the waterfall's\n`MandatoryPrepayment` priority (`WaterfallSpec.mandatory_prepayment`).\nZero when no waterfall ran. Same sign, currency and absence rule as\n[`Self::scheduled_principal`]."
@@ -848,6 +878,21 @@ export default [
     "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/CashflowBreakdown/properties/repayment_refunds/anyOf/1"
   },
   {
+    "path": "#/$defs/d_677810bf9653cfb0a467/properties/revolver_draw",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/CashflowBreakdown/properties/revolver_draw",
+    "description": "Dynamic liquidity draw funded by the waterfall on a revolving credit\nfacility in this period (`0` when no dynamic draw occurred). `Some` on\nevaluator-produced breakdowns of a revolving credit facility."
+  },
+  {
+    "path": "#/$defs/d_677810bf9653cfb0a467/properties/revolver_draw/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/CashflowBreakdown/properties/revolver_draw/anyOf/0",
+    "ref": "#/$defs/Money",
+    "resolvedRef": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/Money"
+  },
+  {
+    "path": "#/$defs/d_677810bf9653cfb0a467/properties/revolver_draw/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/CashflowBreakdown/properties/revolver_draw/anyOf/1"
+  },
+  {
     "path": "#/$defs/d_677810bf9653cfb0a467/properties/scheduled_cash_interest_due",
     "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/CashflowBreakdown/properties/scheduled_cash_interest_due",
     "description": "Scheduled cash interest that fell due in the period under the\nborrowing's contractual schedule, recognized once on its due date\nwhether or not it was paid. It excludes PIK, fees, arrears settled\nfrom an earlier period and hedge flows. Positive amount in the\nbreakdown's currency. `Some` on evaluator-produced breakdowns of a\nborrowing; `None` for a hedge and on hand-built breakdowns."
@@ -906,6 +951,21 @@ export default [
   {
     "path": "#/$defs/d_677810bf9653cfb0a467/properties/sweep_prepayment/anyOf/1",
     "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/CashflowBreakdown/properties/sweep_prepayment/anyOf/1"
+  },
+  {
+    "path": "#/$defs/d_677810bf9653cfb0a467/properties/undrawn_capacity",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/CashflowBreakdown/properties/undrawn_capacity",
+    "description": "Undrawn borrowing capacity at the period close:\n`max(commitment - debt_balance - lc_outstanding, 0)`. `Some` on\nevaluator-produced breakdowns of a revolving credit facility."
+  },
+  {
+    "path": "#/$defs/d_677810bf9653cfb0a467/properties/undrawn_capacity/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/CashflowBreakdown/properties/undrawn_capacity/anyOf/0",
+    "ref": "#/$defs/Money",
+    "resolvedRef": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/Money"
+  },
+  {
+    "path": "#/$defs/d_677810bf9653cfb0a467/properties/undrawn_capacity/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/CashflowBreakdown/properties/undrawn_capacity/anyOf/1"
   },
   {
     "path": "#/$defs/d_677810bf9653cfb0a467/properties/voluntary_prepayment",
@@ -1019,6 +1079,17 @@ export default [
     "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/NormalizationConfig/properties/adjustments/items",
     "ref": "#/$defs/Adjustment",
     "resolvedRef": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/Adjustment"
+  },
+  {
+    "path": "#/$defs/d_6d88c3cd9765d62eaff0/properties/basket_caps",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/NormalizationConfig/properties/basket_caps",
+    "description": "Optional shared aggregate cap baskets constraining groups of adjustments\n(for example a combined 25% of EBITDA basket for synergies and\nrestructuring). Each adjustment may belong to at most one basket, and\nbasket headroom is consumed in adjustment declaration order after any\nper-adjustment cap."
+  },
+  {
+    "path": "#/$defs/d_6d88c3cd9765d62eaff0/properties/basket_caps/items",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/NormalizationConfig/properties/basket_caps/items",
+    "ref": "#/$defs/AdjustmentBasketCap",
+    "resolvedRef": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/AdjustmentBasketCap"
   },
   {
     "path": "#/$defs/d_6d88c3cd9765d62eaff0/properties/output_node",
@@ -2437,6 +2508,35 @@ export default [
     "pattern": "^[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?$"
   },
   {
+    "path": "#/$defs/d_aaebe0fbf5dfce4b9dc9",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/AdjustmentBasketCap",
+    "description": "Shared aggregate cap across a group of adjustments."
+  },
+  {
+    "path": "#/$defs/d_aaebe0fbf5dfce4b9dc9/properties/cap",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/AdjustmentBasketCap/properties/cap",
+    "description": "Aggregate limit on the summed magnitudes of member adjustments.",
+    "ref": "#/$defs/AdjustmentCap",
+    "resolvedRef": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/AdjustmentCap"
+  },
+  {
+    "path": "#/$defs/d_aaebe0fbf5dfce4b9dc9/properties/id",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/AdjustmentBasketCap/properties/id",
+    "description": "Unique identifier for the shared basket."
+  },
+  {
+    "path": "#/$defs/d_aaebe0fbf5dfce4b9dc9/properties/name",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/AdjustmentBasketCap/properties/name",
+    "description": "Human-readable label shown in the normalization bridge."
+  },
+  {
+    "path": "#/$defs/d_aaebe0fbf5dfce4b9dc9/properties/selector",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/AdjustmentBasketCap/properties/selector",
+    "description": "Which adjustments share this basket's cap headroom.",
+    "ref": "#/$defs/BasketSelector",
+    "resolvedRef": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/BasketSelector"
+  },
+  {
     "path": "#/$defs/d_b74dc9ca475664736351",
     "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/DistressCashflow",
     "description": "One distress cash amount of a capital-structure instrument.\n\nDistress cash is a recovery, an accrual paid on default or a protection\npayment. It is reported separately from scheduled debt service."
@@ -2744,6 +2844,49 @@ export default [
     "description": "Principal exchange or notional flow.\n\nUsed for initial notional payment (at inception), final notional repayment\n(at maturity), or intermediate notional exchanges in cross-currency swaps.\nFor bonds: initial = purchase price, final = par redemption."
   },
   {
+    "path": "#/$defs/d_cf7fe59580fa05c329a7",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/BasketSelector",
+    "description": "Selects which adjustments share an aggregate cap basket."
+  },
+  {
+    "path": "#/$defs/d_cf7fe59580fa05c329a7/oneOf/0",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/BasketSelector/oneOf/0",
+    "description": "Explicit adjustment IDs sharing this basket (non-empty, unique)."
+  },
+  {
+    "path": "#/$defs/d_cf7fe59580fa05c329a7/oneOf/0/properties/ids",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/BasketSelector/oneOf/0/properties/ids",
+    "description": "Identifiers matching [`Adjustment::id`]."
+  },
+  {
+    "path": "#/$defs/d_cf7fe59580fa05c329a7/oneOf/0/properties/ids/items",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/BasketSelector/oneOf/0/properties/ids/items"
+  },
+  {
+    "path": "#/$defs/d_cf7fe59580fa05c329a7/oneOf/0/properties/type",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/BasketSelector/oneOf/0/properties/type",
+    "const": "adjustment_ids"
+  },
+  {
+    "path": "#/$defs/d_cf7fe59580fa05c329a7/oneOf/1",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/BasketSelector/oneOf/1",
+    "description": "Every adjustment whose [`Adjustment::category`] matches one of these\nlabels (non-empty, unique)."
+  },
+  {
+    "path": "#/$defs/d_cf7fe59580fa05c329a7/oneOf/1/properties/categories",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/BasketSelector/oneOf/1/properties/categories",
+    "description": "Category labels matched against [`Adjustment::category`]."
+  },
+  {
+    "path": "#/$defs/d_cf7fe59580fa05c329a7/oneOf/1/properties/categories/items",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/BasketSelector/oneOf/1/properties/categories/items"
+  },
+  {
+    "path": "#/$defs/d_cf7fe59580fa05c329a7/oneOf/1/properties/type",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/BasketSelector/oneOf/1/properties/type",
+    "const": "categories"
+  },
+  {
     "path": "#/$defs/d_d2458ef8e558d1360642",
     "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/ResultNumber"
   },
@@ -2901,6 +3044,38 @@ export default [
     "const": "principal_shortfall"
   },
   {
+    "path": "#/$defs/d_dcfe22859677d75effd4/oneOf/4",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/CapitalStructureWarning/oneOf/4",
+    "description": "Residual cash was blocked from distribution to equity by\n`WaterfallSpec::distribution_gate`."
+  },
+  {
+    "path": "#/$defs/d_dcfe22859677d75effd4/oneOf/4/properties/amount",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/CapitalStructureWarning/oneOf/4/properties/amount",
+    "description": "Blocked cash amount in the waterfall currency (retained or swept).",
+    "format": "double"
+  },
+  {
+    "path": "#/$defs/d_dcfe22859677d75effd4/oneOf/4/properties/kind",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/CapitalStructureWarning/oneOf/4/properties/kind",
+    "const": "distribution_blocked"
+  },
+  {
+    "path": "#/$defs/d_dcfe22859677d75effd4/oneOf/5",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/CapitalStructureWarning/oneOf/5",
+    "description": "Dynamic revolver liquidity facilities were exhausted before covering\nthe period's cash deficit and minimum cash reserve."
+  },
+  {
+    "path": "#/$defs/d_dcfe22859677d75effd4/oneOf/5/properties/kind",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/CapitalStructureWarning/oneOf/5/properties/kind",
+    "const": "revolver_exhausted"
+  },
+  {
+    "path": "#/$defs/d_dcfe22859677d75effd4/oneOf/5/properties/shortfall",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/CapitalStructureWarning/oneOf/5/properties/shortfall",
+    "description": "Remaining uncovered cash deficit in the waterfall currency.",
+    "format": "double"
+  },
+  {
     "path": "#/$defs/d_e3cfd6d553de5f758bab",
     "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/RollupProvenance",
     "description": "How a rolled-up result was produced."
@@ -3024,7 +3199,7 @@ export default [
   {
     "path": "#/$defs/d_f840db5f4c38222f7ca7",
     "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/CapitalStructureCashflows",
-    "description": "Aggregated cashflows from capital structure instruments by period.\n\nInstances of this type are produced by the evaluator and exposed to the DSL\nvia the `cs.*` namespace. It keeps both per-instrument details and totals so\nthat downstream consumers can drill down or report aggregates.\n\nMonetary fields are stored as [`Money`] to preserve currency identity. The\ncomponent accessor returns raw `f64` amounts in the instrument's native\ncurrency or the reporting currency for totals. Callers that need currency\nmetadata should inspect the underlying maps directly.\n\n# Example\n\n```rust\n# use finstack_quant_statements::capital_structure::{CapitalStructureCashflows, CashflowBreakdown};\n# use finstack_quant_core::dates::PeriodId;\n# use finstack_quant_core::money::Money;\n# use finstack_quant_core::currency::Currency;\nlet mut cs = CapitalStructureCashflows::new();\nlet period = PeriodId::quarter(2025, 1).expect(\"valid period fixture\");\ncs.by_instrument\n    .entry(\"BOND-1\".into())\n    .or_default()\n    .insert(period, CashflowBreakdown {\n        interest_expense_cash: Money::from((10_000_i64, Currency::USD)),\n        interest_income_cash: None,\n        interest_expense_pik: Money::from((2_500_i64, Currency::USD)),\n        principal_payment: Money::from((100_000_i64, Currency::USD)),\n        fees: Money::from((0_i64, Currency::USD)),\n        debt_balance: Money::from((4_900_000_i64, Currency::USD)),\n        accrued_interest: Money::from((5_000_i64, Currency::USD)),\n        opening_balance: None,\n        scheduled_principal: None,\n        mandatory_prepayment: None,\n        sweep_prepayment: None,\n        voluntary_prepayment: None,\n        interest_arrears: None,\n        principal_pending: None,\n        principal_arrears: None,\n        principal_advance_reserve: None,\n        fee_rebates: None,\n        repayment_refunds: None,\n        funding_proceeds: None,\n        funding_principal: None,\n        scheduled_cash_interest_due: None,\n        scheduled_principal_due: None,\n    });\ncs.totals.insert(period, CashflowBreakdown {\n    interest_expense_cash: Money::from((10_000_i64, Currency::USD)),\n    interest_income_cash: None,\n    interest_expense_pik: Money::from((2_500_i64, Currency::USD)),\n    principal_payment: Money::from((100_000_i64, Currency::USD)),\n    fees: Money::from((0_i64, Currency::USD)),\n    debt_balance: Money::from((4_900_000_i64, Currency::USD)),\n    accrued_interest: Money::from((5_000_i64, Currency::USD)),\n    opening_balance: None,\n    scheduled_principal: None,\n    mandatory_prepayment: None,\n    sweep_prepayment: None,\n    voluntary_prepayment: None,\n    interest_arrears: None,\n    principal_pending: None,\n    principal_arrears: None,\n    principal_advance_reserve: None,\n    fee_rebates: None,\n    repayment_refunds: None,\n    funding_proceeds: None,\n    funding_principal: None,\n    scheduled_cash_interest_due: None,\n    scheduled_principal_due: None,\n});\n\nassert_eq!(cs.get_component(\"interest_expense\", \"total\", &period).unwrap(), 12_500.0);\n```"
+    "description": "Aggregated cashflows from capital structure instruments by period.\n\nInstances of this type are produced by the evaluator and exposed to the DSL\nvia the `cs.*` namespace. It keeps both per-instrument details and totals so\nthat downstream consumers can drill down or report aggregates.\n\nMonetary fields are stored as [`Money`] to preserve currency identity. The\ncomponent accessor returns raw `f64` amounts in the instrument's native\ncurrency or the reporting currency for totals. Callers that need currency\nmetadata should inspect the underlying maps directly.\n\n# Example\n\n```rust\n# use finstack_quant_statements::capital_structure::{CapitalStructureCashflows, CashflowBreakdown};\n# use finstack_quant_core::dates::PeriodId;\n# use finstack_quant_core::money::Money;\n# use finstack_quant_core::currency::Currency;\nlet mut cs = CapitalStructureCashflows::new();\nlet period = PeriodId::quarter(2025, 1).expect(\"valid period fixture\");\ncs.by_instrument\n    .entry(\"BOND-1\".into())\n    .or_default()\n    .insert(period, CashflowBreakdown {\n        interest_expense_cash: Money::from((10_000_i64, Currency::USD)),\n        interest_income_cash: None,\n        interest_expense_pik: Money::from((2_500_i64, Currency::USD)),\n        principal_payment: Money::from((100_000_i64, Currency::USD)),\n        fees: Money::from((0_i64, Currency::USD)),\n        debt_balance: Money::from((4_900_000_i64, Currency::USD)),\n        accrued_interest: Money::from((5_000_i64, Currency::USD)),\n        opening_balance: None,\n        scheduled_principal: None,\n        mandatory_prepayment: None,\n        sweep_prepayment: None,\n        voluntary_prepayment: None,\n        interest_arrears: None,\n        principal_pending: None,\n        principal_arrears: None,\n        principal_advance_reserve: None,\n        fee_rebates: None,\n        repayment_refunds: None,\n        funding_proceeds: None,\n        funding_principal: None,\n        scheduled_cash_interest_due: None,\n        scheduled_principal_due: None,\n        commitment: None,\n        lc_outstanding: None,\n        undrawn_capacity: None,\n        revolver_draw: None,\n    });\ncs.totals.insert(period, CashflowBreakdown {\n    interest_expense_cash: Money::from((10_000_i64, Currency::USD)),\n    interest_income_cash: None,\n    interest_expense_pik: Money::from((2_500_i64, Currency::USD)),\n    principal_payment: Money::from((100_000_i64, Currency::USD)),\n    fees: Money::from((0_i64, Currency::USD)),\n    debt_balance: Money::from((4_900_000_i64, Currency::USD)),\n    accrued_interest: Money::from((5_000_i64, Currency::USD)),\n    opening_balance: None,\n    scheduled_principal: None,\n    mandatory_prepayment: None,\n    sweep_prepayment: None,\n    voluntary_prepayment: None,\n    interest_arrears: None,\n    principal_pending: None,\n    principal_arrears: None,\n    principal_advance_reserve: None,\n    fee_rebates: None,\n    repayment_refunds: None,\n    funding_proceeds: None,\n    funding_principal: None,\n    scheduled_cash_interest_due: None,\n    scheduled_principal_due: None,\n    commitment: None,\n    lc_outstanding: None,\n    undrawn_capacity: None,\n    revolver_draw: None,\n});\n\nassert_eq!(cs.get_component(\"interest_expense\", \"total\", &period).unwrap(), 12_500.0);\n```"
   },
   {
     "path": "#/$defs/d_f840db5f4c38222f7ca7/properties/available_cash",
@@ -3140,6 +3315,17 @@ export default [
   {
     "path": "#/$defs/d_f840db5f4c38222f7ca7/properties/retained_cash/additionalProperties",
     "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/CapitalStructureCashflows/properties/retained_cash/additionalProperties",
+    "ref": "#/$defs/Money",
+    "resolvedRef": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/Money"
+  },
+  {
+    "path": "#/$defs/d_f840db5f4c38222f7ca7/properties/revolver_draws",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/CapitalStructureCashflows/properties/revolver_draws",
+    "description": "Total dynamic revolving-credit liquidity draws funded by the waterfall\nin each period, in the waterfall currency.\n\nPopulated only for periods in which a waterfall with\n`revolver_liquidity` ran; zero when no draw was needed."
+  },
+  {
+    "path": "#/$defs/d_f840db5f4c38222f7ca7/properties/revolver_draws/additionalProperties",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/CapitalStructureCashflows/properties/revolver_draws/additionalProperties",
     "ref": "#/$defs/Money",
     "resolvedRef": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/Money"
   },

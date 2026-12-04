@@ -606,6 +606,20 @@
             "type"
           ],
           "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Voluntary prepayments actually paid by a `VoluntaryPrepayment` rung\nranking ahead of the sweep in this period (dollar-for-dollar credit).",
+          "properties": {
+            "type": {
+              "const": "paid_voluntary_prepayment",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -1442,6 +1456,59 @@
         "threshold_pct",
         "observation_days",
         "required_days_above"
+      ],
+      "type": "object"
+    },
+    "d_2c3180f2d76b1c24c44c": {
+      "additionalProperties": false,
+      "description": "Conditional gate controlling whether residual cash may be distributed to equity.\n\nIn each period with residual cash after the payment stack, `condition` is\nevaluated as a strict Boolean expression (truthiness is never inferred).\nWhen `true`, residual cash flows to `Equity`; when `false`, distributions\nare blocked and residual cash is either swept to `trap_sweep_facilities`\n(if set) or retained on the balance sheet in `retained_cash`.",
+      "properties": {
+        "condition": {
+          "description": "Strict Boolean DSL expression (e.g., `\"lag(dscr, 1) >= 1.25\"`).\nMay not depend on a same-period `cs` component.",
+          "type": "string"
+        },
+        "trap_sweep_facilities": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/d_14e07e1641eb164f0229"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional facilities to sweep trapped cash into when the gate is closed.\nWhen `None`, trapped cash stays in `retained_cash`."
+        }
+      },
+      "required": [
+        "condition"
+      ],
+      "type": "object"
+    },
+    "d_3052df5b35858ebfa2a0": {
+      "additionalProperties": false,
+      "description": "Dynamic revolving-credit liquidity plug for the waterfall.\n\nIn forecast periods, `auto_draw` draws listed revolvers (in order, up to\neach facility's period-close undrawn commitment) whenever pre-debt-service\ncash is below scheduled debt service plus `minimum_cash_node`. Excess cash\nabove `minimum_cash_node` automatically repays drawn balances on listed\nrevolvers ahead of other prepayments when `auto_repay` is enabled. Actual\nperiods are never modified.",
+      "properties": {
+        "auto_draw": {
+          "default": true,
+          "description": "Automatically draw available commitment to cover operating shortfalls,\nscheduled debt service, and `minimum_cash_node`. Defaults to `true`.",
+          "type": "boolean"
+        },
+        "auto_repay": {
+          "default": true,
+          "description": "Automatically repay drawn balances on `facility_ids` from excess cash\nabove `minimum_cash_node`. Defaults to `true`.",
+          "type": "boolean"
+        },
+        "facility_ids": {
+          "description": "Non-empty, unique list of revolving-credit facility IDs in draw order.",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "type": "array"
+        }
+      },
+      "required": [
+        "facility_ids"
       ],
       "type": "object"
     },
@@ -4932,6 +4999,17 @@
             "null"
           ]
         },
+        "step_down": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/d_c47aa30fe0c67e4b6a78"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional metric-driven step-down schedule (for example 50% sweep\nstepping down to 25% at 4.0x leverage and 0% at 3.5x). When set, the\nmatching tier's percentage overrides `sweep_percentage`; values above\nevery tier keep `sweep_percentage`."
+        },
         "sweep_percentage": {
           "description": "Fraction of positive ECF to sweep: a decimal in `[0, 1]` (0.5 for 50%).",
           "format": "double",
@@ -5273,6 +5351,17 @@
           "description": "Formula or node reference for the cash available to allocate.\n\nThis is the cash pool **before debt service**: cash before the fees,\ninterest, amortization and prepayments this waterfall allocates. Point\nit at a standalone cash or free-cash-flow node (`cash`,\n`cash_available`, `free_cash_flow`). It may not depend on any\nsame-period `cs` component, directly or through the formulas and masks\nof the nodes it names: every such component is an output of this\nwaterfall. A prior period read with `lag(...)` is allowed.\n\nA negative pool is a funding shortfall: it is reported and nothing is\nallocated. The cash left after the payment stack is an equity\ndistribution when `Equity` is the terminal priority and retained cash\nwhen `Equity` is absent.",
           "type": "string"
         },
+        "distribution_gate": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/d_2c3180f2d76b1c24c44c"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional boolean gate controlling whether residual cash may be\ndistributed to equity. Requires `Equity` in `priority_of_payments`."
+        },
         "ecf_sweep": {
           "anyOf": [
             {
@@ -5294,6 +5383,13 @@
             }
           ],
           "description": "The at-par mandatory prepayment: its amount and eligible facilities.\n\nSupplied together with `MandatoryPrepayment` in\n`priority_of_payments`: neither is valid without the other."
+        },
+        "minimum_cash_node": {
+          "description": "Optional minimum cash reserve held before prepayments, sweeps, and\nequity distributions: a node ID or inline formula in the waterfall\ncurrency. Must be finite and non-negative and may not depend on a\nsame-period `cs` component.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "payment_classes": {
           "description": "Payment classes for intra-category seniority (e.g. 1L then 2L).\n\nEmpty means one implicit class: today's single-class pro-rata. When\nnon-empty, every contractual instrument must appear in exactly one\nclass, ranks and ids must be unique, and allocation walks rank order.",
@@ -5325,6 +5421,17 @@
             "$ref": "#/$defs/d_75eaaaa2f753dbeee283"
           },
           "type": "array"
+        },
+        "revolver_liquidity": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/d_3052df5b35858ebfa2a0"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional dynamic revolving-credit liquidity plug that auto-draws to\ncover cash shortfalls / minimum-cash deficits and auto-repays drawn\nrevolvers from excess cash above `minimum_cash_node`."
         },
         "voluntary_prepayment": {
           "anyOf": [
@@ -7003,6 +7110,27 @@
         }
       ]
     },
+    "d_aca053ab57285ac1a9ee": {
+      "additionalProperties": false,
+      "description": "One threshold rung of an excess-cash-flow step-down schedule.",
+      "properties": {
+        "max_threshold": {
+          "description": "Inclusive upper bound on the step-down metric (e.g. `3.5` for 3.5x\nleverage). Tiers must be strictly ascending.",
+          "format": "double",
+          "type": "number"
+        },
+        "sweep_percentage": {
+          "description": "Fraction of positive ECF to sweep when this tier matches: a decimal\nin `[0, 1]` (`0.25` for 25%).",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "max_threshold",
+        "sweep_percentage"
+      ],
+      "type": "object"
+    },
     "d_acc9d81464188cf6dba2": {
       "additionalProperties": false,
       "description": "Margin call timing parameters.\n\nSpecifies the operational timing for margin calls including\nnotification and dispute resolution windows.",
@@ -7774,6 +7902,29 @@
           "type": "string"
         }
       ]
+    },
+    "d_c47aa30fe0c67e4b6a78": {
+      "additionalProperties": false,
+      "description": "Metric-driven step-down schedule for an excess-cash-flow sweep.\n\nThe metric expression is evaluated each period and compared against `tiers`\nin ascending `max_threshold` order. The first tier satisfying\n`metric <= tier.max_threshold` supplies the effective sweep percentage;\nvalues strictly above the highest tier use [`EcfSweepSpec::sweep_percentage`].",
+      "properties": {
+        "metric": {
+          "description": "Node reference or formula (for example `\"lag(first_lien_net_leverage, 1)\"`).\nMust evaluate to a finite number and may not depend on a same-period `cs`\ncomponent.",
+          "type": "string"
+        },
+        "tiers": {
+          "description": "Non-empty tiers ordered strictly ascending by `max_threshold`.",
+          "items": {
+            "$ref": "#/$defs/d_aca053ab57285ac1a9ee"
+          },
+          "minItems": 1,
+          "type": "array"
+        }
+      },
+      "required": [
+        "metric",
+        "tiers"
+      ],
+      "type": "object"
     },
     "d_cc937fbaa12e32d4187e": {
       "additionalProperties": false,

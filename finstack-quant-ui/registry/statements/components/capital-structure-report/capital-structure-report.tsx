@@ -329,6 +329,8 @@ function CapitalStructureResults({
       id: "maturity",
       header: labelFor("maturity"),
       accessorFn: (row) => row.maturity,
+      cell: ({ getValue }) =>
+        shown(getValue() as string | null, String, tranche("maturity")),
       meta: { className: "finstack-numeric" },
     },
   ];

@@ -131,8 +131,9 @@ pub use selector::{CsComponent, CsScope};
 pub(crate) use state::CapitalStructureState;
 pub(crate) use waterfall_spec::reject_pool_output_dependence;
 pub use waterfall_spec::{
-    EcfSweepSpec, EcfTerm, FacilitySelection, PaymentClassSpec, PaymentPriority, PikElectionSpec,
-    PikToggleSpec, PrepaymentSpec, WaterfallSpec, default_priority_of_payments,
+    DistributionGateSpec, EcfStepDownSpec, EcfSweepSpec, EcfSweepTier, EcfTerm, FacilitySelection,
+    PaymentClassSpec, PaymentPriority, PikElectionSpec, PikToggleSpec, PrepaymentSpec,
+    RevolverLiquiditySpec, WaterfallSpec, default_priority_of_payments,
 };
 
 #[cfg(test)]

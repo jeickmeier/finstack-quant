@@ -8,6 +8,7 @@
 //! Metrics are organized into namespaces:
 //! - `fin.*` - Standard financial metrics
 //!   - `fin_basic.json` - Basic metrics (gross_profit, net_income, etc.)
+//!   - `fin_credit.json` - Credit, cash-flow leverage, and working-capital metrics
 //!   - `fin_margins.json` - Margin calculations
 //!   - `fin_returns.json` - Return metrics (ROE, ROA, ROIC, etc.)
 //!   - `fin_leverage.json` - Leverage ratios
@@ -41,6 +42,7 @@
 pub(crate) fn builtin_metric_sources() -> &'static [&'static str] {
     &[
         include_str!("../../data/metrics/fin_basic.json"),
+        include_str!("../../data/metrics/fin_credit.json"),
         include_str!("../../data/metrics/fin_leverage.json"),
         include_str!("../../data/metrics/fin_margins.json"),
         include_str!("../../data/metrics/fin_returns.json"),

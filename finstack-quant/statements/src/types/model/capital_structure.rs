@@ -145,72 +145,122 @@ impl CapitalStructureSpec {
                     }
                 }
             }
-            let has_prepay = waterfall.priority_of_payments.iter().any(|p| {
-                matches!(
-                    p,
-                    crate::capital_structure::PaymentPriority::Sweep
-                        | crate::capital_structure::PaymentPriority::MandatoryPrepayment
-                        | crate::capital_structure::PaymentPriority::VoluntaryPrepayment
-                )
-            });
-            if has_prepay {
-                for debt in &self.debt_instruments {
-                    match &debt.spec {
-                        FinancialStatementInstrument::Bond(_)
-                        | FinancialStatementInstrument::ConvertibleBond(_) => {
+            // Each prepayment names its eligible facilities. Bonds, convertibles,
+            // and interest-rate hedges may coexist in the capital structure
+            // alongside swept loans, provided they are not targeted for at-par
+            // prepayment. A term loan with a call schedule also cannot be repaid
+            // at par here.
+            for (_, name, facilities) in waterfall.prepayments() {
+                match facilities {
+                    crate::capital_structure::FacilitySelection::Named(ids) => {
+                        for id in ids {
+                            let Some(debt) =
+                                self.debt_instruments.iter().find(|debt| &debt.id == id)
+                            else {
+                                return Err(Error::build(format!(
+                                    "WaterfallSpec: `{name}.facilities` names '{id}', which is \
+                                     not a debt instrument of the capital structure."
+                                )));
+                            };
+                            match &debt.spec {
+                                FinancialStatementInstrument::Bond(_)
+                                | FinancialStatementInstrument::ConvertibleBond(_) => {
+                                    return Err(Error::build(format!(
+                                        "WaterfallSpec: `{name}.facilities` targets bond '{}'; \
+                                         bonds and convertibles cannot be prepaid at par by the \
+                                         loan/revolver waterfall. Exclude it from `{name}.facilities`.",
+                                        debt.id
+                                    )));
+                                }
+                                FinancialStatementInstrument::InterestRateSwap(_)
+                                | FinancialStatementInstrument::CapFloor(_)
+                                | FinancialStatementInstrument::Swaption(_) => {
+                                    return Err(Error::build(format!(
+                                        "WaterfallSpec: `{name}.facilities` targets hedge '{}'; \
+                                         swaps and options cannot be prepaid.",
+                                        debt.id
+                                    )));
+                                }
+                                FinancialStatementInstrument::TermLoan(loan)
+                                    if loan.call_schedule.is_some() =>
+                                {
+                                    return Err(Error::build(format!(
+                                        "WaterfallSpec: `{name}` would repay '{}' at par, but \
+                                         that loan has a call schedule with its own payoff terms, \
+                                         which the waterfall does not price. Exclude it from \
+                                         `{name}.facilities`.",
+                                        debt.id
+                                    )));
+                                }
+                                FinancialStatementInstrument::TermLoan(_)
+                                | FinancialStatementInstrument::RevolvingCredit(_) => {}
+                            }
+                        }
+                    }
+                    crate::capital_structure::FacilitySelection::AllEligible => {
+                        let mut eligible_count = 0usize;
+                        for debt in &self.debt_instruments {
+                            match &debt.spec {
+                                FinancialStatementInstrument::TermLoan(loan)
+                                    if loan.call_schedule.is_some() =>
+                                {
+                                    return Err(Error::build(format!(
+                                        "WaterfallSpec: `{name}` would repay '{}' at par, but \
+                                         that loan has a call schedule with its own payoff terms, \
+                                         which the waterfall does not price. Exclude it from \
+                                         `{name}.facilities`.",
+                                        debt.id
+                                    )));
+                                }
+                                FinancialStatementInstrument::TermLoan(_)
+                                | FinancialStatementInstrument::RevolvingCredit(_) => {
+                                    eligible_count += 1;
+                                }
+                                FinancialStatementInstrument::Bond(_)
+                                | FinancialStatementInstrument::ConvertibleBond(_)
+                                | FinancialStatementInstrument::InterestRateSwap(_)
+                                | FinancialStatementInstrument::CapFloor(_)
+                                | FinancialStatementInstrument::Swaption(_) => {}
+                            }
+                        }
+                        if eligible_count == 0 {
                             return Err(Error::build(format!(
-                                "WaterfallSpec: instrument '{}' is a bond; this waterfall \
-                                 is a loan/revolver engine and rejects Bond or \
-                                 ConvertibleBond targets when a prepayment rung \
-                                 (`Sweep`, `MandatoryPrepayment`, or \
-                                 `VoluntaryPrepayment`) is present. Bond coupons stay on \
-                                 original face.",
-                                debt.id
+                                "WaterfallSpec: `{name}` targets `all_eligible`, but the capital \
+                                 structure has no eligible term loan or revolver (bonds, \
+                                 convertibles, and hedges cannot be prepaid at par)."
                             )));
                         }
-                        FinancialStatementInstrument::InterestRateSwap(_)
-                        | FinancialStatementInstrument::CapFloor(_)
-                        | FinancialStatementInstrument::Swaption(_) => {
-                            return Err(Error::build(format!(
-                                "WaterfallSpec: instrument '{}' is not a sweep target; \
-                                 swaps and options cannot appear with a prepayment rung.",
-                                debt.id
-                            )));
-                        }
-                        FinancialStatementInstrument::TermLoan(_)
-                        | FinancialStatementInstrument::RevolvingCredit(_) => {}
                     }
                 }
             }
-            // Each prepayment names its eligible facilities. A named facility
-            // must exist, and a facility whose agreement prices a payoff (a
-            // call schedule with a premium or make-whole) cannot be repaid at
-            // par here.
-            for (_, name, facilities) in waterfall.prepayments() {
-                if let crate::capital_structure::FacilitySelection::Named(ids) = facilities {
-                    for id in ids {
-                        if !self.debt_instruments.iter().any(|debt| &debt.id == id) {
+            if let Some(revolver) = &waterfall.revolver_liquidity {
+                for id in &revolver.facility_ids {
+                    let Some(debt) = self.debt_instruments.iter().find(|debt| &debt.id == id)
+                    else {
+                        return Err(Error::build(format!(
+                            "WaterfallSpec: `revolver_liquidity.facility_ids` names '{id}', \
+                             which is not a debt instrument of the capital structure."
+                        )));
+                    };
+                    match &debt.spec {
+                        FinancialStatementInstrument::RevolvingCredit(facility) => {
+                            if matches!(
+                                facility.draw_repay_spec,
+                                finstack_quant_valuations::instruments::fixed_income::revolving_credit::DrawRepaySpec::Stochastic(_)
+                            ) {
+                                return Err(Error::build(format!(
+                                    "WaterfallSpec: `revolver_liquidity.facility_ids` names \
+                                     stochastic revolver '{id}'; dynamic waterfall liquidity \
+                                     requires deterministic revolving credit facilities."
+                                )));
+                            }
+                        }
+                        _ => {
                             return Err(Error::build(format!(
-                                "WaterfallSpec: `{name}.facilities` names '{id}', which is \
-                                 not a debt instrument of the capital structure."
+                                "WaterfallSpec: `revolver_liquidity.facility_ids` names '{id}', \
+                                 which is not a revolving credit facility."
                             )));
                         }
-                    }
-                }
-                for debt in &self.debt_instruments {
-                    if facilities.includes(&debt.id)
-                        && matches!(
-                            &debt.spec,
-                            FinancialStatementInstrument::TermLoan(loan)
-                                if loan.call_schedule.is_some()
-                        )
-                    {
-                        return Err(Error::build(format!(
-                            "WaterfallSpec: `{name}` would repay '{}' at par, but that loan \
-                             has a call schedule with its own payoff terms, which the \
-                             waterfall does not price. Exclude it from `{name}.facilities`.",
-                            debt.id
-                        )));
                     }
                 }
             }
@@ -282,6 +332,35 @@ pub enum FinancialStatementInstrument {
     CapFloor(CapFloor),
     /// Option on an interest-rate swap.
     Swaption(Swaption),
+}
+
+impl FinancialStatementInstrument {
+    /// Whether a debt instrument carries a floating (`Some(true)`) or fixed
+    /// (`Some(false)`) rate structure.
+    ///
+    /// Returns `None` for interest-rate hedges (`InterestRateSwap`, `CapFloor`,
+    /// `Swaption`), which are not debt tranches.
+    #[must_use]
+    pub fn is_floating_rate(&self) -> Option<bool> {
+        use finstack_quant_cashflows::builder::RateSpec;
+        use finstack_quant_valuations::instruments::fixed_income::bond::CashflowSpec;
+
+        fn cashflow_spec_is_floating(spec: &CashflowSpec) -> bool {
+            match spec {
+                CashflowSpec::Floating(_) => true,
+                CashflowSpec::Fixed(_) | CashflowSpec::StepUp(_) => false,
+                CashflowSpec::Amortizing { base, .. } => cashflow_spec_is_floating(base),
+            }
+        }
+
+        match self {
+            Self::Bond(bond) => Some(cashflow_spec_is_floating(&bond.cashflow_spec)),
+            Self::ConvertibleBond(bond) => Some(cashflow_spec_is_floating(&bond.cashflow_spec)),
+            Self::TermLoan(loan) => Some(matches!(loan.rate, RateSpec::Floating(_))),
+            Self::RevolvingCredit(revolver) => Some(matches!(revolver.rate, RateSpec::Floating(_))),
+            Self::InterestRateSwap(_) | Self::CapFloor(_) | Self::Swaption(_) => None,
+        }
+    }
 }
 
 impl From<FinancialStatementInstrument> for InstrumentJson {

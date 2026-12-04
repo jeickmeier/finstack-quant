@@ -39,6 +39,14 @@
     }
   ],
   "properties": {
+    "addbacks_pct_of_adjusted": {
+      "description": "Share of the adjusted metric attributable to applied adjustments\n(`total_applied_adjustments / final_value`) as a decimal fraction when\n`final_value > 0`. `None` when unavailable or when `final_value <= 0`.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
     "adjustments": {
       "description": "The bridge rows in declaration order. Empty when the period is\nunavailable.",
       "items": {
@@ -57,6 +65,13 @@
       ],
       "description": "The reported value of the target node. Absent when the period is\nunavailable because the target itself has no value."
     },
+    "baskets": {
+      "description": "Per-basket cap utilization and haircut summaries, in basket declaration\norder. Empty when no baskets are configured or the period is unavailable.",
+      "items": {
+        "$ref": "#/$defs/d_82f78d72b493a19ab4f6"
+      },
+      "type": "array"
+    },
     "final_value": {
       "anyOf": [
         {
@@ -71,6 +86,39 @@
     "period": {
       "$ref": "#/$defs/d_6b3f07783828aa0bab33",
       "description": "The period this result applies to"
+    },
+    "total_applied_adjustments": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/d_1a33cd5924cacf20c932"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Signed sum of all applied adjustment amounts after individual and\nbasket caps (`final_value - base_value`). Absent when unavailable."
+    },
+    "total_cap_haircut": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/d_1a33cd5924cacf20c932"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Non-negative total magnitude removed by individual and shared basket\ncaps (`Σ (|raw_i| - |applied_i|)`). Absent when unavailable."
+    },
+    "total_raw_adjustments": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/d_1a33cd5924cacf20c932"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Signed sum of all raw adjustment amounts before individual or basket\ncaps. Absent when the period is unavailable."
     },
     "unavailable": {
       "anyOf": [
@@ -1060,6 +1108,61 @@
     "d_6b3f07783828aa0bab33": {
       "description": "Identifier for a Gregorian period like `2025Q1` or a fiscal period like\n`FY2025W53`.",
       "type": "string"
+    },
+    "d_82f78d72b493a19ab4f6": {
+      "additionalProperties": false,
+      "description": "Applied aggregate headroom and haircut summary for one shared cap basket in\na single reporting period.",
+      "properties": {
+        "applied_total": {
+          "$ref": "#/$defs/d_1a33cd5924cacf20c932",
+          "description": "Signed sum of member applied amounts after individual and basket caps."
+        },
+        "basket_id": {
+          "description": "Identifier of the shared basket.",
+          "type": "string"
+        },
+        "cap_base": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/d_1a33cd5924cacf20c932"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Value the basket cap was sized against, for a reference cap."
+        },
+        "cap_limit": {
+          "$ref": "#/$defs/d_1a33cd5924cacf20c932",
+          "description": "Non-negative aggregate limit on member adjustment magnitudes."
+        },
+        "haircut": {
+          "$ref": "#/$defs/d_1a33cd5924cacf20c932",
+          "description": "Non-negative magnitude haircut specifically imposed by this basket cap."
+        },
+        "is_capped": {
+          "description": "Whether this basket cap reduced at least one member adjustment.",
+          "type": "boolean"
+        },
+        "name": {
+          "description": "Display name of the shared basket.",
+          "type": "string"
+        },
+        "raw_total": {
+          "$ref": "#/$defs/d_1a33cd5924cacf20c932",
+          "description": "Signed sum of member raw amounts before individual or basket caps."
+        }
+      },
+      "required": [
+        "basket_id",
+        "name",
+        "raw_total",
+        "cap_limit",
+        "applied_total",
+        "haircut",
+        "is_capped"
+      ],
+      "type": "object"
     },
     "d_c3896cb08b179a9d0375": {
       "additionalProperties": false,

@@ -197,6 +197,10 @@ fn representative_statement_result() -> StatementResult {
         repayment_refunds: None,
         funding_proceeds: None,
         funding_principal: None,
+        commitment: None,
+        lc_outstanding: None,
+        undrawn_capacity: None,
+        revolver_draw: None,
     };
     let mut cashflows = CapitalStructureCashflows::new();
     cashflows.by_instrument.insert(

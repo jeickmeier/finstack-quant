@@ -87,15 +87,16 @@ export interface ScenarioSetWire {
  * Definition for a single named scenario.
  *
  * Scenarios are attached to a base [`FinancialModelSpec`] and specify an
- * optional parent plus typed scalar or monetary value overrides and forecast
- * specification overrides for named nodes.
+ * optional parent plus typed scalar or monetary value overrides, forecast
+ * specification overrides, and optional parallel interest-rate market shocks.
  *
  * The JSON representation mirrors the design docs example:
  *
  * ```json
  * "downside": {
  *   "parent": "base",
- *   "overrides": { "revenue_growth": -0.05, "margin": -0.02 }
+ *   "overrides": { "revenue_growth": -0.05, "margin": -0.02 },
+ *   "market_shocks": [{ "curve_id": "USD-SOFR-3M", "curve_kind": "forward", "shift_bp": 200.0 }]
  * }
  * ```
  */
@@ -118,6 +119,12 @@ export interface D_1Aa28628F45Df66F024E {
   forecast_overrides?: {
     [k: string]: D_8Ed123E8Acaef4D5Eee1;
   };
+  /**
+   * Optional parallel interest-rate curve shocks applied to the supplied
+   * [`MarketContext`] for this scenario. Across a parent chain, a child's
+   * shock replaces its parent's shock for the same `(curve_kind, curve_id)`.
+   */
+  market_shocks?: DAfd18910848662475F7D[];
   /**
    * Typed overrides for model nodes.
    *
@@ -445,6 +452,23 @@ export interface DFf81303313E8D987D8Df {
    * Terminal level, in the line's base units.
    */
   target: number;
+}
+/**
+ * Parallel interest-rate curve shift applied inside a [`ScenarioDefinition`].
+ */
+export interface DAfd18910848662475F7D {
+  /**
+   * Curve identifier in the supplied [`MarketContext`] (e.g., `"USD-SOFR-3M"`).
+   */
+  curve_id: string;
+  /**
+   * Whether the curve is a forward or discount curve.
+   */
+  curve_kind: "forward" | "discount";
+  /**
+   * Parallel shift in basis points (`100.0` = +100 bp = +1.00%).
+   */
+  shift_bp: number;
 }
 /**
  * Currency-aware amount

@@ -730,8 +730,8 @@ fn bundled_ratio_metrics_roll_up_as_ratios() {
     close(annual.get("fin.debt_to_ebitda", &year), 460.0 / 112.0);
 }
 
-/// Every bundled metric declares how it rolls up: currency flows sum and
-/// every other metric is recomputed.
+/// Every bundled metric declares how it rolls up: currency flows sum,
+/// balance-sheet stocks take period-end, and every ratio/days metric is recomputed.
 #[test]
 fn every_bundled_metric_declares_a_rollup_method() {
     use finstack_quant_statements::registry::{Registry, UnitType};
@@ -740,21 +740,26 @@ fn every_bundled_metric_declares_a_rollup_method() {
     for (id, metric) in registry.all_metrics() {
         let definition = &metric.definition;
         if definition.unit_type == Some(UnitType::Currency) {
+            let expected = if definition.tags.iter().any(|t| t == "balance_sheet") {
+                RollupMethod::PeriodEnd
+            } else {
+                RollupMethod::Sum
+            };
             assert_eq!(
                 definition.rollup,
-                Some(RollupMethod::Sum),
-                "{id} is a flow and declares sum"
+                Some(expected),
+                "{id} currency metric declares expected rollup"
             );
         } else {
             ratios += 1;
             assert_eq!(
                 definition.rollup,
                 Some(RollupMethod::Formula),
-                "{id} is not a currency flow and must declare its rollup"
+                "{id} is not a currency metric and must declare its rollup"
             );
         }
     }
-    assert_eq!(ratios, 16);
+    assert_eq!(ratios, 27);
 }
 
 // Explicit methods, typed accumulation and provenance (STATEMENTS-EVALUATION-014)

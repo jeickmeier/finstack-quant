@@ -67,6 +67,7 @@ from finstack_quant.statements import ForecastMethod as _host_ForecastMethod
 from finstack_quant.statements import ForecastSpec as _host_ForecastSpec
 from finstack_quant.statements import FormulaCheckSpec as _host_FormulaCheckSpec
 from finstack_quant.statements import MetricDefinition as _host_MetricDefinition
+from finstack_quant.statements import MonteCarloBreachResult as _host_MonteCarloBreachResult
 from finstack_quant.statements import MonteCarloConfig as _host_MonteCarloConfig
 from finstack_quant.statements import MonteCarloResults as _host_MonteCarloResults
 from finstack_quant.statements import NodeSpec as _host_NodeSpec
@@ -260,6 +261,34 @@ coarse time steps). `BrownianBridge` uses a Brownian-bridge crossing
 probability between grid points to approximate continuous monitoring.
 """
 
+class BasketSelectorAdjustmentIds(TypedDict):
+    """
+    Explicit adjustment IDs sharing this basket (non-empty, unique).
+    """
+
+    ids: list[str]
+    """
+    Identifiers matching [`Adjustment::id`].
+    """
+    type: Literal["adjustment_ids"]
+
+class BasketSelectorCategories(TypedDict):
+    """
+    Every adjustment whose [`Adjustment::category`] matches one of these
+    labels (non-empty, unique).
+    """
+
+    categories: list[str]
+    """
+    Category labels matched against [`Adjustment::category`].
+    """
+    type: Literal["categories"]
+
+BasketSelector: TypeAlias = BasketSelectorAdjustmentIds | BasketSelectorCategories
+"""
+Selects which adjustments share an aggregate cap basket.
+"""
+
 class BondQuoteInputCleanPricePct(TypedDict):
     """
     Clean price quoted as percentage of par (e.g., 99.5 = 99.5% of par).
@@ -385,6 +414,11 @@ class BoundsParams(TypedDict):
     When omitted, the value of the slot immediately before the suffix is
     the base.
     """
+
+BreachDirection: TypeAlias = Literal["above", "below"]
+"""
+Direction of a Monte Carlo threshold breach test.
+"""
 
 BreakevenMode: TypeAlias = Literal["linear", "iterative"]
 """
@@ -690,11 +724,37 @@ class CapitalStructureWarningPrincipalShortfall(TypedDict):
     """
     kind: Literal["principal_shortfall"]
 
+class CapitalStructureWarningDistributionBlocked(TypedDict):
+    """
+    Residual cash was blocked from distribution to equity by
+    `WaterfallSpec::distribution_gate`.
+    """
+
+    amount: float
+    """
+    Blocked cash amount in the waterfall currency (retained or swept).
+    """
+    kind: Literal["distribution_blocked"]
+
+class CapitalStructureWarningRevolverExhausted(TypedDict):
+    """
+    Dynamic revolver liquidity facilities were exhausted before covering
+    the period's cash deficit and minimum cash reserve.
+    """
+
+    kind: Literal["revolver_exhausted"]
+    shortfall: float
+    """
+    Remaining uncovered cash deficit in the waterfall currency.
+    """
+
 CapitalStructureWarning: TypeAlias = (
     CapitalStructureWarningNegativeAvailableCashFloored
     | CapitalStructureWarningInterestShortfall
     | CapitalStructureWarningFeeShortfall
     | CapitalStructureWarningPrincipalShortfall
+    | CapitalStructureWarningDistributionBlocked
+    | CapitalStructureWarningRevolverExhausted
 )
 """
 Typed reason for a capital-structure evaluation warning.
@@ -1423,6 +1483,22 @@ class DynamicRecoverySpecDict(TypedDict):
     Recovery model governing the notional-to-recovery mapping.
     """
 
+class EcfSweepTier(TypedDict):
+    """
+    One threshold rung of an excess-cash-flow step-down schedule.
+    """
+
+    max_threshold: float
+    """
+    Inclusive upper bound on the step-down metric (e.g. `3.5` for 3.5x
+    leverage). Tiers must be strictly ascending.
+    """
+    sweep_percentage: float
+    """
+    Fraction of positive ECF to sweep when this tier matches: a decimal
+    in `[0, 1]` (`0.25` for 25%).
+    """
+
 class EcfTermInput(TypedDict):
     """
     A model amount: a node or formula in the waterfall currency, signed
@@ -1460,7 +1536,21 @@ class EcfTermPaidScheduledPrincipal(TypedDict):
 
     type: Literal["paid_scheduled_principal"]
 
-EcfTerm: TypeAlias = EcfTermInput | EcfTermPaidCashInterest | EcfTermPaidFees | EcfTermPaidScheduledPrincipal
+class EcfTermPaidVoluntaryPrepayment(TypedDict):
+    """
+    Voluntary prepayments actually paid by a `VoluntaryPrepayment` rung
+    ranking ahead of the sweep in this period (dollar-for-dollar credit).
+    """
+
+    type: Literal["paid_voluntary_prepayment"]
+
+EcfTerm: TypeAlias = (
+    EcfTermInput
+    | EcfTermPaidCashInterest
+    | EcfTermPaidFees
+    | EcfTermPaidScheduledPrincipal
+    | EcfTermPaidVoluntaryPrepayment
+)
 """
 One elected deduction from, or credit to, the excess-cash-flow measure.
 """
@@ -2502,6 +2592,37 @@ class MoneyDict(TypedDict):
     requires this to match; there is no implicit conversion.
     """
 
+class MonteCarloBreachResultDict(TypedDict):
+    """
+    Overall and per-period breach probabilities, breached path counts, and undefined-base counts from Monte Carlo evaluation.
+    """
+
+    breached_paths: int
+    """
+    Number of distinct paths that breached in at least one forecast period.
+    """
+    by_period: dict[str, float]
+    """
+    Per-forecast-period breach probability in timeline order.
+    """
+    metric: str
+    """
+    Simulated metric / node identifier tested.
+    """
+    n_paths: int
+    """
+    Total number of simulated paths.
+    """
+    overall_probability: float
+    """
+    Fraction of simulated paths breaching in at least one forecast period.
+    """
+    undefined_base_paths: int
+    """
+    Number of distinct paths that produced an `UndefinedBase` observation in
+    at least one forecast period.
+    """
+
 class MonteCarloConfigDict(TypedDict):
     """
     Path count, seed and reported percentiles of a Monte Carlo statement-model evaluation.
@@ -2531,6 +2652,15 @@ class MonteCarloConfigDict(TypedDict):
     Base random seed used to derive per-path streams: an exact unsigned
     64-bit integer, a canonical decimal string in JSON (`"42"`, never the
     number `42`) so every host carries it exactly.
+    """
+    undefined_base_as_tail: NotRequired[bool]
+    """
+    Treat `Unavailable(UndefinedBase)` samples (for example `debt_to_ebitda`
+    when a severe recession path produces non-positive EBITDA) as distressed
+    tail observations rather than marking the entire run incomplete.
+
+    Other unavailability reasons (`MissingInput`, `Masked`, etc.) still
+    produce `MonteCarloIncomplete`. Defaults to `false`.
     """
 
 NodeSelection: TypeAlias = AllNodes | list[Id]
@@ -2833,6 +2963,12 @@ class PercentileSeries(TypedDict):
     """
     Number of samples behind each quantile: the path count.
     """
+    undefined_base_counts: NotRequired[dict[str, int]]
+    """
+    Count of `Unavailable(UndefinedBase)` tail observations per forecast
+    period when `undefined_base_as_tail` is enabled. Omitted for periods
+    with zero undefined-base samples.
+    """
     value_type: NodeValueType
     """
     Units of every value: scalar, or money in one currency.
@@ -2840,7 +2976,10 @@ class PercentileSeries(TypedDict):
     values: dict[str, list[tuple[float, float] | list[float]]]
     """
     Period → `(probability, value)` pairs in ascending probability. The
-    value is the R-7 sample quantile, in `value_type` units.
+    value is the R-7 sample quantile, in `value_type` units. When
+    `undefined_base_as_tail` is enabled, quantiles are computed over finite
+    observations and periods where all paths were `UndefinedBase` hold an
+    empty vector.
     """
 
 class PeriodCalendarFiscal(TypedDict):
@@ -3257,6 +3396,33 @@ Use [`ReturnFloorKind::Moic`] for money-multiple protection (common in
 leveraged loans and private credit) or [`ReturnFloorKind::Xirr`] for
 annualized IRR protection.
 """
+
+class RevolverLiquiditySpec(TypedDict):
+    """
+    Dynamic revolving-credit liquidity plug for the waterfall.
+
+    In forecast periods, `auto_draw` draws listed revolvers (in order, up to
+    each facility's period-close undrawn commitment) whenever pre-debt-service
+    cash is below scheduled debt service plus `minimum_cash_node`. Excess cash
+    above `minimum_cash_node` automatically repays drawn balances on listed
+    revolvers ahead of other prepayments when `auto_repay` is enabled. Actual
+    periods are never modified.
+    """
+
+    auto_draw: NotRequired[bool]
+    """
+    Automatically draw available commitment to cover operating shortfalls,
+    scheduled debt service, and `minimum_cash_node`. Defaults to `true`.
+    """
+    auto_repay: NotRequired[bool]
+    """
+    Automatically repay drawn balances on `facility_ids` from excess cash
+    above `minimum_cash_node`. Defaults to `true`.
+    """
+    facility_ids: list[str]
+    """
+    Non-empty, unique list of revolving-credit facility IDs in draw order.
+    """
 
 RollRule: TypeAlias = _host_RollRule | Literal["none", "imm"]
 """
@@ -4159,6 +4325,45 @@ class AppliedAdjustmentDict(TypedDict):
     The signed amount before capping
     """
 
+class AppliedBasketCap(TypedDict):
+    """
+    Applied aggregate headroom and haircut summary for one shared cap basket in
+    a single reporting period.
+    """
+
+    applied_total: AmountOrScalar
+    """
+    Signed sum of member applied amounts after individual and basket caps.
+    """
+    basket_id: str
+    """
+    Identifier of the shared basket.
+    """
+    cap_base: NotRequired[AmountOrScalar | None]
+    """
+    Value the basket cap was sized against, for a reference cap.
+    """
+    cap_limit: AmountOrScalar
+    """
+    Non-negative aggregate limit on member adjustment magnitudes.
+    """
+    haircut: AmountOrScalar
+    """
+    Non-negative magnitude haircut specifically imposed by this basket cap.
+    """
+    is_capped: bool
+    """
+    Whether this basket cap reduced at least one member adjustment.
+    """
+    name: str
+    """
+    Display name of the shared basket.
+    """
+    raw_total: AmountOrScalar
+    """
+    Signed sum of member raw amounts before individual or basket caps.
+    """
+
 class BalanceSheetArticulation(TypedDict):
     """
     Verifies that Assets = Liabilities + Equity at every model period close.
@@ -4456,6 +4661,12 @@ class CashflowBreakdown(TypedDict):
     already due and unpaid is `interest_arrears`, not part of this amount.
     Hedge-leg accrual valuation is outside the debt-service contract and is zero.
     """
+    commitment: NotRequired[Money | None]
+    """
+    Revolving-credit facility commitment in force at the period close
+    (`0` before issue or on/after maturity). `Some` on evaluator-produced
+    breakdowns of a revolving credit facility.
+    """
     debt_balance: Money
     """
     Outstanding debt balance at period end
@@ -4514,6 +4725,12 @@ class CashflowBreakdown(TypedDict):
     [`Self::interest_income_cash_or_zero`] when a currency-preserving zero
     is more convenient than an optional value.
     """
+    lc_outstanding: NotRequired[Money | None]
+    """
+    Letters of credit outstanding at the period close on a revolving
+    credit facility. `Some` on evaluator-produced breakdowns of a
+    revolving credit facility.
+    """
     mandatory_prepayment: NotRequired[Money | None]
     """
     Part of `principal_payment` paid at the waterfall's
@@ -4564,6 +4781,12 @@ class CashflowBreakdown(TypedDict):
     Positive amount in the breakdown's currency; `Some` on
     evaluator-produced breakdowns.
     """
+    revolver_draw: NotRequired[Money | None]
+    """
+    Dynamic liquidity draw funded by the waterfall on a revolving credit
+    facility in this period (`0` when no dynamic draw occurred). `Some` on
+    evaluator-produced breakdowns of a revolving credit facility.
+    """
     scheduled_cash_interest_due: NotRequired[Money | None]
     """
     Scheduled cash interest that fell due in the period under the
@@ -4602,6 +4825,12 @@ class CashflowBreakdown(TypedDict):
     Part of `principal_payment` paid by the excess-cash-flow sweep at the
     waterfall's `Sweep` priority. Zero when no waterfall ran. Same sign,
     currency and absence rule as [`Self::scheduled_principal`].
+    """
+    undrawn_capacity: NotRequired[Money | None]
+    """
+    Undrawn borrowing capacity at the period close:
+    `max(commitment - debt_balance - lc_outstanding, 0)`. `Some` on
+    evaluator-produced breakdowns of a revolving credit facility.
     """
     voluntary_prepayment: NotRequired[Money | None]
     """
@@ -5104,6 +5333,28 @@ class DistressCashflow(TypedDict):
     Actual payment date of the cash.
     """
 
+class DistributionGateSpec(TypedDict):
+    """
+    Conditional gate controlling whether residual cash may be distributed to equity.
+
+    In each period with residual cash after the payment stack, `condition` is
+    evaluated as a strict Boolean expression (truthiness is never inferred).
+    When `true`, residual cash flows to `Equity`; when `false`, distributions
+    are blocked and residual cash is either swept to `trap_sweep_facilities`
+    (if set) or retained on the balance sheet in `retained_cash`.
+    """
+
+    condition: str
+    """
+    Strict Boolean DSL expression (e.g., `"lag(dscr, 1) >= 1.25"`).
+    May not depend on a same-period `cs` component.
+    """
+    trap_sweep_facilities: NotRequired[FacilitySelection | None]
+    """
+    Optional facilities to sweep trapped cash into when the gate is closed.
+    When `None`, trapped cash stays in `retained_cash`.
+    """
+
 class DrawEvent(TypedDict):
     """
     A scheduled draw `{date, amount}` on a committed facility.
@@ -5147,6 +5398,27 @@ class DrawRepaySpecDeterministic(TypedDict):
     """
 
     deterministic: list[DrawRepayEvent]
+
+class EcfStepDownSpec(TypedDict):
+    """
+    Metric-driven step-down schedule for an excess-cash-flow sweep.
+
+    The metric expression is evaluated each period and compared against `tiers`
+    in ascending `max_threshold` order. The first tier satisfying
+    `metric <= tier.max_threshold` supplies the effective sweep percentage;
+    values strictly above the highest tier use [`EcfSweepSpec::sweep_percentage`].
+    """
+
+    metric: str
+    """
+    Node reference or formula (for example `"lag(first_lien_net_leverage, 1)"`).
+    Must evaluate to a finite number and may not depend on a same-period `cs`
+    component.
+    """
+    tiers: list[EcfSweepTier]
+    """
+    Non-empty tiers ordered strictly ascending by `max_threshold`.
+    """
 
 class EcfSweepSpecDict(TypedDict):
     """
@@ -5196,6 +5468,13 @@ class EcfSweepSpecDict(TypedDict):
     the next sweep. `0` is due at the close of the measured period. When
     omitted the sweep is paid in the period it is measured and an unpaid
     amount is reported, not carried.
+    """
+    step_down: NotRequired[EcfStepDownSpec | None]
+    """
+    Optional metric-driven step-down schedule (for example 50% sweep
+    stepping down to 25% at 4.0x leverage and 0% at 3.5x). When set, the
+    matching tier's percentage overrides `sweep_percentage`; values above
+    every tier keep `sweep_percentage`.
     """
     sweep_percentage: float
     """
@@ -6102,6 +6381,35 @@ class ModelEditSetForecast(TypedDict):
     Node that takes the forecast.
     """
 
+class MonteCarloBreachSpec(TypedDict):
+    """
+    Directional breach test (above or below threshold, optional step-downs and distressed-tail counting) over Monte Carlo paths.
+    """
+
+    count_undefined_base_as_breach: NotRequired[bool]
+    """
+    When `true`, treat `Unavailable(UndefinedBase)` samples (such as
+    leverage when EBITDA turns zero or negative) as breaches.
+    """
+    direction: BreachDirection
+    """
+    Breach comparison direction (`above` or `below`).
+    """
+    metric: str
+    """
+    Simulated metric / node identifier to test.
+    """
+    period_thresholds: NotRequired[dict[str, AmountOrScalar]]
+    """
+    Optional per-period step-down or step-up thresholds overriding
+    `threshold` for specific forecast periods.
+    """
+    threshold: AmountOrScalar
+    """
+    Uniform threshold in the metric's units applied to every forecast period
+    not overridden in `period_thresholds`.
+    """
+
 class MonteCarloIncomplete(TypedDict):
     """
     Why a Monte Carlo run published no statistics.
@@ -6215,6 +6523,12 @@ class NormalizationResultDict(TypedDict):
     Per-period normalization outcome: base value, applied adjustments and final value.
     """
 
+    addbacks_pct_of_adjusted: NotRequired[float | None]
+    """
+    Share of the adjusted metric attributable to applied adjustments
+    (`total_applied_adjustments / final_value`) as a decimal fraction when
+    `final_value > 0`. `None` when unavailable or when `final_value <= 0`.
+    """
     adjustments: NotRequired[list[AppliedAdjustment]]
     """
     The bridge rows in declaration order. Empty when the period is
@@ -6225,6 +6539,11 @@ class NormalizationResultDict(TypedDict):
     The reported value of the target node. Absent when the period is
     unavailable because the target itself has no value.
     """
+    baskets: NotRequired[list[AppliedBasketCap]]
+    """
+    Per-basket cap utilization and haircut summaries, in basket declaration
+    order. Empty when no baskets are configured or the period is unavailable.
+    """
     final_value: NotRequired[AmountOrScalar | None]
     """
     The adjusted value. Absent when the period is unavailable.
@@ -6232,6 +6551,21 @@ class NormalizationResultDict(TypedDict):
     period: PeriodId
     """
     The period this result applies to
+    """
+    total_applied_adjustments: NotRequired[AmountOrScalar | None]
+    """
+    Signed sum of all applied adjustment amounts after individual and
+    basket caps (`final_value - base_value`). Absent when unavailable.
+    """
+    total_cap_haircut: NotRequired[AmountOrScalar | None]
+    """
+    Non-negative total magnitude removed by individual and shared basket
+    caps (`Σ (|raw_i| - |applied_i|)`). Absent when unavailable.
+    """
+    total_raw_adjustments: NotRequired[AmountOrScalar | None]
+    """
+    Signed sum of all raw adjustment amounts before individual or basket
+    caps. Absent when the period is unavailable.
     """
     unavailable: NotRequired[UnavailableReason | None]
     """
@@ -6810,6 +7144,11 @@ class WaterfallSpecDict(TypedDict):
     distribution when `Equity` is the terminal priority and retained cash
     when `Equity` is absent.
     """
+    distribution_gate: NotRequired[DistributionGateSpec | None]
+    """
+    Optional boolean gate controlling whether residual cash may be
+    distributed to equity. Requires `Equity` in `priority_of_payments`.
+    """
     ecf_sweep: NotRequired[EcfSweepSpec | None]
     """
     Excess Cash Flow (ECF) sweep specification.
@@ -6821,6 +7160,13 @@ class WaterfallSpecDict(TypedDict):
 
     Supplied together with `MandatoryPrepayment` in
     `priority_of_payments`: neither is valid without the other.
+    """
+    minimum_cash_node: NotRequired[str | None]
+    """
+    Optional minimum cash reserve held before prepayments, sweeps, and
+    equity distributions: a node ID or inline formula in the waterfall
+    currency. Must be finite and non-negative and may not depend on a
+    same-period `cs` component.
     """
     payment_classes: NotRequired[list[PaymentClassSpec]]
     """
@@ -6838,6 +7184,12 @@ class WaterfallSpecDict(TypedDict):
     """
     Priority order of payments (default: Fees > Interest > Amortization > Equity).
     Include each prepayment priority explicitly alongside its sizing configuration.
+    """
+    revolver_liquidity: NotRequired[RevolverLiquiditySpec | None]
+    """
+    Optional dynamic revolving-credit liquidity plug that auto-draws to
+    cover cash shortfalls / minimum-cash deficits and auto-repays drawn
+    revolvers from excess cash above `minimum_cash_node`.
     """
     voluntary_prepayment: NotRequired[PrepaymentSpec | None]
     """
@@ -7062,6 +7414,14 @@ class CapitalStructureCashflowsDict(TypedDict):
     payment stack when `Equity` is not a priority, and zero when it is.
 
     Only populated for periods in which a waterfall ran.
+    """
+    revolver_draws: NotRequired[dict[str, Money]]
+    """
+    Total dynamic revolving-credit liquidity draws funded by the waterfall
+    in each period, in the waterfall currency.
+
+    Populated only for periods in which a waterfall with
+    `revolver_liquidity` ran; zero when no draw was needed.
     """
     totals: NotRequired[dict[str, CashflowBreakdown]]
     """
@@ -8598,6 +8958,28 @@ class AdjustmentDict(TypedDict):
     How the adjustment value is calculated
     """
 
+class AdjustmentBasketCap(TypedDict):
+    """
+    Shared aggregate cap across a group of adjustments.
+    """
+
+    cap: AdjustmentCap
+    """
+    Aggregate limit on the summed magnitudes of member adjustments.
+    """
+    id: str
+    """
+    Unique identifier for the shared basket.
+    """
+    name: str
+    """
+    Human-readable label shown in the normalization bridge.
+    """
+    selector: BasketSelector
+    """
+    Which adjustments share this basket's cap headroom.
+    """
+
 class CapFloorDict(TypedDict):
     """
     Interest rate option instrument.
@@ -9091,6 +9473,14 @@ class NormalizationConfigDict(TypedDict):
     adjustments: NotRequired[list[Adjustment]]
     """
     Adjustments, applied in this order
+    """
+    basket_caps: NotRequired[list[AdjustmentBasketCap]]
+    """
+    Optional shared aggregate cap baskets constraining groups of adjustments
+    (for example a combined 25% of EBITDA basket for synergies and
+    restructuring). Each adjustment may belong to at most one basket, and
+    basket headroom is consumed in adjustment declaration order after any
+    per-adjustment cap.
     """
     output_node: str
     """
@@ -9737,6 +10127,8 @@ MetricPricingOverrides: TypeAlias = _host_MetricPricingOverrides | MetricPricing
 
 Money: TypeAlias = _host_Money | MoneyDict
 
+MonteCarloBreachResult: TypeAlias = _host_MonteCarloBreachResult | MonteCarloBreachResultDict
+
 MonteCarloConfig: TypeAlias = _host_MonteCarloConfig | MonteCarloConfigDict
 
 MonteCarloResults: TypeAlias = _host_MonteCarloResults | MonteCarloResultsDict
@@ -9782,6 +10174,7 @@ WaterfallSpec: TypeAlias = _host_WaterfallSpec | WaterfallSpecDict
 __all__ = [
     "AccrualMethod",
     "Adjustment",
+    "AdjustmentBasketCap",
     "AdjustmentCap",
     "AdjustmentValue",
     "AllNodes",
@@ -9789,15 +10182,18 @@ __all__ = [
     "AmountOrScalar",
     "AntiDilutionPolicy",
     "AppliedAdjustment",
+    "AppliedBasketCap",
     "AssetDynamics",
     "Attributes",
     "BalanceSheetArticulation",
     "BarrierCrossing",
+    "BasketSelector",
     "Bond",
     "BondQuoteInput",
     "BondRiskBasis",
     "BootstrapParams",
     "BoundsParams",
+    "BreachDirection",
     "BreakevenConfig",
     "BreakevenMode",
     "BreakevenTarget",
@@ -9864,6 +10260,7 @@ __all__ = [
     "DecimalWire",
     "DilutionEvent",
     "DistressCashflow",
+    "DistributionGateSpec",
     "DistributionParams",
     "DividendAdjustment",
     "DrawEvent",
@@ -9871,7 +10268,9 @@ __all__ = [
     "DrawRepaySpec",
     "DynamicRecoveryModel",
     "DynamicRecoverySpec",
+    "EcfStepDownSpec",
     "EcfSweepSpec",
+    "EcfSweepTier",
     "EcfTerm",
     "EligibleCollateralSchedule",
     "EndogenousHazardSpec",
@@ -9935,6 +10334,8 @@ __all__ = [
     "ModelConfig",
     "ModelEdit",
     "Money",
+    "MonteCarloBreachResult",
+    "MonteCarloBreachSpec",
     "MonteCarloConfig",
     "MonteCarloIncomplete",
     "MonteCarloResults",
@@ -9990,6 +10391,7 @@ __all__ = [
     "RetainedEarningsReconciliation",
     "ReturnFloorKind",
     "ReturnFloorSpec",
+    "RevolverLiquiditySpec",
     "RevolvingCredit",
     "RevolvingCreditFees",
     "RollRule",

@@ -93,6 +93,7 @@ fn sweep(percentage: f64, target: Option<&str>) -> EcfSweepSpec {
             |id| crate::capital_structure::FacilitySelection::Named(vec![id]),
         ),
         payment_lag_days: None,
+        step_down: None,
     }
 }
 
@@ -1162,6 +1163,7 @@ fn elected_sweep(facilities: FacilitySelection) -> WaterfallSpec {
             sweep_percentage: 0.5,
             facilities,
             payment_lag_days: None,
+            step_down: None,
         }),
         ..Default::default()
     }

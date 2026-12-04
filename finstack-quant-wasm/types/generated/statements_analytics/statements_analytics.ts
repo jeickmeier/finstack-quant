@@ -298,9 +298,21 @@ export type PeriodScope = "all_periods" | "actuals_only" | "forecast_only";
  */
 export type NodeSelection = AllNodes | Id[];
 /**
- * Instrument type of a tranche in the debt stack.
+ * Instrument or claim type of a tranche in the debt stack.
  */
-export type DebtInstrumentKind = "bond" | "convertible_bond" | "term_loan" | "revolving_credit";
+export type DebtInstrumentKind =
+  | "bond"
+  | "convertible_bond"
+  | "term_loan"
+  | "revolving_credit"
+  | "operating_lease"
+  | "finance_lease"
+  | "preferred_equity"
+  | "other_debt_like";
+/**
+ * Rate structure classification of a debt tranche.
+ */
+export type DebtRateKind = "fixed" | "floating";
 /**
  * CECL calculation methodology.
  *
@@ -1149,6 +1161,55 @@ export type ForecastFadeShape = "linear" | "geometric" | "exponential";
  */
 export type NodeType = "value" | "calculated" | "mixed";
 /**
+ * Direction of an extreme over a multi-period horizon target.
+ */
+export type ExtremeKind = "min" | "max";
+/**
+ * Editable driver solved by [`goal_seek`].
+ */
+export type GoalSeekDriver =
+  | {
+      kind: "cell";
+      /**
+       * Exact node identifier in the prepared financial statement.
+       */
+      node: string;
+      /**
+       * Existing forecast period identifier.
+       */
+      period: PeriodId;
+    }
+  | {
+      kind: "forecast_path";
+      /**
+       * Transformation applied to every forecast period's baseline value.
+       */
+      mode: PathShockMode;
+      /**
+       * Exact statement node identifier (explicit, forecast, or calculated).
+       */
+      node: string;
+    }
+  | {
+      /**
+       * Curve identifier in the supplied market context (e.g., `"USD-SOFR-3M"`).
+       */
+      curve_id: string;
+      /**
+       * Whether the curve is a forward or discount curve.
+       */
+      curve_kind: RateShockCurveKind;
+      kind: "curve_parallel_bp";
+    };
+/**
+ * How a forecast-path shock transforms each forecast period's baseline value.
+ */
+export type PathShockMode = "absolute" | "additive" | "multiplicative_pct";
+/**
+ * Interest-rate curve family targeted by a parallel rate shock.
+ */
+export type RateShockCurveKind = "forward" | "discount";
+/**
  * Caller-elected policy for finding the root bracket in driver units.
  */
 export type GoalSeekSearch =
@@ -1185,6 +1246,36 @@ export type GoalSeekSearch =
        * Highest driver value the solver may evaluate.
        */
       upper: number;
+    };
+/**
+ * Target metric matched by [`goal_seek`].
+ */
+export type GoalSeekTarget =
+  | {
+      kind: "cell";
+      /**
+       * Exact target node identifier.
+       */
+      node: string;
+      /**
+       * Target period identifier.
+       */
+      period: PeriodId;
+    }
+  | {
+      /**
+       * Whether to target the horizon minimum or maximum.
+       */
+      extreme: ExtremeKind;
+      kind: "horizon_extreme";
+      /**
+       * Exact target node identifier.
+       */
+      node: string;
+      /**
+       * Distinct model periods defining the monitoring horizon.
+       */
+      periods: PeriodId[];
     };
 /**
  * Dated credit-impaired measurement for one elected scenario.
@@ -1329,6 +1420,43 @@ export type Multiple =
   | "spread_per_turn"
   | "yield_per_coverage";
 /**
+ * Target varied by one [`ParameterSpec`] in sensitivity analysis.
+ */
+export type SensitivityTarget =
+  | {
+      kind: "cell";
+      /**
+       * Exact statement node identifier.
+       */
+      node_id: string;
+      /**
+       * Forecast period identifier to override.
+       */
+      period_id: PeriodId;
+    }
+  | {
+      kind: "forecast_path";
+      /**
+       * How each perturbation transforms the baseline forecast path.
+       */
+      mode: PathShockMode;
+      /**
+       * Exact statement node identifier.
+       */
+      node_id: string;
+    }
+  | {
+      /**
+       * Curve identifier in the supplied market context (e.g., `"USD-SOFR-3M"`).
+       */
+      curve_id: string;
+      /**
+       * Whether the curve is a forward or discount curve.
+       */
+      curve_kind: RateShockCurveKind;
+      kind: "curve_parallel_bp";
+    };
+/**
  * Time basis for computing a valuation multiple.
  */
 export type PeriodBasis =
@@ -1337,6 +1465,28 @@ export type PeriodBasis =
   | {
       custom: string;
     };
+/**
+ * Valuation input defining reorganization enterprise value for one recovery case.
+ */
+export type ValuationInput =
+  | {
+      /**
+       * Reorganization enterprise value (before restructuring fees and cash).
+       */
+      amount: Money;
+      kind: "enterprise_value";
+    }
+  | {
+      kind: "ebitda_multiple";
+      /**
+       * Non-negative finite EV / LTM EBITDA multiple (`5.0` means 5.0x).
+       */
+      multiple: number;
+    };
+/**
+ * How undrawn revolving-credit availability is treated in default claim sizing.
+ */
+export type RevolverDefaultDrawPolicy = "drawn_only" | "full_draw_cash_retained" | "full_draw_cash_burned";
 /**
  * Rich/cheap sign convention for a scoring dimension's Y metric.
  *
@@ -1883,6 +2033,49 @@ export interface CapexReconciliation {
   [k: string]: unknown;
 }
 /**
+ * Off-instrument debt-like, lease, or preferred claim sourced from statement
+ * nodes and included alongside modeled debt instruments in
+ * [`capital_structure_summary`].
+ */
+export interface CapitalStructureAdjustment {
+  /**
+   * Statement node holding the claim's period-end balance.
+   */
+  balance_node: string;
+  /**
+   * Unique identifier for this claim in the capital structure table.
+   */
+  id: string;
+  /**
+   * Optional statement node holding single-period interest, lease-interest,
+   * or preferred-dividend expense (summed over the LTM window). When `None`,
+   * the claim contributes zero interest to coverage ratios.
+   */
+  interest_node?: string | null;
+  /**
+   * Claim classification (`operating_lease`, `finance_lease`,
+   * `preferred_equity`, or `other_debt_like`).
+   */
+  kind: DebtInstrumentKind;
+  /**
+   * Optional final contractual maturity date (`None` for perpetual preferred
+   * or unscheduled obligations).
+   */
+  maturity?: DateWire | null;
+  /**
+   * Optional payment-class label.
+   */
+  payment_class?: string | null;
+  /**
+   * Seniority rank (`0` is most senior).
+   */
+  rank: number;
+  /**
+   * Optional interest-rate classification (`fixed` or `floating`).
+   */
+  rate_kind?: DebtRateKind | null;
+}
+/**
  * Debt stack by seniority at one period: leverage and coverage through each payment class, and the maturity wall.
  */
 export interface CapitalStructureSummary {
@@ -1895,9 +2088,21 @@ export interface CapitalStructureSummary {
    */
   cash?: Money | null;
   /**
-   * Currency every tranche and monetary node is in.
+   * Reporting currency every consolidated figure is expressed in.
    */
   currency: Currency;
+  /**
+   * `(LTM EBITDA - LTM CapEx)` over LTM cash interest of every tranche, in
+   * turns; `None` without `capex_node`, when the LTM window is short, or
+   * when cash interest is unavailable or not positive.
+   */
+  ebitda_less_capex_coverage?: number | null;
+  /**
+   * Audited FX conversions from `cs_cashflows.fx_conversions` applied at the
+   * reporting period to convert foreign-currency tranches or hedges into
+   * `currency`. Empty for single-currency stacks.
+   */
+  fx_conversions?: FxConversionRecord[];
   /**
    * EBITDA summed over the LTM window; `None` when the window is short. It
    * is reported when zero or negative, though the ratios are then `None`.
@@ -1914,11 +2119,23 @@ export interface CapitalStructureSummary {
    */
   ltm_periods_required: number;
   /**
-   * Non-zero balances by calendar year of final maturity, ascending. Uses the
-   * balance at the reporting period and ignores any scheduled amortization
-   * after it.
+   * Non-zero balances by calendar year of final contractual maturity,
+   * ascending. Uses the balance at the reporting period and ignores any
+   * scheduled amortization after it; omits perpetual/undated claims.
    */
   maturity_wall: MaturityWallBucket[];
+  /**
+   * Scheduled principal (amortization plus bullet maturities) falling due
+   * within 12 calendar months of the reporting period close (including any
+   * past-due balances).
+   */
+  near_term_maturities_12m: Money;
+  /**
+   * Scheduled principal (amortization plus bullet maturities) falling due
+   * within 24 calendar months of the reporting period close (including any
+   * past-due balances).
+   */
+  near_term_maturities_24m: Money;
   /**
    * `total_debt` less `cash`; `None` without a `cash_node`. Negative when
    * cash exceeds debt.
@@ -1931,13 +2148,35 @@ export interface CapitalStructureSummary {
    */
   net_leverage?: number | null;
   /**
-   * LTM EBITDA over the LTM interest of every tranche, in turns; `None` when
-   * LTM EBITDA is partial or not positive, or that interest is unavailable or
-   * not positive.
+   * Fixed vs. floating debt composition and active interest-rate hedge
+   * coverage at the reporting period close.
+   */
+  rate_mix: DebtRateMix;
+  /**
+   * Amortization-aware principal maturity wall combining future model
+   * `scheduled_principal_due` payments with unamortized bullet residuals at
+   * final contractual maturity, grouped by calendar year ascending.
+   */
+  scheduled_maturity_wall?: MaturityWallBucket[];
+  /**
+   * LTM EBITDA over the LTM cash interest (excluding PIK) of every tranche,
+   * in turns; `None` when LTM EBITDA is partial or not positive, or cash
+   * interest is unavailable or not positive.
+   */
+  total_cash_coverage?: number | null;
+  /**
+   * Sum of revolving-credit commitments at the reporting period (zero when
+   * no revolver commitments are present).
+   */
+  total_commitment: Money;
+  /**
+   * LTM EBITDA over the LTM total (cash plus PIK) interest of every tranche,
+   * in turns; `None` when LTM EBITDA is partial or not positive, or that
+   * interest is unavailable or not positive.
    */
   total_coverage?: number | null;
   /**
-   * Sum of tranche balances at the reporting period.
+   * Sum of reporting-currency tranche balances at the reporting period.
    */
   total_debt: Money;
   /**
@@ -1946,16 +2185,65 @@ export interface CapitalStructureSummary {
    */
   total_leverage?: number | null;
   /**
-   * Tranches by rank, then model declaration order.
+   * `cash + total_undrawn_capacity` at the reporting period; `None` without
+   * a `cash_node`.
+   */
+  total_liquidity?: Money | null;
+  /**
+   * Sum of revolving-credit undrawn availability at the reporting period
+   * (zero when no revolver availability is present).
+   */
+  total_undrawn_capacity: Money;
+  /**
+   * Tranches by rank, then model declaration order (with `other_claims`
+   * appended after instruments of the same rank).
    */
   tranches: CapitalStructureTranche[];
+  /**
+   * Balance-weighted average effective annual cost of debt across
+   * positive-balance tranches (decimal); `None` when any positive-balance
+   * tranche lacks an LTM effective rate or total debt is not positive.
+   */
+  weighted_average_cost_of_debt?: number | null;
+  /**
+   * Balance-weighted average remaining maturity in years (`ACT/365.25`)
+   * across positive-balance tranches with a contractual maturity date; `None`
+   * when no dated positive-balance debt exists.
+   */
+  weighted_average_maturity_years?: number | null;
 }
 /**
- * Outstanding balance falling due in one calendar year.
+ * One FX conversion applied to consolidate capital-structure totals.
+ */
+export interface FxConversionRecord {
+  /**
+   * Inclusive period-close date the rate was read on.
+   */
+  date: DateWire;
+  /**
+   * Native currency converted from.
+   */
+  from: Currency;
+  /**
+   * Units of `to` per unit of `from` (1.20 converts EUR 1 to USD 1.20).
+   */
+  rate: number;
+  /**
+   * How the rate was obtained: `direct` for a quoted pair, `triangulated`
+   * when it was built through the FX matrix's pivot currency.
+   */
+  source: string;
+  /**
+   * Reporting currency converted to.
+   */
+  to: Currency;
+}
+/**
+ * Outstanding or scheduled principal falling due in one calendar year.
  */
 export interface MaturityWallBucket {
   /**
-   * Balance at the reporting period of the tranches maturing in `year`.
+   * Reporting-currency principal amount falling due in `year`.
    */
   amount: Money;
   /**
@@ -1964,12 +2252,35 @@ export interface MaturityWallBucket {
    */
   share_of_debt?: number | null;
   /**
-   * Calendar year of the final maturities in this bucket.
+   * Calendar year of the principal due in this bucket.
    */
   year: number;
 }
 /**
- * One debt instrument's row in a [`CapitalStructureSummary`].
+ * Fixed, floating, and interest-rate-hedged composition of the debt stack.
+ */
+export interface DebtRateMix {
+  /**
+   * `(fixed_debt + min(floating_debt, hedged_notional)) / total_debt` as a
+   * decimal in `[0, 1]`; `None` when `total_debt` is not positive.
+   */
+  fixed_and_hedged_share?: number | null;
+  /**
+   * Total reporting-currency balance of fixed-rate debt tranches.
+   */
+  fixed_debt: Money;
+  /**
+   * Total reporting-currency balance of floating-rate debt tranches.
+   */
+  floating_debt: Money;
+  /**
+   * Active pay-fixed swap and interest-rate cap notional in the reporting
+   * currency as of the reporting period close.
+   */
+  hedged_notional: Money;
+}
+/**
+ * One debt instrument or debt-like claim's row in a [`CapitalStructureSummary`].
  *
  * Tranches in one payment class are pari passu, so the figures "through this
  * class" are the same on every tranche of the class: they count the whole
@@ -1977,43 +2288,87 @@ export interface MaturityWallBucket {
  */
 export interface CapitalStructureTranche {
   /**
-   * Debt balance at the end of the reporting period. For a revolver this is
-   * the drawn balance, not the commitment.
+   * Debt balance at the end of the reporting period in the summary's
+   * reporting currency (`summary.currency`).
    */
   balance: Money;
   /**
-   * Total balance of this payment class and every class senior to it.
+   * LTM EBITDA over the LTM cash interest (excluding PIK) of this class and
+   * every class senior to it, in turns; `None` when LTM EBITDA is partial or
+   * not positive, or cumulative cash interest is unavailable or not positive.
+   */
+  cash_interest_coverage?: number | null;
+  /**
+   * Revolving-credit total commitment at the reporting period in the
+   * reporting currency (`None` for non-revolvers or when unpopulated).
+   */
+  commitment?: Money | null;
+  /**
+   * Total reporting-currency balance of this payment class and every class
+   * senior to it.
    */
   cumulative_debt: Money;
   /**
-   * Instrument identifier in the capital structure.
+   * Realized annual effective cost of debt (`ltm_interest / balance`) as a
+   * decimal (`0.065` means 6.5%); `None` when `ltm_interest` is unavailable
+   * or `balance` is not positive.
+   */
+  effective_rate?: number | null;
+  /**
+   * Instrument or claim identifier in the capital structure.
    */
   id: string;
   /**
-   * LTM EBITDA over the LTM interest of this class and every class senior to
-   * it, in turns; `None` when LTM EBITDA is partial or not positive, or that
-   * interest is unavailable or not positive.
+   * LTM EBITDA over the LTM total (cash plus PIK) interest of this class and
+   * every class senior to it, in turns; `None` when LTM EBITDA is partial or
+   * not positive, or that interest is unavailable or not positive.
    */
   interest_coverage?: number | null;
   /**
-   * Instrument type.
+   * Instrument or claim type.
    */
   kind: DebtInstrumentKind;
+  /**
+   * Revolving-credit letters of credit outstanding at the reporting period
+   * in the reporting currency (`None` for non-revolvers or when unpopulated).
+   */
+  lc_outstanding?: Money | null;
   /**
    * `cumulative_debt` over LTM EBITDA, in turns (`3.5` means 3.5x); `None`
    * when LTM EBITDA is partial or not positive.
    */
   leverage?: number | null;
   /**
-   * This tranche's cash plus PIK interest expense summed over the LTM window;
-   * `None` when the window is short or the instrument has no cashflows in
-   * one of its periods.
+   * This tranche's cash interest expense summed over the LTM window in the
+   * reporting currency; `None` when `ltm_interest` is unavailable.
+   */
+  ltm_cash_interest?: Money | null;
+  /**
+   * This tranche's cash plus PIK interest expense summed over the LTM window
+   * in the reporting currency; `None` when the window is short or the
+   * instrument has no cashflows in one of its periods.
    */
   ltm_interest?: Money | null;
   /**
-   * Final contractual maturity of the instrument.
+   * This tranche's PIK interest expense summed over the LTM window in the
+   * reporting currency; `None` when `ltm_interest` is unavailable.
    */
-  maturity: DateWire;
+  ltm_pik_interest?: Money | null;
+  /**
+   * Final contractual maturity of the instrument (`None` for perpetual
+   * preferred equity or unscheduled claims).
+   */
+  maturity?: DateWire | null;
+  /**
+   * Debt balance at the end of the reporting period in the tranche's native
+   * currency. For a revolver this is the drawn balance, not the commitment.
+   */
+  native_balance: Money;
+  /**
+   * `(cumulative_debt - cash)` over LTM EBITDA, in turns; `None` without a
+   * `cash_node` or when LTM EBITDA is partial or not positive.
+   */
+  net_leverage?: number | null;
   /**
    * Identifier of the payment class; `None` when the waterfall declares no
    * payment classes.
@@ -2025,18 +2380,38 @@ export interface CapitalStructureTranche {
    */
   rank: number;
   /**
+   * Fixed vs. floating coupon classification of the tranche.
+   */
+  rate_kind?: DebtRateKind | null;
+  /**
    * `balance` over total debt as a decimal (`0.25` means 25%); `None` when
    * total debt is not positive.
    */
   share_of_debt?: number | null;
+  /**
+   * Revolving-credit undrawn cash availability at the reporting period in
+   * the reporting currency (`None` for non-revolvers or when unpopulated).
+   */
+  undrawn_capacity?: Money | null;
+  /**
+   * Revolving-credit utilization `(balance + lc_outstanding) / commitment`
+   * as a decimal (`0.40` means 40%); `None` when `commitment` is absent or
+   * not positive.
+   */
+  utilization?: number | null;
 }
 /**
  * Reporting period and statement nodes for a capital structure summary.
  */
 export interface CapitalStructureSummaryConfig {
   /**
+   * Optional statement node holding single-period capital expenditures
+   * (positive cash outflow) for `(LTM EBITDA - LTM CapEx) / LTM Cash Interest`.
+   */
+  capex_node?: string | null;
+  /**
    * Statement node holding the cash balance at the end of each period.
-   * Omitted, the summary has no cash, net debt or net leverage.
+   * Omitted, the summary has no cash, net debt, net leverage, or total liquidity.
    */
   cash_node?: string | null;
   /**
@@ -2045,9 +2420,21 @@ export interface CapitalStructureSummaryConfig {
    */
   ebitda_node: string;
   /**
+   * Optional debt-like, lease, or preferred claims read from statement nodes
+   * and merged into the ordered debt stack by `rank`.
+   */
+  other_claims?: CapitalStructureAdjustment[];
+  /**
    * Reporting period: balances are read at it and the LTM window ends at it.
    */
   period: PeriodId;
+  /**
+   * Optional reporting currency for consolidating multi-currency tranches
+   * using the evaluated run's `cs_cashflows.fx_conversions`. Defaults to
+   * `cs_cashflows.reporting_currency` when set, or the single shared tranche
+   * currency when all tranches match.
+   */
+  reporting_currency?: Currency | null;
 }
 /**
  * Configuration for CECL (US GAAP ASC 326) calculation.
@@ -3512,6 +3899,78 @@ export interface CovenantSpec {
   threshold_schedule?: ThresholdSchedule | null;
 }
 /**
+ * Statement node identifiers supplying a covenant's numerator and denominator for cushion and cure sizing.
+ */
+export interface CovenantCushionBinding {
+  /**
+   * Covenant instance identifier matching `CovenantAssessment::covenant_id`.
+   */
+  covenant_id: string;
+  /**
+   * Statement node holding the ratio denominator (e.g., LTM EBITDA for
+   * max-leverage tests, or LTM cash interest / debt service for min-coverage tests).
+   */
+  denominator_node?: string | null;
+  /**
+   * Statement node holding the ratio numerator (e.g., gross/net debt for
+   * max-leverage tests, or LTM EBITDA for min-coverage/DSCR tests).
+   */
+  numerator_node?: string | null;
+}
+/**
+ * Per-period covenant headroom, EBITDA cushion, equity cure required, and debt paydown required.
+ */
+export interface CovenantCushionRow {
+  /**
+   * Observed covenant metric value (`None` if unassessed).
+   */
+  actual_value?: number | null;
+  /**
+   * Covenant instance identifier.
+   */
+  covenant_id: string;
+  /**
+   * Inclusive period-end observation date.
+   */
+  date: DateWire;
+  /**
+   * Non-negative monetary debt paydown required to satisfy a max-leverage
+   * test (`0` when passing; `debt - threshold * ebitda` when breaching;
+   * `None` for non-leverage covenants or when debt/EBITDA bindings are absent).
+   */
+  debt_paydown_required?: Money | null;
+  /**
+   * Signed monetary EBITDA cushion before breach (negative when in breach),
+   * derived from the bound component nodes in their currency.
+   */
+  denominator_cushion_amount?: Money | null;
+  /**
+   * Percentage drop in EBITDA before breaching as a decimal (`0.25` means
+   * EBITDA can fall 25% before breach; negative means EBITDA must rise to
+   * cure). Computed as `1 - actual / threshold` for max-leverage tests and
+   * `1 - threshold / actual` for min-coverage/DSCR tests.
+   */
+  ebitda_cushion_pct?: number | null;
+  /**
+   * Non-negative monetary EBITDA equity cure required to satisfy the test
+   * (`0` when passing; `debt / threshold - ebitda` for max-leverage breaches
+   * and `threshold * service - ebitda` for min-coverage breaches).
+   */
+  equity_cure_required?: Money | null;
+  /**
+   * Whether the covenant passed (`None` if unassessed/waived/inactive).
+   */
+  passed?: boolean | null;
+  /**
+   * Assessment period identifier.
+   */
+  period: PeriodId;
+  /**
+   * Effective covenant threshold after schedules and waivers (`None` if unassessed).
+   */
+  threshold?: number | null;
+}
+/**
  * Bind one contractual metric, denominator or springing trigger to a named node.
  */
 export interface CovenantObservationBinding {
@@ -3547,21 +4006,41 @@ export interface CoverageFloorCheck {
   [k: string]: unknown;
 }
 /**
- * Structured credit assessment: leverage, interest coverage, and free cash flow at a `period` plus a per-period series for trend display.
+ * Structured credit assessment: gross/net leverage, total/cash/EBITDA-less-CapEx coverage, FCF/Debt, free cash flow, and liquidity plus a per-period trend series.
  */
 export interface CreditAssessment {
+  /**
+   * Cash interest coverage at `period`.
+   */
+  cash_interest_coverage?: number | null;
+  /**
+   * Reporting currency inferred from monetary nodes (`None` for scalar models).
+   */
+  currency?: Currency | null;
+  /**
+   * `(TTM EBITDA - TTM CapEx) / TTM interest` at `period`.
+   */
+  ebitda_less_capex_coverage?: number | null;
+  /**
+   * TTM free cash flow to gross debt at `period`.
+   */
+  fcf_to_debt?: number | null;
   /**
    * Free cash flow at `period`.
    */
   free_cash_flow?: number | null;
   /**
-   * Interest coverage at `period`.
+   * Total interest coverage at `period`.
    */
   interest_coverage?: number | null;
   /**
-   * Leverage ratio at `period`.
+   * Gross leverage ratio at `period`.
    */
   leverage_ratio?: number | null;
+  /**
+   * Net leverage ratio at `period`.
+   */
+  net_leverage?: number | null;
   /**
    * Assessment period rendered as a string (e.g. `"2025Q4"`).
    */
@@ -3570,6 +4049,10 @@ export interface CreditAssessment {
    * Per-period series (ascending) for trend display.
    */
   series: CreditAssessmentPoint[];
+  /**
+   * Total liquidity at `period`.
+   */
+  total_liquidity?: number | null;
   [k: string]: unknown;
 }
 /**
@@ -3579,11 +4062,24 @@ export interface CreditAssessment {
  */
 export interface CreditAssessmentPoint {
   /**
+   * TTM EBITDA / TTM cash interest expense (excluding PIK).
+   */
+  cash_interest_coverage?: number | null;
+  /**
+   * `(TTM EBITDA - TTM CapEx) / TTM interest` using `cash_interest_node` when
+   * configured or `interest_expense_node` otherwise.
+   */
+  ebitda_less_capex_coverage?: number | null;
+  /**
+   * TTM free cash flow / period-end gross debt.
+   */
+  fcf_to_debt?: number | null;
+  /**
    * Free cash flow at this period.
    */
   free_cash_flow?: number | null;
   /**
-   * TTM EBITDA / TTM interest expense.
+   * TTM EBITDA / TTM statement interest expense.
    */
   interest_coverage?: number | null;
   /**
@@ -3591,10 +4087,56 @@ export interface CreditAssessmentPoint {
    */
   leverage_ratio?: number | null;
   /**
+   * Net debt (`total_debt - cash`) / TTM EBITDA.
+   */
+  net_leverage?: number | null;
+  /**
    * Period identifier rendered as a string (e.g. `"2025Q4"`).
    */
   period: string;
+  /**
+   * Total liquidity (cash plus undrawn revolver availability) at this period.
+   */
+  total_liquidity?: number | null;
   [k: string]: unknown;
+}
+/**
+ * Explicit statement node bindings for credit assessment ratios and liquidity.
+ */
+export interface CreditAssessmentConfig {
+  /**
+   * Optional statement node holding single-period capital expenditures (positive).
+   */
+  capex_node?: string | null;
+  /**
+   * Optional statement node holding single-period cash interest (excluding PIK)
+   * for cash interest coverage.
+   */
+  cash_interest_node?: string | null;
+  /**
+   * Optional statement node holding period-end cash for net leverage.
+   */
+  cash_node?: string | null;
+  /**
+   * Statement node holding period-end gross debt (e.g., `"total_debt"`).
+   */
+  debt_node: string;
+  /**
+   * Statement node holding single-period EBITDA (summed over TTM).
+   */
+  ebitda_node: string;
+  /**
+   * Optional statement node holding single-period free cash flow.
+   */
+  fcf_node?: string | null;
+  /**
+   * Statement node holding single-period statement interest expense (summed over TTM).
+   */
+  interest_expense_node: string;
+  /**
+   * Optional statement node holding period-end total liquidity (cash + undrawn revolver).
+   */
+  liquidity_node?: string | null;
 }
 /**
  * Explicit same-run borrowing, ratio selections and reference valuations.
@@ -4794,19 +5336,6 @@ export interface FutureBreach {
   threshold: number;
 }
 /**
- * Explicit cell address for the goal-seek driver or target.
- */
-export interface GoalSeekCell {
-  /**
-   * Exact node identifier in the prepared financial statement.
-   */
-  node: string;
-  /**
-   * Existing row of the statement forecast.
-   */
-  period: PeriodId;
-}
-/**
  * Outcome of a `goal_seek` solve.
  */
 export interface GoalSeekResult {
@@ -4823,7 +5352,7 @@ export interface GoalSeekResult {
    */
   evaluations: number;
   /**
-   * Fingerprint of the held market used for all evaluation calls.
+   * Fingerprint of the market snapshot at the verified solution.
    */
   market_hash: string;
   /**
@@ -4843,7 +5372,9 @@ export interface GoalSeekResult {
    */
   solved_run: RunProvenance;
   /**
-   * Exact reported driver in its original scalar or monetary type.
+   * Exact reported driver in its native units (node units for `Cell` and
+   * `Absolute`/`Additive` paths; scalar percentage for `MultiplicativePct`;
+   * scalar basis points for `CurveParallelBp`).
    */
   solved_value: AmountOrScalar;
   /**
@@ -4856,7 +5387,7 @@ export interface GoalSeekResult {
   target_value: AmountOrScalar;
 }
 /**
- * Target node, period and value, driver node and period, model write-back flag and optional bracket of a `goal_seek` solve.
+ * Driver (single cell, forecast path, or parallel rate curve shift), target (cell or horizon min/max), tolerances, and search bounds of a `goal_seek` solve.
  */
 export interface GoalSeekSpec {
   /**
@@ -4864,11 +5395,12 @@ export interface GoalSeekSpec {
    */
   as_of: DateWire;
   /**
-   * Editable, selected explicit assumption in a forecast period.
+   * Driver varied by the solver (forecast cell, full forecast path, or
+   * parallel interest-rate curve shock in basis points).
    */
-  driver: GoalSeekCell;
+  driver: GoalSeekDriver;
   /**
-   * Finite positive root tolerance in the driver cell's units.
+   * Finite positive root tolerance in the driver's units.
    */
   driver_tolerance: number;
   /**
@@ -4884,15 +5416,15 @@ export interface GoalSeekSpec {
    */
   search: GoalSeekSearch;
   /**
-   * Target cell in the same or a later forecast period.
+   * Target cell or horizon extreme (`Min` / `Max`) matched to `target_value`.
    */
-  target: GoalSeekCell;
+  target: GoalSeekTarget;
   /**
    * Absolute residual tolerance in the exact type and units of the target.
    */
   target_tolerance: AmountOrScalar;
   /**
-   * Desired amount or scalar, in the target cell's native units.
+   * Desired amount or scalar, in the target's native units.
    */
   target_value: AmountOrScalar;
   /**
@@ -5241,7 +5773,14 @@ export interface LboExitBridge {
    */
   enterprise_value: Money;
   /**
-   * Proceeds over actual cash only when the commitment reconciles the uses.
+   * Annualized ACT/365F sponsor XIRR on actual funded sponsor cash when the
+   * commitment reconciles transaction uses (`funding_gap == 0`), or `None`
+   * otherwise.
+   */
+  funded_irr?: number | null;
+  /**
+   * Proceeds (including any elected interim distributions) over actual cash
+   * only when the commitment reconciles the uses.
    */
   funded_moic?: number | null;
   /**
@@ -5253,7 +5792,14 @@ export interface LboExitBridge {
    */
   other_claims: Money;
   /**
-   * Proceeds over implied required cash, when required cash is positive.
+   * Annualized ACT/365F sponsor XIRR on implied required sponsor cash
+   * (including dated interim distributions and exit proceeds), or `None` on
+   * nonpositive required cash, total wipeout with no inflows, or undated bridges.
+   */
+  sized_irr?: number | null;
+  /**
+   * Proceeds (including any elected interim distributions) over implied
+   * required cash, when required cash is positive.
    */
   sized_moic?: number | null;
   /**
@@ -5373,6 +5919,18 @@ export interface LboRequest {
    * Date, actual closing uses and named admissible cash sources.
    */
   funding: LboFunding;
+  /**
+   * When `true`, read dated interim sponsor equity distributions from the
+   * evaluated capital-structure waterfall (`cs_cashflows.equity_distribution`).
+   * Mutually exclusive with `interim_distributions_node`.
+   */
+  include_waterfall_equity_distributions?: boolean;
+  /**
+   * Optional statement node holding dated interim sponsor equity distributions
+   * (nonnegative monetary inflows between `entry_date` and `exit_valuation_date`).
+   * Mutually exclusive with `include_waterfall_equity_distributions`.
+   */
+  interim_distributions_node?: string | null;
 }
 /**
  * Reconciled sources and uses and qualified sponsor returns.
@@ -5543,6 +6101,115 @@ export interface LeverageRangeCheck {
   [k: string]: unknown;
 }
 /**
+ * Generated node identifiers for a leveraged cash-tax schedule.
+ */
+export interface LeveragedTaxNodes {
+  /**
+   * Cash income taxes payable (`taxable_income * statutory_tax_rate`).
+   */
+  cash_taxes: string;
+  /**
+   * Total interest deducted for tax purposes in the period.
+   */
+  deductible_interest: string;
+  /**
+   * Current-period interest expense disallowed above the §163(j) cap.
+   */
+  disallowed_interest_added: string;
+  /**
+   * Beginning disallowed-interest carryforward balance.
+   */
+  disallowed_interest_beg: string;
+  /**
+   * Ending disallowed-interest carryforward balance (`beg + added - utilized`).
+   */
+  disallowed_interest_end: string;
+  /**
+   * Prior disallowed-interest carryforward utilized against excess cap headroom.
+   */
+  disallowed_interest_utilized: string;
+  /**
+   * Pre-NOL tax-basis earnings before taxes (`ebit - deductible_interest`).
+   */
+  ebt_before_nol: string;
+  /**
+   * Period §163(j) interest deductibility ceiling (`max(ati, 0) * interest_limit_pct`).
+   */
+  interest_deduction_cap: string;
+  /**
+   * Beginning NOL carryforward balance.
+   */
+  nol_beg: string;
+  /**
+   * Ending NOL carryforward balance (`beg + generated - utilized`).
+   */
+  nol_end: string;
+  /**
+   * New NOL generated when `ebt_before_nol < 0` (positive balance addition).
+   */
+  nol_generated: string;
+  /**
+   * NOL carryforward utilized against positive `ebt_before_nol`, capped by
+   * `nol_utilization_cap_pct`.
+   */
+  nol_utilized: string;
+  /**
+   * Final positive taxable income after NOL utilization.
+   */
+  taxable_income: string;
+}
+/**
+ * IRC 163(j) interest-limitation and NOL carryforward cash-tax schedule configuration.
+ */
+export interface LeveragedTaxSpec {
+  /**
+   * Statement node ID holding Adjusted Taxable Income (ATI) used as the base
+   * for the §163(j) interest deductibility cap (e.g., `"ebitda"` or `"ebit"`).
+   */
+  ati_node: string;
+  /**
+   * Statement node ID holding operating income (EBIT) before interest expense.
+   */
+  ebit_node: string;
+  /**
+   * Statement node ID holding total tax-relevant interest expense (positive outflow).
+   */
+  interest_expense_node: string;
+  /**
+   * Maximum deductible interest as a decimal share of positive ATI
+   * (e.g., `0.30` for 30% under US IRC §163(j); must lie in `[0.0, 1.0]`).
+   */
+  interest_limit_pct?: number;
+  /**
+   * Maximum decimal share of positive pre-NOL taxable income offsettable by
+   * NOL carryforwards (e.g., `0.80` for 80% under post-TCJA US IRC §172;
+   * must lie in `[0.0, 1.0]`).
+   */
+  nol_utilization_cap_pct?: number;
+  /**
+   * Optional opening disallowed-interest carryforward entering the first
+   * model period, in the same currency or scalar unit as `interest_expense_node`.
+   * Defaults to zero when `None`.
+   */
+  opening_disallowed_interest?: AmountOrScalar | null;
+  /**
+   * Optional opening NOL carryforward entering the first model period, in
+   * the same currency or scalar unit as `ebit_node`. Defaults to zero when `None`.
+   */
+  opening_nol?: AmountOrScalar | null;
+  /**
+   * Optional node-ID prefix for multi-entity schedules. When `None`,
+   * standard unprefixed IDs (`cash_taxes`, `taxable_income`, `nol_end`, ...)
+   * are generated.
+   */
+  prefix?: string | null;
+  /**
+   * Statutory cash income tax rate in decimal form (e.g., `0.21` for 21%;
+   * must lie in `[0.0, 1.0]`).
+   */
+  statutory_tax_rate: number;
+}
+/**
  * Estimates the liquidity runway in months and flags periods that fall below configurable warning and error thresholds.
  */
 export interface LiquidityRunwayCheck {
@@ -5578,36 +6245,50 @@ export interface ManagementFeeSpec {
   rate: number;
 }
 /**
+ * Parallel interest-rate curve shift applied inside a [`ScenarioDefinition`].
+ */
+export interface MarketRateShock {
+  /**
+   * Curve identifier in the supplied [`MarketContext`] (e.g., `"USD-SOFR-3M"`).
+   */
+  curve_id: string;
+  /**
+   * Whether the curve is a forward or discount curve.
+   */
+  curve_kind: RateShockCurveKind;
+  /**
+   * Parallel shift in basis points (`100.0` = +100 bp = +1.00%).
+   */
+  shift_bp: number;
+}
+/**
  * Parameter to vary in sensitivity analysis.
  *
- * The wire form carries exactly one of `perturbations` (absolute values) or
- * `pct_range` (percentage moves of `base_value`, converted on deserialization
- * as by [`Self::with_percentages`]); it always serializes the absolute values.
+ * The wire form carries `target` plus exactly one of `perturbations` (direct
+ * shock values in the target's units) or `pct_range` (percentage moves of
+ * `base_value`, converted on deserialization as by [`Self::with_percentages`]);
+ * it always serializes `perturbations`.
  */
 export interface ParameterSpec {
   /**
-   * Base value in the node's units; `pct_range` moves are applied to it.
+   * Base value in target units (`0.0` default for relative shifts and curve bumps).
    */
-  base_value: number;
-  /**
-   * Node identifier
-   */
-  node_id: string;
+  base_value?: number;
   /**
    * Percentage moves of `base_value` (`10.0` is a 10% increase), each
-   * substituted as `base_value * (1 + pct / 100)`; give exactly one of
+   * converted as `base_value * (1 + pct / 100)`; give exactly one of
    * `perturbations` and `pct_range`.
    */
   pct_range?: number[] | null;
   /**
-   * Period to vary
-   */
-  period_id: PeriodId;
-  /**
-   * Absolute values to substitute for this node/period; give exactly one of
+   * Direct shock values applied to `target`; give exactly one of
    * `perturbations` and `pct_range`.
    */
   perturbations?: number[] | null;
+  /**
+   * Target varied by this parameter.
+   */
+  target: SensitivityTarget;
 }
 /**
  * Criteria for filtering companies into a peer set.
@@ -5809,6 +6490,268 @@ export interface RatingPdMap {
 export interface RawPdCurve {
   knots: [number, number][];
   rating: string;
+}
+/**
+ * Recovery allocation results for a single valuation case.
+ */
+export interface RecoveryCaseResult {
+  /**
+   * Restructuring and professional fees deducted (`enterprise_value * admin_cost_pct`).
+   */
+  admin_costs: Money;
+  /**
+   * Valuation case label.
+   */
+  case_name: string;
+  /**
+   * Net value distributed down the waterfall (`max(0, enterprise_value - admin_costs + eligible_cash)`).
+   */
+  distributable_value: Money;
+  /**
+   * Estate cash added to distributable value (including retained revolver
+   * draws under `FullDrawCashRetained`).
+   */
+  eligible_cash: Money;
+  /**
+   * Reorganization enterprise value before fees and cash.
+   */
+  enterprise_value: Money;
+  /**
+   * Identifiers of all fulcrum tranches (`0 < recovered < claim`).
+   */
+  fulcrum_tranche_ids: string[];
+  /**
+   * Residual value left for common equity (`distributable_value - total_recovered`).
+   */
+  residual_equity_value: Money;
+  /**
+   * Sum of default claims across all tranches.
+   */
+  total_claims: Money;
+  /**
+   * Sum of recoveries across all tranches.
+   */
+  total_recovered: Money;
+  /**
+   * Aggregate debt recovery fraction (`total_recovered / total_claims`);
+   * `None` when `total_claims == 0`.
+   */
+  total_recovery_pct?: number | null;
+  /**
+   * Per-tranche recoveries in seniority and declaration order.
+   */
+  tranches: TrancheRecovery[];
+}
+/**
+ * One tranche's recovery outcome under one valuation case.
+ */
+export interface TrancheRecovery {
+  /**
+   * Attachment multiple (`attachment_amount / ltm_ebitda`).
+   */
+  attachment_multiple?: number | null;
+  /**
+   * Default claim sized for this tranche.
+   */
+  claim: Money;
+  /**
+   * Detachment multiple (`detachment_amount / ltm_ebitda`).
+   */
+  detachment_multiple?: number | null;
+  /**
+   * Signed value cushion above full recovery of this class
+   * (`distributable_value - detachment_amount`). Positive values indicate
+   * residual value below this class; negative values indicate the value
+   * deficit to par recovery.
+   */
+  equity_cushion_before_impairment: Money;
+  /**
+   * Tranche identifier.
+   */
+  id: string;
+  /**
+   * `true` when the tranche is partially impaired (`0 < recovered < claim`),
+   * identifying the fulcrum security.
+   */
+  is_fulcrum: boolean;
+  /**
+   * Instrument or claim kind.
+   */
+  kind: DebtInstrumentKind;
+  /**
+   * Optional payment-class label.
+   */
+  payment_class?: string | null;
+  /**
+   * Seniority rank (`0` is most senior).
+   */
+  rank: number;
+  /**
+   * Value recovered under strict absolute priority (APR).
+   */
+  recovered: Money;
+  /**
+   * `recovered / claim` as a decimal in `[0, 1]` (`None` when `claim == 0`).
+   */
+  recovery_pct?: number | null;
+  /**
+   * Unrecovered deficiency (`claim - recovered`).
+   */
+  shortfall: Money;
+}
+/**
+ * Default claim sizing, attachment/detachment points, and optional market
+ * creation metrics for one tranche in a [`RecoveryWaterfallReport`].
+ */
+export interface RecoveryTrancheClaim {
+  /**
+   * Accrued interest plus interest arrears added to the claim (zero when
+   * `include_accrued_interest` is `false` or for off-instrument claims).
+   */
+  accrued_claim: Money;
+  /**
+   * Sum of `total_claim` across all ranks strictly senior to `rank`.
+   */
+  attachment_amount: Money;
+  /**
+   * `attachment_amount / ltm_ebitda` in turns (`None` if LTM EBITDA is
+   * unavailable or not positive).
+   */
+  attachment_multiple?: number | null;
+  /**
+   * Reporting-currency principal balance from [`capital_structure_summary`].
+   */
+  balance: Money;
+  /**
+   * Sum of `total_claim` across `rank` and all ranks senior to it.
+   */
+  detachment_amount: Money;
+  /**
+   * `detachment_amount / ltm_ebitda` in turns (`None` if LTM EBITDA is
+   * unavailable or not positive).
+   */
+  detachment_multiple?: number | null;
+  /**
+   * Tranche identifier.
+   */
+  id: string;
+  /**
+   * Implied enterprise-value creation multiple when acquiring this class at
+   * market price: `(senior_claims_at_par + class_at_market - estate_cash) / ltm_ebitda`.
+   * `None` without a market price or positive LTM EBITDA.
+   */
+  implied_creation_multiple?: number | null;
+  /**
+   * Instrument or claim kind.
+   */
+  kind: DebtInstrumentKind;
+  /**
+   * Supplied secondary-market trading price in `% of par`, if provided.
+   */
+  market_price_pct?: number | null;
+  /**
+   * Implied market value of the claim (`total_claim * market_price_pct / 100`).
+   */
+  market_value?: Money | null;
+  /**
+   * Optional payment-class label.
+   */
+  payment_class?: string | null;
+  /**
+   * Seniority rank (`0` is most senior).
+   */
+  rank: number;
+  /**
+   * Additional default revolver draw added to the claim per
+   * `revolver_default_draw`.
+   */
+  revolver_draw_claim: Money;
+  /**
+   * Total default claim (`balance + accrued_claim + revolver_draw_claim`).
+   */
+  total_claim: Money;
+}
+/**
+ * One reorganization valuation scenario in a [`RecoveryWaterfallSpec`].
+ */
+export interface RecoveryValuationCase {
+  /**
+   * Unique case label (e.g., `"downside_4x"`, `"base_6x"`).
+   */
+  name: string;
+  /**
+   * Reorganization enterprise value input for this case.
+   */
+  valuation: ValuationInput;
+}
+/**
+ * Absolute-priority tranche recovery waterfall across valuation cases with fulcrum detection and market-implied creation multiples.
+ */
+export interface RecoveryWaterfallReport {
+  /**
+   * Reporting period.
+   */
+  as_of: PeriodId;
+  /**
+   * Evaluated recovery waterfall per valuation case, in input order.
+   */
+  cases: RecoveryCaseResult[];
+  /**
+   * Sized default claims and structural attachment/detachment points.
+   */
+  claims: RecoveryTrancheClaim[];
+  /**
+   * Reporting currency for every monetary value in the report.
+   */
+  currency: Currency;
+  /**
+   * LTM EBITDA from the underlying capital-structure summary.
+   */
+  ltm_ebitda?: Money | null;
+}
+/**
+ * Enterprise-value and EBITDA-multiple recovery waterfall specification with revolver draw, admin cost, and market price assumptions.
+ */
+export interface RecoveryWaterfallSpec {
+  /**
+   * Restructuring and professional fees as a decimal fraction of enterprise
+   * value in `[0.0, 1.0)` (default `0.0`, e.g., `0.05` = 5% admin costs).
+   */
+  admin_cost_pct?: number;
+  /**
+   * Non-empty list of reorganization enterprise valuation cases to evaluate.
+   */
+  cases: RecoveryValuationCase[];
+  /**
+   * Whether `accrued_interest + interest_arrears` from `cs_cashflows` at the
+   * reporting period are added to each modeled instrument's default claim
+   * (default `false`).
+   */
+  include_accrued_interest?: boolean;
+  /**
+   * Whether estate cash (`summary_config.cash_node`) is added to
+   * distributable value (default `true`).
+   */
+  include_cash?: boolean;
+  /**
+   * Optional secondary-market trading prices by tranche identifier as a
+   * percentage of par (`82.5` means 82.5 cents on the dollar). Used to
+   * compute market values and implied enterprise-value creation multiples.
+   */
+  market_prices_pct?: {
+    [k: string]: number;
+  };
+  /**
+   * Policy governing undrawn revolving-credit draws at default (default
+   * [`RevolverDefaultDrawPolicy::DrawnOnly`]).
+   */
+  revolver_default_draw?: RevolverDefaultDrawPolicy;
+  /**
+   * Capital-structure summary configuration defining the reporting period,
+   * EBITDA node, optional cash node, optional reporting currency, and any
+   * off-instrument debt-like claims.
+   */
+  summary_config: CapitalStructureSummaryConfig;
 }
 /**
  * OLS regression result for fair-value estimation.
@@ -6116,15 +7059,16 @@ export interface ScoringDimension {
  * Definition for a single named scenario.
  *
  * Scenarios are attached to a base [`FinancialModelSpec`] and specify an
- * optional parent plus typed scalar or monetary value overrides and forecast
- * specification overrides for named nodes.
+ * optional parent plus typed scalar or monetary value overrides, forecast
+ * specification overrides, and optional parallel interest-rate market shocks.
  *
  * The JSON representation mirrors the design docs example:
  *
  * ```json
  * "downside": {
  *   "parent": "base",
- *   "overrides": { "revenue_growth": -0.05, "margin": -0.02 }
+ *   "overrides": { "revenue_growth": -0.05, "margin": -0.02 },
+ *   "market_shocks": [{ "curve_id": "USD-SOFR-3M", "curve_kind": "forward", "shift_bp": 200.0 }]
  * }
  * ```
  */
@@ -6147,6 +7091,12 @@ export interface ScenarioDefinition {
   forecast_overrides?: {
     [k: string]: ForecastSpec;
   };
+  /**
+   * Optional parallel interest-rate curve shocks applied to the supplied
+   * [`MarketContext`] for this scenario. Across a parent chain, a child's
+   * shock replaces its parent's shock for the same `(curve_kind, curve_id)`.
+   */
+  market_shocks?: MarketRateShock[];
   /**
    * Typed overrides for model nodes.
    *
@@ -6518,7 +7468,7 @@ export interface StatementCovenantSpec {
   scope: CovenantScope;
 }
 /**
- * Annual monetary statement sources for a canonical credit score.
+ * Monetary statement stock and LTM flow sources for a canonical credit score.
  */
 export interface StatementScoringMapping {
   /**
@@ -6571,7 +7521,8 @@ export interface TornadoEntry {
    */
   downside: number;
   /**
-   * Statement sensitivity parameter identifier in `node@period` form.
+   * Sensitivity parameter identifier (`node@period`, `node@forecast`, or
+   * `curve:<kind>:<id>`).
    */
   parameter_id: string;
   /**
@@ -6722,4 +7673,86 @@ export interface WorkingCapitalConsistency {
    */
   wc_change_cf_node: Id;
   [k: string]: unknown;
+}
+/**
+ * Generated node identifiers for a working-capital schedule.
+ */
+export interface WorkingCapitalNodes {
+  /**
+   * Period-end Accounts Payable node ID.
+   */
+  ap_node: string;
+  /**
+   * Period-end Accounts Receivable node ID.
+   */
+  ar_node: string;
+  /**
+   * Per-period change in Net Working Capital node ID.
+   */
+  change_in_nwc_node: string;
+  /**
+   * Period-end Inventory node ID.
+   */
+  inventory_node: string;
+  /**
+   * Period-end Net Working Capital node ID (`AR + Inventory - AP`).
+   */
+  nwc_node: string;
+}
+/**
+ * DSO, DIO, and DPO driver configuration for generating a working-capital and delta-NWC schedule.
+ */
+export interface WorkingCapitalSpec {
+  /**
+   * Output node ID for period-end Accounts Payable.
+   */
+  ap_node?: string;
+  /**
+   * Output node ID for period-end Accounts Receivable.
+   */
+  ar_node?: string;
+  /**
+   * Output node ID for per-period change in Net Working Capital
+   * (`NWC - prior NWC`; positive denotes a cash outflow / NWC build).
+   */
+  change_in_nwc_node?: string;
+  /**
+   * Statement node ID holding per-period cost of goods sold (positive flow).
+   */
+  cogs_node: string;
+  /**
+   * Annual day-count basis used to scale annualized flows into balances
+   * (must be finite and positive; defaults to `365.0`).
+   */
+  days_basis?: number;
+  /**
+   * Statement node ID holding Days Inventory Outstanding (DIO), in days.
+   */
+  dio_node: string;
+  /**
+   * Statement node ID holding Days Payable Outstanding (DPO), in days.
+   */
+  dpo_node: string;
+  /**
+   * Statement node ID holding Days Sales Outstanding (DSO), in days.
+   */
+  dso_node: string;
+  /**
+   * Output node ID for period-end Inventory.
+   */
+  inventory_node?: string;
+  /**
+   * Output node ID for period-end Net Working Capital (`AR + Inventory - AP`).
+   */
+  nwc_node?: string;
+  /**
+   * Optional opening Net Working Capital immediately prior to the first model
+   * period, in the same currency or scalar unit as `revenue_node` and `cogs_node`.
+   * When `None`, the opening balance defaults to zero.
+   */
+  opening_nwc?: AmountOrScalar | null;
+  /**
+   * Statement node ID holding per-period revenue (positive flow).
+   */
+  revenue_node: string;
 }

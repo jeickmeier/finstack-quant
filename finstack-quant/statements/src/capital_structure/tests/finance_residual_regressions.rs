@@ -128,6 +128,7 @@ fn model_preserves_economic_amortization_across_quarter_end_with_optional_sweep(
                         INSTRUMENT.into(),
                     ]),
                     payment_lag_days: None,
+                    step_down: None,
                 }),
                 ..Default::default()
             });
@@ -1169,6 +1170,7 @@ fn a_lagged_sweep_is_paid_when_due_and_its_arrears_are_carried() {
             sweep_percentage: 0.5,
             facilities: crate::capital_structure::FacilitySelection::AllEligible,
             payment_lag_days: Some(45),
+            step_down: None,
         }),
         ..Default::default()
     };

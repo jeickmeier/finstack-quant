@@ -30,4 +30,13 @@ export interface MonteCarloConfigWire {
    * number `42`) so every host carries it exactly.
    */
   seed: string;
+  /**
+   * Treat `Unavailable(UndefinedBase)` samples (for example `debt_to_ebitda`
+   * when a severe recession path produces non-positive EBITDA) as distressed
+   * tail observations rather than marking the entire run incomplete.
+   *
+   * Other unavailability reasons (`MissingInput`, `Masked`, etc.) still
+   * produce `MonteCarloIncomplete`. Defaults to `false`.
+   */
+  undefined_base_as_tail?: boolean;
 }

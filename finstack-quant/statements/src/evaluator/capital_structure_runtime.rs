@@ -144,12 +144,19 @@ impl Evaluator {
             // The debt ledger and the schedules the owners rebuild from
             // this period's principal changes live on the staged state, so
             // they commit together or not at all.
+            let runtime_meta = build_waterfall_runtime_meta(
+                instruments,
+                &contractual_flows,
+                period,
+                as_of,
+                model.capital_structure_currency()?,
+            )?;
             let waterfall_result = crate::capital_structure::waterfall::execute_waterfall(
                 &context,
                 waterfall_spec,
                 cs_state,
                 &contractual_flows,
-                model.capital_structure_currency()?,
+                &runtime_meta,
             )?;
             settle_postings(
                 cs_state,
@@ -178,6 +185,9 @@ impl Evaluator {
             }
             if let Some(cash) = waterfall_result.available_cash {
                 cs_cashflows.available_cash.insert(period_id, cash);
+            }
+            if let Some(draws) = waterfall_result.revolver_draws {
+                cs_cashflows.revolver_draws.insert(period_id, draws);
             }
             waterfall_warnings = waterfall_result.warnings;
             context.set_capital_structure_cashflows(cs_cashflows);
@@ -209,6 +219,79 @@ impl Evaluator {
         *committed_state = staged_state;
         Ok((values, row, warnings, period_cs_cashflows))
     }
+}
+
+/// Build per-instrument waterfall eligibility metadata for one period.
+fn build_waterfall_runtime_meta(
+    instruments: &Instruments,
+    contractual_flows: &IndexMap<String, crate::capital_structure::CashflowBreakdown>,
+    period: &Period,
+    as_of: Date,
+    pool_currency: Option<finstack_quant_core::currency::Currency>,
+) -> Result<crate::capital_structure::waterfall::WaterfallRuntimeMeta> {
+    use crate::capital_structure::waterfall::{InstrumentWaterfallMeta, WaterfallRuntimeMeta};
+    use finstack_quant_valuations::instruments::fixed_income::revolving_credit::RevolvingCredit;
+    use finstack_quant_valuations::instruments::fixed_income::term_loan::TermLoan;
+
+    let mut inst_meta = IndexMap::with_capacity(instruments.len());
+    for (id, instrument) in instruments {
+        let any = instrument.as_any();
+        let prepayment_eligible = if let Some(loan) = any.downcast_ref::<TermLoan>() {
+            loan.call_schedule.is_none()
+        } else {
+            any.downcast_ref::<RevolvingCredit>().is_some()
+        };
+        let (revolver_draw_capacity, revolver_repay_eligible) =
+            if let Some(revolver) = any.downcast_ref::<RevolvingCredit>() {
+                let anchor = revolver.issue_date.max(as_of);
+                let can_post = revolver.is_deterministic() && period.end > anchor;
+                let repay_ok = can_post && period.end <= revolver.maturity;
+                let draw_cap = if can_post && period.end < revolver.maturity {
+                    if let Some(breakdown) = contractual_flows.get(id) {
+                        let ccy = breakdown.interest_expense_cash.currency();
+                        let zero = Money::from((0_i64, ccy));
+                        let close_undrawn = breakdown.undrawn_capacity.unwrap_or(zero);
+                        let next_commit = revolver.commitment_at(period.end);
+                        let next_lc = revolver.lc_outstanding_at(period.end);
+                        let next_util = breakdown.debt_balance.checked_add(next_lc)?;
+                        let next_undrawn =
+                            if next_commit.amount_decimal() > next_util.amount_decimal() {
+                                next_commit.checked_sub(next_util)?
+                            } else {
+                                zero
+                            };
+                        Some(
+                            if close_undrawn.amount_decimal() < next_undrawn.amount_decimal() {
+                                close_undrawn
+                            } else {
+                                next_undrawn
+                            },
+                        )
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                };
+                (draw_cap, repay_ok)
+            } else {
+                (None, false)
+            };
+        inst_meta.insert(
+            id.clone(),
+            InstrumentWaterfallMeta {
+                prepayment_eligible,
+                revolver_draw_capacity,
+                revolver_repay_eligible,
+            },
+        );
+    }
+
+    Ok(WaterfallRuntimeMeta {
+        pool_currency,
+        is_actual: period.is_actual,
+        instruments: inst_meta,
+    })
 }
 
 pub(crate) fn dependent_closure(

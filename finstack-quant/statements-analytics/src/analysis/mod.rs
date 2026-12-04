@@ -53,35 +53,48 @@ mod reports;
 
 pub use backtesting::{ForecastMetrics, backtest_forecast};
 pub use credit::capital_structure::{
-    CapitalStructureSummary, CapitalStructureSummaryConfig, CapitalStructureTranche,
-    DebtInstrumentKind, MaturityWallBucket, capital_structure_summary,
+    CapitalStructureAdjustment, CapitalStructureSummary, CapitalStructureSummaryConfig,
+    CapitalStructureTranche, DebtInstrumentKind, DebtRateKind, DebtRateMix, MaturityWallBucket,
+    capital_structure_summary,
 };
 pub use credit::credit_context::{
     CreditContextReport, CreditContextSpec, CreditMeasure, CreditMeasureCoverage, CreditMeasureRow,
     CreditMeasureValue, CreditReferenceValue, evaluate_credit_context,
 };
+pub use credit::recovery_waterfall::{
+    RecoveryCaseResult, RecoveryTrancheClaim, RecoveryValuationCase, RecoveryWaterfallReport,
+    RecoveryWaterfallSpec, RevolverDefaultDrawPolicy, TrancheRecovery, ValuationInput,
+    recovery_waterfall,
+};
 pub use credit::scoring_bridge::{
     CreditScoringModel, StatementScoringMapping, score_statement, score_statement_series,
 };
 pub use credit::verified_covenants::{
-    CovenantObservationBinding, CovenantStatementUnit, StatementCovenantAssessment,
-    StatementCovenantForecast, StatementCovenantPeriod, StatementCovenantSpec,
-    assess_statement_covenants, forecast_statement_covenants,
+    CovenantCushionBinding, CovenantCushionRow, CovenantObservationBinding, CovenantStatementUnit,
+    StatementCovenantAssessment, StatementCovenantForecast, StatementCovenantPeriod,
+    StatementCovenantSpec, assess_statement_covenants, compute_covenant_cushions,
+    forecast_statement_covenants,
 };
-pub use goal_seek::{GoalSeekCell, GoalSeekResult, GoalSeekSearch, GoalSeekSpec, goal_seek};
+pub use goal_seek::{
+    ExtremeKind, GoalSeekDriver, GoalSeekResult, GoalSeekSearch, GoalSeekSpec, GoalSeekTarget,
+    goal_seek,
+};
 pub use introspection::{
     DependencyTracer, DependencyTree, Explanation, ExplanationStep, explain_formula,
     render_tree_ascii, render_tree_detailed,
 };
-pub use reports::{CreditAssessment, CreditAssessmentPoint, PLSummaryReport, credit_assessment};
+pub use reports::{
+    CreditAssessment, CreditAssessmentConfig, CreditAssessmentPoint, PLSummaryReport,
+    credit_assessment,
+};
 pub use scenarios::scenario_set::{
-    ScenarioDefinition, ScenarioDiff, ScenarioResults, ScenarioSet, evaluate_scenario_set,
-    scenario_diff,
+    MarketRateShock, ScenarioDefinition, ScenarioDiff, ScenarioResults, ScenarioSet,
+    evaluate_scenario_set, scenario_diff,
 };
 pub use scenarios::sensitivity::{generate_tornado_entries, run_sensitivity};
 pub use scenarios::types::{
-    ParameterSpec, SensitivityConfig, SensitivityMode, SensitivityResult, SensitivityScenario,
-    TornadoEntry,
+    ParameterSpec, PathShockMode, RateShockCurveKind, SensitivityConfig, SensitivityMode,
+    SensitivityResult, SensitivityScenario, SensitivityTarget, TornadoEntry,
 };
 pub use scenarios::variance::{
     BridgeChart, BridgeStep, VarianceConfig, VarianceReport, VarianceRow, run_variance,

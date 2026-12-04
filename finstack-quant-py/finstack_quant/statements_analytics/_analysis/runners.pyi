@@ -20,24 +20,36 @@ from finstack_quant.statements_analytics._analysis.results import (
     VarianceReport,
 )
 from finstack_quant.statements_analytics._analysis.config import ScenarioSet, SensitivityConfig, VarianceConfig
-from finstack_quant._wire.statements_analytics import GoalSeekCell, GoalSeekSearch
+from finstack_quant._wire.statements_analytics import GoalSeekDriver, GoalSeekSearch, GoalSeekTarget
 
-def run_sensitivity(model: FinancialModelSpec, config: SensitivityConfig) -> SensitivityResult:
-    """Run sensitivity analysis on a financial model.
+def run_sensitivity(
+    model: FinancialModelSpec,
+    config: SensitivityConfig,
+    market: MarketContext | None = None,
+    as_of: date | str | None = None,
+    observation_cutoff: date | str | None = None,
+) -> SensitivityResult:
+    """Run sensitivity analysis on a financial model with optional market context.
 
-    Each perturbation replaces its node's value in its one forecast period
-    (Value > Forecast > Formula). It does not re-anchor the node's own
-    forecast: later periods of a growth, seasonal or stochastic forecast keep
-    their unshocked base. Formula nodes that read the shocked cell move, in
-    its period and in later periods reached through ``lag``, ``ttm`` or
-    ``cumsum``. Add one parameter per period to shock a whole forecast path.
+    Supports single-cell perturbations, forecast-path shocks
+    (:meth:`ParameterSpec.forecast_path`), and parallel interest-rate curve shifts
+    (:meth:`ParameterSpec.curve_parallel_bp`). Supply ``market``, ``as_of``, and
+    ``observation_cutoff`` together whenever capital-structure instruments or
+    rate-curve shocks require market data.
 
     Parameters
     ----------
     model : FinancialModelSpec
         A ``FinancialModelSpec``.
     config : SensitivityConfig
-        The configuration.
+        The sensitivity mode, parameters, and target metrics.
+    market : MarketContext or None, default None
+        Optional curves, fixings, and FX context shared across scenarios (required
+        for ``curve_parallel_bp`` parameters and floating-rate debt).
+    as_of : date, str or None, default None
+        Optional capital-structure pricing date (ISO YYYY-MM-DD when string).
+    observation_cutoff : date, str or None, default None
+        Optional observation cutoff date or ``"full_snapshot"``.
 
     Returns
     -------
@@ -48,12 +60,11 @@ def run_sensitivity(model: FinancialModelSpec, config: SensitivityConfig) -> Sen
     Raises
     ------
     ValueError
-        If the configuration is malformed, has duplicate parameters or
-        non-finite values, exceeds 128 parameters, 10,000 scenarios or
-        10 million model node-period evaluation cells, references a missing
-        perturbed parameter or target metric, or a scenario fails.
+        If the configuration is malformed, optional context inputs are only partly
+        supplied, a ``curve_parallel_bp`` shock lacks ``market``, parameters
+        duplicate or contain non-finite values, or evaluation fails.
     KeyError
-        If model evaluation cannot find required data or a formula reference.
+        If model evaluation cannot find required market data or a formula reference.
 
     Examples
     --------
@@ -533,14 +544,14 @@ def backtest_forecast(actual: list[float], forecast: list[float]) -> ForecastMet
     """
 
 class GoalSeekSpec:
-    """Elect a dated editable forecast cell, target, and allowed root search.
+    """Elect a driver (single cell, forecast path, or parallel rate shift), target (cell or horizon min/max), and bounded root search.
 
     Examples
     --------
     >>> from finstack_quant.statements_analytics import GoalSeekSpec
     >>> spec = GoalSeekSpec(
-    ...     driver={"node": "revenue", "period": "2025Q1"},
-    ...     target={"node": "profit", "period": "2025Q1"},
+    ...     driver={"kind": "cell", "node": "revenue", "period": "2025Q1"},
+    ...     target={"kind": "cell", "node": "profit", "period": "2025Q1"},
     ...     target_value=60.0,
     ...     target_tolerance=1e-9,
     ...     driver_tolerance=1e-12,
@@ -557,8 +568,8 @@ class GoalSeekSpec:
     def __init__(
         self,
         *,
-        driver: GoalSeekCell,
-        target: GoalSeekCell,
+        driver: GoalSeekDriver,
+        target: GoalSeekTarget,
         target_value: Money | float,
         target_tolerance: Money | float,
         driver_tolerance: float,
@@ -572,10 +583,13 @@ class GoalSeekSpec:
 
         Parameters
         ----------
-        driver : GoalSeekCell
-            Exact node and period of an explicitly authored editable forecast observation.
-        target : GoalSeekCell
-            Exact target node and period, on or after the driver period.
+        driver : GoalSeekDriver
+            Tagged driver: ``{"kind": "cell", "node": ..., "period": ...}``,
+            ``{"kind": "forecast_path", "node": ..., "mode": ...}``, or
+            ``{"kind": "curve_parallel_bp", "curve_id": ..., "curve_kind": ...}``.
+        target : GoalSeekTarget
+            Tagged target: ``{"kind": "cell", "node": ..., "period": ...}`` or
+            ``{"kind": "horizon_extreme", "node": ..., "periods": [...], "extreme": "min" | "max"}``.
         target_value : Money or float
             Requested outcome in exactly the target cell's units.
         target_tolerance : Money or float
@@ -690,14 +704,13 @@ class GoalSeekSpec:
         ...
 
     @property
-    def driver(self) -> GoalSeekCell:
-        """Return the node and period of the editable forecast observation.
+    def driver(self) -> GoalSeekDriver:
+        """Return the tagged driver specification (cell, forecast path, or curve shift).
 
         Returns
         -------
-        GoalSeekCell
-            A wire record containing the forecast node identifier and exact period label to
-            edit.
+        GoalSeekDriver
+            Wire record identifying the driver solved by Brent root-finding.
 
         Raises
         ------
@@ -707,13 +720,13 @@ class GoalSeekSpec:
         ...
 
     @property
-    def target(self) -> GoalSeekCell:
-        """Return the node and period of the target observation.
+    def target(self) -> GoalSeekTarget:
+        """Return the tagged target specification (single cell or horizon extreme).
 
         Returns
         -------
-        GoalSeekCell
-            A wire record containing the node and period whose observation is matched.
+        GoalSeekTarget
+            Wire record identifying the target observation or horizon extreme matched.
 
         Raises
         ------
@@ -806,8 +819,8 @@ class GoalSeekResult(_FactoryOnly):
     --------
     >>> from finstack_quant.statements_analytics import GoalSeekSpec
     >>> spec = GoalSeekSpec(
-    ...     driver={"node": "revenue", "period": "2025Q1"},
-    ...     target={"node": "profit", "period": "2025Q1"},
+    ...     driver={"kind": "cell", "node": "revenue", "period": "2025Q1"},
+    ...     target={"kind": "cell", "node": "profit", "period": "2025Q1"},
     ...     target_value=60.0,
     ...     target_tolerance=1e-9,
     ...     driver_tolerance=1e-12,
@@ -1082,8 +1095,8 @@ def goal_seek(
     --------
     >>> from finstack_quant.statements_analytics import GoalSeekSpec
     >>> spec = GoalSeekSpec(
-    ...     driver={"node": "revenue", "period": "2025Q1"},
-    ...     target={"node": "profit", "period": "2025Q1"},
+    ...     driver={"kind": "cell", "node": "revenue", "period": "2025Q1"},
+    ...     target={"kind": "cell", "node": "profit", "period": "2025Q1"},
     ...     target_value=60.0,
     ...     target_tolerance=1e-9,
     ...     driver_tolerance=1e-12,

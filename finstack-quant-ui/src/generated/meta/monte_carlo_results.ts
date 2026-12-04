@@ -649,6 +649,38 @@ export default [
     "const": "principal_shortfall"
   },
   {
+    "path": "#/$defs/d_797699a3f0493b0ba6f3/oneOf/4",
+    "source": "https://finstack_quant.dev/schemas/statements/1/monte_carlo_results.schema.json#/$defs/CapitalStructureWarning/oneOf/4",
+    "description": "Residual cash was blocked from distribution to equity by\n`WaterfallSpec::distribution_gate`."
+  },
+  {
+    "path": "#/$defs/d_797699a3f0493b0ba6f3/oneOf/4/properties/amount",
+    "source": "https://finstack_quant.dev/schemas/statements/1/monte_carlo_results.schema.json#/$defs/CapitalStructureWarning/oneOf/4/properties/amount",
+    "description": "Blocked cash amount in the waterfall currency (retained or swept).",
+    "format": "double"
+  },
+  {
+    "path": "#/$defs/d_797699a3f0493b0ba6f3/oneOf/4/properties/kind",
+    "source": "https://finstack_quant.dev/schemas/statements/1/monte_carlo_results.schema.json#/$defs/CapitalStructureWarning/oneOf/4/properties/kind",
+    "const": "distribution_blocked"
+  },
+  {
+    "path": "#/$defs/d_797699a3f0493b0ba6f3/oneOf/5",
+    "source": "https://finstack_quant.dev/schemas/statements/1/monte_carlo_results.schema.json#/$defs/CapitalStructureWarning/oneOf/5",
+    "description": "Dynamic revolver liquidity facilities were exhausted before covering\nthe period's cash deficit and minimum cash reserve."
+  },
+  {
+    "path": "#/$defs/d_797699a3f0493b0ba6f3/oneOf/5/properties/kind",
+    "source": "https://finstack_quant.dev/schemas/statements/1/monte_carlo_results.schema.json#/$defs/CapitalStructureWarning/oneOf/5/properties/kind",
+    "const": "revolver_exhausted"
+  },
+  {
+    "path": "#/$defs/d_797699a3f0493b0ba6f3/oneOf/5/properties/shortfall",
+    "source": "https://finstack_quant.dev/schemas/statements/1/monte_carlo_results.schema.json#/$defs/CapitalStructureWarning/oneOf/5/properties/shortfall",
+    "description": "Remaining uncovered cash deficit in the waterfall currency.",
+    "format": "double"
+  },
+  {
     "path": "#/$defs/d_9c2fac7fef3fb26aaf21",
     "source": "https://finstack_quant.dev/schemas/statements/1/monte_carlo_results.schema.json#/$defs/TableColumnRole",
     "description": "Optional semantic hint for a column."
@@ -695,6 +727,17 @@ export default [
     "minimum": 0
   },
   {
+    "path": "#/$defs/d_9ebf84cf8414d0c617ec/properties/undefined_base_counts",
+    "source": "https://finstack_quant.dev/schemas/statements/1/monte_carlo_results.schema.json#/$defs/PercentileSeries/properties/undefined_base_counts",
+    "description": "Count of `Unavailable(UndefinedBase)` tail observations per forecast\nperiod when `undefined_base_as_tail` is enabled. Omitted for periods\nwith zero undefined-base samples."
+  },
+  {
+    "path": "#/$defs/d_9ebf84cf8414d0c617ec/properties/undefined_base_counts/additionalProperties",
+    "source": "https://finstack_quant.dev/schemas/statements/1/monte_carlo_results.schema.json#/$defs/PercentileSeries/properties/undefined_base_counts/additionalProperties",
+    "format": "uint",
+    "minimum": 0
+  },
+  {
     "path": "#/$defs/d_9ebf84cf8414d0c617ec/properties/value_type",
     "source": "https://finstack_quant.dev/schemas/statements/1/monte_carlo_results.schema.json#/$defs/PercentileSeries/properties/value_type",
     "description": "Units of every value: scalar, or money in one currency.",
@@ -704,7 +747,7 @@ export default [
   {
     "path": "#/$defs/d_9ebf84cf8414d0c617ec/properties/values",
     "source": "https://finstack_quant.dev/schemas/statements/1/monte_carlo_results.schema.json#/$defs/PercentileSeries/properties/values",
-    "description": "Period → `(probability, value)` pairs in ascending probability. The\nvalue is the R-7 sample quantile, in `value_type` units."
+    "description": "Period → `(probability, value)` pairs in ascending probability. The\nvalue is the R-7 sample quantile, in `value_type` units. When\n`undefined_base_as_tail` is enabled, quantiles are computed over finite\nobservations and periods where all paths were `UndefinedBase` hold an\nempty vector."
   },
   {
     "path": "#/$defs/d_9ebf84cf8414d0c617ec/properties/values/additionalProperties",

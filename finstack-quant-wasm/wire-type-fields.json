@@ -4,6 +4,7 @@
   "AccrualMethod": [],
   "AdderVolSource": [],
   "Adjustment": ["cap", "category", "id", "name", "value"],
+  "AdjustmentBasketCap": ["cap", "id", "name", "selector"],
   "AdjustmentCap": ["type"],
   "AdjustmentValue": ["amounts", "node_id", "percentage", "type"],
   "AdvanceRate": ["asset_class", "eligibility", "rate"],
@@ -121,6 +122,16 @@
     "is_capped",
     "name",
     "raw_amount"
+  ],
+  "AppliedBasketCap": [
+    "applied_total",
+    "basket_id",
+    "cap_base",
+    "cap_limit",
+    "haircut",
+    "is_capped",
+    "name",
+    "raw_total"
   ],
   "AppliedShock": ["applies_to", "level_change", "shock"],
   "AppliedShockTarget": ["scope"],
@@ -425,6 +436,7 @@
   "BasketConstituent": ["id", "reference", "ticker", "units", "weight"],
   "BasketExpense": ["type"],
   "BasketPricingConfig": ["fx_policy"],
+  "BasketSelector": ["type"],
   "BermudanCallProvision": ["call_dates", "lockout_end", "price_pct_of_par"],
   "BermudanSchedule": ["exercise_dates", "lockout_end"],
   "BermudanSwaption": [
@@ -544,6 +556,7 @@
   "BoundKind": [],
   "BoundsParams": ["max", "min", "start"],
   "BoundsType": [],
+  "BreachDirection": [],
   "BreakevenConfig": ["mode", "target"],
   "BreakevenMode": [],
   "BreakevenTarget": [],
@@ -772,6 +785,16 @@
     "tolerance"
   ],
   "CapitalFxPolicy": [],
+  "CapitalStructureAdjustment": [
+    "balance_node",
+    "id",
+    "interest_node",
+    "kind",
+    "maturity",
+    "payment_class",
+    "rank",
+    "rate_kind"
+  ],
   "CapitalStructureCashflows": [
     "available_cash",
     "by_instrument",
@@ -782,6 +805,7 @@
     "prepayments",
     "reporting_currency",
     "retained_cash",
+    "revolver_draws",
     "totals",
     "totals_by_currency"
   ],
@@ -796,32 +820,62 @@
     "as_of",
     "cash",
     "currency",
+    "ebitda_less_capex_coverage",
+    "fx_conversions",
     "ltm_ebitda",
     "ltm_periods_found",
     "ltm_periods_required",
     "maturity_wall",
+    "near_term_maturities_12m",
+    "near_term_maturities_24m",
     "net_debt",
     "net_leverage",
+    "rate_mix",
+    "scheduled_maturity_wall",
+    "total_cash_coverage",
+    "total_commitment",
     "total_coverage",
     "total_debt",
     "total_leverage",
-    "tranches"
+    "total_liquidity",
+    "total_undrawn_capacity",
+    "tranches",
+    "weighted_average_cost_of_debt",
+    "weighted_average_maturity_years"
   ],
-  "CapitalStructureSummaryConfig": ["cash_node", "ebitda_node", "period"],
+  "CapitalStructureSummaryConfig": [
+    "capex_node",
+    "cash_node",
+    "ebitda_node",
+    "other_claims",
+    "period",
+    "reporting_currency"
+  ],
   "CapitalStructureTranche": [
     "balance",
+    "cash_interest_coverage",
+    "commitment",
     "cumulative_debt",
+    "effective_rate",
     "id",
     "interest_coverage",
     "kind",
+    "lc_outstanding",
     "leverage",
+    "ltm_cash_interest",
     "ltm_interest",
+    "ltm_pik_interest",
     "maturity",
+    "native_balance",
+    "net_leverage",
     "payment_class",
     "rank",
-    "share_of_debt"
+    "rate_kind",
+    "share_of_debt",
+    "undrawn_capacity",
+    "utilization"
   ],
-  "CapitalStructureWarning": ["amount", "instrument_id", "kind", "node_id"],
+  "CapitalStructureWarning": ["amount", "instrument_id", "kind", "node_id", "shortfall"],
   "CardPortfolioSpec": [
     "charge_off_rate",
     "fixed_allocation_decimal",
@@ -882,6 +936,7 @@
   "CashflowAggregationOptions": ["allow_partial"],
   "CashflowBreakdown": [
     "accrued_interest",
+    "commitment",
     "debt_balance",
     "fee_rebates",
     "fees",
@@ -891,6 +946,7 @@
     "interest_expense_cash",
     "interest_expense_pik",
     "interest_income_cash",
+    "lc_outstanding",
     "mandatory_prepayment",
     "opening_balance",
     "principal_advance_reserve",
@@ -898,10 +954,12 @@
     "principal_payment",
     "principal_pending",
     "repayment_refunds",
+    "revolver_draw",
     "scheduled_cash_interest_due",
     "scheduled_principal",
     "scheduled_principal_due",
     "sweep_prepayment",
+    "undrawn_capacity",
     "voluntary_prepayment"
   ],
   "CashflowExtractionIssue": ["instrument_id", "instrument_type", "message", "position_id"],
@@ -1709,6 +1767,19 @@
     "threshold"
   ],
   "CovenantConsequence": [],
+  "CovenantCushionBinding": ["covenant_id", "denominator_node", "numerator_node"],
+  "CovenantCushionRow": [
+    "actual_value",
+    "covenant_id",
+    "date",
+    "debt_paydown_required",
+    "denominator_cushion_amount",
+    "ebitda_cushion_pct",
+    "equity_cure_required",
+    "passed",
+    "period",
+    "threshold"
+  ],
   "CovenantEngine": ["breach_history", "specs", "waivers", "windows"],
   "CovenantForecast": [
     "breach_probability",
@@ -1783,8 +1854,40 @@
   ],
   "CoverageTestType": [],
   "CoverageTrigger": ["breach_date", "consequence", "cure_level", "trigger_level"],
-  "CreditAssessment": ["free_cash_flow", "interest_coverage", "leverage_ratio", "period", "series"],
-  "CreditAssessmentPoint": ["free_cash_flow", "interest_coverage", "leverage_ratio", "period"],
+  "CreditAssessment": [
+    "cash_interest_coverage",
+    "currency",
+    "ebitda_less_capex_coverage",
+    "fcf_to_debt",
+    "free_cash_flow",
+    "interest_coverage",
+    "leverage_ratio",
+    "net_leverage",
+    "period",
+    "series",
+    "total_liquidity"
+  ],
+  "CreditAssessmentConfig": [
+    "capex_node",
+    "cash_interest_node",
+    "cash_node",
+    "debt_node",
+    "ebitda_node",
+    "fcf_node",
+    "interest_expense_node",
+    "liquidity_node"
+  ],
+  "CreditAssessmentPoint": [
+    "cash_interest_coverage",
+    "ebitda_less_capex_coverage",
+    "fcf_to_debt",
+    "free_cash_flow",
+    "interest_coverage",
+    "leverage_ratio",
+    "net_leverage",
+    "period",
+    "total_liquidity"
+  ],
   "CreditCalibrationConfig": [
     "beta_shrinkage",
     "bucket_weighting",
@@ -2085,6 +2188,8 @@
   "DealType": [],
   "DebtInstrumentKind": [],
   "DebtInstrumentSpec": ["id", "spec"],
+  "DebtRateKind": [],
+  "DebtRateMix": ["fixed_and_hedged_share", "fixed_debt", "floating_debt", "hedged_notional"],
   "DecimalWire": [],
   "DecompositionMethod": [],
   "DefaultModelSpec": ["curve"],
@@ -2206,6 +2311,7 @@
     "wacc"
   ],
   "DistressCashflow": ["amount", "instrument_id", "kind", "payment_date"],
+  "DistributionGateSpec": ["condition", "trap_sweep_facilities"],
   "DistributionParams": [
     "correlation",
     "correlation_with",
@@ -2284,14 +2390,17 @@
     "rc"
   ],
   "EarlyAmortizationSpec": ["max_cumulative_loss", "min_excess_spread_3m"],
+  "EcfStepDownSpec": ["metric", "tiers"],
   "EcfSweepSpec": [
     "cash_measure",
     "credits",
     "deductions",
     "facilities",
     "payment_lag_days",
+    "step_down",
     "sweep_percentage"
   ],
+  "EcfSweepTier": ["max_threshold", "sweep_percentage"],
   "EcfTerm": ["type"],
   "EclBucket": ["discount_factor", "ead", "ecl", "lgd", "marginal_pd", "t_end", "t_start"],
   "EclConfig": ["bucket_width_years", "downturn_lgd", "lgd_type", "staging", "ttc_lgd"],
@@ -2563,6 +2672,7 @@
   "Expr": ["node"],
   "ExprNode": [],
   "ExtrapolationPolicy": [],
+  "ExtremeKind": [],
   "FacilityProjection": ["commitment_fees", "diagnostics", "draws", "facility", "residual"],
   "FacilitySelection": [],
   "FactorAssignmentReport": ["assignments", "unmatched"],
@@ -3306,7 +3416,7 @@
   "GirrQuoteRisk": ["positions", "target"],
   "GirrQuoteSource": ["kind"],
   "GirrQuoteTarget": ["quote", "risk_currency", "risk_curve_id", "source", "vertex"],
-  "GoalSeekCell": ["node", "period"],
+  "GoalSeekDriver": ["kind"],
   "GoalSeekResult": [
     "achieved_value",
     "driver_tolerance",
@@ -3333,6 +3443,7 @@
     "target_value",
     "update_model"
   ],
+  "GoalSeekTarget": ["kind", "node"],
   "GreeksResult": ["adjusted_r_squared", "alpha", "beta", "n_obs", "r_squared"],
   "GridAttributionResult": [
     "active_return",
@@ -3757,9 +3868,11 @@
   "LboExitBridge": [
     "common_equity_residual",
     "enterprise_value",
+    "funded_irr",
     "funded_moic",
     "net_debt",
     "other_claims",
+    "sized_irr",
     "sized_moic",
     "sponsor_proceeds"
   ],
@@ -3789,7 +3902,9 @@
     "exit_claims_node",
     "exit_debt_node",
     "exit_valuation_date",
-    "funding"
+    "funding",
+    "include_waterfall_equity_distributions",
+    "interim_distributions_node"
   ],
   "LboResult": [
     "checks",
@@ -3836,6 +3951,32 @@
     "pre_total_debt"
   ],
   "LeverageRangeCheck": ["debt_node", "ebitda_node", "error_range", "warn_range"],
+  "LeveragedTaxNodes": [
+    "cash_taxes",
+    "deductible_interest",
+    "disallowed_interest_added",
+    "disallowed_interest_beg",
+    "disallowed_interest_end",
+    "disallowed_interest_utilized",
+    "ebt_before_nol",
+    "interest_deduction_cap",
+    "nol_beg",
+    "nol_end",
+    "nol_generated",
+    "nol_utilized",
+    "taxable_income"
+  ],
+  "LeveragedTaxSpec": [
+    "ati_node",
+    "ebit_node",
+    "interest_expense_node",
+    "interest_limit_pct",
+    "nol_utilization_cap_pct",
+    "opening_disallowed_interest",
+    "opening_nol",
+    "prefix",
+    "statutory_tax_rate"
+  ],
   "LeveredRealEstateEquity": [
     "asset",
     "attributes",
@@ -4070,6 +4211,7 @@
     "quoted_z_spread"
   ],
   "MarketQuoteSide": [],
+  "MarketRateShock": ["curve_id", "curve_kind", "shift_bp"],
   "MarketScalar": [],
   "MarketScenario": ["date", "shifts", "unshifted_hazard_policies"],
   "MasterScale": ["grades"],
@@ -4303,7 +4445,29 @@
   ],
   "MoneyValue": ["amount", "currency"],
   "Monitoring": ["type"],
-  "MonteCarloConfig": ["include_path_data", "metrics", "n_paths", "percentiles", "seed"],
+  "MonteCarloBreachResult": [
+    "breached_paths",
+    "by_period",
+    "metric",
+    "n_paths",
+    "overall_probability",
+    "undefined_base_paths"
+  ],
+  "MonteCarloBreachSpec": [
+    "count_undefined_base_as_breach",
+    "direction",
+    "metric",
+    "period_thresholds",
+    "threshold"
+  ],
+  "MonteCarloConfig": [
+    "include_path_data",
+    "metrics",
+    "n_paths",
+    "percentiles",
+    "seed",
+    "undefined_base_as_tail"
+  ],
   "MonteCarloIncomplete": ["metric", "missing_samples", "path", "period", "reason"],
   "MonteCarloResult": ["estimate", "paths", "run"],
   "MonteCarloResults": [
@@ -4454,12 +4618,17 @@
     "tranche_id"
   ],
   "NonWaterfallSource": [],
-  "NormalizationConfig": ["adjustments", "output_node", "target_node"],
+  "NormalizationConfig": ["adjustments", "basket_caps", "output_node", "target_node"],
   "NormalizationResult": [
+    "addbacks_pct_of_adjusted",
     "adjustments",
     "base_value",
+    "baskets",
     "final_value",
     "period",
+    "total_applied_adjustments",
+    "total_cap_haircut",
+    "total_raw_adjustments",
     "unavailable",
     "value_type"
   ],
@@ -4555,13 +4724,14 @@
   "PanelTransformColumn": ["name", "values"],
   "PanelTransformResult": ["columns"],
   "PanelTransformSpec": ["entity", "operations", "order", "time_key", "values"],
-  "ParameterSpec": ["base_value", "node_id", "pct_range", "period_id", "perturbations"],
+  "ParameterSpec": ["base_value", "pct_range", "perturbations", "target"],
   "ParametricCurveParams": ["base_date", "curve_id", "initial_params", "model"],
   "PartialCalibrationStepFields": [],
   "PathDataset": ["num_paths_total", "paths", "process_params", "sampling_method"],
   "PathPoint": ["cashflows", "payoff_value", "state", "step", "time"],
   "PathResult": ["cashflows", "draw_option_cost", "path_data", "pv"],
   "PathSamplingMethod": [],
+  "PathShockMode": [],
   "PathSimulationSpec": [
     "antithetic",
     "fbm",
@@ -4629,7 +4799,7 @@
   ],
   "PercentagePositionUnitWire": [],
   "PercentageQuantityWire": [],
-  "PercentileSeries": ["metric", "sample_count", "value_type", "values"],
+  "PercentileSeries": ["metric", "sample_count", "undefined_base_counts", "value_type", "values"],
   "Performance": [
     "benchmark_idx",
     "end_idx",
@@ -5236,6 +5406,7 @@
   "RateOptionType": [],
   "RateQuote": ["id", "type"],
   "RateQuoteBinding": ["pillar_date", "pillar_time", "quote_id"],
+  "RateShockCurveKind": [],
   "RateSpec": [],
   "RatesCurveKind": [],
   "RatesCurvesAttribution": ["by_curve", "by_tenor", "discount_total", "forward_total"],
@@ -5292,6 +5463,19 @@
     "total_claim",
     "total_recovery"
   ],
+  "RecoveryCaseResult": [
+    "admin_costs",
+    "case_name",
+    "distributable_value",
+    "eligible_cash",
+    "enterprise_value",
+    "fulcrum_tranche_ids",
+    "residual_equity_value",
+    "total_claims",
+    "total_recovered",
+    "total_recovery_pct",
+    "tranches"
+  ],
   "RecoveryClaim": [
     "accrued",
     "collateral_haircut",
@@ -5306,11 +5490,39 @@
   "RecoveryModelClass": ["prototype"],
   "RecoveryModelSpec": ["rate", "recovery_lag", "severity_vector"],
   "RecoverySpec": ["type"],
+  "RecoveryTrancheClaim": [
+    "accrued_claim",
+    "attachment_amount",
+    "attachment_multiple",
+    "balance",
+    "detachment_amount",
+    "detachment_multiple",
+    "id",
+    "implied_creation_multiple",
+    "kind",
+    "market_price_pct",
+    "market_value",
+    "payment_class",
+    "rank",
+    "revolver_draw_claim",
+    "total_claim"
+  ],
+  "RecoveryValuationCase": ["name", "valuation"],
+  "RecoveryWaterfallReport": ["as_of", "cases", "claims", "currency", "ltm_ebitda"],
   "RecoveryWaterfallResult": [
     "allocations",
     "apr_satisfied",
     "total_distributed",
     "undistributed_estate"
+  ],
+  "RecoveryWaterfallSpec": [
+    "admin_cost_pct",
+    "cases",
+    "include_accrued_interest",
+    "include_cash",
+    "market_prices_pct",
+    "revolver_default_draw",
+    "summary_config"
   ],
   "ReferenceReturn": ["duration", "total_return"],
   "RegressionResult": ["fitted_value", "intercept", "n", "r_squared", "residual", "slope"],
@@ -5509,6 +5721,8 @@
   "ReturnFloorSpec": ["issue_price", "kind", "window"],
   "ReturnKind": [],
   "ReversionMethod": [],
+  "RevolverDefaultDrawPolicy": [],
+  "RevolverLiquiditySpec": ["auto_draw", "auto_repay", "facility_ids"],
   "RevolvingCredit": [
     "attributes",
     "business_day_convention",
@@ -5664,7 +5878,13 @@
     "market_targets",
     "portfolio_shape_changed"
   ],
-  "ScenarioDefinition": ["forecast_overrides", "overrides", "parent", "period_overrides"],
+  "ScenarioDefinition": [
+    "forecast_overrides",
+    "market_shocks",
+    "overrides",
+    "parent",
+    "period_overrides"
+  ],
   "ScenarioDiff": ["baseline", "comparison", "variance"],
   "ScenarioEnvelope": ["scenario", "schema"],
   "ScenarioGrid": ["cdrs", "cprs", "recovery_lag", "severities"],
@@ -5765,6 +5985,7 @@
     "repriced_pv",
     "sensitivity"
   ],
+  "SensitivityTarget": ["kind"],
   "SeriesExtrapolation": [],
   "SeriesInterpolation": [],
   "SettlementType": [],
@@ -6381,6 +6602,20 @@
     "wal"
   ],
   "TrancheReadvance": ["commitment", "tranche_id"],
+  "TrancheRecovery": [
+    "attachment_multiple",
+    "claim",
+    "detachment_multiple",
+    "equity_cushion_before_impairment",
+    "id",
+    "is_fulcrum",
+    "kind",
+    "payment_class",
+    "rank",
+    "recovered",
+    "recovery_pct",
+    "shortfall"
+  ],
   "TrancheSeniority": [],
   "TrancheSolveFieldUnits": ["breakeven_cdr", "discount_margin", "oas"],
   "TrancheStructure": ["tranches"],
@@ -6420,6 +6655,7 @@
   "ValidationReport": ["diagnostics", "truncated"],
   "ValuationDetails": ["data", "type"],
   "ValuationDiscounts": ["dloc", "dlom", "other_discount"],
+  "ValuationInput": ["kind"],
   "ValuationProvenance": [
     "market_dependencies",
     "model",
@@ -6644,11 +6880,14 @@
   ],
   "WaterfallSpec": [
     "available_cash_node",
+    "distribution_gate",
     "ecf_sweep",
     "mandatory_prepayment",
+    "minimum_cash_node",
     "payment_classes",
     "pik_toggle",
     "priority_of_payments",
+    "revolver_liquidity",
     "voluntary_prepayment"
   ],
   "WaterfallStep": ["factor", "pv_after", "pv_before", "step_index", "step_pnl"],
@@ -6681,6 +6920,21 @@
     "current_liabilities_nodes",
     "tolerance",
     "wc_change_cf_node"
+  ],
+  "WorkingCapitalNodes": ["ap_node", "ar_node", "change_in_nwc_node", "inventory_node", "nwc_node"],
+  "WorkingCapitalSpec": [
+    "ap_node",
+    "ar_node",
+    "change_in_nwc_node",
+    "cogs_node",
+    "days_basis",
+    "dio_node",
+    "dpo_node",
+    "dso_node",
+    "inventory_node",
+    "nwc_node",
+    "opening_nwc",
+    "revenue_node"
   ],
   "WorkoutCollateralType": [],
   "WorkoutCosts": ["direct_cost_rate", "indirect_cost_rate"],
