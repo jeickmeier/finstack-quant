@@ -142,7 +142,7 @@ Notebook cells are copied into the curriculum lessons, so they are formatted and
 held to a short style. `mise run python-fmt` formats every code cell and sorts
 its imports under [`ruff.toml`](ruff.toml); `mise run python-lint` checks them.
 
-`finstack-quant-py/tests/test_notebook_style.py` adds three rules a formatter
+`finstack-quant-py/tests/test_notebook_style.py` adds the rules a formatter
 cannot apply:
 
 | Rule | What it asks |
@@ -154,6 +154,7 @@ cannot apply:
 | `quote-bump` | No `+=` on a quote dict's `rate` or `spread_bp`: use `CalibrationEnvelope.bump_quotes_bp`. |
 | `override-write` | No write to `instrument_pricing_overrides` in a spec dict: use `price_instrument(..., extras=...)`. |
 | `knot-exp` | No `(t, math.exp(-...))` knot tuples: use `DiscountCurve.from_zero_rates`. |
+| `markdown-name` | A call a markdown cell writes in backticks, such as `` `Performance.get_returns()` ``, names a function, method or class of the library or of `_shared`, or a name the notebook's code uses. Maths notation and expression-language names are listed in `PROSE_NAMES`. |
 
 Cells that do not meet a rule yet are named in
 `finstack-quant-py/tests/notebook_style_sites.toml`, one entry per notebook,

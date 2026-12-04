@@ -557,7 +557,7 @@
       "DV01 is the signed currency PV change for +1 bp, negative for the long bond.",
       "ASW analysis uses an explicit short_front settlement-to-maturity stub on a fresh copy.",
       "Taylor curvature is measured directly with symmetric curve reprices; the native yield convexity metric has a separate convention.",
-      "g_spread is not used as an unsupported registry alias; the lesson must display the chosen government-benchmark calculation explicitly."
+      "The native g_spread metric is not requested, because the bond sets no government curve id; the lesson must display the chosen government-benchmark calculation explicitly."
     ]
   },
   {

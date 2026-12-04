@@ -1,7 +1,8 @@
 """Enforce how example notebook cells are written.
 
 The notebooks are teaching material and their cells are copied into the
-curriculum lessons, so a cell is held to three rules:
+curriculum lessons, so a code cell is held to three rules and a markdown cell
+to one:
 
 * **Idioms.** A cell does not use a long form the library has a short form
   for (``IDIOMS``).
@@ -11,6 +12,10 @@ curriculum lessons, so a cell is held to three rules:
 * **Loads.** A lesson cell builds what it teaches. It does not call a
   ``_shared`` helper for a finished object; helpers that return plain data
   (``PLAIN_DATA``) are not loads.
+* **Names in prose.** A call a markdown cell writes in backticks
+  (``Performance.get_returns()``) names a function, method or class of the
+  library or of ``_shared``, or a name the notebook's own code uses. Maths
+  notation and names from other languages are listed in ``PROSE_NAMES``.
 
 ``notebook_style_sites.toml`` names every place that does not meet a rule
 yet. The test fails for a site that is not listed and for a listed site that
@@ -21,7 +26,8 @@ from __future__ import annotations
 
 import ast
 from collections import Counter
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Set
+from functools import cache
 import json
 from pathlib import Path
 import re
@@ -30,12 +36,31 @@ from typing import Any, Final
 
 import pytest
 
+PACKAGE_DIR: Final = Path(__file__).resolve().parents[1] / "finstack_quant"
 NOTEBOOKS_DIR: Final = Path(__file__).resolve().parents[1] / "examples" / "notebooks"
 SITES_FILE: Final = Path(__file__).with_name("notebook_style_sites.toml")
 MAX_PARAGRAPH_STATEMENTS: Final = 8
 
 LAYOUT: Final = "layout"
 LOAD: Final = "load"
+MARKDOWN_NAME: Final = "markdown-name"
+
+# A call written in backticks in prose: `name(` or `Owner.name(`.
+CALL_IN_PROSE: Final = re.compile(r"`([A-Za-z_][\w.]*)\(")
+
+# Calls prose may name that neither the library nor a notebook's code defines:
+# maths notation, the statement expression language and the standard library.
+PROSE_NAMES: Final = frozenset({
+    "DF_OIS",
+    "P",
+    "ceil",
+    "coalesce",
+    "ln",
+    "loads",
+    "prod",
+    "sum",
+    "timedelta",
+})
 
 # Long forms that are never right in a notebook, with the short form to use.
 IDIOMS: Final[dict[str, tuple[re.Pattern[str], str]]] = {
@@ -149,6 +174,39 @@ def loader_calls(tree: ast.Module, names: Mapping[str, str | None]) -> int:
     return found
 
 
+@cache
+def library_names() -> frozenset[str]:
+    """Every function, method and class name of the library and of ``_shared``."""
+    paths = [*PACKAGE_DIR.rglob("*.pyi"), *PACKAGE_DIR.rglob("*.py"), *(NOTEBOOKS_DIR / "_shared").glob("*.py")]
+    return frozenset(
+        node.name
+        for path in paths
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef)
+    )
+
+
+def code_names(trees: list[ast.Module]) -> set[str]:
+    """Every name a notebook's code defines, imports, reads or reaches as an attribute."""
+    names: set[str] = set()
+    for tree in trees:
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Name):
+                names.add(node.id)
+            elif isinstance(node, ast.Attribute):
+                names.add(node.attr)
+            elif isinstance(node, ast.FunctionDef | ast.ClassDef):
+                names.add(node.name)
+            elif isinstance(node, ast.alias):
+                names.add((node.asname or node.name).rsplit(".", 1)[-1])
+    return names
+
+
+def unknown_calls(markdown: str, known: Set[str]) -> int:
+    """Count the backticked calls in one markdown cell whose last dotted part names nothing known."""
+    return sum(match[1].rsplit(".", 1)[-1] not in known for match in CALL_IN_PROSE.finditer(markdown))
+
+
 def scan_notebook(notebook: Mapping[str, Any], name: str) -> Counter[Site]:
     """Return the sites of one notebook, keyed by cell and rule."""
     cells = [
@@ -167,6 +225,13 @@ def scan_notebook(notebook: Mapping[str, Any], name: str) -> Counter[Site]:
         for rule, count in found.items():
             if count:
                 sites[name, cell["id"], rule] = count
+
+    known = library_names() | PROSE_NAMES | code_names(trees)
+    for cell in notebook["cells"]:
+        if cell["cell_type"] == "markdown":
+            count = unknown_calls("".join(cell["source"]), known)
+            if count:
+                sites[name, cell["id"], MARKDOWN_NAME] = count
     return sites
 
 
@@ -218,6 +283,8 @@ def _advice(rule: str) -> str:
         return f"Put a blank line between the steps: at most {MAX_PARAGRAPH_STATEMENTS} statements in a paragraph."
     if rule == LOAD:
         return "Build the object in the cell; `_shared` hands lesson cells plain data only."
+    if rule == MARKDOWN_NAME:
+        return "Name a call the library or the notebook's code has; maths notation goes in `PROSE_NAMES`."
     return f"Instead, {IDIOMS[rule][1]}."
 
 
@@ -308,6 +375,36 @@ def test_plain_data_and_cells_outside_lessons_are_not_loads() -> None:
 
     assert not scan_notebook(data, "planted.ipynb")
     assert not scan_notebook(recipe, "planted.ipynb")
+
+
+def _prose(markdown: str, code: str = "") -> dict[str, Any]:
+    cells = [{"cell_type": "code", "id": "code", "metadata": {}, "source": code}] if code else []
+    return {"cells": [{"cell_type": "markdown", "id": "planted", "metadata": {}, "source": markdown}, *cells]}
+
+
+@pytest.mark.parametrize(
+    "markdown",
+    [
+        "Read the curve with `perf.drawdown_curve_of()`.",
+        "`Performance.returns_of_ticker(i)` gives one column.",
+    ],
+)
+def test_a_call_in_prose_that_names_nothing_is_a_site(markdown: str) -> None:
+    """A backticked call no stub, helper or cell of the notebook has is a site."""
+    assert scan_notebook(_prose(markdown), "planted.ipynb") == {("planted.ipynb", "planted", MARKDOWN_NAME): 1}
+
+
+def test_a_call_in_prose_resolves_to_the_library_the_notebook_or_the_listed_names() -> None:
+    """Library names, the notebook's own names and listed notation are not sites."""
+    library = "`Performance.get_returns()` and `price_instrument(...)` are library calls."
+    own = "The helper `show_ladder()` prints `book.rows()`."
+    notation = "The discount factor is `P(t)` and the log return `ln(S1 / S0)`."
+    not_a_call = "The `drawdown_curve_of` attribute and `Performance.returns_of_ticker` are not calls."
+
+    assert not scan_notebook(_prose(library), "planted.ipynb")
+    assert not scan_notebook(_prose(own, code="def show_ladder():\n    return book.rows()"), "planted.ipynb")
+    assert not scan_notebook(_prose(notation), "planted.ipynb")
+    assert not scan_notebook(_prose(not_a_call), "planted.ipynb")
 
 
 def test_the_list_fails_for_a_new_site_and_for_a_stale_entry() -> None:

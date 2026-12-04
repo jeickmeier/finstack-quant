@@ -429,7 +429,7 @@ for spot in [50.0, 100.0, 150.0]:
         "spot": spot,
         "convert_credit_pnl": after.value.amount - before.value.amount,
         "floor_credit_pnl": after.metrics["bond_floor"] - before.metrics["bond_floor"],
-        "parity": after.metrics["conversion_value"],
+        "conversion_value": after.metrics["conversion_value"],
     })
 
 print(pd.DataFrame(credit_rows))

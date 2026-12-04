@@ -481,7 +481,7 @@
       "Native DV01 is signed +1bp PV change and is negative for the long bond.",
       "Native bond convexity is (Psecond/P)/100; multiply by 100 in a decimal-yield Taylor equation.",
       "ASW example uses a fresh short_front stub copy for its settlement-to-maturity leg.",
-      "No unsupported g_spread registry alias: the government benchmark subtraction is displayed directly.",
+      "The native g_spread metric is not requested (the bond sets no government curve id): the government benchmark subtraction is displayed directly.",
       "Bond no-hazard CS01 is a settlement-anchored forward +1bp periodically compounded z-spread difference, reproduced with quoted_z_spread.",
       "I-spread, Z-spread, ASW and discount margin are returned as decimal rates; bp display requires multiplication by 10000."
     ],

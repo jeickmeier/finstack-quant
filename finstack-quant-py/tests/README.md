@@ -77,8 +77,9 @@ Six modules police the example tree rather than the bindings:
   Cells that demonstrate a failure on purpose carry the `intentional-negative`
   tag.
 - `test_notebook_style.py` — how notebook cells are written: long forms the
-  library has a short form for, paragraphs of more than 8 statements, and
-  lesson cells that load a finished object from `_shared`. Cells that do not
+  library has a short form for, paragraphs of more than 8 statements, lesson
+  cells that load a finished object from `_shared`, and backticked calls in
+  markdown that name nothing the library or the notebook has. Cells that do not
   comply yet are listed in `notebook_style_sites.toml`, which only shrinks.
 - `test_run_all_notebooks.py` / `test_run_all_scripts.py` — unit-test the two
   example runners, plus targeted end-to-end executions of a few notebooks.
