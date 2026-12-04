@@ -106,9 +106,7 @@ OIS_QUOTES = [
 
 def ois_envelope(interpolation: str = "log_linear") -> CalibrationEnvelope:
     """One discount step over the six quotes, with the interpolation used between its pillars."""
-    discount = DiscountCurveParams(
-        curve_id="USD-OIS", currency="USD", base_date=AS_OF, interpolation=interpolation
-    )
+    discount = DiscountCurveParams(currency="USD", base_date=AS_OF, interpolation=interpolation)
     plan = CalibrationPlan(
         [CalibrationStep("USD-OIS", discount, quote_set="usd_rate_quotes")],
         quote_sets={"usd_rate_quotes": [quote.id for quote in OIS_QUOTES]},
@@ -178,9 +176,8 @@ fra_quotes = [
 
 def projection_envelope(projection_quotes: list[RateQuote]) -> CalibrationEnvelope:
     """USD-OIS from the six quotes, then USD-SOFR-3M from `projection_quotes` on that curve."""
-    discount = DiscountCurveParams(curve_id="USD-OIS", currency="USD", base_date=AS_OF)
+    discount = DiscountCurveParams(currency="USD", base_date=AS_OF)
     projection = ForwardCurveParams(
-        curve_id="USD-SOFR-3M",
         currency="USD",
         base_date=AS_OF,
         index_tenor=Tenor.parse("3M"),
@@ -309,6 +306,8 @@ Inspect DF and forward changes together. The remaining quotes still fit, but the
 
 {/* notebook-block notebook="01_foundations/market_bootstrap_tour.ipynb" cell="exercise-missing-quote" role="exercise" */}
 ```python exec id=exercise-missing-quote role=exercise
+import pandas as pd
+
 complete = ois_envelope()
 reduced = complete.without_quote("USD-OIS-SWAP-5Y")
 first, second = [calibrate(x) for x in (complete, reduced)]
@@ -324,7 +323,7 @@ rows = [
     for t in (1, 2, 3, 5, 7, 9)
 ]
 
-print(rows)
+print(pd.DataFrame(rows).to_string(index=False))
 ```
 {/* /notebook-block */}
 

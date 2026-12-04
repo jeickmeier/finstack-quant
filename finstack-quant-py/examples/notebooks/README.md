@@ -179,7 +179,7 @@ lesson cell.
 | `dates_calendars_schedules.ipynb` | `DayCount`, `Tenor`, `PeriodId`, `HolidayCalendar`, `ScheduleBuilder` |
 | `market_data_and_curves.ipynb` | `DiscountCurve`, `ForwardCurve`, `HazardCurve`, `FxMatrix`, `MarketContext` |
 | `math_toolkit.ipynb` | Linear algebra, statistics, special functions, compensated summation |
-| `registry_defaults_and_overrides.ipynb` | `FinstackConfig` extensions, registry override payloads, JSON round-tripping |
+| `registry_defaults_and_overrides.ipynb` | `FinstackConfig` extension sections the engine reads (risk-metric bump sizes and bucket grids, rating scales), patching, JSON round-tripping |
 | `market_bootstrap_tour.ipynb` | Building a `MarketContext` from raw quotes: calibration envelopes, `calibrate`, diagnostics |
 
 Deep dives:
