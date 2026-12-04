@@ -1009,6 +1009,9 @@
       "credit-stress-repricing",
       "credit-historical-replay",
       "credit-track-diagnostics",
+      "credit-one-period-trace",
+      "credit-revolver-draws",
+      "credit-convertible-regimes",
       "credit-margin-vm-schedule",
       "credit-margin-simm-source-reuse",
       "credit-borrower-credit-proof",
@@ -1018,6 +1021,14 @@
       "credit-attribution-linking-proof",
       "credit-reporting-proof",
       "credit-reference-snapshot",
+      "credit-gate-1-identity",
+      "credit-gate-2-pricing",
+      "credit-gate-3-risk",
+      "credit-gate-4-stress",
+      "credit-gate-5-margin",
+      "credit-gate-6-borrower",
+      "credit-gate-7-attribution",
+      "credit-gate-8-report",
       "vol-imports",
       "vol-market-setup",
       "vol-pricing-reconciliation",
@@ -1041,6 +1052,14 @@
       "vol-attribution-linking-proof",
       "vol-reporting-proof",
       "vol-reference-snapshot",
+      "vol-gate-1-identity",
+      "vol-gate-2-pricing",
+      "vol-gate-3-risk",
+      "vol-gate-4-stress",
+      "vol-gate-5-margin",
+      "vol-gate-6-borrower",
+      "vol-gate-7-attribution",
+      "vol-gate-8-report",
       "credit-acceptance",
       "vol-acceptance"
     ],
@@ -1107,6 +1126,21 @@
       },
       {
         "notebook": "08_capstone/end_to_end_credit_portfolio_workflow.ipynb",
+        "cell_id": "credit-one-period-trace",
+        "role": "build"
+      },
+      {
+        "notebook": "08_capstone/end_to_end_credit_portfolio_workflow.ipynb",
+        "cell_id": "credit-revolver-draws",
+        "role": "build"
+      },
+      {
+        "notebook": "08_capstone/end_to_end_credit_portfolio_workflow.ipynb",
+        "cell_id": "credit-convertible-regimes",
+        "role": "build"
+      },
+      {
+        "notebook": "08_capstone/end_to_end_credit_portfolio_workflow.ipynb",
         "cell_id": "credit-margin-vm-schedule",
         "role": "build"
       },
@@ -1148,6 +1182,46 @@
       {
         "notebook": "08_capstone/end_to_end_credit_portfolio_workflow.ipynb",
         "cell_id": "credit-reference-snapshot",
+        "role": "build"
+      },
+      {
+        "notebook": "08_capstone/end_to_end_credit_portfolio_workflow.ipynb",
+        "cell_id": "credit-gate-1-identity",
+        "role": "build"
+      },
+      {
+        "notebook": "08_capstone/end_to_end_credit_portfolio_workflow.ipynb",
+        "cell_id": "credit-gate-2-pricing",
+        "role": "build"
+      },
+      {
+        "notebook": "08_capstone/end_to_end_credit_portfolio_workflow.ipynb",
+        "cell_id": "credit-gate-3-risk",
+        "role": "build"
+      },
+      {
+        "notebook": "08_capstone/end_to_end_credit_portfolio_workflow.ipynb",
+        "cell_id": "credit-gate-4-stress",
+        "role": "build"
+      },
+      {
+        "notebook": "08_capstone/end_to_end_credit_portfolio_workflow.ipynb",
+        "cell_id": "credit-gate-5-margin",
+        "role": "build"
+      },
+      {
+        "notebook": "08_capstone/end_to_end_credit_portfolio_workflow.ipynb",
+        "cell_id": "credit-gate-6-borrower",
+        "role": "build"
+      },
+      {
+        "notebook": "08_capstone/end_to_end_credit_portfolio_workflow.ipynb",
+        "cell_id": "credit-gate-7-attribution",
+        "role": "build"
+      },
+      {
+        "notebook": "08_capstone/end_to_end_credit_portfolio_workflow.ipynb",
+        "cell_id": "credit-gate-8-report",
         "role": "build"
       },
       {
@@ -1263,6 +1337,46 @@
       {
         "notebook": "08_capstone/end_to_end_volatility_portfolio_workflow.ipynb",
         "cell_id": "vol-reference-snapshot",
+        "role": "build"
+      },
+      {
+        "notebook": "08_capstone/end_to_end_volatility_portfolio_workflow.ipynb",
+        "cell_id": "vol-gate-1-identity",
+        "role": "build"
+      },
+      {
+        "notebook": "08_capstone/end_to_end_volatility_portfolio_workflow.ipynb",
+        "cell_id": "vol-gate-2-pricing",
+        "role": "build"
+      },
+      {
+        "notebook": "08_capstone/end_to_end_volatility_portfolio_workflow.ipynb",
+        "cell_id": "vol-gate-3-risk",
+        "role": "build"
+      },
+      {
+        "notebook": "08_capstone/end_to_end_volatility_portfolio_workflow.ipynb",
+        "cell_id": "vol-gate-4-stress",
+        "role": "build"
+      },
+      {
+        "notebook": "08_capstone/end_to_end_volatility_portfolio_workflow.ipynb",
+        "cell_id": "vol-gate-5-margin",
+        "role": "build"
+      },
+      {
+        "notebook": "08_capstone/end_to_end_volatility_portfolio_workflow.ipynb",
+        "cell_id": "vol-gate-6-borrower",
+        "role": "build"
+      },
+      {
+        "notebook": "08_capstone/end_to_end_volatility_portfolio_workflow.ipynb",
+        "cell_id": "vol-gate-7-attribution",
+        "role": "build"
+      },
+      {
+        "notebook": "08_capstone/end_to_end_volatility_portfolio_workflow.ipynb",
+        "cell_id": "vol-gate-8-report",
         "role": "build"
       },
       {
