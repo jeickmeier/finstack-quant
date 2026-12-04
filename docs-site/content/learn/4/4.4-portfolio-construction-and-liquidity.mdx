@@ -53,15 +53,16 @@ This lesson introduces aligned position, factor, benchmark, spread, quantity, an
 
 ### Session 1: preserve identity and optimize the declared units
 
-The block loads the common-stage contracts and market of lesson 4.3 and defines `common_book`, which builds the book with `Portfolio.builder`: one `Position` per contract, at a chosen quantity and with optional attributes. The liquidity and factor panels align to all eight common-book IDs and contain no missing modeled factor observations. Missing capacity remains a separate explicit condition. Verify the 10-day corporate-bond estimate as one unit divided by 0.10 units/day.
+The block loads the common-stage contracts and market of lesson 4.3 and defines `common_book`, which builds the book with `Portfolio.builder`: one `Position` per contract, at a chosen quantity and with optional attributes. It then types the liquidity inputs as a table, one row per position with its notional per unit, spread and daily capacity, and loads the factor panel. The liquidity and factor panels align to all eight common-book IDs and contain no missing modeled factor observations. Missing capacity remains a separate explicit condition. Verify the 10-day corporate-bond estimate as one unit divided by 0.10 units/day.
 
 {/* notebook-block notebook="05_portfolio/liquidity_risk.ipynb" cell="common-book-liquidity" role="build" */}
 ```python exec id=common-book-liquidity role=build
 from datetime import date
 
 from _shared.analyst_book import build_market, instruments
-from _shared.analyst_liquidity import liquidity_panel, position_factor_panel
+from _shared.analyst_liquidity import position_factor_panel
 import numpy as np
+import pandas as pd
 
 from finstack_quant.portfolio import Portfolio, Position
 
@@ -85,7 +86,33 @@ def common_book(quantity: float = 1.0, attributes: dict | None = None) -> Portfo
     return builder.build()
 
 
-liquidity = liquidity_panel()
+# Synthetic teaching inputs for one unit of each position: the currency amount in a unit,
+# the bid-ask width as a fraction of mid value, and the units that can trade in a day.
+# A cash deposit runs to its maturity and the unquoted loan has no capacity estimate: their
+# daily capacity is NaN, not zero.
+liquidity = pd.DataFrame(
+    [
+        ("USD-CORP", "USD", 2_000_000, 0.0040, 0.10, "synthetic OTC"),
+        ("EUR-GOVT", "EUR", 1_500_000, 0.0008, 1.00, "synthetic OTC"),
+        ("USD-CASH", "USD", 500_000, 0.0, np.nan, "cash deposit; contractual maturity"),
+        ("EUR-CASH", "EUR", 250_000, 0.0, np.nan, "cash deposit; contractual maturity"),
+        ("USD-PAYER-IRS", "USD", 2_000_000, 0.0020, 0.25, "synthetic OTC"),
+        ("SPX-CALL", "USD", 100, 0.0150, 0.50, "synthetic option position capacity"),
+        ("ACME-CDS", "USD", 1_000_000, 0.0075, 0.20, "synthetic OTC"),
+        ("BORROWER-TL", "USD", 1_000_000, 0.0200, np.nan, "unavailable capacity; no quote"),
+    ],
+    columns=[
+        "position_id",
+        "currency",
+        "notional_per_unit",
+        "spread_fraction",
+        "daily_capacity",
+        "source",
+    ],
+).set_index("position_id")
+liquidity["quantity"] = 1.0
+
+# 504 days of synthetic daily P&L per unit of risk capital, by position and factor.
 panel = position_factor_panel()
 
 liquidity["days_at_full_capacity"] = liquidity.quantity / liquidity.daily_capacity

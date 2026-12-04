@@ -248,7 +248,6 @@ The panel contains twenty-four monthly observations and six issuers across ratin
 {/* notebook-block notebook="05_portfolio/credit_factor_hierarchy.ipynb" cell="credit-factor-imports" role="build" */}
 ```python exec id=credit-factor-imports role=build
 from datetime import date as dt_date
-import json
 import math
 from pathlib import Path
 import tempfile
@@ -330,16 +329,19 @@ for k, v in as_of_spreads.items():
 
 {/* notebook-block notebook="05_portfolio/credit_factor_hierarchy.ipynb" cell="credit-factor-config" role="build" */}
 ```python exec id=credit-factor-config role=build
-import _shared
-
-_NOTEBOOK_DATA = json.loads(
-    (
-        Path(_shared.__file__).resolve().parent.parent
-        / "05_portfolio/data/credit_factor_hierarchy.json"
-    ).read_text()
-)
-
-calibration_config = _NOTEBOOK_DATA["calibration_config"]
+# The calibration config is a plain dict: monthly returns, equally weighted buckets on two
+# hierarchy levels, and at least two issuers in a bucket at each level.
+calibration_config = {
+    "panel_frequency": "monthly",
+    "bucket_weighting": "equal",
+    "beta_shrinkage": "none",
+    "covariance_strategy": "diagonal",
+    "hierarchy": {"levels": ["rating", "region"]},
+    "min_bucket_size_per_level": {"per_level": [2, 2]},
+    "policy": "globally_off",
+    "use_returns_or_levels": "returns",
+    "vol_model": "sample",
+}
 
 calibration_inputs = {
     "history_panel": {"dates": dates, "spreads": spreads},
@@ -504,12 +506,9 @@ Finally calibrate the same input panel with DTS weighting. Every issuer receives
 
 {/* notebook-block notebook="05_portfolio/credit_factor_hierarchy.ipynb" cell="credit-dts-calibration" role="build" */}
 ```python exec id=credit-dts-calibration role=build
-from copy import deepcopy
-
-dts_config = deepcopy(calibration_config)
-dts_config["bucket_weighting"] = "dts"
-dts_inputs = deepcopy(calibration_inputs)
-dts_inputs["spread_durations"] = dict.fromkeys(as_of_spreads, 5.0)
+# The same config and inputs, with one key changed and one added.
+dts_config = {**calibration_config, "bucket_weighting": "dts"}
+dts_inputs = {**calibration_inputs, "spread_durations": dict.fromkeys(as_of_spreads, 5.0)}
 dts_model = CreditCalibrator(dts_config).calibrate(dts_inputs)
 
 weights_dts = {issuer: 5.0 * spread * 10_000 for issuer, spread in as_of_spreads.items()}
