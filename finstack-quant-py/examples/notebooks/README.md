@@ -251,6 +251,7 @@ comparable-company analysis.
 | `portfolio_risk_decomposition.ipynb` | Euler VaR/ES decomposition, risk budgeting, capital allocation, factor engines |
 | `credit_factor_hierarchy.ipynb` | Credit factor levels, hierarchy assignments, period decomposition |
 | `multi_asset_portfolio_at_scale.ipynb` | One mixed book of seventeen instrument types at 40, 120 and 3,000 positions (25,000 opt-in): valuation, risk metrics, attribution, scenarios |
+| `json_workflows.ipynb` | The JSON route end to end: a calibration envelope, an instrument document, a portfolio spec, a scenario spec and an attribution envelope, each checked against its schema, loaded and run; what a wrong document raises |
 
 ## Level 6 — Scenarios (`06_scenarios/`)
 
