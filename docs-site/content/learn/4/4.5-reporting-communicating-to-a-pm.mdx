@@ -120,56 +120,173 @@ print("Saved analyst-pm-report.html and pm-report-positions.csv from the same va
 
 <ExecutedOutput lesson="4.5" block="native-pm-report" />
 
-Reuse the exact source cells from 3.1 and 3.4 in isolated namespaces. The notebook paths remain visible, and the build records these notebook dependencies. This avoids a second implementation of the account ledger or attribution arithmetic. Each replay performs its original acceptance checks.
+The performance section needs the account of lesson 3.1: the dated book, its payments, trades and external flows, and the linked return they give. Compute it again here from the same dated records. `history_spec` returns the book held on a date, which lesson 3.1 builds in view as `book_on`, and `history_market` returns that date's market. Payments settle to USD cash, a trade exchanges cash for units at the day's unit value, and an external flow ends one linking segment and starts the next.
 
-{/* notebook-block notebook="09_reporting/reporting_performance_tearsheet.ipynb" cell="report-source-replay" role="build" */}
-```python exec id=report-source-replay role=build
-import json
-from pathlib import Path
+{/* notebook-block notebook="09_reporting/reporting_performance_tearsheet.ipynb" cell="report-performance-source" role="build" */}
+```python exec id=report-performance-source role=build
+from datetime import timedelta
 
-import _shared
+from _shared.analyst_history import (
+    history_events,
+    history_market,
+    history_quotes,
+    history_spec,
+    performance_history,
+)
 
-# Replay the cells of lessons 3.1 and 3.4 exactly as those notebooks hold them.
-notebook_root = Path(_shared.__file__).resolve().parent.parent
+from finstack_quant.analytics import Performance
+from finstack_quant.portfolio import aggregate_full_cashflows, twrr_linked, twrr_modified_dietz
 
+# The account of lesson 3.1, computed again from its dated records. `history_spec` is the book
+# held on a date, which lesson 3.1 builds as `book_on`; `history_market` is that date's market.
+history, events = performance_history(), history_events()
+history_dates = [
+    date.fromisoformat(day) for day in (history[0]["start"], *(p["end"] for p in history))
+]
+start_date, end_date = history_dates[0], history_dates[-1]
 
-def source_baseline(name, ids):
-    notebook = json.loads((notebook_root / name).read_text())
-    namespace = {"__name__": "__main__"}
-    for identifier in ids:
-        cells = [
-            c
-            for c in notebook["cells"]
-            if c.get("metadata", {}).get("analyst_program", {}).get("id") == identifier
+opening_book, opening_market = history_spec(start_date), history_market(start_date)
+opening_nav = value_portfolio(opening_book, opening_market, metrics=[]).total_value
+scheduled = aggregate_full_cashflows(opening_book, opening_market).to_pandas()
+payment_dates = {day for day in scheduled.date if start_date < day <= end_date}
+event_dates = {date.fromisoformat(event["date"]) for event in events}
+timeline = sorted(payment_dates | set(history_dates[1:]) | event_dates)
+
+cash, segment_start, factor = 0.0, opening_nav, 1.0
+period_begin, period_flows, returns, dietz_returns = opening_nav, [], [], []
+
+for when in timeline:
+    day_market = history_market(when)
+
+    # Payments due today come from the book held yesterday and settle to USD cash.
+    if when in payment_dates:
+        held = history_spec(when - timedelta(days=1), as_of=when)
+        due = aggregate_full_cashflows(held, day_market).to_pandas()
+        for payment in due[due.date == when].itertuples():
+            fx = history_quotes(when)["eur_usd"] if payment.currency == "EUR" else 1.0
+            cash += payment.amount * fx
+
+    day_book = history_spec(when)
+    day_value = value_portfolio(day_book, day_market, metrics=[])
+
+    for event in (event for event in events if event["date"] == when.isoformat()):
+        if event["type"] == "trade":
+            # A trade exchanges cash for units at today's unit value, so NAV does not move.
+            name = event["instrument_id"]
+            units = next(p.quantity for p in day_book.positions if p.instrument_id == name)
+            unit_value = day_value.position_values[name].value_base.amount / units
+            cash -= event["quantity_change"] * unit_value
+        else:
+            # An external flow ends one linking segment and starts the next.
+            factor *= (day_value.total_value + cash) / segment_start
+            cash += event["amount"]
+            segment_start = day_value.total_value + cash
+            period_flows.append(event)
+
+    nav = day_value.total_value + cash
+    if when in history_dates[1:]:
+        returns.append(factor * nav / segment_start - 1.0)
+        period = history[len(returns) - 1]
+        start, end = date.fromisoformat(period["start"]), date.fromisoformat(period["end"])
+        weighted_flows = [
+            {
+                "amount": flow["amount"],
+                "fraction_of_period_remaining": (end - date.fromisoformat(flow["date"])).days
+                / (end - start).days,
+            }
+            for flow in period_flows
         ]
-        exec(compile("".join(cells[0]["source"]), name + "#" + identifier, "exec"), namespace)
-    return namespace
+        dietz_returns.append(
+            twrr_modified_dietz({
+                "beginning_market_value": period_begin,
+                "ending_market_value": nav,
+                "cashflows": weighted_flows,
+            })
+        )
+        period_begin, segment_start, factor, period_flows = nav, nav, 1.0, []
 
+years = (end_date - start_date).days / 365.0
+linked = twrr_linked(returns, years)
+book_performance = Performance.from_returns(
+    pd.DataFrame(
+        {"BOOK": returns, "BENCH": [period["benchmark_return"] for period in history]},
+        index=pd.to_datetime(history_dates[1:]),
+    ),
+    benchmark_ticker="BENCH",
+    frequency="quarterly",
+    initial_date=start_date,
+)
 
-perf_source = source_baseline(
-    "03_analytics/performance_analytics.ipynb", ["dated-native-performance", "performance-measures"]
-)
-history_dates = perf_source["history_dates"]
-attr_source = source_baseline(
-    "03_analytics/portfolio_returns_and_attribution.ipynb",
-    ["three-period-attribution", "native-book-waterfall"],
-)
 print(
-    "Report sources: three-quarter account history and separately dated January-February native attribution."
+    pd.DataFrame({
+        "period_end": history_dates[1:],
+        "linked_subperiod_return": returns,
+        "modified_dietz": dietz_returns,
+    }).to_string(index=False)
 )
+print({"linked_return": linked.cumulative, "settled_cash_usd": cash, "nav_usd": nav})
 ```
 {/* /notebook-block */}
 
-<ExecutedOutput lesson="4.5" block="report-source-replay" />
+<ExecutedOutput lesson="4.5" block="report-performance-source" />
 
-At 15 October, the original deposits have matured and their proceeds are already in settled cash. Historical option trades remain in the current quantities; `book_on`, replayed from lesson 3.1, builds that dated book. Add the term loan at its current native PV and fund it from that cash. Check required risk applicability and the native-currency/USD subtotal before composing the report. The plus-100 bp experiment shifts USD-OIS zeros with hazards fixed; `scenario_pnl` reprices the book under the shock and reports the PV difference, rather than inconsistent quote-space credit sensitivities.
+The attribution section needs the month of lesson 3.4. One call attributes the base book's USD P&L between 16 January and 16 February by factor, with currency translation as its own bucket. The last line prints the book's P&L beside the sum of those buckets, and the two agree. A Taylor expansion of the USD corporate bond is a second method for one position; its residual is approximation error and is reported as such.
+
+{/* notebook-block notebook="09_reporting/reporting_performance_tearsheet.ipynb" cell="report-attribution-source" role="build" */}
+```python exec id=report-attribution-source role=build
+from _shared.analyst_book import instruments
+
+from finstack_quant.attribution import AttributionInputs, attribute_pnl, default_waterfall_order
+from finstack_quant.portfolio import attribute_portfolio_pnl
+
+# The month of lesson 3.4: no external flow, trade or payment falls between these dates.
+a0, a1 = date(2025, 1, 16), date(2025, 2, 16)
+m0, m1 = history_market(a0), history_market(a1)
+
+# The base book's USD P&L by factor, with currency translation as its own bucket.
+book_attribution = attribute_portfolio_pnl(
+    build_book("base"), m0, m1, a0, a1, {"waterfall": default_waterfall_order()}
+)
+book_row = book_attribution.to_pandas().iloc[0]
+waterfall_totals = (
+    book_row.drop(["currency", "total_pnl", "result_invalid"]).astype(float).to_dict()
+)
+
+# One bond by a second method: a Taylor expansion, whose residual is reported.
+taylor = attribute_pnl(
+    instruments("base")["USD-CORP"],
+    AttributionInputs(
+        market_t0=m0,
+        market_t1=m1,
+        as_of_t0=a0,
+        as_of_t1=a1,
+        method={
+            "taylor": {
+                "include_gamma": True,
+                "rate_bump_bp": 1.0,
+                "credit_spread_bump_bp": 1.0,
+                "vol_bump": 0.01,
+            }
+        },
+    ),
+)
+
+print(pd.Series(waterfall_totals).map("{:,.2f}".format).to_string())
+print({
+    "book_pnl_usd": float(book_row.total_pnl),
+    "sum_of_waterfall_buckets": sum(waterfall_totals.values()),
+    "usd_corp_taylor_residual": taylor.residual,
+})
+```
+{/* /notebook-block */}
+
+<ExecutedOutput lesson="4.5" block="report-attribution-source" />
+
+At 15 October, the original deposits have matured and their proceeds are already in settled cash. Historical option trades remain in the current quantities; `history_spec` returns that dated book, which lesson 3.1 builds in view as `book_on`. Add the term loan at its current native PV and fund it from that cash. Check required risk applicability and the native-currency/USD subtotal before composing the report. The plus-100 bp experiment shifts USD-OIS zeros with hazards fixed; `scenario_pnl` reprices the book under the shock and reports the PV difference, rather than inconsistent quote-space credit sensitivities.
 
 {/* notebook-block notebook="09_reporting/reporting_performance_tearsheet.ipynb" cell="report-date-acquisition" role="build" */}
 ```python exec id=report-date-acquisition role=build
 from decimal import Decimal
-
-from _shared.analyst_book import instruments
-from _shared.analyst_history import history_market
 
 from finstack_quant.portfolio import Position, scenario_pnl
 from finstack_quant.scenarios import CurveKind, OperationSpec, ScenarioSpec
@@ -177,16 +294,16 @@ from finstack_quant.scenarios import CurveKind, OperationSpec, ScenarioSpec
 report_date = history_dates[-1]
 report_market = history_market(report_date)
 
-# Lesson 3.1 defines `book_on`: the base book after the trades and deposit maturities to a date.
-# The private loan of lesson 4.3 joins it on the report date.
+# `history_spec` is the base book after the trades and deposit maturities to a date, which
+# lesson 3.1 builds as `book_on`. The private loan of lesson 4.3 joins it on the report date.
 loan = Position("BORROWER-TL", instruments("common")["BORROWER-TL"], 1.0, entity_id="FUND")
-report_book = perf_source["book_on"](report_date).with_position(loan)
+report_book = history_spec(report_date).with_position(loan)
 
 report_valuation = value_portfolio(
     report_book, report_market, strict_risk=True, metrics=requested_metrics
 )
 loan_cost = report_valuation.position_values["BORROWER-TL"].value_base.amount_decimal
-settled_cash = Decimal(str(perf_source["cash"])) - loan_cost
+settled_cash = Decimal(str(cash)) - loan_cost
 native_total = report_valuation.total_base_currency.amount_decimal
 report_nav = native_total + settled_cash
 
@@ -228,13 +345,15 @@ The convenience performance report and its primitive reconstruction have identic
 
 {/* notebook-block notebook="09_reporting/reporting_performance_tearsheet.ipynb" cell="performance-report-primitives" role="build" */}
 ```python exec id=performance-report-primitives role=build
+from pathlib import Path
+
 import numpy as np
 
 from finstack_quant.reporting import performance_tearsheet
 from finstack_quant.reporting.charts import line_chart
 
 perf_report = performance_tearsheet(
-    perf_source["book_performance"],
+    book_performance,
     sections=["summary", "stats", "cumulative", "drawdown"],
     title="Account performance: January 15-October 15, 2025",
     subtitle="Three observed periods; base holdings before the report-date loan purchase",
@@ -268,7 +387,7 @@ primitive = TearSheet(
 primitive.save("performance-primitives.html")
 
 # Also reconstruct the data behind the cumulative-return chart independently.
-curve = np.r_[0.0, np.cumprod(1 + np.array(perf_source["returns"])) - 1]
+curve = np.r_[0.0, np.cumprod(1 + np.array(returns)) - 1]
 Path("performance-primitive-curve.svg").write_text(
     line_chart(list(history_dates), curve.tolist(), theme=INSTITUTIONAL, y_pct=True, zero=True)
     + "\n"
@@ -279,7 +398,7 @@ print({
     "kpis": len(primitive.kpis),
     "same_html_as_the_convenience_report": primitive.to_html() == perf_report.to_html(),
     "independent_curve_end": float(curve[-1]),
-    "linked_cumulative_return": perf_source["linked"].cumulative,
+    "linked_cumulative_return": linked.cumulative,
 })
 ```
 {/* /notebook-block */}
@@ -301,16 +420,16 @@ from finstack_quant.reporting import attribution_tearsheet, portfolio_risk_tears
 from finstack_quant.reporting.charts import waterfall_chart
 
 attr_report = attribution_tearsheet(
-    attr_source["taylor"],
+    taylor,
     title="USD corporate bond: January 16-February 16, 2025",
     subtitle="Native Taylor attribution; residual retained",
     generated=report_date,
 )
 attr_report.save("instrument-attribution.html")
 
-wf = attr_source["waterfall_totals"]
 Path("whole-book-attribution.svg").write_text(
-    waterfall_chart(list(wf), list(wf.values()), theme=INSTITUTIONAL) + "\n"
+    waterfall_chart(list(waterfall_totals), list(waterfall_totals.values()), theme=INSTITUTIONAL)
+    + "\n"
 )
 
 # Same 3.2/4.4 synthetic proxy method, applied to the current surviving holdings.
@@ -395,6 +514,8 @@ Choose account NAV, linked TWR, linked Modified Dietz, sum of qualified USD-OIS 
 
 {/* notebook-block notebook="09_reporting/reporting_performance_tearsheet.ipynb" cell="six-pm-kpis" role="build" */}
 ```python exec id=six-pm-kpis role=build
+import json
+
 usd_ois_buckets = [
     total
     for (curve, _tenor), total, _ in report_risk.metric_series("bucketed_dv01")
@@ -402,12 +523,13 @@ usd_ois_buckets = [
 ]
 
 # The source history has a withdrawal followed by a subscription, so `mwr_xirr` rejects it
-# (more than one sign change). Report the flow-weighted Modified Dietz return instead.
-linked_dietz = float(np.prod([1.0 + value for value in perf_source["dietz_returns"]]) - 1.0)
+# (more than one sign change; lesson 3.1 shows the rejection). Report the flow-weighted
+# Modified Dietz return instead, linked over the same three periods.
+linked_dietz = twrr_linked(dietz_returns, years).cumulative
 
 kpi_values = {
     "NAV USD": float(report_nav),
-    "Linked TWR Jan-Oct": perf_source["linked"].cumulative,
+    "Linked TWR Jan-Oct": linked.cumulative,
     "Linked Modified Dietz Jan-Oct": linked_dietz,
     "USD-OIS bucketed DV01 sum USD/bp": sum(usd_ois_buckets),
     "ACME-HZD CS01 USD/bp": report_risk.require_total("cs01::ACME-HZD"),
@@ -545,7 +667,7 @@ bad = TearSheet(
         ),
     ],
     kpis=[
-        KPI("Return", str(perf_source["linked"].cumulative)),
+        KPI("Return", str(linked.cumulative)),
         KPI("VaR", str(report_var.portfolio_var)),
     ],
 )

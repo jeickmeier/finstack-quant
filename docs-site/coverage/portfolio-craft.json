@@ -506,7 +506,13 @@
       },
       {
         "notebook": "09_reporting/reporting_performance_tearsheet.ipynb",
-        "cell_id": "report-source-replay",
+        "cell_id": "report-performance-source",
+        "role": "build",
+        "status": "proven"
+      },
+      {
+        "notebook": "09_reporting/reporting_performance_tearsheet.ipynb",
+        "cell_id": "report-attribution-source",
         "role": "build",
         "status": "proven"
       },

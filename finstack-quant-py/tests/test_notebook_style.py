@@ -102,6 +102,10 @@ IDIOMS: Final[dict[str, tuple[re.Pattern[str], str]]] = {
         re.compile(r"\(\s*\d+(?:\.\d+)?\s*,\s*math\.exp\(-"),
         "build the curve with `DiscountCurve.from_zero_rates`",
     ),
+    "exec": (
+        re.compile(r"(?<![\w.])exec\("),
+        "call the library, or load what an earlier lesson built",
+    ),
 }
 
 # `_shared` functions that hand back plain data or only print. Every other
@@ -375,6 +379,7 @@ def _notebook(source: str, *, lesson: bool = False, setup: str = "") -> dict[str
         ("quote-bump", 'quote["rate"] += 0.0001'),
         ("override-write", 'spec["instrument_pricing_overrides"] = {"market_quotes": {"implied_volatility": 0.2}}'),
         ("knot-exp", "knots = [(0.0, 1.0), (5.0, math.exp(-0.04 * 5.0))]"),
+        ("exec", 'exec(compile(source, name, "exec"), namespace)'),
     ],
 )
 def test_a_planted_long_form_is_a_site(rule: str, source: str) -> None:

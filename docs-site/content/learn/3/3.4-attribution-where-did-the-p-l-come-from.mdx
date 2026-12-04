@@ -78,7 +78,7 @@ def sleeve(as_of: date) -> Portfolio:
     return builder.build()
 
 
-cashflows = aggregate_full_cashflows(sleeve(AS_OF), history_market(AS_OF)).events
+cashflows = aggregate_full_cashflows(sleeve(AS_OF), history_market(AS_OF)).to_pandas()
 
 brinson_periods, rows = [], []
 for start, end in zip(history_dates[:-1], history_dates[1:], strict=True):
@@ -88,11 +88,10 @@ for start, end in zip(history_dates[:-1], history_dates[1:], strict=True):
     ending = {iid: finish.position_values[iid].value_base.amount for iid in ids}
 
     receipts = dict.fromkeys(ids, 0.0)
-    for event in cashflows:
-        when = date.fromisoformat(event["date"])
-        if start < when <= end and event["position_id"] in ids:
-            fx = history_quotes(when)["eur_usd"] if event["amount"]["currency"] == "EUR" else 1.0
-            receipts[event["position_id"]] += float(event["amount"]["amount"]) * fx
+    for flow in cashflows.itertuples():
+        if start < flow.date <= end and flow.position_id in ids:
+            fx = history_quotes(flow.date)["eur_usd"] if flow.currency == "EUR" else 1.0
+            receipts[flow.position_id] += flow.amount * fx
 
     returns_by_id = {iid: (ending[iid] + receipts[iid]) / beginning[iid] - 1 for iid in ids}
     total_begin = sum(beginning.values())
