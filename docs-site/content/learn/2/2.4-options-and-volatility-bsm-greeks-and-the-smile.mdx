@@ -245,34 +245,42 @@ print({
     "cos_price_per_share": bs_cos_price(bsm(spot, expiry), n_terms=256),
 })
 
-# A short call hedged with delta shares and a financing account, rebalanced daily.
-spots = [5200.0, 5220.0, 5190.0, 5230.0, 5210.0, 5240.0]
-g = bs_greeks(bsm(spots[0], expiry))
-delta = g.delta
-cash = analytical - delta * spots[0]
-wealth, rows = 0.0, []
 
-for day in range(1, len(spots)):
-    dt, previous_spot = 1 / 365.0, spots[day - 1]
-    financing = cash * math.expm1(r * dt)
-    dividends = delta * previous_spot * math.expm1(q * dt)
-    cash += financing + dividends
+def hedge_ledger(spots: list[float], time_to_expiry: float) -> list[tuple]:
+    """Daily ledger of one short call hedged with delta shares and a financing account.
 
-    time_left = expiry - day / 365.0
-    value = bs_price(bsm(spots[day], time_left))
-    before_rebalance = cash + delta * spots[day] - value
-    ds = spots[day] - previous_spot
-    approximate_pnl = financing + dividends - 0.5 * g.gamma * ds**2 - g.theta
-
-    g = bs_greeks(bsm(spots[day], time_left))
-    cash -= (g.delta - delta) * spots[day]
+    A row holds the day, the exact P&L, its gamma, theta and carry approximation, and cash.
+    """
+    g = bs_greeks(bsm(spots[0], time_to_expiry))
     delta = g.delta
-    after_rebalance = cash + delta * spots[day] - value
+    cash = bs_price(bsm(spots[0], time_to_expiry)) - delta * spots[0]
+    wealth, rows = 0.0, []
 
-    rows.append((day, before_rebalance - wealth, approximate_pnl, cash))
-    wealth = after_rebalance
+    for day in range(1, len(spots)):
+        dt, previous_spot = 1 / 365.0, spots[day - 1]
+        financing = cash * math.expm1(r * dt)
+        dividends = delta * previous_spot * math.expm1(q * dt)
+        cash += financing + dividends
 
-print(rows)
+        time_left = time_to_expiry - day / 365.0
+        value = bs_price(bsm(spots[day], time_left))
+        before_rebalance = cash + delta * spots[day] - value
+        ds = spots[day] - previous_spot
+        approximate_pnl = financing + dividends - 0.5 * g.gamma * ds**2 - g.theta
+
+        g = bs_greeks(bsm(spots[day], time_left))
+        cash -= (g.delta - delta) * spots[day]
+        delta = g.delta
+        after_rebalance = cash + delta * spots[day] - value
+
+        rows.append((day, before_rebalance - wealth, approximate_pnl, cash))
+        wealth = after_rebalance
+
+    return rows
+
+
+# The premium received finances delta shares; the hedge is rebalanced daily for five days.
+print(hedge_ledger([5200.0, 5220.0, 5190.0, 5230.0, 5210.0, 5240.0], expiry))
 ```
 {/* /notebook-block */}
 
@@ -459,35 +467,10 @@ The exercise takes the contract, the rate and the Black–Scholes–Merton input
 
 {/* notebook-block notebook="02_pricing/instruments/equity_and_options.ipynb" cell="exercise-financed-delta-hedge" role="exercise" */}
 ```python exec id=exercise-financed-delta-hedge role=exercise
-# The contract, the rate and the `bsm` inputs come from the blocks above.
-expiry = (option.expiry - AS_OF).days / 365.0
-analytical = bs_price(bsm(spot, expiry))
-
+# The ledger function, the contract, the rate and the `bsm` inputs come from the proof block.
+# Each call starts a ledger of its own from zero wealth.
 spots = [5200.0, 5220.0, 5190.0, 5230.0, 5210.0, 5240.0]
-g = bs_greeks(bsm(spots[0], expiry))
-delta = g.delta
-cash = analytical - delta * spots[0]
-wealth, rows = 0.0, []
-
-for day in range(1, len(spots)):
-    dt, previous_spot = 1 / 365.0, spots[day - 1]
-    financing = cash * math.expm1(r * dt)
-    dividends = delta * previous_spot * math.expm1(q * dt)
-    cash += financing + dividends
-
-    time_left = expiry - day / 365.0
-    value = bs_price(bsm(spots[day], time_left))
-    before_rebalance = cash + delta * spots[day] - value
-    ds = spots[day] - previous_spot
-    approximate_pnl = financing + dividends - 0.5 * g.gamma * ds**2 - g.theta
-
-    g = bs_greeks(bsm(spots[day], time_left))
-    cash -= (g.delta - delta) * spots[day]
-    delta = g.delta
-    after_rebalance = cash + delta * spots[day] - value
-
-    rows.append((day, before_rebalance - wealth, approximate_pnl, cash))
-    wealth = after_rebalance
+rows = hedge_ledger(spots, (option.expiry - AS_OF).days / 365.0)
 
 print(rows)
 ```

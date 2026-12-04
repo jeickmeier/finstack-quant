@@ -95,7 +95,7 @@ notebook's directory):
 from pathlib import Path
 import json
 
-specs = json.loads(Path("data/portfolio_construction_and_valuation.json").read_text())
+payload = json.loads(Path("data/portfolio_risk_decomposition.json").read_text())
 ```
 
 Keep one representative spec inline when the JSON shape is part of the lesson;
@@ -243,7 +243,7 @@ comparable-company analysis.
 | `liquidity_risk.ipynb` | Roll spread, Amihud illiquidity, days-to-liquidate, Bangia LVaR, Almgren-Chriss impact |
 | `portfolio_risk_decomposition.ipynb` | Euler VaR/ES decomposition, risk budgeting, capital allocation, factor engines |
 | `credit_factor_hierarchy.ipynb` | Credit factor levels, hierarchy assignments, period decomposition |
-| `multi_asset_portfolio_at_scale.ipynb` | Optional scale/throughput lab for larger multi-asset books |
+| `multi_asset_portfolio_at_scale.ipynb` | One mixed book of seventeen instrument types at 40, 120 and 3,000 positions (25,000 opt-in): valuation, risk metrics, attribution, scenarios |
 
 ## Level 6 — Scenarios (`06_scenarios/`)
 

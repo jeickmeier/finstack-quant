@@ -304,23 +304,12 @@ For the fixed quote, the clean currency amount is unchanged and accrued interest
 
 {/* notebook-block notebook="02_pricing/instruments/bonds_and_fixed_income.ipynb" cell="exercise-settlement-assumptions" role="exercise" */}
 ```python exec id=exercise-settlement-assumptions role=exercise
-# Move settlement from T+1 to T+2 on a fixed curve, then at a fixed 99 clean quote.
-clean_quote = {"instrument_pricing_overrides": {"market_quotes": {"quoted_clean_price_pct": 99.0}}}
-metrics = ["clean_price", "dirty_price", "accrued", "ytm"]
-settlement_rows = []
-for fixed_quote in (False, True):
-    rows = []
-    for days in (1, 2):
-        settlement = {"settlement_days": days, "ex_coupon_days": 0}
-        bond = usd_corp.to_builder().settlement_convention(settlement).build()
-        result = price_instrument(
-            bond, market, AS_OF, metrics=metrics, extras=clean_quote if fixed_quote else None
-        )
-        rows.append({name: result.get_metric(name) for name in metrics})
+# `settlement_rows` comes from the proof block: T+1 and T+2 on the fixed curve, then at the
+# fixed 99 clean quote. Each case is reconciled as the change from T+1 to T+2.
+for fixed_quote, (t1, t2) in settlement_rows:
+    change = {name: t2[name] - t1[name] for name in ("clean_price", "accrued", "dirty_price")}
 
-    settlement_rows.append((fixed_quote, rows))
-
-print(settlement_rows)
+    print("fixed 99 clean quote:" if fixed_quote else "fixed curve:", change)
 ```
 {/* /notebook-block */}
 

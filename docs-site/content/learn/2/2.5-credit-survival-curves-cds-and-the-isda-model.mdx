@@ -418,22 +418,15 @@ The displayed result is in basis points. The approximation assumes continuous pr
 
 {/* notebook-block notebook="02_pricing/instruments/credit_derivatives.ipynb" cell="exercise-flat-hazard-spread" role="exercise" */}
 ```python exec id=exercise-flat-hazard-spread role=exercise
-from finstack_quant.core.market_data import DiscountCurve, HazardCurve
-
-flat_market = (
-    market
-    .copy()
-    .insert(HazardCurve.flat("ACME-HZD", AS_OF, 0.02, 0.4, "act_365f"))
-    .insert(DiscountCurve.flat("USD-OIS", AS_OF, 0.04, "act_365f"))
+# `flat_market` and the continuous approximation come from the flat-hazard block above.
+native_par_bp = price_instrument(cds, flat_market, AS_OF, metrics=["par_spread"]).get_metric(
+    "par_spread"
 )
-result = price_instrument(cds, flat_market, AS_OF, metrics=["par_spread"])
-
-continuous_approx_bp = 0.02 * (1 - 0.4) * 1e4
 
 print({
     "continuous_approx_bp": continuous_approx_bp,
-    "native_ISDA_par_bp": result.get_metric("par_spread"),
-    "residual_bp": result.get_metric("par_spread") - continuous_approx_bp,
+    "native_ISDA_par_bp": native_par_bp,
+    "residual_bp": native_par_bp - continuous_approx_bp,
 })
 ```
 {/* /notebook-block */}

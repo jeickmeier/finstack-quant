@@ -408,28 +408,12 @@ The exercise reprices the cap, the floor and the matched swap that the parity bl
 
 {/* notebook-block notebook="02_pricing/instruments/rates_derivatives.ipynb" cell="exercise-cap-floor-parity" role="exercise" */}
 ```python exec id=exercise-cap-floor-parity role=exercise
-# Reprice the matched cap, floor and swap of the build, then the cap's four caplets.
+# Reprice the matched cap, floor and swap of the build; `caplet_values` holds its four caplets.
 values = {
     "cap": price_instrument(cap, parity_market, AS_OF, model="black76").price,
     "floor": price_instrument(floor, parity_market, AS_OF, model="black76").price,
     "payer_swap": price_instrument(parity_swap, parity_market, AS_OF).price,
 }
-
-caplet_values = []
-start = date(2025, 4, 15)
-for index in range(4):
-    end = Tenor.quarterly().add_to_date(start, business_day_convention="unadjusted")
-    caplet = (
-        cap
-        .to_builder()
-        .id(f"LESSON-CAPLET-{index}")
-        .rate_option_type("caplet")
-        .start_date(start)
-        .maturity(end)
-        .build()
-    )
-    caplet_values.append(price_instrument(caplet, parity_market, AS_OF, model="black76").price)
-    start = end
 
 print({**values, "caplets": caplet_values})
 ```
