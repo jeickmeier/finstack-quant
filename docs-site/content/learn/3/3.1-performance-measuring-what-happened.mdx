@@ -121,7 +121,7 @@ The second block first builds the book held on each date: the base book of lesso
 from datetime import date, timedelta
 import math
 
-from _shared.analyst_book import build_book, instruments
+from _shared.analyst_book import build_book
 from _shared.analyst_history import history_market, history_quotes
 import pandas as pd
 
@@ -145,7 +145,6 @@ start_date, end_date = history_dates[0], history_dates[-1]
 # The dated book is the base book of lesson 2.5 after the trades executed so far,
 # without the two six-month deposits once they have repaid.
 base_book = build_book("base")
-contracts = instruments("base")
 DEPOSITS_REPAID = date(2025, 7, 15)
 
 
@@ -162,7 +161,9 @@ def book_on(held_on: date, as_of: date | None = None) -> Portfolio:
             if event.get("instrument_id") == name and date.fromisoformat(event["date"]) <= held_on
         )
         if traded:
-            position = Position(name, contracts[name], position.quantity + traded, entity_id="FUND")
+            position = Position(
+                name, position.instrument, position.quantity + traded, entity_id="FUND"
+            )
         builder = builder.position(position)
     return builder.build()
 

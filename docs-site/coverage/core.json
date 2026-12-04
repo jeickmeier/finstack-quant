@@ -691,7 +691,7 @@
         "notebook": "02_pricing/instruments/credit_derivatives.ipynb",
         "cell_id": "cds-contract",
         "status": "proven",
-        "coverage": "Typed CDS from premium and protection legs, with its printed contract terms."
+        "coverage": "Typed CDS from its North American ISDA convention, with its printed contract terms and the leg terms the convention supplies."
       },
       {
         "notebook": "02_pricing/instruments/credit_derivatives.ipynb",

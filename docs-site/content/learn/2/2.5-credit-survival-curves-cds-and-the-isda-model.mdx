@@ -16,8 +16,6 @@ references:
 - '#bloomberg-cds-model'
 api:
 - finstack_quant.calibration.calibrate
-- finstack_quant.core.dates.DayCount
-- finstack_quant.core.dates.Tenor
 - finstack_quant.core.dates.add_business_days
 - finstack_quant.core.dates.next_cds_date
 - finstack_quant.core.dates.next_imm
@@ -28,8 +26,6 @@ api:
 - finstack_quant.portfolio.aggregate_metrics
 - finstack_quant.portfolio.value_portfolio
 - finstack_quant.valuations.instruments.CreditDefaultSwap
-- finstack_quant.valuations.instruments.PremiumLegSpec
-- finstack_quant.valuations.instruments.ProtectionLegSpec
 - finstack_quant.valuations.instruments.price_instrument
 status: published
 ---
@@ -105,48 +101,41 @@ This lesson completes the base priced book by adding the CDS and its replayable 
 
 ### Build the contract and bootstrap its curve
 
-The first block builds the contract from its premium and protection legs.
+The first block builds the contract from its North American ISDA convention and prints the terms that convention gives the premium and protection legs.
 
 {/* notebook-block notebook="02_pricing/instruments/credit_derivatives.ipynb" cell="cds-contract" role="build" */}
 ```python exec id=cds-contract role=build
 from datetime import date
 
-from finstack_quant.core.dates import DayCount, Tenor
 from finstack_quant.core.money import Money
-from finstack_quant.valuations.instruments import (
-    CreditDefaultSwap,
-    PremiumLegSpec,
-    ProtectionLegSpec,
-)
+from finstack_quant.valuations.instruments import CreditDefaultSwap
 
 AS_OF = date(2025, 1, 15)
 
 
 def acme_cds(coupon_bp: float = 100.0, end: date = date(2030, 3, 20)) -> CreditDefaultSwap:
     """Protection bought on ACME: USD 1m, North American terms, starting 20 March 2025."""
-    premium = PremiumLegSpec(
-        start=date(2025, 3, 20),
-        end=end,
-        frequency=Tenor.quarterly(),
-        day_count=DayCount.ACT_360,
-        coupon_bp=coupon_bp,
-        discount_curve_id="USD-OIS",
-        calendar_id="usny",
-        business_day_convention="following",
-        date_regime="standard",
+    # The convention supplies the standard terms of both legs; the dict holds this trade's own.
+    standard = CreditDefaultSwap.from_convention(
+        "isda_na",
+        coupon_bp,
+        {
+            "id": "ACME-CDS",
+            "notional": Money(1_000_000, "USD"),
+            "side": "pay",
+            "include_valuation_date_cashflows": False,
+            "start": date(2025, 3, 20),
+            "end": end,
+            "recovery_rate": 0.4,
+            "discount_curve_id": "USD-OIS",
+            "credit_curve_id": "ACME-HZD",
+        },
     )
-    protection = ProtectionLegSpec("ACME-HZD", recovery_rate=0.4, settlement_delay=3)
 
+    # The book's tag and sector label are not contract terms, so they go on the built contract.
     return (
-        CreditDefaultSwap
-        .builder()
-        .id("ACME-CDS")
-        .notional(Money(1_000_000, "USD"))
-        .side("pay")
-        .convention("isda_na")
-        .premium_leg(premium)
-        .protection_leg(protection)
-        .include_valuation_date_cashflows(False)
+        standard
+        .to_builder()
         .attributes({"tags": ["credit-hedge"], "meta": {"sector": "corporate"}})
         .build()
     )
@@ -154,16 +143,28 @@ def acme_cds(coupon_bp: float = 100.0, end: date = date(2030, 3, 20)) -> CreditD
 
 # The contract the base stage adds to the book.
 cds = acme_cds()
+premium, protection = cds.premium_leg, cds.protection_leg
 
 print({
     "base_stage_added": [cds.id],
     "cds_terms": {
         "id": cds.id,
         "notional": cds.notional,
-        "coupon_bp": cds.premium_leg.coupon_bp,
-        "discount_curve": cds.premium_leg.discount_curve_id,
-        "credit_curve": cds.protection_leg.credit_curve_id,
+        "coupon_bp": premium.coupon_bp,
+        "discount_curve": premium.discount_curve_id,
+        "credit_curve": protection.credit_curve_id,
     },
+})
+
+# The terms the North American convention supplied to the two legs.
+print({
+    "frequency": premium.frequency,
+    "day_count": premium.day_count,
+    "stub": premium.stub,
+    "business_day_convention": premium.business_day_convention,
+    "calendar": premium.calendar_id,
+    "date_regime": premium.date_regime,
+    "settlement_delay_business_days": protection.settlement_delay,
 })
 ```
 {/* /notebook-block */}

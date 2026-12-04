@@ -126,8 +126,9 @@ from _shared.analyst_book import (
 market = tracks.build_market("credit", core_stage="common")
 book = tracks.build_book("credit", core_stage="common")
 
-# The same contracts, keyed by position id, for the independent checks below.
-contracts = {**common_instruments("common"), **tracks.credit_extension()}
+# The book's contracts, keyed by position id, for the independent checks below. The first
+# eight positions are the common book's.
+contracts = {position.position_id: position.instrument for position in book.positions}
 common_ids = set(common_instruments("common"))
 
 # The book's own table names the type of each position.
@@ -1579,8 +1580,9 @@ from _shared.analyst_book import (
 market = tracks.build_market("vol", core_stage="common")
 book = tracks.build_book("vol", core_stage="common")
 
-# The same contracts, keyed by position id, for the independent checks below.
-contracts = {**common_instruments("common"), **tracks.vol_extension()}
+# The book's contracts, keyed by position id, for the independent checks below. The first
+# eight positions are the common book's.
+contracts = {position.position_id: position.instrument for position in book.positions}
 common_ids = set(common_instruments("common"))
 
 # The book's own table names the type of each position.
@@ -2093,9 +2095,7 @@ print(
 {/* notebook-block notebook="08_capstone/end_to_end_volatility_portfolio_workflow.ipynb" cell="vol-ctd-basis" role="build" */}
 ```python exec id=vol-ctd-basis role=build
 future_inputs = tracks.futures_inputs()
-# The listed-future terms have no field readers, so the entry price comes from the contract's
-# fields as a dict.
-quote = future_inputs["UST-FUTURE"].to_dict()["terms"]["entry_price"]
+quote = future_inputs["UST-FUTURE"].terms.entry_price
 
 delivery_rows = []
 for label, m in [("base", market), ("joint_stress", stress)]:
@@ -2530,7 +2530,7 @@ from finstack_quant.reporting.theme import INSTITUTIONAL
 # A conditional PM decision for this synthetic case; no trade is executed.
 trim_fraction = 0.50
 trim_row = scenario.loc[scenario.position == "UST-FUTURE"].iloc[0]
-held_contracts = contracts["UST-FUTURE"].to_dict()["terms"]["contracts"]
+held_contracts = contracts["UST-FUTURE"].terms.contracts
 trim_contracts = held_contracts * trim_fraction
 trim_base = (
     float(positions.loc[positions.position == "UST-FUTURE", "usd_value"].iloc[0]) * trim_fraction

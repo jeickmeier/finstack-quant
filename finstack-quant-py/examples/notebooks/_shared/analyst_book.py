@@ -50,8 +50,6 @@ from finstack_quant.valuations.instruments import (
     FixedLegSpec,
     FloatLegSpec,
     InterestRateSwap,
-    PremiumLegSpec,
-    ProtectionLegSpec,
     TermLoan,
 )
 
@@ -184,28 +182,24 @@ def _index_call() -> EquityOption:
 
 def _acme_cds() -> CreditDefaultSwap:
     """Lesson 2.5's CDS: protection bought on ACME, USD 1m at 100 bp to 20 March 2030."""
-    premium = PremiumLegSpec(
-        start=date(2025, 3, 20),
-        end=date(2030, 3, 20),
-        frequency=Tenor.quarterly(),
-        day_count=DayCount.ACT_360,
-        coupon_bp=100.0,
-        discount_curve_id="USD-OIS",
-        calendar_id="usny",
-        business_day_convention="following",
-        date_regime="standard",
+    standard = CreditDefaultSwap.from_convention(
+        "isda_na",
+        100.0,
+        {
+            "id": "ACME-CDS",
+            "notional": Money(1_000_000, "USD"),
+            "side": "pay",
+            "include_valuation_date_cashflows": False,
+            "start": date(2025, 3, 20),
+            "end": date(2030, 3, 20),
+            "recovery_rate": 0.4,
+            "discount_curve_id": "USD-OIS",
+            "credit_curve_id": "ACME-HZD",
+        },
     )
-    protection = ProtectionLegSpec("ACME-HZD", recovery_rate=0.4, settlement_delay=3)
     return (
-        CreditDefaultSwap
-        .builder()
-        .id("ACME-CDS")
-        .notional(Money(1_000_000, "USD"))
-        .side("pay")
-        .convention("isda_na")
-        .premium_leg(premium)
-        .protection_leg(protection)
-        .include_valuation_date_cashflows(False)
+        standard
+        .to_builder()
         .attributes({"tags": ["credit-hedge"], "meta": {"sector": "corporate"}})
         .build()
     )

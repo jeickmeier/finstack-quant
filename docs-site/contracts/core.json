@@ -831,8 +831,6 @@
       "_shared.analyst_book.build_book",
       "_shared.analyst_book.build_market",
       "finstack_quant.calibration.calibrate",
-      "finstack_quant.core.dates.DayCount",
-      "finstack_quant.core.dates.Tenor",
       "finstack_quant.core.dates.add_business_days",
       "finstack_quant.core.dates.next_cds_date",
       "finstack_quant.core.dates.next_imm",
@@ -843,8 +841,6 @@
       "finstack_quant.portfolio.aggregate_metrics",
       "finstack_quant.portfolio.value_portfolio",
       "finstack_quant.valuations.instruments.CreditDefaultSwap",
-      "finstack_quant.valuations.instruments.PremiumLegSpec",
-      "finstack_quant.valuations.instruments.ProtectionLegSpec",
       "finstack_quant.valuations.instruments.price_instrument"
     ],
     "models": [
