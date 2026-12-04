@@ -2,6 +2,15 @@
 
 ## Itemized changes
 
+### `ListedFutureTerms`: a property for every term (Python)
+
+- `ListedFutureTerms` gains read-only properties for its ten wire fields:
+  `contracts`, `multiplier`, `currency`, `entry_price`, `quoted_price`,
+  `settlement_price`, `last_trading_date`, `settlement_date`, `position`
+  and `settlement`. The class had none, so a term could only be read from
+  `to_json()`. In WASM the terms are a plain object and the fields are read
+  directly, so nothing changes there.
+
 ### A single-name CDS from its convention
 
 - New in all three hosts: Rust
