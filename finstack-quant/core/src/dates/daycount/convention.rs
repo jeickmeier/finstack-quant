@@ -466,6 +466,7 @@ impl DayCount {
         self.validate_context(ctx)?;
         if start == end {
             match self {
+                DayCount::Bus252 => return year_fraction_bus252(start, end, ctx),
                 DayCount::Act365L => {
                     validate_act_365l_interval(start, end, ctx)?;
                 }

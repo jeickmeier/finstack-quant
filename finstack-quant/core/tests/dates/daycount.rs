@@ -1173,6 +1173,34 @@ fn actact_isma_rejects_uncontained_long_stub_without_slicing() {
 }
 
 #[test]
+fn actact_isma_accepts_nominal_references_from_a_quarterly_imm_schedule() {
+    use finstack_quant_core::dates::{BusinessDayConvention, GridMode, ScheduleSpec, StubKind};
+
+    let spec = ScheduleSpec {
+        start: make_date(2025, 3, 19),
+        end: make_date(2025, 6, 18),
+        frequency: Tenor::quarterly(),
+        stub: StubKind::None,
+        grid: GridMode::QuarterlyImm,
+        business_day_convention: BusinessDayConvention::Unadjusted,
+        calendar_id: None,
+        payment_lag_days: 0,
+        fixing_lag_business_days: None,
+    };
+    let reference = spec.nominal_reference().unwrap();
+    let start = reference.roll_date(0).unwrap();
+    let end = reference.roll_date(1).unwrap();
+    assert_eq!((start, end), (spec.start, spec.end));
+    let full = icma_with_period(start, end, spec.frequency, start, end).unwrap();
+    assert!((full - 0.25).abs() < TOL);
+    let settlement = make_date(2025, 5, 19);
+    let partial = icma_with_period(settlement, end, spec.frequency, start, end).unwrap();
+    assert!((partial - 30.0 / (4.0 * 91.0)).abs() < TOL);
+    let off_grid = make_date(2025, 6, 17);
+    assert!(icma_with_period(start, off_grid, spec.frequency, start, off_grid).is_err());
+}
+
+#[test]
 fn actact_isma_rejects_frequency_period_mismatch_and_non_nominal_endpoints() {
     let start = make_date(2025, 1, 15);
     let end = make_date(2025, 7, 15);
@@ -1232,6 +1260,32 @@ fn actact_isma_reference_period_rejects_invalid_ranges() {
 }
 
 // Bus/252 - Calendar-Dependent
+
+#[test]
+fn bus252_equal_dates_require_calendar_coverage() {
+    let context = DayCountContext {
+        calendar: Some(by_id("sgsi")),
+        ..Default::default()
+    };
+    let supported = make_date(2026, 1, 1);
+    assert_eq!(
+        DayCount::Bus252
+            .year_fraction(supported, supported, context)
+            .unwrap(),
+        0.0
+    );
+    let unsupported = make_date(2028, 1, 3);
+    assert!(
+        DayCount::Bus252
+            .year_fraction(unsupported, unsupported, context)
+            .is_err()
+    );
+    assert!(
+        DayCount::Bus252
+            .signed_year_fraction(unsupported, unsupported, context)
+            .is_err()
+    );
+}
 
 #[test]
 fn bus252_requires_calendar() {

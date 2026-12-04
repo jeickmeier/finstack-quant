@@ -259,54 +259,21 @@ pub(crate) fn emit_fixed_coupons_on(
                     },
                     is_termination_date,
                 )?;
-                let coupon_period = day_count_ctx.coupon_period;
-                let is_icma = spec.schedule.day_count == DayCount::ActActIsma;
-                let mut nominal_dates = Vec::new();
-                let mut reference = coupon_period;
-                if is_icma
-                    && coupon_period.is_some_and(|(lo, hi)| accrual_start < lo || accrual_end > hi)
-                {
-                    crate::builder::date_generation::visit_icma_periods(
-                        accrual_start,
-                        accrual_end,
-                        day_count_ctx,
-                        Some(spec.schedule.end_of_month),
-                        Some(schedule.grid_anchor),
-                        |lo, hi| {
-                            if nominal_dates.is_empty() {
-                                nominal_dates.push(lo);
-                            }
-                            nominal_dates.push(hi);
-                            Ok(())
-                        },
-                    )?;
-                    reference = match nominal_dates.as_slice() {
-                        [lo, hi] => Some((*lo, *hi)),
-                        _ => None,
-                    };
-                }
-                let context =
-                    super::accrual_context_state(&spec.schedule, reference, is_termination_date)?;
-                let accrual = if nominal_dates.len() > 2 {
-                    CashFlowAccrual::from_nominal_dates(
-                        accrual_start,
-                        accrual_end,
-                        spec.schedule.day_count,
-                        None,
-                        context,
-                        nominal_dates,
-                    )
-                } else {
-                    CashFlowAccrual::new(
-                        accrual_start,
-                        accrual_end,
-                        spec.schedule.day_count,
-                        None,
-                        context,
-                    )
-                }?;
+                let accrual = crate::builder::schedule_cashflow_accrual(
+                    accrual_start,
+                    accrual_end,
+                    spec.schedule.day_count,
+                    None,
+                    super::accrual_context_state(
+                        &spec.schedule,
+                        day_count_ctx.coupon_period,
+                        is_termination_date,
+                    )?,
+                    schedule.grid_anchor,
+                    spec.schedule.end_of_month,
+                )?;
 
-                let yf = if is_icma {
+                let yf = if spec.schedule.day_count == DayCount::ActActIsma {
                     accrual.year_fraction()
                 } else {
                     crate::builder::periods::contractual_accrual(
@@ -404,7 +371,11 @@ fn floating_accrual_context(
     crate::builder::periods::period_day_count_context(
         period,
         schedule.calendar,
-        crate::builder::periods::AccrualConventions::from_schedule(&schedule.spec.schedule),
+        crate::builder::periods::AccrualConventions {
+            grid_anchor: (schedule.spec.schedule.day_count == DayCount::ActActIsma)
+                .then_some(schedule.grid_anchor),
+            ..crate::builder::periods::AccrualConventions::from_schedule(&schedule.spec.schedule)
+        },
         schedule.terminal_accrual_end == Some(end),
     )
 }
@@ -415,12 +386,22 @@ fn floating_year_fraction(
     start: Date,
     end: Date,
 ) -> finstack_quant_core::Result<f64> {
+    let context = floating_accrual_context(schedule, period, end)?;
+    if schedule.spec.schedule.day_count == DayCount::ActActIsma {
+        return crate::builder::date_generation::icma_sliced_year_fraction(
+            start,
+            end,
+            context,
+            Some(schedule.spec.schedule.end_of_month),
+            Some(schedule.grid_anchor),
+        );
+    }
     crate::builder::periods::contractual_accrual(
         schedule.spec.schedule.day_count,
         (period.accrual_start, period.accrual_end),
         start,
         end,
-        floating_accrual_context(schedule, period, end)?,
+        context,
     )
 }
 
@@ -799,7 +780,7 @@ pub(crate) fn emit_float_coupons_on(
                 segments.iter().zip(settlements).zip(split_amounts)
             {
                 let float_ctx = floating_accrual_context(schedule, period, segment.end)?;
-                let accrual = CashFlowAccrual::new(
+                let accrual = crate::builder::schedule_cashflow_accrual(
                     segment.start,
                     segment.end,
                     spec.schedule.day_count,
@@ -809,6 +790,8 @@ pub(crate) fn emit_float_coupons_on(
                         float_ctx.coupon_period,
                         schedule.terminal_accrual_end == Some(segment.end),
                     )?,
+                    schedule.grid_anchor,
+                    spec.schedule.end_of_month,
                 )?;
                 if !cash_fraction_dec.is_zero() {
                     out_flows.push(

@@ -23,7 +23,8 @@ const numericTypes = new Set([
 ]);
 /** Exact supplied digits with grouping; null as an em dash; no rounding or unit. */
 function formatCell(value: EnvelopeCell, numeric: boolean): string {
-  if (value == null || !numeric) return formatRaw(value);
+  if (value == null || !numeric || typeof value === "string")
+    return formatRaw(value);
   if (typeof value === "number" && !Number.isFinite(value))
     return String(value);
   return groupDecimal(String(value));
@@ -45,7 +46,8 @@ function envelopeColumns(
       cell: (context) => {
         const value = context.getValue() as EnvelopeCell;
         return missingCell !== undefined &&
-          (value == null || Number.isNaN(value))
+          (value == null ||
+            (column.data.type === "float64" && Number.isNaN(value)))
           ? missingCell
           : formatCell(value, numeric);
       },
@@ -61,7 +63,7 @@ export interface TableEnvelopeProps {
   loading?: boolean;
   error?: string;
   emptyState?: ReactNode;
-  /** Shown for a null or NaN cell, for a table where Rust holds a missing value as NaN; omitted shows an em dash and the digits text. */
+  /** Shown for a null cell or for NaN in non-nullable float storage. Present nullable float values retain their text. */
   missingCell?: ReactNode;
 }
 /**

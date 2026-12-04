@@ -1500,10 +1500,13 @@
             },
             "values": {
               "items": {
-                "format": "double",
-                "type": [
-                  "number",
-                  "null"
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/NonFiniteF64Wire"
+                  },
+                  {
+                    "type": "null"
+                  }
                 ]
               },
               "type": "array"

@@ -1,7 +1,6 @@
 //! Canonical JSON serialization and SHA-256 content-hash implementation.
 
 use serde::Serialize;
-use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use crate::InputError;
@@ -30,25 +29,10 @@ const HEX_DIGITS: &[u8; 16] = b"0123456789abcdef";
 /// finite, or [`crate::Error::Internal`] when the value's serde implementation
 /// cannot produce JSON.
 pub fn to_canonical_bytes<T: Serialize>(value: &T) -> crate::Result<Vec<u8>> {
-    let json_value = super::value_serializer::to_value(value).map_err(canonical_value_error)?;
-    canonical_bytes_of_value(&json_value)
-}
-
-/// Serialize an existing JSON value to deterministic, compact, key-sorted bytes.
-///
-/// # Arguments
-///
-/// * `value` - JSON tree whose object keys will be sorted recursively while
-///   array order and scalar representations remain unchanged.
-///
-/// # Errors
-///
-/// Returns [`crate::Error::Internal`] if the canonical JSON tree cannot be
-/// encoded.
-fn canonical_bytes_of_value(value: &Value) -> crate::Result<Vec<u8>> {
-    // `serde_json::Map` is a `BTreeMap` (the `preserve_order` feature is off),
-    // so object keys are already byte-ordered; see `map_keys_iterate_sorted`.
-    serde_json::to_vec(value)
+    let mut json_value = super::value_serializer::to_value(value).map_err(canonical_value_error)?;
+    // A downstream crate may enable serde_json's preserve_order feature.
+    json_value.sort_all_objects();
+    serde_json::to_vec(&json_value)
         .map_err(|error| crate::Error::Internal(format!("canonical JSON encoding failed: {error}")))
 }
 
@@ -101,21 +85,12 @@ fn canonical_value_error(error: CanonicalValueError) -> crate::Error {
 mod tests {
     use super::*;
 
-    /// `canonical_bytes_of_value` relies on `serde_json::Map` being ordered
-    /// (the `preserve_order` feature must stay off). Guard that assumption.
     #[test]
-    fn map_keys_iterate_sorted() {
-        let mut map = serde_json::Map::new();
-        for key in ["zeta", "alpha", "mid", "Beta"] {
-            map.insert(key.to_string(), Value::Null);
-        }
-        let keys: Vec<&str> = map.keys().map(String::as_str).collect();
-        assert_eq!(keys, ["Beta", "alpha", "mid", "zeta"]);
-
-        let bytes = canonical_bytes_of_value(&Value::Object(map)).expect("encodes");
+    fn sorts_nested_object_keys_and_preserves_array_order() {
+        let value = serde_json::json!({"z": [{"z": 3, "a": 2}, 1], "a": 0});
         assert_eq!(
-            String::from_utf8(bytes).expect("utf8"),
-            r#"{"Beta":null,"alpha":null,"mid":null,"zeta":null}"#
+            to_canonical_bytes(&value).expect("encodes"),
+            br#"{"a":0,"z":[{"a":2,"z":3},1]}"#
         );
     }
 }

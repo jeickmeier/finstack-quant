@@ -4,7 +4,7 @@ use super::policy::*;
 use super::state::*;
 use crate::bond::{Bond, CallPut, CashflowSpec, ReturnFloorKind};
 use finstack_quant_cashflows::builder::CouponType;
-use finstack_quant_cashflows::builder::FloatingRateObservation;
+use finstack_quant_cashflows::builder::{FloatingCouponReplayState, FloatingRateObservation};
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
 use finstack_quant_core::market_data::context::MarketContext;
@@ -481,6 +481,36 @@ fn past_overnight_payment_retains_only_fully_determined_pending_pik() {
         * (1.0_f64 + 0.03 * 3.0 / 360.0).powi(4)
         * (1.0 + 0.03 * 2.0 / 360.0);
     assert!((pik - 100.0 * (growth - 1.0 + 0.02 * 30.0 / 360.0)).abs() < 1e-10);
+}
+
+#[test]
+fn term_icma_long_stub_replays_its_original_nominal_grid() {
+    let as_of = time::macros::date!(2025 - 01 - 15);
+    let maturity = time::macros::date!(2025 - 02 - 28);
+    let market = stochastic_test_market(as_of);
+    let tree = stochastic_test_tree(95);
+    let mut bond = stochastic_test_bond(as_of, maturity);
+    bond.cashflow_spec = CashflowSpec::floating(
+        CurveId::new("USD-SOFR-3M"),
+        0.0,
+        Tenor::monthly(),
+        DayCount::ActActIsma,
+        Some(0),
+    )
+    .expect("floating specification");
+    bond.cashflow_spec.schedule_mut().stub = finstack_quant_core::dates::StubKind::LongBack;
+    let template = ReplayTemplate::new(&tree, &bond, &market, as_of).expect("long stub replay");
+    assert_eq!(template.floating.len(), 1);
+    let compiled = &template.floating[0].compiled;
+    let mut state = FloatingCouponReplayState::default();
+    compiled.observe_term(&mut state, 0.06).expect("rate");
+    compiled
+        .capture_notional(&mut state, 100.0)
+        .expect("notional");
+    let accrued = compiled
+        .accrued_amount(&state, time::macros::date!(2025 - 02 - 22))
+        .expect("partial second period");
+    assert!((accrued - 6.0 * (1.0 + 7.0 / 28.0) / 12.0).abs() < 1e-12);
 }
 
 #[test]

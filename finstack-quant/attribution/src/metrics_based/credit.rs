@@ -232,20 +232,9 @@ pub(super) fn apply(
                     curves_with_data
                 ));
             }
-        } else if let Some(hazard01) = inputs.val_t0.measures.get(MetricId::Hazard01.as_str()) {
-            let avg_shift = if let Some(avg_shift) = inputs.shifts.avg_hazard_shift_bp {
-                avg_shift
-            } else {
-                note_warning(
-                    attribution,
-                    "Credit attribution has Hazard01 but no measurable hazard intensity shift; credit P&L set to zero",
-                    inputs.instrument.id(),
-                    "credit_curves",
-                );
-                0.0
-            };
+        } else if let Some((hazard01, parallel_shift)) = inputs.shifts.parallel_hazard {
             attribution.credit_curves_pnl = inputs.money(
-                hazard01 * avg_shift,
+                hazard01 * parallel_shift,
                 "hazard intensity P&L",
                 attribution,
                 non_finite_detected,
@@ -255,26 +244,17 @@ pub(super) fn apply(
                 "Hazard",
                 FactorWorking::Scalar {
                     unit: MoveUnit::BasisPoint,
-                    sensitivity: *hazard01,
-                    market_move: avg_shift,
+                    sensitivity: hazard01,
+                    market_move: parallel_shift,
                 },
-                hazard01 * avg_shift,
+                hazard01 * parallel_shift,
             );
             credit_has_data = true;
-            if inputs.shifts.hazard_curves_measured > 1 {
-                attribution.meta.notes.push(format!(
-                    "Credit attribution uses aggregate Hazard01 with average hazard intensity shift across {} curves",
-                    inputs.shifts.hazard_curves_measured
-                ));
-            }
         } else if inputs
             .shifts
             .avg_credit_shift_bp
             .is_some_and(|s| s.abs() > 0.0)
-            || inputs
-                .shifts
-                .avg_hazard_shift_bp
-                .is_some_and(|s| s.abs() > 0.0)
+            || inputs.shifts.unmeasured_hazard_moved
         {
             // No credit sensitivity metric at all while credit curves measurably moved —
             // note the silent zero (see the rates-ladder counterpart above).

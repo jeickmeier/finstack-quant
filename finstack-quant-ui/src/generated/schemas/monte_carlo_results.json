@@ -275,10 +275,13 @@
             },
             "values": {
               "items": {
-                "format": "double",
-                "type": [
-                  "number",
-                  "null"
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/d_a176fd07772b7dfa6e59"
+                  },
+                  {
+                    "type": "null"
+                  }
                 ]
               },
               "type": "array"

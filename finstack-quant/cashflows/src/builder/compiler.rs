@@ -166,6 +166,7 @@ pub(crate) struct FixedSchedule {
 /// Compiled floating-coupon schedule produced by [`compute_coupon_schedules`].
 #[derive(Clone)]
 pub(crate) struct FloatSchedule {
+    pub(crate) grid_anchor: Date,
     pub(crate) spec: FloatingCouponSpec,
     pub(crate) calendar: &'static dyn HolidayCalendar,
     pub(crate) fixing_calendar: &'static dyn HolidayCalendar,
@@ -178,6 +179,7 @@ pub(crate) struct FloatSchedule {
 /// Periodic fee schedule compiled from a fee spec.
 #[derive(Clone)]
 pub(super) struct PeriodicFee {
+    pub(super) grid_anchor: Date,
     /// Accrual conventions shared with the coupon paths.
     pub(super) schedule: ScheduleParams,
     pub(super) base: FeeBase,
@@ -236,6 +238,10 @@ pub(super) fn build_fee_schedules(
                 let calendar = calendar_by_id_strict(calendar_id)?;
                 let terminal = terminal_accrual_end(&periods, maturity);
                 periodic_fees.push(PeriodicFee {
+                    grid_anchor: match stub {
+                        StubKind::ShortFront | StubKind::LongFront => maturity,
+                        _ => issue,
+                    },
                     schedule,
                     base: base.clone(),
                     bp: *bp,
@@ -570,6 +576,7 @@ pub(super) fn compute_coupon_schedules(
                 let fixing_calendar = calendar_by_id_strict(fixing_calendar_id)?;
                 let terminal = terminal_accrual_end(&periods, maturity);
                 float_schedules.push(FloatSchedule {
+                    grid_anchor,
                     spec,
                     calendar,
                     fixing_calendar,

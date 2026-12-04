@@ -298,7 +298,7 @@ export interface D_2F3Bf3B3F13Fb41B2Ca2 {
       }
     | {
         type: "nullable_float64";
-        values: (number | null)[];
+        values: (DA176Fd07772B7Dfa6E59 | null)[];
       }
     | {
         type: "u_int32";
