@@ -238,7 +238,6 @@
     "imports": [
       "_shared.analyst_book.AS_OF",
       "_shared.analyst_book.RISK_METRICS",
-      "_shared.analyst_book.book_spec",
       "_shared.analyst_book.build_book",
       "_shared.analyst_book.build_market",
       "_shared.analyst_book.expected_metrics",
@@ -298,7 +297,6 @@
     ],
     "imports": [
       "_shared.analyst_book.AS_OF",
-      "_shared.analyst_book.book_spec",
       "_shared.analyst_book.instruments",
       "_shared.analyst_history.HISTORY_DATES",
       "_shared.analyst_history.history_market",
@@ -383,7 +381,6 @@
     ],
     "imports": [
       "_shared.analyst_book.AS_OF",
-      "_shared.analyst_book.book_spec",
       "_shared.analyst_book.build_book",
       "_shared.analyst_book.build_market",
       "_shared.analyst_book.calibration_envelope",
@@ -962,7 +959,6 @@
     ],
     "imports": [
       "_shared.analyst_book.AS_OF",
-      "_shared.analyst_book.book_spec",
       "_shared.analyst_book.build_market",
       "_shared.analyst_book.instruments",
       "_shared.analyst_liquidity.liquidity_panel",
@@ -1072,7 +1068,6 @@
     "imports": [
       "_shared.analyst_book.AS_OF",
       "_shared.analyst_book.RISK_METRICS",
-      "_shared.analyst_book.book_spec",
       "_shared.analyst_book.build_book",
       "_shared.analyst_book.build_market",
       "_shared.analyst_book.expected_metrics",

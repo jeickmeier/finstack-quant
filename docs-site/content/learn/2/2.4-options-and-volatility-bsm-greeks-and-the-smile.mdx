@@ -102,7 +102,7 @@ Garman–Kohlhagen treats foreign currency like an asset paying the foreign rate
 
 <BuildIt>
 
-<FixtureBuild fixture="options" sources="_shared/analyst_book.py · _shared/instrument_fixtures.py">
+<FixtureBuild fixture="options" sources="_shared/analyst_book.py">
 
 This lesson extends the rates-stage market of lesson 2.3 with the index level, its dividend yield, the SPX surface and the EUR/USD smile. The first block adds those four inputs and builds the SPX call in view, so the contract multiplier and market identifiers are inputs to the public pricer rather than values hidden inside a helper. `build_market("options")` and `instruments("options")` in `_shared/analyst_book.py` return the same market and call for later lessons, and a check in the lab notebook keeps them equal.
 

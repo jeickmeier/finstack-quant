@@ -22,8 +22,10 @@ import pandas as pd
 
 from finstack_quant.calibration import calibrate
 from finstack_quant.core.market_data import FxMatrix, MarketContext
+from finstack_quant.portfolio import Portfolio, Position
+from finstack_quant.valuations.instruments import Deposit
 
-from .analyst_book import AS_OF, book_spec, build_market, calibration_envelope
+from .analyst_book import AS_OF, build_market, calibration_envelope, instruments
 
 RISK_SEED = 20260824
 ASSET_COLUMNS = ("government", "corporate", "equity", "cash")
@@ -36,8 +38,8 @@ def performance_history() -> list[dict[str, Any]]:
 
     Returns:
         Fresh start/end ISO dates, reporting currency and illustrative
-        benchmark simple returns. Obtain positions from ``history_spec`` and
-        the market from ``history_market``. Carry settled contractual payments
+        benchmark simple returns. Obtain the dated book from ``history_spec``
+        and the market from ``history_market``. Carry settled contractual payments
         and trades in an explicit USD cash ledger; external flows change that
         ledger at their actual dates. No NAV or portfolio return is invented.
 
@@ -91,42 +93,41 @@ def history_events() -> list[dict[str, Any]]:
     ]
 
 
-def history_spec(as_of: date) -> dict[str, Any]:
-    """Return a fresh dated base book after trades and maturity settlements.
+def history_spec(held_on: date, as_of: date | None = None) -> Portfolio:
+    """Return the dated base book after trades and maturity settlements.
 
     Args:
-        as_of: Snapshot date within ``HISTORY_DATES``; same-day trades have
-            already executed. Matured deposits are retired after transferring
-            their redemption to cash. Use previous-day held positions, with
-            ``as_of`` advanced, when extracting same-day contractual payments.
+        held_on: Date within the history window whose holdings are wanted;
+            same-day trades have already executed. Matured deposits are retired
+            after transferring their redemption to cash.
+        as_of: Valuation date of the returned book; ``held_on`` unless given. A
+            book cannot be re-dated, so pass the next day here with the previous
+            day's holdings when extracting same-day contractual payments.
 
     Returns:
-        Native portfolio specification. External flows and contractual paid
-        cash remain in the separately visible cash ledger, not position PV.
+        New native portfolio, built as lesson 3.1's ``book_on`` builds it.
+        External flows and contractual paid cash remain in the separately
+        visible cash ledger, not position PV.
 
     Raises:
-        ValueError: If the date is outside the history window.
+        ValueError: If ``held_on`` is outside the history window.
 
-    >>> history_spec(date(2025, 5, 1))["positions"][5]["quantity"]
+    >>> history_spec(date(2025, 5, 1)).positions[5].quantity
     1.5
     """
-    _history_fraction(as_of)
-    spec = book_spec("base")
-    spec["as_of"] = as_of.isoformat()
-    for event in history_events():
-        if event["type"] == "trade" and date.fromisoformat(event["date"]) <= as_of:
-            for position in spec["positions"]:
-                if position["instrument_id"] == event["instrument_id"]:
-                    position["quantity"] += event["quantity_change"]
-    spec["positions"] = [
-        position
-        for position in spec["positions"]
-        if not (
-            position["instrument_spec"]["type"] == "deposit"
-            and date.fromisoformat(position["instrument_spec"]["spec"]["maturity"]) <= as_of
+    _history_fraction(held_on)
+    trades = [event for event in history_events() if event["type"] == "trade"]
+    builder = Portfolio.builder("ANALYST-BASE", "USD", as_of or held_on).entity("FUND")
+    for iid, contract in instruments("base").items():
+        if isinstance(contract, Deposit) and contract.maturity <= held_on:
+            continue
+        traded = sum(
+            event["quantity_change"]
+            for event in trades
+            if event["instrument_id"] == iid and date.fromisoformat(event["date"]) <= held_on
         )
-    ]
-    return spec
+        builder.position(Position(iid, contract, 1.0 + traded, entity_id="FUND"))
+    return builder.build()
 
 
 def _history_fraction(as_of: date) -> tuple[int, float]:

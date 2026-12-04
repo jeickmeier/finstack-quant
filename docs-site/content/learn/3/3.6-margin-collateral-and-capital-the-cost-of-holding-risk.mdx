@@ -211,6 +211,7 @@ from finstack_quant.core.dates import (
     prev_cds_date,
     prev_cds_semiannual_roll,
 )
+from finstack_quant.valuations.instruments import PremiumLegSpec
 
 # The base-stage market and the ACME CDS of lesson 2.5.
 credit_market = build_market("base")
@@ -218,13 +219,23 @@ cds = instruments("base")["ACME-CDS"]
 cds_base = price_instrument(cds, credit_market, AS_OF).value.amount
 
 # SIMM asks for a 2Y credit tenor and the quoted strip has none. Re-date the same contract to the
-# standard 2Y maturity and take its par spread on the existing curve as a synthetic quote.
+# standard 2Y maturity and take its par spread on the existing curve as a synthetic quote. The
+# premium leg carries the dates, so the contract is rebuilt around a re-dated copy of that leg.
 roll = prev_cds_semiannual_roll(AS_OF)
-two_year = instruments("base")["ACME-CDS"]
-two_year["instrument"]["spec"]["premium_leg"].update({
-    "start": prev_cds_date(AS_OF).isoformat(),
-    "end": next_semiannual_cds_maturity(date(roll.year + 2, roll.month, roll.day)).isoformat(),
-})
+leg = cds.premium_leg
+two_year_leg = PremiumLegSpec(
+    start=prev_cds_date(AS_OF),
+    end=next_semiannual_cds_maturity(date(roll.year + 2, roll.month, roll.day)),
+    frequency=leg.frequency,
+    day_count=leg.day_count,
+    coupon_bp=leg.coupon_bp,
+    discount_curve_id=leg.discount_curve_id,
+    calendar_id=leg.calendar_id,
+    business_day_convention=leg.business_day_convention,
+    date_regime=leg.date_regime,
+    stub=leg.stub,
+)
+two_year = cds.to_builder().premium_leg(two_year_leg).build()
 synthetic_2y = price_instrument(two_year, credit_market, AS_OF, metrics=["par_spread"]).get_metric(
     "par_spread"
 )
@@ -289,7 +300,7 @@ grid_pv = price_instrument(cds, grid_credit, AS_OF).value.amount
 
 print({
     "synthetic_2Y_spread_bp": synthetic_2y,
-    "maturity": two_year["instrument"]["spec"]["premium_leg"]["end"],
+    "maturity": two_year_leg.end.isoformat(),
     "grid_base_drift_usd": grid_pv - cds_base,
 })
 ```
@@ -569,27 +580,24 @@ gross_positive = max(swap_pv, 0) + max(cds_base, 0)
 ngr = max(net_mtm, 0) / gross_positive if gross_positive > 0 else 0.0
 
 # Notional and dates of the two trades, read from the contracts of lessons 2.3 and 2.5.
-swap_contract = swap["instrument"]["spec"]
-cds_contract = cds["instrument"]["spec"]
 trade_terms = [
     {
         "position": "USD-PAYER-IRS",
         "asset_class": "interest_rate",
-        "notional_usd": float(swap_contract["notional"]["amount"]),
-        "start": swap_contract["fixed_leg"]["start"],
-        "end": swap_contract["fixed_leg"]["end"],
+        "notional_usd": swap.notional.amount,
+        "start": swap.fixed_leg.start,
+        "end": swap.fixed_leg.end,
     },
     {
         "position": "ACME-CDS",
         "asset_class": "credit",
-        "notional_usd": float(cds_contract["notional"]["amount"]),
-        "start": cds_contract["premium_leg"]["start"],
-        "end": cds_contract["premium_leg"]["end"],
+        "notional_usd": cds.notional.amount,
+        "start": cds.premium_leg.start,
+        "end": cds.premium_leg.end,
     },
 ]
 schedule_rows = [
-    {**terms, "maturity_years": (date.fromisoformat(terms["end"]) - AS_OF).days / 365}
-    for terms in trade_terms
+    {**terms, "maturity_years": (terms["end"] - AS_OF).days / 365} for terms in trade_terms
 ]
 
 # Schedule IM trade by trade, then for the netting set: the gross sum times 0.4 + 0.6 x NGR.
@@ -683,7 +691,7 @@ from datetime import timedelta
 from finstack_quant.core.market_data import HazardCurve
 
 # The elected linear runoff reaches zero on the latest contractual maturity.
-longest_maturity_date = max(date.fromisoformat(row["end"]) for row in schedule_rows)
+longest_maturity_date = max(row["end"] for row in schedule_rows)
 longest_maturity = (longest_maturity_date - AS_OF).days / 365
 dates = [AS_OF + timedelta(days=round(365 * t)) for t in (0.0, 0.5, 1.0, 2.0, 3.0)]
 dates.append(longest_maturity_date)

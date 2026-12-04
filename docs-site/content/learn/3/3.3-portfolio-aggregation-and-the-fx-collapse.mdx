@@ -35,7 +35,7 @@ Materialization caches retain decoded contracts by content identity. They save r
 
 ### Build the base book
 
-`base_book` holds one unit of each of the seven base-stage contracts for a single fund, with USD as the reporting currency. `Portfolio.builder` takes the book id, the base currency and the valuation date; each `Position` names its contract, its quantity and the entity that owns it. The contracts are the wire forms that lessons 1.1 to 2.5 built, and the market is the calibrated base-stage market of lesson 2.5.
+`base_book` holds one unit of each of the seven base-stage contracts for a single fund, with USD as the reporting currency. `Portfolio.builder` takes the book id, the base currency and the valuation date; each `Position` names its contract, its quantity and the entity that owns it. The contracts are the ones that lessons 1.1 to 2.5 built, and the market is the calibrated base-stage market of lesson 2.5.
 
 {/* notebook-block notebook="05_portfolio/portfolio_construction_and_valuation.ipynb" cell="base-book" role="build" */}
 ```python exec id=base-book role=build
@@ -54,7 +54,7 @@ from finstack_quant.portfolio import (
 
 AS_OF = date(2025, 1, 15)
 
-# The seven contracts that lessons 1.1 to 2.5 built, in wire form.
+# The seven contracts that lessons 1.1 to 2.5 built.
 contracts = instruments("base")
 
 
@@ -221,7 +221,7 @@ bundle = {
         "entities": {entity: {"id": entity} for entity in book.entity_ids},
     },
     "instruments": [
-        {"artifact_id": contract_id, "envelope": contract}
+        {"artifact_id": contract_id, "envelope": json.loads(contract.to_json())}
         for contract_id, contract in contracts.items()
     ],
     "positions": [

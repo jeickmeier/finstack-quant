@@ -126,9 +126,12 @@ from _shared.analyst_book import (
 market = tracks.build_market("credit", core_stage="common")
 book = tracks.build_book("credit", core_stage="common")
 
-# The same contracts in wire form, keyed by position id, for the independent checks below.
+# The same contracts, keyed by position id, for the independent checks below.
 contracts = {**common_instruments("common"), **tracks.credit_extension()}
 common_ids = set(common_instruments("common"))
+
+# The book's own table names the type of each position.
+instrument_types = book.positions_table().to_pandas().set_index("position_id").instrument_type
 
 # The CLO of lesson C3. Its BBB note is held as one position beside the native book.
 holding = tracks.clo_bbb_holding()
@@ -222,20 +225,20 @@ print({"independent_individual_plus_BBB": direct_total, "native_portfolio_plus_B
 from finstack_quant.models.volatility import get_surface_vol
 
 # Independent closed-form calculation for the actual common European equity call.
-equity = contracts["SPX-CALL"]["instrument"]["spec"]
-tau = (date.fromisoformat(equity["expiry"]) - AS_OF).days / 365
-spot = float(market.get_price(equity["spot_id"]))
-q = float(market.get_price(equity["div_yield_id"]))
-K = float(equity["strike"])
-sigma = get_surface_vol(market.get_surface(equity["vol_surface_id"]), tau, K)
-discount = market.get_discount(equity["discount_curve_id"]).df(tau)
+equity = contracts["SPX-CALL"]
+tau = (equity.expiry - AS_OF).days / 365
+spot = float(market.get_price(equity.spot_id))
+q = float(market.get_price(equity.div_yield_id))
+K = equity.strike
+sigma = get_surface_vol(market.get_surface(equity.vol_surface_id), tau, K)
+discount = market.get_discount(equity.discount_curve_id).df(tau)
 r = -math.log(discount) / tau
 
 d1 = (math.log(spot / K) + (r - q + 0.5 * sigma * sigma) * tau) / (sigma * math.sqrt(tau))
 d2 = d1 - sigma * math.sqrt(tau)
 N1 = 0.5 * (1 + math.erf(d1 / math.sqrt(2)))
 N2 = 0.5 * (1 + math.erf(d2 / math.sqrt(2)))
-analytical_call = (spot * math.exp(-q * tau) * N1 - K * discount * N2) * float(equity["quantity"])
+analytical_call = (spot * math.exp(-q * tau) * N1 - K * discount * N2) * equity.quantity
 native_call = base.position_values["SPX-CALL"].value_native.amount
 analytical_price_error = analytical_call - native_call
 
@@ -662,9 +665,9 @@ print(
     "Trace contains remaining post-as-of cash only; exported defaulted-notional rows are loss records, not investor cash receipts, and zero-PV as-of records are excluded from the remaining-value reconciliation."
 )
 
-rev = contracts["ANALYST-REVOLVER"]["instrument"]["spec"]
-commitment = float(rev["commitment"]["amount"])
-drawn = float(rev["drawn"]["amount"])
+rev = contracts["ANALYST-REVOLVER"]
+commitment = rev.commitment.amount
+drawn = rev.drawn.amount
 util0 = drawn / commitment
 
 draw_rows = []
@@ -705,10 +708,10 @@ print(convert_regimes.to_string(index=False))
 ```python exec id=credit-margin-vm-schedule role=build
 from finstack_quant.margin import CsaSpec, ScheduleImCalculator, VmCalculator
 
-irs = contracts["USD-PAYER-IRS"]["instrument"]["spec"]
+irs = contracts["USD-PAYER-IRS"]
 irs_quantity = next(p.quantity for p in book.positions if p.position_id == "USD-PAYER-IRS")
-irs_notional = float(irs["notional"]["amount"]) * irs_quantity
-irs_end = date.fromisoformat(irs["fixed_leg"]["end"])
+irs_notional = irs.notional.amount * irs_quantity
+irs_end = irs.fixed_leg.end
 irs_remaining_years = (irs_end - AS_OF).days / 365
 
 im_schedule = ScheduleImCalculator.from_registry_id("bcbs_iosco")
@@ -1121,9 +1124,7 @@ credit_reference = {
     "track": TRACK,
     "as_of": AS_OF,
     "position_ids": list(book.position_ids),
-    "instrument_types": {
-        iid: contract["instrument"]["type"] for iid, contract in contracts.items()
-    },
+    "instrument_types": instrument_types.to_dict(),
     "positions": positions.copy(deep=True),
     "native_value": base.total_value,
     "BBB_value": bbb_pv,
@@ -1223,9 +1224,12 @@ from _shared.analyst_book import (
 market = tracks.build_market("vol", core_stage="common")
 book = tracks.build_book("vol", core_stage="common")
 
-# The same contracts in wire form, keyed by position id, for the independent checks below.
+# The same contracts, keyed by position id, for the independent checks below.
 contracts = {**common_instruments("common"), **tracks.vol_extension()}
 common_ids = set(common_instruments("common"))
+
+# The book's own table names the type of each position.
+instrument_types = book.positions_table().to_pandas().set_index("position_id").instrument_type
 
 # The calibration quotes of lesson 2.5 arrive in wire form; the typed envelope takes the
 # quote bumps of the stress stages.
@@ -1296,20 +1300,20 @@ print({"independent_individual_total": direct_total, "native_portfolio_total": c
 from finstack_quant.models.volatility import get_surface_vol
 
 # Independent closed-form calculation for the actual common European equity call.
-equity = contracts["SPX-CALL"]["instrument"]["spec"]
-tau = (date.fromisoformat(equity["expiry"]) - AS_OF).days / 365
-spot = float(market.get_price(equity["spot_id"]))
-q = float(market.get_price(equity["div_yield_id"]))
-K = float(equity["strike"])
-sigma = get_surface_vol(market.get_surface(equity["vol_surface_id"]), tau, K)
-discount = market.get_discount(equity["discount_curve_id"]).df(tau)
+equity = contracts["SPX-CALL"]
+tau = (equity.expiry - AS_OF).days / 365
+spot = float(market.get_price(equity.spot_id))
+q = float(market.get_price(equity.div_yield_id))
+K = equity.strike
+sigma = get_surface_vol(market.get_surface(equity.vol_surface_id), tau, K)
+discount = market.get_discount(equity.discount_curve_id).df(tau)
 r = -math.log(discount) / tau
 
 d1 = (math.log(spot / K) + (r - q + 0.5 * sigma * sigma) * tau) / (sigma * math.sqrt(tau))
 d2 = d1 - sigma * math.sqrt(tau)
 N1 = 0.5 * (1 + math.erf(d1 / math.sqrt(2)))
 N2 = 0.5 * (1 + math.erf(d2 / math.sqrt(2)))
-analytical_call = (spot * math.exp(-q * tau) * N1 - K * discount * N2) * float(equity["quantity"])
+analytical_call = (spot * math.exp(-q * tau) * N1 - K * discount * N2) * equity.quantity
 native_call = base.position_values["SPX-CALL"].value_native.amount
 analytical_price_error = analytical_call - native_call
 
@@ -1782,12 +1786,19 @@ print(
 {/* notebook-block notebook="08_capstone/end_to_end_volatility_portfolio_workflow.ipynb" cell="vol-ctd-basis" role="build" */}
 ```python exec id=vol-ctd-basis role=build
 future_inputs = tracks.futures_inputs()
+# The listed-future terms have no field readers, so the entry price comes from the contract's
+# fields as a dict.
+quote = future_inputs["UST-FUTURE"].to_dict()["terms"]["entry_price"]
+
 delivery_rows = []
 for label, m in [("base", market), ("joint_stress", stress)]:
     for deliverable in ["UST-DELIVERABLE-A", "UST-DELIVERABLE-B"]:
-        proxy = deepcopy(future_inputs["UST-FUTURE"])
-        proxy["instrument"]["spec"].update(
-            ctd_bond_id=deliverable, ctd_bond=future_inputs[deliverable]["instrument"]["spec"]
+        proxy = (
+            future_inputs["UST-FUTURE"]
+            .to_builder()
+            .ctd_bond_id(deliverable)
+            .ctd_bond(future_inputs[deliverable])
+            .build()
         )
         out = price_instrument(
             proxy,
@@ -1796,7 +1807,6 @@ for label, m in [("base", market), ("joint_stress", stress)]:
             model="bond_future_clean_price_proxy",
             metrics=["futures_price", "conversion_factor", "dv01"],
         )
-        quote = proxy["instrument"]["spec"]["terms"]["entry_price"]
         delivery_rows.append({
             "case": label,
             "deliverable": deliverable,
@@ -1823,10 +1833,10 @@ print(
 ```python exec id=vol-margin-vm-schedule role=build
 from finstack_quant.margin import CsaSpec, ScheduleImCalculator, VmCalculator
 
-irs = contracts["USD-PAYER-IRS"]["instrument"]["spec"]
+irs = contracts["USD-PAYER-IRS"]
 irs_quantity = next(p.quantity for p in book.positions if p.position_id == "USD-PAYER-IRS")
-irs_notional = float(irs["notional"]["amount"]) * irs_quantity
-irs_end = date.fromisoformat(irs["fixed_leg"]["end"])
+irs_notional = irs.notional.amount * irs_quantity
+irs_end = irs.fixed_leg.end
 irs_remaining_years = (irs_end - AS_OF).days / 365
 
 im_schedule = ScheduleImCalculator.from_registry_id("bcbs_iosco")
@@ -2156,14 +2166,13 @@ observed = [
 ]
 full = price_instrument(variance, end_market, end_date, metrics=["variance_expected"])
 
-forward_only = deepcopy(variance)
-forward_only["instrument"]["spec"]["start_date"] = end_date.isoformat()
+forward_only = variance.to_builder().start_date(end_date).build()
 forward_result = price_instrument(forward_only, end_market, end_date, metrics=["variance_expected"])
 initial = price_instrument(variance, market, AS_OF, metrics=["variance_expected"])
 
 # This daily-close contract annualizes at 252 and blends by return-sample count.
 # Calendar year fractions are used only to discount to settlement.
-maturity = date.fromisoformat(variance["instrument"]["spec"]["maturity"])
+maturity = variance.maturity
 contract_closes = [
     AS_OF + timedelta(days=i)
     for i in range((maturity - AS_OF).days + 1)
@@ -2241,7 +2250,7 @@ from finstack_quant.reporting.theme import INSTITUTIONAL
 # A conditional PM decision for this synthetic case; no trade is executed.
 trim_fraction = 0.50
 trim_row = scenario.loc[scenario.position == "UST-FUTURE"].iloc[0]
-held_contracts = float(contracts["UST-FUTURE"]["instrument"]["spec"]["terms"]["contracts"])
+held_contracts = contracts["UST-FUTURE"].to_dict()["terms"]["contracts"]
 trim_contracts = held_contracts * trim_fraction
 trim_base = (
     float(positions.loc[positions.position == "UST-FUTURE", "usd_value"].iloc[0]) * trim_fraction
@@ -2313,9 +2322,7 @@ vol_reference = {
     "track": TRACK,
     "as_of": AS_OF,
     "position_ids": list(book.position_ids),
-    "instrument_types": {
-        iid: contract["instrument"]["type"] for iid, contract in contracts.items()
-    },
+    "instrument_types": instrument_types.to_dict(),
     "positions": positions.copy(deep=True),
     "native_value": base.total_value,
     "BBB_value": 0.0,

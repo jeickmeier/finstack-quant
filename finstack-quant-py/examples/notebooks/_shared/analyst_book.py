@@ -1,14 +1,14 @@
-"""Fresh, cumulative teaching books using canonical public instrument payloads.
+"""Cumulative teaching books of typed instruments, one stage per curriculum part.
 
 Amounts are currency units, rates are decimals, and quoted spreads are basis
 points. ``USD-CASH`` and ``EUR-CASH`` are dated cash deposits, not perpetual
-bank balances. Every factory returns independently owned mutable objects; a
-later stage never mutates an earlier snapshot. Pricing remains in the public
-``finstack_quant`` APIs, visible in the lessons.
+bank balances. Each contract is built here as the lesson that introduces it
+builds it in view (1.1, 2.3, 2.4, 2.5 and 4.3); a parity cell in that lesson
+fails if the two drift. Every call returns new objects. Pricing remains in the
+public ``finstack_quant`` APIs, visible in the lessons.
 
->>> spec = book_spec("foundations")
->>> len(spec["positions"])
-4
+>>> list(instruments("foundations"))
+['USD-CORP', 'EUR-GOVT', 'USD-CASH', 'EUR-CASH']
 >>> "BORROWER-TL" in instruments("base")
 False
 """
@@ -16,11 +16,14 @@ False
 from __future__ import annotations
 
 from datetime import date, timedelta
+from decimal import Decimal
 import json
 from pathlib import Path
 from typing import Any
 
 from finstack_quant.calibration import calibrate
+from finstack_quant.cashflows.builder import FixedCouponSpec, ScheduleParams
+from finstack_quant.core.dates import DayCount, Tenor
 from finstack_quant.core.market_data import (
     DiscountCurve,
     ForwardCurve,
@@ -30,10 +33,24 @@ from finstack_quant.core.market_data import (
     ScalarTimeSeries,
     VolSurface,
 )
+from finstack_quant.core.money import Money
 from finstack_quant.portfolio import Portfolio, Position
+from finstack_quant.valuations.instruments import (
+    Bond,
+    CreditDefaultSwap,
+    Deposit,
+    EquityOption,
+    FixedLegSpec,
+    FloatLegSpec,
+    InterestRateSwap,
+    PremiumLegSpec,
+    ProtectionLegSpec,
+    TermLoan,
+)
 
-from .instrument_fixtures import cds, fixed_bond, instrument_envelope, irs, term_loan
 from .market import usd_sofr_curve, usd_sofr_fixings
+
+Contract = Bond | Deposit | InterestRateSwap | EquityOption | CreditDefaultSwap | TermLoan
 
 AS_OF = date(2025, 1, 15)
 STAGES = ("foundations", "rates", "options", "base", "common")
@@ -61,15 +78,179 @@ def _stage_index(stage: str) -> int:
     return STAGES.index(stage)
 
 
-def instruments(stage: str = "base") -> dict[str, dict[str, Any]]:
-    """Return fresh canonical instrument envelopes through a curriculum stage.
+def _fixed_bond(bond_id: str, notional: Money, coupon: str, sector: str) -> Bond:
+    """Lesson 1.1's bullet bond to January 2030: semiannual 30/360 coupons, T+1 settlement."""
+    coupons = FixedCouponSpec(
+        Decimal(coupon),
+        ScheduleParams(
+            frequency=Tenor.parse("6M"),
+            day_count=DayCount.THIRTY_360,
+            business_day_convention="following",
+            calendar_id="weekends_only",
+            stub="none",
+        ),
+    )
+    return (
+        Bond
+        .builder()
+        .id(bond_id)
+        .notional(notional)
+        .issue_date(date(2024, 1, 15))
+        .maturity(date(2030, 1, 15))
+        .cashflow_spec({"fixed": coupons})
+        .quote_compounding("semi_annual")
+        .settlement_convention({"settlement_days": 1, "ex_coupon_days": 0})
+        .discount_curve_id(f"{notional.currency}-OIS")
+        .attributes({"tags": ["fixed-income"], "meta": {"sector": sector}})
+        .build()
+    )
+
+
+def _cash_deposit(deposit_id: str, notional: Money, rate: str) -> Deposit:
+    """Lesson 1.1's deposit to 15 July 2025 at a simple ACT/360 rate."""
+    return (
+        Deposit
+        .builder()
+        .id(deposit_id)
+        .notional(notional)
+        .start_date(date(2025, 1, 14))
+        .maturity(date(2025, 7, 15))
+        .day_count("act_360")
+        .fixed_rate(Decimal(rate))
+        .discount_curve_id(f"{notional.currency}-OIS")
+        .attributes({"tags": ["cash-deposit"], "meta": {"sector": "cash"}})
+        .build()
+    )
+
+
+def _payer_swap() -> InterestRateSwap:
+    """Lesson 2.3's swap: pay 4.5% semiannual 30/360 on USD 2m against 3M SOFR to April 2028."""
+    schedule = {"start": "2025-04-15", "end": "2028-04-15", "stub": "none", "calendar_id": None}
+    fixed_leg = FixedLegSpec(
+        discount_curve_id="USD-OIS",
+        rate="0.045",
+        frequency=Tenor.semi_annual(),
+        day_count=DayCount.THIRTY_360,
+        **schedule,
+    )
+    float_leg = FloatLegSpec(
+        discount_curve_id="USD-OIS",
+        index_id="USD-SOFR-3M",
+        forward_curve_id="USD-SOFR-3M",
+        spread_bp="0",
+        frequency=Tenor.quarterly(),
+        day_count=DayCount.ACT_360,
+        reset_lag_days=2,
+        **schedule,
+    )
+    return (
+        InterestRateSwap
+        .builder()
+        .id("USD-PAYER-IRS")
+        .notional(Money(2_000_000, "USD"))
+        .side("pay")
+        .fixed_leg(fixed_leg)
+        .float_leg(float_leg)
+        .attributes({"tags": ["rates"], "meta": {}})
+        .build()
+    )
+
+
+def _index_call() -> EquityOption:
+    """Lesson 2.4's option: 100 units of a cash-settled European call struck at 5,200."""
+    return (
+        EquityOption
+        .builder()
+        .id("SPX-CALL")
+        .underlying_ticker("SPX")
+        .strike(5200.0)
+        .option_type("call")
+        .expiry(date(2025, 12, 19))
+        .quantity(100.0)
+        .currency("USD")
+        .discount_curve_id("USD-OIS")
+        .spot_id("SPX-SPOT")
+        .div_yield_id("SPX-DIV")
+        .vol_surface_id("SPX-VOL")
+        .attributes({"tags": ["equity-option"], "meta": {"sector": "equity"}})
+        .build()
+    )
+
+
+def _acme_cds() -> CreditDefaultSwap:
+    """Lesson 2.5's CDS: protection bought on ACME, USD 1m at 100 bp to 20 March 2030."""
+    premium = PremiumLegSpec(
+        start=date(2025, 3, 20),
+        end=date(2030, 3, 20),
+        frequency=Tenor.quarterly(),
+        day_count=DayCount.ACT_360,
+        coupon_bp=100.0,
+        discount_curve_id="USD-OIS",
+        calendar_id="usny",
+        business_day_convention="following",
+        date_regime="standard",
+    )
+    protection = ProtectionLegSpec("ACME-HZD", recovery_rate=0.4, settlement_delay=3)
+    return (
+        CreditDefaultSwap
+        .builder()
+        .id("ACME-CDS")
+        .notional(Money(1_000_000, "USD"))
+        .side("pay")
+        .convention("isda_na")
+        .premium_leg(premium)
+        .protection_leg(protection)
+        .include_valuation_date_cashflows(False)
+        .attributes({"tags": ["credit-hedge"], "meta": {"sector": "corporate"}})
+        .build()
+    )
+
+
+def _borrower_loan() -> TermLoan:
+    """Lesson 4.3's loan: USD 1m of ACME's facility, 3M SOFR plus 250 bp, five years."""
+    return (
+        TermLoan
+        .builder()
+        .id("BORROWER-TL")
+        .currency("USD")
+        .notional_limit(Money(1_000_000, "USD"))
+        .issue_date(date(2025, 1, 15))
+        .maturity(date(2030, 1, 15))
+        .rate({
+            "floating": {
+                "index_id": "USD-SOFR-3M",
+                "forward_curve_id": "USD-SOFR-3M",
+                "spread_bp": "250",
+                "index_floor_bp": "0",
+                "reset_frequency": {"count": 3, "unit": "months"},
+            }
+        })
+        .frequency("3M")
+        .day_count("act_360")
+        .yield_basis("act_360")
+        .quote_compounding("quarterly")
+        .stub("none")
+        .amortization({"percent_of_remaining_per_period": {"pct": 0.025}})
+        .discount_curve_id("USD-OIS")
+        .attributes({
+            "tags": ["leveraged-loan"],
+            "meta": {"sector": "corporate", "borrower": "ACME"},
+        })
+        .build()
+    )
+
+
+def instruments(stage: str = "base") -> dict[str, Contract]:
+    """Return the typed contracts of every stage up to ``stage``, keyed by instrument id.
 
     Args:
-        stage: One of ``STAGES``. The loan first appears in ``common`` (4.3).
+        stage: One of ``STAGES``. The swap arrives in ``rates`` (2.3), the option
+            in ``options`` (2.4), the CDS in ``base`` (2.5) and the loan in
+            ``common`` (4.3).
 
     Returns:
-        Instrument ID to independently owned envelope; every position is one
-        unit of its full contractual notional.
+        New typed instruments in book order; every position is one unit of its
+        full contractual notional.
 
     Raises:
         ValueError: If ``stage`` is unknown.
@@ -78,128 +259,15 @@ def instruments(stage: str = "base") -> dict[str, dict[str, Any]]:
     'USD-PAYER-IRS'
     """
     index = _stage_index(stage)
-    raw: dict[str, dict[str, Any]] = {}
-    for iid, currency, amount, coupon in (
-        ("USD-CORP", "USD", "2000000", "0.055"),
-        ("EUR-GOVT", "EUR", "1500000", "0.0325"),
-    ):
-        _, bond = fixed_bond(0)
-        bond["spec"].update({
-            "id": iid,
-            "notional": {"amount": amount, "currency": currency},
-            "discount_curve_id": f"{currency}-OIS",
-            "maturity": "2030-01-15",
-        })
-        bond["spec"]["cashflow_spec"]["fixed"]["rate"] = coupon
-        bond["spec"]["attributes"] = {
-            "tags": ["fixed-income"],
-            "meta": {"sector": "corporate" if currency == "USD" else "government"},
-        }
-        raw[iid] = bond
-    for currency, amount, rate in (("USD", "500000", "0.045"), ("EUR", "250000", "0.03")):
-        iid = f"{currency}-CASH"
-        raw[iid] = {
-            "type": "deposit",
-            "spec": {
-                "id": iid,
-                "notional": {"amount": amount, "currency": currency},
-                "start_date": "2025-01-14",
-                "maturity": "2025-07-15",
-                "day_count": "act_360",
-                "fixed_rate": rate,
-                "discount_curve_id": f"{currency}-OIS",
-                "attributes": {"tags": ["cash-deposit"], "meta": {"sector": "cash"}},
-            },
-        }
-    if index >= 1:
-        _, swap = irs(0)
-        swap["spec"].update({
-            "id": "USD-PAYER-IRS",
-            "notional": {"amount": "2000000", "currency": "USD"},
-        })
-        swap["spec"]["fixed_leg"]["rate"] = "0.045"
-        raw["USD-PAYER-IRS"] = swap
-    if index >= 2:
-        raw["SPX-CALL"] = {
-            "type": "equity_option",
-            "spec": {
-                "id": "SPX-CALL",
-                "underlying_ticker": "SPX",
-                "strike": 5200.0,
-                "option_type": "call",
-                "exercise_style": "european",
-                "expiry": "2025-12-19",
-                "quantity": 100.0,
-                "currency": "USD",
-                "day_count": "act_365f",
-                "settlement": "cash",
-                "discount_curve_id": "USD-OIS",
-                "spot_id": "SPX-SPOT",
-                "vol_surface_id": "SPX-VOL",
-                "div_yield_id": "SPX-DIV",
-                "attributes": {"tags": ["equity-option"], "meta": {"sector": "equity"}},
-            },
-        }
-    if index >= 3:
-        _, credit = cds(0)
-        credit["spec"].update({
-            "id": "ACME-CDS",
-            "notional": {"amount": "1000000", "currency": "USD"},
-        })
-        credit["spec"]["premium_leg"]["end"] = "2030-03-20"
-        credit["spec"]["premium_leg"]["coupon_bp"] = "100"
-        credit["spec"]["protection_leg"]["credit_curve_id"] = "ACME-HZD"
-        credit["spec"]["attributes"] = {"tags": ["credit-hedge"], "meta": {"sector": "corporate"}}
-        raw["ACME-CDS"] = credit
-    if index >= 4:
-        _, loan = term_loan(0)
-        loan["spec"].update({
-            "id": "BORROWER-TL",
-            "notional_limit": {"amount": "1000000", "currency": "USD"},
-            "issue_date": "2025-01-15",
-            "maturity": "2030-01-15",
-            "attributes": {
-                "tags": ["leveraged-loan"],
-                "meta": {"sector": "corporate", "borrower": "ACME"},
-            },
-        })
-        raw["BORROWER-TL"] = loan
-    return {iid: instrument_envelope(instrument) for iid, instrument in raw.items()}
-
-
-def book_spec(stage: str = "base") -> dict[str, Any]:
-    """Return a fresh USD-reporting ``PortfolioSpec`` for ``stage``.
-
-    Args:
-        stage: Curriculum stage from ``STAGES``.
-
-    Returns:
-        Native portfolio JSON payload with one entity and unit quantities;
-        contract notional, not quantity, sets exposure.
-
-    Raises:
-        ValueError: If the stage is unknown.
-
-    >>> book_spec("common")["positions"][-1]["instrument_id"]
-    'BORROWER-TL'
-    """
-    return {
-        "id": f"ANALYST-{stage.upper()}",
-        "as_of": AS_OF.isoformat(),
-        "base_currency": "USD",
-        "entities": {"FUND": {"id": "FUND"}},
-        "positions": [
-            {
-                "position_id": iid,
-                "entity_id": "FUND",
-                "instrument_id": iid,
-                "instrument_spec": envelope["instrument"],
-                "quantity": 1.0,
-                "unit": "units",
-            }
-            for iid, envelope in instruments(stage).items()
-        ],
-    }
+    contracts: list[Contract] = [
+        _fixed_bond("USD-CORP", Money(2_000_000, "USD"), "0.055", "corporate"),
+        _fixed_bond("EUR-GOVT", Money(1_500_000, "EUR"), "0.0325", "government"),
+        _cash_deposit("USD-CASH", Money(500_000, "USD"), "0.045"),
+        _cash_deposit("EUR-CASH", Money(250_000, "EUR"), "0.03"),
+    ]
+    later = (_payer_swap, _index_call, _acme_cds, _borrower_loan)
+    contracts.extend(build() for build in later[:index])
+    return {contract.id: contract for contract in contracts}
 
 
 def build_book(stage: str = "base") -> Portfolio:
@@ -209,10 +277,11 @@ def build_book(stage: str = "base") -> Portfolio:
         stage: A value in ``STAGES``.
 
     Returns:
-        Independently owned native ``Portfolio`` at ``AS_OF``.
+        New native ``Portfolio`` at ``AS_OF``, one unit of each contract of
+        ``instruments(stage)`` held by the entity ``FUND``.
 
     Raises:
-        ValueError: If the stage or a canonical instrument definition is invalid.
+        ValueError: If the stage is unknown.
 
     >>> len(build_book("foundations"))
     4
@@ -403,15 +472,12 @@ def expected_metrics(stage: str = "base") -> dict[str, tuple[str, ...]]:
     >>> "cs01" in expected_metrics("base")["USD-CASH"]
     False
     """
-    families = {
-        "bond": ("dv01", "bucketed_dv01", "cs01", "vega", "theta"),
-        "deposit": ("dv01", "bucketed_dv01", "theta"),
-        "interest_rate_swap": ("dv01", "bucketed_dv01", "pv01", "theta"),
-        "equity_option": ("dv01", "bucketed_dv01", "delta", "gamma", "vega", "rho", "theta"),
-        "credit_default_swap": ("dv01", "bucketed_dv01", "cs01", "bucketed_cs01", "theta"),
-        "term_loan": ("dv01", "bucketed_dv01", "cs01", "bucketed_cs01", "theta"),
+    families: dict[type, tuple[str, ...]] = {
+        Bond: ("dv01", "bucketed_dv01", "cs01", "vega", "theta"),
+        Deposit: ("dv01", "bucketed_dv01", "theta"),
+        InterestRateSwap: ("dv01", "bucketed_dv01", "pv01", "theta"),
+        EquityOption: ("dv01", "bucketed_dv01", "delta", "gamma", "vega", "rho", "theta"),
+        CreditDefaultSwap: ("dv01", "bucketed_dv01", "cs01", "bucketed_cs01", "theta"),
+        TermLoan: ("dv01", "bucketed_dv01", "cs01", "bucketed_cs01", "theta"),
     }
-    return {
-        iid: families[envelope["instrument"]["type"]]
-        for iid, envelope in instruments(stage).items()
-    }
+    return {iid: families[type(contract)] for iid, contract in instruments(stage).items()}

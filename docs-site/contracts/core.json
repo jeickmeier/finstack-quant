@@ -56,7 +56,6 @@
     ],
     "imports": [
       "_shared.analyst_book.AS_OF",
-      "_shared.analyst_book.book_spec",
       "_shared.analyst_book.build_book",
       "_shared.analyst_book.build_market",
       "_shared.analyst_book.instruments",

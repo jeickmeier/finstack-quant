@@ -50,17 +50,15 @@ _TRACK_FUNCTION_FIXTURES = {
     "structured_index_inputs": {"waterfall"},
     "clo_bbb_holding": {"credit", "waterfall"},
     "complex_bond": {"credit"},
-    "convertible_limit": {"credit"},
     "credit_extension": {"credit"},
     "credit_index_inputs": {"credit", "waterfall"},
-    "stochastic_revolver": {"credit"},
     "commodity_inputs": {"volatility"},
     "futures_inputs": {"volatility"},
     "ohlc_observations": {"volatility"},
     "variance_inputs": {"volatility"},
     "vol_extension": {"volatility"},
 }
-_TRACK_STAGE_FUNCTIONS = {"book_spec", "build_book", "build_market"}
+_TRACK_STAGE_FUNCTIONS = {"build_book", "build_market"}
 _BOOK_STAGE_FIXTURES = {
     "foundations": "foundations",
     "rates": "rates",
@@ -69,7 +67,6 @@ _BOOK_STAGE_FIXTURES = {
     "common": "common",
 }
 _BOOK_STAGE_FUNCTIONS = {
-    "book_spec",
     "build_book",
     "build_market",
     "calibration_envelope",

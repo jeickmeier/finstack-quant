@@ -64,7 +64,7 @@ This lesson introduces the credit extension to the common book. The first block 
 
 ### List the credit extension
 
-The shared factory supplies the four extension contracts in wire form. This block reads only their ids, types and notionals.
+The shared helper supplies the four extension contracts as typed instruments. This block reads only their ids, types and sizes.
 
 {/* notebook-block notebook="02_pricing/instruments/complex_cashflows.ipynb" cell="c1-credit-stage" role="build" */}
 ```python exec id=c1-credit-stage role=build
@@ -73,18 +73,20 @@ from datetime import date
 from _shared import analyst_tracks as tracks
 import pandas as pd
 
+from finstack_quant.valuations.instruments import RevolvingCredit
+
 AS_OF = date(2025, 1, 15)
 
 # The credit stage adds four contracts to the common book. This lesson builds the first.
 extension_rows = []
-for instrument_id, envelope in tracks.credit_extension().items():
-    terms = envelope["instrument"]["spec"]
-    notional = terms.get("notional", terms.get("notional_limit", {}))
+for instrument_id, contract in tracks.credit_extension().items():
+    # A revolver is sized by its commitment, the other three by their notional.
+    size = contract.commitment if isinstance(contract, RevolvingCredit) else contract.notional
     extension_rows.append({
         "id": instrument_id,
-        "type": envelope["instrument"]["type"],
-        "currency": notional.get("currency"),
-        "notional": notional.get("amount"),
+        "type": type(contract).__name__,
+        "currency": str(size.currency),
+        "size": size.amount,
     })
 
 print(pd.DataFrame(extension_rows).to_string(index=False))

@@ -80,9 +80,9 @@ In a cross-currency swap, each leg projects and discounts in its own currency be
 
 <BuildIt>
 
-<FixtureBuild fixture="rates" sources="_shared/analyst_book.py · _shared/instrument_fixtures.py">
+<FixtureBuild fixture="rates" sources="_shared/analyst_book.py">
 
-This lesson extends the foundations stage with the SOFR projection curve, its fixings and two rates-volatility surfaces. `build_market("rates")` in `_shared/analyst_book.py` loads that market: the projection curve is integrated from rate pillars, which would take about forty lines here. The payer swap is built in view in the first block. `instruments("rates")` returns the same swap in wire form for later lessons, and a check in the lab notebook keeps the two equal.
+This lesson extends the foundations stage with the SOFR projection curve, its fixings and two rates-volatility surfaces. `build_market("rates")` in `_shared/analyst_book.py` loads that market: the projection curve is integrated from rate pillars, which would take about forty lines here. The payer swap is built in view in the first block. `instruments("rates")` returns the same swap for later lessons, and a check in the lab notebook keeps the two equal.
 
 </FixtureBuild>
 
