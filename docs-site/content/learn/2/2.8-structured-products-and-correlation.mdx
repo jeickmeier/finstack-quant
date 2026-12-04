@@ -417,7 +417,7 @@ from finstack_quant.models.correlation import (
 )
 
 # A descriptor of a factor process. The loss simulation below does not take it as an engine.
-latent = LatentSingleFactor(0.15, 0.5)
+latent = LatentSingleFactor(volatility=0.15, mean_reversion=0.5)
 print("Latent factor descriptor:", latent)
 
 pool_notional = 100_000_000.0
@@ -432,7 +432,10 @@ for rho in (0.1, 0.5):
         for i in range(125)
     ]
     result = simulate_portfolio_loss(
-        exposures, PortfolioLossConfig(16384, 17, 0.99, CopulaSpec.gaussian())
+        exposures,
+        PortfolioLossConfig(
+            num_paths=16384, seed=17, confidence=0.99, copula=CopulaSpec.gaussian()
+        ),
     )
     losses = np.asarray(result.losses)
     loss_samples[rho] = losses / pool_notional

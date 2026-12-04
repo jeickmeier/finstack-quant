@@ -485,8 +485,6 @@ The admitted quote bindings supply each regulatory vertex. The portfolio reprice
 
 {/* notebook-block notebook="07_advanced_quant/margin_collateral_and_xva.ipynb" cell="ordinary-frtb-book" role="build" */}
 ```python exec id=ordinary-frtb-book role=build
-import json
-
 from finstack_quant.core.config import FinstackConfig
 from finstack_quant.portfolio import (
     CsrQuoteClassification,
@@ -547,9 +545,10 @@ qualified = portfolio_frtb_sensitivities(
     PortfolioFrtbConfig(girr_targets=rate_sources, csr_sources=[credit_source]),
 )
 
+# One sensitivity row per repriced quote.
 quote_risks = {
-    "GIRR": len(json.loads(qualified.girr.to_json())["quote_risk"]),
-    "CSR": len(json.loads(qualified.csr.to_json())["quote_risk"]),
+    "GIRR": len(qualified.girr.sensitivities.to_pandas()),
+    "CSR": len(qualified.csr.sensitivities.to_pandas()),
 }
 print("Quote risks repriced:", quote_risks)
 

@@ -135,20 +135,7 @@ fine_paths = gbm_spot_paths(252, 4096, seed=17)
 terminal_payoffs = math.exp(-0.05) * np.maximum(fine_paths[:, -1] - 100, 0)
 
 # The same call with a 120 up-and-out barrier watched continuously.
-continuous = barrier_option_price(
-    {
-        "spot": 100,
-        "strike": 100,
-        "rate": 0.05,
-        "dividend_yield": 0,
-        "volatility": 0.20,
-        "time_to_expiry": 1,
-        "option_type": "call",
-    },
-    120,
-    "up",
-    "out",
-)
+continuous = barrier_option_price(call, 120, "up", "out")
 
 # The barrier watched on 4, 12 and 252 dates of the same paths. Each grid holds the dates of
 # the coarser one before it.
@@ -233,15 +220,6 @@ import matplotlib.pyplot as plt
 
 # Each spot is a separately fitted policy with an independent pricing seed.
 # A narrow interval estimates that policy's value; it is not an optimal-boundary certificate.
-put = {
-    "spot": 100.0,
-    "strike": 100.0,
-    "rate": 0.05,
-    "dividend_yield": 0.0,
-    "volatility": 0.30,
-    "time_to_expiry": 1.0,
-    "option_type": "put",
-}
 spot_grid = np.linspace(60.0, 140.0, 9)
 price_rows = []
 for spot in spot_grid:
@@ -331,15 +309,7 @@ The fitted put policy compares immediate exercise with continuation on each grid
 ```python exec id=lsmc-policy-schematic role=build
 import pandas as pd
 
-put_market = {
-    "spot": 100.0,
-    "strike": 100.0,
-    "rate": 0.05,
-    "dividend_yield": 0.0,
-    "volatility": 0.3,
-    "time_to_expiry": 1.0,
-    "option_type": "put",
-}
+# The put of the hold-out check, fitted on 40 exercise dates with a normalized cubic basis.
 result = LsmcPricer(
     num_paths=4096,
     seed=17,
@@ -348,7 +318,7 @@ result = LsmcPricer(
     basis="normalized_polynomial",
     basis_degree=3,
     antithetic=True,
-).price_american_unbiased(put_market, pricing_seed=1017)
+).price_american_unbiased(put, pricing_seed=1017)
 
 # One row per exercise date: the spot below which the fitted rule exercises.
 boundary = pd.DataFrame(
@@ -365,7 +335,7 @@ boundary = pd.DataFrame(
 fig, ax = plt.subplots(figsize=(9, 5.2))
 
 ax.plot(boundary.years, boundary.spot, "o-", color="#0f766e", label="Fitted crossings")
-ax.axhline(put_market["strike"], color="#475569", linestyle="--", label="Strike")
+ax.axhline(put["strike"], color="#475569", linestyle="--", label="Strike")
 ax.set(
     xlim=(0, 1),
     xlabel="Elapsed time (years)",
@@ -396,15 +366,6 @@ Increase the number of antithetic pairs from 256 to 1,024 to 4,096 while holding
 ```python exec id=lsmc-path-count-study role=build
 # Change training/pricing sample size while retaining the payoff, grid, degree and seed policy.
 # Different path counts can change both the learned rule and its sampling error.
-put = {
-    "spot": 100.0,
-    "strike": 100.0,
-    "rate": 0.05,
-    "dividend_yield": 0.0,
-    "volatility": 0.30,
-    "time_to_expiry": 1.0,
-    "option_type": "put",
-}
 path_count_rows = []
 for pairs in (256, 1024, 4096):
     pricer = LsmcPricer(
@@ -592,15 +553,7 @@ lookback_paths = gbm_spot_paths(252, 8192, seed=31)
 vanilla_path_value = math.exp(-0.05) * np.maximum(lookback_paths[:, -1] - 100, 0)
 lookback_path_value = math.exp(-0.05) * np.maximum(lookback_paths.max(axis=1) - 100, 0)
 
-vanilla_exact = bs_price({
-    "spot": 100,
-    "strike": 100,
-    "rate": 0.05,
-    "dividend_yield": 0,
-    "volatility": 0.2,
-    "time_to_expiry": 1,
-    "option_type": "call",
-})
+vanilla_exact = bs_price(call)
 lookback_se = lookback_path_value.std(ddof=1) / math.sqrt(len(lookback_paths))
 print(f"Vanilla exact={vanilla_exact:.6f}; matched MC={vanilla_path_value.mean():.6f}")
 print(f"Discrete fixed-strike lookback={lookback_path_value.mean():.6f}; SE={lookback_se:.6f}")
@@ -621,16 +574,6 @@ Both degrees show training optimism in this deliberately small sample; degree si
 {/* notebook-block notebook="07_advanced_quant/monte_carlo/exotic_payoffs_and_pricers.ipynb" cell="lsmc-overfit-panel" role="exercise" */}
 ```python exec id=lsmc-overfit-panel role=exercise
 import statistics
-
-put = {
-    "spot": 100,
-    "strike": 100,
-    "rate": 0.05,
-    "dividend_yield": 0,
-    "volatility": 0.3,
-    "time_to_expiry": 1,
-    "option_type": "put",
-}
 
 # Eight small training samples per basis degree, each valued in sample and on a fresh seed.
 optimism = {}
