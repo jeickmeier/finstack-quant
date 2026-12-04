@@ -74,10 +74,10 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/common/1/cds_trade_params.schema.json",
-      "bytes": 3294,
+      "bytes": 3301,
       "kind": "input",
       "path": "schemas/common/1/cds_trade_params.schema.json",
-      "summary": "Trade terms (id, notional, side, dates, recovery, curves) of a standard-convention CDS index trade.",
+      "summary": "Trade terms (id, notional, side, dates, recovery, curves) of a standard-convention CDS or CDS index trade.",
       "title": "CdsTradeParams",
       "type_name": "CdsTradeParams"
     },

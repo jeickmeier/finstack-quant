@@ -8681,7 +8681,7 @@ Wire format: externally tagged JSON — `{"spread": "0.0325"}` or
 
 class CdsTradeParams(TypedDict):
     """
-    Trade terms (id, notional, side, dates, recovery, curves) of a standard-convention CDS index trade.
+    Trade terms (id, notional, side, dates, recovery, curves) of a standard-convention CDS or CDS index trade.
     """
 
     credit_curve_id: Id

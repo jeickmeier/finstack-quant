@@ -3063,7 +3063,7 @@
             "$id": "https://finstack_quant.dev/schemas/common/1/cds_trade_params.schema.json",
             "type_name": "CdsTradeParams",
             "kind": "input",
-            "bytes": 3294
+            "bytes": 3301
           },
           {
             "path": "schemas/common/1/cds_tranche_params.schema.json",
@@ -5676,7 +5676,7 @@
             "$id": "https://finstack_quant.dev/schemas/common/1/cds_trade_params.schema.json",
             "type_name": "CdsTradeParams",
             "kind": "input",
-            "bytes": 3294
+            "bytes": 3301
           },
           {
             "domain": "valuations",

@@ -12,10 +12,12 @@ from __future__ import annotations
 
 from collections.abc import Callable
 import datetime
+from decimal import Decimal
 import json
 import math
 from pathlib import Path
 import pickle
+from typing import Any
 
 import pytest
 
@@ -140,6 +142,21 @@ def _cds_legs() -> tuple[PremiumLegSpec, ProtectionLegSpec]:
     return premium, ProtectionLegSpec("CORP-HAZARD", 0.4, 3)
 
 
+def _cds_trade_params() -> dict[str, Any]:
+    """The trade terms `CreditDefaultSwap.from_convention` takes beside the convention and the coupon."""
+    return {
+        "id": "CDS-CONV",
+        "notional": Money(10_000_000.0, USD),
+        "side": "pay",
+        "start": "2024-03-20",
+        "end": "2029-06-20",
+        "recovery_rate": 0.4,
+        "discount_curve_id": "USD-OIS",
+        "include_valuation_date_cashflows": False,
+        "credit_curve_id": "CORP-HAZARD",
+    }
+
+
 class TestCreditDefaultSwap:
     def test_example_prices_and_exposes_typed_getters(self) -> None:
         cds = CreditDefaultSwap.example()
@@ -203,6 +220,91 @@ class TestCreditDefaultSwap:
     def test_convention_error_lists_accepted_strings(self) -> None:
         with pytest.raises(ValueError, match="isda_na"):
             CreditDefaultSwap.builder().convention("snac")
+
+    @pytest.mark.parametrize("coupon_bp", [100.0, 100, "100", Decimal(100), Bps(100)])
+    def test_from_convention_equals_the_legs_typed_on_the_record(self, coupon_bp: object) -> None:
+        cds = CreditDefaultSwap.from_convention("isda_na", coupon_bp, _cds_trade_params())
+        assert (cds.convention, cds.premium_leg.coupon_bp, cds.premium_leg.date_regime) == (
+            "isda_na",
+            100.0,
+            "standard",
+        )
+        assert cds.upfront is None
+        assert cds.doc_clause is None
+        assert cds.protection_effective_date is None
+        assert cds.margin_spec is None
+        assert cds.valuation_convention == "bloomberg_cdsw_clean"
+
+        # The same contract typed leg by leg on the North American record's terms.
+        typed = (
+            CreditDefaultSwap
+            .builder()
+            .include_valuation_date_cashflows(False)
+            .id("CDS-CONV")
+            .notional(Money(10_000_000.0, USD))
+            .side("pay")
+            .convention("isda_na")
+            .premium_leg(
+                PremiumLegSpec(
+                    start="2024-03-20",
+                    end="2029-06-20",
+                    frequency=Tenor.quarterly(),
+                    day_count=DayCount.ACT_360,
+                    coupon_bp="100",
+                    discount_curve_id="USD-OIS",
+                    date_regime="standard",
+                    stub="short_front",
+                    business_day_convention="following",
+                    calendar_id="usny",
+                )
+            )
+            .protection_leg(ProtectionLegSpec("CORP-HAZARD", 0.4, 3))
+            .build()
+        )
+        assert cds.to_json() == typed.to_json()
+
+        result = price_instrument(cds, _credit_market(), "2024-06-20", "hazard_rate", metrics=["par_spread"])
+        assert math.isfinite(result.price)
+        assert 90.0 < result["par_spread"] < 150.0
+
+    @pytest.mark.parametrize(
+        ("convention", "currency", "calendar", "rule", "lag"),
+        [
+            ("isda_na", "USD", "usny", "following", 3),
+            ("isda_eu", "EUR", "target2", "modified_following", 1),
+            ("isda_as", "JPY", "jpto", "modified_following", 3),
+            # The Asian family's own record is Tokyo, whatever the notional's currency.
+            ("isda_as", "AUD", "jpto", "modified_following", 3),
+            ("custom", "USD", "nyse", "modified_following", 3),
+        ],
+    )
+    def test_from_convention_reads_the_conventions_own_record(
+        self, convention: str, currency: str, calendar: str, rule: str, lag: int
+    ) -> None:
+        params = _cds_trade_params()
+        params["notional"] = Money(10_000_000.0, Currency(currency))
+        cds = CreditDefaultSwap.from_convention(convention, 100.0, params)
+        assert cds.convention == convention
+        assert cds.premium_leg.calendar_id == calendar
+        assert cds.premium_leg.business_day_convention == rule
+        assert cds.protection_leg.settlement_delay == lag
+
+    def test_from_convention_rejects_bad_inputs(self) -> None:
+        params = _cds_trade_params()
+        with pytest.raises(ValueError, match="isda_na"):
+            CreditDefaultSwap.from_convention("snac", 100.0, params)
+        with pytest.raises(TypeError, match="bool"):
+            CreditDefaultSwap.from_convention("isda_na", True, params)
+        with pytest.raises(TypeError):
+            CreditDefaultSwap.from_convention("isda_na", None, params)
+        with pytest.raises(ValueError, match=r"(?i)recovery"):
+            CreditDefaultSwap.from_convention("isda_na", 100.0, {**params, "recovery_rate": 1.5})
+        with pytest.raises(ValueError, match="end"):
+            CreditDefaultSwap.from_convention(
+                "isda_na", 100.0, {key: value for key, value in params.items() if key != "end"}
+            )
+        with pytest.raises(ValueError, match=r"(?i)date"):
+            CreditDefaultSwap.from_convention("isda_na", 100.0, {**params, "start": "2030-03-20"})
 
     def test_builder_repr_reports_consumption(self) -> None:
         builder = CreditDefaultSwap.builder().id("CDS-R").notional(Money(1_000_000.0, USD)).side("pay")

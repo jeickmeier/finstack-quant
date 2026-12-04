@@ -2,6 +2,24 @@
 
 ## Itemized changes
 
+### A single-name CDS from its convention
+
+- New in all three hosts: Rust
+  `CreditDefaultSwap::from_convention(convention, coupon_bp, params)`, Python
+  `CreditDefaultSwap.from_convention(convention, coupon_bp, params)` and WASM
+  `CreditDefaultSwap.fromConvention(convention, couponBp, params)`. The
+  convention's registry record supplies the premium day count, frequency,
+  stub rule, business-day rule and calendar and the protection settlement
+  lag; `params` is the `CdsTradeParams` that `CdsIndex.from_preset` takes.
+- The record is the convention's own, whatever the notional's currency:
+  Following on `usny` for `isda_na`, Modified Following on `target2` for
+  `isda_eu`, on the Tokyo calendar `jpto` for `isda_as` and on `nyse` for
+  `custom`. The registry's AUD, NZD, HKD and SGD records are not selected.
+  The builder remains the route to any other terms.
+- Rust: this is the crate-private `CreditDefaultSwap::new_isda` made public
+  under a new name. `CreditDefaultSwap::example` is built with it and is
+  unchanged.
+
 ### CDS conventions: North American terms are Following on `usny`
 
 - **Breaking.** The North American CDS convention (`isda_na`: `ANY`, `USD`,
@@ -599,7 +617,7 @@ serde name only (no case or whitespace folding);
 `european` default ids; use `EquityOption.builder()` for others). Instrument
 wire forms and results are unchanged. Old → new:
 
-- Rust `CdsIndex::from_preset(&preset, id, notional, side, start, end, recovery_rate, discount_curve_id, credit_curve_id)` → `CdsIndex::from_preset(&preset, CdsTradeParams { .. })` (new `cds::CdsTradeParams`, shared with the crate-internal `CreditDefaultSwap::new_isda(convention, coupon_bp, params)`)
+- Rust `CdsIndex::from_preset(&preset, id, notional, side, start, end, recovery_rate, discount_curve_id, credit_curve_id)` → `CdsIndex::from_preset(&preset, CdsTradeParams { .. })` (new `cds::CdsTradeParams`, shared with `CreditDefaultSwap::from_convention(convention, coupon_bp, params)`)
 - Rust `Bond::floating(id, notional, forward_curve_id, spread_bp, issue_date, maturity, frequency, day_count, discount_curve_id)` → `Bond::floating(FloatingBondParams { .. })`; `Bond::floating_with_convention(.., convention, discount_curve_id)` → `Bond::floating_with_convention(FloatingBondParams { .. }, convention)`
 - Rust `FxForward::from_trade_date(13 args)` → `FxForward::from_trade_date(FxForwardTradeDateParams { .. })`; `FxSwap::from_trade_date(13 args)` → `FxSwap::from_trade_date(FxSwapTradeDateParams { .. })`; `Ndf::from_trade_date(14 args)` → `Ndf::from_trade_date(NdfTradeDateParams { .. })`; `FxOption::european(9 args)` → `FxOption::european(FxOptionParams { .. })`. The three trade-date structs are separate because their spot conventions differ: `FxForward` defaults `settlement_days` and `business_day_convention` (`Option`), `FxSwap` and `Ndf` require them, and `Ndf` names a `settlement_calendar_id` and adds `fixing_offset_days`.
 - Rust `CapFloor::new(11 args)` → `CapFloor::new(CapFloorParams { .. })` (`frequency` may be omitted on the wire); `CmsSwap::from_schedule(14 args)` → `CmsSwap::from_schedule(CmsSwapScheduleParams { .. })` (`FundingLegSpec` is now serde, tagged by `type`); `BermudanSwaption::new(10 args)` → `BermudanSwaption::new(BermudanSwaptionParams { .. })` (the swap dates are `underlying_start_date` / `underlying_maturity`, as on `BermudanSwaption`; `swap_start` / `swap_end` are retired wire keys)

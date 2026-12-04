@@ -336,3 +336,116 @@ fn test_cds_convention_currency_detection() {
         CdsConvention::IsdaAs
     );
 }
+
+/// `CreditDefaultSwap::from_convention` builds both legs from the convention's
+/// own registry record, whatever the currency of the notional.
+#[test]
+fn test_from_convention_reads_the_conventions_own_record() {
+    use finstack_quant_core::currency::Currency;
+    use finstack_quant_core::dates::BusinessDayConvention;
+    use finstack_quant_core::money::Money;
+    use finstack_quant_core::types::{CurveId, InstrumentId};
+    use finstack_quant_valuations_core::instruments::PayReceive;
+    use finstack_quant_valuations_credit::CdsDateRegime;
+    use finstack_quant_valuations_credit::cds::{CdsTradeParams, CreditDefaultSwap};
+    use rust_decimal::Decimal;
+    use time::macros::date;
+
+    let build = |convention: CdsConvention, currency: Currency| {
+        CreditDefaultSwap::from_convention(
+            convention,
+            Decimal::from(100),
+            CdsTradeParams {
+                include_valuation_date_cashflows: false,
+                id: InstrumentId::new("CDS-FROM-CONVENTION"),
+                notional: Money::from((10_000_000_i64, currency)),
+                side: PayReceive::Pay,
+                start: date!(2025 - 03 - 20),
+                end: date!(2030 - 06 - 20),
+                recovery_rate: 0.40,
+                discount_curve_id: CurveId::new("OIS"),
+                credit_curve_id: CurveId::new("HAZARD"),
+            },
+        )
+        .expect("the convention constructor builds a valid CDS")
+    };
+
+    // (convention, notional currency, calendar, rule, settlement lag)
+    let cases = [
+        (
+            CdsConvention::IsdaNa,
+            Currency::USD,
+            "usny",
+            BusinessDayConvention::Following,
+            3,
+        ),
+        (
+            CdsConvention::IsdaEu,
+            Currency::EUR,
+            "target2",
+            BusinessDayConvention::ModifiedFollowing,
+            1,
+        ),
+        (
+            CdsConvention::IsdaAs,
+            Currency::JPY,
+            "jpto",
+            BusinessDayConvention::ModifiedFollowing,
+            3,
+        ),
+        // The Asian family's own record is Tokyo. The registry's AUD record
+        // (`auce`) is reached only by the currency-aware lookup, not here.
+        (
+            CdsConvention::IsdaAs,
+            Currency::AUD,
+            "jpto",
+            BusinessDayConvention::ModifiedFollowing,
+            3,
+        ),
+        (
+            CdsConvention::Custom,
+            Currency::USD,
+            "nyse",
+            BusinessDayConvention::ModifiedFollowing,
+            3,
+        ),
+    ];
+    for (convention, currency, calendar, rule, lag) in cases {
+        let cds = build(convention, currency);
+        let spec = convention.get_spec().expect("CDS registry");
+
+        assert_eq!(cds.convention, convention);
+        assert_eq!(cds.premium_leg.date_regime, CdsDateRegime::Standard);
+        assert_eq!(
+            cds.premium_leg.calendar_id.as_ref().map(|id| id.as_str()),
+            Some(calendar)
+        );
+        assert_eq!(cds.premium_leg.business_day_convention, rule);
+        assert_eq!(cds.premium_leg.day_count, spec.day_count);
+        assert_eq!(cds.premium_leg.frequency, spec.frequency);
+        assert_eq!(cds.premium_leg.stub, spec.stub);
+        assert_eq!(cds.premium_leg.coupon_bp, Decimal::from(100));
+        assert_eq!(cds.protection_leg.settlement_delay, lag);
+        assert_eq!(cds.upfront, None);
+        assert_eq!(cds.doc_clause, None);
+        assert_eq!(cds.protection_effective_date, None);
+    }
+
+    // The trade terms are validated: recovery outside [0, 1] is refused.
+    let invalid = CreditDefaultSwap::from_convention(
+        CdsConvention::IsdaNa,
+        Decimal::from(100),
+        CdsTradeParams {
+            include_valuation_date_cashflows: false,
+            id: InstrumentId::new("CDS-BAD-RECOVERY"),
+            notional: Money::from((10_000_000_i64, Currency::USD)),
+            side: PayReceive::Pay,
+            start: date!(2025 - 03 - 20),
+            end: date!(2030 - 06 - 20),
+            recovery_rate: 1.5,
+            discount_curve_id: CurveId::new("OIS"),
+            credit_curve_id: CurveId::new("HAZARD"),
+        },
+    );
+    assert!(invalid.is_err());
+}

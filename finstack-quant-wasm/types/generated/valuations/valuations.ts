@@ -18280,7 +18280,7 @@ export interface CdsIndexParams {
   version: number;
 }
 /**
- * Trade terms (id, notional, side, dates, recovery, curves) of a standard-convention CDS index trade.
+ * Trade terms (id, notional, side, dates, recovery, curves) of a standard-convention CDS or CDS index trade.
  */
 export interface CdsTradeParams {
   /**
