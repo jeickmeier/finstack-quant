@@ -320,17 +320,20 @@ pub(crate) fn generate_three_factor_paths(
     };
     let num_payment_dates = payment_dates.len();
     let obs_rates: Option<&[f64]> = obs_forward_rates.as_deref();
-    // Letters of credit consume availability: utilization on each observation
-    // date is capped at `1 − LC(t) / C(t)` (the cap is 1 without an LC
-    // sub-facility), and the capped value carries into the next step.
+    // Letters of credit and borrowing-base caps constrain drawable availability:
+    // utilization on each observation date is capped at
+    // `(effective_limit(t) - LC(t)) / C(t)` (1 without LC or borrowing base),
+    // while commitment/facility fees still accrue on contractual commitment.
     let utilization_caps: Vec<f64> = payment_dates
         .iter()
         .map(|&date| {
             let commitment = facility.commitment_at(date).amount();
             if commitment > 0.0 {
-                (1.0 - facility.lc_outstanding_at(date).amount() / commitment).clamp(0.0, 1.0)
+                let effective = facility.effective_limit_at(date).amount();
+                ((effective - facility.lc_outstanding_at(date).amount()) / commitment)
+                    .clamp(0.0, 1.0)
             } else {
-                1.0
+                0.0
             }
         })
         .collect();

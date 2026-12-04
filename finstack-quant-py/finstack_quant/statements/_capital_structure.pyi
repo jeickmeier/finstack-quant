@@ -93,7 +93,9 @@ class EcfSweepSpec:
             carrying, an unpaid amount.
         step_down : EcfStepDownSpec | None, default None
             Optional leverage-based ECF sweep step-down grid
-            (``{"metric": ..., "tiers": [{"max_threshold": ..., "sweep_percentage": ...}]}``).
+            (``{"metric": ..., "tiers": [{"max_threshold": ..., "sweep_percentage": ...}]}``
+            or DAG-safe live pre-sweep leverage via
+            ``{"pre_sweep_leverage": {"denominator": ..., "deduct_cash": ...}, "tiers": [...]}``).
             When set, overrides ``sweep_percentage`` whenever the evaluated metric
             falls at or below a tier's ``max_threshold``.
 
@@ -349,7 +351,7 @@ class PikToggleSpec:
         elections : list[Mapping[str, Any]]
             One entry per term loan authorized to elect PIK:
             ``{"instrument_id": str, "pik_fraction": str, "notice_days": int,
-            "min_coupon_periods": int}``.
+            "min_coupon_periods": int, "pik_margin_step_bp": str}``.
             ``pik_fraction`` is the share of each elected coupon that
             capitalizes, an exact decimal string in ``(0, 1]`` (``"0.4"`` is
             40% PIK and 60% cash, ``"1"`` is full PIK). ``notice_days``
@@ -359,7 +361,9 @@ class PikToggleSpec:
             ``min_coupon_periods``
             (default 0) is the minimum number of consecutive coupon periods an
             election lasts, counting the first, measured in the loan's coupon
-            periods and not in reporting periods.
+            periods and not in reporting periods. ``pik_margin_step_bp``
+            (default ``"0"``) is the additional margin in basis points applied
+            while PIK is elected and removed when the loan reverts to cash pay.
 
         Raises
         ------
@@ -674,6 +678,8 @@ class WaterfallSpec:
         minimum_cash_node: str | None = None,
         distribution_gate: DistributionGateSpec | None = None,
         revolver_liquidity: RevolverLiquiditySpec | None = None,
+        reserves: list[Mapping[str, Any]] = ...,
+        proceeds_sweeps: list[Mapping[str, Any]] = ...,
     ) -> None:
         """
         Configure dynamic cash allocation for a financial-model waterfall.
@@ -721,6 +727,18 @@ class WaterfallSpec:
             Optional dynamic revolver auto-draw / auto-repay specification
             (``{"facility_ids": [...], "auto_draw": bool, "auto_repay": bool}``)
             covering forecast-period cash shortfalls up to undrawn commitment.
+        reserves : list[Mapping[str, Any]], default []
+            Optional reserve accounts (such as a Debt Service Reserve Account
+            or cash-trap reserve) funded and released at the ``reserve``
+            priority. Each entry configures ``id``, ``target``, optional
+            ``initial_balance``, ``allow_debt_service_draw``,
+            ``release_excess``, and optional ``cash_trap``.
+        proceeds_sweeps : list[Mapping[str, Any]], default []
+            Optional event-driven mandatory proceeds sweeps (asset disposals,
+            debt/equity issuances, insurance/condemnation recoveries,
+            extraordinary receipts) executed at ``mandatory_prepayment``. Each
+            entry configures ``rule``, ``proceeds_expression``, optional
+            ``reinvestment_expression``, and ``facilities``.
 
         Raises
         ------
@@ -931,6 +949,42 @@ class WaterfallSpec:
         ------
         ValueError
             If the stored specification cannot be serialized.
+        """
+        ...
+
+    @property
+    def reserves(self) -> list[dict[str, Any]]:
+        """
+        Reserve account specifications funded and released at the ``reserve`` priority.
+
+        Returns
+        -------
+        list[dict[str, Any]]
+            Serialized ``ReserveSpec`` entries (DSRA and/or cash-trap reserves),
+            empty when no reserve accounts are configured.
+
+        Raises
+        ------
+        ValueError
+            If the stored reserve specifications cannot be serialized.
+        """
+        ...
+
+    @property
+    def proceeds_sweeps(self) -> list[dict[str, Any]]:
+        """
+        Event-driven mandatory proceeds sweep specifications executed at ``mandatory_prepayment``.
+
+        Returns
+        -------
+        list[dict[str, Any]]
+            Serialized ``StatementProceedsSweepSpec`` entries, empty when none
+            are configured.
+
+        Raises
+        ------
+        ValueError
+            If the stored proceeds sweep specifications cannot be serialized.
         """
         ...
 
@@ -1177,8 +1231,9 @@ class CapitalStructureCashflows(_FactoryOnly):
         The value of the waterfall's ``available_cash_node``, in the
         waterfall's currency; a negative pool is a funding shortfall and
         allocates as zero. It reconciles the period's uses exactly:
-        ``fees + cash interest + principal_payment + equity_distribution +
-        retained_cash == available_cash``.
+        ``fees + cash interest + principal_payment + reserve_funding +
+        equity_distribution + retained_cash == available_cash + revolver_draws +
+        reserve_release``.
 
         This property does not raise.
 
@@ -1186,6 +1241,99 @@ class CapitalStructureCashflows(_FactoryOnly):
         -------
         dict[str, Money]
             Period id to ``Money``; empty unless a waterfall ran.
+        """
+        ...
+
+    @property
+    def revolver_draws(self) -> dict[str, Money]:
+        """
+        Total dynamic revolver liquidity draws funded by the waterfall, by period id.
+
+        Populated only for periods in which a waterfall with
+        ``revolver_liquidity`` ran; zero when no liquidity draw was required.
+
+        This property does not raise.
+
+        Returns
+        -------
+        dict[str, Money]
+            Period id to ``Money`` in the waterfall currency; empty unless
+            revolver liquidity ran.
+        """
+        ...
+
+    @property
+    def reserve_balances(self) -> dict[str, dict[str, Money]]:
+        """
+        Closing reserve account balances keyed by reserve id and period id.
+
+        Populated only when ``WaterfallSpec.reserves`` is non-empty.
+
+        This property does not raise.
+
+        Returns
+        -------
+        dict[str, dict[str, Money]]
+            Reserve id (for example ``"dsra"``) to period id to closing
+            ``Money`` balance in the waterfall currency.
+        """
+        ...
+
+    @property
+    def reserve_funding(self) -> dict[str, Money]:
+        """
+        Total cash deposited into reserve accounts per period, keyed by period id.
+
+        Includes both target replenishment and trapped excess cash retained in
+        reserve accounts.
+
+        This property does not raise.
+
+        Returns
+        -------
+        dict[str, Money]
+            Period id to ``Money`` deposited in the waterfall currency; empty
+            unless reserve accounts were configured.
+        """
+        ...
+
+    @property
+    def reserve_release(self) -> dict[str, Money]:
+        """
+        Total cash drawn or released from reserve accounts per period, keyed by period id.
+
+        Includes debt-service support draws from DSRA accounts and excess
+        balance releases returned to the waterfall pool.
+
+        This property does not raise.
+
+        Returns
+        -------
+        dict[str, Money]
+            Period id to ``Money`` released in the waterfall currency; empty
+            unless reserve accounts were configured.
+        """
+        ...
+
+    @property
+    def covenant_breaches(self) -> dict[str, list[dict[str, Any]]]:
+        """
+        Active maintenance covenant breaches recorded at each period close.
+
+        Populated when closed-loop covenants are attached via
+        ``ModelBuilder.covenants`` and one or more tests breach.
+
+        Returns
+        -------
+        dict[str, list[dict[str, Any]]]
+            Period id to serialized ``CovenantBreach`` records (including
+            ``covenant_id``, ``breach_date``, ``actual_value``, ``threshold``,
+            ``is_cured``, ``consequences``, and ``applied_consequences``).
+
+        Raises
+        ------
+        ValueError
+            If the stored breach records cannot be serialized.
         """
         ...
 

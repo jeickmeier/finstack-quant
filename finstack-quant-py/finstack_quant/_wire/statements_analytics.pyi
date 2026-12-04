@@ -507,6 +507,23 @@ class CovenantConsequenceRequireCollateral(TypedDict):
 
     require_collateral: RequireCollateral
 
+class CashTrap(TypedDict):
+    reserve_id: NotRequired[str | None]
+    """
+    Optional reserve account id in a waterfall; falls back to retained cash when omitted.
+    """
+    trap_percentage: NotRequired[float]
+    """
+    Fraction of distributable cash to trap, in `(0, 1]`. Defaults to `1.0`.
+    """
+
+class CovenantConsequenceCashTrap(TypedDict):
+    """
+    Trap post-debt-service cash in a reserve account (or retained cash) instead of equity.
+    """
+
+    cash_trap: CashTrap
+
 class CovenantCushionBinding(TypedDict):
     """
     Statement node identifiers supplying a covenant's numerator and denominator for cushion and cure sizing.
@@ -534,7 +551,8 @@ Whether a covenant is tested periodically or only upon an action.
 
 class CovenantStatementUnitRatio(TypedDict):
     """
-    Scalar ratio in turns, such as 4.2 for 4.2x.
+    Scalar ratio in turns or decimal fraction (for example `4.2` for 4.2x
+    leverage or `0.65` for 65% LTV).
     """
 
     kind: Literal["ratio"]
@@ -711,6 +729,32 @@ class CovenantTypeMinLiquidity(TypedDict):
     """
 
     min_liquidity: MinLiquidity
+
+class MaxLtv(TypedDict):
+    threshold: float
+    """
+    Maximum allowed LTV ratio (decimal, e.g. `0.65` for 65%)
+    """
+
+class CovenantTypeMaxLtv(TypedDict):
+    """
+    Maximum loan-to-value ratio (debt / asset value, as a decimal e.g. 0.65)
+    """
+
+    max_ltv: MaxLtv
+
+class MinDebtYield(TypedDict):
+    threshold: float
+    """
+    Minimum required debt yield (decimal, e.g. `0.09` for 9%)
+    """
+
+class CovenantTypeMinDebtYield(TypedDict):
+    """
+    Minimum debt yield ratio (NOI / debt, as a decimal e.g. 0.09)
+    """
+
+    min_debt_yield: MinDebtYield
 
 class CreditAssessmentConfig(TypedDict):
     """
@@ -4508,6 +4552,8 @@ CovenantConsequence: TypeAlias = (
     | Literal["block_distributions"]
     | CovenantConsequenceRequireCollateral
     | CovenantConsequenceAccelerateMaturity
+    | Literal["draw_stop"]
+    | CovenantConsequenceCashTrap
 )
 """
 Consequence of covenant breach
@@ -4580,7 +4626,7 @@ class CovenantStatementUnitMoney(TypedDict):
 
 CovenantStatementUnit: TypeAlias = CovenantStatementUnitRatio | CovenantStatementUnitMoney
 """
-Comparable units of the elected statement observation.
+Comparable units of an elected statement observation bound to a covenant metric.
 """
 
 class Custom(TypedDict):
@@ -4616,6 +4662,8 @@ CovenantType: TypeAlias = (
     | CovenantTypeMaxNetDebtToEbitda
     | CovenantTypeMaxCapex
     | CovenantTypeMinLiquidity
+    | CovenantTypeMaxLtv
+    | CovenantTypeMinDebtYield
 )
 """
 Type of financial or operational covenant
@@ -7647,7 +7695,7 @@ class CovenantDict(TypedDict):
 
 class CovenantObservationBinding(TypedDict):
     """
-    Bind one contractual metric, denominator or springing trigger to a named node.
+    Bind one contractual covenant metric, denominator, or springing trigger to a named statement node.
     """
 
     node: str

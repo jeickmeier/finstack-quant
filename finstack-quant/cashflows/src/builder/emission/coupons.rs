@@ -207,18 +207,93 @@ fn split_cash_pik_decimal(
 /// to the coupon type. Cash and PIK flows are appended directly into the
 /// provided `out_flows` buffer to avoid per-date allocations.
 ///
+/// Summary of coupons emitted for one accrual boundary `d`.
+///
+/// Consumed by [`super::emit_amortization_on`] for level-payment amortization
+/// (including negative-amortization capping on `FixedPaymentNegativeAmort`).
+#[derive(Debug, Clone, Default)]
+pub(crate) struct PeriodCouponSummary {
+    /// Total cash interest emitted across all legs on `d`.
+    pub(crate) cash_interest: Decimal,
+    /// Total PIK interest capitalized across all legs on `d`.
+    pub(crate) pik_interest: Decimal,
+    /// Indices in `BuildState::flows` of the cash coupon flows emitted on `d`.
+    pub(crate) cash_flow_indices: Vec<usize>,
+    /// Effective annual rate of the coupon period ending on `d`, if any.
+    pub(crate) effective_rate: Option<f64>,
+    /// Accrual factor of the coupon period ending on `d`, if any.
+    pub(crate) year_fraction: Option<f64>,
+    /// Contractual accrual metadata of the last emitted coupon slice on `d`.
+    pub(crate) last_accrual: Option<CashFlowAccrual>,
+}
+
+impl PeriodCouponSummary {
+    /// Merge another leg's coupon summary into `self`.
+    pub(crate) fn merge(&mut self, other: Self) -> finstack_quant_core::Result<()> {
+        self.cash_interest = self
+            .cash_interest
+            .checked_add(other.cash_interest)
+            .ok_or_else(|| {
+                finstack_quant_core::Error::Validation(
+                    "accumulated cash coupon exceeds the supported decimal range".into(),
+                )
+            })?;
+        self.pik_interest = self
+            .pik_interest
+            .checked_add(other.pik_interest)
+            .ok_or_else(|| {
+                finstack_quant_core::Error::Validation(
+                    "accumulated PIK principal exceeds the supported decimal range".into(),
+                )
+            })?;
+        self.cash_flow_indices.extend(other.cash_flow_indices);
+        if other.effective_rate.is_some() {
+            self.effective_rate = other.effective_rate;
+        }
+        if other.year_fraction.is_some() {
+            self.year_fraction = other.year_fraction;
+        }
+        if other.last_accrual.is_some() {
+            self.last_accrual = other.last_accrual;
+        }
+        Ok(())
+    }
+}
+
+/// Contractual or curve-projected period rate summary for one coupon period.
+///
+/// Used both by [`crate::builder::AmortizationSpec::LevelPayment`] and by
+/// [`crate::sculpting::sculpt_debt`] so annuity and sculpting math use the
+/// exact same day-count, fixing, forward-curve, cap/floor, and overnight
+/// compounding rules as coupon emission.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ProjectedPeriodRate {
+    /// Period accrual start date.
+    pub(crate) accrual_start: Date,
+    /// Period accrual end date (economic boundary).
+    pub(crate) accrual_end: Date,
+    /// Adjusted cash payment date.
+    pub(crate) payment_date: Date,
+    /// Exact contractual accrual year fraction for the full period.
+    pub(crate) year_fraction: f64,
+    /// Contractual fixed rate or projected all-in floating rate (decimal, e.g., 0.05 = 5%).
+    pub(crate) rate: f64,
+    /// `true` when this period belongs to a floating coupon schedule.
+    pub(crate) is_floating: bool,
+}
+
+/// Emit fixed coupon cashflows on a specific date.
+///
 /// # Returns
 ///
-/// `pik_to_add` — the total PIK coupon amount (across every fixed schedule
-/// processed on date `d`) that the caller must capitalize into the outstanding
-/// balance for subsequent periods. Cash flows are pushed into `out_flows` as a
-/// side effect; the return value is exclusively the PIK leg.
+/// [`PeriodCouponSummary`] capturing total cash interest, PIK to capitalize,
+/// cash flow indices, and period rate metadata for date `d`.
 pub(crate) fn emit_fixed_coupons_on(
     d: Date,
     fixed_schedules: &[FixedSchedule],
     ccy: Currency,
     state: &mut BuildState,
-) -> finstack_quant_core::Result<Decimal> {
+) -> finstack_quant_core::Result<PeriodCouponSummary> {
     let BuildState {
         flows: out_flows,
         outstanding_history,
@@ -226,7 +301,7 @@ pub(crate) fn emit_fixed_coupons_on(
         ..
     } = state;
     let outstanding_fallback = *outstanding_fallback;
-    let mut pik_to_add = Decimal::ZERO;
+    let mut summary = PeriodCouponSummary::default();
 
     for schedule in fixed_schedules {
         let spec = &schedule.spec;
@@ -336,6 +411,7 @@ pub(crate) fn emit_fixed_coupons_on(
                 // Gate on cash split, not amount sign, so negative-rate coupons emit.
                 if cash_fraction > Decimal::ZERO {
                     let kind = if is_stub { CFKind::Stub } else { CFKind::Fixed };
+                    let idx = out_flows.len();
                     out_flows.push(
                         CashFlowParams::new(
                             d,
@@ -348,7 +424,19 @@ pub(crate) fn emit_fixed_coupons_on(
                         .with_accrual(accrual.clone())
                         .build()?,
                     );
+                    summary.cash_flow_indices.push(idx);
+                    summary.cash_interest = summary
+                        .cash_interest
+                        .checked_add(cash_amt_dec)
+                        .ok_or_else(|| {
+                            finstack_quant_core::Error::Validation(
+                                "accumulated fixed cash coupon exceeds Decimal range".into(),
+                            )
+                        })?;
                 }
+                summary.effective_rate = Some(rate_f64);
+                summary.year_fraction = Some(yf);
+                summary.last_accrual = Some(accrual.clone());
 
                 // A PIK row is dated at its capitalization, the parent's actual
                 // accrual end, not the cash payment date (record
@@ -362,15 +450,16 @@ pub(crate) fn emit_fixed_coupons_on(
                     yf,
                     accrual,
                 )?;
-                pik_to_add = pik_to_add.checked_add(pik_added).ok_or_else(|| {
-                    finstack_quant_core::Error::Validation(
-                        "accumulated PIK principal exceeds Decimal range".into(),
-                    )
-                })?;
+                summary.pik_interest =
+                    summary.pik_interest.checked_add(pik_added).ok_or_else(|| {
+                        finstack_quant_core::Error::Validation(
+                            "accumulated PIK principal exceeds Decimal range".into(),
+                        )
+                    })?;
             }
         }
     }
-    Ok(pik_to_add)
+    Ok(summary)
 }
 
 /// Per-build market data resolved once for floating coupon emission.
@@ -578,17 +667,15 @@ fn project_segment_indices(
 ///
 /// # Returns
 ///
-/// `pik_to_add` — the total PIK coupon amount (across every floating schedule
-/// processed on date `d`) that the caller must capitalize into the outstanding
-/// balance for subsequent periods. Cash flows are pushed into `out_flows` as a
-/// side effect; the return value is exclusively the PIK leg.
+/// [`PeriodCouponSummary`] capturing total cash interest, PIK to capitalize,
+/// cash flow indices, and period rate metadata for date `d`.
 pub(crate) fn emit_float_coupons_on(
     d: Date,
     float_schedules: &[FloatSchedule],
     ccy: Currency,
     market: ResolvedFloatMarket<'_>,
     state: &mut BuildState,
-) -> finstack_quant_core::Result<Decimal> {
+) -> finstack_quant_core::Result<PeriodCouponSummary> {
     let BuildState {
         flows: out_flows,
         projected_fixings,
@@ -597,7 +684,7 @@ pub(crate) fn emit_float_coupons_on(
         ..
     } = state;
     let outstanding_fallback = *outstanding_fallback;
-    let mut pik_to_add = Decimal::ZERO;
+    let mut summary = PeriodCouponSummary::default();
     for ((schedule, resolved_curve), resolved_fixing) in float_schedules
         .iter()
         .zip(market.curves)
@@ -811,6 +898,7 @@ pub(crate) fn emit_float_coupons_on(
                     )?,
                 )?;
                 if !cash_fraction_dec.is_zero() {
+                    let idx = out_flows.len();
                     out_flows.push(
                         CashFlowParams::new(
                             period.payment_date,
@@ -823,7 +911,17 @@ pub(crate) fn emit_float_coupons_on(
                         .with_accrual(accrual.clone())
                         .build()?,
                     );
+                    summary.cash_flow_indices.push(idx);
+                    summary.cash_interest =
+                        summary.cash_interest.checked_add(cash_dec).ok_or_else(|| {
+                            finstack_quant_core::Error::Validation(
+                                "accumulated floating cash coupon exceeds Decimal range".into(),
+                            )
+                        })?;
                 }
+                summary.effective_rate = Some(settlement.all_in_rate);
+                summary.year_fraction = Some(segment.year_fraction);
+                summary.last_accrual = Some(accrual.clone());
                 if !pik_dec.is_zero() {
                     // Signed rows allocate one non-negative contractual PIK
                     // coupon. Every row capitalizes on the same final boundary.
@@ -845,14 +943,246 @@ pub(crate) fn emit_float_coupons_on(
                     );
                 }
             }
-            pik_to_add = pik_to_add.checked_add(period_pik).ok_or_else(|| {
-                finstack_quant_core::Error::Validation(
-                    "accumulated PIK principal exceeds the supported decimal range".into(),
-                )
-            })?;
+            summary.pik_interest =
+                summary
+                    .pik_interest
+                    .checked_add(period_pik)
+                    .ok_or_else(|| {
+                        finstack_quant_core::Error::Validation(
+                            "accumulated PIK principal exceeds the supported decimal range".into(),
+                        )
+                    })?;
         }
     }
-    Ok(pik_to_add)
+    Ok(summary)
+}
+
+/// Project exact `(year_fraction, rate)` for every coupon period across compiled
+/// fixed and floating schedules, sorted by `accrual_end`.
+///
+/// Mirrors the exact day-count, ICMA, fixing, forward-curve, overnight
+/// compounding, and fallback conventions of [`emit_fixed_coupons_on`] and
+/// [`emit_float_coupons_on`].
+pub(crate) fn project_coupon_period_rates(
+    fixed_schedules: &[FixedSchedule],
+    float_schedules: &[FloatSchedule],
+    market: ResolvedFloatMarket<'_>,
+) -> finstack_quant_core::Result<Vec<ProjectedPeriodRate>> {
+    let mut out = Vec::new();
+
+    for schedule in fixed_schedules {
+        let spec = &schedule.spec;
+        let calendar = schedule.calendar;
+        let is_icma = spec.schedule.day_count == DayCount::ActActIsma;
+        let rate_f64 = spec.rate.as_f64();
+        for entry in &schedule.periods {
+            let period = &entry.period;
+            let is_termination_date = schedule.terminal_accrual_end == Some(period.accrual_end);
+            let day_count_ctx = crate::builder::periods::period_day_count_context(
+                period,
+                calendar,
+                crate::builder::periods::AccrualConventions {
+                    grid_anchor: is_icma.then_some(schedule.grid_anchor),
+                    ..crate::builder::periods::AccrualConventions::from_schedule(&spec.schedule)
+                },
+                is_termination_date,
+            )?;
+            let yf = if is_icma {
+                let mut nominal_dates = Vec::new();
+                let mut reference = day_count_ctx.coupon_period;
+                if day_count_ctx
+                    .coupon_period
+                    .is_some_and(|(lo, hi)| period.accrual_start < lo || period.accrual_end > hi)
+                {
+                    crate::builder::date_generation::visit_icma_periods(
+                        period.accrual_start,
+                        period.accrual_end,
+                        day_count_ctx,
+                        Some(spec.schedule.end_of_month),
+                        Some(schedule.grid_anchor),
+                        |lo, hi| {
+                            if nominal_dates.is_empty() {
+                                nominal_dates.push(lo);
+                            }
+                            nominal_dates.push(hi);
+                            Ok(())
+                        },
+                    )?;
+                    reference = match nominal_dates.as_slice() {
+                        [lo, hi] => Some((*lo, *hi)),
+                        _ => None,
+                    };
+                }
+                let context =
+                    super::accrual_context_state(&spec.schedule, reference, is_termination_date)?;
+                let accrual = if nominal_dates.len() > 2 {
+                    CashFlowAccrual::from_nominal_dates(
+                        period.accrual_start,
+                        period.accrual_end,
+                        spec.schedule.day_count,
+                        None,
+                        context,
+                        nominal_dates,
+                    )?
+                } else {
+                    CashFlowAccrual::new(
+                        period.accrual_start,
+                        period.accrual_end,
+                        spec.schedule.day_count,
+                        None,
+                        context,
+                    )?
+                };
+                accrual.year_fraction()?
+            } else {
+                crate::builder::periods::contractual_accrual(
+                    spec.schedule.day_count,
+                    (period.accrual_start, period.accrual_end),
+                    period.accrual_start,
+                    period.accrual_end,
+                    day_count_ctx,
+                )?
+            };
+            out.push(ProjectedPeriodRate {
+                accrual_start: period.accrual_start,
+                accrual_end: period.accrual_end,
+                payment_date: period.payment_date,
+                year_fraction: yf,
+                rate: rate_f64,
+                is_floating: false,
+            });
+        }
+    }
+
+    let mut scratch_fixings = Vec::new();
+    for ((schedule, resolved_curve), resolved_fixing) in float_schedules
+        .iter()
+        .zip(market.curves)
+        .zip(market.fixings)
+    {
+        let spec = &schedule.spec;
+        let params = &schedule.rate_params;
+        for entry in &schedule.periods {
+            let period = &entry.period;
+            let yf =
+                floating_year_fraction(schedule, period, period.accrual_start, period.accrual_end)?;
+            let segment = FloatingAccrualSegment {
+                start: period.accrual_start,
+                end: period.accrual_end,
+                notional: Decimal::ONE,
+                year_fraction: yf,
+            };
+            let reset_date = compute_reset_date(
+                period.accrual_start,
+                spec.rate_spec.reset_lag_days,
+                spec.schedule.business_day_convention,
+                schedule.fixing_calendar,
+            )?;
+            let observation = if let Some(method) = spec
+                .rate_spec
+                .compounding
+                .filter(FloatingLegCompounding::is_overnight)
+            {
+                let basis = spec
+                    .rate_spec
+                    .overnight_basis
+                    .unwrap_or(spec.schedule.day_count);
+                let day_count_basis = overnight_day_count_basis(basis)?;
+                let observations = OvernightObservationSchedule::compile(
+                    period.accrual_start,
+                    period.accrual_end,
+                    method,
+                    schedule.fixing_calendar,
+                )?;
+                let mut constraints = OvernightRateConstraints {
+                    application: spec.rate_spec.overnight_index_constraints,
+                    index_floor_bp: params.index_floor_bp,
+                    index_cap_bp: params.index_cap_bp,
+                };
+                if constraints.application
+                    == crate::builder::OvernightIndexConstraintApplication::Period
+                {
+                    constraints.index_floor_bp = None;
+                    constraints.index_cap_bp = None;
+                }
+                FloatingRateObservation::Overnight {
+                    schedule: observations,
+                    day_count_basis,
+                    constraints,
+                }
+            } else {
+                FloatingRateObservation::Term { reset_date }
+            };
+            let mut settlement_params = params.clone();
+            scratch_fixings.clear();
+            let indices = match project_segment_indices(
+                schedule,
+                period,
+                &[segment],
+                &observation,
+                (resolved_curve.as_deref(), *resolved_fixing),
+                market.observation_date,
+                &mut scratch_fixings,
+            ) {
+                Ok(indices) => {
+                    if matches!(observation, FloatingRateObservation::Overnight { .. }) {
+                        settlement_params.index_floor_bp = None;
+                        settlement_params.index_cap_bp = None;
+                        settlement_params.all_in_floor_bp = None;
+                        settlement_params.all_in_cap_bp = None;
+                    }
+                    indices
+                }
+                Err(error) => {
+                    require_supplied_historical_fixings(
+                        &observation,
+                        market.observation_date,
+                        resolved_curve.as_deref(),
+                        *resolved_fixing,
+                        spec.rate_spec.index_id.as_str(),
+                    )?;
+                    if !is_absent_market_source(
+                        &observation,
+                        market.observation_date,
+                        resolved_curve.as_deref(),
+                        *resolved_fixing,
+                    ) {
+                        return Err(error);
+                    }
+                    let index_rate = spec.rate_spec.fallback.resolve_with_warning(
+                        error,
+                        reset_date,
+                        params.spread_bp,
+                        "Floating rate unavailable, using the configured fallback index rate",
+                    )?;
+                    let constrained_index =
+                        apply_bp_bounds(index_rate, params.index_floor_bp, params.index_cap_bp);
+                    vec![(constrained_index, index_rate)]
+                }
+            };
+            let (cash_fraction_dec, pik_fraction_dec) = spec.coupon_type.split_parts()?;
+            settlement_params.validate()?;
+            let economics = FloatingCouponEconomics {
+                cash_fraction: cash_fraction_dec.as_f64(),
+                pik_fraction: pik_fraction_dec.as_f64(),
+                rate_params: settlement_params,
+            };
+            let (index_rate, projected_index_rate) = indices.first().copied().unwrap_or((0.0, 0.0));
+            let settlement =
+                settle_floating_rate_amount(&economics, 1.0, index_rate, projected_index_rate, yf)?;
+            out.push(ProjectedPeriodRate {
+                accrual_start: period.accrual_start,
+                accrual_end: period.accrual_end,
+                payment_date: period.payment_date,
+                year_fraction: yf,
+                rate: settlement.all_in_rate,
+                is_floating: true,
+            });
+        }
+    }
+
+    out.sort_by_key(|p| p.accrual_end);
+    Ok(out)
 }
 
 #[cfg(test)]

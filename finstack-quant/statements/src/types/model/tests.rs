@@ -133,6 +133,7 @@ fn receive_swap_in_capital_structure_is_accepted() {
         reporting_currency: None,
         fx_policy: None,
         waterfall: None,
+        covenants: None,
     });
     model
         .validate_semantics()
@@ -175,6 +176,7 @@ fn bond_accepts_default_waterfall_and_rejects_explicit_sweep() {
         reporting_currency: None,
         fx_policy: None,
         waterfall: Some(default_waterfall.clone()),
+        covenants: None,
     };
     capital
         .validate()
@@ -251,6 +253,7 @@ fn prepayment_facilities_must_exist_and_be_repayable_at_par() {
             }),
             ..WaterfallSpec::default()
         }),
+        covenants: None,
     };
 
     capital(FacilitySelection::Named(vec!["TL-PAR".into()]))
@@ -321,10 +324,12 @@ fn pik_elections_may_only_name_term_loans() {
                     pik_fraction: rust_decimal::Decimal::ONE,
                     min_coupon_periods: 0,
                     notice_days: 0,
+                    pik_margin_step_bp: rust_decimal::Decimal::ZERO,
                 }],
             }),
             ..WaterfallSpec::default()
         }),
+        covenants: None,
     };
     capital("TL-PIK").validate().expect("a term loan target");
     let error = capital("TL-GHOST")
@@ -357,6 +362,7 @@ fn pay_swap_in_capital_structure_is_accepted() {
         reporting_currency: None,
         fx_policy: None,
         waterfall: None,
+        covenants: None,
     });
     model
         .validate_semantics()
@@ -388,6 +394,7 @@ fn capital_structure_spec_validates_standalone() {
         reporting_currency: None,
         fx_policy: None,
         waterfall: None,
+        covenants: None,
     };
     spec.validate().expect("Receive swaps are supported");
 }

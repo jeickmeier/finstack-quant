@@ -6,6 +6,7 @@ use crate::evaluator::EvaluationContext;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::money::Money;
 
+use super::cash_distribution::StagedInstrumentFlow;
 use super::{eval_money, eval_number};
 
 /// Debt service already paid by the priorities ahead of the ECF sweep.
@@ -30,6 +31,14 @@ impl PaidAhead {
             voluntary_prepayment: zero,
         }
     }
+
+    /// Combined paid scheduled debt service (`fees + cash_interest + scheduled_principal`).
+    pub(super) fn scheduled_debt_service(&self) -> Result<Money> {
+        Ok(self
+            .fees
+            .checked_add(self.cash_interest)?
+            .checked_add(self.scheduled_principal)?)
+    }
 }
 
 /// The amount the sweep requests in the period.
@@ -37,13 +46,15 @@ impl PaidAhead {
 /// `ECF = cash_measure - Σ deductions + Σ credits`, every term elected by the
 /// specification and summed in exact money; the request is the effective sweep
 /// percentage (resolved via `step_down` if configured, otherwise
-/// `spec.sweep_percentage`) of a positive ECF and zero otherwise. A
-/// paid-debt-service term is the amount the earlier priorities actually
-/// allocated this period.
+/// `spec.sweep_percentage`, and floored by `covenant_sweep_floor`) of a
+/// positive ECF and zero otherwise. A paid-debt-service term is the amount the
+/// earlier priorities actually allocated this period.
 pub(super) fn calculate_ecf_sweep(
     context: &EvaluationContext,
     spec: &EcfSweepSpec,
     paid: &PaidAhead,
+    staged: &[StagedInstrumentFlow],
+    covenant_sweep_floor: f64,
     currency: Currency,
     warnings: &mut Vec<crate::evaluator::EvalWarning>,
 ) -> Result<Money> {
@@ -68,13 +79,31 @@ pub(super) fn calculate_ecf_sweep(
     if ecf.amount_decimal() <= rust_decimal::Decimal::ZERO {
         return Ok(Money::from((0_i64, currency)));
     }
-    let sweep_pct = match &spec.step_down {
+    let base_pct = match &spec.step_down {
         Some(step_down) => {
-            let metric_val = eval_number(context, &step_down.metric, warnings)?;
-            step_down.resolve_percentage(metric_val, spec.sweep_percentage)
+            if let Some(psl) = &step_down.pre_sweep_leverage {
+                let denom = eval_money(context, &psl.denominator, currency, warnings)?;
+                if denom.amount_decimal() <= rust_decimal::Decimal::ZERO {
+                    spec.sweep_percentage
+                } else {
+                    let mut pre_sweep_debt = Money::from((0_i64, currency));
+                    for s in staged {
+                        if psl.facilities.includes(&s.instrument_id) {
+                            pre_sweep_debt =
+                                pre_sweep_debt.checked_add(s.principal.economic_balance())?;
+                        }
+                    }
+                    let ratio = pre_sweep_debt.amount() / denom.amount();
+                    step_down.resolve_percentage(ratio, spec.sweep_percentage)
+                }
+            } else {
+                let metric_val = eval_number(context, &step_down.metric, warnings)?;
+                step_down.resolve_percentage(metric_val, spec.sweep_percentage)
+            }
         }
         None => spec.sweep_percentage,
     };
+    let sweep_pct = base_pct.max(covenant_sweep_floor).clamp(0.0, 1.0);
     // The request is the swept fraction rounded to the currency's minor unit.
     Ok(ecf.checked_mul_f64(sweep_pct)?.round(
         u32::from(currency.decimals()),

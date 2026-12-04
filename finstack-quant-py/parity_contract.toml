@@ -255,7 +255,9 @@ rust_crate = "finstack-quant-cashflows"
 rust_lib   = "finstack-quant/cashflows/src/lib.rs"
 python_package = "finstack_quant.cashflows"
 public = [
+    "SculptedDebtResult",
     "build_cashflow_schedule",
+    "sculpt_debt",
 ]
 note = "Typed submodules (builder/accrual/aggregation/fixings/schema; the CashFlow/CFKind/CashFlowAccrual row types live in finstack_quant.core.cashflow) plus build_cashflow_schedule. CashFlowSchedule::dated_flows is bound as a method on CashFlowSchedule in both hosts. Rust-only at the crate root (deliberately unbound): the JSON-bridge spec types CashflowScheduleBuildSpec / CouponLegSpec / PaymentProgramSpec / MarginStepSpec / PaymentStepSpec / DatedFlowJson (Python passes a dict to build_cashflow_schedule; WASM passes an object or JSON), the CashflowProvider / CashflowScheduleSource traits and their ScheduleBuildOpts / schedule_from_dated_flows / schedule_from_classified_flows adapters (hosts build schedules via CashFlowSchedule.builder(), CashFlowSchedule.from_flows(), or build_cashflow_schedule()), and the in-place CashFlowSchedule mutators update_flows / retain_flows / push_flow / into_flows (host wrappers are frozen; rebuild via from_flows / scale_amounts instead)."
 
@@ -265,6 +267,7 @@ accrual     = { python = "finstack_quant.cashflows.accrual",     status = "exist
 aggregation = { python = "finstack_quant.cashflows.aggregation", status = "exists", note = "Typed period rollups and currency-checked totals. In Python, aggregation.calendar_year_ladder returns list[tuple[int, float, float, float]] over parallel arrays while CashFlowSchedule.calendar_year_ladder returns an ArrowTable view alongside to_arrow()/to_pandas()/to_polars(). Rust-only (deliberately unbound): credit_adjusted_cashflow_pvs, the survival-weighted PV kernel consumed by valuations pricers, and weighted_average_life_from_principal, the Act/365F WAL kernel behind CashFlowSchedule.wal and the structured-credit WAL metric." }
 builder     = { python = "finstack_quant.cashflows.builder",     status = "exists", note = "Typed spec + builder + schedule surface; the program spec is built from a dict by finstack_quant.cashflows.build_cashflow_schedule" }
 schema      = { python = "finstack_quant.cashflows.schema",      status = "exists", note = "Registry-backed index/get/validate over published cashflow schemas; Rust resources serves JSON Schema resolvers" }
+sculpting   = { python = "finstack_quant.cashflows",             status = "flattened", note = "DSCR / target-coverage debt sculpting solver (sculpt_debt and SculptedDebtResult) flattened at finstack_quant.cashflows; WASM exposes cashflows.sculptDebt over SculptingRequest wire objects" }
 
 [crates.cashflows.module_symbols.builder]
 # Rust-only builder-root re-exports (deliberately unbound, tracked here so the
@@ -2098,6 +2101,7 @@ js = "calibration.schema"
 
 [parity.modules."finstack_quant.cashflows"]
 js = "cashflows"
+types = { SculptedDebtResult = "SculptedDebtResult" }
 
 [parity.modules."finstack_quant.cashflows.accrual"]
 js = "cashflows"
@@ -2526,7 +2530,7 @@ renames = { get_amount = { js = "cashflows.periodAggregationGetAmount", reason =
 excluded = { periods = "literal" }
 
 [parity.members."finstack_quant.cashflows.builder.AmortizationSpec"]
-excluded = { custom_principal = "literal", linear_between = "literal", linear_to = "literal", percent_of_original_per_period = "literal", percent_of_remaining_per_period = "literal", step_remaining = "literal", kind = "literal", window = "literal", final_notional = "literal", items = "literal", pct = "literal", schedule = "literal" }
+excluded = { custom_principal = "literal", level_payment = "literal", linear_between = "literal", linear_to = "literal", percent_of_original_per_period = "literal", percent_of_remaining_per_period = "literal", step_remaining = "literal", weighted_schedule = "literal", kind = "literal", window = "literal", final_notional = "literal", items = "literal", pct = "literal", schedule = "literal", amortization_periods = "literal", reset_policy = "literal", weights = "literal" }
 
 [parity.members."finstack_quant.cashflows.builder.CouponType"]
 excluded = { split = "literal" }
@@ -2596,7 +2600,9 @@ kind = "literal"
 accelerate_maturity = "literal"
 block_distributions = "literal"
 cash_sweep = "literal"
+cash_trap = "literal"
 default = "literal"
+draw_stop = "literal"
 rate_increase = "literal"
 require_collateral = "literal"
 
@@ -2615,7 +2621,7 @@ real_estate = "literal"
 
 [parity.members."finstack_quant.covenants.CovenantType"]
 renames = { bound_kind = { js = "covenants.covenantTypeBoundKind", reason = "Rust CovenantType::bound_kind selects the inequality direction" }, covenant_id = { js = "covenants.covenantTypeId", reason = "Rust CovenantType::covenant_id selects the stable engine identifier" }, description = { js = "covenants.covenantTypeDescriptionText", reason = "The Rust CovenantType display formats the condition for both hosts" }, threshold = { js = "covenants.covenantTypeGetThreshold", reason = "Rust CovenantType::get_threshold selects the variant-specific numeric bound" } }
-excluded = { affirmative = "literal", basket = "literal", custom = "literal", max_capex = "literal", max_debt_to_ebitda = "literal", max_net_debt_to_ebitda = "literal", max_senior_leverage = "literal", max_total_leverage = "literal", min_asset_coverage = "literal", min_dscr = "literal", min_fixed_charge_coverage = "literal", min_interest_coverage = "literal", min_liquidity = "literal", negative = "literal" }
+excluded = { affirmative = "literal", basket = "literal", custom = "literal", max_capex = "literal", max_debt_to_ebitda = "literal", max_ltv = "literal", max_net_debt_to_ebitda = "literal", max_senior_leverage = "literal", max_total_leverage = "literal", min_asset_coverage = "literal", min_debt_yield = "literal", min_dscr = "literal", min_fixed_charge_coverage = "literal", min_interest_coverage = "literal", min_liquidity = "literal", negative = "literal" }
 
 # ThresholdTest carries the numeric bound under its maximum or minimum tag.
 [parity.members."finstack_quant.covenants.SpringingCondition"]

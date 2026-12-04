@@ -1,7 +1,7 @@
 {
   "$defs": {
     "AmortizationSpec": {
-      "description": "Amortization specification for principal over time.\n\nDescribes how principal amortizes or is exchanged during the life of the contract.\nUsed by instruments (e.g., bonds) and cashflow legs for consistent behavior.",
+      "description": "Amortization specification for principal over time.\n\nDescribes how principal amortizes or is exchanged during the life of the contract.\nUsed by instruments (e.g., bonds, term loans) and cashflow legs for consistent behavior.",
       "oneOf": [
         {
           "const": "none",
@@ -176,6 +176,129 @@
           },
           "required": [
             "custom_principal"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Annuity / level total debt service (principal plus cash interest) over\nactive coupon accrual boundaries in `(start, end]`.\n\nComputes the periodic level payment using exact period accrual discount\nfactors `d_k = 1 / prod(1 + r_j * alpha_j)`, handling non-uniform day\ncounts (`Act/360`, `Act/365F`) and stub periods without residual drift.\nSupports an optional interest-only grace period via `start`, an explicit\nballoon target via `final_notional`, or an amortization horizon longer\nthan loan maturity via `amortization_periods` (mutually exclusive with\n`final_notional`).",
+          "properties": {
+            "level_payment": {
+              "additionalProperties": false,
+              "properties": {
+                "amortization_periods": {
+                  "description": "Optional total amortization period count (must be at least the number\nof active coupon boundaries; values greater than the active count\nleave a natural balloon redeemed as `CFKind::Notional` at maturity).\nMutually exclusive with `final_notional`.",
+                  "format": "uint32",
+                  "minimum": 0,
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "end": {
+                  "anyOf": [
+                    {
+                      "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "Optional economic end of level-payment amortization (defaults to the\nterminal coupon accrual boundary)."
+                },
+                "final_notional": {
+                  "anyOf": [
+                    {
+                      "$ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "Optional target remaining balloon principal at `end`. Mutually\nexclusive with `amortization_periods`. Defaults to zero when neither\nis set."
+                },
+                "reset_policy": {
+                  "$ref": "#/$defs/LevelPaymentResetPolicy",
+                  "default": "reamortize_on_reset",
+                  "description": "Policy for floating-rate resets and step-up coupon changes. Defaults\nto [`LevelPaymentResetPolicy::ReamortizeOnReset`]."
+                },
+                "start": {
+                  "anyOf": [
+                    {
+                      "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "Optional economic amortization start (interest-only grace period ends\non `start`; installments fall on coupon boundaries strictly after it).\nDefaults to the issue date."
+                }
+              },
+              "type": "object"
+            }
+          },
+          "required": [
+            "level_payment"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Period-weighted scheduled amortization across active coupon accrual\nboundaries in `(start, end]`.\n\nNon-negative weights are aligned 1-to-1 with the active coupon boundaries\nand normalized by their sum to distribute `(funded_principal - final_notional)`.\nSupports seasonal, step-up, step-down, and deferred weighted profiles.",
+          "properties": {
+            "weighted_schedule": {
+              "additionalProperties": false,
+              "properties": {
+                "end": {
+                  "anyOf": [
+                    {
+                      "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "Optional economic end of weighted amortization (defaults to the\nterminal coupon accrual boundary)."
+                },
+                "final_notional": {
+                  "anyOf": [
+                    {
+                      "$ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "Optional target remaining principal after the weighted schedule\ncompletes. Defaults to zero."
+                },
+                "start": {
+                  "anyOf": [
+                    {
+                      "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "Optional economic amortization start (grace/IO period ends on `start`;\nweights apply to coupon boundaries strictly after it). Defaults to\nthe issue date."
+                },
+                "weights": {
+                  "description": "Non-negative period weights aligned 1-to-1 with active coupon\nboundaries in `(start, end]`. Must be non-empty with strictly\npositive sum.",
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "weights"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "weighted_schedule"
           ],
           "type": "object"
         }
@@ -1076,6 +1199,26 @@
       ],
       "type": "object"
     },
+    "LevelPaymentResetPolicy": {
+      "description": "Policy controlling how [`AmortizationSpec::LevelPayment`] responds to\ncoupon rate changes (floating-rate resets or step-up coupon steps).",
+      "oneOf": [
+        {
+          "const": "reamortize_on_reset",
+          "description": "Re-solve the level payment from the live outstanding balance over the\nremaining amortization periods whenever the coupon rate changes\n(standard ARM / floating-rate commercial mortgage convention).",
+          "type": "string"
+        },
+        {
+          "const": "fixed_payment_cap_zero",
+          "description": "Hold the payment fixed at its origination-solved level. If period\ninterest exceeds the fixed payment, cap scheduled principal at zero\n(cash interest is still paid in full, leaving a larger residual balloon).",
+          "type": "string"
+        },
+        {
+          "const": "fixed_payment_negative_amort",
+          "description": "Hold the payment fixed at its origination-solved level. If period\ninterest exceeds the fixed payment, cap cash interest paid at the fixed\npayment and capitalize the unpaid interest shortfall into principal as\n`CFKind::Pik` (negative amortization).",
+          "type": "string"
+        }
+      ]
+    },
     "MarginStepSpec": {
       "additionalProperties": false,
       "description": "A dated floating-margin step, effective from its date.",
@@ -1204,10 +1347,45 @@
       ],
       "type": "object"
     },
+    "PrepaymentApplicationOrder": {
+      "description": "Policy controlling how unscheduled prepayments (`CFKind::PrePayment`, such as\ncash sweeps, proceeds sweeps, or external waterfall postings) reduce future\nscheduled amortization installments.",
+      "oneOf": [
+        {
+          "const": "inverse_order",
+          "description": "Credit prepayments against the maturity balloon and latest scheduled\ninstallments first, leaving near-term scheduled installments unchanged\nuntil the remaining balance is exhausted (standard institutional term\nloan mandatory-sweep convention).",
+          "type": "string"
+        },
+        {
+          "const": "pro_rata",
+          "description": "Scale all remaining scheduled amortization installments proportionally\nby `(balance_before - prepayment) / balance_before`.",
+          "type": "string"
+        },
+        {
+          "const": "forward_order",
+          "description": "Credit prepayments against the earliest upcoming scheduled installments\nin chronological order (standard LSTA voluntary-prepayment / direct\norder of maturity convention).",
+          "type": "string"
+        }
+      ]
+    },
     "PrincipalEventSpec": {
       "additionalProperties": false,
       "description": "JSON representation of an explicit principal event.",
       "properties": {
+        "application_order": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PrepaymentApplicationOrder"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional per-event override for how a `CFKind::PrePayment` reduction\nadjusts subsequent scheduled amortization (`InverseOrder`, `ProRata`, or\n`ForwardOrder`). `None` inherits the builder's `prepayment_application_order`."
+        },
+        "cap_to_outstanding": {
+          "description": "When `true` and `delta < 0`, cap the repayment and its cash leg at the\nlive outstanding balance instead of failing if prior amortization or\nsweeps reduced the balance below `-delta`.",
+          "type": "boolean"
+        },
         "cash": {
           "anyOf": [
             {
@@ -1217,7 +1395,7 @@
               "type": "null"
             }
           ],
-          "description": "Optional settlement amount before classification-dependent sign handling.\nWhen omitted, amortization repayments use `-delta` and draws use `delta`.\nAmortization emits this amount as a receipt; other kinds negate it."
+          "description": "Optional settlement amount before classification-dependent sign handling.\nWhen omitted, amortization and prepayment repayments use `-delta` and\ndraws use `delta`. Amortization and prepayment emit this amount as a\nreceipt; other kinds negate it."
         },
         "date": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
@@ -1466,6 +1644,10 @@
         "$ref": "#/$defs/PaymentProgramSpec"
       },
       "type": "array"
+    },
+    "prepayment_application_order": {
+      "$ref": "#/$defs/PrepaymentApplicationOrder",
+      "description": "Policy controlling how unscheduled prepayments reduce future scheduled\namortization installments. Defaults to [`PrepaymentApplicationOrder::InverseOrder`]."
     },
     "principal_events": {
       "description": "Explicit principal events to add after the base principal setup.",

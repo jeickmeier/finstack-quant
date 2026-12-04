@@ -704,7 +704,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/statement_covenant_assessment.schema.json",
-      "bytes": 62628,
+      "bytes": 65308,
       "kind": "output",
       "path": "schemas/statements_analytics/1/statement_covenant_assessment.schema.json",
       "summary": "Effective covenant terms and available evidence by dated period.",
@@ -713,7 +713,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/statement_covenant_forecast.schema.json",
-      "bytes": 65175,
+      "bytes": 67855,
       "kind": "output",
       "path": "schemas/statements_analytics/1/statement_covenant_forecast.schema.json",
       "summary": "Qualified forecast, breach evidence and per-period coverage.",
@@ -722,7 +722,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/statement_covenant_spec.schema.json",
-      "bytes": 23350,
+      "bytes": 23455,
       "kind": "input",
       "path": "schemas/statements_analytics/1/statement_covenant_spec.schema.json",
       "summary": "Named covenants, result periods, publication cutoff and units.",

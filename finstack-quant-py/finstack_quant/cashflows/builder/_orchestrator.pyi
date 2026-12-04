@@ -163,6 +163,30 @@ class CashFlowBuilder(_FactoryOnly):
         """
         ...
 
+    def prepayment_application_order(self, order: str) -> CashFlowBuilder:
+        """
+        Configure how unscheduled prepayments reduce future scheduled amortization installments.
+
+        Parameters
+        ----------
+        order : str
+            Application order: ``"inverse_order"`` (default, reduces balloon
+            and tail installments first), ``"pro_rata"`` (scales remaining
+            installments proportionally), or ``"forward_order"`` (credits
+            earliest upcoming scheduled installments first).
+
+        Returns
+        -------
+        CashFlowBuilder
+            This same builder, for chaining.
+
+        Raises
+        ------
+        ValueError
+            If ``order`` is not a recognized prepayment application order.
+        """
+        ...
+
     def add_principal_event(
         self,
         date: datetime.date,

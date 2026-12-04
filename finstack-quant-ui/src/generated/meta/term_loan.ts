@@ -555,6 +555,29 @@ export default [
     "source": "https://finstack_quant.dev/schemas/common/1/attributes.schema.json#/properties/tags/items"
   },
   {
+    "path": "#/$defs/d_2e2feac34c17709f6ad0",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/term_loan.schema.json#/$defs/LevelPaymentResetPolicy",
+    "description": "Policy controlling how [`AmortizationSpec::LevelPayment`] responds to\ncoupon rate changes (floating-rate resets or step-up coupon steps)."
+  },
+  {
+    "path": "#/$defs/d_2e2feac34c17709f6ad0/oneOf/0",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/term_loan.schema.json#/$defs/LevelPaymentResetPolicy/oneOf/0",
+    "const": "reamortize_on_reset",
+    "description": "Re-solve the level payment from the live outstanding balance over the\nremaining amortization periods whenever the coupon rate changes\n(standard ARM / floating-rate commercial mortgage convention)."
+  },
+  {
+    "path": "#/$defs/d_2e2feac34c17709f6ad0/oneOf/1",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/term_loan.schema.json#/$defs/LevelPaymentResetPolicy/oneOf/1",
+    "const": "fixed_payment_cap_zero",
+    "description": "Hold the payment fixed at its origination-solved level. If period\ninterest exceeds the fixed payment, cap scheduled principal at zero\n(cash interest is still paid in full, leaving a larger residual balloon)."
+  },
+  {
+    "path": "#/$defs/d_2e2feac34c17709f6ad0/oneOf/2",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/term_loan.schema.json#/$defs/LevelPaymentResetPolicy/oneOf/2",
+    "const": "fixed_payment_negative_amort",
+    "description": "Hold the payment fixed at its origination-solved level. If period\ninterest exceeds the fixed payment, cap cash interest paid at the fixed\npayment and capitalize the unpaid interest shortfall into principal as\n`CFKind::Pik` (negative amortization)."
+  },
+  {
     "path": "#/$defs/d_388080c95408ddde3010",
     "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/term_loan.schema.json#/$defs/OvernightIndexConstraintApplication",
     "description": "Where overnight index floors/caps are applied for daily-compounded rates."
@@ -647,6 +670,83 @@ export default [
     "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/term_loan.schema.json#/$defs/TermLoanCovenantEvents/properties/pik_toggles/items",
     "ref": "#/$defs/PikToggle",
     "resolvedRef": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/term_loan.schema.json#/$defs/PikToggle"
+  },
+  {
+    "path": "#/$defs/d_3d04dd3ee2244b29c6f6/properties/proceeds_events",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/term_loan.schema.json#/$defs/TermLoanCovenantEvents/properties/proceeds_events",
+    "description": "Dated extraordinary proceeds events evaluated against `proceeds_rules`\nto emit mandatory `CFKind::PrePayment` sweeps."
+  },
+  {
+    "path": "#/$defs/d_3d04dd3ee2244b29c6f6/properties/proceeds_events/items",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/term_loan.schema.json#/$defs/TermLoanCovenantEvents/properties/proceeds_events/items",
+    "ref": "#/$defs/ProceedsEvent",
+    "resolvedRef": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/term_loan.schema.json#/$defs/ProceedsEvent"
+  },
+  {
+    "path": "#/$defs/d_3d04dd3ee2244b29c6f6/properties/proceeds_rules",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/term_loan.schema.json#/$defs/TermLoanCovenantEvents/properties/proceeds_rules",
+    "description": "Event-driven mandatory prepayment rules keyed by proceeds source\n(asset sales, debt/equity issuances, insurance/condemnation recoveries,\nextraordinary receipts). Each `ProceedsSource` may appear at most once."
+  },
+  {
+    "path": "#/$defs/d_3d04dd3ee2244b29c6f6/properties/proceeds_rules/items",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/term_loan.schema.json#/$defs/TermLoanCovenantEvents/properties/proceeds_rules/items",
+    "ref": "#/$defs/ProceedsSweepRule",
+    "resolvedRef": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/term_loan.schema.json#/$defs/ProceedsSweepRule"
+  },
+  {
+    "path": "#/$defs/d_408513ed68cfdda67ead",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/term_loan.schema.json#/$defs/ProceedsSweepRule",
+    "description": "Contractual rule sizing and timing an event-driven mandatory prepayment\nsweep from extraordinary cash proceeds (asset sales, debt/equity issuance,\ninsurance/condemnation recoveries, extraordinary receipts).\n\nEligible net proceeds are `(net_proceeds - reinvested_amount).max(0)`.\nWhen `de_minimis_threshold` is configured, only the net excess strictly\nabove the basket is swept:\n`sweep = (eligible - threshold).max(0) * sweep_percentage`."
+  },
+  {
+    "path": "#/$defs/d_408513ed68cfdda67ead/properties/application_order",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/term_loan.schema.json#/$defs/ProceedsSweepRule/properties/application_order",
+    "description": "Optional prepayment application order override (`InverseOrder`,\n`ProRata`, or `ForwardOrder`) for this source; `None` inherits the\nloan's `prepayment_application_order`."
+  },
+  {
+    "path": "#/$defs/d_408513ed68cfdda67ead/properties/application_order/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/term_loan.schema.json#/$defs/ProceedsSweepRule/properties/application_order/anyOf/0",
+    "ref": "#/$defs/PrepaymentApplicationOrder",
+    "resolvedRef": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/term_loan.schema.json#/$defs/PrepaymentApplicationOrder"
+  },
+  {
+    "path": "#/$defs/d_408513ed68cfdda67ead/properties/application_order/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/term_loan.schema.json#/$defs/ProceedsSweepRule/properties/application_order/anyOf/1"
+  },
+  {
+    "path": "#/$defs/d_408513ed68cfdda67ead/properties/de_minimis_threshold",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/term_loan.schema.json#/$defs/ProceedsSweepRule/properties/de_minimis_threshold",
+    "description": "Optional de-minimis threshold basket in the facility or waterfall\ncurrency; only eligible proceeds strictly exceeding this threshold are\nswept."
+  },
+  {
+    "path": "#/$defs/d_408513ed68cfdda67ead/properties/de_minimis_threshold/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/term_loan.schema.json#/$defs/ProceedsSweepRule/properties/de_minimis_threshold/anyOf/0",
+    "ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/money.schema.json#"
+  },
+  {
+    "path": "#/$defs/d_408513ed68cfdda67ead/properties/de_minimis_threshold/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/term_loan.schema.json#/$defs/ProceedsSweepRule/properties/de_minimis_threshold/anyOf/1"
+  },
+  {
+    "path": "#/$defs/d_408513ed68cfdda67ead/properties/reinvestment_window_days",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/term_loan.schema.json#/$defs/ProceedsSweepRule/properties/reinvestment_window_days",
+    "description": "Optional reinvestment window in calendar days. When set, un-reinvested\nproceeds sweep on `event_date + reinvestment_window_days` (capped at\neffective maturity on a standalone loan).",
+    "format": "uint32",
+    "minimum": 0
+  },
+  {
+    "path": "#/$defs/d_408513ed68cfdda67ead/properties/source",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/term_loan.schema.json#/$defs/ProceedsSweepRule/properties/source",
+    "description": "Triggering proceeds source category (unique per rule list).",
+    "ref": "#/$defs/ProceedsSource",
+    "resolvedRef": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/term_loan.schema.json#/$defs/ProceedsSource"
+  },
+  {
+    "path": "#/$defs/d_408513ed68cfdda67ead/properties/sweep_percentage",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/term_loan.schema.json#/$defs/ProceedsSweepRule/properties/sweep_percentage",
+    "description": "Fraction of eligible excess net proceeds swept to mandatory prepayment,\nas a decimal in `[0, 1]` (for example `1.0` for 100%).",
+    "format": "double"
   },
   {
     "path": "#/$defs/d_47e5e74524615b78a19f",
@@ -1070,7 +1170,7 @@ export default [
   {
     "path": "#/$defs/d_5f6cd145395c86ce73b6/properties/amortization",
     "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/term_loan.schema.json#/$defs/TermLoan/properties/amortization",
-    "description": "Scheduled principal amortization (the shared cashflows\n`AmortizationSpec`). `LinearTo` and `StepRemaining` are rejected;\n`PercentOfOriginalPerPeriod` and `LinearBetween` apply per funded draw.",
+    "description": "Scheduled principal amortization (the shared cashflows\n`AmortizationSpec`). All variants are supported; original-balance rules\n(`LinearTo`, `PercentOfOriginalPerPeriod`, `WeightedSchedule`) and\n`LinearBetween` / `LevelPayment` apply per funded draw.",
     "ref": "#/$defs/AmortizationSpec",
     "resolvedRef": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/term_loan.schema.json#/$defs/AmortizationSpec"
   },
@@ -1256,6 +1356,13 @@ export default [
   {
     "path": "#/$defs/d_5f6cd145395c86ce73b6/properties/oid_eir/anyOf/1",
     "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/term_loan.schema.json#/$defs/TermLoan/properties/oid_eir/anyOf/1"
+  },
+  {
+    "path": "#/$defs/d_5f6cd145395c86ce73b6/properties/prepayment_application_order",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/term_loan.schema.json#/$defs/TermLoan/properties/prepayment_application_order",
+    "description": "Policy controlling how unscheduled prepayments (cash sweeps, proceeds\nsweeps, or external waterfall postings) reduce future scheduled\namortization installments. Defaults to\n[`PrepaymentApplicationOrder::InverseOrder`].",
+    "ref": "#/$defs/PrepaymentApplicationOrder",
+    "resolvedRef": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/term_loan.schema.json#/$defs/PrepaymentApplicationOrder"
   },
   {
     "path": "#/$defs/d_5f6cd145395c86ce73b6/properties/quote_compounding",
@@ -1492,6 +1599,29 @@ export default [
     "exclusiveMaximum": 1,
     "exclusiveMinimum": 0,
     "format": "double"
+  },
+  {
+    "path": "#/$defs/d_8b67ab5340fdfc5e3e82",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/term_loan.schema.json#/$defs/PrepaymentApplicationOrder",
+    "description": "Policy controlling how unscheduled prepayments (`CFKind::PrePayment`, such as\ncash sweeps, proceeds sweeps, or external waterfall postings) reduce future\nscheduled amortization installments."
+  },
+  {
+    "path": "#/$defs/d_8b67ab5340fdfc5e3e82/oneOf/0",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/term_loan.schema.json#/$defs/PrepaymentApplicationOrder/oneOf/0",
+    "const": "inverse_order",
+    "description": "Credit prepayments against the maturity balloon and latest scheduled\ninstallments first, leaving near-term scheduled installments unchanged\nuntil the remaining balance is exhausted (standard institutional term\nloan mandatory-sweep convention)."
+  },
+  {
+    "path": "#/$defs/d_8b67ab5340fdfc5e3e82/oneOf/1",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/term_loan.schema.json#/$defs/PrepaymentApplicationOrder/oneOf/1",
+    "const": "pro_rata",
+    "description": "Scale all remaining scheduled amortization installments proportionally\nby `(balance_before - prepayment) / balance_before`."
+  },
+  {
+    "path": "#/$defs/d_8b67ab5340fdfc5e3e82/oneOf/2",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/term_loan.schema.json#/$defs/PrepaymentApplicationOrder/oneOf/2",
+    "const": "forward_order",
+    "description": "Credit prepayments against the earliest upcoming scheduled installments\nin chronological order (standard LSTA voluntary-prepayment / direct\norder of maturity convention)."
   },
   {
     "path": "#/$defs/d_937c784c4c0df9557e1f",
@@ -2649,7 +2779,7 @@ export default [
   {
     "path": "#/$defs/d_a7fceb51ed4391c22730",
     "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/term_loan.schema.json#/$defs/AmortizationSpec",
-    "description": "Amortization specification for principal over time.\n\nDescribes how principal amortizes or is exchanged during the life of the contract.\nUsed by instruments (e.g., bonds) and cashflow legs for consistent behavior."
+    "description": "Amortization specification for principal over time.\n\nDescribes how principal amortizes or is exchanged during the life of the contract.\nUsed by instruments (e.g., bonds, term loans) and cashflow legs for consistent behavior."
   },
   {
     "path": "#/$defs/d_a7fceb51ed4391c22730/oneOf/0",
@@ -2787,6 +2917,139 @@ export default [
     "resolvedRef": "https://finstack_quant.dev/schemas/common/1/money.schema.json#"
   },
   {
+    "path": "#/$defs/d_a7fceb51ed4391c22730/oneOf/7",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/term_loan.schema.json#/$defs/AmortizationSpec/oneOf/7",
+    "description": "Annuity / level total debt service (principal plus cash interest) over\nactive coupon accrual boundaries in `(start, end]`.\n\nComputes the periodic level payment using exact period accrual discount\nfactors `d_k = 1 / prod(1 + r_j * alpha_j)`, handling non-uniform day\ncounts (`Act/360`, `Act/365F`) and stub periods without residual drift.\nSupports an optional interest-only grace period via `start`, an explicit\nballoon target via `final_notional`, or an amortization horizon longer\nthan loan maturity via `amortization_periods` (mutually exclusive with\n`final_notional`)."
+  },
+  {
+    "path": "#/$defs/d_a7fceb51ed4391c22730/oneOf/7/properties/level_payment",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/term_loan.schema.json#/$defs/AmortizationSpec/oneOf/7/properties/level_payment"
+  },
+  {
+    "path": "#/$defs/d_a7fceb51ed4391c22730/oneOf/7/properties/level_payment/properties/amortization_periods",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/term_loan.schema.json#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/amortization_periods",
+    "description": "Optional total amortization period count (must be at least the number\nof active coupon boundaries; values greater than the active count\nleave a natural balloon redeemed as `CFKind::Notional` at maturity).\nMutually exclusive with `final_notional`.",
+    "format": "uint32",
+    "minimum": 0
+  },
+  {
+    "path": "#/$defs/d_a7fceb51ed4391c22730/oneOf/7/properties/level_payment/properties/end",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/term_loan.schema.json#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/end",
+    "description": "Optional economic end of level-payment amortization (defaults to the\nterminal coupon accrual boundary)."
+  },
+  {
+    "path": "#/$defs/d_a7fceb51ed4391c22730/oneOf/7/properties/level_payment/properties/end/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/term_loan.schema.json#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/end/anyOf/0",
+    "ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/date.schema.json#"
+  },
+  {
+    "path": "#/$defs/d_a7fceb51ed4391c22730/oneOf/7/properties/level_payment/properties/end/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/term_loan.schema.json#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/end/anyOf/1"
+  },
+  {
+    "path": "#/$defs/d_a7fceb51ed4391c22730/oneOf/7/properties/level_payment/properties/final_notional",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/term_loan.schema.json#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/final_notional",
+    "description": "Optional target remaining balloon principal at `end`. Mutually\nexclusive with `amortization_periods`. Defaults to zero when neither\nis set."
+  },
+  {
+    "path": "#/$defs/d_a7fceb51ed4391c22730/oneOf/7/properties/level_payment/properties/final_notional/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/term_loan.schema.json#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/final_notional/anyOf/0",
+    "ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/money.schema.json#"
+  },
+  {
+    "path": "#/$defs/d_a7fceb51ed4391c22730/oneOf/7/properties/level_payment/properties/final_notional/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/term_loan.schema.json#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/final_notional/anyOf/1"
+  },
+  {
+    "path": "#/$defs/d_a7fceb51ed4391c22730/oneOf/7/properties/level_payment/properties/reset_policy",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/term_loan.schema.json#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/reset_policy",
+    "default": "reamortize_on_reset",
+    "description": "Policy for floating-rate resets and step-up coupon changes. Defaults\nto [`LevelPaymentResetPolicy::ReamortizeOnReset`].",
+    "ref": "#/$defs/LevelPaymentResetPolicy",
+    "resolvedRef": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/term_loan.schema.json#/$defs/LevelPaymentResetPolicy"
+  },
+  {
+    "path": "#/$defs/d_a7fceb51ed4391c22730/oneOf/7/properties/level_payment/properties/start",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/term_loan.schema.json#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/start",
+    "description": "Optional economic amortization start (interest-only grace period ends\non `start`; installments fall on coupon boundaries strictly after it).\nDefaults to the issue date."
+  },
+  {
+    "path": "#/$defs/d_a7fceb51ed4391c22730/oneOf/7/properties/level_payment/properties/start/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/term_loan.schema.json#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/start/anyOf/0",
+    "ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/date.schema.json#"
+  },
+  {
+    "path": "#/$defs/d_a7fceb51ed4391c22730/oneOf/7/properties/level_payment/properties/start/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/term_loan.schema.json#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/start/anyOf/1"
+  },
+  {
+    "path": "#/$defs/d_a7fceb51ed4391c22730/oneOf/8",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/term_loan.schema.json#/$defs/AmortizationSpec/oneOf/8",
+    "description": "Period-weighted scheduled amortization across active coupon accrual\nboundaries in `(start, end]`.\n\nNon-negative weights are aligned 1-to-1 with the active coupon boundaries\nand normalized by their sum to distribute `(funded_principal - final_notional)`.\nSupports seasonal, step-up, step-down, and deferred weighted profiles."
+  },
+  {
+    "path": "#/$defs/d_a7fceb51ed4391c22730/oneOf/8/properties/weighted_schedule",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/term_loan.schema.json#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule"
+  },
+  {
+    "path": "#/$defs/d_a7fceb51ed4391c22730/oneOf/8/properties/weighted_schedule/properties/end",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/term_loan.schema.json#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule/properties/end",
+    "description": "Optional economic end of weighted amortization (defaults to the\nterminal coupon accrual boundary)."
+  },
+  {
+    "path": "#/$defs/d_a7fceb51ed4391c22730/oneOf/8/properties/weighted_schedule/properties/end/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/term_loan.schema.json#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule/properties/end/anyOf/0",
+    "ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/date.schema.json#"
+  },
+  {
+    "path": "#/$defs/d_a7fceb51ed4391c22730/oneOf/8/properties/weighted_schedule/properties/end/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/term_loan.schema.json#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule/properties/end/anyOf/1"
+  },
+  {
+    "path": "#/$defs/d_a7fceb51ed4391c22730/oneOf/8/properties/weighted_schedule/properties/final_notional",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/term_loan.schema.json#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule/properties/final_notional",
+    "description": "Optional target remaining principal after the weighted schedule\ncompletes. Defaults to zero."
+  },
+  {
+    "path": "#/$defs/d_a7fceb51ed4391c22730/oneOf/8/properties/weighted_schedule/properties/final_notional/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/term_loan.schema.json#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule/properties/final_notional/anyOf/0",
+    "ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/money.schema.json#"
+  },
+  {
+    "path": "#/$defs/d_a7fceb51ed4391c22730/oneOf/8/properties/weighted_schedule/properties/final_notional/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/term_loan.schema.json#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule/properties/final_notional/anyOf/1"
+  },
+  {
+    "path": "#/$defs/d_a7fceb51ed4391c22730/oneOf/8/properties/weighted_schedule/properties/start",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/term_loan.schema.json#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule/properties/start",
+    "description": "Optional economic amortization start (grace/IO period ends on `start`;\nweights apply to coupon boundaries strictly after it). Defaults to\nthe issue date."
+  },
+  {
+    "path": "#/$defs/d_a7fceb51ed4391c22730/oneOf/8/properties/weighted_schedule/properties/start/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/term_loan.schema.json#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule/properties/start/anyOf/0",
+    "ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/date.schema.json#"
+  },
+  {
+    "path": "#/$defs/d_a7fceb51ed4391c22730/oneOf/8/properties/weighted_schedule/properties/start/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/term_loan.schema.json#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule/properties/start/anyOf/1"
+  },
+  {
+    "path": "#/$defs/d_a7fceb51ed4391c22730/oneOf/8/properties/weighted_schedule/properties/weights",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/term_loan.schema.json#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule/properties/weights",
+    "description": "Non-negative period weights aligned 1-to-1 with active coupon\nboundaries in `(start, end]`. Must be non-empty with strictly\npositive sum."
+  },
+  {
+    "path": "#/$defs/d_a7fceb51ed4391c22730/oneOf/8/properties/weighted_schedule/properties/weights/items",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/term_loan.schema.json#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule/properties/weights/items",
+    "format": "double"
+  },
+  {
     "path": "#/$defs/d_ab52c59e8dd68406ea31",
     "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/term_loan.schema.json#/$defs/OidPolicy",
     "description": "Original Issue Discount (OID) policy for term loan origination.\n\nOID represents the discount from par value at loan origination. The policy\ndetermines how the discount is handled: withheld from proceeds or tracked separately.\n\n# Industry Practice\n\nOID is common in institutional term loans and private credit, particularly for:\n- Leveraged buyout financing (LBO loans)\n- Distressed refinancings\n- High-yield institutional term loans\n\nTypical OID ranges from 1-5% (100-500 bp) of par value.\n\n# Accounting Treatment\n\nOID affects accounting under GAAP/IFRS:\n- **Withheld**: Reduces initial cash proceeds, increases effective yield\n- **Separate**: May be accounted as upfront fee or amortized discount\n\nFor effective interest rate (EIR) amortization schedules, see [`OidEirSpec`](crate::loan_terms::OidEirSpec).\n\n# Variants\n\n- `WithheldBp`: Discount in basis points of each funded draw, withheld\n  from proceeds\n- `WithheldAmount`: Fixed facility-level amount withheld from funded\n  proceeds, pro-rated across draws by draw size\n- `SeparateBp`: Discount in basis points of each draw, tracked\n  separately and not withheld\n- `SeparateAmount`: Fixed facility-level amount tracked separately,\n  pro-rated across draws by draw size\n\n# Examples\n\n```text\nuse finstack_quant_valuations_fixed_income::term_loan::OidPolicy;\nuse finstack_quant_core::money::Money;\nuse finstack_quant_core::currency::Currency;\n\n// 2% OID withheld from proceeds\nlet oid = OidPolicy::WithheldBp(dec!(200));  // 200 bp = 2%\n\n// $50,000 fixed OID\nlet oid_fixed = OidPolicy::WithheldAmount(Money::from((50_000_i64, Currency::USD)));\n```"
@@ -2871,6 +3134,47 @@ export default [
     "description": "OAS breakeven, in **basis points** (sensitivity: CS01).\n\nNote that under [`BreakevenMode::Iterative`] the solve applies a\nparallel discount-curve shift. For an instrument with embedded\noptionality that is a duration-space answer, not a true OAS shift,\nbecause OAS is defined relative to the option model."
   },
   {
+    "path": "#/$defs/d_b09edbe22eb47ed95c0f",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/term_loan.schema.json#/$defs/ProceedsSource",
+    "description": "Event-driven mandatory prepayment proceeds source category."
+  },
+  {
+    "path": "#/$defs/d_b09edbe22eb47ed95c0f/oneOf/0",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/term_loan.schema.json#/$defs/ProceedsSource/oneOf/0",
+    "const": "asset_disposal",
+    "description": "Net cash proceeds from non-ordinary-course asset sales or disposals."
+  },
+  {
+    "path": "#/$defs/d_b09edbe22eb47ed95c0f/oneOf/1",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/term_loan.schema.json#/$defs/ProceedsSource/oneOf/1",
+    "const": "equity_issuance",
+    "description": "Net cash proceeds from equity issuances (IPO, follow-on, sponsor equity cure)."
+  },
+  {
+    "path": "#/$defs/d_b09edbe22eb47ed95c0f/oneOf/2",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/term_loan.schema.json#/$defs/ProceedsSource/oneOf/2",
+    "const": "debt_issuance",
+    "description": "Net cash proceeds from non-permitted or refinancing debt issuances."
+  },
+  {
+    "path": "#/$defs/d_b09edbe22eb47ed95c0f/oneOf/3",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/term_loan.schema.json#/$defs/ProceedsSource/oneOf/3",
+    "const": "insurance",
+    "description": "Casualty or property insurance recoveries not reinvested in replacement assets."
+  },
+  {
+    "path": "#/$defs/d_b09edbe22eb47ed95c0f/oneOf/4",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/term_loan.schema.json#/$defs/ProceedsSource/oneOf/4",
+    "const": "condemnation",
+    "description": "Condemnation or eminent-domain compensation awards."
+  },
+  {
+    "path": "#/$defs/d_b09edbe22eb47ed95c0f/oneOf/5",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/term_loan.schema.json#/$defs/ProceedsSource/oneOf/5",
+    "const": "extraordinary_receipt",
+    "description": "Other contractual extraordinary non-recurring cash receipts."
+  },
+  {
     "path": "#/$defs/d_b0a5fc543381da6a5722",
     "source": "https://finstack_quant.dev/schemas/common/1/instrument_pricing_overrides.schema.json#/$defs/MarketQuoteOverrides",
     "description": "Overrides for market-quoted values (prices, vols, spreads, upfront payments).\n\n# Price-driving fields\n\nThe following fields, when set, override the model PV returned by\n[`Instrument::base_value`](crate::instruments::Instrument::base_value)\nfor bonds. At most one may be set at a time — [`Self::validate`] enforces this.\nPrecedence (applied top-to-bottom inside `Bond::base_value`):\n\n1. `quoted_dirty_price_currency` — currency units (bond native currency)\n2. `quoted_clean_price_pct` — percentage of par\n3. `quoted_ytm` — decimal YTM (e.g. `0.055` = 5.5%)\n4. `quoted_ytw` — decimal yield-to-worst\n5. `quoted_z_spread` — decimal Z-spread\n6. `quoted_oas` — decimal OAS\n7. `quoted_discount_margin` — decimal DM (FRNs)\n8. `quoted_i_spread` — decimal I-spread\n9. `quoted_asw_market` — decimal ASW (market convention)\n10. `quoted_japanese_simple_yield` — decimal Tokyo simple yield (単利)"
@@ -2952,6 +3256,47 @@ export default [
     "source": "https://finstack_quant.dev/schemas/common/1/instrument_pricing_overrides.schema.json#/$defs/MarketQuoteOverrides/properties/quoted_z_spread",
     "description": "Quoted Z-spread in decimal (e.g., `0.0125` = 125bp).",
     "format": "double"
+  },
+  {
+    "path": "#/$defs/d_b4059688b7a80d0d5e7a",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/term_loan.schema.json#/$defs/ProceedsEvent",
+    "description": "Dated realization of extraordinary proceeds subject to a\n[`ProceedsSweepRule`] on a standalone [`TermLoan`](crate::term_loan::TermLoan)."
+  },
+  {
+    "path": "#/$defs/d_b4059688b7a80d0d5e7a/properties/date",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/term_loan.schema.json#/$defs/ProceedsEvent/properties/date",
+    "description": "Economic date on which net cash proceeds were received.",
+    "ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/date.schema.json#"
+  },
+  {
+    "path": "#/$defs/d_b4059688b7a80d0d5e7a/properties/net_proceeds",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/term_loan.schema.json#/$defs/ProceedsEvent/properties/net_proceeds",
+    "description": "Net cash proceeds received after expenses and taxes, in the loan\ncurrency (non-negative).",
+    "ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/money.schema.json#"
+  },
+  {
+    "path": "#/$defs/d_b4059688b7a80d0d5e7a/properties/reinvested_amount",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/term_loan.schema.json#/$defs/ProceedsEvent/properties/reinvested_amount",
+    "description": "Optional portion reinvested within the rule's reinvestment window, in\nthe loan currency (`0 <= reinvested_amount <= net_proceeds`)."
+  },
+  {
+    "path": "#/$defs/d_b4059688b7a80d0d5e7a/properties/reinvested_amount/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/term_loan.schema.json#/$defs/ProceedsEvent/properties/reinvested_amount/anyOf/0",
+    "ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/money.schema.json#"
+  },
+  {
+    "path": "#/$defs/d_b4059688b7a80d0d5e7a/properties/reinvested_amount/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/term_loan.schema.json#/$defs/ProceedsEvent/properties/reinvested_amount/anyOf/1"
+  },
+  {
+    "path": "#/$defs/d_b4059688b7a80d0d5e7a/properties/source",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/term_loan.schema.json#/$defs/ProceedsEvent/properties/source",
+    "description": "Proceeds source category matching a configured [`ProceedsSweepRule`].",
+    "ref": "#/$defs/ProceedsSource",
+    "resolvedRef": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/term_loan.schema.json#/$defs/ProceedsSource"
   },
   {
     "path": "#/$defs/d_b556bbeb1ecf96c44c5a",

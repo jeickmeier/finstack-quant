@@ -15,10 +15,12 @@ from finstack_quant.core.types import Attributes, Bps, Rate
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
 from finstack_quant.valuations.instruments._revolving_credit.results import EnhancedMonteCarloResult
 from finstack_quant._wire.valuations import (
+    CorporateBorrowingBaseSpec,
     DrawRepaySpec,
     InstrumentPricingOverrides,
     LetterOfCreditSpec,
     OidEirSpec,
+    RevolverTermOutSpec,
     RevolvingCreditFees,
     ScenarioPricingOverrides,
 )
@@ -512,6 +514,54 @@ class RevolvingCredit(_FactoryOnly):
         -------
         dict[str, Any] | None
             The LC sub-facility, or ``None``.
+
+        Raises
+        ------
+        ValueError
+            If the spec cannot be serialized.
+        """
+        ...
+    @property
+    def borrowing_base(self) -> dict[str, Any] | None:
+        """
+        Optional corporate ABL borrowing-base specification (``schedule`` or ``collateral``), or ``None`` when unconstrained by a borrowing base.
+
+        Returns
+        -------
+        dict[str, Any] | None
+            Serialized ``CorporateBorrowingBaseSpec``, or ``None``.
+
+        Raises
+        ------
+        ValueError
+            If the spec cannot be serialized.
+        """
+        ...
+    @property
+    def overadvance_policy(self) -> str:
+        """
+        Policy applied when a commitment step-down, borrowing-base contraction, or LC issuance exceeds the effective limit.
+
+        Returns
+        -------
+        str
+            ``"error"`` (default) or ``"auto_paydown"``.
+
+        Raises
+        ------
+        ValueError
+            If the policy cannot be serialized.
+        """
+        ...
+    @property
+    def term_out(self) -> dict[str, Any] | None:
+        """
+        Optional term-out conversion specification (``conversion_date``, ``amortization``, ``term_out_fee_bp``, ``term_out_margin_step_bp``), or ``None``.
+
+        Returns
+        -------
+        dict[str, Any] | None
+            Serialized ``RevolverTermOutSpec``, or ``None``.
 
         Raises
         ------
@@ -1170,6 +1220,79 @@ class RevolvingCreditBuilder(_FactoryOnly):
         ValueError
             If the spec does not match the serde shape or the builder was
             already consumed; sublimit and capacity checks fail at ``build()``.
+        """
+        ...
+    def borrowing_base(self, value: CorporateBorrowingBaseSpec | None) -> RevolvingCreditBuilder:
+        """
+        Set (or clear) the corporate ABL borrowing-base cap specification.
+
+        Parameters
+        ----------
+        value : CorporateBorrowingBaseSpec | None
+            Serialized ``CorporateBorrowingBaseSpec`` (``{"type": "schedule",
+            "caps": [...]}`` or ``{"type": "collateral", "categories": [...],
+            "reserves": [...], "balance_updates": [...]}``), or ``None`` to
+            remove the borrowing base.
+
+        Returns
+        -------
+        RevolvingCreditBuilder
+            ``self``, for chaining.
+
+        Raises
+        ------
+        ValueError
+            If the spec does not match the serde shape or the builder was
+            already consumed; ordering and capacity checks fail at ``build()``.
+        """
+        ...
+    def overadvance_policy(self, value: str) -> RevolvingCreditBuilder:
+        """
+        Set the policy applied when a commitment step-down, borrowing-base
+        contraction, or LC issuance exceeds the effective limit.
+
+        Parameters
+        ----------
+        value : str
+            ``"error"`` (default; reject overadvances) or ``"auto_paydown"``
+            (automatically emit a mandatory ``PrePayment`` cure flow on the
+            overadvance date).
+
+        Returns
+        -------
+        RevolvingCreditBuilder
+            ``self``, for chaining.
+
+        Raises
+        ------
+        ValueError
+            If ``value`` is not a supported policy or the builder was already
+            consumed.
+        """
+        ...
+    def term_out(self, value: RevolverTermOutSpec | None) -> RevolvingCreditBuilder:
+        """
+        Set (or clear) the term-out conversion specification.
+
+        Parameters
+        ----------
+        value : RevolverTermOutSpec | None
+            Serialized ``RevolverTermOutSpec`` (``conversion_date``,
+            ``amortization``, optional ``term_out_fee_bp`` and
+            ``term_out_margin_step_bp``), or ``None`` to remove term-out
+            conversion.
+
+        Returns
+        -------
+        RevolvingCreditBuilder
+            ``self``, for chaining.
+
+        Raises
+        ------
+        ValueError
+            If the spec does not match the serde shape or the builder was
+            already consumed; horizon and amortization checks fail at
+            ``build()``.
         """
         ...
     def margin_steps(self, value: list[dict[str, Any]]) -> RevolvingCreditBuilder:

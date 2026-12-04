@@ -1125,6 +1125,110 @@ export default [
     "resolvedRef": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/Period"
   },
   {
+    "path": "#/$defs/d_73b7135c993587c8a042",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/CovenantConsequence",
+    "description": "Consequence of covenant breach"
+  },
+  {
+    "path": "#/$defs/d_73b7135c993587c8a042/oneOf/0",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/CovenantConsequence/oneOf/0",
+    "const": "default",
+    "description": "Event of default"
+  },
+  {
+    "path": "#/$defs/d_73b7135c993587c8a042/oneOf/1",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/CovenantConsequence/oneOf/1",
+    "description": "Interest rate margin increase"
+  },
+  {
+    "path": "#/$defs/d_73b7135c993587c8a042/oneOf/1/properties/rate_increase",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/CovenantConsequence/oneOf/1/properties/rate_increase"
+  },
+  {
+    "path": "#/$defs/d_73b7135c993587c8a042/oneOf/1/properties/rate_increase/properties/bp_increase",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/CovenantConsequence/oneOf/1/properties/rate_increase/properties/bp_increase",
+    "description": "Increase in basis points",
+    "format": "double"
+  },
+  {
+    "path": "#/$defs/d_73b7135c993587c8a042/oneOf/2",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/CovenantConsequence/oneOf/2",
+    "description": "Mandatory cash sweep of excess cash flow"
+  },
+  {
+    "path": "#/$defs/d_73b7135c993587c8a042/oneOf/2/properties/cash_sweep",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/CovenantConsequence/oneOf/2/properties/cash_sweep"
+  },
+  {
+    "path": "#/$defs/d_73b7135c993587c8a042/oneOf/2/properties/cash_sweep/properties/sweep_percentage",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/CovenantConsequence/oneOf/2/properties/cash_sweep/properties/sweep_percentage",
+    "description": "Percentage of cash flow to sweep",
+    "format": "double"
+  },
+  {
+    "path": "#/$defs/d_73b7135c993587c8a042/oneOf/3",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/CovenantConsequence/oneOf/3",
+    "const": "block_distributions",
+    "description": "Block distributions to equity holders"
+  },
+  {
+    "path": "#/$defs/d_73b7135c993587c8a042/oneOf/4",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/CovenantConsequence/oneOf/4",
+    "description": "Require additional collateral"
+  },
+  {
+    "path": "#/$defs/d_73b7135c993587c8a042/oneOf/4/properties/require_collateral",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/CovenantConsequence/oneOf/4/properties/require_collateral"
+  },
+  {
+    "path": "#/$defs/d_73b7135c993587c8a042/oneOf/4/properties/require_collateral/properties/description",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/CovenantConsequence/oneOf/4/properties/require_collateral/properties/description",
+    "description": "Description of collateral requirement"
+  },
+  {
+    "path": "#/$defs/d_73b7135c993587c8a042/oneOf/5",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/CovenantConsequence/oneOf/5",
+    "description": "Accelerate loan maturity date"
+  },
+  {
+    "path": "#/$defs/d_73b7135c993587c8a042/oneOf/5/properties/accelerate_maturity",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/CovenantConsequence/oneOf/5/properties/accelerate_maturity"
+  },
+  {
+    "path": "#/$defs/d_73b7135c993587c8a042/oneOf/5/properties/accelerate_maturity/properties/new_maturity",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/CovenantConsequence/oneOf/5/properties/accelerate_maturity/properties/new_maturity",
+    "description": "New accelerated maturity date",
+    "ref": "#/$defs/DateWire",
+    "resolvedRef": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/DateWire"
+  },
+  {
+    "path": "#/$defs/d_73b7135c993587c8a042/oneOf/6",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/CovenantConsequence/oneOf/6",
+    "const": "draw_stop",
+    "description": "Halt new delayed-draw term loan or revolving credit drawings while uncured."
+  },
+  {
+    "path": "#/$defs/d_73b7135c993587c8a042/oneOf/7",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/CovenantConsequence/oneOf/7",
+    "description": "Trap post-debt-service cash in a reserve account (or retained cash) instead of equity."
+  },
+  {
+    "path": "#/$defs/d_73b7135c993587c8a042/oneOf/7/properties/cash_trap",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/CovenantConsequence/oneOf/7/properties/cash_trap"
+  },
+  {
+    "path": "#/$defs/d_73b7135c993587c8a042/oneOf/7/properties/cash_trap/properties/reserve_id",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/CovenantConsequence/oneOf/7/properties/cash_trap/properties/reserve_id",
+    "description": "Optional reserve account id in a waterfall; falls back to retained cash when omitted."
+  },
+  {
+    "path": "#/$defs/d_73b7135c993587c8a042/oneOf/7/properties/cash_trap/properties/trap_percentage",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/CovenantConsequence/oneOf/7/properties/cash_trap/properties/trap_percentage",
+    "default": 1,
+    "description": "Fraction of distributable cash to trap, in `(0, 1]`. Defaults to `1.0`.",
+    "format": "double"
+  },
+  {
     "path": "#/$defs/d_76adf23abc095fd56514",
     "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/EvalWarning",
     "description": "Warning emitted during evaluation."
@@ -2593,24 +2697,30 @@ export default [
   {
     "path": "#/$defs/d_b8537d51782604e2883c/oneOf/3",
     "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/PaymentPriority/oneOf/3",
-    "const": "mandatory_prepayment",
-    "description": "Mandatory prepayments"
+    "const": "reserve",
+    "description": "Reserve account replenishment, release, and cash trapping (e.g. DSRA)"
   },
   {
     "path": "#/$defs/d_b8537d51782604e2883c/oneOf/4",
     "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/PaymentPriority/oneOf/4",
-    "const": "voluntary_prepayment",
-    "description": "Voluntary prepayments"
+    "const": "mandatory_prepayment",
+    "description": "Mandatory prepayments"
   },
   {
     "path": "#/$defs/d_b8537d51782604e2883c/oneOf/5",
     "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/PaymentPriority/oneOf/5",
-    "const": "sweep",
-    "description": "Excess cash flow sweep"
+    "const": "voluntary_prepayment",
+    "description": "Voluntary prepayments"
   },
   {
     "path": "#/$defs/d_b8537d51782604e2883c/oneOf/6",
     "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/PaymentPriority/oneOf/6",
+    "const": "sweep",
+    "description": "Excess cash flow sweep"
+  },
+  {
+    "path": "#/$defs/d_b8537d51782604e2883c/oneOf/7",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/PaymentPriority/oneOf/7",
     "const": "equity",
     "description": "Equity distributions"
   },
@@ -3121,6 +3231,83 @@ export default [
     "resolvedRef": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/RunProvenance"
   },
   {
+    "path": "#/$defs/d_e7b06c1f45432903de69",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/CovenantBreach",
+    "description": "Covenant breach tracking."
+  },
+  {
+    "path": "#/$defs/d_e7b06c1f45432903de69/properties/actual_value",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/CovenantBreach/properties/actual_value",
+    "description": "Actual value that caused the breach",
+    "format": "double"
+  },
+  {
+    "path": "#/$defs/d_e7b06c1f45432903de69/properties/applied_consequences",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/CovenantBreach/properties/applied_consequences",
+    "description": "Successfully applied prefix of `consequences`; retries resume after it."
+  },
+  {
+    "path": "#/$defs/d_e7b06c1f45432903de69/properties/applied_consequences/items",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/CovenantBreach/properties/applied_consequences/items",
+    "ref": "#/$defs/CovenantConsequence",
+    "resolvedRef": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/CovenantConsequence"
+  },
+  {
+    "path": "#/$defs/d_e7b06c1f45432903de69/properties/breach_date",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/CovenantBreach/properties/breach_date",
+    "description": "Date of the breach",
+    "ref": "#/$defs/DateWire",
+    "resolvedRef": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/DateWire"
+  },
+  {
+    "path": "#/$defs/d_e7b06c1f45432903de69/properties/consequences",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/CovenantBreach/properties/consequences",
+    "description": "Consequences captured from the effective specification at the breach date.\nThis immutable execution order survives later amendments and window changes."
+  },
+  {
+    "path": "#/$defs/d_e7b06c1f45432903de69/properties/consequences/items",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/CovenantBreach/properties/consequences/items",
+    "ref": "#/$defs/CovenantConsequence",
+    "resolvedRef": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/CovenantConsequence"
+  },
+  {
+    "path": "#/$defs/d_e7b06c1f45432903de69/properties/covenant_id",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/CovenantBreach/properties/covenant_id",
+    "default": "",
+    "description": "Stable identifier matching [`Covenant::label`]."
+  },
+  {
+    "path": "#/$defs/d_e7b06c1f45432903de69/properties/covenant_type",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/CovenantBreach/properties/covenant_type",
+    "description": "Human-readable description (from `Display`)."
+  },
+  {
+    "path": "#/$defs/d_e7b06c1f45432903de69/properties/cure_deadline",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/CovenantBreach/properties/cure_deadline",
+    "description": "Cure period end date (if applicable)"
+  },
+  {
+    "path": "#/$defs/d_e7b06c1f45432903de69/properties/cure_deadline/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/CovenantBreach/properties/cure_deadline/anyOf/0",
+    "ref": "#/$defs/DateWire",
+    "resolvedRef": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/DateWire"
+  },
+  {
+    "path": "#/$defs/d_e7b06c1f45432903de69/properties/cure_deadline/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/CovenantBreach/properties/cure_deadline/anyOf/1"
+  },
+  {
+    "path": "#/$defs/d_e7b06c1f45432903de69/properties/is_cured",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/CovenantBreach/properties/is_cured",
+    "description": "Whether the breach has been cured"
+  },
+  {
+    "path": "#/$defs/d_e7b06c1f45432903de69/properties/threshold",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/CovenantBreach/properties/threshold",
+    "description": "Required threshold",
+    "format": "double"
+  },
+  {
     "path": "#/$defs/d_ed07f3603dd3fb46568b",
     "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/CapBaseMode",
     "description": "How a self-referential cap base (where `base_node == target_node`) is\nresolved each period."
@@ -3237,6 +3424,21 @@ export default [
     "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/CapitalStructureCashflows/properties/consolidation_unavailable/additionalProperties"
   },
   {
+    "path": "#/$defs/d_f840db5f4c38222f7ca7/properties/covenant_breaches",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/CapitalStructureCashflows/properties/covenant_breaches",
+    "description": "Covenant breach snapshots recorded at the close of each evaluated period\nwhen `CapitalStructureSpec::covenants` is configured."
+  },
+  {
+    "path": "#/$defs/d_f840db5f4c38222f7ca7/properties/covenant_breaches/additionalProperties",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/CapitalStructureCashflows/properties/covenant_breaches/additionalProperties"
+  },
+  {
+    "path": "#/$defs/d_f840db5f4c38222f7ca7/properties/covenant_breaches/additionalProperties/items",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/CapitalStructureCashflows/properties/covenant_breaches/additionalProperties/items",
+    "ref": "#/$defs/CovenantBreach",
+    "resolvedRef": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/CovenantBreach"
+  },
+  {
     "path": "#/$defs/d_f840db5f4c38222f7ca7/properties/distress_cash",
     "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/CapitalStructureCashflows/properties/distress_cash",
     "description": "Distress cash by period: recoveries, accrual paid on default and\nprotection payments, each with its instrument, native currency and\nactual payment date, in schedule order.\n\nThese amounts are outside scheduled debt service: they are in no\nbreakdown, total or waterfall claim, and they change no principal.\nOnly periods with a distress row have an entry."
@@ -3306,6 +3508,43 @@ export default [
   {
     "path": "#/$defs/d_f840db5f4c38222f7ca7/properties/reporting_currency/anyOf/1",
     "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/CapitalStructureCashflows/properties/reporting_currency/anyOf/1"
+  },
+  {
+    "path": "#/$defs/d_f840db5f4c38222f7ca7/properties/reserve_balances",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/CapitalStructureCashflows/properties/reserve_balances",
+    "description": "Closing reserve account balances by reserve id and period (for example\n`\"dsra\"`). Populated only when `WaterfallSpec::reserves` is non-empty."
+  },
+  {
+    "path": "#/$defs/d_f840db5f4c38222f7ca7/properties/reserve_balances/additionalProperties",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/CapitalStructureCashflows/properties/reserve_balances/additionalProperties"
+  },
+  {
+    "path": "#/$defs/d_f840db5f4c38222f7ca7/properties/reserve_balances/additionalProperties/additionalProperties",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/CapitalStructureCashflows/properties/reserve_balances/additionalProperties/additionalProperties",
+    "ref": "#/$defs/Money",
+    "resolvedRef": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/Money"
+  },
+  {
+    "path": "#/$defs/d_f840db5f4c38222f7ca7/properties/reserve_funding",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/CapitalStructureCashflows/properties/reserve_funding",
+    "description": "Total cash deposited into reserve accounts (replenishment plus trapped\ncash retained in reserves) in each period, in the waterfall currency."
+  },
+  {
+    "path": "#/$defs/d_f840db5f4c38222f7ca7/properties/reserve_funding/additionalProperties",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/CapitalStructureCashflows/properties/reserve_funding/additionalProperties",
+    "ref": "#/$defs/Money",
+    "resolvedRef": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/Money"
+  },
+  {
+    "path": "#/$defs/d_f840db5f4c38222f7ca7/properties/reserve_release",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/CapitalStructureCashflows/properties/reserve_release",
+    "description": "Total cash released from reserve accounts (debt-service draws plus\nexcess releases) in each period, in the waterfall currency."
+  },
+  {
+    "path": "#/$defs/d_f840db5f4c38222f7ca7/properties/reserve_release/additionalProperties",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/CapitalStructureCashflows/properties/reserve_release/additionalProperties",
+    "ref": "#/$defs/Money",
+    "resolvedRef": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/Money"
   },
   {
     "path": "#/$defs/d_f840db5f4c38222f7ca7/properties/retained_cash",

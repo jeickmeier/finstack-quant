@@ -146,6 +146,14 @@ declare module './pkg/finstack_quant_wasm.js' {
      */
     paymentSplitProgram(steps: readonly (readonly [string, generated.cashflows.CouponType])[]): this;
     /**
+     * Set how unscheduled prepayments reduce future scheduled amortization installments.
+     *
+     * @param order - `"inverse_order"` (default), `"pro_rata"`, or `"forward_order"`.
+     * @returns The builder, for chaining.
+     * @throws If `order` is not a valid `PrepaymentApplicationOrder` (kind `validation`).
+     */
+    prepaymentApplicationOrder(order: generated.cashflows.PrepaymentApplicationOrder): this;
+    /**
      * Set the initial principal and the issue and maturity dates.
      *
      * @param initial - `Money` wire object: initial outstanding balance; its currency is the schedule currency.
@@ -3238,6 +3246,15 @@ export interface CashflowsNamespace {
    */
   readonly scheduleParamsValidate: typeof wasm.scheduleParamsValidate;
   readonly schema: CashflowsSchemaNamespace;
+  /**
+   * Size debt capacity and sculpt a principal repayment schedule to target DSCR coverage.
+   *
+   * @param request - `SculptingRequest` wire object or JSON specifying dates, CFADS, target DSCR, rate, schedule, and constraints.
+   * @param market - Optional `MarketContext` handle supplying forward curves, fixings, and optional LLCR discount curve.
+   * @returns `SculptedDebtResult` wire object with sized principal, binding constraint, amortization spec, schedule, and per-period DSCR diagnostics.
+   * @throws If `request` fails validation (kind `invalid_type` or `validation`) or a required curve is missing (kind `not_found`).
+   */
+  readonly sculptDebt: (request: generated.cashflows.SculptingRequest | string, market?: MarketContext | null) => generated.cashflows.SculptedDebtResult;
 }
 
 /**

@@ -1,54 +1,6 @@
 // Generated from the finstack-quant-statements JSON schemas by scripts/generate-contract-types.mjs. Do not edit.
 
 /**
- * Generic accrual method usable across instruments.
- *
- * This mirrors the semantics of bond accrual methods but is defined at the
- * cashflow layer so it can be reused by any instrument that exposes a
- * `CashFlowSchedule`.
- */
-export type AccrualMethod = "linear" | "compounded";
-/**
- * A cap on the magnitude of one adjustment. The adjustment keeps its sign.
- * Each cap applies to its own adjustment only; it is not a shared basket.
- */
-export type AdjustmentCap =
-  | {
-      /**
-       * Non-negative limit: a scalar for a scalar target, money in the
-       * target's currency for a monetary one.
-       */
-      amount: AmountOrScalar;
-      type: "absolute";
-    }
-  | {
-      /**
-       * When `base_node` is the target: size the cap against its reported
-       * value (the default) or against the reported value plus every
-       * earlier applied adjustment. Any other base node is always read at
-       * its reported value.
-       */
-      base_mode?: CapBaseMode;
-      /**
-       * Node the cap is sized against; it must share the target's units.
-       */
-      base_node: string;
-      /**
-       * Non-negative decimal fraction of the base (0.30 for 30%). It may
-       * exceed 1.
-       */
-      fraction: number;
-      type: "reference";
-    };
-/**
- * Value that can be currency-aware or unitless.
- *
- * Used for node values that can represent:
- * - **Amount**: Currency-aware monetary values (e.g., USD 1,000,000)
- * - **Scalar**: Unitless values (e.g., ratios, percentages, counts)
- */
-export type AmountOrScalar = Money | number;
-/**
  * Exact decimal encoded only as a JSON string.
  *
  * Restoration routes through [`crate::decimal::parse_decimal`], the single
@@ -224,6 +176,58 @@ export type Currency =
   | "ZWG"
   | "ZWL";
 /**
+ * ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.
+ */
+export type DateWire = string;
+/**
+ * Generic accrual method usable across instruments.
+ *
+ * This mirrors the semantics of bond accrual methods but is defined at the
+ * cashflow layer so it can be reused by any instrument that exposes a
+ * `CashFlowSchedule`.
+ */
+export type AccrualMethod = "linear" | "compounded";
+/**
+ * A cap on the magnitude of one adjustment. The adjustment keeps its sign.
+ * Each cap applies to its own adjustment only; it is not a shared basket.
+ */
+export type AdjustmentCap =
+  | {
+      /**
+       * Non-negative limit: a scalar for a scalar target, money in the
+       * target's currency for a monetary one.
+       */
+      amount: AmountOrScalar;
+      type: "absolute";
+    }
+  | {
+      /**
+       * When `base_node` is the target: size the cap against its reported
+       * value (the default) or against the reported value plus every
+       * earlier applied adjustment. Any other base node is always read at
+       * its reported value.
+       */
+      base_mode?: CapBaseMode;
+      /**
+       * Node the cap is sized against; it must share the target's units.
+       */
+      base_node: string;
+      /**
+       * Non-negative decimal fraction of the base (0.30 for 30%). It may
+       * exceed 1.
+       */
+      fraction: number;
+      type: "reference";
+    };
+/**
+ * Value that can be currency-aware or unitless.
+ *
+ * Used for node values that can represent:
+ * - **Amount**: Currency-aware monetary values (e.g., USD 1,000,000)
+ * - **Scalar**: Unitless values (e.g., ratios, percentages, counts)
+ */
+export type AmountOrScalar = Money | number;
+/**
  * How a self-referential cap base (where `base_node == target_node`) is
  * resolved each period.
  */
@@ -280,7 +284,7 @@ export type AllNodes = "all";
  * Amortization specification for principal over time.
  *
  * Describes how principal amortizes or is exchanged during the life of the contract.
- * Used by instruments (e.g., bonds) and cashflow legs for consistent behavior.
+ * Used by instruments (e.g., bonds, term loans) and cashflow legs for consistent behavior.
  */
 export type AmortizationSpec =
   | "none"
@@ -339,11 +343,71 @@ export type AmortizationSpec =
          */
         items: [DateWire, Money][];
       };
+    }
+  | {
+      level_payment: {
+        /**
+         * Optional total amortization period count (must be at least the number
+         * of active coupon boundaries; values greater than the active count
+         * leave a natural balloon redeemed as `CFKind::Notional` at maturity).
+         * Mutually exclusive with `final_notional`.
+         */
+        amortization_periods?: number | null;
+        /**
+         * Optional economic end of level-payment amortization (defaults to the
+         * terminal coupon accrual boundary).
+         */
+        end?: DateWire | null;
+        /**
+         * Optional target remaining balloon principal at `end`. Mutually
+         * exclusive with `amortization_periods`. Defaults to zero when neither
+         * is set.
+         */
+        final_notional?: Money | null;
+        /**
+         * Policy for floating-rate resets and step-up coupon changes. Defaults
+         * to [`LevelPaymentResetPolicy::ReamortizeOnReset`].
+         */
+        reset_policy?: LevelPaymentResetPolicy;
+        /**
+         * Optional economic amortization start (interest-only grace period ends
+         * on `start`; installments fall on coupon boundaries strictly after it).
+         * Defaults to the issue date.
+         */
+        start?: DateWire | null;
+      };
+    }
+  | {
+      weighted_schedule: {
+        /**
+         * Optional economic end of weighted amortization (defaults to the
+         * terminal coupon accrual boundary).
+         */
+        end?: DateWire | null;
+        /**
+         * Optional target remaining principal after the weighted schedule
+         * completes. Defaults to zero.
+         */
+        final_notional?: Money | null;
+        /**
+         * Optional economic amortization start (grace/IO period ends on `start`;
+         * weights apply to coupon boundaries strictly after it). Defaults to
+         * the issue date.
+         */
+        start?: DateWire | null;
+        /**
+         * Non-negative period weights aligned 1-to-1 with active coupon
+         * boundaries in `(start, end]`. Must be non-empty with strictly
+         * positive sum.
+         */
+        weights: number[];
+      };
     };
 /**
- * ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.
+ * Policy controlling how [`AmortizationSpec::LevelPayment`] responds to
+ * coupon rate changes (floating-rate resets or step-up coupon steps).
  */
-export type DateWire = string;
+export type LevelPaymentResetPolicy = "reamortize_on_reset" | "fixed_payment_cap_zero" | "fixed_payment_negative_amort";
 /**
  * Anti-dilution protection applied to conversion terms.
  */
@@ -1345,10 +1409,255 @@ export type CapFloorVolType = "lognormal" | "shifted_lognormal" | "normal" | "au
  */
 export type CapitalFxPolicy = "period_end";
 /**
+ * Consequence of covenant breach
+ */
+export type CovenantConsequence =
+  | "default"
+  | {
+      rate_increase: {
+        /**
+         * Increase in basis points
+         */
+        bp_increase: number;
+      };
+    }
+  | {
+      cash_sweep: {
+        /**
+         * Percentage of cash flow to sweep
+         */
+        sweep_percentage: number;
+      };
+    }
+  | "block_distributions"
+  | {
+      require_collateral: {
+        /**
+         * Description of collateral requirement
+         */
+        description: string;
+      };
+    }
+  | {
+      accelerate_maturity: {
+        /**
+         * New accelerated maturity date
+         */
+        new_maturity: DateWire;
+      };
+    }
+  | "draw_stop"
+  | {
+      cash_trap: {
+        /**
+         * Optional reserve account id in a waterfall; falls back to retained cash when omitted.
+         */
+        reserve_id?: string | null;
+        /**
+         * Fraction of distributable cash to trap, in `(0, 1]`. Defaults to `1.0`.
+         */
+        trap_percentage?: number;
+      };
+    };
+/**
  * Payment priority levels in the waterfall.
  */
 export type PaymentPriority =
-  "fees" | "interest" | "amortization" | "mandatory_prepayment" | "voluntary_prepayment" | "sweep" | "equity";
+  | "fees"
+  | "interest"
+  | "amortization"
+  | "reserve"
+  | "mandatory_prepayment"
+  | "voluntary_prepayment"
+  | "sweep"
+  | "equity";
+/**
+ * Comparable units of an elected statement observation bound to a covenant metric.
+ */
+export type CovenantStatementUnit =
+  | {
+      kind: "ratio";
+    }
+  | {
+      /**
+       * Expected consistent ISO reporting currency.
+       */
+      currency: Currency;
+      kind: "money";
+    };
+/**
+ * The facilities a prepayment may repay.
+ *
+ * Eligibility is elected, never implied: either every eligible facility of
+ * the structure (its term loans and revolvers), or the named ones.
+ */
+export type FacilitySelection =
+  | "all_eligible"
+  | {
+      named: string[];
+    };
+/**
+ * Type of financial or operational covenant
+ */
+export type CovenantType =
+  | {
+      max_debt_to_ebitda: {
+        /**
+         * Maximum allowed ratio
+         */
+        threshold: number;
+      };
+    }
+  | {
+      min_interest_coverage: {
+        /**
+         * Minimum required ratio
+         */
+        threshold: number;
+      };
+    }
+  | {
+      min_fixed_charge_coverage: {
+        /**
+         * Minimum required coverage
+         */
+        threshold: number;
+      };
+    }
+  | {
+      max_total_leverage: {
+        /**
+         * Maximum allowed leverage
+         */
+        threshold: number;
+      };
+    }
+  | {
+      max_senior_leverage: {
+        /**
+         * Maximum allowed senior leverage
+         */
+        threshold: number;
+      };
+    }
+  | {
+      min_asset_coverage: {
+        /**
+         * Minimum required coverage
+         */
+        threshold: number;
+      };
+    }
+  | {
+      negative: {
+        /**
+         * Description of restriction
+         */
+        restriction: string;
+      };
+    }
+  | {
+      affirmative: {
+        /**
+         * Description of requirement
+         */
+        requirement: string;
+      };
+    }
+  | {
+      custom: {
+        /**
+         * Name of metric to test
+         */
+        metric: string;
+        /**
+         * Threshold test (min or max)
+         */
+        test: ThresholdTest;
+      };
+    }
+  | {
+      basket: {
+        /**
+         * Maximum allowed utilization of the basket
+         */
+        limit: number;
+        /**
+         * Basket identifier/metric name
+         */
+        name: string;
+      };
+    }
+  | {
+      min_dscr: {
+        /**
+         * Minimum required coverage
+         */
+        threshold: number;
+      };
+    }
+  | {
+      max_net_debt_to_ebitda: {
+        /**
+         * Maximum allowed ratio
+         */
+        threshold: number;
+      };
+    }
+  | {
+      max_capex: {
+        /**
+         * Maximum allowed capex amount
+         */
+        threshold: number;
+      };
+    }
+  | {
+      min_liquidity: {
+        /**
+         * Minimum required liquidity
+         */
+        threshold: number;
+      };
+    }
+  | {
+      max_ltv: {
+        /**
+         * Maximum allowed LTV ratio (decimal, e.g. `0.65` for 65%)
+         */
+        threshold: number;
+      };
+    }
+  | {
+      min_debt_yield: {
+        /**
+         * Minimum required debt yield (decimal, e.g. `0.09` for 9%)
+         */
+        threshold: number;
+      };
+    };
+/**
+ * Threshold test type (maximum or minimum bound)
+ */
+export type ThresholdTest =
+  | {
+      maximum: number;
+    }
+  | {
+      minimum: number;
+    };
+/**
+ * Whether a covenant is tested periodically or only upon an action.
+ */
+export type CovenantScope = "maintenance" | "incurrence";
+/**
+ * Piecewise-constant threshold schedule for covenants.
+ *
+ * Entries are stored sorted by date ascending. The effective threshold for a
+ * test date is the last entry with date <= test_date. If no entry applies,
+ * [`ThresholdSchedule::threshold_for`] returns `None`.
+ */
+export type ThresholdSchedule = [DateWire, number][];
 /**
  * Instruments supported by company financial statement capital structures.
  *
@@ -1439,6 +1748,35 @@ export type ConversionEvent =
       price_trigger: PriceTrigger;
     };
 /**
+ * Corporate ABL borrowing-base specification capping drawable availability on a
+ * [`RevolvingCredit`](super::RevolvingCredit).
+ */
+export type CorporateBorrowingBaseSpec =
+  | {
+      /**
+       * Ordered `(effective_date, borrowing_base_cap)` pairs with strictly
+       * increasing dates and non-negative amounts in the facility currency.
+       */
+      caps: [DateWire, Money][];
+      type: "schedule";
+    }
+  | {
+      /**
+       * Dated borrowing-base certificate updates, strictly increasing in date.
+       */
+      balance_updates?: AblBalanceUpdate[];
+      /**
+       * Opening collateral buckets and advance-rate rules.
+       */
+      categories: AblCollateralCategory[];
+      /**
+       * Opening availability/dilution reserves deducted from gross
+       * borrowing base.
+       */
+      reserves?: AblReserve[];
+      type: "collateral";
+    };
+/**
  * Draw and repayment specification.
  *
  * Determines whether the facility uses a known (deterministic) schedule
@@ -1515,6 +1853,12 @@ export type UpfrontFee =
       fraction_of_commitment: number;
     };
 /**
+ * Policy applied when a commitment step-down, borrowing-base contraction, or
+ * letter-of-credit issuance causes `drawn + lc_outstanding` to exceed the
+ * facility's effective limit `min(commitment, borrowing_base)`.
+ */
+export type OveradvancePolicy = "error" | "auto_paydown";
+/**
  * Contractual coupon of a loan facility or note: a fixed all-in rate or a
  * floating index plus spread.
  *
@@ -1566,6 +1910,17 @@ export type LoanCallType =
   | {
       make_whole: MakeWholeSpec;
     };
+/**
+ * Event-driven mandatory prepayment proceeds source category.
+ */
+export type ProceedsSource =
+  "asset_disposal" | "equity_issuance" | "debt_issuance" | "insurance" | "condemnation" | "extraordinary_receipt";
+/**
+ * Policy controlling how unscheduled prepayments (`CFKind::PrePayment`, such as
+ * cash sweeps, proceeds sweeps, or external waterfall postings) reduce future
+ * scheduled amortization installments.
+ */
+export type PrepaymentApplicationOrder = "inverse_order" | "pro_rata" | "forward_order";
 /**
  * Basis for calculating commitment fees on undrawn portions.
  *
@@ -1742,17 +2097,6 @@ export type OptionType = "call" | "put";
  */
 export type VolatilityModel = "black" | "normal";
 /**
- * The facilities a prepayment may repay.
- *
- * Eligibility is elected, never implied: either every eligible facility of
- * the structure (its term loans and revolvers), or the named ones.
- */
-export type FacilitySelection =
-  | "all_eligible"
-  | {
-      named: string[];
-    };
-/**
  * One elected deduction from, or credit to, the excess-cash-flow measure.
  */
 export type EcfTerm =
@@ -1774,6 +2118,53 @@ export type EcfTerm =
     }
   | {
       type: "paid_voluntary_prepayment";
+    };
+/**
+ * Trigger condition for an inline reserve cash trap.
+ */
+export type CashTrapTrigger =
+  | {
+      /**
+       * Pre-waterfall CFADS/cash-measure node or formula in the waterfall currency.
+       */
+      cash_measure: string;
+      /**
+       * Minimum DSCR required to keep distributions open (positive finite turns).
+       */
+      threshold: number;
+      type: "min_paid_dscr";
+    }
+  | {
+      /**
+       * Strict Boolean DSL expression (may not read same-period `cs.*`).
+       */
+      condition: string;
+      type: "expression";
+    };
+/**
+ * Target balance rule for a waterfall reserve account (such as a DSRA).
+ */
+export type ReserveTargetSpec =
+  | {
+      /**
+       * Non-negative target amount.
+       */
+      amount: Money;
+      type: "fixed";
+    }
+  | {
+      /**
+       * Node id or formula evaluating to a non-negative amount in waterfall currency.
+       */
+      expression: string;
+      type: "expression";
+    }
+  | {
+      /**
+       * Number of months of scheduled debt service to hold (e.g. `6` for a 6-month DSRA).
+       */
+      months: number;
+      type: "months_of_debt_service";
     };
 /**
  * Typed reason for a capital-structure evaluation warning.
@@ -2352,6 +2743,97 @@ export type PeriodKind = "daily" | "quarterly" | "monthly" | "weekly" | "semi_an
 export type StatementNumericMode = "float64";
 
 /**
+ * Dated borrowing-base certificate update revising collateral balances and/or
+ * availability reserves from `date` onward (piecewise constant).
+ */
+export interface AblBalanceUpdate {
+  /**
+   * Updated eligible balances keyed by [`AblCollateralCategory::name`].
+   * Categories omitted from the map retain their prior balance.
+   */
+  category_balances?: {
+    [k: string]: Money;
+  };
+  /**
+   * Effective date of the borrowing-base certificate (strictly after
+   * `issue_date` and on or before `maturity`).
+   */
+  date: DateWire;
+  /**
+   * Optional replacement reserve schedule effective from `date` onward.
+   * `None` retains the previously active reserves.
+   */
+  reserves?: AblReserve[] | null;
+}
+/**
+ * Currency-tagged monetary amount with safe arithmetic.
+ *
+ * Values retain decimal precision independently of ISO 4217 display precision.
+ *
+ * When you need configurable rounding during ingestion, use
+ * [`Money::new_with_config`].
+ */
+export interface Money {
+  /**
+   * Monetary amount, carried on the wire as an exact decimal string rather
+   * than a JSON number so no precision is lost in transit. Construction with
+   * configuration applies the selected ingest scale; raw construction does not.
+   */
+  amount: DecimalWire;
+  /**
+   * ISO 4217 currency of `amount`. Arithmetic between two `Money` values
+   * requires this to match; there is no implicit conversion.
+   */
+  currency: Currency;
+}
+/**
+ * Availability or dilution reserve deducted from the gross ABL borrowing base
+ * (for example landlord rent reserve, dilution reserve, or bank-product reserve).
+ */
+export interface AblReserve {
+  /**
+   * Reserve amount deducted from gross borrowing base, in the facility
+   * currency (non-negative).
+   */
+  amount: Money;
+  /**
+   * Human-readable reserve name (for example `"dilution_reserve"`).
+   */
+  name: string;
+}
+/**
+ * One collateral bucket contributing to a corporate ABL borrowing base
+ * (for example eligible accounts receivable at an 85% advance rate or
+ * eligible inventory at a 50% advance rate with a sublimit).
+ */
+export interface AblCollateralCategory {
+  /**
+   * Advance rate applied to eligible collateral, as a decimal in `[0, 1]`
+   * (for example `0.85` for 85%).
+   */
+  advance_rate: number;
+  /**
+   * Opening eligible collateral balance in force from `issue_date`, in the
+   * facility currency (non-negative).
+   */
+  eligible_balance: Money;
+  /**
+   * Optional maximum share of the gross borrowing base that this category
+   * may represent, as a decimal in `(0, 1]` (for example `0.35` caps
+   * inventory at 35% of gross borrowing base).
+   */
+  max_concentration?: number | null;
+  /**
+   * Unique identifier for the collateral category (for example `"accounts_receivable"`).
+   */
+  name: string;
+  /**
+   * Optional dollar cap on this category's borrowing-base contribution, in
+   * the facility currency.
+   */
+  sublimit?: Money | null;
+}
+/**
  * Specification for a single adjustment (add-back or deduction).
  */
 export interface Adjustment {
@@ -2375,27 +2857,6 @@ export interface Adjustment {
    * How the adjustment value is calculated
    */
   value: AdjustmentValue;
-}
-/**
- * Currency-tagged monetary amount with safe arithmetic.
- *
- * Values retain decimal precision independently of ISO 4217 display precision.
- *
- * When you need configurable rounding during ingestion, use
- * [`Money::new_with_config`].
- */
-export interface Money {
-  /**
-   * Monetary amount, carried on the wire as an exact decimal string rather
-   * than a JSON number so no precision is lost in transit. Construction with
-   * configuration applies the selected ingest scale; raw construction does not.
-   */
-  amount: DecimalWire;
-  /**
-   * ISO 4217 currency of `amount`. Arithmetic between two `Money` values
-   * requires this to match; there is no implicit conversion.
-   */
-  currency: Currency;
 }
 /**
  * Shared aggregate cap across a group of adjustments.
@@ -4868,6 +5329,13 @@ export interface CapitalStructureCashflows {
     [k: string]: string;
   };
   /**
+   * Covenant breach snapshots recorded at the close of each evaluated period
+   * when `CapitalStructureSpec::covenants` is configured.
+   */
+  covenant_breaches?: {
+    [k: string]: CovenantBreach[];
+  };
+  /**
    * Distress cash by period: recoveries, accrual paid on default and
    * protection payments, each with its instrument, native currency and
    * actual payment date, in schedule order.
@@ -4916,6 +5384,29 @@ export interface CapitalStructureCashflows {
    * Reporting currency used for `totals` (if populated)
    */
   reporting_currency?: Currency | null;
+  /**
+   * Closing reserve account balances by reserve id and period (for example
+   * `"dsra"`). Populated only when `WaterfallSpec::reserves` is non-empty.
+   */
+  reserve_balances?: {
+    [k: string]: {
+      [k: string]: Money;
+    };
+  };
+  /**
+   * Total cash deposited into reserve accounts (replenishment plus trapped
+   * cash retained in reserves) in each period, in the waterfall currency.
+   */
+  reserve_funding?: {
+    [k: string]: Money;
+  };
+  /**
+   * Total cash released from reserve accounts (debt-service draws plus
+   * excess releases) in each period, in the waterfall currency.
+   */
+  reserve_release?: {
+    [k: string]: Money;
+  };
   /**
    * Residual cash the company retains per period: the cash left after the
    * payment stack when `Equity` is not a priority, and zero when it is.
@@ -5157,6 +5648,48 @@ export interface CashflowBreakdown {
   voluntary_prepayment?: Money | null;
 }
 /**
+ * Covenant breach tracking.
+ */
+export interface CovenantBreach {
+  /**
+   * Actual value that caused the breach
+   */
+  actual_value?: number | null;
+  /**
+   * Successfully applied prefix of `consequences`; retries resume after it.
+   */
+  applied_consequences: CovenantConsequence[];
+  /**
+   * Date of the breach
+   */
+  breach_date: DateWire;
+  /**
+   * Consequences captured from the effective specification at the breach date.
+   * This immutable execution order survives later amendments and window changes.
+   */
+  consequences: CovenantConsequence[];
+  /**
+   * Stable identifier matching [`Covenant::label`].
+   */
+  covenant_id?: string;
+  /**
+   * Human-readable description (from `Display`).
+   */
+  covenant_type: string;
+  /**
+   * Cure period end date (if applicable)
+   */
+  cure_deadline?: DateWire | null;
+  /**
+   * Whether the breach has been cured
+   */
+  is_cured: boolean;
+  /**
+   * Required threshold
+   */
+  threshold?: number | null;
+}
+/**
  * One distress cash amount of a capital-structure instrument.
  *
  * Distress cash is a recovery, an accrual paid on default or a protection
@@ -5239,9 +5772,177 @@ export interface PrepaymentOutcome {
   unpaid: Money;
 }
 /**
+ * Closed-loop maintenance covenant package attached to a [`CapitalStructureSpec`](crate::types::CapitalStructureSpec).
+ *
+ * Each period is evaluated in two DAG-safe passes (pre-waterfall, waterfall,
+ * post-waterfall); after Pass 2 completes and all statement and `cs.*` metrics
+ * are final, the engine evaluates maintenance covenants at period close.
+ * Uncured breaches past their cure deadline apply their contractual
+ * consequences starting in the next period without creating
+ * any same-period circularity.
+ */
+export interface CapitalStructureCovenantsSpec {
+  /**
+   * Explicit statement node bindings for every metric, denominator, and
+   * springing condition referenced by `specs`.
+   */
+  bindings: {
+    [k: string]: CovenantObservationBinding;
+  };
+  /**
+   * Eligible facilities (term loans and/or revolvers) that receive
+   * instrument-level consequences (`RateIncrease`, `DrawStop`,
+   * `AccelerateMaturity`, `Default`).
+   */
+  consequence_targets: FacilitySelection;
+  /**
+   * Whether uncured breaches automatically enforce their consequences on
+   * subsequent periods. Defaults to `true`.
+   */
+  enforce_consequences?: boolean;
+  /**
+   * Financial and operational covenant specifications tested each period.
+   */
+  specs: CovenantSpec[];
+  /**
+   * Optional lender waivers and threshold amendments.
+   */
+  waivers?: CovenantWaiver[];
+}
+/**
+ * Bind one contractual covenant metric, denominator, or springing trigger to a named statement node.
+ */
+export interface CovenantObservationBinding {
+  /**
+   * Exact statement node identifier, with no name fallback.
+   */
+  node: string;
+  /**
+   * Expected monetary or ratio units.
+   */
+  unit: CovenantStatementUnit;
+}
+/**
+ * Covenant evaluation specification.
+ */
+export interface CovenantSpec {
+  /**
+   * The covenant to evaluate
+   */
+  covenant: Covenant;
+  /**
+   * Earnings denominator used to validate a leverage ratio. Required for net
+   * debt/EBITDA, where a negative ratio can mean net cash or negative earnings.
+   * Values must be finite and in the same reporting-period convention as the
+   * ratio. A non-positive denominator makes the test a breach with no headroom.
+   */
+  denominator_metric_id?: Id | null;
+  /**
+   * Metric ID to use for evaluation (for financial covenants), conventionally
+   * a statements node ID such as `debt_to_ebitda`, `ebitda`,
+   * `interest_coverage`, or `dscr`.
+   */
+  metric_id?: Id | null;
+  /**
+   * Time-varying threshold schedule that overrides the static threshold in
+   * [`CovenantType`] when present. Enables leverage step-down schedules.
+   */
+  threshold_schedule?: ThresholdSchedule | null;
+}
+/**
+ * Financial covenant specification with test frequency and consequences.
+ */
+export interface Covenant {
+  /**
+   * Actions taken if covenant is breached
+   */
+  consequences: CovenantConsequence[];
+  /**
+   * Type of covenant (leverage, coverage, etc.)
+   */
+  covenant_type: CovenantType;
+  /**
+   * Optional cure period in days before default
+   */
+  cure_period_days?: number | null;
+  /**
+   * Whether the covenant is currently active
+   */
+  is_active: boolean;
+  /**
+   * Required instance label disambiguating covenants of the same type.
+   *
+   * [`CovenantType::covenant_id`] is discriminant-only, so two covenants of
+   * the same type (e.g. a senior and a total leverage test, or two baskets)
+   * would collide in compliance reports and breach tracking without a
+   * distinct label. Waivers and breaches key off it.
+   */
+  label: string;
+  /**
+   * Whether the covenant is maintenance or incurrence.
+   */
+  scope: CovenantScope;
+  /**
+   * Optional activation condition for springing covenants.
+   */
+  springing_condition?: SpringingCondition | null;
+  /**
+   * How frequently the covenant is tested.
+   *
+   * Descriptive metadata only: the engine does **not** enforce this
+   * schedule. Callers control test dates by choosing when to invoke
+   * [`super::CovenantEngine::evaluate`].
+   */
+  test_frequency: Tenor;
+}
+/**
+ * Optional activation condition for springing covenants.
+ */
+export interface SpringingCondition {
+  /**
+   * Metric that controls activation (e.g., revolver utilization), named by
+   * its statements node ID.
+   */
+  metric_id: Id;
+  /**
+   * Threshold test applied to the metric.
+   */
+  test: ThresholdTest;
+}
+/**
+ * A covenant waiver or amendment granted by lenders.
+ */
+export interface CovenantWaiver {
+  /**
+   * Amended threshold (if this is an amendment rather than a full waiver).
+   */
+  amended_threshold?: number | null;
+  /**
+   * Stable instance identifier of the waived covenant
+   * (from [`Covenant::label`]).
+   */
+  covenant_id: string;
+  /**
+   * Free-text description of the waiver terms.
+   */
+  description: string;
+  /**
+   * Start date of the waiver period.
+   */
+  effective_date: DateWire;
+  /**
+   * End date of the waiver period (None = permanent amendment).
+   */
+  expiry_date?: DateWire | null;
+}
+/**
  * Capital structure specification.
  */
 export interface CapitalStructureSpec {
+  /**
+   * Optional closed-loop maintenance covenant package evaluated at period close
+   */
+  covenants?: CapitalStructureCovenantsSpec | null;
   /**
    * Debt instruments (bonds, loans, swaps)
    */
@@ -5524,6 +6225,15 @@ export interface RevolvingCredit {
    */
   attributes: Attributes;
   /**
+   * Optional corporate ABL borrowing-base cap (`Schedule` or `Collateral`).
+   *
+   * When present, borrowing availability, draw checks, overadvance cure,
+   * `available_capacity`, and stochastic utilization caps use
+   * `effective_limit = min(commitment, borrowing_base)`. Contractual
+   * commitment and facility fees continue accruing on `commitment`.
+   */
+  borrowing_base?: CorporateBorrowingBaseSpec | null;
+  /**
    * Business-day convention applied to payment dates (interest, fees and
    * principal) and to the fixing-date roll. Accrual boundaries stay
    * unadjusted. Defaults to `ModifiedFollowing`.
@@ -5646,6 +6356,12 @@ export interface RevolvingCredit {
    */
   oid_eir?: OidEirSpec | null;
   /**
+   * Policy applied when a commitment step-down, borrowing-base contraction,
+   * or LC issuance causes `drawn + lc_outstanding > effective_limit`.
+   * Defaults to [`OveradvancePolicy::Error`].
+   */
+  overadvance_policy?: OveradvancePolicy;
+  /**
    * Business days between an accrual end and its payment date, on
    * `calendar_id`. `0` (the default) pays on the adjusted accrual end.
    */
@@ -5698,6 +6414,11 @@ export interface RevolvingCredit {
    * Defaults to `ShortFront` for maximum flexibility with unaligned dates.
    */
   stub?: StubKind;
+  /**
+   * Optional term-out conversion turning the revolver into an amortizing
+   * term loan on `conversion_date`.
+   */
+  term_out?: RevolverTermOutSpec | null;
   /**
    * Annual basis of this loan's yield quotes (yield to maturity, call and
    * worst) and of its effective-interest-rate accretion, separate from the
@@ -6077,6 +6798,42 @@ export interface ScheduledFee {
   date: DateWire;
 }
 /**
+ * Term-out conversion specification turning a revolving credit facility into
+ * an amortizing term loan on [`conversion_date`](Self::conversion_date).
+ *
+ * On `conversion_date`:
+ * - Revolving availability terminates (no further draws; undrawn commitment
+ *   and facility fees cease).
+ * - A one-off conversion fee (`term_out_fee_bp` × converted balance) is
+ *   emitted if positive.
+ * - `term_out_margin_step_bp` is added cumulatively to the coupon margin for
+ *   the post-conversion amortizing leg.
+ * - Remaining drawn balance amortizes from `conversion_date` to `maturity`
+ *   under [`amortization`](Self::amortization) through `CashFlowBuilder`.
+ */
+export interface RevolverTermOutSpec {
+  /**
+   * Amortization schedule applied to the converted balance over
+   * `[conversion_date, maturity]`.
+   */
+  amortization: AmortizationSpec;
+  /**
+   * Date the revolving period ends and the drawn balance converts to an
+   * amortizing term loan (strictly inside `(issue_date, maturity)`).
+   */
+  conversion_date: DateWire;
+  /**
+   * One-off term-out conversion fee in basis points of the converted drawn
+   * balance (non-negative; `50` = 0.50%). Defaults to zero.
+   */
+  term_out_fee_bp?: DecimalWire;
+  /**
+   * Cumulative margin step in basis points applied from `conversion_date`
+   * onward (`100` = +1.00%). Defaults to zero.
+   */
+  term_out_margin_step_bp?: DecimalWire;
+}
+/**
  * Term loan instrument with covenant and DDTL support.
  *
  * Represents a fully-validated institutional term loan with support for:
@@ -6119,8 +6876,9 @@ export interface ScheduledFee {
 export interface TermLoan {
   /**
    * Scheduled principal amortization (the shared cashflows
-   * `AmortizationSpec`). `LinearTo` and `StepRemaining` are rejected;
-   * `PercentOfOriginalPerPeriod` and `LinearBetween` apply per funded draw.
+   * `AmortizationSpec`). All variants are supported; original-balance rules
+   * (`LinearTo`, `PercentOfOriginalPerPeriod`, `WeightedSchedule`) and
+   * `LinearBetween` / `LevelPayment` apply per funded draw.
    */
   amortization: AmortizationSpec;
   /**
@@ -6199,6 +6957,13 @@ export interface TermLoan {
    * Optional EIR amortization settings for reporting schedules
    */
   oid_eir?: OidEirSpec | null;
+  /**
+   * Policy controlling how unscheduled prepayments (cash sweeps, proceeds
+   * sweeps, or external waterfall postings) reduce future scheduled
+   * amortization installments. Defaults to
+   * [`PrepaymentApplicationOrder::InverseOrder`].
+   */
+  prepayment_application_order?: PrepaymentApplicationOrder;
   /**
    * Quote compounding of the discount margin and z-spread (pricing,
    * quote inversion and CS01), stated independently of `frequency`
@@ -6311,6 +7076,17 @@ export interface TermLoanCovenantEvents {
    * PIK toggle schedule
    */
   pik_toggles: PikToggle[];
+  /**
+   * Dated extraordinary proceeds events evaluated against `proceeds_rules`
+   * to emit mandatory `CFKind::PrePayment` sweeps.
+   */
+  proceeds_events?: ProceedsEvent[];
+  /**
+   * Event-driven mandatory prepayment rules keyed by proceeds source
+   * (asset sales, debt/equity issuances, insurance/condemnation recoveries,
+   * extraordinary receipts). Each `ProceedsSource` may appear at most once.
+   */
+  proceeds_rules?: ProceedsSweepRule[];
 }
 /**
  * Cash sweep event (mandatory prepayment from excess cash flow).
@@ -6343,6 +7119,69 @@ export interface PikToggle {
    * True to enable PIK, false to disable
    */
   enable_pik: boolean;
+}
+/**
+ * Dated realization of extraordinary proceeds subject to a
+ * [`ProceedsSweepRule`] on a standalone [`TermLoan`](crate::term_loan::TermLoan).
+ */
+export interface ProceedsEvent {
+  /**
+   * Economic date on which net cash proceeds were received.
+   */
+  date: DateWire;
+  /**
+   * Net cash proceeds received after expenses and taxes, in the loan
+   * currency (non-negative).
+   */
+  net_proceeds: Money;
+  /**
+   * Optional portion reinvested within the rule's reinvestment window, in
+   * the loan currency (`0 <= reinvested_amount <= net_proceeds`).
+   */
+  reinvested_amount?: Money | null;
+  /**
+   * Proceeds source category matching a configured [`ProceedsSweepRule`].
+   */
+  source: ProceedsSource;
+}
+/**
+ * Contractual rule sizing and timing an event-driven mandatory prepayment
+ * sweep from extraordinary cash proceeds (asset sales, debt/equity issuance,
+ * insurance/condemnation recoveries, extraordinary receipts).
+ *
+ * Eligible net proceeds are `(net_proceeds - reinvested_amount).max(0)`.
+ * When `de_minimis_threshold` is configured, only the net excess strictly
+ * above the basket is swept:
+ * `sweep = (eligible - threshold).max(0) * sweep_percentage`.
+ */
+export interface ProceedsSweepRule {
+  /**
+   * Optional prepayment application order override (`InverseOrder`,
+   * `ProRata`, or `ForwardOrder`) for this source; `None` inherits the
+   * loan's `prepayment_application_order`.
+   */
+  application_order?: PrepaymentApplicationOrder | null;
+  /**
+   * Optional de-minimis threshold basket in the facility or waterfall
+   * currency; only eligible proceeds strictly exceeding this threshold are
+   * swept.
+   */
+  de_minimis_threshold?: Money | null;
+  /**
+   * Optional reinvestment window in calendar days. When set, un-reinvested
+   * proceeds sweep on `event_date + reinvestment_window_days` (capped at
+   * effective maturity on a standalone loan).
+   */
+  reinvestment_window_days?: number | null;
+  /**
+   * Triggering proceeds source category (unique per rule list).
+   */
+  source: ProceedsSource;
+  /**
+   * Fraction of eligible excess net proceeds swept to mandatory prepayment,
+   * as a decimal in `[0, 1]` (for example `1.0` for 100%).
+   */
+  sweep_percentage: number;
 }
 /**
  * Delayed-draw term loan (DDTL) specification.
@@ -7141,6 +7980,21 @@ export interface WaterfallSpec {
    */
   priority_of_payments?: PaymentPriority[];
   /**
+   * Event-driven mandatory proceeds sweeps (asset sales, debt/equity
+   * issuance, insurance/condemnation recoveries, extraordinary receipts)
+   * executed at [`PaymentPriority::MandatoryPrepayment`] alongside (or
+   * instead of) [`mandatory_prepayment`](Self::mandatory_prepayment).
+   */
+  proceeds_sweeps?: StatementProceedsSweepSpec[];
+  /**
+   * Reserve accounts (e.g. DSRA, cash-trap accounts) funded, drawn, or
+   * released at the `Reserve` priority rung.
+   *
+   * Supplied together with `PaymentPriority::Reserve` in
+   * `priority_of_payments`: neither is valid without the other.
+   */
+  reserves?: ReserveSpec[];
+  /**
    * Optional dynamic revolving-credit liquidity plug that auto-draws to
    * cover cash shortfalls / minimum-cash deficits and auto-repays drawn
    * revolvers from excess cash above `minimum_cash_node`.
@@ -7238,24 +8092,51 @@ export interface EcfSweepSpec {
 /**
  * Metric-driven step-down schedule for an excess-cash-flow sweep.
  *
- * The metric expression is evaluated each period and compared against `tiers`
- * in ascending `max_threshold` order. The first tier satisfying
- * `metric <= tier.max_threshold` supplies the effective sweep percentage;
- * values strictly above the highest tier use [`EcfSweepSpec::sweep_percentage`].
+ * The step-down metric (either an explicit pre-waterfall `metric` expression
+ * or the built-in DAG-safe `pre_sweep_leverage` ratio) is evaluated each
+ * period and compared against `tiers` in ascending `max_threshold` order. The
+ * first tier satisfying `metric <= tier.max_threshold` supplies the effective
+ * sweep percentage; values strictly above the highest tier use
+ * [`EcfSweepSpec::sweep_percentage`].
  */
 export interface EcfStepDownSpec {
   /**
    * Node reference or formula (for example `"lag(first_lien_net_leverage, 1)"`).
    * Must evaluate to a finite number and may not depend on a same-period `cs`
-   * component.
+   * component. Required unless `pre_sweep_leverage` is set; must be empty
+   * when `pre_sweep_leverage` is set.
    */
-  metric: string;
+  metric?: string;
+  /**
+   * Built-in DAG-safe pre-sweep leverage metric evaluated inline at the
+   * `Sweep` rung. Mutually exclusive with `metric`.
+   */
+  pre_sweep_leverage?: PreSweepLeverageSpec | null;
   /**
    * Non-empty tiers ordered strictly ascending by `max_threshold`.
    *
    * @minItems 1
    */
   tiers: [EcfSweepTier, ...EcfSweepTier[]];
+}
+/**
+ * Built-in DAG-safe pre-sweep leverage ratio (`pre_sweep_debt / eval(denominator)`).
+ *
+ * Evaluated inline at the `Sweep` rung from each selected facility's remaining
+ * economic principal prior to the sweep divided by `denominator`, avoiding
+ * same-period circularity in the statement graph.
+ */
+export interface PreSweepLeverageSpec {
+  /**
+   * Node reference or formula for the denominator (for example `"ebitda"` or
+   * `"ltm_ebitda"`), in the waterfall currency. May not depend on a
+   * same-period `cs` component.
+   */
+  denominator: string;
+  /**
+   * Facilities whose pre-sweep economic principal balance forms the numerator.
+   */
+  facilities: FacilitySelection;
 }
 /**
  * One threshold rung of an excess-cash-flow step-down schedule.
@@ -7368,6 +8249,95 @@ export interface PikElectionSpec {
    * (`0.4` capitalizes 40% and pays 60% in cash; `1` is full PIK).
    */
   pik_fraction: DecimalWire;
+  /**
+   * Optional interest-rate margin step-up in basis points applied while the
+   * PIK election is active (for example `75` for +75 bp during PIK, stepped
+   * back down when reverting to cash). Defaults to `0`.
+   */
+  pik_margin_step_bp?: DecimalWire;
+}
+/**
+ * Statement-level event-driven mandatory proceeds sweep specification.
+ *
+ * Evaluated at [`PaymentPriority::MandatoryPrepayment`] alongside (or instead
+ * of) [`WaterfallSpec::mandatory_prepayment`]. Reads `proceeds_expression`
+ * (and optional `reinvestment_expression`) per period and applies [`rule`](Self::rule)
+ * (`de_minimis_threshold`, `sweep_percentage`, `reinvestment_window_days`).
+ * When `rule.reinvestment_window_days` is set, un-reinvested proceeds become
+ * dated obligations due `close + window_days`, paid in the period containing
+ * their due date with unpaid arrears carried forward.
+ */
+export interface StatementProceedsSweepSpec {
+  /**
+   * Eligible borrowing facilities that receive the mandatory prepayment.
+   */
+  facilities: FacilitySelection;
+  /**
+   * Pre-waterfall node or formula yielding non-negative net proceeds for
+   * the period in the waterfall currency (zero in periods with no event).
+   */
+  proceeds_expression: string;
+  /**
+   * Optional pre-waterfall node or formula yielding the reinvested portion
+   * of proceeds in the waterfall currency (`0 <= reinvested <= proceeds`).
+   */
+  reinvestment_expression?: string | null;
+  /**
+   * Contractual proceeds sweep rule (source, sweep percentage, optional
+   * de-minimis threshold, optional reinvestment window, optional order).
+   */
+  rule: ProceedsSweepRule;
+}
+/**
+ * Multi-period waterfall reserve account (for example a DSRA or cash-trap account).
+ */
+export interface ReserveSpec {
+  /**
+   * Allow drawing this reserve to cover scheduled debt service (`Fees`,
+   * `Interest`, `Amortization`) before shortfalls or revolver draws occur.
+   * Defaults to `true`.
+   */
+  allow_debt_service_draw?: boolean;
+  /**
+   * Optional inline cash-trap trigger trapping excess cash into this account.
+   */
+  cash_trap?: CashTrapSpec | null;
+  /**
+   * Unique non-empty reserve account identifier (for example `"dsra"`).
+   */
+  id: string;
+  /**
+   * Opening balance carried into the first period of the model (non-negative).
+   */
+  opening_balance: Money;
+  /**
+   * Release balance above `target` back into waterfall cash when no cash
+   * trap is active. Defaults to `true`.
+   */
+  release_excess?: boolean;
+  /**
+   * Optional facilities to sweep trapped cash into instead of retaining it
+   * in the reserve balance.
+   */
+  sweep_trapped_to?: FacilitySelection | null;
+  /**
+   * Target balance rule evaluated each period at the `Reserve` rung.
+   */
+  target: ReserveTargetSpec;
+}
+/**
+ * Cash-trap trigger attached to a waterfall reserve account.
+ */
+export interface CashTrapSpec {
+  /**
+   * Fraction of remaining excess cash to trap while triggered, in `(0, 1]`.
+   * Defaults to `1.0`.
+   */
+  trap_percentage?: number;
+  /**
+   * Trigger condition that activates cash trapping.
+   */
+  trigger: CashTrapTrigger;
 }
 /**
  * Dynamic revolving-credit liquidity plug for the waterfall.

@@ -233,6 +233,36 @@ pub struct CapitalStructureCashflows {
     #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
     #[cfg_attr(feature = "json-schema", schemars(with = "IndexMap<String, Money>"))]
     pub revolver_draws: IndexMap<PeriodId, Money>,
+
+    /// Closing reserve account balances by reserve id and period (for example
+    /// `"dsra"`). Populated only when `WaterfallSpec::reserves` is non-empty.
+    #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
+    #[cfg_attr(
+        feature = "json-schema",
+        schemars(with = "IndexMap<String, IndexMap<String, Money>>")
+    )]
+    pub reserve_balances: IndexMap<String, IndexMap<PeriodId, Money>>,
+
+    /// Total cash deposited into reserve accounts (replenishment plus trapped
+    /// cash retained in reserves) in each period, in the waterfall currency.
+    #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
+    #[cfg_attr(feature = "json-schema", schemars(with = "IndexMap<String, Money>"))]
+    pub reserve_funding: IndexMap<PeriodId, Money>,
+
+    /// Total cash released from reserve accounts (debt-service draws plus
+    /// excess releases) in each period, in the waterfall currency.
+    #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
+    #[cfg_attr(feature = "json-schema", schemars(with = "IndexMap<String, Money>"))]
+    pub reserve_release: IndexMap<PeriodId, Money>,
+
+    /// Covenant breach snapshots recorded at the close of each evaluated period
+    /// when `CapitalStructureSpec::covenants` is configured.
+    #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
+    #[cfg_attr(
+        feature = "json-schema",
+        schemars(with = "IndexMap<String, Vec<finstack_quant_covenants::CovenantBreach>>")
+    )]
+    pub covenant_breaches: IndexMap<PeriodId, Vec<finstack_quant_covenants::CovenantBreach>>,
 }
 
 /// One distress cash amount of a capital-structure instrument.
@@ -928,6 +958,26 @@ impl CapitalStructureCashflows {
         if let Some(draws) = self.revolver_draws.get(&period_id) {
             snapshot.revolver_draws.insert(period_id, *draws);
         }
+        for (reserve_id, period_map) in &self.reserve_balances {
+            if let Some(bal) = period_map.get(&period_id) {
+                snapshot
+                    .reserve_balances
+                    .entry(reserve_id.clone())
+                    .or_default()
+                    .insert(period_id, *bal);
+            }
+        }
+        if let Some(funded) = self.reserve_funding.get(&period_id) {
+            snapshot.reserve_funding.insert(period_id, *funded);
+        }
+        if let Some(released) = self.reserve_release.get(&period_id) {
+            snapshot.reserve_release.insert(period_id, *released);
+        }
+        if let Some(breaches) = self.covenant_breaches.get(&period_id) {
+            snapshot
+                .covenant_breaches
+                .insert(period_id, breaches.clone());
+        }
         if let Some(rows) = self.fx_conversions.get(&period_id) {
             snapshot.fx_conversions.insert(period_id, rows.clone());
         }
@@ -984,6 +1034,15 @@ impl CapitalStructureCashflows {
             .chain(period_cs.available_cash.keys().copied())
             .chain(period_cs.distress_cash.keys().copied())
             .chain(period_cs.revolver_draws.keys().copied())
+            .chain(
+                period_cs
+                    .reserve_balances
+                    .values()
+                    .flat_map(|periods| periods.keys().copied()),
+            )
+            .chain(period_cs.reserve_funding.keys().copied())
+            .chain(period_cs.reserve_release.keys().copied())
+            .chain(period_cs.covenant_breaches.keys().copied())
             .chain(period_cs.fx_conversions.keys().copied())
             .chain(period_cs.consolidation_unavailable.keys().copied())
             .collect();
@@ -1003,11 +1062,19 @@ impl CapitalStructureCashflows {
             self.available_cash.shift_remove(period);
             self.distress_cash.shift_remove(period);
             self.revolver_draws.shift_remove(period);
+            for periods in self.reserve_balances.values_mut() {
+                periods.shift_remove(period);
+            }
+            self.reserve_funding.shift_remove(period);
+            self.reserve_release.shift_remove(period);
+            self.covenant_breaches.shift_remove(period);
             self.fx_conversions.shift_remove(period);
             self.consolidation_unavailable.shift_remove(period);
         }
         self.by_instrument.retain(|_, periods| !periods.is_empty());
         self.totals_by_currency
+            .retain(|_, periods| !periods.is_empty());
+        self.reserve_balances
             .retain(|_, periods| !periods.is_empty());
 
         for (inst_id, period_map) in period_cs.by_instrument {
@@ -1030,6 +1097,15 @@ impl CapitalStructureCashflows {
         self.available_cash.extend(period_cs.available_cash);
         self.distress_cash.extend(period_cs.distress_cash);
         self.revolver_draws.extend(period_cs.revolver_draws);
+        for (reserve_id, period_map) in period_cs.reserve_balances {
+            self.reserve_balances
+                .entry(reserve_id)
+                .or_default()
+                .extend(period_map);
+        }
+        self.reserve_funding.extend(period_cs.reserve_funding);
+        self.reserve_release.extend(period_cs.reserve_release);
+        self.covenant_breaches.extend(period_cs.covenant_breaches);
         self.fx_conversions.extend(period_cs.fx_conversions);
         self.consolidation_unavailable
             .extend(period_cs.consolidation_unavailable);
@@ -1050,6 +1126,12 @@ impl CapitalStructureCashflows {
         self.available_cash.sort_keys();
         self.distress_cash.sort_keys();
         self.revolver_draws.sort_keys();
+        for periods in self.reserve_balances.values_mut() {
+            periods.sort_keys();
+        }
+        self.reserve_funding.sort_keys();
+        self.reserve_release.sort_keys();
+        self.covenant_breaches.sort_keys();
         self.fx_conversions.sort_keys();
         self.consolidation_unavailable.sort_keys();
         Ok(())

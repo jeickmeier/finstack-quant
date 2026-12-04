@@ -98,6 +98,10 @@ pub struct CapitalStructureSpec {
     /// Optional waterfall specification for dynamic cash flow allocation
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub waterfall: Option<crate::capital_structure::WaterfallSpec>,
+
+    /// Optional closed-loop maintenance covenant package evaluated at period close
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub covenants: Option<crate::capital_structure::CapitalStructureCovenantsSpec>,
 }
 
 impl CapitalStructureSpec {
@@ -233,6 +237,20 @@ impl CapitalStructureSpec {
                     }
                 }
             }
+            if let Some(ecf) = &waterfall.ecf_sweep
+                && let Some(step_down) = &ecf.step_down
+                && let Some(psl) = &step_down.pre_sweep_leverage
+                && let crate::capital_structure::FacilitySelection::Named(ids) = &psl.facilities
+            {
+                for id in ids {
+                    if !self.debt_instruments.iter().any(|debt| &debt.id == id) {
+                        return Err(Error::build(format!(
+                            "WaterfallSpec: `ecf_sweep.step_down.pre_sweep_leverage.facilities` \
+                             names '{id}', which is not a debt instrument of the capital structure."
+                        )));
+                    }
+                }
+            }
             if let Some(revolver) = &waterfall.revolver_liquidity {
                 for id in &revolver.facility_ids {
                     let Some(debt) = self.debt_instruments.iter().find(|debt| &debt.id == id)
@@ -261,6 +279,32 @@ impl CapitalStructureSpec {
                                  which is not a revolving credit facility."
                             )));
                         }
+                    }
+                }
+            }
+        }
+        if let Some(covenants) = &self.covenants {
+            covenants.validate()?;
+            if let crate::capital_structure::FacilitySelection::Named(ids) =
+                &covenants.consequence_targets
+            {
+                for id in ids {
+                    let Some(debt) = self.debt_instruments.iter().find(|debt| &debt.id == id)
+                    else {
+                        return Err(Error::build(format!(
+                            "CapitalStructureCovenantsSpec: `consequence_targets` names '{id}', \
+                             which is not a debt instrument of the capital structure."
+                        )));
+                    };
+                    if !matches!(
+                        debt.spec,
+                        FinancialStatementInstrument::TermLoan(_)
+                            | FinancialStatementInstrument::RevolvingCredit(_)
+                    ) {
+                        return Err(Error::build(format!(
+                            "CapitalStructureCovenantsSpec: `consequence_targets` names '{id}', \
+                             which is neither a term loan nor a revolving credit facility."
+                        )));
                     }
                 }
             }

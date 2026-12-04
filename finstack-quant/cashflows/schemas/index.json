@@ -11,7 +11,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/cashflow/1/amortization_spec.schema.json",
-      "bytes": 7089,
+      "bytes": 13747,
       "kind": "component",
       "path": "schemas/cashflow/1/amortization_spec.schema.json",
       "summary": "How principal is repaid over the schedule.",
@@ -20,7 +20,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/cashflow/1/cashflow_schedule.schema.json",
-      "bytes": 36206,
+      "bytes": 43351,
       "kind": "output",
       "path": "schemas/cashflow/1/cashflow_schedule.schema.json",
       "summary": "Ordered classified cashflows with their notional, day count and schedule metadata.",
@@ -29,7 +29,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/cashflow/1/cashflow_schedule_build_spec.schema.json",
-      "bytes": 79990,
+      "bytes": 89357,
       "kind": "input",
       "path": "schemas/cashflow/1/cashflow_schedule_build_spec.schema.json",
       "summary": "Notional, dates, coupon program, fees and principal events that build a schedule.",
@@ -116,6 +116,24 @@
       "summary": "Frequency, day count, calendar, roll rules and stub for a payment schedule.",
       "title": "ScheduleParams",
       "type_name": "ScheduleParams"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/cashflow/1/sculpted_debt_result.schema.json",
+      "bytes": 54131,
+      "kind": "output",
+      "path": "schemas/cashflow/1/sculpted_debt_result.schema.json",
+      "summary": "Sized principal, binding constraint, CustomPrincipal amortization, materialized CashFlowSchedule, and per-period DSCR diagnostics.",
+      "title": "SculptedDebtResult",
+      "type_name": "SculptedDebtResult"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/cashflow/1/sculpting_request.schema.json",
+      "bytes": 39378,
+      "kind": "input",
+      "path": "schemas/cashflow/1/sculpting_request.schema.json",
+      "summary": "CFADS forecast, target DSCR profile, coupon/schedule terms, and sizing constraints for debt sculpting.",
+      "title": "SculptingRequest",
+      "type_name": "SculptingRequest"
     },
     {
       "$id": "https://finstack_quant.dev/schemas/cashflow/1/step_up_coupon_spec.schema.json",

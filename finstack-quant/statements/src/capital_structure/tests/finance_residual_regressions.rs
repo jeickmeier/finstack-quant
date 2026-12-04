@@ -416,8 +416,9 @@ fn evaluator_prepays_a_term_loan_and_a_revolver_and_records_the_outcome() {
         builder.build()
     };
     let evaluate = |amount: &str| {
+        let built = model(amount)?;
         Evaluator::new().evaluate_with_market(
-            &model(amount).expect("mixed capital structure"),
+            &built,
             &market,
             issue,
             crate::evaluator::ObservationCutoff::FullSnapshot,
@@ -658,6 +659,7 @@ fn pik_toggle(fraction: Decimal, min_coupon_periods: usize) -> WaterfallSpec {
                 pik_fraction: fraction,
                 min_coupon_periods,
                 notice_days: 0,
+                pik_margin_step_bp: Decimal::ZERO,
             }],
         }),
         ..Default::default()

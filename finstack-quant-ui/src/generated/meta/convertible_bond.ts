@@ -1404,6 +1404,29 @@ export default [
     "description": "Broad-based weighted average: conversion price is adjusted based on the\nweighted average of the old and new share prices, factoring in shares."
   },
   {
+    "path": "#/$defs/d_62878a4e56754bcfcc59",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/convertible_bond.schema.json#/$defs/LevelPaymentResetPolicy",
+    "description": "Policy controlling how [`AmortizationSpec::LevelPayment`] responds to\ncoupon rate changes (floating-rate resets or step-up coupon steps)."
+  },
+  {
+    "path": "#/$defs/d_62878a4e56754bcfcc59/oneOf/0",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/convertible_bond.schema.json#/$defs/LevelPaymentResetPolicy/oneOf/0",
+    "const": "reamortize_on_reset",
+    "description": "Re-solve the level payment from the live outstanding balance over the\nremaining amortization periods whenever the coupon rate changes\n(standard ARM / floating-rate commercial mortgage convention)."
+  },
+  {
+    "path": "#/$defs/d_62878a4e56754bcfcc59/oneOf/1",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/convertible_bond.schema.json#/$defs/LevelPaymentResetPolicy/oneOf/1",
+    "const": "fixed_payment_cap_zero",
+    "description": "Hold the payment fixed at its origination-solved level. If period\ninterest exceeds the fixed payment, cap scheduled principal at zero\n(cash interest is still paid in full, leaving a larger residual balloon)."
+  },
+  {
+    "path": "#/$defs/d_62878a4e56754bcfcc59/oneOf/2",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/convertible_bond.schema.json#/$defs/LevelPaymentResetPolicy/oneOf/2",
+    "const": "fixed_payment_negative_amort",
+    "description": "Hold the payment fixed at its origination-solved level. If period\ninterest exceeds the fixed payment, cap cash interest paid at the fixed\npayment and capitalize the unpaid interest shortfall into principal as\n`CFKind::Pik` (negative amortization)."
+  },
+  {
     "path": "#/$defs/d_646268d13067bb9f9cb8",
     "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/convertible_bond.schema.json#/$defs/InstrumentSchema",
     "const": "finstack_quant.instrument/1",
@@ -4351,7 +4374,7 @@ export default [
   {
     "path": "#/$defs/d_e25099d894855568a222",
     "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/convertible_bond.schema.json#/$defs/AmortizationSpec",
-    "description": "Amortization specification for principal over time.\n\nDescribes how principal amortizes or is exchanged during the life of the contract.\nUsed by instruments (e.g., bonds) and cashflow legs for consistent behavior."
+    "description": "Amortization specification for principal over time.\n\nDescribes how principal amortizes or is exchanged during the life of the contract.\nUsed by instruments (e.g., bonds, term loans) and cashflow legs for consistent behavior."
   },
   {
     "path": "#/$defs/d_e25099d894855568a222/oneOf/0",
@@ -4487,6 +4510,139 @@ export default [
     "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/convertible_bond.schema.json#/$defs/AmortizationSpec/oneOf/6/properties/custom_principal/properties/items/items/prefixItems/1",
     "ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json",
     "resolvedRef": "https://finstack_quant.dev/schemas/common/1/money.schema.json#"
+  },
+  {
+    "path": "#/$defs/d_e25099d894855568a222/oneOf/7",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/convertible_bond.schema.json#/$defs/AmortizationSpec/oneOf/7",
+    "description": "Annuity / level total debt service (principal plus cash interest) over\nactive coupon accrual boundaries in `(start, end]`.\n\nComputes the periodic level payment using exact period accrual discount\nfactors `d_k = 1 / prod(1 + r_j * alpha_j)`, handling non-uniform day\ncounts (`Act/360`, `Act/365F`) and stub periods without residual drift.\nSupports an optional interest-only grace period via `start`, an explicit\nballoon target via `final_notional`, or an amortization horizon longer\nthan loan maturity via `amortization_periods` (mutually exclusive with\n`final_notional`)."
+  },
+  {
+    "path": "#/$defs/d_e25099d894855568a222/oneOf/7/properties/level_payment",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/convertible_bond.schema.json#/$defs/AmortizationSpec/oneOf/7/properties/level_payment"
+  },
+  {
+    "path": "#/$defs/d_e25099d894855568a222/oneOf/7/properties/level_payment/properties/amortization_periods",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/convertible_bond.schema.json#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/amortization_periods",
+    "description": "Optional total amortization period count (must be at least the number\nof active coupon boundaries; values greater than the active count\nleave a natural balloon redeemed as `CFKind::Notional` at maturity).\nMutually exclusive with `final_notional`.",
+    "format": "uint32",
+    "minimum": 0
+  },
+  {
+    "path": "#/$defs/d_e25099d894855568a222/oneOf/7/properties/level_payment/properties/end",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/convertible_bond.schema.json#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/end",
+    "description": "Optional economic end of level-payment amortization (defaults to the\nterminal coupon accrual boundary)."
+  },
+  {
+    "path": "#/$defs/d_e25099d894855568a222/oneOf/7/properties/level_payment/properties/end/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/convertible_bond.schema.json#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/end/anyOf/0",
+    "ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/date.schema.json#"
+  },
+  {
+    "path": "#/$defs/d_e25099d894855568a222/oneOf/7/properties/level_payment/properties/end/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/convertible_bond.schema.json#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/end/anyOf/1"
+  },
+  {
+    "path": "#/$defs/d_e25099d894855568a222/oneOf/7/properties/level_payment/properties/final_notional",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/convertible_bond.schema.json#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/final_notional",
+    "description": "Optional target remaining balloon principal at `end`. Mutually\nexclusive with `amortization_periods`. Defaults to zero when neither\nis set."
+  },
+  {
+    "path": "#/$defs/d_e25099d894855568a222/oneOf/7/properties/level_payment/properties/final_notional/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/convertible_bond.schema.json#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/final_notional/anyOf/0",
+    "ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/money.schema.json#"
+  },
+  {
+    "path": "#/$defs/d_e25099d894855568a222/oneOf/7/properties/level_payment/properties/final_notional/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/convertible_bond.schema.json#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/final_notional/anyOf/1"
+  },
+  {
+    "path": "#/$defs/d_e25099d894855568a222/oneOf/7/properties/level_payment/properties/reset_policy",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/convertible_bond.schema.json#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/reset_policy",
+    "default": "reamortize_on_reset",
+    "description": "Policy for floating-rate resets and step-up coupon changes. Defaults\nto [`LevelPaymentResetPolicy::ReamortizeOnReset`].",
+    "ref": "#/$defs/LevelPaymentResetPolicy",
+    "resolvedRef": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/convertible_bond.schema.json#/$defs/LevelPaymentResetPolicy"
+  },
+  {
+    "path": "#/$defs/d_e25099d894855568a222/oneOf/7/properties/level_payment/properties/start",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/convertible_bond.schema.json#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/start",
+    "description": "Optional economic amortization start (interest-only grace period ends\non `start`; installments fall on coupon boundaries strictly after it).\nDefaults to the issue date."
+  },
+  {
+    "path": "#/$defs/d_e25099d894855568a222/oneOf/7/properties/level_payment/properties/start/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/convertible_bond.schema.json#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/start/anyOf/0",
+    "ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/date.schema.json#"
+  },
+  {
+    "path": "#/$defs/d_e25099d894855568a222/oneOf/7/properties/level_payment/properties/start/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/convertible_bond.schema.json#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/start/anyOf/1"
+  },
+  {
+    "path": "#/$defs/d_e25099d894855568a222/oneOf/8",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/convertible_bond.schema.json#/$defs/AmortizationSpec/oneOf/8",
+    "description": "Period-weighted scheduled amortization across active coupon accrual\nboundaries in `(start, end]`.\n\nNon-negative weights are aligned 1-to-1 with the active coupon boundaries\nand normalized by their sum to distribute `(funded_principal - final_notional)`.\nSupports seasonal, step-up, step-down, and deferred weighted profiles."
+  },
+  {
+    "path": "#/$defs/d_e25099d894855568a222/oneOf/8/properties/weighted_schedule",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/convertible_bond.schema.json#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule"
+  },
+  {
+    "path": "#/$defs/d_e25099d894855568a222/oneOf/8/properties/weighted_schedule/properties/end",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/convertible_bond.schema.json#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule/properties/end",
+    "description": "Optional economic end of weighted amortization (defaults to the\nterminal coupon accrual boundary)."
+  },
+  {
+    "path": "#/$defs/d_e25099d894855568a222/oneOf/8/properties/weighted_schedule/properties/end/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/convertible_bond.schema.json#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule/properties/end/anyOf/0",
+    "ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/date.schema.json#"
+  },
+  {
+    "path": "#/$defs/d_e25099d894855568a222/oneOf/8/properties/weighted_schedule/properties/end/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/convertible_bond.schema.json#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule/properties/end/anyOf/1"
+  },
+  {
+    "path": "#/$defs/d_e25099d894855568a222/oneOf/8/properties/weighted_schedule/properties/final_notional",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/convertible_bond.schema.json#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule/properties/final_notional",
+    "description": "Optional target remaining principal after the weighted schedule\ncompletes. Defaults to zero."
+  },
+  {
+    "path": "#/$defs/d_e25099d894855568a222/oneOf/8/properties/weighted_schedule/properties/final_notional/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/convertible_bond.schema.json#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule/properties/final_notional/anyOf/0",
+    "ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/money.schema.json#"
+  },
+  {
+    "path": "#/$defs/d_e25099d894855568a222/oneOf/8/properties/weighted_schedule/properties/final_notional/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/convertible_bond.schema.json#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule/properties/final_notional/anyOf/1"
+  },
+  {
+    "path": "#/$defs/d_e25099d894855568a222/oneOf/8/properties/weighted_schedule/properties/start",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/convertible_bond.schema.json#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule/properties/start",
+    "description": "Optional economic amortization start (grace/IO period ends on `start`;\nweights apply to coupon boundaries strictly after it). Defaults to\nthe issue date."
+  },
+  {
+    "path": "#/$defs/d_e25099d894855568a222/oneOf/8/properties/weighted_schedule/properties/start/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/convertible_bond.schema.json#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule/properties/start/anyOf/0",
+    "ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/date.schema.json#"
+  },
+  {
+    "path": "#/$defs/d_e25099d894855568a222/oneOf/8/properties/weighted_schedule/properties/start/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/convertible_bond.schema.json#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule/properties/start/anyOf/1"
+  },
+  {
+    "path": "#/$defs/d_e25099d894855568a222/oneOf/8/properties/weighted_schedule/properties/weights",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/convertible_bond.schema.json#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule/properties/weights",
+    "description": "Non-negative period weights aligned 1-to-1 with active coupon\nboundaries in `(start, end]`. Must be non-empty with strictly\npositive sum."
+  },
+  {
+    "path": "#/$defs/d_e25099d894855568a222/oneOf/8/properties/weighted_schedule/properties/weights/items",
+    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/convertible_bond.schema.json#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule/properties/weights/items",
+    "format": "double"
   },
   {
     "path": "#/$defs/d_e49387f97c0f9d510642",

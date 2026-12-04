@@ -2,6 +2,43 @@
 // JSON wire shape only; runtime constraints remain in the schema.
 
 /**
+ * Corporate ABL borrowing-base specification capping drawable availability on a
+ * [`RevolvingCredit`](super::RevolvingCredit).
+ */
+export type DB9B3C5813376F845Fe27 =
+  | {
+      /**
+       * Ordered `(effective_date, borrowing_base_cap)` pairs with strictly
+       * increasing dates and non-negative amounts in the facility currency.
+       */
+      caps: [Date, Money][];
+      type: "schedule";
+    }
+  | {
+      /**
+       * Dated borrowing-base certificate updates, strictly increasing in date.
+       */
+      balance_updates?: D_4A9566D7E0E23Cf40B1E[];
+      /**
+       * Opening collateral buckets and advance-rate rules.
+       */
+      categories: D_868Cefda112522Dd8B50[];
+      /**
+       * Opening availability/dilution reserves deducted from gross
+       * borrowing base.
+       */
+      reserves?: D_66960807Fd173722Be85[];
+      type: "collateral";
+    };
+/**
+ * ISO 8601 calendar date string.
+ */
+export type Date = string;
+/**
+ * ISO 8601 calendar date string.
+ */
+export type Date1 = string;
+/**
  * Business-day convention applied to payment dates (interest, fees and
  * principal) and to the fixing-date roll. Accrual boundaries stay
  * unadjusted. Defaults to `ModifiedFollowing`.
@@ -13,10 +50,9 @@ export type BusinessDayConvention =
  */
 export type Id = string;
 /**
- * Date the new commitment takes effect (strictly after the commitment
- * date, on or before maturity).
+ * ISO 8601 calendar date string.
  */
-export type Date = string;
+export type Date2 = string;
 /**
  * One-off reduction or cancellation fee, in basis points of the reduced
  * amount (not per annum), paid by the borrower on `date` when the
@@ -46,9 +82,9 @@ export type DayCount =
  */
 export type Id1 = string;
 /**
- * Date of the draw or repayment.
+ * ISO 8601 calendar date string.
  */
-export type Date1 = string;
+export type Date3 = string;
 /**
  * Opaque string identifier.
  */
@@ -62,9 +98,9 @@ export type Decimal1 = string;
  */
 export type Decimal2 = string;
 /**
- * Date the deltas take effect (strictly inside the facility life).
+ * ISO 8601 calendar date string.
  */
-export type Date2 = string;
+export type Date4 = string;
 /**
  * Upfront (arrangement or original-issue-discount) fee of a facility.
  *
@@ -74,7 +110,7 @@ export type Date2 = string;
  */
 export type DC338B2B6A7Bb9038A413 =
   | {
-      amount: Money4;
+      amount: Money;
     }
   | {
       fraction_of_commitment: number;
@@ -140,26 +176,25 @@ export type D_02A11B30Ee627630F221 = "per_name" | "large_homogeneous";
  */
 export type D_948Cdc4Db846A21357A4 = "hull_white" | "black_derman_toy" | "black_karasinski";
 /**
- * Date when the facility becomes available.
- */
-export type Date3 = string;
-/**
- * Date the letter of credit is issued or expires (strictly after the
- * simulation anchor, on or before maturity).
- */
-export type Date4 = string;
-/**
- * Effective-from date of the margin change.
+ * ISO 8601 calendar date string.
  */
 export type Date5 = string;
+/**
+ * ISO 8601 calendar date string.
+ */
+export type Date6 = string;
+/**
+ * ISO 8601 calendar date string.
+ */
+export type Date7 = string;
 /**
  * Change in margin, in basis points (`100` = 1%); negative steps down.
  */
 export type Decimal3 = string;
 /**
- * Date when the facility expires.
+ * ISO 8601 calendar date string.
  */
-export type Date6 = string;
+export type Date8 = string;
 /**
  * Risk calculation basis for callable/putable bonds.
  *
@@ -444,10 +479,29 @@ export type DayCount1 =
  */
 export type Decimal6 = string;
 /**
- * Payment date (strictly after the commitment date, on or before
- * maturity).
+ * ISO 8601 calendar date string.
  */
-export type Date7 = string;
+export type Date9 = string;
+/**
+ * ISO 8601 calendar date string.
+ */
+export type Date10 = string;
+/**
+ * ISO 8601 calendar date string.
+ */
+export type Date11 = string;
+/**
+ * ISO 8601 calendar date string.
+ */
+export type Date12 = string;
+/**
+ * Exact decimal encoded as a JSON string.
+ */
+export type Decimal7 = string;
+/**
+ * Exact decimal encoded as a JSON string.
+ */
+export type Decimal8 = string;
 /**
  * Canonical schema marker for persisted instrument envelopes.
  */
@@ -475,6 +529,15 @@ export interface D_922D100Aa65E8Babbacd {
  */
 export interface D_2D9B65Cc4D957Fd6344E {
   attributes: Attributes;
+  /**
+   * Optional corporate ABL borrowing-base cap (`Schedule` or `Collateral`).
+   *
+   * When present, borrowing availability, draw checks, overadvance cure,
+   * `available_capacity`, and stochastic utilization caps use
+   * `effective_limit = min(commitment, borrowing_base)`. Contractual
+   * commitment and facility fees continue accruing on `commitment`.
+   */
+  borrowing_base?: DB9B3C5813376F845Fe27 | null;
   business_day_convention?: BusinessDayConvention;
   /**
    * Holiday calendar identifier (for example `"usny"`) used to adjust
@@ -484,7 +547,7 @@ export interface D_2D9B65Cc4D957Fd6344E {
    * date alone.
    */
   calendar_id?: Id | null;
-  commitment: Money;
+  commitment: Money3;
   /**
    * Scheduled commitment changes (amortizing commitments, availability
    * expiries, accordions), each in force from its date until the next.
@@ -513,12 +576,12 @@ export interface D_2D9B65Cc4D957Fd6344E {
     | {
         stochastic: D_818D7C74805F8D3A4Bee;
       };
-  drawn: Money3;
+  drawn: Money6;
   fees: D_21E99Cfd351458495Cc5;
   frequency: Tenor;
   id: Id3;
   instrument_pricing_overrides?: InstrumentPricingOverrides;
-  issue_date: Date3;
+  issue_date: Date5;
   /**
    * Letter-of-credit sub-facility. Outstanding letters of credit reduce
    * availability and the commitment-fee base, count as usage for fee
@@ -547,7 +610,7 @@ export interface D_2D9B65Cc4D957Fd6344E {
    * facility life. Empty by default.
    */
   margin_steps?: D_8F71Ae7Cac6991C71D8C[];
-  maturity: Date6;
+  maturity: Date8;
   metric_pricing_overrides?: MetricPricingOverrides;
   /**
    * Effective-interest-rate reporting switch for the `oid_eir_rate` and
@@ -555,6 +618,12 @@ export interface D_2D9B65Cc4D957Fd6344E {
    * included, the same as `Some(OidEirSpec::default())`.
    */
   oid_eir?: D_2E0Bc1103181D92528Ce | null;
+  /**
+   * Policy applied when a commitment step-down, borrowing-base contraction,
+   * or LC issuance causes `drawn + lc_outstanding > effective_limit`.
+   * Defaults to [`OveradvancePolicy::Error`].
+   */
+  overadvance_policy?: "error" | "auto_paydown";
   /**
    * Business days between an accrual end and its payment date, on
    * `calendar_id`. `0` (the default) pays on the adjusted accrual end.
@@ -622,6 +691,11 @@ export interface D_2D9B65Cc4D957Fd6344E {
    */
   stub?: "none" | "short_front" | "short_back" | "long_front" | "long_back";
   /**
+   * Optional term-out conversion turning the revolver into an amortizing
+   * term loan on `conversion_date`.
+   */
+  term_out?: DD001E4Ebb6176F4Eac94 | null;
+  /**
    * Annual basis of this loan's yield quotes (yield to maturity, call and
    * worst) and of its effective-interest-rate accretion, separate from the
    * coupon accrual `day_count` (resolution O11, record
@@ -645,10 +719,598 @@ export interface Attributes {
   tags?: string[];
 }
 /**
- * Opening commitment of the facility, in force from `issue_date`
- * until the first entry of `commitment_steps`.
+ * Currency-tagged monetary amount.
  */
 export interface Money {
+  /**
+   * Monetary amount, carried on the wire as an exact decimal string rather
+   * than a JSON number so no precision is lost in transit. Construction with
+   * configuration applies the selected ingest scale; raw construction does not.
+   */
+  amount: string;
+  /**
+   * ISO 4217 currency of `amount`. Arithmetic between two `Money` values
+   * requires this to match; there is no implicit conversion.
+   */
+  currency:
+    | "AED"
+    | "AFN"
+    | "ALL"
+    | "AMD"
+    | "ANG"
+    | "AOA"
+    | "ARS"
+    | "AUD"
+    | "AWG"
+    | "AZN"
+    | "BAM"
+    | "BBD"
+    | "BDT"
+    | "BGN"
+    | "BHD"
+    | "BIF"
+    | "BMD"
+    | "BND"
+    | "BOB"
+    | "BRL"
+    | "BSD"
+    | "BTN"
+    | "BWP"
+    | "BYN"
+    | "BZD"
+    | "CAD"
+    | "CDF"
+    | "CHF"
+    | "CLF"
+    | "CLP"
+    | "CNY"
+    | "COP"
+    | "CRC"
+    | "CUC"
+    | "CUP"
+    | "CVE"
+    | "CZK"
+    | "DJF"
+    | "DKK"
+    | "DOP"
+    | "DZD"
+    | "EGP"
+    | "ERN"
+    | "ETB"
+    | "EUR"
+    | "FJD"
+    | "FKP"
+    | "GBP"
+    | "GEL"
+    | "GHS"
+    | "GIP"
+    | "GMD"
+    | "GNF"
+    | "GTQ"
+    | "GYD"
+    | "HKD"
+    | "HNL"
+    | "HRK"
+    | "HTG"
+    | "HUF"
+    | "IDR"
+    | "ILS"
+    | "INR"
+    | "IQD"
+    | "IRR"
+    | "ISK"
+    | "JMD"
+    | "JOD"
+    | "JPY"
+    | "KES"
+    | "KGS"
+    | "KHR"
+    | "KMF"
+    | "KPW"
+    | "KRW"
+    | "KWD"
+    | "KYD"
+    | "KZT"
+    | "LAK"
+    | "LBP"
+    | "LKR"
+    | "LRD"
+    | "LSL"
+    | "LYD"
+    | "MAD"
+    | "MDL"
+    | "MGA"
+    | "MKD"
+    | "MMK"
+    | "MNT"
+    | "MOP"
+    | "MRU"
+    | "MUR"
+    | "MVR"
+    | "MWK"
+    | "MXN"
+    | "MYR"
+    | "MZN"
+    | "NAD"
+    | "NGN"
+    | "NIO"
+    | "NOK"
+    | "NPR"
+    | "NZD"
+    | "OMR"
+    | "PAB"
+    | "PEN"
+    | "PGK"
+    | "PHP"
+    | "PKR"
+    | "PLN"
+    | "PYG"
+    | "QAR"
+    | "RON"
+    | "RSD"
+    | "RUB"
+    | "RWF"
+    | "SAR"
+    | "SBD"
+    | "SCR"
+    | "SDG"
+    | "SEK"
+    | "SGD"
+    | "SHP"
+    | "SLE"
+    | "SLL"
+    | "SOS"
+    | "SRD"
+    | "SSP"
+    | "STN"
+    | "SYP"
+    | "SZL"
+    | "THB"
+    | "TJS"
+    | "TMT"
+    | "TND"
+    | "TOP"
+    | "TRY"
+    | "TTD"
+    | "TWD"
+    | "TZS"
+    | "UAH"
+    | "UGX"
+    | "USD"
+    | "UYU"
+    | "UZS"
+    | "VED"
+    | "VES"
+    | "VND"
+    | "VUV"
+    | "WST"
+    | "XAF"
+    | "XCD"
+    | "XCG"
+    | "XOF"
+    | "XPF"
+    | "YER"
+    | "ZAR"
+    | "ZMW"
+    | "ZWG"
+    | "ZWL";
+}
+/**
+ * Dated borrowing-base certificate update revising collateral balances and/or
+ * availability reserves from `date` onward (piecewise constant).
+ */
+export interface D_4A9566D7E0E23Cf40B1E {
+  /**
+   * Updated eligible balances keyed by [`AblCollateralCategory::name`].
+   * Categories omitted from the map retain their prior balance.
+   */
+  category_balances?: {
+    [k: string]: Money;
+  };
+  date: Date1;
+  /**
+   * Optional replacement reserve schedule effective from `date` onward.
+   * `None` retains the previously active reserves.
+   */
+  reserves?: D_66960807Fd173722Be85[] | null;
+}
+/**
+ * Availability or dilution reserve deducted from the gross ABL borrowing base
+ * (for example landlord rent reserve, dilution reserve, or bank-product reserve).
+ */
+export interface D_66960807Fd173722Be85 {
+  amount: Money1;
+  /**
+   * Human-readable reserve name (for example `"dilution_reserve"`).
+   */
+  name: string;
+}
+/**
+ * Currency-tagged monetary amount.
+ */
+export interface Money1 {
+  /**
+   * Monetary amount, carried on the wire as an exact decimal string rather
+   * than a JSON number so no precision is lost in transit. Construction with
+   * configuration applies the selected ingest scale; raw construction does not.
+   */
+  amount: string;
+  /**
+   * ISO 4217 currency of `amount`. Arithmetic between two `Money` values
+   * requires this to match; there is no implicit conversion.
+   */
+  currency:
+    | "AED"
+    | "AFN"
+    | "ALL"
+    | "AMD"
+    | "ANG"
+    | "AOA"
+    | "ARS"
+    | "AUD"
+    | "AWG"
+    | "AZN"
+    | "BAM"
+    | "BBD"
+    | "BDT"
+    | "BGN"
+    | "BHD"
+    | "BIF"
+    | "BMD"
+    | "BND"
+    | "BOB"
+    | "BRL"
+    | "BSD"
+    | "BTN"
+    | "BWP"
+    | "BYN"
+    | "BZD"
+    | "CAD"
+    | "CDF"
+    | "CHF"
+    | "CLF"
+    | "CLP"
+    | "CNY"
+    | "COP"
+    | "CRC"
+    | "CUC"
+    | "CUP"
+    | "CVE"
+    | "CZK"
+    | "DJF"
+    | "DKK"
+    | "DOP"
+    | "DZD"
+    | "EGP"
+    | "ERN"
+    | "ETB"
+    | "EUR"
+    | "FJD"
+    | "FKP"
+    | "GBP"
+    | "GEL"
+    | "GHS"
+    | "GIP"
+    | "GMD"
+    | "GNF"
+    | "GTQ"
+    | "GYD"
+    | "HKD"
+    | "HNL"
+    | "HRK"
+    | "HTG"
+    | "HUF"
+    | "IDR"
+    | "ILS"
+    | "INR"
+    | "IQD"
+    | "IRR"
+    | "ISK"
+    | "JMD"
+    | "JOD"
+    | "JPY"
+    | "KES"
+    | "KGS"
+    | "KHR"
+    | "KMF"
+    | "KPW"
+    | "KRW"
+    | "KWD"
+    | "KYD"
+    | "KZT"
+    | "LAK"
+    | "LBP"
+    | "LKR"
+    | "LRD"
+    | "LSL"
+    | "LYD"
+    | "MAD"
+    | "MDL"
+    | "MGA"
+    | "MKD"
+    | "MMK"
+    | "MNT"
+    | "MOP"
+    | "MRU"
+    | "MUR"
+    | "MVR"
+    | "MWK"
+    | "MXN"
+    | "MYR"
+    | "MZN"
+    | "NAD"
+    | "NGN"
+    | "NIO"
+    | "NOK"
+    | "NPR"
+    | "NZD"
+    | "OMR"
+    | "PAB"
+    | "PEN"
+    | "PGK"
+    | "PHP"
+    | "PKR"
+    | "PLN"
+    | "PYG"
+    | "QAR"
+    | "RON"
+    | "RSD"
+    | "RUB"
+    | "RWF"
+    | "SAR"
+    | "SBD"
+    | "SCR"
+    | "SDG"
+    | "SEK"
+    | "SGD"
+    | "SHP"
+    | "SLE"
+    | "SLL"
+    | "SOS"
+    | "SRD"
+    | "SSP"
+    | "STN"
+    | "SYP"
+    | "SZL"
+    | "THB"
+    | "TJS"
+    | "TMT"
+    | "TND"
+    | "TOP"
+    | "TRY"
+    | "TTD"
+    | "TWD"
+    | "TZS"
+    | "UAH"
+    | "UGX"
+    | "USD"
+    | "UYU"
+    | "UZS"
+    | "VED"
+    | "VES"
+    | "VND"
+    | "VUV"
+    | "WST"
+    | "XAF"
+    | "XCD"
+    | "XCG"
+    | "XOF"
+    | "XPF"
+    | "YER"
+    | "ZAR"
+    | "ZMW"
+    | "ZWG"
+    | "ZWL";
+}
+/**
+ * One collateral bucket contributing to a corporate ABL borrowing base
+ * (for example eligible accounts receivable at an 85% advance rate or
+ * eligible inventory at a 50% advance rate with a sublimit).
+ */
+export interface D_868Cefda112522Dd8B50 {
+  /**
+   * Advance rate applied to eligible collateral, as a decimal in `[0, 1]`
+   * (for example `0.85` for 85%).
+   */
+  advance_rate: number;
+  eligible_balance: Money2;
+  /**
+   * Optional maximum share of the gross borrowing base that this category
+   * may represent, as a decimal in `(0, 1]` (for example `0.35` caps
+   * inventory at 35% of gross borrowing base).
+   */
+  max_concentration?: number | null;
+  /**
+   * Unique identifier for the collateral category (for example `"accounts_receivable"`).
+   */
+  name: string;
+  /**
+   * Optional dollar cap on this category's borrowing-base contribution, in
+   * the facility currency.
+   */
+  sublimit?: Money | null;
+}
+/**
+ * Currency-tagged monetary amount.
+ */
+export interface Money2 {
+  /**
+   * Monetary amount, carried on the wire as an exact decimal string rather
+   * than a JSON number so no precision is lost in transit. Construction with
+   * configuration applies the selected ingest scale; raw construction does not.
+   */
+  amount: string;
+  /**
+   * ISO 4217 currency of `amount`. Arithmetic between two `Money` values
+   * requires this to match; there is no implicit conversion.
+   */
+  currency:
+    | "AED"
+    | "AFN"
+    | "ALL"
+    | "AMD"
+    | "ANG"
+    | "AOA"
+    | "ARS"
+    | "AUD"
+    | "AWG"
+    | "AZN"
+    | "BAM"
+    | "BBD"
+    | "BDT"
+    | "BGN"
+    | "BHD"
+    | "BIF"
+    | "BMD"
+    | "BND"
+    | "BOB"
+    | "BRL"
+    | "BSD"
+    | "BTN"
+    | "BWP"
+    | "BYN"
+    | "BZD"
+    | "CAD"
+    | "CDF"
+    | "CHF"
+    | "CLF"
+    | "CLP"
+    | "CNY"
+    | "COP"
+    | "CRC"
+    | "CUC"
+    | "CUP"
+    | "CVE"
+    | "CZK"
+    | "DJF"
+    | "DKK"
+    | "DOP"
+    | "DZD"
+    | "EGP"
+    | "ERN"
+    | "ETB"
+    | "EUR"
+    | "FJD"
+    | "FKP"
+    | "GBP"
+    | "GEL"
+    | "GHS"
+    | "GIP"
+    | "GMD"
+    | "GNF"
+    | "GTQ"
+    | "GYD"
+    | "HKD"
+    | "HNL"
+    | "HRK"
+    | "HTG"
+    | "HUF"
+    | "IDR"
+    | "ILS"
+    | "INR"
+    | "IQD"
+    | "IRR"
+    | "ISK"
+    | "JMD"
+    | "JOD"
+    | "JPY"
+    | "KES"
+    | "KGS"
+    | "KHR"
+    | "KMF"
+    | "KPW"
+    | "KRW"
+    | "KWD"
+    | "KYD"
+    | "KZT"
+    | "LAK"
+    | "LBP"
+    | "LKR"
+    | "LRD"
+    | "LSL"
+    | "LYD"
+    | "MAD"
+    | "MDL"
+    | "MGA"
+    | "MKD"
+    | "MMK"
+    | "MNT"
+    | "MOP"
+    | "MRU"
+    | "MUR"
+    | "MVR"
+    | "MWK"
+    | "MXN"
+    | "MYR"
+    | "MZN"
+    | "NAD"
+    | "NGN"
+    | "NIO"
+    | "NOK"
+    | "NPR"
+    | "NZD"
+    | "OMR"
+    | "PAB"
+    | "PEN"
+    | "PGK"
+    | "PHP"
+    | "PKR"
+    | "PLN"
+    | "PYG"
+    | "QAR"
+    | "RON"
+    | "RSD"
+    | "RUB"
+    | "RWF"
+    | "SAR"
+    | "SBD"
+    | "SCR"
+    | "SDG"
+    | "SEK"
+    | "SGD"
+    | "SHP"
+    | "SLE"
+    | "SLL"
+    | "SOS"
+    | "SRD"
+    | "SSP"
+    | "STN"
+    | "SYP"
+    | "SZL"
+    | "THB"
+    | "TJS"
+    | "TMT"
+    | "TND"
+    | "TOP"
+    | "TRY"
+    | "TTD"
+    | "TWD"
+    | "TZS"
+    | "UAH"
+    | "UGX"
+    | "USD"
+    | "UYU"
+    | "UZS"
+    | "VED"
+    | "VES"
+    | "VND"
+    | "VUV"
+    | "WST"
+    | "XAF"
+    | "XCD"
+    | "XCG"
+    | "XOF"
+    | "XPF"
+    | "YER"
+    | "ZAR"
+    | "ZMW"
+    | "ZWG"
+    | "ZWL";
+}
+/**
+ * Currency-tagged monetary amount.
+ */
+export interface Money3 {
   /**
    * Monetary amount, carried on the wire as an exact decimal string rather
    * than a JSON number so no precision is lost in transit. Construction with
@@ -836,16 +1498,14 @@ export interface Money {
  * (`reduction_fee_bp` must be zero).
  */
 export interface DBa391D15759D4194C067 {
-  amount: Money1;
-  date: Date;
+  amount: Money4;
+  date: Date2;
   reduction_fee_bp?: Decimal;
 }
 /**
- * Commitment in force from `date`, in the facility currency (zero ends
- * availability, as at a term-out). The drawn balance plus outstanding
- * letters of credit must not exceed it.
+ * Currency-tagged monetary amount.
  */
-export interface Money1 {
+export interface Money4 {
   /**
    * Monetary amount, carried on the wire as an exact decimal string rather
    * than a JSON number so no precision is lost in transit. Construction with
@@ -1023,17 +1683,17 @@ export interface Money1 {
  * A single draw or repayment event.
  */
 export interface D_2A6Ae68744Ec1Bd77C7E {
-  amount: Money2;
-  date: Date1;
+  amount: Money5;
+  date: Date3;
   /**
    * True if this is a draw, false if it's a repayment.
    */
   is_draw: boolean;
 }
 /**
- * Amount being drawn or repaid (absolute value).
+ * Currency-tagged monetary amount.
  */
-export interface Money2 {
+export interface Money5 {
   /**
    * Monetary amount, carried on the wire as an exact decimal string rather
    * than a JSON number so no precision is lost in transit. Construction with
@@ -1370,18 +2030,9 @@ export interface D_21790C5Ea4F40586693A {
   };
 }
 /**
- * Drawn balance at the simulation anchor, the later of `issue_date`
- * and the valuation date, in both deterministic and stochastic mode.
- *
- * For a new facility this is the balance funded at commitment; for a
- * seasoned facility it is the balance observed on the valuation date.
- * Deterministic draw/repay events describe the future only: an event
- * dated on or before the valuation date is rejected by the cashflow
- * engine, because the position at the anchor is defined by this field
- * alone. The accrual period containing the valuation date accrues on
- * this balance from its accrual start.
+ * Currency-tagged monetary amount.
  */
-export interface Money3 {
+export interface Money6 {
   /**
    * Monetary amount, carried on the wire as an exact decimal string rather
    * than a JSON number so no precision is lost in transit. Construction with
@@ -1615,7 +2266,7 @@ export interface DDf0Dd4Da9C34768B6500 {
    * points per annum. Defaults to `0.0`.
    */
   commitment_delta_bp?: number;
-  date: Date2;
+  date: Date4;
   /**
    * Change to the facility fee on the total commitment, in basis points
    * per annum. Defaults to `0.0`.
@@ -1626,183 +2277,6 @@ export interface DDf0Dd4Da9C34768B6500 {
    * annum. Defaults to `0.0`.
    */
   usage_delta_bp?: number;
-}
-/**
- * Currency-tagged monetary amount.
- */
-export interface Money4 {
-  /**
-   * Monetary amount, carried on the wire as an exact decimal string rather
-   * than a JSON number so no precision is lost in transit. Construction with
-   * configuration applies the selected ingest scale; raw construction does not.
-   */
-  amount: string;
-  /**
-   * ISO 4217 currency of `amount`. Arithmetic between two `Money` values
-   * requires this to match; there is no implicit conversion.
-   */
-  currency:
-    | "AED"
-    | "AFN"
-    | "ALL"
-    | "AMD"
-    | "ANG"
-    | "AOA"
-    | "ARS"
-    | "AUD"
-    | "AWG"
-    | "AZN"
-    | "BAM"
-    | "BBD"
-    | "BDT"
-    | "BGN"
-    | "BHD"
-    | "BIF"
-    | "BMD"
-    | "BND"
-    | "BOB"
-    | "BRL"
-    | "BSD"
-    | "BTN"
-    | "BWP"
-    | "BYN"
-    | "BZD"
-    | "CAD"
-    | "CDF"
-    | "CHF"
-    | "CLF"
-    | "CLP"
-    | "CNY"
-    | "COP"
-    | "CRC"
-    | "CUC"
-    | "CUP"
-    | "CVE"
-    | "CZK"
-    | "DJF"
-    | "DKK"
-    | "DOP"
-    | "DZD"
-    | "EGP"
-    | "ERN"
-    | "ETB"
-    | "EUR"
-    | "FJD"
-    | "FKP"
-    | "GBP"
-    | "GEL"
-    | "GHS"
-    | "GIP"
-    | "GMD"
-    | "GNF"
-    | "GTQ"
-    | "GYD"
-    | "HKD"
-    | "HNL"
-    | "HRK"
-    | "HTG"
-    | "HUF"
-    | "IDR"
-    | "ILS"
-    | "INR"
-    | "IQD"
-    | "IRR"
-    | "ISK"
-    | "JMD"
-    | "JOD"
-    | "JPY"
-    | "KES"
-    | "KGS"
-    | "KHR"
-    | "KMF"
-    | "KPW"
-    | "KRW"
-    | "KWD"
-    | "KYD"
-    | "KZT"
-    | "LAK"
-    | "LBP"
-    | "LKR"
-    | "LRD"
-    | "LSL"
-    | "LYD"
-    | "MAD"
-    | "MDL"
-    | "MGA"
-    | "MKD"
-    | "MMK"
-    | "MNT"
-    | "MOP"
-    | "MRU"
-    | "MUR"
-    | "MVR"
-    | "MWK"
-    | "MXN"
-    | "MYR"
-    | "MZN"
-    | "NAD"
-    | "NGN"
-    | "NIO"
-    | "NOK"
-    | "NPR"
-    | "NZD"
-    | "OMR"
-    | "PAB"
-    | "PEN"
-    | "PGK"
-    | "PHP"
-    | "PKR"
-    | "PLN"
-    | "PYG"
-    | "QAR"
-    | "RON"
-    | "RSD"
-    | "RUB"
-    | "RWF"
-    | "SAR"
-    | "SBD"
-    | "SCR"
-    | "SDG"
-    | "SEK"
-    | "SGD"
-    | "SHP"
-    | "SLE"
-    | "SLL"
-    | "SOS"
-    | "SRD"
-    | "SSP"
-    | "STN"
-    | "SYP"
-    | "SZL"
-    | "THB"
-    | "TJS"
-    | "TMT"
-    | "TND"
-    | "TOP"
-    | "TRY"
-    | "TTD"
-    | "TWD"
-    | "TZS"
-    | "UAH"
-    | "UGX"
-    | "USD"
-    | "UYU"
-    | "UZS"
-    | "VED"
-    | "VES"
-    | "VND"
-    | "VUV"
-    | "WST"
-    | "XAF"
-    | "XCD"
-    | "XCG"
-    | "XOF"
-    | "XPF"
-    | "YER"
-    | "ZAR"
-    | "ZMW"
-    | "ZWG"
-    | "ZWL";
 }
 /**
  * Payment frequency for interest and fees.
@@ -2185,15 +2659,15 @@ export interface D_1685C9A6350E6066F7Fa {
    * recovered at the facility recovery rate. Defaults to `0.0`.
    */
   leq?: number;
-  outstanding: Money6;
-  sublimit: Money7;
+  outstanding: Money8;
+  sublimit: Money9;
 }
 /**
  * Issuance or expiry of a letter of credit under a facility's LC sublimit.
  */
 export interface D_06F108A31375Bac7F6Ab {
-  amount: Money5;
-  date: Date4;
+  amount: Money7;
+  date: Date6;
   /**
    * `true` for an issuance (LC outstanding rises), `false` for an expiry
    * or cancellation.
@@ -2203,361 +2677,361 @@ export interface D_06F108A31375Bac7F6Ab {
 /**
  * Currency-tagged monetary amount.
  */
-export interface Money5 {
-  /**
-   * Monetary amount, carried on the wire as an exact decimal string rather
-   * than a JSON number so no precision is lost in transit. Construction with
-   * configuration applies the selected ingest scale; raw construction does not.
-   */
-  amount: string;
-  /**
-   * ISO 4217 currency of `amount`. Arithmetic between two `Money` values
-   * requires this to match; there is no implicit conversion.
-   */
-  currency:
-    | "AED"
-    | "AFN"
-    | "ALL"
-    | "AMD"
-    | "ANG"
-    | "AOA"
-    | "ARS"
-    | "AUD"
-    | "AWG"
-    | "AZN"
-    | "BAM"
-    | "BBD"
-    | "BDT"
-    | "BGN"
-    | "BHD"
-    | "BIF"
-    | "BMD"
-    | "BND"
-    | "BOB"
-    | "BRL"
-    | "BSD"
-    | "BTN"
-    | "BWP"
-    | "BYN"
-    | "BZD"
-    | "CAD"
-    | "CDF"
-    | "CHF"
-    | "CLF"
-    | "CLP"
-    | "CNY"
-    | "COP"
-    | "CRC"
-    | "CUC"
-    | "CUP"
-    | "CVE"
-    | "CZK"
-    | "DJF"
-    | "DKK"
-    | "DOP"
-    | "DZD"
-    | "EGP"
-    | "ERN"
-    | "ETB"
-    | "EUR"
-    | "FJD"
-    | "FKP"
-    | "GBP"
-    | "GEL"
-    | "GHS"
-    | "GIP"
-    | "GMD"
-    | "GNF"
-    | "GTQ"
-    | "GYD"
-    | "HKD"
-    | "HNL"
-    | "HRK"
-    | "HTG"
-    | "HUF"
-    | "IDR"
-    | "ILS"
-    | "INR"
-    | "IQD"
-    | "IRR"
-    | "ISK"
-    | "JMD"
-    | "JOD"
-    | "JPY"
-    | "KES"
-    | "KGS"
-    | "KHR"
-    | "KMF"
-    | "KPW"
-    | "KRW"
-    | "KWD"
-    | "KYD"
-    | "KZT"
-    | "LAK"
-    | "LBP"
-    | "LKR"
-    | "LRD"
-    | "LSL"
-    | "LYD"
-    | "MAD"
-    | "MDL"
-    | "MGA"
-    | "MKD"
-    | "MMK"
-    | "MNT"
-    | "MOP"
-    | "MRU"
-    | "MUR"
-    | "MVR"
-    | "MWK"
-    | "MXN"
-    | "MYR"
-    | "MZN"
-    | "NAD"
-    | "NGN"
-    | "NIO"
-    | "NOK"
-    | "NPR"
-    | "NZD"
-    | "OMR"
-    | "PAB"
-    | "PEN"
-    | "PGK"
-    | "PHP"
-    | "PKR"
-    | "PLN"
-    | "PYG"
-    | "QAR"
-    | "RON"
-    | "RSD"
-    | "RUB"
-    | "RWF"
-    | "SAR"
-    | "SBD"
-    | "SCR"
-    | "SDG"
-    | "SEK"
-    | "SGD"
-    | "SHP"
-    | "SLE"
-    | "SLL"
-    | "SOS"
-    | "SRD"
-    | "SSP"
-    | "STN"
-    | "SYP"
-    | "SZL"
-    | "THB"
-    | "TJS"
-    | "TMT"
-    | "TND"
-    | "TOP"
-    | "TRY"
-    | "TTD"
-    | "TWD"
-    | "TZS"
-    | "UAH"
-    | "UGX"
-    | "USD"
-    | "UYU"
-    | "UZS"
-    | "VED"
-    | "VES"
-    | "VND"
-    | "VUV"
-    | "WST"
-    | "XAF"
-    | "XCD"
-    | "XCG"
-    | "XOF"
-    | "XPF"
-    | "YER"
-    | "ZAR"
-    | "ZMW"
-    | "ZWG"
-    | "ZWL";
-}
-/**
- * Currency-tagged monetary amount.
- */
-export interface Money6 {
-  /**
-   * Monetary amount, carried on the wire as an exact decimal string rather
-   * than a JSON number so no precision is lost in transit. Construction with
-   * configuration applies the selected ingest scale; raw construction does not.
-   */
-  amount: string;
-  /**
-   * ISO 4217 currency of `amount`. Arithmetic between two `Money` values
-   * requires this to match; there is no implicit conversion.
-   */
-  currency:
-    | "AED"
-    | "AFN"
-    | "ALL"
-    | "AMD"
-    | "ANG"
-    | "AOA"
-    | "ARS"
-    | "AUD"
-    | "AWG"
-    | "AZN"
-    | "BAM"
-    | "BBD"
-    | "BDT"
-    | "BGN"
-    | "BHD"
-    | "BIF"
-    | "BMD"
-    | "BND"
-    | "BOB"
-    | "BRL"
-    | "BSD"
-    | "BTN"
-    | "BWP"
-    | "BYN"
-    | "BZD"
-    | "CAD"
-    | "CDF"
-    | "CHF"
-    | "CLF"
-    | "CLP"
-    | "CNY"
-    | "COP"
-    | "CRC"
-    | "CUC"
-    | "CUP"
-    | "CVE"
-    | "CZK"
-    | "DJF"
-    | "DKK"
-    | "DOP"
-    | "DZD"
-    | "EGP"
-    | "ERN"
-    | "ETB"
-    | "EUR"
-    | "FJD"
-    | "FKP"
-    | "GBP"
-    | "GEL"
-    | "GHS"
-    | "GIP"
-    | "GMD"
-    | "GNF"
-    | "GTQ"
-    | "GYD"
-    | "HKD"
-    | "HNL"
-    | "HRK"
-    | "HTG"
-    | "HUF"
-    | "IDR"
-    | "ILS"
-    | "INR"
-    | "IQD"
-    | "IRR"
-    | "ISK"
-    | "JMD"
-    | "JOD"
-    | "JPY"
-    | "KES"
-    | "KGS"
-    | "KHR"
-    | "KMF"
-    | "KPW"
-    | "KRW"
-    | "KWD"
-    | "KYD"
-    | "KZT"
-    | "LAK"
-    | "LBP"
-    | "LKR"
-    | "LRD"
-    | "LSL"
-    | "LYD"
-    | "MAD"
-    | "MDL"
-    | "MGA"
-    | "MKD"
-    | "MMK"
-    | "MNT"
-    | "MOP"
-    | "MRU"
-    | "MUR"
-    | "MVR"
-    | "MWK"
-    | "MXN"
-    | "MYR"
-    | "MZN"
-    | "NAD"
-    | "NGN"
-    | "NIO"
-    | "NOK"
-    | "NPR"
-    | "NZD"
-    | "OMR"
-    | "PAB"
-    | "PEN"
-    | "PGK"
-    | "PHP"
-    | "PKR"
-    | "PLN"
-    | "PYG"
-    | "QAR"
-    | "RON"
-    | "RSD"
-    | "RUB"
-    | "RWF"
-    | "SAR"
-    | "SBD"
-    | "SCR"
-    | "SDG"
-    | "SEK"
-    | "SGD"
-    | "SHP"
-    | "SLE"
-    | "SLL"
-    | "SOS"
-    | "SRD"
-    | "SSP"
-    | "STN"
-    | "SYP"
-    | "SZL"
-    | "THB"
-    | "TJS"
-    | "TMT"
-    | "TND"
-    | "TOP"
-    | "TRY"
-    | "TTD"
-    | "TWD"
-    | "TZS"
-    | "UAH"
-    | "UGX"
-    | "USD"
-    | "UYU"
-    | "UZS"
-    | "VED"
-    | "VES"
-    | "VND"
-    | "VUV"
-    | "WST"
-    | "XAF"
-    | "XCD"
-    | "XCG"
-    | "XOF"
-    | "XPF"
-    | "YER"
-    | "ZAR"
-    | "ZMW"
-    | "ZWG"
-    | "ZWL";
-}
-/**
- * Currency-tagged monetary amount.
- */
 export interface Money7 {
+  /**
+   * Monetary amount, carried on the wire as an exact decimal string rather
+   * than a JSON number so no precision is lost in transit. Construction with
+   * configuration applies the selected ingest scale; raw construction does not.
+   */
+  amount: string;
+  /**
+   * ISO 4217 currency of `amount`. Arithmetic between two `Money` values
+   * requires this to match; there is no implicit conversion.
+   */
+  currency:
+    | "AED"
+    | "AFN"
+    | "ALL"
+    | "AMD"
+    | "ANG"
+    | "AOA"
+    | "ARS"
+    | "AUD"
+    | "AWG"
+    | "AZN"
+    | "BAM"
+    | "BBD"
+    | "BDT"
+    | "BGN"
+    | "BHD"
+    | "BIF"
+    | "BMD"
+    | "BND"
+    | "BOB"
+    | "BRL"
+    | "BSD"
+    | "BTN"
+    | "BWP"
+    | "BYN"
+    | "BZD"
+    | "CAD"
+    | "CDF"
+    | "CHF"
+    | "CLF"
+    | "CLP"
+    | "CNY"
+    | "COP"
+    | "CRC"
+    | "CUC"
+    | "CUP"
+    | "CVE"
+    | "CZK"
+    | "DJF"
+    | "DKK"
+    | "DOP"
+    | "DZD"
+    | "EGP"
+    | "ERN"
+    | "ETB"
+    | "EUR"
+    | "FJD"
+    | "FKP"
+    | "GBP"
+    | "GEL"
+    | "GHS"
+    | "GIP"
+    | "GMD"
+    | "GNF"
+    | "GTQ"
+    | "GYD"
+    | "HKD"
+    | "HNL"
+    | "HRK"
+    | "HTG"
+    | "HUF"
+    | "IDR"
+    | "ILS"
+    | "INR"
+    | "IQD"
+    | "IRR"
+    | "ISK"
+    | "JMD"
+    | "JOD"
+    | "JPY"
+    | "KES"
+    | "KGS"
+    | "KHR"
+    | "KMF"
+    | "KPW"
+    | "KRW"
+    | "KWD"
+    | "KYD"
+    | "KZT"
+    | "LAK"
+    | "LBP"
+    | "LKR"
+    | "LRD"
+    | "LSL"
+    | "LYD"
+    | "MAD"
+    | "MDL"
+    | "MGA"
+    | "MKD"
+    | "MMK"
+    | "MNT"
+    | "MOP"
+    | "MRU"
+    | "MUR"
+    | "MVR"
+    | "MWK"
+    | "MXN"
+    | "MYR"
+    | "MZN"
+    | "NAD"
+    | "NGN"
+    | "NIO"
+    | "NOK"
+    | "NPR"
+    | "NZD"
+    | "OMR"
+    | "PAB"
+    | "PEN"
+    | "PGK"
+    | "PHP"
+    | "PKR"
+    | "PLN"
+    | "PYG"
+    | "QAR"
+    | "RON"
+    | "RSD"
+    | "RUB"
+    | "RWF"
+    | "SAR"
+    | "SBD"
+    | "SCR"
+    | "SDG"
+    | "SEK"
+    | "SGD"
+    | "SHP"
+    | "SLE"
+    | "SLL"
+    | "SOS"
+    | "SRD"
+    | "SSP"
+    | "STN"
+    | "SYP"
+    | "SZL"
+    | "THB"
+    | "TJS"
+    | "TMT"
+    | "TND"
+    | "TOP"
+    | "TRY"
+    | "TTD"
+    | "TWD"
+    | "TZS"
+    | "UAH"
+    | "UGX"
+    | "USD"
+    | "UYU"
+    | "UZS"
+    | "VED"
+    | "VES"
+    | "VND"
+    | "VUV"
+    | "WST"
+    | "XAF"
+    | "XCD"
+    | "XCG"
+    | "XOF"
+    | "XPF"
+    | "YER"
+    | "ZAR"
+    | "ZMW"
+    | "ZWG"
+    | "ZWL";
+}
+/**
+ * Currency-tagged monetary amount.
+ */
+export interface Money8 {
+  /**
+   * Monetary amount, carried on the wire as an exact decimal string rather
+   * than a JSON number so no precision is lost in transit. Construction with
+   * configuration applies the selected ingest scale; raw construction does not.
+   */
+  amount: string;
+  /**
+   * ISO 4217 currency of `amount`. Arithmetic between two `Money` values
+   * requires this to match; there is no implicit conversion.
+   */
+  currency:
+    | "AED"
+    | "AFN"
+    | "ALL"
+    | "AMD"
+    | "ANG"
+    | "AOA"
+    | "ARS"
+    | "AUD"
+    | "AWG"
+    | "AZN"
+    | "BAM"
+    | "BBD"
+    | "BDT"
+    | "BGN"
+    | "BHD"
+    | "BIF"
+    | "BMD"
+    | "BND"
+    | "BOB"
+    | "BRL"
+    | "BSD"
+    | "BTN"
+    | "BWP"
+    | "BYN"
+    | "BZD"
+    | "CAD"
+    | "CDF"
+    | "CHF"
+    | "CLF"
+    | "CLP"
+    | "CNY"
+    | "COP"
+    | "CRC"
+    | "CUC"
+    | "CUP"
+    | "CVE"
+    | "CZK"
+    | "DJF"
+    | "DKK"
+    | "DOP"
+    | "DZD"
+    | "EGP"
+    | "ERN"
+    | "ETB"
+    | "EUR"
+    | "FJD"
+    | "FKP"
+    | "GBP"
+    | "GEL"
+    | "GHS"
+    | "GIP"
+    | "GMD"
+    | "GNF"
+    | "GTQ"
+    | "GYD"
+    | "HKD"
+    | "HNL"
+    | "HRK"
+    | "HTG"
+    | "HUF"
+    | "IDR"
+    | "ILS"
+    | "INR"
+    | "IQD"
+    | "IRR"
+    | "ISK"
+    | "JMD"
+    | "JOD"
+    | "JPY"
+    | "KES"
+    | "KGS"
+    | "KHR"
+    | "KMF"
+    | "KPW"
+    | "KRW"
+    | "KWD"
+    | "KYD"
+    | "KZT"
+    | "LAK"
+    | "LBP"
+    | "LKR"
+    | "LRD"
+    | "LSL"
+    | "LYD"
+    | "MAD"
+    | "MDL"
+    | "MGA"
+    | "MKD"
+    | "MMK"
+    | "MNT"
+    | "MOP"
+    | "MRU"
+    | "MUR"
+    | "MVR"
+    | "MWK"
+    | "MXN"
+    | "MYR"
+    | "MZN"
+    | "NAD"
+    | "NGN"
+    | "NIO"
+    | "NOK"
+    | "NPR"
+    | "NZD"
+    | "OMR"
+    | "PAB"
+    | "PEN"
+    | "PGK"
+    | "PHP"
+    | "PKR"
+    | "PLN"
+    | "PYG"
+    | "QAR"
+    | "RON"
+    | "RSD"
+    | "RUB"
+    | "RWF"
+    | "SAR"
+    | "SBD"
+    | "SCR"
+    | "SDG"
+    | "SEK"
+    | "SGD"
+    | "SHP"
+    | "SLE"
+    | "SLL"
+    | "SOS"
+    | "SRD"
+    | "SSP"
+    | "STN"
+    | "SYP"
+    | "SZL"
+    | "THB"
+    | "TJS"
+    | "TMT"
+    | "TND"
+    | "TOP"
+    | "TRY"
+    | "TTD"
+    | "TWD"
+    | "TZS"
+    | "UAH"
+    | "UGX"
+    | "USD"
+    | "UYU"
+    | "UZS"
+    | "VED"
+    | "VES"
+    | "VND"
+    | "VUV"
+    | "WST"
+    | "XAF"
+    | "XCD"
+    | "XCG"
+    | "XOF"
+    | "XPF"
+    | "YER"
+    | "ZAR"
+    | "ZMW"
+    | "ZWG"
+    | "ZWL";
+}
+/**
+ * Currency-tagged monetary amount.
+ */
+export interface Money9 {
   /**
    * Monetary amount, carried on the wire as an exact decimal string rather
    * than a JSON number so no precision is lost in transit. Construction with
@@ -2739,7 +3213,7 @@ export interface Money7 {
  * leverage-grid improvement); term loans accept only non-negative steps.
  */
 export interface D_8F71Ae7Cac6991C71D8C {
-  date: Date5;
+  date: Date7;
   delta_bp: Decimal3;
 }
 /**
@@ -3173,13 +3647,318 @@ export interface ScenarioPricingOverrides {
  * consent fees the borrower pays on a known date.
  */
 export interface D_7E03A4F1317946C7Ae02 {
-  amount: Money8;
-  date: Date7;
+  amount: Money10;
+  date: Date9;
 }
 /**
  * Currency-tagged monetary amount.
  */
-export interface Money8 {
+export interface Money10 {
+  /**
+   * Monetary amount, carried on the wire as an exact decimal string rather
+   * than a JSON number so no precision is lost in transit. Construction with
+   * configuration applies the selected ingest scale; raw construction does not.
+   */
+  amount: string;
+  /**
+   * ISO 4217 currency of `amount`. Arithmetic between two `Money` values
+   * requires this to match; there is no implicit conversion.
+   */
+  currency:
+    | "AED"
+    | "AFN"
+    | "ALL"
+    | "AMD"
+    | "ANG"
+    | "AOA"
+    | "ARS"
+    | "AUD"
+    | "AWG"
+    | "AZN"
+    | "BAM"
+    | "BBD"
+    | "BDT"
+    | "BGN"
+    | "BHD"
+    | "BIF"
+    | "BMD"
+    | "BND"
+    | "BOB"
+    | "BRL"
+    | "BSD"
+    | "BTN"
+    | "BWP"
+    | "BYN"
+    | "BZD"
+    | "CAD"
+    | "CDF"
+    | "CHF"
+    | "CLF"
+    | "CLP"
+    | "CNY"
+    | "COP"
+    | "CRC"
+    | "CUC"
+    | "CUP"
+    | "CVE"
+    | "CZK"
+    | "DJF"
+    | "DKK"
+    | "DOP"
+    | "DZD"
+    | "EGP"
+    | "ERN"
+    | "ETB"
+    | "EUR"
+    | "FJD"
+    | "FKP"
+    | "GBP"
+    | "GEL"
+    | "GHS"
+    | "GIP"
+    | "GMD"
+    | "GNF"
+    | "GTQ"
+    | "GYD"
+    | "HKD"
+    | "HNL"
+    | "HRK"
+    | "HTG"
+    | "HUF"
+    | "IDR"
+    | "ILS"
+    | "INR"
+    | "IQD"
+    | "IRR"
+    | "ISK"
+    | "JMD"
+    | "JOD"
+    | "JPY"
+    | "KES"
+    | "KGS"
+    | "KHR"
+    | "KMF"
+    | "KPW"
+    | "KRW"
+    | "KWD"
+    | "KYD"
+    | "KZT"
+    | "LAK"
+    | "LBP"
+    | "LKR"
+    | "LRD"
+    | "LSL"
+    | "LYD"
+    | "MAD"
+    | "MDL"
+    | "MGA"
+    | "MKD"
+    | "MMK"
+    | "MNT"
+    | "MOP"
+    | "MRU"
+    | "MUR"
+    | "MVR"
+    | "MWK"
+    | "MXN"
+    | "MYR"
+    | "MZN"
+    | "NAD"
+    | "NGN"
+    | "NIO"
+    | "NOK"
+    | "NPR"
+    | "NZD"
+    | "OMR"
+    | "PAB"
+    | "PEN"
+    | "PGK"
+    | "PHP"
+    | "PKR"
+    | "PLN"
+    | "PYG"
+    | "QAR"
+    | "RON"
+    | "RSD"
+    | "RUB"
+    | "RWF"
+    | "SAR"
+    | "SBD"
+    | "SCR"
+    | "SDG"
+    | "SEK"
+    | "SGD"
+    | "SHP"
+    | "SLE"
+    | "SLL"
+    | "SOS"
+    | "SRD"
+    | "SSP"
+    | "STN"
+    | "SYP"
+    | "SZL"
+    | "THB"
+    | "TJS"
+    | "TMT"
+    | "TND"
+    | "TOP"
+    | "TRY"
+    | "TTD"
+    | "TWD"
+    | "TZS"
+    | "UAH"
+    | "UGX"
+    | "USD"
+    | "UYU"
+    | "UZS"
+    | "VED"
+    | "VES"
+    | "VND"
+    | "VUV"
+    | "WST"
+    | "XAF"
+    | "XCD"
+    | "XCG"
+    | "XOF"
+    | "XPF"
+    | "YER"
+    | "ZAR"
+    | "ZMW"
+    | "ZWG"
+    | "ZWL";
+}
+/**
+ * Term-out conversion specification turning a revolving credit facility into
+ * an amortizing term loan on [`conversion_date`](Self::conversion_date).
+ *
+ * On `conversion_date`:
+ * - Revolving availability terminates (no further draws; undrawn commitment
+ *   and facility fees cease).
+ * - A one-off conversion fee (`term_out_fee_bp` × converted balance) is
+ *   emitted if positive.
+ * - `term_out_margin_step_bp` is added cumulatively to the coupon margin for
+ *   the post-conversion amortizing leg.
+ * - Remaining drawn balance amortizes from `conversion_date` to `maturity`
+ *   under [`amortization`](Self::amortization) through `CashFlowBuilder`.
+ */
+export interface DD001E4Ebb6176F4Eac94 {
+  /**
+   * Amortization schedule applied to the converted balance over
+   * `[conversion_date, maturity]`.
+   */
+  amortization:
+    | "none"
+    | {
+        linear_to: {
+          final_notional: Money11;
+        };
+      }
+    | {
+        step_remaining: {
+          /**
+           * Ordered list of `(date, remaining_principal_after_date)`.
+           */
+          schedule: [Date, Money][];
+        };
+      }
+    | {
+        percent_of_original_per_period: {
+          /**
+           * Fraction of original notional paid per period (e.g., 0.05 = 5%).
+           */
+          pct: number;
+        };
+      }
+    | {
+        percent_of_remaining_per_period: {
+          /**
+           * Fraction of the outstanding principal paid per period (e.g.,
+           * 0.025 = 2.5%), in `[0, 1]`.
+           */
+          pct: number;
+        };
+      }
+    | {
+        linear_between: {
+          end: Date10;
+          start: Date11;
+        };
+      }
+    | {
+        custom_principal: {
+          /**
+           * List of `(date, principal_amount)` exchanges; amounts are absolute cashflows.
+           */
+          items: [Date, Money][];
+        };
+      }
+    | {
+        level_payment: {
+          /**
+           * Optional total amortization period count (must be at least the number
+           * of active coupon boundaries; values greater than the active count
+           * leave a natural balloon redeemed as `CFKind::Notional` at maturity).
+           * Mutually exclusive with `final_notional`.
+           */
+          amortization_periods?: number | null;
+          /**
+           * Optional economic end of level-payment amortization (defaults to the
+           * terminal coupon accrual boundary).
+           */
+          end?: Date | null;
+          /**
+           * Optional target remaining balloon principal at `end`. Mutually
+           * exclusive with `amortization_periods`. Defaults to zero when neither
+           * is set.
+           */
+          final_notional?: Money | null;
+          /**
+           * Policy for floating-rate resets and step-up coupon changes. Defaults
+           * to [`LevelPaymentResetPolicy::ReamortizeOnReset`].
+           */
+          reset_policy?: "reamortize_on_reset" | "fixed_payment_cap_zero" | "fixed_payment_negative_amort";
+          /**
+           * Optional economic amortization start (interest-only grace period ends
+           * on `start`; installments fall on coupon boundaries strictly after it).
+           * Defaults to the issue date.
+           */
+          start?: Date | null;
+        };
+      }
+    | {
+        weighted_schedule: {
+          /**
+           * Optional economic end of weighted amortization (defaults to the
+           * terminal coupon accrual boundary).
+           */
+          end?: Date | null;
+          /**
+           * Optional target remaining principal after the weighted schedule
+           * completes. Defaults to zero.
+           */
+          final_notional?: Money | null;
+          /**
+           * Optional economic amortization start (grace/IO period ends on `start`;
+           * weights apply to coupon boundaries strictly after it). Defaults to
+           * the issue date.
+           */
+          start?: Date | null;
+          /**
+           * Non-negative period weights aligned 1-to-1 with active coupon
+           * boundaries in `(start, end]`. Must be non-empty with strictly
+           * positive sum.
+           */
+          weights: number[];
+        };
+      };
+  conversion_date: Date12;
+  term_out_fee_bp?: Decimal7;
+  term_out_margin_step_bp?: Decimal8;
+}
+/**
+ * Currency-tagged monetary amount.
+ */
+export interface Money11 {
   /**
    * Monetary amount, carried on the wire as an exact decimal string rather
    * than a JSON number so no precision is lost in transit. Construction with

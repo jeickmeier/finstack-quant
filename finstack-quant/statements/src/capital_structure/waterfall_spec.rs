@@ -97,6 +97,21 @@ pub struct WaterfallSpec {
     /// revolvers from excess cash above `minimum_cash_node`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub revolver_liquidity: Option<RevolverLiquiditySpec>,
+
+    /// Reserve accounts (e.g. DSRA, cash-trap accounts) funded, drawn, or
+    /// released at the `Reserve` priority rung.
+    ///
+    /// Supplied together with `PaymentPriority::Reserve` in
+    /// `priority_of_payments`: neither is valid without the other.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reserves: Vec<ReserveSpec>,
+
+    /// Event-driven mandatory proceeds sweeps (asset sales, debt/equity
+    /// issuance, insurance/condemnation recoveries, extraordinary receipts)
+    /// executed at [`PaymentPriority::MandatoryPrepayment`] alongside (or
+    /// instead of) [`mandatory_prepayment`](Self::mandatory_prepayment).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub proceeds_sweeps: Vec<StatementProceedsSweepSpec>,
 }
 
 /// A seniority class for intra-category waterfall allocation.
@@ -126,6 +141,8 @@ impl Default for WaterfallSpec {
             distribution_gate: None,
             minimum_cash_node: None,
             revolver_liquidity: None,
+            reserves: Vec::new(),
+            proceeds_sweeps: Vec::new(),
         }
     }
 }
@@ -224,35 +241,61 @@ impl WaterfallSpec {
             reject_pool_output_dependence(&indexmap::IndexMap::new(), setting, expression)?;
         }
         validate_payment_classes(&self.payment_classes)?;
-        for (priority, name, prepayment) in [
-            (
-                PaymentPriority::MandatoryPrepayment,
-                "mandatory_prepayment",
-                &self.mandatory_prepayment,
-            ),
-            (
-                PaymentPriority::VoluntaryPrepayment,
-                "voluntary_prepayment",
-                &self.voluntary_prepayment,
-            ),
-        ] {
-            let has_priority = self.priority_of_payments.contains(&priority);
-            match (prepayment, has_priority) {
-                (Some(prepayment), true) => prepayment.validate(name)?,
-                (None, true) => {
-                    return Err(Error::build(format!(
-                        "WaterfallSpec: `{priority:?}` in `priority_of_payments` requires \
-                         `{name}`."
-                    )));
+        let has_mandatory_priority = self
+            .priority_of_payments
+            .contains(&PaymentPriority::MandatoryPrepayment);
+        let has_mandatory_spec =
+            self.mandatory_prepayment.is_some() || !self.proceeds_sweeps.is_empty();
+        match (has_mandatory_spec, has_mandatory_priority) {
+            (true, true) => {
+                if let Some(prepayment) = &self.mandatory_prepayment {
+                    prepayment.validate("mandatory_prepayment")?;
                 }
-                (Some(_), false) => {
-                    return Err(Error::build(format!(
-                        "WaterfallSpec: `{name}` requires `{priority:?}` in \
-                         `priority_of_payments` so its payment consumes available cash."
-                    )));
+                let mut seen_sources = std::collections::BTreeSet::new();
+                for sweep in &self.proceeds_sweeps {
+                    if !seen_sources.insert(sweep.rule.source) {
+                        return Err(Error::build(format!(
+                            "WaterfallSpec: duplicate `proceeds_sweeps` entry for {:?}",
+                            sweep.rule.source
+                        )));
+                    }
+                    sweep.validate()?;
                 }
-                (None, false) => {}
             }
+            (false, true) => {
+                return Err(Error::build(
+                    "WaterfallSpec: `MandatoryPrepayment` in `priority_of_payments` requires \
+                     `mandatory_prepayment` or non-empty `proceeds_sweeps`.",
+                ));
+            }
+            (true, false) => {
+                return Err(Error::build(
+                    "WaterfallSpec: `mandatory_prepayment` / `proceeds_sweeps` requires \
+                     `MandatoryPrepayment` in `priority_of_payments` so its payment consumes \
+                     available cash.",
+                ));
+            }
+            (false, false) => {}
+        }
+
+        let has_voluntary_priority = self
+            .priority_of_payments
+            .contains(&PaymentPriority::VoluntaryPrepayment);
+        match (&self.voluntary_prepayment, has_voluntary_priority) {
+            (Some(prepayment), true) => prepayment.validate("voluntary_prepayment")?,
+            (None, true) => {
+                return Err(Error::build(
+                    "WaterfallSpec: `VoluntaryPrepayment` in `priority_of_payments` requires \
+                     `voluntary_prepayment`.",
+                ));
+            }
+            (Some(_), false) => {
+                return Err(Error::build(
+                    "WaterfallSpec: `voluntary_prepayment` requires `VoluntaryPrepayment` in \
+                     `priority_of_payments` so its payment consumes available cash.",
+                ));
+            }
+            (None, false) => {}
         }
 
         // Equity, if present, must rank last: the engine distributes the
@@ -295,6 +338,37 @@ impl WaterfallSpec {
 
         if let Some(revolver) = &self.revolver_liquidity {
             revolver.validate()?;
+        }
+
+        let has_reserve = self
+            .priority_of_payments
+            .contains(&PaymentPriority::Reserve);
+        match (self.reserves.is_empty(), has_reserve) {
+            (false, true) => {
+                let mut seen_ids = HashSet::new();
+                for reserve in &self.reserves {
+                    reserve.validate()?;
+                    if !seen_ids.insert(reserve.id.as_str()) {
+                        return Err(Error::build(format!(
+                            "WaterfallSpec: duplicate reserve account id '{}'.",
+                            reserve.id
+                        )));
+                    }
+                }
+            }
+            (true, true) => {
+                return Err(Error::build(
+                    "WaterfallSpec: `Reserve` in `priority_of_payments` requires at least one \
+                     entry in `reserves`.",
+                ));
+            }
+            (false, false) => {
+                return Err(Error::build(
+                    "WaterfallSpec: `reserves` requires the `Reserve` priority in \
+                     `priority_of_payments`.",
+                ));
+            }
+            (true, false) => {}
         }
 
         // (Prepayment-after-Equity is already rejected by the "Equity must be
@@ -472,6 +546,8 @@ pub enum PaymentPriority {
     Interest,
     /// Scheduled amortization
     Amortization,
+    /// Reserve account replenishment, release, and cash trapping (e.g. DSRA)
+    Reserve,
     /// Mandatory prepayments
     MandatoryPrepayment,
     /// Voluntary prepayments
@@ -511,7 +587,7 @@ impl FacilitySelection {
         }
     }
 
-    fn validate(&self, owner: &str) -> Result<()> {
+    pub(crate) fn validate(&self, owner: &str) -> Result<()> {
         let Self::Named(ids) = self else {
             return Ok(());
         };
@@ -549,7 +625,7 @@ pub struct PrepaymentSpec {
 }
 
 impl PrepaymentSpec {
-    fn validate(&self, owner: &str) -> Result<()> {
+    pub(crate) fn validate(&self, owner: &str) -> Result<()> {
         if self.amount.trim().is_empty() {
             return Err(Error::build(format!(
                 "WaterfallSpec: `{owner}.amount` must name a node or formula."
@@ -598,20 +674,62 @@ pub struct EcfSweepTier {
     pub sweep_percentage: f64,
 }
 
+/// Built-in DAG-safe pre-sweep leverage ratio (`pre_sweep_debt / eval(denominator)`).
+///
+/// Evaluated inline at the `Sweep` rung from each selected facility's remaining
+/// economic principal prior to the sweep divided by `denominator`, avoiding
+/// same-period circularity in the statement graph.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct PreSweepLeverageSpec {
+    /// Node reference or formula for the denominator (for example `"ebitda"` or
+    /// `"ltm_ebitda"`), in the waterfall currency. May not depend on a
+    /// same-period `cs` component.
+    pub denominator: String,
+    /// Facilities whose pre-sweep economic principal balance forms the numerator.
+    pub facilities: FacilitySelection,
+}
+
+impl PreSweepLeverageSpec {
+    /// Validate the pre-sweep leverage specification on its own.
+    ///
+    /// # Errors
+    ///
+    /// Returns a build error when `denominator` is empty or `facilities` is invalid.
+    pub fn validate(&self) -> Result<()> {
+        if self.denominator.trim().is_empty() {
+            return Err(Error::build(
+                "PreSweepLeverageSpec: `denominator` must name a node or formula.",
+            ));
+        }
+        self.facilities
+            .validate("ecf_sweep.step_down.pre_sweep_leverage")
+    }
+}
+
 /// Metric-driven step-down schedule for an excess-cash-flow sweep.
 ///
-/// The metric expression is evaluated each period and compared against `tiers`
-/// in ascending `max_threshold` order. The first tier satisfying
-/// `metric <= tier.max_threshold` supplies the effective sweep percentage;
-/// values strictly above the highest tier use [`EcfSweepSpec::sweep_percentage`].
+/// The step-down metric (either an explicit pre-waterfall `metric` expression
+/// or the built-in DAG-safe `pre_sweep_leverage` ratio) is evaluated each
+/// period and compared against `tiers` in ascending `max_threshold` order. The
+/// first tier satisfying `metric <= tier.max_threshold` supplies the effective
+/// sweep percentage; values strictly above the highest tier use
+/// [`EcfSweepSpec::sweep_percentage`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct EcfStepDownSpec {
     /// Node reference or formula (for example `"lag(first_lien_net_leverage, 1)"`).
     /// Must evaluate to a finite number and may not depend on a same-period `cs`
-    /// component.
+    /// component. Required unless `pre_sweep_leverage` is set; must be empty
+    /// when `pre_sweep_leverage` is set.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub metric: String,
+    /// Built-in DAG-safe pre-sweep leverage metric evaluated inline at the
+    /// `Sweep` rung. Mutually exclusive with `metric`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pre_sweep_leverage: Option<PreSweepLeverageSpec>,
     /// Non-empty tiers ordered strictly ascending by `max_threshold`.
     #[cfg_attr(feature = "json-schema", schemars(length(min = 1)))]
     pub tiers: Vec<EcfSweepTier>,
@@ -622,14 +740,30 @@ impl EcfStepDownSpec {
     ///
     /// # Errors
     ///
-    /// Returns a build error when `metric` is empty, `tiers` is empty, any
-    /// threshold is non-finite or not strictly ascending, or any tier's
-    /// `sweep_percentage` lies outside `[0.0, 1.0]`.
+    /// Returns a build error when neither or both of `metric` and
+    /// `pre_sweep_leverage` are set, `tiers` is empty, any threshold is
+    /// non-finite or not strictly ascending, or any tier's `sweep_percentage`
+    /// lies outside `[0.0, 1.0]`.
     pub fn validate(&self) -> Result<()> {
-        if self.metric.trim().is_empty() {
-            return Err(Error::build(
-                "EcfStepDownSpec: `metric` must name a node or formula.",
-            ));
+        let has_metric = !self.metric.trim().is_empty();
+        let has_pre_sweep = self.pre_sweep_leverage.is_some();
+        match (has_metric, has_pre_sweep) {
+            (false, false) => {
+                return Err(Error::build(
+                    "EcfStepDownSpec: supply either `metric` or `pre_sweep_leverage`.",
+                ));
+            }
+            (true, true) => {
+                return Err(Error::build(
+                    "EcfStepDownSpec: `metric` and `pre_sweep_leverage` are mutually exclusive.",
+                ));
+            }
+            (false, true) => {
+                if let Some(psl) = &self.pre_sweep_leverage {
+                    psl.validate()?;
+                }
+            }
+            (true, false) => {}
         }
         if self.tiers.is_empty() {
             return Err(Error::build(
@@ -665,7 +799,7 @@ impl EcfStepDownSpec {
     ///
     /// # Arguments
     ///
-    /// * `metric_value` - Finite evaluated value of [`Self::metric`] in its own units.
+    /// * `metric_value` - Finite evaluated value of the step-down metric in its own units.
     /// * `default_percentage` - Top-tier sweep percentage from [`EcfSweepSpec::sweep_percentage`].
     #[must_use]
     pub fn resolve_percentage(&self, metric_value: f64, default_percentage: f64) -> f64 {
@@ -675,6 +809,196 @@ impl EcfStepDownSpec {
             }
         }
         default_percentage
+    }
+}
+
+fn default_one() -> f64 {
+    1.0
+}
+
+/// Target balance rule for a waterfall reserve account (such as a DSRA).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ReserveTargetSpec {
+    /// Fixed target reserve balance in the waterfall currency.
+    Fixed {
+        /// Non-negative target amount.
+        amount: finstack_quant_core::money::Money,
+    },
+    /// Pre-waterfall node or inline formula sizing the target balance.
+    Expression {
+        /// Node id or formula evaluating to a non-negative amount in waterfall currency.
+        expression: String,
+    },
+    /// Target equal to `months` months of period scheduled debt service
+    /// (`paid_fees + paid_cash_interest + paid_scheduled_principal`), scaled by
+    /// `months / period_months` from debt service paid ahead of the reserve rung.
+    MonthsOfDebtService {
+        /// Number of months of scheduled debt service to hold (e.g. `6` for a 6-month DSRA).
+        months: u32,
+    },
+}
+
+/// Trigger condition for an inline reserve cash trap.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum CashTrapTrigger {
+    /// Trap cash whenever `eval(cash_measure) / paid_debt_service < threshold`
+    /// (evaluated inline against debt service already paid in this period).
+    MinPaidDscr {
+        /// Pre-waterfall CFADS/cash-measure node or formula in the waterfall currency.
+        cash_measure: String,
+        /// Minimum DSCR required to keep distributions open (positive finite turns).
+        threshold: f64,
+    },
+    /// Trap cash whenever a strict Boolean pre-waterfall expression evaluates to `true`.
+    Expression {
+        /// Strict Boolean DSL expression (may not read same-period `cs.*`).
+        condition: String,
+    },
+}
+
+/// Cash-trap trigger attached to a waterfall reserve account.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct CashTrapSpec {
+    /// Trigger condition that activates cash trapping.
+    pub trigger: CashTrapTrigger,
+    /// Fraction of remaining excess cash to trap while triggered, in `(0, 1]`.
+    /// Defaults to `1.0`.
+    #[serde(default = "default_one")]
+    pub trap_percentage: f64,
+}
+
+impl CashTrapSpec {
+    /// Validate the cash-trap specification on its own.
+    ///
+    /// # Errors
+    ///
+    /// Returns a build error for a `trap_percentage` outside `(0, 1]` or an
+    /// invalid trigger.
+    pub fn validate(&self) -> Result<()> {
+        if !self.trap_percentage.is_finite()
+            || self.trap_percentage <= 0.0
+            || self.trap_percentage > 1.0
+        {
+            return Err(Error::build(format!(
+                "CashTrapSpec: `trap_percentage` must be in (0, 1], got {}",
+                self.trap_percentage
+            )));
+        }
+        match &self.trigger {
+            CashTrapTrigger::MinPaidDscr {
+                cash_measure,
+                threshold,
+            } => {
+                if cash_measure.trim().is_empty() {
+                    return Err(Error::build(
+                        "CashTrapSpec: `cash_measure` must name a node or formula.",
+                    ));
+                }
+                if !threshold.is_finite() || *threshold <= 0.0 {
+                    return Err(Error::build(format!(
+                        "CashTrapSpec: `threshold` must be positive and finite, got {threshold}"
+                    )));
+                }
+            }
+            CashTrapTrigger::Expression { condition } => {
+                if condition.trim().is_empty() {
+                    return Err(Error::build(
+                        "CashTrapSpec: `condition` must name a Boolean node or formula.",
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Multi-period waterfall reserve account (for example a DSRA or cash-trap account).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct ReserveSpec {
+    /// Unique non-empty reserve account identifier (for example `"dsra"`).
+    pub id: String,
+    /// Opening balance carried into the first period of the model (non-negative).
+    pub opening_balance: finstack_quant_core::money::Money,
+    /// Target balance rule evaluated each period at the `Reserve` rung.
+    pub target: ReserveTargetSpec,
+    /// Allow drawing this reserve to cover scheduled debt service (`Fees`,
+    /// `Interest`, `Amortization`) before shortfalls or revolver draws occur.
+    /// Defaults to `true`.
+    #[serde(default = "default_true")]
+    pub allow_debt_service_draw: bool,
+    /// Release balance above `target` back into waterfall cash when no cash
+    /// trap is active. Defaults to `true`.
+    #[serde(default = "default_true")]
+    pub release_excess: bool,
+    /// Optional inline cash-trap trigger trapping excess cash into this account.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cash_trap: Option<CashTrapSpec>,
+    /// Optional facilities to sweep trapped cash into instead of retaining it
+    /// in the reserve balance.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sweep_trapped_to: Option<FacilitySelection>,
+}
+
+impl ReserveSpec {
+    /// Validate the reserve account specification on its own.
+    ///
+    /// # Errors
+    ///
+    /// Returns a build error for an empty id, negative opening balance or fixed
+    /// target, invalid target expression, invalid cash trap, or invalid sweep
+    /// facility selection.
+    pub fn validate(&self) -> Result<()> {
+        if self.id.trim().is_empty() {
+            return Err(Error::build(
+                "ReserveSpec: `id` must be a non-empty reserve identifier.",
+            ));
+        }
+        if self.opening_balance.amount_decimal() < rust_decimal::Decimal::ZERO {
+            return Err(Error::build(format!(
+                "ReserveSpec '{}': `opening_balance` must be non-negative, got {}",
+                self.id, self.opening_balance
+            )));
+        }
+        match &self.target {
+            ReserveTargetSpec::Fixed { amount } => {
+                if amount.amount_decimal() < rust_decimal::Decimal::ZERO {
+                    return Err(Error::build(format!(
+                        "ReserveSpec '{}': fixed target must be non-negative, got {amount}",
+                        self.id
+                    )));
+                }
+                if amount.currency() != self.opening_balance.currency() {
+                    return Err(Error::CurrencyMismatch(
+                        self.opening_balance.currency(),
+                        amount.currency(),
+                    ));
+                }
+            }
+            ReserveTargetSpec::Expression { expression } => {
+                if expression.trim().is_empty() {
+                    return Err(Error::build(format!(
+                        "ReserveSpec '{}': target `expression` must be non-empty.",
+                        self.id
+                    )));
+                }
+            }
+            ReserveTargetSpec::MonthsOfDebtService { .. } => {}
+        }
+        if let Some(trap) = &self.cash_trap {
+            trap.validate()?;
+        }
+        if let Some(facs) = &self.sweep_trapped_to {
+            facs.validate("reserves.sweep_trapped_to")?;
+        }
+        Ok(())
     }
 }
 
@@ -886,7 +1210,15 @@ impl EcfSweepSpec {
                         _ => None,
                     }),
             )
-            .chain(self.step_down.iter().map(|spec| spec.metric.as_str()))
+            .chain(self.step_down.iter().filter_map(|spec| {
+                if !spec.metric.trim().is_empty() {
+                    Some(spec.metric.as_str())
+                } else {
+                    spec.pre_sweep_leverage
+                        .as_ref()
+                        .map(|psl| psl.denominator.as_str())
+                }
+            }))
     }
 }
 
@@ -921,6 +1253,22 @@ impl WaterfallSpec {
                 facilities,
             ));
         }
+        for reserve in &self.reserves {
+            if let Some(facilities) = &reserve.sweep_trapped_to {
+                prepayments.push((
+                    PaymentPriority::Reserve,
+                    "reserves.sweep_trapped_to",
+                    facilities,
+                ));
+            }
+        }
+        for sweep in &self.proceeds_sweeps {
+            prepayments.push((
+                PaymentPriority::MandatoryPrepayment,
+                "proceeds_sweeps",
+                &sweep.facilities,
+            ));
+        }
         prepayments
     }
 
@@ -951,7 +1299,90 @@ impl WaterfallSpec {
         if let Some(gate) = &self.distribution_gate {
             expressions.push(("distribution_gate.condition", gate.condition.as_str()));
         }
+        for reserve in &self.reserves {
+            if let ReserveTargetSpec::Expression { expression } = &reserve.target {
+                expressions.push(("reserves.target.expression", expression.as_str()));
+            }
+            if let Some(trap) = &reserve.cash_trap {
+                match &trap.trigger {
+                    CashTrapTrigger::MinPaidDscr { cash_measure, .. } => {
+                        expressions.push((
+                            "reserves.cash_trap.trigger.cash_measure",
+                            cash_measure.as_str(),
+                        ));
+                    }
+                    CashTrapTrigger::Expression { condition } => {
+                        expressions
+                            .push(("reserves.cash_trap.trigger.condition", condition.as_str()));
+                    }
+                }
+            }
+        }
+        for sweep in &self.proceeds_sweeps {
+            expressions.push((
+                "proceeds_sweeps.proceeds_expression",
+                sweep.proceeds_expression.as_str(),
+            ));
+            if let Some(reinv) = &sweep.reinvestment_expression {
+                expressions.push(("proceeds_sweeps.reinvestment_expression", reinv.as_str()));
+            }
+        }
         expressions
+    }
+}
+
+/// Statement-level event-driven mandatory proceeds sweep specification.
+///
+/// Evaluated at [`PaymentPriority::MandatoryPrepayment`] alongside (or instead
+/// of) [`WaterfallSpec::mandatory_prepayment`]. Reads `proceeds_expression`
+/// (and optional `reinvestment_expression`) per period and applies [`rule`](Self::rule)
+/// (`de_minimis_threshold`, `sweep_percentage`, `reinvestment_window_days`).
+/// When `rule.reinvestment_window_days` is set, un-reinvested proceeds become
+/// dated obligations due `close + window_days`, paid in the period containing
+/// their due date with unpaid arrears carried forward.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct StatementProceedsSweepSpec {
+    /// Contractual proceeds sweep rule (source, sweep percentage, optional
+    /// de-minimis threshold, optional reinvestment window, optional order).
+    pub rule: finstack_quant_valuations::instruments::fixed_income::loan_terms::ProceedsSweepRule,
+    /// Pre-waterfall node or formula yielding non-negative net proceeds for
+    /// the period in the waterfall currency (zero in periods with no event).
+    pub proceeds_expression: String,
+    /// Optional pre-waterfall node or formula yielding the reinvested portion
+    /// of proceeds in the waterfall currency (`0 <= reinvested <= proceeds`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reinvestment_expression: Option<String>,
+    /// Eligible borrowing facilities that receive the mandatory prepayment.
+    pub facilities: FacilitySelection,
+}
+
+impl StatementProceedsSweepSpec {
+    /// Validate this proceeds sweep specification on its own.
+    ///
+    /// # Errors
+    ///
+    /// Returns a build error when `rule` is invalid, `proceeds_expression` is
+    /// empty, `reinvestment_expression` is `Some("")`, or `facilities` is
+    /// invalid.
+    pub fn validate(&self) -> Result<()> {
+        self.rule
+            .validate(None)
+            .map_err(|err| Error::build(format!("StatementProceedsSweepSpec: {err}")))?;
+        if self.proceeds_expression.trim().is_empty() {
+            return Err(Error::build(
+                "StatementProceedsSweepSpec: `proceeds_expression` must name a node or formula.",
+            ));
+        }
+        if let Some(reinv) = &self.reinvestment_expression
+            && reinv.trim().is_empty()
+        {
+            return Err(Error::build(
+                "StatementProceedsSweepSpec: `reinvestment_expression` must be non-empty when set.",
+            ));
+        }
+        self.facilities.validate("proceeds_sweeps")
     }
 }
 
@@ -1017,6 +1448,20 @@ pub struct PikElectionSpec {
     /// covers its first coupon period.
     #[serde(default)]
     pub min_coupon_periods: usize,
+
+    /// Optional interest-rate margin step-up in basis points applied while the
+    /// PIK election is active (for example `75` for +75 bp during PIK, stepped
+    /// back down when reverting to cash). Defaults to `0`.
+    #[serde(
+        default,
+        skip_serializing_if = "rust_decimal::Decimal::is_zero",
+        with = "finstack_quant_core::wire::decimal"
+    )]
+    #[cfg_attr(
+        feature = "json-schema",
+        schemars(with = "finstack_quant_core::wire::DecimalWire")
+    )]
+    pub pik_margin_step_bp: rust_decimal::Decimal,
 }
 
 impl PikToggleSpec {
@@ -1066,6 +1511,12 @@ impl PikToggleSpec {
                 return Err(Error::build(format!(
                     "PikToggleSpec: `pik_fraction` for '{}' must be in (0, 1], got {}",
                     election.instrument_id, election.pik_fraction
+                )));
+            }
+            if election.pik_margin_step_bp < rust_decimal::Decimal::ZERO {
+                return Err(Error::build(format!(
+                    "PikToggleSpec: `pik_margin_step_bp` for '{}' must be non-negative, got {}",
+                    election.instrument_id, election.pik_margin_step_bp
                 )));
             }
         }
@@ -1202,6 +1653,7 @@ mod tests {
             pik_fraction: fraction,
             min_coupon_periods: 0,
             notice_days: 0,
+            pik_margin_step_bp: rust_decimal::Decimal::ZERO,
         }
     }
 

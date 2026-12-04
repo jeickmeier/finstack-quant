@@ -521,6 +521,19 @@ export type CovenantConsequence =
          */
         new_maturity: DateWire;
       };
+    }
+  | "draw_stop"
+  | {
+      cash_trap: {
+        /**
+         * Optional reserve account id in a waterfall; falls back to retained cash when omitted.
+         */
+        reserve_id?: string | null;
+        /**
+         * Fraction of distributable cash to trap, in `(0, 1]`. Defaults to `1.0`.
+         */
+        trap_percentage?: number;
+      };
     };
 /**
  * Type of financial or operational covenant
@@ -645,6 +658,22 @@ export type CovenantType =
          */
         threshold: number;
       };
+    }
+  | {
+      max_ltv: {
+        /**
+         * Maximum allowed LTV ratio (decimal, e.g. `0.65` for 65%)
+         */
+        threshold: number;
+      };
+    }
+  | {
+      min_debt_yield: {
+        /**
+         * Minimum required debt yield (decimal, e.g. `0.09` for 9%)
+         */
+        threshold: number;
+      };
     };
 /**
  * Threshold test type (maximum or minimum bound)
@@ -690,7 +719,7 @@ export type CovenantAssessmentState = "inactive" | "waived" | "untriggered" | "a
  */
 export type ThresholdSchedule = [DateWire, number][];
 /**
- * Comparable units of the elected statement observation.
+ * Comparable units of an elected statement observation bound to a covenant metric.
  */
 export type CovenantStatementUnit =
   | {
@@ -3971,7 +4000,7 @@ export interface CovenantCushionRow {
   threshold?: number | null;
 }
 /**
- * Bind one contractual metric, denominator or springing trigger to a named node.
+ * Bind one contractual covenant metric, denominator, or springing trigger to a named statement node.
  */
 export interface CovenantObservationBinding {
   /**

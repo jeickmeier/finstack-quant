@@ -79,6 +79,12 @@ pub(crate) struct WaterfallPeriodResult {
     /// in this period (`Some` when `revolver_liquidity` is configured and a
     /// pool currency exists).
     pub(crate) revolver_draws: Option<Money>,
+    /// Closing reserve account balances by reserve id (`WaterfallSpec::reserves`).
+    pub(crate) reserve_balances: IndexMap<String, Money>,
+    /// Total cash deposited into reserve accounts in this period.
+    pub(crate) reserve_funding: Option<Money>,
+    /// Total cash released from reserve accounts in this period.
+    pub(crate) reserve_release: Option<Money>,
     /// Net principal change the waterfall posted, by instrument, in exact
     /// money: what the owners' schedules are rebuilt from.
     pub(crate) postings: IndexMap<String, Money>,
@@ -361,6 +367,9 @@ pub(crate) fn execute_waterfall(
                 prepayments: Vec::new(),
                 available_cash: None,
                 revolver_draws: None,
+                reserve_balances: IndexMap::new(),
+                reserve_funding: None,
+                reserve_release: None,
                 postings: IndexMap::new(),
                 pik_request: None,
             });
@@ -372,10 +381,11 @@ pub(crate) fn execute_waterfall(
         let excess = spendable_excess(available_cash, min_cash)?;
         let reserved = available_cash.checked_sub(excess)?;
         let (equity, retained) = if terminal_equity {
-            let gate_open = match &waterfall_spec.distribution_gate {
-                Some(gate) => eval_bool(context, &gate.condition, &mut warnings)?,
-                None => true,
-            };
+            let gate_open = !state.active_covenant_flags.block_distributions
+                && match &waterfall_spec.distribution_gate {
+                    Some(gate) => eval_bool(context, &gate.condition, &mut warnings)?,
+                    None => true,
+                };
             if gate_open {
                 (excess, reserved)
             } else {
@@ -400,6 +410,9 @@ pub(crate) fn execute_waterfall(
             prepayments: Vec::new(),
             available_cash: Some(available_cash),
             revolver_draws: waterfall_spec.revolver_liquidity.as_ref().map(|_| zero),
+            reserve_balances: IndexMap::new(),
+            reserve_funding: (!waterfall_spec.reserves.is_empty()).then_some(zero),
+            reserve_release: (!waterfall_spec.reserves.is_empty()).then_some(zero),
             postings: IndexMap::new(),
             pik_request: None,
         });
@@ -567,22 +580,75 @@ pub(crate) fn execute_waterfall(
         });
     }
 
-    // --- Step 4: Dynamic revolver auto-draw (forecast periods only) ---
+    // --- Step 4a: Debt-service reserve draws (before revolver auto-draw or shortfalls) ---
+    // Seed any uninitialized reserve accounts from their opening balances and
+    // verify currency alignment against the waterfall pool currency.
+    for reserve in &waterfall_spec.reserves {
+        if reserve.opening_balance.currency() != cash_currency {
+            return Err(crate::error::Error::CurrencyMismatch(
+                cash_currency,
+                reserve.opening_balance.currency(),
+            ));
+        }
+        state
+            .reserve_balances
+            .entry(reserve.id.clone())
+            .or_insert(reserve.opening_balance);
+    }
+
+    let mut scheduled_claims = zero_cash;
+    for s in &staged {
+        scheduled_claims = scheduled_claims
+            .checked_add(s.breakdown.fees)?
+            .checked_add(s.breakdown.interest_expense_cash)?
+            .checked_add(s.scheduled_principal)?;
+    }
+
+    let mut total_reserve_release = zero_cash;
+    let mut total_reserve_funding = zero_cash;
+    if !waterfall_spec.reserves.is_empty() {
+        let cash_for_ds = if raw_cash.amount_decimal() > rust_decimal::Decimal::ZERO {
+            raw_cash
+        } else {
+            zero_cash
+        };
+        if cash_for_ds.amount_decimal() < scheduled_claims.amount_decimal() {
+            let mut ds_deficit = scheduled_claims.checked_sub(cash_for_ds)?;
+            for reserve in &waterfall_spec.reserves {
+                if !reserve.allow_debt_service_draw
+                    || ds_deficit.amount_decimal() <= rust_decimal::Decimal::ZERO
+                {
+                    continue;
+                }
+                if let Some(bal) = state.reserve_balances.get_mut(&reserve.id)
+                    && bal.amount_decimal() > rust_decimal::Decimal::ZERO
+                {
+                    let draw = if ds_deficit.amount_decimal() < bal.amount_decimal() {
+                        ds_deficit
+                    } else {
+                        *bal
+                    };
+                    *bal = bal.checked_sub(draw)?;
+                    total_reserve_release = total_reserve_release.checked_add(draw)?;
+                    ds_deficit = ds_deficit.checked_sub(draw)?;
+                }
+            }
+        }
+    }
+
+    // --- Step 4b: Dynamic revolver auto-draw (forecast periods only, halted by DrawStop) ---
     let mut total_revolver_draws = zero_cash;
+    let mut revolver_drawn_this_period: std::collections::HashSet<String> =
+        std::collections::HashSet::new();
     if !runtime.is_actual
+        && !state.active_covenant_flags.draw_stop_active
         && let Some(rl) = &waterfall_spec.revolver_liquidity
         && rl.auto_draw
     {
-        let mut scheduled_claims = zero_cash;
-        for s in &staged {
-            scheduled_claims = scheduled_claims
-                .checked_add(s.breakdown.fees)?
-                .checked_add(s.breakdown.interest_expense_cash)?
-                .checked_add(s.scheduled_principal)?;
-        }
         let target_pool = scheduled_claims.checked_add(min_cash)?;
-        if raw_cash.amount_decimal() < target_pool.amount_decimal() {
-            let mut remaining_shortfall = target_pool.checked_sub(raw_cash)?;
+        let cash_with_reserve = raw_cash.checked_add(total_reserve_release)?;
+        if cash_with_reserve.amount_decimal() < target_pool.amount_decimal() {
+            let mut remaining_shortfall = target_pool.checked_sub(cash_with_reserve)?;
             for facility_id in &rl.facility_ids {
                 if remaining_shortfall.amount_decimal() <= rust_decimal::Decimal::ZERO {
                     break;
@@ -603,6 +669,7 @@ pub(crate) fn execute_waterfall(
                     s.revolver_draw_capacity = Some(cap.checked_sub(draw)?);
                     total_revolver_draws = total_revolver_draws.checked_add(draw)?;
                     remaining_shortfall = remaining_shortfall.checked_sub(draw)?;
+                    revolver_drawn_this_period.insert(facility_id.clone());
                 }
             }
             if remaining_shortfall.amount_decimal() > rust_decimal::Decimal::ZERO {
@@ -616,19 +683,21 @@ pub(crate) fn execute_waterfall(
         }
     }
 
-    let funded_cash = raw_cash.checked_add(total_revolver_draws)?;
-    let available_cash = if funded_cash.amount_decimal() < rust_decimal::Decimal::ZERO {
-        warnings.push(EvalWarning::CapitalStructure {
-            period: context.period_id,
-            warning: CapitalStructureWarning::NegativeAvailableCashFloored {
-                node_id: waterfall_spec.available_cash_node.clone(),
-                amount: funded_cash.amount(),
-            },
-        });
-        zero_cash
-    } else {
-        funded_cash
-    };
+    let operating_plus_revolver = raw_cash.checked_add(total_revolver_draws)?;
+    let floored_operating =
+        if operating_plus_revolver.amount_decimal() < rust_decimal::Decimal::ZERO {
+            warnings.push(EvalWarning::CapitalStructure {
+                period: context.period_id,
+                warning: CapitalStructureWarning::NegativeAvailableCashFloored {
+                    node_id: waterfall_spec.available_cash_node.clone(),
+                    amount: operating_plus_revolver.amount(),
+                },
+            });
+            zero_cash
+        } else {
+            operating_plus_revolver
+        };
+    let initial_available_cash = floored_operating.checked_add(total_reserve_release)?;
 
     // --- Step 5: Available cash caps ---
     //
@@ -641,8 +710,9 @@ pub(crate) fn execute_waterfall(
     let retained_cash: Money;
     let mut prepayments = Vec::new();
     let mut postings = IndexMap::new();
+    let available_cash;
     {
-        let mut remaining_cash = available_cash;
+        let mut remaining_cash = initial_available_cash;
         // Snapshot planned interest and fees so every unpaid amount, however
         // small, is carried forward instead of evaporating when cash runs out.
         let planned_interest: Vec<Money> = staged
@@ -674,10 +744,11 @@ pub(crate) fn execute_waterfall(
                 if excess.amount_decimal() <= rust_decimal::Decimal::ZERO {
                     break;
                 }
-                if let Some(s) = staged
-                    .iter_mut()
-                    .find(|s| s.instrument_id == *facility_id && s.revolver_repay_eligible)
-                {
+                if let Some(s) = staged.iter_mut().find(|s| {
+                    s.instrument_id == *facility_id
+                        && s.revolver_repay_eligible
+                        && !revolver_drawn_this_period.contains(&s.instrument_id)
+                }) {
                     let cap = s.principal.get_prepayment_capacity();
                     if cap.amount_decimal() > rust_decimal::Decimal::ZERO {
                         let repay = if excess.amount_decimal() < cap.amount_decimal() {
@@ -759,6 +830,153 @@ pub(crate) fn execute_waterfall(
                             .checked_add(s.scheduled_principal)?;
                     }
                 }
+                PaymentPriority::Reserve => {
+                    use crate::capital_structure::{CashTrapTrigger, ReserveTargetSpec};
+                    let period_months: f64 = context
+                        .history
+                        .period_bounds(&context.period_id)
+                        .map_or(3.0, |(start, end)| {
+                            let month_diff = (end.year() - start.year()) * 12
+                                + (end.month() as i32 - start.month() as i32);
+                            if month_diff >= 1 && start.day() == end.day() {
+                                f64::from(month_diff)
+                            } else {
+                                ((end - start).whole_days() as f64 / (365.25 / 12.0)).max(1.0)
+                            }
+                        });
+                    let paid_ds = paid.scheduled_debt_service()?;
+                    for reserve in &waterfall_spec.reserves {
+                        let mut bal = state
+                            .reserve_balances
+                            .get(&reserve.id)
+                            .copied()
+                            .unwrap_or(reserve.opening_balance);
+                        let target = match &reserve.target {
+                            ReserveTargetSpec::Fixed { amount } => *amount,
+                            ReserveTargetSpec::Expression { expression } => {
+                                let t =
+                                    eval_money(context, expression, cash_currency, &mut warnings)?;
+                                if t.amount_decimal() < rust_decimal::Decimal::ZERO {
+                                    return Err(input_error(
+                                        context,
+                                        expression,
+                                        "evaluated to negative reserve target",
+                                    ));
+                                }
+                                t
+                            }
+                            ReserveTargetSpec::MonthsOfDebtService { months } => {
+                                let factor = f64::from(*months) / period_months;
+                                paid_ds.checked_mul_f64(factor)?.round(
+                                    u32::from(cash_currency.decimals()),
+                                    finstack_quant_core::config::RoundingMode::MidpointAwayFromZero,
+                                )?
+                            }
+                        };
+
+                        // Determine whether an inline or covenant cash trap is active for this reserve.
+                        let inline_trap_pct = match &reserve.cash_trap {
+                            Some(trap) => {
+                                let triggered = match &trap.trigger {
+                                    CashTrapTrigger::MinPaidDscr {
+                                        cash_measure,
+                                        threshold,
+                                    } => {
+                                        if paid_ds.amount_decimal() <= rust_decimal::Decimal::ZERO {
+                                            false
+                                        } else {
+                                            let cfads = eval_money(
+                                                context,
+                                                cash_measure,
+                                                cash_currency,
+                                                &mut warnings,
+                                            )?;
+                                            (cfads.amount() / paid_ds.amount()) < *threshold
+                                        }
+                                    }
+                                    CashTrapTrigger::Expression { condition } => {
+                                        eval_bool(context, condition, &mut warnings)?
+                                    }
+                                };
+                                if triggered { trap.trap_percentage } else { 0.0 }
+                            }
+                            None => 0.0,
+                        };
+                        let covenant_trap_pct = state
+                            .active_covenant_flags
+                            .trapped_reserves
+                            .get(&Some(reserve.id.clone()))
+                            .copied()
+                            .unwrap_or(0.0);
+                        let effective_trap_pct = inline_trap_pct.max(covenant_trap_pct);
+
+                        // 1. Replenish reserve up to target, or release excess when allowed and untrapped.
+                        if bal.amount_decimal() < target.amount_decimal() {
+                            let need = target.checked_sub(bal)?;
+                            let excess = spendable_excess(remaining_cash, min_cash)?;
+                            let fund = if need.amount_decimal() < excess.amount_decimal() {
+                                need
+                            } else {
+                                excess
+                            };
+                            if fund.amount_decimal() > rust_decimal::Decimal::ZERO {
+                                bal = bal.checked_add(fund)?;
+                                remaining_cash = remaining_cash.checked_sub(fund)?;
+                                total_reserve_funding = total_reserve_funding.checked_add(fund)?;
+                            }
+                        } else if bal.amount_decimal() > target.amount_decimal()
+                            && reserve.release_excess
+                            && effective_trap_pct == 0.0
+                        {
+                            let release = bal.checked_sub(target)?;
+                            bal = target;
+                            remaining_cash = remaining_cash.checked_add(release)?;
+                            total_reserve_release = total_reserve_release.checked_add(release)?;
+                        }
+
+                        // 2. Apply cash trap if triggered (sweeping to facilities or trapping in reserve).
+                        if effective_trap_pct > 0.0 {
+                            let mut excess = spendable_excess(remaining_cash, min_cash)?;
+                            if excess.amount_decimal() > rust_decimal::Decimal::ZERO {
+                                let to_trap = excess.checked_mul_f64(effective_trap_pct)?.round(
+                                    u32::from(cash_currency.decimals()),
+                                    finstack_quant_core::config::RoundingMode::MidpointAwayFromZero,
+                                )?;
+                                let to_trap = if to_trap.amount_decimal() > excess.amount_decimal()
+                                {
+                                    excess
+                                } else {
+                                    to_trap
+                                };
+                                let swept = if let Some(facs) = &reserve.sweep_trapped_to {
+                                    let paid_amt = apply_prepayment(
+                                        &mut staged,
+                                        &mut excess,
+                                        to_trap,
+                                        facs,
+                                        |b| &mut b.sweep_prepayment,
+                                    )?;
+                                    remaining_cash = remaining_cash.checked_sub(paid_amt)?;
+                                    record(PaymentPriority::Sweep, to_trap, paid_amt, false)?;
+                                    paid_amt
+                                } else {
+                                    zero_cash
+                                };
+                                let trapped_in_reserve = to_trap.checked_sub(swept)?;
+                                if trapped_in_reserve.amount_decimal() > rust_decimal::Decimal::ZERO
+                                {
+                                    bal = bal.checked_add(trapped_in_reserve)?;
+                                    remaining_cash =
+                                        remaining_cash.checked_sub(trapped_in_reserve)?;
+                                    total_reserve_funding =
+                                        total_reserve_funding.checked_add(trapped_in_reserve)?;
+                                }
+                            }
+                        }
+
+                        state.reserve_balances.insert(reserve.id.clone(), bal);
+                    }
+                }
                 PaymentPriority::MandatoryPrepayment => {
                     run_auto_repay(&mut staged, &mut remaining_cash, &mut auto_repay_done)?;
                     if let Some(spec) = &waterfall_spec.mandatory_prepayment {
@@ -774,6 +992,102 @@ pub(crate) fn execute_waterfall(
                         remaining_cash = remaining_cash.checked_sub(paid_amt)?;
                         record(*priority, requested, paid_amt, false)?;
                     }
+                    for ps in &waterfall_spec.proceeds_sweeps {
+                        let net_proceeds = eval_money(
+                            context,
+                            &ps.proceeds_expression,
+                            cash_currency,
+                            &mut warnings,
+                        )?;
+                        let reinvested = ps
+                            .reinvestment_expression
+                            .as_deref()
+                            .map(|expr| eval_money(context, expr, cash_currency, &mut warnings))
+                            .transpose()?;
+                        let measured = ps
+                            .rule
+                            .compute_sweep_amount(net_proceeds, reinvested)
+                            .map_err(|err| {
+                                crate::error::Error::capital_structure(format!(
+                                    "proceeds sweep ({:?}) in period {}: {err}",
+                                    ps.rule.source, context.period_id
+                                ))
+                            })?
+                            .round(
+                                u32::from(cash_currency.decimals()),
+                                finstack_quant_core::config::RoundingMode::MidpointAwayFromZero,
+                            )?;
+                        let mut excess = spendable_excess(remaining_cash, min_cash)?;
+                        if let Some(window_days) = ps.rule.reinvestment_window_days {
+                            let (_, period_end) = context
+                                .history
+                                .period_bounds(&context.period_id)
+                                .ok_or_else(|| {
+                                    crate::error::Error::capital_structure(format!(
+                                        "a proceeds sweep with `reinvestment_window_days` needs the dates of period {}",
+                                        context.period_id
+                                    ))
+                                })?;
+                            let close = period_end - time::Duration::days(1);
+                            let queue = state
+                                .proceeds_obligations
+                                .entry(ps.rule.source)
+                                .or_default();
+                            if measured.amount_decimal() > rust_decimal::Decimal::ZERO {
+                                let due_date = close + time::Duration::days(i64::from(window_days));
+                                queue.push((due_date, measured));
+                            }
+                            let mut due = zero_cash;
+                            for (date, amount) in queue.iter() {
+                                if *date <= close {
+                                    due = due.checked_add(*amount)?;
+                                }
+                            }
+                            let paid_amt = apply_prepayment(
+                                &mut staged,
+                                &mut excess,
+                                due,
+                                &ps.facilities,
+                                |b| &mut b.mandatory_prepayment,
+                            )?;
+                            remaining_cash = remaining_cash.checked_sub(paid_amt)?;
+                            let mut left = paid_amt;
+                            for (date, amount) in queue.iter_mut() {
+                                if *date <= close {
+                                    let settled = if left.amount_decimal() < amount.amount_decimal()
+                                    {
+                                        left
+                                    } else {
+                                        *amount
+                                    };
+                                    *amount = amount.checked_sub(settled)?;
+                                    left = left.checked_sub(settled)?;
+                                }
+                            }
+                            queue.retain(|(_, amount)| {
+                                amount.amount_decimal() > rust_decimal::Decimal::ZERO
+                            });
+                            if due.amount_decimal() > rust_decimal::Decimal::ZERO
+                                || paid_amt.amount_decimal() > rust_decimal::Decimal::ZERO
+                            {
+                                record(*priority, due, paid_amt, true)?;
+                            }
+                        } else {
+                            let paid_amt = apply_prepayment(
+                                &mut staged,
+                                &mut excess,
+                                measured,
+                                &ps.facilities,
+                                |b| &mut b.mandatory_prepayment,
+                            )?;
+                            remaining_cash = remaining_cash.checked_sub(paid_amt)?;
+                            if measured.amount_decimal() > rust_decimal::Decimal::ZERO
+                                || paid_amt.amount_decimal() > rust_decimal::Decimal::ZERO
+                            {
+                                record(*priority, measured, paid_amt, false)?;
+                            }
+                        }
+                    }
                 }
                 PaymentPriority::Sweep => {
                     run_auto_repay(&mut staged, &mut remaining_cash, &mut auto_repay_done)?;
@@ -782,6 +1096,8 @@ pub(crate) fn execute_waterfall(
                             context,
                             spec,
                             &paid,
+                            &staged,
+                            state.active_covenant_flags.covenant_sweep_floor,
                             cash_currency,
                             &mut warnings,
                         )?;
@@ -881,13 +1197,36 @@ pub(crate) fn execute_waterfall(
         let mut excess = spendable_excess(remaining_cash, min_cash)?;
         let reserved = remaining_cash.checked_sub(excess)?;
         if terminal_equity {
-            let gate_open = match &waterfall_spec.distribution_gate {
-                Some(gate) => eval_bool(context, &gate.condition, &mut warnings)?,
-                None => true,
-            };
+            let gate_open = !state.active_covenant_flags.block_distributions
+                && match &waterfall_spec.distribution_gate {
+                    Some(gate) => eval_bool(context, &gate.condition, &mut warnings)?,
+                    None => true,
+                };
             if gate_open {
-                equity_distribution = excess;
-                retained_cash = reserved;
+                let untargeted_trap_pct = state
+                    .active_covenant_flags
+                    .trapped_reserves
+                    .get(&None)
+                    .copied()
+                    .unwrap_or(0.0);
+                if untargeted_trap_pct > 0.0
+                    && excess.amount_decimal() > rust_decimal::Decimal::ZERO
+                {
+                    let trapped = excess.checked_mul_f64(untargeted_trap_pct)?.round(
+                        u32::from(cash_currency.decimals()),
+                        finstack_quant_core::config::RoundingMode::MidpointAwayFromZero,
+                    )?;
+                    let trapped = if trapped.amount_decimal() > excess.amount_decimal() {
+                        excess
+                    } else {
+                        trapped
+                    };
+                    equity_distribution = excess.checked_sub(trapped)?;
+                    retained_cash = reserved.checked_add(trapped)?;
+                } else {
+                    equity_distribution = excess;
+                    retained_cash = reserved;
+                }
             } else {
                 if excess.amount_decimal() > rust_decimal::Decimal::ZERO {
                     let blocked = excess;
@@ -959,9 +1298,13 @@ pub(crate) fn execute_waterfall(
             }
         }
 
-        // Whatever cash survives the priority stack is the residual. The
-        // allocatable cash reconciles exactly to what was paid plus it.
-        let mut uses = equity_distribution.checked_add(retained_cash)?;
+        // Whatever cash survives the priority stack is the residual. Total
+        // sources (operating pool + revolver draws + reserve releases) reconcile
+        // exactly to total uses (debt service + reserve funding + equity + retained).
+        available_cash = floored_operating.checked_add(total_reserve_release)?;
+        let mut uses = equity_distribution
+            .checked_add(retained_cash)?
+            .checked_add(total_reserve_funding)?;
         for s in &staged {
             uses = uses
                 .checked_add(s.breakdown.fees)?
@@ -970,8 +1313,8 @@ pub(crate) fn execute_waterfall(
         }
         if uses != available_cash {
             return Err(crate::error::Error::capital_structure(format!(
-                "Waterfall cash does not reconcile in {}: {} {cash_currency} allocated and \
-                 retained against {} {cash_currency} available",
+                "Waterfall cash does not reconcile in {}: {} {cash_currency} allocated, funded, \
+                 and retained against {} {cash_currency} available",
                 context.period_id,
                 uses.amount(),
                 available_cash.amount()
@@ -1106,6 +1449,18 @@ pub(crate) fn execute_waterfall(
         result.insert(instrument_id.to_string(), breakdown);
     }
 
+    let reserve_balances: IndexMap<String, Money> = waterfall_spec
+        .reserves
+        .iter()
+        .filter_map(|r| {
+            state
+                .reserve_balances
+                .get(&r.id)
+                .map(|bal| (r.id.clone(), *bal))
+        })
+        .collect();
+    let has_reserves = !waterfall_spec.reserves.is_empty();
+
     Ok(WaterfallPeriodResult {
         flows: result,
         warnings,
@@ -1117,6 +1472,9 @@ pub(crate) fn execute_waterfall(
             .revolver_liquidity
             .as_ref()
             .map(|_| total_revolver_draws),
+        reserve_balances,
+        reserve_funding: has_reserves.then_some(total_reserve_funding),
+        reserve_release: has_reserves.then_some(total_reserve_release),
         postings,
         pik_request,
     })

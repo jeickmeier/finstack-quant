@@ -156,6 +156,141 @@ impl LeveredRealEstateEquity {
     }
 }
 
+/// Terms for sizing and sculpting a [`TermLoan`] against a [`RealEstateAsset`]'s
+/// forecast unlevered cashflows (`NOI - CapEx`).
+#[derive(Clone, Debug)]
+pub struct RealEstateDebtSculptParams {
+    /// Identifier assigned to the sculpted [`TermLoan`].
+    pub loan_id: InstrumentId,
+    /// Loan origination date.
+    pub issue_date: Date,
+    /// Loan maturity date.
+    pub maturity: Date,
+    /// Target DSCR profile (constant or stepped by date).
+    pub target_dscr: finstack_quant_cashflows::sculpting::TargetDscrSpec,
+    /// Loan coupon specification (fixed or floating).
+    pub rate: finstack_quant_cashflows::builder::RateSpec,
+    /// Coupon payment schedule conventions.
+    pub schedule: finstack_quant_cashflows::builder::ScheduleParams,
+    /// Discount curve identifier for pricing the sculpted loan.
+    pub discount_curve_id: finstack_quant_core::types::CurveId,
+    /// Optional credit curve identifier for pricing the sculpted loan.
+    pub credit_curve_id: Option<finstack_quant_core::types::CurveId>,
+    /// Quote compounding basis for yield/DM reporting on the sculpted loan.
+    pub quote_compounding: finstack_quant_core::math::Compounding,
+    /// Annual yield basis (`Act360` or `Act365F`) on the sculpted loan.
+    pub yield_basis: finstack_quant_valuations_core::metrics::returns::YieldBasis,
+    /// Optional maximum loan-to-value cap (`max_ltv * asset.purchase_price`) applied
+    /// as `max_debt` when `asset.purchase_price` is set.
+    pub max_ltv: Option<f64>,
+    /// Optional additional sculpting constraints (grace period, balloon, max debt, LLCR).
+    pub constraints: finstack_quant_cashflows::sculpting::SculptingConstraints,
+    /// Recurring balance-based fee in basis points per annum (defaults to 0).
+    pub periodic_fee_bp: rust_decimal::Decimal,
+}
+
+/// Sculpt and construct a validated [`TermLoan`] sized against a
+/// [`RealEstateAsset`]'s unlevered cashflows (`NOI - CapEx`).
+///
+/// Feeds the asset's projected unlevered cashflows over `(issue_date, maturity]`
+/// into [`finstack_quant_cashflows::sculpting::sculpt_debt`] (using
+/// [`CfadsAlignment::AggregateByPeriod`](finstack_quant_cashflows::sculpting::CfadsAlignment::AggregateByPeriod)
+/// so annual or irregular NOI entries align cleanly with debt periods) and
+/// returns both the constructed [`TermLoan`] and the full
+/// [`SculptedDebtResult`](finstack_quant_cashflows::sculpting::SculptedDebtResult).
+///
+/// # Arguments
+///
+/// * `asset` - Unlevered real estate asset supplying `NOI - CapEx` cashflows and optional `purchase_price`.
+/// * `params` - Loan rate, schedule, target DSCR, optional `max_ltv`, and sculpting constraints.
+/// * `as_of` - Valuation / observation cutoff date for unlevered flows and floating-rate projection.
+/// * `market` - Market context supplying forward and discount curves.
+///
+/// # Errors
+///
+/// Returns a validation error if the asset fails pricing validation, `max_ltv`
+/// is non-positive or missing `purchase_price`, sculpting fails, or the
+/// resulting [`TermLoan`] fails validation.
+pub fn sculpt_term_loan_from_real_estate(
+    asset: &RealEstateAsset,
+    params: &RealEstateDebtSculptParams,
+    as_of: Date,
+    market: &MarketContext,
+) -> finstack_quant_core::Result<(
+    TermLoan,
+    finstack_quant_cashflows::sculpting::SculptedDebtResult,
+)> {
+    asset.validate_for_pricing()?;
+    let mut constraints = params.constraints.clone();
+    if let Some(max_ltv) = params.max_ltv {
+        if !max_ltv.is_finite() || max_ltv <= 0.0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "sculpt_term_loan_from_real_estate: max_ltv must be finite and positive; got {max_ltv}"
+            )));
+        }
+        let purchase_price = asset.purchase_price.ok_or_else(|| {
+            finstack_quant_core::Error::Validation(
+                "sculpt_term_loan_from_real_estate: max_ltv requires asset.purchase_price".into(),
+            )
+        })?;
+        let ltv_cap = Money::new(purchase_price.amount() * max_ltv, asset.currency)?;
+        constraints.max_debt = Some(match constraints.max_debt {
+            Some(existing) if existing.amount() < ltv_cap.amount() => existing,
+            _ => ltv_cap,
+        });
+    }
+
+    let raw_flows =
+        finstack_quant_valuations_equity::real_estate::pricer::unlevered_flows(asset, as_of)?;
+    let cfads: Vec<(Date, Money)> = raw_flows
+        .into_iter()
+        .filter(|(d, _)| *d > params.issue_date && *d <= params.maturity)
+        .map(|(d, amt)| Money::from_model_value(amt, asset.currency).map(|m| (d, m)))
+        .collect::<finstack_quant_core::Result<Vec<_>>>()?;
+
+    let request = finstack_quant_cashflows::sculpting::SculptingRequest {
+        issue_date: params.issue_date,
+        maturity: params.maturity,
+        currency: asset.currency,
+        cfads,
+        cfads_alignment: finstack_quant_cashflows::sculpting::CfadsAlignment::AggregateByPeriod,
+        target_dscr: params.target_dscr.clone(),
+        rate: params.rate.clone(),
+        schedule: params.schedule.clone(),
+        periodic_fee_bp: params.periodic_fee_bp,
+        constraints,
+        as_of: Some(as_of),
+    };
+    let sculpted = finstack_quant_cashflows::sculpting::sculpt_debt(&request, Some(market))?;
+
+    let loan = TermLoan::builder()
+        .id(params.loan_id.clone())
+        .currency(asset.currency)
+        .notional_limit(sculpted.sized_principal)
+        .issue_date(params.issue_date)
+        .maturity(params.maturity)
+        .rate(params.rate.clone())
+        .frequency(params.schedule.frequency)
+        .quote_compounding(params.quote_compounding)
+        .day_count(params.schedule.day_count)
+        .yield_basis(params.yield_basis)
+        .business_day_convention(params.schedule.business_day_convention)
+        .calendar_id_opt(Some(params.schedule.calendar_id.clone()))
+        .stub(params.schedule.stub)
+        .discount_curve_id(params.discount_curve_id.clone())
+        .credit_curve_id_opt(params.credit_curve_id.clone())
+        .amortization(sculpted.amortization.clone())
+        .coupon_type(finstack_quant_cashflows::builder::CouponType::Cash)
+        .upfront_fee_opt(None)
+        .ddtl_opt(None)
+        .covenants_opt(None)
+        .oid_eir_opt(None)
+        .call_schedule_opt(None)
+        .attributes(Attributes::new())
+        .build()?;
+    Ok((loan, sculpted))
+}
+
 impl Instrument for LeveredRealEstateEquity {
     fn includes_valuation_date_cashflows(&self) -> bool {
         true
@@ -402,5 +537,100 @@ mod tests {
                 ),
             }
         }
+    }
+
+    #[test]
+    fn sculpt_term_loan_from_real_estate_satisfies_target_dscr_and_max_ltv() {
+        use crate::metrics::MetricId;
+        use finstack_quant_cashflows::builder::{RateSpec, RollRule, ScheduleParams};
+        use finstack_quant_cashflows::sculpting::{SculptingConstraints, TargetDscrSpec};
+        use finstack_quant_core::dates::{BusinessDayConvention, StubKind, Tenor};
+        use finstack_quant_core::market_data::term_structures::DiscountCurve;
+        use finstack_quant_core::math::Compounding;
+        use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
+        use finstack_quant_core::types::CurveId;
+        use finstack_quant_valuations_core::metrics::MetricContext;
+        use finstack_quant_valuations_core::metrics::returns::YieldBasis;
+        use std::sync::Arc;
+        use time::macros::date;
+
+        let as_of = date!(2025 - 01 - 01);
+        let maturity = date!(2028 - 01 - 01);
+        let mut asset = RealEstateAsset::example().expect("example asset");
+        asset.purchase_price = Some(Money::from((10_000_000_i64, Currency::USD)));
+        asset.sale_date = Some(maturity);
+        asset.noi_schedule = vec![
+            (date!(2026 - 01 - 01), 1_200_000.0),
+            (date!(2027 - 01 - 01), 1_300_000.0),
+            (date!(2028 - 01 - 01), 1_400_000.0),
+        ];
+        asset.capex_schedule = None;
+        asset.valuation_method = RealEstateValuationMethod::Dcf;
+
+        let disc = DiscountCurve::builder("USD-OIS")
+            .base_date(as_of)
+            .knots([(0.0, 1.0), (5.0, (-0.04_f64 * 5.0).exp())])
+            .day_count(DayCount::Act365F)
+            .interp(InterpStyle::MonotoneConvex)
+            .extrapolation(ExtrapolationPolicy::Extend)
+            .build()
+            .expect("disc");
+        let market = MarketContext::new().insert(disc).expect("market");
+
+        let params = RealEstateDebtSculptParams {
+            loan_id: InstrumentId::new("RE-SCULPTED-TL"),
+            issue_date: as_of,
+            maturity,
+            target_dscr: TargetDscrSpec::Constant { dscr: 1.35 },
+            rate: RateSpec::Fixed { rate: 0.06 },
+            schedule: ScheduleParams {
+                frequency: Tenor::annual(),
+                day_count: DayCount::Thirty360,
+                business_day_convention: BusinessDayConvention::Unadjusted,
+                calendar_id: "weekends_only".into(),
+                stub: StubKind::None,
+                end_of_month: false,
+                payment_lag_days: 0,
+                adjust_accrual_dates: false,
+                roll_rule: RollRule::None,
+            },
+            discount_curve_id: CurveId::new("USD-OIS"),
+            credit_curve_id: None,
+            quote_compounding: Compounding::Periodic(std::num::NonZeroU32::MIN),
+            yield_basis: YieldBasis::Act365F,
+            max_ltv: Some(0.65),
+            constraints: SculptingConstraints::default(),
+            periodic_fee_bp: rust_decimal::Decimal::ZERO,
+        };
+
+        let (loan, sculpted) = sculpt_term_loan_from_real_estate(&asset, &params, as_of, &market)
+            .expect("sculpted RE loan");
+        assert!(loan.notional_limit.amount() <= 6_500_000.0 + 1e-6);
+        assert!(sculpted.min_dscr >= 1.35 - 1e-5);
+
+        let equity = LeveredRealEstateEquity::builder()
+            .id(InstrumentId::new("RE-SCULPTED-EQ"))
+            .currency(Currency::USD)
+            .asset(asset)
+            .financing(vec![RealEstateFinancing::TermLoan(loan)])
+            .attributes(Default::default())
+            .build()
+            .expect("levered equity");
+
+        let registry = crate::pricer::STANDARD.metrics();
+        let mut ctx = MetricContext::new(
+            Arc::new(equity),
+            Arc::new(market),
+            as_of,
+            Money::from((0_i64, Currency::USD)),
+            MetricContext::default_config(),
+        );
+        let computed = registry
+            .compute(&[MetricId::custom("real_estate::dscr_min")], &mut ctx)
+            .expect("dscr_min");
+        let dscr_min = *computed
+            .get(&MetricId::custom("real_estate::dscr_min"))
+            .expect("dscr_min value");
+        assert!(dscr_min >= 1.35 - 1e-4, "expected >= 1.35x, got {dscr_min}");
     }
 }

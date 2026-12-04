@@ -1860,6 +1860,7 @@ mod tests {
                 payment_classes: classes,
                 ..WaterfallSpec::default()
             }),
+            covenants: None,
         });
         model
     }

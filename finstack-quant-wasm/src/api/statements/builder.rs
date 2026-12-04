@@ -13,7 +13,7 @@ use crate::utils::{to_js_err, to_js_value};
 use finstack_quant_core::dates::{Date, PeriodId};
 use finstack_quant_core::money::Money;
 use finstack_quant_statements::builder::{MixedNodeBuilder, ModelBuilder};
-use finstack_quant_statements::capital_structure::WaterfallSpec;
+use finstack_quant_statements::capital_structure::{CapitalStructureCovenantsSpec, WaterfallSpec};
 use finstack_quant_statements::types::{
     AmountOrScalar, FinancialStatementInstrument, ForecastSpec, NodeSpec, RollupMethod,
 };
@@ -660,6 +660,28 @@ impl JsModelBuilder {
     ) -> Result<(), JsValue> {
         let spec: WaterfallSpec = from_js_json(&waterfall_spec, "waterfallSpec")?;
         self.builder_mut()?.waterfall(spec);
+        Ok(())
+    }
+
+    /// Attach closed-loop maintenance covenants and consequence enforcement rules
+    /// to the capital structure.
+    ///
+    /// Twin of Python `ModelBuilder.covenants` (Rust `ModelBuilder::covenants`).
+    /// Covenants are evaluated after each forecast period closes and enforced on
+    /// subsequent periods without introducing intra-period cycles.
+    ///
+    /// @param covenantsSpec - `CapitalStructureCovenantsSpec` attached to the capital structure (object or JSON).
+    /// @throws Error with kind `validation` if `covenantsSpec` is malformed or the builder was consumed.
+    pub fn covenants(
+        &mut self,
+        #[wasm_bindgen(
+            js_name = "covenantsSpec",
+            unchecked_param_type = "generated.statements.CapitalStructureCovenantsSpec | string"
+        )]
+        covenants_spec: JsValue,
+    ) -> Result<(), JsValue> {
+        let spec: CapitalStructureCovenantsSpec = from_js_json(&covenants_spec, "covenantsSpec")?;
+        self.builder_mut()?.covenants(spec);
         Ok(())
     }
 

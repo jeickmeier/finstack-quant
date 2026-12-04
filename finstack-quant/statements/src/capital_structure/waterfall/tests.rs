@@ -481,6 +481,7 @@ fn inconsistent_breakdown_currency_errors_rather_than_panicking() {
                 pik_fraction: rust_decimal::Decimal::ONE,
                 min_coupon_periods: 0,
                 notice_days: 0,
+                pik_margin_step_bp: rust_decimal::Decimal::ZERO,
             }],
         }),
         ..Default::default()
@@ -528,6 +529,7 @@ fn pik_liquidity_metric_rejects_non_finite_value() {
                 pik_fraction: rust_decimal::Decimal::ONE,
                 min_coupon_periods: 0,
                 notice_days: 0,
+                pik_margin_step_bp: rust_decimal::Decimal::ZERO,
             }],
         }),
         ..Default::default()
@@ -1555,6 +1557,7 @@ fn waterfall_errors_preserve_state_and_retry_matches_a_clean_run() {
                 pik_fraction: rust_decimal::Decimal::ONE,
                 min_coupon_periods: 3,
                 notice_days: 0,
+                pik_margin_step_bp: rust_decimal::Decimal::ZERO,
             }],
         }),
         mandatory_prepayment: Some(crate::capital_structure::PrepaymentSpec {
@@ -1638,6 +1641,7 @@ fn the_waterfall_reports_its_postings_and_pik_request() {
                 pik_fraction: rust_decimal::Decimal::ONE,
                 min_coupon_periods: 0,
                 notice_days: 0,
+                pik_margin_step_bp: rust_decimal::Decimal::ZERO,
             }],
         }),
         mandatory_prepayment: Some(crate::capital_structure::PrepaymentSpec {

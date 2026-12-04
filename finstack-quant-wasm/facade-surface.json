@@ -424,7 +424,8 @@
       "scheduleParamsUsdSofrSwap",
       "scheduleParamsUsdTreasury",
       "scheduleParamsValidate",
-      "schema"
+      "schema",
+      "sculptDebt"
     ]
   },
   "cashflows.AccrualIndex": {
@@ -453,6 +454,7 @@
       "floatingCf",
       "free",
       "paymentSplitProgram",
+      "prepaymentApplicationOrder",
       "principal",
       "principalExchange",
       "stepUpCf"
@@ -633,6 +635,9 @@
     "kind": "function"
   },
   "cashflows.schema.validate": {
+    "kind": "function"
+  },
+  "cashflows.sculptDebt": {
     "kind": "function"
   },
   "core": {
@@ -4000,6 +4005,7 @@
       "build",
       "compute",
       "constant",
+      "covenants",
       "currency",
       "forecast",
       "free",
@@ -5065,6 +5071,7 @@
       "metricPricingOverrides",
       "notionalLimit",
       "oidEir",
+      "prepaymentApplicationOrder",
       "quoteCompounding",
       "rate",
       "scenarioPricingOverrides",
@@ -5090,6 +5097,7 @@
     ],
     "getters": [
       "attributes",
+      "borrowingBase",
       "businessDayConvention",
       "calendarId",
       "commitment",
@@ -5113,6 +5121,7 @@
       "maturity",
       "metricPricingOverrides",
       "oidEir",
+      "overadvancePolicy",
       "paymentLagDays",
       "quoteCompounding",
       "rate",
@@ -5121,6 +5130,7 @@
       "scheduledFees",
       "settlementDays",
       "stub",
+      "termOut",
       "yieldBasis"
     ]
   },
@@ -8928,6 +8938,7 @@
       "metricPricingOverrides",
       "notionalLimit",
       "oidEir",
+      "prepaymentApplicationOrder",
       "quoteCompounding",
       "rate",
       "scenarioPricingOverrides",
@@ -8944,6 +8955,7 @@
     "statics": [],
     "methods": [
       "attributes",
+      "borrowingBase",
       "build",
       "businessDayConvention",
       "calendarId",
@@ -8966,6 +8978,7 @@
       "maturity",
       "metricPricingOverrides",
       "oidEir",
+      "overadvancePolicy",
       "paymentLagDays",
       "quoteCompounding",
       "rate",
@@ -8974,6 +8987,7 @@
       "scheduledFees",
       "settlementDays",
       "stub",
+      "termOut",
       "yieldBasis"
     ],
     "getters": []

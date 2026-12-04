@@ -80,7 +80,9 @@ pub use rate_helpers::{
 pub use schedule::merge::{merge_cashflow_schedules, outstanding_on};
 pub use schedule::table::CashFlowRow;
 pub use schedule::types::{CashFlowMeta, CashFlowSchedule, CashflowRepresentation};
-pub use specs::amortization::{AmortizationSpec, Notional};
+pub use specs::amortization::{
+    AmortizationSpec, LevelPaymentResetPolicy, Notional, PrepaymentApplicationOrder,
+};
 pub use specs::coupon::{
     CouponType, FixedCouponSpec, FloatingCouponSpec, FloatingLegCompounding, FloatingRateFallback,
     FloatingRateSpec, OvernightIndexConstraintApplication, StepUpCouponSpec,

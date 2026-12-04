@@ -1,6 +1,5 @@
 //! Point-in-time covenant testing over explicitly qualified statement observations.
 
-use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, Period, PeriodId};
 use finstack_quant_core::money::Money;
 use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
@@ -21,30 +20,9 @@ fn invalid(message: impl Into<String>) -> Error {
     Error::Validation(message.into())
 }
 
-/// Comparable units of the elected statement observation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-pub enum CovenantStatementUnit {
-    /// Scalar ratio in turns, such as 4.2 for 4.2x.
-    Ratio,
-    /// Monetary amount whose denomination must match the covenant terms.
-    Money {
-        /// Expected consistent ISO reporting currency.
-        currency: Currency,
-    },
-}
-
-/// Bind one contractual metric, denominator or springing trigger to a named node.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
-pub struct CovenantObservationBinding {
-    /// Exact statement node identifier, with no name fallback.
-    pub node: String,
-    /// Expected monetary or ratio units.
-    pub unit: CovenantStatementUnit,
-}
+use finstack_quant_statements::capital_structure::{
+    CovenantObservationBinding, CovenantStatementUnit,
+};
 
 /// Authoritative scope, cutoff and statement node bindings for covenant tests.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -850,7 +828,9 @@ pub fn compute_covenant_cushions(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use finstack_quant_core::{dates::Tenor, market_data::context::MarketContext};
+    use finstack_quant_core::{
+        currency::Currency, dates::Tenor, market_data::context::MarketContext,
+    };
     use finstack_quant_covenants::{
         Covenant, CovenantSpec, CovenantType, CovenantWaiver, SpringingCondition, ThresholdTest,
     };

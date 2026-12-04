@@ -140,6 +140,26 @@ impl ReplayTemplate {
             Self::build_floating(&inputs, include_as_of_option_cash)?;
         if matches!(
             &bond.cashflow_spec,
+            CashflowSpec::Amortizing {
+                schedule: finstack_quant_cashflows::builder::AmortizationSpec::LevelPayment { .. },
+                ..
+            }
+        ) && floating.iter().any(|coupon| match &coupon.rate_model {
+            FloatingRateModel::Term(ObservedRateSource::Conditional(_)) => true,
+            FloatingRateModel::Overnight(model) => model
+                .sources
+                .values()
+                .any(|source| matches!(source, ObservedRateSource::Conditional(_))),
+            FloatingRateModel::Term(ObservedRateSource::Fixed(_)) => false,
+        }) {
+            return Err(Error::Validation(format!(
+                "Bond '{}' hazard LSMC does not support stochastic floating rate resets with \
+                 level_payment amortization: principal balances become path-dependent",
+                bond.id.as_str()
+            )));
+        }
+        if matches!(
+            &bond.cashflow_spec,
             CashflowSpec::Amortizing { schedule, .. }
                 if !matches!(schedule, finstack_quant_cashflows::builder::AmortizationSpec::None)
         ) && floating.iter().any(|coupon| {

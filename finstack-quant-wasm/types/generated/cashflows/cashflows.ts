@@ -69,7 +69,71 @@ export type AmortizationSpec =
          */
         items: [valuations.DateWire, valuations.Money][];
       };
+    }
+  | {
+      level_payment: {
+        /**
+         * Optional total amortization period count (must be at least the number
+         * of active coupon boundaries; values greater than the active count
+         * leave a natural balloon redeemed as `CFKind::Notional` at maturity).
+         * Mutually exclusive with `final_notional`.
+         */
+        amortization_periods?: number | null;
+        /**
+         * Optional economic end of level-payment amortization (defaults to the
+         * terminal coupon accrual boundary).
+         */
+        end?: valuations.DateWire | null;
+        /**
+         * Optional target remaining balloon principal at `end`. Mutually
+         * exclusive with `amortization_periods`. Defaults to zero when neither
+         * is set.
+         */
+        final_notional?: valuations.Money | null;
+        /**
+         * Policy for floating-rate resets and step-up coupon changes. Defaults
+         * to [`LevelPaymentResetPolicy::ReamortizeOnReset`].
+         */
+        reset_policy?: LevelPaymentResetPolicy;
+        /**
+         * Optional economic amortization start (interest-only grace period ends
+         * on `start`; installments fall on coupon boundaries strictly after it).
+         * Defaults to the issue date.
+         */
+        start?: valuations.DateWire | null;
+      };
+    }
+  | {
+      weighted_schedule: {
+        /**
+         * Optional economic end of weighted amortization (defaults to the
+         * terminal coupon accrual boundary).
+         */
+        end?: valuations.DateWire | null;
+        /**
+         * Optional target remaining principal after the weighted schedule
+         * completes. Defaults to zero.
+         */
+        final_notional?: valuations.Money | null;
+        /**
+         * Optional economic amortization start (grace/IO period ends on `start`;
+         * weights apply to coupon boundaries strictly after it). Defaults to
+         * the issue date.
+         */
+        start?: valuations.DateWire | null;
+        /**
+         * Non-negative period weights aligned 1-to-1 with active coupon
+         * boundaries in `(start, end]`. Must be non-empty with strictly
+         * positive sum.
+         */
+        weights: number[];
+      };
     };
+/**
+ * Policy controlling how [`AmortizationSpec::LevelPayment`] responds to
+ * coupon rate changes (floating-rate resets or step-up coupon steps).
+ */
+export type LevelPaymentResetPolicy = "reamortize_on_reset" | "fixed_payment_cap_zero" | "fixed_payment_negative_amort";
 /**
  * Enumeration of cash-flow kinds for classification and ordering.
  *
@@ -508,6 +572,12 @@ export type PaymentProgramSpec =
       steps: PaymentStepSpec[];
     };
 /**
+ * Policy controlling how unscheduled prepayments (`CFKind::PrePayment`, such as
+ * cash sweeps, proceeds sweeps, or external waterfall postings) reduce future
+ * scheduled amortization installments.
+ */
+export type PrepaymentApplicationOrder = "inverse_order" | "pro_rata" | "forward_order";
+/**
  * Whether the builder emits issue-funding and maturity-redemption notionals.
  *
  * Outstanding still starts at the configured initial principal for coupon
@@ -523,6 +593,10 @@ export type PaymentProgramSpec =
  *   balloon on the lagged redemption date.
  */
 export type PrincipalExchange = "none" | "initial_and_final";
+/**
+ * How caller-supplied CFADS observations align to coupon / debt-service periods.
+ */
+export type CfadsAlignment = "exact" | "aggregate_by_period";
 /**
  * Cashflow default-model specification.
  */
@@ -616,6 +690,51 @@ export type PrepaymentModelSpec =
        * Annual CPR per month of seasoning as decimals, month 1 first.
        */
       monthly_cpr: number[];
+    };
+/**
+ * Contractual coupon of a loan facility or note: a fixed all-in rate or a
+ * floating index plus spread.
+ *
+ * Shared by the valuations term loan, revolving credit facility, asset-backed
+ * facility and structured-credit tranche coupons.
+ */
+export type RateSpec =
+  | {
+      fixed: {
+        /**
+         * Annual rate as a decimal (`0.06` = 6%).
+         */
+        rate: number;
+      };
+    }
+  | {
+      floating: FloatingRateSpec;
+    };
+/**
+ * Which sizing constraint determined [`SculptedDebtResult::sized_principal`].
+ */
+export type SculptingBindingConstraint = "dscr" | "max_debt" | "min_llcr";
+/**
+ * Target Debt Service Coverage Ratio (DSCR) profile over the loan life.
+ *
+ * Project finance structures commonly pair a lower target DSCR during
+ * contracted off-take phases (e.g., 1.25x) with a higher target DSCR during
+ * merchant phases (e.g., 1.40x).
+ */
+export type TargetDscrSpec =
+  | {
+      /**
+       * Target coverage ratio (e.g., `1.30` for 1.30x DSCR).
+       */
+      dscr: number;
+      type: "constant";
+    }
+  | {
+      /**
+       * Ordered `(effective_date, target_dscr)` step pairs.
+       */
+      schedule: [valuations.DateWire, number][];
+      type: "stepped";
     };
 
 /**
@@ -945,6 +1064,11 @@ export interface CashflowScheduleBuildSpec {
    * Payment-split instructions, applied after coupon instructions.
    */
   payment_program?: PaymentProgramSpec[];
+  /**
+   * Policy controlling how unscheduled prepayments reduce future scheduled
+   * amortization installments. Defaults to [`PrepaymentApplicationOrder::InverseOrder`].
+   */
+  prepayment_application_order?: PrepaymentApplicationOrder;
   /**
    * Explicit principal events to add after the base principal setup.
    */
@@ -1460,9 +1584,22 @@ export interface PaymentStepSpec {
  */
 export interface PrincipalEventSpec {
   /**
+   * Optional per-event override for how a `CFKind::PrePayment` reduction
+   * adjusts subsequent scheduled amortization (`InverseOrder`, `ProRata`, or
+   * `ForwardOrder`). `None` inherits the builder's `prepayment_application_order`.
+   */
+  application_order?: PrepaymentApplicationOrder | null;
+  /**
+   * When `true` and `delta < 0`, cap the repayment and its cash leg at the
+   * live outstanding balance instead of failing if prior amortization or
+   * sweeps reduced the balance below `-delta`.
+   */
+  cap_to_outstanding?: boolean;
+  /**
    * Optional settlement amount before classification-dependent sign handling.
-   * When omitted, amortization repayments use `-delta` and draws use `delta`.
-   * Amortization emits this amount as a receipt; other kinds negate it.
+   * When omitted, amortization and prepayment repayments use `-delta` and
+   * draws use `delta`. Amortization and prepayment emit this amount as a
+   * receipt; other kinds negate it.
    */
   cash?: valuations.Money | null;
   /**
@@ -1599,4 +1736,194 @@ export interface ScheduleParams {
    * whole number of periods.
    */
   stub?: StubKind;
+}
+/**
+ * DSCR-sculpted debt sizing result, amortization schedule, and coverage diagnostics.
+ */
+export interface SculptedDebtResult {
+  /**
+   * Ready-to-use [`AmortizationSpec::CustomPrincipal`] pluggable into `TermLoan`, `Bond`, or `CashFlowBuilder`.
+   */
+  amortization: AmortizationSpec;
+  /**
+   * Total CFADS divided by total scheduled debt service over the loan life.
+   */
+  average_dscr: number;
+  /**
+   * Constraint that determined `sized_principal`.
+   */
+  binding_constraint: SculptingBindingConstraint;
+  /**
+   * Uniform DSCR multiplier applied when `max_debt` or `min_llcr` bound (`1.0` when DSCR binds).
+   */
+  dscr_uplift_factor: number;
+  /**
+   * Realized Loan Life Coverage Ratio (`PV(CFADS) / sized_principal`), if `sized_principal > 0`.
+   */
+  llcr?: number | null;
+  /**
+   * Minimum realized DSCR across all periods with positive debt service.
+   */
+  min_dscr: number;
+  /**
+   * Per-period sculpted balances, debt service, and realized coverage ratios.
+   */
+  periods: SculptedPeriod[];
+  /**
+   * Materialized and validated [`CashFlowSchedule`] matching `sized_principal` and `amortization`.
+   */
+  schedule: CashFlowSchedule;
+  /**
+   * Final sized initial principal respecting all active constraints.
+   */
+  sized_principal: valuations.Money;
+  /**
+   * Pure DSCR-sculpted capacity before `max_debt` and `min_llcr` caps.
+   */
+  unconstrained_principal: valuations.Money;
+}
+/**
+ * Per-period cashflow and coverage breakdown of a sculpted debt schedule.
+ */
+export interface SculptedPeriod {
+  /**
+   * Period accrual end date (economic balance date).
+   */
+  accrual_end: valuations.DateWire;
+  /**
+   * Period accrual start date.
+   */
+  accrual_start: valuations.DateWire;
+  /**
+   * Realized DSCR (`cfads / total_debt_service`), or `None` if `total_debt_service == 0`.
+   */
+  actual_dscr?: number | null;
+  /**
+   * Period CFADS aligned to this debt-service period.
+   */
+  cfads: valuations.Money;
+  /**
+   * Closing principal balance after scheduled principal (before terminal balloon redemption).
+   */
+  closing_balance: valuations.Money;
+  /**
+   * Effective annual coupon rate (decimal).
+   */
+  effective_rate: number;
+  /**
+   * Recurring balance-based fees for the period.
+   */
+  fees: valuations.Money;
+  /**
+   * Cash coupon interest for the period.
+   */
+  interest: valuations.Money;
+  /**
+   * Opening principal balance at period start.
+   */
+  opening_balance: valuations.Money;
+  /**
+   * Adjusted cash payment date.
+   */
+  payment_date: valuations.DateWire;
+  /**
+   * Sculpted scheduled principal repayment (`CFKind::Amortization`).
+   */
+  scheduled_principal: valuations.Money;
+  /**
+   * Contractual target DSCR for this period.
+   */
+  target_dscr: number;
+  /**
+   * Total scheduled debt service (`interest + fees + scheduled_principal`).
+   */
+  total_debt_service: valuations.Money;
+  /**
+   * Accrual year fraction for the period.
+   */
+  year_fraction: number;
+}
+/**
+ * Additional sizing and amortization constraints on DSCR debt sculpting.
+ */
+export interface SculptingConstraints {
+  /**
+   * Optional interest-only grace end date; periods with `accrual_end <= grace_end`
+   * have zero scheduled principal repayment.
+   */
+  grace_end?: valuations.DateWire | null;
+  /**
+   * Optional discount curve identifier for discounting CFADS in LLCR sizing.
+   * When omitted, CFADS is discounted at the debt's own period interest+fee factors.
+   */
+  llcr_discount_curve_id?: valuations.Id | null;
+  /**
+   * Optional maximum debt size (e.g., leverage or LTV cap). When binding,
+   * target DSCR is scaled up uniformly so the smaller loan still amortizes
+   * cleanly to `target_balloon`.
+   */
+  max_debt?: valuations.Money | null;
+  /**
+   * Optional minimum Loan Life Coverage Ratio (`PV(CFADS) / sized_principal >= min_llcr`).
+   */
+  min_llcr?: number | null;
+  /**
+   * Enforce non-negative scheduled principal (`P_i >= 0`) in every period
+   * (default `true`). When `true`, CFADS dips clamp debt capacity so neither
+   * negative amortization nor a DSCR breach occurs.
+   */
+  non_negative_principal?: boolean;
+  /**
+   * Optional target residual balloon principal at maturity (defaults to zero).
+   */
+  target_balloon?: valuations.Money | null;
+}
+/**
+ * DSCR / target-coverage debt sculpting request.
+ */
+export interface SculptingRequest {
+  /**
+   * Optional valuation cutoff date separating historical fixings from projected forwards.
+   */
+  as_of?: valuations.DateWire | null;
+  /**
+   * Forecast Cash Flow Available for Debt Service (`(date, amount)` pairs) in `currency`.
+   */
+  cfads: [valuations.DateWire, valuations.Money][];
+  /**
+   * How `cfads` dates map onto debt-service coupon boundaries. Defaults to [`CfadsAlignment::Exact`].
+   */
+  cfads_alignment?: CfadsAlignment;
+  /**
+   * Optional grace period, balloon, max-debt cap, LLCR cap, and non-negative principal policy.
+   */
+  constraints?: SculptingConstraints;
+  /**
+   * Currency of CFADS, debt principal, and emitted cashflows.
+   */
+  currency: valuations.Currency;
+  /**
+   * Loan origination / issue date.
+   */
+  issue_date: valuations.DateWire;
+  /**
+   * Loan maturity date.
+   */
+  maturity: valuations.DateWire;
+  /**
+   * Optional recurring drawn-balance fee in annual basis points (`100` = 1% p.a.).
+   */
+  periodic_fee_bp?: valuations.DecimalWire;
+  /**
+   * Debt coupon specification (fixed decimal rate or floating index + spread).
+   */
+  rate: RateSpec;
+  /**
+   * Payment frequency, day count, calendar, BDC, stub, and payment lag conventions.
+   */
+  schedule: ScheduleParams;
+  /**
+   * Target DSCR profile (constant or stepped by effective date).
+   */
+  target_dscr: TargetDscrSpec;
 }

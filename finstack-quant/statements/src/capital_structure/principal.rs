@@ -183,6 +183,12 @@ impl PrincipalAllocation {
         })
     }
 
+    /// Current economic principal balance (updated live after draws and prepayments).
+    #[must_use]
+    pub(crate) fn economic_balance(&self) -> Money {
+        self.economic
+    }
+
     /// Principal that can still be prepaid: economic principal less the face
     /// already paid for.
     pub(crate) fn get_prepayment_capacity(&self) -> Money {

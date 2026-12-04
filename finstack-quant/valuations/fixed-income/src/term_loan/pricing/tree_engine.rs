@@ -822,6 +822,20 @@ impl TermLoanTreePricer {
                         .is_none_or(|next| next.date > origin)
             })
         });
+        if effective_rate_volatility > 0.0
+            && matches!(loan.rate, RateSpec::Floating(_))
+            && matches!(
+                loan.amortization,
+                finstack_quant_cashflows::builder::AmortizationSpec::LevelPayment { .. }
+            )
+        {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "TermLoan '{}' combines stochastic short-rate volatility with floating-rate \
+                 level_payment amortization, which makes principal balances path-dependent; \
+                 set hw1f_sigma to zero for deterministic forward-curve amortization",
+                loan.id
+            )));
+        }
         if effective_rate_volatility > 0.0 && has_live_make_whole {
             return Err(finstack_quant_core::Error::Validation(format!(
                 "TermLoan '{}' has a make-whole call, but stochastic-rate pricing does not model its exercise-date reference curve; set hw1f_sigma to zero for deterministic reference-curve pricing",

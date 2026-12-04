@@ -324,3 +324,108 @@ fn monte_carlo_evaluates_floating_debt_on_the_supplied_market() {
         serde_json::to_value(&again).expect("serialize")
     );
 }
+
+#[test]
+fn monte_carlo_covenant_consequences_are_independent_per_path() {
+    use finstack_quant_covenants::{Covenant, CovenantConsequence, CovenantSpec, CovenantType};
+    use finstack_quant_statements::capital_structure::{
+        CapitalStructureCovenantsSpec, CovenantObservationBinding, CovenantStatementUnit,
+        FacilitySelection,
+    };
+    use std::collections::BTreeMap;
+
+    let mut builder = ModelBuilder::new("mc-covenant-isolation");
+    builder
+        .periods("2025Q1..Q4", Some("2025Q1"))
+        .expect("periods");
+    builder.currency(Currency::USD);
+    builder.add_debt("TL-001", term_loan());
+
+    let mut ebitda = builder.mixed("ebitda");
+    ebitda.values(&[(
+        q(1),
+        AmountOrScalar::Amount(Money::new(3_000_000.0, Currency::USD).expect("money")),
+    )]);
+    ebitda.forecast(ForecastSpec::log_normal(-0.18, 0.25, 99));
+    let mut builder = ebitda.build().expect("mixed ebitda");
+
+    // Ratio: Debt / EBITDA. Breaches > 4.0x when EBITDA < 2.5M (~50% of paths in Q2).
+    builder
+        .compute("leverage", "cs.debt_balance.total / ebitda")
+        .expect("leverage");
+    builder
+        .compute("interest", "cs.interest_expense_cash.total")
+        .expect("interest");
+
+    let covenant_spec = CovenantSpec::new(
+        Covenant::new(
+            CovenantType::MaxDebtToEbitda { threshold: 4.0 },
+            Tenor::quarterly(),
+            "max-lev",
+        )
+        .with_cure_period(Some(0))
+        .with_consequence(CovenantConsequence::RateIncrease { bp_increase: 300.0 }),
+    );
+    builder.covenants(CapitalStructureCovenantsSpec {
+        specs: vec![covenant_spec],
+        bindings: BTreeMap::from([(
+            "debt_to_ebitda".to_string(),
+            CovenantObservationBinding {
+                node: "leverage".to_string(),
+                unit: CovenantStatementUnit::Ratio,
+            },
+        )]),
+        waivers: Vec::new(),
+        consequence_targets: FacilitySelection::AllEligible,
+        enforce_consequences: true,
+    });
+
+    let model = builder.build().expect("model with covenants");
+
+    // Deterministic baseline where EBITDA is comfortably high (no breach): 5% base coupon.
+    let base_model = {
+        let mut b = ModelBuilder::new("mc-cov-base");
+        b.periods("2025Q1..Q4", Some("2025Q1")).expect("periods");
+        b.currency(Currency::USD);
+        b.add_debt("TL-001", term_loan());
+        b.constant(
+            "ebitda",
+            AmountOrScalar::Amount(Money::new(10_000_000.0, Currency::USD).expect("money")),
+        )
+        .expect("ebitda");
+        b.compute("interest", "cs.interest_expense_cash.total")
+            .expect("interest");
+        b.build().expect("base model")
+    };
+    let base_eval = Evaluator::new().evaluate(&base_model).expect("base eval");
+    let base_q4_interest = base_eval.get("interest", &q(4)).expect("base q4 interest");
+
+    let config = MonteCarloConfig::new(64, 17, ["interest", "leverage"])
+        .with_percentiles(vec![0.05, 0.5, 0.95]);
+    let results = Evaluator::new()
+        .evaluate_monte_carlo(&model, &config, None)
+        .expect("monte carlo covenants");
+
+    let p05_q4 = results.percentile_by_period("interest", 0.05).expect("p05")[&q(4)];
+    let p95_q4 = results.percentile_by_period("interest", 0.95).expect("p95")[&q(4)];
+
+    // High-EBITDA paths stay compliant and keep the exact 5% base coupon (no cross-path leakage).
+    assert!(
+        (p05_q4 - base_q4_interest).abs() < 1e-4,
+        "compliant paths must retain base interest ({base_q4_interest}), got p05={p05_q4}"
+    );
+    // Low-EBITDA paths breach and receive the +300bp penalty margin step.
+    assert!(
+        p95_q4 > base_q4_interest * 1.4,
+        "breaching paths must incur +300bp interest step: base={base_q4_interest}, p95={p95_q4}"
+    );
+
+    // Deterministic replay with the same seed matches bit-for-bit.
+    let replay = Evaluator::new()
+        .evaluate_monte_carlo(&model, &config, None)
+        .expect("replay");
+    assert_eq!(
+        serde_json::to_value(&results).expect("serialize"),
+        serde_json::to_value(&replay).expect("serialize")
+    );
+}

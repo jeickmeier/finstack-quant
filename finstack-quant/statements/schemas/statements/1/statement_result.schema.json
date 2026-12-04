@@ -426,6 +426,16 @@
           "description": "Why a period has no consolidated `totals`, when consolidation was\nrequested and could not be completed (for example a missing FX quote).\nPer-instrument and native-currency values of the period are\nunaffected.",
           "type": "object"
         },
+        "covenant_breaches": {
+          "additionalProperties": {
+            "items": {
+              "$ref": "#/$defs/CovenantBreach"
+            },
+            "type": "array"
+          },
+          "description": "Covenant breach snapshots recorded at the close of each evaluated period\nwhen `CapitalStructureSpec::covenants` is configured.",
+          "type": "object"
+        },
         "distress_cash": {
           "additionalProperties": {
             "items": {
@@ -473,6 +483,30 @@
             }
           ],
           "description": "Reporting currency used for `totals` (if populated)"
+        },
+        "reserve_balances": {
+          "additionalProperties": {
+            "additionalProperties": {
+              "$ref": "#/$defs/Money"
+            },
+            "type": "object"
+          },
+          "description": "Closing reserve account balances by reserve id and period (for example\n`\"dsra\"`). Populated only when `WaterfallSpec::reserves` is non-empty.",
+          "type": "object"
+        },
+        "reserve_funding": {
+          "additionalProperties": {
+            "$ref": "#/$defs/Money"
+          },
+          "description": "Total cash deposited into reserve accounts (replenishment plus trapped\ncash retained in reserves) in each period, in the waterfall currency.",
+          "type": "object"
+        },
+        "reserve_release": {
+          "additionalProperties": {
+            "$ref": "#/$defs/Money"
+          },
+          "description": "Total cash released from reserve accounts (debt-service draws plus\nexcess releases) in each period, in the waterfall currency.",
+          "type": "object"
         },
         "retained_cash": {
           "additionalProperties": {
@@ -1271,6 +1305,221 @@
         "infos"
       ],
       "type": "object"
+    },
+    "CovenantBreach": {
+      "additionalProperties": false,
+      "description": "Covenant breach tracking.",
+      "properties": {
+        "actual_value": {
+          "description": "Actual value that caused the breach",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "applied_consequences": {
+          "description": "Successfully applied prefix of `consequences`; retries resume after it.",
+          "items": {
+            "$ref": "#/$defs/CovenantConsequence"
+          },
+          "type": "array"
+        },
+        "breach_date": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Date of the breach"
+        },
+        "consequences": {
+          "description": "Consequences captured from the effective specification at the breach date.\nThis immutable execution order survives later amendments and window changes.",
+          "items": {
+            "$ref": "#/$defs/CovenantConsequence"
+          },
+          "type": "array"
+        },
+        "covenant_id": {
+          "default": "",
+          "description": "Stable identifier matching [`Covenant::label`].",
+          "type": "string"
+        },
+        "covenant_type": {
+          "description": "Human-readable description (from `Display`).",
+          "type": "string"
+        },
+        "cure_deadline": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DateWire"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Cure period end date (if applicable)"
+        },
+        "is_cured": {
+          "description": "Whether the breach has been cured",
+          "type": "boolean"
+        },
+        "threshold": {
+          "description": "Required threshold",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "covenant_type",
+        "breach_date",
+        "is_cured",
+        "consequences",
+        "applied_consequences"
+      ],
+      "type": "object"
+    },
+    "CovenantConsequence": {
+      "description": "Consequence of covenant breach",
+      "oneOf": [
+        {
+          "const": "default",
+          "description": "Event of default",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Interest rate margin increase",
+          "properties": {
+            "rate_increase": {
+              "additionalProperties": false,
+              "properties": {
+                "bp_increase": {
+                  "description": "Increase in basis points",
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "bp_increase"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "rate_increase"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Mandatory cash sweep of excess cash flow",
+          "properties": {
+            "cash_sweep": {
+              "additionalProperties": false,
+              "properties": {
+                "sweep_percentage": {
+                  "description": "Percentage of cash flow to sweep",
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "sweep_percentage"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "cash_sweep"
+          ],
+          "type": "object"
+        },
+        {
+          "const": "block_distributions",
+          "description": "Block distributions to equity holders",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Require additional collateral",
+          "properties": {
+            "require_collateral": {
+              "additionalProperties": false,
+              "properties": {
+                "description": {
+                  "description": "Description of collateral requirement",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "description"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "require_collateral"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Accelerate loan maturity date",
+          "properties": {
+            "accelerate_maturity": {
+              "additionalProperties": false,
+              "properties": {
+                "new_maturity": {
+                  "$ref": "#/$defs/DateWire",
+                  "description": "New accelerated maturity date"
+                }
+              },
+              "required": [
+                "new_maturity"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "accelerate_maturity"
+          ],
+          "type": "object"
+        },
+        {
+          "const": "draw_stop",
+          "description": "Halt new delayed-draw term loan or revolving credit drawings while uncured.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Trap post-debt-service cash in a reserve account (or retained cash) instead of equity.",
+          "properties": {
+            "cash_trap": {
+              "additionalProperties": false,
+              "properties": {
+                "reserve_id": {
+                  "description": "Optional reserve account id in a waterfall; falls back to retained cash when omitted.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "trap_percentage": {
+                  "default": 1.0,
+                  "description": "Fraction of distributable cash to trap, in `(0, 1]`. Defaults to `1.0`.",
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "type": "object"
+            }
+          },
+          "required": [
+            "cash_trap"
+          ],
+          "type": "object"
+        }
+      ]
     },
     "Currency": {
       "description": "ISO 4217 currency enumeration",
@@ -2555,6 +2804,11 @@
         {
           "const": "amortization",
           "description": "Scheduled amortization",
+          "type": "string"
+        },
+        {
+          "const": "reserve",
+          "description": "Reserve account replenishment, release, and cash trapping (e.g. DSRA)",
           "type": "string"
         },
         {

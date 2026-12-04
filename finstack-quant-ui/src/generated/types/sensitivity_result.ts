@@ -74,6 +74,61 @@ export type D_8831040Eb61De989F7Ea = D_1B5716Dde9957A614F3C | number;
  */
 export type D_1Da830A1770Acb5Adc51 = string;
 /**
+ * Consequence of covenant breach
+ */
+export type D_73B7135C993587C8A042 =
+  | "default"
+  | {
+      rate_increase: {
+        /**
+         * Increase in basis points
+         */
+        bp_increase: number;
+      };
+    }
+  | {
+      cash_sweep: {
+        /**
+         * Percentage of cash flow to sweep
+         */
+        sweep_percentage: number;
+      };
+    }
+  | "block_distributions"
+  | {
+      require_collateral: {
+        /**
+         * Description of collateral requirement
+         */
+        description: string;
+      };
+    }
+  | {
+      accelerate_maturity: {
+        /**
+         * New accelerated maturity date
+         */
+        new_maturity: string;
+      };
+    }
+  | "draw_stop"
+  | {
+      cash_trap: {
+        /**
+         * Optional reserve account id in a waterfall; falls back to retained cash when omitted.
+         */
+        reserve_id?: string | null;
+        /**
+         * Fraction of distributable cash to trap, in `(0, 1]`. Defaults to `1.0`.
+         */
+        trap_percentage?: number;
+      };
+    };
+/**
+ * ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.
+ */
+export type D_11C7Dbc9Fa7Cb6Ce298A = string;
+/**
  * ISO 4217 currency enumeration
  */
 export type D_9E50E1B9698Ebe0E1126 =
@@ -610,10 +665,6 @@ export type D_87E7D6Db07659C292388 =
       fraction: number;
       type: "reference";
     };
-/**
- * ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.
- */
-export type D_11C7Dbc9Fa7Cb6Ce298A = string;
 /**
  * How one node's values combine over the source periods of a target period.
  */
@@ -1259,6 +1310,13 @@ export interface DF840Db5F4C38222F7Ca7 {
     [k: string]: string;
   };
   /**
+   * Covenant breach snapshots recorded at the close of each evaluated period
+   * when `CapitalStructureSpec::covenants` is configured.
+   */
+  covenant_breaches?: {
+    [k: string]: DE7B06C1F45432903De69[];
+  };
+  /**
    * Distress cash by period: recoveries, accrual paid on default and
    * protection payments, each with its instrument, native currency and
    * actual payment date, in schedule order.
@@ -1307,6 +1365,29 @@ export interface DF840Db5F4C38222F7Ca7 {
    * Reporting currency used for `totals` (if populated)
    */
   reporting_currency?: D_9E50E1B9698Ebe0E1126 | null;
+  /**
+   * Closing reserve account balances by reserve id and period (for example
+   * `"dsra"`). Populated only when `WaterfallSpec::reserves` is non-empty.
+   */
+  reserve_balances?: {
+    [k: string]: {
+      [k: string]: D_1B5716Dde9957A614F3C1;
+    };
+  };
+  /**
+   * Total cash deposited into reserve accounts (replenishment plus trapped
+   * cash retained in reserves) in each period, in the waterfall currency.
+   */
+  reserve_funding?: {
+    [k: string]: D_1B5716Dde9957A614F3C1;
+  };
+  /**
+   * Total cash released from reserve accounts (debt-service draws plus
+   * excess releases) in each period, in the waterfall currency.
+   */
+  reserve_release?: {
+    [k: string]: D_1B5716Dde9957A614F3C1;
+  };
   /**
    * Residual cash the company retains per period: the cash left after the
    * payment stack when `Equity` is not a priority, and zero when it is.
@@ -2871,6 +2952,48 @@ export interface D_1B5716Dde9957A614F3C7 {
     | "ZWL";
 }
 /**
+ * Covenant breach tracking.
+ */
+export interface DE7B06C1F45432903De69 {
+  /**
+   * Actual value that caused the breach
+   */
+  actual_value?: number | null;
+  /**
+   * Successfully applied prefix of `consequences`; retries resume after it.
+   */
+  applied_consequences: D_73B7135C993587C8A042[];
+  /**
+   * Date of the breach
+   */
+  breach_date: string;
+  /**
+   * Consequences captured from the effective specification at the breach date.
+   * This immutable execution order survives later amendments and window changes.
+   */
+  consequences: D_73B7135C993587C8A042[];
+  /**
+   * Stable identifier matching [`Covenant::label`].
+   */
+  covenant_id?: string;
+  /**
+   * Human-readable description (from `Display`).
+   */
+  covenant_type: string;
+  /**
+   * Cure period end date (if applicable)
+   */
+  cure_deadline?: D_11C7Dbc9Fa7Cb6Ce298A | null;
+  /**
+   * Whether the breach has been cured
+   */
+  is_cured: boolean;
+  /**
+   * Required threshold
+   */
+  threshold?: number | null;
+}
+/**
  * One distress cash amount of a capital-structure instrument.
  *
  * Distress cash is a recovery, an accrual paid on default or a protection
@@ -2916,7 +3039,7 @@ export interface DB74Dc9Ca475664736351 {
     | "collateral_substitution_out"
     | "derivative_settlement";
   /**
-   * Actual payment date of the cash.
+   * ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.
    */
   payment_date: string;
 }
@@ -3117,7 +3240,7 @@ export interface D_1B5716Dde9957A614F3C8 {
  */
 export interface DC1B4Ba8405B0Bd5Bf8D6 {
   /**
-   * Inclusive period-close date the rate was read on.
+   * ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.
    */
   date: string;
   /**
@@ -3469,7 +3592,15 @@ export interface D_048108Bf9Dc923C7B537 {
    * The prepayment priority: mandatory prepayment, voluntary prepayment
    * or sweep.
    */
-  kind: "fees" | "interest" | "amortization" | "mandatory_prepayment" | "voluntary_prepayment" | "sweep" | "equity";
+  kind:
+    | "fees"
+    | "interest"
+    | "amortization"
+    | "reserve"
+    | "mandatory_prepayment"
+    | "voluntary_prepayment"
+    | "sweep"
+    | "equity";
   paid: D_1B5716Dde9957A614F3C10;
   requested: D_1B5716Dde9957A614F3C11;
   unpaid: D_1B5716Dde9957A614F3C12;

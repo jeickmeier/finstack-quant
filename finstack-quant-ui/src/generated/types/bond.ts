@@ -323,6 +323,65 @@ export type D_3422Fc770732B0Ea327C =
                  */
                 items: [Date2, Money1][];
               };
+            }
+          | {
+              level_payment: {
+                /**
+                 * Optional total amortization period count (must be at least the number
+                 * of active coupon boundaries; values greater than the active count
+                 * leave a natural balloon redeemed as `CFKind::Notional` at maturity).
+                 * Mutually exclusive with `final_notional`.
+                 */
+                amortization_periods?: number | null;
+                /**
+                 * Optional economic end of level-payment amortization (defaults to the
+                 * terminal coupon accrual boundary).
+                 */
+                end?: Date2 | null;
+                /**
+                 * Optional target remaining balloon principal at `end`. Mutually
+                 * exclusive with `amortization_periods`. Defaults to zero when neither
+                 * is set.
+                 */
+                final_notional?: Money1 | null;
+                /**
+                 * Policy for floating-rate resets and step-up coupon changes. Defaults
+                 * to [`LevelPaymentResetPolicy::ReamortizeOnReset`].
+                 */
+                reset_policy?: "reamortize_on_reset" | "fixed_payment_cap_zero" | "fixed_payment_negative_amort";
+                /**
+                 * Optional economic amortization start (interest-only grace period ends
+                 * on `start`; installments fall on coupon boundaries strictly after it).
+                 * Defaults to the issue date.
+                 */
+                start?: Date2 | null;
+              };
+            }
+          | {
+              weighted_schedule: {
+                /**
+                 * Optional economic end of weighted amortization (defaults to the
+                 * terminal coupon accrual boundary).
+                 */
+                end?: Date2 | null;
+                /**
+                 * Optional target remaining principal after the weighted schedule
+                 * completes. Defaults to zero.
+                 */
+                final_notional?: Money1 | null;
+                /**
+                 * Optional economic amortization start (grace/IO period ends on `start`;
+                 * weights apply to coupon boundaries strictly after it). Defaults to
+                 * the issue date.
+                 */
+                start?: Date2 | null;
+                /**
+                 * Non-negative period weights aligned 1-to-1 with active coupon
+                 * boundaries in `(start, end]`. Must be non-empty with strictly
+                 * positive sum.
+                 */
+                weights: number[];
+              };
             };
         [k: string]: unknown;
       };
@@ -797,6 +856,65 @@ export interface D_67C3F0Fee95F47938Ab4 {
                    * List of `(date, principal_amount)` exchanges; amounts are absolute cashflows.
                    */
                   items: [Date2, Money1][];
+                };
+              }
+            | {
+                level_payment: {
+                  /**
+                   * Optional total amortization period count (must be at least the number
+                   * of active coupon boundaries; values greater than the active count
+                   * leave a natural balloon redeemed as `CFKind::Notional` at maturity).
+                   * Mutually exclusive with `final_notional`.
+                   */
+                  amortization_periods?: number | null;
+                  /**
+                   * Optional economic end of level-payment amortization (defaults to the
+                   * terminal coupon accrual boundary).
+                   */
+                  end?: Date2 | null;
+                  /**
+                   * Optional target remaining balloon principal at `end`. Mutually
+                   * exclusive with `amortization_periods`. Defaults to zero when neither
+                   * is set.
+                   */
+                  final_notional?: Money1 | null;
+                  /**
+                   * Policy for floating-rate resets and step-up coupon changes. Defaults
+                   * to [`LevelPaymentResetPolicy::ReamortizeOnReset`].
+                   */
+                  reset_policy?: "reamortize_on_reset" | "fixed_payment_cap_zero" | "fixed_payment_negative_amort";
+                  /**
+                   * Optional economic amortization start (interest-only grace period ends
+                   * on `start`; installments fall on coupon boundaries strictly after it).
+                   * Defaults to the issue date.
+                   */
+                  start?: Date2 | null;
+                };
+              }
+            | {
+                weighted_schedule: {
+                  /**
+                   * Optional economic end of weighted amortization (defaults to the
+                   * terminal coupon accrual boundary).
+                   */
+                  end?: Date2 | null;
+                  /**
+                   * Optional target remaining principal after the weighted schedule
+                   * completes. Defaults to zero.
+                   */
+                  final_notional?: Money1 | null;
+                  /**
+                   * Optional economic amortization start (grace/IO period ends on `start`;
+                   * weights apply to coupon boundaries strictly after it). Defaults to
+                   * the issue date.
+                   */
+                  start?: Date2 | null;
+                  /**
+                   * Non-negative period weights aligned 1-to-1 with active coupon
+                   * boundaries in `(start, end]`. Must be non-empty with strictly
+                   * positive sum.
+                   */
+                  weights: number[];
                 };
               };
           [k: string]: unknown;
@@ -2222,6 +2340,65 @@ export interface DF3215Ce633904F48B76E {
            * List of `(date, principal_amount)` exchanges; amounts are absolute cashflows.
            */
           items: [Date2, Money1][];
+        };
+      }
+    | {
+        level_payment: {
+          /**
+           * Optional total amortization period count (must be at least the number
+           * of active coupon boundaries; values greater than the active count
+           * leave a natural balloon redeemed as `CFKind::Notional` at maturity).
+           * Mutually exclusive with `final_notional`.
+           */
+          amortization_periods?: number | null;
+          /**
+           * Optional economic end of level-payment amortization (defaults to the
+           * terminal coupon accrual boundary).
+           */
+          end?: Date2 | null;
+          /**
+           * Optional target remaining balloon principal at `end`. Mutually
+           * exclusive with `amortization_periods`. Defaults to zero when neither
+           * is set.
+           */
+          final_notional?: Money1 | null;
+          /**
+           * Policy for floating-rate resets and step-up coupon changes. Defaults
+           * to [`LevelPaymentResetPolicy::ReamortizeOnReset`].
+           */
+          reset_policy?: "reamortize_on_reset" | "fixed_payment_cap_zero" | "fixed_payment_negative_amort";
+          /**
+           * Optional economic amortization start (interest-only grace period ends
+           * on `start`; installments fall on coupon boundaries strictly after it).
+           * Defaults to the issue date.
+           */
+          start?: Date2 | null;
+        };
+      }
+    | {
+        weighted_schedule: {
+          /**
+           * Optional economic end of weighted amortization (defaults to the
+           * terminal coupon accrual boundary).
+           */
+          end?: Date2 | null;
+          /**
+           * Optional target remaining principal after the weighted schedule
+           * completes. Defaults to zero.
+           */
+          final_notional?: Money1 | null;
+          /**
+           * Optional economic amortization start (grace/IO period ends on `start`;
+           * weights apply to coupon boundaries strictly after it). Defaults to
+           * the issue date.
+           */
+          start?: Date2 | null;
+          /**
+           * Non-negative period weights aligned 1-to-1 with active coupon
+           * boundaries in `(start, end]`. Must be non-empty with strictly
+           * positive sum.
+           */
+          weights: number[];
         };
       };
   initial: Money3;

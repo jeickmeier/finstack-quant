@@ -37,7 +37,9 @@ pub(crate) mod recovery;
 pub(crate) mod schedule;
 mod vectors;
 
-pub(crate) use amortization::AmortizationSpec;
+pub(crate) use amortization::{
+    AmortizationSpec, LevelPaymentResetPolicy, PrepaymentApplicationOrder,
+};
 #[cfg(test)]
 pub(crate) use coupon::FloatingRateFallback;
 pub(crate) use coupon::{

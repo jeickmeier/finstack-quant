@@ -218,6 +218,16 @@ pub enum CovenantType {
         /// Minimum required liquidity
         threshold: f64,
     },
+    /// Maximum loan-to-value ratio (debt / asset value, as a decimal e.g. 0.65)
+    MaxLtv {
+        /// Maximum allowed LTV ratio (decimal, e.g. `0.65` for 65%)
+        threshold: f64,
+    },
+    /// Minimum debt yield ratio (NOI / debt, as a decimal e.g. 0.09)
+    MinDebtYield {
+        /// Minimum required debt yield (decimal, e.g. `0.09` for 9%)
+        threshold: f64,
+    },
 }
 
 impl std::fmt::Display for CovenantType {
@@ -263,6 +273,12 @@ impl std::fmt::Display for CovenantType {
             }
             CovenantType::MinLiquidity { threshold } => {
                 write!(f, "Liquidity >= {:.2}", threshold)
+            }
+            CovenantType::MaxLtv { threshold } => {
+                write!(f, "LTV <= {:.2}", threshold)
+            }
+            CovenantType::MinDebtYield { threshold } => {
+                write!(f, "Debt Yield >= {:.2}", threshold)
             }
         }
     }
@@ -366,6 +382,7 @@ impl CovenantType {
             | CovenantType::MaxSeniorLeverage { .. }
             | CovenantType::MaxNetDebtToEbitda { .. }
             | CovenantType::MaxCapex { .. }
+            | CovenantType::MaxLtv { .. }
             | CovenantType::Basket { .. }
             | CovenantType::Custom {
                 test: ThresholdTest::Maximum(_),
@@ -376,6 +393,7 @@ impl CovenantType {
             | CovenantType::MinAssetCoverage { .. }
             | CovenantType::MinDscr { .. }
             | CovenantType::MinLiquidity { .. }
+            | CovenantType::MinDebtYield { .. }
             | CovenantType::Custom {
                 test: ThresholdTest::Minimum(_),
                 ..
@@ -400,7 +418,9 @@ impl CovenantType {
             | CovenantType::MinDscr { threshold }
             | CovenantType::MaxNetDebtToEbitda { threshold }
             | CovenantType::MaxCapex { threshold }
-            | CovenantType::MinLiquidity { threshold } => Some(*threshold),
+            | CovenantType::MinLiquidity { threshold }
+            | CovenantType::MaxLtv { threshold }
+            | CovenantType::MinDebtYield { threshold } => Some(*threshold),
             CovenantType::Custom { test, .. } => match test {
                 ThresholdTest::Maximum(t) | ThresholdTest::Minimum(t) => Some(*t),
             },
@@ -422,6 +442,8 @@ impl CovenantType {
             CovenantType::MaxNetDebtToEbitda { .. } => Some("net_debt_to_ebitda"),
             CovenantType::MaxCapex { .. } => Some("capex"),
             CovenantType::MinLiquidity { .. } => Some("liquidity"),
+            CovenantType::MaxLtv { .. } => Some("ltv"),
+            CovenantType::MinDebtYield { .. } => Some("debt_yield"),
             CovenantType::Custom { .. }
             | CovenantType::Basket { .. }
             | CovenantType::Negative { .. }
@@ -459,6 +481,8 @@ impl CovenantType {
             CovenantType::MaxNetDebtToEbitda { .. } => "max_net_debt_ebitda",
             CovenantType::MaxCapex { .. } => "max_capex",
             CovenantType::MinLiquidity { .. } => "min_liquidity",
+            CovenantType::MaxLtv { .. } => "max_ltv",
+            CovenantType::MinDebtYield { .. } => "min_debt_yield",
             CovenantType::Negative { .. } => "negative",
             CovenantType::Affirmative { .. } => "affirmative",
             CovenantType::Custom { .. } => "custom",
@@ -500,6 +524,21 @@ pub enum CovenantConsequence {
         )]
         new_maturity: Date,
     },
+    /// Halt new delayed-draw term loan or revolving credit drawings while uncured.
+    DrawStop,
+    /// Trap post-debt-service cash in a reserve account (or retained cash) instead of equity.
+    CashTrap {
+        /// Optional reserve account id in a waterfall; falls back to retained cash when omitted.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reserve_id: Option<String>,
+        /// Fraction of distributable cash to trap, in `(0, 1]`. Defaults to `1.0`.
+        #[serde(default = "default_one")]
+        trap_percentage: f64,
+    },
+}
+
+fn default_one() -> f64 {
+    1.0
 }
 
 impl CovenantConsequence {
@@ -508,11 +547,23 @@ impl CovenantConsequence {
             Self::RateIncrease { bp_increase } => bp_increase.is_finite() && *bp_increase >= 0.0,
             Self::CashSweep { sweep_percentage } => (0.0..=1.0).contains(sweep_percentage),
             Self::RequireCollateral { description } => !description.trim().is_empty(),
-            Self::Default | Self::BlockDistributions | Self::AccelerateMaturity { .. } => true,
+            Self::CashTrap {
+                reserve_id,
+                trap_percentage,
+            } => {
+                trap_percentage.is_finite()
+                    && *trap_percentage > 0.0
+                    && *trap_percentage <= 1.0
+                    && reserve_id.as_ref().is_none_or(|id| !id.trim().is_empty())
+            }
+            Self::Default
+            | Self::BlockDistributions
+            | Self::AccelerateMaturity { .. }
+            | Self::DrawStop => true,
         };
         if !valid {
             return Err(finstack_quant_core::Error::Validation(
-                "consequence requires a finite non-negative rate increase, a sweep fraction in [0, 1], or a non-empty collateral description".into(),
+                "consequence requires a finite non-negative rate increase, a sweep fraction in [0, 1], a trap percentage in (0, 1] with non-empty optional reserve_id, or a non-empty collateral description".into(),
             ));
         }
         Ok(())

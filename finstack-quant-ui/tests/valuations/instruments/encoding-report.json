@@ -1621,6 +1621,7 @@
           "#/$defs/StepUpCouponSpec/properties/step_schedule",
           "#/$defs/AmortizationSpec/oneOf/2/properties/step_remaining/properties/schedule",
           "#/$defs/AmortizationSpec/oneOf/6/properties/custom_principal/properties/items",
+          "#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule/properties/weights",
           "#/$defs/CashFlowAccrual/properties/nominal_dates",
           "#/$defs/CashFlowMeta/properties/calendar_ids",
           "#/$defs/d_cdb8fddc0106047270c4/properties/times",
@@ -1629,6 +1630,7 @@
           "#/$defs/LeverageHazardMap/oneOf/2/properties/tabular/properties/hazard_points",
           "#/$defs/LeverageHazardMap/oneOf/2/properties/tabular/properties/leverage_points",
           "#/$defs/PikSchedule/oneOf/1/properties/stepped",
+          "#/$defs/CorporateBorrowingBaseSpec/oneOf/0/properties/caps",
           "#/$defs/McConfig/properties/correlation_matrix",
           "#/$defs/McConfig/properties/correlation_matrix/items",
           "#/$defs/TermLoanCovenantEvents/properties/draw_stop_dates",
@@ -1893,6 +1895,7 @@
           "#/$defs/CallPut/properties/price_pct_of_par",
           "#/$defs/AmortizationSpec/oneOf/3/properties/percent_of_original_per_period/properties/pct",
           "#/$defs/AmortizationSpec/oneOf/4/properties/percent_of_remaining_per_period/properties/pct",
+          "#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule/properties/weights/items",
           "#/$defs/CashFlowAccrual/properties/projected_index_rate",
           "#/$defs/CashFlow/properties/accrual_factor",
           "#/$defs/CashFlow/properties/rate",
@@ -1984,6 +1987,8 @@
           "#/$defs/d_f80c8a31d359e1cb5dd4/properties/scenario_spread_shock_bp",
           "#/$defs/CallExercisePolicy/oneOf/3/properties/threshold_bp",
           "#/$defs/PutExercisePolicy/oneOf/2/properties/threshold_bp",
+          "#/$defs/AblCollateralCategory/properties/advance_rate",
+          "#/$defs/AblCollateralCategory/properties/max_concentration",
           "#/$defs/McConfig/properties/correlation_matrix/items/items",
           "#/$defs/CreditSpreadProcessSpec/oneOf/0/properties/cir/properties/initial",
           "#/$defs/CreditSpreadProcessSpec/oneOf/0/properties/cir/properties/kappa",
@@ -2014,6 +2019,7 @@
           "#/$defs/RateSpec/oneOf/0/properties/fixed/properties/rate",
           "#/$defs/RevolvingCredit/properties/recovery_rate",
           "#/$defs/LoanCall/properties/price_pct_of_par",
+          "#/$defs/ProceedsSweepRule/properties/sweep_percentage",
           "#/$defs/ReinvestmentAssumptions/properties/all_in_floor_bp",
           "#/$defs/ReinvestmentAssumptions/properties/price_pct",
           "#/$defs/ReinvestmentAssumptions/properties/spread_bp",
@@ -2151,6 +2157,11 @@
             "discriminators": ["policy"]
           },
           {
+            "pointer": "#/$defs/CorporateBorrowingBaseSpec",
+            "keyword": "oneOf",
+            "discriminators": ["type"]
+          },
+          {
             "pointer": "#/$defs/ReserveInterestDestination",
             "keyword": "oneOf",
             "discriminators": ["kind"]
@@ -2206,7 +2217,10 @@
             "discriminators": ["type"]
           }
         ],
-        "map": ["#/$defs/d_2c88e4d1e2e4f7c22e02/properties/meta"],
+        "map": [
+          "#/$defs/d_2c88e4d1e2e4f7c22e02/properties/meta",
+          "#/$defs/AblBalanceUpdate/properties/category_balances"
+        ],
         "mixed-unit-external-union": [
           { "pointer": "#/$defs/d_a561434dff1275f40d83", "keyword": "oneOf" },
           { "pointer": "#/$defs/CouponType", "keyword": "oneOf" },
@@ -2394,6 +2408,7 @@
           "#/$defs/DayCountContextState/properties/coupon_period",
           "#/$defs/MertonMcCalibrationSpec/properties/bracket",
           "#/$defs/MertonMcConfig/properties/cashflow_dfs",
+          "#/$defs/AblBalanceUpdate/properties/reserves",
           "#/$defs/McConfig/properties/correlation_matrix",
           "#/$defs/AssetPool/properties/rep_lines",
           "#/$defs/d_6f4088f89d6bfc98e242/properties/severity_vector"
@@ -2407,10 +2422,12 @@
           "#/$defs/PoolAsset/properties/amortization_term_months",
           "#/$defs/PoolAsset/properties/io_months",
           "#/$defs/PoolAsset/properties/reset_lag_days",
+          "#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/amortization_periods",
           "#/$defs/DayCountContextState/properties/bus_basis",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps",
           "#/$defs/MertonMcCalibrationSpec/properties/seed",
+          "#/$defs/ProceedsSweepRule/properties/reinvestment_window_days",
           "#/$defs/ReinvestmentAssumptions/properties/reset_lag_days",
           "#/$defs/RepLine/properties/amortization_term_months",
           "#/$defs/RepLine/properties/io_months",
@@ -2474,6 +2491,7 @@
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/ytm_bump_bp",
           "#/$defs/d_f80c8a31d359e1cb5dd4/properties/scenario_price_shock_decimal",
           "#/$defs/d_f80c8a31d359e1cb5dd4/properties/scenario_spread_shock_bp",
+          "#/$defs/AblCollateralCategory/properties/max_concentration",
           "#/$defs/CreditSpreadProcessSpec/oneOf/2/properties/market_anchored/properties/tenor_years",
           "#/$defs/McConfig/properties/util_credit_corr",
           "#/$defs/LetterOfCreditSpec/properties/fee_bp",
@@ -2622,6 +2640,30 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/end",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/final_notional",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/start",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule/properties/end",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule/properties/final_notional",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule/properties/start",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/Bond/properties/credit_curve_id",
             "keyword": "anyOf"
           },
@@ -2754,6 +2796,14 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/RevolvingCredit/properties/borrowing_base",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/AblCollateralCategory/properties/sublimit",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/RevolvingCredit/properties/calendar_id",
             "keyword": "anyOf"
           },
@@ -2782,6 +2832,10 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/RevolvingCredit/properties/term_out",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/TermLoan/properties/calendar_id",
             "keyword": "anyOf"
           },
@@ -2791,6 +2845,18 @@
           },
           {
             "pointer": "#/$defs/TermLoan/properties/covenants",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/ProceedsEvent/properties/reinvested_amount",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/ProceedsSweepRule/properties/application_order",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/ProceedsSweepRule/properties/de_minimis_threshold",
             "keyword": "anyOf"
           },
           {
@@ -2880,6 +2946,10 @@
           "#/$defs/CashFlowMeta/properties/projected_fixings",
           "#/$defs/InstrumentCollateral/properties/overrides",
           "#/$defs/InstrumentCollateral/properties/revolvers",
+          "#/$defs/CorporateBorrowingBaseSpec/oneOf/1/properties/balance_updates",
+          "#/$defs/AblBalanceUpdate/properties/reserves",
+          "#/$defs/CorporateBorrowingBaseSpec/oneOf/1/properties/categories",
+          "#/$defs/CorporateBorrowingBaseSpec/oneOf/1/properties/reserves",
           "#/$defs/RevolvingCredit/properties/commitment_steps",
           "#/$defs/DrawRepaySpec/oneOf/0/properties/deterministic",
           "#/$defs/RevolvingCreditFees/properties/commitment_fee_tiers",
@@ -2893,6 +2963,8 @@
           "#/$defs/TermLoanCovenantEvents/properties/cash_sweeps",
           "#/$defs/TermLoanCovenantEvents/properties/margin_steps",
           "#/$defs/TermLoanCovenantEvents/properties/pik_toggles",
+          "#/$defs/TermLoanCovenantEvents/properties/proceeds_events",
+          "#/$defs/TermLoanCovenantEvents/properties/proceeds_rules",
           "#/$defs/DdtlSpec/properties/commitment_steps",
           "#/$defs/DdtlSpec/properties/draws",
           "#/$defs/AssetPool/properties/rep_lines",
@@ -2902,6 +2974,7 @@
           "#/$defs/d_2c88e4d1e2e4f7c22e02",
           "#/$defs/EligibilityRule",
           "#/$defs/InstrumentCollateral",
+          "#/$defs/AmortizationSpec/oneOf/7/properties/level_payment",
           "#/$defs/DayCountContextState",
           "#/$defs/d_c08279a20372931820e0",
           "#/$defs/d_b0a5fc543381da6a5722",
@@ -2934,7 +3007,8 @@
           "#/$defs/DayCountContextState/properties/coupon_period",
           "#/$defs/MertonMcCalibrationSpec/properties/bracket",
           "#/$defs/MertonMcConfig/properties/cashflow_dfs/items",
-          "#/$defs/PikSchedule/oneOf/1/properties/stepped/items"
+          "#/$defs/PikSchedule/oneOf/1/properties/stepped/items",
+          "#/$defs/CorporateBorrowingBaseSpec/oneOf/0/properties/caps/items"
         ],
         "uint": [
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
@@ -2956,6 +3030,7 @@
           "#/$defs/FloatingLegCompounding/oneOf/2/properties/compounded_in_arrears/properties/lookback_days",
           "#/$defs/FloatingLegCompounding/oneOf/3/properties/compounded_with_observation_shift/properties/shift_days",
           "#/$defs/FloatingLegCompounding/oneOf/4/properties/compounded_with_rate_cutoff/properties/cutoff_days",
+          "#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/amortization_periods",
           "#/$defs/Bond/properties/ex_coupon_days",
           "#/$defs/d_5c13df5a55f1da604df2/oneOf/1/properties/periodic",
           "#/$defs/d_7dd9bdea4c4382f447f9/properties/count",
@@ -2963,6 +3038,7 @@
           "#/$defs/Bond/properties/settlement_days",
           "#/$defs/RevolvingCredit/properties/payment_lag_days",
           "#/$defs/RevolvingCredit/properties/settlement_days",
+          "#/$defs/ProceedsSweepRule/properties/reinvestment_window_days",
           "#/$defs/TermLoan/properties/settlement_days",
           "#/$defs/ReinvestmentAssumptions/properties/maturity_months",
           "#/$defs/RepLine/properties/amortization_term_months",
@@ -2993,6 +3069,7 @@
           },
           { "pointer": "#/$defs/RollRule", "keyword": "oneOf" },
           { "pointer": "#/$defs/StubKind", "keyword": "oneOf" },
+          { "pointer": "#/$defs/LevelPaymentResetPolicy", "keyword": "oneOf" },
           { "pointer": "#/$defs/CFKind", "keyword": "oneOf" },
           { "pointer": "#/$defs/CashflowRepresentation", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_02a11b30ee627630f221", "keyword": "oneOf" },
@@ -3009,7 +3086,13 @@
           { "pointer": "#/$defs/d_ec4e993309e09fe83294", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_f80f2b90e7af690c5898", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_b556bbeb1ecf96c44c5a", "keyword": "oneOf" },
+          { "pointer": "#/$defs/OveradvancePolicy", "keyword": "oneOf" },
           { "pointer": "#/$defs/YieldBasis", "keyword": "oneOf" },
+          { "pointer": "#/$defs/ProceedsSource", "keyword": "oneOf" },
+          {
+            "pointer": "#/$defs/PrepaymentApplicationOrder",
+            "keyword": "oneOf"
+          },
           { "pointer": "#/$defs/CommitmentFeeBase", "keyword": "oneOf" }
         ]
       }
@@ -4410,6 +4493,7 @@
           "#/$defs/StepUpCouponSpec/properties/step_schedule",
           "#/$defs/AmortizationSpec/oneOf/2/properties/step_remaining/properties/schedule",
           "#/$defs/AmortizationSpec/oneOf/6/properties/custom_principal/properties/items",
+          "#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule/properties/weights",
           "#/$defs/CashFlowAccrual/properties/nominal_dates",
           "#/$defs/CashFlowMeta/properties/calendar_ids",
           "#/$defs/d_cdb8fddc0106047270c4/properties/times",
@@ -4419,6 +4503,7 @@
           "#/$defs/LeverageHazardMap/oneOf/2/properties/tabular/properties/leverage_points",
           "#/$defs/PikSchedule/oneOf/1/properties/stepped",
           "#/$defs/TermLoanCovenantEvents/properties/draw_stop_dates",
+          "#/$defs/CorporateBorrowingBaseSpec/oneOf/0/properties/caps",
           "#/$defs/McConfig/properties/correlation_matrix",
           "#/$defs/McConfig/properties/correlation_matrix/items",
           "#/$defs/d_a1f0b2382a0ae4ef0e72/oneOf/4/properties/monthly_cpr",
@@ -4723,6 +4808,7 @@
           "#/$defs/CallPut/properties/price_pct_of_par",
           "#/$defs/AmortizationSpec/oneOf/3/properties/percent_of_original_per_period/properties/pct",
           "#/$defs/AmortizationSpec/oneOf/4/properties/percent_of_remaining_per_period/properties/pct",
+          "#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule/properties/weights/items",
           "#/$defs/CashFlowAccrual/properties/projected_index_rate",
           "#/$defs/CashFlow/properties/accrual_factor",
           "#/$defs/CashFlow/properties/rate",
@@ -4824,8 +4910,11 @@
           "#/$defs/ConvertibleSettlement/properties/shares",
           "#/$defs/InflationLinkedBond/properties/base_cpi",
           "#/$defs/LoanCall/properties/price_pct_of_par",
+          "#/$defs/ProceedsSweepRule/properties/sweep_percentage",
           "#/$defs/RateSpec/oneOf/0/properties/fixed/properties/rate",
           "#/$defs/UpfrontFee/oneOf/1/properties/fraction_of_commitment",
+          "#/$defs/AblCollateralCategory/properties/advance_rate",
+          "#/$defs/AblCollateralCategory/properties/max_concentration",
           "#/$defs/McConfig/properties/correlation_matrix/items/items",
           "#/$defs/CreditSpreadProcessSpec/oneOf/0/properties/cir/properties/initial",
           "#/$defs/CreditSpreadProcessSpec/oneOf/0/properties/cir/properties/kappa",
@@ -5266,6 +5355,11 @@
         ],
         "internal-union": [
           {
+            "pointer": "#/$defs/CorporateBorrowingBaseSpec",
+            "keyword": "oneOf",
+            "discriminators": ["type"]
+          },
+          {
             "pointer": "#/$defs/d_a1f0b2382a0ae4ef0e72",
             "keyword": "oneOf",
             "discriminators": ["curve"]
@@ -5418,6 +5512,7 @@
         ],
         "map": [
           "#/$defs/d_2c88e4d1e2e4f7c22e02/properties/meta",
+          "#/$defs/AblBalanceUpdate/properties/category_balances",
           "#/$defs/CoverageRules/properties/rating_haircuts",
           "#/$defs/WeightingMethod/oneOf/4/properties/quantity_expressions",
           "#/$defs/CompositeState/properties/weighting_inputs"
@@ -5620,6 +5715,7 @@
           "#/$defs/DayCountContextState/properties/coupon_period",
           "#/$defs/MertonMcCalibrationSpec/properties/bracket",
           "#/$defs/MertonMcConfig/properties/cashflow_dfs",
+          "#/$defs/AblBalanceUpdate/properties/reserves",
           "#/$defs/McConfig/properties/correlation_matrix",
           "#/$defs/CapFloor/properties/premium",
           "#/$defs/CreditDefaultSwap/properties/upfront",
@@ -5643,11 +5739,13 @@
           "#/$defs/Tranche/properties/non_deferrable"
         ],
         "nullable-integer": [
+          "#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/amortization_periods",
           "#/$defs/DayCountContextState/properties/bus_basis",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps",
           "#/$defs/MertonMcCalibrationSpec/properties/seed",
           "#/$defs/ConvertibleBond/properties/settlement_days",
+          "#/$defs/ProceedsSweepRule/properties/reinvestment_window_days",
           "#/$defs/AgencyMbsPassthrough/properties/stated_delay_days",
           "#/$defs/AgencyCmo/properties/collateral_wam_months",
           "#/$defs/CdsIndex/properties/num_constituents",
@@ -5706,6 +5804,7 @@
           "#/$defs/ConversionSpec/properties/price",
           "#/$defs/ConversionSpec/properties/ratio",
           "#/$defs/ConvertibleBond/properties/recovery_rate",
+          "#/$defs/AblCollateralCategory/properties/max_concentration",
           "#/$defs/CreditSpreadProcessSpec/oneOf/2/properties/market_anchored/properties/tenor_years",
           "#/$defs/McConfig/properties/util_credit_corr",
           "#/$defs/LetterOfCreditSpec/properties/fee_bp",
@@ -5884,6 +5983,30 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/end",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/final_notional",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/start",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule/properties/end",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule/properties/final_notional",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule/properties/start",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/Bond/properties/credit_curve_id",
             "keyword": "anyOf"
           },
@@ -6048,6 +6171,18 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/ProceedsEvent/properties/reinvested_amount",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/ProceedsSweepRule/properties/application_order",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/ProceedsSweepRule/properties/de_minimis_threshold",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/TermLoan/properties/credit_curve_id",
             "keyword": "anyOf"
           },
@@ -6062,6 +6197,14 @@
           },
           {
             "pointer": "#/$defs/TermLoan/properties/upfront_fee",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/RevolvingCredit/properties/borrowing_base",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/AblCollateralCategory/properties/sublimit",
             "keyword": "anyOf"
           },
           {
@@ -6090,6 +6233,10 @@
           },
           {
             "pointer": "#/$defs/RevolvingCredit/properties/oid_eir",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/RevolvingCredit/properties/term_out",
             "keyword": "anyOf"
           },
           {
@@ -7077,8 +7224,14 @@
           "#/$defs/TermLoanCovenantEvents/properties/cash_sweeps",
           "#/$defs/TermLoanCovenantEvents/properties/margin_steps",
           "#/$defs/TermLoanCovenantEvents/properties/pik_toggles",
+          "#/$defs/TermLoanCovenantEvents/properties/proceeds_events",
+          "#/$defs/TermLoanCovenantEvents/properties/proceeds_rules",
           "#/$defs/DdtlSpec/properties/commitment_steps",
           "#/$defs/DdtlSpec/properties/draws",
+          "#/$defs/CorporateBorrowingBaseSpec/oneOf/1/properties/balance_updates",
+          "#/$defs/AblBalanceUpdate/properties/reserves",
+          "#/$defs/CorporateBorrowingBaseSpec/oneOf/1/properties/categories",
+          "#/$defs/CorporateBorrowingBaseSpec/oneOf/1/properties/reserves",
           "#/$defs/RevolvingCredit/properties/commitment_steps",
           "#/$defs/DrawRepaySpec/oneOf/0/properties/deterministic",
           "#/$defs/RevolvingCreditFees/properties/commitment_fee_tiers",
@@ -7123,6 +7276,7 @@
         ],
         "optional-property-record": [
           "#/$defs/d_2c88e4d1e2e4f7c22e02",
+          "#/$defs/AmortizationSpec/oneOf/7/properties/level_payment",
           "#/$defs/DayCountContextState",
           "#/$defs/d_c08279a20372931820e0",
           "#/$defs/d_b0a5fc543381da6a5722",
@@ -7211,6 +7365,7 @@
           "#/$defs/MertonMcCalibrationSpec/properties/bracket",
           "#/$defs/MertonMcConfig/properties/cashflow_dfs/items",
           "#/$defs/PikSchedule/oneOf/1/properties/stepped/items",
+          "#/$defs/CorporateBorrowingBaseSpec/oneOf/0/properties/caps/items",
           "#/$defs/CapFloor/properties/premium",
           "#/$defs/CreditDefaultSwap/properties/upfront",
           "#/$defs/CdsIndex/properties/upfront",
@@ -7261,6 +7416,7 @@
           "#/$defs/FloatingLegCompounding/oneOf/2/properties/compounded_in_arrears/properties/lookback_days",
           "#/$defs/FloatingLegCompounding/oneOf/3/properties/compounded_with_observation_shift/properties/shift_days",
           "#/$defs/FloatingLegCompounding/oneOf/4/properties/compounded_with_rate_cutoff/properties/cutoff_days",
+          "#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/amortization_periods",
           "#/$defs/Bond/properties/ex_coupon_days",
           "#/$defs/d_5c13df5a55f1da604df2/oneOf/1/properties/periodic",
           "#/$defs/d_7dd9bdea4c4382f447f9/properties/count",
@@ -7269,6 +7425,7 @@
           "#/$defs/PriceTrigger/properties/observation_days",
           "#/$defs/PriceTrigger/properties/required_days_above",
           "#/$defs/ConvertibleBond/properties/settlement_days",
+          "#/$defs/ProceedsSweepRule/properties/reinvestment_window_days",
           "#/$defs/TermLoan/properties/settlement_days",
           "#/$defs/RevolvingCredit/properties/payment_lag_days",
           "#/$defs/RevolvingCredit/properties/settlement_days",
@@ -7326,6 +7483,7 @@
           { "pointer": "#/$defs/RollRule", "keyword": "oneOf" },
           { "pointer": "#/$defs/StubKind", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_9bbbe0cc70b45831cb71", "keyword": "oneOf" },
+          { "pointer": "#/$defs/LevelPaymentResetPolicy", "keyword": "oneOf" },
           { "pointer": "#/$defs/CFKind", "keyword": "oneOf" },
           { "pointer": "#/$defs/CashflowRepresentation", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_02a11b30ee627630f221", "keyword": "oneOf" },
@@ -7346,9 +7504,15 @@
           { "pointer": "#/$defs/DividendAdjustment", "keyword": "oneOf" },
           { "pointer": "#/$defs/DeflationProtection", "keyword": "oneOf" },
           { "pointer": "#/$defs/IndexationMethod", "keyword": "oneOf" },
+          { "pointer": "#/$defs/ProceedsSource", "keyword": "oneOf" },
+          {
+            "pointer": "#/$defs/PrepaymentApplicationOrder",
+            "keyword": "oneOf"
+          },
           { "pointer": "#/$defs/d_be98333e68c25ab5ae57", "keyword": "oneOf" },
           { "pointer": "#/$defs/CommitmentFeeBase", "keyword": "oneOf" },
           { "pointer": "#/$defs/YieldBasis", "keyword": "oneOf" },
+          { "pointer": "#/$defs/OveradvancePolicy", "keyword": "oneOf" },
           { "pointer": "#/$defs/AgencyProgram", "keyword": "oneOf" },
           { "pointer": "#/$defs/PoolType", "keyword": "oneOf" },
           { "pointer": "#/$defs/SifmaSettlementClass", "keyword": "oneOf" },
@@ -7880,6 +8044,7 @@
           "#/$defs/d_336250c98cf023a4b5e2/properties/step_schedule",
           "#/$defs/d_2aa2f1b15784c3fa7d81/oneOf/2/properties/step_remaining/properties/schedule",
           "#/$defs/d_2aa2f1b15784c3fa7d81/oneOf/6/properties/custom_principal/properties/items",
+          "#/$defs/d_2aa2f1b15784c3fa7d81/oneOf/8/properties/weighted_schedule/properties/weights",
           "#/$defs/d_931ca4fd1b880c77b04d/properties/nominal_dates",
           "#/$defs/d_ff91f56de5ec0b73d330/properties/calendar_ids",
           "#/$defs/d_cdb8fddc0106047270c4/properties/times",
@@ -7928,6 +8093,7 @@
           "#/$defs/d_672fabbbba5b6aab56ef/properties/price_pct_of_par",
           "#/$defs/d_2aa2f1b15784c3fa7d81/oneOf/3/properties/percent_of_original_per_period/properties/pct",
           "#/$defs/d_2aa2f1b15784c3fa7d81/oneOf/4/properties/percent_of_remaining_per_period/properties/pct",
+          "#/$defs/d_2aa2f1b15784c3fa7d81/oneOf/8/properties/weighted_schedule/properties/weights/items",
           "#/$defs/d_931ca4fd1b880c77b04d/properties/projected_index_rate",
           "#/$defs/d_5fdd6c8cd626de8799fe/properties/accrual_factor",
           "#/$defs/d_5fdd6c8cd626de8799fe/properties/rate",
@@ -8224,6 +8390,7 @@
           "#/$defs/d_572ad1befb7d94914652/properties/mc_antithetic"
         ],
         "nullable-integer": [
+          "#/$defs/d_2aa2f1b15784c3fa7d81/oneOf/7/properties/level_payment/properties/amortization_periods",
           "#/$defs/d_2cf3cdafb96f82a3c0c4/properties/bus_basis",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps",
@@ -8308,6 +8475,30 @@
           },
           {
             "pointer": "#/$defs/d_afaff9b4b34177ac633e/properties/overnight_basis",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/d_2aa2f1b15784c3fa7d81/oneOf/7/properties/level_payment/properties/end",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/d_2aa2f1b15784c3fa7d81/oneOf/7/properties/level_payment/properties/final_notional",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/d_2aa2f1b15784c3fa7d81/oneOf/7/properties/level_payment/properties/start",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/d_2aa2f1b15784c3fa7d81/oneOf/8/properties/weighted_schedule/properties/end",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/d_2aa2f1b15784c3fa7d81/oneOf/8/properties/weighted_schedule/properties/final_notional",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/d_2aa2f1b15784c3fa7d81/oneOf/8/properties/weighted_schedule/properties/start",
             "keyword": "anyOf"
           },
           {
@@ -8443,6 +8634,7 @@
         ],
         "optional-property-record": [
           "#/$defs/d_2c88e4d1e2e4f7c22e02",
+          "#/$defs/d_2aa2f1b15784c3fa7d81/oneOf/7/properties/level_payment",
           "#/$defs/d_2cf3cdafb96f82a3c0c4",
           "#/$defs/d_c08279a20372931820e0",
           "#/$defs/d_b0a5fc543381da6a5722",
@@ -8490,6 +8682,7 @@
           "#/$defs/d_21bc542d2146358a7021/oneOf/2/properties/compounded_in_arrears/properties/lookback_days",
           "#/$defs/d_21bc542d2146358a7021/oneOf/3/properties/compounded_with_observation_shift/properties/shift_days",
           "#/$defs/d_21bc542d2146358a7021/oneOf/4/properties/compounded_with_rate_cutoff/properties/cutoff_days",
+          "#/$defs/d_2aa2f1b15784c3fa7d81/oneOf/7/properties/level_payment/properties/amortization_periods",
           "#/$defs/d_67c3f0fee95f47938ab4/properties/ex_coupon_days",
           "#/$defs/d_5c13df5a55f1da604df2/oneOf/1/properties/periodic",
           "#/$defs/d_7dd9bdea4c4382f447f9/properties/count",
@@ -8508,6 +8701,7 @@
           { "pointer": "#/$defs/d_691c796b9b17decaa2ff", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_cd9a1c4a7cc0dd1a274b", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_9bbbe0cc70b45831cb71", "keyword": "oneOf" },
+          { "pointer": "#/$defs/d_44a21819ff26a905c1d2", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_749f715e8def49c687d9", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_97c175b47f61799b9943", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_02a11b30ee627630f221", "keyword": "oneOf" },
@@ -8539,6 +8733,7 @@
           "#/$defs/d_7fdd8d325754c89e8272/properties/step_schedule",
           "#/$defs/d_3c60928e1d0f7a794057/oneOf/2/properties/step_remaining/properties/schedule",
           "#/$defs/d_3c60928e1d0f7a794057/oneOf/6/properties/custom_principal/properties/items",
+          "#/$defs/d_3c60928e1d0f7a794057/oneOf/8/properties/weighted_schedule/properties/weights",
           "#/$defs/d_7658f074507acce0d3be/properties/nominal_dates",
           "#/$defs/d_b298e98ea5050d260a3b/properties/calendar_ids",
           "#/$defs/d_cdb8fddc0106047270c4/properties/times",
@@ -8753,6 +8948,7 @@
           "#/$defs/d_7d66c9399b9bea409d59/properties/price_pct_of_par",
           "#/$defs/d_3c60928e1d0f7a794057/oneOf/3/properties/percent_of_original_per_period/properties/pct",
           "#/$defs/d_3c60928e1d0f7a794057/oneOf/4/properties/percent_of_remaining_per_period/properties/pct",
+          "#/$defs/d_3c60928e1d0f7a794057/oneOf/8/properties/weighted_schedule/properties/weights/items",
           "#/$defs/d_7658f074507acce0d3be/properties/projected_index_rate",
           "#/$defs/d_26255163cf9c21445d19/properties/accrual_factor",
           "#/$defs/d_26255163cf9c21445d19/properties/rate",
@@ -9069,6 +9265,7 @@
           "#/$defs/d_572ad1befb7d94914652/properties/mc_antithetic"
         ],
         "nullable-integer": [
+          "#/$defs/d_3c60928e1d0f7a794057/oneOf/7/properties/level_payment/properties/amortization_periods",
           "#/$defs/d_b6e0e2b400c3317cb7fe/properties/bus_basis",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps",
@@ -9159,6 +9356,30 @@
           },
           {
             "pointer": "#/$defs/d_0067baa6b86c47f45a9e/properties/overnight_basis",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/d_3c60928e1d0f7a794057/oneOf/7/properties/level_payment/properties/end",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/d_3c60928e1d0f7a794057/oneOf/7/properties/level_payment/properties/final_notional",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/d_3c60928e1d0f7a794057/oneOf/7/properties/level_payment/properties/start",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/d_3c60928e1d0f7a794057/oneOf/8/properties/weighted_schedule/properties/end",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/d_3c60928e1d0f7a794057/oneOf/8/properties/weighted_schedule/properties/final_notional",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/d_3c60928e1d0f7a794057/oneOf/8/properties/weighted_schedule/properties/start",
             "keyword": "anyOf"
           },
           {
@@ -9303,6 +9524,7 @@
         ],
         "optional-property-record": [
           "#/$defs/d_2c88e4d1e2e4f7c22e02",
+          "#/$defs/d_3c60928e1d0f7a794057/oneOf/7/properties/level_payment",
           "#/$defs/d_b6e0e2b400c3317cb7fe",
           "#/$defs/d_c08279a20372931820e0",
           "#/$defs/d_b0a5fc543381da6a5722",
@@ -9350,6 +9572,7 @@
           "#/$defs/d_74e12b9de60a5731f116/oneOf/2/properties/compounded_in_arrears/properties/lookback_days",
           "#/$defs/d_74e12b9de60a5731f116/oneOf/3/properties/compounded_with_observation_shift/properties/shift_days",
           "#/$defs/d_74e12b9de60a5731f116/oneOf/4/properties/compounded_with_rate_cutoff/properties/cutoff_days",
+          "#/$defs/d_3c60928e1d0f7a794057/oneOf/7/properties/level_payment/properties/amortization_periods",
           "#/$defs/d_0e4f6595f5e014bbb86a/properties/ex_coupon_days",
           "#/$defs/d_5c13df5a55f1da604df2/oneOf/1/properties/periodic",
           "#/$defs/d_7dd9bdea4c4382f447f9/properties/count",
@@ -9368,6 +9591,7 @@
           { "pointer": "#/$defs/d_e7dee7e752b5458a91e4", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_c73d2cb035c6766da023", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_9bbbe0cc70b45831cb71", "keyword": "oneOf" },
+          { "pointer": "#/$defs/d_1192ce1066fd4b487adc", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_a6f0ee682ac8b0705992", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_a0710aa4c2bb6b31e3aa", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_02a11b30ee627630f221", "keyword": "oneOf" },
@@ -16537,6 +16761,7 @@
           "#/$defs/StepUpCouponSpec/properties/step_schedule",
           "#/$defs/AmortizationSpec/oneOf/2/properties/step_remaining/properties/schedule",
           "#/$defs/AmortizationSpec/oneOf/6/properties/custom_principal/properties/items",
+          "#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule/properties/weights",
           "#/$defs/CashFlowAccrual/properties/nominal_dates",
           "#/$defs/CashFlowMeta/properties/calendar_ids",
           "#/$defs/MertonMcConfig/properties/cashflow_dfs",
@@ -16544,6 +16769,7 @@
           "#/$defs/LeverageHazardMap/oneOf/2/properties/tabular/properties/leverage_points",
           "#/$defs/PikSchedule/oneOf/1/properties/stepped",
           "#/$defs/TermLoanCovenantEvents/properties/draw_stop_dates",
+          "#/$defs/CorporateBorrowingBaseSpec/oneOf/0/properties/caps",
           "#/$defs/McConfig/properties/correlation_matrix",
           "#/$defs/McConfig/properties/correlation_matrix/items",
           "#/$defs/d_a1f0b2382a0ae4ef0e72/oneOf/4/properties/monthly_cpr",
@@ -16882,6 +17108,7 @@
           "#/$defs/CallPut/properties/price_pct_of_par",
           "#/$defs/AmortizationSpec/oneOf/3/properties/percent_of_original_per_period/properties/pct",
           "#/$defs/AmortizationSpec/oneOf/4/properties/percent_of_remaining_per_period/properties/pct",
+          "#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule/properties/weights/items",
           "#/$defs/CashFlowAccrual/properties/projected_index_rate",
           "#/$defs/CashFlow/properties/accrual_factor",
           "#/$defs/CashFlow/properties/rate",
@@ -16949,8 +17176,11 @@
           "#/$defs/ConvertibleSettlement/properties/shares",
           "#/$defs/InflationLinkedBond/properties/base_cpi",
           "#/$defs/LoanCall/properties/price_pct_of_par",
+          "#/$defs/ProceedsSweepRule/properties/sweep_percentage",
           "#/$defs/RateSpec/oneOf/0/properties/fixed/properties/rate",
           "#/$defs/UpfrontFee/oneOf/1/properties/fraction_of_commitment",
+          "#/$defs/AblCollateralCategory/properties/advance_rate",
+          "#/$defs/AblCollateralCategory/properties/max_concentration",
           "#/$defs/McConfig/properties/correlation_matrix/items/items",
           "#/$defs/CreditSpreadProcessSpec/oneOf/0/properties/cir/properties/initial",
           "#/$defs/CreditSpreadProcessSpec/oneOf/0/properties/cir/properties/kappa",
@@ -17391,6 +17621,11 @@
         ],
         "internal-union": [
           {
+            "pointer": "#/$defs/CorporateBorrowingBaseSpec",
+            "keyword": "oneOf",
+            "discriminators": ["type"]
+          },
+          {
             "pointer": "#/$defs/d_a1f0b2382a0ae4ef0e72",
             "keyword": "oneOf",
             "discriminators": ["curve"]
@@ -17543,6 +17778,7 @@
         ],
         "map": [
           "#/$defs/d_2c88e4d1e2e4f7c22e02/properties/meta",
+          "#/$defs/AblBalanceUpdate/properties/category_balances",
           "#/$defs/CoverageRules/properties/rating_haircuts",
           "#/$defs/WeightingMethod/oneOf/4/properties/quantity_expressions",
           "#/$defs/CompositeState/properties/weighting_inputs"
@@ -17745,6 +17981,7 @@
           "#/$defs/DayCountContextState/properties/coupon_period",
           "#/$defs/MertonMcCalibrationSpec/properties/bracket",
           "#/$defs/MertonMcConfig/properties/cashflow_dfs",
+          "#/$defs/AblBalanceUpdate/properties/reserves",
           "#/$defs/McConfig/properties/correlation_matrix",
           "#/$defs/CapFloor/properties/premium",
           "#/$defs/CreditDefaultSwap/properties/upfront",
@@ -17770,9 +18007,11 @@
         "nullable-integer": [
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps",
+          "#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/amortization_periods",
           "#/$defs/DayCountContextState/properties/bus_basis",
           "#/$defs/MertonMcCalibrationSpec/properties/seed",
           "#/$defs/ConvertibleBond/properties/settlement_days",
+          "#/$defs/ProceedsSweepRule/properties/reinvestment_window_days",
           "#/$defs/AgencyMbsPassthrough/properties/stated_delay_days",
           "#/$defs/AgencyCmo/properties/collateral_wam_months",
           "#/$defs/CdsIndex/properties/num_constituents",
@@ -17831,6 +18070,7 @@
           "#/$defs/ConversionSpec/properties/price",
           "#/$defs/ConversionSpec/properties/ratio",
           "#/$defs/ConvertibleBond/properties/recovery_rate",
+          "#/$defs/AblCollateralCategory/properties/max_concentration",
           "#/$defs/CreditSpreadProcessSpec/oneOf/2/properties/market_anchored/properties/tenor_years",
           "#/$defs/McConfig/properties/util_credit_corr",
           "#/$defs/LetterOfCreditSpec/properties/fee_bp",
@@ -18065,6 +18305,30 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/end",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/final_notional",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/start",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule/properties/end",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule/properties/final_notional",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule/properties/start",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/Bond/properties/credit_curve_id",
             "keyword": "anyOf"
           },
@@ -18177,6 +18441,18 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/ProceedsEvent/properties/reinvested_amount",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/ProceedsSweepRule/properties/application_order",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/ProceedsSweepRule/properties/de_minimis_threshold",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/TermLoan/properties/credit_curve_id",
             "keyword": "anyOf"
           },
@@ -18191,6 +18467,14 @@
           },
           {
             "pointer": "#/$defs/TermLoan/properties/upfront_fee",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/RevolvingCredit/properties/borrowing_base",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/AblCollateralCategory/properties/sublimit",
             "keyword": "anyOf"
           },
           {
@@ -18219,6 +18503,10 @@
           },
           {
             "pointer": "#/$defs/RevolvingCredit/properties/oid_eir",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/RevolvingCredit/properties/term_out",
             "keyword": "anyOf"
           },
           {
@@ -19202,8 +19490,14 @@
           "#/$defs/TermLoanCovenantEvents/properties/cash_sweeps",
           "#/$defs/TermLoanCovenantEvents/properties/margin_steps",
           "#/$defs/TermLoanCovenantEvents/properties/pik_toggles",
+          "#/$defs/TermLoanCovenantEvents/properties/proceeds_events",
+          "#/$defs/TermLoanCovenantEvents/properties/proceeds_rules",
           "#/$defs/DdtlSpec/properties/commitment_steps",
           "#/$defs/DdtlSpec/properties/draws",
+          "#/$defs/CorporateBorrowingBaseSpec/oneOf/1/properties/balance_updates",
+          "#/$defs/AblBalanceUpdate/properties/reserves",
+          "#/$defs/CorporateBorrowingBaseSpec/oneOf/1/properties/categories",
+          "#/$defs/CorporateBorrowingBaseSpec/oneOf/1/properties/reserves",
           "#/$defs/RevolvingCredit/properties/commitment_steps",
           "#/$defs/DrawRepaySpec/oneOf/0/properties/deterministic",
           "#/$defs/RevolvingCreditFees/properties/commitment_fee_tiers",
@@ -19255,6 +19549,7 @@
           "#/$defs/d_e49387f97c0f9d510642",
           "#/$defs/d_f80c8a31d359e1cb5dd4",
           "#/$defs/d_2c88e4d1e2e4f7c22e02",
+          "#/$defs/AmortizationSpec/oneOf/7/properties/level_payment",
           "#/$defs/DayCountContextState",
           "#/$defs/OidEirSpec",
           "#/$defs/MaturityConstraints",
@@ -19336,6 +19631,7 @@
           "#/$defs/MertonMcCalibrationSpec/properties/bracket",
           "#/$defs/MertonMcConfig/properties/cashflow_dfs/items",
           "#/$defs/PikSchedule/oneOf/1/properties/stepped/items",
+          "#/$defs/CorporateBorrowingBaseSpec/oneOf/0/properties/caps/items",
           "#/$defs/CapFloor/properties/premium",
           "#/$defs/CreditDefaultSwap/properties/upfront",
           "#/$defs/CdsIndex/properties/upfront",
@@ -19388,12 +19684,14 @@
           "#/$defs/FloatingLegCompounding/oneOf/2/properties/compounded_in_arrears/properties/lookback_days",
           "#/$defs/FloatingLegCompounding/oneOf/3/properties/compounded_with_observation_shift/properties/shift_days",
           "#/$defs/FloatingLegCompounding/oneOf/4/properties/compounded_with_rate_cutoff/properties/cutoff_days",
+          "#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/amortization_periods",
           "#/$defs/Bond/properties/ex_coupon_days",
           "#/$defs/Compounding/oneOf/1/properties/periodic",
           "#/$defs/Bond/properties/settlement_days",
           "#/$defs/PriceTrigger/properties/observation_days",
           "#/$defs/PriceTrigger/properties/required_days_above",
           "#/$defs/ConvertibleBond/properties/settlement_days",
+          "#/$defs/ProceedsSweepRule/properties/reinvestment_window_days",
           "#/$defs/TermLoan/properties/settlement_days",
           "#/$defs/RevolvingCredit/properties/payment_lag_days",
           "#/$defs/RevolvingCredit/properties/settlement_days",
@@ -19462,6 +19760,7 @@
           },
           { "pointer": "#/$defs/RollRule", "keyword": "oneOf" },
           { "pointer": "#/$defs/StubKind", "keyword": "oneOf" },
+          { "pointer": "#/$defs/LevelPaymentResetPolicy", "keyword": "oneOf" },
           { "pointer": "#/$defs/CFKind", "keyword": "oneOf" },
           { "pointer": "#/$defs/CashflowRepresentation", "keyword": "oneOf" },
           { "pointer": "#/$defs/BarrierCrossing", "keyword": "oneOf" },
@@ -19472,8 +19771,14 @@
           { "pointer": "#/$defs/DividendAdjustment", "keyword": "oneOf" },
           { "pointer": "#/$defs/DeflationProtection", "keyword": "oneOf" },
           { "pointer": "#/$defs/IndexationMethod", "keyword": "oneOf" },
+          { "pointer": "#/$defs/ProceedsSource", "keyword": "oneOf" },
+          {
+            "pointer": "#/$defs/PrepaymentApplicationOrder",
+            "keyword": "oneOf"
+          },
           { "pointer": "#/$defs/CommitmentFeeBase", "keyword": "oneOf" },
           { "pointer": "#/$defs/YieldBasis", "keyword": "oneOf" },
+          { "pointer": "#/$defs/OveradvancePolicy", "keyword": "oneOf" },
           { "pointer": "#/$defs/AgencyProgram", "keyword": "oneOf" },
           { "pointer": "#/$defs/PoolType", "keyword": "oneOf" },
           { "pointer": "#/$defs/SifmaSettlementClass", "keyword": "oneOf" },
@@ -19580,6 +19885,7 @@
           "#/$defs/d_ab47b22b96d81a7d172a/properties/step_schedule",
           "#/$defs/d_e25099d894855568a222/oneOf/2/properties/step_remaining/properties/schedule",
           "#/$defs/d_e25099d894855568a222/oneOf/6/properties/custom_principal/properties/items",
+          "#/$defs/d_e25099d894855568a222/oneOf/8/properties/weighted_schedule/properties/weights",
           "#/$defs/d_cdb8fddc0106047270c4/properties/times",
           "#/$defs/d_cdb8fddc0106047270c4/properties/values"
         ],
@@ -19620,6 +19926,7 @@
           "#/$defs/d_8b07d188ef24f2b5a810/properties/price_pct_of_par",
           "#/$defs/d_e25099d894855568a222/oneOf/3/properties/percent_of_original_per_period/properties/pct",
           "#/$defs/d_e25099d894855568a222/oneOf/4/properties/percent_of_remaining_per_period/properties/pct",
+          "#/$defs/d_e25099d894855568a222/oneOf/8/properties/weighted_schedule/properties/weights/items",
           "#/$defs/d_333679a3a80ab492c1c2/properties/new_issue_price",
           "#/$defs/d_333679a3a80ab492c1c2/properties/new_shares_issued",
           "#/$defs/d_333679a3a80ab492c1c2/properties/shares_outstanding_before",
@@ -19855,6 +20162,7 @@
           "#/$defs/d_572ad1befb7d94914652/properties/mc_antithetic"
         ],
         "nullable-integer": [
+          "#/$defs/d_e25099d894855568a222/oneOf/7/properties/level_payment/properties/amortization_periods",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps",
           "#/$defs/d_5d5c46a56f1a2114a2ed/properties/settlement_days"
@@ -19940,6 +20248,30 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/d_e25099d894855568a222/oneOf/7/properties/level_payment/properties/end",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/d_e25099d894855568a222/oneOf/7/properties/level_payment/properties/final_notional",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/d_e25099d894855568a222/oneOf/7/properties/level_payment/properties/start",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/d_e25099d894855568a222/oneOf/8/properties/weighted_schedule/properties/end",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/d_e25099d894855568a222/oneOf/8/properties/weighted_schedule/properties/final_notional",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/d_e25099d894855568a222/oneOf/8/properties/weighted_schedule/properties/start",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/d_5d5c46a56f1a2114a2ed/properties/credit_curve_id",
             "keyword": "anyOf"
           },
@@ -20015,6 +20347,7 @@
         ],
         "optional-property-record": [
           "#/$defs/d_2c88e4d1e2e4f7c22e02",
+          "#/$defs/d_e25099d894855568a222/oneOf/7/properties/level_payment",
           "#/$defs/d_c08279a20372931820e0",
           "#/$defs/d_b0a5fc543381da6a5722",
           "#/$defs/d_572ad1befb7d94914652",
@@ -20052,6 +20385,7 @@
           "#/$defs/d_3d3908223688cf141275/oneOf/2/properties/compounded_in_arrears/properties/lookback_days",
           "#/$defs/d_3d3908223688cf141275/oneOf/3/properties/compounded_with_observation_shift/properties/shift_days",
           "#/$defs/d_3d3908223688cf141275/oneOf/4/properties/compounded_with_rate_cutoff/properties/cutoff_days",
+          "#/$defs/d_e25099d894855568a222/oneOf/7/properties/level_payment/properties/amortization_periods",
           "#/$defs/d_51885e17c080d760db74/properties/observation_days",
           "#/$defs/d_51885e17c080d760db74/properties/required_days_above",
           "#/$defs/d_5c13df5a55f1da604df2/oneOf/1/properties/periodic",
@@ -20068,6 +20402,7 @@
           { "pointer": "#/$defs/d_08ba4deaa5e49b4541a5", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_0f73294362e40332de67", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_9bbbe0cc70b45831cb71", "keyword": "oneOf" },
+          { "pointer": "#/$defs/d_62878a4e56754bcfcc59", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_60727fe2e843cc35d9cd", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_74c68cae59f769a51940", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_02a11b30ee627630f221", "keyword": "oneOf" },
@@ -32185,6 +32520,7 @@
           "#/$defs/StepUpCouponSpec/properties/step_schedule",
           "#/$defs/AmortizationSpec/oneOf/2/properties/step_remaining/properties/schedule",
           "#/$defs/AmortizationSpec/oneOf/6/properties/custom_principal/properties/items",
+          "#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule/properties/weights",
           "#/$defs/CashFlowAccrual/properties/nominal_dates",
           "#/$defs/CashFlowMeta/properties/calendar_ids",
           "#/$defs/MertonMcConfig/properties/cashflow_dfs",
@@ -32192,6 +32528,7 @@
           "#/$defs/LeverageHazardMap/oneOf/2/properties/tabular/properties/leverage_points",
           "#/$defs/PikSchedule/oneOf/1/properties/stepped",
           "#/$defs/TermLoanCovenantEvents/properties/draw_stop_dates",
+          "#/$defs/CorporateBorrowingBaseSpec/oneOf/0/properties/caps",
           "#/$defs/McConfig/properties/correlation_matrix",
           "#/$defs/McConfig/properties/correlation_matrix/items"
         ],
@@ -32443,6 +32780,7 @@
           "#/$defs/CallPut/properties/price_pct_of_par",
           "#/$defs/AmortizationSpec/oneOf/3/properties/percent_of_original_per_period/properties/pct",
           "#/$defs/AmortizationSpec/oneOf/4/properties/percent_of_remaining_per_period/properties/pct",
+          "#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule/properties/weights/items",
           "#/$defs/CashFlowAccrual/properties/projected_index_rate",
           "#/$defs/CashFlow/properties/accrual_factor",
           "#/$defs/CashFlow/properties/rate",
@@ -32499,8 +32837,11 @@
           "#/$defs/ReturnFloorKind/oneOf/0/properties/moic",
           "#/$defs/ReturnFloorKind/oneOf/1/properties/xirr",
           "#/$defs/LoanCall/properties/price_pct_of_par",
+          "#/$defs/ProceedsSweepRule/properties/sweep_percentage",
           "#/$defs/RateSpec/oneOf/0/properties/fixed/properties/rate",
           "#/$defs/UpfrontFee/oneOf/1/properties/fraction_of_commitment",
+          "#/$defs/AblCollateralCategory/properties/advance_rate",
+          "#/$defs/AblCollateralCategory/properties/max_concentration",
           "#/$defs/McConfig/properties/correlation_matrix/items/items",
           "#/$defs/CreditSpreadProcessSpec/oneOf/0/properties/cir/properties/initial",
           "#/$defs/CreditSpreadProcessSpec/oneOf/0/properties/cir/properties/kappa",
@@ -32560,7 +32901,17 @@
           "#/$defs/FloatingRateSpec/properties/reset_lag_days",
           "#/$defs/StepUpCouponSpec/properties/payment_lag_days"
         ],
-        "map": ["#/$defs/d_2c88e4d1e2e4f7c22e02/properties/meta"],
+        "internal-union": [
+          {
+            "pointer": "#/$defs/CorporateBorrowingBaseSpec",
+            "keyword": "oneOf",
+            "discriminators": ["type"]
+          }
+        ],
+        "map": [
+          "#/$defs/d_2c88e4d1e2e4f7c22e02/properties/meta",
+          "#/$defs/AblBalanceUpdate/properties/category_balances"
+        ],
         "mixed-unit-external-union": [
           { "pointer": "#/$defs/d_5c13df5a55f1da604df2", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_a561434dff1275f40d83", "keyword": "oneOf" },
@@ -32749,6 +33100,7 @@
           "#/$defs/DayCountContextState/properties/coupon_period",
           "#/$defs/MertonMcCalibrationSpec/properties/bracket",
           "#/$defs/MertonMcConfig/properties/cashflow_dfs",
+          "#/$defs/AblBalanceUpdate/properties/reserves",
           "#/$defs/McConfig/properties/correlation_matrix"
         ],
         "nullable-boolean": [
@@ -32758,8 +33110,10 @@
         "nullable-integer": [
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps",
+          "#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/amortization_periods",
           "#/$defs/DayCountContextState/properties/bus_basis",
-          "#/$defs/MertonMcCalibrationSpec/properties/seed"
+          "#/$defs/MertonMcCalibrationSpec/properties/seed",
+          "#/$defs/ProceedsSweepRule/properties/reinvestment_window_days"
         ],
         "nullable-number": [
           "#/$defs/RealEstateAsset/properties/cap_rate",
@@ -32802,6 +33156,7 @@
           "#/$defs/CashFlowAccrual/properties/projected_index_rate",
           "#/$defs/CashFlow/properties/rate",
           "#/$defs/ProjectedFixing/properties/value",
+          "#/$defs/AblCollateralCategory/properties/max_concentration",
           "#/$defs/CreditSpreadProcessSpec/oneOf/2/properties/market_anchored/properties/tenor_years",
           "#/$defs/McConfig/properties/util_credit_corr",
           "#/$defs/LetterOfCreditSpec/properties/fee_bp",
@@ -32928,6 +33283,30 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/end",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/final_notional",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/start",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule/properties/end",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule/properties/final_notional",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule/properties/start",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/Bond/properties/credit_curve_id",
             "keyword": "anyOf"
           },
@@ -33012,6 +33391,18 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/ProceedsEvent/properties/reinvested_amount",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/ProceedsSweepRule/properties/application_order",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/ProceedsSweepRule/properties/de_minimis_threshold",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/TermLoan/properties/credit_curve_id",
             "keyword": "anyOf"
           },
@@ -33026,6 +33417,14 @@
           },
           {
             "pointer": "#/$defs/TermLoan/properties/upfront_fee",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/RevolvingCredit/properties/borrowing_base",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/AblCollateralCategory/properties/sublimit",
             "keyword": "anyOf"
           },
           {
@@ -33057,6 +33456,10 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/RevolvingCredit/properties/term_out",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/Repo/properties/calendar_id",
             "keyword": "anyOf"
           },
@@ -33084,8 +33487,14 @@
           "#/$defs/TermLoanCovenantEvents/properties/cash_sweeps",
           "#/$defs/TermLoanCovenantEvents/properties/margin_steps",
           "#/$defs/TermLoanCovenantEvents/properties/pik_toggles",
+          "#/$defs/TermLoanCovenantEvents/properties/proceeds_events",
+          "#/$defs/TermLoanCovenantEvents/properties/proceeds_rules",
           "#/$defs/DdtlSpec/properties/commitment_steps",
           "#/$defs/DdtlSpec/properties/draws",
+          "#/$defs/CorporateBorrowingBaseSpec/oneOf/1/properties/balance_updates",
+          "#/$defs/AblBalanceUpdate/properties/reserves",
+          "#/$defs/CorporateBorrowingBaseSpec/oneOf/1/properties/categories",
+          "#/$defs/CorporateBorrowingBaseSpec/oneOf/1/properties/reserves",
           "#/$defs/RevolvingCredit/properties/commitment_steps",
           "#/$defs/DrawRepaySpec/oneOf/0/properties/deterministic",
           "#/$defs/RevolvingCreditFees/properties/commitment_fee_tiers",
@@ -33105,6 +33514,7 @@
           "#/$defs/d_1d0c1815f8dd0715bd12",
           "#/$defs/d_e49387f97c0f9d510642",
           "#/$defs/d_f80c8a31d359e1cb5dd4",
+          "#/$defs/AmortizationSpec/oneOf/7/properties/level_payment",
           "#/$defs/DayCountContextState",
           "#/$defs/OidEirSpec",
           "#/$defs/CollateralType/oneOf/1/properties/special",
@@ -33134,7 +33544,8 @@
           "#/$defs/DayCountContextState/properties/coupon_period",
           "#/$defs/MertonMcCalibrationSpec/properties/bracket",
           "#/$defs/MertonMcConfig/properties/cashflow_dfs/items",
-          "#/$defs/PikSchedule/oneOf/1/properties/stepped/items"
+          "#/$defs/PikSchedule/oneOf/1/properties/stepped/items",
+          "#/$defs/CorporateBorrowingBaseSpec/oneOf/0/properties/caps/items"
         ],
         "uint": [
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
@@ -33152,9 +33563,11 @@
           "#/$defs/FloatingLegCompounding/oneOf/2/properties/compounded_in_arrears/properties/lookback_days",
           "#/$defs/FloatingLegCompounding/oneOf/3/properties/compounded_with_observation_shift/properties/shift_days",
           "#/$defs/FloatingLegCompounding/oneOf/4/properties/compounded_with_rate_cutoff/properties/cutoff_days",
+          "#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/amortization_periods",
           "#/$defs/Bond/properties/ex_coupon_days",
           "#/$defs/Compounding/oneOf/1/properties/periodic",
           "#/$defs/Bond/properties/settlement_days",
+          "#/$defs/ProceedsSweepRule/properties/reinvestment_window_days",
           "#/$defs/TermLoan/properties/settlement_days",
           "#/$defs/RevolvingCredit/properties/payment_lag_days",
           "#/$defs/RevolvingCredit/properties/settlement_days",
@@ -33191,14 +33604,21 @@
           },
           { "pointer": "#/$defs/RollRule", "keyword": "oneOf" },
           { "pointer": "#/$defs/StubKind", "keyword": "oneOf" },
+          { "pointer": "#/$defs/LevelPaymentResetPolicy", "keyword": "oneOf" },
           { "pointer": "#/$defs/CFKind", "keyword": "oneOf" },
           { "pointer": "#/$defs/CashflowRepresentation", "keyword": "oneOf" },
           { "pointer": "#/$defs/BarrierCrossing", "keyword": "oneOf" },
           { "pointer": "#/$defs/CalibrationParameter", "keyword": "oneOf" },
           { "pointer": "#/$defs/ThresholdDirection", "keyword": "oneOf" },
           { "pointer": "#/$defs/CreditStateVariable", "keyword": "oneOf" },
+          { "pointer": "#/$defs/ProceedsSource", "keyword": "oneOf" },
+          {
+            "pointer": "#/$defs/PrepaymentApplicationOrder",
+            "keyword": "oneOf"
+          },
           { "pointer": "#/$defs/CommitmentFeeBase", "keyword": "oneOf" },
           { "pointer": "#/$defs/YieldBasis", "keyword": "oneOf" },
+          { "pointer": "#/$defs/OveradvancePolicy", "keyword": "oneOf" },
           { "pointer": "#/$defs/MarginTenor", "keyword": "oneOf" },
           { "pointer": "#/$defs/CollateralAssetClass", "keyword": "oneOf" },
           { "pointer": "#/$defs/RepoMarginType", "keyword": "oneOf" },
@@ -36841,10 +37261,14 @@
       "constructs": {
         "array": [
           "#/$defs/d_2c88e4d1e2e4f7c22e02/properties/tags",
+          "#/$defs/d_b9b3c5813376f845fe27/oneOf/0/properties/caps",
           "#/$defs/d_672e934a739b8903870e/properties/correlation_matrix",
           "#/$defs/d_672e934a739b8903870e/properties/correlation_matrix/items",
           "#/$defs/d_cdb8fddc0106047270c4/properties/times",
-          "#/$defs/d_cdb8fddc0106047270c4/properties/values"
+          "#/$defs/d_cdb8fddc0106047270c4/properties/values",
+          "#/$defs/d_2944ef422bb3b06c3ff8/oneOf/2/properties/step_remaining/properties/schedule",
+          "#/$defs/d_2944ef422bb3b06c3ff8/oneOf/6/properties/custom_principal/properties/items",
+          "#/$defs/d_2944ef422bb3b06c3ff8/oneOf/8/properties/weighted_schedule/properties/weights"
         ],
         "business_day_convention": [
           "#/$defs/d_01cd6b2e4ad257352fdb",
@@ -36880,6 +37304,8 @@
         "decimal": ["#/$defs/d_18f3ba1ec18ab2be13b2"],
         "decimal-or-pattern-string": ["#/$defs/d_18f3ba1ec18ab2be13b2"],
         "double": [
+          "#/$defs/d_868cefda112522dd8b50/properties/advance_rate",
+          "#/$defs/d_868cefda112522dd8b50/properties/max_concentration",
           "#/$defs/d_672e934a739b8903870e/properties/correlation_matrix/items/items",
           "#/$defs/d_0332edef8a2151e9ffc4/oneOf/0/properties/cir/properties/initial",
           "#/$defs/d_0332edef8a2151e9ffc4/oneOf/0/properties/cir/properties/kappa",
@@ -36942,7 +37368,10 @@
           "#/$defs/d_3c319da7190ff52c5100/oneOf/0/properties/fixed/properties/rate",
           "#/$defs/d_2d9b65cc4d957fd6344e/properties/recovery_rate",
           "#/$defs/d_f80c8a31d359e1cb5dd4/properties/scenario_price_shock_decimal",
-          "#/$defs/d_f80c8a31d359e1cb5dd4/properties/scenario_spread_shock_bp"
+          "#/$defs/d_f80c8a31d359e1cb5dd4/properties/scenario_spread_shock_bp",
+          "#/$defs/d_2944ef422bb3b06c3ff8/oneOf/3/properties/percent_of_original_per_period/properties/pct",
+          "#/$defs/d_2944ef422bb3b06c3ff8/oneOf/4/properties/percent_of_remaining_per_period/properties/pct",
+          "#/$defs/d_2944ef422bb3b06c3ff8/oneOf/8/properties/weighted_schedule/properties/weights/items"
         ],
         "external-union": [
           { "pointer": "#/$defs/d_faba840aea87211d6300", "keyword": "oneOf" },
@@ -36951,12 +37380,23 @@
           { "pointer": "#/$defs/d_3c319da7190ff52c5100", "keyword": "oneOf" }
         ],
         "int32": ["#/$defs/d_879c942d15cfcad2445b/properties/reset_lag_days"],
-        "map": ["#/$defs/d_2c88e4d1e2e4f7c22e02/properties/meta"],
+        "internal-union": [
+          {
+            "pointer": "#/$defs/d_b9b3c5813376f845fe27",
+            "keyword": "oneOf",
+            "discriminators": ["type"]
+          }
+        ],
+        "map": [
+          "#/$defs/d_2c88e4d1e2e4f7c22e02/properties/meta",
+          "#/$defs/d_4a9566d7e0e23cf40b1e/properties/category_balances"
+        ],
         "mixed-unit-external-union": [
           { "pointer": "#/$defs/d_5c13df5a55f1da604df2", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_301810df3ed02630df07", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_553b276d4726518cb3ad", "keyword": "oneOf" },
-          { "pointer": "#/$defs/d_8a16d1e28595b063e4d2", "keyword": "oneOf" }
+          { "pointer": "#/$defs/d_8a16d1e28595b063e4d2", "keyword": "oneOf" },
+          { "pointer": "#/$defs/d_2944ef422bb3b06c3ff8", "keyword": "oneOf" }
         ],
         "money": [
           "#/$defs/d_4ba43030fede59fe5993",
@@ -37125,6 +37565,7 @@
           "#/$defs/d_9bbbe0cc70b45831cb71/oneOf/160"
         ],
         "nullable-array": [
+          "#/$defs/d_4a9566d7e0e23cf40b1e/properties/reserves",
           "#/$defs/d_672e934a739b8903870e/properties/correlation_matrix"
         ],
         "nullable-boolean": [
@@ -37132,9 +37573,11 @@
         ],
         "nullable-integer": [
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
-          "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
+          "#/$defs/d_572ad1befb7d94914652/properties/tree_steps",
+          "#/$defs/d_2944ef422bb3b06c3ff8/oneOf/7/properties/level_payment/properties/amortization_periods"
         ],
         "nullable-number": [
+          "#/$defs/d_868cefda112522dd8b50/properties/max_concentration",
           "#/$defs/d_0332edef8a2151e9ffc4/oneOf/2/properties/market_anchored/properties/tenor_years",
           "#/$defs/d_672e934a739b8903870e/properties/util_credit_corr",
           "#/$defs/d_b0a5fc543381da6a5722/properties/cds_quote_bp",
@@ -37174,6 +37617,14 @@
           "#/$defs/d_572ad1befb7d94914652/properties/mc_seed_scenario"
         ],
         "nullable-union": [
+          {
+            "pointer": "#/$defs/d_2d9b65cc4d957fd6344e/properties/borrowing_base",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/d_868cefda112522dd8b50/properties/sublimit",
+            "keyword": "anyOf"
+          },
           {
             "pointer": "#/$defs/d_2d9b65cc4d957fd6344e/properties/calendar_id",
             "keyword": "anyOf"
@@ -37285,9 +37736,41 @@
           {
             "pointer": "#/$defs/d_879c942d15cfcad2445b/properties/overnight_basis",
             "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/d_2d9b65cc4d957fd6344e/properties/term_out",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/d_2944ef422bb3b06c3ff8/oneOf/7/properties/level_payment/properties/end",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/d_2944ef422bb3b06c3ff8/oneOf/7/properties/level_payment/properties/final_notional",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/d_2944ef422bb3b06c3ff8/oneOf/7/properties/level_payment/properties/start",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/d_2944ef422bb3b06c3ff8/oneOf/8/properties/weighted_schedule/properties/end",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/d_2944ef422bb3b06c3ff8/oneOf/8/properties/weighted_schedule/properties/final_notional",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/d_2944ef422bb3b06c3ff8/oneOf/8/properties/weighted_schedule/properties/start",
+            "keyword": "anyOf"
           }
         ],
         "object-array": [
+          "#/$defs/d_b9b3c5813376f845fe27/oneOf/1/properties/balance_updates",
+          "#/$defs/d_4a9566d7e0e23cf40b1e/properties/reserves",
+          "#/$defs/d_b9b3c5813376f845fe27/oneOf/1/properties/categories",
+          "#/$defs/d_b9b3c5813376f845fe27/oneOf/1/properties/reserves",
           "#/$defs/d_2d9b65cc4d957fd6344e/properties/commitment_steps",
           "#/$defs/d_faba840aea87211d6300/oneOf/0/properties/deterministic",
           "#/$defs/d_21e99cfd351458495cc5/properties/commitment_fee_tiers",
@@ -37306,7 +37789,8 @@
           "#/$defs/d_1d0c1815f8dd0715bd12",
           "#/$defs/d_e49387f97c0f9d510642",
           "#/$defs/d_2e0bc1103181d92528ce",
-          "#/$defs/d_f80c8a31d359e1cb5dd4"
+          "#/$defs/d_f80c8a31d359e1cb5dd4",
+          "#/$defs/d_2944ef422bb3b06c3ff8/oneOf/7/properties/level_payment"
         ],
         "tenor": [
           "#/$defs/d_47e5e74524615b78a19f",
@@ -37316,6 +37800,11 @@
           "#/$defs/d_69148dfad1155676d8a6/oneOf/1",
           "#/$defs/d_69148dfad1155676d8a6/oneOf/2",
           "#/$defs/d_69148dfad1155676d8a6/oneOf/3"
+        ],
+        "tuple": [
+          "#/$defs/d_b9b3c5813376f845fe27/oneOf/0/properties/caps/items",
+          "#/$defs/d_2944ef422bb3b06c3ff8/oneOf/2/properties/step_remaining/properties/schedule/items",
+          "#/$defs/d_2944ef422bb3b06c3ff8/oneOf/6/properties/custom_principal/properties/items/items"
         ],
         "uint": [
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
@@ -37330,11 +37819,12 @@
           "#/$defs/d_553b276d4726518cb3ad/oneOf/2/properties/compounded_in_arrears/properties/lookback_days",
           "#/$defs/d_553b276d4726518cb3ad/oneOf/3/properties/compounded_with_observation_shift/properties/shift_days",
           "#/$defs/d_553b276d4726518cb3ad/oneOf/4/properties/compounded_with_rate_cutoff/properties/cutoff_days",
-          "#/$defs/d_2d9b65cc4d957fd6344e/properties/settlement_days"
+          "#/$defs/d_2d9b65cc4d957fd6344e/properties/settlement_days",
+          "#/$defs/d_2944ef422bb3b06c3ff8/oneOf/7/properties/level_payment/properties/amortization_periods"
         ],
         "unit-union": [
-          { "pointer": "#/$defs/d_01cd6b2e4ad257352fdb", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_9bbbe0cc70b45831cb71", "keyword": "oneOf" },
+          { "pointer": "#/$defs/d_01cd6b2e4ad257352fdb", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_c0401254ec268b317b65", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_69148dfad1155676d8a6", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_02a11b30ee627630f221", "keyword": "oneOf" },
@@ -37347,8 +37837,10 @@
           { "pointer": "#/$defs/d_ec4e993309e09fe83294", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_f80f2b90e7af690c5898", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_b556bbeb1ecf96c44c5a", "keyword": "oneOf" },
+          { "pointer": "#/$defs/d_e74e6863f941e7af7273", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_edf4a85fa3137e4f2226", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_1022b3cdd456b3d8cd38", "keyword": "oneOf" },
+          { "pointer": "#/$defs/d_e17fbc0e9f868c8c15df", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_c76679ff2bc35eada3e4", "keyword": "oneOf" }
         ]
       }
@@ -37775,12 +38267,14 @@
           "#/$defs/StepUpCouponSpec/properties/step_schedule",
           "#/$defs/AmortizationSpec/oneOf/2/properties/step_remaining/properties/schedule",
           "#/$defs/AmortizationSpec/oneOf/6/properties/custom_principal/properties/items",
+          "#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule/properties/weights",
           "#/$defs/CashFlowAccrual/properties/nominal_dates",
           "#/$defs/CashFlowMeta/properties/calendar_ids",
           "#/$defs/MertonMcConfig/properties/cashflow_dfs",
           "#/$defs/LeverageHazardMap/oneOf/2/properties/tabular/properties/hazard_points",
           "#/$defs/LeverageHazardMap/oneOf/2/properties/tabular/properties/leverage_points",
           "#/$defs/PikSchedule/oneOf/1/properties/stepped",
+          "#/$defs/CorporateBorrowingBaseSpec/oneOf/0/properties/caps",
           "#/$defs/McConfig/properties/correlation_matrix",
           "#/$defs/McConfig/properties/correlation_matrix/items",
           "#/$defs/TermLoanCovenantEvents/properties/draw_stop_dates",
@@ -38123,6 +38617,7 @@
           "#/$defs/CallPut/properties/price_pct_of_par",
           "#/$defs/AmortizationSpec/oneOf/3/properties/percent_of_original_per_period/properties/pct",
           "#/$defs/AmortizationSpec/oneOf/4/properties/percent_of_remaining_per_period/properties/pct",
+          "#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule/properties/weights/items",
           "#/$defs/CashFlowAccrual/properties/projected_index_rate",
           "#/$defs/CashFlow/properties/accrual_factor",
           "#/$defs/CashFlow/properties/rate",
@@ -38180,6 +38675,8 @@
           "#/$defs/ReturnFloorKind/oneOf/1/properties/xirr",
           "#/$defs/CallExercisePolicy/oneOf/3/properties/threshold_bp",
           "#/$defs/PutExercisePolicy/oneOf/2/properties/threshold_bp",
+          "#/$defs/AblCollateralCategory/properties/advance_rate",
+          "#/$defs/AblCollateralCategory/properties/max_concentration",
           "#/$defs/McConfig/properties/correlation_matrix/items/items",
           "#/$defs/CreditSpreadProcessSpec/oneOf/0/properties/cir/properties/initial",
           "#/$defs/CreditSpreadProcessSpec/oneOf/0/properties/cir/properties/kappa",
@@ -38210,6 +38707,7 @@
           "#/$defs/RateSpec/oneOf/0/properties/fixed/properties/rate",
           "#/$defs/RevolvingCredit/properties/recovery_rate",
           "#/$defs/LoanCall/properties/price_pct_of_par",
+          "#/$defs/ProceedsSweepRule/properties/sweep_percentage",
           "#/$defs/ReinvestmentAssumptions/properties/all_in_floor_bp",
           "#/$defs/ReinvestmentAssumptions/properties/price_pct",
           "#/$defs/ReinvestmentAssumptions/properties/spread_bp",
@@ -38367,6 +38865,11 @@
             "discriminators": ["policy"]
           },
           {
+            "pointer": "#/$defs/CorporateBorrowingBaseSpec",
+            "keyword": "oneOf",
+            "discriminators": ["type"]
+          },
+          {
             "pointer": "#/$defs/ReserveInterestDestination",
             "keyword": "oneOf",
             "discriminators": ["kind"]
@@ -38409,7 +38912,8 @@
         ],
         "map": [
           "#/$defs/d_2c88e4d1e2e4f7c22e02/properties/meta",
-          "#/$defs/CoverageRules/properties/rating_haircuts"
+          "#/$defs/CoverageRules/properties/rating_haircuts",
+          "#/$defs/AblBalanceUpdate/properties/category_balances"
         ],
         "mixed-unit-external-union": [
           { "pointer": "#/$defs/CallScope", "keyword": "oneOf" },
@@ -38604,6 +39108,7 @@
           "#/$defs/DayCountContextState/properties/coupon_period",
           "#/$defs/MertonMcCalibrationSpec/properties/bracket",
           "#/$defs/MertonMcConfig/properties/cashflow_dfs",
+          "#/$defs/AblBalanceUpdate/properties/reserves",
           "#/$defs/McConfig/properties/correlation_matrix",
           "#/$defs/AssetPool/properties/rep_lines",
           "#/$defs/d_6f4088f89d6bfc98e242/properties/severity_vector"
@@ -38622,8 +39127,10 @@
           "#/$defs/PoolAsset/properties/amortization_term_months",
           "#/$defs/PoolAsset/properties/io_months",
           "#/$defs/PoolAsset/properties/reset_lag_days",
+          "#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/amortization_periods",
           "#/$defs/DayCountContextState/properties/bus_basis",
           "#/$defs/MertonMcCalibrationSpec/properties/seed",
+          "#/$defs/ProceedsSweepRule/properties/reinvestment_window_days",
           "#/$defs/ReinvestmentAssumptions/properties/reset_lag_days",
           "#/$defs/RepLine/properties/amortization_term_months",
           "#/$defs/RepLine/properties/io_months",
@@ -38698,6 +39205,7 @@
           "#/$defs/CashFlowAccrual/properties/projected_index_rate",
           "#/$defs/CashFlow/properties/rate",
           "#/$defs/ProjectedFixing/properties/value",
+          "#/$defs/AblCollateralCategory/properties/max_concentration",
           "#/$defs/CreditSpreadProcessSpec/oneOf/2/properties/market_anchored/properties/tenor_years",
           "#/$defs/McConfig/properties/util_credit_corr",
           "#/$defs/LetterOfCreditSpec/properties/fee_bp",
@@ -38991,6 +39499,30 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/end",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/final_notional",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/start",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule/properties/end",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule/properties/final_notional",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule/properties/start",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/Bond/properties/credit_curve_id",
             "keyword": "anyOf"
           },
@@ -39071,6 +39603,14 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/RevolvingCredit/properties/borrowing_base",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/AblCollateralCategory/properties/sublimit",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/RevolvingCredit/properties/calendar_id",
             "keyword": "anyOf"
           },
@@ -39099,6 +39639,10 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/RevolvingCredit/properties/term_out",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/TermLoan/properties/calendar_id",
             "keyword": "anyOf"
           },
@@ -39108,6 +39652,18 @@
           },
           {
             "pointer": "#/$defs/TermLoan/properties/covenants",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/ProceedsEvent/properties/reinvested_amount",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/ProceedsSweepRule/properties/application_order",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/ProceedsSweepRule/properties/de_minimis_threshold",
             "keyword": "anyOf"
           },
           {
@@ -39284,6 +39840,10 @@
           "#/$defs/CashFlowMeta/properties/projected_fixings",
           "#/$defs/InstrumentCollateral/properties/overrides",
           "#/$defs/InstrumentCollateral/properties/revolvers",
+          "#/$defs/CorporateBorrowingBaseSpec/oneOf/1/properties/balance_updates",
+          "#/$defs/AblBalanceUpdate/properties/reserves",
+          "#/$defs/CorporateBorrowingBaseSpec/oneOf/1/properties/categories",
+          "#/$defs/CorporateBorrowingBaseSpec/oneOf/1/properties/reserves",
           "#/$defs/RevolvingCredit/properties/commitment_steps",
           "#/$defs/DrawRepaySpec/oneOf/0/properties/deterministic",
           "#/$defs/RevolvingCreditFees/properties/commitment_fee_tiers",
@@ -39297,6 +39857,8 @@
           "#/$defs/TermLoanCovenantEvents/properties/cash_sweeps",
           "#/$defs/TermLoanCovenantEvents/properties/margin_steps",
           "#/$defs/TermLoanCovenantEvents/properties/pik_toggles",
+          "#/$defs/TermLoanCovenantEvents/properties/proceeds_events",
+          "#/$defs/TermLoanCovenantEvents/properties/proceeds_rules",
           "#/$defs/DdtlSpec/properties/commitment_steps",
           "#/$defs/DdtlSpec/properties/draws",
           "#/$defs/AssetPool/properties/rep_lines",
@@ -39321,6 +39883,7 @@
           "#/$defs/d_e49387f97c0f9d510642",
           "#/$defs/d_f80c8a31d359e1cb5dd4",
           "#/$defs/InstrumentCollateral",
+          "#/$defs/AmortizationSpec/oneOf/7/properties/level_payment",
           "#/$defs/DayCountContextState",
           "#/$defs/OidEirSpec",
           "#/$defs/WaterfallRules",
@@ -39357,6 +39920,7 @@
           "#/$defs/MertonMcCalibrationSpec/properties/bracket",
           "#/$defs/MertonMcConfig/properties/cashflow_dfs/items",
           "#/$defs/PikSchedule/oneOf/1/properties/stepped/items",
+          "#/$defs/CorporateBorrowingBaseSpec/oneOf/0/properties/caps/items",
           "#/$defs/ReserveTarget/oneOf/3/properties/max"
         ],
         "uint": [
@@ -39386,11 +39950,13 @@
           "#/$defs/BalloonSpec/properties/workout_months",
           "#/$defs/PoolAsset/properties/io_months",
           "#/$defs/LiquidationSpec/properties/months_to_resolution",
+          "#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/amortization_periods",
           "#/$defs/Bond/properties/ex_coupon_days",
           "#/$defs/Compounding/oneOf/1/properties/periodic",
           "#/$defs/Bond/properties/settlement_days",
           "#/$defs/RevolvingCredit/properties/payment_lag_days",
           "#/$defs/RevolvingCredit/properties/settlement_days",
+          "#/$defs/ProceedsSweepRule/properties/reinvestment_window_days",
           "#/$defs/TermLoan/properties/settlement_days",
           "#/$defs/ReinvestmentAssumptions/properties/maturity_months",
           "#/$defs/RepLine/properties/amortization_term_months",
@@ -39446,13 +40012,20 @@
             "keyword": "oneOf"
           },
           { "pointer": "#/$defs/RollRule", "keyword": "oneOf" },
+          { "pointer": "#/$defs/LevelPaymentResetPolicy", "keyword": "oneOf" },
           { "pointer": "#/$defs/CFKind", "keyword": "oneOf" },
           { "pointer": "#/$defs/CashflowRepresentation", "keyword": "oneOf" },
           { "pointer": "#/$defs/BarrierCrossing", "keyword": "oneOf" },
           { "pointer": "#/$defs/CalibrationParameter", "keyword": "oneOf" },
           { "pointer": "#/$defs/ThresholdDirection", "keyword": "oneOf" },
           { "pointer": "#/$defs/CreditStateVariable", "keyword": "oneOf" },
+          { "pointer": "#/$defs/OveradvancePolicy", "keyword": "oneOf" },
           { "pointer": "#/$defs/YieldBasis", "keyword": "oneOf" },
+          { "pointer": "#/$defs/ProceedsSource", "keyword": "oneOf" },
+          {
+            "pointer": "#/$defs/PrepaymentApplicationOrder",
+            "keyword": "oneOf"
+          },
           { "pointer": "#/$defs/CommitmentFeeBase", "keyword": "oneOf" },
           { "pointer": "#/$defs/TriggerConsequence", "keyword": "oneOf" },
           { "pointer": "#/$defs/TrancheSeniority", "keyword": "oneOf" },
@@ -39486,12 +40059,14 @@
           "#/$defs/StepUpCouponSpec/properties/step_schedule",
           "#/$defs/AmortizationSpec/oneOf/2/properties/step_remaining/properties/schedule",
           "#/$defs/AmortizationSpec/oneOf/6/properties/custom_principal/properties/items",
+          "#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule/properties/weights",
           "#/$defs/CashFlowAccrual/properties/nominal_dates",
           "#/$defs/CashFlowMeta/properties/calendar_ids",
           "#/$defs/MertonMcConfig/properties/cashflow_dfs",
           "#/$defs/LeverageHazardMap/oneOf/2/properties/tabular/properties/hazard_points",
           "#/$defs/LeverageHazardMap/oneOf/2/properties/tabular/properties/leverage_points",
           "#/$defs/PikSchedule/oneOf/1/properties/stepped",
+          "#/$defs/CorporateBorrowingBaseSpec/oneOf/0/properties/caps",
           "#/$defs/McConfig/properties/correlation_matrix",
           "#/$defs/McConfig/properties/correlation_matrix/items",
           "#/$defs/TermLoanCovenantEvents/properties/draw_stop_dates",
@@ -39834,6 +40409,7 @@
           "#/$defs/CallPut/properties/price_pct_of_par",
           "#/$defs/AmortizationSpec/oneOf/3/properties/percent_of_original_per_period/properties/pct",
           "#/$defs/AmortizationSpec/oneOf/4/properties/percent_of_remaining_per_period/properties/pct",
+          "#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule/properties/weights/items",
           "#/$defs/CashFlowAccrual/properties/projected_index_rate",
           "#/$defs/CashFlow/properties/accrual_factor",
           "#/$defs/CashFlow/properties/rate",
@@ -39891,6 +40467,8 @@
           "#/$defs/ReturnFloorKind/oneOf/1/properties/xirr",
           "#/$defs/CallExercisePolicy/oneOf/3/properties/threshold_bp",
           "#/$defs/PutExercisePolicy/oneOf/2/properties/threshold_bp",
+          "#/$defs/AblCollateralCategory/properties/advance_rate",
+          "#/$defs/AblCollateralCategory/properties/max_concentration",
           "#/$defs/McConfig/properties/correlation_matrix/items/items",
           "#/$defs/CreditSpreadProcessSpec/oneOf/0/properties/cir/properties/initial",
           "#/$defs/CreditSpreadProcessSpec/oneOf/0/properties/cir/properties/kappa",
@@ -39921,6 +40499,7 @@
           "#/$defs/RateSpec/oneOf/0/properties/fixed/properties/rate",
           "#/$defs/RevolvingCredit/properties/recovery_rate",
           "#/$defs/LoanCall/properties/price_pct_of_par",
+          "#/$defs/ProceedsSweepRule/properties/sweep_percentage",
           "#/$defs/ReinvestmentAssumptions/properties/all_in_floor_bp",
           "#/$defs/ReinvestmentAssumptions/properties/price_pct",
           "#/$defs/ReinvestmentAssumptions/properties/spread_bp",
@@ -40078,6 +40657,11 @@
             "discriminators": ["policy"]
           },
           {
+            "pointer": "#/$defs/CorporateBorrowingBaseSpec",
+            "keyword": "oneOf",
+            "discriminators": ["type"]
+          },
+          {
             "pointer": "#/$defs/ReserveInterestDestination",
             "keyword": "oneOf",
             "discriminators": ["kind"]
@@ -40120,7 +40704,8 @@
         ],
         "map": [
           "#/$defs/d_2c88e4d1e2e4f7c22e02/properties/meta",
-          "#/$defs/CoverageRules/properties/rating_haircuts"
+          "#/$defs/CoverageRules/properties/rating_haircuts",
+          "#/$defs/AblBalanceUpdate/properties/category_balances"
         ],
         "mixed-unit-external-union": [
           { "pointer": "#/$defs/CallScope", "keyword": "oneOf" },
@@ -40315,6 +40900,7 @@
           "#/$defs/DayCountContextState/properties/coupon_period",
           "#/$defs/MertonMcCalibrationSpec/properties/bracket",
           "#/$defs/MertonMcConfig/properties/cashflow_dfs",
+          "#/$defs/AblBalanceUpdate/properties/reserves",
           "#/$defs/McConfig/properties/correlation_matrix",
           "#/$defs/AssetPool/properties/rep_lines",
           "#/$defs/d_6f4088f89d6bfc98e242/properties/severity_vector"
@@ -40333,8 +40919,10 @@
           "#/$defs/PoolAsset/properties/amortization_term_months",
           "#/$defs/PoolAsset/properties/io_months",
           "#/$defs/PoolAsset/properties/reset_lag_days",
+          "#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/amortization_periods",
           "#/$defs/DayCountContextState/properties/bus_basis",
           "#/$defs/MertonMcCalibrationSpec/properties/seed",
+          "#/$defs/ProceedsSweepRule/properties/reinvestment_window_days",
           "#/$defs/ReinvestmentAssumptions/properties/reset_lag_days",
           "#/$defs/RepLine/properties/amortization_term_months",
           "#/$defs/RepLine/properties/io_months",
@@ -40409,6 +40997,7 @@
           "#/$defs/CashFlowAccrual/properties/projected_index_rate",
           "#/$defs/CashFlow/properties/rate",
           "#/$defs/ProjectedFixing/properties/value",
+          "#/$defs/AblCollateralCategory/properties/max_concentration",
           "#/$defs/CreditSpreadProcessSpec/oneOf/2/properties/market_anchored/properties/tenor_years",
           "#/$defs/McConfig/properties/util_credit_corr",
           "#/$defs/LetterOfCreditSpec/properties/fee_bp",
@@ -40702,6 +41291,30 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/end",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/final_notional",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/start",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule/properties/end",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule/properties/final_notional",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/AmortizationSpec/oneOf/8/properties/weighted_schedule/properties/start",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/Bond/properties/credit_curve_id",
             "keyword": "anyOf"
           },
@@ -40782,6 +41395,14 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/RevolvingCredit/properties/borrowing_base",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/AblCollateralCategory/properties/sublimit",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/RevolvingCredit/properties/calendar_id",
             "keyword": "anyOf"
           },
@@ -40810,6 +41431,10 @@
             "keyword": "anyOf"
           },
           {
+            "pointer": "#/$defs/RevolvingCredit/properties/term_out",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/TermLoan/properties/calendar_id",
             "keyword": "anyOf"
           },
@@ -40819,6 +41444,18 @@
           },
           {
             "pointer": "#/$defs/TermLoan/properties/covenants",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/ProceedsEvent/properties/reinvested_amount",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/ProceedsSweepRule/properties/application_order",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/ProceedsSweepRule/properties/de_minimis_threshold",
             "keyword": "anyOf"
           },
           {
@@ -40995,6 +41632,10 @@
           "#/$defs/CashFlowMeta/properties/projected_fixings",
           "#/$defs/InstrumentCollateral/properties/overrides",
           "#/$defs/InstrumentCollateral/properties/revolvers",
+          "#/$defs/CorporateBorrowingBaseSpec/oneOf/1/properties/balance_updates",
+          "#/$defs/AblBalanceUpdate/properties/reserves",
+          "#/$defs/CorporateBorrowingBaseSpec/oneOf/1/properties/categories",
+          "#/$defs/CorporateBorrowingBaseSpec/oneOf/1/properties/reserves",
           "#/$defs/RevolvingCredit/properties/commitment_steps",
           "#/$defs/DrawRepaySpec/oneOf/0/properties/deterministic",
           "#/$defs/RevolvingCreditFees/properties/commitment_fee_tiers",
@@ -41008,6 +41649,8 @@
           "#/$defs/TermLoanCovenantEvents/properties/cash_sweeps",
           "#/$defs/TermLoanCovenantEvents/properties/margin_steps",
           "#/$defs/TermLoanCovenantEvents/properties/pik_toggles",
+          "#/$defs/TermLoanCovenantEvents/properties/proceeds_events",
+          "#/$defs/TermLoanCovenantEvents/properties/proceeds_rules",
           "#/$defs/DdtlSpec/properties/commitment_steps",
           "#/$defs/DdtlSpec/properties/draws",
           "#/$defs/AssetPool/properties/rep_lines",
@@ -41032,6 +41675,7 @@
           "#/$defs/d_e49387f97c0f9d510642",
           "#/$defs/d_f80c8a31d359e1cb5dd4",
           "#/$defs/InstrumentCollateral",
+          "#/$defs/AmortizationSpec/oneOf/7/properties/level_payment",
           "#/$defs/DayCountContextState",
           "#/$defs/OidEirSpec",
           "#/$defs/WaterfallRules",
@@ -41068,6 +41712,7 @@
           "#/$defs/MertonMcCalibrationSpec/properties/bracket",
           "#/$defs/MertonMcConfig/properties/cashflow_dfs/items",
           "#/$defs/PikSchedule/oneOf/1/properties/stepped/items",
+          "#/$defs/CorporateBorrowingBaseSpec/oneOf/0/properties/caps/items",
           "#/$defs/ReserveTarget/oneOf/3/properties/max"
         ],
         "uint": [
@@ -41097,11 +41742,13 @@
           "#/$defs/BalloonSpec/properties/workout_months",
           "#/$defs/PoolAsset/properties/io_months",
           "#/$defs/LiquidationSpec/properties/months_to_resolution",
+          "#/$defs/AmortizationSpec/oneOf/7/properties/level_payment/properties/amortization_periods",
           "#/$defs/Bond/properties/ex_coupon_days",
           "#/$defs/Compounding/oneOf/1/properties/periodic",
           "#/$defs/Bond/properties/settlement_days",
           "#/$defs/RevolvingCredit/properties/payment_lag_days",
           "#/$defs/RevolvingCredit/properties/settlement_days",
+          "#/$defs/ProceedsSweepRule/properties/reinvestment_window_days",
           "#/$defs/TermLoan/properties/settlement_days",
           "#/$defs/ReinvestmentAssumptions/properties/maturity_months",
           "#/$defs/RepLine/properties/amortization_term_months",
@@ -41157,13 +41804,20 @@
             "keyword": "oneOf"
           },
           { "pointer": "#/$defs/RollRule", "keyword": "oneOf" },
+          { "pointer": "#/$defs/LevelPaymentResetPolicy", "keyword": "oneOf" },
           { "pointer": "#/$defs/CFKind", "keyword": "oneOf" },
           { "pointer": "#/$defs/CashflowRepresentation", "keyword": "oneOf" },
           { "pointer": "#/$defs/BarrierCrossing", "keyword": "oneOf" },
           { "pointer": "#/$defs/CalibrationParameter", "keyword": "oneOf" },
           { "pointer": "#/$defs/ThresholdDirection", "keyword": "oneOf" },
           { "pointer": "#/$defs/CreditStateVariable", "keyword": "oneOf" },
+          { "pointer": "#/$defs/OveradvancePolicy", "keyword": "oneOf" },
           { "pointer": "#/$defs/YieldBasis", "keyword": "oneOf" },
+          { "pointer": "#/$defs/ProceedsSource", "keyword": "oneOf" },
+          {
+            "pointer": "#/$defs/PrepaymentApplicationOrder",
+            "keyword": "oneOf"
+          },
           { "pointer": "#/$defs/CommitmentFeeBase", "keyword": "oneOf" },
           { "pointer": "#/$defs/TriggerConsequence", "keyword": "oneOf" },
           { "pointer": "#/$defs/TrancheSeniority", "keyword": "oneOf" },
@@ -42004,6 +42658,7 @@
         "array": [
           "#/$defs/d_a7fceb51ed4391c22730/oneOf/2/properties/step_remaining/properties/schedule",
           "#/$defs/d_a7fceb51ed4391c22730/oneOf/6/properties/custom_principal/properties/items",
+          "#/$defs/d_a7fceb51ed4391c22730/oneOf/8/properties/weighted_schedule/properties/weights",
           "#/$defs/d_2c88e4d1e2e4f7c22e02/properties/tags",
           "#/$defs/d_3d04dd3ee2244b29c6f6/properties/draw_stop_dates",
           "#/$defs/d_cdb8fddc0106047270c4/properties/times",
@@ -42209,8 +42864,10 @@
         "double": [
           "#/$defs/d_a7fceb51ed4391c22730/oneOf/3/properties/percent_of_original_per_period/properties/pct",
           "#/$defs/d_a7fceb51ed4391c22730/oneOf/4/properties/percent_of_remaining_per_period/properties/pct",
+          "#/$defs/d_a7fceb51ed4391c22730/oneOf/8/properties/weighted_schedule/properties/weights/items",
           "#/$defs/d_ccc2259abca8287fe0da/properties/spread_bp",
           "#/$defs/d_b70805c3f548ff75edc3/properties/price_pct_of_par",
+          "#/$defs/d_408513ed68cfdda67ead/properties/sweep_percentage",
           "#/$defs/d_b0a5fc543381da6a5722/properties/cds_quote_bp",
           "#/$defs/d_b0a5fc543381da6a5722/properties/implied_volatility",
           "#/$defs/d_b0a5fc543381da6a5722/properties/quoted_asw_market",
@@ -42434,6 +43091,8 @@
           "#/$defs/d_572ad1befb7d94914652/properties/mc_antithetic"
         ],
         "nullable-integer": [
+          "#/$defs/d_a7fceb51ed4391c22730/oneOf/7/properties/level_payment/properties/amortization_periods",
+          "#/$defs/d_408513ed68cfdda67ead/properties/reinvestment_window_days",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_paths",
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
@@ -42475,6 +43134,30 @@
         ],
         "nullable-union": [
           {
+            "pointer": "#/$defs/d_a7fceb51ed4391c22730/oneOf/7/properties/level_payment/properties/end",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/d_a7fceb51ed4391c22730/oneOf/7/properties/level_payment/properties/final_notional",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/d_a7fceb51ed4391c22730/oneOf/7/properties/level_payment/properties/start",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/d_a7fceb51ed4391c22730/oneOf/8/properties/weighted_schedule/properties/end",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/d_a7fceb51ed4391c22730/oneOf/8/properties/weighted_schedule/properties/final_notional",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/d_a7fceb51ed4391c22730/oneOf/8/properties/weighted_schedule/properties/start",
+            "keyword": "anyOf"
+          },
+          {
             "pointer": "#/$defs/d_5f6cd145395c86ce73b6/properties/calendar_id",
             "keyword": "anyOf"
           },
@@ -42484,6 +43167,18 @@
           },
           {
             "pointer": "#/$defs/d_5f6cd145395c86ce73b6/properties/covenants",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/d_b4059688b7a80d0d5e7a/properties/reinvested_amount",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/d_408513ed68cfdda67ead/properties/application_order",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/d_408513ed68cfdda67ead/properties/de_minimis_threshold",
             "keyword": "anyOf"
           },
           {
@@ -42596,10 +43291,13 @@
           "#/$defs/d_3d04dd3ee2244b29c6f6/properties/cash_sweeps",
           "#/$defs/d_3d04dd3ee2244b29c6f6/properties/margin_steps",
           "#/$defs/d_3d04dd3ee2244b29c6f6/properties/pik_toggles",
+          "#/$defs/d_3d04dd3ee2244b29c6f6/properties/proceeds_events",
+          "#/$defs/d_3d04dd3ee2244b29c6f6/properties/proceeds_rules",
           "#/$defs/d_9c32ce6385c1f57509a4/properties/commitment_steps",
           "#/$defs/d_9c32ce6385c1f57509a4/properties/draws"
         ],
         "optional-property-record": [
+          "#/$defs/d_a7fceb51ed4391c22730/oneOf/7/properties/level_payment",
           "#/$defs/d_2c88e4d1e2e4f7c22e02",
           "#/$defs/d_c08279a20372931820e0",
           "#/$defs/d_b0a5fc543381da6a5722",
@@ -42628,6 +43326,8 @@
           "#/$defs/d_572ad1befb7d94914652/properties/tree_steps"
         ],
         "uint32": [
+          "#/$defs/d_a7fceb51ed4391c22730/oneOf/7/properties/level_payment/properties/amortization_periods",
+          "#/$defs/d_408513ed68cfdda67ead/properties/reinvestment_window_days",
           "#/$defs/d_47e5e74524615b78a19f/properties/count",
           "#/$defs/d_5c13df5a55f1da604df2/oneOf/1/properties/periodic",
           "#/$defs/d_7dd9bdea4c4382f447f9/properties/count",
@@ -42639,7 +43339,10 @@
         ],
         "unit-union": [
           { "pointer": "#/$defs/d_9bbbe0cc70b45831cb71", "keyword": "oneOf" },
+          { "pointer": "#/$defs/d_2e2feac34c17709f6ad0", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_01cd6b2e4ad257352fdb", "keyword": "oneOf" },
+          { "pointer": "#/$defs/d_b09edbe22eb47ed95c0f", "keyword": "oneOf" },
+          { "pointer": "#/$defs/d_8b67ab5340fdfc5e3e82", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_be98333e68c25ab5ae57", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_c0401254ec268b317b65", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_f136a0804c3bb8ba70a6", "keyword": "oneOf" },

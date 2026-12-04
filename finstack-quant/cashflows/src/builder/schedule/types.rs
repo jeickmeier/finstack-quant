@@ -349,7 +349,13 @@ impl CashFlowSchedule {
     }
 
     fn validate_structure(&self) -> finstack_quant_core::Result<()> {
-        self.notional.validate()?;
+        let has_funding_flows = self.flows.iter().any(|flow| {
+            flow.get_kind() == CFKind::Notional
+                && flow
+                    .get_principal_delta()
+                    .is_some_and(|delta| delta.amount() > 0.0)
+        });
+        self.notional.validate_with_funding(has_funding_flows)?;
         if self
             .flows
             .windows(2)

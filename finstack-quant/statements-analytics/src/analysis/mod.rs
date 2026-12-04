@@ -70,10 +70,9 @@ pub use credit::scoring_bridge::{
     CreditScoringModel, StatementScoringMapping, score_statement, score_statement_series,
 };
 pub use credit::verified_covenants::{
-    CovenantCushionBinding, CovenantCushionRow, CovenantObservationBinding, CovenantStatementUnit,
-    StatementCovenantAssessment, StatementCovenantForecast, StatementCovenantPeriod,
-    StatementCovenantSpec, assess_statement_covenants, compute_covenant_cushions,
-    forecast_statement_covenants,
+    CovenantCushionBinding, CovenantCushionRow, StatementCovenantAssessment,
+    StatementCovenantForecast, StatementCovenantPeriod, StatementCovenantSpec,
+    assess_statement_covenants, compute_covenant_cushions, forecast_statement_covenants,
 };
 pub use goal_seek::{
     ExtremeKind, GoalSeekDriver, GoalSeekResult, GoalSeekSearch, GoalSeekSpec, GoalSeekTarget,

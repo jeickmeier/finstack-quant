@@ -916,6 +916,7 @@ mod tests {
                 ],
                 ..WaterfallSpec::default()
             }),
+            covenants: None,
         });
 
         let qs = [q(1), q(2), q(3), q(4)];

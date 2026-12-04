@@ -24,3 +24,6 @@ mod production_fixing_roll;
 /// JSON schema serialization roundtrip tests.
 #[path = "cashflows/schema_roundtrip.rs"]
 mod schema_roundtrip;
+/// DSCR / target-coverage debt sculpting solver tests.
+#[path = "cashflows/sculpting.rs"]
+mod sculpting;
