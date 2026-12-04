@@ -228,6 +228,7 @@ from datetime import timedelta
 
 from finstack_quant.cashflows.builder import FloatingCouponSpec, FloatingRateSpec
 from finstack_quant.core.market_data import ForwardCurve, ScalarTimeSeries
+from finstack_quant.valuations.instruments import compute_quotes
 
 # This flat term-SOFR input is local to the FRN comparison; the shared rates book begins in 2.3.
 frn_market = market.copy()
@@ -241,19 +242,13 @@ frn_market.insert_fixing(
     "USD-SOFR-3M", ScalarTimeSeries("USD-SOFR-3M", term_sofr_fixings, "step", "error")
 )
 
-# The fixed bond at a 99 clean quote, on the short-front-stub schedule that ASW needs.
-clean_quote = {"instrument_pricing_overrides": {"market_quotes": {"quoted_clean_price_pct": 99.0}}}
-r = price_instrument(
-    analysis_bond,
-    frn_market,
-    AS_OF,
-    metrics=["ytm", "i_spread", "z_spread", "asw_par"],
-    extras=clean_quote,
-)
+# The fixed bond at a 99 clean quote, on the short-front-stub schedule that ASW needs. One call
+# turns the quote into its yield and spreads.
+quotes = compute_quotes(analysis_bond, frn_market, AS_OF, {"clean_price_pct": 99.0})
 # A typed-in same-currency government yield is the benchmark here. The native `g_spread`
 # metric needs a government curve id on the bond, which this bond does not set.
 government_yield = 0.04
-g_spread_bp = (r.get_metric("ytm") - government_yield) * 1e4
+g_spread_bp = (quotes.ytm - government_yield) * 1e4
 
 # A three-year floater paying term SOFR + 100 bp, floored at a zero index rate.
 floating = FloatingCouponSpec(
@@ -290,9 +285,9 @@ frn_result = price_instrument(frn, frn_market, AS_OF, metrics=["discount_margin"
 print({
     "government_yield_decimal": government_yield,
     "G_spread_bp": g_spread_bp,
-    "I_spread_bp": 1e4 * r.get_metric("i_spread"),
-    "Z_spread_bp": 1e4 * r.get_metric("z_spread"),
-    "ASW_par_bp": 1e4 * r.get_metric("asw_par"),
+    "I_spread_bp": 1e4 * quotes.i_spread,
+    "Z_spread_bp": 1e4 * quotes.z_spread,
+    "ASW_par_bp": 1e4 * quotes.asw_par,
     "FRN_discount_margin_decimal": frn_result.get_metric("discount_margin"),
 })
 ```

@@ -74,6 +74,7 @@ from finstack_quant.core.money import Money
 from finstack_quant.scenarios import OperationSpec, ScenarioSpec, apply_scenario
 from finstack_quant.valuations.instruments import (
     CdsIndex,
+    CdsIndexConstituent,
     CdsOption,
     CdsTranche,
     PremiumLegSpec,
@@ -223,32 +224,24 @@ The homogeneous basket isolates factor accounting. After a default the survivor 
 
 {/* notebook-block notebook="02_pricing/instruments/credit_index_and_options.ipynb" cell="c4-constituents" role="build" */}
 ```python exec id=c4-constituents role=build
-# The same index priced name by name: 125 identical constituents on the index curve.
-names = [
-    {
-        "credit": {
-            "credit_curve_id": "CDX-HAZ",
-            "recovery_rate": 0.4,
-            "reference_entity": "SYNTHETIC-CONSTITUENT",
-        },
-        "weight": 1 / 125,
-        "defaulted": False,
-    }
-    for _ in range(125)
-]
-constituent_index = cdx.to_builder().pricing("constituents").constituents(names).build()
+# The same index priced name by name: 125 identical constituents on the index curve, each
+# with 40% recovery and a weight of 1/125.
+constituent = CdsIndexConstituent("SYNTHETIC-CONSTITUENT", 0.4, "CDX-HAZ", 1 / 125)
+constituent_index = (
+    cdx.to_builder().pricing("constituents").constituents([constituent] * 125).build()
+)
 by_name = price_instrument(
     constituent_index, market, AS_OF, model="hazard_rate", metrics=["par_spread"]
 )
 
 # Version 2: the last name has defaulted, so 124/125 of the notional survives.
-after_default = [*names[:-1], {**names[-1], "defaulted": True}]
+defaulted = CdsIndexConstituent("SYNTHETIC-CONSTITUENT", 0.4, "CDX-HAZ", 1 / 125, defaulted=True)
 post_default = (
     constituent_index
     .to_builder()
     .version(2)
     .index_factor(124 / 125)
-    .constituents(after_default)
+    .constituents([*[constituent] * 124, defaulted])
     .build()
 )
 survivors = price_instrument(

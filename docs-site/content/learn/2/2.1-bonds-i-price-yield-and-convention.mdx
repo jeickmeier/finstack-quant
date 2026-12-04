@@ -284,8 +284,13 @@ print({
     "curve_implied_street_ytm": step_price.get_metric("ytm"),
 })
 
-step_flows = instrument_cashflows(step_bond, market, AS_OF, "discounting").flows
-print(step_flows[:3])
+# The coupons either side of the step: the one paid in July 2027 is the first at 6.5%.
+step_flows = instrument_cashflows(step_bond, market, AS_OF, "discounting").to_pandas()
+print(
+    step_flows.loc[
+        3:5, ["date", "kind", "amount", "rate", "accrual_start", "accrual_end", "pv"]
+    ].to_string(index=False)
+)
 ```
 {/* /notebook-block */}
 

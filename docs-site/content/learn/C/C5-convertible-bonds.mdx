@@ -308,24 +308,20 @@ The first check compares the model delta with a finite spot move. A second block
 
 {/* notebook-block notebook="02_pricing/instruments/convertible_bonds.ipynb" cell="convertible-delta-hedge" role="build" */}
 ```python exec id=convertible-delta-hedge role=build
-base_value = price_instrument(
-    base_convertible, credit_market, AS_OF, model="tree", metrics=["delta"]
-)
+# Tree values at USD 90, 100 and 110 a share. The middle row is today's share price; its
+# delta is the number of shares the hedge is short.
+hedge_ladder = convertible_spot_ladder(base_convertible, credit_market, AS_OF, [90.0, 100.0, 110.0])
+down, today, up = hedge_ladder.rows
 
-hedge_rows = []
-for spot in [90.0, 110.0]:
-    scenario = credit_market.copy()
-    scenario.insert_price("CONVERT", spot, "USD")
-    value = price_instrument(base_convertible, scenario, AS_OF, model="tree").value.amount
-    hedge_rows.append({
-        "spot": spot,
-        "convert_pnl_usd": value - base_value.value.amount,
-        "equity_hedge_pnl_usd": -base_value.metrics["delta"] * (spot - 100),
-        "hedged_pnl_usd": value
-        - base_value.value.amount
-        - base_value.metrics["delta"] * (spot - 100),
-    })
-
+hedge_rows = [
+    {
+        "spot": row.spot,
+        "convert_pnl_usd": row.price - today.price,
+        "equity_hedge_pnl_usd": -today.delta * (row.spot - 100),
+        "hedged_pnl_usd": row.price - today.price - today.delta * (row.spot - 100),
+    }
+    for row in (down, up)
+]
 print(pd.DataFrame(hedge_rows))
 ```
 {/* /notebook-block */}
@@ -418,11 +414,12 @@ quote_risk = price_instrument(
 
 quoted_bond_value = 1_000_000 * 1.12
 conversion_value = 10_000 * 98.0
+premium = base_convertible.conversion_premium(quote_market, quoted_bond_value)
 
 print({
     "quoted_bond_value": quoted_bond_value,
     "conversion_value": conversion_value,
-    "quoted_conversion_premium_pct": 100 * (quoted_bond_value / conversion_value - 1),
+    "quoted_conversion_premium_pct": 100 * premium,
     "model_value": quote_risk.value.amount,
     "model_delta_shares": quote_risk.metrics["delta"],
 })
@@ -444,23 +441,12 @@ The equity short contributes minus delta times the stock move. Reprice the conve
 
 {/* notebook-block notebook="02_pricing/instruments/convertible_bonds.ipynb" cell="c5-exercise-hedge" role="exercise" */}
 ```python exec id=c5-exercise-hedge role=exercise
-base = price_instrument(base_convertible, credit_market, AS_OF, model="tree", metrics=["delta"])
-short_shares = base.metrics["delta"]
+# `today` and `hedge_rows` come from the delta-hedge block above: the short is the tree delta at
+# USD 100 a share, and each row reprices the bond at the moved share price.
+short_shares = today.delta
 
-results = []
-for spot in [90.0, 110.0]:
-    m = credit_market.copy()
-    m.insert_price("CONVERT", spot, "USD")
-    new_value = price_instrument(base_convertible, m, AS_OF, model="tree").value.amount
-    equity_pnl = -short_shares * (spot - 100.0)
-    results.append({
-        "spot": spot,
-        "convert_pnl": new_value - base.value.amount,
-        "equity_pnl": equity_pnl,
-        "net_pnl": new_value - base.value.amount + equity_pnl,
-    })
-
-print(pd.DataFrame(results))
+print({"short_shares": short_shares})
+print(pd.DataFrame(hedge_rows))
 print(
     "The static delta hedge removes the local first-order spot term, not gamma, credit, volatility, financing or rebalance costs."
 )

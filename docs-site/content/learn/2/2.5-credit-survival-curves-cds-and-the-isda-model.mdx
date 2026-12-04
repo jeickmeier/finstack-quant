@@ -309,8 +309,7 @@ from finstack_quant.core.dates import add_business_days
 result = price_instrument(cds, market, AS_OF, metrics=["par_spread", "risky_annuity"])
 
 settlement = add_business_days(AS_OF, 3, "usny")
-t = DayCount.ACT_365F.year_fraction(AS_OF, settlement)
-discount_factor = market.get_discount("USD-OIS").df(t)
+discount_factor = market.get_discount("USD-OIS").df(settlement)
 upfront_cash = result.price / discount_factor
 
 print({
@@ -462,22 +461,21 @@ for stage, (book, stage_market) in stages.items():
     result = value_portfolio(book, stage_market, metrics=["cs01"], strict_risk=True)
     reports[stage] = aggregate_metrics(result, stage_market)
 
-before = reports["options"].aggregated
-after = reports["base"].aggregated
+before, after = reports["options"], reports["base"]
 
-net_before = before["cs01"]["total"]
-net_after = after["cs01"]["total"]
+net_before = before.get_total("cs01")
+net_after = after.get_total("cs01")
 
-eur_govt_cs01 = reports["base"].by_position["EUR-GOVT"]["metrics"]["cs01::EUR-GOVT"]
+eur_govt_cs01 = after.by_position["EUR-GOVT"]["metrics"]["cs01::EUR-GOVT"]
 
-print({
-    stage: {"aggregated": report.aggregated, "by_position": report.by_position}
-    for stage, report in reports.items()
-})
+# Book totals by spread factor, in USD per basis point.
+for stage, report in reports.items():
+    print(stage)
+    print(report.to_pandas().to_string(index=False))
 print({"joint_parallel_spread_scenario_USD_per_bp_before": net_before, "after": net_after})
 print({
     "EUR-GOVT_cs01_per_bp_EUR": eur_govt_cs01,
-    "EUR-GOVT_cs01_per_bp_USD": after["cs01::EUR-GOVT"]["total"],
+    "EUR-GOVT_cs01_per_bp_USD": after.get_total("cs01::EUR-GOVT"),
 })
 ```
 {/* /notebook-block */}
