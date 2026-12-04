@@ -175,25 +175,19 @@ print({
 
 ### Build the book's call
 
-`EquityOption.builder()` names each market input the call reads: the discount curve, the spot price, the dividend yield and the surface.
+`EquityOption.european` derives three of the market inputs the call reads from the ticker and the currency: the spot price `SPX-SPOT`, the surface `SPX-VOL` and the discount curve `USD-OIS`. It leaves the dividend yield at zero, so the dividend-yield id is set on the option's builder.
 
 {/* notebook-block notebook="02_pricing/instruments/equity_and_options.ipynb" cell="option-contract" role="build" */}
 ```python exec id=option-contract role=build
 # The book's option: 100 units of a cash-settled European call struck at the index level.
+# `european` derives three market ids from the ticker and the currency: the spot `SPX-SPOT`,
+# the surface `SPX-VOL` and the discount curve `USD-OIS`. It leaves the dividend yield at zero,
+# so the dividend-yield id and the book's tags are set on its builder.
 option = (
     EquityOption
-    .builder()
-    .id("SPX-CALL")
-    .underlying_ticker("SPX")
-    .strike(5200.0)
-    .option_type("call")
-    .expiry(date(2025, 12, 19))
-    .quantity(100.0)
-    .currency("USD")
-    .discount_curve_id("USD-OIS")
-    .spot_id("SPX-SPOT")
+    .european("SPX-CALL", "SPX", 5200.0, date(2025, 12, 19), 100.0, "USD", "call")
+    .to_builder()
     .div_yield_id("SPX-DIV")
-    .vol_surface_id("SPX-VOL")
     .attributes({"tags": ["equity-option"], "meta": {"sector": "equity"}})
     .build()
 )
@@ -482,7 +476,7 @@ print(rows)
 
 <Exercise id="exercise-fx-option-gk" title="B. Price a EURUSD call" question={"Build a native EURUSD call, resolve its smile volatility at the actual forward, and reconcile USD premium to Garman\u2013Kohlhagen."}>
 
-EUR is the base/notional currency and USD is the quote/premium currency. The native price scales the per-EUR option value by EUR 1m. Foreign discounting supplies the continuous carry yield. The explicit implied-volatility override pins the resolved smile point, so a coordinate lookup does not silently change the comparison.
+EUR is the base/notional currency and USD is the quote/premium currency. The native price scales the per-EUR option value by EUR 1m. Foreign discounting supplies the continuous carry yield. The explicit implied-volatility override carries the smile point resolved at the forward. Priced off the surface itself the dated option is refused with `ValueError`, because `EURUSD-VOL` was built without an expiry clock.
 
 {/* notebook-block notebook="02_pricing/instruments/fx_instruments.ipynb" cell="exercise-fx-option-gk" role="exercise" */}
 ```python exec id=exercise-fx-option-gk role=exercise
@@ -499,16 +493,19 @@ from finstack_quant.valuations.instruments import FxOption, price_instrument
 AS_OF = date(2025, 1, 15)
 market = build_market("options")
 
-# Continuously compounded USD and EUR rates to expiry, then the forward and its smile volatility.
+# Continuously compounded USD and EUR zero rates to expiry and the market's EUR/USD quote,
+# then the forward and its smile volatility.
 expiry = date(2025, 12, 15)
 t = (expiry - AS_OF).days / 365
-rd = -math.log(market.get_discount("USD-OIS").df_between_dates(AS_OF, expiry)) / t
-rf = -math.log(market.get_discount("EUR-OIS").df_between_dates(AS_OF, expiry)) / t
-spot = 1.08
+rd = market.get_discount("USD-OIS").zero_rate(t, "continuous")
+rf = market.get_discount("EUR-OIS").zero_rate(t, "continuous")
+spot = market.fx.rate("EUR", "USD", AS_OF, "cashflow_date").rate
 strike = 1.12
 forward = spot * math.exp((rd - rf) * t)
 vol = get_fx_delta_vol(market.get_fx_delta_vol_surface("EURUSD-VOL"), t, strike, forward)
 
+# The option carries that volatility as a quote. `EURUSD-VOL` was built without an expiry
+# clock, so pricing a dated option off the surface itself raises `ValueError`.
 option = (
     FxOption
     .builder()

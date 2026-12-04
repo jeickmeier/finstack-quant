@@ -597,7 +597,7 @@
         "notebook": "02_pricing/instruments/equity_and_options.ipynb",
         "cell_id": "option-contract",
         "status": "proven",
-        "coverage": "Typed SPX call from EquityOption.builder() on the options-stage inputs, with its printed terms."
+        "coverage": "Typed SPX call from EquityOption.european() on the options-stage inputs, with its printed terms."
       },
       {
         "notebook": "02_pricing/instruments/equity_and_options.ipynb",

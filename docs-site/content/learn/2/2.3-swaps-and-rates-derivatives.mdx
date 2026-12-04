@@ -440,7 +440,7 @@ print({
 
 <Exercise id="exercise-bond-sleeve-hedge" title="A. Hedge both bonds under a stated joint shock" question={"Translate the EUR bond DV01 to USD, combine it with the USD bond and size the payer swap to neutralize the joint parallel shock."}>
 
-The calculation holds EURUSD fixed at 1.08 and shocks both rate curves in parallel. The displayed residual verifies the scalar algebra. It does not eliminate the remaining EUR curve factor, key-rate mismatch or FX risk; write those exposures next to the hedge notional.
+The calculation holds EURUSD fixed at the market's quote of 1.08 and shocks both rate curves in parallel. The displayed residual verifies the scalar algebra. It does not eliminate the remaining EUR curve factor, key-rate mismatch or FX risk; write those exposures next to the hedge notional.
 
 {/* notebook-block notebook="02_pricing/instruments/rates_derivatives.ipynb" cell="exercise-bond-sleeve-hedge" role="exercise" */}
 ```python exec id=exercise-bond-sleeve-hedge role=exercise
@@ -448,7 +448,9 @@ bond_risk = {
     name: price_instrument(bonds[name], market, AS_OF, metrics=["dv01"]).get_metric("dv01")
     for name in ("USD-CORP", "EUR-GOVT")
 }
-base_risk = bond_risk["USD-CORP"] + 1.08 * bond_risk["EUR-GOVT"]
+# EUR risk is translated at the market's EUR/USD quote, 1.08.
+eur_usd = market.fx.rate("EUR", "USD", AS_OF, "cashflow_date").rate
+base_risk = bond_risk["USD-CORP"] + eur_usd * bond_risk["EUR-GOVT"]
 swap_risk = price_instrument(swap, market, AS_OF, metrics=["dv01"]).get_metric("dv01")
 units = -base_risk / swap_risk
 

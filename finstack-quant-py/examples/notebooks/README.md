@@ -194,8 +194,8 @@ Deep dives:
 
 | Path | Topics |
 |------|--------|
-| `pricing_fundamentals.ipynb` | Instrument JSON envelope, `MarketContext`, `ValuationResult`, model keys, metrics, valuation caching |
-| `pricing_across_asset_classes.ipynb` | Deposits, swaps, CDS, equity options, FX options, exotics |
+| `pricing_fundamentals.ipynb` | A typed instrument and its JSON document, `MarketContext`, `ValuationResult`, model keys, metrics, result tables |
+| `pricing_across_asset_classes.ipynb` | A deposit, a swap, a CDS, an equity option, an FX option and a commodity forward through one pricing call |
 | `pnl_attribution.ipynb` | Decomposing daily MTM changes by risk factor |
 
 Deep dives — `instruments/` (15): complex cashflows, bonds and fixed income,
