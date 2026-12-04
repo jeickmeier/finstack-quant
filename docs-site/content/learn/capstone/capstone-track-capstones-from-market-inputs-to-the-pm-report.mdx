@@ -9,7 +9,7 @@ api:
 - finstack_quant.portfolio.value_portfolio
 - finstack_quant.portfolio.brinson_linked
 - finstack_quant.portfolio.replay_portfolio
-- finstack_quant.margin.SimmCalculator
+- finstack_quant.valuations.calculate_simm
 - finstack_quant.margin.ScheduleImCalculator
 - finstack_quant.margin.VmCalculator
 - finstack_quant.valuations.instruments.price_instrument
@@ -52,13 +52,13 @@ Volatility submissions must identify delivery-bond/CTD and basis risk, variance 
 
 ### PM recommendation in each reference
 
-The credit tear sheet proposes a conditional 25% reduction of the USD 15 million-face BBB holding: USD 3.75 million face. At the stated model marks and before costs, the sale proceeds held as USD cash preserve starting wealth and reduce the composed-stress loss by about USD 2.77 million. The volatility tear sheet proposes reducing the long Treasury future from ten to five contracts while delivery-basket basis is reviewed; the stated stress loss falls by about USD 51,158. These are sized responses to the displayed scenarios, not estimates of expected return or claims that the model marks are executable. Both references set additional borrower-loan exposure to zero pending the four-quarter DSCR remediation, without treating existing revolver commitments as cancellable. The reports state the monitoring triggers and retained risks beside each recommendation.
+The credit tear sheet proposes a conditional 25% reduction of the USD 15 million-face BBB holding: USD 3.75 million face. At the stated model marks and before costs, the sale proceeds held as USD cash preserve starting wealth and reduce the composed-stress loss by about USD 2.48 million. The volatility tear sheet proposes reducing the long Treasury future from ten to five contracts while delivery-basket basis is reviewed; the stated stress loss falls by about USD 51,171. These are sized responses to the displayed scenarios, not estimates of expected return or claims that the model marks are executable. Both references set additional borrower-loan exposure to zero pending the four-quarter DSCR remediation, without treating existing revolver commitments as cancellable. The reports state the monitoring triggers and retained risks beside each recommendation.
 
 ### Scope of the executable references
 
 The references use synthetic shared inputs and actual native valuations. They independently reprice each native position and separately value credit BBB. The composed stress changes USD discount calibration quotes while holding the SOFR projection basis fixed; its IRS result is not a parallel bump to every rate curve. Stress recalibrates relevant credit quotes with the shocked discount environment; PV-only aggregation avoids accidentally asking for a quote-space risk replay under inconsistent fixed-hazard inputs. The combined market shock is an explicit scenario, not a forecast probability. Tail risk separately reprices the actual holdings under 504 seeded synthetic one-day shocks across eight stated factors, including BBB under a disclosed collateral-default mapping. Native VaR/ES are checked against explicit sample quantile/tail calculations. Factor loadings are fitted to those repriced returns; covariance contributions plus nonlinear residual variance reconcile to total variance. Bootstrap intervals describe finite-sample uncertainty under this scenario model, not uncertainty about whether the model is correct. The factors omit tenor shape, issuer/subcurve basis, smile, correlation and liquidity shocks; this is not a complete regulatory risk model.
 
-Margin covers the actual common USD payer IRS as an eligible bilateral OTC example. Its remaining maturity comes from the contract's 15 April 2028 end date. Schedule IM and sensitivity-based SIMM are both computed, and the reused one-factor SIMM arithmetic check is retained. The native IR input representation nets tenors and does not implement separate subcurve basis aggregation. The result is therefore a supported IR illustration, not a complete all-risk-class or basis-complete SIMM submission. It excludes credit, equity, variance and commodity positions from the margin set. Exchange initial margin remains a qualitative external methodology in V1.
+Margin covers the actual common USD payer IRS as an eligible bilateral OTC example. Its remaining maturity comes from the contract's 15 April 2028 end date. Schedule IM and sensitivity-based SIMM are both computed. The SIMM figure is the library's estimate from the swap itself, which the result flags as an approximation. The native IR input representation nets tenors and does not implement separate subcurve basis aggregation. The result is therefore a supported IR illustration, not a complete all-risk-class or basis-complete SIMM submission. It excludes credit, equity, variance and commodity positions from the margin set. Exchange initial margin remains a qualitative external methodology in V1.
 
 The regulatory-CSA VM example has zero threshold/independent amount and USD 500,000 MTA. Both actual IRS exposures are below that threshold for transfer, so no collateral moves. Zero VM delivery is checked against those terms; it is not zero exposure or zero risk. IM, VM, SA-CCR capital and funding cost are different quantities, and this reference does not infer capital from its partial IM amount.
 
@@ -388,18 +388,13 @@ print({
 
 {/* notebook-block notebook="08_capstone/end_to_end_credit_portfolio_workflow.ipynb" cell="credit-scenario-var-es" role="build" */}
 ```python exec id=credit-scenario-var-es role=build
-from finstack_quant.analytics import Performance
-from finstack_quant.core.math.stats import expected_shortfall
+from finstack_quant.core.math.stats import expected_shortfall, quantile
 
-# The time-series API needs dates: these business days only label the 504 scenarios.
-daily_risk = Performance.from_returns(
-    pd.DataFrame({"held_book": scenario_returns}, index=pd.bdate_range("2023-02-08", periods=504)),
-    frequency="daily",
-    initial_date=date(2023, 2, 7),
-)
+# Both measures read the 504 scenario returns as they are: the 5% quantile, and the mean of the
+# returns in the tail below it.
 confidence = 0.95
-q = daily_risk.value_at_risk(confidence)["held_book"]
-tail = daily_risk.expected_shortfall(confidence)["held_book"]
+q = quantile(scenario_returns, 1 - confidence)
+tail = expected_shortfall(scenario_returns, confidence)
 manual_q = float(np.quantile(scenario_returns, 1 - confidence, method="linear"))
 
 # Resample the scenarios 500 times for a finite-sample interval around both measures.
@@ -441,7 +436,6 @@ print(tail_risk_table.to_string(index=False))
 from finstack_quant.core.math.stats import ols
 
 # Regress the scenario returns on the eight factors, then split their variance by factor.
-fit = daily_risk.multi_factor_greeks(0, factor_panel.T.tolist(), risk_free_rate=0.0)
 factor_fit = ols(factor_panel, scenario_returns)
 slopes = np.asarray(factor_fit.coefficients)
 
@@ -454,8 +448,8 @@ total_variance = scenario_returns.var(ddof=1)
 
 factor_risk_table = pd.DataFrame({
     "factor": factor_names,
-    "return_loading_per_factor_unit": fit.betas,
-    "USD_loading_per_factor_unit": np.array(fit.betas) * combined_base,
+    "return_loading_per_factor_unit": slopes,
+    "USD_loading_per_factor_unit": slopes * combined_base,
     "daily_return_variance_contribution": contributions,
 })
 factor_risk_table.loc[len(factor_risk_table)] = {
@@ -467,11 +461,11 @@ factor_risk_table.loc[len(factor_risk_table)] = {
 
 print(factor_risk_table.to_string(index=False))
 print({
-    "factor_R_squared": fit.r_squared,
+    "factor_R_squared": factor_fit.r_squared,
     "variance_reconciliation_error": contributions.sum() + residual_variance - total_variance,
 })
 print(
-    "These are 504 invented one-day market shocks with no time roll, flows or carry; date labels only satisfy the time-series API. Full native repricing preserves option nonlinearity and reprices credit BBB once per scenario. The selected parallel/co-moving factors omit tenor shape, subcurve and issuer basis, volatility smile changes, correlation jumps, liquidity and default jumps. VaR/ES describe this scenario model, not a complete regulatory or empirically calibrated risk estimate. ES follows the same fractional empirical lower-tail convention in the estimate and bootstrap; loss signs are displayed as positive USD. The 500-resample percentile intervals diagnose finite-sample uncertainty under this empirical scenario distribution, not model uncertainty or a guaranteed coverage bound. Factor coefficients are fitted conditional loadings, not exact instrument Greeks; small irrelevant-factor estimates and negative covariance contributions can occur."
+    "These are 504 invented one-day market shocks with no time roll, flows or carry. Full native repricing preserves option nonlinearity and reprices credit BBB once per scenario. The selected parallel/co-moving factors omit tenor shape, subcurve and issuer basis, volatility smile changes, correlation jumps, liquidity and default jumps. VaR/ES describe this scenario model, not a complete regulatory or empirically calibrated risk estimate. ES follows the same fractional empirical lower-tail convention in the estimate and bootstrap; loss signs are displayed as positive USD. The 500-resample percentile intervals diagnose finite-sample uncertainty under this empirical scenario distribution, not model uncertainty or a guaranteed coverage bound. Factor coefficients are fitted conditional loadings, not exact instrument Greeks; small irrelevant-factor estimates and negative covariance contributions can occur."
 )
 ```
 {/* /notebook-block */}
@@ -765,32 +759,17 @@ print(margin_table)
 
 <ExecutedOutput lesson="capstone" block="credit-margin-vm-schedule" />
 
-{/* notebook-block notebook="08_capstone/end_to_end_credit_portfolio_workflow.ipynb" cell="credit-margin-simm-source-reuse" role="build" */}
-```python exec id=credit-margin-simm-source-reuse role=build
-import _shared
-import nbformat
+{/* notebook-block notebook="08_capstone/end_to_end_credit_portfolio_workflow.ipynb" cell="credit-margin-simm" role="build" */}
+```python exec id=credit-margin-simm role=build
+from finstack_quant.valuations import calculate_simm
 
-source_path = (
-    Path(_shared.__file__).parent.parent / "07_advanced_quant/margin_collateral_and_xva.ipynb"
-)
-source = nbformat.read(source_path, as_version=4)
-source_ids = ["margin-proof-1", "margin-proof-2", "margin-proof-3"]
-selected = [
-    cell
-    for cell in source.cells
-    if cell.cell_type == "code" and cell.metadata.get("analyst_program", {}).get("id") in source_ids
-]
+# SIMM on the same netting set, the one swap at its position quantity of 1. `calculate_simm`
+# estimates the swap's interest-rate sensitivity at each SIMM tenor and applies the v2.6 weights.
+simm = calculate_simm([irs], market, AS_OF, version="v2_6")
+simm_im = simm.amount.amount
 
-margin_proof = {"__name__": "__capstone_margin_proof__"}
-for cell in selected:
-    exec(
-        compile(
-            cell.source, str(source_path) + ":" + cell.metadata["analyst_program"]["id"], "exec"
-        ),
-        margin_proof,
-    )
-simm_im = margin_proof["simm_result"].amount.amount
-
+# The result describes itself: method, margin period and the flag that marks it an approximation.
+print(simm.to_pandas().to_string(index=False))
 print(
     pd.Series({
         "native_IRS_SIMM_v2_6_USD": simm_im,
@@ -800,7 +779,7 @@ print(
 ```
 {/* /notebook-block */}
 
-<ExecutedOutput lesson="capstone" block="credit-margin-simm-source-reuse" />
+<ExecutedOutput lesson="capstone" block="credit-margin-simm" />
 
 {/* notebook-block notebook="08_capstone/end_to_end_credit_portfolio_workflow.ipynb" cell="credit-borrower-credit-proof" role="build" */}
 ```python exec id=credit-borrower-credit-proof role=build
@@ -1573,7 +1552,7 @@ import numpy as np
 import pandas as pd
 
 from finstack_quant.calibration import calibrate
-from finstack_quant.core.market_data import DiscountCurve, FxMatrix, PriceCurve, VolSurface
+from finstack_quant.core.market_data import DiscountCurve, FxMatrix, VolSurface
 from finstack_quant.portfolio import (
     ReplayConfig,
     aggregate_metrics,
@@ -1815,18 +1794,13 @@ print({
 
 {/* notebook-block notebook="08_capstone/end_to_end_volatility_portfolio_workflow.ipynb" cell="vol-scenario-var-es" role="build" */}
 ```python exec id=vol-scenario-var-es role=build
-from finstack_quant.analytics import Performance
-from finstack_quant.core.math.stats import expected_shortfall
+from finstack_quant.core.math.stats import expected_shortfall, quantile
 
-# The time-series API needs dates: these business days only label the 504 scenarios.
-daily_risk = Performance.from_returns(
-    pd.DataFrame({"held_book": scenario_returns}, index=pd.bdate_range("2023-02-08", periods=504)),
-    frequency="daily",
-    initial_date=date(2023, 2, 7),
-)
+# Both measures read the 504 scenario returns as they are: the 5% quantile, and the mean of the
+# returns in the tail below it.
 confidence = 0.95
-q = daily_risk.value_at_risk(confidence)["held_book"]
-tail = daily_risk.expected_shortfall(confidence)["held_book"]
+q = quantile(scenario_returns, 1 - confidence)
+tail = expected_shortfall(scenario_returns, confidence)
 manual_q = float(np.quantile(scenario_returns, 1 - confidence, method="linear"))
 
 # Resample the scenarios 500 times for a finite-sample interval around both measures.
@@ -1868,7 +1842,6 @@ print(tail_risk_table.to_string(index=False))
 from finstack_quant.core.math.stats import ols
 
 # Regress the scenario returns on the eight factors, then split their variance by factor.
-fit = daily_risk.multi_factor_greeks(0, factor_panel.T.tolist(), risk_free_rate=0.0)
 factor_fit = ols(factor_panel, scenario_returns)
 slopes = np.asarray(factor_fit.coefficients)
 
@@ -1881,8 +1854,8 @@ total_variance = scenario_returns.var(ddof=1)
 
 factor_risk_table = pd.DataFrame({
     "factor": factor_names,
-    "return_loading_per_factor_unit": fit.betas,
-    "USD_loading_per_factor_unit": np.array(fit.betas) * combined_base,
+    "return_loading_per_factor_unit": slopes,
+    "USD_loading_per_factor_unit": slopes * combined_base,
     "daily_return_variance_contribution": contributions,
 })
 factor_risk_table.loc[len(factor_risk_table)] = {
@@ -1894,11 +1867,11 @@ factor_risk_table.loc[len(factor_risk_table)] = {
 
 print(factor_risk_table.to_string(index=False))
 print({
-    "factor_R_squared": fit.r_squared,
+    "factor_R_squared": factor_fit.r_squared,
     "variance_reconciliation_error": contributions.sum() + residual_variance - total_variance,
 })
 print(
-    "These are 504 invented one-day market shocks with no time roll, flows or carry; date labels only satisfy the time-series API. Full native repricing preserves option and commodity nonlinearity. The selected parallel/co-moving factors omit tenor shape, subcurve and issuer basis, volatility smile changes, correlation jumps, liquidity and default jumps. VaR/ES describe this scenario model, not a complete regulatory or empirically calibrated risk estimate. ES follows the same fractional empirical lower-tail convention in the estimate and bootstrap; loss signs are displayed as positive USD. The 500-resample percentile intervals diagnose finite-sample uncertainty under this empirical scenario distribution, not model uncertainty or a guaranteed coverage bound. Factor coefficients are fitted conditional loadings, not exact instrument Greeks; small irrelevant-factor estimates and negative covariance contributions can occur."
+    "These are 504 invented one-day market shocks with no time roll, flows or carry. Full native repricing preserves option and commodity nonlinearity. The selected parallel/co-moving factors omit tenor shape, subcurve and issuer basis, volatility smile changes, correlation jumps, liquidity and default jumps. VaR/ES describe this scenario model, not a complete regulatory or empirically calibrated risk estimate. ES follows the same fractional empirical lower-tail convention in the estimate and bootstrap; loss signs are displayed as positive USD. The 500-resample percentile intervals diagnose finite-sample uncertainty under this empirical scenario distribution, not model uncertainty or a guaranteed coverage bound. Factor coefficients are fitted conditional loadings, not exact instrument Greeks; small irrelevant-factor estimates and negative covariance contributions can occur."
 )
 ```
 {/* /notebook-block */}
@@ -1928,16 +1901,7 @@ stress.insert(
 )
 
 # The Treasury curve behind the bond future, flat at 5.5% where the base curve is flat at 4%.
-stress.insert(
-    DiscountCurve(
-        "USD-TREASURY",
-        AS_OF,
-        [(t, math.exp(-0.055 * t)) for t in [0.0, 1.0, 5.0, 10.0, 20.0]],
-        interp="log_linear",
-        extrapolation="extend",
-        day_count="act_365f",
-    )
-)
+stress.insert(DiscountCurve.flat("USD-TREASURY", AS_OF, 0.055, "act_365f"))
 
 # The variance swap's index level and a flat 30% surface on its strike grid.
 stress.insert_price("SPX", 4160.0, "USD")
@@ -1954,22 +1918,9 @@ stress.insert(
     )
 )
 
-# Both energy forwards at 90% of their base levels, each with a flat volatility surface.
-for ticker, levels, sigma in [
-    ("WTI", [75.0, 74.0, 72.0, 70.0], 0.35),
-    ("BRENT", [78.0, 77.0, 75.0, 73.0], 0.33),
-]:
-    stress.insert(
-        PriceCurve(
-            id=f"{ticker}-FORWARD",
-            base_date=AS_OF,
-            knots=list(zip([0.0, 0.5, 1.0, 2.0], [0.9 * x for x in levels])),
-            kind="price",
-            day_count="act_365f",
-            interp="linear",
-            extrapolation="flat",
-        )
-    )
+# Both energy forward curves 10% below the base market's, each with a flat volatility surface.
+for ticker, sigma in [("WTI", 0.35), ("BRENT", 0.33)]:
+    stress.insert(market.get_price_curve(f"{ticker}-FORWARD").bump_parallel_pct(-10.0))
     stress.insert(
         VolSurface(
             f"{ticker}-VOL",
@@ -2025,16 +1976,7 @@ fx = FxMatrix(None)
 fx.set_quotes([("EUR", "USD", 1.08 * fx_ratio)])
 replay_market.insert_fx(fx)
 replay_market.insert_price("SPX", 5200 * equity_ratio, "USD")
-replay_market.insert(
-    DiscountCurve(
-        "USD-TREASURY",
-        AS_OF,
-        [(t, math.exp(-(0.04 + rate_change) * t)) for t in [0.0, 1.0, 5.0, 10.0, 20.0]],
-        interp="log_linear",
-        extrapolation="extend",
-        day_count="act_365f",
-    )
-)
+replay_market.insert(DiscountCurve.flat("USD-TREASURY", AS_OF, 0.04 + rate_change, "act_365f"))
 
 replay_native = value_portfolio(book, replay_market, metrics=[])
 historical_stress_table = (
@@ -2229,32 +2171,17 @@ print(margin_table)
 
 <ExecutedOutput lesson="capstone" block="vol-margin-vm-schedule" />
 
-{/* notebook-block notebook="08_capstone/end_to_end_volatility_portfolio_workflow.ipynb" cell="vol-margin-simm-source-reuse" role="build" */}
-```python exec id=vol-margin-simm-source-reuse role=build
-import _shared
-import nbformat
+{/* notebook-block notebook="08_capstone/end_to_end_volatility_portfolio_workflow.ipynb" cell="vol-margin-simm" role="build" */}
+```python exec id=vol-margin-simm role=build
+from finstack_quant.valuations import calculate_simm
 
-source_path = (
-    Path(_shared.__file__).parent.parent / "07_advanced_quant/margin_collateral_and_xva.ipynb"
-)
-source = nbformat.read(source_path, as_version=4)
-source_ids = ["margin-proof-1", "margin-proof-2", "margin-proof-3"]
-selected = [
-    cell
-    for cell in source.cells
-    if cell.cell_type == "code" and cell.metadata.get("analyst_program", {}).get("id") in source_ids
-]
+# SIMM on the same netting set, the one swap at its position quantity of 1. `calculate_simm`
+# estimates the swap's interest-rate sensitivity at each SIMM tenor and applies the v2.6 weights.
+simm = calculate_simm([irs], market, AS_OF, version="v2_6")
+simm_im = simm.amount.amount
 
-margin_proof = {"__name__": "__capstone_margin_proof__"}
-for cell in selected:
-    exec(
-        compile(
-            cell.source, str(source_path) + ":" + cell.metadata["analyst_program"]["id"], "exec"
-        ),
-        margin_proof,
-    )
-simm_im = margin_proof["simm_result"].amount.amount
-
+# The result describes itself: method, margin period and the flag that marks it an approximation.
+print(simm.to_pandas().to_string(index=False))
 print(
     pd.Series({
         "native_IRS_SIMM_v2_6_USD": simm_im,
@@ -2264,7 +2191,7 @@ print(
 ```
 {/* /notebook-block */}
 
-<ExecutedOutput lesson="capstone" block="vol-margin-simm-source-reuse" />
+<ExecutedOutput lesson="capstone" block="vol-margin-simm" />
 
 {/* notebook-block notebook="08_capstone/end_to_end_volatility_portfolio_workflow.ipynb" cell="vol-borrower-credit-proof" role="build" */}
 ```python exec id=vol-borrower-credit-proof role=build
@@ -2461,19 +2388,7 @@ def dated_market(day):
     ]
     dated.insert_series(ScalarTimeSeries("SPX-CLOSE", closes, "step", "error"))
 
-    dated.insert(
-        DiscountCurve(
-            "USD-TREASURY",
-            day,
-            [
-                (t, math.exp(-(0.04 + quotes["rate_shift"]) * t))
-                for t in [0.0, 1.0, 5.0, 10.0, 20.0]
-            ],
-            interp="log_linear",
-            extrapolation="extend",
-            day_count="act_365f",
-        )
-    )
+    dated.insert(DiscountCurve.flat("USD-TREASURY", day, 0.04 + quotes["rate_shift"], "act_365f"))
     return dated
 
 

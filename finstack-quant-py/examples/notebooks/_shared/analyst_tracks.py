@@ -53,8 +53,10 @@ from finstack_quant.valuations.instruments import (
     Bond,
     BondFuture,
     CdsIndex,
+    CdsIndexParams,
     CdsOption,
     CdsTranche,
+    CdsTrancheParams,
     CommodityAsianOption,
     CommodityForward,
     CommodityFuture,
@@ -67,8 +69,6 @@ from finstack_quant.valuations.instruments import (
     FutureOptionTerms,
     ListedFutureTerms,
     PoolAsset,
-    PremiumLegSpec,
-    ProtectionLegSpec,
     RevolvingCredit,
     StructuredCredit,
     Tranche,
@@ -268,62 +268,33 @@ def structured_index_inputs() -> dict[str, CdsIndex | CdsTranche]:
     Returns:
         Protection bought on USD 1m of the 125-name index (series 43, 100 bp
         running, five years from 20 December 2024) and on its 0 to 3 percent
-        tranche for 500 bp running.
+        tranche for 500 bp running, both on the library's standard terms.
 
     >>> structured_index_inputs()["CDX-0-3"].detach_pct
     3.0
     """
-    premium = PremiumLegSpec(
-        start=date(2024, 12, 20),
-        end=date(2029, 12, 20),
-        frequency=Tenor.quarterly(),
-        day_count=DayCount.ACT_360,
-        coupon_bp=100.0,
-        discount_curve_id="USD-OIS",
-        business_day_convention="following",
-        date_regime="standard",
+    index = CdsIndex.from_preset(
+        CdsIndexParams.cdx_na_ig(43, 1, 100.0),
+        {
+            "id": "ANALYST-CDX",
+            "notional": Money(1_000_000, "USD"),
+            "side": "pay",
+            "include_valuation_date_cashflows": False,
+            "start": date(2024, 12, 20),
+            "end": date(2029, 12, 20),
+            "recovery_rate": 0.4,
+            "discount_curve_id": "USD-OIS",
+            "credit_curve_id": "CDX-HAZ",
+        },
     )
-    protection = ProtectionLegSpec("CDX-HAZ", recovery_rate=0.4, settlement_delay=3)
-    index = (
-        CdsIndex
-        .builder()
-        .id("ANALYST-CDX")
-        .index_name("CDX.NA.IG")
-        .series(43)
-        .version(1)
-        .num_constituents(125)
-        .notional(Money(1_000_000, "USD"))
-        .side("pay")
-        .convention("isda_na")
-        .premium_leg(premium)
-        .protection_leg(protection)
-        .pricing("single_curve")
-        .index_factor(1.0)
-        .include_valuation_date_cashflows(False)
-        .attributes({"tags": ["credit-index"], "meta": {}})
-        .build()
-    )
-    tranche = (
-        CdsTranche
-        .builder()
-        .id("CDX-0-3")
-        .index_name("CDX.NA.IG")
-        .series(43)
-        .attach_pct(0.0)
-        .detach_pct(3.0)
-        .notional(Money(1_000_000, "USD"))
-        .start_date(date(2024, 12, 20))
-        .maturity(date(2029, 12, 20))
-        .coupon_bp(500.0)
-        .frequency(Tenor.quarterly())
-        .day_count("act_360")
-        .business_day_convention("following")
-        .calendar_id("nyse")
-        .date_regime("standard")
-        .discount_curve_id("USD-OIS")
-        .credit_index_id("CDX-INDEX-DATA")
-        .side("pay")
-        .build()
+    tranche = CdsTranche.standard(
+        "CDX-0-3",
+        CdsTrancheParams.equity_tranche(
+            "CDX.NA.IG", 43, Money(1_000_000, "USD"), date(2029, 12, 20), 500.0
+        ),
+        "USD-OIS",
+        "CDX-INDEX-DATA",
+        "pay",
     )
     return {"ANALYST-CDX": index, "CDX-0-3": tranche}
 
@@ -494,21 +465,11 @@ def clo_bbb_holding() -> dict[str, Any]:
     }
 
 
-def _deliverable_bond(bond_id: str, coupon: str, maturity: date) -> Bond:
-    """Lesson V1's USD 100,000 deliverable: semiannual 30/360 coupons on the Treasury curve."""
-    return (
-        Bond
-        .builder()
-        .id(bond_id)
-        .notional(Money(100_000, "USD"))
-        .issue_date(date(2024, 2, 15))
-        .maturity(maturity)
-        .cashflow_spec({"fixed": _semiannual_30360(coupon)})
-        .quote_compounding("semi_annual")
-        .settlement_convention({"settlement_days": 1, "ex_coupon_days": 0})
-        .discount_curve_id("USD-TREASURY")
-        .attributes({"tags": ["fixed-income"], "meta": {"sector": "IG"}})
-        .build()
+def _deliverable_bond(bond_id: str, coupon: float, maturity: date) -> Bond:
+    """Lesson V1's USD 100,000 deliverable on US Treasury conventions, on the Treasury curve."""
+    face, issued = Money(100_000, "USD"), date(2024, 2, 15)
+    return Bond.with_convention(
+        bond_id, face, coupon, issued, maturity, "us_treasury", "USD-TREASURY"
     )
 
 
@@ -548,8 +509,8 @@ def futures_inputs() -> dict[str, Bond | BondFuture | EquityFutureOption]:
     'UST-DELIVERABLE-A'
     """
     deliverables = {
-        "UST-DELIVERABLE-A": _deliverable_bond("UST-DELIVERABLE-A", "0.025", date(2032, 2, 15)),
-        "UST-DELIVERABLE-B": _deliverable_bond("UST-DELIVERABLE-B", "0.045", date(2034, 2, 15)),
+        "UST-DELIVERABLE-A": _deliverable_bond("UST-DELIVERABLE-A", 0.025, date(2032, 2, 15)),
+        "UST-DELIVERABLE-B": _deliverable_bond("UST-DELIVERABLE-B", 0.045, date(2034, 2, 15)),
     }
     future = (
         BondFuture
@@ -939,16 +900,7 @@ def build_market(
             plan_id="analyst-convert-market",
         )
         market.insert(calibrate(convert_quotes).market.get_hazard("CONVERT-RISKY"))
-        market.insert(
-            DiscountCurve(
-                "CONVERT-LIMIT-DF",
-                as_of,
-                [(t, math.exp(-0.04 * t)) for t in (0.0, 1.0, 5.0, 10.0)],
-                day_count="act_365f",
-                interp="monotone_convex",
-                extrapolation="extend",
-            )
-        )
+        market.insert(DiscountCurve.flat("CONVERT-LIMIT-DF", as_of, 0.04, "act_365f"))
         for underlying in ("CONVERT", "CONVERT-LIMIT"):
             market.insert_price(underlying, 100.0, "USD")
             market.insert_price(f"{underlying}-VOL", 0.25)
@@ -956,16 +908,7 @@ def build_market(
     else:
         market = common.build_market(resolved_core_stage, as_of)
         for iid, rate in (("USD-TREASURY", 0.04), ("USD-REPO", 0.042)):
-            market.insert(
-                DiscountCurve(
-                    iid,
-                    as_of,
-                    [(t, math.exp(-rate * t)) for t in (0.0, 1.0, 5.0, 10.0, 20.0)],
-                    day_count="act_365f",
-                    interp="monotone_convex",
-                    extrapolation="extend",
-                )
-            )
+            market.insert(DiscountCurve.flat(iid, as_of, rate, "act_365f"))
         market.insert(
             PriceCurve(
                 id="VIX",

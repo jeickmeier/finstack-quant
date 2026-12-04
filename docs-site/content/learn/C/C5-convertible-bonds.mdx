@@ -110,10 +110,7 @@ issuer_curve = solved.get_hazard("CONVERT-RISKY")
 credit_market.insert(issuer_curve)
 
 # The analytical limit of the third check carries no credit risk and discounts at a flat 4%.
-flat_4pct = [(years, 0.04) for years in (1.0, 5.0, 10.0)]
-limit_curve = DiscountCurve.from_zero_rates(
-    "CONVERT-LIMIT-DF", AS_OF, flat_4pct, "continuous", "act_365f", "monotone_convex", "extend"
-)
+limit_curve = DiscountCurve.flat("CONVERT-LIMIT-DF", AS_OF, 0.04, "act_365f")
 credit_market.insert(limit_curve)
 
 # The issuer's stock and the limit's stock: a price of 100, 25% volatility, no dividend yield.
@@ -465,35 +462,25 @@ The stock and contractual ratio are fixed within each credit comparison, so imme
 ```python exec id=c5-exercise-credit role=exercise
 from finstack_quant.core.market_data import HazardCurve
 
-credit_rows = []
-for spot in [50.0, 100.0, 150.0]:
-    base_market = credit_market.copy()
-    base_market.insert_price("CONVERT", spot, "USD")
+# The same market with the issuer's hazard rate at 3.5%.
+widened = credit_market.copy()
+widened.insert(
+    HazardCurve("CONVERT-RISKY", AS_OF, [(1.0, 0.035)], recovery_rate=0.0, day_count="act_365f")
+)
 
-    # The same market with the issuer's hazard rate at 3.5%.
-    widened = base_market.copy()
-    widened.insert(
-        HazardCurve("CONVERT-RISKY", AS_OF, [(1.0, 0.035)], recovery_rate=0.0, day_count="act_365f")
-    )
+# One ladder on each market: the bond repriced at three share prices.
+spots = [50.0, 100.0, 150.0]
+before = convertible_spot_ladder(base_convertible, credit_market, AS_OF, spots).to_pandas()
+after = convertible_spot_ladder(base_convertible, widened, AS_OF, spots).to_pandas()
 
-    before = price_instrument(
-        base_convertible,
-        base_market,
-        AS_OF,
-        model="tree",
-        metrics=["bond_floor", "conversion_value"],
-    )
-    after = price_instrument(
-        base_convertible, widened, AS_OF, model="tree", metrics=["bond_floor", "conversion_value"]
-    )
-    credit_rows.append({
-        "spot": spot,
-        "convert_credit_pnl": after.value.amount - before.value.amount,
-        "floor_credit_pnl": after.metrics["bond_floor"] - before.metrics["bond_floor"],
-        "conversion_value": after.metrics["conversion_value"],
+print(
+    pd.DataFrame({
+        "spot": before.spot,
+        "convert_credit_pnl": after.price - before.price,
+        "floor_credit_pnl": after.bond_floor - before.bond_floor,
+        "conversion_value": after.conversion_value,
     })
-
-print(pd.DataFrame(credit_rows))
+)
 ```
 {/* /notebook-block */}
 

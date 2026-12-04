@@ -353,7 +353,7 @@ path = "capstone/capstone-track-capstones-from-market-inputs-to-the-pm-report.md
 requires = ["4.5"]
 fixtures = ["common", "history", "borrower"]
 labs = []
-examples = ["07_advanced_quant/margin_collateral_and_xva.ipynb"]
+examples = []
 
 [lesson.variants]
 credit = ["C4", "C5"]

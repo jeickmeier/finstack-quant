@@ -944,7 +944,7 @@
       },
       {
         "notebook": "08_capstone/end_to_end_credit_portfolio_workflow.ipynb",
-        "cell_id": "credit-margin-simm-source-reuse",
+        "cell_id": "credit-margin-simm",
         "role": "build",
         "status": "proven"
       },
@@ -1124,7 +1124,7 @@
       },
       {
         "notebook": "08_capstone/end_to_end_volatility_portfolio_workflow.ipynb",
-        "cell_id": "vol-margin-simm-source-reuse",
+        "cell_id": "vol-margin-simm",
         "role": "build",
         "status": "proven"
       },

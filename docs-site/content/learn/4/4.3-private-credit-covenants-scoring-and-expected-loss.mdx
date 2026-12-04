@@ -69,7 +69,7 @@ This lesson builds the fully priceable term loan and adds it to the base book. T
 
 ### 1. Introduce the held loan without confusing price and loss
 
-The base book has no term loan. Build `BORROWER-TL` from its contract terms: the fund's USD 1 million slice of the facility, five years from 15 January 2025, three-month term SOFR plus 250bp over a zero floor, and 2.5% of the outstanding balance repaid each quarter.
+The base book has no term loan. Build `BORROWER-TL` from its contract terms: the fund's USD 1 million slice of the facility, five years from 15 January 2025, three-month term SOFR plus 250bp over a zero floor, and 2.5% of the original amount repaid each quarter.
 
 {/* notebook-block notebook="04_statement_modeling/models/ecl_ifrs9_and_cecl.ipynb" cell="borrower-term-loan" role="build" */}
 ```python exec id=borrower-term-loan role=build
@@ -79,7 +79,8 @@ from finstack_quant.core.money import Money
 from finstack_quant.valuations.instruments import TermLoan
 
 # The fund holds USD 1m of the borrower's USD 100m facility: five years from 15 January 2025,
-# three-month term SOFR plus 250 bp over a zero floor, 2.5% of the balance repaid each quarter.
+# three-month term SOFR plus 250 bp over a zero floor. Each quarter repays 2.5% of the original
+# amount, USD 25,000: the rule the borrower's statement model applies to the whole facility.
 borrower_loan = (
     TermLoan
     .builder()
@@ -102,7 +103,7 @@ borrower_loan = (
     .yield_basis("act_360")
     .quote_compounding("quarterly")
     .stub("none")
-    .amortization({"percent_of_remaining_per_period": {"pct": 0.025}})
+    .amortization({"percent_of_original_per_period": {"pct": 0.025}})
     .discount_curve_id("USD-OIS")
     .attributes({"tags": ["leveraged-loan"], "meta": {"sector": "corporate", "borrower": "ACME"}})
     .build()
@@ -170,7 +171,7 @@ print("Undiscounted one-year physical expected losses USD:", losses)
 
 <ExecutedOutput lesson="4.3" block="priced-term-loan" />
 
-The loan's market PV is about USD 1.098 million in this controlled fixture. Its market forwards, contractual cash flows and pricing conventions come from the common valuation environment. The USD 13,750 baseline physical one-year loss uses a separate 2.5% PD and 55% LGD. A price above par does not establish absence of credit risk.
+The loan's market PV is about USD 1.094 million in this controlled fixture. Its market forwards, contractual cash flows and pricing conventions come from the common valuation environment. The USD 13,750 baseline physical one-year loss uses a separate 2.5% PD and 55% LGD. A price above par does not establish absence of credit risk.
 
 ### 2. Forecast the actual covenant definitions
 

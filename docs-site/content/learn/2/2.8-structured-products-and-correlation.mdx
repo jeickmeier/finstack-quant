@@ -500,40 +500,28 @@ Higher correlation produces more near-clean outcomes and more severe common-loss
 
 ### 4. Reprice a supported synthetic-tranche quote
 
-The CDX 0–3% protection claim is a synthetic contract, distinct from the cash pool above. Build it with `CdsTranche.builder()`: the buyer pays a 500 bp running coupon on USD 1 million of tranche notional and receives the index losses between 0% and 3%. The contract names its discount curve and its index data by identifier; it holds no curve.
+The CDX 0–3% protection claim is a synthetic contract, distinct from the cash pool above. Build it with `CdsTranche.standard` from the `CdsTrancheParams.equity_tranche` preset, which sets the 0% to 3% layer and the standard premium terms: the buyer pays a 500 bp running coupon on USD 1 million of tranche notional and receives the index losses between 0% and 3%. The contract names its discount curve and its index data by identifier; it holds no curve.
 
 {/* notebook-block notebook="07_advanced_quant/correlation_and_credit_models.ipynb" cell="cdx-equity-tranche" role="build" */}
 ```python exec id=cdx-equity-tranche role=build
 from datetime import date
 
 from finstack_quant.core.money import Money
-from finstack_quant.valuations.instruments import CdsTranche
+from finstack_quant.valuations.instruments import CdsTranche, CdsTrancheParams
 
 AS_OF = date(2025, 1, 15)
 
 # Protection bought on the first 3% of losses of a 125-name index: USD 1m of tranche notional
-# and a 500 bp running coupon, paid quarterly on ACT/360, five years from the December 2024 roll.
-equity_tranche = (
-    CdsTranche
-    .builder()
-    .id("CDX-0-3")
-    .index_name("CDX.NA.IG")
-    .series(43)
-    .attach_pct(0.0)
-    .detach_pct(3.0)
-    .notional(Money(1_000_000, "USD"))
-    .side("pay")
-    .coupon_bp(500.0)
-    .start_date("2024-12-20")
-    .maturity("2029-12-20")
-    .frequency("3M")
-    .day_count("act_360")
-    .business_day_convention("following")
-    .calendar_id("nyse")
-    .date_regime("standard")
-    .discount_curve_id("USD-OIS")
-    .credit_index_id("CDX-INDEX-DATA")
-    .build()
+# and a 500 bp running coupon to 20 December 2029. `equity_tranche` sets the 0% to 3% layer and
+# the standard terms: quarterly ACT/360 premiums on the standard CDS payment dates.
+equity_tranche = CdsTranche.standard(
+    "CDX-0-3",
+    CdsTrancheParams.equity_tranche(
+        "CDX.NA.IG", 43, Money(1_000_000, "USD"), date(2029, 12, 20), 500.0
+    ),
+    "USD-OIS",
+    "CDX-INDEX-DATA",
+    "pay",
 )
 
 print({

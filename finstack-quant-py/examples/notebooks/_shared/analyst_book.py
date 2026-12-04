@@ -212,7 +212,10 @@ def _acme_cds() -> CreditDefaultSwap:
 
 
 def _borrower_loan() -> TermLoan:
-    """Lesson 4.3's loan: USD 1m of ACME's facility, 3M SOFR plus 250 bp, five years."""
+    """Lesson 4.3's loan: USD 1m of ACME's facility, 3M SOFR plus 250 bp, five years.
+
+    Each quarter repays 2.5% of the original amount, as the borrower's statement model does.
+    """
     return (
         TermLoan
         .builder()
@@ -235,7 +238,7 @@ def _borrower_loan() -> TermLoan:
         .yield_basis("act_360")
         .quote_compounding("quarterly")
         .stub("none")
-        .amortization({"percent_of_remaining_per_period": {"pct": 0.025}})
+        .amortization({"percent_of_original_per_period": {"pct": 0.025}})
         .discount_curve_id("USD-OIS")
         .attributes({
             "tags": ["leveraged-loan"],

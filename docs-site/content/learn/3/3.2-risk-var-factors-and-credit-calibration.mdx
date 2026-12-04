@@ -407,22 +407,21 @@ Saving and reloading the native model gives a reusable calibration artifact with
 
 ### 4. Decompose a spread move and convert aligned covariance into risk
 
-In the controlled two-date comparison, the generic level increases from 99.5 to 101.2 basis points while observed issuer spreads are held fixed. The factor decomposition explains the offsetting components in its native basis-point convention. This is an attribution of a modelled spread move, not realized trade P&L.
+The two-date comparison covers the last month of the panel: each date's generic level and issuer spreads are that date's row. The factor decomposition splits the month's spread moves into generic, bucket-level and issuer-specific (adder) components in its native basis-point convention. This is an attribution of a modelled spread move, not realized trade P&L.
 
 {/* notebook-block notebook="05_portfolio/credit_factor_hierarchy.ipynb" cell="credit-factor-decomposition" role="build" */}
 ```python exec id=credit-factor-decomposition role=build
 # T0: the second-to-last panel date (2024-02-29). Because the panel is built on
 # a calendar-correct month-end schedule, this is a real observation date.
+# T1: the as-of date, the last panel date (2024-03-31).
 T0_DATE = dates[-2]
-T0_GENERIC = 99.5 / 10_000.0
-
-# T1: as-of (the last panel date, 2024-03-31)
 T1_DATE = AS_OF
-T1_GENERIC = 101.2 / 10_000.0
 
-# Observed spreads are a plain {issuer: decimal_spread} mapping (same at both dates).
-snap_t0 = decompose_levels(model, as_of_spreads, T0_GENERIC, T0_DATE)
-snap_t1 = decompose_levels(model, as_of_spreads, T1_GENERIC, T1_DATE)
+# Each date's generic level and issuer spreads are that date's row of the panel. Observed
+# spreads are a plain {issuer: decimal_spread} mapping.
+t0_spreads = {issuer: series[-2] for issuer, series in spreads.items()}
+snap_t0 = decompose_levels(model, t0_spreads, generic_values[-2], T0_DATE)
+snap_t1 = decompose_levels(model, as_of_spreads, generic_values[-1], T1_DATE)
 
 period = decompose_period(snap_t0, snap_t1)
 

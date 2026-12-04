@@ -223,6 +223,8 @@ from finstack_quant.statements_analytics import (
     run_sensitivity,
 )
 
+# Rows: the 9.76875% cost of capital less and plus one point. Columns: the 2.5% terminal growth
+# rate and one point either side.
 axes = DcfSensitivityGridSpec(
     [0.0876875, 0.1076875],
     [0.015, 0.025, 0.035],
