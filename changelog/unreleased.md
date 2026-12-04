@@ -2,6 +2,25 @@
 
 ## Itemized changes
 
+### `Position.instrument`: the held instrument, read back
+
+- A position now exposes the instrument it holds. A book's instruments can be
+  read from the book (`[p.instrument for p in portfolio.positions]`), so a
+  caller no longer has to keep them beside it.
+- Python `Position.instrument` returns the typed class (`Bond`,
+  `CreditDefaultSwap`, ...) whether the position was built from the typed
+  instrument, from an envelope dict or from JSON. Each read is an independent
+  copy. The one instrument type with no typed class, `discounted_cash_flow`,
+  comes back as its envelope dict, the form it is passed in everywhere else.
+- In both hosts the result is what `Position(...)` takes, so
+  `Position(p.position_id, p.instrument, p.quantity)` rebuilds the holding.
+- WASM `Position.instrument` returns the `finstack_quant.instrument/1`
+  envelope as a plain object, the form its constructor takes; pass it to a
+  typed class's `fromJson` for the typed instrument. The hosts differ here
+  because a WASM position is built from the envelope, not from a class
+  handle, and a handle returned from a getter would need `free()` on every
+  read.
+
 ### A published schema for the portfolio spec
 
 - `portfolio_spec.schema.json` is published in the portfolio family, with an

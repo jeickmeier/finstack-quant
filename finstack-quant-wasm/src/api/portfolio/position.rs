@@ -4,6 +4,7 @@ use crate::utils::input::{js_f64, js_opt_string, js_string, json_text, opt_from_
 use crate::utils::{to_js_err, to_js_value};
 use finstack_quant_portfolio::position::{Position, PositionUnit};
 use finstack_quant_portfolio::types::DUMMY_ENTITY_ID;
+use finstack_quant_valuations::instruments::json_loader::{InstrumentEnvelope, instrument_json_of};
 use finstack_quant_valuations::pricer::parse_boxed_instrument_from_json;
 use std::sync::Arc;
 use wasm_bindgen::prelude::*;
@@ -15,6 +16,9 @@ use wasm_bindgen::prelude::*;
 /// const deposit = valuations.instruments.Deposit.example();
 /// const holding = new portfolio.Position("DEP-LOT", deposit.toJson(), 2);
 /// console.log(holding.positionId, holding.quantity);
+/// const held = valuations.instruments.Deposit.fromJson(holding.instrument);
+/// console.log(held.id === deposit.id);
+/// held.free();
 /// holding.free();
 /// deposit.free();
 /// ```
@@ -108,6 +112,30 @@ impl JsPosition {
     #[wasm_bindgen(getter, js_name = instrumentId)]
     pub fn instrument_id(&self) -> String {
         self.inner.instrument_id.clone()
+    }
+
+    /// Read the held instrument, in the form the constructor takes it.
+    ///
+    /// The result is the instrument's canonical `finstack_quant.instrument/1`
+    /// envelope, so `new Position(p.positionId, p.instrument, p.quantity)`
+    /// holds the same instrument as `p`. Pass it to a typed class's
+    /// `fromJson` for the typed instrument, or to
+    /// `valuations.instruments.priceInstrument`. Python returns the typed
+    /// class here, because its constructor takes one.
+    /// @returns Canonical instrument envelope; each read builds a new plain object.
+    /// @throws FinstackError if the held instrument has no document form or cannot be encoded.
+    #[wasm_bindgen(
+        getter,
+        unchecked_return_type = "generated.valuations.InstrumentEnvelope"
+    )]
+    pub fn instrument(&self) -> Result<JsValue, JsValue> {
+        let document = instrument_json_of(self.inner.instrument.as_ref()).ok_or_else(|| {
+            to_js_err(finstack_quant_core::Error::Validation(format!(
+                "instrument `{}` of position `{}` has no document form",
+                self.inner.instrument_id, self.inner.position_id
+            )))
+        })?;
+        to_js_value(&InstrumentEnvelope::new(document))
     }
 
     /// Read the owning entity.

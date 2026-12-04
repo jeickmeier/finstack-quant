@@ -2972,6 +2972,11 @@ excluded = { error = "literal", infeasible = "literal", optimal = "literal", unb
 [parity.members."finstack_quant.portfolio.PerPositionMetric"]
 excluded = { attribute = "literal", attribute_indicator = "literal", constant = "literal", custom_key = "literal", metric = "literal", pv_base = "literal", kind = "literal" }
 
+# Position.instrument pairs with WASM Position.instrument by name, so it has no
+# row. The two return the form their own constructor takes: Python the typed
+# class (and the envelope dict for discounted_cash_flow, the one type with no
+# class), WASM the instrument envelope object, which a typed class's fromJson
+# loads.
 [parity.members."finstack_quant.portfolio.Portfolio"]
 excluded = { positions_table = "arrow" }
 renames = { from_json = { js = "fromSpec", reason = "WASM Portfolio.fromSpec takes the PortfolioSpec object or its JSON text; Python takes the text through from_json" } }

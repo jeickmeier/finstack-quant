@@ -89,9 +89,9 @@ use pyo3::prelude::*;
 use pyo3::types::PyList;
 
 pub(crate) use bond::PyBond;
-pub(crate) use registry::extract_typed_instrument;
 use registry::register_typed_instruments;
 pub(super) use registry::{COMPOSITE_INSTRUMENT_NAME, register_composite_instrument};
+pub(crate) use registry::{extract_typed_instrument, typed_instrument_to_py};
 pub(crate) use term_loan::PyTermLoan;
 
 pub(super) fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {

@@ -3546,6 +3546,7 @@
       "attributes",
       "bookId",
       "entityId",
+      "instrument",
       "instrumentId",
       "positionId",
       "quantity",
