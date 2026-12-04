@@ -7,15 +7,16 @@ use crate::margin::{
 use crate::margin::{ExposureCashVm, ExposureSimulationConfig};
 use crate::margin::{PortfolioFrtbConfig, PortfolioFrtbSensitivitiesResult};
 use crate::{
-    PortfolioResult, allocation::WeightAllocationResult, allocation::WeightAllocationSpec,
-    attribution::ReconciliationReport, brinson::CarinoLinkedAttribution, brinson::SectorPeriod,
-    cashflows::CashflowAggregationOptions, cashflows::PortfolioCashflows,
-    dependencies::MarketFactorKey, excess_return::CellConfig, excess_return::DurationCellTable,
-    excess_return::ExcessReturnPosition, excess_return::ExcessReturnResult,
-    excess_return::ReferenceReturn, factor_brinson::FactorBrinsonInput,
-    factor_brinson::FactorBrinsonResult, factor_model::CreditVolReport,
-    factor_model::FactorAssignmentReport, factor_model::PositionChange, factor_model::StressPnl,
-    factor_model::StressResult, factor_model::WhatIfResult, fi_attribution::FiAttributionConfig,
+    PortfolioResult, PortfolioSpec, allocation::WeightAllocationResult,
+    allocation::WeightAllocationSpec, attribution::ReconciliationReport,
+    brinson::CarinoLinkedAttribution, brinson::SectorPeriod, cashflows::CashflowAggregationOptions,
+    cashflows::PortfolioCashflows, dependencies::MarketFactorKey, excess_return::CellConfig,
+    excess_return::DurationCellTable, excess_return::ExcessReturnPosition,
+    excess_return::ExcessReturnResult, excess_return::ReferenceReturn,
+    factor_brinson::FactorBrinsonInput, factor_brinson::FactorBrinsonResult,
+    factor_model::CreditVolReport, factor_model::FactorAssignmentReport,
+    factor_model::PositionChange, factor_model::StressPnl, factor_model::StressResult,
+    factor_model::WhatIfResult, fi_attribution::FiAttributionConfig,
     fi_attribution::FiCarinoLinkedResult, grid_attribution::GridCarinoLinkedResult,
     grid_attribution::GridPosition, margin::PortfolioMarginResult,
     materialization::MaterializationReport, materialization::PortfolioMaterializationEnvelope,
@@ -486,6 +487,16 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
     )
     .with_packager(package_materialization_schema)
     .with_examples(super::examples::portfolio_result),
+    finstack_quant_core::schema_artifact!(
+        PortfolioSpec,
+        "portfolio",
+        "portfolio_spec",
+        Input,
+        "Portfolio document: identity, base currency, valuation date, entities and positions with their instruments."
+    )
+    .with_packager(package_materialization_schema)
+    .with_summary("Entities and positions with their instruments, as the bare document a portfolio is loaded from.")
+    .with_examples(super::examples::portfolio_spec),
     finstack_quant_core::schema_artifact!(
         PositionChange,
         "portfolio",

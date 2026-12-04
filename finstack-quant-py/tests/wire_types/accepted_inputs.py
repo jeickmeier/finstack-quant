@@ -140,6 +140,19 @@ CDS_INDEX_DOCUMENTED: CdsTradeParams = {
     "credit_curve_id": "CDX.NA.IG.HAZARD",
 }
 
+# The documented example of `CreditDefaultSwap.from_convention` (its `params` argument).
+CDS_CONVENTION_DOCUMENTED: CdsTradeParams = {
+    "id": "CDS-CORP-5Y",
+    "notional": Money(10_000_000.0, Currency("USD")),
+    "side": "pay",
+    "start": "2024-03-20",
+    "end": "2029-06-20",
+    "recovery_rate": 0.4,
+    "discount_curve_id": "USD-OIS",
+    "include_valuation_date_cashflows": False,
+    "credit_curve_id": "CORP-HAZARD",
+}
+
 
 def _floating_bond(spread_bp: Decimal | str) -> FloatingBondParams:
     """The documented example of `Bond.floating`, with the spread given in one of the kinds it accepts."""

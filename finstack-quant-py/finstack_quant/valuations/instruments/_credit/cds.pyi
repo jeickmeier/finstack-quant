@@ -5,13 +5,14 @@ from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.margin import OtcMarginSpec
 
 import datetime
+from decimal import Decimal
 from typing import Any, Literal
 import pandas as pd
 from finstack_quant.core.money import Money
-from finstack_quant.core.types import Attributes
+from finstack_quant.core.types import Attributes, Bps, Rate
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
 from finstack_quant.valuations.instruments._legs import PremiumLegSpec, ProtectionLegSpec
-from finstack_quant._wire.valuations import InstrumentPricingOverrides, ScenarioPricingOverrides
+from finstack_quant._wire.valuations import CdsTradeParams, InstrumentPricingOverrides, ScenarioPricingOverrides
 
 class CreditDefaultSwap(_FactoryOnly):
     """
@@ -23,7 +24,8 @@ class CreditDefaultSwap(_FactoryOnly):
     :meth:`CreditDefaultSwapBuilder.upfront`. ``convention="isda_na"`` is the
     SNAC / post-Big-Bang standard (and the Rust default);
     ``valuation_convention`` defaults to Bloomberg CDSW clean principal.
-    Construct via :meth:`CreditDefaultSwap.builder`,
+    Construct via :meth:`CreditDefaultSwap.from_convention` (a regional
+    convention's standard terms in one call), :meth:`CreditDefaultSwap.builder`,
     :meth:`CreditDefaultSwap.example` or :meth:`CreditDefaultSwap.from_json`.
     Every public Rust field is readable as a property; price it with
     :func:`price_instrument`. Request the ``"par_spread"`` metric for the
@@ -275,6 +277,96 @@ class CreditDefaultSwap(_FactoryOnly):
         >>> from finstack_quant.valuations.instruments import CreditDefaultSwap
         >>> CreditDefaultSwap.example().protection_leg.credit_curve_id
         'CORP-HAZARD'
+        """
+        ...
+    @staticmethod
+    def from_convention(
+        convention: Literal["isda_na", "isda_eu", "isda_as", "custom"],
+        coupon_bp: Decimal | Rate | Bps | float | str,
+        params: CdsTradeParams,
+    ) -> CreditDefaultSwap:
+        """
+        Build a CDS on the standard terms of a regional ISDA convention
+        (mirrors Rust ``CreditDefaultSwap::from_convention``).
+
+        The convention's registry record supplies the premium day count,
+        payment frequency, stub rule, business-day rule and calendar, on the
+        ``"standard"`` date regime (the quarterly 20th dates from the roll on
+        or before ``start``), and the protection settlement lag in business
+        days. ``params`` supplies the trade terms. No upfront, documentation
+        clause, protection effective date or margin specification is set, and
+        the valuation convention is the default; use
+        :meth:`CreditDefaultSwap.builder` for any other terms.
+
+        The record is the convention's own, whatever the currency of the
+        notional: ``"isda_na"`` is Following on the New York bank calendar
+        ``usny``, ``"isda_eu"`` Modified Following on ``target2``,
+        ``"isda_as"`` Modified Following on the Tokyo calendar ``jpto`` (the
+        registry's AUD, NZD, HKD and SGD records are not selected), and
+        ``"custom"`` Modified Following on ``nyse``.
+
+        Parameters
+        ----------
+        convention : str
+            Regional ISDA convention: ``"isda_na"``, ``"isda_eu"``,
+            ``"isda_as"`` or ``"custom"``.
+        coupon_bp : Decimal | Rate | Bps | float | str
+            Contractual running premium coupon in basis points (``100`` = 1%
+            a year). A ``Rate`` is converted from its decimal fraction.
+        params : CdsTradeParams
+            ``CdsTradeParams`` trade terms as a dict. Every key is
+            required:
+
+            - ``id`` (str): unique instrument identifier for the trade.
+            - ``notional`` (Money | dict): protection notional, a ``Money`` or its wire dict ``{"amount": "1000000", "currency": "USD"}``; its currency is the premium and protection currency.
+            - ``side`` (str): ``"pay"`` buys protection, ``"receive"`` sells it.
+            - ``include_valuation_date_cashflows`` (bool): True when same-day premium and upfront are still owed.
+            - ``start`` (datetime.date | str): ISO 8601 date: premium accrual start (typically the last
+              quarterly roll).
+            - ``end`` (datetime.date | str): ISO 8601 date: scheduled maturity (a quarterly 20th).
+            - ``recovery_rate`` (float): assumed recovery as a fraction of par
+              (``0.4`` = 40%).
+            - ``discount_curve_id`` (str): discount curve identifier.
+            - ``credit_curve_id`` (str): hazard curve identifier of the reference entity.
+
+        Returns
+        -------
+        CreditDefaultSwap
+            The validated CDS.
+
+        Raises
+        ------
+        ValueError
+            If ``convention`` is not one of the four labels, ``coupon_bp``
+            cannot be represented as a decimal, ``params`` has a missing,
+            unknown or malformed key, ``start`` is after ``end``, or
+            ``recovery_rate`` is outside ``[0, 1]``.
+        TypeError
+            If ``coupon_bp`` is a ``bool`` or is not a number, ``Decimal``,
+            ``Rate``, ``Bps`` or numeric string.
+
+        Examples
+        --------
+        >>> from finstack_quant.core.currency import Currency
+        >>> from finstack_quant.core.money import Money
+        >>> from finstack_quant.valuations.instruments import CreditDefaultSwap
+        >>> cds = CreditDefaultSwap.from_convention(
+        ...     "isda_na",
+        ...     100.0,
+        ...     {
+        ...         "id": "CDS-CORP-5Y",
+        ...         "notional": Money(10_000_000.0, Currency("USD")),
+        ...         "side": "pay",
+        ...         "start": "2024-03-20",
+        ...         "end": "2029-06-20",
+        ...         "recovery_rate": 0.4,
+        ...         "discount_curve_id": "USD-OIS",
+        ...         "include_valuation_date_cashflows": False,
+        ...         "credit_curve_id": "CORP-HAZARD",
+        ...     },
+        ... )
+        >>> (cds.convention, cds.premium_leg.coupon_bp, cds.premium_leg.date_regime)
+        ('isda_na', 100.0, 'standard')
         """
         ...
     @property

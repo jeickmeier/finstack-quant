@@ -68,14 +68,14 @@
           "uri": "https://finstack_quant.dev/schemas/instrument/1/composite/composite.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/instruments/1/composite/composite.schema.json",
-          "sha256": "c3139d32399f1575508d8e2d41a5f7e3f7d655183b4468f09c2a2dc07cf9bc53",
+          "sha256": "ee26259e00238687cc111770adae9dc52031091af57e38f8038c9ac090398531",
           "description": "Canonical single-instrument v1 envelope generated from its serde type."
         },
         {
           "uri": "https://finstack_quant.dev/schemas/instrument/1/credit_derivatives/cds_index.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/instruments/1/credit_derivatives/cds_index.schema.json",
-          "sha256": "4a9d8c3a99821d58016fecf6b74aefb5aff9d12f01d8283684cf2a9119e99e8d",
+          "sha256": "bf104f9b49e9ead5b80140fe4545b34493e00a933bab44f04a412e1f667793ee",
           "description": "Canonical single-instrument v1 envelope generated from its serde type."
         },
         {
@@ -96,7 +96,7 @@
           "uri": "https://finstack_quant.dev/schemas/instrument/1/credit_derivatives/credit_default_swap.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/instruments/1/credit_derivatives/credit_default_swap.schema.json",
-          "sha256": "2bca6893f5037e24c430ffb18b3d94e0b624c943f962c58e88beea1da16c499f",
+          "sha256": "37a84fedd5a2a23aa685edeacdc4634a1496c9469c5237c91f419b9fe66fa8fd",
           "description": "Canonical single-instrument v1 envelope generated from its serde type."
         },
         {
@@ -222,7 +222,7 @@
           "uri": "https://finstack_quant.dev/schemas/instrument/1/exotics/basket.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/instruments/1/exotics/basket.schema.json",
-          "sha256": "49d58462c5c1e135091429733802282a88c56274b0c9e7259296f65078345f41",
+          "sha256": "6118203fe04ae520b256c47e63ed3f4118f734d42d34ab0865d2859566655035",
           "description": "Canonical single-instrument v1 envelope generated from its serde type."
         },
         {

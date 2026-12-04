@@ -1341,12 +1341,43 @@ test('typed positions round-trip and append to a copied portfolio', () => {
   assert.equal(holding.positionId, 'DEP-LOT');
   assert.equal(holding.quantity, -2);
   assert.deepEqual(holding.unit, { notional: 'USD' });
+
+  // The held instrument reads back as its envelope: the form the constructor
+  // takes and a typed class loads.
+  const envelope = holding.instrument;
+  assert.equal(envelope.schema, 'finstack_quant.instrument/1');
+  assert.equal(envelope.instrument.type, 'deposit');
+  assert.notEqual(holding.instrument, envelope, 'each read is a new object');
+  const typed = facade.valuations.instruments.Deposit.fromJson(envelope);
+  assert.equal(typed.toJson(), deposit.toJson());
+  const rebuilt = new portfolio.Position('DEP-LOT', envelope, -2, null, { notional: 'USD' });
+  assert.equal(rebuilt.toJson(), position.toJson());
+  typed.free();
+  rebuilt.free();
+
   assert.throws(() => built.withPosition(loaded), /Duplicate position ID/i);
   const extra = new portfolio.Position('DEP-LOT-2', deposit.toJson(), 1, null, 'units');
   const expanded = built.toBuilder().position(extra).build();
   assert.deepEqual(expanded.positionIds, ['DEP-LOT', 'DEP-LOT-2']);
   for (const handle of [expanded, extra, holding, built, empty, loaded, position, deposit])
     handle.free();
+});
+
+test('a position reads back every instrument type as an envelope that rebuilds it', () => {
+  const { schema } = facade.valuations;
+  const types = schema.instrumentTypes();
+  assert.ok(types.includes('discounted_cash_flow'), 'the type with no typed class is covered');
+  for (const type of types) {
+    const example = schema.get(`${type}.schema.json`).examples[0];
+    const position = new portfolio.Position('P', example, 1);
+    const envelope = position.instrument;
+    assert.equal(envelope.schema, 'finstack_quant.instrument/1', type);
+    assert.equal(envelope.instrument.type, type);
+    const rebuilt = new portfolio.Position('P', envelope, 1);
+    assert.equal(rebuilt.toJson(), position.toJson(), type);
+    rebuilt.free();
+    position.free();
+  }
 });
 
 test('typed inflation-linked bond edits preserve decimal coupons and the source', () => {

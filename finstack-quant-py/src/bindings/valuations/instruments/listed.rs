@@ -1,7 +1,7 @@
 //! Shared listed contract terms for typed futures builders.
 
-use crate::bindings::core::currency::extract_currency;
-use crate::bindings::date_utils::py_to_date;
+use crate::bindings::core::currency::{PyCurrency, extract_currency};
+use crate::bindings::date_utils::{date_to_py, py_to_date};
 use crate::bindings::json_bridge::py_to_serde;
 use crate::bindings::pydoc::pydoc;
 use crate::errors::{core_to_py, value_error};
@@ -85,6 +85,31 @@ crate::bindings::macros::wire_methods!(
     module = "finstack_quant.valuations.instruments._listed",
     validate
 );
+
+crate::bindings::macros::py_getters!(PyListedFutureTerms("ListedFutureTerms", module = "finstack_quant.valuations.instruments._listed") |s| {
+    contracts -> f64 = s.inner.contracts;
+
+    multiplier -> f64 = s.inner.multiplier;
+
+    currency -> PyCurrency = PyCurrency::from_inner(s.inner.currency);
+
+    entry_price -> f64 = s.inner.entry_price;
+
+    quoted_price -> Option<f64> = s.inner.quoted_price;
+
+    settlement_price -> Option<f64> = s.inner.settlement_price;
+
+    position -> String = s.inner.position.to_string();
+});
+
+crate::bindings::macros::py_py_getters!(PyListedFutureTerms("ListedFutureTerms", module = "finstack_quant.valuations.instruments._listed") |s, py, 'py| {
+    last_trading_date -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.last_trading_date);
+
+    settlement_date -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.settlement_date);
+
+    settlement -> PyResult<Bound<'py, PyAny>> =
+        crate::bindings::json_bridge::serde_to_py(py, &s.inner.settlement);
+});
 
 #[doc = pydoc!("finstack_quant.valuations.instruments._listed", "FutureOptionTerms")]
 #[pyclass(

@@ -27,7 +27,7 @@ fn create_test_cds(
     spread_bp: f64,
     recovery_rate: f64,
 ) -> CreditDefaultSwap {
-    CreditDefaultSwap::new_isda(
+    CreditDefaultSwap::from_convention(
         finstack_quant_valuations_core::market::conventions::CdsConvention::IsdaNa,
         Decimal::try_from(spread_bp).expect("valid spread_bp"),
         crate::cds::CdsTradeParams {

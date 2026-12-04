@@ -18,7 +18,7 @@
 //!
 //! | Region | Convention | Day Count | Payment Frequency | Settlement | Calendar |
 //! |--------|-----------|-----------|-------------------|------------|----------|
-//! | North America | `IsdaNa` | ACT/360 | Quarterly | T+3 | NYSE |
+//! | North America | `IsdaNa` | ACT/360 | Quarterly | T+3 | New York banks (`usny`) |
 //! | Europe | `IsdaEu` | ACT/360 | Quarterly | T+1 | TARGET2 |
 //! | Asia | `IsdaAs` | ACT/365F | Quarterly | T+3 | Tokyo |
 //!
@@ -104,7 +104,8 @@ fn resolve_doc_clause(clause: CdsDocClause) -> CdsDocClause {
 /// The pricing engine implements the **ISDA CDS Standard Model (2009)**:
 /// - Quarterly premium payments (20th of Mar/Jun/Sep/Dec - IMM dates)
 /// - ACT/360 day count
-/// - Modified Following business day convention
+/// - Business-day rule and payment calendar from the region's record in the
+///   CDS convention registry (North America: Following on `usny`)
 /// - Accrual-on-default included in premium leg
 /// - Settlement: T+3 (North America), T+1 (Europe post-2009)
 ///
@@ -246,8 +247,9 @@ finstack_quant_valuations_core::validate_on_deserialize!(CreditDefaultSwap);
 ///
 /// The convention-driven schedule terms (day count, frequency, stub,
 /// business-day convention, calendar and settlement lag) are not part of this
-/// bundle: [`crate::cds_index::CdsIndex::from_preset`] takes them from the
-/// preset's regional ISDA convention.
+/// bundle: [`CreditDefaultSwap::from_convention`] takes them from the regional
+/// ISDA convention it is given, and
+/// [`crate::cds_index::CdsIndex::from_preset`] from the preset's convention.
 ///
 /// # Examples
 ///
@@ -357,67 +359,100 @@ impl CreditDefaultSwap {
     ///
     /// Returns a 5-year investment-grade CDS with standard ISDA conventions.
     pub fn example() -> finstack_quant_core::Result<Self> {
-        let convention = CdsConvention::IsdaNa;
-        let spec = convention.get_spec()?;
-        let day_count = spec.day_count;
-        let frequency = spec.frequency;
-        let business_day_convention = spec.business_day_convention;
-        let stub = spec.stub;
-
         let coupon_bp = Decimal::try_from(100.0).map_err(|e: rust_decimal::Error| {
             finstack_quant_core::Error::Validation(e.to_string())
         })?;
 
-        let cds = CreditDefaultSwap::builder()
-            .include_valuation_date_cashflows(false)
-            .id(InstrumentId::new("CDS-CORP-5Y"))
-            .notional(Money::from((10_000_000_i64, Currency::USD)))
-            .side(PayReceive::Pay)
-            .convention(convention)
-            .premium_leg(PremiumLegSpec {
-                date_regime: crate::CdsDateRegime::Standard,
+        Self::from_convention(
+            CdsConvention::IsdaNa,
+            coupon_bp,
+            CdsTradeParams {
+                include_valuation_date_cashflows: false,
+                id: InstrumentId::new("CDS-CORP-5Y"),
+                notional: Money::from((10_000_000_i64, Currency::USD)),
+                side: PayReceive::Pay,
                 start: date!(2024 - 03 - 20),
                 end: date!(2029 - 03 - 20),
-                frequency,
-                stub,
-                business_day_convention,
-                calendar_id: Some(spec.calendar_id.as_str().into()),
-                day_count,
-                coupon_bp,
-                discount_curve_id: finstack_quant_core::types::CurveId::new("USD-OIS"),
-            })
-            .protection_leg(ProtectionLegSpec {
-                credit_curve_id: finstack_quant_core::types::CurveId::new("CORP-HAZARD"),
                 recovery_rate: STANDARD_RECOVERY_SENIOR,
-                settlement_delay: spec.settlement_days,
-            })
-            .instrument_pricing_overrides(Default::default())
-            .attributes(Attributes::new())
-            .build()?;
-
-        cds.validate()?;
-
-        Ok(cds)
+                discount_curve_id: finstack_quant_core::types::CurveId::new("USD-OIS"),
+                credit_curve_id: finstack_quant_core::types::CurveId::new("CORP-HAZARD"),
+            },
+        )
     }
 
-    /// Create a new CDS with standard ISDA conventions using explicit inputs.
+    /// Create a CDS on the standard terms of a regional ISDA convention.
     ///
-    /// Internal helper used by synthetic CDS creation in `cds_option`. The
-    /// premium-leg schedule terms and the protection settlement delay come from
-    /// `convention`; the trade terms come from `params`. For the public API,
-    /// use [`builder()`](Self::builder).
+    /// The premium leg takes its day count, payment frequency, stub rule,
+    /// business-day rule and calendar from the convention's registry record,
+    /// on the standard date regime (the quarterly 20th dates from the roll on
+    /// or before `params.start`). The protection leg takes the record's
+    /// settlement lag. The trade terms come from `params`. No upfront,
+    /// documentation clause, protection effective date or margin
+    /// specification is set, and the valuation convention is the default. Use
+    /// [`builder()`](Self::builder) for terms the record does not hold.
+    ///
+    /// The record is the convention's own, whatever the currency of
+    /// `params.notional`: `IsdaNa` is Following on the New York bank calendar
+    /// `usny`, `IsdaEu` is Modified Following on `target2`, and `IsdaAs` is
+    /// Modified Following on the Tokyo calendar `jpto`. The registry also
+    /// holds Asian records for AUD, NZD, HKD and SGD on their own calendars;
+    /// this constructor does not select them. `Custom` reads the registry's
+    /// custom record (Modified Following on `nyse`).
     ///
     /// # Arguments
     ///
-    /// * `convention` - Regional ISDA convention supplying day count,
-    ///   frequency, stub, business-day convention, calendar and settlement lag.
-    /// * `coupon_bp` - Running premium coupon in basis points (100 = 1%).
-    /// * `params` - Trade id, notional, side, dates, recovery and curve ids.
+    /// * `convention` - Regional ISDA convention whose registry record supplies
+    ///   the premium day count, payment frequency, stub rule, business-day
+    ///   rule and calendar, and the protection settlement lag in business days.
+    /// * `coupon_bp` - Contractual running premium coupon in basis points
+    ///   (`100` = 1% a year), stored exactly on the premium leg.
+    /// * `params` - Trade terms: instrument id, notional (its currency is the
+    ///   premium and protection currency), side (`Pay` buys protection),
+    ///   premium accrual start and scheduled maturity, recovery rate as a
+    ///   decimal fraction of par in `[0, 1]`, discount and hazard curve ids,
+    ///   and whether cashflows dated on the valuation date are still owed.
     ///
     /// # Errors
     ///
-    /// Returns an error if validation fails (e.g., recovery rate out of bounds).
-    pub(crate) fn new_isda(
+    /// Returns an error when the convention registry cannot be loaded or
+    /// holds no record for `convention`, when `params.start` is after
+    /// `params.end`, or when `params.recovery_rate` is outside `[0, 1]`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use finstack_quant_core::currency::Currency;
+    /// use finstack_quant_core::money::Money;
+    /// use finstack_quant_core::types::{CurveId, InstrumentId};
+    /// use finstack_quant_valuations_core::instruments::PayReceive;
+    /// use finstack_quant_valuations_core::market::conventions::CdsConvention;
+    /// use finstack_quant_valuations_credit::cds::{CdsTradeParams, CreditDefaultSwap};
+    /// use rust_decimal::Decimal;
+    /// use time::macros::date;
+    ///
+    /// # fn main() -> finstack_quant_core::Result<()> {
+    /// let cds = CreditDefaultSwap::from_convention(
+    ///     CdsConvention::IsdaNa,
+    ///     Decimal::from(100),
+    ///     CdsTradeParams {
+    ///         include_valuation_date_cashflows: false,
+    ///         id: InstrumentId::new("CDS-CORP-5Y"),
+    ///         notional: Money::from((10_000_000_i64, Currency::USD)),
+    ///         side: PayReceive::Pay,
+    ///         start: date!(2024 - 03 - 20),
+    ///         end: date!(2029 - 06 - 20),
+    ///         recovery_rate: 0.40,
+    ///         discount_curve_id: CurveId::new("USD-OIS"),
+    ///         credit_curve_id: CurveId::new("CORP-HAZARD"),
+    ///     },
+    /// )?;
+    /// assert_eq!(cds.convention, CdsConvention::IsdaNa);
+    /// assert_eq!(cds.premium_leg.coupon_bp, Decimal::from(100));
+    /// assert_eq!(cds.protection_leg.settlement_delay, 3);
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn from_convention(
         convention: CdsConvention,
         coupon_bp: Decimal,
         params: CdsTradeParams,
@@ -830,8 +865,8 @@ mod tests {
     use time::macros::date;
 
     #[test]
-    fn new_isda_applies_standard_convention_fields() {
-        let cds = CreditDefaultSwap::new_isda(
+    fn from_convention_applies_the_registry_record() {
+        let cds = CreditDefaultSwap::from_convention(
             CdsConvention::IsdaNa,
             Decimal::try_from(100.0).expect("valid spread_bp"),
             crate::cds::CdsTradeParams {

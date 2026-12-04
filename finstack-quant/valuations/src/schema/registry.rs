@@ -638,7 +638,7 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
             "common",
             "cds_trade_params",
             Input,
-            "Trade terms (id, notional, side, dates, recovery, curves) of a standard-convention CDS index trade."
+            "Trade terms (id, notional, side, dates, recovery, curves) of a standard-convention CDS or CDS index trade."
         )
         .with_packager(package_valuations_schema)
         .with_examples(examples::cds_trade_params),

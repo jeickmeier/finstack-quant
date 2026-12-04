@@ -54,16 +54,89 @@ A finite tree can produce locally uneven delta estimates. A small bump is not au
 
 ### Establish the debt and equity inputs
 
-The shared credit market contains the risk-free discount curve, the issuer hazard curve, the stock price and the convertible volatility/dividend inputs. The block builds the convertible itself with `ConvertibleBond.builder()`. A later block that changes a market input works on a copy of the market, so one scenario cannot alter the next.
+The first block builds the market. It loads the common market of lesson 4.3 for the risk-free USD-OIS curve. It then solves the issuer's hazard curve from one five-year CDS quote at zero recovery, on the six OIS quotes of lesson 1.1: a par spread of 251.34 bp gives a flat 2.5% default intensity. Last, it adds a flat 4% curve for the analytical limit, and a price, a volatility and a dividend yield for each of two stocks.
+
+{/* notebook-block notebook="02_pricing/instruments/convertible_bonds.ipynb" cell="convertible-market" role="build" */}
+```python exec id=convertible-market role=build
+from datetime import date
+
+from _shared.analyst_book import build_market, ois_quotes
+import pandas as pd
+
+from finstack_quant.calibration import (
+    CalibrationEnvelope,
+    CalibrationPlan,
+    CalibrationStep,
+    CdsQuote,
+    DiscountCurveParams,
+    HazardCurveParams,
+    calibrate,
+)
+from finstack_quant.core.market_data import DiscountCurve
+
+AS_OF = date(2025, 1, 15)
+
+# The common market of lesson 4.3 holds USD-OIS, the curve the convertible's debt discounts on.
+credit_market = build_market("common")
+
+# The issuer's hazard curve is solved from one five-year CDS quote at zero recovery, on the
+# six OIS quotes of lesson 1.1. A par spread of 251.34 bp gives a flat 2.5% default intensity.
+rate_quotes = ois_quotes()
+issuer_quote = CdsQuote.par_spread(
+    "ISSUER-A-CDS-5Y", "CONVERT-ISSUER", "USD", "isda_na", "5Y", 251.34108361292067, 0.0
+)
+discount = DiscountCurveParams(curve_id="USD-OIS", currency="USD", base_date=AS_OF)
+hazard = HazardCurveParams(
+    curve_id="CONVERT-RISKY",
+    entity="CONVERT-ISSUER",
+    currency="USD",
+    base_date=AS_OF,
+    discount_curve_id="USD-OIS",
+    recovery_rate=0.0,
+)
+
+plan = CalibrationPlan(
+    [
+        CalibrationStep("USD-OIS", discount, quote_set="usd_rate_quotes"),
+        CalibrationStep("CONVERT-RISKY", hazard, quote_set="issuer_a_cds_quotes"),
+    ],
+    quote_sets={
+        "usd_rate_quotes": [quote.id for quote in rate_quotes],
+        "issuer_a_cds_quotes": [issuer_quote.id],
+    },
+)
+solved = calibrate(CalibrationEnvelope(plan, [*rate_quotes, issuer_quote])).market
+issuer_curve = solved.get_hazard("CONVERT-RISKY")
+credit_market.insert(issuer_curve)
+
+# The analytical limit of the third check carries no credit risk and discounts at a flat 4%.
+limit_curve = DiscountCurve.flat("CONVERT-LIMIT-DF", AS_OF, 0.04, "act_365f")
+credit_market.insert(limit_curve)
+
+# The issuer's stock and the limit's stock: a price of 100, 25% volatility, no dividend yield.
+for underlying in ("CONVERT", "CONVERT-LIMIT"):
+    credit_market.insert_price(underlying, 100.0, "USD")
+    credit_market.insert_price(f"{underlying}-VOL", 0.25)
+    credit_market.insert_price(f"{underlying}-DIVYIELD", 0.0)
+
+print(
+    pd.Series({
+        "issuer_hazard_rate_5y": issuer_curve.hazard_rate(5.0),
+        "issuer_survival_5y": issuer_curve.sp(5.0),
+        "limit_discount_factor_5y": limit_curve.df(5.0),
+    })
+)
+```
+{/* /notebook-block */}
+
+<ExecutedOutput lesson="C5" block="convertible-market" />
+
+The second block builds the convertible itself with `ConvertibleBond.builder()`. A later block that changes a market input works on a copy of the market, so one scenario cannot alter the next.
 
 {/* notebook-block notebook="02_pricing/instruments/convertible_bonds.ipynb" cell="convertible-setup" role="build" */}
 ```python exec id=convertible-setup role=build
-from datetime import date
 from decimal import Decimal
 import math
-
-from _shared import analyst_tracks as tracks
-import pandas as pd
 
 from finstack_quant.cashflows.builder import FixedCouponSpec, ScheduleParams
 from finstack_quant.core.dates import DayCount, Tenor
@@ -74,9 +147,6 @@ from finstack_quant.valuations.instruments import (
     convertible_spot_ladder,
     price_instrument,
 )
-
-AS_OF = date(2025, 1, 15)
-credit_market = tracks.build_market("credit")
 
 
 def semiannual_30360(rate: str) -> FixedCouponSpec:
@@ -166,6 +236,7 @@ lattice_timing_gap = regimes[1]["bond_floor"] - floor_value
 print(
     pd.Series({
         "matched_bond_floor_usd": floor_value,
+        "matched_bond_cashflow_pv_usd": floor_flows["pv"].sum(),
         "native_convert_floor_usd": regimes[1]["bond_floor"],
         "lattice_timing_gap_usd": lattice_timing_gap,
     })
@@ -234,24 +305,20 @@ The first check compares the model delta with a finite spot move. A second block
 
 {/* notebook-block notebook="02_pricing/instruments/convertible_bonds.ipynb" cell="convertible-delta-hedge" role="build" */}
 ```python exec id=convertible-delta-hedge role=build
-base_value = price_instrument(
-    base_convertible, credit_market, AS_OF, model="tree", metrics=["delta"]
-)
+# Tree values at USD 90, 100 and 110 a share. The middle row is today's share price; its
+# delta is the number of shares the hedge is short.
+hedge_ladder = convertible_spot_ladder(base_convertible, credit_market, AS_OF, [90.0, 100.0, 110.0])
+down, today, up = hedge_ladder.rows
 
-hedge_rows = []
-for spot in [90.0, 110.0]:
-    scenario = credit_market.copy()
-    scenario.insert_price("CONVERT", spot, "USD")
-    value = price_instrument(base_convertible, scenario, AS_OF, model="tree").value.amount
-    hedge_rows.append({
-        "spot": spot,
-        "convert_pnl_usd": value - base_value.value.amount,
-        "equity_hedge_pnl_usd": -base_value.metrics["delta"] * (spot - 100),
-        "hedged_pnl_usd": value
-        - base_value.value.amount
-        - base_value.metrics["delta"] * (spot - 100),
-    })
-
+hedge_rows = [
+    {
+        "spot": row.spot,
+        "convert_pnl_usd": row.price - today.price,
+        "equity_hedge_pnl_usd": -today.delta * (row.spot - 100),
+        "hedged_pnl_usd": row.price - today.price - today.delta * (row.spot - 100),
+    }
+    for row in (down, up)
+]
 print(pd.DataFrame(hedge_rows))
 ```
 {/* /notebook-block */}
@@ -285,6 +352,7 @@ manual_conversion01 = (
 ) / 2
 
 print(pd.Series(greeks.metrics))
+print(f"conversion01 by central difference: {manual_conversion01:,.2f}")
 ```
 {/* /notebook-block */}
 
@@ -343,11 +411,12 @@ quote_risk = price_instrument(
 
 quoted_bond_value = 1_000_000 * 1.12
 conversion_value = 10_000 * 98.0
+premium = base_convertible.conversion_premium(quote_market, quoted_bond_value)
 
 print({
     "quoted_bond_value": quoted_bond_value,
     "conversion_value": conversion_value,
-    "quoted_conversion_premium_pct": 100 * (quoted_bond_value / conversion_value - 1),
+    "quoted_conversion_premium_pct": 100 * premium,
     "model_value": quote_risk.value.amount,
     "model_delta_shares": quote_risk.metrics["delta"],
 })
@@ -369,23 +438,12 @@ The equity short contributes minus delta times the stock move. Reprice the conve
 
 {/* notebook-block notebook="02_pricing/instruments/convertible_bonds.ipynb" cell="c5-exercise-hedge" role="exercise" */}
 ```python exec id=c5-exercise-hedge role=exercise
-base = price_instrument(base_convertible, credit_market, AS_OF, model="tree", metrics=["delta"])
-short_shares = base.metrics["delta"]
+# `today` and `hedge_rows` come from the delta-hedge block above: the short is the tree delta at
+# USD 100 a share, and each row reprices the bond at the moved share price.
+short_shares = today.delta
 
-results = []
-for spot in [90.0, 110.0]:
-    m = credit_market.copy()
-    m.insert_price("CONVERT", spot, "USD")
-    new_value = price_instrument(base_convertible, m, AS_OF, model="tree").value.amount
-    equity_pnl = -short_shares * (spot - 100.0)
-    results.append({
-        "spot": spot,
-        "convert_pnl": new_value - base.value.amount,
-        "equity_pnl": equity_pnl,
-        "net_pnl": new_value - base.value.amount + equity_pnl,
-    })
-
-print(pd.DataFrame(results))
+print({"short_shares": short_shares})
+print(pd.DataFrame(hedge_rows))
 print(
     "The static delta hedge removes the local first-order spot term, not gamma, credit, volatility, financing or rebalance costs."
 )
@@ -404,35 +462,25 @@ The stock and contractual ratio are fixed within each credit comparison, so imme
 ```python exec id=c5-exercise-credit role=exercise
 from finstack_quant.core.market_data import HazardCurve
 
-credit_rows = []
-for spot in [50.0, 100.0, 150.0]:
-    base_market = credit_market.copy()
-    base_market.insert_price("CONVERT", spot, "USD")
+# The same market with the issuer's hazard rate at 3.5%.
+widened = credit_market.copy()
+widened.insert(
+    HazardCurve("CONVERT-RISKY", AS_OF, [(1.0, 0.035)], recovery_rate=0.0, day_count="act_365f")
+)
 
-    # The same market with the issuer's hazard rate at 3.5%.
-    widened = base_market.copy()
-    widened.insert(
-        HazardCurve("CONVERT-RISKY", AS_OF, [(1.0, 0.035)], recovery_rate=0.0, day_count="act_365f")
-    )
+# One ladder on each market: the bond repriced at three share prices.
+spots = [50.0, 100.0, 150.0]
+before = convertible_spot_ladder(base_convertible, credit_market, AS_OF, spots).to_pandas()
+after = convertible_spot_ladder(base_convertible, widened, AS_OF, spots).to_pandas()
 
-    before = price_instrument(
-        base_convertible,
-        base_market,
-        AS_OF,
-        model="tree",
-        metrics=["bond_floor", "conversion_value"],
-    )
-    after = price_instrument(
-        base_convertible, widened, AS_OF, model="tree", metrics=["bond_floor", "conversion_value"]
-    )
-    credit_rows.append({
-        "spot": spot,
-        "convert_credit_pnl": after.value.amount - before.value.amount,
-        "floor_credit_pnl": after.metrics["bond_floor"] - before.metrics["bond_floor"],
-        "parity": after.metrics["conversion_value"],
+print(
+    pd.DataFrame({
+        "spot": before.spot,
+        "convert_credit_pnl": after.price - before.price,
+        "floor_credit_pnl": after.bond_floor - before.bond_floor,
+        "conversion_value": after.conversion_value,
     })
-
-print(pd.DataFrame(credit_rows))
+)
 ```
 {/* /notebook-block */}
 
@@ -472,6 +520,10 @@ for policy in ["none", "weighted_average", "full_ratchet"]:
 wa_price = 100.0 * (1_000_000 + 100_000 * 80 / 100) / (1_000_000 + 100_000)
 
 print(pd.DataFrame(adjusted))
+print(
+    f"Weighted-average price by hand: {wa_price:.4f}; the ratio it implies: "
+    f"{1_000_000 / wa_price:,.4f}"
+)
 print(
     "The event is already effective at valuation. Apply the contract's actual corporate-action terms once; a hypothetical future financing belongs in a scenario."
 )

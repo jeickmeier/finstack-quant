@@ -55,11 +55,8 @@
       }
     ],
     "imports": [
-      "_shared.analyst_book.AS_OF",
-      "_shared.analyst_book.book_spec",
       "_shared.analyst_book.build_book",
       "_shared.analyst_book.build_market",
-      "_shared.analyst_book.instruments",
       "finstack_quant.core.config.FinstackConfig",
       "finstack_quant.core.config.RoundingMode",
       "finstack_quant.core.currency.Currency",
@@ -135,7 +132,6 @@
       }
     ],
     "imports": [
-      "_shared.analyst_book.instruments",
       "finstack_quant.core.dates.BusinessDayConvention",
       "finstack_quant.core.dates.DayCount",
       "finstack_quant.core.dates.DayCountContext",
@@ -196,7 +192,6 @@
       }
     ],
     "imports": [
-      "_shared.analyst_book.AS_OF",
       "_shared.analyst_book.build_market",
       "_shared.analyst_book.instruments",
       "finstack_quant.cashflows.builder.CashFlowSchedule",
@@ -279,9 +274,7 @@
       }
     ],
     "imports": [
-      "_shared.analyst_book.AS_OF",
       "_shared.analyst_book.build_market",
-      "_shared.analyst_book.calibration_envelope",
       "_shared.analyst_book.instruments",
       "finstack_quant.calibration.calibrate",
       "finstack_quant.core.dates.Tenor",
@@ -342,9 +335,7 @@
       }
     ],
     "imports": [
-      "_shared.analyst_book.AS_OF",
       "_shared.analyst_book.build_market",
-      "_shared.analyst_book.calibration_envelope",
       "finstack_quant.calibration.calibrate",
       "finstack_quant.core.market_data.FxDeltaVolSurface",
       "finstack_quant.core.market_data.HazardCurve",
@@ -429,7 +420,6 @@
       }
     ],
     "imports": [
-      "_shared.analyst_book.AS_OF",
       "_shared.analyst_book.build_market",
       "_shared.analyst_book.instruments",
       "finstack_quant.cashflows.builder.AmortizationSpec",
@@ -520,11 +510,8 @@
       }
     ],
     "imports": [
-      "_shared.analyst_book.AS_OF",
       "_shared.analyst_book.build_market",
       "_shared.analyst_book.instruments",
-      "_shared.instrument_fixtures.floating_bond",
-      "_shared.instrument_fixtures.instrument_envelope",
       "finstack_quant.cashflows.builder.AmortizationSpec",
       "finstack_quant.cashflows.builder.CashFlowSchedule",
       "finstack_quant.cashflows.builder.FixedCouponSpec",
@@ -557,13 +544,14 @@
       "DV01 is the signed currency PV change for +1 bp, negative for the long bond.",
       "ASW analysis uses an explicit short_front settlement-to-maturity stub on a fresh copy.",
       "Taylor curvature is measured directly with symmetric curve reprices; the native yield convexity metric has a separate convention.",
-      "g_spread is not used as an unsupported registry alias; the lesson must display the chosen government-benchmark calculation explicitly."
+      "The native g_spread metric is not requested, because the bond sets no government curve id; the lesson must display the chosen government-benchmark calculation explicitly."
     ]
   },
   {
     "lesson_id": "2.3",
     "notebook": "02_pricing/instruments/rates_derivatives.ipynb",
     "cell_ids": [
+      "rates-market",
       "swap-contract",
       "swap-proof",
       "rates-option-proof",
@@ -574,6 +562,11 @@
       "swaption-typed-builder"
     ],
     "source_cells": [
+      {
+        "notebook": "02_pricing/instruments/rates_derivatives.ipynb",
+        "cell_id": "rates-market",
+        "role": "build"
+      },
       {
         "notebook": "02_pricing/instruments/rates_derivatives.ipynb",
         "cell_id": "swap-contract",
@@ -616,15 +609,14 @@
       }
     ],
     "imports": [
-      "_shared.analyst_book.AS_OF",
       "_shared.analyst_book.build_market",
       "_shared.analyst_book.instruments",
-      "_shared.instrument_fixtures.instrument_envelope",
-      "_shared.instrument_fixtures.swaption",
       "finstack_quant.core.dates.DayCount",
       "finstack_quant.core.dates.Tenor",
       "finstack_quant.core.market_data.ForwardCurve",
       "finstack_quant.core.market_data.MarketContext",
+      "finstack_quant.core.market_data.ScalarTimeSeries",
+      "finstack_quant.core.market_data.VolSurface",
       "finstack_quant.core.money.Money",
       "finstack_quant.valuations.instruments.CapFloor",
       "finstack_quant.valuations.instruments.FixedLegSpec",
@@ -731,7 +723,6 @@
       }
     ],
     "imports": [
-      "_shared.analyst_book.AS_OF",
       "_shared.analyst_book.build_market",
       "_shared.analyst_book.instruments",
       "finstack_quant.core.currency.Currency",
@@ -837,14 +828,9 @@
       }
     ],
     "imports": [
-      "_shared.analyst_book.AS_OF",
       "_shared.analyst_book.build_book",
       "_shared.analyst_book.build_market",
-      "_shared.analyst_book.calibration_envelope",
-      "_shared.analyst_book.instruments",
       "finstack_quant.calibration.calibrate",
-      "finstack_quant.core.dates.DayCount",
-      "finstack_quant.core.dates.Tenor",
       "finstack_quant.core.dates.add_business_days",
       "finstack_quant.core.dates.next_cds_date",
       "finstack_quant.core.dates.next_imm",
@@ -855,8 +841,6 @@
       "finstack_quant.portfolio.aggregate_metrics",
       "finstack_quant.portfolio.value_portfolio",
       "finstack_quant.valuations.instruments.CreditDefaultSwap",
-      "finstack_quant.valuations.instruments.PremiumLegSpec",
-      "finstack_quant.valuations.instruments.ProtectionLegSpec",
       "finstack_quant.valuations.instruments.price_instrument"
     ],
     "models": [

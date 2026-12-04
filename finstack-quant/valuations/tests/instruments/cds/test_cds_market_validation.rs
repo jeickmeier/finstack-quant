@@ -57,7 +57,7 @@ fn test_regional_cds_lifecycle_fixtures_na_eu_asia() {
             Currency::USD,
             CdsConvention::IsdaNa,
             DayCount::Act360,
-            "nyse",
+            "usny",
             3_u16,
         ),
         (

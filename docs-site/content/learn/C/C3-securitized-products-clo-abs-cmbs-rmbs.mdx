@@ -400,6 +400,10 @@ stress_with = next(
 )
 
 print(pd.DataFrame(loss_oc_rows))
+print({
+    "AAA_WAL_at_8pct_CDR_trigger_off": stress_without["WAL"],
+    "AAA_WAL_at_8pct_CDR_trigger_on": stress_with["WAL"],
+})
 print(
     "The 124.9% trigger passes at closing. Compare enabled/disabled rows at the same stressed CDR to isolate the additional waterfall effect; compare CDR rows to see total deterioration. The public output is tranche PV/WAL, not a period-by-period diversion log."
 )
@@ -476,8 +480,8 @@ print(
 ```python exec id=c3-workflow-5 role=build
 grid = {"cprs": [0.0, 0.15], "cdrs": [0.0, 0.05], "severities": [0.4, 0.6], "recovery_lag": 6}
 table = tranche_scenario_table(deal, "BBB", market, AS_OF, grid)
-scenario_rows = table.cells
-print(pd.DataFrame(scenario_rows))
+scenarios = table.to_pandas()
+print(scenarios)
 ```
 {/* /notebook-block */}
 
@@ -491,7 +495,7 @@ severe = tranche_scenario_table(
     AS_OF,
     {"cprs": [0.0], "cdrs": [0.10], "severities": [0.80], "recovery_lag": 6},
 )
-print(pd.DataFrame(severe.cells))
+print(severe.to_pandas())
 ```
 {/* /notebook-block */}
 
@@ -507,7 +511,6 @@ book = tracks.build_book("credit").with_position(Position("CLO-BBB", note, 1.0))
 
 priced = value_portfolio(book, market, metrics=[])
 bbb_pv = priced.get_position_value("CLO-BBB").value_base.amount
-standalone = price_instrument(note, market, AS_OF).value.amount
 
 report = pd.DataFrame([
     {"component": "BBB note", "pv_usd": bbb_pv},
@@ -540,14 +543,15 @@ equity_grid = tranche_scenario_table(
     AS_OF,
     {"cprs": [0.0, 0.15], "cdrs": [0.0, 0.25, 0.50, 0.90], "severities": [0.80], "recovery_lag": 0},
 )
-equity_rows = equity_grid.cells
-for row in equity_rows:
-    pv = row["price"] / 100 * 5_000_000
-    terminal_cash = pv / df
-    row["terminal_cash"] = terminal_cash
-    row["holding_period_return"] = terminal_cash / 5_000_000 - 1
-    row["annualized_IRR"] = (terminal_cash / 5_000_000) ** (365 / 90) - 1
-print(pd.DataFrame(equity_rows))
+
+equity_table = equity_grid.to_pandas()
+pv = equity_table["price"] / 100 * 5_000_000
+terminal_cash = pv / df
+equity_table["terminal_cash"] = terminal_cash
+equity_table["holding_period_return"] = terminal_cash / 5_000_000 - 1
+equity_table["annualized_IRR"] = (terminal_cash / 5_000_000) ** (365 / 90) - 1
+
+print(equity_table.to_string(index=False))
 print(
     "At zero terminal cash the total loss is 100% and IRR is -100%. Annualizing a 90-day residual can magnify a one-off payout; it is not a forecast of a repeatable five-year equity return."
 )

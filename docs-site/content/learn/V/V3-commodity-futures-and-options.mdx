@@ -695,6 +695,7 @@ print({
     "margin_per_input_barrel": cash_margin / crude_barrels,
     "crude_long_contracts": crude_contracts,
     **product_contracts,
+    "margin_change_per_1_USD_parallel_move": parallel_margin_change,
 })
 print(
     "A refiner locks its margin by buying crude futures and selling product futures. This is a unit-consistent sizing sketch: actual yields, quality/location basis, operating costs and delivery months remain separate."

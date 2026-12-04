@@ -17,6 +17,8 @@ api:
 - finstack_quant.core.dates.DayCount
 - finstack_quant.core.dates.Tenor
 - finstack_quant.core.market_data.ForwardCurve
+- finstack_quant.core.market_data.ScalarTimeSeries
+- finstack_quant.core.market_data.VolSurface
 - finstack_quant.core.money.Money
 - finstack_quant.valuations.instruments.CapFloor
 - finstack_quant.valuations.instruments.FixedLegSpec
@@ -80,12 +82,80 @@ In a cross-currency swap, each leg projects and discounts in its own currency be
 
 <BuildIt>
 
-<FixtureBuild fixture="rates" sources="_shared/analyst_book.py · _shared/instrument_fixtures.py">
+<FixtureBuild fixture="rates" sources="_shared/analyst_book.py">
 
-This lesson extends the foundations stage with the SOFR projection curve, its fixings and two rates-volatility surfaces. `build_market("rates")` in `_shared/analyst_book.py` loads that market: the projection curve is integrated from rate pillars, which would take about forty lines here. The payer swap is built in view in the first block. `instruments("rates")` returns the same swap in wire form for later lessons, and a check in the lab notebook keeps the two equal.
+This lesson extends the foundations stage with the SOFR projection curve, its fixings and two rates-volatility surfaces. The first block builds them in view on the foundations market, and the second builds the payer swap. `build_market("rates")` and `instruments("rates")` in `_shared/analyst_book.py` return the same market and the same swap for later lessons, and two checks in the lab notebook keep them equal.
 
 </FixtureBuild>
 
+
+### Build the rates market
+
+The block loads the foundations market and adds three inputs. The projection curve comes from five forward-rate pillars. The rate is linear between pillars, so each projection factor is the previous one times the exponential of minus the average rate times the length of the interval. The fixings are 5% on every day since 1 January 2024; a reset before the valuation date reads one. The two volatility surfaces are flat at 25% lognormal, one for caps and one for swaptions.
+
+{/* notebook-block notebook="02_pricing/instruments/rates_derivatives.ipynb" cell="rates-market" role="build" */}
+```python exec id=rates-market role=build
+from datetime import date, timedelta
+from itertools import pairwise
+import math
+
+from _shared.analyst_book import build_market
+import pandas as pd
+
+from finstack_quant.core.market_data import ForwardCurve, ScalarTimeSeries, VolSurface
+
+AS_OF = date(2025, 1, 15)
+
+# The foundations market holds the two OIS discount curves, EUR/USD and overnight SOFR.
+market = build_market("foundations")
+
+# 3M SOFR projection curve. Its pillars are forward rates by year, linear in between, so the
+# log of the projection factor falls by the average rate times the length of each interval.
+rate_pillars = [(0.0, 0.052), (1.0, 0.048), (3.0, 0.045), (5.0, 0.043), (10.0, 0.041)]
+knots, log_factor = [(0.0, 1.0)], 0.0
+for (t0, r0), (t1, r1) in pairwise(rate_pillars):
+    log_factor -= 0.5 * (r0 + r1) * (t1 - t0)
+    knots.append((t1, math.exp(log_factor)))
+
+projection = ForwardCurve(
+    id="USD-SOFR-3M",
+    base_date=AS_OF,
+    knots=knots,
+    interp="log_linear",
+    extrapolation="extend",
+    day_count="act_360",
+    index_tenor="3M",
+)
+market.insert(projection)
+
+# A reset before the valuation date reads a fixing: 5% on every day since 1 January 2024.
+first_fixing = date(2024, 1, 1)
+fixing_days = (AS_OF - first_fixing).days + 1
+fixings = [(first_fixing + timedelta(days=offset), 0.05) for offset in range(fixing_days)]
+market.insert_series(ScalarTimeSeries("FIXING:USD-SOFR-3M", fixings, "step", "error"))
+
+# Caps and swaptions read a flat 25% lognormal volatility: five expiries in years, three strikes.
+for surface_id in ("USD-CAP-VOL", "USD-SWPNVOL"):
+    market.insert(
+        VolSurface(
+            surface_id,
+            [0.25, 0.5, 1.0, 3.0, 5.0],
+            [0.01, 0.045, 0.08],
+            [0.25] * 15,
+            secondary_axis="strike",
+            quote_type="black_lognormal",
+            interpolation_mode="vol",
+        )
+    )
+
+pillars = pd.DataFrame(rate_pillars, columns=["years", "forward_rate"])
+pillars["projection_factor"] = [factor for _, factor in knots]
+print(pillars.to_string(index=False))
+print({"fixings": len(fixings), "first": str(fixings[0][0]), "last": str(fixings[-1][0])})
+```
+{/* /notebook-block */}
+
+<ExecutedOutput lesson="2.3" block="rates-market" />
 
 ### Build the payer swap
 
@@ -93,9 +163,7 @@ This lesson extends the foundations stage with the SOFR projection curve, its fi
 
 {/* notebook-block notebook="02_pricing/instruments/rates_derivatives.ipynb" cell="swap-contract" role="build" */}
 ```python exec id=swap-contract role=build
-from datetime import date
-
-from _shared.analyst_book import build_market, instruments
+from _shared.analyst_book import instruments
 
 from finstack_quant.core.dates import DayCount, Tenor
 from finstack_quant.core.money import Money
@@ -106,11 +174,7 @@ from finstack_quant.valuations.instruments import (
     price_instrument,
 )
 
-AS_OF = date(2025, 1, 15)
-
-# The rates stage adds a 3M SOFR projection curve, its fixings and two flat 25% volatility
-# surfaces to the foundations market. The two bonds come from the foundations book.
-market = build_market("rates")
+# The two bonds of the hedge come from the foundations book.
 bonds = instruments("foundations")
 
 
@@ -376,7 +440,7 @@ print({
 
 <Exercise id="exercise-bond-sleeve-hedge" title="A. Hedge both bonds under a stated joint shock" question={"Translate the EUR bond DV01 to USD, combine it with the USD bond and size the payer swap to neutralize the joint parallel shock."}>
 
-The calculation holds EURUSD fixed at 1.08 and shocks both rate curves in parallel. The displayed residual verifies the scalar algebra. It does not eliminate the remaining EUR curve factor, key-rate mismatch or FX risk; write those exposures next to the hedge notional.
+The calculation holds EURUSD fixed at the market's quote of 1.08 and shocks both rate curves in parallel. The displayed residual verifies the scalar algebra. It does not eliminate the remaining EUR curve factor, key-rate mismatch or FX risk; write those exposures next to the hedge notional.
 
 {/* notebook-block notebook="02_pricing/instruments/rates_derivatives.ipynb" cell="exercise-bond-sleeve-hedge" role="exercise" */}
 ```python exec id=exercise-bond-sleeve-hedge role=exercise
@@ -384,7 +448,9 @@ bond_risk = {
     name: price_instrument(bonds[name], market, AS_OF, metrics=["dv01"]).get_metric("dv01")
     for name in ("USD-CORP", "EUR-GOVT")
 }
-base_risk = bond_risk["USD-CORP"] + 1.08 * bond_risk["EUR-GOVT"]
+# EUR risk is translated at the market's EUR/USD quote, 1.08.
+eur_usd = market.fx.rate("EUR", "USD", AS_OF, "cashflow_date").rate
+base_risk = bond_risk["USD-CORP"] + eur_usd * bond_risk["EUR-GOVT"]
 swap_risk = price_instrument(swap, market, AS_OF, metrics=["dv01"]).get_metric("dv01")
 units = -base_risk / swap_risk
 
@@ -408,28 +474,12 @@ The exercise reprices the cap, the floor and the matched swap that the parity bl
 
 {/* notebook-block notebook="02_pricing/instruments/rates_derivatives.ipynb" cell="exercise-cap-floor-parity" role="exercise" */}
 ```python exec id=exercise-cap-floor-parity role=exercise
-# Reprice the matched cap, floor and swap of the build, then the cap's four caplets.
+# Reprice the matched cap, floor and swap of the build; `caplet_values` holds its four caplets.
 values = {
     "cap": price_instrument(cap, parity_market, AS_OF, model="black76").price,
     "floor": price_instrument(floor, parity_market, AS_OF, model="black76").price,
     "payer_swap": price_instrument(parity_swap, parity_market, AS_OF).price,
 }
-
-caplet_values = []
-start = date(2025, 4, 15)
-for index in range(4):
-    end = Tenor.quarterly().add_to_date(start, business_day_convention="unadjusted")
-    caplet = (
-        cap
-        .to_builder()
-        .id(f"LESSON-CAPLET-{index}")
-        .rate_option_type("caplet")
-        .start_date(start)
-        .maturity(end)
-        .build()
-    )
-    caplet_values.append(price_instrument(caplet, parity_market, AS_OF, model="black76").price)
-    start = end
 
 print({**values, "caplets": caplet_values})
 ```

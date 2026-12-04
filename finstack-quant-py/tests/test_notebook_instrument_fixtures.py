@@ -1,16 +1,15 @@
-"""Canonical serde coverage for instrument fixtures used by maintained notebooks."""
+"""Coverage for the instrument factories the at-scale notebook loads."""
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from datetime import date
 import importlib.util
-import json
 from pathlib import Path
 from types import ModuleType
 
 import pytest
 
-from finstack_quant.portfolio import Portfolio
+from finstack_quant.portfolio import Portfolio, Position
 
 
 def _load_fixture_module() -> ModuleType:
@@ -46,48 +45,22 @@ FACTORY_NAMES = (
 
 
 @pytest.mark.parametrize("factory_name", FACTORY_NAMES)
-def test_notebook_instrument_factory_deserializes(factory_name: str) -> None:
-    factory: Callable[[int], tuple[str, dict[str, object]]] = getattr(FIXTURES, factory_name)
-    instrument_id, instrument = factory(0)
-    portfolio = {
-        "id": f"fixture-{factory_name}",
-        "as_of": "2025-01-15",
-        "base_currency": "USD",
-        "entities": {"examples": {"id": "examples"}},
-        "positions": [
-            {
-                "position_id": "position-0",
-                "entity_id": "examples",
-                "instrument_id": instrument_id,
-                "instrument_spec": instrument,
-                "quantity": 1.0,
-                "unit": "units",
-            }
-        ],
-    }
+def test_notebook_instrument_factory_builds_a_position(factory_name: str) -> None:
+    """Each factory returns a typed instrument and a label, and its book survives a round trip."""
+    factory = getattr(FIXTURES, factory_name)
+    instrument, label = factory(0, suffix="-P7")
 
-    loaded = Portfolio.from_json(json.dumps(portfolio))
-    assert len(loaded) == 1
+    assert instrument.id.endswith("-0-P7")
+    assert label
 
+    portfolio = (
+        Portfolio
+        .builder(f"fixture-{factory_name}", "USD", date(2025, 1, 15))
+        .entity("examples")
+        .position(Position("position-0", instrument, 1.0, entity_id="examples"))
+        .build()
+    )
+    reloaded = Portfolio.from_json(portfolio.to_json())
 
-def test_acme_bond_fixture_deserializes() -> None:
-    instrument = FIXTURES.acme_bond()
-    portfolio = {
-        "id": "fixture-acme-bond",
-        "as_of": "2026-03-01",
-        "base_currency": "USD",
-        "entities": {"examples": {"id": "examples"}},
-        "positions": [
-            {
-                "position_id": "position-0",
-                "entity_id": "examples",
-                "instrument_id": instrument["spec"]["id"],
-                "instrument_spec": instrument,
-                "quantity": 1.0,
-                "unit": "units",
-            }
-        ],
-    }
-
-    loaded = Portfolio.from_json(json.dumps(portfolio))
-    assert len(loaded) == 1
+    assert len(reloaded) == 1
+    assert reloaded.to_json() == portfolio.to_json()

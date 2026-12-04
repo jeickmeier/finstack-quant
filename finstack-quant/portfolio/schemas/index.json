@@ -325,6 +325,15 @@
       "type_name": "PortfolioResult"
     },
     {
+      "$id": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_spec.schema.json",
+      "bytes": 33211,
+      "kind": "input",
+      "path": "schemas/portfolio/1/portfolio_spec.schema.json",
+      "summary": "Entities and positions with their instruments, as the bare document a portfolio is loaded from.",
+      "title": "PortfolioSpec",
+      "type_name": "PortfolioSpec"
+    },
+    {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/position_change.schema.json",
       "bytes": 2885,
       "kind": "output",

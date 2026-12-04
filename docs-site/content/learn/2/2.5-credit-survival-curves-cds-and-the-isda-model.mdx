@@ -16,8 +16,6 @@ references:
 - '#bloomberg-cds-model'
 api:
 - finstack_quant.calibration.calibrate
-- finstack_quant.core.dates.DayCount
-- finstack_quant.core.dates.Tenor
 - finstack_quant.core.dates.add_business_days
 - finstack_quant.core.dates.next_cds_date
 - finstack_quant.core.dates.next_imm
@@ -28,8 +26,6 @@ api:
 - finstack_quant.portfolio.aggregate_metrics
 - finstack_quant.portfolio.value_portfolio
 - finstack_quant.valuations.instruments.CreditDefaultSwap
-- finstack_quant.valuations.instruments.PremiumLegSpec
-- finstack_quant.valuations.instruments.ProtectionLegSpec
 - finstack_quant.valuations.instruments.price_instrument
 status: published
 ---
@@ -96,7 +92,7 @@ Reduced-form intensity models specify default probabilistically; structural mode
 
 <BuildIt>
 
-<FixtureBuild fixture="base" sources="_shared/analyst_book.py · _shared/instrument_fixtures.py">
+<FixtureBuild fixture="base" sources="_shared/analyst_book.py">
 
 This lesson completes the base priced book by adding the CDS and its replayable quote-calibration inputs. The contract, its quote bootstrap and the base book are built in the cells below. The shared factory supplies the options-stage market and book from the earlier lessons, and hands the finished base stage to the later ones.
 
@@ -105,48 +101,41 @@ This lesson completes the base priced book by adding the CDS and its replayable 
 
 ### Build the contract and bootstrap its curve
 
-The first block builds the contract from its premium and protection legs.
+The first block builds the contract from its North American ISDA convention and prints the terms that convention gives the premium and protection legs.
 
 {/* notebook-block notebook="02_pricing/instruments/credit_derivatives.ipynb" cell="cds-contract" role="build" */}
 ```python exec id=cds-contract role=build
 from datetime import date
 
-from finstack_quant.core.dates import DayCount, Tenor
 from finstack_quant.core.money import Money
-from finstack_quant.valuations.instruments import (
-    CreditDefaultSwap,
-    PremiumLegSpec,
-    ProtectionLegSpec,
-)
+from finstack_quant.valuations.instruments import CreditDefaultSwap
 
 AS_OF = date(2025, 1, 15)
 
 
 def acme_cds(coupon_bp: float = 100.0, end: date = date(2030, 3, 20)) -> CreditDefaultSwap:
     """Protection bought on ACME: USD 1m, North American terms, starting 20 March 2025."""
-    premium = PremiumLegSpec(
-        start=date(2025, 3, 20),
-        end=end,
-        frequency=Tenor.quarterly(),
-        day_count=DayCount.ACT_360,
-        coupon_bp=coupon_bp,
-        discount_curve_id="USD-OIS",
-        calendar_id="usny",
-        business_day_convention="following",
-        date_regime="standard",
+    # The convention supplies the standard terms of both legs; the dict holds this trade's own.
+    standard = CreditDefaultSwap.from_convention(
+        "isda_na",
+        coupon_bp,
+        {
+            "id": "ACME-CDS",
+            "notional": Money(1_000_000, "USD"),
+            "side": "pay",
+            "include_valuation_date_cashflows": False,
+            "start": date(2025, 3, 20),
+            "end": end,
+            "recovery_rate": 0.4,
+            "discount_curve_id": "USD-OIS",
+            "credit_curve_id": "ACME-HZD",
+        },
     )
-    protection = ProtectionLegSpec("ACME-HZD", recovery_rate=0.4, settlement_delay=3)
 
+    # The book's tag and sector label are not contract terms, so they go on the built contract.
     return (
-        CreditDefaultSwap
-        .builder()
-        .id("ACME-CDS")
-        .notional(Money(1_000_000, "USD"))
-        .side("pay")
-        .convention("isda_na")
-        .premium_leg(premium)
-        .protection_leg(protection)
-        .include_valuation_date_cashflows(False)
+        standard
+        .to_builder()
         .attributes({"tags": ["credit-hedge"], "meta": {"sector": "corporate"}})
         .build()
     )
@@ -154,16 +143,28 @@ def acme_cds(coupon_bp: float = 100.0, end: date = date(2030, 3, 20)) -> CreditD
 
 # The contract the base stage adds to the book.
 cds = acme_cds()
+premium, protection = cds.premium_leg, cds.protection_leg
 
 print({
     "base_stage_added": [cds.id],
     "cds_terms": {
         "id": cds.id,
         "notional": cds.notional,
-        "coupon_bp": cds.premium_leg.coupon_bp,
-        "discount_curve": cds.premium_leg.discount_curve_id,
-        "credit_curve": cds.protection_leg.credit_curve_id,
+        "coupon_bp": premium.coupon_bp,
+        "discount_curve": premium.discount_curve_id,
+        "credit_curve": protection.credit_curve_id,
     },
+})
+
+# The terms the North American convention supplied to the two legs.
+print({
+    "frequency": premium.frequency,
+    "day_count": premium.day_count,
+    "stub": premium.stub,
+    "business_day_convention": premium.business_day_convention,
+    "calendar": premium.calendar_id,
+    "date_regime": premium.date_regime,
+    "settlement_delay_business_days": protection.settlement_delay,
 })
 ```
 {/* /notebook-block */}
@@ -287,6 +288,8 @@ for end in quarter_ends:
 print({
     "par_spread_bp": par_spread_bp,
     "upfront_pv_fraction": upfront_pv_fraction,
+    "protection_leg_pv": protection_pv,
+    "premium_leg_pv": premium_pv,
     "cs01_per_bp": priced.get_metric("cs01::ACME-HZD"),
 })
 print(protection_rows)
@@ -307,8 +310,7 @@ from finstack_quant.core.dates import add_business_days
 result = price_instrument(cds, market, AS_OF, metrics=["par_spread", "risky_annuity"])
 
 settlement = add_business_days(AS_OF, 3, "usny")
-t = DayCount.ACT_365F.year_fraction(AS_OF, settlement)
-discount_factor = market.get_discount("USD-OIS").df(t)
+discount_factor = market.get_discount("USD-OIS").df(settlement)
 upfront_cash = result.price / discount_factor
 
 print({
@@ -416,22 +418,15 @@ The displayed result is in basis points. The approximation assumes continuous pr
 
 {/* notebook-block notebook="02_pricing/instruments/credit_derivatives.ipynb" cell="exercise-flat-hazard-spread" role="exercise" */}
 ```python exec id=exercise-flat-hazard-spread role=exercise
-from finstack_quant.core.market_data import DiscountCurve, HazardCurve
-
-flat_market = (
-    market
-    .copy()
-    .insert(HazardCurve.flat("ACME-HZD", AS_OF, 0.02, 0.4, "act_365f"))
-    .insert(DiscountCurve.flat("USD-OIS", AS_OF, 0.04, "act_365f"))
+# `flat_market` and the continuous approximation come from the flat-hazard block above.
+native_par_bp = price_instrument(cds, flat_market, AS_OF, metrics=["par_spread"]).get_metric(
+    "par_spread"
 )
-result = price_instrument(cds, flat_market, AS_OF, metrics=["par_spread"])
-
-continuous_approx_bp = 0.02 * (1 - 0.4) * 1e4
 
 print({
     "continuous_approx_bp": continuous_approx_bp,
-    "native_ISDA_par_bp": result.get_metric("par_spread"),
-    "residual_bp": result.get_metric("par_spread") - continuous_approx_bp,
+    "native_ISDA_par_bp": native_par_bp,
+    "residual_bp": native_par_bp - continuous_approx_bp,
 })
 ```
 {/* /notebook-block */}
@@ -467,19 +462,22 @@ for stage, (book, stage_market) in stages.items():
     result = value_portfolio(book, stage_market, metrics=["cs01"], strict_risk=True)
     reports[stage] = aggregate_metrics(result, stage_market)
 
-before = reports["options"].aggregated
-after = reports["base"].aggregated
+before, after = reports["options"], reports["base"]
 
-net_before = before["cs01"]["total"]
-net_after = after["cs01"]["total"]
+net_before = before.get_total("cs01")
+net_after = after.get_total("cs01")
 
-eur_govt_cs01 = reports["base"].by_position["EUR-GOVT"]["metrics"]["cs01::EUR-GOVT"]
+eur_govt_cs01 = after.by_position["EUR-GOVT"]["metrics"]["cs01::EUR-GOVT"]
 
-print({
-    stage: {"aggregated": report.aggregated, "by_position": report.by_position}
-    for stage, report in reports.items()
-})
+# Book totals by spread factor, in USD per basis point.
+for stage, report in reports.items():
+    print(stage)
+    print(report.to_pandas().to_string(index=False))
 print({"joint_parallel_spread_scenario_USD_per_bp_before": net_before, "after": net_after})
+print({
+    "EUR-GOVT_cs01_per_bp_EUR": eur_govt_cs01,
+    "EUR-GOVT_cs01_per_bp_USD": after.get_total("cs01::EUR-GOVT"),
+})
 ```
 {/* /notebook-block */}
 
