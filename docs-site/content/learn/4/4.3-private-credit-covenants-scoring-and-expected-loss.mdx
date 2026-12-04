@@ -122,12 +122,10 @@ The common book is the base book of lesson 3.3 with the loan added. The loan pri
 {/* notebook-block notebook="04_statement_modeling/models/ecl_ifrs9_and_cecl.ipynb" cell="priced-term-loan" role="build" */}
 ```python exec id=priced-term-loan role=build
 from _shared.analyst_book import build_market, expected_metrics, instruments
-from _shared.borrower_model import borrower_data
 
 from finstack_quant.portfolio import Portfolio, Position, value_portfolio
 
 AS_OF = date(2025, 1, 15)
-data = borrower_data()
 
 # The common book is the base book of lesson 3.3 with the loan added, one unit of each
 # contract. The loan prices off curves the base-stage market already holds.
@@ -151,17 +149,22 @@ print("Requested metric families:", requested_metrics)
 valuation = value_portfolio(common_book, market, strict_risk=True, metrics=requested_metrics)
 loan = valuation.position_values["BORROWER-TL"]
 
-ead = data["loan"]["holding_notional"]
+# The fund holds USD 1 million of the USD 100 million facility.
+facility_notional, ead = 100_000_000.0, 1_000_000.0
 
-losses = {
-    scenario: ead * data["credit"][scenario]["pd"] * data["credit"][scenario]["lgd"]
-    for scenario in ["base", "downside", "severe"]
+# The credit team's physical view of the borrower in three scenarios: a one-year default
+# probability and a loss given default. They are real-world estimates, kept apart from the
+# risk-neutral hazard a pricing curve carries.
+credit_view = {
+    "base": {"pd": 0.025, "lgd": 0.55},
+    "downside": {"pd": 0.06, "lgd": 0.65},
+    "severe": {"pd": 0.15, "lgd": 0.75},
 }
+losses = {scenario: ead * view["pd"] * view["lgd"] for scenario, view in credit_view.items()}
 
 print("Native loan PV:", loan.value_native)
-print("Held EAD USD:", ead, "Facility USD:", data["loan"]["facility_notional"])
+print("Held EAD USD:", ead, "Facility USD:", facility_notional)
 print("Undiscounted one-year physical expected losses USD:", losses)
-print("Covenant definitions:", data["covenants"])
 ```
 {/* /notebook-block */}
 
@@ -175,30 +178,30 @@ The borrower model of lesson 4.1 is evaluated under the shared underwriting base
 
 {/* notebook-block notebook="04_statement_modeling/models/ecl_ifrs9_and_cecl.ipynb" cell="borrower-underwriting-scenarios" role="build" */}
 ```python exec id=borrower-underwriting-scenarios role=build
-from _shared.borrower_model import borrower_data, borrower_model
+from _shared.borrower_model import borrower_model
 
 from finstack_quant.statements import Evaluator, ForecastSpec
 from finstack_quant.statements_analytics import ScenarioSet, evaluate_scenario_set
 
-credit_data = borrower_data()
 credit_model = borrower_model()
 credit_actuals = Evaluator().evaluate(credit_model)
 
-
-def underwriting_case(case: dict) -> dict:
-    """What one underwriting scenario replaces: three growth forecasts and the interest rate."""
-    return {
-        "revenue": ForecastSpec.growth(case["revenue_growth_per_quarter"]),
-        "cogs": ForecastSpec.growth(case["cogs_growth_per_quarter"]),
-        "opex": ForecastSpec.growth(case["opex_growth_per_quarter"]),
-        "interest_rate": case["annual_interest_rate"],
-    }
-
-
-# A scenario changes forecast quarters only; the reported quarters stay as reported.
+# Two underwriting scenarios. Each replaces three quarterly growth forecasts and the annual
+# interest rate. A scenario changes forecast quarters only; the reported quarters stay as
+# reported.
 underwriting = ScenarioSet({
-    "base": underwriting_case(credit_data["scenarios"]["base"]),
-    "downside": underwriting_case(credit_data["scenarios"]["downside"]),
+    "base": {
+        "revenue": ForecastSpec.growth(0.02),
+        "cogs": ForecastSpec.growth(0.02),
+        "opex": ForecastSpec.growth(0.015),
+        "interest_rate": 0.075,
+    },
+    "downside": {
+        "revenue": ForecastSpec.growth(-0.02),
+        "cogs": ForecastSpec.growth(-0.01),
+        "opex": ForecastSpec.growth(0.02),
+        "interest_rate": 0.085,
+    },
 })
 credit_scenarios = evaluate_scenario_set(credit_model, underwriting)
 
@@ -484,10 +487,10 @@ workout_model = (
     lgd.WorkoutLgd
     .builder()
     .collateral_pieces([
-        lgd.CollateralPiece("receivables", 500_000, 0.2),
-        lgd.CollateralPiece("equipment", 400_000, 0.4),
+        lgd.CollateralPiece(collateral_type="receivables", book_value=500_000, haircut=0.2),
+        lgd.CollateralPiece(collateral_type="equipment", book_value=400_000, haircut=0.4),
     ])
-    .costs(lgd.WorkoutCosts(0.03, 0.02))
+    .costs(lgd.WorkoutCosts(direct_cost_rate=0.03, indirect_cost_rate=0.02))
     .workout_years(2.0)
     .discount_rate(0.08)
     .build()
@@ -496,7 +499,9 @@ workout = workout_model.evaluate(1_000_000)
 liquidation = 500_000 * (1 - 0.2) + 400_000 * (1 - 0.4)
 manual_recovery = (min(liquidation, 1_000_000) - 0.05 * 1_000_000) / (1.08**2)
 
-stressed_lgd = lgd.DownturnLgd.stressed(0.15, 0.4, 0.999).adjust(workout.lgd)
+stressed_lgd = lgd.DownturnLgd.stressed(
+    asset_correlation=0.15, lgd_sensitivity=0.4, stress_quantile=0.999
+).adjust(workout.lgd)
 
 print(
     f"Liquidation={liquidation:,.2f}; delayed net recovery={workout.net_recovery:,.2f} (by hand {manual_recovery:,.2f}); workout LGD={workout.lgd:.4%}; stressed approximation={stressed_lgd:.4%}"
@@ -516,40 +521,46 @@ For impairment, use the shared physical PD assumptions, quarterly cumulative-PD 
 from finstack_quant.statements_analytics import (
     Exposure,
     QualitativeFlags,
+    Stage,
     StagingConfig,
     classify_stage,
 )
 
-ead43 = credit_data["loan"]["holding_notional"]
-eir43, maturity43, lgd43 = 0.075, 5.0, credit_data["credit"]["base"]["lgd"]
+# The held slice measured for impairment: a 7.5% effective interest rate, five years to
+# maturity and the base scenario's loss given default.
+eir, maturity_years, base_lgd = 0.075, 5.0, credit_view["base"]["lgd"]
 quarterly_times = np.arange(0, 5.001, 0.25)
+
+# Cumulative PD by quarter from each scenario's constant annual default probability.
 physical_schedules = {
-    name: [
-        (float(t), 1 - (1 - credit_data["credit"][name]["pd"]) ** float(t)) for t in quarterly_times
-    ]
-    for name in ["base", "downside", "severe"]
+    name: [(float(t), 1 - (1 - view["pd"]) ** float(t)) for t in quarterly_times]
+    for name, view in credit_view.items()
 }
 base_lifetime_pd = physical_schedules["base"][-1][1]
 staging_policy = StagingConfig(pd_delta_absolute=0.05, pd_delta_relative=None)
 performing_comparator = Exposure(
-    id="performing-comparator", ead=ead43, lgd=lgd43, eir=eir43, remaining_maturity_years=maturity43
+    id="performing-comparator",
+    ead=ead,
+    lgd=base_lgd,
+    eir=eir,
+    remaining_maturity_years=maturity_years,
 )
 
 # Explicit analyst policy for this case: the observed covenant weakness warrants a watchlist review/SICR flag.
 watched_borrower = Exposure(
     id="BORROWER-TL",
-    ead=ead43,
-    lgd=lgd43,
-    eir=eir43,
-    remaining_maturity_years=maturity43,
+    ead=ead,
+    lgd=base_lgd,
+    eir=eir,
+    remaining_maturity_years=maturity_years,
     qualitative_flags=QualitativeFlags(watchlist=True),
 )
 defaulted_comparator = Exposure(
     id="defaulted-comparator",
-    ead=ead43,
-    lgd=lgd43,
-    eir=eir43,
-    remaining_maturity_years=maturity43,
+    ead=ead,
+    lgd=base_lgd,
+    eir=eir,
+    remaining_maturity_years=maturity_years,
     days_past_due=120,
 )
 for exposure, current_pd in [
@@ -571,10 +582,10 @@ Measure the allowance on one PD schedule, exposure and discount rate: twelve-mon
 from finstack_quant.statements_analytics import EclScenario, compute_ecl, compute_ecl_weighted
 
 base_ecl = compute_ecl(
-    performing_comparator, physical_schedules["base"], stage="stage1", bucket_width_years=0.25
+    performing_comparator, physical_schedules["base"], stage=Stage.STAGE_1, bucket_width_years=0.25
 )
 lifetime_ecl = compute_ecl(
-    watched_borrower, physical_schedules["base"], stage="stage2", bucket_width_years=0.25
+    watched_borrower, physical_schedules["base"], stage=Stage.STAGE_2, bucket_width_years=0.25
 )
 
 scenario_weights = {"base": "0.60", "downside": "0.25", "severe": "0.15"}
@@ -587,16 +598,16 @@ joint_scenarios = [
         id=name,
         weight=weight,
         pd_schedule=physical_schedules[name],
-        lgd_override=credit_data["credit"][name]["lgd"],
+        lgd_override=credit_view[name]["lgd"],
     )
     for name, weight in scenario_weights.items()
 ]
 
 weighted_native = compute_ecl_weighted(
-    watched_borrower, fixed_lgd_scenarios, stage="stage2", bucket_width_years=0.25
+    watched_borrower, fixed_lgd_scenarios, stage=Stage.STAGE_2, bucket_width_years=0.25
 )
 joint_native = compute_ecl_weighted(
-    watched_borrower, joint_scenarios, stage="stage2", bucket_width_years=0.25
+    watched_borrower, joint_scenarios, stage=Stage.STAGE_2, bucket_width_years=0.25
 )
 joint_pd_lgd_ecl = joint_native.ecl
 
@@ -634,14 +645,14 @@ from finstack_quant.statements_analytics import (
 impaired = ImpairedExposure(
     exposure_id="BORROWER-DEFAULTED",
     carrying_amount_source="closing-loan-ledger",
-    carrying_amount=Money(ead43, "USD"),
+    carrying_amount=Money(ead, "USD"),
     reporting_date="2025-12-31",
-    effective_interest_rate=str(eir43),
+    effective_interest_rate=str(eir),
     recovery_day_count="act_365f",
 )
 recovery = RecoveryEvidence(
     source_id="approved-workout-estimate",
-    amount=Money(round(0.42 * ead43, 2), "USD"),
+    amount=Money(round(0.42 * ead, 2), "USD"),
     date="2026-12-31",
 )
 stage3_measurement = compute_impaired_ecl(impaired, recovery)
@@ -672,26 +683,27 @@ Now carry the held loan's USD 25,000 quarterly amortization into EAD. The native
 
 {/* notebook-block notebook="04_statement_modeling/models/ecl_ifrs9_and_cecl.ipynb" cell="amortizing-loan-ecl" role="build" */}
 ```python exec id=amortizing-loan-ecl role=build
-# The held slice amortizes USD25,000 at each quarterly payment, with remaining principal redeemed at maturity.
-quarterly_amortization = ead43 * credit_data["loan"]["amortization_per_quarter_of_original"]
+# The held slice amortizes 2.5% of its original amount, USD25,000, at each quarterly payment,
+# with remaining principal redeemed at maturity.
+quarterly_amortization = ead * 0.025
 midpoint_ead = [
-    (float((quarterly_times[i] + quarterly_times[i + 1]) / 2), ead43 - i * quarterly_amortization)
+    (float((quarterly_times[i] + quarterly_times[i + 1]) / 2), ead - i * quarterly_amortization)
     for i in range(20)
 ]
 
 # Exposure interpolates linearly, so pin every integration midpoint to its contractual pre-payment balance.
-ead_knots = [(0.0, ead43), *midpoint_ead, (5.0, 0.0)]
+ead_knots = [(0.0, ead), *midpoint_ead, (5.0, 0.0)]
 amortizing_exposure = Exposure(
     id="BORROWER-TL-amortizing",
-    ead=ead43,
-    lgd=lgd43,
-    eir=eir43,
-    remaining_maturity_years=maturity43,
+    ead=ead,
+    lgd=base_lgd,
+    eir=eir,
+    remaining_maturity_years=maturity_years,
     qualitative_flags=QualitativeFlags(watchlist=True),
     ead_schedule=ead_knots,
 )
 amortizing_loss = compute_ecl(
-    amortizing_exposure, physical_schedules["base"], stage="stage2", bucket_width_years=0.25
+    amortizing_exposure, physical_schedules["base"], stage=Stage.STAGE_2, bucket_width_years=0.25
 )
 
 # Independent integration on the union of the quarterly PD and published exposure knots.
@@ -702,11 +714,13 @@ midpoints = (edges[1:] + edges[:-1]) / 2
 default_mass = np.diff(np.interp(edges, pd_times, pd_values))
 
 midpoint_balances = np.interp(midpoints, ead_times, ead_balances)
-manual_amortizing_loss = np.sum(default_mass * midpoint_balances * lgd43 / (1 + eir43) ** midpoints)
+manual_amortizing_loss = np.sum(
+    default_mass * midpoint_balances * base_lgd / (1 + eir) ** midpoints
+)
 
 decreasing_pd_error = None
 try:
-    compute_ecl(amortizing_exposure, [(0.0, 0.0), (1.0, 0.05), (2.0, 0.04)], stage="stage2")
+    compute_ecl(amortizing_exposure, [(0.0, 0.0), (1.0, 0.05), (2.0, 0.04)], stage=Stage.STAGE_2)
 except ValueError as error:
     decreasing_pd_error = str(error)
 
@@ -732,7 +746,9 @@ from statistics import NormalDist
 
 from finstack_quant.models.credit import MertonModel
 
-structural = MertonModel(180_000_000, 0.25, 100_000_000, 0.04)
+structural = MertonModel(
+    asset_value=180_000_000, asset_vol=0.25, debt_barrier=100_000_000, risk_free_rate=0.04
+)
 structural_dd = structural.distance_to_default(1.0)
 structural_pd = structural.default_probability(1.0)
 

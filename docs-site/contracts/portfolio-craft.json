@@ -872,6 +872,7 @@
       "finstack_quant.statements.ModelBuilder",
       "finstack_quant.statements_analytics.Exposure",
       "finstack_quant.statements_analytics.QualitativeFlags",
+      "finstack_quant.statements_analytics.Stage",
       "finstack_quant.statements_analytics.StagingConfig",
       "finstack_quant.statements_analytics.classify_stage",
       "finstack_quant.statements_analytics.compute_ecl",
