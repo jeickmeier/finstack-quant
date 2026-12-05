@@ -877,14 +877,8 @@ def build_market(
     if stage == "credit":
         market = build_structured_market(as_of, core_stage=resolved_core_stage)
         market.insert(
-            VolSurface(
-                "CDX-OPTION-VOL",
-                [0.25, 0.5, 1.0, 2.0],
-                [0.0025, 0.01, 0.03],
-                [[0.40] * 3] * 4,
-                secondary_axis="strike",
-                quote_type="black_lognormal",
-                interpolation_mode="vol",
+            VolSurface.flat(
+                "CDX-OPTION-VOL", 0.40, secondary_axis="strike", quote_type="black_lognormal"
             )
         )
         # Issuer hazard curve for the analyst convertible: flat 2.5% intensity,
@@ -936,16 +930,9 @@ def build_market(
                     extrapolation="flat",
                 )
             )
-            strikes = [1.0, 3.0, 6.0] if ticker == "NG" else [20.0, 75.0, 150.0]
             market.insert(
-                VolSurface(
-                    f"{ticker}-VOL",
-                    [0.25, 0.5, 1.0, 2.0],
-                    strikes,
-                    [[sigma] * 3] * 4,
-                    secondary_axis="strike",
-                    quote_type="black_lognormal",
-                    interpolation_mode="vol",
+                VolSurface.flat(
+                    f"{ticker}-VOL", sigma, secondary_axis="strike", quote_type="black_lognormal"
                 )
             )
         # Explicit synthetic observed spot for spot-option simulation.

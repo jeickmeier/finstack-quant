@@ -107,27 +107,21 @@ def price_curve(curve_id: str, knots: list[tuple[float, float]]) -> PriceCurve:
     )
 
 
-# Forward prices at 0, 6, 12 and 24 months, one flat lognormal volatility and the strikes of
-# its surface. Oil is in USD per barrel and natural gas in USD per MMBtu.
+# Forward prices at 0, 6, 12 and 24 months, and one lognormal volatility that holds at every
+# expiry and strike. Oil is in USD per barrel and natural gas in USD per MMBtu.
 COMMODITIES = {
-    "WTI": ([(0.0, 75.0), (0.5, 74.0), (1.0, 72.0), (2.0, 70.0)], 0.30, [20.0, 75.0, 150.0]),
-    "BRENT": ([(0.0, 78.0), (0.5, 77.0), (1.0, 75.0), (2.0, 73.0)], 0.28, [20.0, 75.0, 150.0]),
-    "NG": ([(0.0, 3.0), (0.5, 3.3), (1.0, 3.1), (2.0, 3.5)], 0.45, [1.0, 3.0, 6.0]),
+    "WTI": ([(0.0, 75.0), (0.5, 74.0), (1.0, 72.0), (2.0, 70.0)], 0.30),
+    "BRENT": ([(0.0, 78.0), (0.5, 77.0), (1.0, 75.0), (2.0, 73.0)], 0.28),
+    "NG": ([(0.0, 3.0), (0.5, 3.3), (1.0, 3.1), (2.0, 3.5)], 0.45),
 }
 
 # The base market of lesson 2.5 supplies the discount curve. This lesson adds the rest.
 market = build_market("base")
-for ticker, (forwards, volatility, strikes) in COMMODITIES.items():
+for ticker, (forwards, volatility) in COMMODITIES.items():
     market.insert(price_curve(f"{ticker}-FORWARD", forwards))
     market.insert(
-        VolSurface(
-            f"{ticker}-VOL",
-            [0.25, 0.5, 1.0, 2.0],
-            strikes,
-            [[volatility] * 3] * 4,
-            secondary_axis="strike",
-            quote_type="black_lognormal",
-            interpolation_mode="vol",
+        VolSurface.flat(
+            f"{ticker}-VOL", volatility, secondary_axis="strike", quote_type="black_lognormal"
         )
     )
 
@@ -723,14 +717,8 @@ for sig1, sig2, rho, K in [(0.8, 0.2, 0.99, 0.0), (0.8, 0.8, 0.99, -5.0), (0.3, 
     for name, f, v in zip(["WTI", "BRENT"], F, vol):
         m.insert(price_curve(name + "-FORWARD", [(0.0, float(f)), (2.0, float(f))]))
         m.insert(
-            VolSurface(
-                name + "-VOL",
-                [0.25, 1.0],
-                [1.0, 100.0, 200.0],
-                [[float(v)] * 3] * 2,
-                secondary_axis="strike",
-                quote_type="black_lognormal",
-                interpolation_mode="vol",
+            VolSurface.flat(
+                name + "-VOL", float(v), secondary_axis="strike", quote_type="black_lognormal"
             )
         )
     varied_spread = spread_option.to_builder().correlation(rho).strike(K).build()

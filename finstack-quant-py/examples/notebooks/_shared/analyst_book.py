@@ -496,14 +496,8 @@ def build_market(stage: str = "base", as_of: date = AS_OF) -> MarketContext:
         market.insert_series(usd_sofr_fixings(as_of))
         for surface_id in ("USD-CAP-VOL", "USD-SWPNVOL"):
             market.insert(
-                VolSurface(
-                    surface_id,
-                    [0.25, 0.5, 1.0, 3.0, 5.0],
-                    [0.01, 0.045, 0.08],
-                    [0.25] * 15,
-                    secondary_axis="strike",
-                    quote_type="black_lognormal",
-                    interpolation_mode="vol",
+                VolSurface.flat(
+                    surface_id, 0.25, secondary_axis="strike", quote_type="black_lognormal"
                 )
             )
     if index >= 2:

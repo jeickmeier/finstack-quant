@@ -336,18 +336,10 @@ ir_future = (
 convexity_rows = []
 for normal_vol in [0.0, 0.005, 0.01]:
     m = market.copy()
-    # The futures convexity adjustment reads absolute (normal) rate vols; the surface must be
-    # tagged as such, because the default quote type is Black lognormal and is rejected here.
+    # The futures convexity adjustment reads absolute (normal) rate vols, so the surface is
+    # quoted as normal. A Black lognormal surface is rejected here.
     m.insert(
-        VolSurface(
-            "IR-NORMAL-VOL",
-            [0.25, 0.5, 1.0, 2.0],
-            [0.0, 0.03, 0.10],
-            [[normal_vol] * 3] * 4,
-            secondary_axis="strike",
-            quote_type="normal",
-            interpolation_mode="vol",
-        )
+        VolSurface.flat("IR-NORMAL-VOL", normal_vol, secondary_axis="strike", quote_type="normal")
     )
     future_result = price_instrument(
         ir_future, m, AS_OF, metrics=["futures_price", "implied_forward", "convexity_adjustment"]

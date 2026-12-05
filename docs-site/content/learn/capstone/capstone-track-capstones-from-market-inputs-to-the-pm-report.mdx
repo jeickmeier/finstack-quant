@@ -1924,14 +1924,8 @@ stress.insert(
 for ticker, sigma in [("WTI", 0.35), ("BRENT", 0.33)]:
     stress.insert(market.get_price_curve(f"{ticker}-FORWARD").bump_parallel_pct(-10.0))
     stress.insert(
-        VolSurface(
-            f"{ticker}-VOL",
-            [0.25, 0.5, 1.0, 2.0],
-            [20.0, 75.0, 150.0],
-            [[sigma] * 3] * 4,
-            secondary_axis="strike",
-            quote_type="black_lognormal",
-            interpolation_mode="vol",
+        VolSurface.flat(
+            f"{ticker}-VOL", sigma, secondary_axis="strike", quote_type="black_lognormal"
         )
     )
 
