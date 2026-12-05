@@ -7,7 +7,6 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from .american import AMERICAN_BUILDERS
 from .attribution import build_bond_fixture, build_fx_forward_fixture, build_irs_fixture
 from .basis import build_basis_swap, build_xccy_swap
 from .bonds import (
@@ -36,6 +35,7 @@ from .convertible import (
 from .credit import build_single_name_cds
 from .credit_index import build_cds_index
 from .deposits import build_deposit
+from .early_exercise import EARLY_EXERCISE_BUILDERS
 from .future_options import FUTURE_OPTION_BUILDERS
 from .fx import build_fx_forward
 from .fx_exotics import (
@@ -61,6 +61,7 @@ from .ndf import build_ndf
 from .options import (
     build_arithmetic_asian_option,
     build_barrier_option,
+    build_dividend_european_equity_option,
     build_european_equity_option,
     build_european_fx_option,
     build_fixed_lookback_option,
@@ -121,6 +122,10 @@ PRODUCTS: dict[str, tuple[str, Callable[[], dict[str, Any]]]] = {
     "european_equity_option": (
         "equity_option/spx_atm_call_1y_quantlib.json",
         build_european_equity_option,
+    ),
+    "dividend_european_equity_option": (
+        "equity_option/spx_atm_call_two_cash_dividends_1y_quantlib.json",
+        build_dividend_european_equity_option,
     ),
     "european_fx_option": (
         "fx_option/eurusd_atm_call_3m_quantlib.json",
@@ -306,7 +311,7 @@ PRODUCTS: dict[str, tuple[str, Callable[[], dict[str, Any]]]] = {
     **FUTURE_OPTION_BUILDERS,
     **MONTE_CARLO_BUILDERS,
     **PDE_BUILDERS,
-    **AMERICAN_BUILDERS,
+    **EARLY_EXERCISE_BUILDERS,
     **TRANCHE_BUILDERS,
     **CMS_BUILDERS,
     "inflation_linked_bond": (

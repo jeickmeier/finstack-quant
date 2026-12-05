@@ -1,9 +1,9 @@
-"""American-exercise equity option golden builders.
+"""American- and Bermudan-exercise equity option golden builders.
 
-Two kinds of fixture cover Finstack's two American engines.
+Two kinds of fixture cover Finstack's two early-exercise engines.
 
-The ``black76`` model routes American exercise to a 201-step Leisen-Reimer
-tree. Its fixtures compare with QuantLib's ``BinomialVanillaEngine`` on the
+The ``black76`` model routes American and Bermudan exercise to a 201-step
+Leisen-Reimer tree. Its fixtures compare with QuantLib's ``BinomialVanillaEngine`` on the
 same ``lr`` tree and step count, and the Greeks with QuantLib repricing at
 Finstack's documented bumps (delta at 1% of spot, gamma at 2% of spot, vega
 at one vol point, rho at one rate point; see ``tree_finite_difference_greeks``
@@ -58,8 +58,26 @@ PDE_REFINEMENT: tuple[str, float, float] = (
 )
 
 
-def _price(engine: Callable[[Any], Any], option_type: int, spot: float, rate: float, q: float, vol: float) -> float:
-    """Return QuantLib's unit American price under one Black-Scholes-Merton market."""
+# Quarterly Bermudan exercise dates ending at expiry.
+BERMUDAN_DATES = ["2026-07-30", "2026-10-30", "2027-01-29", "2027-04-30"]
+
+
+def _exercise(bermudan: bool) -> Any:
+    if bermudan:
+        return ql.BermudanExercise([ql_date(date) for date in BERMUDAN_DATES])
+    return ql.AmericanExercise(ql_date(VALUATION_DATE), EXPIRY)
+
+
+def _price(
+    engine: Callable[[Any], Any],
+    option_type: int,
+    spot: float,
+    rate: float,
+    q: float,
+    vol: float,
+    bermudan: bool = False,
+) -> float:
+    """Return QuantLib's unit early-exercise price under one Black-Scholes-Merton market."""
     evaluation_date = ql_date(VALUATION_DATE)
     ql.Settings.instance().evaluationDate = evaluation_date
     day_count = ql.Actual365Fixed()
@@ -71,7 +89,7 @@ def _price(engine: Callable[[Any], Any], option_type: int, spot: float, rate: fl
     )
     option = ql.VanillaOption(
         ql.PlainVanillaPayoff(option_type, STRIKE),
-        ql.AmericanExercise(evaluation_date, EXPIRY),
+        _exercise(bermudan),
     )
     option.setPricingEngine(engine(process))
     return option.NPV()
@@ -85,11 +103,11 @@ def _converged(process: Any) -> Any:
     return ql.QdFpAmericanEngine(process, ql.QdFpAmericanEngine.highPrecisionScheme())
 
 
-def _tree_expected(option_type: int, rate: float, q: float) -> dict[str, float]:
+def _tree_expected(option_type: int, rate: float, q: float, bermudan: bool) -> dict[str, float]:
     """Return the tree price and Finstack's bump-and-reprice Greeks, scaled by quantity."""
 
     def price(spot: float = SPOT, r: float = rate, vol: float = VOLATILITY) -> float:
-        return _price(_tree, option_type, spot, r, q, vol)
+        return _price(_tree, option_type, spot, r, q, vol, bermudan)
 
     base = price()
     h_delta = 0.01 * SPOT
@@ -115,6 +133,7 @@ def _fixture(
     source_detail: str,
     expected: dict[str, float],
     tolerances: dict[str, Any],
+    bermudan: bool = False,
 ) -> dict[str, Any]:
     meta = metadata(
         name=name,
@@ -146,7 +165,8 @@ def _fixture(
                     "underlying_ticker": "SPX",
                     "strike": STRIKE,
                     "option_type": option_type,
-                    "exercise_style": "american",
+                    "exercise_style": "bermudan" if bermudan else "american",
+                    **({"exercise_dates": BERMUDAN_DATES} if bermudan else {}),
                     "expiry": "2027-04-30",
                     "quantity": QUANTITY,
                     "currency": "USD",
@@ -164,11 +184,13 @@ def _fixture(
 
 
 def _tree_fixture(
-    *, product: str, name: str, description: str, option_type: str, rate: float, q: float
+    *, product: str, name: str, description: str, option_type: str, rate: float, q: float, bermudan: bool = False
 ) -> dict[str, Any]:
     ql_type = ql.Option.Call if option_type == "call" else ql.Option.Put
-    expected = _tree_expected(ql_type, rate, q)
+    expected = _tree_expected(ql_type, rate, q, bermudan)
+    # The converged American value bounds a Bermudan's from above.
     converged = _price(_converged, ql_type, SPOT, rate, q, VOLATILITY) * QUANTITY
+    comparison = "Converged QdFpAmericanEngine American value" if bermudan else "Converged QdFpAmericanEngine value"
     reason = (
         "QuantLib runs the same 201-step Leisen-Reimer tree and the same bump-and-reprice stencils; "
         "tolerance permits only floating-point residual."
@@ -183,10 +205,11 @@ def _tree_fixture(
         dividend_yield=q,
         source_detail=(
             f"QuantLib {ql.__version__} BinomialVanillaEngine('lr', {TREE_STEPS}); Greeks by repricing at "
-            f"Finstack's tree bumps. Converged QdFpAmericanEngine value {converged!r} for comparison."
+            f"Finstack's tree bumps. {comparison} {converged!r} for comparison."
         ),
         expected=expected,
         tolerances={metric: tolerance(1e-7, reason) for metric in expected},
+        bermudan=bermudan,
     )
 
 
@@ -214,6 +237,19 @@ def build_american_equity_call_dividend() -> dict[str, Any]:
         option_type="call",
         rate=0.02,
         q=0.06,
+    )
+
+
+def build_bermudan_equity_put() -> dict[str, Any]:
+    """Build the one-year ATM Bermudan equity put, quarterly exercise, on the Leisen-Reimer tree."""
+    return _tree_fixture(
+        product="bermudan_equity_put",
+        name="spx_bermudan_atm_put_1y_quarterly_quantlib",
+        description="One-year ATM Bermudan equity put exercisable quarterly, on a 201-step Leisen-Reimer tree.",
+        option_type="put",
+        rate=0.04,
+        q=0.02,
+        bermudan=True,
     )
 
 
@@ -247,11 +283,15 @@ def build_american_equity_put_pde() -> dict[str, Any]:
     )
 
 
-AMERICAN_BUILDERS: dict[str, tuple[str, Callable[[], dict[str, Any]]]] = {
+EARLY_EXERCISE_BUILDERS: dict[str, tuple[str, Callable[[], dict[str, Any]]]] = {
     "american_equity_put": ("equity_option/spx_american_atm_put_1y_quantlib.json", build_american_equity_put),
     "american_equity_call_dividend": (
         "equity_option/spx_american_atm_call_high_dividend_1y_quantlib.json",
         build_american_equity_call_dividend,
+    ),
+    "bermudan_equity_put": (
+        "equity_option/spx_bermudan_atm_put_1y_quarterly_quantlib.json",
+        build_bermudan_equity_put,
     ),
     "american_equity_put_pde": (
         "equity_option/spx_american_atm_put_1y_pde_quantlib.json",
