@@ -45,8 +45,8 @@ with their structured fields and any available diagnostics.
 
 This demo explicitly supplies illustrative view inputs: surface extent 0–1, cube
 absolute strike 0.05 with normal extent 0–0.1 and lognormal extent 0–2, cube slice
-strikes 0.03–0.07 with volatility interpolation across expiries, an arbitrage-check rate of 0.04 (continuously compounded) and
-10 repair passes, one FX
+strikes 0.03–0.07 with volatility interpolation across expiries, a unit-forward premium tolerance of 1e-8 and
+a maximum premium reduction of 10 per strike, one FX
 coordinate (expiry 1 year, strike 1.1, forward 1.12), and an FX strike grid
 with delivery forwards of 1.12 at each expiry and total-variance interpolation. Applications supply their own `surfaceOptions`,
 `cubeOptions` and `fxOptions`; omitting them keeps stored data available. Optional

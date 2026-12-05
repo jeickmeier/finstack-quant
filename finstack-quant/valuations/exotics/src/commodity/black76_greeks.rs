@@ -10,8 +10,8 @@ use finstack_quant_valuations_core::instruments::OptionGreeks;
 /// Compute analytical Black-76 cash Greeks (delta, gamma, vega, vanna, volga) in one pass.
 ///
 /// Unit conventions match [`finstack_quant_valuations_core::instruments::OptionGreeks`]:
-/// - `delta`: cash sensitivity per 1.0 unit forward move (`0.0` at expiry or zero vol when `F == K`)
-/// - `gamma`: second derivative with respect to the forward (`0.0` at expiry or zero vol)
+/// - `delta`: cash sensitivity per 1.0 unit forward move
+/// - `gamma`: second derivative with respect to the forward
 /// - `vega`: cash sensitivity per 1 vol point (`+0.01` absolute lognormal vol)
 /// - `vanna`: mixed derivative per 1.0 forward move and 1 vol point
 /// - `volga`: second derivative per `(1 vol point)^2`
@@ -34,29 +34,9 @@ pub(crate) fn black76_option_greeks(
     option_type: OptionType,
     scale: f64,
 ) -> Result<OptionGreeks> {
-    if time <= 0.0 || sigma <= 0.0 {
-        let intrinsic = match option_type {
-            OptionType::Call => f64::from(forward > strike),
-            OptionType::Put => -f64::from(forward < strike),
-        };
-        let df_scale = if time <= 0.0 {
-            1.0
-        } else {
-            discount_or_annuity
-        };
-        return Ok(OptionGreeks {
-            delta: Some(intrinsic * df_scale * scale),
-            gamma: Some(0.0),
-            vega: Some(0.0),
-            theta: None,
-            rho_bp: None,
-            foreign_rho_bp: None,
-            vanna: Some(0.0),
-            volga: Some(0.0),
-        });
-    }
-
-    let g = black76_greeks(forward, strike, sigma, time, option_type)?;
+    let Some(g) = black76_greeks(forward, strike, sigma, time, option_type)? else {
+        return Ok(OptionGreeks::default());
+    };
     let (d1, d2) = d1_d2_black76(forward, strike, sigma, time);
     let pdf_d1 = norm_pdf(d1)?;
     let total_scale = discount_or_annuity * scale;

@@ -426,7 +426,11 @@ mod tests {
         let report = merton_report(&terms(MertonReportSource::Model { model })).expect("report");
         assert_eq!(report.debt_spread, None);
         assert!(report.errors[&MertonReportMeasure::DebtSpread].contains("Terminal only"));
-        assert_eq!(report.errors.len(), 1);
+        assert!(report.implied_equity.is_none());
+        assert!(
+            report.errors[&MertonReportMeasure::ImpliedEquity].contains("terminal default barrier")
+        );
+        assert_eq!(report.errors.len(), 2);
         assert!(report.implied_spread.is_some());
         assert!(report.cds_par_spread.is_some());
     }

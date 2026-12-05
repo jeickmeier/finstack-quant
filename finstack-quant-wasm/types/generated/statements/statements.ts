@@ -4209,6 +4209,10 @@ export interface ModelConfig {
    */
   hw1f_sigma_schedule?: PiecewiseConstantCurve | null;
   /**
+   * Additional independent base streams for fitting a callable HW1F issuer policy. Defaults to the pricing group count.
+   */
+  hw1f_training_groups?: number | null;
+  /**
    * Pre-calibrated flat LMM forward-rate volatility loading scale.
    *
    * This is the positive annualized decimal scale applied to the Bermudan
@@ -4275,6 +4279,10 @@ export interface ModelConfig {
    */
   rate_credit_correlation?: number | null;
   /**
+   * Required absolute premium and relative time-value tolerances on the rough Heston Fourier route.
+   */
+  rough_heston_fourier?: RoughHestonControls | null;
+  /**
    * Pool-granularity policy for structured-credit copula default models.
    *
    * When set, overrides the default
@@ -4299,7 +4307,11 @@ export interface ModelConfig {
    */
   tree_model?: ShortRateTreeModel | null;
   /**
-   * Number of time steps for tree-based pricing (e.g., 100).
+   * Maximum node evaluations per dated equity or commodity tree. The owner default is 10,000,000.
+   */
+  tree_node_budget?: number | null;
+  /**
+   * Tree step count; dated equity and commodity lattices treat this as the minimum target for exact event alignment.
    */
   tree_steps?: number | null;
   /**
@@ -4319,6 +4331,19 @@ export interface PiecewiseConstantCurve {
    * @minItems 1
    */
   values: [number, ...number[]];
+}
+/**
+ * Explicit error controls for a discounted rough Heston premium.
+ */
+export interface RoughHestonControls {
+  /**
+   * Positive absolute tolerance in discounted premium per unit.
+   */
+  price_abs_tol: number;
+  /**
+   * Relative tolerance strictly between zero and one, applied to time value.
+   */
+  price_rel_tol: number;
 }
 /**
  * Configuration for Monte Carlo PIK bond pricing.

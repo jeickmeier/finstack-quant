@@ -193,6 +193,46 @@ mod tests {
     }
 
     #[test]
+    fn one_step_qe_prices_recover_forward_for_zero_and_tiny_vol_of_vol() {
+        let mut contract = OptionContractParams {
+            spot: 100.0,
+            strike: 100.0,
+            rate: 0.0,
+            dividend_yield: 0.0,
+            time_to_expiry: 1.0 / 12.0,
+            option_type: OptionType::Call,
+        };
+        let config = HestonMcSettings {
+            num_paths: Some(8192),
+            num_steps: Some(1),
+            seed: Some(59),
+            currency: None,
+        };
+        for sigma in [0.0, 1e-100, 1e-5] {
+            let model = HestonParams::new(0.09, 2.0, 0.01, sigma, -0.7).expect("model");
+            contract.option_type = OptionType::Call;
+            let call = price_heston(&contract, &model, Some(config)).expect("call");
+            contract.option_type = OptionType::Put;
+            let put = price_heston(&contract, &model, Some(config)).expect("put");
+            let parity = call.mean.amount() - put.mean.amount();
+            assert!(
+                parity.abs() < 5.0 * (call.stderr + put.stderr),
+                "vol-of-vol={sigma} parity={parity}"
+            );
+            if sigma == 0.0 {
+                let var = 0.01 * contract.time_to_expiry
+                    + (0.09 - 0.01) * (-(-2.0 * contract.time_to_expiry).exp_m1()) / 2.0;
+                let exact = 100.0
+                    * (2.0
+                        * finstack_quant_core::math::special_functions::norm_cdf(0.5 * var.sqrt())
+                            .unwrap()
+                        - 1.0);
+                assert!((call.mean.amount() - exact).abs() < 5.0 * call.stderr);
+            }
+        }
+    }
+
+    #[test]
     fn heston_call_is_deterministic_and_positive() {
         let first = atm_call(42);
         let second = atm_call(42);

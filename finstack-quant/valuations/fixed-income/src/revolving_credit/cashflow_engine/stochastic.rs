@@ -49,14 +49,14 @@ impl<'a> CashflowEngine<'a> {
                         Some(market.get_forward(spec.forward_curve_id.as_str())?),
                         None,
                     ),
-                    Some(market) if path.stochastic_rates => (
+                    Some(market) if path.bank_discounts.is_some() => (
                         None,
                         Some((
                             market.get_forward(spec.forward_curve_id.as_str())?,
                             market.get_discount(self.facility.discount_curve_id.as_str())?,
                         )),
                     ),
-                    None if path.stochastic_rates => {
+                    None if path.bank_discounts.is_some() => {
                         return Err(finstack_quant_core::Error::Validation(format!(
                             "Market context required to project the '{}' index over a \
                              stochastic short-rate path",
@@ -68,7 +68,7 @@ impl<'a> CashflowEngine<'a> {
             }
             RateSpec::Fixed { .. } => (None, None),
         };
-        let deterministic_forward_mode = !path.stochastic_rates
+        let deterministic_forward_mode = path.bank_discounts.is_none()
             && matches!(
                 &self.facility.draw_repay_spec,
                 DrawRepaySpec::Stochastic(spec)
@@ -251,7 +251,7 @@ impl<'a> CashflowEngine<'a> {
                                         simulated
                                             + super::super::schedule_projection::index_basis_at(
                                                 reset_effective,
-                                                anchor,
+                                                self.as_of,
                                                 fwd.as_ref(),
                                                 disc.as_ref(),
                                                 obs_start,
@@ -352,9 +352,11 @@ impl<'a> CashflowEngine<'a> {
                 continue;
             }
             let balance_change = end_balance - prev_balance - step_legs;
-            let simulated_from = period_start.max(self.as_of);
-            let half_days = ((period_end - simulated_from).whole_days() / 2).max(1);
-            let principal_date = simulated_from + time::Duration::days(half_days);
+            let principal_date = super::super::schedule_projection::principal_date(
+                period_start,
+                period_end,
+                self.as_of,
+            );
             // Every draw and repayment is funded; a change below a cent is
             // carried into the next period rather than dropped, so the funding
             // leg nets exactly to the terminal repayment.

@@ -16,27 +16,6 @@ use serde::{Deserialize, Serialize};
 use finstack_quant_core::math::special_functions::{norm_cdf, standard_normal_inv_cdf};
 use finstack_quant_core::{Error, Result};
 
-/// Basel IRB minimum one-year PD floor: 3 basis points.
-pub const BASEL_IRB_PD_FLOOR: f64 = 0.0003;
-
-/// Apply the Basel IRB 3bp PD floor to a finite PD estimate.
-///
-/// Generic PD conversion and calibration helpers intentionally do not apply
-/// regulatory floors by default. Use this helper explicitly in IRB workflows.
-///
-/// # Arguments
-///
-/// * `pd` - Finite one-year probability of default as a decimal fraction. The
-///   returned value is never below 0.0003 unless `pd` is `NaN`.
-#[must_use]
-pub fn apply_basel_irb_pd_floor(pd: f64) -> f64 {
-    if pd.is_nan() {
-        f64::NAN
-    } else {
-        pd.max(BASEL_IRB_PD_FLOOR)
-    }
-}
-
 /// Parameters for the Merton-Vasicek single-factor PiT/TtC conversion.
 ///
 /// Uses the asymptotic single risk factor (ASRF) model:

@@ -1,9 +1,8 @@
-//! SABR model, smile, parameter, and calibration support.
-//!
+//! Generate a SABR smile and check or repair its sampled call premiums.
+
 use super::parameters::SabrParameters;
-use crate::volatility::arbitrage::{
-    ArbitrageReport, ArbitrageSeverity, ArbitrageType, ArbitrageViolation, ViolationLocation,
-};
+use super::smile_grid::Grid;
+use crate::volatility::arbitrage::{ArbitrageReport, ArbitrageStatus};
 use finstack_quant_core::{Error, Result, market_data::surfaces::VolQuoteType};
 
 /// SABR smile generator for creating volatility surfaces
@@ -226,255 +225,115 @@ impl SabrSmile {
         Ok(strike)
     }
 
-    /// Validate the generated smile for no-arbitrage conditions.
-    ///
-    /// Checks for two types of static arbitrage:
-    ///
-    /// 1. **Butterfly arbitrage** (convexity): the call price at each interior
-    ///    strike must not exceed the strike-weighted interpolation of its
-    ///    neighbors. This applies to both uniform and nonuniform strike grids.
-    ///
-    /// 2. **Monotonicity arbitrage**: Call prices must decrease as strike increases.
-    ///    If C(K₁) < C(K₂) for K₁ < K₂, you can buy the lower strike and sell the
-    ///    higher strike for immediate profit.
+    /// Check unit-forward call premiums for price, vertical spread and convexity violations.
     ///
     /// # Arguments
-    /// * `strikes` - Finite strikes in strictly ascending order; spacing may
-    ///   vary. Strikes must also lie in the SABR model's quote domain.
-    /// * `r` - Finite continuously compounded risk-free rate (annual decimal)
-    ///   used to discount the forward-based call prices in the selected model compared against
-    ///   the 1e-6 absolute tolerance. Carry is already in the smile's forward.
     ///
-    /// # Returns
-    /// `ArbitrageReport` containing any violations found. The report uses
-    /// `sabr-smile` as the source identifier and premium units for violations.
-    pub fn validate_no_arbitrage(&self, strikes: &[f64], r: f64) -> Result<ArbitrageReport> {
-        let vols = self.generate_smile(strikes)?;
-        self.post_repair_validation(strikes, &vols, r)
+    /// * `strikes` - At least two finite, strictly ascending strikes in the quote convention.
+    /// * `price_abs_tol` - Finite nonnegative maximum permitted excess in unit-forward premium.
+    pub fn validate_no_arbitrage(
+        &self,
+        strikes: &[f64],
+        price_abs_tol: f64,
+    ) -> Result<ArbitrageReport> {
+        validate_arbitrage_grid(strikes, price_abs_tol)?;
+        self.post_repair_validation(strikes, &self.generate_smile(strikes)?, price_abs_tol)
     }
 
-    /// Repair arbitrage in the SABR smile by adjusting volatilities.
-    ///
-    /// This method generates a smile and then applies monotonicity and convexity
-    /// corrections to remove static arbitrage violations. The repair is conservative:
-    /// it only modifies volatilities at violating strikes.
-    ///
-    /// # Algorithm
-    ///
-    /// 1. Generate the raw SABR smile
-    /// 2. Apply monotonicity repair: ensure call prices decrease with strike
-    /// 3. Apply butterfly repair: ensure convexity (positive second derivative)
-    ///
-    /// The repair uses a simple projection approach:
-    /// - For monotonicity: clamp prices to maintain decreasing sequence
-    /// - For butterfly: adjust mid-strike to satisfy convexity constraint
+    /// Repair a sampled smile by taking the greatest convex call premiums below the raw quotes.
     ///
     /// # Arguments
     ///
-    /// * `strikes` - Finite strikes in strictly ascending order, with arbitrary
-    ///   spacing, in the SABR model's quote domain.
-    /// * `r` - Finite continuously compounded risk-free rate (decimal) used to
-    ///   discount the forward-based call prices in the selected model.
-    /// * `max_iterations` - Maximum repair iterations (default: 10)
-    ///
-    /// # Returns
-    ///
-    /// Repaired volatility smile as `Vec<f64>`.
-    ///
-    /// # Algorithm Detail
-    ///
-    /// The repair is a best-effort greedy projection, **not** a full Fengler (2009) QP.
-    /// Fengler uses a constrained quadratic program to project onto the set of
-    /// arbitrage-free call-price curves; this implementation instead performs a simple
-    /// forward-pass clamp, which is faster but may alter prices further from the
-    /// violation than the Fengler solution would.
+    /// * `strikes` - At least two strictly ascending finite strikes on the smile's quote axis.
+    /// * `price_abs_tol` - Finite nonnegative tolerance for checking repriced unit-forward premiums.
+    /// * `max_abs_reduction` - Maximum permitted decrease at any strike in unit-forward premium.
     pub fn repair_arbitrage(
         &self,
         strikes: &[f64],
-        r: f64,
-        max_iterations: usize,
+        price_abs_tol: f64,
+        max_abs_reduction: f64,
     ) -> Result<Vec<f64>> {
-        validate_arbitrage_grid(strikes, r)?;
+        validate_arbitrage_grid(strikes, price_abs_tol)?;
+        if !max_abs_reduction.is_finite() || max_abs_reduction < 0.0 {
+            return Err(Error::Validation(
+                "max_abs_reduction must be finite and nonnegative".into(),
+            ));
+        }
         let mut vols = self.generate_smile(strikes)?;
-
-        let mut prices: Vec<f64> = strikes
-            .iter()
-            .zip(vols.iter())
-            .map(|(&k, &vol)| self.call_price(k, r, vol))
-            .collect();
-
-        let mut modified = vec![false; prices.len()];
-        for _ in 0..max_iterations {
-            let mut changed = false;
-
-            // Repair monotonicity: C(K₁) > C(K₂) for K₁ < K₂
-            // Use an absolute epsilon so a single low-strike violation does not
-            // compound by 0.9999^k and drag down the entire upper wing.
-            let price_eps = 1e-8_f64;
-            for i in 1..prices.len() {
-                if prices[i] > prices[i - 1] {
-                    // Clamp to slightly below the previous price (absolute, not relative).
-                    prices[i] = (prices[i - 1] - price_eps).max(0.0);
-                    modified[i] = true;
-                    changed = true;
+        let raw = self.prices(strikes, &vols);
+        let targets = self.grid(strikes, &raw)?.targets(max_abs_reduction)?;
+        for (i, target) in targets.into_iter().enumerate() {
+            if let Some(target) = target {
+                vols[i] = match target.inverse_premium()? {
+                    None => 0.0,
+                    Some(premium) => self.invert_call_price(strikes[i], premium)?,
+                };
+                let actual = self.call_price(strikes[i], vols[i]);
+                if !target.accepts(actual, raw[i], max_abs_reduction, price_abs_tol)? {
+                    return Err(Error::Validation(format!(
+                        "Repriced SABR repair at strike {} exceeds the premium tolerance or reduction limit",
+                        strikes[i]
+                    )));
                 }
             }
-
-            // Convexity requires each middle price to lie below the chord
-            // joining its neighbors, weighted by the actual strike spacing.
-            for i in 1..prices.len().saturating_sub(1) {
-                let max_mid = convex_price_limit(strikes, &prices, i);
-                if prices[i] > max_mid {
-                    prices[i] = max_mid;
-                    modified[i] = true;
-                    changed = true;
-                }
-            }
-
-            if !changed {
-                break;
-            }
         }
-
-        // Convert modified prices back to volatilities using the canonical implied-vol
-        // solver matching the smile's quote convention.
-        for i in 0..vols.len() {
-            if modified[i] {
-                vols[i] = self.invert_call_price(strikes[i], r, prices[i])?;
-            }
-        }
-
-        // Re-validate: the price→vol inversion can introduce tiny residuals, so
-        // confirm the repaired smile is actually arbitrage-free before handing
-        // it back. If a violation survived the repair, that is a genuine
-        // failure the caller must know about — do not return a still-arbitraged
-        // smile silently.
-        let post = self.post_repair_validation(strikes, &vols, r)?;
-        if !post.passed {
+        let post = self.post_repair_validation(strikes, &vols, price_abs_tol)?;
+        if post.status != ArbitrageStatus::Passed {
             return Err(Error::Validation(format!(
-                "SABR repair_arbitrage: smile still contains arbitrage after repair \
-                 ({} butterfly, {} monotonicity violation(s) remain). The greedy \
-                 projection could not produce an arbitrage-free curve for this input.",
-                post.counts_by_type
-                    .get(&ArbitrageType::Butterfly)
-                    .copied()
-                    .unwrap_or_default(),
-                post.counts_by_type
-                    .get(&ArbitrageType::VerticalSpread)
-                    .copied()
-                    .unwrap_or_default()
+                "Repriced SABR grid has {} static arbitrage violations",
+                post.violations.len()
             )));
         }
-
         Ok(vols)
     }
 
-    /// Validate an *externally supplied* vol vector for static arbitrage.
-    ///
-    /// Mirrors [`Self::validate_no_arbitrage`] but checks the given `vols`
-    /// rather than re-generating the raw SABR smile — used by
-    /// [`Self::repair_arbitrage`] to confirm the *repaired* curve is clean.
+    fn prices(&self, strikes: &[f64], vols: &[f64]) -> Vec<f64> {
+        strikes
+            .iter()
+            .zip(vols)
+            .map(|(&k, &v)| self.call_price(k, v))
+            .collect()
+    }
+
+    fn grid(&self, strikes: &[f64], prices: &[f64]) -> Result<Grid> {
+        let shift = match self.quote_type {
+            VolQuoteType::Normal => None,
+            VolQuoteType::BlackLognormal => Some(0.0),
+            VolQuoteType::ShiftedBlackLognormal => Some(self.params.shift.unwrap_or(0.0)),
+        };
+        Grid::new(self.forward, strikes, prices, shift)
+    }
+
     fn post_repair_validation(
         &self,
         strikes: &[f64],
         vols: &[f64],
-        r: f64,
+        price_abs_tol: f64,
     ) -> Result<ArbitrageReport> {
-        validate_arbitrage_grid(strikes, r)?;
+        validate_arbitrage_grid(strikes, price_abs_tol)?;
         if strikes.len() != vols.len() {
-            return Err(Error::Validation(format!(
-                "SABR post_repair_validation: strikes length ({}) must match \
-                 vols length ({})",
-                strikes.len(),
-                vols.len()
-            )));
-        }
-
-        let prices: Vec<f64> = strikes
-            .iter()
-            .zip(vols.iter())
-            .map(|(&k, &vol)| self.call_price(k, r, vol))
-            .collect();
-        if prices.iter().any(|price| !price.is_finite()) {
             return Err(Error::Validation(
-                "SABR arbitrage call prices must be finite".into(),
+                "SABR strikes and volatilities require equal lengths".into(),
             ));
         }
-
-        let mut violations = Vec::new();
-        let tolerance = 1e-6;
-        let location = |strike| ViolationLocation {
-            strike,
-            expiry: self.time_to_expiry,
-            adjacent_expiry: None,
-        };
-
-        for i in 1..prices.len() {
-            if prices[i] > prices[i - 1] + tolerance {
-                violations.push(ArbitrageViolation {
-                    violation_type: ArbitrageType::VerticalSpread,
-                    location: location(strikes[i]),
-                    severity: ArbitrageSeverity::Minor,
-                    magnitude: prices[i] - prices[i - 1],
-                    description: format!(
-                        "Call premium increases from {:.6e} to {:.6e} over strikes [{:.6}, {:.6}]",
-                        prices[i - 1],
-                        prices[i],
-                        strikes[i - 1],
-                        strikes[i]
-                    ),
-                    suggested_fix: None,
-                });
-            }
-        }
-
-        for i in 1..prices.len().saturating_sub(1) {
-            // Factor two keeps the equal-spacing spread convention.
-            let butterfly = 2.0 * (convex_price_limit(strikes, &prices, i) - prices[i]);
-            if butterfly < -tolerance {
-                violations.push(ArbitrageViolation {
-                    violation_type: ArbitrageType::Butterfly,
-                    location: location(strikes[i]),
-                    severity: ArbitrageSeverity::Minor,
-                    magnitude: -butterfly,
-                    description: format!(
-                        "Discounted call premium at strike {:.6} exceeds its neighbors' chord",
-                        strikes[i]
-                    ),
-                    suggested_fix: None,
-                });
-            }
-        }
-
-        Ok(ArbitrageReport::from_violations(
-            "sabr-smile".into(),
-            violations,
-            ArbitrageSeverity::Negligible,
-        ))
+        self.grid(strikes, &self.prices(strikes, vols))?
+            .report(self.time_to_expiry, price_abs_tol)
     }
 
     #[inline]
-    fn call_price(&self, strike: f64, r: f64, vol: f64) -> f64 {
-        let df = (-r * self.time_to_expiry).exp();
+    fn call_price(&self, strike: f64, vol: f64) -> f64 {
         if self.quote_type == VolQuoteType::Normal {
-            df * crate::closed_form::bachelier_call(self.forward, strike, vol, self.time_to_expiry)
+            crate::closed_form::bachelier_call(self.forward, strike, vol, self.time_to_expiry)
         } else {
             let (f, k) = self.params.effective_rates(self.forward, strike);
-            df * crate::closed_form::black_call(f, k, vol, self.time_to_expiry)
+            crate::closed_form::black_call(f, k, vol, self.time_to_expiry)
         }
     }
 
-    fn invert_call_price(&self, strike: f64, r: f64, target_price: f64) -> Result<f64> {
-        let df = (-r * self.time_to_expiry).exp();
-        if !df.is_finite() || df <= 0.0 {
-            return Err(Error::Validation(
-                "SABR repair_arbitrage: invalid discount factor".into(),
-            ));
-        }
-        let undiscounted = target_price / df;
+    fn invert_call_price(&self, strike: f64, target_price: f64) -> Result<f64> {
         let inverted = if self.quote_type == VolQuoteType::Normal {
             crate::volatility::implied_vol_bachelier(
-                undiscounted,
+                target_price,
                 self.forward,
                 strike,
                 self.time_to_expiry,
@@ -482,7 +341,7 @@ impl SabrSmile {
             )
         } else {
             let (f, k) = self.params.effective_rates(self.forward, strike);
-            crate::volatility::implied_vol_black(undiscounted, f, k, self.time_to_expiry, true)
+            crate::volatility::implied_vol_black(target_price, f, k, self.time_to_expiry, true)
         };
         inverted.map_err(|err| {
             Error::Validation(format!(
@@ -493,16 +352,15 @@ impl SabrSmile {
     }
 }
 
-fn validate_arbitrage_grid(strikes: &[f64], r: f64) -> Result<()> {
-    if !r.is_finite() {
+fn validate_arbitrage_grid(strikes: &[f64], price_abs_tol: f64) -> Result<()> {
+    if !price_abs_tol.is_finite() || price_abs_tol < 0.0 {
         return Err(Error::Validation(
-            "SABR arbitrage rate must be finite".into(),
+            "SABR price tolerance must be finite and nonnegative".into(),
         ));
     }
-    if strikes.iter().any(|strike| !strike.is_finite())
-        || strikes
-            .windows(2)
-            .any(|pair| pair[1] <= pair[0] || !(pair[1] - pair[0]).is_finite())
+    if strikes.len() < 2
+        || strikes.iter().any(|strike| !strike.is_finite())
+        || strikes.windows(2).any(|pair| pair[1] <= pair[0])
     {
         return Err(Error::Validation(
             "SABR arbitrage strikes must be finite and strictly ascending".into(),
@@ -511,18 +369,12 @@ fn validate_arbitrage_grid(strikes: &[f64], r: f64) -> Result<()> {
     Ok(())
 }
 
-fn convex_price_limit(strikes: &[f64], prices: &[f64], i: usize) -> f64 {
-    let left = strikes[i] - strikes[i - 1];
-    let right = strikes[i + 1] - strikes[i];
-    let weight = left / (left + right);
-    (1.0 - weight) * prices[i - 1] + weight * prices[i + 1]
-}
-
 #[cfg(test)]
 mod smile_tests {
     #![allow(clippy::expect_used, clippy::panic)]
 
     use super::*;
+    use crate::volatility::arbitrage::ArbitrageType;
     use crate::volatility::sabr::SabrParameters;
 
     /// MODB-006: log-moneyness is on the shifted axis, for negative and
@@ -570,19 +422,21 @@ mod smile_tests {
         for strikes in [[99.0, 100.0, 120.0], [80.0, 100.0, 101.0]] {
             assert!(
                 smile
-                    .validate_no_arbitrage(&strikes, 0.05)
+                    .validate_no_arbitrage(&strikes, 1e-8)
                     .expect("diagnostics")
-                    .passed
+                    .status
+                    == ArbitrageStatus::Passed
             );
             let repaired = smile
-                .repair_arbitrage(&strikes, 0.05, 10)
+                .repair_arbitrage(&strikes, 1e-8, 10.0)
                 .expect("clean repair");
             assert!(repaired.iter().all(|vol| (vol - 0.2).abs() < 1e-12));
             assert!(
-                !smile
+                smile
                     .post_repair_validation(&strikes, &[0.2, 0.8, 0.2], 0.05)
                     .expect("invalid-smile diagnostics")
-                    .passed
+                    .status
+                    == ArbitrageStatus::Failed
             );
         }
     }
@@ -597,34 +451,50 @@ mod smile_tests {
             .expect("raw diagnostics");
         assert_eq!(before.counts_by_type[&ArbitrageType::VerticalSpread], 1);
         let repaired = smile
-            .repair_arbitrage(&strikes, 0.0, 10)
+            .repair_arbitrage(&strikes, 1e-8, 10.0)
             .expect("two-strike monotonicity repair");
         let after = smile
-            .post_repair_validation(&strikes, &repaired, 0.0)
+            .post_repair_validation(&strikes, &repaired, 1e-8)
             .expect("repaired diagnostics");
-        assert!(after.passed);
+        assert!(after.status == ArbitrageStatus::Passed);
     }
 
     #[test]
-    fn arbitrage_repair_accepts_empty_and_single_strike_grids() {
-        let params = SabrParameters::new(0.2, 1.0, 0.0, 0.0).expect("valid parameters");
-        let smile = SabrSmile::new(params, 100.0, 1.0, VolQuoteType::BlackLognormal);
-        for strikes in [Vec::new(), vec![100.0]] {
-            let repaired = smile
-                .repair_arbitrage(&strikes, 0.05, 10)
-                .expect("short-grid repair");
-            assert_eq!(repaired.len(), strikes.len());
-            assert!(
-                smile
-                    .post_repair_validation(&strikes, &repaired, 0.05)
-                    .expect("short-grid diagnostics")
-                    .passed
-            );
+    fn arbitrage_repair_rejects_insufficient_grids() {
+        let smile = SabrSmile::new(
+            SabrParameters::new(0.2, 1.0, 0.0, 0.0).unwrap(),
+            100.0,
+            1.0,
+            VolQuoteType::BlackLognormal,
+        );
+        for strikes in [vec![], vec![100.0]] {
+            assert!(smile.repair_arbitrage(&strikes, 1e-9, 1.0).is_err());
         }
     }
 
     #[test]
-    fn arbitrage_diagnostics_reject_invalid_strike_order_and_rates() {
+    fn repaired_vertical_spread_respects_payoff_and_move_limit() {
+        let smile = SabrSmile::new(
+            SabrParameters::new(0.10, 1.0, 1.0, -0.25).unwrap(),
+            100.0,
+            10.0,
+            VolQuoteType::BlackLognormal,
+        );
+        let strikes = [80.0, 85.0, 90.0];
+        let report = smile.validate_no_arbitrage(&strikes, 1e-8).unwrap();
+        assert!(
+            report
+                .counts_by_type
+                .contains_key(&ArbitrageType::VerticalSpread)
+        );
+        assert!(smile.repair_arbitrage(&strikes, 1e-8, 0.01).is_err());
+        let repaired = smile.repair_arbitrage(&strikes, 1e-8, 10.0).unwrap();
+        let p = smile.prices(&strikes, &repaired);
+        assert!((0.0..=5.00000001).contains(&(p[0] - p[1])));
+    }
+
+    #[test]
+    fn arbitrage_diagnostics_reject_invalid_strikes_and_tolerance() {
         let params = SabrParameters::new(0.2, 1.0, 0.0, 0.0).expect("valid parameters");
         let smile = SabrSmile::new(params, 100.0, 1.0, VolQuoteType::BlackLognormal);
         for strikes in [
@@ -633,7 +503,7 @@ mod smile_tests {
             [99.0, f64::NAN, 120.0],
         ] {
             assert!(smile.validate_no_arbitrage(&strikes, 0.0).is_err());
-            assert!(smile.repair_arbitrage(&strikes, 0.0, 10).is_err());
+            assert!(smile.repair_arbitrage(&strikes, 1e-8, 10.0).is_err());
         }
         assert!(
             smile
@@ -642,33 +512,18 @@ mod smile_tests {
         );
     }
 
-    /// Black-76 ATM call: df · F · (N(d1) - N(d2)).
-    /// With F=K=100, σ=0.2, T=1, r=0.05:
-    ///   d1 = 0.5·σ²·T / (σ·√T) = 0.1, d2 = -0.1
-    ///   price = exp(-0.05) · 100 · (N(0.1) - N(-0.1))
-    /// The old double-drifted formula added (r-q)·T to d1 giving d1≈0.35,
-    /// which overstates the call price by ~38%.
+    /// At the money, the undiscounted Black-76 premium is F times N(d1) − N(d2).
     #[test]
-    fn test_bs_call_price_matches_black76_atm() {
+    fn call_price_matches_unit_forward_black_atm() {
         let f = 100.0_f64;
-        let k = 100.0_f64;
-        let r = 0.05_f64;
+        let k = f;
         let vol = 0.20_f64;
         let t = 1.0_f64;
-
-        // Hand-compute Black-76: df · [F·N(d1) - K·N(d2)]
-        let d1 = 0.5 * vol * vol * t / (vol * t.sqrt()); // = 0.1
-        let d2 = d1 - vol * t.sqrt(); // = -0.1
-        let df = (-r * t).exp();
-        let expected = df
-            * (f * finstack_quant_core::math::special_functions::norm_cdf(d1)
-                .expect("valid Gaussian variate")
-                - k * finstack_quant_core::math::special_functions::norm_cdf(d2)
-                    .expect("valid Gaussian variate"));
+        let expected = 7.965567455405804;
 
         let params = SabrParameters::new(0.20, 0.5, 0.30, -0.20).expect("valid SABR params");
         let smile = SabrSmile::new(params, f, t, VolQuoteType::BlackLognormal);
-        let got = smile.call_price(k, r, vol);
+        let got = smile.call_price(k, vol);
         assert!(
             (got - expected).abs() < 1e-10,
             "call_price should use Black-76: got {got:.8}, expected {expected:.8}"
@@ -684,10 +539,11 @@ mod smile_tests {
             normal_smile
                 .validate_no_arbitrage(&strikes, 0.0)
                 .expect("normal arbitrage validation")
-                .passed
+                .status
+                == ArbitrageStatus::Passed
         );
         let repaired_normal = normal_smile
-            .repair_arbitrage(&strikes, 0.0, 10)
+            .repair_arbitrage(&strikes, 1e-8, 10.0)
             .expect("normal arbitrage repair");
         assert_eq!(repaired_normal.len(), strikes.len());
 
@@ -703,25 +559,22 @@ mod smile_tests {
             shifted_smile
                 .validate_no_arbitrage(&strikes, 0.0)
                 .expect("shifted arbitrage validation")
-                .passed
+                .status
+                == ArbitrageStatus::Passed
         );
         let repaired_shifted = shifted_smile
-            .repair_arbitrage(&strikes, 0.0, 10)
+            .repair_arbitrage(&strikes, 1e-8, 10.0)
             .expect("shifted arbitrage repair");
         assert_eq!(repaired_shifted.len(), strikes.len());
     }
 
-    /// When only the first interior strike violates monotonicity, the greedy repair
-    /// must NOT drag the remaining (already-valid) strikes down by a compounding
-    /// factor.  The old `prices[i] = prices[i-1] * 0.9999` relative formula cascaded;
-    /// the fixed `prices[i] = prices[i-1] - eps` absolute formula does not.
+    /// A clean smile retains its upper-wing premiums.
     #[test]
     fn test_repair_arbitrage_no_cascade_on_upper_wing() {
-        // Well-behaved SABR smile; we use a non-zero r to exercise the Black-76 path.
         let params = SabrParameters::new(0.20, 0.5, 0.30, -0.20).expect("valid SABR params");
         let forward = 100.0_f64;
         let smile = SabrSmile::new(params, forward, 1.0, VolQuoteType::BlackLognormal);
-        let r = 0.05;
+        let price_abs_tol = 1e-10;
 
         // A normally-behaved smile: strikes well inside the smile range.
         // repair_arbitrage should return vols that, when converted back to prices,
@@ -729,7 +582,7 @@ mod smile_tests {
         // be depressed from their natural level by more than a tiny epsilon.
         let strikes = vec![80.0, 90.0, 100.0, 110.0, 120.0];
         let repaired = smile
-            .repair_arbitrage(&strikes, r, 10)
+            .repair_arbitrage(&strikes, price_abs_tol, 10.0)
             .expect("repair should succeed");
 
         assert_eq!(repaired.len(), strikes.len());
@@ -737,7 +590,7 @@ mod smile_tests {
         let repaired_prices: Vec<f64> = strikes
             .iter()
             .zip(repaired.iter())
-            .map(|(&k, &v)| smile.call_price(k, r, v))
+            .map(|(&k, &v)| smile.call_price(k, v))
             .collect();
 
         for i in 1..repaired_prices.len() {
@@ -756,7 +609,7 @@ mod smile_tests {
         // cascade, a price of ~3.0 would be pulled to ~2.9988; we check that the
         // natural price is unchanged to within 1e-4 (no cascade).
         let natural_vols = smile.generate_smile(&strikes).expect("smile gen");
-        let natural_120 = smile.call_price(120.0, r, natural_vols[4]);
+        let natural_120 = smile.call_price(120.0, natural_vols[4]);
         let repaired_120 = repaired_prices[4];
         assert!(
             (repaired_120 - natural_120).abs() < 1e-3,
@@ -777,20 +630,20 @@ mod smile_tests {
         let params = SabrParameters::new(0.22, 0.6, 0.45, -0.30).expect("valid SABR params");
         let forward = 100.0_f64;
         let smile = SabrSmile::new(params, forward, 0.75, VolQuoteType::BlackLognormal);
-        let r = 0.03;
+        let price_abs_tol = 1e-10;
 
         let strikes: Vec<f64> = (70..=130).step_by(5).map(f64::from).collect();
 
         let repaired = smile
-            .repair_arbitrage(&strikes, r, 12)
+            .repair_arbitrage(&strikes, price_abs_tol, 12.0)
             .expect("repair should succeed on a well-behaved smile");
         assert_eq!(repaired.len(), strikes.len());
 
         let post = smile
-            .post_repair_validation(&strikes, &repaired, r)
+            .post_repair_validation(&strikes, &repaired, price_abs_tol)
             .expect("post-repair validation should run");
         assert!(
-            post.passed,
+            post.status == ArbitrageStatus::Passed,
             "repair_arbitrage output must be re-validated arbitrage-free: \
              {} butterfly, {} monotonicity violation(s)",
             post.counts_by_type
@@ -816,13 +669,13 @@ mod smile_tests {
     /// un-repaired vol.
     ///
     /// Failure mode under test: when a repaired target call price is outside
-    /// the Black-76-attainable range, the old 20-iteration Newton loop simply
+    /// the Black-76 attainable range, the old 20-iteration Newton loop simply
     /// exhausted and kept whatever `vol` it had — defeating the repair without
     /// telling the caller. The fix tracks convergence and returns `Err`.
     ///
     /// We force the unreachable-target situation by validating the contract on
     /// the `post_repair_validation` + inversion path: a target price set above
-    /// the no-arbitrage ceiling `F·exp(-rT)` cannot be matched by any vol.
+    /// the no-arbitrage ceiling `F` cannot be matched by any vol.
     #[test]
     fn test_repair_arbitrage_inversion_can_invert_clean_smile_targets() {
         // Sanity floor for the fix: on a clean smile every target price equals
@@ -834,13 +687,13 @@ mod smile_tests {
         let strikes: Vec<f64> = (80..=120).step_by(5).map(f64::from).collect();
 
         let repaired = smile
-            .repair_arbitrage(&strikes, 0.05, 10)
+            .repair_arbitrage(&strikes, 1e-8, 10.0)
             .expect("inversion must converge for a clean, attainable smile");
 
         let prices: Vec<f64> = strikes
             .iter()
             .zip(repaired.iter())
-            .map(|(&k, &v)| smile.call_price(k, 0.05, v))
+            .map(|(&k, &v)| smile.call_price(k, v))
             .collect();
         for i in 1..prices.len() {
             assert!(

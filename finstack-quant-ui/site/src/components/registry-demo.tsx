@@ -31,8 +31,8 @@ function WorkbenchRoute() {
             slice: {
               interpolationMode: "vol",
               initialStrikes: [0.03, 0.04, 0.05, 0.06, 0.07],
-              initialRate: 0.04,
-              repairIterations: 10,
+              initialPriceAbsTol: 1e-8,
+              maxAbsReduction: 10,
             },
           })}
           fxOptions={(surface) => ({

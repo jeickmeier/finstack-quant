@@ -213,7 +213,7 @@
       }
     }
   },
-  "zero_vol_rejects_greeks": {
+  "zero_vol_unavailable_greeks": {
     "request": {
       "model": {
         "kind": "black_scholes",
@@ -230,11 +230,11 @@
       }
     },
     "envelope": {
-      "ok": false,
-      "error": {
-        "name": "FinstackError",
-        "message": "Validation error: Black-Scholes Greeks require positive vol, expiry, and theta_days_per_year, got vol=0, expiry=1, theta_days_per_year=365",
-        "kind": "validation"
+      "ok": true,
+      "value": {
+        "price": 3.8820409248453984,
+        "implied_vol": 0,
+        "greeks": null
       }
     }
   },

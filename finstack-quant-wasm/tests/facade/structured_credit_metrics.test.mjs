@@ -22,6 +22,41 @@ function fixture() {
   return f;
 }
 
+test('Cox pool pricing distinguishes annual intensities above one', () => {
+  const f = fixture();
+  const spec = f.instrument.instrument.spec;
+  const maturity = '2024-02-01';
+  Object.assign(spec, {
+    frequency: { unit: 'months', count: 1 },
+    first_payment_date: maturity,
+    maturity,
+    recovery_spec: { rate: 0, recovery_lag: 0 },
+  });
+  Object.assign(spec.pool.assets[0], { maturity, rate: 0 });
+  Object.assign(spec.tranches.tranches[0], { maturity, coupon: { fixed: { rate: 0 } } });
+  for (const baseHazard of [1, 2, 12]) {
+    spec.stochastic_default_spec = {
+      model: 'intensity_process',
+      base_hazard: baseHazard,
+      factor_loading: 0,
+      mean_reversion: 0,
+      volatility: 0,
+      correlation: 0,
+    };
+    const deal = valuations.instruments.StructuredCredit.fromJson(JSON.stringify(f.instrument));
+    try {
+      const lossFraction =
+        Number(deal.priceStochastic(f.market, f.as_of, 8, true).expected_loss.amount) / 100_000_000;
+      assert.ok(
+        Math.abs(lossFraction + Math.expm1(-baseHazard / 12)) < 1e-12,
+        `Cox loss at ${baseHazard}`
+      );
+    } finally {
+      deal.free();
+    }
+  }
+});
+
 for (const cdr of [0, 0.9]) {
   test(`seasoned accrued uses opening face before ${cdr} projected defaults`, () => {
     const f = fixture();

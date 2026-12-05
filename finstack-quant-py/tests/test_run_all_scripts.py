@@ -102,7 +102,7 @@ def test_example_modules_export_symbols_used_by_scripts(
         "AlmgrenChrissModel",
         "amihud_illiquidity",
         "days_to_liquidate",
-        "kyle_lambda",
+        "kyle_volume_proxy",
         "liquidity_tier",
         "lvar_bangia",
         "roll_effective_spread",

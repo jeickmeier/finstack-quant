@@ -20,6 +20,7 @@ export const volatility = {
   SabrCalibrator: wasm.SabrCalibrator,
   SabrParameters: wasm.SabrParameters,
   SabrSmile: wasm.SabrSmile,
+  calibrateLocalVol: wasm.calibrateLocalVol,
   calibrateSvi: wasm.calibrateSvi,
   convertAtmVolatility: wasm.convertAtmVolatility,
   deltaToStrike: wasm.deltaToStrike,

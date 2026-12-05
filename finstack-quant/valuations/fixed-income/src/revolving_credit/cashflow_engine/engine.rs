@@ -42,12 +42,13 @@ pub struct ThreeFactorPathData {
         schemars(with = "Vec<finstack_quant_core::wire::DateWire>")
     )]
     pub payment_dates: Vec<Date>,
-    /// Whether `short_rate_path` was simulated by a stochastic rate process
-    /// (Hull-White with σ > 0). When true the pricer discounts pathwise on
-    /// the simulated bank account; when false the static discount curve is
-    /// used (deterministic-forward or fixed-rate modes).
-    #[serde(default)]
-    pub stochastic_rates: bool,
+    /// Dated pathwise discount factors from valuation, ordered by cash or recovery date.
+    /// Present for fitted short-rate paths. Fixed and deterministic-forward paths use the market curve.
+    #[cfg_attr(
+        feature = "json-schema",
+        schemars(with = "Option<Vec<(finstack_quant_core::wire::DateWire, f64)>>")
+    )]
+    pub bank_discounts: Option<Vec<(Date, f64)>>,
 }
 
 impl ThreeFactorPathData {
@@ -94,6 +95,15 @@ impl ThreeFactorPathData {
             return Err(finstack_quant_core::Error::Validation(
                 "ThreeFactorPathData time_points must be finite and strictly increasing"
                     .to_string(),
+            ));
+        }
+        if let Some(points) = &self.bank_discounts
+            && (points.is_empty()
+                || points.windows(2).any(|w| w[0].0 >= w[1].0)
+                || points.iter().any(|(_, df)| !df.is_finite() || *df <= 0.0))
+        {
+            return Err(finstack_quant_core::Error::Validation(
+                "fitted path bank discounts must be positive, finite and date ordered".into(),
             ));
         }
         Ok(())

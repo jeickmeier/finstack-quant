@@ -405,7 +405,7 @@ pub fn bs_price(market: &OptionMarketParams) -> Result<f64> {
 ///
 #[must_use]
 #[inline]
-pub fn bs_greeks_unchecked(market: &OptionMarketParams, theta_days_per_year: f64) -> BsGreeks {
+fn bs_greeks_unchecked(market: &OptionMarketParams, theta_days_per_year: f64) -> BsGreeks {
     let &OptionMarketParams {
         spot,
         strike,
@@ -423,22 +423,6 @@ pub fn bs_greeks_unchecked(market: &OptionMarketParams, theta_days_per_year: f64
             theta: f64::NAN,
             rho_r: f64::NAN,
             rho_q: f64::NAN,
-        };
-    }
-
-    // At expiry the option is pure intrinsic: delta is the exercise
-    // indicator and every other sensitivity is zero. Mirrors
-    // `bs_call_greeks`/`bs_put_greeks`; without this, `t = 0` flows into
-    // `d1_d2` and produces `0/0 = NaN` delta at exactly ATM plus a spurious
-    // non-zero theta from the `−rK·N(d2)` discounting term.
-    if expiry <= 0.0 {
-        let delta = match option_type {
-            OptionType::Call => f64::from(spot > strike),
-            OptionType::Put => -f64::from(spot < strike),
-        };
-        return BsGreeks {
-            delta,
-            ..BsGreeks::default()
         };
     }
 
@@ -519,18 +503,22 @@ pub const DEFAULT_THETA_DAYS_PER_YEAR: f64 = finstack_quant_core::dates::CALENDA
 /// Checked Black–Scholes / Garman–Kohlhagen Greeks for host boundaries.
 ///
 /// Unlike the raw formula, this rejects non-finite or economically invalid
-/// inputs and verifies every returned sensitivity is finite.
+/// inputs and verifies every returned sensitivity is finite. At zero volatility
+/// or expiry the Greek bundle is unavailable.
 ///
 /// # Arguments
 ///
 /// * `market` - Positive `spot` and `strike` in the same price units,
 ///   continuously compounded domestic `rate` and `dividend_yield` (or
-///   foreign-rate carry) as decimals, positive annualized lognormal
-///   `volatility` as a decimal, positive `time_to_expiry` in years, and the
+///   foreign-rate carry) as decimals, non-negative annualized lognormal
+///   `volatility` as a decimal, non-negative `time_to_expiry` in years, and the
 ///   call/put `option_type` of the reported Greeks.
 /// * `theta_days_per_year` - Positive calendar or trading-day basis used to
 ///   convert annual theta into the returned per-day amount.
-pub fn bs_greeks(market: &OptionMarketParams, theta_days_per_year: f64) -> Result<BsGreeks> {
+pub fn bs_greeks(
+    market: &OptionMarketParams,
+    theta_days_per_year: f64,
+) -> Result<Option<BsGreeks>> {
     let &OptionMarketParams {
         spot,
         strike,
@@ -560,12 +548,15 @@ pub fn bs_greeks(market: &OptionMarketParams, theta_days_per_year: f64) -> Resul
             "Black-Scholes Greeks require positive spot and strike, got spot={spot}, strike={strike}"
         )));
     }
-    if vol <= 0.0 || expiry <= 0.0 || theta_days_per_year <= 0.0 {
+    if vol < 0.0 || expiry < 0.0 || theta_days_per_year <= 0.0 {
         return Err(Error::Validation(format!(
-            "Black-Scholes Greeks require positive vol, expiry, and theta_days_per_year, got vol={vol}, expiry={expiry}, theta_days_per_year={theta_days_per_year}"
+            "Black-Scholes Greeks require non-negative vol and expiry and positive theta_days_per_year, got vol={vol}, expiry={expiry}, theta_days_per_year={theta_days_per_year}"
         )));
     }
 
+    if vol == 0.0 || expiry == 0.0 {
+        return Ok(None);
+    }
     let greeks = bs_greeks_unchecked(market, theta_days_per_year);
     for (name, value) in [
         ("delta", greeks.delta),
@@ -581,7 +572,7 @@ pub fn bs_greeks(market: &OptionMarketParams, theta_days_per_year: f64) -> Resul
             )));
         }
     }
-    Ok(greeks)
+    Ok(Some(greeks))
 }
 
 /// Price paired spot and strike coordinates with one set of BSM market conventions.
@@ -620,7 +611,7 @@ pub fn bs_greeks_many(
     spots: Option<&[f64]>,
     strikes: Option<&[f64]>,
     theta_days_per_year: f64,
-) -> Result<Vec<BsGreeks>> {
+) -> Result<Vec<Option<BsGreeks>>> {
     option_batch(market, spots, strikes)?
         .map(|inputs| bs_greeks(&inputs, theta_days_per_year))
         .collect()
@@ -682,6 +673,7 @@ mod tests {
             },
             365.0,
         )
+        .unwrap()
         .unwrap();
         assert!(greeks.delta < 0.0);
         assert!(greeks.rho_r < 0.0);
@@ -1047,23 +1039,11 @@ mod tests {
         assert!((g.rho_r * 100.0 - 8.91).abs() < 0.05, "rho {}", g.rho_r);
     }
 
-    /// At expiry (`t <= 0`) the raw `bs_greeks` must return the degenerate
-    /// intrinsic Greeks used by its siblings `bs_call_greeks`/`bs_put_greeks`
-    /// (delta = exercise indicator, all other sensitivities zero) instead of
-    /// flowing `t = 0` into `d1_d2` — which yields `0/0 = NaN` delta at
-    /// exactly ATM and a spurious non-zero theta from the `−rK·N(d2)` term.
     #[test]
-    fn bs_greeks_at_expiry_returns_finite_intrinsic_greeks() {
-        for (spot, option_type, want_delta) in [
-            (110.0, OptionType::Call, 1.0),
-            (90.0, OptionType::Call, 0.0),
-            (100.0, OptionType::Call, 0.0), // exactly ATM: N(NaN) hazard
-            (90.0, OptionType::Put, -1.0),
-            (110.0, OptionType::Put, 0.0),
-            (100.0, OptionType::Put, 0.0),
-        ] {
-            let g = bs_greeks_unchecked(
-                &OptionMarketParams {
+    fn whole_greek_bundle_is_unavailable_at_expiry() {
+        for spot in [90.0, 100.0, 110.0] {
+            for option_type in [OptionType::Call, OptionType::Put] {
+                let inputs = OptionMarketParams {
                     spot,
                     strike: 100.0,
                     rate: 0.05,
@@ -1071,25 +1051,8 @@ mod tests {
                     time_to_expiry: 0.0,
                     dividend_yield: 0.02,
                     option_type,
-                },
-                365.0,
-            );
-            assert!(
-                (g.delta - want_delta).abs() < 1e-12,
-                "{option_type:?} S={spot}: delta {} != {want_delta}",
-                g.delta
-            );
-            for (name, v) in [
-                ("gamma", g.gamma),
-                ("vega", g.vega),
-                ("theta", g.theta),
-                ("rho_r", g.rho_r),
-                ("rho_q", g.rho_q),
-            ] {
-                assert!(
-                    v == 0.0,
-                    "{option_type:?} S={spot}: {name} should be 0 at expiry, got {v}"
-                );
+                };
+                assert!(bs_greeks(&inputs, 365.0).unwrap().is_none());
             }
         }
     }
@@ -1165,7 +1128,7 @@ mod tests {
     }
 
     #[test]
-    fn bs_greeks_requires_positive_sigma() {
+    fn bs_greeks_distinguishes_zero_and_negative_sigma() {
         for strike in [90.0, 100.0, 110.0] {
             for option in [OptionType::Call, OptionType::Put] {
                 assert!(
@@ -1181,7 +1144,8 @@ mod tests {
                         },
                         365.0
                     )
-                    .is_err()
+                    .unwrap()
+                    .is_none()
                 );
                 assert!(
                     bs_greeks(

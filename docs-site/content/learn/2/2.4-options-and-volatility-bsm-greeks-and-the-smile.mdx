@@ -234,11 +234,14 @@ def bsm(spot_level: float, time_to_expiry: float) -> dict:
 
 
 analytical = bs_price(bsm(spot, expiry))
+cos_price = bs_cos_price(
+    bsm(spot, expiry), {"initial_terms": 256, "initial_l": 10.0, "price_abs_tol": 1e-8}
+)
 print({
     "native_price_per_contract": priced.price,
     "closed_form_per_share": analytical,
     "implied_vol_from_closed_form": bs_implied_vol(spot, strike, r, q, expiry, analytical, True),
-    "cos_price_per_share": bs_cos_price(bsm(spot, expiry), n_terms=256),
+    "cos_price_per_share": cos_price,
 })
 
 

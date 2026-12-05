@@ -369,31 +369,23 @@ impl JsSabrSmile {
             .map_err(to_js_err)
     }
 
-    /// Butterfly + strike-monotonicity static-arbitrage check of the smile.
-    ///
-    /// Returns the Rust `ArbitrageReport` with the pass verdict, violations and counts.
-    /// @param strikes - Finite, strictly ascending strikes with arbitrary spacing; convexity uses the actual strike distances.
-    /// @param r - Finite continuously compounded risk-free rate (decimal) that discounts the
-    /// forward-based call prices in the selected model compared against the 1e-6 tolerance.
-    ///
-    /// # Errors
-    ///
-    /// Throws a JavaScript exception if volatility generation fails for the
-    /// stored smile and supplied strikes, strikes are non-finite or not strictly
-    /// ascending, the rate is non-finite, call prices are non-finite, or the
-    /// result cannot be converted to a JavaScript value.
-    /// @returns The Rust `ArbitrageReport` for the supplied strike grid.
+    /// Check forward call premiums for price, vertical spread and convexity violations.
+    /// @param strikes - At least two finite increasing strikes in quote units.
+    /// @param priceAbsTol - Nonnegative absolute tolerance in unit-forward premium.
+    /// @returns All sampled violations and the coverage verdict.
+    /// @throws If the grid or tolerance is invalid, or pricing fails.
     #[wasm_bindgen(js_name = validateNoArbitrage, unchecked_return_type = "generated.models.ArbitrageReport")]
     pub fn validate_no_arbitrage(
         &self,
         #[wasm_bindgen(unchecked_param_type = "NumericArray")] strikes: JsValue,
-        #[wasm_bindgen(unchecked_param_type = "number")] r: JsValue,
+        #[wasm_bindgen(js_name = "priceAbsTol", unchecked_param_type = "number")]
+        price_abs_tol: JsValue,
     ) -> Result<JsValue, JsValue> {
-        let r = js_f64(&r, "r")?;
+        let price_abs_tol = js_f64(&price_abs_tol, "priceAbsTol")?;
         let strikes = js_f64_seq(&strikes, "strikes")?;
         let result = self
             .inner
-            .validate_no_arbitrage(&strikes, r)
+            .validate_no_arbitrage(&strikes, price_abs_tol)
             .map_err(to_js_err)?;
         to_js_value(&result)
     }
@@ -425,32 +417,26 @@ impl JsSabrSmile {
             .map_err(to_js_err)
     }
 
-    /// Smile vols on `strikes` after a greedy monotonicity/convexity repair
-    /// (not a full Fengler QP); strikes without violations keep their SABR vol.
-    ///
-    /// @returns Repaired vols aligned with `strikes`.
-    ///
-    /// # Errors
-    ///
-    /// Throws a `TypeError` for a non-integer `maxIterations`, and a
-    /// `FinstackError` (kind `validation`) if the grid is not finite and
-    /// strictly ascending, `r` is non-finite, or the smile or a price
-    /// inversion fails.
-    /// @param strikes - Finite, strictly ascending strikes in the model domain.
-    /// @param r - Finite continuously compounded risk-free rate (decimal) that discounts the forward-based call prices in the selected model.
-    /// @param maxIterations - Maximum number of repair passes (non-negative integer).
+    /// Repair sampled call premiums subject to intrinsic, vertical and convexity bounds.
+    /// @param strikes - At least two finite increasing strikes in the model domain.
+    /// @param priceAbsTol - Nonnegative tolerance for the actual repriced unit-forward premiums.
+    /// @param maxAbsReduction - Maximum allowed decrease per strike in unit-forward premium.
+    /// @returns Repaired volatilities at the supplied strikes.
+    /// @throws If the grid or controls are invalid, or repair exceeds its price tolerance or move limit.
     #[wasm_bindgen(js_name = repairArbitrage)]
     pub fn repair_arbitrage(
         &self,
         #[wasm_bindgen(unchecked_param_type = "NumericArray")] strikes: JsValue,
-        #[wasm_bindgen(unchecked_param_type = "number")] r: JsValue,
-        #[wasm_bindgen(js_name = "maxIterations", unchecked_param_type = "number")] max_iterations: JsValue,
+        #[wasm_bindgen(js_name = "priceAbsTol", unchecked_param_type = "number")]
+        price_abs_tol: JsValue,
+        #[wasm_bindgen(js_name = "maxAbsReduction", unchecked_param_type = "number")]
+        max_abs_reduction: JsValue,
     ) -> Result<Box<[f64]>, JsValue> {
         let strikes = js_f64_seq(&strikes, "strikes")?;
-        let r = js_f64(&r, "r")?;
-        let max_iterations: usize = js_uint(&max_iterations, "maxIterations")?;
+        let price_abs_tol = js_f64(&price_abs_tol, "priceAbsTol")?;
+        let max_abs_reduction = js_f64(&max_abs_reduction, "maxAbsReduction")?;
         self.inner
-            .repair_arbitrage(&strikes, r, max_iterations)
+            .repair_arbitrage(&strikes, price_abs_tol, max_abs_reduction)
             .map(Vec::into_boxed_slice)
             .map_err(to_js_err)
     }

@@ -69,7 +69,7 @@ const smile = (
   expiryIndex: 1,
   tenorIndex: 2,
   strikes: strikesFor(cube),
-  rate: 0.04,
+  priceAbsTol: 1e-8,
   quoteType: cube === shifted ? "shifted_black_lognormal" : "normal",
   ...extra,
 });
@@ -112,12 +112,12 @@ function directSmile(r: CubeSmileRequest) {
           forward,
           expiry,
           vols: Array.from(s.generateSmile(strikes)),
-          arbitrage: s.validateNoArbitrage(strikes, r.rate),
+          arbitrage: s.validateNoArbitrage(strikes, r.priceAbsTol),
           repaired:
-            r.repairIterations == null
+            r.maxAbsReduction == null
               ? null
               : Array.from(
-                  s.repairArbitrage(strikes, r.rate, r.repairIterations),
+                  s.repairArbitrage(strikes, r.priceAbsTol, r.maxAbsReduction),
                 ),
         };
       } finally {
@@ -206,15 +206,15 @@ it("returns the native node smile, arbitrage report and optional repair and free
   const variants: CubeSmileRequest[] = [
     smile(),
     smile(normal, { quoteType: "black_lognormal" }),
-    smile(normal, { repairIterations: 10 }),
-    smile(normal, { repairIterations: 0 }),
-    smile(normal, { rate: 0.01 }),
+    smile(normal, { maxAbsReduction: 10 }),
+    smile(normal, { maxAbsReduction: 0 }),
+    smile(normal, { priceAbsTol: 0.01 }),
     smile(normal, { expiryIndex: 0, tenorIndex: 0 }),
     smile(normal, {
       strikes: [0.001, 0.01, 0.02, 0.04, 0.05, 0.08, 0.12, 0.2],
-      repairIterations: 10,
+      maxAbsReduction: 10,
     }),
-    smile(shifted, { expiryIndex: 0, tenorIndex: 0, repairIterations: 5 }),
+    smile(shifted, { expiryIndex: 0, tenorIndex: 0, maxAbsReduction: 5 }),
   ];
   const keys = variants.map((r) =>
     JSON.stringify(cubeSmileOptions(null, 1, r).queryKey),
@@ -224,7 +224,7 @@ it("returns the native node smile, arbitrage report and optional repair and free
   for (const r of variants) {
     const result = unwrap(await worker.proxy.cubeSmile(r));
     expect(result).toEqual(directSmile(r));
-    expect(result.repaired === null).toBe(r.repairIterations == null);
+    expect(result.repaired === null).toBe(r.maxAbsReduction == null);
   }
   expect(delta(before, await resources())).toMatchObject({
     cubeConstructed: variants.length,
@@ -253,7 +253,7 @@ it("retains native smile failures and frees every constructed handle", async () 
       { cubeConstructed: 1, cubeFreed: 1, sabrConstructed: 0 },
     ],
     [
-      smile(normal, { rate: NaN }),
+      smile(normal, { priceAbsTol: NaN }),
       { cubeFreed: 1, sabrFreed: 1, smileConstructed: 1, smileFreed: 1 },
     ],
     [
@@ -261,7 +261,7 @@ it("retains native smile failures and frees every constructed handle", async () 
       { cubeFreed: 1, sabrFreed: 1, smileConstructed: 1, smileFreed: 1 },
     ],
     [
-      smile(normal, { repairIterations: 1.5 }),
+      smile(normal, { maxAbsReduction: -1 }),
       { cubeFreed: 1, sabrFreed: 1, smileConstructed: 1, smileFreed: 1 },
     ],
   ];
@@ -298,7 +298,7 @@ it("snapshots the complete requests and disables missing ones", async () => {
     smileQuery = cubeSmileOptions(client, 1, mutableSmile);
   mutableSlice.cube.params[0]!.alpha += 0.001;
   (mutableSlice.strikes as number[])[0] = 0.031;
-  (mutableSmile as { rate: number }).rate = 0.05;
+  (mutableSmile as { priceAbsTol: number }).priceAbsTol = 0.05;
   const cache = new QueryClient();
   try {
     expect(await cache.fetchQuery(sliceQuery)).toEqual({

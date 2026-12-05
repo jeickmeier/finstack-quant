@@ -879,7 +879,7 @@
           "type": "integer"
         },
         "num_simulated_paths": {
-          "description": "Total number of simulated sample paths driving the estimator.\n\nSee [`crate::monte_carlo::estimate::Estimate::num_simulated_paths`]. Equal to\n`num_paths` without variance reduction, or `2 * num_paths` with\nantithetic variates.",
+          "description": "Total number of simulated sample paths driving the estimator.\n\nSee [`crate::monte_carlo::estimate::Estimate::num_simulated_paths`]. Equal to\n`num_paths` without variance reduction, or `2 * num_paths` with\nantithetic variates for a pure pricing run. Fitted issuer policies also count their independent training legs.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -1288,6 +1288,27 @@
     "ThreeFactorPathData": {
       "description": "Path data from 3-factor Monte Carlo simulation.\n\nContains the full trajectory of utilization, interest rates, and credit spreads\nat each observation date (contractual accrual boundaries plus term-index\nreset dates), enabling cashflow generation and survival probability\ncomputation.",
       "properties": {
+        "bank_discounts": {
+          "description": "Dated pathwise discount factors from valuation, ordered by cash or recovery date.\nPresent for fitted short-rate paths. Fixed and deterministic-forward paths use the market curve.",
+          "items": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json"
+              },
+              {
+                "format": "double",
+                "type": "number"
+              }
+            ],
+            "type": "array"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
         "credit_spread_path": {
           "description": "Credit spread trajectory (for survival probability)",
           "items": {
@@ -1310,11 +1331,6 @@
             "type": "number"
           },
           "type": "array"
-        },
-        "stochastic_rates": {
-          "default": false,
-          "description": "Whether `short_rate_path` was simulated by a stochastic rate process\n(Hull-White with σ > 0). When true the pricer discounts pathwise on\nthe simulated bank account; when false the static discount curve is\nused (deterministic-forward or fixed-rate modes).",
-          "type": "boolean"
         },
         "time_points": {
           "description": "Time points corresponding to each value: years from the commitment date\non the ACT/365F model clock (`MC_CLOCK_DAY_COUNT`).",

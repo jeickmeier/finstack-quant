@@ -308,7 +308,7 @@ function OptionResultView({
           result.implied_vol,
           definition.vol[1],
         ];
-  const { kind: _family, ...greeks } = result.greeks;
+  const { kind: _family, ...greeks } = result.greeks ?? { kind: undefined };
   return (
     <div className="space-y-4">
       <section
@@ -333,7 +333,7 @@ function OptionResultView({
           caption="Option Greeks"
           captionVisibility="sr-only"
           density={density}
-          emptyState="No Greeks returned"
+          emptyState="Greeks are unavailable at zero volatility or expiry"
         />
         <p className="text-xs text-muted-foreground">{definition.greeksNote}</p>
       </section>

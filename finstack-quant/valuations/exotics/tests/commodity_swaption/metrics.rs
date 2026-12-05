@@ -91,7 +91,7 @@ fn test_commodity_swaption_dv01_and_bucketed_dv01() -> finstack_quant_core::Resu
 }
 
 #[test]
-fn commodity_swaption_zero_vol_delta_matches_parallel_price_shift()
+fn commodity_swaption_zero_vol_greeks_are_unavailable_and_the_regular_limit_matches_price_shifts()
 -> finstack_quant_core::Result<()> {
     use finstack_quant_valuations_core::instruments::{GreekBumps, OptionGreeksProvider};
     for kind in [OptionType::Call, OptionType::Put] {
@@ -118,22 +118,17 @@ fn commodity_swaption_zero_vol_delta_matches_parallel_price_shift()
                 if f == 3.5 {
                     option.fixed_price = option.forward_swap_rate(&market, as_of)?;
                 }
-                let delta = option
-                    .option_greeks(
-                        &market,
-                        as_of,
-                        &finstack_quant_valuations_core::instruments::OptionGreeksRequest {
-                            greek:
-                                finstack_quant_valuations_core::instruments::OptionGreekKind::Delta,
-                            base_pv: None,
-                            bumps: GreekBumps::default(),
-                        },
-                    )?
-                    .delta
-                    .expect("delta");
-                if f == 3.5 {
-                    assert_eq!(delta, 0.0);
-                } else {
+                let greeks = option.option_greeks(
+                    &market,
+                    as_of,
+                    &finstack_quant_valuations_core::instruments::OptionGreeksRequest {
+                        greek: finstack_quant_valuations_core::instruments::OptionGreekKind::Delta,
+                        base_pv: None,
+                        bumps: GreekBumps::default(),
+                    },
+                )?;
+                assert!(greeks.delta.is_none() && greeks.gamma.is_none() && greeks.vega.is_none());
+                if f != 3.5 {
                     let up_market = market
                         .clone()
                         .insert(flat_price_curve("NG-FORWARD", as_of, f + 0.0001, 2.0))
@@ -145,7 +140,6 @@ fn commodity_swaption_zero_vol_delta_matches_parallel_price_shift()
                     let fd = (option.value(&up_market, as_of)?.amount()
                         - option.value(&down_market, as_of)?.amount())
                         / 0.0002;
-                    assert!((delta - fd).abs() < 1e-4, "delta={delta}, fd={fd}");
                     option
                         .instrument_pricing_overrides
                         .market_quotes
@@ -163,7 +157,7 @@ fn commodity_swaption_zero_vol_delta_matches_parallel_price_shift()
                         )?
                         .delta
                         .expect("limit");
-                    assert!((limit - delta).abs() < 1e-8);
+                    assert!((limit - fd).abs() < 1e-4, "regular limit={limit}, fd={fd}");
                 }
             }
         }

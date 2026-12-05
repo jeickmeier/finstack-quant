@@ -9,8 +9,10 @@
 use super::super::process::heston::HestonProcess;
 use super::super::traits::{Discretization, StepInterval};
 #[cfg(test)]
+use super::qe_common::qe_regime;
+#[cfg(test)]
 use super::qe_common::qe_step_variance;
-use super::qe_common::{KAPPA_DT_EXPANSION_EPS, qe_regime, qe_regime_with_exp};
+use super::qe_common::{KAPPA_DT_EXPANSION_EPS, qe_regime_with_exp};
 
 /// Integrated variance approximation method.
 ///
@@ -88,25 +90,8 @@ pub struct QeHeston {
     psi_c: f64,
     /// Integrated variance method
     int_var_method: IntegratedVarianceMethod,
-    /// Per-run cache of `e^{-κΔt}`, populated by [`Discretization::prepare`].
-    /// `None` until prepared (e.g. stepped directly without the engine), in
-    /// which case the variance step computes the transcendental inline.
-    prepared: Option<QeHestonConstants>,
-    /// Per-step constants for arbitrary (including non-uniform) grids and
-    /// time-varying drift schedules, indexed via [`Discretization::step_at`].
+    /// Interval constants shared by paths on the prepared grid.
     prepared_steps: Vec<QeHestonStepConstants>,
-    /// Path-independent run constants (`sqrt(1 - rho^2)`, `rho / vol_of_vol`).
-    prepared_run: Option<QeHestonRunConstants>,
-}
-
-/// Path-independent QE-Heston variance-step constant for a fixed step size.
-///
-/// `exp_kappa_dt = e^{-κΔt}` depends only on `(κ, Δt)`, so it is identical on
-/// every step of a uniform grid and across every path.
-#[derive(Debug, Clone, Copy)]
-struct QeHestonConstants {
-    dt: f64,
-    exp_kappa_dt: f64,
 }
 
 /// Per-step precomputed QE-Heston constants for one grid interval.
@@ -121,25 +106,13 @@ struct QeHestonStepConstants {
     c2: f64,
 }
 
-/// Run-wide precomputed QE-Heston correlation constants.
-#[derive(Debug, Clone, Copy)]
-struct QeHestonRunConstants {
-    rho_bits: u64,
-    vol_of_vol_bits: u64,
-    one_minus_rho2: f64,
-    sqrt_one_minus_rho2: f64,
-    rho_over_sigma: f64,
-}
-
 impl QeHeston {
     /// Create a new QE Heston discretization with default settings.
     pub fn new() -> Self {
         Self {
             psi_c: 1.5,
             int_var_method: IntegratedVarianceMethod::default(),
-            prepared: None,
             prepared_steps: Vec::new(),
-            prepared_run: None,
         }
     }
 
@@ -163,13 +136,15 @@ impl QeHeston {
         Ok(Self {
             psi_c,
             int_var_method: IntegratedVarianceMethod::default(),
-            prepared: None,
             prepared_steps: Vec::new(),
-            prepared_run: None,
         })
     }
 
     /// Set the integrated variance method.
+    ///
+    /// # Arguments
+    ///
+    /// * `method` - Weights used for the variance integral in the QE-M stock update.
     ///
     /// # Example
     ///
@@ -194,9 +169,7 @@ impl QeHeston {
         Self {
             psi_c: 1.5,
             int_var_method: IntegratedVarianceMethod::MeanReversionAdjusted,
-            prepared: None,
             prepared_steps: Vec::new(),
-            prepared_run: None,
         }
     }
 
@@ -297,6 +270,97 @@ impl QeHeston {
     }
 }
 
+impl QeHeston {
+    fn interval(
+        &self,
+        process: &HestonProcess,
+        t: f64,
+        end: f64,
+        dt: f64,
+    ) -> QeHestonStepConstants {
+        let model = process.params().model;
+        let (c0, c1, c2) = self.int_var_coeffs(dt, model.kappa, model.theta);
+        QeHestonStepConstants {
+            t,
+            dt,
+            c0,
+            c1,
+            c2,
+            exp_kappa_dt: (-model.kappa * dt).exp(),
+            log_drift_increment: process.log_drift_increment(t, end),
+        }
+    }
+
+    fn advance(
+        &self,
+        process: &HestonProcess,
+        c: QeHestonStepConstants,
+        x: &mut [f64],
+        z: &[f64],
+    ) -> finstack_quant_core::Result<()> {
+        use finstack_quant_core::Error;
+        if x.len() != 2 || z.len() != 2 {
+            return Err(finstack_quant_core::InputError::DimensionMismatch.into());
+        }
+        let m = process.params().model;
+        let v = x[1];
+        if !v.is_finite()
+            || v < 0.0
+            || !x[0].is_finite()
+            || x[0] <= 0.0
+            || !z[0].is_finite()
+            || !z[1].is_finite()
+        {
+            return Err(Error::Validation(
+                "invalid Heston state or innovations".into(),
+            ));
+        }
+        let rho = m.rho;
+        if !(rho > -1.0 && rho < 1.0) {
+            return Err(Error::Validation("invalid Heston correlation".into()));
+        }
+        let (v_next, leverage, residual_variance) = if m.vol_of_vol == 0.0 {
+            let d = -(-m.kappa * c.dt).exp_m1();
+            let v_next = v * c.exp_kappa_dt + m.theta * d;
+            let avg = crate::volatility::heston::HestonParams { v0: v, ..m }
+                .deterministic_avg_variance(c.dt);
+            (v_next, 0.0, avg * c.dt)
+        } else {
+            let regime = qe_regime_with_exp(
+                v,
+                m.kappa,
+                m.theta,
+                m.vol_of_vol,
+                c.dt,
+                self.psi_c,
+                c.exp_kappa_dt,
+            );
+            let v_next = regime.sample(z[1])?;
+            let a_times_sigma =
+                rho * (1.0 + m.kappa * c.c2) - 0.5 * rho * rho * c.c2 * m.vol_of_vol;
+            let leverage = regime.normalized_leverage(z[1], v_next, a_times_sigma, m.vol_of_vol)?;
+            let integrated = c.c0 + c.c1 * v + c.c2 * v_next;
+            (v_next, leverage, (1.0 - rho) * (1.0 + rho) * integrated)
+        };
+        let log_growth = c.log_drift_increment + leverage - 0.5 * residual_variance
+            + residual_variance.sqrt() * z[0];
+        let spot = x[0] * log_growth.exp();
+        let spot = if spot.is_finite() && spot > 0.0 {
+            spot
+        } else {
+            (x[0].ln() + log_growth).exp()
+        };
+        if !spot.is_finite() || spot <= 0.0 || !v_next.is_finite() {
+            return Err(Error::Internal(
+                "Heston QE-M state is not representable".into(),
+            ));
+        }
+        x[0] = spot;
+        x[1] = v_next;
+        Ok(())
+    }
+}
+
 impl Default for QeHeston {
     fn default() -> Self {
         Self::new()
@@ -313,106 +377,9 @@ impl Discretization<HestonProcess> for QeHeston {
         z: &[f64],
         _work: &mut [f64],
     ) -> finstack_quant_core::Result<()> {
-        let params = process.params();
-
-        let s_t = x[0];
-        let v_t = x[1].max(0.0);
-
-        // Step 1: Evolve variance using QE scheme. The regime is kept so the
-        // spot leg can form the exact conditional MGF of v_{t+Δt} for the
-        // martingale-exact K0* correction (Andersen 2008, §4.2).
-        let z_v = z[1]; // Independent shock for variance
-        // Reuse the precomputed `e^{-κΔt}` when this step's `dt` matches the
-        // prepared one (exact bit match → identical value); otherwise fall back
-        // to the inline transcendental so unprepared/non-uniform grids stay
-        // bit-identical.
-        let regime = match self.prepared {
-            Some(c) if c.dt.to_bits() == dt.to_bits() => qe_regime_with_exp(
-                v_t,
-                params.model.kappa,
-                params.model.theta,
-                params.model.vol_of_vol,
-                dt,
-                self.psi_c,
-                c.exp_kappa_dt,
-            ),
-            _ => qe_regime(
-                v_t,
-                params.model.kappa,
-                params.model.theta,
-                params.model.vol_of_vol,
-                dt,
-                self.psi_c,
-            ),
-        };
-        let v_next = regime.sample(z_v)?;
-
-        // Step 2: Evolve the spot. With the affine integrated-variance
-        // approximation ∫v ≈ c0 + c1·v_t + c2·v_{t+Δt}, the log-return is
-        //
-        // Δln S = (r−q)Δt + C + B·v_t + A_pre·v_{t+Δt}
-        // + √((1−ρ²)·∫v)·Z
-        //
-        // with C = −½c0 + (ρ/σ_v)·κ·c0 − (ρ/σ_v)·κθΔt,
-        // B = −½c1 + (ρ/σ_v)(κc1 − 1),
-        // A_pre = −½c2 + (ρ/σ_v)(κc2 + 1).
-        //
-        // Plain QE replaces (C + B·v_t) by the analytic Itô compensation,
-        // which is only asymptotically a martingale and drifts at high
-        // σ_v/|ρ|. Andersen's K0* makes the step exactly martingale:
-        //
-        // K0* = −ln M(A) − ½(1−ρ²)(c0 + c1·v_t),
-        // A = A_pre + ½(1−ρ²)c2,
-        // M(A) = E[exp(A·v_{t+Δt}) | v_t] (closed form per QE regime)
-        //
-        // so that E[S_{t+Δt} | S_t, v_t] = S_t·e^{(r−q)Δt} holds exactly.
-        // When M(A) is not finite (A outside the regime's domain) or σ_v is
-        // degenerate, the analytic drift is used as a fallback.
-        let rho = params.model.rho.clamp(-1.0, 1.0);
-        let (c0, c1, c2) = self.int_var_coeffs(dt, params.model.kappa, params.model.theta);
-        let int_var = (c0 + c1 * v_t + c2 * v_next).max(0.0);
-        let one_minus_rho2 = (1.0 - rho * rho).max(0.0);
-        let orthogonal_diffusion = one_minus_rho2.sqrt() * int_var.sqrt() * z[0];
-
-        let log_increment = if params.model.vol_of_vol.abs() > 1e-10 {
-            let rho_over_sigma = rho / params.model.vol_of_vol;
-            let a_pre = -0.5 * c2 + rho_over_sigma * (params.model.kappa * c2 + 1.0);
-            let a_coeff = a_pre + 0.5 * one_minus_rho2 * c2;
-            match regime.exp_moment(a_coeff) {
-                Some(mgf) if mgf > 0.0 => {
-                    // Martingale-exact K0* path.
-                    let k0_star = -mgf.ln() - 0.5 * one_minus_rho2 * (c0 + c1 * v_t);
-                    process.log_drift_increment(t, t + dt)
-                        + k0_star
-                        + a_pre * v_next
-                        + orthogonal_diffusion
-                }
-                _ => {
-                    // Fallback: analytic Itô-compensated drift (plain QE).
-                    let drift = process.log_drift_increment(t, t + dt) - 0.5 * int_var;
-                    let variance_correction = rho_over_sigma
-                        * (v_next - v_t - params.model.kappa * params.model.theta * dt
-                            + params.model.kappa * int_var);
-                    drift + variance_correction + orthogonal_diffusion
-                }
-            }
-        } else {
-            // Degenerate σ_v → 0: the variance path is deterministic, so the
-            // spot must carry the FULL diffusion √(∫v)·z[0]. Reusing the
-            // orthogonal term (scaled by √(1−ρ²)) here would understate the
-            // spot volatility by the correlated fraction — with ρ = −0.7 that
-            // is a ~29% vol shortfall.
-            process.log_drift_increment(t, t + dt) - 0.5 * int_var + int_var.sqrt() * z[0]
-        };
-
-        let s_next = s_t * log_increment.exp();
-
-        x[0] = s_next;
-        x[1] = v_next;
-        Ok(())
+        self.advance(process, self.interval(process, t, t + dt, dt), x, z)
     }
 
-    #[inline]
     fn step_at(
         &self,
         interval: StepInterval,
@@ -421,50 +388,11 @@ impl Discretization<HestonProcess> for QeHeston {
         z: &[f64],
         work: &mut [f64],
     ) -> finstack_quant_core::Result<()> {
-        let params = process.params();
-        if let (Some(c), Some(run)) = (self.prepared_steps.get(interval.index), self.prepared_run)
+        if let Some(c) = self.prepared_steps.get(interval.index)
             && c.t.to_bits() == interval.t.to_bits()
             && c.dt.to_bits() == interval.dt.to_bits()
-            && run.rho_bits == params.model.rho.to_bits()
-            && run.vol_of_vol_bits == params.model.vol_of_vol.to_bits()
         {
-            let dt = interval.dt;
-            let s_t = x[0];
-            let v_t = x[1].max(0.0);
-            let regime = qe_regime_with_exp(
-                v_t,
-                params.model.kappa,
-                params.model.theta,
-                params.model.vol_of_vol,
-                dt,
-                self.psi_c,
-                c.exp_kappa_dt,
-            );
-            let v_next = regime.sample(z[1])?;
-            let int_var = (c.c0 + c.c1 * v_t + c.c2 * v_next).max(0.0);
-            let orthogonal_diffusion = run.sqrt_one_minus_rho2 * int_var.sqrt() * z[0];
-            let log_increment = if params.model.vol_of_vol.abs() > 1e-10 {
-                let a_pre = -0.5 * c.c2 + run.rho_over_sigma * (params.model.kappa * c.c2 + 1.0);
-                let a_coeff = a_pre + 0.5 * run.one_minus_rho2 * c.c2;
-                match regime.exp_moment(a_coeff) {
-                    Some(mgf) if mgf > 0.0 => {
-                        let k0_star = -mgf.ln() - 0.5 * run.one_minus_rho2 * (c.c0 + c.c1 * v_t);
-                        c.log_drift_increment + k0_star + a_pre * v_next + orthogonal_diffusion
-                    }
-                    _ => {
-                        let drift = c.log_drift_increment - 0.5 * int_var;
-                        let variance_correction = run.rho_over_sigma
-                            * (v_next - v_t - params.model.kappa * params.model.theta * dt
-                                + params.model.kappa * int_var);
-                        drift + variance_correction + orthogonal_diffusion
-                    }
-                }
-            } else {
-                c.log_drift_increment - 0.5 * int_var + int_var.sqrt() * z[0]
-            };
-            x[0] = s_t * log_increment.exp();
-            x[1] = v_next;
-            return Ok(());
+            return self.advance(process, *c, x, z);
         }
         self.step(process, interval.t, interval.dt, x, z, work)
     }
@@ -472,51 +400,10 @@ impl Discretization<HestonProcess> for QeHeston {
     fn prepare(
         &mut self,
         process: &HestonProcess,
-        time_grid: &finstack_quant_core::math::time_grid::TimeGrid,
+        grid: &finstack_quant_core::math::time_grid::TimeGrid,
     ) {
-        if time_grid.num_steps() == 0 {
-            self.prepared = None;
-            self.prepared_steps.clear();
-            self.prepared_run = None;
-            return;
-        }
-        let params = process.params();
-        let kappa = params.model.kappa;
-        let theta = params.model.theta;
-        let rho = params.model.rho.clamp(-1.0, 1.0);
-        let one_minus_rho2 = (1.0 - rho * rho).max(0.0);
-        let dt0 = time_grid.dt(0);
-        self.prepared = Some(QeHestonConstants {
-            dt: dt0,
-            exp_kappa_dt: (-kappa * dt0).exp(),
-        });
-        self.prepared_run = Some(QeHestonRunConstants {
-            rho_bits: params.model.rho.to_bits(),
-            vol_of_vol_bits: params.model.vol_of_vol.to_bits(),
-            one_minus_rho2,
-            sqrt_one_minus_rho2: one_minus_rho2.sqrt(),
-            rho_over_sigma: if params.model.vol_of_vol.abs() > 1e-10 {
-                rho / params.model.vol_of_vol
-            } else {
-                0.0
-            },
-        });
-        self.prepared_steps = (0..time_grid.num_steps())
-            .map(|step| {
-                let t = time_grid.time(step);
-                let dt = time_grid.dt(step);
-                let exp_kappa_dt = (-kappa * dt).exp();
-                let (c0, c1, c2) = self.int_var_coeffs(dt, kappa, theta);
-                QeHestonStepConstants {
-                    t,
-                    dt,
-                    exp_kappa_dt,
-                    log_drift_increment: process.log_drift_increment(t, t + dt),
-                    c0,
-                    c1,
-                    c2,
-                }
-            })
+        self.prepared_steps = (0..grid.num_steps())
+            .map(|i| self.interval(process, grid.time(i), grid.time(i + 1), grid.dt(i)))
             .collect();
     }
 
@@ -944,7 +831,7 @@ mod tests {
     }
 
     #[test]
-    fn test_qe_heston_clamps_rho_and_integrated_variance_before_sqrt() {
+    fn test_qe_heston_rejects_invalid_correlation() {
         let heston = HestonProcess::new(HestonProcessParams {
             r: 0.03,
             q: 0.01,
@@ -961,12 +848,36 @@ mod tests {
         let z = vec![0.2, -0.1];
         let mut work = vec![];
 
-        qe.step(&heston, 0.0, 0.25, &mut x, &z, &mut work)
-            .expect("valid simulation step");
+        assert!(qe.step(&heston, 0.0, 0.25, &mut x, &z, &mut work).is_err());
+    }
 
-        assert!(x[0].is_finite(), "spot update should stay finite");
-        assert!(x[1].is_finite(), "variance update should stay finite");
-        assert!(x[0] > 0.0, "spot should remain positive");
-        assert!(x[1] >= 0.0, "variance should remain non-negative");
+    #[test]
+    fn centered_leverage_survives_underflow_and_vanishing_variance_noise() {
+        for (sigma, kappa, theta, v, dt, z, target) in [
+            (1e-100, 1.0, 0.04, 0.04, 1.0, [0.0, 1.0], 85.40102373),
+            (0.0, 2.0_f64.ln(), 0.08, 0.0, 1.0, [1.0, 0.0], 118.31254484),
+        ] {
+            let rate = if sigma == 0.0 { 0.03 } else { 0.0 };
+            let process = HestonProcess::new(
+                HestonProcessParams::new(rate, 0.0, kappa, theta, sigma, -0.7, v).unwrap(),
+            );
+            let mut state = [100.0, v];
+            QeHeston::new()
+                .step(&process, 0.0, dt, &mut state, &z, &mut [])
+                .unwrap();
+            assert!((state[0] - target).abs() < 2e-8, "{state:?}");
+        }
+    }
+
+    #[test]
+    fn divergent_stock_moment_is_a_pricing_error() {
+        let p = HestonProcess::new(
+            HestonProcessParams::new(0.0, 0.0, 1.0, 1.0, 1.0, 0.9, 1.0).unwrap(),
+        );
+        assert!(
+            QeHeston::new()
+                .step(&p, 0.0, 12.0, &mut [100.0, 1.0], &[0.0; 2], &mut [])
+                .is_err()
+        );
     }
 }

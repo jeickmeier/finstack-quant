@@ -99,20 +99,20 @@ pub(super) fn gl_nodes_weights(order: usize) -> Result<(&'static [f64], &'static
 /// Maps the stored weight-one rule on `[-1, 1]` by a stable midpoint and
 /// half-width and returns `half * sum(w_i * f(x_i))`. Every node costs one
 /// counted evaluation.
-pub(super) fn gauss_legendre_panel<F>(
+pub(super) fn gauss_legendre_panel<const N: usize, F>(
     work: &mut QuadratureWork,
     f: &mut F,
     a: f64,
     b: f64,
     rule: (&[f64], &[f64]),
-) -> Result<f64, Error>
+) -> Result<[f64; N], Error>
 where
-    F: FnMut(f64) -> Result<[f64; 1], Error>,
+    F: FnMut(f64) -> Result<[f64; N], Error>,
 {
     let (nodes, weights) = rule;
     let half = half_width(a, b);
     let mid = midpoint(a, b);
-    let mut sum = NeumaierAccumulator::new();
+    let mut sums = [NeumaierAccumulator::new(); N];
     let mut previous = a;
     for (&node, &weight) in nodes.iter().zip(weights) {
         let x = mid + half * node;
@@ -124,22 +124,31 @@ where
             ));
         }
         previous = x;
-        let [sample] = work.sample(f, x)?;
-        let term = weight * sample;
-        if sample != 0.0 && term == 0.0 {
-            return Err(work.failure(f64::NAN, x, "a nonzero weighted sample underflowed to zero"));
+        let samples = work.sample(f, x)?;
+        for (sum, sample) in sums.iter_mut().zip(samples) {
+            let term = weight * sample;
+            if sample != 0.0 && term == 0.0 {
+                return Err(work.failure(
+                    f64::NAN,
+                    x,
+                    "a nonzero weighted sample underflowed to zero",
+                ));
+            }
+            sum.add(term)
+                .map_err(|_| work.failure(f64::NAN, x, LEGENDRE_NOT_REPRESENTABLE))?;
         }
-        sum.add(term)
-            .map_err(|_| work.failure(f64::NAN, x, LEGENDRE_NOT_REPRESENTABLE))?;
     }
-    let sum = sum
-        .get_total()
-        .map_err(|_| work.failure(f64::NAN, mid, LEGENDRE_NOT_REPRESENTABLE))?;
-    let value = sum * half;
-    if !value.is_finite() || (sum != 0.0 && value == 0.0) {
-        return Err(work.failure(f64::NAN, mid, LEGENDRE_NOT_REPRESENTABLE));
+    let mut out = [0.0; N];
+    for (component, sum) in out.iter_mut().zip(sums) {
+        let total = sum
+            .get_total()
+            .map_err(|_| work.failure(f64::NAN, mid, LEGENDRE_NOT_REPRESENTABLE))?;
+        *component = total * half;
+        if !component.is_finite() || (total != 0.0 && *component == 0.0) {
+            return Err(work.failure(f64::NAN, mid, LEGENDRE_NOT_REPRESENTABLE));
+        }
     }
-    Ok(value)
+    Ok(out)
 }
 
 pub(super) const LEGENDRE_NOT_REPRESENTABLE: &str = "panel estimate is not representable";
@@ -312,10 +321,10 @@ where
 }
 
 /// One pending adaptive Gauss–Legendre panel with its known one-panel value.
-pub(super) struct LegendrePanel {
+pub(super) struct LegendrePanel<const N: usize> {
     a: f64,
     b: f64,
-    coarse: f64,
+    coarse: [f64; N],
     tol: f64,
     depth: usize,
 }
@@ -402,7 +411,64 @@ pub fn gauss_legendre_integrate_adaptive<F>(
 where
     F: FnMut(f64) -> Result<f64, Error>,
 {
+    let report = gauss_legendre_adaptive_components(
+        |x| f(x).map(|v| [v]),
+        a,
+        b,
+        order,
+        tol,
+        max_depth,
+        max_evals,
+    )?;
+    Ok(report.values[0])
+}
+
+/// Componentwise estimate and work count from shared-node adaptive quadrature.
+pub struct LegendreEstimate<const N: usize> {
+    /// Signed integral for each component, in that component's integrated units.
+    pub values: [f64; N],
+    /// Sum of absolute one-panel versus two-panel differences for each component.
+    pub errors: [f64; N],
+    /// Actual number of callback evaluations across all panels and components.
+    pub evaluations: usize,
+}
+
+/// Integrate multiple real components on a shared open-node Gauss–Legendre grid.
+/// Each component must satisfy the absolute error budget. All components are
+/// evaluated in one callback at each node; the first callback error propagates.
+///
+/// # Arguments
+///
+/// * `f` - Deterministic fallible vector integrand of the finite integration coordinate.
+/// * `a` - Finite integration start, in the coordinate units of `f`.
+/// * `b` - Finite integration end. Reversing bounds negates the component values.
+/// * `order` - Number of interior nodes per panel: 2, 4, 8 or 16.
+/// * `tol` - Finite nonnegative absolute estimator allowance for each component.
+/// * `max_depth` - Maximum panel subdivision depth, with the initial panel at zero.
+/// * `max_evals` - Positive cap on the total number of vector callback evaluations.
+///
+/// # Errors
+///
+/// Returns an error for invalid controls, failed callbacks, unresolved panel
+/// geometry, exhausted work or a component that exceeds its estimator allowance.
+pub fn gauss_legendre_adaptive_components<const N: usize, F>(
+    mut f: F,
+    a: f64,
+    b: f64,
+    order: usize,
+    tol: f64,
+    max_depth: usize,
+    max_evals: usize,
+) -> Result<LegendreEstimate<N>, Error>
+where
+    F: FnMut(f64) -> Result<[f64; N], Error>,
+{
     const RULE: &str = "gauss_legendre_integrate_adaptive";
+    if N == 0 {
+        return Err(Error::Validation(format!(
+            "{RULE}: at least one integrand component is required"
+        )));
+    }
     if !a.is_finite() || !b.is_finite() {
         return Err(Error::Validation(format!(
             "{RULE}: endpoints must be finite, got [{a}, {b}]"
@@ -421,7 +487,11 @@ where
     }
     #[allow(clippy::float_cmp)]
     if a == b {
-        return Ok(0.0);
+        return Ok(LegendreEstimate {
+            values: [0.0; N],
+            errors: [0.0; N],
+            evaluations: 0,
+        });
     }
     let (lo, hi, negate) = if a < b { (a, b, false) } else { (b, a, true) };
     let mut work = QuadratureWork {
@@ -442,8 +512,7 @@ where
             ),
         ));
     }
-    let mut sampler = |x: f64| f(x).map(|value| [value]);
-    let coarse = gauss_legendre_panel(&mut work, &mut sampler, lo, hi, rule)?;
+    let coarse = gauss_legendre_panel(&mut work, &mut f, lo, hi, rule)?;
     let mut stack = vec![LegendrePanel {
         a: lo,
         b: hi,
@@ -451,8 +520,8 @@ where
         tol,
         depth: 0,
     }];
-    let mut value = NeumaierAccumulator::new();
-    let mut error = NeumaierAccumulator::new();
+    let mut values = [NeumaierAccumulator::new(); N];
+    let mut errors = [NeumaierAccumulator::new(); N];
     let mut deepest = 0;
 
     while let Some(panel) = stack.pop() {
@@ -466,20 +535,22 @@ where
                 "panel cannot be bisected in binary64 on a nonzero interval",
             ));
         }
-        let left = gauss_legendre_panel(&mut work, &mut sampler, panel.a, mid, rule)?;
-        let right = gauss_legendre_panel(&mut work, &mut sampler, mid, panel.b, rule)?;
-        let refined = left + right;
-        let estimate = (refined - panel.coarse).abs();
-        if !refined.is_finite() || !estimate.is_finite() {
+        let left = gauss_legendre_panel(&mut work, &mut f, panel.a, mid, rule)?;
+        let right = gauss_legendre_panel(&mut work, &mut f, mid, panel.b, rule)?;
+        let refined: [f64; N] = std::array::from_fn(|i| left[i] + right[i]);
+        let estimates: [f64; N] = std::array::from_fn(|i| (refined[i] - panel.coarse[i]).abs());
+        if refined.iter().chain(&estimates).any(|x| !x.is_finite()) {
             return Err(work.failure(f64::NAN, mid, LEGENDRE_NOT_REPRESENTABLE));
         }
-        if estimate <= panel.tol || panel.depth >= max_depth {
-            value
-                .add(refined)
-                .map_err(|_| work.failure(f64::NAN, mid, LEGENDRE_NOT_REPRESENTABLE))?;
-            error
-                .add(estimate)
-                .map_err(|_| work.failure(f64::NAN, mid, LEGENDRE_NOT_REPRESENTABLE))?;
+        if estimates.iter().all(|e| *e <= panel.tol) || panel.depth >= max_depth {
+            for i in 0..N {
+                values[i]
+                    .add(refined[i])
+                    .map_err(|_| work.failure(f64::NAN, mid, LEGENDRE_NOT_REPRESENTABLE))?;
+                errors[i]
+                    .add(estimates[i])
+                    .map_err(|_| work.failure(f64::NAN, mid, LEGENDRE_NOT_REPRESENTABLE))?;
+            }
             continue;
         }
         let left_tol = panel.tol / 2.0;
@@ -502,29 +573,33 @@ where
     }
 
     work.depth = deepest;
-    let value = value.get_total().map_err(|_| {
-        work.failure(
-            f64::NAN,
-            work.last_x,
-            "summed integral is not representable",
-        )
-    })?;
-    let estimate = error.get_total().map_err(|_| {
-        work.failure(
-            f64::NAN,
-            work.last_x,
-            "summed error estimate is not representable",
-        )
-    })?;
-    if estimate > tol {
-        return Err(work.failure(
-            estimate,
-            work.last_x,
-            &format!(
-                "summed error estimate {estimate:.2e} exceeds tolerance {tol:.2e} on \
-                 [{a:.6e}, {b:.6e}] with max_depth {max_depth}"
-            ),
-        ));
+    let mut result = LegendreEstimate {
+        values: [0.0; N],
+        errors: [0.0; N],
+        evaluations: work.evaluations,
+    };
+    for i in 0..N {
+        let value = values[i].get_total().map_err(|_| {
+            work.failure(
+                f64::NAN,
+                work.last_x,
+                "summed integral is not representable",
+            )
+        })?;
+        let estimate = errors[i].get_total().map_err(|_| {
+            work.failure(
+                f64::NAN,
+                work.last_x,
+                "summed error estimate is not representable",
+            )
+        })?;
+        if estimate > tol {
+            return Err(work.failure(estimate, work.last_x, &format!(
+                "summed error estimate {estimate:.2e} exceeds tolerance {tol:.2e} on [{a:.6e}, {b:.6e}] with max_depth {max_depth}"
+            )));
+        }
+        result.values[i] = oriented(value, negate);
+        result.errors[i] = estimate;
     }
-    Ok(oriented(value, negate))
+    Ok(result)
 }

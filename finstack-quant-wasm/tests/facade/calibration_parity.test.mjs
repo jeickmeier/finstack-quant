@@ -27,6 +27,27 @@ const GOLDEN = JSON.parse(
   )
 );
 const HW = GOLDEN.hull_white;
+
+function studentTFixture(name) {
+  return JSON.parse(
+    readFileSync(
+      new URL(`../../../finstack-quant/valuations/credit/tests/fixtures/${name}`, import.meta.url)
+    )
+  );
+}
+
+test('Student-t calibration propagates an unresolved tranche marginal', () => {
+  const envelope = studentTFixture('student_t_unresolved_calibration.json');
+  assert.throws(() => calibration.calibrate(envelope), /marginal quadrature unresolved/);
+});
+
+test('Student-t two-name upfront matches the bivariate-t reference at 32 degrees of freedom', () => {
+  const envelope = studentTFixture('student_t_two_name_calibration.json');
+  const { result } = calibration.calibrate(envelope);
+  assert.equal(result.final_market.prices.TR1_STUDENT_T_DF.unitless, 32);
+  assert.ok(result.step_reports.T.max_residual < 1e-10);
+});
+
 const BASE = '2026-05-08';
 const plain = (value) => JSON.parse(JSON.stringify(value));
 const close = (actual, expected, rel, label) =>
@@ -675,10 +696,10 @@ test('model surface checks expose a verdict, distinct from input errors', () => 
     });
   const clean = surface([0.205, 0.2, 0.205, 0.215, 0.21, 0.215]);
   const config = { ...overlapChecks([100, 100]), check_call_price_spreads: true };
-  assert.equal(models.volatility.checkSurface(clean, config).passed, true);
+  assert.equal(models.volatility.checkSurface(clean, config).status, 'passed');
   const inverted = surface([0.3, 0.3, 0.3, 0.1, 0.1, 0.1]);
   const report = models.volatility.checkSurface(inverted, config);
-  assert.equal(report.passed, false);
+  assert.equal(report.status, 'failed');
   assert.ok(report.counts_by_type.calendar_spread > 0);
   assert.deepEqual(
     models.volatility.checkSurface(clean, {
@@ -741,7 +762,10 @@ test('overlap checks use the actual forward at every expiry', () => {
     quoteType: 'black_lognormal',
     interpolationMode: 'vol',
   });
-  assert.equal(models.volatility.checkSurface(expiring, overlapChecks([100, 105])).passed, true);
+  assert.equal(
+    models.volatility.checkSurface(expiring, overlapChecks([100, 105])).status,
+    'incomplete'
+  );
   for (const forwards of [[], [100], [100, 0], [100, -1], [100, NaN], [100, Infinity]]) {
     assert.throws(() => models.volatility.checkSurface(expiring, overlapChecks(forwards)));
   }
@@ -754,10 +778,13 @@ test('calendar acceptance uses forward moneyness and the configured tolerance', 
     quoteType: 'black_lognormal',
     interpolationMode: 'vol',
   });
-  assert.equal(models.volatility.checkSurface(surface, overlapChecks([100, 100])).passed, true);
+  assert.equal(models.volatility.checkSurface(surface, overlapChecks([100, 100])).status, 'passed');
   const drift = overlapChecks([100, 200]);
-  assert.equal(models.volatility.checkSurface(surface, drift).passed, false);
-  assert.equal(models.volatility.checkSurface(surface, { ...drift, tolerance: 0.09 }).passed, true);
+  assert.equal(models.volatility.checkSurface(surface, drift).status, 'failed');
+  assert.equal(
+    models.volatility.checkSurface(surface, { ...drift, tolerance: 0.09 }).status,
+    'incomplete'
+  );
   surface.free();
 });
 

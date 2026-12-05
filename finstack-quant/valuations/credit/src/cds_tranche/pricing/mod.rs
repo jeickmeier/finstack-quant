@@ -64,6 +64,7 @@ mod pool;
 pub(crate) mod prepared;
 pub(crate) mod pricer;
 mod sensitivities;
+mod student_t_integration;
 
 #[cfg(test)]
 mod tests;

@@ -177,26 +177,29 @@ test('COS separates invalid inputs from a degenerate range', () => {
           option_type: 'call',
           volatility: 0.2,
         },
-        0
+        { initial_terms: 0, initial_l: 10, price_abs_tol: 1e-8 }
       ),
-    kind('validation', /num_terms/)
+    kind('validation', /initial_terms/)
   );
   assert.throws(
     () =>
-      models.bsCosPrice({
-        spot: 100,
-        strike: 100,
-        rate: 0.05,
-        dividend_yield: 0,
-        time_to_expiry: 1,
-        option_type: 'call',
-        volatility: -0.2,
-      }),
+      models.bsCosPrice(
+        {
+          spot: 100,
+          strike: 100,
+          rate: 0.05,
+          dividend_yield: 0,
+          time_to_expiry: 1,
+          option_type: 'call',
+          volatility: -0.2,
+        },
+        { initial_terms: 128, initial_l: 10, price_abs_tol: 1e-8 }
+      ),
     kind('validation')
   );
-  assert.throws(
-    () =>
-      models.bsCosPrice({
+  assert.equal(
+    models.bsCosPrice(
+      {
         spot: 100,
         strike: 100,
         rate: 0.05,
@@ -204,22 +207,27 @@ test('COS separates invalid inputs from a degenerate range', () => {
         time_to_expiry: 0,
         option_type: 'call',
         volatility: 0.2,
-      }),
-    kind('validation', /expiry must be finite and positive/)
+      },
+      { initial_terms: 128, initial_l: 10, price_abs_tol: 1e-8 }
+    ),
+    0
   );
-  // A valid but vanishing expiry leaves no spread to truncate: a numerical failure.
+  // An underflowing stochastic variance is a computation failure.
   assert.throws(
     () =>
-      models.bsCosPrice({
-        spot: 100,
-        strike: 100,
-        rate: 0.05,
-        dividend_yield: 0,
-        time_to_expiry: 1e-320,
-        option_type: 'call',
-        volatility: 0.2,
-      }),
-    kind('computation', /degenerate cumulant set/)
+      models.bsCosPrice(
+        {
+          spot: 100,
+          strike: 100,
+          rate: 0.05,
+          dividend_yield: 0,
+          time_to_expiry: 5e-324,
+          option_type: 'call',
+          volatility: 0.2,
+        },
+        { initial_terms: 128, initial_l: 10, price_abs_tol: 1e-8 }
+      ),
+    kind('computation', /unrepresentable/)
   );
 });
 

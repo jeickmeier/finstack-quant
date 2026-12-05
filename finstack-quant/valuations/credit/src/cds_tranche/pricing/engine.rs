@@ -4,7 +4,7 @@
 use super::prepared::{PeriodTiming, PreparedProjection};
 use super::pricer::{
     BESPOKE_SETTLEMENT_DAYS, CdsTranchePricer, EffectiveStructure, INDEX_SETTLEMENT_DAYS,
-    PROBABILITY_CLIP, ProjectedDiscountedRow,
+    ProjectedDiscountedRow,
 };
 use crate::cds_tranche::CdsTranche;
 use finstack_quant_cashflows::builder::{CashFlowMeta, CashFlowSchedule};
@@ -28,8 +28,7 @@ impl CdsTranchePricer {
             default_prob,
             "default_probability",
         )?;
-        let p = default_prob.clamp(PROBABILITY_CLIP, 1.0 - PROBABILITY_CLIP);
-        self.copula_spec.default_threshold(p)
+        self.copula_spec.default_threshold(default_prob)
     }
 
     pub(super) fn conditional_default_prob_copula(
@@ -39,6 +38,9 @@ impl CdsTranchePricer {
         factor_realization: &[f64],
         correlation: f64,
     ) -> f64 {
+        if default_threshold.is_infinite() && (0.0..=1.0).contains(&correlation) {
+            return f64::from(default_threshold.is_sign_positive());
+        }
         copula
             .conditional_default_prob(default_threshold, factor_realization, correlation)
             .clamp(0.0, 1.0)
@@ -48,6 +50,7 @@ impl CdsTranchePricer {
         Self {
             copula_spec: CopulaSpec::Gaussian,
             copula: Arc::new(GaussianCopula::new()),
+            student_t_rules: Default::default(),
         }
     }
 
@@ -56,7 +59,7 @@ impl CdsTranchePricer {
     /// # Arguments
     ///
     /// * `copula_spec` - Copula model used for every valuation performed by
-    ///   the pricer: Gaussian, Student-t (degrees of freedom above 2; typical
+    ///   the pricer: Gaussian, Student-t (degrees of freedom in `(2, 1e8]`; typical
     ///   4-10 for CDX), random factor loading (loading volatility in
     ///   `[0, 0.5]`) or the global-plus-sector multi-factor copula.
     ///
@@ -76,6 +79,7 @@ impl CdsTranchePricer {
         Ok(Self {
             copula_spec,
             copula: Arc::from(copula),
+            student_t_rules: Default::default(),
         })
     }
 
@@ -88,6 +92,13 @@ impl CdsTranchePricer {
     ///
     /// # Returns
     /// The present value of the tranche
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for invalid trade or market data and when the factor
+    /// integration cannot resolve a bounded expectation. Student-t partial
+    /// tranche prices require the 32- and 64-point scale rules to recover each
+    /// marginal PD and agree on the tranche payoff within its integration budget.
     ///
     /// # Settlement Convention
     ///

@@ -19,189 +19,189 @@
       "side": "call",
       "style": "european",
       "steps": 51,
-      "pv": 9.226864785088383
+      "pv": 9.226864785088381
     },
     {
       "volatility": 0.2,
       "side": "call",
       "style": "european",
       "steps": 101,
-      "pv": 9.226969089164786
+      "pv": 9.226969089165097
     },
     {
       "volatility": 0.2,
       "side": "call",
       "style": "european",
       "steps": 201,
-      "pv": 9.226996241890545
+      "pv": 9.226996241889927
     },
     {
       "volatility": 0.2,
       "side": "call",
       "style": "american",
       "steps": 51,
-      "pv": 9.226864793200363
+      "pv": 9.226864793200361
     },
     {
       "volatility": 0.2,
       "side": "call",
       "style": "american",
       "steps": 101,
-      "pv": 9.226969107205878
+      "pv": 9.226969107206184
     },
     {
       "volatility": 0.2,
       "side": "call",
       "style": "american",
       "steps": 201,
-      "pv": 9.226996267450955
+      "pv": 9.226996267450332
     },
     {
       "volatility": 0.2,
       "side": "call",
       "style": "bermudan",
-      "steps": 51,
-      "pv": 9.226864785252246
+      "steps": 365,
+      "pv": 9.227002690659221
     },
     {
       "volatility": 0.2,
       "side": "call",
       "style": "bermudan",
-      "steps": 101,
-      "pv": 9.226969090132497
+      "steps": 1095,
+      "pv": 9.227005196838157
     },
     {
       "volatility": 0.2,
       "side": "call",
       "style": "bermudan",
-      "steps": 201,
-      "pv": 9.226996243765338
+      "steps": 1825,
+      "pv": 9.227005398007815
     },
     {
       "volatility": 0.2,
       "side": "put",
       "style": "european",
       "steps": 51,
-      "pv": 6.329939904483146
+      "pv": 6.329939904483147
     },
     {
       "volatility": 0.2,
       "side": "put",
       "style": "european",
       "steps": 101,
-      "pv": 6.3300442085588156
+      "pv": 6.330044208558572
     },
     {
       "volatility": 0.2,
       "side": "put",
       "style": "european",
       "steps": 201,
-      "pv": 6.330071361284629
+      "pv": 6.330071361285098
     },
     {
       "volatility": 0.2,
       "side": "put",
       "style": "american",
       "steps": 51,
-      "pv": 6.658078888418979
+      "pv": 6.658078888418977
     },
     {
       "volatility": 0.2,
       "side": "put",
       "style": "american",
       "steps": 101,
-      "pv": 6.659392925382268
+      "pv": 6.659392925382078
     },
     {
       "volatility": 0.2,
       "side": "put",
       "style": "american",
       "steps": 201,
-      "pv": 6.6601648261916635
+      "pv": 6.66016482619203
     },
     {
       "volatility": 0.2,
       "side": "put",
       "style": "bermudan",
-      "steps": 51,
-      "pv": 6.562814595106815
+      "steps": 365,
+      "pv": 6.566939511129274
     },
     {
       "volatility": 0.2,
       "side": "put",
       "style": "bermudan",
-      "steps": 101,
-      "pv": 6.568116624398728
+      "steps": 1095,
+      "pv": 6.5671301852374455
     },
     {
       "volatility": 0.2,
       "side": "put",
       "style": "bermudan",
-      "steps": 201,
-      "pv": 6.566798924986912
+      "steps": 1825,
+      "pv": 6.566990224702215
     },
     {
       "volatility": 0.9,
       "side": "call",
       "style": "european",
       "steps": 51,
-      "pv": 35.00355837893106
+      "pv": 35.00355837893105
     },
     {
       "volatility": 0.9,
       "side": "call",
       "style": "european",
       "steps": 101,
-      "pv": 35.00396583048521
+      "pv": 35.003965830485214
     },
     {
       "volatility": 0.9,
       "side": "call",
       "style": "european",
       "steps": 201,
-      "pv": 35.004071934789806
+      "pv": 35.0040719347898
     },
     {
       "volatility": 0.9,
       "side": "call",
       "style": "american",
       "steps": 51,
-      "pv": 35.05748416323965
+      "pv": 35.05748416323964
     },
     {
       "volatility": 0.9,
       "side": "call",
       "style": "american",
       "steps": 101,
-      "pv": 35.058591040911544
+      "pv": 35.05859104091153
     },
     {
       "volatility": 0.9,
       "side": "call",
       "style": "american",
       "steps": 201,
-      "pv": 35.05907812283408
+      "pv": 35.059078122834094
     },
     {
       "volatility": 0.9,
       "side": "call",
       "style": "bermudan",
-      "steps": 51,
-      "pv": 35.04027413942128
+      "steps": 365,
+      "pv": 35.041748539609955
     },
     {
       "volatility": 0.9,
       "side": "call",
       "style": "bermudan",
-      "steps": 101,
-      "pv": 35.041282309850196
+      "steps": 1095,
+      "pv": 35.04176291117488
     },
     {
       "volatility": 0.9,
       "side": "call",
       "style": "bermudan",
-      "steps": 201,
-      "pv": 35.04185655927351
+      "steps": 1825,
+      "pv": 35.04177969337347
     },
     {
       "volatility": 0.9,
@@ -222,49 +222,49 @@
       "side": "put",
       "style": "european",
       "steps": 201,
-      "pv": 32.10714705418483
+      "pv": 32.107147054184814
     },
     {
       "volatility": 0.9,
       "side": "put",
       "style": "american",
       "steps": 51,
-      "pv": 32.63003502687932
+      "pv": 32.63003502687931
     },
     {
       "volatility": 0.9,
       "side": "put",
       "style": "american",
       "steps": 101,
-      "pv": 32.629256135642805
+      "pv": 32.62925613564282
     },
     {
       "volatility": 0.9,
       "side": "put",
       "style": "american",
       "steps": 201,
-      "pv": 32.6282691115201
+      "pv": 32.628269111520105
     },
     {
       "volatility": 0.9,
       "side": "put",
       "style": "bermudan",
-      "steps": 51,
-      "pv": 32.46190036914156
+      "steps": 365,
+      "pv": 32.461670966002615
     },
     {
       "volatility": 0.9,
       "side": "put",
       "style": "bermudan",
-      "steps": 101,
-      "pv": 32.46030664806677
+      "steps": 1095,
+      "pv": 32.46067894530359
     },
     {
       "volatility": 0.9,
       "side": "put",
       "style": "bermudan",
-      "steps": 201,
-      "pv": 32.46080323991557
+      "steps": 1825,
+      "pv": 32.460921285170485
     }
   ]
 }

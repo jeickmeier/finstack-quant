@@ -76,6 +76,13 @@ test('forward Greeks are the Rust ForwardGreeks object', () => {
 });
 
 const heston = { v0: 0.04, kappa: 2, theta: 0.04, vol_of_vol: 0.3, rho: -0.7 };
+test('zero-volatility ATM vega matches the one-sided option price bump', () => {
+  const density = 1 / Math.sqrt(2 * Math.PI);
+  assert.ok(Math.abs(models.blackShiftedVega(100, 100, 0, 1, 0) - 100 * density) < 1e-12);
+  const price = models.bachelierPrice(0.03, 0.03, 1e-4, 1, true);
+  assert.ok(Math.abs(price * 100e6 * 5 - 19947.114020071636) < 1e-6);
+});
+
 const hestonContract = (optionType, dividendYield = 0) =>
   models.optionContractParams({
     spot: 100,
@@ -97,6 +104,34 @@ test('Fourier Heston delegates typed contracts and variance dynamics to Rust', (
   assert.throws(() =>
     models.hestonPrice(hestonContract('call'), dynamics, { u_max: 2, panels: 1, gl_order: 3 })
   );
+});
+
+test('Heston prices zero opening variance and zero vol-of-vol', () => {
+  const contract = hestonContract('call', 0.02);
+  const dynamics = models.hestonParams({ ...heston, v0: 0, vol_of_vol: 0 });
+  const volatility = Math.sqrt(0.04 * (1 + Math.expm1(-2) / 2));
+  const expected = models.bsPrice({ ...contract, volatility });
+  assert.ok(Math.abs(models.hestonPrice(contract, dynamics) - expected) < 1e-12);
+  const est = models.monteCarlo.priceHeston(contract, dynamics, {
+    num_paths: 4096,
+    num_steps: 1,
+    seed: 7n,
+  });
+  assert.ok(Math.abs(Number(est.mean.amount) - expected) < 5 * est.stderr);
+});
+
+test('one-step Heston preserves the forward with tiny positive vol-of-vol', () => {
+  const contract = { ...hestonContract('call'), rate: 0, time_to_expiry: 1 / 12 };
+  const dynamics = { ...heston, v0: 0.09, theta: 0.01, vol_of_vol: 0.00001 };
+  const controls = { num_paths: 8192, num_steps: 1, seed: 7n };
+  const call = models.monteCarlo.priceHeston(contract, dynamics, controls);
+  const put = models.monteCarlo.priceHeston(
+    { ...contract, option_type: 'put' },
+    dynamics,
+    controls
+  );
+  const difference = Number(call.mean.amount) - Number(put.mean.amount);
+  assert.ok(Math.abs(difference) <= 5 * (call.stderr + put.stderr), `call minus put ${difference}`);
 });
 
 test('priceHeston defaults numPaths and seed from the Rust registry and returns MoneyEstimate', () => {
@@ -134,10 +169,20 @@ test('SabrSmile single-strike vol and arbitrage verdict come from Rust', () => {
   );
   assert.deepEqual(smile.validateNoArbitrage(strikes, 0), {
     vol_surface_id: 'sabr-smile',
-    passed: true,
+    status: 'passed',
     violations: [],
     counts_by_type: {},
-    counts_by_severity: {},
+    coverage: [
+      ['premium_bounds', 5],
+      ['vertical_spreads', 5],
+      ['convexity', 4],
+    ].map(([check, count]) => ({
+      check,
+      evaluated: count,
+      required: count,
+      breaches: 0,
+      status: 'passed',
+    })),
   });
   assert.equal('arbitrageDiagnostics' in smile, false);
   smile.free();
@@ -160,6 +205,15 @@ test('SabrCalibrator.withShift parses "auto" in Rust and rejects booleans', () =
     () => new SabrCalibrator().withShift('AUTO'),
     kind('validation', /SABR shift must be null\/None, a number, or "auto"/)
   );
+});
+
+test('optionCalculation preserves intrinsic and returns null for singular Greeks', () => {
+  const result = models.optionCalculation({
+    model: { kind: 'black76', forward: 105, strike: 100, expiry: 1, df: 0.95, is_call: true },
+    solve: { kind: 'price', vol: 0 },
+  });
+  assert.equal(result.price, 4.75);
+  assert.equal(result.greeks, null);
 });
 
 test('optionCalculation prices, inverts and returns the model Greeks in one call', () => {

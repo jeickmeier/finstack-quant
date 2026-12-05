@@ -1143,7 +1143,7 @@ export default [
       2.1,
       50
     ],
-    "description": "Feasible domain for `df` as `(lower_bound, upper_bound)`.\n\n`df` must be > 2 for finite variance. Typical range: `(2.1, 50.0)`."
+    "description": "Feasible domain for `df` as `(lower_bound, upper_bound)`.\n\nBoth bounds must be in `(2, 1e8]` and the lower bound must be strictly\nsmaller than the upper bound. A typical range is `(2.1, 50.0)`."
   },
   {
     "path": "#/$defs/d_08aea844abd10cb00e40/oneOf/7/properties/df_bounds/prefixItems/0",

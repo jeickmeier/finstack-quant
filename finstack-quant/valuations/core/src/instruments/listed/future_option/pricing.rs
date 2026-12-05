@@ -217,6 +217,19 @@ impl FutureOptionTerms {
                     option_type: self.option_type,
                 };
                 params.validate()?;
+                // The dated option owns the work target; the raw LR tree takes a literal odd count.
+                let config = crate::instruments::pricing_overrides::ModelConfig {
+                    tree_steps: Some(steps),
+                    ..Default::default()
+                };
+                let (steps, _) = crate::instruments::pricing::equity_lattice::aligned_lr_nodes(
+                    &config,
+                    as_of,
+                    self.expiry,
+                    self.day_count,
+                    &[],
+                    false,
+                )?;
                 BinomialTree::new(
                     steps,
                     finstack_quant_models::trees::binomial_tree::TreeType::LeisenReimer,

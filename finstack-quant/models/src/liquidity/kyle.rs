@@ -24,8 +24,7 @@ use super::impact::{ExecutionTrajectory, ImpactEstimate, TradeParams};
 /// delta_price = lambda * order_flow
 /// ```
 ///
-/// Lambda can be estimated from the Amihud ratio or regressed from
-/// trade-and-quote data.
+/// Supply a coefficient from signed-flow data or the unsigned volume proxy.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(try_from = "RawKyleLambdaModel")]
@@ -49,34 +48,24 @@ impl TryFrom<RawKyleLambdaModel> for KyleLambdaModel {
     }
 }
 
-/// Estimate price-space lambda from observed volume/return series and a
-/// reference price.
-///
-/// ```text
-/// lambda ~= mean(|r_t| / V_t) * reference_price
-/// ```
-///
-/// Returns `None` when the inputs are empty, mismatched in length, otherwise
-/// invalid, or when `reference_price` is non-positive/non-finite.
-///
-/// Argument order matches [`super::amihud_illiquidity`]: returns first,
-/// then the aligned volumes.
+/// Estimate the unsigned volume proxy for Kyle impact in currency per traded unit squared.
 ///
 /// # Arguments
 ///
-/// * `returns` - Simple decimal returns aligned one-for-one with `volumes`.
-/// * `volumes` - Strictly positive volume observations in consistent share
-///   or contract units.
-/// * `reference_price` - Positive price per share or contract used to
-///   convert the return-space Amihud ratio into price-space lambda.
-pub fn kyle_lambda(returns: &[f64], volumes: &[f64], reference_price: f64) -> Option<f64> {
-    if returns.is_empty() || returns.len() != volumes.len() {
-        return None;
-    }
-    let illiq = super::amihud_illiquidity(returns, volumes)?;
-    KyleLambdaModel::from_amihud(illiq, reference_price)
-        .ok()
-        .map(|m| m.lambda())
+/// * `returns` - Daily simple decimal returns in chronological order, each at least −1.
+/// * `share_volumes` - Aligned positive daily quantities in shares or contracts.
+/// * `reference_price` - Finite positive currency price per matching share or contract.
+///
+/// # Errors
+///
+/// Malformed samples, an invalid price, or an unrepresentable result produce a
+/// validation error. Empty aligned samples return `Ok(None)`.
+pub fn kyle_volume_proxy(
+    returns: &[f64],
+    share_volumes: &[f64],
+    reference_price: f64,
+) -> Result<Option<f64>> {
+    super::estimators::mean_return_per_volume(returns, share_volumes, reference_price)
 }
 
 impl KyleLambdaModel {
@@ -95,35 +84,6 @@ impl KyleLambdaModel {
             return Err(invalid_input("lambda must be finite and non-negative"));
         }
         Ok(Self { lambda })
-    }
-
-    /// Estimate price-space lambda from an Amihud ratio and reference price.
-    ///
-    /// ```text
-    /// lambda ~= amihud_ratio * reference_price
-    /// ```
-    ///
-    /// # Errors
-    ///
-    /// Returns `finstack_quant_core::Error::Validation` if inputs are non-finite, negative, or if
-    /// `reference_price` is zero.
-    ///
-    /// # Arguments
-    ///
-    /// * `amihud_ratio` - Non-negative mean absolute decimal return per unit
-    ///   volume.
-    /// * `reference_price` - Positive price per share or contract used to
-    ///   convert the return-space ratio into price-space lambda.
-    pub fn from_amihud(amihud_ratio: f64, reference_price: f64) -> Result<Self> {
-        if !amihud_ratio.is_finite() || amihud_ratio < 0.0 {
-            return Err(invalid_input(
-                "amihud_ratio must be finite and non-negative",
-            ));
-        }
-        if !reference_price.is_finite() || reference_price <= 0.0 {
-            return Err(invalid_input("reference_price must be finite and positive"));
-        }
-        Self::new(amihud_ratio * reference_price)
     }
 
     /// Get the lambda parameter.
@@ -162,10 +122,7 @@ impl KyleLambdaModel {
         ))
     }
 
-    /// Compute the optimal execution trajectory.
-    ///
-    /// Returns the number of shares to trade in each time bucket to
-    /// minimize expected cost + risk aversion * variance.
+    /// Divide signed inventory equally over the execution horizon and score its cost and variance.
     ///
     /// # Arguments
     ///
@@ -174,12 +131,12 @@ impl KyleLambdaModel {
     ///
     /// # Returns
     ///
-    /// Optimal trajectory as quantities per bucket.
+    /// Uniform trajectory with signed quantities per bucket.
     ///
     /// # Errors
     ///
     /// Returns a validation error for invalid trade inputs or a zero bucket count.
-    pub fn optimal_trajectory(
+    pub fn uniform_trajectory(
         &self,
         params: &TradeParams,
         num_buckets: usize,
@@ -231,13 +188,13 @@ mod tests {
             let mut params = test_params(1000.0).unwrap();
             params.daily_volatility = volatility;
             assert!(model.estimate_cost(&params).is_err());
-            assert!(model.optimal_trajectory(&params, 1).is_err());
+            assert!(model.uniform_trajectory(&params, 1).is_err());
         }
         for reference_price in [f64::NAN, f64::INFINITY, -1.0, 0.0] {
             let mut params = test_params(1000.0).unwrap();
             params.reference_price = Some(reference_price);
             assert!(model.estimate_cost(&params).is_err());
-            assert!(model.optimal_trajectory(&params, 1).is_err());
+            assert!(model.uniform_trajectory(&params, 1).is_err());
         }
     }
 
@@ -259,7 +216,6 @@ mod tests {
             horizon_days: 5.0,
             daily_volatility: 0.02,
             profile: test_profile()?,
-            risk_aversion: None,
             reference_price: None,
         })
     }
@@ -281,24 +237,41 @@ mod tests {
     }
 
     #[test]
-    fn from_amihud_calibrates_price_space_lambda()
+    fn cash_turnover_and_share_volume_have_distinct_units()
     -> std::result::Result<(), Box<dyn std::error::Error>> {
-        let model = KyleLambdaModel::from_amihud(1e-8, 100.0)?;
-        assert!((model.lambda() - 1e-6).abs() < 1e-12);
+        assert_eq!(
+            crate::liquidity::amihud_illiquidity(&[0.01], &[1_000_000.0])?,
+            Some(1e-8)
+        );
+        let model = KyleLambdaModel::new(kyle_volume_proxy(&[0.01], &[10_000.0], 100.0)?.unwrap())?;
+        assert!((model.lambda() - 1e-4).abs() < 1e-12);
 
         let params = test_params(10_000.0)?;
         let est = model.estimate_cost(&params)?;
-        assert!((est.total_cost - 50.0).abs() < 1e-10);
-        assert!((est.cost_bp - 0.5).abs() < 1e-10);
+        assert!((est.total_cost - 5_000.0).abs() < 1e-10);
+        assert!((est.cost_bp - 50.0).abs() < 1e-10);
         Ok(())
     }
 
     #[test]
     fn kyle_lambda_calibrates_price_space_lambda() {
-        let lambda =
-            kyle_lambda(&[0.01, -0.02], &[100.0, 200.0], 50.0).expect("valid price-space inputs");
+        let lambda = kyle_volume_proxy(&[0.01, -0.02], &[100.0, 200.0], 50.0)
+            .unwrap()
+            .expect("valid price-space inputs");
         assert!((lambda - 0.005).abs() < 1e-15);
-        assert_eq!(kyle_lambda(&[0.01], &[100.0], 0.0), None);
+        assert!(kyle_volume_proxy(&[0.01], &[100.0], 0.0).is_err());
+    }
+
+    #[test]
+    fn proxy_scales_price_and_volume_before_restoring_the_mean() {
+        assert_eq!(
+            kyle_volume_proxy(&[f64::MAX], &[0.25], 0.25).unwrap(),
+            Some(f64::MAX)
+        );
+        let tiny = f64::from_bits(1);
+        assert_eq!(kyle_volume_proxy(&[tiny], &[4.0], 4.0).unwrap(), Some(tiny));
+        assert!(kyle_volume_proxy(&[-1.01], &[1.0], 1.0).is_err());
+        assert_eq!(kyle_volume_proxy(&[], &[], 100.0).unwrap(), None);
     }
 
     #[test]
@@ -339,7 +312,7 @@ mod tests {
     fn trajectory_uniform_execution() -> std::result::Result<(), Box<dyn std::error::Error>> {
         let model = KyleLambdaModel::new(0.001)?;
         let params = test_params(10_000.0)?;
-        let traj = model.optimal_trajectory(&params, 5)?;
+        let traj = model.uniform_trajectory(&params, 5)?;
 
         assert_eq!(traj.quantities.len(), 5);
         let expected = 10_000.0 / 5.0;
@@ -359,7 +332,7 @@ mod tests {
     fn trajectory_remaining_monotone() -> std::result::Result<(), Box<dyn std::error::Error>> {
         let model = KyleLambdaModel::new(0.001)?;
         let params = test_params(10_000.0)?;
-        let traj = model.optimal_trajectory(&params, 10)?;
+        let traj = model.uniform_trajectory(&params, 10)?;
 
         for i in 1..traj.remaining.len() {
             assert!(
@@ -384,7 +357,7 @@ mod tests {
         let expected = model.estimate_cost(&params)?.execution_risk.powi(2);
         assert!(expected > 0.0);
         for n in [1_usize, 5] {
-            let traj = model.optimal_trajectory(&params, n)?;
+            let traj = model.uniform_trajectory(&params, n)?;
             assert!(
                 ((traj.cost_variance - expected) / expected).abs() < 1e-9,
                 "n={n}: cost_variance {} must reproduce execution_risk^2 {expected}",
@@ -397,7 +370,7 @@ mod tests {
     #[test]
     fn trajectory_rejects_zero_buckets() -> std::result::Result<(), Box<dyn std::error::Error>> {
         let model = KyleLambdaModel::new(0.001)?;
-        assert!(model.optimal_trajectory(&test_params(1000.0)?, 0).is_err());
+        assert!(model.uniform_trajectory(&test_params(1000.0)?, 0).is_err());
         Ok(())
     }
 }

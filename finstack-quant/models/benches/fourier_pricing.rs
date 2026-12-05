@@ -20,8 +20,7 @@ use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
 use finstack_quant_models::closed_form::{
     HestonFourierSettings, bs_price, heston_call_price_fourier,
 };
-use finstack_quant_models::fourier::characteristic_function::BlackScholesCf;
-use finstack_quant_models::fourier::cos::{CosConfig, CosPricer};
+use finstack_quant_models::fourier::cos::{CosConfig, bs_cos_price};
 use finstack_quant_models::monte_carlo::process::heston::HestonProcessParams;
 use finstack_quant_models::types::OptionType;
 use std::hint::black_box;
@@ -164,20 +163,37 @@ fn validate_heston_controls() {
     );
 }
 
-// COS strip pricing (#13): strike-independent coefficient reuse.
-fn bench_cos_strip(c: &mut Criterion) {
-    let mut group = c.benchmark_group("cos_strip");
+// COS scalar pricing across a strike batch.
+fn bench_cos_batch(c: &mut Criterion) {
+    let mut group = c.benchmark_group("cos_batch");
 
     for &n in &[16_usize, 64, 256] {
         group.bench_with_input(BenchmarkId::from_parameter(n), &n, |b, &n| {
             let spot = 100.0;
             let (r, q, sigma, t) = (0.03_f64, 0.01_f64, 0.20_f64, 1.0_f64);
-            let cf = BlackScholesCf { r, q, sigma };
-            let pricer = CosPricer::new(&cf, CosConfig::default());
+            let config = CosConfig::new(64, 10.0, 1e-8).expect("valid controls");
             let strikes = make_strikes(spot, n);
-            let prices = pricer
-                .price_strip(spot, &strikes, r, t, OptionType::Call)
-                .expect("valid COS preflight prices");
+            let price_batch = |strikes: &[f64]| {
+                strikes
+                    .iter()
+                    .map(|&strike| {
+                        bs_cos_price(
+                            &finstack_quant_models::types::OptionMarketParams {
+                                spot,
+                                strike,
+                                rate: r,
+                                dividend_yield: q,
+                                volatility: sigma,
+                                time_to_expiry: t,
+                                option_type: OptionType::Call,
+                            },
+                            &config,
+                        )
+                        .expect("resolved COS premium")
+                    })
+                    .collect::<Vec<_>>()
+            };
+            let prices = price_batch(&strikes);
             validate_call_prices(spot, &strikes, &prices, r, q, t);
             for (&strike, &price) in strikes.iter().zip(&prices) {
                 let reference = bs_price(&finstack_quant_models::types::OptionMarketParams {
@@ -196,13 +212,7 @@ fn bench_cos_strip(c: &mut Criterion) {
                 );
             }
 
-            b.iter(|| {
-                black_box(
-                    pricer
-                        .price_strip(spot, black_box(&strikes), r, t, OptionType::Call)
-                        .expect("COS call prices"),
-                )
-            });
+            b.iter(|| black_box(price_batch(black_box(&strikes))));
         });
     }
     group.finish();
@@ -300,5 +310,5 @@ fn bench_heston_fourier_scalar_batch(c: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(benches, bench_cos_strip, bench_heston_fourier_scalar_batch);
+criterion_group!(benches, bench_cos_batch, bench_heston_fourier_scalar_batch);
 criterion_main!(benches);

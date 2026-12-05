@@ -1,82 +1,26 @@
-//! Generic HW1F Longstaff-Schwartz MC pricer for callable rate exotics.
-//!
-//! The pricer drives a user-supplied [`ExerciseBoundaryPayoff`] along
-//! simulated short-rate paths produced by an exact HW1F discretization.
-//! A two-phase algorithm is used:
-//!
-//! 1. **Forward pass.** For each path the harness runs the full simulation
-//!    (accumulating the pathwise money-market numeraire `B(t)`, exposed to
-//!    payoffs via `StateKey::BankAccount`) and records per-path the time-0
-//!    PV reported by [`crate::monte_carlo::traits::Payoff::value`], as well
-//!    as the short rate, undiscounted exercise value, bank factor, and
-//!    inactive flag at each exercise date.
-//! 2. **Backward pass.** Starting from maturity, the harness decomposes each
-//!    path's value into a pre-exercise component (cashflows on or before the
-//!    exercise date, via [`ExerciseBoundaryPayoff::value_after`]) and a
-//!    post-exercise component. It regresses the at-exercise continuation of
-//!    the *post-exercise* component (`(cashflow[p] − pre[p]) · B_p(t_ex)`) via
-//!    [`crate::monte_carlo::pricer::lsq::solve_least_squares`] against the
-//!    [`crate::rates::hw1f::ShortRateBasis`] (ITM + active paths only) and rolls the per-path
-//!    cashflow vector back, overwriting only the post-exercise portion with
-//!    the pathwise-discounted call value (`cashflow[p] = pre[p] +
-//!    exercise_value / B_p(t_ex)`) whenever exercise is optimal — coupons
-//!    paid before the call date are neither regressed nor dropped.
-//!    Discounting with ratios of the pathwise `B(t)` (rather than the
-//!    deterministic curve DF) keeps the payoff/numeraire correlation that the
-//!    short-rate model exists to capture.
-//! 3. **Aggregation.** The average of the per-path cashflows is reported
-//!    as the LSMC PV estimate together with a 95% confidence interval.
-//!
-//! Product payoffs implement [`ExerciseBoundaryPayoff`] (a supertrait of
-//! [`crate::monte_carlo::traits::Payoff`]); the harness is entirely agnostic to the product-specific
-//! cashflow logic.
-//!
-//! # In-sample upward bias and split-sample option
-//!
-//! Plain Longstaff-Schwartz regresses continuation values and prices the
-//! callable on the **same** path set, which biases the reported PV *upward*
-//! relative to the true callable value (the optimizer sees its own noise as
-//! signal). The bias is typically modest for standard swaption/Bermudan
-//! setups with `num_paths ≳ 10⁴` and the default basis, but grows with richer
-//! bases and fewer paths.
-//!
-//! Setting [`Hw1fMcConfig::oos_lsmc`]
-//! to `true` switches to a split-sample estimator: even-indexed raw streams
-//! drive the regression, odd-indexed streams are priced under that fitted
-//! policy. The pricing half evaluates an out-of-sample (sub-optimal but
-//! noise-independent) policy and is unbiased for that policy — yielding a
-//! conservative lower-side complement to the in-sample upper-biased estimate.
-//! Standard error rises by roughly √2 because only half the paths drive the
-//! aggregation; combine the two bounds for an unbiased bracket.
-//!
-//! # References
-//!
-//! - Longstaff-Schwartz LSMC and Monte Carlo exercise: `docs/REFERENCES.md#glasserman-2004-monte-carlo`
-//! - Hull-White short-rate context: `docs/REFERENCES.md#hull-options-futures`
+//! Callable issuer policies trained on separate independent base streams and replayed in contractual order.
 
-use crate::monte_carlo::pricer::lsq::solve_least_squares;
-use crate::monte_carlo::process::ou::HullWhite1FParams;
+use super::FittedHullWhite;
 use crate::monte_carlo::results::MoneyEstimate;
 use crate::rates::hw1f::config::Hw1fMcConfig;
 use crate::rates::hw1f::exercise::ExerciseBoundaryPayoff;
 use crate::rates::hw1f::mc::{Hw1fPaths, build_event_aligned_grid, money_estimate_from_pairs};
+use finstack_quant_core::Error;
 use finstack_quant_core::Result;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::math::time_grid::TimeGrid;
+use nalgebra::{DMatrix, DVector};
 
 /// Generic HW1F LSMC pricer for callable rate exotics.
 pub struct Hw1fLsmcPricer {
-    /// Fully-specified HW1F short-rate parameters: κ, σ, and the
-    /// time-dependent mean-reversion level θ(t).
-    ///
-    /// The simulated short rate follows `dr_t = κ·(θ(t) - r_t)·dt + σ·dW_t`.
-    /// θ(t) MUST be bootstrapped from the product's discount curve (see
-    /// [`crate::rates::hw1f::prepare_hw1f_params`])
-    /// so the simulated short rate reprices the initial curve — a constant θ
-    /// makes the process a plain Vasicek that mis-reprices any non-flat curve.
-    pub process_params: HullWhite1FParams,
-    /// Initial short rate r(0).
-    pub r0: f64,
+    /// Dated, curve-fitted Hull–White dynamics shared by training and pricing.
+    pub model: FittedHullWhite,
+    /// Independent training streams, additional to the pricing streams in `config.num_paths`.
+    pub training_groups: usize,
+    /// Minimum admitted smallest-to-largest scaled singular-value ratio, strictly between zero and one.
+    pub rank_tolerance: f64,
+    /// Maximum iterations of the continuation design's singular value decomposition.
+    pub svd_iterations: usize,
     /// Event (coupon/observation) times driving the payoff, strictly increasing.
     pub event_times: Vec<f64>,
     /// Exercise times — must be a subset of `event_times`.
@@ -91,16 +35,131 @@ pub struct Hw1fLsmcPricer {
     pub currency: Currency,
 }
 
+#[derive(Clone, Default)]
+struct Snapshot {
+    basis: Vec<f64>,
+    common_state: bool,
+    call: f64,
+    bank: f64,
+    retained_pv: f64,
+}
+
+struct Policy {
+    coefficients: Vec<f64>,
+    scales: Vec<f64>,
+    response_scale: f64,
+}
+
+impl Policy {
+    fn fit(
+        rows: &[&[f64]],
+        response: &[f64],
+        groups: usize,
+        common: bool,
+        tolerance: f64,
+        iterations: usize,
+    ) -> Result<Self> {
+        let width = rows.first().map_or(0, |row| row.len());
+        if width == 0 || groups < width.max(2) || (width == 1) != common {
+            return Err(Error::Validation(format!(
+                "insufficient eligible training groups or invalid decision basis: {groups} groups for {width} columns"
+            )));
+        }
+        let mut scales = vec![0.0_f64; width];
+        for row in rows {
+            if row.len() != width
+                || row[0].to_bits() != 1.0_f64.to_bits()
+                || !row.iter().all(|v| v.is_finite())
+            {
+                return Err(Error::Validation("invalid issuer decision basis".into()));
+            }
+            for (scale, value) in scales.iter_mut().zip(*row) {
+                *scale = scale.max(value.abs());
+            }
+        }
+        if scales.contains(&0.0) || !response.iter().all(|v| v.is_finite()) {
+            return Err(Error::Validation(
+                "zero basis column or non-finite issuer response".into(),
+            ));
+        }
+        let response_scale = response.iter().fold(0.0_f64, |scale, y| scale.max(y.abs()));
+        let ys = DVector::from_iterator(
+            response.len(),
+            response.iter().map(|y| {
+                if response_scale == 0.0 {
+                    0.0
+                } else {
+                    y / response_scale
+                }
+            }),
+        );
+        let coefficients = if common {
+            vec![ys.mean()]
+        } else {
+            let design = DMatrix::from_fn(rows.len(), width, |i, j| rows[i][j] / scales[j]);
+            let svd = design
+                .try_svd(true, true, f64::EPSILON, iterations)
+                .ok_or_else(|| {
+                    Error::Validation("issuer continuation SVD failed to converge".into())
+                })?;
+            let singular = &svd.singular_values;
+            if !singular.iter().all(|s| s.is_finite())
+                || singular[0] <= 0.0
+                || singular[width - 1] / singular[0] <= tolerance
+            {
+                return Err(Error::Validation(
+                    "rank-deficient issuer continuation design".into(),
+                ));
+            }
+            svd.solve(&ys, 0.0)
+                .map_err(|e| Error::Validation(e.into()))?
+                .as_slice()
+                .to_vec()
+        };
+        if !coefficients.iter().all(|c| c.is_finite()) {
+            return Err(Error::Validation(
+                "non-finite issuer continuation coefficients".into(),
+            ));
+        }
+        Ok(Self {
+            coefficients,
+            scales,
+            response_scale,
+        })
+    }
+
+    fn exercise(&self, state: &Snapshot) -> Result<bool> {
+        if state.basis.len() != self.scales.len()
+            || state.basis[0].to_bits() != 1.0_f64.to_bits()
+            || state.common_state != (self.scales.len() == 1)
+        {
+            return Err(Error::Validation(
+                "inconsistent issuer decision basis on replay".into(),
+            ));
+        }
+        let estimate = self.response_scale
+            * state
+                .basis
+                .iter()
+                .zip(&self.scales)
+                .zip(&self.coefficients)
+                .map(|((x, s), c)| (x / s) * c)
+                .sum::<f64>();
+        if !estimate.is_finite() {
+            return Err(Error::Validation(
+                "non-finite issuer continuation prediction".into(),
+            ));
+        }
+        Ok(state.call < estimate)
+    }
+}
+
 impl Hw1fLsmcPricer {
-    /// Run the LSMC pricing: forward pass records path state, backward pass
-    /// fits continuation values and applies optimal exercise.
+    /// Fit each issuer decision on training groups and price the frozen decisions on independent groups.
     ///
-    /// # Errors
+    /// # Arguments
     ///
-    /// Returns a validation error if `event_times` is empty or not strictly
-    /// increasing, if `exercise_times` are not a subset of `event_times`,
-    /// or if the time-grid construction fails. Propagates errors from
-    /// [`crate::monte_carlo::pricer::lsq::solve_least_squares`].
+    /// * `payoff_factory` - Constructs the initial contractual payoff state for each simulated path.
     pub fn price<F, P>(&self, payoff_factory: F) -> Result<MoneyEstimate>
     where
         F: Fn() -> P + Sync,
@@ -121,186 +180,151 @@ impl Hw1fLsmcPricer {
             self.config.min_steps_between_events,
         )?;
 
-        let split = self.config.split();
-        let n_paths = self.config.simulated_path_count();
+        let overflow = || Error::Validation("issuer path allocation overflows".into());
+        let config = Hw1fMcConfig {
+            num_paths: self
+                .training_groups
+                .checked_add(self.config.num_paths)
+                .ok_or_else(overflow)?,
+            oos_lsmc: false,
+            ..self.config
+        };
+        let split = config.split();
+        let n_paths = config
+            .num_paths
+            .checked_mul(split.multiplicity)
+            .ok_or_else(overflow)?;
+        let training_legs = self.training_groups * split.multiplicity;
         let n_ex = self.exercise_times.len();
-        let basis_payoff = payoff_factory();
-
-        // Event index -> exercise index, replaying the in-order exercise
-        // cursor (exact for unsorted or repeated exercise times).
-        let mut event_exercise: Vec<Option<usize>> = vec![None; event_step_indices.len()];
-        let mut next_exercise = 0usize;
-        for (event_idx, slot) in event_exercise.iter_mut().enumerate() {
-            if next_exercise < exercise_event_indices.len()
-                && exercise_event_indices[next_exercise] == event_idx
-            {
-                *slot = Some(next_exercise);
-                next_exercise += 1;
-            }
+        let mut event_exercise = vec![None; event_step_indices.len()];
+        for (ex, event) in exercise_event_indices.into_iter().enumerate() {
+            event_exercise[event] = Some(ex);
         }
-
-        let mut deterministic_pv = vec![0.0_f64; n_paths];
-        let mut exercise_short_rates = vec![0.0_f64; n_paths * n_ex];
-        let mut exercise_values = vec![0.0_f64; n_paths * n_ex];
-        let mut exercise_banks = vec![1.0_f64; n_paths * n_ex];
-        let mut exercise_inactive = vec![false; n_paths * n_ex];
-        // Time-0 pathwise PV of cashflows paid on or *before* each exercise
-        // date (`value() - value_after(ex_idx)`). These are kept regardless
-        // of the exercise decision: they are excluded from the continuation
-        // regression target and re-added after an exercise overwrite.
-        let mut pre_exercise_pv = vec![0.0_f64; n_paths * n_ex];
+        let count = n_paths.checked_mul(n_ex).ok_or_else(overflow)?;
+        let mut snapshots = Vec::new();
+        snapshots.try_reserve_exact(count).map_err(|_| overflow())?;
+        snapshots.resize(count, Snapshot::default());
+        let mut full = vec![0.0; n_paths];
+        let mut retained = vec![0.0; count];
 
         Hw1fPaths {
-            process_params: &self.process_params,
-            r0: self.r0,
+            model: &self.model,
             grid: &grid,
             event_step_indices: &event_step_indices,
-            config: &self.config,
+            config: &config,
         }
         .simulate(
             payoff_factory,
-            |path_cursor, event_idx, payoff: &P, r, bank| {
-                // Record exercise-date state if this event is an exercise date.
-                if let Some(ex) = event_exercise[event_idx] {
-                    let flat = path_cursor * n_ex + ex;
-                    exercise_short_rates[flat] = r;
-                    exercise_values[flat] = payoff.intrinsic_at(ex, r, self.currency)?.amount();
-                    exercise_banks[flat] = bank;
-                    exercise_inactive[flat] = payoff.is_path_inactive();
+            |p, event, payoff: &P, r, bank| {
+                if let Some(ex) = event_exercise[event]
+                    && !payoff.is_path_inactive()
+                {
+                    let call = payoff.intrinsic_at(ex, r, self.currency)?;
+                    let basis = payoff.continuation_basis(ex, self.exercise_times[ex], r);
+                    if call.currency() != self.currency
+                        || !call.amount().is_finite()
+                        || !bank.is_finite()
+                        || bank <= 0.0
+                        || basis.is_empty()
+                        || !basis.iter().all(|v| v.is_finite())
+                    {
+                        return Err(Error::Validation(format!(
+                            "invalid issuer snapshot at decision {ex}"
+                        )));
+                    }
+                    snapshots[p * n_ex + ex] = Snapshot {
+                        basis,
+                        common_state: payoff.common_decision_state(ex),
+                        call: call.amount(),
+                        bank,
+                        retained_pv: 0.0,
+                    };
                 }
                 Ok(())
             },
-            |path_cursor, payoff: &P| {
-                let full_value = payoff.value(self.currency)?.amount();
-                deterministic_pv[path_cursor] = full_value;
+            |p, payoff: &P| {
+                let value = payoff.value(self.currency)?;
+                if value.currency() != self.currency {
+                    return Err(Error::Validation("invalid issuer cash currency".into()));
+                }
+                full[p] = value.amount();
                 for ex in 0..n_ex {
-                    pre_exercise_pv[path_cursor * n_ex + ex] =
-                        full_value - payoff.value_after(ex, self.currency)?.amount();
+                    let after = payoff.value_after(ex, self.currency)?;
+                    let kept = full[p] - after.amount();
+                    if !kept.is_finite() || after.currency() != self.currency {
+                        return Err(Error::Validation("invalid retained cash".into()));
+                    }
+                    retained[p * n_ex + ex] = kept;
                 }
                 Ok(())
             },
         )?;
-
-        // -- Phase 2: backward LSMC induction ----------------------------------
-        let mut cashflow = deterministic_pv;
-
-        // Split-sample partition (see `Hw1fMcConfig::split`): only
-        // train paths feed the continuation regression.
-
-        // Regression scratch buffers hoisted out of the exercise-date loop;
-        // cleared (not freed) per date so allocations are reused. Each date
-        // fully repopulates them before use, so this is bit-identical.
-        let mut active_paths: Vec<usize> = Vec::new();
-        let mut active_basis: Vec<f64> = Vec::new();
-        let mut active_continuation: Vec<f64> = Vec::new();
-
-        for ex_idx in (0..n_ex).rev() {
-            let t_ex = self.exercise_times[ex_idx];
-
-            // Regress continuation over active paths, then apply issuer exercise.
-            active_paths.clear();
-            active_basis.clear();
-            active_continuation.clear();
-            let mut num_basis: usize = 0;
-
-            for (p, &cf) in cashflow.iter().enumerate() {
-                // In split-sample mode, only train paths feed the regression.
-                // The fitted coefficients are still applied to every path below
-                // so the backward rollback propagates correctly; aggregation
-                // at the end then restricts to the pricing half.
-                if !split.is_train(p) {
+        for (snapshot, kept) in snapshots.iter_mut().zip(retained) {
+            snapshot.retained_pv = kept;
+        }
+        let mut policies = Vec::with_capacity(n_ex);
+        for ex in (0..n_ex).rev() {
+            let mut groups = 0;
+            let mut last_group = None;
+            let mut rows = Vec::new();
+            let mut response = Vec::new();
+            let mut common = None;
+            for (p, pv) in full[..training_legs].iter().enumerate() {
+                let s = &snapshots[p * n_ex + ex];
+                if s.basis.is_empty() {
                     continue;
                 }
-                let flat = p * n_ex + ex_idx;
-                if exercise_inactive[flat] {
-                    continue;
+                if common.is_some_and(|declared| declared != s.common_state) {
+                    return Err(Error::Validation(
+                        "inconsistent common-state declaration".into(),
+                    ));
                 }
-                let exercise_value = exercise_values[flat];
-                if exercise_value <= 0.0 {
-                    continue;
+                common = Some(s.common_state);
+                let group = p / split.multiplicity;
+                if last_group != Some(group) {
+                    groups += 1;
+                    last_group = Some(group);
                 }
-                let r = exercise_short_rates[flat];
-                let basis = basis_payoff.continuation_basis(ex_idx, t_ex, r);
-                if num_basis == 0 {
-                    num_basis = basis.len();
-                }
-                active_paths.push(p);
-                active_basis.extend(basis);
-                // Regression target is the *at-exercise* continuation value of
-                // the cashflows the issuer can still extinguish by calling:
-                // the post-exercise portion of the time-0 cashflow, compounded
-                // forward by the pathwise numeraire B(t_ex). Coupons paid on
-                // or before t_ex are sunk and excluded from the target.
-                active_continuation.push((cf - pre_exercise_pv[flat]) * exercise_banks[flat]);
+                rows.push(s.basis.as_slice());
+                response.push((pv - s.retained_pv) * s.bank);
             }
-
-            if num_basis == 0 {
-                num_basis = basis_payoff.continuation_basis(ex_idx, t_ex, 0.0).len();
-            }
-
-            if active_paths.len() > num_basis + 2 {
-                let coeffs = solve_least_squares(
-                    &active_basis,
-                    &active_continuation,
-                    active_paths.len(),
-                    num_basis,
-                )?;
-                // Apply the fitted rule to every path (in-sample mode: all
-                // paths were also in `active_paths`; split-sample mode: price
-                // paths get the rule out-of-sample). Recomputing basis is
-                // marginally cheaper than carrying a path-id → row index map
-                // and keeps the split-sample path uniform with the baseline.
-                for (p, cf) in cashflow.iter_mut().enumerate() {
-                    let flat = p * n_ex + ex_idx;
-                    if exercise_inactive[flat] {
-                        continue;
-                    }
-                    let exercise_value = exercise_values[flat];
-                    if exercise_value <= 0.0 {
-                        continue;
-                    }
-                    let r = exercise_short_rates[flat];
-                    let basis = basis_payoff.continuation_basis(ex_idx, t_ex, r);
-                    // `cont_hat` estimates the at-exercise continuation value
-                    // of the post-exercise cashflows; the (undiscounted)
-                    // exercise value is compared on the same basis. On
-                    // exercise, only the post-exercise portion is replaced by
-                    // the call amount (rolled to time 0 with the pathwise
-                    // numeraire); coupons already paid before t_ex are kept.
-                    let cont_hat: f64 = basis.iter().zip(coeffs.iter()).map(|(b, c)| b * c).sum();
-                    if exercise_value < cont_hat {
-                        *cf = pre_exercise_pv[flat] + exercise_value / exercise_banks[flat];
-                    }
+            let policy = Policy::fit(
+                &rows,
+                &response,
+                groups,
+                common.unwrap_or(false),
+                self.rank_tolerance,
+                self.svd_iterations,
+            )
+            .map_err(|e| {
+                Error::Validation(format!(
+                    "issuer decision {ex} at time {}: {e}",
+                    self.exercise_times[ex]
+                ))
+            })?;
+            for (p, pv) in full[..training_legs].iter_mut().enumerate() {
+                let s = &snapshots[p * n_ex + ex];
+                if !s.basis.is_empty() && policy.exercise(s)? {
+                    *pv = s.retained_pv + s.call / s.bank;
                 }
-            } else {
-                // Fallback: pathwise issuer exercise against the realized
-                // post-exercise cashflow (both sides compared at the exercise
-                // date). Pre-exercise coupons are sunk and kept either way.
-                for (p, cf) in cashflow.iter_mut().enumerate() {
-                    let flat = p * n_ex + ex_idx;
-                    if exercise_inactive[flat] {
-                        continue;
-                    }
-                    let exercise_value = exercise_values[flat];
-                    let post_at_ex = (*cf - pre_exercise_pv[flat]) * exercise_banks[flat];
-                    if exercise_value > 0.0 && exercise_value < post_at_ex {
-                        *cf = pre_exercise_pv[flat] + exercise_value / exercise_banks[flat];
-                    }
+            }
+            policies.push(policy);
+        }
+        for (states, pv) in snapshots[training_legs * n_ex..]
+            .chunks_exact(n_ex)
+            .zip(&mut full[training_legs..])
+        {
+            for (state, policy) in states.iter().zip(policies.iter().rev()) {
+                if !state.basis.is_empty() && policy.exercise(state)? {
+                    *pv = state.retained_pv + state.call / state.bank;
+                    break;
                 }
             }
         }
-
-        // -- Phase 3: aggregate ------------------------------------------------
-        // In split-sample mode, only the pricing half (out-of-sample under the
-        // train-fitted policy) contributes to the reported estimate.
-        //
-        // Antithetic legs share a stream and are negatively correlated, so
-        // they are not i.i.d. samples: each adjacent (original, antithetic)
-        // pair is averaged into one sample so the reported stderr reflects
-        // the pair variance rather than understating it. Pairs occupy
-        // consecutive `path_cursor` slots and never straddle the train/price
-        // split (the split is by raw-stream parity).
-        money_estimate_from_pairs(&cashflow, split, 1.0, self.currency)
+        let mut estimate =
+            money_estimate_from_pairs(&full[training_legs..], split, 1.0, self.currency)?;
+        estimate.num_simulated_paths = n_paths;
+        Ok(estimate)
     }
 
     fn validate_inputs(&self) -> Result<()> {
@@ -314,18 +338,20 @@ impl Hw1fLsmcPricer {
                 "Hw1fLsmcPricer requires at least one exercise time".into(),
             ));
         }
-        for pair in self.event_times.windows(2) {
-            if pair[1] <= pair[0] {
-                return Err(finstack_quant_core::Error::Validation(
-                    "event_times must be strictly increasing".into(),
-                ));
-            }
+        if !self.rank_tolerance.is_finite()
+            || self.rank_tolerance <= 0.0
+            || self.rank_tolerance >= 1.0
+            || self.svd_iterations == 0
+            || self.training_groups < 2
+            || self.config.num_paths < 2
+        {
+            return Err(Error::Validation("issuer policy requires positive SVD controls and at least two independent training and pricing groups".into()));
         }
-        for &t in &self.exercise_times {
-            if !self.event_times.iter().any(|&e| (e - t).abs() < 1e-12) {
-                return Err(finstack_quant_core::Error::Validation(format!(
-                    "exercise time {t} is not in event_times",
-                )));
+        for schedule in [&self.event_times, &self.exercise_times] {
+            if !schedule.iter().all(|t| t.is_finite() && *t > 0.0)
+                || schedule.windows(2).any(|pair| pair[1] <= pair[0])
+            {
+                return Err(Error::Validation("issuer event and exercise times must be positive, finite and strictly increasing".into()));
             }
         }
         Ok(())
@@ -349,7 +375,7 @@ fn build_grid_with_exercise_map(
     for &t in exercise_times {
         let pos = event_times
             .iter()
-            .position(|&e| (e - t).abs() < 1e-12)
+            .position(|&e| e.total_cmp(&t).is_eq())
             .ok_or_else(|| {
                 finstack_quant_core::Error::Validation(format!(
                     "exercise time {t} not in event_times"
@@ -377,6 +403,7 @@ mod tests {
     #[derive(Debug, Clone)]
     struct ParPayoff {
         notional: f64,
+        call_price: f64,
         bank_at_last_event: f64,
     }
     impl Payoff for ParPayoff {
@@ -398,18 +425,37 @@ mod tests {
             _r: f64,
             ccy: Currency,
         ) -> finstack_quant_core::Result<Money> {
-            Money::new(self.notional, ccy)
+            Money::new(self.call_price, ccy)
         }
-        fn continuation_basis(&self, _i: usize, t: f64, r: f64) -> Vec<f64> {
-            ShortRateBasis::new(2).row(t, r)
+        fn continuation_basis(&self, _i: usize, _t: f64, r: f64) -> Vec<f64> {
+            ShortRateBasis::new(2).expect("valid basis").row(r)
         }
     }
 
     fn par_payoff() -> ParPayoff {
         ParPayoff {
             notional: 1_000_000.0,
+            call_price: 1_000_000.0,
             bank_at_last_event: 1.0,
         }
+    }
+
+    #[test]
+    fn sparse_issuer_decisions_fail_and_common_state_uses_conditional_mean() {
+        let rows: Vec<&[f64]> = vec![&[1.0], &[1.0]];
+        assert!(Policy::fit(&rows, &[0.0, 30.0], 1, true, 1e-12, 1000).is_err());
+        let policy =
+            Policy::fit(&rows, &[0.0, 30.0], 2, true, 1e-12, 1000).expect("conditional mean");
+        let state = Snapshot {
+            basis: vec![1.0],
+            common_state: true,
+            call: 10.0,
+            bank: 1.0,
+            retained_pv: 0.0,
+        };
+        assert!(policy.exercise(&state).unwrap());
+        let rows: Vec<&[f64]> = vec![&[1.0, 2.0], &[1.0, 2.0]];
+        assert!(Policy::fit(&rows, &[10.0, 20.0], 2, false, 1e-12, 1000).is_err());
     }
 
     /// With θ = r0 the short rate stays near r0 and the at-exercise
@@ -419,9 +465,10 @@ mod tests {
     #[test]
     fn noexercise_equals_discounted_par() {
         let pricer = Hw1fLsmcPricer {
-            process_params: HullWhite1FParams::new(0.05, 0.001, 0.03)
-                .expect("valid Hull-White parameters"),
-            r0: 0.03,
+            model: crate::rates::hw1f::fitted::test_model(0.05, 0.001, 0.03),
+            training_groups: 1000,
+            rank_tolerance: 1e-12,
+            svd_iterations: 1000,
             event_times: vec![1.0, 2.0],
             exercise_times: vec![1.0, 2.0],
             config: Hw1fMcConfig {
@@ -437,6 +484,39 @@ mod tests {
             "mean {} should be near discounted par {expected}",
             est.mean.amount()
         );
+    }
+
+    #[test]
+    fn heldout_single_call_agrees_with_bond_less_issuer_option() {
+        let pricer = Hw1fLsmcPricer {
+            model: crate::rates::hw1f::fitted::test_model(0.05, 0.02, 0.03),
+            training_groups: 4000,
+            rank_tolerance: 1e-12,
+            svd_iterations: 1000,
+            event_times: vec![2.0, 5.0],
+            exercise_times: vec![2.0],
+            config: Hw1fMcConfig {
+                num_paths: 8000,
+                antithetic: true,
+                ..Default::default()
+            },
+            currency: Currency::USD,
+        };
+        let result = pricer
+            .price(|| ParPayoff {
+                notional: 100.0,
+                call_price: 96.0,
+                bank_at_last_event: 1.0,
+            })
+            .expect("single call");
+        assert!(
+            (result.mean.amount() - 85.0525230976).abs() < 4.0 * result.stderr + 0.01,
+            "{} ± {}",
+            result.mean.amount(),
+            result.stderr
+        );
+        assert_eq!(result.num_paths, 8000);
+        assert_eq!(result.num_simulated_paths, 24000);
     }
 
     /// Coupon-bearing payoff: pays `coupon` at the first event (t=1.0) and
@@ -482,8 +562,8 @@ mod tests {
         ) -> finstack_quant_core::Result<Money> {
             Money::new(self.notional, ccy)
         }
-        fn continuation_basis(&self, _i: usize, t: f64, r: f64) -> Vec<f64> {
-            ShortRateBasis::new(2).row(t, r)
+        fn continuation_basis(&self, _i: usize, _t: f64, r: f64) -> Vec<f64> {
+            ShortRateBasis::new(2).expect("valid basis").row(r)
         }
         fn value_after(&self, _i: usize, ccy: Currency) -> finstack_quant_core::Result<Money> {
             Money::new(self.notional / self.bank_at_maturity, ccy)
@@ -502,9 +582,10 @@ mod tests {
 
     fn coupon_pricer(r0: f64) -> Hw1fLsmcPricer {
         Hw1fLsmcPricer {
-            process_params: HullWhite1FParams::new(0.05, 0.001, r0)
-                .expect("valid Hull-White parameters"),
-            r0,
+            model: crate::rates::hw1f::fitted::test_model(0.05, 0.001, r0),
+            training_groups: 1000,
+            rank_tolerance: 1e-12,
+            svd_iterations: 1000,
             event_times: vec![1.0, 1.5, 2.0],
             exercise_times: vec![1.5],
             config: Hw1fMcConfig {
@@ -548,11 +629,12 @@ mod tests {
     /// Split-sample (out-of-sample) LSMC should also reach the discounted-par
     /// value on the no-call setup, and report stats over the pricing half only.
     #[test]
-    fn oos_lsmc_noexercise_equals_discounted_par_and_uses_half_paths() {
+    fn pricing_samples_exclude_the_training_groups() {
         let pricer = Hw1fLsmcPricer {
-            process_params: HullWhite1FParams::new(0.05, 0.001, 0.03)
-                .expect("valid Hull-White parameters"),
-            r0: 0.03,
+            model: crate::rates::hw1f::fitted::test_model(0.05, 0.001, 0.03),
+            training_groups: 1000,
+            rank_tolerance: 1e-12,
+            svd_iterations: 1000,
             event_times: vec![1.0, 2.0],
             exercise_times: vec![1.0, 2.0],
             config: Hw1fMcConfig {
@@ -571,6 +653,6 @@ mod tests {
             est.mean.amount()
         );
         // The pricing half is half the path count: 200 of 400.
-        assert_eq!(est.num_paths, 200);
+        assert_eq!(est.num_paths, 400);
     }
 }

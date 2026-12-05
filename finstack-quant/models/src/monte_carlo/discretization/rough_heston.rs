@@ -640,7 +640,19 @@ mod tests {
 
         let fourier = RoughHestonFourierParams::new(v0, kappa, theta, vol_of_vol, rho, h)
             .expect("valid fourier params");
-        let reference = fourier.price_european(s0, strike, r, q, t_end, true);
+        let reference = fourier
+            .price_european(
+                &crate::types::OptionContractParams {
+                    spot: s0,
+                    strike,
+                    rate: r,
+                    dividend_yield: q,
+                    time_to_expiry: t_end,
+                    option_type: crate::types::OptionType::Call,
+                },
+                &crate::volatility::rough_heston::RoughHestonControls::new(0.001, 0.001).unwrap(),
+            )
+            .unwrap();
         assert!(reference.is_finite() && reference > 0.0);
 
         let hurst = HurstExponent::new(h).expect("valid hurst");

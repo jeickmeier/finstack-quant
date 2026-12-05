@@ -8230,11 +8230,13 @@
         },
         {
           "additionalProperties": false,
-          "description": "Student-t copula with specified degrees of freedom.\n\nCaptures tail dependence - joint extreme defaults are more likely\nthan Gaussian predicts. Lower df = more tail dependence.\n\nTypical calibration: df ∈ [4, 10] for CDX tranches.\n\n# Invariant\n\n`degrees_of_freedom` **must** be finite and `> 2`. Programmatic\nconstruction and [`CopulaSpec::build`] both reject invalid values.",
+          "description": "Student-t copula with specified degrees of freedom.\n\nCaptures tail dependence - joint extreme defaults are more likely\nthan Gaussian predicts. Lower df = more tail dependence.\n\nTypical calibration: df ∈ [4, 10] for CDX tranches.\n\n# Invariant\n\n`degrees_of_freedom` **must** be in `(2, 1e8]`. Programmatic\nconstruction and [`CopulaSpec::build`] both reject invalid values.",
           "properties": {
             "degrees_of_freedom": {
-              "description": "Degrees of freedom (must be > 2 for finite variance)",
+              "description": "Degrees of freedom (must lie in `(2, 1e8]`)",
+              "exclusiveMinimum": 2.0,
               "format": "double",
+              "maximum": 100000000.0,
               "type": "number"
             },
             "type": {
@@ -11708,7 +11710,7 @@
           "description": "Observed exercise or expiry state.\n\nRequired from expiry onward. It fixes cash-settled intrinsic value or\nidentifies a physical-delivery obligation through its settlement date."
         },
         "exercise_dates": {
-          "description": "Exercise schedule for Bermudan options.\n\nRequired when `exercise_style` is `Bermudan`. Each date represents a time\nat which early exercise is permitted. Dates before as_of or after expiry\nare filtered out automatically.",
+          "description": "Exercise schedule for Bermudan options.\n\nRequired when `exercise_style` is `Bermudan`. Each date represents a time\nat which early exercise is permitted. Dates before as_of or after expiry\nare filtered out automatically.\nA date-only Bermudan opportunity is exercised on the ex-dividend stock when dates coincide.",
           "items": {
             "$ref": "#/$defs/DateWire"
           },
@@ -11720,7 +11722,7 @@
         "exercise_style": {
           "$ref": "#/$defs/ExerciseStyle",
           "default": "european",
-          "description": "Exercise style (European or American)"
+          "description": "Exercise style. American exercise includes both sides of an interior cash-dividend transfer."
         },
         "expiry": {
           "$ref": "#/$defs/DateWire",
@@ -19577,6 +19579,15 @@
           ],
           "description": "Optional piecewise-constant Hull-White short-rate volatility schedule.\n\nWhen supplied, this replaces the scalar [`Self::hw1f_sigma`] override.\nThe schedule is left-continuous, starts at time zero, and carries\nabsolute annual short-rate volatilities."
         },
+        "hw1f_training_groups": {
+          "description": "Additional independent base streams for fitting a callable HW1F issuer policy. Defaults to the pricing group count.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "lmm_base_vol": {
           "description": "Pre-calibrated flat LMM forward-rate volatility loading scale.\n\nThis is the positive annualized decimal scale applied to the Bermudan\nLMM loading shape. Obtain it from the top-level calibration helper;\npricing never reads or fits a volatility surface.",
           "format": "double",
@@ -19629,6 +19640,17 @@
             "null"
           ]
         },
+        "rough_heston_fourier": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RoughHestonControls"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Required absolute premium and relative time-value tolerances on the rough Heston Fourier route."
+        },
         "structured_credit_pool_granularity": {
           "anyOf": [
             {
@@ -19662,8 +19684,17 @@
           ],
           "description": "Short-rate lattice for the rates-only bond tree (`hull_white`,\n`black_derman_toy` or `black_karasinski`). `None` selects Hull-White."
         },
+        "tree_node_budget": {
+          "description": "Maximum node evaluations per dated equity or commodity tree. The owner default is 10,000,000.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "tree_steps": {
-          "description": "Number of time steps for tree-based pricing (e.g., 100).",
+          "description": "Tree step count; dated equity and commodity lattices treat this as the minimum target for exact event alignment.",
           "format": "uint",
           "minimum": 0,
           "type": [
@@ -24517,6 +24548,30 @@
         }
       ]
     },
+    "RoughHestonControls": {
+      "additionalProperties": false,
+      "description": "Explicit error controls for a discounted rough Heston premium.",
+      "properties": {
+        "price_abs_tol": {
+          "description": "Positive absolute tolerance in discounted premium per unit.",
+          "exclusiveMinimum": 0.0,
+          "format": "double",
+          "type": "number"
+        },
+        "price_rel_tol": {
+          "description": "Relative tolerance strictly between zero and one, applied to time value.",
+          "exclusiveMaximum": 1.0,
+          "exclusiveMinimum": 0.0,
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "price_abs_tol",
+        "price_rel_tol"
+      ],
+      "type": "object"
+    },
     "RoundingContext": {
       "description": "Snapshot of active rounding settings used for result stamping.\n\nInstances are produced from a [`FinstackConfig`] via `RoundingContext::from` and persisted\nalongside valuation results.",
       "properties": {
@@ -25887,8 +25942,9 @@
           "description": "Intensity process (Cox model) for default.\n\nMean-reverting intensity with factor loading.",
           "properties": {
             "base_hazard": {
-              "description": "Base annual hazard rate",
+              "description": "Finite nonnegative intensity per year, with no probability upper bound.",
               "format": "double",
+              "minimum": 0.0,
               "type": "number"
             },
             "correlation": {

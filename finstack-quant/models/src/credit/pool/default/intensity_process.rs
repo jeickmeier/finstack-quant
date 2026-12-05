@@ -77,13 +77,18 @@ impl IntensityProcessDefault {
     /// * `base_hazard` - Base annual hazard rate (λ₀)
     /// * `factor_loading` - Loading (β) on the systematic factor, clamped to [-1, 1] (typical: 0.3-0.8)
     /// * `volatility` - Intensity volatility (σ)
-    pub(crate) fn new(base_hazard: f64, factor_loading: f64, volatility: f64) -> Self {
-        Self {
-            base_hazard: base_hazard.clamp(0.0, 1.0),
+    pub(crate) fn new(
+        base_hazard: f64,
+        factor_loading: f64,
+        volatility: f64,
+    ) -> finstack_quant_core::Result<Self> {
+        finstack_quant_core::validation::validate_f64_non_negative(base_hazard, "base_hazard")?;
+        Ok(Self {
+            base_hazard,
             factor_loading: factor_loading.clamp(-1.0, 1.0),
             volatility: volatility.clamp(0.0, 2.0),
             correlation: 0.20, // Default correlation
-        }
+        })
     }
 
     /// Create with specified correlation.
@@ -92,21 +97,10 @@ impl IntensityProcessDefault {
         self
     }
 
-    /// Calculate intensity at given factor value.
-    ///
-    /// λ(Z) = λ₀ × exp(−β × Z × σ − ½β²σ²): the canonical low-factor-stress
-    /// convention — intensity rises as the systematic factor falls. The
-    /// `−½β²σ²` lognormal compensator gives the shock unit mean under
-    /// `Z ~ N(0, 1)`, so E[λ(Z)] = λ₀ and the simulated mean hazard matches
-    /// the base curve (and `expected_mdr`).
-    fn intensity(&self, factor: f64) -> f64 {
-        self.base_hazard * self.shock_multiplier(factor)
-    }
-
-    /// Compensated lognormal shock `exp(−βσZ − ½β²σ²)` with unit mean.
-    fn shock_multiplier(&self, factor: f64) -> f64 {
-        let beta_sigma = self.factor_loading * self.volatility;
-        (-beta_sigma * factor - 0.5 * beta_sigma * beta_sigma).exp()
+    /// Compensated Gaussian log shock; its exponential has expectation one.
+    fn log_shock(&self, factor: f64) -> f64 {
+        let loading = self.factor_loading * self.volatility;
+        -loading * (factor + 0.5 * loading)
     }
 }
 
@@ -114,14 +108,16 @@ impl StochasticDefault for IntensityProcessDefault {
     fn conditional_mdr(&self, _seasoning: u32, factors: &[f64]) -> f64 {
         let z = factors.first().copied().unwrap_or(0.0);
 
-        let intensity = self.intensity(z);
-
-        // Monthly survival probability
-        let monthly_intensity = intensity / 12.0;
-        let survival_prob = (-monthly_intensity).exp();
-
-        // MDR = 1 - survival
-        (1.0 - survival_prob).clamp(0.0, 1.0)
+        if self.base_hazard == 0.0 {
+            return 0.0;
+        }
+        let log_shock = self.log_shock(z);
+        let integrated = if log_shock == 0.0 {
+            self.base_hazard / 12.0
+        } else {
+            (self.base_hazard.ln() - 12.0_f64.ln() + log_shock).exp()
+        };
+        -(-integrated).exp_m1()
     }
 
     fn correlation(&self) -> f64 {
@@ -132,7 +128,7 @@ impl StochasticDefault for IntensityProcessDefault {
         // Same continuous-compounding conversion as `conditional_mdr`
         // (MDR = 1 − exp(−λ/12)); the shock is compensated to unit mean, so
         // the expected hazard equals the supplied base hazard.
-        Ok((1.0 - (-self.base_hazard / 12.0).exp()).clamp(0.0, 1.0))
+        Ok(-(-self.base_hazard / 12.0).exp_m1())
     }
 }
 
@@ -142,7 +138,7 @@ mod tests {
 
     #[test]
     fn production_credit_audit_intensity_has_no_implicit_seasoning() {
-        let model = IntensityProcessDefault::new(0.12, 0.0, 0.30);
+        let model = IntensityProcessDefault::new(0.12, 0.0, 0.30).expect("valid intensity");
         let expected = 1.0 - (-0.12_f64 / 12.0).exp();
         for month in [0, 1, 12, 24, 60] {
             assert!(
@@ -155,7 +151,7 @@ mod tests {
 
     #[test]
     fn test_conditional_mdr_at_zero_factor() {
-        let model = IntensityProcessDefault::new(0.02, 0.5, 0.30);
+        let model = IntensityProcessDefault::new(0.02, 0.5, 0.30).expect("valid intensity");
         let mdr = model.conditional_mdr(12, &[0.0]);
 
         // At Z=0 the compensated shock is exp(−½β²σ²), so the intensity is
@@ -176,7 +172,7 @@ mod tests {
     /// `expected_mdr` matches the simulated average (Gauss-Hermite check).
     #[test]
     fn test_compensated_shock_has_unit_mean() {
-        let model = IntensityProcessDefault::new(0.05, 0.8, 0.40);
+        let model = IntensityProcessDefault::new(0.05, 0.8, 0.40).expect("valid intensity");
 
         // E[g(Z)] ≈ (1/√π) Σ wᵢ g(√2 xᵢ) over Gauss-Hermite nodes.
         let nodes = [
@@ -189,7 +185,7 @@ mod tests {
         ];
         let mean_shock: f64 = nodes
             .iter()
-            .map(|&(x, w)| w * model.shock_multiplier(std::f64::consts::SQRT_2 * x))
+            .map(|&(x, w)| w * model.log_shock(std::f64::consts::SQRT_2 * x).exp())
             .sum::<f64>()
             / std::f64::consts::PI.sqrt();
         // 6-node Gauss-Hermite truncates the lognormal tail slightly; the
@@ -202,7 +198,7 @@ mod tests {
 
     #[test]
     fn test_negative_factor_increases_mdr() {
-        let model = IntensityProcessDefault::new(0.02, 0.5, 0.30);
+        let model = IntensityProcessDefault::new(0.02, 0.5, 0.30).expect("valid intensity");
         let mdr_neg = model.conditional_mdr(12, &[-2.0]);
         let mdr_zero = model.conditional_mdr(12, &[0.0]);
         let mdr_pos = model.conditional_mdr(12, &[2.0]);
@@ -216,17 +212,13 @@ mod tests {
 
     #[test]
     fn test_intensity_calculation() {
-        let model = IntensityProcessDefault::new(0.02, 1.0, 1.0);
+        let model = IntensityProcessDefault::new(0.02, 1.0, 1.0).expect("valid intensity");
 
         // At Z=0: intensity = base × exp(−½β²σ²) (compensated shock)
-        let int_zero = model.intensity(0.0);
-        let expected_zero = 0.02 * (-0.5_f64).exp();
-        assert!((int_zero - expected_zero).abs() < 1e-10);
-
-        // At Z=-1 (stress): intensity ratio to Z=0 is exp(βσ) ≈ 2.718
-        // (the compensator cancels in the ratio).
-        let int_stress = model.intensity(-1.0);
-        assert!(int_stress > int_zero);
-        assert!((int_stress / int_zero - 1.0_f64.exp()).abs() < 1e-6);
+        let annual_intensity = |z| -12.0 * (-model.conditional_mdr(0, &[z])).ln_1p();
+        let int_zero = annual_intensity(0.0);
+        let int_stress = annual_intensity(-1.0);
+        assert!((int_zero - 0.02 * (-0.5_f64).exp()).abs() < 1e-12);
+        assert!((int_stress / int_zero - 1.0_f64.exp()).abs() < 1e-12);
     }
 }

@@ -37,13 +37,12 @@ impl JsCopulaSpec {
         }
     }
 
-    /// Student-t copula with specified degrees of freedom (must be > 2).
-    /// @param degreesOfFreedom - Student-t degrees of freedom controlling tail thickness; finite and strictly greater than two.
+    /// Student-t copula with degrees of freedom in `(2, 1e8]`.
+    /// @param degreesOfFreedom - Student-t degrees of freedom controlling tail thickness; finite and in `(2, 1e8]`.
     ///
     /// # Errors
     ///
-    /// Throws a JavaScript exception if `degreesOfFreedom` is not finite and
-    /// strictly greater than two.
+    /// Throws a JavaScript exception if `degreesOfFreedom` is nonfinite or outside `(2, 1e8]`.
     /// @returns A `CopulaSpec` handle for deferred construction.
     #[wasm_bindgen(js_name = studentT)]
     pub fn student_t(
@@ -84,7 +83,7 @@ impl JsCopulaSpec {
     /// # Errors
     ///
     /// Throws a JavaScript exception if a Student-t specification contains
-    /// non-finite degrees of freedom or a value at most two, or random-loading
+    /// non-finite degrees of freedom or a value outside `(2, 1e8]`, or random-loading
     /// volatility is non-finite or outside `[0, 0.5]`.
     /// @returns A concrete `Copula` handle.
     #[wasm_bindgen(js_name = build)]

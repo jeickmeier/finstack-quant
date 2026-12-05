@@ -11,6 +11,7 @@ use finstack_quant_core::canonical::{CANONICAL_VERSION, content_hash};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Tenor;
 use finstack_quant_core::math::interp::InterpStyle;
+use finstack_quant_models::rates::hw1f::FittedHullWhite;
 use finstack_quant_models::types::OptionType;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -305,27 +306,29 @@ fn mc_diagnostic(
         .market
         .get_discount("USD-OIS")
         .expect("discount curve");
-    let model_curve =
-        ModelDiscountCurve::new(curve.as_ref(), fixture.as_of).expect("dated model discount curve");
-    let discount_fn = |time| model_curve.get_df(time).unwrap_or(f64::NAN);
-    let theta_times: Vec<_> = grid
-        .times()
-        .iter()
-        .copied()
-        .filter(|&time| time <= horizon)
-        .collect();
-    let calibrated = calibrate_theta_from_curve(
-        parameters.kappa,
-        parameters.sigma,
-        discount_fn,
-        &theta_times,
+    let fitted = FittedHullWhite::new(
+        parameters.try_into().expect("HW parameters"),
+        curve,
+        fixture.as_of,
     )
-    .expect("production theta preparation");
-    let theta = json!({
-        "knot_count": calibrated.theta_times().len(),
-        "time_bits": calibrated.theta_times().iter().map(|time| time.to_bits()).collect::<Vec<_>>(),
-        "value_bits": calibrated.theta_values().iter().map(|value| value.to_bits()).collect::<Vec<_>>(),
-    });
+    .expect("dated fit");
+    let intervals = fitted.prepare_grid(&grid).expect("joint HW intervals");
+    // Fingerprint the affine transition in both independent Gaussian directions.
+    let joint: Vec<_> = intervals
+        .iter()
+        .map(|step| {
+            let zero = step.advance(0.0, 0.0, 0.0).expect("baseline");
+            let state = step.advance(0.0, 1.0, 0.0).expect("state innovation");
+            let bank = step.advance(0.0, 0.0, 1.0).expect("integral innovation");
+            [
+                step.short_rate(0.0).to_bits(),
+                zero.1.to_bits(),
+                state.0.to_bits(),
+                state.1.to_bits(),
+                bank.1.to_bits(),
+            ]
+        })
+        .collect();
     let result = pricer
         .price_dyn(swaption, &fixture.market, fixture.as_of)
         .expect("performance fixture LSMC price");
@@ -362,9 +365,9 @@ fn mc_diagnostic(
         "physical_count_source": "derived from configured streams and antithetic multiplicity; not published by this pricer",
         "base_steps": case.base_steps,
         "grid": grid_record(grid.times(), &exercise_times, &exercise_indices),
-        "theta_hash": content_hash(&theta).expect("theta hash"),
-        "theta": theta,
-        "initial_short_rate": fd_instantaneous_forward(&discount_fn, 0.0).expect("initial short rate"),
+        "joint_transition_hash": content_hash(&joint).expect("joint moment hash"),
+        "joint_transition_bits": joint,
+        "initial_short_rate": fitted.get_initial_rate().expect("initial short rate"),
         "output": output_record(&result),
         "stderr": stderr,
         "ci95": [ci_low, ci_high],

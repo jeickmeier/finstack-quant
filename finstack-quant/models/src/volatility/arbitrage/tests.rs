@@ -69,6 +69,51 @@ fn calendar_spread_violation_surface() -> VolSurface {
 }
 
 #[test]
+fn sparse_quotes_retain_known_breaches_and_missing_coverage() {
+    let screen = |row: &[f64]| {
+        let market = VolSurface::builder("TWO-STRIKES")
+            .expiries(&[1.0])
+            .secondary_values(&[100.0, 110.0])
+            .secondary_axis(VolSurfaceAxis::Strike)
+            .quote_type(VolQuoteType::BlackLognormal)
+            .interpolation_mode(
+                finstack_quant_core::market_data::surfaces::VolInterpolationMode::Vol,
+            )
+            .row(row)
+            .build()
+            .expect("positive quotes");
+        check_surface(
+            &market,
+            &ArbitrageCheckConfig {
+                forward_prices: Some(vec![100.0]),
+                check_call_price_spreads: true,
+                ..Default::default()
+            },
+        )
+        .expect("report")
+    };
+    let clean = screen(&[0.2, 0.2]);
+    assert_eq!(clean.status, ArbitrageStatus::Incomplete);
+    assert!(clean.violations.is_empty());
+    let bad = screen(&[0.1, 0.5]);
+    assert_eq!(bad.status, ArbitrageStatus::Failed);
+    assert!(
+        bad.violations
+            .iter()
+            .any(|v| v.violation_type == ArbitrageType::VerticalSpread)
+    );
+    assert!(
+        bad.coverage
+            .iter()
+            .any(|c| c.status == ArbitrageStatus::Incomplete)
+    );
+    let mut wire = serde_json::to_value(&bad).expect("report JSON");
+    assert!(serde_json::from_value::<ArbitrageReport>(wire.clone()).is_ok());
+    wire["status"] = "passed".into();
+    assert!(serde_json::from_value::<ArbitrageReport>(wire).is_err());
+}
+
+#[test]
 fn expand_forward_prices_broadcasts_single_value() {
     assert_eq!(
         expand_forward_prices(3, vec![100.0]).expect("broadcast forwards"),
@@ -97,7 +142,7 @@ fn check_surface_grid_runs_standard_suite() {
     )
     .expect("grid arbitrage check");
 
-    assert!(report.passed);
+    assert_eq!(report.status, ArbitrageStatus::Incomplete);
     assert_eq!(report.vol_surface_id, "surface-grid");
 }
 
@@ -118,7 +163,7 @@ fn check_surface_uses_forward_prices_for_local_vol_check() {
     let report = check_surface(&surface, &config).expect("arbitrage check should succeed");
 
     assert_eq!(report.violations.len(), direct_local_vol_violations.len());
-    assert!(!report.passed);
+    assert!(report.status == ArbitrageStatus::Failed);
 }
 
 #[test]
@@ -160,7 +205,7 @@ fn flat_surface_passes_all_checks() {
     let report = check_surface(&surface, &config).expect("arbitrage check should succeed");
 
     assert!(
-        report.passed,
+        report.status == ArbitrageStatus::Passed,
         "Flat surface should pass all checks. Violations: {:?}",
         report
             .violations
@@ -168,14 +213,7 @@ fn flat_surface_passes_all_checks() {
             .map(|v| &v.description)
             .collect::<Vec<_>>()
     );
-    assert!(
-        report.violations.is_empty()
-            || report
-                .violations
-                .iter()
-                .all(|v| v.severity == ArbitrageSeverity::Negligible),
-        "Flat surface should have no violations above Negligible"
-    );
+    assert!(report.violations.is_empty());
 }
 
 #[test]
@@ -183,7 +221,6 @@ fn clean_smile_passes_butterfly_and_calendar() {
     let surface = clean_smile_surface();
     let config = ArbitrageCheckConfig {
         forward_prices: Some(vec![100.0]),
-        min_severity: ArbitrageSeverity::Minor,
         ..Default::default()
     };
     let report = check_surface(&surface, &config).expect("arbitrage check should succeed");
@@ -226,7 +263,6 @@ fn butterfly_violation_detected() {
         check_calendar_spread: false,
         check_local_vol_density: false,
         forward_prices: Some(vec![100.0]),
-        min_severity: ArbitrageSeverity::Minor,
         ..Default::default()
     };
     let report = check_surface(&surface, &config).expect("arbitrage check should succeed");
@@ -259,7 +295,6 @@ fn calendar_spread_violation_detected() {
         check_calendar_spread: true,
         check_local_vol_density: false,
         forward_prices: Some(vec![100.0]),
-        min_severity: ArbitrageSeverity::Negligible,
         ..Default::default()
     };
     let report = check_surface(&surface, &config).expect("arbitrage check should succeed");
@@ -357,7 +392,6 @@ fn two_strikes_no_butterfly_violations() {
 fn report_severity_filtering() {
     let surface = calendar_spread_violation_surface();
     let config_all = ArbitrageCheckConfig {
-        min_severity: ArbitrageSeverity::Negligible,
         forward_prices: Some(vec![100.0]),
         ..Default::default()
     };
@@ -459,7 +493,7 @@ fn report_serialization_round_trip() {
         serde_json::from_str(&json).expect("report should deserialize");
 
     assert_eq!(report.vol_surface_id, deserialized.vol_surface_id);
-    assert_eq!(report.passed, deserialized.passed);
+    assert_eq!(report.status, deserialized.status);
     assert_eq!(report.violations.len(), deserialized.violations.len());
 }
 
@@ -471,7 +505,6 @@ fn config_serialization_round_trip() {
         check_local_vol_density: true,
         forward_prices: Some(vec![100.0, 101.0]),
         tolerance: 1e-8,
-        min_severity: ArbitrageSeverity::Minor,
         ..Default::default()
     };
 
@@ -486,7 +519,6 @@ fn config_serialization_round_trip() {
     );
     assert_eq!(config.forward_prices, deserialized.forward_prices);
     assert!((config.tolerance - deserialized.tolerance).abs() < 1e-14);
-    assert_eq!(config.min_severity, deserialized.min_severity);
 
     // schema-rejection-test: the retired scalar key is not an alias.
     let mut retired = serde_json::to_value(&config).expect("serialize config fixture");

@@ -497,7 +497,7 @@ fn stochastic_cashflow_engine_uses_current_period_contractual_fixing() {
             credit_spread_path: vec![0.0; 3],
             time_points: vec![0.0, 0.25, 0.5],
             payment_dates,
-            stochastic_rates: true,
+            bank_discounts: Some(vec![(as_of, 1.0)]),
         };
         // A stochastic-rates path projects unfixed resets as the index
         // forward plus the short rate's deviation from the OIS forward, so

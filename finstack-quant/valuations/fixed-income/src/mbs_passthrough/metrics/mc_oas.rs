@@ -39,15 +39,16 @@ use crate::mbs_passthrough::AgencyMbsPassthrough;
 use crate::mbs_passthrough::pricer::{
     first_unpaid_accrual_start, pool_month_step, quote_basis_pool, settlement_accrued_interest,
 };
-use finstack_quant_core::dates::{Date, DayCount};
+use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::math::solver::BrentSolver;
+use finstack_quant_core::math::time_grid::TimeGrid;
 use finstack_quant_core::{Error, Result};
-use finstack_quant_models::monte_carlo::process::ou::HullWhite1FParams;
 use finstack_quant_models::monte_carlo::rng::philox::PhiloxRng;
 use finstack_quant_models::monte_carlo::traits::RandomStream;
-use finstack_quant_models::rates::hull_white::HullWhiteCalibrationParams;
-use finstack_quant_models::rates::hw1f::{initial_short_rate_from_curve, prepare_hw1f_params};
+use finstack_quant_models::rates::clock::model_time;
+use finstack_quant_models::rates::hull_white::HullWhiteParams;
+use finstack_quant_models::rates::hw1f::FittedHullWhite;
 
 /// Default number of Monte Carlo paths when `model_config.mc_paths` is unset.
 const DEFAULT_NUM_PATHS: usize = 512;
@@ -125,65 +126,64 @@ impl McOasConfig {
     }
 }
 
-/// A single simulated short-rate path.
+/// Path observations at the pool's contractual dates.
 struct RatePath {
-    /// Monthly short rates along the path.
+    /// Short rate at each projected accrual start (time zero for in-flight periods).
     rates: Vec<f64>,
+    /// Inverse pathwise money-market account at each actual payment date.
+    payment_discounts: Vec<f64>,
 }
 
-/// Simulate Hull-White 1-factor short rate paths.
-///
-/// Uses exact discretization (analytical conditional distribution)
-/// for the OU/HW1F process with time-dependent θ(t) fitted to the
-/// initial discount curve:
-/// ```text
-/// r_{t+Δt} = r_t × e^{-κΔt} + θ(t)(1 - e^{-κΔt}) + σ√[(1-e^{-2κΔt})/(2κ)] × Z
-/// ```
 fn simulate_rate_paths(
-    initial_rate: f64,
-    params: &HullWhite1FParams,
+    model: &FittedHullWhite,
+    steps: &McStepSchedule,
     num_paths: usize,
-    num_steps: usize,
     seed: u64,
-) -> finstack_quant_core::Result<Vec<RatePath>> {
-    let dt = 1.0 / 12.0; // Monthly steps
-    let kappa = params.model.kappa;
-    let exp_kappa_dt = (-kappa * dt).exp();
-
-    // θ(t) is piecewise-constant; precompute the per-step drift term using
-    // the θ value at each step's left endpoint.
-    let drift_coeffs: Vec<f64> = (0..num_steps)
-        .map(|i| params.theta_at_time(i as f64 * dt) * (1.0 - exp_kappa_dt))
-        .collect();
-
-    let std_devs: Vec<f64> = (0..num_steps)
-        .map(|step| params.sigma_variance(step as f64 * dt, dt).map(f64::sqrt))
-        .collect::<finstack_quant_core::Result<_>>()?;
-
+) -> Result<Vec<RatePath>> {
+    let mut times = vec![0.0];
+    times.extend_from_slice(&steps.reset_times);
+    times.extend_from_slice(&steps.payment_times);
+    times.sort_unstable_by(f64::total_cmp);
+    times.dedup();
+    let grid = TimeGrid::from_times(times)?;
+    let intervals = model.prepare_grid(&grid)?;
+    let indices = |times: &[f64]| {
+        times
+            .iter()
+            .map(|&t| grid.get_index(t))
+            .collect::<Result<Vec<_>>>()
+    };
+    let resets = indices(&steps.reset_times)?;
+    let payments = indices(&steps.payment_times)?;
+    let initial_rate = model.get_initial_rate()?;
+    let mut rates = vec![initial_rate; intervals.len() + 1];
+    let mut discounts = vec![1.0; intervals.len() + 1];
     let mut paths = Vec::with_capacity(num_paths);
     let base_rng = PhiloxRng::new(seed);
-    let mut normals = vec![0.0f64; num_steps];
-
-    for path_idx in 0..num_paths {
-        // Each path gets an independent counter-based substream — deterministic
-        // across runs and platforms, statistically sound (Philox4x32-10).
-        let mut rng = base_rng.substream(path_idx as u64);
-        rng.fill_std_normals(&mut normals)?;
-
-        let mut rates = Vec::with_capacity(num_steps + 1);
-        rates.push(initial_rate);
-
-        let mut r = initial_rate;
-
-        for (step, &z) in normals.iter().enumerate() {
-            // Exact HW1F step
-            r = r * exp_kappa_dt + drift_coeffs[step] + std_devs[step] * z;
-            rates.push(r);
+    for path_id in 0..num_paths {
+        let mut rng = base_rng.substream(path_id as u64);
+        let mut x = 0.0;
+        let mut log_bank = 0.0;
+        for (i, step) in intervals.iter().enumerate() {
+            let mut z = [0.0; 2];
+            rng.fill_std_normals(&mut z)?;
+            let (next, increment) = step.advance(x, z[0], z[1])?;
+            x = next;
+            log_bank += increment;
+            rates[i + 1] = step.short_rate(x);
+            discounts[i + 1] = (-log_bank).exp();
+            if !rates[i + 1].is_finite() || !discounts[i + 1].is_finite() || discounts[i + 1] <= 0.0
+            {
+                return Err(Error::Internal(
+                    "MBS Hull–White path output out of range".into(),
+                ));
+            }
         }
-
-        paths.push(RatePath { rates });
+        paths.push(RatePath {
+            rates: resets.iter().map(|&i| rates[i]).collect(),
+            payment_discounts: payments.iter().map(|&i| discounts[i]).collect(),
+        });
     }
-
     Ok(paths)
 }
 
@@ -197,14 +197,11 @@ fn simulate_rate_paths(
 /// accrues on the pool's day-count fraction over the actual calendar month,
 /// and prepayment seasoning is measured at each accrual period end.
 struct McStepSchedule {
-    /// Extra discounting time (years, on the discount curve's day count) from
-    /// each step's grid endpoint `(m+1)/12` to the pool's actual payment date.
-    /// May be negative:
-    /// Walked-back in-flight
-    /// periods pay before their grid endpoint. Combined with the cumulative
-    /// grid discount factor this discounts each cashflow to its actual
-    /// payment date.
-    payment_extras: Vec<f64>,
+    /// ACT/365F times of the rate observations and bank-account payments.
+    reset_times: Vec<f64>,
+    payment_times: Vec<f64>,
+    /// Actual payment times on the OAS quotation clock.
+    spread_times: Vec<f64>,
     /// Pool day-count year fraction of each accrual month.
     accrual_fractions: Vec<f64>,
     /// Base (rate-unadjusted) SMM of each step from the pool's prepayment
@@ -215,7 +212,7 @@ struct McStepSchedule {
 
 impl McStepSchedule {
     fn len(&self) -> usize {
-        self.payment_extras.len()
+        self.payment_times.len()
     }
 }
 
@@ -225,10 +222,10 @@ fn mc_step_schedule(
     as_of: Date,
     num_steps: usize,
     curve_day_count: DayCount,
+    curve_context: DayCountContext<'_>,
 ) -> Result<McStepSchedule> {
-    use finstack_quant_core::dates::{DateExt, DayCountContext};
+    use finstack_quant_core::dates::DateExt;
 
-    let dt = 1.0 / 12.0;
     let start_month = first_unpaid_accrual_start(mbs, as_of)?;
     let projection_months = i32::try_from(num_steps).map_err(|_| {
         finstack_quant_core::Error::Validation(
@@ -237,18 +234,18 @@ fn mc_step_schedule(
     })?;
     start_month.add_months(projection_months)?;
 
-    let mut payment_extras = Vec::with_capacity(num_steps);
+    let mut payment_times = Vec::with_capacity(num_steps);
+    let mut spread_times = Vec::with_capacity(num_steps);
+    let mut reset_times = Vec::with_capacity(num_steps);
     let mut accrual_fractions = Vec::with_capacity(num_steps);
     let mut base_smms = Vec::with_capacity(num_steps);
     for m in 0..num_steps {
         let period_start = start_month.add_months(m as i32)?;
         let accrual_end = period_start.add_months(1)?;
         let payment_date = mbs.payment_date_for_accrual_period(period_start)?;
-        // Grid time is the curve's time axis (the HW1F θ(t) is fitted to the
-        // curve on it), so the payment offset is measured the same way.
-        let t_pay =
-            curve_day_count.year_fraction(as_of, payment_date, DayCountContext::default())?;
-        payment_extras.push(t_pay - (m as f64 + 1.0) * dt);
+        reset_times.push(model_time(as_of, period_start.max(as_of)));
+        payment_times.push(model_time(as_of, payment_date));
+        spread_times.push(curve_day_count.year_fraction(as_of, payment_date, curve_context)?);
         accrual_fractions.push(mbs.day_count.year_fraction(
             period_start,
             accrual_end,
@@ -258,7 +255,9 @@ fn mc_step_schedule(
         base_smms.push(mbs.smm(period_end)?);
     }
     Ok(McStepSchedule {
-        payment_extras,
+        reset_times,
+        payment_times,
+        spread_times,
         accrual_fractions,
         base_smms,
     })
@@ -313,31 +312,17 @@ fn accumulate_zero_oas_cashflows(
     steps: &McStepSchedule,
     coefficients: &mut [f64],
 ) {
-    let dt = 1.0 / 12.0;
-
     let mut balance = mbs.current_face.amount();
-    let mut cumulative_df = 1.0;
 
     let wam = mbs.wam_months as usize;
-    let num_steps = path.rates.len().saturating_sub(1).min(wam).min(steps.len());
+    let num_steps = path.rates.len().min(wam).min(steps.len());
 
     for (month, coefficient) in coefficients.iter_mut().enumerate().take(num_steps) {
         if balance < 0.01 {
             break;
         }
 
-        // Beginning-of-period (left-endpoint) short rate for the step. Path
-        // discount factors follow the left-Riemann convention r(t)·dt over
-        // [t, t+dt] (Glasserman 2003 §3.3); using the end-of-period rate
-        // path.rates[month + 1] introduced a systematic O(σ²·dt) bias that
-        // accumulated over the 360 monthly steps (~3 bp on price).
         let current_rate = path.rates[month];
-
-        // Zero-OAS discount factor for this step; spread discounting is
-        // applied later using the actual payment time.
-        let step_df = (-current_rate * dt).exp();
-        cumulative_df *= step_df;
-
         let base_smm = steps.base_smms[month];
 
         // Rate-adjusted SMM
@@ -360,14 +345,7 @@ fn accumulate_zero_oas_cashflows(
         // Total cashflow
         let total_cf = scheduled_principal + prepayment + interest;
 
-        // PV of this month's cashflow, discounted to the actual payment date:
-        // the cumulative grid DF covers up to the step's grid endpoint, and
-        // the (possibly negative) payment extra adjusts to the actual payment
-        // date at the current short rate (matching the deterministic
-        // pricer's payment dating).
-        let extra = steps.payment_extras[month];
-        let delay_df = (-current_rate * extra).exp();
-        *coefficient += total_cf * cumulative_df * delay_df;
+        *coefficient += total_cf * path.payment_discounts[month];
 
         balance = step.ending_balance;
     }
@@ -422,17 +400,6 @@ fn mean_zero_oas_cashflows(
     coefficients
 }
 
-/// Actual payment times on the same curve clock as the simulated monthly grid.
-fn oas_payment_times(steps: &McStepSchedule) -> Vec<f64> {
-    steps
-        .payment_extras
-        .iter()
-        .enumerate()
-        .map(|(month, extra)| (month as f64 + 1.0) * (1.0 / 12.0) + extra)
-        .collect()
-}
-
-/// Apply a decimal OAS to the prepared monthly mean cashflows.
 fn spread_value(coefficients: &[f64], payment_times: &[f64], oas: f64) -> f64 {
     coefficients
         .iter()
@@ -508,25 +475,18 @@ pub(crate) fn calculate_mc_oas(
     let discount_curve = market.get_discount(&mbs.discount_curve_id)?;
     let num_steps = mbs.wam_months as usize;
     // Validate the calendar horizon before allocating rate paths.
-    let steps = mc_step_schedule(mbs, as_of, num_steps, discount_curve.day_count())?;
-
-    // Fit the HW1F model to the initial discount curve: r(0) from the curve's
-    // instantaneous forward and a piecewise-constant θ(t) bootstrap, so the
-    // simulated short rate reprices the curve (a constant θ from a single 5Y
-    // zero leaves the model arbitrageable against the input curve).
-    let initial_rate = initial_short_rate_from_curve(discount_curve.as_ref(), as_of)?;
-    let hw_params = HullWhiteCalibrationParams::new(config.hw1f_mean_reversion, config.hw1f_sigma)?;
-    let horizon = num_steps as f64 / 12.0;
-    let hw1f = prepare_hw1f_params(hw_params, discount_curve.as_ref(), as_of, horizon)?;
-
-    // Simulate rate paths
-    let paths = simulate_rate_paths(
-        initial_rate,
-        &hw1f,
-        config.num_paths,
+    let steps = mc_step_schedule(
+        mbs,
+        as_of,
         num_steps,
-        config.seed,
+        discount_curve.day_count(),
+        discount_curve.day_count_context(),
     )?;
+
+    let hw = HullWhiteParams::constant(config.hw1f_mean_reversion, config.hw1f_sigma)?;
+    let model = FittedHullWhite::new(hw, discount_curve, as_of)?;
+    let initial_rate = model.get_initial_rate()?;
+    let paths = simulate_rate_paths(&model, &steps, config.num_paths, config.seed)?;
 
     // Projection and path discounting are independent of OAS. The objective
     // only applies spread discounting to the mean monthly coefficients.
@@ -537,8 +497,8 @@ pub(crate) fn calculate_mc_oas(
         super::PREPAY_RATE_SENSITIVITY,
         &steps,
     );
-    let payment_times = oas_payment_times(&steps);
-    let objective = |oas: f64| Ok(spread_value(&coefficients, &payment_times, oas) - market_price);
+    let payment_times = &steps.spread_times;
+    let objective = |oas: f64| Ok(spread_value(&coefficients, payment_times, oas) - market_price);
 
     // Solve for OAS using Brent's method
     let solver = BrentSolver::new(OAS_TOLERANCE, 200)?;
@@ -584,7 +544,7 @@ mod tests {
             prepay_sensitivity,
             steps,
         );
-        spread_value(&coefficients, &oas_payment_times(steps), oas)
+        spread_value(&coefficients, &steps.spread_times, oas)
     }
 
     fn create_test_mbs() -> AgencyMbsPassthrough {
@@ -630,20 +590,68 @@ mod tests {
             .expect("insert market curve")
     }
 
+    fn flat_path(steps: &McStepSchedule, rate: f64) -> RatePath {
+        RatePath {
+            rates: vec![rate; steps.len()],
+            payment_discounts: steps
+                .payment_times
+                .iter()
+                .map(|t| (-rate * t).exp())
+                .collect(),
+        }
+    }
+
+    fn fitted_test_model(mbs: &AgencyMbsPassthrough) -> FittedHullWhite {
+        let curve = create_test_market(mbs.issue_date)
+            .get_discount(&mbs.discount_curve_id)
+            .unwrap();
+        FittedHullWhite::new(
+            HullWhiteParams::constant(0.05, 0.01).unwrap(),
+            curve,
+            mbs.issue_date,
+        )
+        .unwrap()
+    }
+
     #[test]
     fn test_rate_path_simulation() {
-        let params = HullWhite1FParams::new(0.05, 0.01, 0.04).expect("valid Hull-White parameters");
-        let paths = simulate_rate_paths(0.04, &params, 100, 120, 42).expect("rate paths");
+        use finstack_quant_core::math::stats::OnlineStats;
+        let mbs = create_test_mbs();
+        let model = fitted_test_model(&mbs);
+        let steps = mc_step_schedule(
+            &mbs,
+            mbs.issue_date,
+            120,
+            DayCount::Act365F,
+            DayCountContext::default(),
+        )
+        .unwrap();
+        let paths = simulate_rate_paths(&model, &steps, 100, 42).unwrap();
         assert_eq!(paths.len(), 100);
-
         for path in &paths {
-            assert_eq!(path.rates.len(), 121); // 120 steps + initial
-            // Initial rate should match
-            assert!((path.rates[0] - 0.04).abs() < 1e-10);
+            assert_eq!(path.rates.len(), 120);
+            assert_eq!(path.payment_discounts.len(), 120);
+            assert_eq!(path.rates[0], model.get_initial_rate().unwrap());
             // Rates should be finite
             for &r in &path.rates {
                 assert!(r.is_finite());
             }
+        }
+        let curve = create_test_market(mbs.issue_date)
+            .get_discount(&mbs.discount_curve_id)
+            .unwrap();
+        for month in [0, 11, 59, 119] {
+            let target = curve.df(steps.payment_times[month]).unwrap();
+            let mut estimates = OnlineStats::new();
+            for path in &paths {
+                estimates.update(path.payment_discounts[month]).unwrap();
+            }
+            let mean = estimates.get_mean().unwrap().unwrap();
+            let stderr = estimates.get_stderr().unwrap().unwrap();
+            assert!(
+                (mean - target).abs() < 5.0 * stderr,
+                "month={month} mean={mean} target={target} se={stderr}"
+            );
         }
     }
 
@@ -653,9 +661,15 @@ mod tests {
         let mut mbs = create_test_mbs();
         mbs.wam_months = 12;
         mbs.maturity = Date::from_calendar_date(2025, Month::January, 1).expect("valid");
-        let steps = mc_step_schedule(&mbs, mbs.issue_date, 12, DayCount::Act365F).expect("steps");
-        let params = HullWhite1FParams::new(0.05, 0.01, 0.04).expect("HW parameters");
-        let paths = simulate_rate_paths(0.04, &params, 65, 12, 42).expect("rate paths");
+        let steps = mc_step_schedule(
+            &mbs,
+            mbs.issue_date,
+            12,
+            DayCount::Act365F,
+            DayCountContext::default(),
+        )
+        .expect("steps");
+        let paths = simulate_rate_paths(&fitted_test_model(&mbs), &steps, 65, 42).unwrap();
         let prepare = |threads| {
             rayon::ThreadPoolBuilder::new()
                 .num_threads(threads)
@@ -678,11 +692,11 @@ mod tests {
         for (left, right) in serial.iter().zip(&parallel) {
             assert_eq!(left.to_bits(), right.to_bits());
         }
-        let times = oas_payment_times(&steps);
+        let times = &steps.spread_times;
         for spread in [-0.10, -0.05, -0.01, 0.0, 0.01, 0.05, 0.10, 0.20] {
             assert_eq!(
-                spread_value(&serial, &times, spread).to_bits(),
-                spread_value(&parallel, &times, spread).to_bits()
+                spread_value(&serial, times, spread).to_bits(),
+                spread_value(&parallel, times, spread).to_bits()
             );
         }
     }
@@ -753,9 +767,6 @@ mod tests {
         mbs.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.80);
 
         let wam = mbs.wam_months as usize;
-        let path = RatePath {
-            rates: vec![base_rate; wam + 1],
-        };
 
         // Re-derive the per-period principal exactly as prepared_path_pv does and
         // assert the post-amortization invariant holds every month.
@@ -805,8 +816,22 @@ mod tests {
         // And prepared_path_pv itself must run without producing a non-finite PV.
         // Use the MBS issue date so seasoning starts at 0 (fresh pool).
         let as_of = mbs.issue_date;
-        let steps = mc_step_schedule(&mbs, as_of, wam, DayCount::Act365F).expect("steps");
-        let pv = prepared_path_pv(&mbs, &path, base_rate, 0.0, 7.0, &steps);
+        let steps = mc_step_schedule(
+            &mbs,
+            as_of,
+            wam,
+            DayCount::Act365F,
+            DayCountContext::default(),
+        )
+        .expect("steps");
+        let pv = prepared_path_pv(
+            &mbs,
+            &flat_path(&steps, base_rate),
+            base_rate,
+            0.0,
+            7.0,
+            &steps,
+        );
         assert!(
             pv.is_finite() && pv > 0.0,
             "path PV must be finite/positive"
@@ -820,7 +845,7 @@ mod tests {
         let market = create_test_market(as_of);
 
         // First, compute the model price at OAS = 0 using the *same*
-        // curve-calibrated θ(t), r(0), and payment-delay discounting that
+        // fitted curve, joint Gaussian path, and actual payment dates that
         // `calculate_mc_oas` uses internally.
         let config = McOasConfig {
             num_paths: 64, // Fewer paths for speed in test
@@ -828,13 +853,22 @@ mod tests {
         };
 
         let curve = market.get_discount(&mbs.discount_curve_id).expect("curve");
-        let initial_rate = initial_short_rate_from_curve(curve.as_ref(), as_of).expect("r0");
-        let hw = HullWhiteCalibrationParams::new(config.hw1f_mean_reversion, config.hw1f_sigma)
-            .expect("hw");
-        let hw1f = prepare_hw1f_params(hw, curve.as_ref(), as_of, 30.0).expect("theta prepared");
-        let paths =
-            simulate_rate_paths(initial_rate, &hw1f, 64, 360, config.seed).expect("rate paths");
-        let steps = mc_step_schedule(&mbs, as_of, 360, curve.day_count()).expect("steps");
+        let steps = mc_step_schedule(
+            &mbs,
+            as_of,
+            360,
+            curve.day_count(),
+            curve.day_count_context(),
+        )
+        .expect("steps");
+        let model = FittedHullWhite::new(
+            HullWhiteParams::constant(config.hw1f_mean_reversion, config.hw1f_sigma).unwrap(),
+            curve,
+            as_of,
+        )
+        .unwrap();
+        let initial_rate = model.get_initial_rate().unwrap();
+        let paths = simulate_rate_paths(&model, &steps, 64, config.seed).unwrap();
         let total: f64 = paths
             .iter()
             .map(|path| {
@@ -876,27 +910,50 @@ mod tests {
         let as_of = Date::from_calendar_date(2024, Month::January, 15).expect("valid");
         let base_rate = 0.04;
         let wam = 360usize;
-        let flat_path = RatePath {
-            rates: vec![base_rate; wam + 1],
-        };
 
         let fnma = create_test_mbs(); // FNMA: pays 25th of following month
         let mut gnma1 = create_test_mbs();
         gnma1.agency = AgencyProgram::GnmaI; // pays 15th of following month
 
-        let fnma_steps =
-            mc_step_schedule(&fnma, as_of, wam, DayCount::Act365F).expect("fnma steps");
-        let gnma1_steps =
-            mc_step_schedule(&gnma1, as_of, wam, DayCount::Act365F).expect("gnma steps");
+        let fnma_steps = mc_step_schedule(
+            &fnma,
+            as_of,
+            wam,
+            DayCount::Act365F,
+            DayCountContext::default(),
+        )
+        .expect("fnma steps");
+        let gnma1_steps = mc_step_schedule(
+            &gnma1,
+            as_of,
+            wam,
+            DayCount::Act365F,
+            DayCountContext::default(),
+        )
+        .expect("gnma steps");
         assert!(
-            fnma_steps.payment_extras[0] > gnma1_steps.payment_extras[0],
+            fnma_steps.payment_times[0] > gnma1_steps.payment_times[0],
             "FNMA delay extra {} must exceed GNMA I extra {}",
-            fnma_steps.payment_extras[0],
-            gnma1_steps.payment_extras[0]
+            fnma_steps.payment_times[0],
+            gnma1_steps.payment_times[0]
         );
 
-        let pv_fnma = prepared_path_pv(&fnma, &flat_path, base_rate, 0.0, 7.0, &fnma_steps);
-        let pv_gnma1 = prepared_path_pv(&gnma1, &flat_path, base_rate, 0.0, 7.0, &gnma1_steps);
+        let pv_fnma = prepared_path_pv(
+            &fnma,
+            &flat_path(&fnma_steps, base_rate),
+            base_rate,
+            0.0,
+            7.0,
+            &fnma_steps,
+        );
+        let pv_gnma1 = prepared_path_pv(
+            &gnma1,
+            &flat_path(&gnma1_steps, base_rate),
+            base_rate,
+            0.0,
+            7.0,
+            &gnma1_steps,
+        );
 
         assert!(
             pv_fnma < pv_gnma1,
@@ -1006,18 +1063,34 @@ mod tests {
         // Use a flat short-rate path so the only difference is seasoning
         let base_rate = 0.04f64;
         let wam = 360usize;
-        let flat_path = RatePath {
-            rates: vec![base_rate; wam + 1],
-        };
 
-        let fresh_steps =
-            mc_step_schedule(&fresh_mbs, as_of, wam, DayCount::Act365F).expect("fresh steps");
-        let seasoned_steps =
-            mc_step_schedule(&seasoned_mbs, as_of, wam, DayCount::Act365F).expect("seasoned steps");
-        let fresh_pv = prepared_path_pv(&fresh_mbs, &flat_path, base_rate, 0.0, 7.0, &fresh_steps);
+        let fresh_steps = mc_step_schedule(
+            &fresh_mbs,
+            as_of,
+            wam,
+            DayCount::Act365F,
+            DayCountContext::default(),
+        )
+        .expect("fresh steps");
+        let seasoned_steps = mc_step_schedule(
+            &seasoned_mbs,
+            as_of,
+            wam,
+            DayCount::Act365F,
+            DayCountContext::default(),
+        )
+        .expect("seasoned steps");
+        let fresh_pv = prepared_path_pv(
+            &fresh_mbs,
+            &flat_path(&fresh_steps, base_rate),
+            base_rate,
+            0.0,
+            7.0,
+            &fresh_steps,
+        );
         let seasoned_pv = prepared_path_pv(
             &seasoned_mbs,
-            &flat_path,
+            &flat_path(&seasoned_steps, base_rate),
             base_rate,
             0.0,
             7.0,
@@ -1103,15 +1176,20 @@ mod tests {
 
         // Zero-vol limit: a single flat short-rate path at the curve rate.
         let wam = mbs.wam_months as usize;
-        let flat_path = RatePath {
-            rates: vec![flat_rate; wam + 1],
-        };
         let curve_dc = market
             .get_discount(&mbs.discount_curve_id)
             .expect("curve")
             .day_count();
-        let steps = mc_step_schedule(&mbs, as_of, wam, curve_dc).expect("steps");
-        let mc_pv = prepared_path_pv(&mbs, &flat_path, flat_rate, 0.0, 7.0, &steps);
+        let steps = mc_step_schedule(&mbs, as_of, wam, curve_dc, DayCountContext::default())
+            .expect("steps");
+        let mc_pv = prepared_path_pv(
+            &mbs,
+            &flat_path(&steps, flat_rate),
+            flat_rate,
+            0.0,
+            7.0,
+            &steps,
+        );
 
         assert!(det_pv > 0.0 && mc_pv > 0.0);
         let rel_diff = (mc_pv - det_pv).abs() / det_pv;
@@ -1122,23 +1200,14 @@ mod tests {
         );
     }
 
-    /// The MC grid runs on the discount curve's time axis, so a cashflow's
-    /// payment offset must use the curve day count. January 2024 accrual of
-    /// the FNMA test pool pays Monday 26 Feb 2024 (the 25th is a Sunday), 42
-    /// days after the 15 Jan valuation: on an Act/360 curve the offset from
-    /// the first grid point is `42/360 − 1/12`, not `42/365.25 − 1/12`.
     #[test]
-    fn payment_offset_uses_the_curve_day_count() {
+    fn payment_dates_use_model_time_and_the_spread_uses_the_quote_clock() {
         let mbs = create_test_mbs();
-        let as_of = Date::from_calendar_date(2024, Month::January, 15).expect("valid");
-        let steps = mc_step_schedule(&mbs, as_of, 1, DayCount::Act360).expect("steps");
-        let expected = 42.0 / 360.0 - 1.0 / 12.0;
-        assert!(
-            (steps.payment_extras[0] - expected).abs() < 1e-15,
-            "{} versus {expected}",
-            steps.payment_extras[0]
-        );
-        assert!((steps.payment_extras[0] - (42.0 / 365.25 - 1.0 / 12.0)).abs() > 1e-3);
+        let as_of = Date::from_calendar_date(2024, Month::January, 15).unwrap();
+        let steps =
+            mc_step_schedule(&mbs, as_of, 1, DayCount::Act360, DayCountContext::default()).unwrap();
+        assert!((steps.payment_times[0] - 42.0 / 365.0).abs() < 1e-15);
+        assert!((steps.spread_times[0] - 42.0 / 360.0).abs() < 1e-15);
     }
 
     #[test]

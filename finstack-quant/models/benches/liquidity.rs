@@ -28,7 +28,9 @@ fn bench_liquidity_estimators(c: &mut Criterion) {
             .map(|index| 0.01 / (1_000_000.0 + index as f64))
             .sum::<f64>()
             / 16_384.0;
-        let illiquidity = amihud_illiquidity(&returns, &volumes).expect("valid Amihud fixture");
+        let illiquidity = amihud_illiquidity(&returns, &volumes)
+            .expect("valid Amihud fixture")
+            .expect("nonempty observations");
         assert!(illiquidity.is_finite() && illiquidity > 0.0);
         assert!((illiquidity - expected).abs() <= expected * 1e-12);
         b.iter(|| {

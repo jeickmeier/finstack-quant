@@ -30,8 +30,8 @@ export function Example({
           variant === "shifted"
             ? [-0.01, -0.005, 0, 0.005, 0.01, 0.02]
             : [0.04, 0.045, 0.05, 0.055, 0.06],
-        initialRate: 0.04,
-        repairIterations: 10,
+        initialPriceAbsTol: 1e-8,
+        maxAbsReduction: 10,
       }}
       width={width}
       height={460}

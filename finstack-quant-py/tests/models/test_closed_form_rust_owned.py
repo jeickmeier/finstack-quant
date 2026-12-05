@@ -6,6 +6,7 @@ The same cases are asserted for WASM in
 
 from __future__ import annotations
 
+import json
 import math
 import pickle
 
@@ -28,6 +29,7 @@ from finstack_quant.models import (
     heston_price,
     option_calculation,
 )
+from finstack_quant.models.monte_carlo import price_heston
 from finstack_quant.models.volatility import SabrCalibrator, SabrParameters, SabrSmile
 
 
@@ -88,12 +90,40 @@ def test_heston_price_dispatches_put_through_rust() -> None:
         heston_price(call_contract, dynamics, {"u_max": 2, "panels": 1, "gl_order": 3})
 
 
+def test_heston_prices_zero_opening_variance_and_zero_vol_of_vol() -> None:
+    contract = {
+        "spot": 100.0,
+        "strike": 100.0,
+        "rate": 0.05,
+        "dividend_yield": 0.02,
+        "time_to_expiry": 1.0,
+        "option_type": "call",
+    }
+    dynamics = HestonParams(v0=0.0, kappa=2.0, theta=0.04, vol_of_vol=0.0, rho=-0.7)
+    volatility = math.sqrt(0.04 * (1.0 + math.expm1(-2.0) / 2.0))
+    expected = bs_price({**contract, "volatility": volatility})
+    assert heston_price(contract, dynamics) == pytest.approx(expected, abs=1e-12)
+    estimate = price_heston(contract, dynamics, {"num_paths": 4096, "num_steps": 1, "seed": 7})
+    assert abs(estimate.mean.amount - expected) < 5 * estimate.stderr
+
+
+@pytest.mark.parametrize("vol_of_vol", [1e-5, 1e-100])
+def test_one_step_heston_recovers_forward_at_tiny_vol_of_vol(vol_of_vol: float) -> None:
+    market = {"spot": 100.0, "strike": 100.0, "rate": 0.0, "dividend_yield": 0.0, "time_to_expiry": 1.0 / 12.0}
+    dynamics = HestonParams(v0=0.09, kappa=2.0, theta=0.01, vol_of_vol=vol_of_vol, rho=-0.7)
+    call, put = (
+        price_heston({**market, "option_type": side}, dynamics, {"num_paths": 8192, "num_steps": 1, "seed": 7})
+        for side in ("call", "put")
+    )
+    assert abs(call.mean.amount - put.mean.amount) <= 5 * (call.stderr + put.stderr)
+
+
 def test_sabr_smile_single_strike_and_arbitrage_verdict_come_from_rust() -> None:
     smile = SabrSmile(SabrParameters(0.2, 0.5, 0.3, -0.2), 100.0, 1.0, "black_lognormal")
     strikes = [80.0, 90.0, 100.0, 110.0, 120.0]
     assert [smile.implied_vol(k) for k in strikes] == smile.generate_smile(strikes)
     report = smile.validate_no_arbitrage(strikes, 0.0)
-    assert report.passed
+    assert report.status == "passed"
     assert report.violations == []
     assert report.vol_surface_id == "sabr-smile"
     with pytest.raises(TypeError):
@@ -171,3 +201,14 @@ def test_option_calculation_result_round_trips_and_rejects_bad_requests() -> Non
             "model": {**BLACK_SCHOLES, "spot": 120.0, "is_call": True},
             "solve": {"kind": "implied_vol", "price": 1.0},
         })
+
+
+def test_zero_volatility_composite_retains_intrinsic_with_explicit_null_greeks() -> None:
+    request = {
+        "model": {"kind": "black76", "forward": 105.0, "strike": 100.0, "expiry": 1.0, "df": 0.95, "is_call": True},
+        "solve": {"kind": "price", "vol": 0.0},
+    }
+    result = option_calculation(request)
+    assert result.price == pytest.approx(4.75)
+    assert result.greeks is None
+    assert json.loads(result.to_json())["greeks"] is None
