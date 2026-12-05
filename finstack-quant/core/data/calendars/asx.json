@@ -18,8 +18,8 @@
   ],
   "exceptions": [
     { "date": "1999-12-31", "status": "closed", "reason": "Year 2000 transition", "source": "https://asxonline.com/content/dam/asxonline/public/notices/SFE%20Bulletins/1998/sfe1998_331.pdf" },
-    { "date": "2010-04-26", "status": "closed", "reason": "ANZAC holiday", "source": "https://github.com/gerrymanoim/exchange_calendars/blob/eb6e13dbd430ab3dfc9770d19a419defa99b626f/tests/resources/xasx.csv" },
-    { "date": "2011-04-26", "status": "closed", "reason": "Easter and ANZAC additional holiday", "source": "https://github.com/gerrymanoim/exchange_calendars/blob/eb6e13dbd430ab3dfc9770d19a419defa99b626f/tests/resources/xasx.csv" },
+    { "date": "2010-04-26", "status": "closed", "reason": "ANZAC Day holiday (Anzac Day fell on Sunday), ASX closed all markets", "source": "https://web.archive.org/web/20110223195018/http://www.asx.com.au/about/asx-trading-calendar-2010.htm" },
+    { "date": "2011-04-26", "status": "closed", "reason": "Easter Tuesday, in recognition of the congruence of Anzac Day and Easter Monday", "source": "https://web.archive.org/web/20110317034928/http://www.asx.com.au/about/asx-trading-calendar-2011.htm" },
     { "date": "2022-09-22", "status": "closed", "reason": "National Day of Mourning for Queen Elizabeth II", "source": "https://asxonline.com/public/notices/2022/september/0984.22.09.html" }
   ]
 }

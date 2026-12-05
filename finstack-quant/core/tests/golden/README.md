@@ -102,11 +102,29 @@ so a listed date must be a holiday and any other weekday a business day.
 | `nzau` | `NewZealand(Auckland)` |
 | `brbd` | `Brazil(Settlement)` |
 
-Only calendars that agree on every weekday are listed. The generator's
-docstring records how the others differed on 2026-12-05 (one-off closures,
-exchange closing days, Anzac Day substitutes, and lunar calendars beyond
-QuantLib's hard-coded years); each needs a primary source before it can be
-pinned in either direction.
+Only calendars that agree on every weekday are listed. The twelve calendars in
+the table below were checked against their nearest QuantLib 1.43 calendar on
+2026-12-05; `bse`, `jpx`, `hkhk`, `ficc_gsd` and `weekends_only` have not been
+compared with QuantLib. For the twelve, every QuantLib-only closure and
+one-off Finstack closure was checked against a primary source; Finstack-only
+closures in the lunar calendars rest on the per-date sources in their JSON and
+on spot checks. Finstack is right wherever it was checked, so these calendars
+stay out. The generator's docstring cites the source for each:
+
+| Finstack | QuantLib | Why it stays out |
+|----------|----------|------------------|
+| `sifma` | `UnitedStates(GovernmentBond)` | QuantLib opens 12 Sep 2001; the bond market was closed (US Treasury po605) |
+| `tsx` | `Canada(TSX)` | QuantLib opens 12 Sep 2001; the TSX was closed (Bank of Canada, 12 Sep 2001) |
+| `jpto` | `Japan()` | QuantLib closes 6 May 2003; not a holiday (Cabinet Office list; the substitute rule dates from 2007) |
+| `eurex` | `Germany(Eurex)` | QuantLib opens Whit Monday 2015; Eurex circular 164/14 closed it as a one-off |
+| `six` | `Switzerland()` | `Switzerland()` is a bank calendar; SIX closes 24 and 31 Dec, and QuantLib has no SIX calendar |
+| `defr` | `Germany(Settlement)` | QuantLib opens 31 Dec (a Bundesbank bank non-business day) and 31 Oct 2017 (Hesse statutory holiday) |
+| `auce` | `Australia(Settlement)` | QuantLib 1.43 opens 26 Apr 2011 and the NSW additional Anzac days 27 Apr 2026 and 26 Apr 2027 |
+| `asx` | `Australia(ASX)` | QuantLib opens 26 Apr 2010 and 26 Apr 2011; ASX's own calendars show both closed |
+| `hkex` | `HongKong(HKEx)` | QuantLib has no data before 2004 or after 2025, no typhoon closures, and a stray 10 May 2012 |
+| `sgsi` | `Singapore(SGX)` | QuantLib has gaps (2011, 2015-2018) and five ordinary days closed in error |
+| `sse` | `China(SSE)` | QuantLib applies the 2008 Qingming, Dragon Boat and Mid-Autumn dates to every earlier year |
+| `nse` | `India(NSE)` | QuantLib's NSE calendar lists clearing holidays, not trading holidays |
 
 ### `schedule_quantlib.json` — 14 cases
 

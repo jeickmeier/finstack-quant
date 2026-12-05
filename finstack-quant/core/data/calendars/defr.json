@@ -21,7 +21,7 @@
     { "type": "fixed", "name": "Silvester (New Year's Eve, Bundesbank non-business day)", "month": "december", "day": 31, "observed": "none" }
   ],
   "exceptions": [
-    { "date": "2017-10-31", "status": "closed", "reason": "Reformation quincentenary, nationwide public holiday", "source": "https://www.bundesbank.de/resource/blob/832910/8c03beb2b30f8f26d8a72286b437916e/mL/lkw-maut-fahrleistungsindex-data.pdf" }
+    { "date": "2017-10-31", "status": "closed", "reason": "Reformation quincentenary, one-off statutory holiday in Hesse (Verordnung of 16 October 2013, GVBl. 2013 Nr. 25 p. 566)", "source": "https://starweb.hessen.de/cache/GVBL/2013/00025.pdf" }
   ],
   "supported_periods": [
     { "from": "2000-01-01" }
