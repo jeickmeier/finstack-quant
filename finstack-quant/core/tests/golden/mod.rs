@@ -8,6 +8,8 @@
 //! - `variance_tests`: Realized variance estimator tests (Parkinson,
 //!   Garman-Klass, Rogers-Satchell, Yang-Zhang)
 //! - `daycount_quantlib_tests`: QuantLib parity tests for day count conventions
+//! - `calendar_quantlib_tests`: QuantLib parity tests for holiday calendars
 
+mod calendar_quantlib_tests;
 mod daycount_quantlib_tests;
 mod variance_tests;
