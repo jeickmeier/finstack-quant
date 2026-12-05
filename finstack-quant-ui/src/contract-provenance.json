@@ -68,7 +68,7 @@
           "uri": "https://finstack_quant.dev/schemas/instrument/1/composite/composite.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/instruments/1/composite/composite.schema.json",
-          "sha256": "ee26259e00238687cc111770adae9dc52031091af57e38f8038c9ac090398531",
+          "sha256": "fe65ec07cda6b0963694841211d1a14f3b260da02898d2df815745407ba3ef26",
           "description": "Canonical single-instrument v1 envelope generated from its serde type."
         },
         {
@@ -145,7 +145,7 @@
           "uri": "https://finstack_quant.dev/schemas/instrument/1/equity/equity_option.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/instruments/1/equity/equity_option.schema.json",
-          "sha256": "5bf97cdb2ce7581f7c0148d4e4235a4ae7a0e2eced5c161c8146e08dac4ff34e",
+          "sha256": "06b132afc197ace0daccad1b5c748e4a7319c208ca84f2e1c1c5bb093aee4cf9",
           "description": "Canonical single-instrument v1 envelope generated from its serde type."
         },
         {
@@ -159,7 +159,7 @@
           "uri": "https://finstack_quant.dev/schemas/instrument/1/equity/levered_real_estate_equity.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/instruments/1/equity/levered_real_estate_equity.schema.json",
-          "sha256": "de631c6e845781e8c7f85a5398a5977ac63816aae3b0f78ec17dcda42ca3551a",
+          "sha256": "c03b0cf5f76299ded46e7b5bcb7eccce8104e17458f6e3a6b23ee8244d6e767a",
           "description": "Canonical single-instrument v1 envelope generated from its serde type."
         },
         {
@@ -222,7 +222,7 @@
           "uri": "https://finstack_quant.dev/schemas/instrument/1/exotics/basket.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/instruments/1/exotics/basket.schema.json",
-          "sha256": "6118203fe04ae520b256c47e63ed3f4118f734d42d34ab0865d2859566655035",
+          "sha256": "82e5ebef4154b85ef0bbbd5e6251bdeaf2b7b2e3fc9b2666902da53abd2f6a7a",
           "description": "Canonical single-instrument v1 envelope generated from its serde type."
         },
         {
@@ -285,21 +285,21 @@
           "uri": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/asset_backed_facility.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/instruments/1/fixed_income/asset_backed_facility.schema.json",
-          "sha256": "7b5c90715a193fa2d3fa906492c404bd844ae1adf89e417f9190a1bc3d45d903",
+          "sha256": "2ee6cbcd1e96e3a3df10c36ffcfb3cb2cfebd4c2bb67b8020d3bb701d7d6c276",
           "description": "Canonical single-instrument v1 envelope generated from its serde type."
         },
         {
           "uri": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/bond.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/instruments/1/fixed_income/bond.schema.json",
-          "sha256": "ab52ff95c8b1603688b86208a5d84d241b6875fade7908da55ab4415050b7f71",
+          "sha256": "2f2eca8b0137985c3ded366d57b9060d0c771e69a31f4204ce65d1a1578802aa",
           "description": "Canonical single-instrument v1 envelope generated from its serde type."
         },
         {
           "uri": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/bond_future.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/instruments/1/fixed_income/bond_future.schema.json",
-          "sha256": "c8178904a1735fc34f2cb74eb2521157304d4f0fca57f8b04ed0f7e73fa74050",
+          "sha256": "800b6ae756dcef4b03ba67ddfc99ac5e76839121e5b884c71c578c95f529cabe",
           "description": "Canonical single-instrument v1 envelope generated from its serde type."
         },
         {
@@ -334,14 +334,14 @@
           "uri": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/structured_credit.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/instruments/1/fixed_income/structured_credit.schema.json",
-          "sha256": "acedd453020083f4bdd3e548aa1ef2eab3bb55f6e0a56a5a992bece0c47ea6f7",
+          "sha256": "92cdaee5304a54782830880ab20df22b1a7c0b27a15bf30d39434f40fcf8837e",
           "description": "Canonical single-instrument v1 envelope generated from its serde type."
         },
         {
           "uri": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/structured_credit_tranche.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/instruments/1/fixed_income/structured_credit_tranche.schema.json",
-          "sha256": "ec522af7f801652f130981cc70b6fa5292730bed561e0feb9d18f72e1bb75910",
+          "sha256": "8af7a998ff3318a15d342467d5a86cf74699348a9e197c50029474302de5f3fc",
           "description": "Canonical single-instrument v1 envelope generated from its serde type."
         },
         {
@@ -2255,7 +2255,7 @@
     {
       "id": "statement-export",
       "route": "returned-report",
-      "convention": "Returned TableEnvelope of one StatementResult in the wide or long layout the user picks, statementResultToTableLong for long, in Rust's row and column order. The CSV holds exactly those cells: RFC 4180 quoting, the native column names as its header, and each number as String(value), unrounded. A cell Rust holds with no value (NaN, null in JSON) shows as undefined and is an empty field, never zero. Nothing is computed here.",
+      "convention": "Returned TableEnvelope of one StatementResult in the wide or long layout the user picks, statementResultToTableLong for long, in Rust's row and column order. The CSV holds exactly those cells: RFC 4180 quoting, the native column names as its header, and each number as String(value), unrounded. A missing cell shows as undefined and is an empty field. A present nonfinite value keeps its text. Nothing is computed here.",
       "api": {
         "name": "statements.statementResultToTableWide",
         "source": "finstack-quant-wasm/pkg/finstack_quant_wasm.d.ts",
@@ -2831,8 +2831,8 @@
     {
       "name": "VolCube",
       "source": "finstack-quant-wasm/pkg/finstack_quant_wasm.d.ts",
-      "declaration": "/**\n * SABR volatility cube for swaption pricing.\n *\n * Stores calibrated SABR parameters on an expiry × tenor grid and evaluates\n * implied volatilities via bilinear parameter interpolation followed by the\n * Hagan (2002) approximation.\n *\n * @example\n * ```typescript\n * import init, { core } from \"finstack-quant-wasm\";\n * await init();\n * const cube = new core.VolCube(\n *   \"USD-SWAPTION\",\n *   [1],\n *   [5],\n *   [{ alpha: 0.02, beta: 0.5, rho: -0.2, nu: 0.4 }],\n *   [0.03]\n * );\n * console.log(cube.id, cube.interpolationMode);\n * cube.free();\n * ```\n */\nexport class VolCube {\n    free(): void;\n    [Symbol.dispose](): void;\n    /**\n     * Forward rate (decimal) at grid indices.\n     *\n     * # Arguments\n     *\n     * * `exp_idx` - Zero-based index into `expiries`.\n     * * `tenor_idx` - Zero-based index into `tenors`.\n     *\n     * @returns The node's forward rate.\n     * @throws `TypeError` if an index is not a non-negative integer;\n     * `FinstackError` (kind `validation`) if it lies outside `gridShape`.\n     * @param expIdx - Zero-based index into `expiries`.\n     * @param tenorIdx - Zero-based index into `tenors`.\n     */\n    forwardAt(expIdx: number, tenorIdx: number): number;\n    /**\n     * Load a handle from its canonical JSON wire form, the same form\n     * Python `from_json` reads.\n     *\n     * Unknown fields are rejected where the Rust type denies them and\n     * the Rust validation rules are applied again.\n     * @param json - Canonical JSON for this type, as JSON text or a plain object.\n     * @returns The validated handle.\n     *\n     * # Errors\n     *\n     * Throws a `TypeError` (`kind: \"invalid_type\"`) if `json` is neither\n     * a string nor a plain object, and a `validation` error if it is\n     * malformed or fails the type's validation.\n     */\n    static fromJson(json: JsonInput): VolCube;\n    /**\n     * Construct a vol cube from SABR parameter nodes (Rust `VolCube::from_grid`).\n     *\n     * # Arguments\n     * * `id` - Curve identifier.\n     * * `expiries` - Option expiry axis in years (strictly increasing).\n     * * `tenors` - Swap tenor axis in years (strictly increasing).\n     * * `params_row_major` - Row-major SABR nodes (expiry-major): an array of\n     *   `{ alpha, beta, rho, nu, shift? }` objects (the `SabrParameterData`\n     *   wire form) of length `expiries.length * tenors.length`; an omitted\n     *   or `null` `shift` means an unshifted node. The `nu` component is\n     *   nonnegative; zero gives deterministic volatility.\n     * * `forwards_row_major` - Row-major forward rates, one per grid node.\n     * @param interpolationMode - Interpolation across the expiry axis: `\"vol\"` or\n     * `\"total_variance\"`; omitted keeps the Rust `VolCube::from_grid` default (`\"vol\"`).\n     *\n     * # Errors\n     *\n     * Throws a JavaScript exception if an axis is empty, non-finite,\n     * non-positive, or not strictly increasing; the parameter or forward array\n     * has the wrong length; a node has unknown fields; a forward is\n     * non-finite; any SABR node has invalid\n     * alpha, beta, rho, nu, or shift; or `interpolationMode` is neither `vol`\n     * nor `total_variance`.\n     * @param id - Curve identifier.\n     * @param expiries - Option expiry axis in years (strictly increasing).\n     * @param tenors - Swap tenor axis in years (strictly increasing).\n     * @param paramsRowMajor - Row-major SABR nodes (expiry-major): an array of `{ alpha, beta, rho, nu, shift? }` objects (the `SabrParameterData` wire form) of length `expiries.length * tenors.length`; an omitted or `null` `shift` means an unshifted node. The `nu` component is nonnegative; zero gives deterministic volatility.\n     * @param forwardsRowMajor - Row-major forward rates, one per grid node.\n     */\n    constructor(id: string, expiries: NumericArray, tenors: NumericArray, paramsRowMajor: SabrParameterData[] | string, forwardsRowMajor: NumericArray, interpolationMode?: string);\n    /**\n     * SABR parameters at grid indices, as a plain `{alpha, beta, rho, nu, shift?}` object.\n     *\n     * # Arguments\n     *\n     * * `exp_idx` - Zero-based index into `expiries`.\n     * * `tenor_idx` - Zero-based index into `tenors`.\n     *\n     * @returns The node's SABR parameters.\n     * @throws `TypeError` if an index is not a non-negative integer;\n     * `FinstackError` (kind `validation`) if it lies outside `gridShape`.\n     * @param expIdx - Zero-based index into `expiries`.\n     * @param tenorIdx - Zero-based index into `tenors`.\n     */\n    paramsAt(expIdx: number, tenorIdx: number): SabrParameterData;\n    /**\n     * Serialize to the canonical JSON wire form accepted by `fromJson`\n     * and by Python `from_json`.\n     * @returns Compact canonical JSON text.\n     *\n     * # Errors\n     *\n     * Throws a `validation` error if serialization fails, for example\n     * on a non-finite value the type's wire form rejects.\n     */\n    toJson(): string;\n    /**\n     * Option expiry axis in years.\n     */\n    readonly expiries: Float64Array;\n    /**\n     * Row-major forward rates (decimals), one per grid node.\n     */\n    readonly forwards: Float64Array;\n    /**\n     * Grid shape as `[nExpiries, nTenors]`.\n     */\n    readonly gridShape: Uint32Array;\n    /**\n     * Cube identifier.\n     */\n    readonly id: string;\n    /**\n     * Interpolation contract used across the expiry axis.\n     */\n    readonly interpolationMode: string;\n    /**\n     * Row-major SABR nodes as plain `{alpha, beta, rho, nu, shift?}` objects.\n     *\n     * @returns One object per grid node in row-major (expiry, tenor) order.\n     * @throws If serialization fails (not expected for a valid cube).\n     */\n    readonly params: SabrParameterData[];\n    /**\n     * Underlying swap tenor axis in years.\n     */\n    readonly tenors: Float64Array;\n}",
-      "sha256": "87dfaf9fe4590cf8b635d404a415a0fced3922a3f03108609f5fab949c5191b0"
+      "declaration": "/**\n * SABR volatility cube for swaption pricing.\n *\n * Stores calibrated SABR parameters on an expiry × tenor grid and evaluates\n * implied volatilities via bilinear parameter interpolation followed by the\n * Hagan (2002) approximation.\n *\n * @example\n * ```typescript\n * import init, { core } from \"finstack-quant-wasm\";\n * await init();\n * const cube = new core.VolCube(\n *   \"USD-SWAPTION\",\n *   [1],\n *   [5],\n *   [{ alpha: 0.02, beta: 0.5, rho: -0.2, nu: 0.4 }],\n *   [0.03]\n * );\n * console.log(cube.id, cube.interpolationMode);\n * cube.free();\n * ```\n */\nexport class VolCube {\n    free(): void;\n    [Symbol.dispose](): void;\n    /**\n     * Forward rate (decimal) at grid indices.\n     *\n     * # Arguments\n     *\n     * * `exp_idx` - Zero-based index into `expiries`.\n     * * `tenor_idx` - Zero-based index into `tenors`.\n     *\n     * @returns The node's forward rate.\n     * @throws `TypeError` if an index is not a non-negative integer;\n     * `FinstackError` (kind `validation`) if it lies outside `gridShape`.\n     * @param expIdx - Zero-based index into `expiries`.\n     * @param tenorIdx - Zero-based index into `tenors`.\n     */\n    forwardAt(expIdx: number, tenorIdx: number): number;\n    /**\n     * Load a handle from its canonical JSON wire form, the same form\n     * Python `from_json` reads.\n     *\n     * Unknown fields are rejected where the Rust type denies them and\n     * the Rust validation rules are applied again.\n     * @param json - Canonical JSON for this type, as JSON text or a plain object.\n     * @returns The validated handle.\n     *\n     * # Errors\n     *\n     * Throws a `TypeError` (`kind: \"invalid_type\"`) if `json` is neither\n     * a string nor a plain object, and a `validation` error if it is\n     * malformed or fails the type's validation.\n     */\n    static fromJson(json: JsonInput): VolCube;\n    /**\n     * Construct a vol cube from SABR parameter nodes (Rust `VolCube::from_grid`).\n     *\n     * # Arguments\n     * * `id` - Curve identifier.\n     * * `expiries` - Option expiry axis in years (strictly increasing).\n     * * `tenors` - Swap tenor axis in years (strictly increasing).\n     * * `params_row_major` - Row-major SABR nodes (expiry-major): an array of\n     *   `{ alpha, beta, rho, nu, shift? }` objects (the `SabrParameterData`\n     *   wire form) of length `expiries.length * tenors.length`; an omitted\n     *   or `null` `shift` means an unshifted node. The `nu` component is\n     *   nonnegative; zero gives deterministic volatility.\n     * * `forwards_row_major` - Row-major forward rates, one per grid node.\n     * @param interpolationMode - Interpolation across the expiry axis: `\"vol\"` or\n     * `\"total_variance\"`; omitted keeps the Rust `VolCube::from_grid` default (`\"vol\"`).\n     *\n     * # Errors\n     *\n     * Throws a JavaScript exception if an axis is empty, non-finite,\n     * non-positive, or not strictly increasing; the parameter or forward array\n     * has the wrong length; a node has unknown fields; a forward is\n     * non-finite; any SABR node has invalid\n     * alpha, beta, rho, nu, or shift; or `interpolationMode` is neither `vol`\n     * nor `total_variance`.\n     * @param id - Curve identifier.\n     * @param expiries - Option expiry axis in years (strictly increasing).\n     * @param tenors - Swap tenor axis in years (strictly increasing).\n     * @param paramsRowMajor - Row-major SABR nodes (expiry-major): an array of `{ alpha, beta, rho, nu, shift? }` objects (the `SabrParameterData` wire form) of length `expiries.length * tenors.length`; an omitted or `null` `shift` means an unshifted node. The `nu` component is nonnegative; zero gives deterministic volatility.\n     * @param forwardsRowMajor - Row-major forward rates, one per grid node.\n     */\n    constructor(id: string, expiries: NumericArray, tenors: NumericArray, paramsRowMajor: SabrParameterData[] | string, forwardsRowMajor: NumericArray, interpolationMode?: string);\n    /**\n     * SABR parameters at grid indices, as a plain `{alpha, beta, rho, nu, shift?}` object.\n     *\n     * # Arguments\n     *\n     * * `exp_idx` - Zero-based index into `expiries`.\n     * * `tenor_idx` - Zero-based index into `tenors`.\n     *\n     * @returns The node's SABR parameters.\n     * @throws `TypeError` if an index is not a non-negative integer;\n     * `FinstackError` (kind `validation`) if it lies outside `gridShape`.\n     * @param expIdx - Zero-based index into `expiries`.\n     * @param tenorIdx - Zero-based index into `tenors`.\n     */\n    paramsAt(expIdx: number, tenorIdx: number): SabrParameterData;\n    /**\n     * Serialize to the canonical JSON wire form accepted by `fromJson`\n     * and by Python `from_json`.\n     * @returns Compact canonical JSON text.\n     *\n     * # Errors\n     *\n     * Throws a `validation` error if serialization fails, for example\n     * on a non-finite value the type's wire form rejects.\n     */\n    toJson(): string;\n    /**\n     * Attach the calibration clock that maps option expiry dates to the cube's expiry years.\n     *\n     * # Arguments\n     *\n     * * `clock` - Volatility clock holding the calibration reference date, day count and context.\n     *\n     * @param clock - Volatility clock holding the calibration reference date, day count and context.\n     * @returns A new cube with the supplied clock and the same SABR grid and interpolation mode.\n     * @throws If the argument is not a live VolatilityClock handle.\n     */\n    withExpiryClock(clock: VolatilityClock): VolCube;\n    /**\n     * Option expiry axis in years.\n     */\n    readonly expiries: Float64Array;\n    /**\n     * Read the calibration clock for date-based expiry lookups.\n     *\n     * @returns A VolatilityClock handle, or `undefined` for an unqualified numeric expiry grid.\n     */\n    readonly expiryClock: VolatilityClock | undefined;\n    /**\n     * Row-major forward rates (decimals), one per grid node.\n     */\n    readonly forwards: Float64Array;\n    /**\n     * Grid shape as `[nExpiries, nTenors]`.\n     */\n    readonly gridShape: Uint32Array;\n    /**\n     * Cube identifier.\n     */\n    readonly id: string;\n    /**\n     * Interpolation contract used across the expiry axis.\n     */\n    readonly interpolationMode: string;\n    /**\n     * Row-major SABR nodes as plain `{alpha, beta, rho, nu, shift?}` objects.\n     *\n     * @returns One object per grid node in row-major (expiry, tenor) order.\n     * @throws If serialization fails (not expected for a valid cube).\n     */\n    readonly params: SabrParameterData[];\n    /**\n     * Underlying swap tenor axis in years.\n     */\n    readonly tenors: Float64Array;\n}",
+      "sha256": "a4f675ce55c7e68e7df217df8e7ec251be95244d4a0e4f8af100ebc58a2909d3"
     },
     {
       "name": "FxDeltaVolSurface",

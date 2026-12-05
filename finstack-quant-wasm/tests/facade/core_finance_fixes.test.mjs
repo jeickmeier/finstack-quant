@@ -98,6 +98,34 @@ test('ICMA rejects reference dates that do not share the nominal coupon grid', (
   }
 });
 
+test('calendar history and exact joint coverage reach the facade', () => {
+  const nyse = new core.HolidayCalendar('nyse');
+  const joint = new core.HolidayCalendar('nyse+sse');
+  const bse = new core.HolidayCalendar('bse');
+  try {
+    const sept = (day) => core.createDate(2001, 9, day);
+    assert.equal(nyse.isHoliday(sept(11)), true);
+    assert.equal(nyse.isBusinessDay(core.createDate(2018, 12, 5)), false);
+    assert.equal(nyse.countBusinessDays(sept(10), sept(18)), 2);
+    assert.equal(core.adjust(sept(11), 'following', 'nyse'), sept(17));
+    assert.deepEqual(bse.metadata.supported_periods, bse.supportedPeriods);
+    assert.deepEqual(bse.supportedPeriods[0], ['2005-07-27', '2005-07-29']);
+    assert.throws(
+      () => bse.countBusinessDays(core.createDate(2005, 7, 29), core.createDate(2008, 11, 27)),
+      (error) => error.kind === 'validation' && /2005-07-30/.test(error.message)
+    );
+    assert.equal(joint.supportedPeriods[0][0], '1990-12-19');
+    assert.throws(
+      () => joint.isBusinessDay(core.createDate(1990, 12, 18)),
+      (error) => error.kind === 'validation' && /1990-12-18/.test(error.message)
+    );
+  } finally {
+    bse.free();
+    joint.free();
+    nyse.free();
+  }
+});
+
 test('Hong Kong and Japanese date adjustment observes substitutions and collisions', () => {
   for (const code of ['hkex', 'hkhk']) {
     assert.equal(

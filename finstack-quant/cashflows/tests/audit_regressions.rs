@@ -673,6 +673,43 @@ fn february_rate_and_payment_boundaries_are_not_termination() {
 }
 
 #[test]
+fn floating_coupon_and_periodic_fee_emit_their_icma_long_stub_grid() {
+    let mut value = spec("2025-01-15", "2025-10-15");
+    let frequency = json!({"count": 6, "unit": "months"});
+    value["coupon_program"][0]["kind"] = json!("floating");
+    let coupon = &mut value["coupon_program"][0]["spec"];
+    coupon.as_object_mut().expect("coupon spec").remove("rate");
+    coupon["frequency"] = frequency.clone();
+    coupon["day_count"] = json!("act_act_isma");
+    coupon["stub"] = json!("long_back");
+    coupon["rate_spec"] = json!({
+        "index_id":"TERM", "forward_curve_id":"TERM", "spread_bp":"100",
+        "reset_frequency":frequency, "reset_lag_days":0, "fallback":"spread_only"
+    });
+    value["fees"] = json!([{"periodic_bp":{
+        "base":"drawn", "bp":"100", "frequency":frequency, "day_count":"act_act_isma",
+        "business_day_convention":"unadjusted", "calendar_id":"weekends_only",
+        "stub":"long_back", "accrual_basis":"point_in_time"
+    }}]);
+    let schedule = build(value);
+    for kind in [CFKind::Floating, CFKind::Fee] {
+        let flow = schedule
+            .get_flows()
+            .iter()
+            .find(|row| row.get_kind() == kind)
+            .expect("cashflow");
+        let accrual = flow.get_accrual().as_ref().expect("accrual");
+        assert_eq!(
+            accrual.get_nominal_dates(),
+            &[date("2025-01-15"), date("2025-07-15"), date("2026-01-15")]
+        );
+        assert_eq!(accrual.year_fraction().expect("long stub fraction"), 0.75);
+        assert_eq!(flow.get_accrual_factor(), 0.75);
+        close(flow.get_amount().amount(), 7_500.0);
+    }
+}
+
+#[test]
 fn accrued_interest_preserves_icma_long_stub_reference_on_roundtrip() {
     for (stub, issue, maturity, as_of) in [
         ("long_back", "2025-01-15", "2025-10-15", "2025-07-15"),

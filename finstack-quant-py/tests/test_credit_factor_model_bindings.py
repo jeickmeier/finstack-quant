@@ -571,6 +571,14 @@ def test_factor_covariance_dataframe_validates_labels_and_matrix_values() -> Non
         FactorCovarianceMatrix.from_dataframe(indefinite)
 
 
+def test_mixed_unit_covariance_enforces_correlation_bounds() -> None:
+    ids = ["index", "rate"]
+    matrix = FactorCovarianceMatrix(ids, [[10_000.0, 0.005], [0.005, 1e-8]])
+    assert matrix.correlation("index", "rate") == pytest.approx(0.5)
+    with pytest.raises(ValueError, match="positive semi-definite"):
+        FactorCovarianceMatrix(ids, [[10_000.0, 0.02], [0.02, 1e-8]])
+
+
 def test_credit_calibrator_repr_names_struct_variants() -> None:
     cal = CreditCalibrator({
         "policy": {"dynamic": {"min_history": 12, "overrides": {}}},

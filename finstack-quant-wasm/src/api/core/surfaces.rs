@@ -158,6 +158,38 @@ impl JsVolCube {
         })
     }
 
+    /// Attach the calibration clock that maps option expiry dates to the cube's expiry years.
+    ///
+    /// # Arguments
+    ///
+    /// * `clock` - Volatility clock holding the calibration reference date, day count and context.
+    ///
+    /// @param clock - Volatility clock holding the calibration reference date, day count and context.
+    /// @returns A new cube with the supplied clock and the same SABR grid and interpolation mode.
+    /// @throws If the argument is not a live VolatilityClock handle.
+    #[wasm_bindgen(js_name = withExpiryClock)]
+    pub fn with_expiry_clock(&self, clock: &JsVolatilityClock) -> JsVolCube {
+        Self {
+            inner: Arc::new(
+                self.inner
+                    .as_ref()
+                    .clone()
+                    .with_expiry_clock(clock.inner.clone()),
+            ),
+        }
+    }
+
+    /// Read the calibration clock for date-based expiry lookups.
+    ///
+    /// @returns A VolatilityClock handle, or `undefined` for an unqualified numeric expiry grid.
+    #[wasm_bindgen(getter, js_name = expiryClock)]
+    pub fn expiry_clock(&self) -> Option<JsVolatilityClock> {
+        self.inner
+            .expiry_clock()
+            .cloned()
+            .map(|inner| JsVolatilityClock { inner })
+    }
+
     /// Interpolation contract used across the expiry axis.
     #[wasm_bindgen(getter, js_name = interpolationMode)]
     pub fn interpolation_mode(&self) -> Result<String, JsValue> {

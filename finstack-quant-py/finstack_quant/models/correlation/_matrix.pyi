@@ -1526,9 +1526,11 @@ def nearest_correlation(
     """
     ...
 
-def cholesky_correlation(matrix: Sequence[float] | Sequence[Sequence[float]], n: int) -> list[float]:
+def cholesky_correlation(
+    matrix: Sequence[float] | Sequence[Sequence[float]], n: int, pivot_tolerance: float
+) -> list[float]:
     """
-    Pivoted Cholesky decomposition of a correlation matrix.
+    Pivoted Cholesky decomposition of a symmetric covariance or correlation matrix.
 
     Uses diagonal pivoting to handle near-singular and positive-semidefinite
     matrices gracefully.
@@ -1542,11 +1544,17 @@ def cholesky_correlation(matrix: Sequence[float] | Sequence[Sequence[float]], n:
         Non-negative square-matrix dimension representable as the platform's
         unsigned pointer-sized integer; ``n * n`` must also fit that range.
 
+    pivot_tolerance : float
+        Finite relative cutoff in [0, 1) against the largest variance. Zero
+        attempts every positive pivot. A roundoff-sized residual can represent
+        a null space if further factorization fails. Positive cutoffs also
+        permit truncating small positive directions.
+
     Returns
     -------
     list[float]
         Factor matrix ``L`` as a flat list (row-major, original variable
-        order) satisfying ``L @ L.T == matrix``. Because of pivoting, the
+        order) whose product with its transpose approximates the input. Because of pivoting, the
         unpermuted factor is **not** guaranteed to be lower triangular — it
         may contain non-zero entries above the diagonal. The effective
         numerical rank is not surfaced through this function.
@@ -1555,9 +1563,11 @@ def cholesky_correlation(matrix: Sequence[float] | Sequence[Sequence[float]], n:
     ------
     ValueError
         If ``n * n`` overflows the platform's unsigned pointer-sized integer
-        range, the matrix shape is wrong, an entry is non-finite, or the
-        matrix is indefinite. The message includes the mismatched dimensions
+        range, the matrix shape or symmetry is wrong, an entry is non-finite,
+        or the relative cutoff falls outside [0, 1). The message includes the mismatched dimensions
         or the offending position and value.
+    RuntimeError
+        If the factorization detects an indefinite matrix or its output cannot be represented.
     OverflowError
         If ``n`` is negative or exceeds the platform's unsigned
         pointer-sized integer range.
@@ -1567,7 +1577,7 @@ def cholesky_correlation(matrix: Sequence[float] | Sequence[Sequence[float]], n:
     Examples
     --------
     >>> from finstack_quant.models.correlation import cholesky_correlation
-    >>> factor = cholesky_correlation([1.0, 0.3, 0.3, 1.0], 2)
+    >>> factor = cholesky_correlation([1.0, 0.3, 0.3, 1.0], 2, 0.0)
     >>> (len(factor), round(sum(value * value for value in factor), 2))
     (4, 2.0)
 

@@ -2009,7 +2009,6 @@ js_rule_members = { free = "wasm ownership: releases the wasm-bindgen handle", t
 "finstack_quant.core.currency.Currency.from_numeric" = "Python constructor name for the generated Rust Currency::try_from(u16) conversion of ISO numeric currency codes."
 "finstack_quant.core.dates.DayCountContext.calendar_id" = "Python owns the context and exposes Rust DayCountContextState::get_calendar_id as a property."
 "finstack_quant.core.dates.PeriodId.parse" = "Python exposes str parsing as a named factory using Rust's FromStr implementation for PeriodId."
-"finstack_quant.core.market_data.MarketContext.copy" = "Python copy protocol invokes Clone on the same Rust MarketContext state."
 "finstack_quant.core.types.Attributes.items" = "Python mapping item view over Rust Attributes::meta."
 "finstack_quant.core.types.Attributes.keys" = "Python mapping key view over Rust Attributes::meta."
 "finstack_quant.covenants.CovenantType.description" = "Python text property exposes the Rust Display rendering for CovenantType. Its WASM twin formats the same typed variant."
@@ -2155,6 +2154,7 @@ js = "core"
 types = { BusinessDayConvention = "BusinessDayConvention", CalendarMetadata = "CalendarMetadata", GridMode = "GridMode", Period = "Period", PeriodPlan = "PeriodPlan", StubKind = "StubKind" }
 
 [parity.modules."finstack_quant.core.market_data"]
+# VolCube.with_expiry_clock and expiry_clock map to withExpiryClock and expiryClock.
 # HazardCurve uses aligned knots and hazard_rates arrays on both hosts.
 # HazardCurve.conditional_default_prob maps by the snake_case/camelCase rule
 # to conditionalDefaultProb; both hosts delegate date interval integration to Rust.

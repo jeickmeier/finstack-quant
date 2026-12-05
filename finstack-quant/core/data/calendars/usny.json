@@ -2,18 +2,29 @@
   "id": "usny",
   "name": "United States (New York Federal) Holidays",
   "ignore_weekends": false,
-  "notes": "Federal Reserve observance convention (basis for Fedwire business days): a holiday falling on Sunday is observed the following Monday; a holiday falling on Saturday has NO substitute (Federal Reserve Banks are open the preceding Friday). Source: Federal Reserve Board, 'K.8 Holidays Observed by the Federal Reserve System'. This differs from the OPM/NYSE rule (fri_if_sat_mon_if_sun) used by nyse.json and sifma.json.",
+  "notes": "New York Federal Reserve weekday banking dates. Reconciled the local schedule (New York circulars 6656, 9150 and 9702) against weekday New York Fed H.10 observations for 1971–1985. The local regime includes Election Day through 1984, Lincoln’s Birthday through 1985, MLK Day from 1985 and May 30 Memorial Day in 1978–1979. The 1970 local calendar is unqualified. The 1986 Reserve Banks calendar and subsequent System-wide convention use Sunday-only substitution. Beyond the published K.8 schedule through 2030, dates project the rules. https://fraser.stlouisfed.org/title/466/item/14131 and https://fraser.stlouisfed.org/title/466/item/522536 and https://fraser.stlouisfed.org/title/466/item/523070 and https://fred.stlouisfed.org/data/DEXCAUS and https://www.newyorkfed.org/medialibrary/microsites/fxc/files/annualreports/fxcar80.pdf and https://www.federalreserve.gov/aboutthefed/k8.htm",
   "rules": [
     { "type": "fixed", "name": "New Year's Day", "month": "january", "day": 1, "observed": "mon_if_sun" },
-    { "type": "nth_weekday", "name": "Martin Luther King Jr. Day", "n": 3, "weekday": "monday", "month": "january", "from_year": 1986 },
+    { "type": "nth_weekday", "name": "Martin Luther King Jr. Day", "n": 3, "weekday": "monday", "month": "january", "from_year": 1985 },
     { "type": "nth_weekday", "name": "Washington's Birthday", "n": 3, "weekday": "monday", "month": "february" },
-    { "type": "nth_weekday", "name": "Memorial Day", "n": -1, "weekday": "monday", "month": "may" },
+    { "type": "nth_weekday", "name": "Memorial Day", "n": -1, "weekday": "monday", "month": "may", "to_year": 1977 },
     { "type": "fixed", "name": "Juneteenth National Independence Day", "month": "june", "day": 19, "observed": "mon_if_sun", "from_year": 2021 },
     { "type": "fixed", "name": "Independence Day", "month": "july", "day": 4, "observed": "mon_if_sun" },
     { "type": "nth_weekday", "name": "Labor Day", "n": 1, "weekday": "monday", "month": "september" },
     { "type": "nth_weekday", "name": "Columbus Day", "n": 2, "weekday": "monday", "month": "october" },
-    { "type": "fixed", "name": "Veterans Day", "month": "november", "day": 11, "observed": "mon_if_sun" },
+    { "type": "fixed", "name": "Veterans Day", "month": "november", "day": 11, "observed": "mon_if_sun", "from_year": 1974 },
     { "type": "nth_weekday", "name": "Thanksgiving Day", "n": 4, "weekday": "thursday", "month": "november" },
-    { "type": "fixed", "name": "Christmas Day", "month": "december", "day": 25, "observed": "mon_if_sun" }
+    { "type": "fixed", "name": "Christmas Day", "month": "december", "day": 25, "observed": "mon_if_sun" },
+    { "type": "nth_weekday", "name": "Veterans Day", "n": 4, "weekday": "monday", "month": "october", "from_year": 1971, "to_year": 1973 },
+    { "type": "fixed", "name": "Memorial Day", "month": "may", "day": 30, "observed": "mon_if_sun", "from_year": 1978, "to_year": 1979 },
+    { "type": "nth_weekday", "name": "Memorial Day", "n": -1, "weekday": "monday", "month": "may", "from_year": 1980 },
+    { "type": "fixed", "name": "Lincoln’s Birthday", "month": "february", "day": 12, "observed": "mon_if_sun", "to_year": 1985 },
+    { "type": "weekday_shift", "name": "New York election day", "weekday": "tuesday", "month": "november", "day": 2, "dir": "after", "to_year": 1984 }
+  ],
+  "supported_periods": [
+    { "from": "1971-01-01" }
+  ],
+  "exceptions": [
+    { "date": "1977-07-14", "status": "closed", "reason": "Federal Reserve Bank of New York closed during blackout", "source": "https://libertystreeteconomics.newyorkfed.org/2013/05/historical-echoes-seeing-through-the-blackout-of-1965-and-other-trials/" }
   ]
 }

@@ -347,11 +347,13 @@ impl finstack_quant_valuations_core::instruments::Instrument for CommodityAsianO
     /// * `market` - Market at `as_of` supplying the `forward_curve_id` price curve.
     /// * `as_of` - Valuation date the roll starts from.
     /// * `rolled_date` - Date theta reprices at.
+    /// * `_model` - Selected pricing model. This observation rule uses the instrument's lifecycle terms.
     fn theta_observed_state(
         &self,
         market: &MarketContext,
         as_of: Date,
         rolled_date: Date,
+        _model: finstack_quant_valuations_core::pricer::ModelKey,
     ) -> finstack_quant_core::Result<
         Option<Box<dyn finstack_quant_valuations_core::instruments::Instrument>>,
     > {

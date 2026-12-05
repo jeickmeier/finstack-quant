@@ -177,6 +177,11 @@ impl From<f64> for NonFiniteF64Wire {
     }
 }
 
+/// Reuses the scalar sentinel encoding inside serde sequences and options.
+#[derive(Serialize, serde::Deserialize)]
+#[serde(transparent)]
+struct Element(#[serde(with = "non_finite_f64")] f64);
+
 /// Serde adapter for a `Vec<f64>` whose elements may be `±∞` or `NaN`.
 ///
 /// Each element uses the [`non_finite_f64`] wire form (a number when finite, a
@@ -201,12 +206,8 @@ impl From<f64> for NonFiniteF64Wire {
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub mod non_finite_f64_seq {
-    use serde::{Deserialize, Serialize};
-
-    /// One element in the [`super::non_finite_f64`] wire form.
-    #[derive(Serialize, Deserialize)]
-    #[serde(transparent)]
-    struct Element(#[serde(with = "super::non_finite_f64")] f64);
+    use super::Element;
+    use serde::Deserialize;
 
     /// Serialize a slice of `f64`, encoding non-finite elements as sentinels.
     ///
@@ -242,6 +243,29 @@ pub mod non_finite_f64_seq {
         Ok(Vec::<Element>::deserialize(deserializer)?
             .into_iter()
             .map(|Element(value)| value)
+            .collect())
+    }
+}
+
+/// Serde adapter for a nullable float sequence. A missing cell is null and a
+/// present cell uses the same encoding as [`non_finite_f64`].
+pub(crate) mod nullable_non_finite_f64_seq {
+    use super::Element;
+    use serde::Deserialize;
+
+    pub(crate) fn serialize<S: serde::Serializer>(
+        values: &[Option<f64>],
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        serializer.collect_seq(values.iter().map(|value| value.map(Element)))
+    }
+
+    pub(crate) fn deserialize<'de, D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Vec<Option<f64>>, D::Error> {
+        Ok(Vec::<Option<Element>>::deserialize(deserializer)?
+            .into_iter()
+            .map(|cell| cell.map(|Element(value)| value))
             .collect())
     }
 }

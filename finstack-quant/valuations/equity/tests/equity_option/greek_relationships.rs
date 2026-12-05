@@ -115,6 +115,7 @@ fn create_market_context(
         .unwrap();
 
     let vol_surface = VolSurface::builder("AAPL_VOL")
+        .expiry_clock(finstack_quant_valuations_test_support::volatility::act365f_clock(as_of))
         .secondary_axis(VolSurfaceAxis::Strike)
         .quote_type(VolQuoteType::BlackLognormal)
         .interpolation_mode(VolInterpolationMode::Vol)
@@ -166,7 +167,7 @@ fn test_charm_equals_delta_decay() {
     let as_of_plus_dt = as_of + time::Duration::days(1);
     let delta_at_t_dt = crate::support::greeks::direct_equity_greek(
         &option,
-        &market,
+        &create_market_context(as_of_plus_dt, spot, 0.25, 0.05, 0.02),
         as_of_plus_dt,
         finstack_quant_valuations_core::instruments::OptionGreekKind::Delta,
     )
@@ -205,7 +206,7 @@ fn test_color_equals_gamma_decay() {
     let as_of_plus_dt = as_of + time::Duration::days(1);
     let gamma_at_t_dt = crate::support::greeks::direct_equity_greek(
         &option,
-        &market,
+        &create_market_context(as_of_plus_dt, spot, 0.25, 0.05, 0.02),
         as_of_plus_dt,
         finstack_quant_valuations_core::instruments::OptionGreekKind::Gamma,
     )

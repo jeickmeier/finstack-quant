@@ -419,6 +419,17 @@
           "$ref": "#/$defs/d_b559ae4814037c7e11ce",
           "description": "Scenario-only pricing adjustments."
         },
+        "settlement_calendar_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/d_557de6d70142abc041e8"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Calendar for counting the regular-way secondary-market settlement lag.\nWhen omitted, settlement uses the coupon schedule's calendar."
+        },
         "settlement_days": {
           "default": 0,
           "description": "Number of settlement days after trade date (e.g., 2 for T+2).",

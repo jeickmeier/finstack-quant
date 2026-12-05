@@ -7,7 +7,6 @@ use finstack_quant_core::dates::{
 };
 use std::collections::HashSet;
 use time::Month;
-use time::Weekday;
 
 fn holiday_set(cal: &dyn HolidayCalendar, year: i32) -> HashSet<Date> {
     (1..=if year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) {
@@ -60,6 +59,32 @@ fn calendars_match_complete_published_years_including_open_days() {
             expected_count,
             "{id}: full-year accrual count {year}"
         );
+    }
+}
+
+#[test]
+fn india_cash_sessions_include_emergency_closures_and_weekend_trading() {
+    for id in ["bse", "nse"] {
+        let calendar = by_id(id);
+        for (year, month, day, open) in [
+            (2005, 7, 27, true),
+            (2005, 7, 28, false),
+            (2005, 7, 29, true),
+            (2008, 11, 26, true),
+            (2008, 11, 27, false),
+            (2008, 11, 28, true),
+            (2012, 4, 28, true),
+            (2013, 11, 14, true),
+            (2013, 11, 15, false),
+            (2015, 2, 28, true),
+            (2020, 2, 1, true),
+            (2023, 6, 28, true),
+            (2023, 6, 29, false),
+        ] {
+            let date = make_date(year, month, day);
+            assert_eq!(calendar.is_business_day(date).unwrap(), open, "{id} {date}");
+            assert_eq!(calendar.is_holiday(date).unwrap(), !open, "{id} {date}");
+        }
     }
 }
 
@@ -335,10 +360,13 @@ fn hong_kong_matches_published_general_holidays() {
     for id in ["hkhk", "hkex"] {
         let calendar = calendar_by_id_strict(id).unwrap();
         for &(year, month_days) in years {
-            let expected: HashSet<_> = month_days
+            let mut expected: HashSet<_> = month_days
                 .iter()
                 .map(|&(month, day)| make_date(year, month, day))
                 .collect();
+            if id == "hkex" && year == 1999 {
+                expected.extend([make_date(1999, 9, 16), make_date(1999, 12, 31)]);
+            }
             assert_eq!(holiday_set(calendar, year), expected, "{id} {year}");
         }
         assert_eq!(
@@ -367,7 +395,7 @@ fn hong_kong_historical_adoption_and_substitution() {
             make_date(1983, 6, 13),  // Monday after second Saturday in June.
             make_date(1984, 6, 18),  // Announced exception one week later.
             make_date(1986, 10, 22), // Royal visit one-off holiday.
-            make_date(1997, 6, 16),  // Last Queen's Birthday holiday.
+            make_date(1997, 6, 30),  // Gazetted Monday following the Queen's Birthday.
             make_date(1997, 7, 2),   // One-off handover holiday.
             make_date(1998, 8, 17),  // Transitional Sino-Japanese War Victory Day.
             make_date(1998, 10, 2),
@@ -378,6 +406,10 @@ fn hong_kong_historical_adoption_and_substitution() {
             make_date(2015, 9, 3),  // Published one-off special holiday.
             make_date(2020, 10, 2), // Mid-Autumn/National Day collision.
         ] {
+            if id == "hkex" && date < make_date(1986, 4, 2) {
+                assert!(calendar.is_holiday(date).is_err());
+                continue;
+            }
             assert!(
                 calendar.is_holiday(date).expect("calendar lookup"),
                 "{id} missing {date}"
@@ -386,11 +418,16 @@ fn hong_kong_historical_adoption_and_substitution() {
         for date in [
             make_date(1998, 5, 1), // Labour Day only added to general holidays in 1999.
             make_date(1984, 6, 11),
+            make_date(1997, 6, 16),
             make_date(1998, 6, 15),
             make_date(1999, 8, 16),
             make_date(1999, 10, 2),
             make_date(2010, 2, 17), // No fourth-day substitute under the older regime.
         ] {
+            if id == "hkex" && date < make_date(1986, 4, 2) {
+                assert!(calendar.is_holiday(date).is_err());
+                continue;
+            }
             assert!(
                 !calendar.is_holiday(date).expect("calendar lookup"),
                 "{id} unexpected {date}"
@@ -420,21 +457,52 @@ fn japan_matches_cabinet_office_holidays_1970_through_2027() {
             let Ok(date) = Date::from_ordinal_date(year, ordinal) else {
                 continue;
             };
-            let bank_closure = (date.month() == Month::January && matches!(date.day(), 2 | 3))
-                || (date.month() == Month::December && date.day() == 31);
-            let business = !expected.contains(&date)
-                && !bank_closure
-                && !matches!(date.weekday(), Weekday::Saturday | Weekday::Sunday);
             for id in ["jpto", "jpx"] {
+                let year_end = date.month() == Month::December
+                    && match id {
+                        "jpx" if year <= 1988 => date.day() >= 29,
+                        "jpx" => date.day() == 31,
+                        _ => year >= 1993 && date.day() == 31,
+                    };
+                let new_year = date.month() == Month::January && matches!(date.day(), 2 | 3);
+                let outage = id == "jpx" && date == make_date(2020, 10, 1);
+                let holiday = expected.contains(&date) || year_end || new_year || outage;
                 assert_eq!(
-                    calendar_by_id_strict(id)
-                        .unwrap()
-                        .is_business_day(date)
-                        .expect("calendar lookup"),
-                    business,
+                    calendar_by_id_strict(id).unwrap().is_holiday(date).unwrap(),
+                    holiday,
                     "{id} {date}"
                 );
             }
+        }
+    }
+}
+
+#[test]
+fn tokyo_saturday_sessions_and_dated_closures() {
+    // JPX historical trading hours and Japanese Bankers Association Saturday
+    // closures are cited separately in the two calendar definitions.
+    let banks = by_id("jpto");
+    let exchange = by_id("jpx");
+    for (date, bank_open, exchange_open) in [
+        (make_date(1979, 10, 20), true, false),
+        (make_date(1983, 8, 13), false, false),
+        (make_date(1983, 8, 20), true, true),
+        (make_date(1986, 8, 16), false, false),
+        (make_date(1989, 1, 28), true, true),
+        (make_date(1989, 2, 4), false, false),
+        (make_date(1988, 12, 30), true, false),
+        (make_date(1992, 12, 31), true, false),
+        (make_date(1993, 12, 31), false, false),
+        (make_date(2020, 10, 1), true, false),
+    ] {
+        for (calendar, open) in [(banks, bank_open), (exchange, exchange_open)] {
+            assert_eq!(calendar.is_business_day(date).unwrap(), open);
+            assert_eq!(
+                calendar
+                    .count_business_days(date, date.next_day().unwrap())
+                    .unwrap(),
+                i32::from(open)
+            );
         }
     }
 }
@@ -637,8 +705,8 @@ const CASES: &[CalendarCase] = &[
         checks: &[
             YearCheck {
                 year: 2024,
-                expected_count: Some(17),
-                must_have: &[(2024, 2, 10), (2024, 5, 15)],
+                expected_count: Some(18),
+                must_have: &[(2024, 2, 10), (2024, 5, 15), (2024, 9, 6)],
             },
             YearCheck {
                 year: 2025,
@@ -653,7 +721,7 @@ const CASES: &[CalendarCase] = &[
         checks: &[
             YearCheck {
                 year: 2024,
-                expected_count: Some(27),
+                expected_count: Some(29),
                 // Dragon Boat (6/10), Mid-Autumn (9/17), CNY eve (2/9) were
                 // previously missing / hardcoded.
                 must_have: &[
@@ -667,7 +735,7 @@ const CASES: &[CalendarCase] = &[
             },
             YearCheck {
                 year: 2025,
-                expected_count: Some(24),
+                expected_count: Some(28),
                 must_have: &[
                     (2025, 1, 28),
                     (2025, 1, 29),
@@ -679,8 +747,7 @@ const CASES: &[CalendarCase] = &[
             },
             YearCheck {
                 year: 2026,
-                // 2026 is fully rule-generated (no exact_date needed).
-                expected_count: Some(26),
+                expected_count: Some(33),
                 must_have: &[
                     (2026, 2, 16),
                     (2026, 4, 6),
@@ -1024,6 +1091,99 @@ fn check_cny_dates(dates: &[(i32, u8, u8)]) {
     }
 }
 
+#[test]
+fn hong_kong_exchange_suspensions_do_not_close_the_banking_convention() {
+    let venue = by_id("hkex");
+    let centre = by_id("hkhk");
+    // HKEX Fact Book 2005, historical events; HKEX market notices 2309012,
+    // 2309083 and 2409062. The latter three cover full-day weather closures.
+    for d in [
+        make_date(1987, 10, 23),
+        make_date(2023, 9, 1),
+        make_date(2023, 9, 8),
+        make_date(2024, 9, 6),
+    ] {
+        assert!(!venue.is_business_day(d).unwrap());
+        assert!(centre.is_business_day(d).unwrap());
+        assert_eq!(
+            venue.count_business_days(d, d.next_day().unwrap()).unwrap(),
+            0
+        );
+    }
+    assert!(venue.is_business_day(make_date(1987, 10, 26)).unwrap());
+    // HKEX's July 24, 2012 morning closure still left an afternoon session.
+    assert!(venue.is_business_day(make_date(2012, 7, 24)).unwrap());
+    // HKEX's 2025 Sustainability Report records trading during Typhoon Ragasa.
+    assert!(venue.is_business_day(make_date(2025, 9, 24)).unwrap());
+}
+
+#[test]
+fn ficc_gsd_uses_regular_way_treasury_settlement_notices() {
+    let gsd = by_id("ficc_gsd");
+    assert!(gsd.is_business_day(make_date(2023, 12, 28)).unwrap());
+    assert_eq!(
+        make_date(2023, 12, 28).add_business_days(1, gsd).unwrap(),
+        make_date(2023, 12, 29)
+    );
+    assert_eq!(
+        make_date(2023, 12, 29).add_business_days(1, gsd).unwrap(),
+        make_date(2024, 1, 2)
+    );
+    // CME BrokerTec's April 2023 notice gives April 11 for the Good Friday
+    // T+2 trade and for the following Monday's ordinary T+1 trade.
+    for (trade, lag) in [(make_date(2023, 4, 7), 2), (make_date(2023, 4, 10), 1)] {
+        assert_eq!(
+            trade.add_business_days(lag, gsd).unwrap(),
+            make_date(2023, 4, 11)
+        );
+    }
+    // GOV2130-26 puts regular settlement of the April 2 trade on April 6.
+    assert_eq!(
+        make_date(2026, 4, 2).add_business_days(1, gsd).unwrap(),
+        make_date(2026, 4, 6)
+    );
+    assert_eq!(
+        make_date(2026, 7, 2).add_business_days(1, gsd).unwrap(),
+        make_date(2026, 7, 6)
+    );
+    assert!(gsd.is_business_day(make_date(2025, 1, 9)).unwrap());
+    assert!(gsd.is_business_day(make_date(2001, 9, 12)).unwrap());
+    assert!(gsd.is_business_day(make_date(2012, 10, 29)).unwrap());
+    assert!(gsd.is_business_day(make_date(1970, 1, 2)).is_err());
+    assert!(gsd.is_business_day(make_date(2027, 1, 4)).is_err());
+}
+
+#[test]
+fn shanghai_inception_notice_gaps_and_amended_closures() {
+    let cal = by_id("sse");
+    assert!(cal.is_business_day(make_date(1990, 12, 18)).is_err());
+    assert!(cal.is_business_day(make_date(1990, 12, 19)).unwrap());
+    assert!(cal.is_business_day(make_date(1995, 5, 2)).is_err());
+    // The January 2000 SSE notice republished by Sina confirms the complete
+    // Spring Festival interval and the reopening, but neither adjacent week.
+    assert!(cal.is_business_day(make_date(2000, 1, 28)).is_err());
+    assert_eq!(
+        cal.count_business_days(make_date(2000, 1, 31), make_date(2000, 2, 14))
+            .unwrap(),
+        0
+    );
+    assert!(cal.is_business_day(make_date(2000, 2, 14)).unwrap());
+    assert!(cal.is_business_day(make_date(2000, 2, 15)).is_err());
+    // SSE announcement on National Day 2008, published September 2008.
+    // The exchange closed Sep 29–Oct 3 and reopened on Monday Oct 6.
+    assert_eq!(
+        cal.count_business_days(make_date(2008, 9, 29), make_date(2008, 10, 6))
+            .unwrap(),
+        0
+    );
+    assert!(cal.is_business_day(make_date(2008, 9, 26)).unwrap());
+    assert!(cal.is_business_day(make_date(2008, 10, 6)).unwrap());
+    // SSE's Jan 27, 2020 amendment moved reopening to Feb 3.
+    assert!(!cal.is_business_day(make_date(2020, 1, 31)).unwrap());
+    assert!(cal.is_business_day(make_date(2020, 2, 3)).unwrap());
+    assert!(cal.is_business_day(make_date(2027, 1, 4)).is_err());
+}
+
 // Mainland China (SSE) closure notices
 
 /// Every date SSE officially announced as closed for 2024-2026 must be a
@@ -1100,9 +1260,7 @@ fn sse_matches_official_closure_notices_2024_2026() {
     }
 }
 
-/// Regression guard for holidays that were previously missing entirely (Dragon
-/// Boat, Mid-Autumn) or only present as hardcoded single-year `exact_date`
-/// patches. These are now derived from lunar tables + the 连休 bridge rules.
+/// Published SSE annual notices define these festival observances and bridge days.
 #[test]
 fn sse_lunar_festivals_and_bridges_present() {
     // (date, note) — every one is a weekday, so is_holiday must be true.
@@ -1629,58 +1787,124 @@ fn sifma_nfp_good_fridays_are_open_and_sse_2020_oct8_is_closed() {
 }
 
 #[test]
-fn declared_supported_years_reject_out_of_coverage_queries_and_report_metadata() {
+fn declared_coverage_rejects_unsupported_dates_and_intersects_member_periods() {
     let sgsi = by_id("sgsi");
-    assert_eq!(
-        sgsi.metadata().unwrap().supported_years,
-        Some((Some(2024), Some(2027)))
-    );
-    assert_eq!(sgsi.supported_years(), Some((Some(2024), Some(2027))));
-    // Weekdays and weekends outside declared coverage both error (before weekend shortcut).
-    assert!(sgsi.is_business_day(make_date(2028, 1, 26)).is_err());
-    assert!(sgsi.is_business_day(make_date(2028, 1, 29)).is_err());
-    assert!(sgsi.is_holiday(make_date(2023, 12, 31)).is_err());
-    // Half-open [2027-01-01, 2028-01-01) is covered; equal-date in 2028 and cross-boundary error.
+    let last_sg = make_date(2027, 12, 31);
+    assert!(sgsi.is_holiday(make_date(1972, 9, 2)).is_ok());
     assert!(
-        sgsi.count_business_days(make_date(2027, 1, 1), make_date(2028, 1, 1))
+        sgsi.count_business_days(make_date(2005, 1, 1), make_date(2006, 1, 1))
             .is_ok()
     );
-    assert!(
-        sgsi.count_business_days(make_date(2028, 1, 1), make_date(2028, 1, 1))
-            .is_err()
+    assert_eq!(sgsi.supported_periods().last().unwrap().1, Some(last_sg));
+    assert_eq!(
+        sgsi.metadata().unwrap().supported_periods,
+        sgsi.supported_periods()
     );
+    assert!(sgsi.is_business_day(make_date(2028, 1, 26)).is_err());
+    assert!(sgsi.is_business_day(make_date(2028, 1, 29)).is_err());
+    let boundary = make_date(2028, 1, 1);
     assert!(
-        sgsi.count_business_days(make_date(2027, 12, 31), make_date(2028, 1, 2))
+        sgsi.count_business_days(make_date(2027, 1, 1), boundary)
+            .is_ok()
+    );
+    assert!(sgsi.count_business_days(boundary, boundary).is_err());
+    assert!(
+        sgsi.count_business_days(last_sg, make_date(2028, 1, 2))
             .is_err()
     );
 
+    assert_eq!(
+        by_id("nse").supported_periods(),
+        &[(Some(make_date(2000, 1, 1)), Some(make_date(2026, 12, 31)))]
+    );
+    let bse = by_id("bse");
+    let metadata = serde_json::to_value(bse.metadata().unwrap()).unwrap();
+    assert_eq!(
+        metadata["supported_periods"][0],
+        serde_json::json!(["2005-07-27", "2005-07-29"])
+    );
+    assert_eq!(
+        bse.supported_periods(),
+        &[
+            (Some(make_date(2005, 7, 27)), Some(make_date(2005, 7, 29))),
+            (Some(make_date(2008, 11, 26)), Some(make_date(2008, 11, 28))),
+            (Some(make_date(2011, 1, 1)), Some(make_date(2026, 12, 31))),
+        ]
+    );
+    assert!(
+        bse.count_business_days(make_date(2005, 7, 29), make_date(2008, 11, 27))
+            .is_err()
+    );
     for id in ["nse", "bse"] {
-        let cal = by_id(id);
+        let calendar = by_id(id);
         assert_eq!(
-            cal.metadata().unwrap().supported_years,
-            Some((Some(2024), Some(2026)))
+            calendar.supported_periods().last().unwrap().1,
+            Some(make_date(2026, 12, 31))
         );
-        assert!(cal.is_business_day(make_date(2027, 1, 26)).is_err());
+        assert!(calendar.is_business_day(make_date(2027, 1, 26)).is_err());
     }
 
     let nzau = by_id("nzau");
     assert_eq!(
-        nzau.metadata().unwrap().supported_years,
-        Some((None, Some(2052)))
+        nzau.supported_periods().last().unwrap().1,
+        Some(make_date(2052, 12, 31))
     );
     assert!(nzau.is_business_day(make_date(2053, 6, 20)).is_err());
     assert!(nzau.is_business_day(make_date(2010, 4, 26)).is_ok());
 
-    // Joint calendars intersect member coverage and surface member errors regardless of order.
-    let nyse_sgsi = by_id("nyse+sgsi");
-    let sgsi_nyse = by_id("sgsi+nyse");
-    assert_eq!(nyse_sgsi.supported_years(), Some((Some(2024), Some(2027))));
-    assert_eq!(sgsi_nyse.supported_years(), Some((Some(2024), Some(2027))));
-    assert!(nyse_sgsi.is_business_day(make_date(2028, 1, 1)).is_err());
-    assert!(sgsi_nyse.is_business_day(make_date(2028, 1, 1)).is_err());
+    let joint = by_id("nyse+sgsi");
+    assert_eq!(
+        joint.supported_periods(),
+        by_id("sgsi+nyse").supported_periods()
+    );
+    assert_eq!(joint.supported_periods(), sgsi.supported_periods());
+    assert!(joint.is_business_day(boundary).is_err());
+    assert!(joint.count_business_days(boundary, boundary).is_err());
+}
+
+#[test]
+fn historical_full_day_closures_roll_to_the_first_open_session() {
+    for (id, previous, closure, next) in [
+        ("nyse", (1972, 12, 27), (1972, 12, 28), (1972, 12, 29)),
+        ("nyse", (2001, 9, 10), (2001, 9, 11), (2001, 9, 17)),
+        ("sse", (2008, 9, 26), (2008, 9, 29), (2008, 10, 6)),
+        ("gblo", (2011, 4, 28), (2011, 4, 29), (2011, 5, 3)),
+        ("jpx", (2020, 9, 30), (2020, 10, 1), (2020, 10, 2)),
+        ("asx", (2022, 9, 21), (2022, 9, 22), (2022, 9, 23)),
+    ] {
+        let cal = by_id(id);
+        let date = |(y, m, d)| make_date(y, m, d);
+        assert!(cal.is_business_day(date(previous)).unwrap(), "{id}");
+        assert_eq!(
+            adjust(date(closure), BusinessDayConvention::Following, cal).unwrap(),
+            date(next),
+            "{id}"
+        );
+        assert_eq!(
+            cal.count_business_days(date(previous), date(next)).unwrap(),
+            1,
+            "{id}"
+        );
+    }
+}
+
+#[test]
+fn historical_openings_and_holidays_are_specific_to_the_service() {
+    let target = by_id("target2");
+    assert!(target.is_business_day(make_date(1999, 4, 2)).unwrap());
+    assert!(target.is_holiday(make_date(2000, 4, 21)).unwrap());
+    assert!(target.is_holiday(make_date(1999, 12, 31)).unwrap());
+    assert!(target.is_holiday(make_date(2001, 12, 31)).unwrap());
+    assert!(target.is_business_day(make_date(1998, 12, 31)).is_err());
+
+    let reformation = make_date(2017, 10, 31);
+    assert!(by_id("defr").is_holiday(reformation).unwrap());
+    assert!(target.is_business_day(reformation).unwrap());
+    let royal_wedding = make_date(2011, 4, 29);
+    assert!(by_id("nyse").is_business_day(royal_wedding).unwrap());
     assert!(
-        nyse_sgsi
-            .count_business_days(make_date(2028, 1, 1), make_date(2028, 1, 1))
-            .is_err()
+        by_id("jpto")
+            .is_business_day(make_date(2020, 10, 1))
+            .unwrap()
     );
 }

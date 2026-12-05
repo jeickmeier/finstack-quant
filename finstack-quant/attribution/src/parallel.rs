@@ -416,7 +416,13 @@ pub(crate) fn attribute_pnl_parallel(request: &AttributionRequest<'_>) -> Result
     // instrument (`instrument_t0`), not `instrument`. Using `instrument` here
     // would fold any T₀→T₁ model-parameter drift into theta, since `val_t0`
     // was itself priced with `instrument_t0`.
-    let val_carry = instrument_t0.value(market_t0, as_of_t1)?;
+    let val_carry = crate::pnl_support::horizon_value(
+        instrument_t0.as_ref(),
+        market_t0,
+        Some(market_t0),
+        as_of_t0,
+        as_of_t1,
+    )?;
     num_repricings += 1;
 
     let theta = compute_pnl(val_t0, val_carry, ccy, market_t1, as_of_t1)?;
@@ -481,7 +487,15 @@ pub(crate) fn attribute_pnl_parallel(request: &AttributionRequest<'_>) -> Result
             return Ok(eval(snapshot, None, None));
         }
         let market_with_t0 = MarketSnapshot::restore_market(market_t1, &snapshot, spec.flags)?;
-        let reprice = instrument.value(&market_with_t0, as_of_t1)?;
+        let reprice = crate::pnl_support::horizon_value(
+            instrument.as_ref(),
+            &market_with_t0,
+            spec.flags
+                .contains(MarketRestoreFlags::VOL)
+                .then_some(market_t0),
+            as_of_t0,
+            as_of_t1,
+        )?;
         // FX-exposure (pricing-impact) P&L: both values are in the instrument's
         // native currency, so the conversions are same-currency identities.
         let pnl = if spec.factor == AttributionFactor::Fx {
@@ -570,7 +584,13 @@ pub(crate) fn attribute_pnl_parallel(request: &AttributionRequest<'_>) -> Result
         };
         let combined = MarketSnapshot::extract_with_dependencies(market_t0, flags, &dependencies);
         let market_combined = MarketSnapshot::restore_market(market_t1, &combined, flags)?;
-        let val_both = priced.value(&market_combined, as_of_t1)?;
+        let val_both = crate::pnl_support::horizon_value(
+            priced.as_ref(),
+            &market_combined,
+            flags.contains(MarketRestoreFlags::VOL).then_some(market_t0),
+            as_of_t0,
+            as_of_t1,
+        )?;
         let pnl = cross_interaction_pnl(val_t1, *val_a, *val_b, val_both)?;
         Ok::<_, finstack_quant_core::Error>((format!("{}×{}", a.label, b.label), pnl))
     };

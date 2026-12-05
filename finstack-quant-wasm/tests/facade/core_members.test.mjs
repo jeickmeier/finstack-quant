@@ -312,3 +312,36 @@ test('market context copies preserve fixing keys and isolate scalar inputs', () 
     market.free();
   }
 });
+
+test('market context copies isolate global FX and dated fixings', () => {
+  const market = new core.MarketContext();
+  const fx = new core.FxMatrix(null);
+  const policy = core.FxConversionPolicy.cashflowDate();
+  fx.setQuotes([['EUR', 'USD', 1.1]]);
+  fx.setQuoteOn('EUR', 'USD', '2025-01-02', policy, 1.05);
+  market.insertFx(fx);
+  const copy = market.copy();
+  const copiedFx = copy.fxRequired();
+  try {
+    copiedFx.setQuotes([['EUR', 'USD', 1.21]]);
+    fx.setQuoteOn('EUR', 'USD', '2025-01-02', policy, 1.07);
+    for (const [matrix, date, expected] of [
+      [fx, '2025-01-03', 1.1],
+      [copiedFx, '2025-01-03', 1.21],
+      [copiedFx, '2025-01-02', 1.05],
+    ]) {
+      const result = matrix.rate('EUR', 'USD', date, policy);
+      try {
+        assert.equal(result.rate, expected);
+      } finally {
+        result.free();
+      }
+    }
+  } finally {
+    copiedFx.free();
+    copy.free();
+    fx.free();
+    market.free();
+    policy.free();
+  }
+});

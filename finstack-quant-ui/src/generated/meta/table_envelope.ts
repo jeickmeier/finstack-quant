@@ -160,8 +160,17 @@ export default [
   },
   {
     "path": "#/$defs/d_1ae146054330a667eefc/oneOf/3/properties/values/items",
-    "source": "https://finstack_quant.dev/schemas/table/1/table_envelope.schema.json#/$defs/TableColumnData/oneOf/3/properties/values/items",
-    "format": "double"
+    "source": "https://finstack_quant.dev/schemas/table/1/table_envelope.schema.json#/$defs/TableColumnData/oneOf/3/properties/values/items"
+  },
+  {
+    "path": "#/$defs/d_1ae146054330a667eefc/oneOf/3/properties/values/items/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/table/1/table_envelope.schema.json#/$defs/TableColumnData/oneOf/3/properties/values/items/anyOf/0",
+    "ref": "#/$defs/NonFiniteF64Wire",
+    "resolvedRef": "https://finstack_quant.dev/schemas/table/1/table_envelope.schema.json#/$defs/NonFiniteF64Wire"
+  },
+  {
+    "path": "#/$defs/d_1ae146054330a667eefc/oneOf/3/properties/values/items/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/table/1/table_envelope.schema.json#/$defs/TableColumnData/oneOf/3/properties/values/items/anyOf/1"
   },
   {
     "path": "#/$defs/d_1ae146054330a667eefc/oneOf/4",

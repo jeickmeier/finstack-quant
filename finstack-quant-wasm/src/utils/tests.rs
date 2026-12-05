@@ -101,3 +101,28 @@ fn core_error_kind_is_selected_from_variant_not_message() {
         assert_eq!(error.js_kind(), expected);
     }
 }
+
+#[wasm_bindgen_test::wasm_bindgen_test]
+fn native_nullable_float_values_distinguish_nonfinite_numbers_and_null() {
+    use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
+    use js_sys::{Array, Reflect};
+
+    let column = TableColumn::new(
+        "value",
+        TableColumnData::NullableFloat64(vec![
+            Some(f64::NAN),
+            Some(f64::INFINITY),
+            Some(f64::NEG_INFINITY),
+            None,
+        ]),
+    );
+    let table = TableEnvelope::new(vec![column], Default::default()).unwrap();
+    let js = super::to_js_table_numeric(&table).unwrap();
+    let columns = Array::from(&Reflect::get(&js, &"columns".into()).unwrap());
+    let data = Reflect::get(&columns.get(0), &"data".into()).unwrap();
+    let values = Array::from(&Reflect::get(&data, &"values".into()).unwrap());
+    assert!(values.get(0).as_f64().is_some_and(f64::is_nan));
+    assert_eq!(values.get(1).as_f64(), Some(f64::INFINITY));
+    assert_eq!(values.get(2).as_f64(), Some(f64::NEG_INFINITY));
+    assert!(values.get(3).is_null());
+}

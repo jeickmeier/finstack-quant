@@ -303,6 +303,7 @@ pub(super) struct ReplayTemplate {
 
 #[derive(Default)]
 pub(super) struct FloatingBuild {
+    pub(super) nominal_dates: Vec<Date>,
     pub(super) day_count_context: Option<DayCountContext<'static>>,
     pub(super) reset: Option<Date>,
     pub(super) start: Option<Date>,

@@ -1434,14 +1434,6 @@ class TableColumnDataNullableString(TypedDict):
     type: Literal["nullable_string"]
     values: list[str | None]
 
-class TableColumnDataNullableFloat64(TypedDict):
-    """
-    Nullable floating-point column.
-    """
-
-    type: Literal["nullable_float64"]
-    values: list[float | None]
-
 class TableColumnDataUInt32(TypedDict):
     """
     Non-null unsigned 32-bit integer column.
@@ -2036,6 +2028,14 @@ class TableColumnDataFloat64(TypedDict):
 
     type: Literal["float64"]
     values: list[NonFiniteF64Wire]
+
+class TableColumnDataNullableFloat64(TypedDict):
+    """
+    Nullable floating-point column.
+    """
+
+    type: Literal["nullable_float64"]
+    values: list[NonFiniteF64Wire | None]
 
 TableColumnData: TypeAlias = (
     TableColumnDataString

@@ -23,7 +23,11 @@ class EquityOption(_FactoryOnly):
     (``"black76"`` on the forward); American and Bermudan styles use the tree
     pricer. ``quantity`` (underlying units) scales the per-share value and
     ``currency`` is the premium/PV currency; discrete dividends and a
-    continuous ``div_yield_id`` are both supported.
+    continuous ``div_yield_id`` are both supported. A surface-backed price requires
+    a strike-indexed Black surface with an expiry clock anchored on the valuation
+    date. European terminal pricing preserves total variance across day counts.
+    Early exercise, future cash dividends and rough Bergomi require matching
+    source and model clocks. An explicit scalar volatility uses the model day count.
 
     Construct via :meth:`EquityOption.builder`,
     :meth:`EquityOption.european`, :meth:`EquityOption.example` or
@@ -961,7 +965,7 @@ class EquityOptionBuilder(_FactoryOnly):
         Parameters
         ----------
         value : str
-            Equity volatility surface identifier.
+            Identifier of the strike-indexed Black surface calibrated on the pricing date.
 
         Returns
         -------

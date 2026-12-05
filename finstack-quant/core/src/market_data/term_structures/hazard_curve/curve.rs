@@ -837,6 +837,22 @@ impl HazardCurve {
         self.hazard_rate(source_t)
     }
 
+    /// Original ending times in source-clock years and their annual decimal intensities.
+    ///
+    /// Conditioning retains this grid. The last [`Self::len`] entries correspond
+    /// in order to the current view's pillars, including its single flat-tail
+    /// pillar when all original maturities have passed.
+    pub fn iter_source_knots(&self) -> impl ExactSizeIterator<Item = (f64, f64)> + '_ {
+        let count = self
+            .source
+            .as_ref()
+            .map_or(self.len(), |source| source.knot_points.len());
+        (0..count).map(|index| match &self.source {
+            Some(source) => source.knot_points[index],
+            None => (self.knots[index], self.lambdas[index]),
+        })
+    }
+
     /// Recovery rate metadata used when mapping spreads and hazards during bootstrap.
     pub fn recovery_rate(&self) -> f64 {
         self.recovery_rate

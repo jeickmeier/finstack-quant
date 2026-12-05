@@ -141,7 +141,6 @@ pub(crate) enum Direction {
 ///
 /// - **`EasterOffset`**: Offset from Easter Monday (Good Friday = -3, Ascension = +38)
 /// - **`ChineseNewYear`**: Spring Festival (lunar new year)
-/// - **`QingMing`**: Tomb-Sweeping Day (Chinese solar term)
 ///
 /// ## Composite
 ///
@@ -163,19 +162,6 @@ pub(crate) enum Direction {
 #[derive(Debug, Clone, Copy)]
 #[non_exhaustive]
 pub(crate) enum Rule {
-    /// Exact one-off calendar date.
-    ///
-    /// Used for exchange-announced closures and other dated exceptions that
-    /// cannot be represented safely by a recurring Gregorian rule.
-    ExactDate {
-        /// Calendar year.
-        year: i32,
-        /// Calendar month.
-        month: Month,
-        /// Day of month.
-        day: u8,
-    },
-
     /// Fixed calendar date with optional weekend observation.
     ///
     /// Examples: New Year's Day (Jan 1), Christmas (Dec 25), Independence Day (Jul 4).
@@ -276,38 +262,6 @@ pub(crate) enum Rule {
     /// other Asian markets with significant Chinese populations.
     ChineseNewYear,
 
-    /// Qing Ming Festival (清明节, Tomb-Sweeping Day).
-    ///
-    /// One of the 24 solar terms in the traditional Chinese calendar,
-    /// typically falling around April 4-5. Uses an astronomical date table
-    /// in UTC+8 for years 1970-2150.
-    ///
-    /// # Markets
-    /// Public holiday in Mainland China, Hong Kong, Taiwan.
-    QingMing,
-
-    /// Dragon Boat Festival (端午节, Duānwǔ).
-    ///
-    /// Celebrated on the 5th day of the 5th Chinese lunar month, typically
-    /// falling between late May and mid June. Uses a pre-computed lookup table
-    /// for years 1970-2150.
-    ///
-    /// # Markets
-    /// National statutory holiday in Mainland China (since 2008); also observed
-    /// in Hong Kong, Taiwan, and Macau.
-    DragonBoat,
-
-    /// Mid-Autumn Festival (中秋节, Zhōngqiū).
-    ///
-    /// Celebrated on the 15th day of the 8th Chinese lunar month, typically
-    /// falling between mid September and early October. Uses a pre-computed
-    /// lookup table for years 1970-2150.
-    ///
-    /// # Markets
-    /// National statutory holiday in Mainland China (since 2008); also observed
-    /// in Hong Kong, Taiwan, and Macau.
-    MidAutumn,
-
     /// Hong Kong general holidays, including lunar festivals, Sunday
     /// substitutions and additional holidays when two holidays coincide.
     ///
@@ -350,41 +304,6 @@ pub(crate) enum Rule {
         to_year: Option<i32>,
         /// The gated rule.
         inner: &'static Rule,
-    },
-
-    /// Mainland China single-day festival with the modern 3-day 连休 (bridge)
-    /// convention.
-    ///
-    /// Wraps a `festival` rule that materializes exactly one date per year (e.g.
-    /// [`QingMing`](Rule::QingMing), [`DragonBoat`](Rule::DragonBoat),
-    /// [`MidAutumn`](Rule::MidAutumn), or a fixed New Year's Day) and expands it
-    /// into the actual **weekday** market closures produced by joining the
-    /// festival to the adjacent weekend.
-    ///
-    /// This reflects the arrangement codified by the State Council's November
-    /// 2024 amendment (effective 2025-01-01), where each of New Year's Day,
-    /// Qingming, Dragon Boat, and Mid-Autumn forms a 3-day break "如逢周三则只在
-    /// 当日放假" (a single day when it falls on a Wednesday). It is an exact match
-    /// for the 2025+ regime and a close approximation for 2008-2024.
-    ///
-    /// Weekend days inside the block are intentionally **not** emitted (they are
-    /// already non-business days); only the festival day and any weekday
-    /// bridge/substitute days are produced:
-    ///
-    /// | Festival weekday | Weekday closures                      |
-    /// |------------------|---------------------------------------|
-    /// | Mon / Wed / Fri  | festival day only                     |
-    /// | Tue              | preceding Mon (bridge) + festival day |
-    /// | Thu              | festival day + following Fri (bridge) |
-    /// | Sat / Sun        | following Mon (substitute)            |
-    ///
-    /// # Note
-    /// Like [`Span`](Rule::Span) this variant contains `&'static Rule` and so is
-    /// not serializable; it is produced only by the compiled calendar
-    /// definitions.
-    ChinaBridge {
-        /// Single-day festival rule to expand into a bridged closure block.
-        festival: &'static Rule,
     },
 }
 
@@ -524,16 +443,12 @@ fn day_reach(month: Month, day: u8) -> Reach {
 /// the generated tables by the `lunar_tables_stay_inside_declared_windows`
 /// test.
 pub(crate) const CNY_REACH: Reach = (19, 52); // ~Jan 20 – Feb 21
-pub(crate) const QING_MING_REACH: Reach = (91, 97); // ~Apr 2 – Apr 7
-pub(crate) const DRAGON_BOAT_REACH: Reach = (145, 178); // ~May 26 – Jun 27
-pub(crate) const MID_AUTUMN_REACH: Reach = (248, 282); // ~Sep 6 – Oct 9
 
 impl Rule {
     /// Bounds on the day offsets (from January 1 of the nominal year) of the
     /// dates this rule can emit.
     fn reach(&self) -> crate::Result<Reach> {
         Ok(match self {
-            Rule::ExactDate { month, day, .. } => day_reach(*month, *day),
             Rule::NthWeekday { month, .. } => month_reach(*month),
             Rule::Fixed { month, day, .. } => {
                 let (lo, hi) = day_reach(*month, *day);
@@ -556,18 +471,11 @@ impl Rule {
                 )
             }
             Rule::ChineseNewYear => CNY_REACH,
-            Rule::QingMing => QING_MING_REACH,
-            Rule::DragonBoat => DRAGON_BOAT_REACH,
-            Rule::MidAutumn => MID_AUTUMN_REACH,
             // Jurisdiction rules emit dates only within their own nominal
             // year (substitutes and collisions resolve before December 31),
             // so a nominal year never contributes to a neighbouring one.
             Rule::HongKongPublicHolidays | Rule::JapanPublicHolidays => (0, 364),
             Rule::Effective { inner, .. } => inner.reach()?,
-            Rule::ChinaBridge { festival } => {
-                let (lo, hi) = festival.reach()?;
-                (lo - 1, hi + 2)
-            }
         })
     }
 
@@ -584,17 +492,6 @@ impl Rule {
     pub(crate) fn materialize_nominal(&self, year: i32) -> crate::Result<Occurrences> {
         let mut out = Occurrences::new();
         match self {
-            Rule::ExactDate {
-                year: exact_year,
-                month,
-                day,
-            } => {
-                if year == *exact_year {
-                    out.push(Date::from_calendar_date(year, *month, *day).map_err(|_| {
-                        invalid_rule(format!("{year}-{month}-{day} is not a calendar date"))
-                    })?);
-                }
-            }
             Rule::Fixed {
                 month,
                 day,
@@ -638,21 +535,6 @@ impl Rule {
                 "Chinese New Year",
                 year,
             )?),
-            Rule::DragonBoat => out.push(algo::required_table_date(
-                algo::dragon_boat_date(year),
-                "Dragon Boat",
-                year,
-            )?),
-            Rule::MidAutumn => out.push(algo::required_table_date(
-                algo::mid_autumn_date(year),
-                "Mid-Autumn",
-                year,
-            )?),
-            Rule::QingMing => out.push(algo::required_table_date(
-                algo::qing_ming_date(year),
-                "Qing Ming",
-                year,
-            )?),
             Rule::HongKongPublicHolidays => super::jurisdictions::hong_kong(year, &mut out)?,
             Rule::JapanPublicHolidays => super::jurisdictions::japan(year, &mut out)?,
             Rule::Effective {
@@ -662,17 +544,6 @@ impl Rule {
             } => {
                 if year_in_effective_range(year, *from_year, *to_year) {
                     out = inner.materialize_nominal(year)?;
-                }
-            }
-            Rule::ChinaBridge { festival } => {
-                let occurrences = festival.materialize_nominal(year)?;
-                if occurrences.len() > 1 {
-                    return Err(invalid_rule(
-                        "a China bridge needs at most one festival occurrence per year",
-                    ));
-                }
-                for date in occurrences {
-                    push_china_bridge_block(&mut out, date);
                 }
             }
         }
@@ -737,28 +608,5 @@ impl Rule {
         let mut holidays = smallvec::SmallVec::<[Date; 32]>::new();
         self.dates_in_year(date.year(), &mut holidays)?;
         Ok(holidays.contains(&date))
-    }
-}
-
-// China 连休 (bridge) block materialization helper
-#[inline]
-fn push_china_bridge_block<A: smallvec::Array<Item = Date>>(
-    out: &mut smallvec::SmallVec<A>,
-    festival: Date,
-) {
-    let days: &[i64] = match festival.weekday() {
-        // Wednesday: single day. Mon/Fri: the festival plus a same-side weekend
-        // that is already a non-business day, so only the festival is emitted.
-        Weekday::Monday | Weekday::Wednesday | Weekday::Friday => &[0],
-        // Tuesday: bridge the preceding Monday.
-        Weekday::Tuesday => &[-1, 0],
-        // Thursday: bridge the following Friday.
-        Weekday::Thursday => &[0, 1],
-        // Weekend: substitute the following Monday.
-        Weekday::Saturday => &[2],
-        Weekday::Sunday => &[1],
-    };
-    for &delta in days {
-        out.extend(shift(festival, delta));
     }
 }

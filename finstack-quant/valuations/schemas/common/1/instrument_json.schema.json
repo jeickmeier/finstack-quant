@@ -3180,6 +3180,17 @@
           "$ref": "https://finstack_quant.dev/schemas/common/1/scenario_pricing_overrides.schema.json",
           "description": "Scenario-only pricing adjustments."
         },
+        "settlement_calendar_id": {
+          "anyOf": [
+            {
+              "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Calendar for counting the regular-way secondary-market settlement lag.\nWhen omitted, settlement uses the coupon schedule's calendar."
+        },
         "settlement_days": {
           "default": 0,
           "description": "Number of settlement days after trade date (e.g., 2 for T+2).",
@@ -10371,7 +10382,7 @@
         },
         "vol_surface_id": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
-          "description": "Equity volatility surface ID"
+          "description": "Strike-indexed Black volatility surface with an expiry clock anchored on the valuation date."
         }
       },
       "required": [
@@ -24020,7 +24031,7 @@
         "cashflow_spec": {
           "fixed": {
             "business_day_convention": "following",
-            "calendar_id": "sifma",
+            "calendar_id": "usny",
             "coupon_type": "cash",
             "day_count": "act_act_isma",
             "end_of_month": false,
@@ -24035,7 +24046,7 @@
         },
         "credit_curve_id": null,
         "discount_curve_id": "USD-TREASURY",
-        "ex_coupon_calendar_id": "sifma",
+        "ex_coupon_calendar_id": "usny",
         "ex_coupon_days": 0,
         "id": "US912828XG33",
         "issue_date": "2024-01-15",
@@ -24047,6 +24058,7 @@
         "quote_compounding": {
           "periodic": 2
         },
+        "settlement_calendar_id": "ficc_gsd",
         "settlement_days": 1
       },
       "type": "bond"

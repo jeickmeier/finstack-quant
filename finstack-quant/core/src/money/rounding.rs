@@ -64,12 +64,15 @@ fn linear(
     let exact = combine(align(a), align(b));
     let negative = exact.sign() == num_bigint::Sign::Minus;
     let magnitude = if negative { -exact } else { exact };
-    // Greatest scale first; the exact value at `scale`, then each rounding
-    // that still keeps the minor unit.
-    for target in (minor_unit_scale.min(scale)..=scale).rev() {
+    // Below the minor unit's scale, strip only exact trailing zeros.
+    for target in (0..=scale).rev() {
         let divisor = pow10(scale - target);
+        let remainder = &magnitude % &divisor;
+        if target < minor_unit_scale && remainder != BigInt::from(0_u8) {
+            break;
+        }
         let quotient = &magnitude / &divisor;
-        let twice_remainder = (&magnitude % &divisor) * 2_u8;
+        let twice_remainder = remainder * 2_u8;
         let odd = (&quotient % 2_u8) == BigInt::from(1_u8);
         let rounded = if twice_remainder > divisor || (twice_remainder == divisor && odd) {
             quotient + 1_u8
@@ -451,10 +454,13 @@ mod tests {
     }
 
     /// Item 6 / D7 reference: the exact sum rounded half-even at the greatest
-    /// scale that fits, never below `minor` places.
+    /// scale that fits, admitting a coarser scale only when the value stays exact.
     fn sum_reference(c: BigInt, scale: u32, minor: u32) -> Result<(BigInt, u32), &'static str> {
         let d = pow10(scale);
-        for target in (minor.min(scale)..=scale).rev() {
+        for target in (0..=scale).rev() {
+            if target < minor && !(&c % pow10(scale - target)).is_zero() {
+                break;
+            }
             let rounded = round_half_even(&c, &d, target);
             if rounded <= max_coefficient() {
                 let rounded = if c.sign() == num_bigint::Sign::Minus {

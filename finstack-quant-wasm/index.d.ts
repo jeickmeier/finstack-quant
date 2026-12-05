@@ -3817,15 +3817,12 @@ export interface ModelsCorrelationNamespace {
    */
   readonly nearestCorrelation: typeof wasm.nearestCorrelation;
   /**
-   * Cholesky factor of a correlation matrix.
-   * @param matrix - Flat row-major `n * n` correlation matrix; symmetric with unit diagonal.
-   * @param n - Positive square-matrix dimension; `matrix` must contain exactly `n * n` entries.
-   * @returns A factor `F` in original variable order with `F * F^T = matrix`, flat row-major. It is generally not lower-triangular, so apply it with a full matrix product, not `applyLowerTriangular`.
-   *
-   * # Errors
-   *
-   * Throws a `validation` error if the length is not `n * n` or the matrix is
-   * not a valid positive-semidefinite correlation matrix.
+   * Pivoted Cholesky factor of a symmetric covariance or correlation matrix.
+   * @param matrix - Flat row-major `n * n` symmetric matrix in the variables’ covariance units.
+   * @param n - Nonnegative square-matrix dimension. An empty matrix has dimension zero.
+   * @param pivotTolerance - Finite relative cutoff in [0, 1), scaled by the largest diagonal. Zero attempts every positive pivot and accepts a roundoff-sized residual if further factorization fails.
+   * @returns The flat row-major factor `F` in original variable order. Use a full matrix product to apply it. Its product with its transpose reconstructs the input to the accuracy of the chosen cutoff and floating-point arithmetic.
+   * @throws A validation error for invalid dimensions, tolerance, symmetry, or nonfinite input, or a computation error if the numerical factorization fails.
    */
   readonly choleskyCorrelation: typeof wasm.choleskyCorrelation;
   /**
@@ -7448,8 +7445,9 @@ export interface ValuationsInstrumentsNamespace {
    * market.insert(core.DiscountCurve.flat("USD-OIS", "2024-01-01", 0.04, "act_365f"));
    * market.insertPrice("EQUITY-SPOT", 4600, "USD");
    * market.insertPrice("EQUITY-DIVYIELD", 0.01);
+   * const expiryClock = new core.VolatilityClock(core.createDate(2024, 1, 15), "act_365f");
    * market.insert(new core.VolSurface("EQUITY-VOL", [0.25, 1, 2], [4000, 4500, 5000],
-   *   Array(9).fill(0.2), { secondaryAxis: "strike", quoteType: "black_lognormal", interpolationMode: "vol" }));
+   *   Array(9).fill(0.2), { secondaryAxis: "strike", quoteType: "black_lognormal", interpolationMode: "vol", expiryClock }));
    * const greeks = valuations.instruments.standardOptionGreeks(option.toJson(), market.toJson(), "2024-01-15");
    * console.log((greeks.delta ?? 0) > 0); // true
    * ```

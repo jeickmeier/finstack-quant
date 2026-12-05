@@ -25,6 +25,7 @@ use finstack_quant_valuations::instruments::exotics::barrier_option::BarrierOpti
 use finstack_quant_valuations::instruments::{Instrument, PricingOptions};
 use finstack_quant_valuations::pricer::{ModelKey, STANDARD};
 use finstack_quant_valuations::results::ValuationResult;
+use finstack_quant_valuations_test_support::volatility::act365f_clock;
 #[allow(dead_code, unused_imports, clippy::expect_used, clippy::unwrap_used)]
 #[path = "../equity/tests/support/options.rs"]
 mod option_support;
@@ -71,6 +72,7 @@ fn flat_vol_surface(id: &str) -> VolSurface {
         None,
     )
     .unwrap()
+    .with_expiry_clock(act365f_clock(as_of()))
 }
 
 /// Single market covering every fixture's curve/surface/price IDs.

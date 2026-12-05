@@ -146,8 +146,25 @@ impl fmt::Display for ProportionalDiffScale {
 
 /// Ordered, non-empty measurement vector returned by term-structure diffs.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(
+    try_from = "MeasurementRows<Row>",
+    bound(deserialize = "Row: serde::Deserialize<'de>")
+)]
 pub struct DiffMeasurement<Row> {
     rows: Vec<Row>,
+}
+
+#[derive(serde::Deserialize)]
+struct MeasurementRows<Row> {
+    rows: Vec<Row>,
+}
+
+impl<Row> TryFrom<MeasurementRows<Row>> for DiffMeasurement<Row> {
+    type Error = Error;
+
+    fn try_from(wire: MeasurementRows<Row>) -> Result<Self> {
+        Self::from_validated_rows(wire.rows)
+    }
 }
 
 impl<Row> DiffMeasurement<Row> {
@@ -333,9 +350,10 @@ pub struct HazardDiffRow {
 /// - `market_t1` - Later market snapshot.
 ///
 /// # Errors
-/// Returns an error if either hazard curve is missing, `source_base_date()` or `day_count()`
-/// differs between snapshots, `times` is empty, contains non-finite, negative, duplicate, or
-/// unsorted times, or any evaluated hazard rate/diff is non-finite.
+/// Returns an error if a curve is missing or the source base dates, day counts,
+/// or Bus/252 calendars differ. Query times must be finite, non-negative and
+/// strictly increasing, with at least one entry. Evaluated intensities and
+/// their scaled differences must be finite.
 pub fn measure_hazard_intensity_diff(
     query: &HazardDiffQuery<'_>,
     market_t0: &MarketContext,
@@ -360,6 +378,13 @@ pub fn measure_hazard_intensity_diff(
             "hazard curves have incompatible day counts ({} vs {})",
             c0.day_count(),
             c1.day_count()
+        )));
+    }
+    if c0.day_count() == DayCount::Bus252 && c0.calendar_id() != c1.calendar_id() {
+        return Err(Error::Validation(format!(
+            "hazard curves have incompatible Bus/252 calendars ({:?} vs {:?})",
+            c0.calendar_id(),
+            c1.calendar_id()
         )));
     }
 
@@ -838,6 +863,37 @@ mod tests {
     }
 
     #[test]
+    fn diff_measurement_requires_rows_on_restore() {
+        assert!(serde_json::from_str::<DiffMeasurement<u8>>(r#"{"rows":[]}"#).is_err());
+        let wire = serde_json::json!({ "rows": [2, 1] });
+        let restored: DiffMeasurement<u8> = serde_json::from_value(wire.clone()).unwrap();
+        assert_eq!(restored.rows(), &[2, 1]);
+        assert_eq!(serde_json::to_value(restored).unwrap(), wire);
+    }
+
+    #[test]
+    fn hazard_diff_requires_comparable_bus252_calendars() {
+        let market = |calendar: &str| {
+            let curve = HazardCurve::from_dates(
+                "ACME",
+                date!(2025 - 07 - 03),
+                &[(date!(2025 - 07 - 07), 0.01), (date!(2025 - 07 - 10), 0.02)],
+                DayCount::Bus252,
+                0.4,
+                Some(calendar),
+            )
+            .unwrap();
+            MarketContext::new().insert(curve).unwrap()
+        };
+        let query = HazardDiffQuery::new("ACME", &[1.5 / 252.0], HazardDiffScale::IntensityBp);
+        let us = market("usny");
+        let error = measure_hazard_intensity_diff(&query, &us, &market("gblo")).unwrap_err();
+        assert!(error.to_string().contains("incompatible Bus/252 calendars"));
+        let same = measure_hazard_intensity_diff(&query, &us, &market("USNY")).unwrap();
+        assert_eq!(same.rows()[0].diff, 0.0);
+    }
+
+    #[test]
     fn hazard_intensity_diff_preserves_source_clock_and_no_recovery_coupling() {
         let base = date!(2025 - 01 - 01);
         let cond_date = date!(2026 - 01 - 01);
@@ -874,6 +930,29 @@ mod tests {
         // Incompatible day count or unsorted times must error.
         let bad_order = HazardDiffQuery::new("ACME", &[5.0, 1.0], HazardDiffScale::Decimal);
         assert!(measure_hazard_intensity_diff(&bad_order, &m0, &m1).is_err());
+    }
+
+    #[test]
+    fn hazard_intensity_diff_rejects_mismatched_business_days_at_thanksgiving() {
+        let from_calendar = |calendar| {
+            let curve = HazardCurve::from_dates(
+                "ACME",
+                date!(2025 - 11 - 26),
+                &[(date!(2025 - 11 - 28), 0.01), (date!(2025 - 12 - 05), 0.03)],
+                DayCount::Bus252,
+                0.4,
+                Some(calendar),
+            )
+            .unwrap();
+            MarketContext::new().insert(curve).unwrap()
+        };
+        let new_york = from_calendar("usny");
+        let london = from_calendar("gblo");
+        let query = HazardDiffQuery::new("ACME", &[2.0 / 252.0], HazardDiffScale::IntensityBp);
+        let error = measure_hazard_intensity_diff(&query, &new_york, &london).unwrap_err();
+        assert!(error.to_string().contains("incompatible Bus/252 calendars"));
+        let unchanged = measure_hazard_intensity_diff(&query, &new_york, &new_york).unwrap();
+        assert_eq!(unchanged.rows()[0].diff, 0.0);
     }
 
     #[test]

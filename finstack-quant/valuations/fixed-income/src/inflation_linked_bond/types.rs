@@ -2,7 +2,7 @@
 
 use finstack_quant_core::Result;
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{BusinessDayConvention, Date, DateExt, DayCount, StubKind, Tenor};
+use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, StubKind, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::scalars::InflationLag;
 use finstack_quant_core::money::Money;
@@ -415,11 +415,12 @@ impl InflationLinkedBond {
     /// Real (unindexed) cashflow schedule: one coupon per period carrying its
     /// contractual accrual boundaries, plus principal at the adjusted maturity.
     ///
-    /// The coupon's ACT/ACT ICMA reference period is its own accrual period.
+    /// ICMA coupons retain the contractual grid, including each denominator of a long stub.
     pub(super) fn real_cashflow_schedule(
         &self,
     ) -> Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
-        use finstack_quant_core::cashflow::{CFKind, CashFlowAccrual, CashFlowParams};
+        use finstack_quant_cashflows::builder::{icma_coupon_period, schedule_cashflow_accrual};
+        use finstack_quant_core::cashflow::{CFKind, CashFlowParams};
 
         let coupon_rate = self.real_coupon_rate()?;
         let currency = self.notional.currency();
@@ -429,23 +430,21 @@ impl InflationLinkedBond {
             Vec::new()
         };
         let mut flows = Vec::with_capacity(periods.len() + 1);
+        let grid_anchor = match self.stub {
+            StubKind::ShortFront | StubKind::LongFront => self.maturity,
+            _ => self.issue_date,
+        };
         for period in &periods {
             let accrual_factor = period.accrual_year_fraction.max(0.0);
             let coupon_period = if self.day_count == DayCount::ActActIsma {
-                if matches!(self.stub, StubKind::ShortFront | StubKind::LongFront) {
-                    finstack_quant_cashflows::builder::icma_reference_period(
-                        self.day_count,
-                        self.frequency,
-                        [period.unadjusted_end],
-                        period.unadjusted_start,
-                    )
-                } else {
-                    self.frequency
-                        .months()
-                        .and_then(|m| i32::try_from(m).ok())
-                        .and_then(|m| period.unadjusted_start.add_months(m).ok())
-                        .map(|nom_end| (period.unadjusted_start, nom_end))
-                }
+                Some(icma_coupon_period(
+                    period.unadjusted_start,
+                    period.unadjusted_end,
+                    self.frequency,
+                    self.stub,
+                    false,
+                    Some(grid_anchor),
+                )?)
             } else {
                 Some((period.accrual_start, period.accrual_end))
             };
@@ -461,7 +460,7 @@ impl InflationLinkedBond {
                     accrual_factor,
                     Some(coupon_rate),
                 )
-                .with_accrual(CashFlowAccrual::new(
+                .with_accrual(schedule_cashflow_accrual(
                     period.accrual_start,
                     period.accrual_end,
                     self.day_count,
@@ -473,6 +472,8 @@ impl InflationLinkedBond {
                         coupon_period,
                         Some(period.accrual_end == self.maturity),
                     )?,
+                    grid_anchor,
+                    false,
                 )?)
                 .build()?,
             );

@@ -5,24 +5,21 @@
 
 use statrs::distribution::{DiscreteCDF, Poisson};
 
-/// Intensity below which the quantile is found by sequential inversion of the
+/// Intensity below which lower-half quantiles use sequential inversion of the
 /// probability-mass recurrence; larger intensities use a bracketed search on
 /// the statrs CDF.
 const SEQUENTIAL_INVERSION_MAX_INTENSITY: f64 = 30.0;
 
 /// Count beyond which sequential inversion hands over to the CDF search; for
-/// `lambda < 30` the mass above it is below `1e-100`, so only `u` within
-/// rounding of one gets there.
+/// `lambda < 30` this is well beyond the lower half of the distribution.
 const SEQUENTIAL_INVERSION_MAX_COUNT: usize = 200;
 
 /// Return the Poisson quantile corresponding to `u`.
 ///
-/// Finds the smallest count `k` with `P(N <= k) >= u`. Intensities below 30
-/// accumulate `P(N = k + 1) = P(N = k) * lambda / (k + 1)` from `exp(-lambda)`
-/// (one exponential per draw, as Monte Carlo jump simulation needs); larger
-/// intensities, and `u` within rounding of one, search the statrs CDF, using
-/// the survival function in the upper tail to avoid subtracting a probability
-/// close to one.
+/// Finds the smallest count `k` with `P(N <= k) >= u`. Lower-half quantiles
+/// at intensities below 30 accumulate the PMF recurrence from `exp(-lambda)`.
+/// Other draws use a bracketed search. In the upper half the search compares
+/// `P(N > k)` directly with `1 - u` to preserve small tail probabilities.
 ///
 /// # References
 ///
@@ -53,7 +50,8 @@ pub fn poisson_inverse_cdf(lambda: f64, u: f64) -> crate::Result<usize> {
     if lambda == 0.0 || u == 0.0 {
         return Ok(0);
     }
-    if lambda < SEQUENTIAL_INVERSION_MAX_INTENSITY {
+    let upper_tail = u > 0.5;
+    if !upper_tail && lambda < SEQUENTIAL_INVERSION_MAX_INTENSITY {
         let mut mass = (-lambda).exp();
         let mut cdf = mass;
         let mut count = 0usize;
@@ -70,7 +68,6 @@ pub fn poisson_inverse_cdf(lambda: f64, u: f64) -> crate::Result<usize> {
     let distribution = Poisson::new(lambda).map_err(|error| {
         crate::Error::Validation(format!("invalid Poisson intensity {lambda}: {error}"))
     })?;
-    let upper_tail = u > 0.5;
     let threshold = if upper_tail { 1.0 - u } else { u };
     let satisfies = |count: usize| -> crate::Result<bool> {
         let count_u64 = u64::try_from(count).map_err(|_| {
@@ -78,7 +75,11 @@ pub fn poisson_inverse_cdf(lambda: f64, u: f64) -> crate::Result<usize> {
                 "Poisson count {count} exceeds statrs' supported count range"
             ))
         })?;
-        let probability = if upper_tail {
+        let probability = if upper_tail && count == 0 {
+            // The exact zero-count survival is 1 - exp(-lambda). The Gamma
+            // backend rounds sufficiently small positive intensities to zero.
+            -(-lambda).exp_m1()
+        } else if upper_tail {
             distribution.sf(count_u64)
         } else {
             distribution.cdf(count_u64)
@@ -140,6 +141,30 @@ mod tests {
         let count_u64 = u64::try_from(count).expect("count fits");
         assert!(count < 40, "a 0.04 intensity cannot need {count} jumps");
         assert!(distribution.sf(count_u64) <= 1.0 - u);
+    }
+
+    #[test]
+    fn near_one_quantiles_use_the_smallest_count_satisfying_the_tail() {
+        let u = 1.0_f64.next_down();
+        for (lambda, expected) in [(5e-16, 1), (10.0, 45), (20.0, 67)] {
+            let count = poisson_inverse_cdf(lambda, u).unwrap();
+            assert_eq!(count, expected);
+            // Independent PMF recurrence sums P(N > k) directly. At these
+            // intensities all mass beyond term 200 is negligible.
+            let survival = |k| {
+                let mut mass = (-lambda).exp();
+                let mut tail = 0.0;
+                for j in 1..=200 {
+                    mass *= lambda / j as f64;
+                    if j > k {
+                        tail += mass;
+                    }
+                }
+                tail
+            };
+            assert!(survival(count - 1) > 1.0 - u);
+            assert!(survival(count) <= 1.0 - u);
+        }
     }
 
     #[test]

@@ -77,7 +77,8 @@ fn create_market() -> MarketContext {
         },
         None,
     )
-    .unwrap();
+    .unwrap()
+    .with_expiry_clock(finstack_quant_valuations_test_support::volatility::act365f_clock(base));
 
     MarketContext::new()
         .insert(disc)

@@ -30,7 +30,7 @@ from finstack_quant.calibration import (
     calibrate,
 )
 from finstack_quant.cashflows.builder import FixedCouponSpec, ScheduleParams
-from finstack_quant.core.dates import DayCount, Tenor
+from finstack_quant.core.dates import DayCount, Tenor, VolatilityClock
 from finstack_quant.core.market_data import (
     DiscountCurve,
     ForwardCurve,
@@ -530,6 +530,7 @@ def build_market(stage: str = "base", as_of: date = AS_OF) -> MarketContext:
                 secondary_axis="strike",
                 quote_type="black_lognormal",
                 interpolation_mode="vol",
+                expiry_clock=VolatilityClock(as_of, "act_365f"),
             )
         )
     return market

@@ -546,8 +546,7 @@ fn accrual_validate_enforces_day_count_context_without_eager_non_bus252_calendar
         .is_ok()
     );
 
-    // ActActIsma requires frequency, nominal-grid coupon_period, and overlapping period,
-    // while admitting multi-period long stubs alongside one regular reference interval.
+    // Single-reference ICMA accrual requires a frequency and a containing nominal period.
     assert!(
         CashFlowAccrual::new(
             start,
@@ -634,22 +633,50 @@ fn accrual_validate_enforces_day_count_context_without_eager_non_bus252_calendar
         )
         .is_ok()
     );
-    assert!(
-        CashFlowAccrual::new(
-            d(2025, 1, 15),
-            d(2025, 10, 15),
-            DayCount::ActActIsma,
-            None,
-            DayCountContextState::new(
-                None,
-                Some(Tenor::semi_annual()),
-                None,
-                Some((d(2025, 1, 15), d(2025, 7, 15))),
-                None,
-            )
-            .expect("state"),
-        )
-        .is_ok()
+    let jan = d(2025, 1, 15);
+    let jul = d(2025, 7, 15);
+    let oct = d(2025, 10, 15);
+    let context = |reference| {
+        DayCountContextState::new(None, Some(Tenor::semi_annual()), None, reference, None)
+            .expect("context")
+    };
+    let err = CashFlowAccrual::new(
+        jan,
+        oct,
+        DayCount::ActActIsma,
+        None,
+        context(Some((jan, jul))),
+    )
+    .expect_err("a long stub requires all nominal boundaries");
+    assert!(err.to_string().contains("from_nominal_dates"));
+    let incomplete = serde_json::json!({
+        "start": "2025-01-15", "end": "2025-10-15", "day_count": "act_act_isma",
+        "context": context(Some((jan, jul)))
+    });
+    assert!(serde_json::from_value::<CashFlowAccrual>(incomplete).is_err());
+    let stub = CashFlowAccrual::from_nominal_dates(
+        jan,
+        oct,
+        DayCount::ActActIsma,
+        None,
+        context(None),
+        vec![jan, jul, d(2026, 1, 15)],
+    )
+    .expect("two nominal periods");
+    assert_eq!(stub.year_fraction().expect("full accrual"), 0.75);
+    assert_eq!(
+        stub.subperiod(jan, jul)
+            .expect("first slice")
+            .year_fraction()
+            .expect("first fraction"),
+        0.5
+    );
+    assert_eq!(
+        stub.subperiod(jul, oct)
+            .expect("remaining slice")
+            .year_fraction()
+            .expect("remaining fraction"),
+        0.25
     );
 
     // Act365L requires enclosing coupon_period and slice containment.

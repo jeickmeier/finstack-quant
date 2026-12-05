@@ -8,14 +8,36 @@
     { "type": "fixed", "name": "Independence Day", "month": "july", "day": 4, "observed": "fri_if_sat_mon_if_sun" },
     { "type": "fixed", "name": "Christmas Day", "month": "december", "day": 25, "observed": "fri_if_sat_mon_if_sun" },
     { "type": "nth_weekday", "name": "Martin Luther King Jr. Day", "n": 3, "weekday": "monday", "month": "january", "from_year": 1998 },
-    { "type": "nth_weekday", "name": "Washington's Birthday", "n": 3, "weekday": "monday", "month": "february" },
-    { "type": "nth_weekday", "name": "Memorial Day", "n": -1, "weekday": "monday", "month": "may" },
+    { "type": "nth_weekday", "name": "Washington's Birthday", "n": 3, "weekday": "monday", "month": "february", "from_year": 1971 },
+    { "type": "nth_weekday", "name": "Memorial Day", "n": -1, "weekday": "monday", "month": "may", "from_year": 1971 },
     { "type": "nth_weekday", "name": "Labor Day", "n": 1, "weekday": "monday", "month": "september" },
     { "type": "nth_weekday", "name": "Thanksgiving Day", "n": 4, "weekday": "thursday", "month": "november" },
     { "type": "easter_offset", "name": "Good Friday", "days": -3 },
-    { "type": "exact_date", "name": "Hurricane Sandy", "year": 2012, "month": "october", "day": 29 },
-    { "type": "exact_date", "name": "Hurricane Sandy", "year": 2012, "month": "october", "day": 30 },
-    { "type": "exact_date", "name": "National Day of Mourning for President Jimmy Carter", "year": 2025, "month": "january", "day": 9 }
+    { "type": "fixed", "name": "Washington's Birthday", "month": "february", "day": 22, "observed": "fri_if_sat_mon_if_sun", "to_year": 1970 },
+    { "type": "fixed", "name": "Memorial Day", "month": "may", "day": 30, "observed": "fri_if_sat_mon_if_sun", "to_year": 1970 }
   ],
-  "notes": "NYSE cash equity calendar. Saturday New Year has no preceding-Friday closure; other fixed holidays retain nearest-weekday observance. Includes Hurricane Sandy closures on 2012-10-29 and 2012-10-30 (SEC Release 34-70099) and the 2025-01-09 mourning closure. Annual fixtures cover 2025-2028; other historical exceptional closures are not exhaustively recorded. <https://www.nyse.com/trade/hours-calendars>"
+  "notes": "NYSE cash equities. The NYSE special closings history records standard holidays, presidential election and mourning days, weather closures, and partial sessions. Checked against the archived XNYS session series for 1990–2022, NYSE Group’s 2022–2024 and 2025–2028 annual schedules and subsequent notices. Partial trading sessions count as open. Pre-1970 history is unqualified. Beyond the published 2028 schedule, dates project the recurring rules. https://www.ltadvisors.net/Info/research/closings.pdf and https://www.nyse.com/trade/hours-calendars",
+  "exceptions": [
+    { "date": "1972-11-07", "status": "closed", "reason": "Presidential election day", "source": "https://www.ltadvisors.net/Info/research/closings.pdf" },
+    { "date": "1972-12-28", "status": "closed", "reason": "National mourning for President Harry S. Truman", "source": "https://www.ltadvisors.net/Info/research/closings.pdf" },
+    { "date": "1973-01-25", "status": "closed", "reason": "National mourning for President Lyndon B. Johnson", "source": "https://www.ltadvisors.net/Info/research/closings.pdf" },
+    { "date": "1976-11-02", "status": "closed", "reason": "Presidential election day", "source": "https://www.ltadvisors.net/Info/research/closings.pdf" },
+    { "date": "1977-07-14", "status": "closed", "reason": "New York City blackout", "source": "https://www.ltadvisors.net/Info/research/closings.pdf" },
+    { "date": "1980-11-04", "status": "closed", "reason": "Presidential election day", "source": "https://www.ltadvisors.net/Info/research/closings.pdf" },
+    { "date": "1985-09-27", "status": "closed", "reason": "Hurricane Gloria", "source": "https://www.ltadvisors.net/Info/research/closings.pdf" },
+    { "date": "1994-04-27", "status": "closed", "reason": "National mourning for President Richard Nixon", "source": "https://www.ltadvisors.net/Info/research/closings.pdf" },
+    { "date": "2001-09-11", "status": "closed", "reason": "September 11 attacks", "source": "https://www.ltadvisors.net/Info/research/closings.pdf" },
+    { "date": "2001-09-12", "status": "closed", "reason": "September 11 attacks", "source": "https://www.ltadvisors.net/Info/research/closings.pdf" },
+    { "date": "2001-09-13", "status": "closed", "reason": "September 11 attacks", "source": "https://www.ltadvisors.net/Info/research/closings.pdf" },
+    { "date": "2001-09-14", "status": "closed", "reason": "September 11 attacks", "source": "https://www.ltadvisors.net/Info/research/closings.pdf" },
+    { "date": "2004-06-11", "status": "closed", "reason": "National mourning for President Ronald Reagan", "source": "https://www.ltadvisors.net/Info/research/closings.pdf" },
+    { "date": "2007-01-02", "status": "closed", "reason": "National mourning for President Gerald Ford", "source": "https://www.ltadvisors.net/Info/research/closings.pdf" },
+    { "date": "2012-10-29", "status": "closed", "reason": "Hurricane Sandy", "source": "https://www.sec.gov/files/rules/sro/nysearca/2013/34-70097.pdf" },
+    { "date": "2012-10-30", "status": "closed", "reason": "Hurricane Sandy", "source": "https://www.sec.gov/files/rules/sro/nysearca/2013/34-70097.pdf" },
+    { "date": "2018-12-05", "status": "closed", "reason": "National mourning for President George H. W. Bush", "source": "https://ir.theice.com/press/news-details/2018/New-York-Stock-Exchange-to-Honor-President-George-H-W-Bush/default.aspx" },
+    { "date": "2025-01-09", "status": "closed", "reason": "National mourning for President Jimmy Carter", "source": "https://www.nyse.com/publicdocs/nyse/markets/american-options/rule-interpretations/2025/National_Day_of_Mourning_20250102.pdf" }
+  ],
+  "supported_periods": [
+    { "from": "1970-01-01" }
+  ]
 }

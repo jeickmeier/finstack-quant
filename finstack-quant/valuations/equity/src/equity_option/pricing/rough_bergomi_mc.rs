@@ -13,7 +13,6 @@ use super::{ModelInputs, stochastic_vol_inputs};
 use crate::equity_option::types::EquityOption;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::market_data::surfaces::{VolQuoteType, VolSurfaceAxis};
 use finstack_quant_core::money::Money;
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::pricer::PricingError;
@@ -116,6 +115,7 @@ impl RoughBergomiScalars {
 fn build_xi0_from_surface(
     market: &MarketContext,
     equity_option: &EquityOption,
+    as_of: Date,
     spot: f64,
     r: f64,
     q: f64,
@@ -140,8 +140,7 @@ fn build_xi0_from_surface(
     }
 
     let surface = market.get_surface(equity_option.vol_surface_id.as_str())?;
-    surface.require_quote_type(VolQuoteType::BlackLognormal)?;
-    surface.require_secondary_axis(VolSurfaceAxis::Strike)?;
+    super::inputs::equity_surface_clock(&surface, equity_option, as_of, true)?;
 
     // Maturity strip: surface expiries strictly inside (0, t), plus t itself.
     let mut strip: Vec<f64> = surface
@@ -391,9 +390,10 @@ impl finstack_quant_valuations_core::pricer::Pricer for EquityOptionRoughBergomi
             })?;
 
         // Build ξ₀(t) from the ATM-forward implied vol term structure.
-        let xi = build_xi0_from_surface(market, equity_option, spot, r, q, t).map_err(|e| {
-            finstack_quant_valuations_core::pricer::PricingError::from_core(e, err_ctx.clone())
-        })?;
+        let xi =
+            build_xi0_from_surface(market, equity_option, as_of, spot, r, q, t).map_err(|e| {
+                finstack_quant_valuations_core::pricer::PricingError::from_core(e, err_ctx.clone())
+            })?;
 
         let hurst_exp =
             finstack_quant_core::math::fractional::HurstExponent::new(hurst).map_err(|e| {
@@ -507,13 +507,18 @@ impl finstack_quant_valuations_core::pricer::Pricer for EquityOptionRoughBergomi
 mod variance_strip_tests {
     use super::*;
     use finstack_quant_core::market_data::surfaces::{
-        VolGridOpts, VolInterpolationMode, VolSurface,
+        VolGridOpts, VolInterpolationMode, VolQuoteType, VolSurface, VolSurfaceAxis,
     };
+
+    const STRIP_DATE: Date = time::macros::date!(2025 - 01 - 01);
 
     fn market_and_option() -> (MarketContext, EquityOption) {
         let option = EquityOption::example().expect("example");
         // Positive interval variances rise from .04 to .12, then fall to .02.
         let surface = VolSurface::builder(option.vol_surface_id.as_str())
+            .expiry_clock(
+                finstack_quant_valuations_test_support::volatility::act365f_clock(STRIP_DATE),
+            )
             .expiries(&[0.25, 1.0, 1.5])
             .secondary_values(&[80.0, 100.0, 120.0])
             .secondary_axis(VolSurfaceAxis::Strike)
@@ -546,8 +551,8 @@ mod variance_strip_tests {
     #[test]
     fn bootstrap_conserves_every_input_total_variance() {
         let (market, option) = market_and_option();
-        let curve =
-            build_xi0_from_surface(&market, &option, 100.0, 0.0, 0.0, 1.5).expect("variance strip");
+        let curve = build_xi0_from_surface(&market, &option, STRIP_DATE, 100.0, 0.0, 0.0, 1.5)
+            .expect("variance strip");
         for (time, total) in [(0.25, 0.01), (1.0, 0.1), (1.5, 0.11)] {
             assert!((total_variance(&curve, &[0.25, 1.0, 1.5], time) - total).abs() < 1e-14);
         }
@@ -557,6 +562,9 @@ mod variance_strip_tests {
     fn equal_atm_total_variances_give_zero_forward_variance() {
         let (_, option) = market_and_option();
         let surface = VolSurface::builder(option.vol_surface_id.as_str())
+            .expiry_clock(
+                finstack_quant_valuations_test_support::volatility::act365f_clock(STRIP_DATE),
+            )
             .expiries(&[0.25, 1.0])
             .secondary_values(&[80.0, 120.0])
             .secondary_axis(VolSurfaceAxis::Strike)
@@ -567,7 +575,8 @@ mod variance_strip_tests {
             .build()
             .unwrap();
         let market = MarketContext::new().insert_surface(surface);
-        let xi = build_xi0_from_surface(&market, &option, 100.0, 0.0, 0.0, 1.0).unwrap();
+        let xi =
+            build_xi0_from_surface(&market, &option, STRIP_DATE, 100.0, 0.0, 0.0, 1.0).unwrap();
         assert_eq!(xi.get_value(0.0).unwrap(), 0.25);
         assert_eq!(xi.get_value(0.25).unwrap(), 0.0);
     }
@@ -610,7 +619,9 @@ mod variance_strip_tests {
             .expect("tenor surface"),
         ] {
             let market = market.clone().insert_surface(unsupported);
-            assert!(build_xi0_from_surface(&market, &option, 100.0, 0.0, 0.0, 1.5).is_err());
+            assert!(
+                build_xi0_from_surface(&market, &option, STRIP_DATE, 100.0, 0.0, 0.0, 1.5).is_err()
+            );
         }
     }
 
@@ -621,8 +632,9 @@ mod variance_strip_tests {
             .get_surface(option.vol_surface_id.as_str())
             .expect("surface");
         for maturity in [0.1, 0.6, 1.2] {
-            let curve = build_xi0_from_surface(&market, &option, 100.0, 0.0, 0.0, maturity)
-                .expect("variance strip");
+            let curve =
+                build_xi0_from_surface(&market, &option, STRIP_DATE, 100.0, 0.0, 0.0, maturity)
+                    .expect("variance strip");
             let vol = finstack_quant_models::volatility::get_surface_vol_clamped(
                 &surface, maturity, 100.0,
             );
@@ -632,14 +644,27 @@ mod variance_strip_tests {
     }
 
     #[test]
+    fn surface_strip_rejects_stale_or_mismatched_clocks() {
+        let (market, mut option) = market_and_option();
+        let tomorrow = STRIP_DATE.next_day().unwrap();
+        let stale = build_xi0_from_surface(&market, &option, tomorrow, 100.0, 0.0, 0.0, 1.5)
+            .expect_err("stale forward variance strip");
+        assert!(stale.to_string().contains("anchored"), "{stale}");
+        option.day_count = finstack_quant_core::dates::DayCount::Act360;
+        let mismatch = build_xi0_from_surface(&market, &option, STRIP_DATE, 100.0, 0.0, 0.0, 1.5)
+            .expect_err("incompatible strip clock");
+        assert!(mismatch.to_string().contains("matching"), "{mismatch}");
+    }
+
+    #[test]
     fn volatility_override_remains_flat() {
         let (market, mut option) = market_and_option();
         option
             .instrument_pricing_overrides
             .market_quotes
             .implied_volatility = Some(0.3);
-        let curve =
-            build_xi0_from_surface(&market, &option, 100.0, 0.0, 0.0, 1.5).expect("override");
+        let curve = build_xi0_from_surface(&market, &option, STRIP_DATE, 100.0, 0.0, 0.0, 1.5)
+            .expect("override");
         for time in [0.0, 0.25, 1.0, 1.5, 2.0] {
             assert!((curve.get_value(time).unwrap() - 0.09).abs() < 1e-14);
         }
@@ -705,8 +730,8 @@ mod variance_strip_tests {
                 "ROUGH_BERGOMI_RHO",
                 MarketScalar::unitless(0.0).expect("valid scalar"),
             );
-        let curve =
-            build_xi0_from_surface(&market, &option, 100.0, 0.0, 0.0, 1.0).expect("variance strip");
+        let curve = build_xi0_from_surface(&market, &option, STRIP_DATE, 100.0, 0.0, 0.0, 1.0)
+            .expect("variance strip");
         let call_price = |variance: f64| {
             100.0
                 * (2.0

@@ -285,6 +285,32 @@ fn act_act_isma_real_schedule_and_accrual_need_no_day_count_override() {
 }
 
 #[test]
+fn icma_real_schedule_retains_long_stub_denominators() -> Result<()> {
+    let mut bond = InflationLinkedBond::example()?;
+    bond.issue_date = d(2025, Month::January, 15);
+    bond.maturity = d(2025, Month::October, 15);
+    bond.stub = StubKind::LongBack;
+    let schedule = bond.real_cashflow_schedule()?;
+    let coupon = schedule
+        .get_flows()
+        .iter()
+        .find(|f| f.get_kind().is_coupon())
+        .unwrap();
+    let metadata = coupon.get_accrual().as_ref().unwrap();
+    assert_eq!(
+        metadata.get_nominal_dates(),
+        &[
+            bond.issue_date,
+            d(2025, Month::July, 15),
+            d(2026, Month::January, 15)
+        ]
+    );
+    assert_eq!(metadata.year_fraction()?, 0.75);
+    assert_eq!(coupon.get_accrual_factor(), 0.75);
+    Ok(())
+}
+
+#[test]
 fn real_duration_uses_dirty_model_price_denominator() {
     use crate::bond::pricing::quote_conversions::{YieldCompounding, price_from_ytm_timed};
 

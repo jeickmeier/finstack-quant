@@ -130,6 +130,11 @@ mod tests {
             .build()
             .expect("discount curve");
         let surface = VolSurface::builder("EQ-VOL")
+            .expiry_clock(
+                finstack_quant_valuations_test_support::volatility::act365f_clock(date!(
+                    2025 - 01 - 01
+                )),
+            )
             .expiries(&[1.0])
             .secondary_values(&[100.0])
             .secondary_axis(finstack_quant_core::market_data::surfaces::VolSurfaceAxis::Strike)

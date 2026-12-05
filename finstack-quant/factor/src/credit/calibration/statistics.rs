@@ -353,8 +353,10 @@ pub(super) fn sample_correlation_flat(
 pub(super) fn d_rho_d(stds: &[f64], rho_flat: &[f64], n: usize) -> Vec<f64> {
     let mut out = vec![0.0_f64; n * n];
     for i in 0..n {
-        for j in 0..n {
-            out[i * n + j] = stds[i] * rho_flat[i * n + j] * stds[j];
+        for j in 0..=i {
+            let cov = stds[i] * rho_flat[i * n + j] * stds[j];
+            out[i * n + j] = cov;
+            out[j * n + i] = cov;
         }
     }
     out

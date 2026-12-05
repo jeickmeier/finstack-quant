@@ -1,6 +1,17 @@
+use finstack_quant_core::dates::{Date, DayCount, DayCountContextState, VolatilityClock};
 use finstack_quant_core::market_data::surfaces::{
     VolGridOpts, VolInterpolationMode, VolQuoteType, VolSurface, VolSurfaceAxis,
 };
+
+/// ACT/365F expiry clock for a dated volatility fixture.
+///
+/// # Arguments
+///
+/// * `as_of` - Calibration date from which the surface expiry tenors are measured.
+pub fn act365f_clock(as_of: Date) -> VolatilityClock {
+    VolatilityClock::new(as_of, DayCount::Act365F, DayCountContextState::default())
+        .expect("valid ACT/365F volatility clock")
+}
 
 /// Copy of `surface` under a different quote convention.
 ///
@@ -26,7 +37,7 @@ pub fn relabel_quote_type(
     } else {
         None
     };
-    VolSurface::from_grid(
+    let relabeled = VolSurface::from_grid(
         surface.id().as_str(),
         surface.expiries(),
         surface.secondary_values(),
@@ -37,7 +48,11 @@ pub fn relabel_quote_type(
             interpolation_mode: surface.interpolation_mode(),
         },
         displacements,
-    )
+    )?;
+    Ok(match surface.expiry_clock() {
+        Some(clock) => relabeled.with_expiry_clock(clock.clone()),
+        None => relabeled,
+    })
 }
 
 /// Build a constant vol surface using provided expiries/strikes grid.

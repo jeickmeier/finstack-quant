@@ -23,7 +23,7 @@ import pytest
 
 from finstack_quant.calibration import calibrate
 from finstack_quant.core.currency import Currency
-from finstack_quant.core.dates import DayCount, Tenor
+from finstack_quant.core.dates import DayCount, Tenor, VolatilityClock
 from finstack_quant.core.market_data import (
     DiscountCurve,
     FxMatrix,
@@ -89,7 +89,7 @@ def _credit_market() -> MarketContext:
     return market
 
 
-def _equity_market() -> MarketContext:
+def _equity_market(day_count: DayCount = DayCount.ACT_365F) -> MarketContext:
     market = MarketContext()
     market.insert(_discount("USD-OIS", 0.04))
     market.insert_price("EQUITY-SPOT", 4600.0, currency="USD")
@@ -103,6 +103,7 @@ def _equity_market() -> MarketContext:
             secondary_axis="strike",
             quote_type="black_lognormal",
             interpolation_mode="vol",
+            expiry_clock=VolatilityClock(datetime.date(2024, 1, 15), day_count),
         )
     )
     return market
@@ -699,7 +700,7 @@ class TestEquityOption:
             .exercise_dates([datetime.date(2024, 3, 21), datetime.date(2024, 6, 21)])
             .build()
         )
-        market = _equity_market()
+        market = _equity_market(DayCount.ACT_360)
         price = price_instrument(option, market, "2024-01-15").price
         assert option.implied_vol(market, "2024-01-15", price) == pytest.approx(0.2, abs=1e-7)
         for invalid in [-1.0, float("nan"), float("inf")]:
@@ -729,6 +730,7 @@ class TestEquityOption:
                 secondary_axis="strike",
                 quote_type="black_lognormal",
                 interpolation_mode="vol",
+                expiry_clock=VolatilityClock(BASE, DayCount.ACT_365F),
             )
         )
         price = price_instrument(option, market, BASE)

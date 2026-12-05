@@ -1,8 +1,8 @@
 //! Fee cashflow emission (periodic and fixed fees on the builder pipeline).
 
-use finstack_quant_core::cashflow::{CFKind, CashFlow, CashFlowAccrual, CashFlowParams};
+use finstack_quant_core::cashflow::{CFKind, CashFlow, CashFlowParams};
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::Date;
+use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_core::money::Money;
 use rust_decimal::Decimal;
 
@@ -86,17 +86,37 @@ pub(in crate::builder) fn emit_fees_on(
                 let day_count_ctx = crate::builder::periods::period_day_count_context(
                     period,
                     pf.calendar,
-                    crate::builder::periods::AccrualConventions::from_schedule(&pf.schedule),
+                    crate::builder::periods::AccrualConventions {
+                        grid_anchor: (pf.schedule.day_count == DayCount::ActActIsma)
+                            .then_some(pf.grid_anchor),
+                        ..crate::builder::periods::AccrualConventions::from_schedule(&pf.schedule)
+                    },
                     is_termination_date,
                 )?;
-                let coupon_period = day_count_ctx.coupon_period;
-                let yf = crate::builder::periods::contractual_accrual(
-                    pf.schedule.day_count,
-                    full_period,
+                let accrual = crate::builder::schedule_cashflow_accrual(
                     accrual_start,
                     accrual_end,
-                    day_count_ctx,
+                    pf.schedule.day_count,
+                    None,
+                    super::accrual_context_state(
+                        &pf.schedule,
+                        day_count_ctx.coupon_period,
+                        is_termination_date,
+                    )?,
+                    pf.grid_anchor,
+                    pf.schedule.end_of_month,
                 )?;
+                let yf = if pf.schedule.day_count == DayCount::ActActIsma {
+                    accrual.year_fraction()?
+                } else {
+                    crate::builder::periods::contractual_accrual(
+                        pf.schedule.day_count,
+                        full_period,
+                        accrual_start,
+                        accrual_end,
+                        day_count_ctx,
+                    )?
+                };
 
                 let base_amt = match &pf.base {
                     FeeBase::Drawn => effective_outstanding,
@@ -127,17 +147,7 @@ pub(in crate::builder) fn emit_fees_on(
                             yf,
                             Some(rate),
                         )
-                        .with_accrual(CashFlowAccrual::new(
-                            accrual_start,
-                            accrual_end,
-                            pf.schedule.day_count,
-                            None,
-                            super::accrual_context_state(
-                                &pf.schedule,
-                                coupon_period,
-                                is_termination_date,
-                            )?,
-                        )?)
+                        .with_accrual(accrual)
                         .build()?,
                     );
                 }
@@ -178,6 +188,7 @@ mod tests {
             unadjusted_end: accrual_end,
         };
         PeriodicFee {
+            grid_anchor: accrual_start,
             schedule: ScheduleParams {
                 frequency: Tenor::quarterly(),
                 day_count: DayCount::Act360,

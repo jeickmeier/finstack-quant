@@ -94,6 +94,7 @@ import pandas as pd
 
 from finstack_quant.calibration import calibrate
 from finstack_quant.cashflows.builder import DefaultModelSpec, RecoveryModelSpec
+from finstack_quant.core.dates import VolatilityClock
 from finstack_quant.core.market_data import FxMatrix, HazardCurve, VolSurface
 from finstack_quant.portfolio import (
     Position,
@@ -492,6 +493,7 @@ stress.insert(
         secondary_axis="strike",
         quote_type="black_lognormal",
         interpolation_mode="vol",
+        expiry_clock=VolatilityClock(AS_OF, "act_365f"),
     )
 )
 
@@ -1553,6 +1555,7 @@ import numpy as np
 import pandas as pd
 
 from finstack_quant.calibration import calibrate
+from finstack_quant.core.dates import VolatilityClock
 from finstack_quant.core.market_data import DiscountCurve, FxMatrix, VolSurface
 from finstack_quant.portfolio import (
     ReplayConfig,
@@ -1899,6 +1902,7 @@ stress.insert(
         secondary_axis="strike",
         quote_type="black_lognormal",
         interpolation_mode="vol",
+        expiry_clock=VolatilityClock(AS_OF, "act_365f"),
     )
 )
 
