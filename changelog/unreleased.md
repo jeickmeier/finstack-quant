@@ -2,6 +2,34 @@
 
 ## Itemized changes
 
+### `VolSurface.flat`: a flat volatility surface is one marked level
+
+- New in all three hosts: Rust
+  `VolSurface::flat(id, vol, secondary_axis, quote_type)`, Python
+  `VolSurface.flat(id, vol, *, secondary_axis, quote_type)` and WASM
+  `VolSurface.flat(id, vol, secondaryAxis, quoteType)`, with the accessor
+  `is_flat` (WASM `isFlat`). The surface stores one node and a mark. Every
+  checked and clamped lookup returns the level at any finite coordinate with
+  a positive expiry. A one-node grid without the mark is still refused away
+  from its node.
+- The mark is the wire field `flat`, written only when true. A marked
+  document must be exactly the form `flat` writes: one node at expiry 1 and
+  secondary coordinate 1, volatility interpolation and no displacement. A
+  flat surface therefore has one stored form. Shifted Black quotes are
+  refused.
+- A parallel shock moves the level and keeps the mark. A shock with an
+  expiry or secondary filter is refused, and so is a historical volatility
+  point, because both name coordinates a flat surface does not have.
+- Bucketed vega reports the whole vega in one bucket, keyed by the stored
+  node (`1y`, `1`). The key says nothing about where the option's vega sits.
+- A reader that needs a grid refuses a flat surface as it refuses any
+  one-node grid: variance-swap replication and local volatility.
+- Python and WASM `flat` take no expiry clock, so a pricer that requires the
+  surface's clock (an equity option) refuses a surface built this way. Build
+  a grid with `expiry_clock` for it. In Rust, `with_expiry_clock` on the flat
+  surface keeps the mark. A flat document that carries `expiry_clock` reads
+  back flat, with its clock, through Python `VolSurface.from_json`.
+
 ### `Position.instrument`: the held instrument, read back
 
 - A position now exposes the instrument it holds. A book's instruments can be
