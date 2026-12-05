@@ -130,13 +130,25 @@ def forward_curve(curve_id: str, knots: list[tuple[float, float]], *, index_mont
     }
 
 
-def flat_forward_curve(curve_id: str, continuous_rate: float, *, index_months: int = 3) -> dict[str, Any]:
-    """Build the Finstack twin of a QuantLib Act/365F continuous ``FlatForward`` projection curve."""
-    return forward_curve(
+def flat_forward_curve(
+    curve_id: str,
+    continuous_rate: float,
+    *,
+    index_months: int = 3,
+    index_tenor: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Build the Finstack twin of a QuantLib Act/365F continuous ``FlatForward`` projection curve.
+
+    ``index_tenor`` replaces the ``index_months`` tenor, e.g. one day for an overnight index.
+    """
+    curve = forward_curve(
         curve_id,
         [(0.0, 1.0), (30.0, math.exp(-continuous_rate * 30.0))],
         index_months=index_months,
     )
+    if index_tenor is not None:
+        curve["index_tenor"] = index_tenor
+    return curve
 
 
 def constant_vol_surface(

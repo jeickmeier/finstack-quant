@@ -211,7 +211,7 @@ def build_irs() -> dict[str, Any]:
     return {
         "schema": SCHEMA,
         "metadata": metadata(
-            name="usd_sofr_5y_quantlib",
+            name="usd_term_sofr_5y_quantlib",
             domain="rates.irs",
             description="QuantLib native five-year USD receive-fixed term-SOFR-style swap.",
             product="irs",
@@ -227,7 +227,7 @@ def build_irs() -> dict[str, Any]:
             "instrument": {
                 "type": "interest_rate_swap",
                 "spec": {
-                    "id": "USD-SOFR-5Y-QUANTLIB",
+                    "id": "USD-TERM-SOFR-5Y-QUANTLIB",
                     "notional": {"amount": "10000000", "currency": "USD"},
                     "side": "receive",
                     "fixed_leg": {
@@ -257,12 +257,137 @@ def build_irs() -> dict[str, Any]:
                         "end": "2031-05-04",
                         "compounding": "simple",
                     },
+                    # QuantLib's Schedule accrues on ModifiedFollowing-adjusted dates.
+                    "adjust_fixed_accrual_dates": True,
+                    "adjust_float_accrual_dates": True,
                     "attributes": {"tags": ["golden", "quantlib"], "meta": {}},
                 },
             },
         },
         "expected": expected,
         "tolerances": {metric: tolerance(1e-8, reason) for metric in expected},
+    }
+
+
+def build_ois() -> dict[str, Any]:
+    """Build a native QuantLib five-year receive-fixed USD SOFR OIS fixture.
+
+    Annual fixed against daily SOFR compounded in arrears, both legs Act/360
+    and paid two business days after each adjusted period end, as cleared USD
+    OIS trade. The projection curve is a continuous flat forward, so daily
+    compounding telescopes and the comparison isolates schedule, payment-lag
+    and discounting conventions.
+    """
+    evaluation_date = ql_date(VALUATION_DATE)
+    start_date = ql.Date(4, 5, 2026)
+    end_date = ql.Date(4, 5, 2031)
+    notional = 10_000_000.0
+    fixed_rate = 0.0375
+    discount_rate = 0.04
+    projection_rate = 0.039
+    payment_lag = 2
+    calendar = ql.UnitedStates(ql.UnitedStates.SOFR)
+    ql.Settings.instance().evaluationDate = evaluation_date
+    ql.IndexManager.instance().clearHistories()
+
+    schedule = ql.Schedule(
+        start_date,
+        end_date,
+        ql.Period(1, ql.Years),
+        calendar,
+        ql.ModifiedFollowing,
+        ql.ModifiedFollowing,
+        ql.DateGeneration.Backward,
+        False,
+    )
+
+    def priced_swap(shift: float) -> ql.OvernightIndexedSwap:
+        discount_curve = ql.YieldTermStructureHandle(
+            ql.FlatForward(evaluation_date, discount_rate + shift, ql.Actual365Fixed(), ql.Continuous)
+        )
+        projection_curve = ql.YieldTermStructureHandle(
+            ql.FlatForward(evaluation_date, projection_rate + shift, ql.Actual365Fixed(), ql.Continuous)
+        )
+        swap = ql.OvernightIndexedSwap(
+            ql.Swap.Receiver,
+            notional,
+            schedule,
+            fixed_rate,
+            ql.Actual360(),
+            ql.Sofr(projection_curve),
+            0.0,
+            payment_lag,
+            ql.ModifiedFollowing,
+            calendar,
+        )
+        swap.setPricingEngine(ql.DiscountingSwapEngine(discount_curve))
+        return swap
+
+    base_swap = priced_swap(0.0)
+    expected = {
+        "dv01": central_difference(lambda shift: priced_swap(shift).NPV(), 0.0),
+        "npv": base_swap.NPV(),
+        "par_rate": base_swap.fairRate(),
+    }
+    reason = (
+        "QuantLib native OvernightIndexedSwap benchmark; tolerance allows only the floating-point residual "
+        "of compounding about 1,260 daily fixings in two engines."
+    )
+    leg_common = {
+        "discount_curve_id": "USD-OIS",
+        "frequency": {"count": 1, "unit": "years"},
+        "day_count": "act_360",
+        "calendar_id": "usny",
+        "stub": "none",
+        "start": "2026-05-04",
+        "end": "2031-05-04",
+        "payment_lag_days": payment_lag,
+    }
+    return {
+        "schema": SCHEMA,
+        "metadata": metadata(
+            name="usd_sofr_ois_5y_quantlib",
+            domain="rates.irs",
+            description="QuantLib native five-year USD receive-fixed SOFR OIS, daily compounded in arrears.",
+            product="ois",
+        ),
+        "kind": "pricing",
+        "model": "discounting",
+        "market": market_snapshot([
+            flat_discount_curve("USD-OIS", discount_rate),
+            flat_forward_curve("USD-SOFR", projection_rate, index_tenor={"count": 1, "unit": "days"}),
+        ]),
+        "instrument": {
+            "schema": "finstack_quant.instrument/1",
+            "instrument": {
+                "type": "interest_rate_swap",
+                "spec": {
+                    "id": "USD-SOFR-OIS-5Y-QUANTLIB",
+                    "notional": {"amount": "10000000", "currency": "USD"},
+                    "side": "receive",
+                    "fixed_leg": {**leg_common, "rate": "0.0375"},
+                    "float_leg": {
+                        **leg_common,
+                        "index_id": "USD-SOFR",
+                        "forward_curve_id": "USD-SOFR",
+                        "spread_bp": "0",
+                        "reset_lag_days": 0,
+                        "fixing_calendar_id": "usny",
+                        "compounding": {"compounded_in_arrears": {"lookback_days": 0}},
+                    },
+                    # QuantLib's Schedule accrues on ModifiedFollowing-adjusted dates.
+                    "adjust_fixed_accrual_dates": True,
+                    "adjust_float_accrual_dates": True,
+                    "attributes": {"tags": ["golden", "quantlib"], "meta": {}},
+                },
+            },
+        },
+        "expected": expected,
+        "tolerances": {
+            "dv01": tolerance(1e-6, reason),
+            "npv": tolerance(1e-6, reason),
+            "par_rate": tolerance(1e-12, reason),
+        },
     }
 
 

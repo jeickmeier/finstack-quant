@@ -1,0 +1,155 @@
+{
+  "expected": {
+    "dv01": -4573.633363291272,
+    "npv": -43851.27446685638,
+    "par_rate": 0.04347748790462378
+  },
+  "instrument": {
+    "instrument": {
+      "spec": {
+        "adjust_fixed_accrual_dates": true,
+        "adjust_float_accrual_dates": true,
+        "attributes": {
+          "meta": {},
+          "tags": [
+            "golden",
+            "quantlib"
+          ]
+        },
+        "fixed_leg": {
+          "calendar_id": "usny",
+          "day_count": "30_360",
+          "discount_curve_id": "USD-OIS",
+          "end": "2031-05-04",
+          "frequency": {
+            "count": 6,
+            "unit": "months"
+          },
+          "payment_lag_days": 0,
+          "rate": "0.0425",
+          "start": "2026-05-04",
+          "stub": "none"
+        },
+        "float_leg": {
+          "calendar_id": "usny",
+          "compounding": "simple",
+          "day_count": "act_360",
+          "discount_curve_id": "USD-OIS",
+          "end": "2031-05-04",
+          "fixing_calendar_id": "usny",
+          "forward_curve_id": "USD-SOFR-3M",
+          "frequency": {
+            "count": 3,
+            "unit": "months"
+          },
+          "index_id": "USD-SOFR-3M",
+          "payment_lag_days": 0,
+          "reset_lag_days": 2,
+          "spread_bp": "0",
+          "start": "2026-05-04",
+          "stub": "none"
+        },
+        "id": "USD-TERM-SOFR-5Y-QUANTLIB",
+        "notional": {
+          "amount": "10000000",
+          "currency": "USD"
+        },
+        "side": "receive"
+      },
+      "type": "interest_rate_swap"
+    },
+    "schema": "finstack_quant.instrument/1"
+  },
+  "kind": "pricing",
+  "market": {
+    "data": {
+      "credit_indices": [],
+      "curves": [
+        {
+          "base": "2026-04-30",
+          "day_count": "act_365f",
+          "extrapolation": "extend",
+          "id": "USD-OIS",
+          "interp_style": "log_linear",
+          "knot_points": [
+            [
+              0.0,
+              1.0
+            ],
+            [
+              30.0,
+              0.30119421191220214
+            ]
+          ],
+          "rate_calibration": null,
+          "type": "discount"
+        },
+        {
+          "base": "2026-04-30",
+          "day_count": "act_365f",
+          "extrapolation": "extend",
+          "id": "USD-SOFR-3M",
+          "index_tenor": {
+            "count": 3,
+            "unit": "months"
+          },
+          "interp_style": "log_linear",
+          "knot_points": [
+            [
+              0.0,
+              1.0
+            ],
+            [
+              30.0,
+              0.2752707830897524
+            ]
+          ],
+          "rate_calibration": null,
+          "type": "forward"
+        }
+      ],
+      "dividends": [],
+      "fx": null,
+      "fx_delta_vol_surfaces": [],
+      "hierarchy": null,
+      "inflation_indices": [],
+      "prices": {},
+      "schema_version": 1,
+      "series": [],
+      "surfaces": [],
+      "vol_cubes": []
+    },
+    "kind": "snapshot"
+  },
+  "metadata": {
+    "captured_by": "finstack-quant",
+    "captured_on": "2026-07-11",
+    "description": "QuantLib native five-year USD receive-fixed term-SOFR-style swap.",
+    "domain": "rates.irs",
+    "last_reviewed_by": "finstack-quant",
+    "last_reviewed_on": "2026-07-11",
+    "name": "usd_term_sofr_5y_quantlib",
+    "regen_command": "uv run python -m scripts.golden.quantlib.generate --product irs",
+    "review_interval_months": 6,
+    "screenshots": [],
+    "source": "quantlib",
+    "source_detail": "QuantLib 1.43; deterministic flat-curve native instrument benchmark.",
+    "valuation_date": "2026-04-30"
+  },
+  "model": "discounting",
+  "schema": "finstack_quant.golden/1",
+  "tolerances": {
+    "dv01": {
+      "abs": 1e-08,
+      "tolerance_reason": "QuantLib native VanillaSwap benchmark; tolerance allows only cross-engine floating-point residual."
+    },
+    "npv": {
+      "abs": 1e-08,
+      "tolerance_reason": "QuantLib native VanillaSwap benchmark; tolerance allows only cross-engine floating-point residual."
+    },
+    "par_rate": {
+      "abs": 1e-08,
+      "tolerance_reason": "QuantLib native VanillaSwap benchmark; tolerance allows only cross-engine floating-point residual."
+    }
+  }
+}

@@ -106,6 +106,89 @@ def build_european_equity_option() -> dict[str, Any]:
     }
 
 
+def build_dividend_european_equity_option() -> dict[str, Any]:
+    """Build a one-year European equity call on an underlying paying two cash dividends.
+
+    QuantLib's ``AnalyticDividendEuropeanEngine`` prices Black-Scholes on the
+    spot less the present value of the dividends (the escrowed model), the
+    model Finstack applies to ``discrete_dividends`` for European exercise.
+    """
+    evaluation_date = ql_date(VALUATION_DATE)
+    expiry = ql.Date(30, 4, 2027)
+    spot = 100.0
+    strike = 100.0
+    rate = 0.04
+    volatility = 0.20
+    quantity = 100.0
+    dividends = [("2026-07-30", 1.5), ("2027-01-29", 1.5)]
+    day_count = ql.Actual365Fixed()
+    ql.Settings.instance().evaluationDate = evaluation_date
+
+    process = ql.BlackScholesMertonProcess(
+        ql.QuoteHandle(ql.SimpleQuote(spot)),
+        ql.YieldTermStructureHandle(ql.FlatForward(evaluation_date, 0.0, day_count, ql.Continuous)),
+        ql.YieldTermStructureHandle(ql.FlatForward(evaluation_date, rate, day_count, ql.Continuous)),
+        ql.BlackVolTermStructureHandle(ql.BlackConstantVol(evaluation_date, ql.NullCalendar(), volatility, day_count)),
+    )
+    option = ql.VanillaOption(ql.PlainVanillaPayoff(ql.Option.Call, strike), ql.EuropeanExercise(expiry))
+    option.setPricingEngine(
+        ql.AnalyticDividendEuropeanEngine(
+            process,
+            ql.DividendVector([ql_date(date) for date, _ in dividends], [amount for _, amount in dividends]),
+        )
+    )
+    expected = {
+        "delta": option.delta() * quantity,
+        "gamma": option.gamma() * quantity,
+        "npv": option.NPV() * quantity,
+        "rho": option.rho() * quantity * 1e-4,
+        "vega": option.vega() * quantity * 0.01,
+    }
+    reason = (
+        "QuantLib AnalyticDividendEuropeanEngine and Finstack apply the same escrowed-dividend "
+        "Black-Scholes closed form, rho including the dividends' rate sensitivity; tolerance permits only "
+        "floating-point residual."
+    )
+    return {
+        "schema": SCHEMA,
+        "metadata": metadata(
+            name="spx_atm_call_two_cash_dividends_1y_quantlib",
+            domain="equity.equity_option",
+            description="QuantLib native one-year ATM European equity call with two 1.50 cash dividends.",
+            product="dividend_european_equity_option",
+        ),
+        "kind": "pricing",
+        "model": "black76",
+        "market": market_snapshot(
+            [flat_discount_curve("USD-OIS", rate)],
+            prices={"SPX-SPOT": {"price": {"amount": str(spot), "currency": "USD"}}},
+            surfaces=[constant_vol_surface("SPX-VOL-QL", volatility, reference_date=VALUATION_DATE)],
+        ),
+        "instrument": {
+            "schema": "finstack_quant.instrument/1",
+            "instrument": {
+                "type": "equity_option",
+                "spec": {
+                    "id": "SPX-ATM-CALL-TWO-CASH-DIVIDENDS-1Y-QUANTLIB",
+                    "underlying_ticker": "SPX",
+                    "strike": strike,
+                    "option_type": "call",
+                    "expiry": "2027-04-30",
+                    "quantity": quantity,
+                    "currency": "USD",
+                    "discount_curve_id": "USD-OIS",
+                    "spot_id": "SPX-SPOT",
+                    "vol_surface_id": "SPX-VOL-QL",
+                    "discrete_dividends": [[date, amount] for date, amount in dividends],
+                    "attributes": {"tags": ["golden", "quantlib"], "meta": {}},
+                },
+            },
+        },
+        "expected": expected,
+        "tolerances": {metric: tolerance(1e-7, reason) for metric in expected},
+    }
+
+
 def build_european_fx_option() -> dict[str, Any]:
     """Build a native QuantLib three-month EUR/USD European call fixture."""
     evaluation_date = ql_date(VALUATION_DATE)

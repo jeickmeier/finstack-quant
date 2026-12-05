@@ -9,6 +9,7 @@ from typing import Any
 
 from .attribution import build_bond_fixture, build_fx_forward_fixture, build_irs_fixture
 from .basis import build_basis_swap, build_xccy_swap
+from .bond_analytics import BOND_ANALYTICS_BUILDERS
 from .bonds import (
     build_fixed_callable_oas_bond,
     build_fixed_hazard_bond,
@@ -17,6 +18,8 @@ from .bonds import (
     build_floating_risk_free_bond,
 )
 from .carry import build_equity_future, build_fx_swap
+from .cms import CMS_BUILDERS
+from .cms_spread import CMS_SPREAD_BUILDERS
 from .commodity import (
     build_commodity_asian_option,
     build_commodity_spot_option,
@@ -34,6 +37,7 @@ from .convertible import (
 from .credit import build_single_name_cds
 from .credit_index import build_cds_index
 from .deposits import build_deposit
+from .early_exercise import EARLY_EXERCISE_BUILDERS
 from .future_options import FUTURE_OPTION_BUILDERS
 from .fx import build_fx_forward
 from .fx_exotics import (
@@ -59,6 +63,7 @@ from .ndf import build_ndf
 from .options import (
     build_arithmetic_asian_option,
     build_barrier_option,
+    build_dividend_european_equity_option,
     build_european_equity_option,
     build_european_fx_option,
     build_fixed_lookback_option,
@@ -73,10 +78,12 @@ from .rate_options import (
     build_black_caplet,
     build_black_swaption,
 )
-from .rates import build_fra, build_irs, build_sofr_future
+from .rates import build_fra, build_irs, build_ois, build_sofr_future
 from .short_rate import build_hull_white_bermudan_swaption, build_hull_white_cap, build_hull_white_swaption
 from .short_rate_monte_carlo import SHORT_RATE_MONTE_CARLO_BUILDERS
 from .stochastic_vol import build_heston_equity_call, build_heston_equity_put
+from .tranche import TRANCHE_BUILDERS
+from .variance import VARIANCE_BUILDERS
 
 WORKSPACE_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_PRICING_ROOT = WORKSPACE_ROOT / "finstack-quant/valuations/tests/golden/data/pricing/quantlib"
@@ -89,6 +96,8 @@ PRODUCTS: dict[str, tuple[str, Callable[[], dict[str, Any]]]] = {
         build_single_name_cds,
     ),
     "fra": ("fra/usd_fra_3x6_quantlib.json", build_fra),
+    "irs": ("irs/usd_term_sofr_5y_quantlib.json", build_irs),
+    "ois": ("irs/usd_sofr_ois_5y_quantlib.json", build_ois),
     "sofr_future": (
         "ir_future/sofr_3m_quarterly_quantlib.json",
         build_sofr_future,
@@ -116,6 +125,10 @@ PRODUCTS: dict[str, tuple[str, Callable[[], dict[str, Any]]]] = {
     "european_equity_option": (
         "equity_option/spx_atm_call_1y_quantlib.json",
         build_european_equity_option,
+    ),
+    "dividend_european_equity_option": (
+        "equity_option/spx_atm_call_two_cash_dividends_1y_quantlib.json",
+        build_dividend_european_equity_option,
     ),
     "european_fx_option": (
         "fx_option/eurusd_atm_call_3m_quantlib.json",
@@ -301,6 +314,12 @@ PRODUCTS: dict[str, tuple[str, Callable[[], dict[str, Any]]]] = {
     **FUTURE_OPTION_BUILDERS,
     **MONTE_CARLO_BUILDERS,
     **PDE_BUILDERS,
+    **EARLY_EXERCISE_BUILDERS,
+    **BOND_ANALYTICS_BUILDERS,
+    **TRANCHE_BUILDERS,
+    **CMS_BUILDERS,
+    **CMS_SPREAD_BUILDERS,
+    **VARIANCE_BUILDERS,
     "inflation_linked_bond": (
         "inflation_linked_bond/usd_inflation_linked_bond_5y_quantlib.json",
         build_inflation_linked_bond,
@@ -309,21 +328,16 @@ PRODUCTS: dict[str, tuple[str, Callable[[], dict[str, Any]]]] = {
     **HESTON_MONTE_CARLO_BUILDERS,
     **SHORT_RATE_MONTE_CARLO_BUILDERS,
 }
-DEFERRED_PRODUCTS: dict[str, tuple[str, Callable[[], dict[str, Any]]]] = {
-    "irs": ("irs/usd_sofr_5y_quantlib.json", build_irs),
-}
 ATTRIBUTION_PRODUCTS: dict[str, tuple[str, Callable[[], dict[str, Any]]]] = {
     "bond": ("bond_5pct_10y_usd.json", build_bond_fixture),
     "irs": ("irs_5y_usd.json", build_irs_fixture),
     "fx_forward": ("fx_forward_1y_eurusd.json", build_fx_forward_fixture),
 }
 
-FamilyConfig = tuple[
-    Path, dict[str, tuple[str, Callable[[], dict[str, Any]]]], dict[str, tuple[str, Callable[[], dict[str, Any]]]]
-]
+FamilyConfig = tuple[Path, dict[str, tuple[str, Callable[[], dict[str, Any]]]]]
 FAMILIES: dict[str, FamilyConfig] = {
-    "pricing": (DEFAULT_PRICING_ROOT, PRODUCTS, DEFERRED_PRODUCTS),
-    "attribution": (DEFAULT_ATTRIBUTION_ROOT, ATTRIBUTION_PRODUCTS, {}),
+    "pricing": (DEFAULT_PRICING_ROOT, PRODUCTS),
+    "attribution": (DEFAULT_ATTRIBUTION_ROOT, ATTRIBUTION_PRODUCTS),
 }
 
 
@@ -337,7 +351,7 @@ def generate(
     """Generate one product or every registered product for a fixture family.
 
     # Arguments
-    - `product`: Product key, or ``all`` for every non-deferred product in the family.
+    - `product`: Product key, or ``all`` for every product in the family.
     - `output_root`: Directory that receives relative fixture paths.
     - `family`: ``pricing`` (golden schema) or ``attribution`` (T0/T1 parity JSON).
     - `check`: When true, fail if committed content differs instead of writing.
@@ -346,14 +360,13 @@ def generate(
     if family not in FAMILIES:
         msg = f"Unknown QuantLib fixture family: {family}"
         raise ValueError(msg)
-    _, products, deferred = FAMILIES[family]
-    all_products = products | deferred
+    _, products = FAMILIES[family]
     if product == "all":
         selected = products.items()
-    elif product in all_products:
-        selected = [(product, all_products[product])]
+    elif product in products:
+        selected = [(product, products[product])]
     else:
-        known = ", ".join(["all", *sorted(all_products)])
+        known = ", ".join(["all", *sorted(products)])
         msg = f"Unknown {family} product {product!r}; expected one of: {known}"
         raise ValueError(msg)
     paths = []
@@ -386,7 +399,7 @@ def main() -> None:
     )
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
-    default_root, _, _ = FAMILIES[args.family]
+    default_root, _ = FAMILIES[args.family]
     output_root = args.output_root if args.output_root is not None else default_root
     for path in generate(args.product, output_root, family=args.family, check=args.check):
         print(f"checked {path}" if args.check else f"wrote {path}")

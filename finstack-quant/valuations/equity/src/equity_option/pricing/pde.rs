@@ -136,9 +136,9 @@ impl EquityOptionPdePricer {
                     })
                     .collect();
 
-                // Use Rannacher smoothing (4 initial implicit steps, then CN)
-                // to eliminate oscillations near the early exercise boundary
-                // caused by the payoff discontinuity (Rannacher 1984).
+                // The American solve marches BDF2 with the exercise penalty
+                // inside each implicit solve on square-root-graded levels; it
+                // takes only the step count from the stepper.
                 Solver1D::builder()
                     .grid(grid)
                     .rannacher(4, self.time_steps)
@@ -151,8 +151,8 @@ impl EquityOptionPdePricer {
             // plain CN propagates undamped. Measured at the production
             // defaults (200 sinh points, 100 steps) the effect on PV and
             // bump-and-revalue gamma is small, but the damped scheme is the
-            // configuration the American path and the tight-tolerance
-            // reference tests already use, at negligible cost.
+            // configuration the tight-tolerance reference tests already use,
+            // at negligible cost.
             _ => Solver1D::builder()
                 .grid(grid)
                 .rannacher(4, self.time_steps)
