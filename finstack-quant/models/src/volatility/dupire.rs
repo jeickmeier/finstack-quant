@@ -71,21 +71,37 @@ pub(crate) fn dupire_node(
     strike_index: usize,
     lookup: MoneynessLookup,
 ) -> Option<DupireNode> {
+    let density = node_density(surface, forwards[expiry_index], expiry_index, strike_index)?;
+    let dw_dt = finite_diff_time(
+        surface,
+        surface.expiries(),
+        forwards,
+        expiry_index,
+        surface.secondary_values()[strike_index],
+        lookup,
+    );
+    Some(DupireNode { dw_dt, density })
+}
+
+pub(super) fn node_density(
+    surface: &VolSurface,
+    forward: f64,
+    expiry_index: usize,
+    strike_index: usize,
+) -> Option<f64> {
     let expiries = surface.expiries();
     let strikes = surface.secondary_values();
     let t = expiries[expiry_index];
     let big_k = strikes[strike_index];
-    let k = (big_k / forwards[expiry_index]).ln(); // log-moneyness
+    let k = (big_k / forward).ln(); // log-moneyness
     let v = get_surface_vol_clamped(surface, t, big_k);
     let w = v * v * t;
 
-    if w < MIN_TOTAL_VARIANCE {
+    if w < MIN_TOTAL_VARIANCE || strikes.len() < 3 {
         return None;
     }
 
-    let dw_dt = finite_diff_time(surface, expiries, forwards, expiry_index, k, lookup);
-
-    let (dw_dstrike, d2w_dstrike2) = finite_diff_strike(surface, strikes, strike_index, t);
+    let (dw_dstrike, d2w_dstrike2) = finite_diff_strike(surface, strikes, strike_index, t)?;
     // k = ln(K/F): d/dk = K d/dK. The density condition is
     // dimensionless and must be invariant to price-unit changes.
     let dw_dk = big_k * dw_dstrike;
@@ -94,10 +110,7 @@ pub(crate) fn dupire_node(
     let term1 = 1.0 - k / w * dw_dk;
     let term2 = 0.25 * (-0.25 - 1.0 / w + k * k / (w * w)) * dw_dk * dw_dk;
     let term3 = 0.5 * d2w_dk2;
-    Some(DupireNode {
-        dw_dt,
-        density: term1 + term2 + term3,
-    })
+    Some(term1 + term2 + term3)
 }
 
 /// Compute dw/dT at fixed log-moneyness, remapping the cash strike at each expiry.
@@ -109,12 +122,16 @@ pub(crate) fn finite_diff_time(
     expiries: &[f64],
     forwards: &[f64],
     ei: usize,
-    k: f64,
+    center_strike: f64,
     lookup: MoneynessLookup,
 ) -> Option<f64> {
     let total_var = |idx: usize| -> Option<f64> {
         let t = expiries[idx];
-        let strike = forwards[idx] * k.exp();
+        let strike = if forwards[idx].to_bits() == forwards[ei].to_bits() {
+            center_strike
+        } else {
+            center_strike * (forwards[idx] / forwards[ei])
+        };
         let v = match lookup {
             // Assess only overlapping observed moneyness. Clamping a remapped
             // strike would change k and can fabricate calendar arbitrage.
@@ -158,7 +175,12 @@ pub(crate) fn finite_diff_time(
 ///
 /// Returns (first_derivative, second_derivative) of total variance with
 /// respect to the raw strike K.
-fn finite_diff_strike(surface: &VolSurface, strikes: &[f64], si: usize, expiry: f64) -> (f64, f64) {
+fn finite_diff_strike(
+    surface: &VolSurface,
+    strikes: &[f64],
+    si: usize,
+    expiry: f64,
+) -> Option<(f64, f64)> {
     let total_var = |idx: usize| -> f64 {
         let v = get_surface_vol_clamped(surface, expiry, strikes[idx]);
         v * v * expiry
@@ -166,7 +188,7 @@ fn finite_diff_strike(surface: &VolSurface, strikes: &[f64], si: usize, expiry: 
 
     let n = strikes.len();
     if n < 3 {
-        return (0.0, 0.0);
+        return None;
     }
 
     if si == 0 {
@@ -174,7 +196,7 @@ fn finite_diff_strike(surface: &VolSurface, strikes: &[f64], si: usize, expiry: 
         let dk1 = strikes[1] - strikes[0];
         let dk2 = strikes[2] - strikes[1];
         if dk1.abs() < 1e-14 || dk2.abs() < 1e-14 {
-            return (0.0, 0.0);
+            return None;
         }
         let w0 = total_var(0);
         let w1 = total_var(1);
@@ -182,13 +204,13 @@ fn finite_diff_strike(surface: &VolSurface, strikes: &[f64], si: usize, expiry: 
         let dw_dk = (w1 - w0) / dk1;
         let dk_avg = 0.5 * (dk1 + dk2);
         let d2w_dk2 = (w2 / dk2 - w1 * (1.0 / dk2 + 1.0 / dk1) + w0 / dk1) / dk_avg;
-        (dw_dk, d2w_dk2)
+        Some((dw_dk, d2w_dk2))
     } else if si == n - 1 {
         // Backward difference for first derivative, 3-point backward for second derivative
         let dk1 = strikes[n - 1] - strikes[n - 2];
         let dk2 = strikes[n - 2] - strikes[n - 3];
         if dk1.abs() < 1e-14 || dk2.abs() < 1e-14 {
-            return (0.0, 0.0);
+            return None;
         }
         let w0 = total_var(n - 3);
         let w1 = total_var(n - 2);
@@ -196,13 +218,13 @@ fn finite_diff_strike(surface: &VolSurface, strikes: &[f64], si: usize, expiry: 
         let dw_dk = (w2 - w1) / dk1;
         let dk_avg = 0.5 * (dk1 + dk2);
         let d2w_dk2 = (w2 / dk1 - w1 * (1.0 / dk1 + 1.0 / dk2) + w0 / dk2) / dk_avg;
-        (dw_dk, d2w_dk2)
+        Some((dw_dk, d2w_dk2))
     } else {
         // 3-point central differences (2nd-order Lagrange on non-uniform grids)
         let dk_minus = strikes[si] - strikes[si - 1];
         let dk_plus = strikes[si + 1] - strikes[si];
         if dk_minus.abs() < 1e-14 || dk_plus.abs() < 1e-14 {
-            return (0.0, 0.0);
+            return None;
         }
         let w_minus = total_var(si - 1);
         let w_center = total_var(si);
@@ -221,6 +243,6 @@ fn finite_diff_strike(surface: &VolSurface, strikes: &[f64], si: usize, expiry: 
             + w_minus / dk_minus)
             / dk_avg;
 
-        (dw_dk, d2w_dk2)
+        Some((dw_dk, d2w_dk2))
     }
 }

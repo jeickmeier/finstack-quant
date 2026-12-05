@@ -19,7 +19,7 @@ const { liquidity } = facade.models;
 const expected = [
   'amihudIlliquidity',
   'daysToLiquidate',
-  'kyleLambda',
+  'kyleVolumeProxy',
   'liquidityProfileHalfSpread',
   'liquidityProfileRelativeSpread',
   'liquidityProfileRelativeSpreadVolatility',
@@ -41,7 +41,7 @@ const MODEL_CLASSES = ['AlmgrenChrissModel', 'KyleLambdaModel'];
 
 test('models.liquidity exposes exactly the moved API', () => {
   assert.deepEqual(Object.keys(liquidity).sort(), [...MODEL_CLASSES, ...expected]);
-  assert.equal(liquidity.kyleLambda.length, 3);
+  assert.equal(liquidity.kyleVolumeProxy.length, 3);
   for (const key of expected) assert.equal(typeof liquidity[key], 'function');
 });
 
@@ -54,7 +54,7 @@ test('models.liquidity preserves estimator and risk results', () => {
   assert.equal(liquidity.rollEffectiveSpread(new Float64Array([0.01, -0.01, 0.01, -0.01])), 0.02);
   assert.equal(liquidity.daysToLiquidate(1_000_000, 250_000, 0.2), 20);
   assert.equal(liquidity.liquidityTier(3), 'tier2');
-  assert.equal(liquidity.kyleLambda([0.01, -0.02], [100, 200], 50), 0.005);
+  assert.equal(liquidity.kyleVolumeProxy([0.01, -0.02], [100, 200], 50), 0.005);
   assert.ok(liquidity.amihudIlliquidity([0.01, -0.02], [100, 200]) > 0);
 
   const lvar = structured(
@@ -75,6 +75,13 @@ test('models.liquidity preserves estimator and risk results', () => {
     spread_volatility_kind: 'relative',
     observation_days: 20,
   };
+  const proxy = liquidity.kyleVolumeProxy([0.01], [10_000], 100);
+  assert.ok(Math.abs(proxy - 0.0001) < 1e-15);
+  const kyle = new liquidity.KyleLambdaModel(proxy);
+  const trade = { quantity: 10_000, horizon_days: 1, daily_volatility: 0.02, profile };
+  assert.ok(Math.abs(kyle.estimateCost(trade).total_cost - 5000) < 1e-8);
+  assert.deepEqual(kyle.uniformTrajectory(trade, 2).quantities, [5000, 5000]);
+  kyle.free();
   const calibrated = liquidity.AlmgrenChrissModel.fromProfile(profile, 0.02);
   const model = new liquidity.AlmgrenChrissModel(0, 0.01 * calibrated.eta, 0.5);
   const impact = structured(
@@ -96,7 +103,7 @@ test('numeric series are arrays, not JSON strings', () => {
   for (const call of [
     () => liquidity.rollEffectiveSpread('[0.01,-0.01,0.01,-0.01]'),
     () => liquidity.amihudIlliquidity('[0.01]', [100]),
-    () => liquidity.kyleLambda([0.01], '[100]', 50),
+    () => liquidity.kyleVolumeProxy([0.01], '[100]', 50),
   ]) {
     assert.throws(call, (e) => e instanceof TypeError && e.kind === 'invalid_type');
   }

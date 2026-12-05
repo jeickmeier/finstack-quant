@@ -101,8 +101,18 @@ pub fn spread_linked_target(
     (theta + spread_sensitivity * (spread / spread_0 - 1.0)).clamp(0.0, 1.0)
 }
 
-impl Discretization<CreditLineProcess> for CreditLineDiscretization {
-    fn step(
+impl CreditLineDiscretization {
+    /// Advance the credit line and return the correlated rate innovation for joint bank sampling.
+    ///
+    /// # Arguments
+    ///
+    /// * `process` - Utilization, rate and credit dynamics with the configured factor ordering.
+    /// * `t` - Interval start on the process clock in years.
+    /// * `dt` - Length of the simulation interval in years.
+    /// * `x` - Mutable utilization, short-rate and credit-spread coordinates, in that order.
+    /// * `z` - Three independent standard normal shocks in the process factor order.
+    /// * `work` - Scratch space of the size requested by the discretization.
+    pub fn step_with_rate_shock(
         &self,
         process: &CreditLineProcess,
         t: f64,
@@ -110,10 +120,10 @@ impl Discretization<CreditLineProcess> for CreditLineDiscretization {
         x: &mut [f64],
         z: &[f64],
         work: &mut [f64],
-    ) -> finstack_quant_core::Result<()> {
-        // x[0] = utilization, x[1] = short_rate, x[2] = credit_spread
-        // z = independent standard normals
-
+    ) -> finstack_quant_core::Result<f64> {
+        if x.len() != 3 || z.len() != 3 || work.len() < self.work_size(process) {
+            return Err(finstack_quant_core::InputError::DimensionMismatch.into());
+        }
         // Apply correlation if present
         let z_corr = if let Some(ref chol) = self.cholesky_factor {
             // Split work buffer: [z_corr | ...]
@@ -207,7 +217,21 @@ impl Discretization<CreditLineProcess> for CreditLineDiscretization {
         // Step 3: Credit spread (CIR process): Andersen QE with ψ_c = 1.5.
         let cir = &process.get_params().credit_spread.cir;
         x[2] = qe_step_variance(x[2], cir.kappa, cir.theta, cir.sigma, dt, z_corr[2], 1.5)?;
-        Ok(())
+        Ok(z_corr[1])
+    }
+}
+impl Discretization<CreditLineProcess> for CreditLineDiscretization {
+    fn step(
+        &self,
+        process: &CreditLineProcess,
+        t: f64,
+        dt: f64,
+        x: &mut [f64],
+        z: &[f64],
+        work: &mut [f64],
+    ) -> finstack_quant_core::Result<()> {
+        self.step_with_rate_shock(process, t, dt, x, z, work)
+            .map(|_| ())
     }
 
     fn work_size(&self, _process: &CreditLineProcess) -> usize {

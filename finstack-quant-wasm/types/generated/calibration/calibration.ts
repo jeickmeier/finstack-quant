@@ -1375,7 +1375,8 @@ export type CalibrationStep =
       /**
        * Feasible domain for `df` as `(lower_bound, upper_bound)`.
        *
-       * `df` must be > 2 for finite variance. Typical range: `(2.1, 50.0)`.
+       * Both bounds must be in `(2, 1e8]` and the lower bound must be strictly
+       * smaller than the upper bound. A typical range is `(2.1, 50.0)`.
        *
        * @minItems 2
        * @maxItems 2
@@ -1815,7 +1816,7 @@ export type CopulaSpec =
     }
   | {
       /**
-       * Degrees of freedom (must be > 2 for finite variance)
+       * Degrees of freedom (must lie in `(2, 1e8]`)
        */
       degrees_of_freedom: number;
       type: "student_t";
@@ -1906,7 +1907,7 @@ export type PriorMarketObject =
        */
       correlation: number;
       /**
-       * Unitless Student-t degrees of freedom inferred from the quote.
+       * Unitless Student-t degrees of freedom inferred from the quote, in `(2, 1e8]`.
        */
       degrees_of_freedom: number;
       /**
@@ -4148,7 +4149,8 @@ export type StepParams =
       /**
        * Feasible domain for `df` as `(lower_bound, upper_bound)`.
        *
-       * `df` must be > 2 for finite variance. Typical range: `(2.1, 50.0)`.
+       * Both bounds must be in `(2, 1e8]` and the lower bound must be strictly
+       * smaller than the upper bound. A typical range is `(2.1, 50.0)`.
        *
        * @minItems 2
        * @maxItems 2
@@ -6416,7 +6418,7 @@ export interface StudentTFit {
    */
   correlation: number;
   /**
-   * Unitless Student-t degrees of freedom inferred from the quote.
+   * Unitless Student-t degrees of freedom inferred from the quote, in `(2, 1e8]`.
    */
   degrees_of_freedom: number;
   /**

@@ -259,7 +259,8 @@ pub struct StudentTParams {
     pub initial_df: f64,
     /// Feasible domain for `df` as `(lower_bound, upper_bound)`.
     ///
-    /// `df` must be > 2 for finite variance. Typical range: `(2.1, 50.0)`.
+    /// Both bounds must be in `(2, 1e8]` and the lower bound must be strictly
+    /// smaller than the upper bound. A typical range is `(2.1, 50.0)`.
     #[serde(default = "default_student_t_df_bounds")]
     pub df_bounds: (f64, f64),
     /// Market-implied flat correlation for the tranche.

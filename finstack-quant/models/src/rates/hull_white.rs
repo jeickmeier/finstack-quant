@@ -105,7 +105,7 @@ impl HullWhiteCalibrationParams {
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(try_from = "RawHullWhiteParams")]
 pub struct HullWhiteParams {
-    /// Mean-reversion speed κ in inverse years; strictly positive and finite.
+    /// Mean-reversion speed κ in inverse years; non-negative and finite.
     pub kappa: f64,
     /// Piecewise-constant short-rate volatility σ(t), in absolute rate units per
     /// square-root year.
@@ -133,18 +133,17 @@ impl HullWhiteParams {
     ///
     /// # Arguments
     ///
-    /// * `kappa` - Mean-reversion speed κ in inverse years; must be positive
+    /// * `kappa` - Mean-reversion speed κ in inverse years; must be non-negative
     ///   and finite.
     /// * `volatility` - Right-continuous piecewise-constant σ(t) schedule.
     ///
     /// # Errors
     ///
-    /// Returns [`Error::Validation`] when `kappa` is non-finite or not
-    /// strictly positive.
+    /// Returns [`Error::Validation`] when `kappa` is non-finite or negative.
     pub fn new(kappa: f64, volatility: PiecewiseConstantCurve) -> Result<Self> {
-        if !kappa.is_finite() || kappa <= 0.0 {
+        if !kappa.is_finite() || kappa < 0.0 {
             return Err(Error::Validation(format!(
-                "Hull-White kappa must be positive and finite, got {kappa}"
+                "Hull-White kappa must be non-negative and finite, got {kappa}"
             )));
         }
         Ok(Self { kappa, volatility })
@@ -154,10 +153,10 @@ impl HullWhiteParams {
     ///
     /// # Arguments
     ///
-    /// * `kappa` - Mean-reversion speed κ in inverse years; must be positive
+    /// * `kappa` - Mean-reversion speed κ in inverse years; must be non-negative
     ///   and finite.
     /// * `sigma` - Constant short-rate volatility in absolute rate units per
-    ///   square-root year; must be positive and finite.
+    ///   square-root year; must be non-negative and finite.
     ///
     /// # Errors
     ///
@@ -171,7 +170,7 @@ impl HullWhiteParams {
     ///
     /// # Arguments
     ///
-    /// * `kappa` - Mean-reversion speed κ in inverse years; must be positive
+    /// * `kappa` - Mean-reversion speed κ in inverse years; must be non-negative
     ///   and finite.
     /// * `times` - Segment start times in years: the first must be `0.0` and
     ///   the rest strictly increasing; the last segment extends to infinity.
@@ -550,59 +549,6 @@ pub fn hw1f_zcb_option_price(
     }
 }
 
-/// Price an exact constant-parameter term-index caplet or floorlet from DFs.
-///
-/// The result is per unit notional and uses the zero-coupon bond-option
-/// equivalence with deterministic discount/projection basis scaling.
-///
-/// # Arguments
-///
-/// * `kappa` - Mean-reversion speed κ in inverse years.
-/// * `sigma` - Constant short-rate volatility σ in absolute rate units per
-///   square-root year.
-/// * `(pf_fix, pf_pay, pd_pay)` - Projection-curve discount factors to
-///   fixing and to payment, and the discount-curve discount factor to payment.
-/// * `(t_fix, t_pay, accrual)` - Fixing and payment times in years and the
-///   positive coupon accrual fraction in years.
-/// * `strike` - Caplet or floorlet strike as a decimal rate.
-/// * `is_cap` - `true` for a caplet and `false` for a floorlet.
-fn hw1f_caplet_price_from_dfs(
-    kappa: f64,
-    sigma: f64,
-    (pf_fix, pf_pay, pd_pay): (f64, f64, f64),
-    (t_fix, t_pay, accrual): (f64, f64, f64),
-    strike: f64,
-    is_cap: bool,
-) -> f64 {
-    let valid_df = |value: f64| value.is_finite() && value > 0.0;
-    if !valid_df(pf_fix)
-        || !valid_df(pf_pay)
-        || !valid_df(pd_pay)
-        || !t_fix.is_finite()
-        || !t_pay.is_finite()
-        || !accrual.is_finite()
-        || !strike.is_finite()
-        || t_fix < 0.0
-        || t_pay <= t_fix
-        || accrual <= 0.0
-    {
-        return f64::NAN;
-    }
-    let basis = pd_pay / pf_pay;
-    let gearing = 1.0 + accrual * strike;
-    if gearing <= 0.0 {
-        if is_cap {
-            let forward = (pf_fix / pf_pay - 1.0) / accrual;
-            return basis * pf_pay * accrual * (forward - strike);
-        }
-        return 0.0;
-    }
-    let bond_strike = 1.0 / gearing;
-    let bond_vol = hw_bond_vol(kappa, sigma, 0.0, t_fix, t_pay);
-    let zcb_option = hw1f_zcb_option_price(pf_fix, pf_pay, bond_strike, bond_vol, !is_cap);
-    basis * gearing * zcb_option
-}
-
 /// Discount factors and model times of one term-index caplet period, priced
 /// by [`hw1f_term_caplet_price_from_dfs_with_model`].
 ///
@@ -712,38 +658,58 @@ pub fn hw1f_term_caplet_price_from_dfs_with_model(
     Ok(pd_pay * option.max(0.0))
 }
 
-/// Price a cap or floor under constant Hull-White parameters.
+/// Price a cap or floor per unit notional with explicit contractual periods.
 ///
 /// # Arguments
 ///
-/// * `params` - Validated constant Hull-White parameters.
-/// * `discount_df` - Fallible discount-factor function for payment discounting.
-/// * `forward_df` - Fallible projection-curve discount-factor function.
-/// * `periods` - Coupon periods as `(fixing_time, payment_time, accrual)` in years.
-/// * `strike` - Cap or floor strike as a decimal rate.
-/// * `is_cap` - `true` for a cap and `false` for a floor.
+/// * `params` - Hull–White state with constant or scheduled short-rate volatility.
+/// * `discount_df` - Discount factors on the model clock from valuation to payment.
+/// * `forward_df` - Projection factors on the same clock at accrual start and end.
+/// * `periods` - Ordered (fixing, accrual start, accrual end, payment, accrual fraction)
+///   periods. Times are in ACT/365F years from valuation. Each accrual fraction uses
+///   the index convention. Payment can precede accrual end after a calendar adjustment.
+/// * `strike` - Finite cap or floor strike as a decimal annual rate.
+/// * `is_cap` - Select caplets if true and floorlets otherwise.
 ///
 /// # Errors
 ///
-/// Propagates any error returned by `discount_df` or `forward_df`.
+/// Returns an error for invalid periods, factors, or a nonfinite total.
 pub fn hw1f_cap_floor_price(
-    params: HullWhiteCalibrationParams,
-    discount_df: &dyn Fn(f64) -> finstack_quant_core::Result<f64>,
-    forward_df: &dyn Fn(f64) -> finstack_quant_core::Result<f64>,
-    periods: &[(f64, f64, f64)],
+    params: &HullWhiteParams,
+    discount_df: &dyn Fn(f64) -> Result<f64>,
+    forward_df: &dyn Fn(f64) -> Result<f64>,
+    periods: &[(f64, f64, f64, f64, f64)],
     strike: f64,
     is_cap: bool,
-) -> finstack_quant_core::Result<f64> {
+) -> Result<f64> {
+    if !strike.is_finite() {
+        return Err(Error::Validation("cap/floor strike must be finite".into()));
+    }
     let mut total = 0.0;
-    for &(t_fix, t_pay, accrual) in periods {
-        total += hw1f_caplet_price_from_dfs(
-            params.kappa,
-            params.sigma,
-            (forward_df(t_fix)?, forward_df(t_pay)?, discount_df(t_pay)?),
-            (t_fix, t_pay, accrual),
-            strike,
-            is_cap,
-        );
+    let mut last_end = 0.0;
+    for &(t_fix, t_start, t_end, t_pay, accrual) in periods {
+        if t_start < last_end {
+            return Err(Error::Validation(
+                "cap/floor periods must be ordered and non-overlapping".into(),
+            ));
+        }
+        let period = TermCapletPeriod {
+            pf_start: forward_df(t_start)?,
+            pf_end: forward_df(t_end)?,
+            pd_pay: discount_df(t_pay)?,
+            t_fix,
+            t_start,
+            t_end,
+            t_pay,
+            accrual,
+        };
+        total += hw1f_term_caplet_price_from_dfs_with_model(params, &period, strike, is_cap)?;
+        if !total.is_finite() {
+            return Err(Error::Validation(
+                "nonfinite Hull–White cap/floor price".into(),
+            ));
+        }
+        last_end = t_end;
     }
     Ok(total)
 }
@@ -932,29 +898,17 @@ mod tests {
     fn caplet_and_floorlet_satisfy_parity() {
         let kappa = 0.05;
         let sigma = 0.01;
-        let pf_fix = (-0.03_f64).exp();
-        let pf_pay = (-0.06_f64).exp();
-        let pd_pay = pf_pay;
-        let accrual = 1.0;
+        let model = HullWhiteParams::constant(kappa, sigma).expect("model");
+        let df = |t: f64| Ok((-0.05 * t).exp());
+        let start = 1.0 + 2.0 / 365.0;
+        let end = start + 91.0 / 365.0;
+        let accrual = 91.0 / 360.0;
         let strike = 0.025;
-        let caplet = hw1f_caplet_price_from_dfs(
-            kappa,
-            sigma,
-            (pf_fix, pf_pay, pd_pay),
-            (1.0, 2.0, accrual),
-            strike,
-            true,
-        );
-        let floorlet = hw1f_caplet_price_from_dfs(
-            kappa,
-            sigma,
-            (pf_fix, pf_pay, pd_pay),
-            (1.0, 2.0, accrual),
-            strike,
-            false,
-        );
-        let forward = (pf_fix / pf_pay - 1.0) / accrual;
-        assert!((caplet - floorlet - pd_pay * accrual * (forward - strike)).abs() < 1.0e-14);
+        let period = [(1.0, start, end, end, accrual)];
+        let cap = hw1f_cap_floor_price(&model, &df, &df, &period, strike, true).expect("cap");
+        let floor = hw1f_cap_floor_price(&model, &df, &df, &period, strike, false).expect("floor");
+        let forward = 0.04962372444469541;
+        assert!((cap - floor - (-0.05 * end).exp() * accrual * (forward - strike)).abs() < 1e-14);
     }
 
     #[test]
@@ -1071,14 +1025,15 @@ mod tests {
             false,
         )
         .expect("floorlet");
-        let bond_option = hw1f_caplet_price_from_dfs(
-            kappa,
-            sigma,
-            (df(1.0), df(2.0), df(2.0)),
-            (1.0, 2.0, 1.0),
-            strike,
-            true,
-        );
+        let gearing = 1.0 + strike;
+        let bond_option = gearing
+            * hw1f_zcb_option_price(
+                df(1.0),
+                df(2.0),
+                1.0 / gearing,
+                hw_bond_vol(kappa, sigma, 0.0, 1.0, 2.0),
+                false,
+            );
         assert!((cap - bond_option).abs() < 1e-14);
         assert!((cap - floor - (df(1.0) - (1.0 + strike) * df(2.0))).abs() < 1e-14);
     }

@@ -2547,7 +2547,7 @@ export default [
   {
     "path": "#/$defs/d_b681cc1044837f955d05/properties/degrees_of_freedom",
     "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/StudentTFit/properties/degrees_of_freedom",
-    "description": "Unitless Student-t degrees of freedom inferred from the quote.",
+    "description": "Unitless Student-t degrees of freedom inferred from the quote, in `(2, 1e8]`.",
     "format": "double"
   },
   {

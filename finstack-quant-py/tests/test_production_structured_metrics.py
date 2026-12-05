@@ -1,12 +1,13 @@
 """Independent structured-credit accrued-interest and effective-rate contracts."""
 
 import json
+import math
 from pathlib import Path
 
 import pytest
 
 from finstack_quant.core.market_data import MarketContext
-from finstack_quant.valuations.instruments import price_instrument
+from finstack_quant.valuations.instruments import StructuredCredit, price_instrument
 
 
 def fixture() -> dict:
@@ -20,6 +21,35 @@ def fixture() -> dict:
     spec["prepayment_spec"] = {"cpr": 0.0, "curve": "constant"}
     spec["default_spec"] = {"cdr": 0.0, "curve": "constant"}
     return result
+
+
+def test_cox_pool_prices_annual_intensities_above_one() -> None:
+    f = fixture()
+    market = MarketContext.from_json(json.dumps(f["market"]))
+    spec = f["instrument"]["instrument"]["spec"]
+    # A one-month, zero-coupon, zero-recovery note loses its full face on default.
+    maturity = "2024-02-01"
+    spec.update(
+        frequency={"unit": "months", "count": 1},
+        first_payment_date=maturity,
+        maturity=maturity,
+        recovery_spec={"rate": 0, "recovery_lag": 0},
+    )
+    spec["pool"]["assets"][0].update(maturity=maturity, rate=0)
+    note = spec["tranches"]["tranches"][0]
+    note.update(maturity=maturity, coupon={"fixed": {"rate": 0}})
+    for hazard in (1.0, 2.0, 12.0):
+        spec["stochastic_default_spec"] = {
+            "model": "intensity_process",
+            "base_hazard": hazard,
+            "factor_loading": 0,
+            "mean_reversion": 0,
+            "volatility": 0,
+            "correlation": 0,
+        }
+        deal = StructuredCredit.from_json(json.dumps(f["instrument"]))
+        result = deal.price_stochastic(market, f["as_of"], num_paths=8, antithetic=True)
+        assert result.expected_loss.amount / 100_000_000 == pytest.approx(-math.expm1(-hazard / 12), abs=1e-12)
 
 
 @pytest.mark.parametrize("cdr", [0.0, 0.9])

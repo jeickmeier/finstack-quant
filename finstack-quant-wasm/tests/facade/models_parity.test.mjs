@@ -73,6 +73,7 @@ const PATH_SPECS = {
       surface: {
         expiries: [0.25, 1.0],
         strikes: [80.0, 100.0, 120.0],
+        kind: 'explicit',
         local_vols: [0.3, 0.22, 0.18, 0.26, 0.2, 0.17],
       },
     },
@@ -300,7 +301,6 @@ const TRADE = {
   horizon_days: 5.0,
   daily_volatility: 0.02,
   profile: PROFILE,
-  risk_aversion: 1e-6,
   reference_price: null,
 };
 const TENORS = [1.0, 2.0, 5.0, 10.0];
@@ -335,9 +335,9 @@ const LV_IMPLIED = {
 };
 const LV_FORWARDS = [100.5, 101.0, 102.0, 104.0];
 const CAP_PERIODS = [
-  [0.25, 0.5, 0.25],
-  [0.5, 0.75, 0.25],
-  [0.75, 1.0, 0.25],
+  [0.25, 0.25, 0.5, 0.5, 0.25],
+  [0.5, 0.5, 0.75, 0.75, 0.25],
+  [0.75, 0.75, 1.0, 1.0, 0.25],
 ];
 
 const list = (values) => Array.from(values);
@@ -510,7 +510,7 @@ const CASES = {
       ead.utilization,
       ead.totalCommitment,
       ead.leqFromObservedEad(800.0),
-      credit.lgd.EadCalculator.revolver(600.0, 400.0).ead,
+      new credit.lgd.EadCalculator(600.0, 400.0, 0.4).ead,
       credit.lgd.EadCalculator.termLoan(500.0).ead,
       credit.lgd.EadCalculator.termLoan(500.0).ead,
       new credit.lgd.EadCalculator(600.0, 400.0, 0.75).ead,
@@ -520,8 +520,6 @@ const CASES = {
     credit.pd.pitToTtc(0.02, 0.15, -1.0),
     credit.pd.ttcToPit(0.02, 0.15, -1.0),
     credit.pd.centralTendency([0.01, 0.02, 0.015]),
-    credit.pd.applyBaselIrbPdFloor(0.0001),
-    credit.pd.baselIrbPdFloor(),
   ],
   'pd.master_scale': () => [
     masterScale().mapPd(0.02),
@@ -652,7 +650,7 @@ const CASES = {
       loss(
         correlation.simulatePortfolioLoss(
           EXPOSURES,
-          config,
+          { ...config, recovery_factor_index: 0 },
           correlation.RecoverySpec.marketCorrelated(0.4, 0.25, 0.4).toJson()
         )
       ),
@@ -723,13 +721,13 @@ const CASES = {
     const calibrated = liquidity.AlmgrenChrissModel.fromProfile(PROFILE, 0.02);
     return [
       almgren.estimateCost(TRADE),
-      almgren.optimalTrajectory(TRADE, 5),
+      almgren.optimalTrajectory(TRADE, 5, 1e-6),
       [calibrated.gamma, calibrated.eta, calibrated.delta],
     ];
   },
   'liquidity.kyle': () => {
-    const kyle = liquidity.KyleLambdaModel.fromAmihud(1e-9, 100.0);
-    return [kyle.lambda, kyle.estimateCost(TRADE), kyle.optimalTrajectory(TRADE, 4)];
+    const kyle = new liquidity.KyleLambdaModel(1e-7);
+    return [kyle.lambda, kyle.estimateCost(TRADE), kyle.uniformTrajectory(TRADE, 4)];
   },
 
   'monte_carlo.european': () => {
@@ -813,8 +811,7 @@ const CASES = {
     hullWhite.hw1fZcbOptionPrice(0.95, 0.8, 0.84, 0.02, true),
     hullWhite.hw1fCapletForwardRateNormalVol(0.05, 0.01, 1.0, 0.25),
     hullWhite.hw1fCapFloorPrice(
-      0.05,
-      0.01,
+      new hullWhite.HullWhiteParams(0.05, 0.01),
       CAP_PERIODS,
       0.03,
       true,
@@ -822,8 +819,7 @@ const CASES = {
       discountCurve(0.03)
     ),
     hullWhite.hw1fCapFloorPrice(
-      0.05,
-      0.01,
+      new hullWhite.HullWhiteParams(0.05, 0.01),
       CAP_PERIODS,
       0.03,
       false,
@@ -1070,7 +1066,8 @@ const CASES = {
       },
       0.2,
       -0.14,
-      0.2
+      0.2,
+      { initial_terms: 128, initial_l: 10, price_abs_tol: 1e-8 }
     ),
     models.vgCosPrice(
       {
@@ -1084,7 +1081,7 @@ const CASES = {
       0.2,
       -0.14,
       0.2,
-      512
+      { initial_terms: 512, initial_l: 10, price_abs_tol: 1e-8 }
     ),
     models.mertonJumpCosPrice(
       {
@@ -1098,7 +1095,8 @@ const CASES = {
       0.2,
       -0.1,
       0.15,
-      0.5
+      0.5,
+      { initial_terms: 128, initial_l: 10, price_abs_tol: 1e-8 }
     ),
     models.mertonJumpCosPrice(
       {
@@ -1113,7 +1111,7 @@ const CASES = {
       -0.1,
       0.15,
       0.5,
-      512
+      { initial_terms: 512, initial_l: 10, price_abs_tol: 1e-8 }
     ),
   ],
   'volatility.convert_atm': () => [
@@ -1185,7 +1183,8 @@ test('option market construction shares the validated greeks inputs', () => {
   assert.deepEqual(market, wire);
   assert.deepEqual(models.bsGreeks(market), models.bsGreeks(wire));
   const zeroVol = models.optionMarketParams({ ...wire, volatility: 0.0 });
-  assert.throws(() => models.bsGreeks(zeroVol), /positive vol/);
+  assert.equal(models.bsGreeks(zeroVol), null);
+  assert.deepEqual(models.bsGreeksMany(zeroVol, [95, 105]), [null, null]);
   assert.throws(() => models.optionMarketParams({ ...wire, volatility: Number.NaN }), /volatility/);
 });
 
@@ -1200,7 +1199,12 @@ test('option contract inputs are shared by closed-form and COS pricing', () => {
   });
   const market = models.optionContractParamsWithVolatility(contract, 0.2);
   assert.deepEqual(models.optionMarketParamsContract(market), contract);
-  assert.ok(Math.abs(models.bsCosPrice(market, 256) - models.bsPrice(market)) < 1e-8);
+  assert.ok(
+    Math.abs(
+      models.bsCosPrice(market, { initial_terms: 256, initial_l: 10, price_abs_tol: 1e-8 }) -
+        models.bsPrice(market)
+    ) < 1e-8
+  );
   assert.throws(() => models.optionContractParams({ ...contract, strike: 0 }), /strike/);
 });
 

@@ -54,6 +54,42 @@ def test_flat_implied_vol_is_its_own_local_vol() -> None:
     assert local.value(9.0, 500.0) == local.local_vols[-1]
 
 
+def test_calibration_replays_term_structure_and_simulates_at_hidden_tenors() -> None:
+    market = VolSurface(
+        "TERM",
+        [1.0, 2.0],
+        [90.0, 100.0, 110.0],
+        [[0.2] * 3, [0.15] * 3],
+        secondary_axis="strike",
+        quote_type="black_lognormal",
+        interpolation_mode="vol",
+    )
+    calibrated = LocalVolSurface.calibrate(market, 100.0, [100.0, 100.0], [0.98, 0.95], 1e-10)
+    assert calibrated.kind == "calibrated"
+    assert calibrated.value(0.0, 100.0) == pytest.approx(0.2)
+    assert calibrated.value(1.0, 100.0) == pytest.approx(math.sqrt(0.005))
+    assert LocalVolSurface.from_json(calibrated.to_json()).to_json() == calibrated.to_json()
+
+    skew = LocalVolSurface.calibrate(_skew(), 100.0, [100.0] * 4, [1.0] * 4, 0.03)
+
+    def paths(grid: LocalVolSurface, times: list[float]) -> list[float]:
+        result = simulate_paths({
+            "process": {"type": "local_vol", "r": 0.0, "q": 0.0, "surface": json.loads(grid.to_json())},
+            "initial_state": [100.0],
+            "time_grid": {"type": "times", "times": times},
+            "num_paths": 4,
+            "seed": 813,
+            "antithetic": True,
+        })
+        assert result.times == times
+        return result.values[len(times) - 1 :: len(times)]
+
+    assert paths(skew, [0.0, 2.0]) == paths(skew, [0.0, *EXPIRIES])
+    diagnostic = LocalVolSurface.from_implied_vol(market, [100.0, 100.0])
+    with pytest.raises(ValueError, match="pointwise"):
+        paths(diagnostic, [0.0, 2.0])
+
+
 def test_skewed_surface_has_a_steeper_local_skew() -> None:
     local = LocalVolSurface.from_implied_vol(_skew(), FORWARDS)
 
@@ -73,6 +109,7 @@ def test_explicit_grid_round_trips_and_tabulates() -> None:
     assert json.loads(local.to_json()) == {
         "expiries": [1.0, 2.0],
         "strikes": [100.0, 200.0],
+        "kind": "explicit",
         "local_vols": [0.1, 0.2, 0.3, 0.4],
     }
     pickled = pickle.loads(pickle.dumps(local))  # noqa: S301 - trusted in-process round trip
@@ -205,3 +242,45 @@ def test_local_vol_process_with_a_flat_surface_reprices_black_scholes() -> None:
             "num_paths": 2,
             "seed": 1,
         })
+
+
+def test_changing_forward_skew_reprices_each_discounted_market_call() -> None:
+    spot, rate, dividend = 100.0, 0.04, 0.01
+    times, strikes = [0.5, 1.0], [90.0, 100.0, 110.0]
+    quotes = [[0.22, 0.20, 0.19], [0.23, 0.21, 0.20]]
+    forwards = [spot * math.exp((rate - dividend) * t) for t in times]
+    discounts = [math.exp(-rate * t) for t in times]
+    market = VolSurface(
+        "CARRY", times, strikes, quotes, secondary_axis="strike", quote_type="black_lognormal", interpolation_mode="vol"
+    )
+    budget = 0.02
+    local = LocalVolSurface.calibrate(market, spot, forwards, discounts, budget)
+    paths = simulate_paths({
+        "process": {"type": "local_vol", "r": rate, "q": dividend, "surface": json.loads(local.to_json())},
+        "initial_state": [spot],
+        "time_grid": {"type": "uniform", "expiry": 1.0, "num_steps": 40},
+        "num_paths": 20_000,
+        "seed": 2709,
+        "antithetic": True,
+    })
+    values = paths.values
+    for i, t in enumerate(times):
+        terminal = values[paths.times.index(t) :: len(paths.times)]
+        for j, strike in enumerate(strikes):
+            pv = bs_price({
+                "spot": spot,
+                "strike": strike,
+                "rate": rate,
+                "dividend_yield": dividend,
+                "volatility": quotes[i][j],
+                "time_to_expiry": t,
+                "option_type": "call",
+            })
+            paired = [
+                discounts[i] * 0.5 * (max(s1 - strike, 0.0) + max(s2 - strike, 0.0))
+                for s1, s2 in zip(terminal[::2], terminal[1::2], strict=True)
+            ]
+            count = len(paired)
+            mean = sum(paired) / count
+            stderr = math.sqrt(sum((v - mean) ** 2 for v in paired) / ((count - 1) * count))
+            assert abs(mean - pv) <= budget + 5 * stderr, (t, strike, mean, pv, stderr)

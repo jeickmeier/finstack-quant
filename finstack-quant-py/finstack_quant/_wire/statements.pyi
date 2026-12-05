@@ -3881,6 +3881,20 @@ class RollupSpecDict(TypedDict):
     [`NodeSpec::rollup`]: crate::types::NodeSpec::rollup
     """
 
+class RoughHestonControls(TypedDict):
+    """
+    Explicit error controls for a discounted rough Heston premium.
+    """
+
+    price_abs_tol: float
+    """
+    Positive absolute tolerance in discounted premium per unit.
+    """
+    price_rel_tol: float
+    """
+    Relative tolerance strictly between zero and one, applied to time value.
+    """
+
 class RunProvenance(TypedDict):
     """
     What a result was evaluated from.
@@ -6931,6 +6945,10 @@ class ModelConfig(TypedDict):
     The schedule is left-continuous, starts at time zero, and carries
     absolute annual short-rate volatilities.
     """
+    hw1f_training_groups: NotRequired[int | None]
+    """
+    Additional independent base streams for fitting a callable HW1F issuer policy. Defaults to the pricing group count.
+    """
     lmm_base_vol: NotRequired[float | None]
     """
     Pre-calibrated flat LMM forward-rate volatility loading scale.
@@ -6997,6 +7015,10 @@ class ModelConfig(TypedDict):
     Feasibility depends on the mean-reversion settings — see
     [`Self::hazard_mean_reversion`].
     """
+    rough_heston_fourier: NotRequired[RoughHestonControls | None]
+    """
+    Required absolute premium and relative time-value tolerances on the rough Heston Fourier route.
+    """
     structured_credit_pool_granularity: NotRequired[PoolGranularity | None]
     """
     Pool-granularity policy for structured-credit copula default models.
@@ -7021,9 +7043,13 @@ class ModelConfig(TypedDict):
     Short-rate lattice for the rates-only bond tree (`hull_white`,
     `black_derman_toy` or `black_karasinski`). `None` selects Hull-White.
     """
+    tree_node_budget: NotRequired[int | None]
+    """
+    Maximum node evaluations per dated equity or commodity tree. The owner default is 10,000,000.
+    """
     tree_steps: NotRequired[int | None]
     """
-    Number of time steps for tree-based pricing (e.g., 100).
+    Tree step count; dated equity and commodity lattices treat this as the minimum target for exact event alignment.
     """
     vol_surface_extrapolation: NotRequired[VolSurfaceExtrapolation]
     """
@@ -11610,6 +11636,7 @@ __all__ = [
     "RollupMethod",
     "RollupProvenance",
     "RollupSpec",
+    "RoughHestonControls",
     "RunProvenance",
     "SabrParameters",
     "ScenarioPricingOverrides",

@@ -15,8 +15,12 @@ fn resolve_heston_settings(
     if let Some(settings) = settings {
         return *settings;
     }
-    let mut settings =
-        HestonFourierSettings::for_maturity(time, params.model.v0.min(params.model.theta));
+    let variance_scale = if params.model.v0 == 0.0 {
+        params.model.deterministic_avg_variance(time)
+    } else {
+        params.model.v0.min(params.model.theta)
+    };
+    let mut settings = HestonFourierSettings::for_maturity(time, variance_scale);
     // Include the large-frequency Heston exponential tail alongside the
     // Gaussian short-time bound. Neither bound alone covers both regimes.
     let c_inf = (1.0 - params.model.rho * params.model.rho).sqrt()
@@ -46,33 +50,16 @@ pub(super) fn validate_heston_inputs(
     time: f64,
     params: &HestonProcessParams,
 ) -> Result<()> {
-    for (name, value) in [
-        ("spot", spot),
-        ("v0", params.model.v0),
-        ("kappa", params.model.kappa),
-        ("theta", params.model.theta),
-        ("vol_of_vol", params.model.vol_of_vol),
-    ] {
-        if !value.is_finite() || value <= 0.0 {
-            return Err(Error::Validation(format!(
-                "Heston {name} must be finite and positive"
-            )));
-        }
+    params.model.validate()?;
+    if !spot.is_finite() || spot <= 0.0 {
+        return Err(Error::Validation(
+            "Heston spot must be finite and positive".into(),
+        ));
     }
-    for (name, value) in [
-        ("time", time),
-        ("r", params.r),
-        ("q", params.q),
-        ("rho", params.model.rho),
-    ] {
+    for (name, value) in [("time", time), ("r", params.r), ("q", params.q)] {
         if !value.is_finite() {
             return Err(Error::Validation(format!("Heston {name} must be finite")));
         }
-    }
-    if params.model.rho <= -1.0 || params.model.rho >= 1.0 {
-        return Err(Error::Validation(
-            "Heston rho must be in (-1, 1)".to_string(),
-        ));
     }
     if time > 0.0
         && [(-params.r * time).exp(), spot * (-params.q * time).exp()]
@@ -126,6 +113,24 @@ pub(crate) fn heston_call_prices_fourier(
     }
     if strikes.is_empty() {
         return Ok(Vec::new());
+    }
+
+    if params.model.vol_of_vol == 0.0 {
+        let volatility = params.model.deterministic_avg_variance(time).sqrt();
+        return strikes
+            .iter()
+            .map(|&strike| {
+                crate::closed_form::bs_price(&crate::types::OptionMarketParams {
+                    spot,
+                    strike,
+                    rate: params.r,
+                    dividend_yield: params.q,
+                    volatility,
+                    time_to_expiry: time,
+                    option_type: OptionType::Call,
+                })
+            })
+            .collect();
     }
 
     let mut grid = resolve_heston_settings(time, params, settings);

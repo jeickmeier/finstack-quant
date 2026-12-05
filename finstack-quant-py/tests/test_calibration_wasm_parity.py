@@ -467,32 +467,39 @@ def test_restored_tranche_selects_the_quoted_index_version_and_maturity() -> Non
 
 
 def test_student_t_fit_reprices_the_settled_quote_after_market_restoration() -> None:
-    case = GOLDEN["restored_student_t"]
-    step = case["step"]
-    envelope = _cdx_calibration_envelope()
-    quote = next(row for row in envelope["market_data"] if row["id"] == step["tranche_instrument_id"])
-    quote.update(upfront_pct=case["settlement_upfront_fraction"], fit_tolerance=case["fit_tolerance"])
-    envelope["plan"]["steps"][-1] = step
-    envelope["plan"]["quote_sets"][step["quote_set"]] = [quote["id"]]
+    fixture = (
+        Path(__file__).parents[2]
+        / "finstack-quant/valuations/credit/tests/fixtures/student_t_two_name_calibration.json"
+    )
+    envelope = json.loads(fixture.read_text())
+    (step,) = envelope["plan"]["steps"]
+    quote = next(row for row in envelope["market_data"] if row["kind"] == "cds_tranche_quote")
     result = calibrate(envelope)
     assert result.success
     market = MarketContext.from_json(result.market.to_json())
     (fit,) = json.loads(market.to_json())["student_t_fits"]
     assert fit["id"] == step["fit_id"]
     assert fit["quote_id"] == quote["id"]
-    assert fit["degrees_of_freedom"] == pytest.approx(case["expected_df"], abs=1e-7)
+    assert fit["degrees_of_freedom"] == pytest.approx(32.0, abs=1e-6, rel=0)
     assert fit["correlation"] == step["correlation"]
 
-    wire = copy.deepcopy(GOLDEN["restored_tranche"])
+    wire = copy.deepcopy(GOLDEN["restored_student_t"])
     spec = wire["instrument"]["spec"]
-    spec["copula"] = {"type": "fitted_student_t", "fit_id": fit["id"]}
-    notional = float(spec["notional"]["amount"])
-    spec["upfront"][1]["amount"] = str(quote["upfront_pct"] * notional)
-    pv = price_instrument(CdsTranche.from_json(json.dumps(wire)), market, step["base_date"]).value.amount
-    assert abs(pv) <= notional * quote["fit_tolerance"]
+    settlement, cash = spec["upfront"]
+    assert settlement == quote["settlement_date"]
+    assert float(cash["amount"]) == quote["upfront_pct"] * float(spec["notional"]["amount"])
+
+    def price() -> float:
+        return price_instrument(CdsTranche.from_json(json.dumps(wire)), market, step["base_date"]).value.amount
+
+    net_pv = price()
+    assert abs(net_pv) < 1e-10
+    spec["upfront"] = None
+    # The protection buyer pays this upfront in five days at the fixture's flat 3% rate.
+    assert price() - net_pv == pytest.approx(float(cash["amount"]) * math.exp(-0.03 * 5 / 365), abs=1e-10, rel=0)
     spec["index_version"] += 1
     with pytest.raises(ValueError, match=r"Student-t fit.*different index"):
-        price_instrument(CdsTranche.from_json(json.dumps(wire)), market, step["base_date"])
+        price()
 
 
 def test_fra_quote_must_match_the_registered_index_tenor() -> None:

@@ -27,6 +27,31 @@ const GOLDEN = JSON.parse(
   )
 );
 const HW = GOLDEN.hull_white;
+
+function studentTFixture(name) {
+  return JSON.parse(
+    readFileSync(
+      new URL(`../../../finstack-quant/valuations/credit/tests/fixtures/${name}`, import.meta.url)
+    )
+  );
+}
+
+test('Student-t calibration propagates an unresolved tranche marginal', () => {
+  const envelope = studentTFixture('student_t_unresolved_calibration.json');
+  assert.throws(() => calibration.calibrate(envelope), /marginal quadrature unresolved/);
+});
+
+test('Student-t two-name upfront matches the bivariate-t reference at 32 degrees of freedom', () => {
+  const envelope = studentTFixture('student_t_two_name_calibration.json');
+  const { result } = calibration.calibrate(envelope);
+  assert.equal(result.final_market.student_t_fits.length, 1);
+  const [fit] = result.final_market.student_t_fits;
+  assert.equal(fit.id, 'TR1-DF');
+  assert.equal(fit.quote_id, 'TR1');
+  assert.ok(Math.abs(fit.degrees_of_freedom - 32) < 1e-6);
+  assert.ok(result.step_reports.T.max_residual < 1e-10);
+});
+
 const BASE = '2026-05-08';
 const plain = (value) => JSON.parse(JSON.stringify(value));
 const close = (actual, expected, rel, label) =>
@@ -697,10 +722,10 @@ test('model surface checks expose a verdict, distinct from input errors', () => 
     });
   const clean = surface([0.205, 0.2, 0.205, 0.215, 0.21, 0.215]);
   const config = { ...overlapChecks([100, 100]), check_call_price_spreads: true };
-  assert.equal(models.volatility.checkSurface(clean, config).passed, true);
+  assert.equal(models.volatility.checkSurface(clean, config).status, 'passed');
   const inverted = surface([0.3, 0.3, 0.3, 0.1, 0.1, 0.1]);
   const report = models.volatility.checkSurface(inverted, config);
-  assert.equal(report.passed, false);
+  assert.equal(report.status, 'failed');
   assert.ok(report.counts_by_type.calendar_spread > 0);
   assert.deepEqual(
     models.volatility.checkSurface(clean, {
@@ -763,7 +788,10 @@ test('overlap checks use the actual forward at every expiry', () => {
     quoteType: 'black_lognormal',
     interpolationMode: 'vol',
   });
-  assert.equal(models.volatility.checkSurface(expiring, overlapChecks([100, 105])).passed, true);
+  assert.equal(
+    models.volatility.checkSurface(expiring, overlapChecks([100, 105])).status,
+    'passed'
+  );
   for (const forwards of [[], [100], [100, 0], [100, -1], [100, NaN], [100, Infinity]]) {
     assert.throws(() => models.volatility.checkSurface(expiring, overlapChecks(forwards)));
   }
@@ -776,16 +804,19 @@ test('calendar acceptance uses forward moneyness and the configured tolerance', 
     quoteType: 'black_lognormal',
     interpolationMode: 'vol',
   });
-  assert.equal(models.volatility.checkSurface(surface, overlapChecks([100, 100])).passed, true);
+  assert.equal(models.volatility.checkSurface(surface, overlapChecks([100, 100])).status, 'passed');
   const pointOnly = models.volatility.checkSurface(surface, {
     ...overlapChecks([100, 200]),
     tolerance: 0.09,
   });
-  assert.equal(pointOnly.passed, false);
+  assert.equal(pointOnly.status, 'incomplete');
   assert.equal(pointOnly.calendar_coverage_gaps.length, 1);
   const drift = overlapChecks([100, 150]);
-  assert.equal(models.volatility.checkSurface(surface, drift).passed, false);
-  assert.equal(models.volatility.checkSurface(surface, { ...drift, tolerance: 0.09 }).passed, true);
+  assert.equal(models.volatility.checkSurface(surface, drift).status, 'failed');
+  assert.equal(
+    models.volatility.checkSurface(surface, { ...drift, tolerance: 0.09 }).status,
+    'passed'
+  );
   surface.free();
 });
 
@@ -992,14 +1023,9 @@ test('restored tranche pricing selects the quoted index version and maturity', (
 });
 
 test('restored Student-t fit reprices the actual cash settlement', () => {
-  const input = GOLDEN.restored_student_t;
-  const { step } = input;
-  const envelope = cdxCalibrationEnvelope();
-  const quote = envelope.market_data.find((row) => row.id === step.tranche_instrument_id);
-  quote.upfront_pct = input.settlement_upfront_fraction;
-  quote.fit_tolerance = input.fit_tolerance;
-  envelope.plan.steps[envelope.plan.steps.length - 1] = step;
-  envelope.plan.quote_sets[step.quote_set] = [quote.id];
+  const envelope = studentTFixture('student_t_two_name_calibration.json');
+  const [step] = envelope.plan.steps;
+  const quote = envelope.market_data.find((row) => row.kind === 'cds_tranche_quote');
   const result = calibration.calibrate(envelope).result;
   assert.equal(result.report.success, true);
   const market = core.MarketContext.fromJson(JSON.stringify(result.final_market));
@@ -1009,16 +1035,28 @@ test('restored Student-t fit reprices the actual cash settlement', () => {
     const [fit] = state.student_t_fits;
     assert.equal(fit.id, step.fit_id);
     assert.equal(fit.quote_id, quote.id);
-    close(fit.degrees_of_freedom, input.expected_df, 1e-7, 'quoted Student-t degrees of freedom');
+    assert.ok(Math.abs(fit.degrees_of_freedom - 32) < 1e-6);
     assert.equal(fit.correlation, step.correlation);
-    const wire = structuredClone(GOLDEN.restored_tranche);
+    const wire = structuredClone(GOLDEN.restored_student_t);
     const spec = wire.instrument.spec;
-    const notional = Number(spec.notional.amount);
-    spec.copula = { type: 'fitted_student_t', fit_id: fit.id };
-    spec.upfront[1].amount = String(quote.upfront_pct * notional);
+    const [settlement, cash] = spec.upfront;
+    assert.equal(settlement, quote.settlement_date);
+    assert.equal(Number(cash.amount), quote.upfront_pct * Number(spec.notional.amount));
     const price = () =>
-      valuations.instruments.priceInstrument(JSON.stringify(wire), market.toJson(), step.base_date);
-    assert.ok(Math.abs(Number(price().value.amount)) <= notional * quote.fit_tolerance);
+      Number(
+        valuations.instruments.priceInstrument(
+          JSON.stringify(wire),
+          market.toJson(),
+          step.base_date
+        ).value.amount
+      );
+    const netPv = price();
+    assert.ok(Math.abs(netPv) < 1e-10);
+    spec.upfront = null;
+    // The protection buyer pays this upfront in five days at the fixture's flat 3% rate.
+    assert.ok(
+      Math.abs(price() - netPv - Number(cash.amount) * Math.exp((-0.03 * 5) / 365)) < 1e-10
+    );
     spec.index_version += 1;
     assert.throws(price, /Student-t fit.*different index/);
   } finally {

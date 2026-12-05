@@ -21,6 +21,7 @@
 
 mod calendars;
 pub mod discounting;
+pub mod equity_lattice;
 mod generic;
 pub mod heston_market;
 pub mod hw1f_params;

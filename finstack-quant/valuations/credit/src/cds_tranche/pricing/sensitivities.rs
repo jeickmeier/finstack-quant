@@ -41,6 +41,11 @@ impl CdsTranchePricer {
     /// spurious jump (the previous tanh patches were discontinuous at both
     /// seams by ≈ 0.12·w).
     pub(super) fn smooth_correlation_boundary(&self, correlation: f64) -> f64 {
+        // The checked Student-t integral admits the actual parameter, including
+        // a shared scale at zero and an exact common default event at one.
+        if self.copula_spec.is_student_t() {
+            return correlation;
+        }
         let min_corr = MIN_CORRELATION;
         let max_corr = MAX_CORRELATION;
         let width = CORR_BOUNDARY_WIDTH;

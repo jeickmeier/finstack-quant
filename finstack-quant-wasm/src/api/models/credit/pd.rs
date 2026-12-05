@@ -7,33 +7,9 @@
 
 use crate::utils::input::{from_js_json, js_f64, js_f64_seq, js_string};
 use crate::utils::{to_js_err, to_js_value};
-use finstack_quant_models::credit::pd::{
-    self, BASEL_IRB_PD_FLOOR, MasterScale, MasterScaleGrade, PdCycleParams,
-};
+use finstack_quant_models::credit::pd::{self, MasterScale, MasterScaleGrade, PdCycleParams};
 use finstack_quant_models::credit::scoring::ScoringResult;
 use wasm_bindgen::prelude::*;
-
-/// Basel IRB regulatory PD floor (0.03%), as a decimal. Twin of the Rust and
-/// Python constant `BASEL_IRB_PD_FLOOR`.
-/// @returns The floor, `0.0003`.
-#[wasm_bindgen(js_name = baselIrbPdFloor)]
-pub fn basel_irb_pd_floor() -> f64 {
-    BASEL_IRB_PD_FLOOR
-}
-
-/// Apply the Basel IRB regulatory PD floor.
-/// @param pd - Default probability as a decimal.
-/// @returns `max(pd, 0.0003)`.
-///
-/// # Errors
-///
-/// Throws a `TypeError` if `pd` is not a number.
-#[wasm_bindgen(js_name = applyBaselIrbPdFloor)]
-pub fn apply_basel_irb_pd_floor(
-    #[wasm_bindgen(unchecked_param_type = "number")] pd: JsValue,
-) -> Result<f64, JsValue> {
-    Ok(pd::apply_basel_irb_pd_floor(js_f64(&pd, "pd")?))
-}
 
 /// Convert a point-in-time PD to through-the-cycle under the Vasicek single-factor model.
 /// @param pdPit - Point-in-time default probability, strictly between 0 and 1.

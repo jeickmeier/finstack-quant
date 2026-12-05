@@ -7,35 +7,6 @@ export default [
     "title": "ArbitrageReport"
   },
   {
-    "path": "#/$defs/d_051069202f69c7f5d96f",
-    "source": "https://finstack_quant.dev/schemas/models/1/arbitrage_report.schema.json#/$defs/ArbitrageSeverity",
-    "description": "Categorical severity of an arbitrage violation.\n\nSeverity is a *function of magnitude relative to tolerance*, not of\narbitrage type. The same `Butterfly` violation can be `Negligible` (a\nrounding artifact at deep wings) or `Critical` (negative density at ATM).\nUse the `Ord` derive to filter or sort: `Negligible` < `Minor` < `Major`\n< `Critical`."
-  },
-  {
-    "path": "#/$defs/d_051069202f69c7f5d96f/oneOf/0",
-    "source": "https://finstack_quant.dev/schemas/models/1/arbitrage_report.schema.json#/$defs/ArbitrageSeverity/oneOf/0",
-    "const": "negligible",
-    "description": "Violation is within numerical noise (< tolerance).\nLikely a finite-difference artifact, not a real arbitrage."
-  },
-  {
-    "path": "#/$defs/d_051069202f69c7f5d96f/oneOf/1",
-    "source": "https://finstack_quant.dev/schemas/models/1/arbitrage_report.schema.json#/$defs/ArbitrageSeverity/oneOf/1",
-    "const": "minor",
-    "description": "Small violation that may not be exploitable in practice\ngiven bid-ask spreads, but indicates surface quality issues."
-  },
-  {
-    "path": "#/$defs/d_051069202f69c7f5d96f/oneOf/2",
-    "source": "https://finstack_quant.dev/schemas/models/1/arbitrage_report.schema.json#/$defs/ArbitrageSeverity/oneOf/2",
-    "const": "major",
-    "description": "Material violation that would produce negative density or\nnegative local vol in a region with meaningful option liquidity."
-  },
-  {
-    "path": "#/$defs/d_051069202f69c7f5d96f/oneOf/3",
-    "source": "https://finstack_quant.dev/schemas/models/1/arbitrage_report.schema.json#/$defs/ArbitrageSeverity/oneOf/3",
-    "const": "critical",
-    "description": "Severe violation: negative prices, negative total variance,\nor local vol density failure at ATM strikes."
-  },
-  {
     "path": "#/$defs/d_2676c704a7c0666bbef7",
     "source": "https://finstack_quant.dev/schemas/models/1/arbitrage_report.schema.json#/$defs/ViolationLocation",
     "description": "A point on the volatility surface where an arbitrage condition is violated."
@@ -59,6 +30,67 @@ export default [
     "format": "double"
   },
   {
+    "path": "#/$defs/d_6dda31a361fcef5d199c",
+    "source": "https://finstack_quant.dev/schemas/models/1/arbitrage_report.schema.json#/$defs/CheckCoverage",
+    "description": "Coverage and financial verdict for one selected family of probes."
+  },
+  {
+    "path": "#/$defs/d_6dda31a361fcef5d199c/properties/breaches",
+    "source": "https://finstack_quant.dev/schemas/models/1/arbitrage_report.schema.json#/$defs/CheckCoverage/properties/breaches",
+    "description": "Number of criteria breached by this family.",
+    "format": "uint",
+    "minimum": 0
+  },
+  {
+    "path": "#/$defs/d_6dda31a361fcef5d199c/properties/check",
+    "source": "https://finstack_quant.dev/schemas/models/1/arbitrage_report.schema.json#/$defs/CheckCoverage/properties/check",
+    "description": "Selected family, such as call_price_spreads or calendar_spread."
+  },
+  {
+    "path": "#/$defs/d_6dda31a361fcef5d199c/properties/evaluated",
+    "source": "https://finstack_quant.dev/schemas/models/1/arbitrage_report.schema.json#/$defs/CheckCoverage/properties/evaluated",
+    "description": "Number of probe locations actually evaluated.",
+    "format": "uint",
+    "minimum": 0
+  },
+  {
+    "path": "#/$defs/d_6dda31a361fcef5d199c/properties/required",
+    "source": "https://finstack_quant.dev/schemas/models/1/arbitrage_report.schema.json#/$defs/CheckCoverage/properties/required",
+    "description": "Number of locations required to complete the selected checks.",
+    "format": "uint",
+    "minimum": 0
+  },
+  {
+    "path": "#/$defs/d_6dda31a361fcef5d199c/properties/status",
+    "source": "https://finstack_quant.dev/schemas/models/1/arbitrage_report.schema.json#/$defs/CheckCoverage/properties/status",
+    "description": "Outcome for this family; any criterion breach takes precedence.",
+    "ref": "#/$defs/ArbitrageStatus",
+    "resolvedRef": "https://finstack_quant.dev/schemas/models/1/arbitrage_report.schema.json#/$defs/ArbitrageStatus"
+  },
+  {
+    "path": "#/$defs/d_9a9f1bdfdbdfb926c8d3",
+    "source": "https://finstack_quant.dev/schemas/models/1/arbitrage_report.schema.json#/$defs/ArbitrageStatus",
+    "description": "Verdict for a selected check or for a whole surface."
+  },
+  {
+    "path": "#/$defs/d_9a9f1bdfdbdfb926c8d3/oneOf/0",
+    "source": "https://finstack_quant.dev/schemas/models/1/arbitrage_report.schema.json#/$defs/ArbitrageStatus/oneOf/0",
+    "const": "failed",
+    "description": "A selected pricing or density criterion breached."
+  },
+  {
+    "path": "#/$defs/d_9a9f1bdfdbdfb926c8d3/oneOf/1",
+    "source": "https://finstack_quant.dev/schemas/models/1/arbitrage_report.schema.json#/$defs/ArbitrageStatus/oneOf/1",
+    "const": "incomplete",
+    "description": "Available probes found no breach, but required coverage was missing."
+  },
+  {
+    "path": "#/$defs/d_9a9f1bdfdbdfb926c8d3/oneOf/2",
+    "source": "https://finstack_quant.dev/schemas/models/1/arbitrage_report.schema.json#/$defs/ArbitrageStatus/oneOf/2",
+    "const": "passed",
+    "description": "All selected probes completed without a breach."
+  },
+  {
     "path": "#/$defs/d_c4c223a1e980936b4f94",
     "source": "https://finstack_quant.dev/schemas/models/1/arbitrage_report.schema.json#/$defs/ArbitrageViolation",
     "description": "A single arbitrage violation detected on a volatility surface."
@@ -78,20 +110,7 @@ export default [
   {
     "path": "#/$defs/d_c4c223a1e980936b4f94/properties/magnitude",
     "source": "https://finstack_quant.dev/schemas/models/1/arbitrage_report.schema.json#/$defs/ArbitrageViolation/properties/magnitude",
-    "description": "Magnitude in the units checked. For a SABR smile this is discounted premium;\nfor a surface this is annual volatility, undiscounted premium, total variance,\nor the relevant density measure, according to the check.\nFor butterfly: the negative second derivative value.\nFor calendar spread: the variance decrease (w1 - w2) where w2 < w1.\nFor local vol density: the negative local variance value.",
-    "format": "double"
-  },
-  {
-    "path": "#/$defs/d_c4c223a1e980936b4f94/properties/severity",
-    "source": "https://finstack_quant.dev/schemas/models/1/arbitrage_report.schema.json#/$defs/ArbitrageViolation/properties/severity",
-    "description": "Categorical severity.",
-    "ref": "#/$defs/ArbitrageSeverity",
-    "resolvedRef": "https://finstack_quant.dev/schemas/models/1/arbitrage_report.schema.json#/$defs/ArbitrageSeverity"
-  },
-  {
-    "path": "#/$defs/d_c4c223a1e980936b4f94/properties/suggested_fix",
-    "source": "https://finstack_quant.dev/schemas/models/1/arbitrage_report.schema.json#/$defs/ArbitrageViolation/properties/suggested_fix",
-    "description": "Suggested adjustment to the implied vol at this point to\nremove the violation (in vol units, additive). `None` if no\nsimple fix is available.",
+    "description": "Magnitude in the units checked. For a SABR smile this is unit forward premium;\nfor a surface this is annual volatility, undiscounted premium, total variance,\nor the relevant density measure, according to the check.\nFor butterfly: the negative second derivative value.\nFor calendar spread: the variance decrease (w1 - w2) where w2 < w1.\nFor local volatility: the magnitude of the negative density or total-variance slope.",
     "format": "double"
   },
   {
@@ -127,57 +146,32 @@ export default [
   {
     "path": "#/$defs/d_e733ce8a81fd1f831a29/oneOf/3",
     "source": "https://finstack_quant.dev/schemas/models/1/arbitrage_report.schema.json#/$defs/ArbitrageType/oneOf/3",
-    "const": "calendar_spread",
-    "description": "Option value decreases with maturity at fixed strike:\nw(k, T2) < w(k, T1) for T2 > T1."
+    "const": "premium_bounds",
+    "description": "Sampled call premium is outside the bounds of the quote pricing law."
   },
   {
     "path": "#/$defs/d_e733ce8a81fd1f831a29/oneOf/4",
     "source": "https://finstack_quant.dev/schemas/models/1/arbitrage_report.schema.json#/$defs/ArbitrageType/oneOf/4",
-    "const": "local_vol_density",
-    "description": "Dupire local variance is non-positive: sigma^2_local(K, T) <= 0.\nThis is the definitive no-arbitrage condition for a vol surface."
+    "const": "calendar_spread",
+    "description": "Option value decreases with maturity at fixed strike:\nw(k, T2) < w(k, T1) for T2 > T1."
   },
   {
     "path": "#/$defs/d_e733ce8a81fd1f831a29/oneOf/5",
     "source": "https://finstack_quant.dev/schemas/models/1/arbitrage_report.schema.json#/$defs/ArbitrageType/oneOf/5",
-    "const": "svi_moment_bound",
-    "description": "SVI-specific: Roger Lee moment formula violated.\nWing slope |dw/dk| > 2 at extreme strikes."
-  },
-  {
-    "path": "#/$defs/d_e733ce8a81fd1f831a29/oneOf/6",
-    "source": "https://finstack_quant.dev/schemas/models/1/arbitrage_report.schema.json#/$defs/ArbitrageType/oneOf/6",
-    "const": "svi_butterfly_condition",
-    "description": "SVI-specific: Gatheral-Jacquier sufficient conditions for\nbutterfly-free SVI not satisfied (density g(k) < 0)."
-  },
-  {
-    "path": "#/$defs/d_e733ce8a81fd1f831a29/oneOf/7",
-    "source": "https://finstack_quant.dev/schemas/models/1/arbitrage_report.schema.json#/$defs/ArbitrageType/oneOf/7",
-    "const": "svi_calendar_spread",
-    "description": "SVI-specific: cross-slice total variance ordering violated\n(calendar spread between SVI slices)."
+    "const": "local_vol_density",
+    "description": "Dupire local variance is non-positive: sigma^2_local(K, T) <= 0.\nThis is the definitive no-arbitrage condition for a vol surface."
   },
   {
     "path": "#/properties/calendar_coverage_gaps",
-    "source": "https://finstack_quant.dev/schemas/models/1/arbitrage_report.schema.json#/properties/calendar_coverage_gaps",
-    "description": "Missing or point-only coverage between adjacent expiries for the common-support calendar check."
+    "source": "https://finstack_quant.dev/schemas/models/1/arbitrage_report.schema.json#/properties/calendar_coverage_gaps"
   },
   {
     "path": "#/properties/calendar_coverage_gaps/items",
     "source": "https://finstack_quant.dev/schemas/models/1/arbitrage_report.schema.json#/properties/calendar_coverage_gaps/items"
   },
   {
-    "path": "#/properties/counts_by_severity",
-    "source": "https://finstack_quant.dev/schemas/models/1/arbitrage_report.schema.json#/properties/counts_by_severity",
-    "description": "Count of violations by severity."
-  },
-  {
-    "path": "#/properties/counts_by_severity/additionalProperties",
-    "source": "https://finstack_quant.dev/schemas/models/1/arbitrage_report.schema.json#/properties/counts_by_severity/additionalProperties",
-    "format": "uint",
-    "minimum": 0
-  },
-  {
     "path": "#/properties/counts_by_type",
-    "source": "https://finstack_quant.dev/schemas/models/1/arbitrage_report.schema.json#/properties/counts_by_type",
-    "description": "Count of violations by type."
+    "source": "https://finstack_quant.dev/schemas/models/1/arbitrage_report.schema.json#/properties/counts_by_type"
   },
   {
     "path": "#/properties/counts_by_type/additionalProperties",
@@ -186,14 +180,24 @@ export default [
     "minimum": 0
   },
   {
-    "path": "#/properties/passed",
-    "source": "https://finstack_quant.dev/schemas/models/1/arbitrage_report.schema.json#/properties/passed",
-    "description": "Whether all selected checks have coverage and no violations above Negligible."
+    "path": "#/properties/coverage",
+    "source": "https://finstack_quant.dev/schemas/models/1/arbitrage_report.schema.json#/properties/coverage"
+  },
+  {
+    "path": "#/properties/coverage/items",
+    "source": "https://finstack_quant.dev/schemas/models/1/arbitrage_report.schema.json#/properties/coverage/items",
+    "ref": "#/$defs/CheckCoverage",
+    "resolvedRef": "https://finstack_quant.dev/schemas/models/1/arbitrage_report.schema.json#/$defs/CheckCoverage"
+  },
+  {
+    "path": "#/properties/status",
+    "source": "https://finstack_quant.dev/schemas/models/1/arbitrage_report.schema.json#/properties/status",
+    "ref": "#/$defs/ArbitrageStatus",
+    "resolvedRef": "https://finstack_quant.dev/schemas/models/1/arbitrage_report.schema.json#/$defs/ArbitrageStatus"
   },
   {
     "path": "#/properties/violations",
-    "source": "https://finstack_quant.dev/schemas/models/1/arbitrage_report.schema.json#/properties/violations",
-    "description": "All violations found, sorted by severity (critical first)."
+    "source": "https://finstack_quant.dev/schemas/models/1/arbitrage_report.schema.json#/properties/violations"
   },
   {
     "path": "#/properties/violations/items",
@@ -203,7 +207,6 @@ export default [
   },
   {
     "path": "#/properties/vol_surface_id",
-    "source": "https://finstack_quant.dev/schemas/models/1/arbitrage_report.schema.json#/properties/vol_surface_id",
-    "description": "Identifier of the volatility surface checked; anonymous SABR smiles use `sabr-smile`."
+    "source": "https://finstack_quant.dev/schemas/models/1/arbitrage_report.schema.json#/properties/vol_surface_id"
   }
 ];

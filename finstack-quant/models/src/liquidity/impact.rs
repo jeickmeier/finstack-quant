@@ -25,11 +25,6 @@ pub struct TradeParams {
     /// Liquidity profile for the instrument.
     pub profile: LiquidityProfile,
 
-    /// Risk aversion parameter for trajectory optimization; `None` falls
-    /// back to the model's internal default (currently `1e-6` in the
-    /// Almgren-Chriss trajectory solver).
-    pub risk_aversion: Option<f64>,
-
     /// Finite, strictly positive reference price used to convert the return-space volatility
     /// `daily_volatility` into a currency-space risk term (execution risk,
     /// variance, etc.).

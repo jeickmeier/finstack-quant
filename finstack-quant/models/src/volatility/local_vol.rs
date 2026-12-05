@@ -2,9 +2,9 @@
 //!
 //! The Dupire formula (1994) extracts a local (instantaneous) volatility surface
 //! from the implied volatility surface of European options. The local
-//! volatility model `dS = (r − q) S dt + σ_loc(t, S) S dW` prices every
-//! European option consistently with that smile while staying Markovian in the
-//! underlying.
+//! volatility model is `dS = (r − q) S dt + σ_loc(t, S) S dW`.
+//! [`LocalVolSurface::calibrate`] fits the quoted European premiums from inception.
+//! Pointwise finite differences estimate instantaneous volatility at observed tenors.
 //!
 //! # Mathematical Foundation
 //!
@@ -52,9 +52,6 @@ fn validate_implied_surface(surface: &VolSurface, forwards: &[f64]) -> Result<()
     surface.require_quote_type(VolQuoteType::BlackLognormal)?;
     let expiries = surface.expiries();
     let strikes = surface.secondary_values();
-    if expiries.len() < 2 || strikes.len() < 3 {
-        return Err(InputError::TooFewPoints.into());
-    }
     if forwards.len() != expiries.len() {
         return Err(Error::Validation(format!(
             "local volatility needs one forward per expiry: got {} forwards for {} expiries",
@@ -75,11 +72,31 @@ fn validate_implied_surface(surface: &VolSurface, forwards: &[f64]) -> Result<()
     Ok(())
 }
 
+fn validate_diagnostic_grid(surface: &VolSurface, forwards: &[f64]) -> Result<()> {
+    validate_implied_surface(surface, forwards)?;
+    if surface.expiries().len() < 2 || surface.secondary_values().len() < 3 {
+        return Err(InputError::TooFewPoints.into());
+    }
+    Ok(())
+}
+
+/// Origin and time interpretation of a local volatility grid.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum LocalVolGridKind {
+    /// Caller-specified instantaneous local volatility nodes, bilinear in time and cash strike.
+    Explicit,
+    /// Pointwise Dupire derivative estimates on observed tenors, for diagnostics.
+    Pointwise,
+    /// Premium-calibrated local volatilities, constant in time between market tenors.
+    Calibrated,
+}
+
 /// Local volatility surface `σ_loc(T, K)` on a rectangular expiry-by-strike
-/// grid, extracted from an implied volatility surface via the Dupire formula.
-///
-/// Off-grid queries are interpolated bilinearly; outside the grid the nearest
-/// boundary value applies (flat extrapolation).
+/// grid. Explicit and pointwise grids interpolate bilinearly. Premium-calibrated
+/// rows are constant across each preceding tenor interval and linear in strike.
+/// Outside the grid the nearest boundary value applies.
 ///
 /// # Invariants
 ///
@@ -126,6 +143,11 @@ fn validate_implied_surface(surface: &VolSurface, forwards: &[f64]) -> Result<()
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(try_from = "RawLocalVolSurface")]
 pub struct LocalVolSurface {
+    /// Grid construction and interpolation convention.
+    kind: LocalVolGridKind,
+    /// Calibration carry basis indexed by time: inception spot followed by one outright forward per tenor.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    calibration_forwards: Option<Vec<f64>>,
     /// Expiry axis in years, strictly increasing.
     expiries: Vec<f64>,
     /// Strike axis in price units of the underlying, strictly increasing.
@@ -140,6 +162,11 @@ pub struct LocalVolSurface {
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct RawLocalVolSurface {
+    /// Source and time interpolation policy.
+    kind: LocalVolGridKind,
+    /// Calibration carry basis indexed by time: inception spot followed by one outright forward per tenor.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    calibration_forwards: Option<Vec<f64>>,
     /// Expiry axis in years, strictly increasing and non-negative.
     expiries: Vec<f64>,
     /// Strike axis in price units of the underlying, strictly increasing and
@@ -154,11 +181,76 @@ impl TryFrom<RawLocalVolSurface> for LocalVolSurface {
     type Error = Error;
 
     fn try_from(raw: RawLocalVolSurface) -> Result<Self> {
-        Self::new(raw.expiries, raw.strikes, raw.local_vols)
+        let mut grid = Self::new(raw.expiries, raw.strikes, raw.local_vols)?;
+        if raw.kind == LocalVolGridKind::Calibrated && grid.expiries[0] <= 0.0 {
+            return Err(Error::Validation(
+                "first local volatility calibration tenor must be positive".into(),
+            ));
+        }
+        if (raw.kind == LocalVolGridKind::Calibrated) != raw.calibration_forwards.is_some()
+            || raw.calibration_forwards.as_ref().is_some_and(|basis| {
+                basis.len() != grid.expiries.len() + 1
+                    || basis.iter().any(|f| !f.is_finite() || *f <= 0.0)
+            })
+        {
+            return Err(Error::Validation("calibrated local volatility requires its positive inception spot and one positive forward per tenor".into()));
+        }
+        grid.calibration_forwards = raw.calibration_forwards;
+        grid.kind = raw.kind;
+        Ok(grid)
     }
 }
 
 impl LocalVolSurface {
+    /// Calibrate a time-bucketed local volatility by repricing the original discounted Black calls from inception.
+    ///
+    /// Within each tenor bucket local volatility interpolates linearly in cash strike with flat wings.
+    /// Forwards interpolate log-linearly from spot and between supplied forwards. Strike-flat smiles
+    /// bootstrap exactly in integrated variance. For skewed smiles a forward PDE fits each row
+    /// successively and independently replays every quoted premium on a finer mesh.
+    /// A failed fit retries on up to two finer mesh pairs before rejecting the surface.
+    ///
+    /// # Arguments
+    ///
+    /// * `surface` - Unshifted Black implied volatility on positive cash strikes, on one or more positive tenors. A single quoted strike defines a strike-flat smile.
+    /// * `spot` - Finite positive underlying price at time zero in the units of the strike grid.
+    /// * `forwards` - Positive outright forward per expiry, in the same units as spot.
+    /// * `discount_factors` - One finite positive domestic discount factor from inception to each quoted expiry.
+    /// * `premium_tolerance` - Maximum absolute discounted pricing error per underlying unit, finite and positive.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation or numerical error for invalid quotes, negative forward variance,
+    /// unresolved calibration or any original premium missed on the refined mesh.
+    pub fn calibrate(
+        surface: &VolSurface,
+        spot: f64,
+        forwards: &[f64],
+        discount_factors: &[f64],
+        premium_tolerance: f64,
+    ) -> Result<Self> {
+        validate_implied_surface(surface, forwards)?;
+        let calibrated = super::local_vol_calibration::calibrate_vols(
+            surface,
+            spot,
+            forwards,
+            discount_factors,
+            premium_tolerance,
+        )?;
+        let mut result = Self::new(
+            surface.expiries().to_vec(),
+            surface.secondary_values().to_vec(),
+            calibrated,
+        )?;
+        result.kind = LocalVolGridKind::Calibrated;
+        result.calibration_forwards = Some(
+            std::iter::once(spot)
+                .chain(forwards.iter().copied())
+                .collect(),
+        );
+        Ok(result)
+    }
+
     /// Build a local volatility surface from an explicit grid.
     ///
     /// # Arguments
@@ -206,6 +298,8 @@ impl LocalVolSurface {
             ));
         }
         Ok(Self {
+            kind: LocalVolGridKind::Explicit,
+            calibration_forwards: None,
             expiries,
             strikes,
             local_vols,
@@ -288,7 +382,7 @@ impl LocalVolSurface {
     /// total variance decreasing in expiry at fixed log-moneyness (calendar
     /// arbitrage). The message names the node.
     pub fn from_implied_vol(surface: &VolSurface, forwards: &[f64]) -> Result<Self> {
-        validate_implied_surface(surface, forwards)?;
+        validate_diagnostic_grid(surface, forwards)?;
         let expiries = surface.expiries().to_vec();
         let strikes = surface.secondary_values().to_vec();
 
@@ -326,7 +420,9 @@ impl LocalVolSurface {
             }
         }
 
-        Self::new(expiries, strikes, local_vols)
+        let mut grid = Self::new(expiries, strikes, local_vols)?;
+        grid.kind = LocalVolGridKind::Pointwise;
+        Ok(grid)
     }
 
     /// Extract local volatility after Gaussian smoothing of the implied
@@ -359,7 +455,7 @@ impl LocalVolSurface {
         forwards: &[f64],
         sigma_strikes: f64,
     ) -> Result<Self> {
-        validate_implied_surface(surface, forwards)?;
+        validate_diagnostic_grid(surface, forwards)?;
         if !(sigma_strikes.is_finite() && sigma_strikes >= 0.0) {
             return Err(Error::Validation(
                 "sigma_strikes must be finite and non-negative".to_string(),
@@ -409,9 +505,48 @@ impl LocalVolSurface {
         Self::from_implied_vol(&smoothed_surface, forwards)
     }
 
+    /// Returns the origin and time interpolation convention of this grid.
+    pub fn kind(&self) -> LocalVolGridKind {
+        self.kind
+    }
+
+    pub(crate) fn calibration_spot(&self) -> Option<f64> {
+        self.calibration_forwards.as_ref().map(|basis| basis[0])
+    }
+
+    pub(crate) fn validate_carry(&self, carry: f64) -> Result<()> {
+        if let Some(basis) = &self.calibration_forwards {
+            for (&time, &forward) in self.expiries.iter().zip(&basis[1..]) {
+                let difference = (basis[0].ln() - forward.ln()) + carry * time;
+                if !difference.is_finite() || difference.abs() > 1e-10 {
+                    return Err(Error::Validation(format!(
+                        "the constant simulation carry disagrees with the calibrating forward {forward} at tenor {time}"
+                    )));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Coefficient discontinuities for a diffusion driven by this grid.
+    pub(crate) fn tenor_knots(&self) -> &[f64] {
+        if self.kind == LocalVolGridKind::Calibrated {
+            &self.expiries[..self.expiries.len() - 1]
+        } else {
+            &[]
+        }
+    }
+
+    fn bucket_vol(&self, idx: usize, spot: f64) -> f64 {
+        let width = self.strikes.len();
+        let start = idx.min(self.expiries.len() - 1) * width;
+        super::source::linear_clamped(&self.strikes, &self.local_vols[start..start + width], spot)
+    }
+
     /// Evaluate the local volatility at a given (expiry, strike) point.
     ///
-    /// Uses bilinear interpolation on the local vol grid. For coordinates outside
+    /// Calibrated rows apply from the preceding tenor (inclusive) to the row tenor (exclusive).
+    /// Explicit and pointwise grids interpolate bilinearly. For coordinates outside
     /// the grid, clamps to the nearest boundary value (flat extrapolation).
     ///
     /// # Arguments
@@ -427,6 +562,10 @@ impl LocalVolSurface {
     pub fn value(&self, expiry: f64, strike: f64) -> f64 {
         if expiry.is_nan() || strike.is_nan() {
             return f64::NAN;
+        }
+        if self.kind == LocalVolGridKind::Calibrated {
+            let idx = self.expiries.partition_point(|t| *t <= expiry);
+            return self.bucket_vol(idx, strike);
         }
         let n_str = self.strikes.len();
         let (e0, e1, u) = super::source::segment_clamped(&self.expiries, expiry);
@@ -616,7 +755,12 @@ mod tests {
             },
         )
         .expect("arbitrage check runs");
-        assert!(report.passed, "{:?}", report.violations);
+        assert_ne!(
+            report.status,
+            crate::volatility::arbitrage::ArbitrageStatus::Failed,
+            "{:?}",
+            report.violations
+        );
     }
 
     #[test]

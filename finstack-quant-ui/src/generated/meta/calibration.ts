@@ -1218,7 +1218,7 @@ export default [
       2.1,
       50
     ],
-    "description": "Feasible domain for `df` as `(lower_bound, upper_bound)`.\n\n`df` must be > 2 for finite variance. Typical range: `(2.1, 50.0)`."
+    "description": "Feasible domain for `df` as `(lower_bound, upper_bound)`.\n\nBoth bounds must be in `(2, 1e8]` and the lower bound must be strictly\nsmaller than the upper bound. A typical range is `(2.1, 50.0)`."
   },
   {
     "path": "#/$defs/d_08aea844abd10cb00e40/oneOf/7/properties/df_bounds/prefixItems/0",
@@ -7246,7 +7246,7 @@ export default [
   {
     "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/1/properties/degrees_of_freedom",
     "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/1/properties/degrees_of_freedom",
-    "description": "Unitless Student-t degrees of freedom inferred from the quote.",
+    "description": "Unitless Student-t degrees of freedom inferred from the quote, in `(2, 1e8]`.",
     "format": "double"
   },
   {

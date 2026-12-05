@@ -1,0 +1,27 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/models/1/rough_heston_controls.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Absolute-premium and relative-time-value tolerances for rough Heston Fourier inversion.",
+  "properties": {
+    "price_abs_tol": {
+      "description": "Positive absolute tolerance in discounted premium per unit.",
+      "exclusiveMinimum": 0.0,
+      "format": "double",
+      "type": "number"
+    },
+    "price_rel_tol": {
+      "description": "Relative tolerance strictly between zero and one, applied to time value.",
+      "exclusiveMaximum": 1.0,
+      "exclusiveMinimum": 0.0,
+      "format": "double",
+      "type": "number"
+    }
+  },
+  "required": [
+    "price_abs_tol",
+    "price_rel_tol"
+  ],
+  "title": "RoughHestonControls",
+  "type": "object"
+}

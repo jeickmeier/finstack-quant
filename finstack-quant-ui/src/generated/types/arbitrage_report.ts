@@ -2,38 +2,47 @@
 // JSON wire shape only; runtime constraints remain in the schema.
 
 /**
+ * Verdict for a selected check or for a whole surface.
+ */
+export type D_9A9F1Bdfdbdfb926C8D3 = "failed" | "incomplete" | "passed";
+
+/**
  * Aggregated arbitrage report for a volatility surface.
  */
 export interface ArbitrageReportWire {
-  /**
-   * Missing or point-only coverage between adjacent expiries for the common-support calendar check.
-   */
   calendar_coverage_gaps: string[];
-  /**
-   * Count of violations by severity.
-   */
-  counts_by_severity: {
-    [k: string]: number;
-  };
-  /**
-   * Count of violations by type.
-   */
   counts_by_type: {
     [k: string]: number;
   };
-  /**
-   * Whether all selected checks have coverage and no violations above Negligible.
-   */
-  passed: boolean;
-  /**
-   * All violations found, sorted by severity (critical first).
-   */
+  coverage: D_6Dda31A361Fcef5D199C[];
+  status: D_9A9F1Bdfdbdfb926C8D3;
   violations: DC4C223A1E980936B4F94[];
-  /**
-   * Identifier of the volatility surface checked; anonymous SABR smiles use `sabr-smile`.
-   */
   vol_surface_id: string;
-  [k: string]: unknown;
+}
+/**
+ * Coverage and financial verdict for one selected family of probes.
+ */
+export interface D_6Dda31A361Fcef5D199C {
+  /**
+   * Number of criteria breached by this family.
+   */
+  breaches: number;
+  /**
+   * Selected family, such as call_price_spreads or calendar_spread.
+   */
+  check: string;
+  /**
+   * Number of probe locations actually evaluated.
+   */
+  evaluated: number;
+  /**
+   * Number of locations required to complete the selected checks.
+   */
+  required: number;
+  /**
+   * Outcome for this family; any criterion breach takes precedence.
+   */
+  status: "failed" | "incomplete" | "passed";
 }
 /**
  * A single arbitrage violation detected on a volatility surface.
@@ -45,37 +54,19 @@ export interface DC4C223A1E980936B4F94 {
   description: string;
   location: D_2676C704A7C0666Bbef7;
   /**
-   * Magnitude in the units checked. For a SABR smile this is discounted premium;
+   * Magnitude in the units checked. For a SABR smile this is unit forward premium;
    * for a surface this is annual volatility, undiscounted premium, total variance,
    * or the relevant density measure, according to the check.
    * For butterfly: the negative second derivative value.
    * For calendar spread: the variance decrease (w1 - w2) where w2 < w1.
-   * For local vol density: the negative local variance value.
+   * For local volatility: the magnitude of the negative density or total-variance slope.
    */
   magnitude: number;
-  /**
-   * Categorical severity.
-   */
-  severity: "negligible" | "minor" | "major" | "critical";
-  /**
-   * Suggested adjustment to the implied vol at this point to
-   * remove the violation (in vol units, additive). `None` if no
-   * simple fix is available.
-   */
-  suggested_fix?: number | null;
   /**
    * What type of arbitrage condition was violated.
    */
   violation_type:
-    | "butterfly"
-    | "vertical_spread"
-    | "volatility_bounds"
-    | "calendar_spread"
-    | "local_vol_density"
-    | "svi_moment_bound"
-    | "svi_butterfly_condition"
-    | "svi_calendar_spread";
-  [k: string]: unknown;
+    "butterfly" | "vertical_spread" | "volatility_bounds" | "premium_bounds" | "calendar_spread" | "local_vol_density";
 }
 /**
  * Where on the surface the violation occurs.
@@ -93,5 +84,4 @@ export interface D_2676C704A7C0666Bbef7 {
    * Strike, log-moneyness, or the secondary-axis coordinate of a volatility bound violation.
    */
   strike: number;
-  [k: string]: unknown;
 }

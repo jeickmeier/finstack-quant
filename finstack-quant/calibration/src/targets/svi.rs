@@ -470,14 +470,24 @@ mod tests {
     fn call_and_put_companions_both_reprice_after_the_fit() {
         let t = 182.0 / 365.0;
         let mut params = base_params();
-        params.target_expiries = vec![t];
-        let mut quotes = sample_quotes();
+        params.target_expiries = vec![t, 2.0 * t];
         let truth =
             finstack_quant_models::volatility::svi::SviParams::new(0.02, 0.1, -0.2, 0.0, 0.1)
                 .expect("SVI slice");
-        for quote in &mut quotes {
-            if let MarketQuote::Vol(VolQuote::OptionVol { strike, vol, .. }) = quote {
-                *vol = truth.implied_vol((*strike / 100.0).ln(), t).expect("vol");
+        let mut quotes = Vec::new();
+        // Equal implied vols at both expiries give increasing total variance
+        // at every strike and supply the pair needed for calendar validation.
+        for days in [182, 364] {
+            let expiry = base_date() + time::Duration::days(days);
+            for &strike in &params.target_strikes {
+                quotes.push(MarketQuote::Vol(VolQuote::OptionVol {
+                    id: QuoteId::new(format!("call-{days}-{strike}")),
+                    underlying: UnderlyingId::new("SPX"),
+                    expiry,
+                    strike,
+                    vol: truth.implied_vol((strike / 100.0).ln(), t).expect("vol"),
+                    option_type: OptionType::Call,
+                }));
             }
         }
         let mut companion = quotes[2].clone();
@@ -496,7 +506,9 @@ mod tests {
             &CalibrationConfig::default(),
         )
         .expect("matching call and put");
-        assert!(report.residuals["atm-put"].abs() <= params.slice_vol_tolerance);
+        for id in ["call-182-100", "atm-put"] {
+            assert!(report.residuals[id].abs() <= params.slice_vol_tolerance);
+        }
         assert_eq!(report.residuals.len(), quotes.len());
         if let Some(MarketQuote::Vol(VolQuote::OptionVol { vol, .. })) = quotes.last_mut() {
             *vol += 0.05;

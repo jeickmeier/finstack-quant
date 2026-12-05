@@ -94,8 +94,15 @@
   "description": "Price, volatility and Greeks of one closed-form option calculation.",
   "properties": {
     "greeks": {
-      "$ref": "#/$defs/OptionGreeks",
-      "description": "Greeks at `implied_vol`."
+      "anyOf": [
+        {
+          "$ref": "#/$defs/OptionGreeks"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Greeks at the solved or supplied volatility, absent at zero volatility or expiry."
     },
     "implied_vol": {
       "description": "Volatility the price and Greeks are at: the supplied vol for a price\nsolve, the solved implied volatility otherwise.",

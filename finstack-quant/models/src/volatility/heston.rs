@@ -28,10 +28,10 @@
 //!
 //! | Parameter | Symbol | Range | Market Role |
 //! |-----------|--------|-------|-------------|
-//! | v0 | v₀ | > 0 | Initial variance |
+//! | v0 | v₀ | ≥ 0 | Initial variance |
 //! | kappa | κ | > 0 | Mean reversion speed |
 //! | theta | θ | > 0 | Long-run variance |
-//! | vol_of_vol | σ | > 0 | Vol-of-vol (smile curvature) |
+//! | vol_of_vol | σ | ≥ 0 | Vol-of-vol (smile curvature) |
 //! | rho | ρ | (-1, 1) | Skew direction |
 //!
 //! # Feller Condition
@@ -83,13 +83,13 @@ const HESTON_EXPONENT_REAL_LIMIT: f64 = 700.0;
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(try_from = "RawHestonParams")]
 pub struct HestonParams {
-    /// Initial variance (v₀ > 0).
+    /// Initial variance (v₀ ≥ 0).
     pub v0: f64,
     /// Mean reversion speed (κ > 0).
     pub kappa: f64,
     /// Long-run variance (θ > 0).
     pub theta: f64,
-    /// Vol-of-vol (σ > 0).
+    /// Vol-of-vol (σ ≥ 0).
     pub vol_of_vol: f64,
     /// Correlation between spot and variance (-1 < ρ < 1).
     pub rho: f64,
@@ -140,20 +140,20 @@ impl HestonParams {
     ///
     /// # Arguments
     ///
-    /// * `v0` - Positive initial variance level.
+    /// * `v0` - Non-negative initial variance level.
     /// * `kappa` - Positive annual mean-reversion speed of variance.
     /// * `theta` - Positive long-run variance level.
-    /// * `vol_of_vol` - Positive annualized volatility of variance.
+    /// * `vol_of_vol` - Non-negative annualized volatility of variance, zero for deterministic variance.
     /// * `rho` - Instantaneous spot-variance correlation in the open interval
     ///   `(-1, 1)`.
     ///
     /// # Errors
     ///
     /// Returns an error if:
-    /// - `v0 <= 0` or non-finite
+    /// - `v0 < 0` or non-finite
     /// - `kappa <= 0` or non-finite
     /// - `theta <= 0` or non-finite
-    /// - `vol_of_vol <= 0` or non-finite
+    /// - `vol_of_vol < 0` or non-finite
     /// - `rho` not in `(-1, 1)` or non-finite
     ///
     /// # Feller Condition
@@ -211,9 +211,9 @@ impl HestonParams {
             vol_of_vol,
             rho,
         } = *self;
-        if v0 <= 0.0 || !v0.is_finite() {
+        if v0 < 0.0 || !v0.is_finite() {
             return Err(finstack_quant_core::Error::Validation(format!(
-                "Heston v0 (initial variance) must be positive, got {v0}"
+                "Heston v0 (initial variance) must be non-negative, got {v0}"
             )));
         }
         if kappa <= 0.0 || !kappa.is_finite() {
@@ -226,9 +226,9 @@ impl HestonParams {
                 "Heston theta (long-run variance) must be positive, got {theta}"
             )));
         }
-        if vol_of_vol <= 0.0 || !vol_of_vol.is_finite() {
+        if vol_of_vol < 0.0 || !vol_of_vol.is_finite() {
             return Err(finstack_quant_core::Error::Validation(format!(
-                "Heston vol_of_vol (vol-of-vol) must be positive, got {vol_of_vol}"
+                "Heston vol_of_vol (vol-of-vol) must be non-negative, got {vol_of_vol}"
             )));
         }
         if rho <= -1.0 || rho >= 1.0 || !rho.is_finite() {
@@ -269,12 +269,14 @@ impl HestonParams {
             return self.v0;
         }
         let kt = self.kappa * t;
-        let decay_avg = if kt.abs() < 1e-6 {
-            1.0 - 0.5 * kt + kt * kt / 6.0
+        let mean_weight = if kt < 1e-4 {
+            kt * (0.5 + kt * (-1.0 / 6.0 + kt / 24.0))
         } else {
-            (1.0 - (-kt).exp()) / kt
+            1.0 + (-kt).exp_m1() / kt
         };
-        self.theta + (self.v0 - self.theta) * decay_avg
+        // Evaluate both weights directly; either component can dominate.
+        let initial_weight = if kt == 0.0 { 1.0 } else { -(-kt).exp_m1() / kt };
+        self.theta * mean_weight + self.v0 * initial_weight
     }
 
     /// Return these parameters unchanged if the Feller condition holds,
@@ -495,11 +497,11 @@ mod tests {
     #[test]
     fn heston_params_validation() {
         assert!(HestonParams::new(0.04, 2.0, 0.04, 0.3, -0.5).is_ok());
-        assert!(HestonParams::new(0.0, 2.0, 0.04, 0.3, -0.5).is_err()); // v0 = 0
+        assert!(HestonParams::new(0.0, 2.0, 0.04, 0.3, -0.5).is_ok()); // v0 = 0
         assert!(HestonParams::new(-0.01, 2.0, 0.04, 0.3, -0.5).is_err()); // v0 < 0
         assert!(HestonParams::new(0.04, 0.0, 0.04, 0.3, -0.5).is_err()); // kappa = 0
         assert!(HestonParams::new(0.04, 2.0, 0.0, 0.3, -0.5).is_err()); // theta = 0
-        assert!(HestonParams::new(0.04, 2.0, 0.04, 0.0, -0.5).is_err()); // vol_of_vol = 0
+        assert!(HestonParams::new(0.04, 2.0, 0.04, 0.0, -0.5).is_ok()); // vol_of_vol = 0
         assert!(HestonParams::new(0.04, 2.0, 0.04, 0.3, -1.0).is_err()); // rho = -1
         assert!(HestonParams::new(0.04, 2.0, 0.04, 0.3, 1.0).is_err()); // rho = 1
     }

@@ -49,14 +49,14 @@ impl<'a> CashflowEngine<'a> {
                         Some(market.get_forward(spec.forward_curve_id.as_str())?),
                         None,
                     ),
-                    Some(market) if path.stochastic_rates => (
+                    Some(market) if path.bank_discounts.is_some() => (
                         None,
                         Some((
                             market.get_forward(spec.forward_curve_id.as_str())?,
                             market.get_discount(self.facility.discount_curve_id.as_str())?,
                         )),
                     ),
-                    None if path.stochastic_rates => {
+                    None if path.bank_discounts.is_some() => {
                         return Err(finstack_quant_core::Error::Validation(format!(
                             "Market context required to project the '{}' index over a \
                              stochastic short-rate path",
@@ -68,7 +68,7 @@ impl<'a> CashflowEngine<'a> {
             }
             RateSpec::Fixed { .. } => (None, None),
         };
-        let deterministic_forward_mode = !path.stochastic_rates
+        let deterministic_forward_mode = path.bank_discounts.is_none()
             && matches!(
                 &self.facility.draw_repay_spec,
                 DrawRepaySpec::Stochastic(spec)
@@ -143,10 +143,8 @@ impl<'a> CashflowEngine<'a> {
                 let next_commitment = self.facility.commitment_at(sub_end);
                 if sub_end > self.as_of && (sub_end == period_end || commitment != next_commitment)
                 {
-                    let midpoint = principal_start
-                        + time::Duration::days(
-                            ((sub_end - principal_start).whole_days() / 2).max(1),
-                        );
+                    let midpoint =
+                        super::super::schedule_projection::principal_date(principal_start, sub_end);
                     Self::post_path_balance(
                         &mut flows,
                         &mut drawn,
@@ -263,7 +261,7 @@ impl<'a> CashflowEngine<'a> {
                                         simulated
                                             + super::super::schedule_projection::index_basis_at(
                                                 reset_effective,
-                                                anchor,
+                                                self.as_of,
                                                 fwd.as_ref(),
                                                 disc.as_ref(),
                                                 obs_start,

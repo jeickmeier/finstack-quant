@@ -23,8 +23,7 @@ use finstack_quant_models::monte_carlo::traits::{PathState, Payoff, StateKey};
 use finstack_quant_models::rates::clock::model_time;
 use finstack_quant_models::rates::hull_white::HullWhiteCalibrationParams;
 use finstack_quant_models::rates::hw1f::{
-    CouponEvent, Hw1fMcConfig, Hw1fMcPricer, Hw1fTermForward, PeriodForwardCoeffs,
-    initial_short_rate_from_curve, prepare_hw1f_params,
+    CouponEvent, FittedHullWhite, Hw1fMcConfig, Hw1fMcPricer, Hw1fTermForward, PeriodForwardCoeffs,
 };
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::instruments::pricing::hw1f_params::{
@@ -298,7 +297,6 @@ pub(crate) struct PreparedInAdvanceSchedule {
     pub(crate) events: Arc<[CouponEvent]>,
     pub(crate) event_times: Vec<f64>,
     pub(crate) hw_params: HullWhiteCalibrationParams,
-    pub(crate) r0: f64,
     pub(crate) final_coupon_date: Date,
     pub(crate) config: Hw1fMcConfig,
 }
@@ -338,15 +336,6 @@ pub(crate) fn build_in_advance_coupon_schedule<N: Hw1fNote>(
 
     let hw_params = pricer.effective_hw_params(note, market)?;
     let term_forward = Hw1fTermForward::new(hw_params, discount_curve.as_ref(), as_of)?;
-    let r0 = initial_short_rate_from_curve(discount_curve.as_ref(), as_of)?;
-    if !r0.is_finite() {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "{} {} initial short rate is not finite",
-            spec.label,
-            spec.id.as_str()
-        )));
-    }
-
     let boundaries = period_boundaries(spec.start_date, spec.payment_dates);
     let mut events = Vec::new();
     let mut event_times = Vec::new();
@@ -422,7 +411,6 @@ pub(crate) fn build_in_advance_coupon_schedule<N: Hw1fNote>(
         events: Arc::from(events),
         event_times,
         hw_params,
-        r0,
         final_coupon_date,
         config: pricer.effective_config(note),
     }))
@@ -453,12 +441,8 @@ pub(crate) fn run_hw1f_coupon_mc<P: Payoff + Clone + Send + Sync + 'static>(
     let mut event_times = prepared.event_times;
     event_times.push(model_time(as_of, prepared.final_coupon_date));
 
-    let horizon = event_times.last().copied().unwrap_or(0.0);
-    let process_params =
-        prepare_hw1f_params(prepared.hw_params, discount_curve.as_ref(), as_of, horizon)?;
     let mc = Hw1fMcPricer {
-        process_params,
-        r0: prepared.r0,
+        model: FittedHullWhite::new(prepared.hw_params.try_into()?, discount_curve, as_of)?,
         event_times,
         config,
         currency: spec.currency,

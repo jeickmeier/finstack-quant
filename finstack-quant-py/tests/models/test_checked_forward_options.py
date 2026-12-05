@@ -64,3 +64,10 @@ def test_valid_deterministic_limits_and_negative_normal_rates() -> None:
     assert bachelier_price(-0.01, -0.02, 0.0, 1.0, True) == pytest.approx(0.01)
     assert black_shifted_price(-0.01, -0.02, 0.0, 1.0, 0.03, True) == pytest.approx(0.01)
     assert bachelier_price(-0.01, -0.01, 0.005, 1.0, True) > 0.0
+
+
+def test_atm_zero_vol_exposes_no_greek_bundle_but_prices_the_bump() -> None:
+    assert bachelier_greeks(0.03, 0.03, 0.0, 1.0, True) is None
+    assert black76_greeks(100.0, 100.0, 0.2, 0.0, True) is None
+    bumped = bachelier_price(0.03, 0.03, 0.0001, 1.0, True)
+    assert 100_000_000 * 5 * bumped == pytest.approx(19_947.114020, abs=0.01)

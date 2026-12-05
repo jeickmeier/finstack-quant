@@ -1,7 +1,8 @@
 //! Cross-module credit workflow integration tests.
 
 use finstack_quant_models::credit::lgd::{
-    CollateralPiece, DownturnLgd, EadCalculator, WorkoutCollateralType, WorkoutCosts, WorkoutLgd,
+    CollateralPiece, CreditConversionFactor, DownturnLgd, EadCalculator, WorkoutCollateralType,
+    WorkoutCosts, WorkoutLgd,
 };
 use finstack_quant_models::credit::migration::{
     GeneratorMatrix, MigrationSimulator, RatingScale, TransitionMatrix, project,
@@ -56,7 +57,9 @@ fn credit_workflow_maps_migration_and_loss_modules_together() {
         .unwrap();
     assert!(mapped.central_pd > 0.0);
 
-    let ead = EadCalculator::revolver(60.0, 40.0).unwrap().ead();
+    let ead = EadCalculator::new(60.0, 40.0, CreditConversionFactor::new(0.75).unwrap())
+        .unwrap()
+        .ead();
     let workout = WorkoutLgd::builder()
         .collateral(CollateralPiece::new(WorkoutCollateralType::RealEstate, 75.0, 0.30).unwrap())
         .workout_years(2.0)

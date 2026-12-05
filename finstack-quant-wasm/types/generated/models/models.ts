@@ -20,27 +20,14 @@ export type AdderVolSource =
  */
 export type CalendarProbeScope = "earlier_clamped" | "common_overlap";
 /**
- * Categorical severity of an arbitrage violation.
- *
- * Severity is a *function of magnitude relative to tolerance*, not of
- * arbitrage type. The same `Butterfly` violation can be `Negligible` (a
- * rounding artifact at deep wings) or `Critical` (negative density at ATM).
- * Use the `Ord` derive to filter or sort: `Negligible` < `Minor` < `Major`
- * < `Critical`.
+ * Verdict for a selected check or for a whole surface.
  */
-export type ArbitrageSeverity = "negligible" | "minor" | "major" | "critical";
+export type ArbitrageStatus = "failed" | "incomplete" | "passed";
 /**
  * Classification of the arbitrage condition that was violated.
  */
 export type ArbitrageType =
-  | "butterfly"
-  | "vertical_spread"
-  | "volatility_bounds"
-  | "calendar_spread"
-  | "local_vol_density"
-  | "svi_moment_bound"
-  | "svi_butterfly_condition"
-  | "svi_calendar_spread";
+  "butterfly" | "vertical_spread" | "volatility_bounds" | "premium_bounds" | "calendar_spread" | "local_vol_density";
 /**
  * Asset dynamics specification for the Merton model.
  *
@@ -181,7 +168,7 @@ export type CopulaSpec =
     }
   | {
       /**
-       * Degrees of freedom (must be > 2 for finite variance)
+       * Degrees of freedom (must lie in `(2, 1e8]`)
        */
       degrees_of_freedom: number;
       type: "student_t";
@@ -1019,6 +1006,10 @@ export type LiquidityTier = "tier1" | "tier2" | "tier3" | "tier4" | "tier5";
  * meaning and admissible range.
  */
 export type LmeType = "open_market_repurchase" | "tender_offer" | "amend_and_extend" | "dropdown";
+/**
+ * Origin and time interpretation of a local volatility grid.
+ */
+export type LocalVolGridKind = "explicit" | "pointwise" | "calibrated";
 /**
  * A single market dependency extracted from an instrument.
  */
@@ -1866,7 +1857,7 @@ export type StochasticDefaultSpec =
     }
   | {
       /**
-       * Base annual hazard rate
+       * Finite nonnegative intensity per year, with no probability upper bound.
        */
       base_hazard: number;
       /**
@@ -2187,11 +2178,6 @@ export interface ArbitrageCheckConfig {
    */
   max_volatility?: number | null;
   /**
-   * Minimum severity to include in the report.
-   * Violations below this severity are filtered out.
-   */
-  min_severity?: ArbitrageSeverity;
-  /**
    * Total-variance tolerance; call-price checks multiply its 1e-12 floor by the forward.
    */
   tolerance?: number;
@@ -2200,35 +2186,39 @@ export interface ArbitrageCheckConfig {
  * Aggregated arbitrage report for a volatility surface.
  */
 export interface ArbitrageReport {
-  /**
-   * Missing or point-only coverage between adjacent expiries for the common-support calendar check.
-   */
   calendar_coverage_gaps: string[];
-  /**
-   * Count of violations by severity.
-   */
-  counts_by_severity: {
-    [k: string]: number;
-  };
-  /**
-   * Count of violations by type.
-   */
   counts_by_type: {
     [k: string]: number;
   };
-  /**
-   * Whether all selected checks have coverage and no violations above Negligible.
-   */
-  passed: boolean;
-  /**
-   * All violations found, sorted by severity (critical first).
-   */
+  coverage: CheckCoverage[];
+  status: ArbitrageStatus;
   violations: ArbitrageViolation[];
-  /**
-   * Identifier of the volatility surface checked; anonymous SABR smiles use `sabr-smile`.
-   */
   vol_surface_id: string;
-  [k: string]: unknown;
+}
+/**
+ * Coverage and financial verdict for one selected family of probes.
+ */
+export interface CheckCoverage {
+  /**
+   * Number of criteria breached by this family.
+   */
+  breaches: number;
+  /**
+   * Selected family, such as call_price_spreads or calendar_spread.
+   */
+  check: string;
+  /**
+   * Number of probe locations actually evaluated.
+   */
+  evaluated: number;
+  /**
+   * Number of locations required to complete the selected checks.
+   */
+  required: number;
+  /**
+   * Outcome for this family; any criterion breach takes precedence.
+   */
+  status: ArbitrageStatus;
 }
 /**
  * A single arbitrage violation detected on a volatility surface.
@@ -2243,29 +2233,18 @@ export interface ArbitrageViolation {
    */
   location: ViolationLocation;
   /**
-   * Magnitude in the units checked. For a SABR smile this is discounted premium;
+   * Magnitude in the units checked. For a SABR smile this is unit forward premium;
    * for a surface this is annual volatility, undiscounted premium, total variance,
    * or the relevant density measure, according to the check.
    * For butterfly: the negative second derivative value.
    * For calendar spread: the variance decrease (w1 - w2) where w2 < w1.
-   * For local vol density: the negative local variance value.
+   * For local volatility: the magnitude of the negative density or total-variance slope.
    */
   magnitude: number;
-  /**
-   * Categorical severity.
-   */
-  severity: ArbitrageSeverity;
-  /**
-   * Suggested adjustment to the implied vol at this point to
-   * remove the violation (in vol units, additive). `None` if no
-   * simple fix is available.
-   */
-  suggested_fix?: number | null;
   /**
    * What type of arbitrage condition was violated.
    */
   violation_type: ArbitrageType;
-  [k: string]: unknown;
 }
 /**
  * A point on the volatility surface where an arbitrage condition is violated.
@@ -2283,7 +2262,6 @@ export interface ViolationLocation {
    * Strike, log-moneyness, or the secondary-axis coordinate of a volatility bound violation.
    */
   strike: number;
-  [k: string]: unknown;
 }
 /**
  * Filters on instrument metadata.
@@ -2324,24 +2302,6 @@ export interface BetaRecovery {
   beta_param: number;
   mean: number;
   std_dev: number;
-}
-/**
- * Black-Scholes characteristic function.
- */
-export interface BlackScholesCf {
-  /**
-   * Dividend yield.
-   */
-  q: number;
-  /**
-   * Risk-free rate.
-   */
-  r: number;
-  /**
-   * Volatility (annualized).
-   */
-  sigma: number;
-  [k: string]: unknown;
 }
 /**
  * Parameters for one-dimensional Brownian motion with drift.
@@ -2517,16 +2477,17 @@ export interface CollateralPiece {
  */
 export interface CosConfig {
   /**
-   * Number of cosine terms in `1..=`[`CosConfig::MAX_TERMS`] (default: 128).
-   * More terms = higher accuracy for non-smooth or heavy-tailed densities.
+   * Positive initial multiplier on the cumulant width.
    */
-  num_terms: number;
+  initial_l: number;
   /**
-   * Finite positive truncation range multiplier L (default: 10.0).
-   * Integration domain is [c1 - L*sqrt(c2 + sqrt(|c4|)), c1 + L*sqrt(c2 + sqrt(|c4|))].
+   * Initial number of cosine terms, from 2 through 65,536.
    */
-  truncation_l: number;
-  [k: string]: unknown;
+  initial_terms: number;
+  /**
+   * Positive absolute tolerance in discounted premium units per underlying.
+   */
+  price_abs_tol: number;
 }
 /**
  * Configuration for the deterministic credit factor-model calibrator.
@@ -4509,10 +4470,9 @@ export interface LocalVolParams {
 }
 /**
  * Local volatility surface `σ_loc(T, K)` on a rectangular expiry-by-strike
- * grid, extracted from an implied volatility surface via the Dupire formula.
- *
- * Off-grid queries are interpolated bilinearly; outside the grid the nearest
- * boundary value applies (flat extrapolation).
+ * grid. Explicit and pointwise grids interpolate bilinearly. Premium-calibrated
+ * rows are constant across each preceding tenor interval and linear in strike.
+ * Outside the grid the nearest boundary value applies.
  *
  * # Invariants
  *
@@ -4525,9 +4485,17 @@ export interface LocalVolParams {
  */
 export interface LocalVolSurface {
   /**
+   * Calibration carry basis indexed by time: inception spot followed by one outright forward per tenor.
+   */
+  calibration_forwards?: number[] | null;
+  /**
    * Expiry axis in years, strictly increasing and non-negative.
    */
   expiries: number[];
+  /**
+   * Source and time interpolation policy.
+   */
+  kind: LocalVolGridKind;
   /**
    * Local volatilities as annualized decimals, finite and non-negative,
    * row-major: `local_vols[expiry_index * strikes.len() + strike_index]`.
@@ -4603,7 +4571,7 @@ export interface MoneyEstimate {
    *
    * See [`crate::monte_carlo::estimate::Estimate::num_simulated_paths`]. Equal to
    * `num_paths` without variance reduction, or `2 * num_paths` with
-   * antithetic variates.
+   * antithetic variates for a pure pricing run. Fitted issuer policies also count their independent training legs.
    */
   num_simulated_paths: number;
   /**
@@ -4719,36 +4687,6 @@ export interface MertonImpliedEquity {
    * Implied annualized equity volatility, as a decimal.
    */
   vol: number;
-}
-/**
- * Merton (1976) jump-diffusion characteristic function.
- */
-export interface MertonJumpCf {
-  /**
-   * Jump intensity (expected number of jumps per year).
-   */
-  lambda: number;
-  /**
-   * Mean of log-jump size.
-   */
-  mu_j: number;
-  /**
-   * Dividend yield.
-   */
-  q: number;
-  /**
-   * Risk-free rate.
-   */
-  r: number;
-  /**
-   * Diffusion volatility.
-   */
-  sigma: number;
-  /**
-   * Standard deviation of log-jump size.
-   */
-  sigma_j: number;
-  [k: string]: unknown;
 }
 /**
  * Merton structural credit model.
@@ -5129,9 +5067,9 @@ export interface OptionCalculation {
  */
 export interface OptionCalculationResult {
   /**
-   * Greeks at `implied_vol`.
+   * Greeks at the solved or supplied volatility, absent at zero volatility or expiry.
    */
-  greeks: OptionGreeks;
+  greeks: OptionGreeks | null;
   /**
    * Volatility the price and Greeks are at: the supplied vol for a price
    * solve, the solved implied volatility otherwise.
@@ -5348,6 +5286,11 @@ export interface PortfolioLossConfig {
    * Number of simulated paths in `1..=MAX_PORTFOLIO_LOSS_PATHS`.
    */
   num_paths: number;
+  /**
+   * Zero-based coordinate in the unscaled common Gaussian vector for stochastic
+   * recovery with nonzero systematic loading. All other severities omit it.
+   */
+  recovery_factor_index?: number | null;
   /**
    * Root seed for path-indexed Philox streams.
    */
@@ -5986,6 +5929,19 @@ export interface RoughBergomiParams {
   xi: ForwardVarianceCurve;
 }
 /**
+ * Absolute-premium and relative-time-value tolerances for rough Heston Fourier inversion.
+ */
+export interface RoughHestonControls {
+  /**
+   * Positive absolute tolerance in discounted premium per unit.
+   */
+  price_abs_tol: number;
+  /**
+   * Relative tolerance strictly between zero and one, applied to time value.
+   */
+  price_rel_tol: number;
+}
+/**
  * Rough Heston model parameters for Fourier-based European option pricing.
  */
 export interface RoughHestonFourierParams {
@@ -6267,12 +6223,6 @@ export interface TradeParams {
    * the order).
    */
   reference_price?: number | null;
-  /**
-   * Risk aversion parameter for trajectory optimization; `None` falls
-   * back to the model's internal default (currently `1e-6` in the
-   * Almgren-Chriss trajectory solver).
-   */
-  risk_aversion?: number | null;
 }
 /**
  * Loss statistics for one attachment/detachment tranche over a simulated pool loss distribution.
@@ -6335,32 +6285,6 @@ export interface TransitionMatrix {
   data: [number[], number, number];
   horizon: number;
   scale: RatingScale;
-}
-/**
- * Variance Gamma model characteristic function.
- */
-export interface VarianceGammaCf {
-  /**
-   * Variance rate of the Gamma subordinator (`nu > 0`).
-   */
-  nu: number;
-  /**
-   * Dividend yield.
-   */
-  q: number;
-  /**
-   * Risk-free rate.
-   */
-  r: number;
-  /**
-   * Volatility of the subordinated Brownian motion (`sigma > 0`).
-   */
-  sigma: number;
-  /**
-   * Drift of the subordinated Brownian motion.
-   */
-  theta: number;
-  [k: string]: unknown;
 }
 /**
  * Workout and resolution costs.

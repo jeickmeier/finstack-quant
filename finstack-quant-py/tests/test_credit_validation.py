@@ -72,8 +72,8 @@ def test_lgd_typed_surface() -> None:
     assert credit.lgd.DownturnLgd.from_registry_id("basel_unsecured").method == "regulatory_floor"
     assert pickle.loads(pickle.dumps(floor)).adjust(0.10) == pytest.approx(0.25)  # noqa: S301 - trusted in-process round trip
 
-    revolver = credit.lgd.EadCalculator.revolver(60.0, 40.0)
-    assert revolver.ead == pytest.approx(90.0)
+    revolver = credit.lgd.EadCalculator(60.0, 40.0, 0.40)
+    assert revolver.ead == pytest.approx(76.0)
     assert revolver.utilization == pytest.approx(0.6)
     assert revolver.leq_from_observed_ead(80.0) == pytest.approx(0.5)
     assert credit.lgd.EadCalculator.term_loan(100.0).leq_from_observed_ead(100.0) is None

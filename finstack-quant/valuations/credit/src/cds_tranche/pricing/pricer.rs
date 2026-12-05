@@ -1,10 +1,11 @@
 //! `CdsTranchePricer`, its numerical constants and the internal pool and
 //! expected-loss row types.
 
+use finstack_quant_core::Result;
 use finstack_quant_core::cashflow::CashFlow;
 use finstack_quant_core::dates::Date;
 use finstack_quant_models::correlation::{Copula, CopulaSpec};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 // Pricing Model Constants
 //
@@ -13,8 +14,8 @@ use std::sync::Arc;
 
 /// Absolute error budget for one capped pool expectation, in portfolio
 /// fractions. Tail truncation and nested-factor quadrature each consume a
-/// share of this budget. Student-t pricing uses the copula's product Gauss
-/// rule and ignores it.
+/// share of this budget. Student-t pricing also checks the difference between
+/// its two scale rules against this budget.
 pub(super) const INTEGRATION_TOLERANCE: f64 = 1e-10;
 
 /// Maximum adaptive subdivisions per conditioning interval. The summed
@@ -49,26 +50,6 @@ pub(super) const GRID_STEP: f64 = 0.001;
 /// Numerical tolerance for integration convergence and boundary checks
 pub(super) const NUMERICAL_TOLERANCE: f64 = 1e-10;
 
-/// Probability clamp epsilon to avoid 0/1 extremes in probits/CDFs
-pub(super) const PROBABILITY_CLIP: f64 = 1e-12;
-
-/// Homogeneity-detection tolerance for the heterogeneous EL path.
-///
-/// A bespoke pool is treated as "effectively homogeneous" — and routed to the
-/// faster homogeneous binomial path — when its per-issuer default
-/// probabilities, LGDs *and* weights are each uniform to within this
-/// absolute tolerance. The SAME tolerance is applied to all three vectors so
-/// the model-branch switch is consistent: a pool that is uniform in PD must
-/// not be judged heterogeneous in LGD (or vice versa) merely because the
-/// checks used different epsilons.
-///
-/// `1e-9` is appropriate because PD, LGD and weight are all dimensionless
-/// quantities in `[0, 1]`: it is tight enough that any genuinely
-/// heterogeneous pool (issuer dispersion ≫ `1e-9`) is detected, and loose
-/// enough to absorb the floating-point round-off in equal weights built as
-/// `1.0 / n` (worst-case `n·ε ≈ 125 · 2.2e-16 ≈ 3e-14 ≪ 1e-9`).
-pub(super) const HOMOGENEITY_TOLERANCE: f64 = 1e-9;
-
 /// Hard cap on convolution PMF points. Exceeding it returns an error;
 /// an exact calculation never silently switches to an approximation.
 pub(super) const MAX_GRID_POINTS: usize = 200_000;
@@ -90,7 +71,7 @@ pub(super) const PAR_SPREAD_TOLERANCE: f64 = 1e-6;
 /// The copula instance is constructed and validated at pricer creation and
 /// reused for the pricer's lifetime. Gaussian, RFL, and multi-factor expected
 /// losses use adaptive integration over every conditioning factor with explicit
-/// tail and convergence budgets. Student-t uses the copula's product Gauss rule.
+/// tail and convergence budgets. Student-t compares two shared-scale quadratures and rejects unresolved prices.
 ///
 /// Default settings follow ISDA standard model conventions: mid-period
 /// protection timing, accrual-on-default in the premium leg, T+1 settlement
@@ -100,6 +81,14 @@ pub struct CdsTranchePricer {
     pub(super) copula_spec: CopulaSpec,
     pub(super) fixed_correlation: Option<f64>,
     pub(super) copula: Arc<dyn Copula>,
+    /// Lazily prepared 32- and 64-node positive chi-squared scale rules.
+    pub(super) student_t_rules: Arc<OnceLock<Result<StudentTScaleRules>>>,
+}
+
+/// Normalized mixing rules, in increasing order of accuracy.
+pub(super) struct StudentTScaleRules {
+    pub(super) coarse: Vec<(f64, f64)>,
+    pub(super) fine: Vec<(f64, f64)>,
 }
 
 /// Which per-name exposure a capped pool expectation integrates over.

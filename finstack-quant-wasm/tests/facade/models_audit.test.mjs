@@ -23,6 +23,28 @@ test('checked Black-Scholes rejects invalid spot inputs', () => {
   }
 });
 
+test('one-day Merton quotes require a qualified window', () => {
+  for (const strike of [101, 102]) {
+    const contract = {
+      spot: 100,
+      strike,
+      rate: 0,
+      dividend_yield: 0,
+      time_to_expiry: 1 / 365,
+      option_type: 'call',
+    };
+    assert.throws(
+      () =>
+        facade.models.mertonJumpCosPrice(contract, 0.1, -0.2, 0.2, 1, {
+          initial_terms: 128,
+          initial_l: 10,
+          price_abs_tol: 1e-8,
+        }),
+      /window/
+    );
+  }
+});
+
 test('COS rejects an empty expansion', () => {
   assert.throws(() =>
     facade.models.bsCosPrice(
@@ -35,7 +57,7 @@ test('COS rejects an empty expansion', () => {
         option_type: 'call',
         volatility: 0.2,
       },
-      0
+      { initial_terms: 0, initial_l: 10, price_abs_tol: 1e-8 }
     )
   );
 });
@@ -45,28 +67,34 @@ test('COS reports invalid market inputs as exceptions without a panic', () => {
     for (const isCall of [true, false]) {
       assert.throws(
         () =>
-          facade.models.bsCosPrice({
-            spot: invalid,
-            strike: 100,
-            rate: 0.05,
-            dividend_yield: 0,
-            time_to_expiry: 1,
-            option_type: isCall ? 'call' : 'put',
-            volatility: 0.2,
-          }),
+          facade.models.bsCosPrice(
+            {
+              spot: invalid,
+              strike: 100,
+              rate: 0.05,
+              dividend_yield: 0,
+              time_to_expiry: 1,
+              option_type: isCall ? 'call' : 'put',
+              volatility: 0.2,
+            },
+            { initial_terms: 128, initial_l: 10, price_abs_tol: 1e-8 }
+          ),
         /spot/
       );
       assert.throws(
         () =>
-          facade.models.bsCosPrice({
-            spot: 100,
-            strike: invalid,
-            rate: 0.05,
-            dividend_yield: 0,
-            time_to_expiry: 1,
-            option_type: isCall ? 'call' : 'put',
-            volatility: 0.2,
-          }),
+          facade.models.bsCosPrice(
+            {
+              spot: 100,
+              strike: invalid,
+              rate: 0.05,
+              dividend_yield: 0,
+              time_to_expiry: 1,
+              option_type: isCall ? 'call' : 'put',
+              volatility: 0.2,
+            },
+            { initial_terms: 128, initial_l: 10, price_abs_tol: 1e-8 }
+          ),
         /strike/
       );
     }
@@ -84,7 +112,8 @@ test('COS reports invalid market inputs as exceptions without a panic', () => {
         },
         -0.2,
         -0.1,
-        0.2
+        0.2,
+        { initial_terms: 128, initial_l: 10, price_abs_tol: 1e-8 }
       ),
     /sigma/
   );
@@ -102,7 +131,8 @@ test('COS reports invalid market inputs as exceptions without a panic', () => {
         0.2,
         -0.1,
         0.1,
-        -0.1
+        -0.1,
+        { initial_terms: 128, initial_l: 10, price_abs_tol: 1e-8 }
       ),
     /lambda/
   );
@@ -113,7 +143,7 @@ test('SABR diagnostics accept a flat smile on uneven strikes', () => {
   const smile = new facade.models.volatility.SabrSmile(params, 100, 1, 'black_lognormal');
   try {
     const result = smile.validateNoArbitrage([99, 100, 120], 0);
-    assert.equal(result.passed, true);
+    assert.equal(result.status, 'passed');
     assert.deepEqual(result.violations, []);
     assert.throws(
       () => smile.validateNoArbitrage([100, 99, 120], 0),

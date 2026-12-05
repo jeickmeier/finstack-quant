@@ -1616,6 +1616,46 @@ fn mean_reverting_up_prob_is_coherent() {
     );
 }
 
+#[test]
+fn negative_departing_rate_prices_a_floorlet_and_terminal_has_no_departing_interval() {
+    struct NegativeRateCoupon;
+    impl TreeValuator for NegativeRateCoupon {
+        fn value_at_maturity(&self, state: &NodeState) -> Result<f64> {
+            assert_eq!(
+                (state.interest_rate, state.hazard_rate, state.df),
+                (None, None, None)
+            );
+            Ok(0.0)
+        }
+        fn value_at_node(&self, state: &NodeState, continuation: f64, _dt: f64) -> Result<f64> {
+            let rate = state.interest_rate.expect("departing signed rate");
+            let df = state.df.expect("departing interval discount");
+            assert!((rate + 0.01).abs() < 1e-13 && df > 1.0);
+            Ok(continuation
+                + if state.step == 1 {
+                    100_000_000.0 * (-rate).max(0.0)
+                } else {
+                    0.0
+                })
+        }
+    }
+    let mut tree = RatesCreditTree::new(RatesCreditConfig {
+        steps: 2,
+        ..Default::default()
+    });
+    tree.calibrate(&RatesCreditCalibrationTargets {
+        times: vec![0.0, 1.0, 2.0],
+        discount_factors: vec![1.0, 0.01_f64.exp(), 0.02_f64.exp()],
+        survival_probabilities: vec![1.0; 3],
+        recovery_rate: 0.4,
+    })
+    .expect("negative curve");
+    let pv = tree
+        .price_with_node_coupons(0.0, &NegativeRateCoupon, &[])
+        .expect("floorlet");
+    assert!((pv - 1_010_050.167084168).abs() < 1e-6, "{pv}");
+}
+
 /// Valuator reading every node datum the rates-credit tree hands to valuators.
 struct NodeProbeValuator;
 
@@ -1641,10 +1681,10 @@ impl TreeValuator for NodeProbeValuator {
     }
 }
 
-/// Bit-exact price with a non-zero OAS and a folded node coupon: the node
-/// state and the OAS argument must not perturb the induction arithmetic.
+/// Forward state prices independently value the signed node coupons, terminal
+/// redemption and floating reset paid two steps after it is observed.
 #[test]
-fn rates_credit_tree_price_is_bit_pinned() {
+fn rates_credit_rollback_matches_forward_state_prices() {
     let disc = sloped_discount_curve();
     let haz = test_hazard_curve();
     let steps = 20;
@@ -1678,9 +1718,56 @@ fn rates_credit_tree_price_is_bit_pinned() {
     let price = tree
         .price_with_node_coupons(oas_bp, &NodeProbeValuator, std::slice::from_ref(&coupon))
         .expect("price");
-    assert_eq!(
-        price.to_bits(),
-        4_604_426_879_107_543_405_u64,
-        "price={price}"
+    let stride = steps + 1;
+    let mut live = vec![0.0; stride * stride];
+    let mut reset_cash = vec![0.0; stride * stride];
+    let projected = tree
+        .conditional_discount_factors(n, m)
+        .expect("rate-factor zero bonds");
+    live[0] = 1.0;
+    let mut expected = 0.0;
+    for k in 0..steps {
+        let mut next_live = vec![0.0; stride * stride];
+        let mut next_cash = vec![0.0; stride * stride];
+        for (i, row) in live.chunks_exact(stride).take(k + 1).enumerate() {
+            let rate = tree.rate_at_node(k, i).expect("signed rate");
+            let df = (-(rate + oas_bp / 10_000.0) * dt).exp();
+            for (j, &state_price) in row.iter().take(k + 1).enumerate() {
+                let pos = i * stride + j;
+                let hazard = tree.hazard_at_node(k, j).expect("intensity").max(0.0);
+                let survival = (-hazard * dt).exp();
+                expected +=
+                    state_price * (1e-3 * rate + 1e-3 * df + 1e-6 * oas_bp + 1e-9 * k as f64);
+                let cash = if k == n {
+                    state_price * 100.0 * (1.0 / projected[i] - 1.0 - tau * slice_fwd)
+                } else if k < m {
+                    reset_cash[pos]
+                } else {
+                    0.0
+                };
+                if k == m {
+                    expected += reset_cash[pos];
+                }
+                let p = tree
+                    .transition_probabilities(k, i, j)
+                    .expect("joint transitions");
+                for (child, prob) in [
+                    (pos + stride + 1, p.up_up),
+                    (pos + stride, p.up_down),
+                    (pos + 1, p.down_up),
+                    (pos, p.down_down),
+                ] {
+                    next_live[child] += state_price * prob * df * survival;
+                    next_cash[child] += cash * prob * df * survival;
+                }
+            }
+        }
+        live = next_live;
+        reset_cash = next_cash;
+    }
+    expected += live.iter().sum::<f64>() * (1.0 + oas_bp / 10_000.0);
+    assert!(
+        (price - expected).abs() < 1e-13,
+        "rollback={price}, forward={expected}"
     );
 }

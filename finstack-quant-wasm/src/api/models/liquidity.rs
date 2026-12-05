@@ -23,23 +23,21 @@ pub fn roll_effective_spread(
     Ok(liquidity::roll_effective_spread(&returns))
 }
 
-/// Compute the Amihud illiquidity ratio from aligned returns and volumes.
-/// @param returns - Decimal returns in time order, as a `number[]` or `Float64Array`.
-/// @param volumes - Positive traded volumes aligned with `returns`, as a `number[]` or `Float64Array`.
-/// @returns Mean absolute return per unit volume, or `undefined` for an invalid sample.
-///
-/// # Errors
-///
-/// Throws a `TypeError` if either argument is not an array of numbers.
-/// Invalid estimator samples return `undefined`.
+/// Estimate Amihud illiquidity from daily simple returns and actual cash turnover.
+/// @param returns - Daily decimal returns of at least −1 in chronological order.
+/// @param cashTurnover - Corresponding positive traded values in one currency.
+/// @returns Mean absolute return per unit of currency, or undefined for an empty sample.
+/// @throws If either array is malformed, rows are unaligned, or the estimate is out of range.
 #[wasm_bindgen(js_name = amihudIlliquidity)]
 pub fn amihud_illiquidity(
     #[wasm_bindgen(unchecked_param_type = "NumericArray")] returns: JsValue,
-    #[wasm_bindgen(unchecked_param_type = "NumericArray")] volumes: JsValue,
+    #[wasm_bindgen(js_name = "cashTurnover", unchecked_param_type = "NumericArray")] cash_turnover: JsValue,
 ) -> Result<Option<f64>, JsValue> {
-    let returns = js_f64_seq(&returns, "returns")?;
-    let volumes = js_f64_seq(&volumes, "volumes")?;
-    Ok(liquidity::amihud_illiquidity(&returns, &volumes))
+    liquidity::amihud_illiquidity(
+        &js_f64_seq(&returns, "returns")?,
+        &js_f64_seq(&cash_turnover, "cashTurnover")?,
+    )
+    .map_err(to_js_err)
 }
 
 /// Calculate the trading days required to liquidate a position.
@@ -132,29 +130,25 @@ pub fn lvar_bangia(
     to_js_value(&result)
 }
 
-/// Estimate price-space Kyle lambda using an Amihud-ratio proxy.
-///
-/// Argument order matches `amihudIlliquidity`: returns first, then volumes.
-/// @param returns - Decimal returns in time order, as a `number[]` or `Float64Array`.
-/// @param volumes - Positive volume observations aligned with `returns`, as a `number[]` or `Float64Array`.
-/// @param referencePrice - Positive price per share or contract.
-/// @returns Estimated price-space impact coefficient, or `undefined` for invalid inputs.
-///
-/// # Errors
-///
-/// Throws a `TypeError` if `returns` or `volumes` is not an array of numbers.
-/// Invalid estimator samples return `undefined`.
-#[wasm_bindgen(js_name = kyleLambda)]
-pub fn kyle_lambda(
+/// Estimate an unsigned-volume proxy for Kyle's permanent price impact.
+/// @param returns - Daily simple decimal returns of at least −1 in chronological order.
+/// @param shareVolumes - Aligned positive quantities traded, in shares or contracts.
+/// @param referencePrice - Positive currency price per corresponding share or contract.
+/// @returns Impact in currency per squared traded unit, or undefined for an empty sample.
+/// @throws If the samples or price are invalid, or the estimate is out of range.
+#[wasm_bindgen(js_name = kyleVolumeProxy)]
+pub fn kyle_volume_proxy(
     #[wasm_bindgen(unchecked_param_type = "NumericArray")] returns: JsValue,
-    #[wasm_bindgen(unchecked_param_type = "NumericArray")] volumes: JsValue,
+    #[wasm_bindgen(js_name = "shareVolumes", unchecked_param_type = "NumericArray")] share_volumes: JsValue,
     #[wasm_bindgen(js_name = "referencePrice", unchecked_param_type = "number")]
     reference_price: JsValue,
 ) -> Result<Option<f64>, JsValue> {
-    let reference_price = js_f64(&reference_price, "referencePrice")?;
-    let returns = js_f64_seq(&returns, "returns")?;
-    let volumes = js_f64_seq(&volumes, "volumes")?;
-    Ok(liquidity::kyle_lambda(&returns, &volumes, reference_price))
+    liquidity::kyle_volume_proxy(
+        &js_f64_seq(&returns, "returns")?,
+        &js_f64_seq(&share_volumes, "shareVolumes")?,
+        js_f64(&reference_price, "referencePrice")?,
+    )
+    .map_err(to_js_err)
 }
 
 macro_rules! liquidity_profile_metric {
@@ -320,7 +314,7 @@ liquidity_profile_metric!(
 ///
 /// Twin of the Rust `TradeParams::effective_reference_price` and the Python
 /// property `TradeParams.effective_reference_price`.
-/// @param params - `TradeParams` object or JSON (`quantity`, `horizon_days`, `daily_volatility`, `risk_aversion`, `reference_price`, `profile`).
+/// @param params - `TradeParams` object or JSON (`quantity`, `horizon_days`, `daily_volatility`, `reference_price`, `profile`).
 /// @returns The reference price in price units.
 ///
 /// @example
@@ -369,8 +363,8 @@ pub fn trade_params_effective_reference_price(
 ///   avg_trade_size: 500, spread_volatility: 0.0002, spread_volatility_kind: "relative" as const, observation_days: 20,
 /// };
 /// const model = new models.liquidity.AlmgrenChrissModel(1e-7, 1e-6, 1.0);
-/// const params = { quantity: 50000, horizon_days: 5, daily_volatility: 0.02, profile, risk_aversion: 1e-6, reference_price: null };
-/// console.log(model.estimateCost(params).total_cost, model.optimalTrajectory(params, 5).quantities);
+/// const params = { quantity: 50000, horizon_days: 5, daily_volatility: 0.02, profile, reference_price: null };
+/// console.log(model.estimateCost(params).total_cost, model.optimalTrajectory(params, 5, 1e-6).quantities);
 /// model.free();
 /// ```
 #[wasm_bindgen(js_name = AlmgrenChrissModel)]
@@ -389,18 +383,13 @@ wasm_getters!(JsAlmgrenChrissModel, AlmgrenChrissModel |s| {
     delta -> f64 = s.inner.delta();
 });
 
-macro_rules! impact_model_methods {
-    (
-        $js:ident, $class:ident {
-            $(#[$traj_doc:meta])*
-            optimal_trajectory
-        }
-    ) => {
+macro_rules! impact_estimate_cost {
+    ($js:ident, $class:ident) => {
         #[finstack_quant_wasm_macros::plain_docs]
         #[wasm_bindgen(js_class = $class)]
         impl $js {
             /// Expected cost and risk of executing a trade at a uniform rate.
-            /// @param params - `TradeParams` object or JSON: `quantity` (signed, in units), `horizon_days`, `daily_volatility`, `profile` (a `LiquidityProfile`), and optional `risk_aversion` and `reference_price`.
+            /// @param params - `TradeParams` object or JSON: `quantity` (signed, in units), `horizon_days`, `daily_volatility`, `profile` (a `LiquidityProfile`), and an optional `reference_price`.
             /// @returns The `ImpactEstimate` object (`permanent_impact`, `temporary_impact`, `total_cost`, `cost_bp`, `execution_risk`).
             ///
             /// # Errors
@@ -415,45 +404,43 @@ macro_rules! impact_model_methods {
                 let params: TradeParams = from_js_json(&params, "params")?;
                 to_js_value(&self.inner.estimate_cost(&params).map_err(to_js_err)?)
             }
-
-            $(#[$traj_doc])*
-            #[wasm_bindgen(js_name = optimalTrajectory, unchecked_return_type = "generated.models.ExecutionTrajectory")]
-            pub fn optimal_trajectory(
-                &self,
-                #[wasm_bindgen(unchecked_param_type = "generated.models.TradeParams | string")]
-                params: JsValue,
-                #[wasm_bindgen(js_name = "numBuckets", unchecked_param_type = "number")]
-                num_buckets: JsValue,
-            ) -> Result<JsValue, JsValue> {
-                let params: TradeParams = from_js_json(&params, "params")?;
-                let trajectory = self
-                    .inner
-                    .optimal_trajectory(&params, js_uint(&num_buckets, "numBuckets")?)
-                    .map_err(to_js_err)?;
-                to_js_value(&trajectory)
-            }
         }
     };
 }
-
-impact_model_methods!(
-    JsAlmgrenChrissModel,
-    AlmgrenChrissModel {
-        /// Risk-averse optimal execution schedule (Almgren-Chriss 2000).
-        /// @param params - `TradeParams` object or JSON; `risk_aversion` selects the urgency of the schedule.
-        /// @param numBuckets - Number of equal time buckets over the horizon; a positive safe integer.
-        /// @returns The `ExecutionTrajectory` object (`quantities`, `remaining`, `time_points`, `expected_cost`, `cost_variance`).
-        ///
-        /// # Errors
-        ///
-        /// Throws a `validation` error if the parameters are malformed or
-        /// `numBuckets` is zero.
-        optimal_trajectory
-    }
-);
+impact_estimate_cost!(JsAlmgrenChrissModel, AlmgrenChrissModel);
+impact_estimate_cost!(JsKyleLambdaModel, KyleLambdaModel);
 
 #[wasm_bindgen(js_class = AlmgrenChrissModel)]
 impl JsAlmgrenChrissModel {
+    /// Optimize a linear temporary-impact execution schedule for the supplied risk preference.
+    /// @param params - Trade size, horizon, price and volatility as a TradeParams object or JSON.
+    /// @param numBuckets - Positive number of equal time intervals.
+    /// @param riskAversion - Nonnegative weight on inventory variance, in inverse currency.
+    /// @returns Per-bucket trades, remaining inventory, expected cost and variance.
+    /// @throws If the trade, bucket count or risk weight is invalid, or temporary impact is nonlinear.
+    #[wasm_bindgen(js_name = optimalTrajectory, unchecked_return_type = "generated.models.ExecutionTrajectory")]
+    pub fn optimal_trajectory(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "generated.models.TradeParams | string")]
+        params: JsValue,
+        #[wasm_bindgen(js_name = "numBuckets", unchecked_param_type = "number")]
+        num_buckets: JsValue,
+        #[wasm_bindgen(js_name = "riskAversion", unchecked_param_type = "number")]
+        risk_aversion: JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let params = from_js_json(&params, "params")?;
+        to_js_value(
+            &self
+                .inner
+                .optimal_trajectory(
+                    &params,
+                    js_uint(&num_buckets, "numBuckets")?,
+                    js_f64(&risk_aversion, "riskAversion")?,
+                )
+                .map_err(to_js_err)?,
+        )
+    }
+
     /// Model from explicit impact coefficients.
     /// @param gamma - Permanent-impact coefficient: price move per unit traded; non-negative.
     /// @param eta - Temporary-impact coefficient: price concession per unit of trading rate; non-negative.
@@ -507,7 +494,7 @@ impl JsAlmgrenChrissModel {
 /// ```typescript
 /// import init, { models } from "finstack-quant-wasm";
 /// await init();
-/// const model = models.liquidity.KyleLambdaModel.fromAmihud(1e-9, 100);
+/// const model = new models.liquidity.KyleLambdaModel(0.0001);
 /// console.log(model.lambda);
 /// model.free();
 /// ```
@@ -535,27 +522,26 @@ impl JsKyleLambdaModel {
             .map_err(to_js_err)
     }
 
-    /// Model whose lambda is implied by an Amihud illiquidity ratio.
-    /// @param amihudRatio - Amihud ratio: average absolute return per unit of traded value; non-negative.
-    /// @param referencePrice - Reference price used to turn the return impact into a price impact; positive.
-    /// @returns The Kyle model with `lambda = amihudRatio * referencePrice`.
-    ///
-    /// # Errors
-    ///
-    /// Throws a `validation` error if an input is negative or non-finite.
-    #[wasm_bindgen(js_name = fromAmihud)]
-    pub fn from_amihud(
-        #[wasm_bindgen(js_name = "amihudRatio", unchecked_param_type = "number")]
-        amihud_ratio: JsValue,
-        #[wasm_bindgen(js_name = "referencePrice", unchecked_param_type = "number")]
-        reference_price: JsValue,
-    ) -> Result<JsKyleLambdaModel, JsValue> {
-        KyleLambdaModel::from_amihud(
-            js_f64(&amihud_ratio, "amihudRatio")?,
-            js_f64(&reference_price, "referencePrice")?,
+    /// Split the signed trade equally across the execution horizon and score its risk.
+    /// @param params - Trade size, horizon, price and volatility as a TradeParams object or JSON.
+    /// @param numBuckets - Positive number of equal time intervals.
+    /// @returns The uniform trajectory, its expected impact cost and inventory variance.
+    /// @throws If the trade inputs or bucket count are invalid.
+    #[wasm_bindgen(js_name = uniformTrajectory, unchecked_return_type = "generated.models.ExecutionTrajectory")]
+    pub fn uniform_trajectory(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "generated.models.TradeParams | string")]
+        params: JsValue,
+        #[wasm_bindgen(js_name = "numBuckets", unchecked_param_type = "number")]
+        num_buckets: JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let params = from_js_json(&params, "params")?;
+        to_js_value(
+            &self
+                .inner
+                .uniform_trajectory(&params, js_uint(&num_buckets, "numBuckets")?)
+                .map_err(to_js_err)?,
         )
-        .map(|inner| Self { inner })
-        .map_err(to_js_err)
     }
 
     /// Kyle's lambda: price change per unit of signed order flow (Python `lambda_`).
@@ -564,19 +550,3 @@ impl JsKyleLambdaModel {
         self.inner.lambda()
     }
 }
-
-impact_model_methods!(
-    JsKyleLambdaModel,
-    KyleLambdaModel {
-        /// Execution schedule under linear impact.
-        /// @param params - `TradeParams` object or JSON describing the trade.
-        /// @param numBuckets - Number of equal time buckets over the horizon; a positive safe integer.
-        /// @returns The `ExecutionTrajectory` object (`quantities`, `remaining`, `time_points`, `expected_cost`, `cost_variance`).
-        ///
-        /// # Errors
-        ///
-        /// Throws a `validation` error if the parameters are malformed or
-        /// `numBuckets` is zero.
-        optimal_trajectory
-    }
-);

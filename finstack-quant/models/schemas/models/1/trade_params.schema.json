@@ -110,14 +110,6 @@
         "number",
         "null"
       ]
-    },
-    "risk_aversion": {
-      "description": "Risk aversion parameter for trajectory optimization; `None` falls\nback to the model's internal default (currently `1e-6` in the\nAlmgren-Chriss trajectory solver).",
-      "format": "double",
-      "type": [
-        "number",
-        "null"
-      ]
     }
   },
   "required": [

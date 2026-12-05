@@ -219,6 +219,7 @@ class PortfolioLossConfig:
         seed: int,
         confidence: float,
         copula: CopulaSpec,
+        recovery_factor_index: int | None = None,
     ) -> None:
         """
         Configure deterministic correlated portfolio-loss simulation.
@@ -235,6 +236,9 @@ class PortfolioLossConfig:
             ``(0, 1)``.
         copula : CopulaSpec
             Dependence model and factor configuration for correlated defaults.
+        recovery_factor_index : int or None, default None
+            Zero-based coordinate of the unscaled common Gaussian vector. Required
+            for stochastic recovery with nonzero systematic loading. Omit otherwise.
 
         Notes
         -----
@@ -302,6 +306,23 @@ class PortfolioLossConfig:
         Notes
         -----
         This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def recovery_factor_index(self) -> int | None:
+        """
+        Coordinate of the common Gaussian factor driving recovery.
+
+        Returns
+        -------
+        int or None
+            Zero-based systematic factor index, or ``None`` for independent or
+            constant severity.
+
+        Notes
+        -----
+        This accessor does not raise.
         """
         ...
 
@@ -1334,8 +1355,8 @@ def simulate_portfolio_loss(
 
     Losses are positive amounts. VaR is the nearest-rank empirical quantile at
     ``config.confidence``; expected shortfall averages exactly the worst
-    ``1 - config.confidence`` probability mass, with fractional boundary weight. If ``recovery`` is provided, its conditional LGD replaces
-    each exposure's constant LGD and exactly one systematic factor is required.
+    ``1 - config.confidence`` probability mass, with fractional boundary weight.
+    When supplied, the recovery model determines each defaulted name's loss severity.
 
     Parameters
     ----------
@@ -1348,8 +1369,9 @@ def simulate_portfolio_loss(
     config : PortfolioLossConfig
         Path count, RNG seed, confidence level, and dependence-model settings.
     recovery : RecoverySpec or None, default None
-        Optional conditional recovery model replacing constant exposure LGDs;
-        it requires a one-factor systematic copula.
+        Common recovery model sampled for each name. Stochastic recovery with
+        nonzero systematic loading uses the raw Gaussian coordinate chosen by
+        ``config.recovery_factor_index``, including under a Student-t copula.
 
     Returns
     -------
@@ -1365,11 +1387,11 @@ def simulate_portfolio_loss(
     ValueError
         If a DataFrame record does not match ``CreditExposure``; the path count or
         confidence level is invalid; the copula is not a
-        supported Gaussian or Student-t model; exposure identifiers are blank
+        supported Gaussian, two-factor Gaussian, or Student-t model; exposure identifiers are blank
         or duplicated; notionals, probabilities, LGDs, or factor loadings are
         non-finite or outside their supported ranges; factor-loading dimensions
-        differ or a loading norm exceeds one; conditional recovery is requested
-        without exactly one systematic factor; or simulation cannot produce
+        differ or a loading norm exceeds one; the recovery factor index is
+        missing, extraneous, or outside a nonempty pool's factor vector; or simulation cannot produce
         finite loss statistics.
 
     Examples

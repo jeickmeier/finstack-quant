@@ -145,6 +145,96 @@ mod tests {
     }
 
     #[test]
+    fn american_black_future_option_honors_node_budget_for_price_and_greeks() {
+        use finstack_quant_core::dates::DayCount;
+        use finstack_quant_models::types::ExerciseStyle;
+        use finstack_quant_valuations_core::instruments::{
+            GreekBumps, OptionGreekKind, OptionGreeksProvider, OptionGreeksRequest,
+        };
+
+        let as_of = date!(2026 - 01 - 01);
+        let market = MarketContext::new()
+            .insert(
+                DiscountCurve::flat("USD-OIS", as_of, 0.0, DayCount::Act365F)
+                    .expect("flat discount curve"),
+            )
+            .expect("insert curve");
+        let mut option = InterestRateFutureOption::example().expect("rate future option");
+        let european = option.npv_raw(&market, as_of).expect("European reference");
+        option.terms.exercise_style = ExerciseStyle::American;
+        option.terms.settlement = FutureOptionSettlement::Future {
+            underlying_last_trading_date: option.terms.expiry,
+            underlying_settlement_date: option.terms.expiry,
+            underlying_settlement_price: None,
+        };
+        let cfg = &mut option.instrument_pricing_overrides.model_config;
+        // Both default grids fit the standard limit and exceed this small one.
+        cfg.tree_node_budget = Some(100);
+        for result in [
+            option.npv_raw(&market, as_of),
+            option.cash_delta(&market, as_of),
+            option.cash_gamma(&market, as_of),
+            option.cash_vega(&market, as_of),
+            option.cash_theta(&market, as_of),
+        ] {
+            assert!(
+                result
+                    .expect_err("tree budget exceeded")
+                    .to_string()
+                    .contains("within 100 node evaluations")
+            );
+        }
+        for greek in [
+            OptionGreekKind::Delta,
+            OptionGreekKind::Gamma,
+            OptionGreekKind::Vega,
+            OptionGreekKind::Theta,
+        ] {
+            let request = OptionGreeksRequest {
+                greek,
+                base_pv: None,
+                bumps: GreekBumps::default(),
+            };
+            let error = option
+                .option_greeks(&market, as_of, &request)
+                .expect_err("Greek tree budget exceeded");
+            assert!(
+                error.to_string().contains("within 100 node evaluations"),
+                "{error}"
+            );
+        }
+        // Risk's default 201-step tree fits exactly, while PV targets 401 steps.
+        option
+            .instrument_pricing_overrides
+            .model_config
+            .tree_node_budget = Some(20_503);
+        assert!(option.npv_raw(&market, as_of).is_err());
+        assert!(option.cash_delta(&market, as_of).expect("201-step delta") > 0.0);
+
+        // The 5,001-step tree needs precisely 12,512,503 nodes. The 10-million
+        // default rejects it, while a higher explicit budget admits it. With
+        // zero rates and a martingale future, early exercise adds no value.
+        let cfg = &mut option.instrument_pricing_overrides.model_config;
+        cfg.tree_steps = Some(5_001);
+        cfg.tree_node_budget = None;
+        assert!(
+            option
+                .npv_raw(&market, as_of)
+                .expect_err("default tree budget")
+                .to_string()
+                .contains("within 10000000 node evaluations")
+        );
+        option
+            .instrument_pricing_overrides
+            .model_config
+            .tree_node_budget = Some(12_512_503);
+        let price = option
+            .npv_raw(&market, as_of)
+            .expect("exactly budgeted tree");
+        assert!((price - european).abs() < 1e-6, "{price} vs {european}");
+    }
+
+    #[test]
     fn rate_future_option_rejects_missing_rate_risk_transform() {
         let terms = FutureOptionTerms::example().expect("terms");
         let error = InterestRateFutureOption::builder()

@@ -209,15 +209,18 @@ export function createModelsService(
                 forward,
                 expiry,
                 vols: Array.from(smile.generateSmile(strikes)),
-                arbitrage: smile.validateNoArbitrage(strikes, request.rate),
+                arbitrage: smile.validateNoArbitrage(
+                  strikes,
+                  request.priceAbsTol,
+                ),
                 repaired:
-                  request.repairIterations == null
+                  request.maxAbsReduction == null
                     ? null
                     : Array.from(
                         smile.repairArbitrage(
                           strikes,
-                          request.rate,
-                          request.repairIterations,
+                          request.priceAbsTol,
+                          request.maxAbsReduction,
                         ),
                       ),
               };

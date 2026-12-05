@@ -231,26 +231,18 @@ class AltmanZScoreInputDict(TypedDict):
     X1: Working Capital / Total Assets.
     """
 
-ArbitrageSeverity: TypeAlias = Literal["negligible", "minor", "major", "critical"]
+ArbitrageStatus: TypeAlias = Literal["failed", "incomplete", "passed"]
 """
-Categorical severity of an arbitrage violation.
-
-Severity is a *function of magnitude relative to tolerance*, not of
-arbitrage type. The same `Butterfly` violation can be `Negligible` (a
-rounding artifact at deep wings) or `Critical` (negative density at ATM).
-Use the `Ord` derive to filter or sort: `Negligible` < `Minor` < `Major`
-< `Critical`.
+Verdict for a selected check or for a whole surface.
 """
 
 ArbitrageType: TypeAlias = Literal[
     "butterfly",
     "vertical_spread",
     "volatility_bounds",
+    "premium_bounds",
     "calendar_spread",
     "local_vol_density",
-    "svi_moment_bound",
-    "svi_butterfly_condition",
-    "svi_calendar_spread",
 ]
 """
 Classification of the arbitrage condition that was violated.
@@ -414,24 +406,6 @@ BetaShrinkage: TypeAlias = Literal["none"] | BetaShrinkageTowardOne
 OLS β shrinkage rule.
 """
 
-class BlackScholesCf(TypedDict):
-    """
-    Black-Scholes characteristic function.
-    """
-
-    q: float
-    """
-    Dividend yield.
-    """
-    r: float
-    """
-    Risk-free rate.
-    """
-    sigma: float
-    """
-    Volatility (annualized).
-    """
-
 class BrownianParams(TypedDict):
     """
     Parameters for one-dimensional Brownian motion with drift.
@@ -570,6 +544,32 @@ These tags are diagnostic metadata only. They do not change pricing logic by
 themselves.
 """
 
+class CheckCoverage(TypedDict):
+    """
+    Coverage and financial verdict for one selected family of probes.
+    """
+
+    breaches: int
+    """
+    Number of criteria breached by this family.
+    """
+    check: str
+    """
+    Selected family, such as call_price_spreads or calendar_spread.
+    """
+    evaluated: int
+    """
+    Number of probe locations actually evaluated.
+    """
+    required: int
+    """
+    Number of locations required to complete the selected checks.
+    """
+    status: ArbitrageStatus
+    """
+    Outcome for this family; any criterion breach takes precedence.
+    """
+
 class CirParams(TypedDict):
     """
     CIR process parameters.
@@ -613,13 +613,13 @@ class CopulaSpecStudentT(TypedDict):
 
     # Invariant
 
-    `degrees_of_freedom` **must** be finite and `> 2`. Programmatic
+    `degrees_of_freedom` **must** be in `(2, 1e8]`. Programmatic
     construction and [`CopulaSpec::build`] both reject invalid values.
     """
 
     degrees_of_freedom: float
     """
-    Degrees of freedom (must be > 2 for finite variance)
+    Degrees of freedom (must lie in `(2, 1e8]`)
     """
     type: Literal["student_t"]
 
@@ -697,15 +697,17 @@ class CosConfig(TypedDict):
     COS method configuration.
     """
 
-    num_terms: int
+    initial_l: float
     """
-    Number of cosine terms in `1..=`[`CosConfig::MAX_TERMS`] (default: 128).
-    More terms = higher accuracy for non-smooth or heavy-tailed densities.
+    Positive initial multiplier on the cumulant width.
     """
-    truncation_l: float
+    initial_terms: int
     """
-    Finite positive truncation range multiplier L (default: 10.0).
-    Integration domain is [c1 - L*sqrt(c2 + sqrt(|c4|)), c1 + L*sqrt(c2 + sqrt(|c4|))].
+    Initial number of cosine terms, from 2 through 65,536.
+    """
+    price_abs_tol: float
+    """
+    Positive absolute tolerance in discounted premium units per underlying.
     """
 
 class Ridge(TypedDict):
@@ -2132,13 +2134,17 @@ class LmmParams(TypedDict):
     Inner: N forwards, each with up to 3 factor loadings.
     """
 
+LocalVolGridKind: TypeAlias = Literal["explicit", "pointwise", "calibrated"]
+"""
+Origin and time interpretation of a local volatility grid.
+"""
+
 class LocalVolSurfaceDict(TypedDict):
     """
     Local volatility surface `σ_loc(T, K)` on a rectangular expiry-by-strike
-    grid, extracted from an implied volatility surface via the Dupire formula.
-
-    Off-grid queries are interpolated bilinearly; outside the grid the nearest
-    boundary value applies (flat extrapolation).
+    grid. Explicit and pointwise grids interpolate bilinearly. Premium-calibrated
+    rows are constant across each preceding tenor interval and linear in strike.
+    Outside the grid the nearest boundary value applies.
 
     # Invariants
 
@@ -2150,9 +2156,17 @@ class LocalVolSurfaceDict(TypedDict):
     Deserialization enforces the same invariants.
     """
 
+    calibration_forwards: NotRequired[list[float] | None]
+    """
+    Calibration carry basis indexed by time: inception spot followed by one outright forward per tenor.
+    """
     expiries: list[float]
     """
     Expiry axis in years, strictly increasing and non-negative.
+    """
+    kind: LocalVolGridKind
+    """
+    Source and time interpolation policy.
     """
     local_vols: list[float]
     """
@@ -2455,18 +2469,6 @@ class MertonImpliedEquity(TypedDict):
     Implied annualized equity volatility, as a decimal.
     """
 
-MertonJumpCf = TypedDict(
-    "MertonJumpCf",
-    {
-        "lambda": float,
-        "mu_j": float,
-        "q": float,
-        "r": float,
-        "sigma": float,
-        "sigma_j": float,
-    },
-)
-
 class MertonModelDict(TypedDict):
     """
     Merton structural credit model.
@@ -2686,7 +2688,7 @@ class MoneyEstimateDict(TypedDict):
 
     See [`crate::monte_carlo::estimate::Estimate::num_simulated_paths`]. Equal to
     `num_paths` without variance reduction, or `2 * num_paths` with
-    antithetic variates.
+    antithetic variates for a pure pricing run. Fitted issuer policies also count their independent training legs.
     """
     percentile_25: NotRequired[float | None]
     """
@@ -3215,6 +3217,11 @@ class PortfolioLossConfigDict(TypedDict):
     num_paths: int
     """
     Number of simulated paths in `1..=MAX_PORTFOLIO_LOSS_PATHS`.
+    """
+    recovery_factor_index: NotRequired[int | None]
+    """
+    Zero-based coordinate in the unscaled common Gaussian vector for stochastic
+    recovery with nonzero systematic loading. All other severities omit it.
     """
     seed: int
     """
@@ -4195,6 +4202,20 @@ RiskMeasure: TypeAlias = (
 Risk measure used when aggregating factor exposures.
 """
 
+class RoughHestonControls(TypedDict):
+    """
+    Absolute-premium and relative-time-value tolerances for rough Heston Fourier inversion.
+    """
+
+    price_abs_tol: float
+    """
+    Positive absolute tolerance in discounted premium per unit.
+    """
+    price_rel_tol: float
+    """
+    Relative tolerance strictly between zero and one, applied to time value.
+    """
+
 class RoughHestonFourierParams(TypedDict):
     """
     Rough Heston model parameters for Fourier-based European option pricing.
@@ -4546,7 +4567,7 @@ class StochasticDefaultSpecIntensityProcess(TypedDict):
 
     base_hazard: float
     """
-    Base annual hazard rate
+    Finite nonnegative intensity per year, with no probability upper bound.
     """
     correlation: NotRequired[float]
     """
@@ -5022,32 +5043,6 @@ Serializes in `snake_case`, matching the crate-wide wire convention and
 this type's own `Display` representation.
 """
 
-class VarianceGammaCf(TypedDict):
-    """
-    Variance Gamma model characteristic function.
-    """
-
-    nu: float
-    """
-    Variance rate of the Gamma subordinator (`nu > 0`).
-    """
-    q: float
-    """
-    Dividend yield.
-    """
-    r: float
-    """
-    Risk-free rate.
-    """
-    sigma: float
-    """
-    Volatility of the subordinated Brownian motion (`sigma > 0`).
-    """
-    theta: float
-    """
-    Drift of the subordinated Brownian motion.
-    """
-
 class ViolationLocation(TypedDict):
     """
     A point on the volatility surface where an arbitrage condition is violated.
@@ -5439,11 +5434,6 @@ class ArbitrageCheckConfig(TypedDict):
     """
     When supplied, require each grid volatility to lie in `(0, cap]` in its native annualized quote units.
     """
-    min_severity: NotRequired[ArbitrageSeverity]
-    """
-    Minimum severity to include in the report.
-    Violations below this severity are filtered out.
-    """
     tolerance: NotRequired[float]
     """
     Total-variance tolerance; call-price checks multiply its 1e-12 floor by the forward.
@@ -5464,22 +5454,12 @@ class ArbitrageViolation(TypedDict):
     """
     magnitude: float
     """
-    Magnitude in the units checked. For a SABR smile this is discounted premium;
+    Magnitude in the units checked. For a SABR smile this is unit forward premium;
     for a surface this is annual volatility, undiscounted premium, total variance,
     or the relevant density measure, according to the check.
     For butterfly: the negative second derivative value.
     For calendar spread: the variance decrease (w1 - w2) where w2 < w1.
-    For local vol density: the negative local variance value.
-    """
-    severity: ArbitrageSeverity
-    """
-    Categorical severity.
-    """
-    suggested_fix: NotRequired[float | None]
-    """
-    Suggested adjustment to the implied vol at this point to
-    remove the violation (in vol units, additive). `None` if no
-    simple fix is available.
+    For local volatility: the magnitude of the negative density or total-variance slope.
     """
     violation_type: ArbitrageType
     """
@@ -6489,9 +6469,9 @@ class OptionCalculationResultDict(TypedDict):
     Price, volatility and Greeks of one closed-form option calculation.
     """
 
-    greeks: OptionGreeks
+    greeks: OptionGreeks | None
     """
-    Greeks at `implied_vol`.
+    Greeks at the solved or supplied volatility, absent at zero volatility or expiry.
     """
     implied_vol: float
     """
@@ -7082,12 +7062,6 @@ class TradeParamsDict(TypedDict):
     when the profile was calibrated from a snapshot stale relative to
     the order).
     """
-    risk_aversion: NotRequired[float | None]
-    """
-    Risk aversion parameter for trajectory optimization; `None` falls
-    back to the model's internal default (currently `1e-6` in the
-    Almgren-Chriss trajectory solver).
-    """
 
 class WorkoutLgdDict(TypedDict):
     """
@@ -7117,29 +7091,11 @@ class ArbitrageReportDict(TypedDict):
     """
 
     calendar_coverage_gaps: list[str]
-    """
-    Missing or point-only coverage between adjacent expiries for the common-support calendar check.
-    """
-    counts_by_severity: dict[str, int]
-    """
-    Count of violations by severity.
-    """
     counts_by_type: dict[str, int]
-    """
-    Count of violations by type.
-    """
-    passed: bool
-    """
-    Whether all selected checks have coverage and no violations above Negligible.
-    """
+    coverage: list[CheckCoverage]
+    status: ArbitrageStatus
     violations: list[ArbitrageViolation]
-    """
-    All violations found, sorted by severity (critical first).
-    """
     vol_surface_id: str
-    """
-    Identifier of the volatility surface checked; anonymous SABR smiles use `sabr-smile`.
-    """
 
 class CreditCalibrationConfig(TypedDict):
     """
@@ -7773,7 +7729,7 @@ __all__ = [
     "AltmanZScoreInput",
     "ArbitrageCheckConfig",
     "ArbitrageReport",
-    "ArbitrageSeverity",
+    "ArbitrageStatus",
     "ArbitrageType",
     "ArbitrageViolation",
     "AssetDynamics",
@@ -7783,7 +7739,6 @@ __all__ = [
     "BasisKind",
     "BetaRecovery",
     "BetaShrinkage",
-    "BlackScholesCf",
     "BrownianParams",
     "BsGreeks",
     "BucketSizeThresholds",
@@ -7792,6 +7747,7 @@ __all__ = [
     "BumpUnits",
     "CalendarProbeScope",
     "CashflowType",
+    "CheckCoverage",
     "CheyetteRoughVolParams",
     "CirParams",
     "ClosedUnitIntervalF64Wire",
@@ -7894,6 +7850,7 @@ __all__ = [
     "LmeTerms",
     "LmeType",
     "LmmParams",
+    "LocalVolGridKind",
     "LocalVolParams",
     "LocalVolSurface",
     "LrmGreeks",
@@ -7908,7 +7865,6 @@ __all__ = [
     "MatchingConfig",
     "MertonBarrierType",
     "MertonImpliedEquity",
-    "MertonJumpCf",
     "MertonModel",
     "MertonReport",
     "MertonReportRequest",
@@ -7970,6 +7926,7 @@ __all__ = [
     "RiskDecomposition",
     "RiskMeasure",
     "RoughBergomiParams",
+    "RoughHestonControls",
     "RoughHestonFourierParams",
     "RoughHestonParams",
     "RunMetadata",
@@ -7999,7 +7956,6 @@ __all__ = [
     "TrancheLossStatistics",
     "TransitionMatrix",
     "UnmatchedPolicy",
-    "VarianceGammaCf",
     "ViolationLocation",
     "VolModel",
     "VolModelChoice",

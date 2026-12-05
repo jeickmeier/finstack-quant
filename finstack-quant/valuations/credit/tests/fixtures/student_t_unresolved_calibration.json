@@ -1,0 +1,109 @@
+{
+  "schema": "finstack_quant.calibration/1",
+  "plan": {
+    "id": "student-t",
+    "quote_sets": {
+      "q": [
+        "TR1"
+      ]
+    },
+    "steps": [
+      {
+        "id": "T",
+        "quote_set": "q",
+        "kind": "student_t",
+        "tranche_instrument_id": "TR1",
+        "discount_curve_id": "USD-OIS",
+        "initial_df": 4.0,
+        "df_bounds": [
+          3.9,
+          4.1
+        ],
+        "correlation": 0.3,
+        "base_date": "2025-01-01",
+        "notional": 25.0,
+        "date_regime": "standard",
+        "fit_id": "TR1-DF"
+      }
+    ]
+  },
+  "market_data": [
+    {
+      "base_correlation_curve_id": "CDX.NA.IG.42_5Y",
+      "id": "CDX.NA.IG.42",
+      "index_credit_curve_id": "CDX.NA.IG.42",
+      "num_constituents": 125,
+      "recovery_rate": 0.4,
+      "kind": "credit_index"
+    },
+    {
+      "kind": "cds_tranche_quote",
+      "id": "TR1",
+      "index": "CDX.NA.IG.42",
+      "series": 42,
+      "attachment": 0.03,
+      "detachment": 0.07,
+      "maturity": "2025-06-20",
+      "upfront_pct": 0.1,
+      "coupon_bp": 500,
+      "convention": {
+        "currency": "USD",
+        "doc_clause": "isda_na"
+      },
+      "index_version": 1,
+      "settlement_date": "2025-01-06",
+      "upfront_basis": "actual_cash",
+      "fit_tolerance": 0.001,
+      "credit_events": []
+    }
+  ],
+  "prior_market": [
+    {
+      "base": "2025-01-01",
+      "day_count": "act_360",
+      "id": "CDX.NA.IG.42",
+      "knot_points": [
+        [
+          1,
+          0.01
+        ],
+        [
+          10,
+          0.01
+        ]
+      ],
+      "recovery_rate": 0.4,
+      "kind": "hazard_curve"
+    },
+    {
+      "correlations": [
+        0.3,
+        0.3
+      ],
+      "detachment_points": [
+        3,
+        7
+      ],
+      "id": "CDX.NA.IG.42_5Y",
+      "kind": "base_correlation_curve"
+    },
+    {
+      "base": "2025-01-01",
+      "day_count": "act_365f",
+      "extrapolation": "extend",
+      "id": "USD-OIS",
+      "interp_style": "log_linear",
+      "knot_points": [
+        [
+          0,
+          1
+        ],
+        [
+          10,
+          0.75
+        ]
+      ],
+      "kind": "discount_curve"
+    }
+  ]
+}

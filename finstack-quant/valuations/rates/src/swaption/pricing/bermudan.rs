@@ -10,9 +10,7 @@ use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::math::time_grid::TimeGrid;
 use finstack_quant_core::money::Money;
 use finstack_quant_models::rates::clock::ModelDiscountCurve;
-use finstack_quant_models::rates::hull_white::{
-    HullWhiteCalibrationParams, fd_instantaneous_forward,
-};
+use finstack_quant_models::rates::hull_white::HullWhiteCalibrationParams;
 use finstack_quant_models::trees::hull_white_tree::HullWhiteTree;
 use finstack_quant_models::trees::hull_white_tree::HullWhiteTreeConfig;
 use finstack_quant_valuations_core::instruments::Instrument;
@@ -26,11 +24,9 @@ use finstack_quant_valuations_core::results::ValuationResult;
 use std::sync::Arc;
 
 use finstack_quant_models::monte_carlo::pricer::basis::PolynomialBasis;
-use finstack_quant_models::monte_carlo::process::ou::{
-    HullWhite1FProcess, calibrate_theta_from_curve,
-};
 use finstack_quant_models::rates::hw1f::Hw1fMcConfig;
 use finstack_quant_models::rates::hw1f::build_event_aligned_grid;
+use finstack_quant_models::rates::hw1f::{FittedHullWhite, Hw1fTermForward};
 
 /// Pricing method for Bermudan swaptions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -542,67 +538,7 @@ impl BermudanSwaptionPricer {
         // Build exercise-aligned time grid
         let (time_grid, exercise_indices) = self.config.lsmc_grid(&valid_exercise_times, ttm)?;
 
-        // Build θ(t) times for calibration (use grid times)
-        let theta_times: Vec<f64> = time_grid
-            .times()
-            .iter()
-            .copied()
-            .filter(|&t| t <= ttm)
-            .collect();
-
-        let model_curve = ModelDiscountCurve::new(disc.as_ref(), as_of)?;
-        let discount_fn = FallibleDiscountFn::new(&model_curve);
-
-        // Calibrate Hull-White parameters from discount curve
-        let hw_params = calibrate_theta_from_curve(
-            hw_params.kappa,
-            hw_params.sigma,
-            |t| discount_fn.eval(t),
-            &theta_times,
-        )
-        .map_err(|error| {
-            if let Some(curve_err) = discount_fn.take_error() {
-                PricingError::from_core(curve_err, PricingErrorContext::default())
-            } else {
-                PricingError::model_failure_with_context(
-                    error.to_string(),
-                    PricingErrorContext::default(),
-                )
-            }
-        })?;
-        if let Some(curve_err) = discount_fn.take_error() {
-            return Err(PricingError::from_core(
-                curve_err,
-                PricingErrorContext::default(),
-            ));
-        }
-
-        // Initial short rate f(0,0) of the `as_of`-rebased curve: the same
-        // estimator the θ fit starts its mean recursion from.
-        let initial_rate = match fd_instantaneous_forward(&|t| discount_fn.eval(t), 0.0) {
-            Some(rate) => {
-                if let Some(curve_err) = discount_fn.take_error() {
-                    return Err(PricingError::from_core(
-                        curve_err,
-                        PricingErrorContext::default(),
-                    ));
-                }
-                rate
-            }
-            None => {
-                if let Some(curve_err) = discount_fn.take_error() {
-                    return Err(PricingError::from_core(
-                        curve_err,
-                        PricingErrorContext::default(),
-                    ));
-                }
-                return Err(PricingError::model_failure_with_context(
-                    "discount curve has a non-positive discount factor at the valuation date"
-                        .to_string(),
-                    PricingErrorContext::default(),
-                ));
-            }
-        };
+        let forward = Hw1fTermForward::new(hw_params, disc.as_ref(), as_of)?;
 
         // Precompute affine bond reconstruction coefficients (ln A(t, T), B(t, T))
         // and delayed-coupon adjustments once per exercise date instead of on
@@ -613,16 +549,7 @@ impl BermudanSwaptionPricer {
             exercise_indices.iter().zip(&exercise_cashflows).enumerate()
         {
             let t = time_grid.time(step);
-            let sigma = hw_params.sigma_at_time(t)?;
-            let prepared =
-                cashflows.prepare_affine(t, hw_params.model.kappa, sigma, |u| discount_fn.eval(u));
-            if let Some(curve_err) = discount_fn.take_error() {
-                return Err(PricingError::from_core(
-                    curve_err,
-                    PricingErrorContext::default(),
-                ));
-            }
-            prepared_exercises.push(prepared?);
+            prepared_exercises.push(cashflows.prepare_affine(t, hw_params, &forward)?);
             step_to_slot[step] = Some(slot);
         }
 
@@ -634,7 +561,6 @@ impl BermudanSwaptionPricer {
             })?;
             prepared_exercises[slot].evaluate_rate(short_rate, terms)
         };
-        let hw_process = HullWhite1FProcess::new(hw_params);
 
         let mc_paths = self.effective_mc_paths(swaption);
         let lsmc_config = Hw1fMcConfig {
@@ -642,13 +568,13 @@ impl BermudanSwaptionPricer {
             ..self.config.mc
         };
 
-        let lsmc_pricer = SwaptionLsmcPricer::with_config(lsmc_config, hw_process);
+        let model = FittedHullWhite::new(hw_params.try_into()?, disc, as_of)?;
+        let lsmc_pricer = SwaptionLsmcPricer::with_config(lsmc_config, model);
 
         let basis = PolynomialBasis::new(self.config.mc.basis_degree)?;
 
         let estimate = lsmc_pricer.price_bermudan_with_grid(
             exercise_value,
-            initial_rate,
             &time_grid,
             &exercise_indices,
             &basis,
@@ -899,43 +825,6 @@ pub(crate) fn settled_result(swaption: &BermudanSwaption, as_of: Date) -> Valuat
     )
 }
 
-/// Adapter bridging a fallible [`ModelDiscountCurve`] into the `Fn(f64) -> f64`
-/// discount-factor callbacks expected by Hull-White calibration and bond helpers.
-///
-/// Latches the first curve evaluation error and returns a non-positive sentinel
-/// (`0.0`) so `fd_instantaneous_forward` and `hw_ln_a` abort immediately and
-/// callers propagate the original curve error instead of a generic failure.
-struct FallibleDiscountFn<'a> {
-    curve: &'a ModelDiscountCurve<'a>,
-    first_error: std::cell::RefCell<Option<finstack_quant_core::Error>>,
-}
-
-impl<'a> FallibleDiscountFn<'a> {
-    fn new(curve: &'a ModelDiscountCurve<'a>) -> Self {
-        Self {
-            curve,
-            first_error: std::cell::RefCell::new(None),
-        }
-    }
-
-    fn eval(&self, t: f64) -> f64 {
-        match self.curve.get_df(t) {
-            Ok(df) => df,
-            Err(err) => {
-                let mut slot = self.first_error.borrow_mut();
-                if slot.is_none() {
-                    *slot = Some(err);
-                }
-                0.0
-            }
-        }
-    }
-
-    fn take_error(&self) -> Option<finstack_quant_core::Error> {
-        self.first_error.borrow_mut().take()
-    }
-}
-
 /// Inputs of a live Bermudan for the Hull-White tree and LSMC engines.
 struct LiveBermudan {
     time_to_maturity: f64,
@@ -1108,7 +997,7 @@ mod lsmc_diagnostics_tests {
 
         // Curve ends at 1Y with `ExtrapolationPolicy::Error`, well short of the
         // swaption's maturity, so `ModelDiscountCurve::get_df` returns an
-        // explicit out-of-range validation error during θ(t) calibration.
+        // explicit out-of-range validation error during affine bond preparation.
         let short_curve = DiscountCurve::builder("USD-OIS")
             .base_date(as_of)
             .day_count(finstack_quant_core::dates::DayCount::Act365F)
@@ -1129,60 +1018,6 @@ mod lsmc_diagnostics_tests {
             msg.contains("exceeds maximum knot"),
             "expected underlying curve extrapolation error, got: {msg}"
         );
-    }
-
-    #[test]
-    fn fallible_discount_fn_latches_first_curve_error() {
-        use finstack_quant_core::market_data::traits::Discounting;
-        use finstack_quant_core::types::CurveId;
-
-        struct FailingFutureCurve {
-            id: CurveId,
-            base_date: Date,
-        }
-
-        impl Discounting for FailingFutureCurve {
-            fn id(&self) -> &CurveId {
-                &self.id
-            }
-
-            fn base_date(&self) -> Date {
-                self.base_date
-            }
-
-            fn df(&self, t: f64) -> finstack_quant_core::Result<f64> {
-                if t == 0.0 {
-                    Ok(1.0)
-                } else {
-                    Err(finstack_quant_core::Error::Validation(format!(
-                        "synthetic curve failure at t={t}"
-                    )))
-                }
-            }
-
-            fn instantaneous_forward(&self, t: f64) -> finstack_quant_core::Result<f64> {
-                Err(finstack_quant_core::Error::Validation(format!(
-                    "synthetic forward failure at t={t}"
-                )))
-            }
-        }
-
-        let curve = FailingFutureCurve {
-            id: CurveId::new("FAIL-DISC"),
-            base_date: date!(2026 - 01 - 15),
-        };
-        let model_curve = ModelDiscountCurve::new(&curve, curve.base_date).expect("rebased curve");
-        let adapter = FallibleDiscountFn::new(&model_curve);
-
-        assert!(fd_instantaneous_forward(&|t| adapter.eval(t), 0.0).is_none());
-        let err = adapter
-            .take_error()
-            .expect("adapter must latch underlying curve error");
-        assert!(
-            err.to_string().contains("synthetic curve failure"),
-            "unexpected latched error: {err}"
-        );
-        assert!(adapter.take_error().is_none());
     }
 }
 

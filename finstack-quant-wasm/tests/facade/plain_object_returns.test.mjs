@@ -39,7 +39,8 @@ test('SabrSmile.validateNoArbitrage returns a plain object', () => {
   const smile = new wasm.SabrSmile(params, 100.0, 1.0, 'black_lognormal');
   const diag = smile.validateNoArbitrage([80, 90, 100, 110, 120], 0.0);
   assertPlainObject(diag, 'validateNoArbitrage result');
-  assert.equal(typeof diag.passed, 'boolean');
+  assert.equal(diag.status, 'passed');
+  assert.ok(Array.isArray(diag.coverage));
   assert.ok(Array.isArray(diag.violations));
   assertPlainObject(diag.counts_by_type, 'arbitrage counts by type');
 });

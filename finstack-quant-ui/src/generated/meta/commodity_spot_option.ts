@@ -411,6 +411,13 @@ export default [
     "source": "https://finstack_quant.dev/schemas/common/1/instrument_pricing_overrides.schema.json#/$defs/ModelConfig/properties/hw1f_sigma_schedule/anyOf/1"
   },
   {
+    "path": "#/$defs/d_572ad1befb7d94914652/properties/hw1f_training_groups",
+    "source": "https://finstack_quant.dev/schemas/common/1/instrument_pricing_overrides.schema.json#/$defs/ModelConfig/properties/hw1f_training_groups",
+    "description": "Additional independent base streams for fitting a callable HW1F issuer policy. Defaults to the pricing group count.",
+    "format": "uint",
+    "minimum": 0
+  },
+  {
     "path": "#/$defs/d_572ad1befb7d94914652/properties/lmm_base_vol",
     "source": "https://finstack_quant.dev/schemas/common/1/instrument_pricing_overrides.schema.json#/$defs/ModelConfig/properties/lmm_base_vol",
     "description": "Pre-calibrated flat LMM forward-rate volatility loading scale.\n\nThis is the positive annualized decimal scale applied to the Bermudan\nLMM loading shape. Obtain it from the top-level calibration helper;\npricing never reads or fits a volatility surface.",
@@ -452,6 +459,21 @@ export default [
     "source": "https://finstack_quant.dev/schemas/common/1/instrument_pricing_overrides.schema.json#/$defs/ModelConfig/properties/rate_credit_correlation",
     "description": "Instantaneous correlation between the short-rate and hazard-rate\nshocks on the rates-credit lattice, in `[-1, 1]`.\n\n`None` and `0.0` both mean independent factors. A non-zero value is\nonly meaningful when **both** factor volatilities are positive;\notherwise it is rejected as an inert input rather than ignored.\nRequires `credit_curve_id`.\n\nFeasibility depends on the mean-reversion settings — see\n[`Self::hazard_mean_reversion`].",
     "format": "double"
+  },
+  {
+    "path": "#/$defs/d_572ad1befb7d94914652/properties/rough_heston_fourier",
+    "source": "https://finstack_quant.dev/schemas/common/1/instrument_pricing_overrides.schema.json#/$defs/ModelConfig/properties/rough_heston_fourier",
+    "description": "Required absolute premium and relative time-value tolerances on the rough Heston Fourier route."
+  },
+  {
+    "path": "#/$defs/d_572ad1befb7d94914652/properties/rough_heston_fourier/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/common/1/instrument_pricing_overrides.schema.json#/$defs/ModelConfig/properties/rough_heston_fourier/anyOf/0",
+    "ref": "#/$defs/RoughHestonControls",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/instrument_pricing_overrides.schema.json#/$defs/RoughHestonControls"
+  },
+  {
+    "path": "#/$defs/d_572ad1befb7d94914652/properties/rough_heston_fourier/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/common/1/instrument_pricing_overrides.schema.json#/$defs/ModelConfig/properties/rough_heston_fourier/anyOf/1"
   },
   {
     "path": "#/$defs/d_572ad1befb7d94914652/properties/structured_credit_pool_granularity",
@@ -499,9 +521,16 @@ export default [
     "source": "https://finstack_quant.dev/schemas/common/1/instrument_pricing_overrides.schema.json#/$defs/ModelConfig/properties/tree_model/anyOf/1"
   },
   {
+    "path": "#/$defs/d_572ad1befb7d94914652/properties/tree_node_budget",
+    "source": "https://finstack_quant.dev/schemas/common/1/instrument_pricing_overrides.schema.json#/$defs/ModelConfig/properties/tree_node_budget",
+    "description": "Maximum node evaluations per dated equity or commodity tree. The owner default is 10,000,000.",
+    "format": "uint",
+    "minimum": 0
+  },
+  {
     "path": "#/$defs/d_572ad1befb7d94914652/properties/tree_steps",
     "source": "https://finstack_quant.dev/schemas/common/1/instrument_pricing_overrides.schema.json#/$defs/ModelConfig/properties/tree_steps",
-    "description": "Number of time steps for tree-based pricing (e.g., 100).",
+    "description": "Tree step count; dated equity and commodity lattices treat this as the minimum target for exact event alignment.",
     "format": "uint",
     "minimum": 0
   },
@@ -551,7 +580,7 @@ export default [
   {
     "path": "#/$defs/d_6990e6c5e63d5457943c",
     "source": "https://finstack_quant.dev/schemas/instrument/1/commodity/commodity_spot_option.schema.json#/$defs/CommoditySpotOption",
-    "description": "Option on spot commodity. Options on a specified futures contract use\n[`crate::commodity::commodity_future_option::CommodityFutureOption`], including futures delivery.\n\n# Pricing\n\n- **European options**: Black-76 model using the forward price from the `PriceCurve`\n- **American options**: Binomial tree (Leisen-Reimer) with cost-of-carry derived from\n  the forward/spot relationship\n\nAnalytical delta measures currency per unit change in the resolved forward,\nholding discount factors and volatility fixed. At zero volatility or expiry,\nthe intrinsic-payoff derivative is used; delta is defined as zero exactly at\nthe strike, where the mathematical derivative does not exist.\n\n# American Option Assumptions\n\nFor American exercise, the model requires a spot price to build the binomial tree.\n`spot_id` must identify an observed spot for early exercise and Monte Carlo.\nA numeric scalar is in the underlying currency; a Money scalar must carry\nthat same currency.\nThe commodity forward is never substituted for the spot underlying.\nThe convenience yield (cost-of-carry) is implied from the forward/spot ratio:\n`q = r - ln(F/S)/T`\n\nBermudan exercise uses the configured exercise schedule and a binomial\ntree. The schedule must contain at least one strictly future date when the\noption is priced before expiry.\n\n# Forward Price Retrieval\n\nForward prices are retrieved from a `PriceCurve` (not a `ForwardCurve`).\nThe curve must be added via `MarketContext::insert_price_curve()`.\nIf `quoted_forward` is provided, it overrides the curve lookup."
+    "description": "Option on spot commodity. Options on a specified futures contract use\n[`crate::commodity::commodity_future_option::CommodityFutureOption`], including futures delivery.\n\n# Pricing\n\n- **European options**: Black-76 model using the forward price from the `PriceCurve`\n- **American options**: Binomial tree (Leisen-Reimer) with cost-of-carry derived from\n  the forward/spot relationship\n\nAnalytical delta measures currency per unit change in the resolved forward,\nholding discount factors and volatility fixed. The live Black-76 Greek\nbundle is unavailable at zero volatility or zero time to expiry. The price\nstill reflects discounted intrinsic value. After an exercise or fixing is\nobserved, exposure follows the resulting cash or physical settlement.\n\n# American Option Assumptions\n\nFor American exercise, the model requires a spot price to build the binomial tree.\n`spot_id` must identify an observed spot for early exercise and Monte Carlo.\nA numeric scalar is in the underlying currency; a Money scalar must carry\nthat same currency.\nThe commodity forward is never substituted for the spot underlying.\nThe convenience yield (cost-of-carry) is implied from the forward/spot ratio:\n`q = r - ln(F/S)/T`\n\nBermudan exercise uses the configured exercise schedule and a binomial\ntree. The schedule must contain at least one strictly future date when the\noption is priced before expiry.\n\n# Forward Price Retrieval\n\nForward prices are retrieved from a `PriceCurve` (not a `ForwardCurve`).\nThe curve must be added via `MarketContext::insert_price_curve()`.\nIf `quoted_forward` is provided, it overrides the curve lookup."
   },
   {
     "path": "#/$defs/d_6990e6c5e63d5457943c/properties/attributes",
@@ -808,6 +837,26 @@ export default [
     "path": "#/$defs/d_94cb251104de5cf587b6",
     "source": "https://finstack_quant.dev/schemas/common/1/instrument_pricing_overrides.schema.json#/$defs/Id",
     "description": "A phantom-typed identifier that prevents mixing different kinds of IDs.\n\nThis type wraps a string identifier with a phantom type parameter to ensure\ntype safety at compile time. Different `Id<T>` types with different `T`\ncannot be compared or mixed accidentally, preventing entire classes of bugs.\n\n# Type Parameters\n\n* `T` - Phantom type tag that distinguishes this ID from IDs with different tags\n\n# Invariants\n\n- Storage uses `Arc<str>` for efficient cloning\n- The phantom marker has zero size and runtime cost\n- Two `Id<T>` values are equal if their string values are equal\n- IDs with different type tags (`Id<A>` vs `Id<B>`) cannot be compared\n\n# Examples\n\n```rust\nuse finstack_quant_core::types::{CurveId, InstrumentId};\n\n// Create IDs with different type tags\nlet curve = CurveId::from(\"USD-SOFR\");\nlet bond = InstrumentId::from(\"ISIN:US912828XG60\");\n\n// Can compare IDs of the same type\nassert_eq!(curve, CurveId::from(\"USD-SOFR\"));\nassert_ne!(curve, CurveId::from(\"EUR-ESTR\"));\n\n// Cannot compare IDs of different types (compile error):\n// let _ = curve == bond;  // Error: mismatched types\n```\n\n# Thread Safety\n\n`Id<T>` is `Send + Sync` as it wraps an `Arc<str>`. Multiple threads can\nsafely share and clone IDs with minimal synchronization overhead."
+  },
+  {
+    "path": "#/$defs/d_98ec6b0c5b5145da8182",
+    "source": "https://finstack_quant.dev/schemas/common/1/instrument_pricing_overrides.schema.json#/$defs/RoughHestonControls",
+    "description": "Explicit error controls for a discounted rough Heston premium."
+  },
+  {
+    "path": "#/$defs/d_98ec6b0c5b5145da8182/properties/price_abs_tol",
+    "source": "https://finstack_quant.dev/schemas/common/1/instrument_pricing_overrides.schema.json#/$defs/RoughHestonControls/properties/price_abs_tol",
+    "description": "Positive absolute tolerance in discounted premium per unit.",
+    "exclusiveMinimum": 0,
+    "format": "double"
+  },
+  {
+    "path": "#/$defs/d_98ec6b0c5b5145da8182/properties/price_rel_tol",
+    "source": "https://finstack_quant.dev/schemas/common/1/instrument_pricing_overrides.schema.json#/$defs/RoughHestonControls/properties/price_rel_tol",
+    "description": "Relative tolerance strictly between zero and one, applied to time value.",
+    "exclusiveMaximum": 1,
+    "exclusiveMinimum": 0,
+    "format": "double"
   },
   {
     "path": "#/$defs/d_9c3fc047c6fea21344ad",

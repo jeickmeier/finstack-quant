@@ -2661,7 +2661,7 @@
   "models.credit.lgd.EadCalculator": {
     "kind": "class",
     "constructor": true,
-    "statics": ["fromJson", "revolver", "termLoan"],
+    "statics": ["fromJson", "termLoan"],
     "methods": ["free", "leqFromObservedEad", "toJson"],
     "getters": ["ead", "totalCommitment", "utilization"]
   },
@@ -2774,14 +2774,7 @@
   },
   "models.credit.pd": {
     "kind": "namespace",
-    "keys": [
-      "MasterScale",
-      "applyBaselIrbPdFloor",
-      "baselIrbPdFloor",
-      "centralTendency",
-      "pitToTtc",
-      "ttcToPit"
-    ]
+    "keys": ["MasterScale", "centralTendency", "pitToTtc", "ttcToPit"]
   },
   "models.credit.pd.MasterScale": {
     "kind": "class",
@@ -2789,12 +2782,6 @@
     "statics": ["defaultCalibration", "fromJson", "fromRegistryId"],
     "methods": ["free", "mapPd", "mapPds", "mapScore", "toJson"],
     "getters": ["grades", "nGrades"]
-  },
-  "models.credit.pd.baselIrbPdFloor": {
-    "kind": "function"
-  },
-  "models.credit.pd.applyBaselIrbPdFloor": {
-    "kind": "function"
   },
   "models.credit.pd.pitToTtc": {
     "kind": "function"
@@ -3024,7 +3011,7 @@
       "KyleLambdaModel",
       "amihudIlliquidity",
       "daysToLiquidate",
-      "kyleLambda",
+      "kyleVolumeProxy",
       "liquidityProfileHalfSpread",
       "liquidityProfileRelativeSpread",
       "liquidityProfileRelativeSpreadVolatility",
@@ -3045,8 +3032,8 @@
   "models.liquidity.KyleLambdaModel": {
     "kind": "class",
     "constructor": true,
-    "statics": ["fromAmihud", "fromJson"],
-    "methods": ["estimateCost", "free", "optimalTrajectory", "toJson"],
+    "statics": ["fromJson"],
+    "methods": ["estimateCost", "free", "toJson", "uniformTrajectory"],
     "getters": ["lambda"]
   },
   "models.liquidity.rollEffectiveSpread": {
@@ -3064,7 +3051,7 @@
   "models.liquidity.lvarBangia": {
     "kind": "function"
   },
-  "models.liquidity.kyleLambda": {
+  "models.liquidity.kyleVolumeProxy": {
     "kind": "function"
   },
   "models.liquidity.liquidityProfileSpread": {
@@ -3229,6 +3216,7 @@
       "SabrCalibrator",
       "SabrParameters",
       "SabrSmile",
+      "calibrateLocalVol",
       "calibrateSvi",
       "checkButterflyGrid",
       "checkCalendarSpreadGrid",
@@ -3303,6 +3291,9 @@
       "validateNoArbitrage"
     ],
     "getters": ["forward", "timeToExpiry"]
+  },
+  "models.volatility.calibrateLocalVol": {
+    "kind": "function"
   },
   "models.volatility.calibrateSvi": {
     "kind": "function"

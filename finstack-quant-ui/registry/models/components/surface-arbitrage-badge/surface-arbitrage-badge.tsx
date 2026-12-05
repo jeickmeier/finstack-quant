@@ -45,8 +45,7 @@ const countColumns = (name: string): ColumnDef<{}, Count, any>[] => [
     meta: { className: "text-right finstack-numeric" },
   },
 ];
-const typeColumns = countColumns("Type"),
-  severityColumns = countColumns(labelFor("severity"));
+const typeColumns = countColumns("Type");
 
 const numeric = (
   id: string,
@@ -66,11 +65,6 @@ const violationColumns: ColumnDef<{}, Violation, any>[] = [
     header: labelFor("violation_type"),
     accessorFn: (row) => labelFor(row.violation.violation_type),
   },
-  {
-    id: "severity",
-    header: labelFor("severity"),
-    accessorFn: (row) => labelFor(row.violation.severity),
-  },
   numeric("expiry", "Expiry (years)", (row) => row.location.expiry),
   numeric(
     "adjacent_expiry",
@@ -78,12 +72,7 @@ const violationColumns: ColumnDef<{}, Violation, any>[] = [
     (row) => row.location.adjacent_expiry,
   ),
   numeric("strike", labelFor("strike"), (row) => row.location.strike),
-  numeric("magnitude", "Magnitude (total variance)", (row) => row.magnitude),
-  numeric(
-    "suggested_fix",
-    labelFor("suggested_fix"),
-    (row) => row.suggested_fix,
-  ),
+  numeric("magnitude", "Breach magnitude", (row) => row.magnitude),
   {
     id: "description",
     header: labelFor("description"),
@@ -107,7 +96,6 @@ function ReportDetails({
   density: "compact" | "comfortable";
 }) {
   const byType = useMemo(() => counts(report.counts_by_type), [report]);
-  const bySeverity = useMemo(() => counts(report.counts_by_severity), [report]);
   return (
     <div className="space-y-3">
       <FinstackTable
@@ -118,14 +106,14 @@ function ReportDetails({
         density={density}
         emptyState="No violations by type"
       />
-      <FinstackTable
-        data={bySeverity}
-        columns={severityColumns}
-        getRowId={(row) => row.name}
-        caption="Violations by severity"
-        density={density}
-        emptyState="No violations by severity"
-      />
+      <ul aria-label="Check coverage">
+        {report.coverage.map((entry) => (
+          <li key={entry.check}>
+            {labelFor(entry.check)} · {entry.evaluated}/{entry.required} probes
+            · {labelFor(entry.status)}
+          </li>
+        ))}
+      </ul>
       <FinstackTable
         data={report.violations.map((violation, index) => ({
           index,
@@ -133,7 +121,7 @@ function ReportDetails({
         }))}
         columns={violationColumns}
         getRowId={(row) => String(row.index)}
-        caption="Violations, most severe first"
+        caption="Violations in check order"
         density={density}
         emptyState="No violations returned"
       />
@@ -176,16 +164,18 @@ export function SurfaceArbitrageBadge({
     status = "Checking…";
     variant = "outline";
     detail = "Waiting for the native arbitrage report.";
-  } else if (report.passed) {
+  } else if (report.status === "passed") {
     status = "Passed";
     variant = "secondary";
-    detail = report.violations.length
-      ? `No violation above negligible; ${report.violations.length} negligible returned.`
-      : "No butterfly, calendar-spread or local-volatility density violation.";
+    detail = "Every selected check completed without a breach.";
+  } else if (report.status === "incomplete") {
+    status = "Incomplete";
+    variant = "outline";
+    detail = "At least one selected check lacked the required probe coverage.";
   } else {
     status = `${report.violations.length} violation${report.violations.length === 1 ? "" : "s"}`;
     variant = "destructive";
-    detail = "Violations as Rust returned them, most severe first.";
+    detail = "The selected checks found a breach.";
   }
   return (
     <div

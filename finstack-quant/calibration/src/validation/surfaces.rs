@@ -50,10 +50,20 @@ pub(crate) fn surface_violations(
             max_volatility: Some(config.max_volatility),
             forward_prices: Some(forwards.to_vec()),
             tolerance: config.tolerance,
-            ..Default::default()
         },
     )?;
-    let mut findings = report.calendar_coverage_gaps;
+    let mut findings = report
+        .coverage
+        .iter()
+        .filter(|entry| entry.evaluated < entry.required)
+        .map(|entry| {
+            format!(
+                "Incomplete {} coverage on {}: evaluated {} of {} required probes",
+                entry.check, report.vol_surface_id, entry.evaluated, entry.required
+            )
+        })
+        .collect::<Vec<_>>();
+    findings.extend(report.calendar_coverage_gaps);
     if config.check_arbitrage && !proportional_carry && surface.expiries().len() > 1 {
         findings.push("Calendar validation incomplete: fixed forward-moneyness is inapplicable to absolute cash dividends".into());
     }

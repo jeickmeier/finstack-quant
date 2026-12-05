@@ -31,7 +31,7 @@
 //!
 //! let price = black76_price(100.0, 100.0, 0.95, 0.2, 1.0, OptionType::Call)?;
 //! assert!((price - 7.5673).abs() < 1e-4);
-//! let greeks = black76_greeks(100.0, 100.0, 0.2, 1.0, OptionType::Call)?;
+//! let greeks = black76_greeks(100.0, 100.0, 0.2, 1.0, OptionType::Call)?.expect("regular domain");
 //! assert!((greeks.delta - 0.5398).abs() < 1e-4);
 //! assert!(black76_price(100.0, 100.0, -0.95, 0.2, 1.0, OptionType::Call).is_err());
 //! # Ok::<(), finstack_quant_core::Error>(())
@@ -64,7 +64,7 @@ use crate::types::OptionType;
 /// use finstack_quant_models::types::OptionType;
 /// use finstack_quant_models::closed_form::bachelier_greeks;
 ///
-/// let g = bachelier_greeks(0.03, 0.03, 0.0075, 1.0, OptionType::Call)?;
+/// let g = bachelier_greeks(0.03, 0.03, 0.0075, 1.0, OptionType::Call)?.expect("regular domain");
 /// assert!((g.delta - 0.5).abs() < 1e-12);
 /// assert!(g.gamma > 0.0 && g.vega > 0.0);
 /// # Ok::<(), finstack_quant_core::Error>(())
@@ -196,7 +196,7 @@ pub fn black76_price(
 /// # Returns
 ///
 /// [`ForwardGreeks`] with delta and gamma to the forward and vega per unit vol,
-/// all undiscounted.
+/// all undiscounted. A zero volatility or expiry returns `None`.
 ///
 /// # Errors
 ///
@@ -209,8 +209,11 @@ pub fn black76_greeks(
     vol: f64,
     expiry: f64,
     option_type: OptionType,
-) -> Result<ForwardGreeks> {
+) -> Result<Option<ForwardGreeks>> {
     validate_black76(forward, strike, vol, expiry)?;
+    if vol == 0.0 || expiry == 0.0 {
+        return Ok(None);
+    }
     let delta = match option_type {
         OptionType::Call => black_delta_call(forward, strike, vol, expiry),
         OptionType::Put => black_delta_put(forward, strike, vol, expiry),
@@ -221,6 +224,7 @@ pub fn black76_greeks(
         black_vega(forward, strike, vol, expiry),
         "Black-76",
     )
+    .map(Some)
 }
 
 /// Undiscounted Bachelier (normal-model) price on a unit annuity.
@@ -276,7 +280,7 @@ pub fn bachelier_price(
 /// # Returns
 ///
 /// [`ForwardGreeks`] with delta and gamma to the forward and vega per unit
-/// normal vol, all undiscounted.
+/// normal vol, all undiscounted. A zero volatility or expiry returns `None`.
 ///
 /// # Errors
 ///
@@ -288,8 +292,11 @@ pub fn bachelier_greeks(
     normal_vol: f64,
     expiry: f64,
     option_type: OptionType,
-) -> Result<ForwardGreeks> {
+) -> Result<Option<ForwardGreeks>> {
     validate_bachelier(forward, strike, normal_vol, expiry)?;
+    if normal_vol == 0.0 || expiry == 0.0 {
+        return Ok(None);
+    }
     let delta = match option_type {
         OptionType::Call => bachelier_delta_call(forward, strike, normal_vol, expiry),
         OptionType::Put => bachelier_delta_put(forward, strike, normal_vol, expiry),
@@ -300,6 +307,7 @@ pub fn bachelier_greeks(
         bachelier_vega(forward, strike, normal_vol, expiry),
         "Bachelier",
     )
+    .map(Some)
 }
 
 /// Undiscounted shifted (displaced) Black price for negative-rate markets.
@@ -441,12 +449,35 @@ mod tests {
     }
 
     #[test]
+    fn zero_vol_atm_bump_is_cash_exposure_while_bundle_is_unavailable() {
+        let forward = 0.03;
+        let bumped = bachelier_price(forward, forward, 0.0001, 1.0, OptionType::Call).unwrap();
+        let base = bachelier_price(forward, forward, 0.0, 1.0, OptionType::Call).unwrap();
+        assert_eq!(base, 0.0);
+        assert!(((bumped - base) * 100_000_000.0 * 5.0 - 19_947.114_020).abs() < 0.01);
+        assert!(
+            bachelier_greeks(forward, forward, 0.0, 1.0, OptionType::Call)
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            black76_greeks(forward, forward, 0.0, 1.0, OptionType::Call)
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[test]
     fn forward_greeks_match_leaf_formulas() {
-        let g = black76_greeks(100.0, 100.0, 0.2, 1.0, OptionType::Put).unwrap();
+        let g = black76_greeks(100.0, 100.0, 0.2, 1.0, OptionType::Put)
+            .unwrap()
+            .unwrap();
         assert_eq!(g.delta, black_delta_put(100.0, 100.0, 0.2, 1.0));
         assert_eq!(g.gamma, black_gamma(100.0, 100.0, 0.2, 1.0));
         assert_eq!(g.vega, black_vega(100.0, 100.0, 0.2, 1.0));
-        let n = bachelier_greeks(-0.001, 0.002, 0.0075, 2.0, OptionType::Call).unwrap();
+        let n = bachelier_greeks(-0.001, 0.002, 0.0075, 2.0, OptionType::Call)
+            .unwrap()
+            .unwrap();
         assert_eq!(n.delta, bachelier_delta_call(-0.001, 0.002, 0.0075, 2.0));
         let json = serde_json::to_string(&n).unwrap();
         assert_eq!(serde_json::from_str::<ForwardGreeks>(&json).unwrap(), n);
@@ -527,14 +558,7 @@ mod tests {
         let put = bachelier_price(-0.02, -0.03, 0.01, 2.0, OptionType::Put).unwrap();
         assert!((call - put - 0.01).abs() < 1e-14);
         let greeks = black76_greeks(110.0, 100.0, 0.2, 0.0, OptionType::Call).unwrap();
-        assert_eq!(
-            greeks,
-            ForwardGreeks {
-                delta: 1.0,
-                gamma: 0.0,
-                vega: 0.0
-            }
-        );
+        assert!(greeks.is_none());
         assert!(
             black_shifted_price(-0.01, -0.005, 0.2, 1.0, 0.03, OptionType::Call).unwrap() > 0.0
         );

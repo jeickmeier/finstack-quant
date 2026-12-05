@@ -40,8 +40,7 @@ def test_params_constant_and_piecewise_agree_with_scalars() -> None:
         stepped.state_covariance(1.0, -1.0)
     with pytest.raises(RuntimeError):
         HullWhiteParams(0.05, 1e200).state_variance(1.0)
-    with pytest.raises(ValueError, match=r"kappa must be positive and finite"):
-        HullWhiteParams(0.0, 0.01)
+    assert HullWhiteParams(0.0, 0.01).state_variance(2.0) == pytest.approx(0.0002)
     with pytest.raises(ValueError, match=r"first knot must be 0.0"):
         HullWhiteParams.piecewise(0.05, [0.5, 1.0], [0.01, 0.02])
 
@@ -64,24 +63,35 @@ def test_convexity_invalid_parameters_remain_visible_at_zero_expiry(invalid: flo
 
 def test_cap_floor_parity_with_discount_curve() -> None:
     curve = DiscountCurve.flat("USD-OIS", datetime.date(2025, 1, 1), 0.03, "act_365f")
-    periods = [(1.0, 2.0, 1.0)]
-    cap = hw1f_cap_floor_price(0.05, 0.01, periods, 0.025, True, curve, curve)
-    floor = hw1f_cap_floor_price(0.05, 0.01, periods, 0.025, False, curve, curve)
+    periods = [(0.99, 1.0, 2.0, 2.0, 1.0)]
+    cap = hw1f_cap_floor_price(HullWhiteParams(0.05, 0.01), periods, 0.025, True, curve, curve)
+    floor = hw1f_cap_floor_price(HullWhiteParams(0.05, 0.01), periods, 0.025, False, curve, curve)
     pf_fix, pf_pay = curve.df(1.0), curve.df(2.0)
     forward = (pf_fix / pf_pay - 1.0) / 1.0
     assert cap - floor == pytest.approx(pf_pay * 1.0 * (forward - 0.025))
     projection = DiscountCurve.flat("USD-FWD", datetime.date(2025, 1, 1), 0.04, "act_365f")
     projected_forward = projection.df(1.0) / projection.df(2.0) - 1.0
-    projected_cap = hw1f_cap_floor_price(0.05, 0.01, periods, 0.025, True, curve, projection)
-    projected_floor = hw1f_cap_floor_price(0.05, 0.01, periods, 0.025, False, curve, projection)
+    projected_cap = hw1f_cap_floor_price(HullWhiteParams(0.05, 0.01), periods, 0.025, True, curve, projection)
+    projected_floor = hw1f_cap_floor_price(HullWhiteParams(0.05, 0.01), periods, 0.025, False, curve, projection)
     assert projected_cap - projected_floor == pytest.approx(pf_pay * (projected_forward - 0.025))
     assert projected_cap > cap
     other_discount = DiscountCurve.flat("USD-OIS-OTHER", datetime.date(2025, 1, 1), 0.06, "act_365f")
-    other_cap = hw1f_cap_floor_price(0.05, 0.01, periods, 0.025, True, other_discount, projection)
+    other_cap = hw1f_cap_floor_price(HullWhiteParams(0.05, 0.01), periods, 0.025, True, other_discount, projection)
     assert other_cap / projected_cap == pytest.approx(other_discount.df(2.0) / pf_pay)
     with pytest.raises(TypeError):
-        hw1f_cap_floor_price(0.05, 0.01, periods, 0.025, True, curve)
+        hw1f_cap_floor_price(HullWhiteParams(0.05, 0.01), periods, 0.025, True, curve)
     with pytest.raises(TypeError):
-        hw1f_cap_floor_price(0.05, 0.01, periods, 0.025, True, curve, None)
-    with pytest.raises(ValueError, match=r"must be positive, got -0.05"):
-        hw1f_cap_floor_price(-0.05, 0.01, periods, 0.025, True, curve, curve)
+        hw1f_cap_floor_price(HullWhiteParams(0.05, 0.01), periods, 0.025, True, curve, None)
+    with pytest.raises(ValueError, match="invalid term caplet"):
+        hw1f_cap_floor_price(HullWhiteParams(0.05, 0.01), [(1.0, 0.5, 2.0, 2.0, 1.0)], 0.025, True, curve, curve)
+
+
+def test_payment_lag_uses_projection_accrual_dates_and_payment_numeraire() -> None:
+    curve = DiscountCurve.flat("USD", datetime.date(2025, 1, 1), 0.03, "act_365f")
+    params = HullWhiteParams(0.07, 0.025)
+    for payment, multiplier in [(2.5, 1.000010324), (2.52, 1.0), (2.72, 0.999897559)]:
+        periods = [(2.0, 2.02, 2.52, payment, 0.5)]
+        cap = hw1f_cap_floor_price(params, periods, 0.025, True, curve, curve)
+        floor = hw1f_cap_floor_price(params, periods, 0.025, False, curve, curve)
+        implied = ((cap - floor) / curve.df(payment) + 1.0125) / (curve.df(2.02) / curve.df(2.52))
+        assert implied == pytest.approx(multiplier, abs=1e-9, rel=0.0)

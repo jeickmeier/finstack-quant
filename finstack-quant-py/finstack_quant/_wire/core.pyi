@@ -1452,7 +1452,7 @@ class StudentTFit(TypedDict):
     """
     degrees_of_freedom: float
     """
-    Unitless Student-t degrees of freedom inferred from the quote.
+    Unitless Student-t degrees of freedom inferred from the quote, in `(2, 1e8]`.
     """
     detachment: float
     """

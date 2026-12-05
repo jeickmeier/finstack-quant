@@ -1605,9 +1605,8 @@ class MertonModel:
         """
         Return implied equity value and equity volatility at ``horizon`` years.
 
-        Diffusion-only. Jump-diffusion dynamics are rejected, because the
-        delta-scaled volatility would be the diffusive component alone and
-        would misstate observed equity volatility.
+        The equity claim is a European call for a terminal default barrier
+        and geometric Brownian assets.
 
         Parameters
         ----------
@@ -1622,9 +1621,8 @@ class MertonModel:
         Raises
         ------
         ValueError
-            When ``horizon`` is not positive, the model uses jump-diffusion
-            dynamics, or the firm is economically in default and the inversion
-            is numerically ill-conditioned.
+            When ``horizon`` is nonpositive or nonfinite, the model is not
+            terminal GBM, or the inversion is numerically ill-conditioned.
         """
         ...
 

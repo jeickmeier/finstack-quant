@@ -6,7 +6,7 @@ import {
 import type { FinstackClient } from "@/hooks/shared/use-finstack/client";
 import type { CubeSmileRequest } from "@/workers/finstack-contract";
 export type { CubeSmileRequest, CubeSmile } from "@/workers/finstack-contract";
-/** Snapshot every SABR node, forward, the node indices, strikes, rate and repair passes; null means no smile request. */
+/** Snapshot every SABR node, forward, the node indices, strikes, premium tolerance and maximum premium reduction; null means no smile request. */
 export function cubeSmileOptions(
   client: FinstackClient | null,
   session: number,

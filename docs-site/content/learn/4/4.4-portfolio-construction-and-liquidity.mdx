@@ -38,7 +38,7 @@ A 99% one-day Gaussian VaR decomposition uses aligned covariance and currency ex
 
 Trading capacity must use the same units as position quantity. The fixture records full-contract units per day and separately gives notional per unit. OTC capacities are invented assumptions. Cash deposits have contractual treatment; the loan has no available capacity estimate. Neither is silently assigned a zero liquidation horizon. Bangia LVaR adds a stressed half-spread cost to market loss under its model assumptions. Apply its cash-price spread convention only to the two cash bonds here; OTC derivative closeout and unquoted-loan liquidity need additional data and conventions.
 
-Roll uses negative serial covariance as a bid-ask-spread proxy; it may be unestimable when that condition fails. Amihud relates absolute returns to dollar volume. The native Kyle estimate relates price moves to volume under its stated proxy convention; it is not a causal market-impact guarantee. Almgren–Chriss shows the tension between slower trading's lower temporary impact and higher exposure to price risk. All these measures depend on sampling, units and market regime.
+Roll uses negative serial covariance as a bid-ask-spread proxy; it may be unestimable when that condition fails. Amihud relates absolute returns to dollar volume. The unsigned Kyle volume proxy multiplies the reference price by the mean of absolute return divided by traded quantity. Estimating Kyle’s signed price-impact coefficient requires signed order flow. Almgren–Chriss shows the tension between slower trading's lower temporary impact and higher exposure to price risk. All these measures depend on sampling, units and market regime.
 
 </Standard>
 
@@ -254,7 +254,7 @@ print({"has_breach": budget.has_breach, "total_overbudget": budget.total_overbud
 
 ### Session 3: quantify liquidation costs with matching units
 
-The cash-bond LVaR table retains native model loss, spread cost and adjusted loss separately. Other instrument types are explicitly outside this particular spread-cost calculation. The microstructure example uses shares for Kyle and share-volume times USD 50 for Amihud. In the impact example both order size and ADV are in shares; the reference price makes cost scaling explicit.
+The cash-bond LVaR table retains native model loss, spread cost and adjusted loss separately. Other instrument types are explicitly outside this particular spread-cost calculation. The unsigned Kyle volume proxy uses share volume and a reference price of USD 50 per share, giving USD per share squared. Amihud uses dollar volume, calculated as share volume times that same price. In the impact example both order size and ADV are in shares; the reference price makes cost scaling explicit.
 
 {/* notebook-block notebook="05_portfolio/liquidity_risk.ipynb" cell="risk-budget-and-liquidity" role="build" */}
 ```python exec id=risk-budget-and-liquidity role=build
@@ -266,7 +266,7 @@ from finstack_quant.models.liquidity import (
     LiquidityProfile,
     TradeParams,
     amihud_illiquidity,
-    kyle_lambda,
+    kyle_volume_proxy,
     lvar_bangia,
     roll_effective_spread,
 )
@@ -303,12 +303,12 @@ dollar_volume = share_volume * reference_price
 
 roll = roll_effective_spread(micro_r.tolist())
 amihud = amihud_illiquidity(micro_r.tolist(), dollar_volume.tolist())
-kyle = kyle_lambda(micro_r.tolist(), share_volume.tolist(), reference_price)
+kyle = kyle_volume_proxy(micro_r.tolist(), share_volume.tolist(), reference_price)
 
 print({
     "Roll_relative_spread": roll,
     "Amihud_return_per_USD": amihud,
-    "Kyle_USD_per_share_of_volume": kyle,
+    "Kyle_volume_proxy_USD_per_share_squared": kyle,
 })
 
 # Execution cost of 10,000 shares over one, five and ten days.
@@ -399,22 +399,24 @@ print(
 The USD corporate bond is the slowest among the available full-capacity estimates. The printed LVaR ranking applies only to the two cash bonds. The private loan cannot be ranked numerically without an invented capacity; identify it separately as requiring an execution assessment. A cash deposit's treatment follows its contractual maturity rather than a stock-ADV formula.
 
 </Exercise>
-<Exercise title="Interpret Kyle lambda" question={"Change the volume unit from shares to lots of 100 shares. What happens to the coefficient and to its economic interpretation?"}>
+<Exercise title="Interpret the unsigned Kyle volume proxy" question={"Express both the price and the traded quantity in lots of 100 shares. How does that change the reported proxy?"}>
 
 {/* notebook-block notebook="05_portfolio/liquidity_risk.ipynb" cell="exercise-kyle-interpretation" role="exercise" */}
 ```python exec id=exercise-kyle-interpretation role=exercise
-# Re-express volumes in lots of 100 shares; the coefficient must increase 100-fold.
-lot_lambda = kyle_lambda(micro_r.tolist(), (share_volume / 100).tolist(), reference_price)
-print({"USD_per_share_volume": kyle, "USD_per_100_share_lot": lot_lambda})
+# Re-express price and volume in lots of 100 shares. Impact per squared lot increases 10,000-fold.
+lot_lambda = kyle_volume_proxy(
+    micro_r.tolist(), (share_volume / 100).tolist(), reference_price * 100
+)
+print({"USD_per_share_squared": kyle, "USD_per_100_share_lot_squared": lot_lambda})
 print(
-    "A larger numerical lambda can be a unit change. Compare the same return sampling, volume unit and reference price."
+    "The numerical proxy rises when the unit changes from a share to a lot. Compare the same return sampling, volume unit and reference price."
 )
 ```
 {/* /notebook-block */}
 
 <ExecutedOutput lesson="4.4" block="exercise-kyle-interpretation" />
 
-The coefficient becomes 100 times larger because one unit of volume now means 100 shares. The underlying price response is unchanged. Compare lambda only after matching reference price, volume unit, sample frequency and estimation convention; do not rank assets by unqualified coefficients.
+The proxy is 10,000 times larger in USD per lot squared. The reference price per lot is 100 times the price per share, and the traded quantity in lots is one hundredth of the share count. Both results describe the same trades. Compare values using the same trading unit, return sampling, and reference-price convention.
 
 </Exercise>
 

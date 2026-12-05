@@ -364,11 +364,11 @@ def _overlap_checks(forwards: list[float]) -> "ArbitrageCheckConfig":
 def test_model_surface_checks_distinguish_findings_from_invalid_inputs() -> None:
     clean = _surface([[0.205, 0.20, 0.205], [0.215, 0.21, 0.215]])
     config = _overlap_checks([100.0, 100.0]) | {"check_call_price_spreads": True}
-    assert check_surface(clean, config).passed
+    assert check_surface(clean, config).status == "passed"
 
     inverted = _surface([[0.30, 0.30, 0.30], [0.10, 0.10, 0.10]])
     report = check_surface(inverted, config)
-    assert not report.passed
+    assert report.status == "failed"
     assert report.counts_by_type["calendar_spread"] > 0
     bounds = {
         "check_butterfly": False,
@@ -519,15 +519,15 @@ def test_surface_calendar_uses_forward_moneyness() -> None:
         quote_type="black_lognormal",
         interpolation_mode="vol",
     )
-    assert check_surface(surface, _overlap_checks([100.0, 100.0])).passed
+    assert check_surface(surface, _overlap_checks([100.0, 100.0])).status == "passed"
     point_only = check_surface(surface, _overlap_checks([100.0, 200.0]) | {"tolerance": 0.09})
-    assert not point_only.passed
+    assert point_only.status == "incomplete"
     assert len(point_only.calendar_coverage_gaps) == 1
     drift = _overlap_checks([100.0, 150.0])
     report = check_surface(surface, drift)
-    assert not report.passed
+    assert report.status == "failed"
     assert report.counts_by_type["calendar_spread"] > 0
-    assert check_surface(surface, drift | {"tolerance": 0.09}).passed
+    assert check_surface(surface, drift | {"tolerance": 0.09}).status == "passed"
 
 
 def test_calibration_params_objects_take_python_dates() -> None:

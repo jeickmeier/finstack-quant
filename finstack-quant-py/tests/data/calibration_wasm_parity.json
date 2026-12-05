@@ -68,23 +68,50 @@
     }
   },
   "restored_student_t": {
-    "step": {
-      "kind": "student_t",
-      "id": "student-CDX-46-equity",
-      "fit_id": "CDX-46-0-3-student",
-      "tranche_instrument_id": "CDX-IG-46-0-3",
-      "quote_set": "student_tranche",
-      "base_date": "2026-05-08",
-      "notional": 10000000.0,
-      "discount_curve_id": "USD-OIS",
-      "date_regime": "standard",
-      "initial_df": 4.5,
-      "df_bounds": [2.5, 12.0],
-      "correlation": 0.3
-    },
-    "settlement_upfront_fraction": 0.49896722827008533,
-    "expected_df": 6.0,
-    "fit_tolerance": 1e-7
+    "schema": "finstack_quant.instrument/1",
+    "instrument": {
+      "type": "cds_tranche",
+      "spec": {
+        "id": "restored-TR1",
+        "index_name": "CDX.NA.IG.42",
+        "series": 42,
+        "index_version": 1,
+        "attach_pct": 3.0,
+        "detach_pct": 7.0,
+        "notional": {
+          "amount": "1",
+          "currency": "USD"
+        },
+        "maturity": "2025-06-20",
+        "coupon_bp": 500.0,
+        "frequency": {
+          "count": 3,
+          "unit": "months"
+        },
+        "day_count": "act_360",
+        "business_day_convention": "following",
+        "calendar_id": "usny",
+        "discount_curve_id": "USD-OIS",
+        "credit_index_id": "CDX.NA.IG.42",
+        "side": "pay",
+        "start_date": "2025-03-20",
+        "credit_events": [],
+        "copula": {
+          "type": "fitted_student_t",
+          "fit_id": "TR1-DF"
+        },
+        "date_regime": "standard",
+        "stub": "short_front",
+        "upfront": [
+          "2025-03-25",
+          {
+            "amount": "0.19556561676932266",
+            "currency": "USD"
+          }
+        ],
+        "attributes": {}
+      }
+    }
   },
   "restored_tranche": {
     "schema": "finstack_quant.instrument/1",

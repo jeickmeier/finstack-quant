@@ -129,7 +129,7 @@ fn term_projection_converts_curve_basis_and_preserves_fixings_and_path_shocks() 
                         .map(|date| (*date - start).whole_days() as f64 / 365.0)
                         .collect(),
                     payment_dates: dates.clone(),
-                    stochastic_rates,
+                    bank_discounts: stochastic_rates.then(|| vec![(as_of, 1.0)]),
                 };
                 let schedule = engine.generate_stochastic_path(path).expect("path coupon");
                 assert_eq!(schedule.schedule.get_notional().initial, facility.drawn);
@@ -289,7 +289,7 @@ fn act365l_slices_preserve_actual_coupon_denominators_in_both_engines() {
                     credit_spread_path: vec![0.0; n],
                     time_points,
                     payment_dates: observations,
-                    stochastic_rates: false,
+                    bank_discounts: None,
                 })
                 .expect("constant path schedule");
             let first_days = (step - start).whole_days() as f64;

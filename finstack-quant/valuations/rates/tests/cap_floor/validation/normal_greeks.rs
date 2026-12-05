@@ -133,6 +133,23 @@ fn normal_market(as_of: Date, fwd_rate: f64) -> MarketContext {
 }
 
 #[test]
+fn live_zero_volatility_coupon_risk_is_unavailable_but_the_cap_still_prices() {
+    let as_of = date!(2024 - 01 - 01);
+    let mut cap = create_normal_cap(as_of, date!(2027 - 01 - 01), 0.03);
+    let market = normal_market(as_of, 0.03);
+    cap.instrument_pricing_overrides
+        .market_quotes
+        .implied_volatility = Some(0.0);
+    assert!(cap.value(&market, as_of).unwrap().amount().is_finite());
+    for metric in [MetricId::Delta, MetricId::Gamma, MetricId::Vega] {
+        let err = cap
+            .price_with_metrics(&market, as_of, &[metric], Default::default())
+            .unwrap_err();
+        assert!(err.to_string().contains("unavailable"), "{err}");
+    }
+}
+
+#[test]
 fn normal_cap_delta_positive() {
     let as_of = date!(2024 - 01 - 01);
     let cap = create_normal_cap(as_of, date!(2027 - 01 - 01), 0.05);

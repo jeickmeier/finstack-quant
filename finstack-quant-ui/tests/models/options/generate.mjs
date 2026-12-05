@@ -63,8 +63,8 @@ add("theta_trading_days", {
   model: { ...models.black_scholes, theta_days_per_year: 252 },
   solve: { kind: "price", vol: vols.black_scholes },
 });
-// Rust rejects Greeks at a zero volatility, so the calculation fails whole.
-add("zero_vol_rejects_greeks", {
+// Zero volatility retains the premium and makes the Greek bundle unavailable.
+add("zero_vol_unavailable_greeks", {
   model: models.black_scholes,
   solve: { kind: "price", vol: 0 },
 });

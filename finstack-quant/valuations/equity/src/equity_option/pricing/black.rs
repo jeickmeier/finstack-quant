@@ -10,11 +10,14 @@ use finstack_quant_core::dates::{Date, DayCountContext};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::money::Money;
-use finstack_quant_models::closed_form::{bs_greeks_unchecked, bs_price_unchecked};
-use finstack_quant_models::trees::binomial_tree::BinomialTree;
+use finstack_quant_models::closed_form::{bs_greeks, bs_price_unchecked};
+use finstack_quant_models::trees::binomial_tree::{
+    BinomialTree, DividendPhase, LatticeExercise, TreeType,
+};
 use finstack_quant_models::types::ExerciseStyle;
 use finstack_quant_models::types::{OptionMarketParams, OptionType};
 use finstack_quant_valuations_core::instruments::SettlementType;
+use finstack_quant_valuations_core::instruments::pricing::equity_lattice::aligned_lr_nodes;
 use finstack_quant_valuations_core::pricer::expect_inst;
 
 /// Present value using Black–Scholes; result currency is the instrument currency.
@@ -40,20 +43,8 @@ pub(crate) fn compute_pv(
             bs_price_unchecked(spot, inst.strike, r, q, sigma, t, inst.option_type)
         }
         ExerciseStyle::American | ExerciseStyle::Bermudan => {
-            let schedule = if inst.exercise_style == ExerciseStyle::Bermudan {
-                Some(bermudan_schedule(inst)?)
-            } else {
-                None
-            };
-            let (params, dividends) = early_exercise_market_params(inst, curves, as_of)?;
-            let tree = leisen_reimer_tree(inst);
-            if let Some(schedule) = schedule {
-                let exercise_times =
-                    bermudan_exercise_times(inst, schedule, as_of, params.time_to_expiry)?;
-                tree.price_bermudan(&params, &exercise_times, &dividends)?
-            } else {
-                tree.price_american(&params, &dividends)?
-            }
+            let (params, _) = early_exercise_market_params(inst, curves, as_of)?;
+            PreparedEquityTree::new(inst, as_of, params.volatility == 0.0)?.price(&params)?
         }
     };
 
@@ -90,10 +81,18 @@ pub(crate) struct EquityOptionGreeks {
 /// European theta holds spot, model-equivalent volatility, and the current zero yield for each
 /// remaining cashflow fixed while shortening model times. Cash-dividend theta
 /// excludes the ex-date jump, which belongs in a dated scenario revaluation.
+///
+/// # Arguments
+///
+/// * `inst` - Equity option and contractual exercise dates.
+/// * `curves` - Discount, carry, volatility and spot market data.
+/// * `as_of` - Valuation date of the requested risk.
+/// * `include_tree_theta` - Whether to construct the next calendar day's event-aligned tree for theta.
 pub(crate) fn compute_greeks(
     inst: &EquityOption,
     curves: &MarketContext,
     as_of: Date,
+    include_tree_theta: bool,
 ) -> Result<EquityOptionGreeks> {
     if let Some(lifecycle_value) = resolve_lifecycle_value(inst, curves, as_of)? {
         if inst.quantity == 0.0 {
@@ -211,7 +210,7 @@ pub(crate) fn compute_greeks(
 
     match inst.exercise_style {
         ExerciseStyle::European => {
-            let greeks_unit = bs_greeks_unchecked(
+            let greeks_unit = bs_greeks(
                 &OptionMarketParams {
                     spot,
                     strike: inst.strike,
@@ -222,7 +221,12 @@ pub(crate) fn compute_greeks(
                     option_type: inst.option_type,
                 },
                 inst.metric_pricing_overrides.theta_days_per_year(),
-            );
+            )?
+            .ok_or_else(|| {
+                finstack_quant_core::Error::Validation(
+                    "live European equity option Greeks are unavailable at zero volatility or expiry".into(),
+                )
+            })?;
 
             // Escrowed-dividend rho correction.
             //
@@ -278,115 +282,123 @@ pub(crate) fn compute_greeks(
                 rho: rho_pct * scale / 100.0,
             })
         }
-        ExerciseStyle::American => {
-            let tree = leisen_reimer_tree(inst);
-            let (params, dividends) = early_exercise_market_params(inst, curves, as_of)?;
-            let price_fn = |market_params: &OptionMarketParams| -> Result<f64> {
-                let elapsed = params.time_to_expiry - market_params.time_to_expiry;
-                let dividends = remaining_dividends(&dividends, elapsed);
-                tree.price_american(market_params, &dividends)
+        ExerciseStyle::American | ExerciseStyle::Bermudan => {
+            let (params, _) = early_exercise_market_params(inst, curves, as_of)?;
+            let tree = PreparedEquityTree::new(inst, as_of, false)?;
+            let rolled_price = if include_tree_theta {
+                let rolled = as_of.next_day().ok_or_else(|| {
+                    finstack_quant_core::Error::Validation(
+                        "equity theta roll exceeds calendar".into(),
+                    )
+                })?;
+                let cash: f64 = future_discrete_dividends(inst, as_of)
+                    .filter(|(date, _)| *date <= rolled)
+                    .map(|(_, amount)| *amount)
+                    .sum();
+                let market = OptionMarketParams {
+                    spot: params.spot - cash,
+                    time_to_expiry: inst.day_count.year_fraction(
+                        rolled,
+                        inst.expiry,
+                        DayCountContext::default(),
+                    )?,
+                    ..params
+                };
+                let pv = if rolled == inst.expiry {
+                    market.option_type.intrinsic(market.spot, market.strike)
+                } else {
+                    PreparedEquityTree::new(inst, rolled, market.volatility == 0.0)?
+                        .price(&market)?
+                };
+                Some(pv)
+            } else {
+                None
             };
             tree_finite_difference_greeks(
                 &params,
-                &dividends,
                 inst.quantity,
+                rolled_price,
                 inst.metric_pricing_overrides.theta_days_per_year(),
-                price_fn,
+                |market| tree.price(market),
             )
         }
-        ExerciseStyle::Bermudan => {
-            let schedule = bermudan_schedule(inst)?;
-            let tree = leisen_reimer_tree(inst);
-            let (params, dividends) = early_exercise_market_params(inst, curves, as_of)?;
-            let exercise_times =
-                bermudan_exercise_times(inst, schedule, as_of, params.time_to_expiry)?;
-            let price_fn = |market_params: &OptionMarketParams| -> Result<f64> {
-                let elapsed = params.time_to_expiry - market_params.time_to_expiry;
-                let dividends = remaining_dividends(&dividends, elapsed);
-                let exercise_times: Vec<_> = exercise_times
+    }
+}
+
+struct PreparedEquityTree {
+    tree: BinomialTree,
+    rights: Option<Vec<(usize, DividendPhase)>>,
+    dividends: Vec<(usize, f64)>,
+}
+
+impl PreparedEquityTree {
+    fn new(inst: &EquityOption, as_of: Date, deterministic: bool) -> Result<Self> {
+        let live = future_discrete_dividends(inst, as_of)
+            .copied()
+            .collect::<Vec<_>>();
+        let mut dates = live.iter().map(|&(date, _)| date).collect::<Vec<_>>();
+        if inst.exercise_style == ExerciseStyle::Bermudan {
+            let schedule = inst.exercise_dates.as_deref().ok_or_else(|| {
+                finstack_quant_core::Error::Validation(
+                    "Bermudan equity option requires exercise_dates".into(),
+                )
+            })?;
+            if schedule.windows(2).any(|dates| dates[0] >= dates[1])
+                || schedule.iter().any(|date| *date > inst.expiry)
+            {
+                return Err(finstack_quant_core::Error::Validation(
+                    "invalid Bermudan exercise dates".into(),
+                ));
+            }
+            dates.extend(
+                schedule
                     .iter()
-                    .filter_map(|time| {
-                        let remaining = time - elapsed;
-                        (remaining > 0.0).then_some(remaining)
-                    })
-                    .collect();
-                tree.price_bermudan(market_params, &exercise_times, &dividends)
-            };
-            tree_finite_difference_greeks(
-                &params,
-                &dividends,
-                inst.quantity,
-                inst.metric_pricing_overrides.theta_days_per_year(),
-                price_fn,
-            )
+                    .copied()
+                    .filter(|date| *date >= as_of && *date < inst.expiry),
+            );
         }
-    }
-}
-
-/// Leisen–Reimer tree with the instrument's `tree_steps` override (default 201).
-fn leisen_reimer_tree(inst: &EquityOption) -> BinomialTree {
-    let steps = inst
-        .instrument_pricing_overrides
-        .model_config
-        .tree_steps
-        .unwrap_or(201);
-    BinomialTree::new(
-        steps,
-        finstack_quant_models::trees::binomial_tree::TreeType::LeisenReimer,
-    )
-}
-
-/// Contractual Bermudan exercise dates.
-fn bermudan_schedule(inst: &EquityOption) -> Result<&[Date]> {
-    inst.exercise_dates.as_deref().ok_or_else(|| {
-        finstack_quant_core::Error::Validation(
-            "Bermudan equity option requires exercise_dates".to_string(),
-        )
-    })
-}
-
-/// Model times of the exercise dates in `(0, time_to_expiry]`, on the
-/// instrument day count; errors when none remain.
-fn bermudan_exercise_times(
-    inst: &EquityOption,
-    schedule: &[Date],
-    as_of: Date,
-    time_to_expiry: f64,
-) -> Result<Vec<f64>> {
-    let exercise_times: Vec<f64> = schedule
-        .iter()
-        .filter_map(|date| {
-            let year_fraction = inst
-                .day_count
-                .year_fraction(as_of, *date, Default::default())
-                .ok()?;
-            (year_fraction > 0.0 && year_fraction <= time_to_expiry).then_some(year_fraction)
+        let (steps, nodes) = aligned_lr_nodes(
+            &inst.instrument_pricing_overrides.model_config,
+            201,
+            as_of,
+            inst.expiry,
+            inst.day_count,
+            &dates,
+            deterministic,
+        )?;
+        let dividends = live
+            .iter()
+            .zip(&nodes)
+            .map(|(&(_, amount), &node)| (node, amount))
+            .collect();
+        // Date-only exercise settles on the ex-dividend side. American rights include
+        // the trading opportunity immediately before an interior transfer.
+        let rights = (inst.exercise_style == ExerciseStyle::Bermudan).then(|| {
+            nodes[live.len()..]
+                .iter()
+                .map(|&node| (node, DividendPhase::Ex))
+                .collect()
+        });
+        Ok(Self {
+            tree: BinomialTree::new(steps, TreeType::LeisenReimer),
+            rights,
+            dividends,
         })
-        .collect();
-    if exercise_times.is_empty() {
-        return Err(finstack_quant_core::Error::Validation(
-            "Bermudan equity option has no exercise dates remaining after valuation date"
-                .to_string(),
-        ));
     }
-    Ok(exercise_times)
-}
 
-/// Dividends still ahead after `elapsed` years of a theta time shift.
-fn remaining_dividends(dividends: &[(f64, f64)], elapsed: f64) -> Vec<(f64, f64)> {
-    dividends
-        .iter()
-        .filter_map(|(time, amount)| {
-            let remaining = time - elapsed;
-            (remaining > 0.0).then_some((remaining, *amount))
-        })
-        .collect()
+    fn price(&self, params: &OptionMarketParams) -> Result<f64> {
+        let exercise = self
+            .rights
+            .as_deref()
+            .map_or(LatticeExercise::American, LatticeExercise::Bermudan);
+        self.tree.price_at_nodes(params, exercise, &self.dividends)
+    }
 }
 
 fn tree_finite_difference_greeks(
     params: &OptionMarketParams,
-    dividends: &[(f64, f64)],
     scale: f64,
+    rolled_price: Option<f64>,
     theta_days_per_year: f64,
     mut price_fn: impl FnMut(&OptionMarketParams) -> Result<f64>,
 ) -> Result<EquityOptionGreeks> {
@@ -440,22 +452,8 @@ fn tree_finite_difference_greeks(
     let price_r_dn = price_fn(&p_r_dn)?;
     let rho_pct = (price_r_up - price_r_dn) / 2.0;
 
-    // Theta: one day on the instrument's configured reporting basis.
-    let dt = 1.0 / theta_days_per_year;
-    let theta_unit = if params.time_to_expiry > dt {
-        let mut p_t = params.clone();
-        p_t.time_to_expiry -= dt;
-        let dropped_divs: f64 = dividends
-            .iter()
-            .filter(|&&(div_t, _)| div_t > 0.0 && div_t <= dt)
-            .map(|&(_, amount)| amount)
-            .sum();
-        p_t.spot = (p_t.spot - dropped_divs).max(1e-8);
-        let price_t = price_fn(&p_t)?;
-        price_t - base_price
-    } else {
-        0.0
-    };
+    // The dated roll is one calendar day. Convert to the configured reporting year.
+    let theta_unit = rolled_price.map_or(0.0, |pv| (pv - base_price) * 365.0 / theta_days_per_year);
 
     Ok(EquityOptionGreeks {
         delta: delta_unit * scale,

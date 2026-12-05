@@ -76,9 +76,14 @@ impl StudentTTarget {
             ));
         }
         let (lo, hi) = params.df_bounds;
-        if !lo.is_finite() || !hi.is_finite() || lo <= 2.0 || lo >= hi {
+        if !lo.is_finite()
+            || !hi.is_finite()
+            || CopulaSpec::student_t(hi).is_err()
+            || lo <= 2.0
+            || lo >= hi
+        {
             return Err(finstack_quant_core::Error::Validation(format!(
-                "Student-t df_bounds must satisfy 2.0 < lo < hi; got ({lo}, {hi})"
+                "Student-t df_bounds must satisfy 2.0 < lo < hi <= 1e8; got ({lo}, {hi})"
             )));
         }
         if !params.initial_df.is_finite() || !(lo..=hi).contains(&params.initial_df) {
@@ -212,6 +217,7 @@ impl StudentTTarget {
         // tranche notional. The upfront cashflow is discounted at its contractual
         // settlement date by the pricer, just like the premium/protection legs.
 
+        let first_pricing_error = std::cell::RefCell::new(None);
         let price_residual = |df: f64| -> f64 {
             if !df.is_finite() || !(df_lo..=df_hi).contains(&df) {
                 return f64::INFINITY;
@@ -226,7 +232,10 @@ impl StudentTTarget {
             };
             match pricer.price_tranche(tranche, &self.base_context, as_of) {
                 Ok(npv) => npv.amount() / tranche.notional.amount(),
-                Err(_) => f64::INFINITY,
+                Err(error) => {
+                    first_pricing_error.borrow_mut().get_or_insert(error);
+                    f64::INFINITY
+                }
             }
         };
 
@@ -239,6 +248,11 @@ impl StudentTTarget {
             max_iters,
             ScanStrategy::NearestFirst,
         )?;
+        if diagnostics.best_value.is_none()
+            && let Some(error) = first_pricing_error.take()
+        {
+            return Err(error);
+        }
         let calibrated_df = root
             .filter(|df| {
                 df.is_finite() && (df_lo..=df_hi).contains(df) && diagnostics.is_sign_change_bracket
@@ -357,8 +371,8 @@ mod tests {
             fit_id: "TRANCHE-1_STUDENT_T_DF".into(),
             tranche_instrument_id: "TRANCHE-1".to_string(),
             discount_curve_id: "USD-OIS".into(),
-            initial_df: 6.0,
-            df_bounds: (2.5, 12.0),
+            initial_df: 32.0,
+            df_bounds: (16.0, 48.0),
             correlation: 0.3,
         }
     }
@@ -370,7 +384,7 @@ mod tests {
             .base_date(base_date)
             .day_count(DayCount::Act365F)
             .recovery_rate(0.4)
-            .knots([(1.0, 0.001), (5.0, 0.0012), (10.0, 0.0015)])
+            .knots([(1.0, 0.5), (5.0, 0.5), (10.0, 0.5)])
             .build()
             .expect("hazard curve");
         let correlation = BaseCorrelationCurve::builder("CDX_CORR")
@@ -378,7 +392,7 @@ mod tests {
             .build()
             .expect("correlation curve");
         let index = CreditIndexData::builder()
-            .num_constituents(125)
+            .num_constituents(4)
             .recovery_rate(0.4)
             .index_credit_curve(Arc::new(hazard.clone()))
             .base_correlation_curve(Arc::new(correlation.clone()))
@@ -407,7 +421,7 @@ mod tests {
             index_version: 1,
             attachment: 0.03,
             detachment: 0.07,
-            maturity: Date::from_calendar_date(2030, Month::June, 20).expect("maturity"),
+            maturity: Date::from_calendar_date(2025, Month::June, 20).expect("maturity"),
             upfront_pct,
             coupon_bp: 500.0,
             convention: CdsConventionKey {
@@ -494,7 +508,7 @@ mod tests {
     fn student_t_out_of_bounds_initial_guess_fails_public_preflight() {
         let base_date = Date::from_calendar_date(2025, Month::March, 21).expect("base date");
         let market = fixture_market(base_date, 0.03);
-        let quote = settled_quote(&market, base_date, 6.0);
+        let quote = settled_quote(&market, base_date, 32.0);
         let mut params = params();
         params.df_bounds = (20.0, 30.0);
         let envelope = student_t_envelope(params, &market, quote);
@@ -510,12 +524,18 @@ mod tests {
 
     #[test]
     fn student_t_parameter_validation_rejects_invalid_domains_and_correlation() {
-        for bounds in [(2.0, 12.0), (12.0, 12.0), (12.0, 2.5), (f64::NAN, 12.0)] {
+        for bounds in [
+            (2.0, 12.0),
+            (12.0, 12.0),
+            (12.0, 2.5),
+            (f64::NAN, 12.0),
+            (5.0, 1e9),
+        ] {
             let mut invalid = params();
             invalid.df_bounds = bounds;
             assert!(StudentTTarget::validate_params(&invalid).is_err());
         }
-        for initial in [2.1, 20.0, f64::NAN, f64::INFINITY] {
+        for initial in [2.1, 49.0, f64::NAN, f64::INFINITY] {
             let mut invalid = params();
             invalid.initial_df = initial;
             assert!(StudentTTarget::validate_params(&invalid).is_err());
@@ -564,14 +584,14 @@ mod tests {
         let base_date = Date::from_calendar_date(2025, Month::March, 21).expect("base date");
         let market = fixture_market(base_date, 0.03);
         let quote = fixture_quote(0.25);
-        let adjacent = f64::from_bits(5.0_f64.to_bits() + 1);
+        let adjacent = f64::from_bits(20.0_f64.to_bits() + 1);
         for (upper, expected_error) in [
-            (5.01, "Student-t df calibration failed"),
+            (20.01, "Student-t df calibration failed"),
             (adjacent, "scan grid has"),
         ] {
-            for initial in [5.0, upper] {
+            for initial in [20.0, upper] {
                 let mut params = params();
-                params.df_bounds = (5.0, upper);
+                params.df_bounds = (20.0, upper);
                 params.initial_df = initial;
                 StudentTTarget::validate_params(&params).expect("valid narrow parameter domain");
                 let initial_residual = pricer(initial)
@@ -585,7 +605,7 @@ mod tests {
                 assert!(
                     error.to_string().contains(expected_error),
                     "unexpected error for [{}, {}]: {error}",
-                    5.0,
+                    20.0,
                     upper
                 );
             }
@@ -613,10 +633,10 @@ mod tests {
     fn student_t_reprices_upfront_at_cash_settlement() {
         let base_date = Date::from_calendar_date(2025, Month::March, 21).expect("base date");
         let market = fixture_market(base_date, 0.15);
-        let quote = settled_quote(&market, base_date, 6.0);
+        let quote = settled_quote(&market, base_date, 32.0);
         let mut no_upfront = quoted_tranche(&quote, base_date);
         no_upfront.upfront = None;
-        let no_upfront_pv = pricer(6.0)
+        let no_upfront_pv = pricer(32.0)
             .price_tranche(&no_upfront, &market, base_date)
             .expect("no-upfront price")
             .amount();
@@ -632,7 +652,7 @@ mod tests {
         )
         .expect("the exact settled quote should calibrate");
         let df = fit.degrees_of_freedom;
-        assert!((df - 6.0).abs() < 1e-6);
+        assert!((df - 32.0).abs() < 1e-6);
         assert!(report.success);
         assert!(report.max_residual < 1e-12);
         assert_eq!(report.success_tolerance, Some(1e-3));
@@ -712,9 +732,9 @@ mod tests {
     fn student_t_solve_from_different_guess_checks_the_returned_fit() {
         let base_date = Date::from_calendar_date(2025, Month::March, 21).expect("base date");
         let market = fixture_market(base_date, 0.03);
-        let quote = settled_quote(&market, base_date, 6.0);
+        let quote = settled_quote(&market, base_date, 32.0);
         let mut params = params();
-        params.initial_df = 3.0;
+        params.initial_df = 16.0;
         let (fit, report) = StudentTTarget::solve(
             &params,
             &[MarketQuote::CdsTranche(quote.clone())],

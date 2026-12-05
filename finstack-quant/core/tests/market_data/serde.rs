@@ -768,6 +768,33 @@ fn market_context_restores_complete_calibrated_models_and_analytic_discounting()
 }
 
 #[test]
+fn student_t_fit_insertion_and_state_restore_enforce_the_same_df_domain() {
+    let mut state = semantic_restore_fixture();
+    let mut market = MarketContext::new();
+    for (df, supported) in [
+        (2.0, false),
+        (2.0_f64.next_up(), true),
+        (1e8, true),
+        (1e8_f64.next_up(), false),
+    ] {
+        state.student_t_fits[0].degrees_of_freedom = df;
+        assert_eq!(
+            market
+                .insert_student_t_fit_mut(state.student_t_fits[0].clone())
+                .is_ok(),
+            supported,
+            "insertion at {df}"
+        );
+        let bytes = serde_json::to_vec(&state).expect("state JSON");
+        assert_eq!(
+            MarketContext::from_state_slice(&bytes, &LoadLimits::default()).is_ok(),
+            supported,
+            "restoration at {df}"
+        );
+    }
+}
+
+#[test]
 fn market_context_restore_reports_every_credit_index_reference_without_truncation() {
     let mut state = semantic_restore_fixture();
     let credit_index = &mut state.credit_indices[0];

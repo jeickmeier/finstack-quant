@@ -379,6 +379,15 @@
           ],
           "description": "Optional piecewise-constant Hull-White short-rate volatility schedule.\n\nWhen supplied, this replaces the scalar [`Self::hw1f_sigma`] override.\nThe schedule is left-continuous, starts at time zero, and carries\nabsolute annual short-rate volatilities."
         },
+        "hw1f_training_groups": {
+          "description": "Additional independent base streams for fitting a callable HW1F issuer policy. Defaults to the pricing group count.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "lmm_base_vol": {
           "description": "Pre-calibrated flat LMM forward-rate volatility loading scale.\n\nThis is the positive annualized decimal scale applied to the Bermudan\nLMM loading shape. Obtain it from the top-level calibration helper;\npricing never reads or fits a volatility surface.",
           "format": "double",
@@ -431,6 +440,17 @@
             "null"
           ]
         },
+        "rough_heston_fourier": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/d_98ec6b0c5b5145da8182"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Required absolute premium and relative time-value tolerances on the rough Heston Fourier route."
+        },
         "structured_credit_pool_granularity": {
           "anyOf": [
             {
@@ -464,8 +484,17 @@
           ],
           "description": "Short-rate lattice for the rates-only bond tree (`hull_white`,\n`black_derman_toy` or `black_karasinski`). `None` selects Hull-White."
         },
+        "tree_node_budget": {
+          "description": "Maximum node evaluations per dated equity or commodity tree. The owner default is 10,000,000.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "tree_steps": {
-          "description": "Number of time steps for tree-based pricing (e.g., 100).",
+          "description": "Tree step count; dated equity and commodity lattices treat this as the minimum target for exact event alignment.",
           "format": "uint",
           "minimum": 0,
           "type": [
@@ -700,6 +729,30 @@
     "d_94cb251104de5cf587b6": {
       "description": "A phantom-typed identifier that prevents mixing different kinds of IDs.\n\nThis type wraps a string identifier with a phantom type parameter to ensure\ntype safety at compile time. Different `Id<T>` types with different `T`\ncannot be compared or mixed accidentally, preventing entire classes of bugs.\n\n# Type Parameters\n\n* `T` - Phantom type tag that distinguishes this ID from IDs with different tags\n\n# Invariants\n\n- Storage uses `Arc<str>` for efficient cloning\n- The phantom marker has zero size and runtime cost\n- Two `Id<T>` values are equal if their string values are equal\n- IDs with different type tags (`Id<A>` vs `Id<B>`) cannot be compared\n\n# Examples\n\n```rust\nuse finstack_quant_core::types::{CurveId, InstrumentId};\n\n// Create IDs with different type tags\nlet curve = CurveId::from(\"USD-SOFR\");\nlet bond = InstrumentId::from(\"ISIN:US912828XG60\");\n\n// Can compare IDs of the same type\nassert_eq!(curve, CurveId::from(\"USD-SOFR\"));\nassert_ne!(curve, CurveId::from(\"EUR-ESTR\"));\n\n// Cannot compare IDs of different types (compile error):\n// let _ = curve == bond;  // Error: mismatched types\n```\n\n# Thread Safety\n\n`Id<T>` is `Send + Sync` as it wraps an `Arc<str>`. Multiple threads can\nsafely share and clone IDs with minimal synchronization overhead.",
       "type": "string"
+    },
+    "d_98ec6b0c5b5145da8182": {
+      "additionalProperties": false,
+      "description": "Explicit error controls for a discounted rough Heston premium.",
+      "properties": {
+        "price_abs_tol": {
+          "description": "Positive absolute tolerance in discounted premium per unit.",
+          "exclusiveMinimum": 0,
+          "format": "double",
+          "type": "number"
+        },
+        "price_rel_tol": {
+          "description": "Relative tolerance strictly between zero and one, applied to time value.",
+          "exclusiveMaximum": 1,
+          "exclusiveMinimum": 0,
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "price_abs_tol",
+        "price_rel_tol"
+      ],
+      "type": "object"
     },
     "d_9c3fc047c6fea21344ad": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",

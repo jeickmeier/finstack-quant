@@ -2910,11 +2910,21 @@ fn credit_performance_numerical_baseline() {
 fn prepared_tranche_snapshots_market_and_reuses_only_correlation_inputs() {
     let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("date");
     let market = sample_market_context();
-    let tranche = sample_tranche();
+    let index = market.get_credit_index("CDX.NA.IG.42").expect("index");
+    let index = index
+        .to_builder()
+        .num_constituents(4)
+        .build()
+        .expect("small pool");
+    let market = market
+        .insert_credit_index("CDX.NA.IG.42", index)
+        .expect("small index");
+    let mut tranche = sample_tranche();
+    tranche.maturity = Date::from_calendar_date(2025, Month::March, 20).expect("maturity");
     for spec in [
         CopulaSpec::Gaussian,
         CopulaSpec::StudentT {
-            degrees_of_freedom: 6.0,
+            degrees_of_freedom: 48.0,
         },
     ] {
         let pricer = CdsTranchePricer::with_copula(spec).expect("copula");

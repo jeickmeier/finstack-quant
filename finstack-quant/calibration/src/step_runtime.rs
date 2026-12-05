@@ -718,12 +718,13 @@ mod tests {
         base_date: finstack_quant_core::dates::Date,
         correlation: f64,
     ) -> MarketContext {
-        let discount = build_flat_discount_curve(0.03, base_date, "USD-OIS");
+        let discount = DiscountCurve::flat("USD-OIS", base_date, 0.03, DayCount::Act365F)
+            .expect("flat discount curve");
         let hazard = HazardCurve::builder("CDX_HAZARD")
             .base_date(base_date)
             .day_count(DayCount::Act365F)
             .recovery_rate(0.40)
-            .knots([(1.0, 0.0010), (5.0, 0.0012), (10.0, 0.0015)])
+            .knots([(1.0, 0.5), (5.0, 0.5)])
             .build()
             .expect("hazard curve");
         let base_corr = BaseCorrelationCurve::builder("CDX_CORR")
@@ -731,7 +732,7 @@ mod tests {
             .build()
             .expect("base correlation curve");
         let credit_index = CreditIndexData::builder()
-            .num_constituents(125)
+            .num_constituents(2)
             .recovery_rate(0.40)
             .index_credit_curve(Arc::new(hazard.clone()))
             .base_correlation_curve(Arc::new(base_corr.clone()))
@@ -749,17 +750,16 @@ mod tests {
             .expect("credit index dependencies")
     }
 
-    /// Synthetic 5Y [3,7] CDX mezzanine upfront at ν = 6, ρ = 0.3 under the
-    /// default Student-t pricer (product Gauss over the exact conditional
-    /// binomial). Quoted cash settles on 2025-03-25: the no-upfront trade PV
-    /// -0.215357829096 per unit tranche notional is divided by its settlement
-    /// discount factor exp(-0.03 * 5/365). The step recovers ν near 6 without
-    /// manufacturing the quote from a live price.
-    // Refreshed after separating contractual premium accrual from payment dates.
-    const STUDENT_T_FIXTURE_UPFRONT_PCT: f64 = -0.215_446_350_502;
+    /// Independent two-name, one-quarter quote at ν = 32 and ρ = 0.3.
+    /// One default wipes the tranche. Integrating the univariate t density times the
+    /// conditional t(33) CDF gives P(both) = 0.02922936488690154, hence P(any) =
+    /// 0.2075892485473611. Discount protection on day 45 and the 500bp premium on
+    /// day 92, with default-time accrual fraction 0.4895004959567775. Convert
+    /// the resulting PV to the day-5 cash upfront using the flat 3% discount curve.
+    const STUDENT_T_FIXTURE_UPFRONT_PCT: f64 = 0.195_565_616_769_322_66;
 
     fn build_student_t_quote(upfront_pct: f64) -> CdsTrancheQuote {
-        let maturity = Date::from_calendar_date(2030, Month::March, 20).expect("valid maturity");
+        let maturity = Date::from_calendar_date(2025, Month::June, 20).expect("valid maturity");
         CdsTrancheQuote {
             fit_tolerance: 1e-3,
             upfront_basis: crate::quotes::CdsUpfrontBasis::ActualCash,
@@ -838,8 +838,8 @@ mod tests {
             fit_id: "TRANCHE-1_STUDENT_T_DF".into(),
             tranche_instrument_id: "TRANCHE-1".to_string(),
             discount_curve_id: "USD-OIS".into(),
-            initial_df: 6.0,
-            df_bounds: (2.5, 12.0),
+            initial_df: 32.0,
+            df_bounds: (16.0, 48.0),
             correlation: 0.3,
         });
         let quotes = vec![MarketQuote::CdsTranche(build_student_t_quote(
@@ -856,8 +856,8 @@ mod tests {
         assert_eq!(fit.id, "TRANCHE-1_STUDENT_T_DF");
         let calibrated_df = fit.degrees_of_freedom;
         assert!(
-            (calibrated_df - 6.0).abs() < 0.5,
-            "expected calibrated df near 6.0, got {calibrated_df}"
+            (calibrated_df - 32.0).abs() < 0.01,
+            "expected calibrated df near 32.0, got {calibrated_df}"
         );
     }
 
@@ -892,7 +892,7 @@ mod tests {
         let mut without_upfront = tranche.clone();
         without_upfront.upfront = None;
         let pricer =
-            CdsTranchePricer::with_copula(CopulaSpec::student_t(6.0).expect("valid fixture df"))
+            CdsTranchePricer::with_copula(CopulaSpec::student_t(32.0).expect("valid fixture df"))
                 .expect("valid pricer");
         let live = pricer
             .price_tranche(&without_upfront, &market, base_date)

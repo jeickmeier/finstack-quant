@@ -21,8 +21,7 @@
 //! 2. **LSMC pathwise-numéraire consistency.** A single-exercise Bermudan
 //!    is a European swaption, whose price obeys the model-free identity
 //!    `V(0) = E[ X(t)/B(t) ]` with `B(t) = exp(∫₀ᵗ r ds)` the realized
-//!    money-market account (discretised here with the trapezoidal rule, the
-//!    same rule the LSMC engine uses). An LSMC engine that discounts by the
+//!    money-market account sampled jointly with the short rate. Discounting by the
 //!    *deterministic* market discount factor `DF(t)` instead of the
 //!    pathwise `1/B(t)` ignores the (negative, for payers) correlation
 //!    between the swap payoff and the stochastic discount factor and
@@ -37,7 +36,6 @@
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::math::stats::OnlineStats;
 use finstack_quant_core::math::time_grid::TimeGrid;
-use finstack_quant_models::monte_carlo::discretization::exact_hw1f::ExactHullWhite1F;
 use finstack_quant_models::monte_carlo::discretization::lmm_predictor_corrector::LmmPredictorCorrector;
 use finstack_quant_models::monte_carlo::pricer::basis::{BasisFunctions, PolynomialBasis};
 use finstack_quant_models::monte_carlo::pricer::lsq::solve_least_squares;
@@ -45,6 +43,7 @@ use finstack_quant_models::monte_carlo::process::lmm::{LmmParams, LmmProcess};
 use finstack_quant_models::monte_carlo::process::ou::{HullWhite1FParams, HullWhite1FProcess};
 use finstack_quant_models::monte_carlo::rng::philox::PhiloxRng;
 use finstack_quant_models::monte_carlo::traits::{Discretization, RandomStream};
+use finstack_quant_models::rates::hw1f::FittedHullWhite;
 
 use super::lmm_bermudan::{LmmBermudanSwap, build_exercise_aligned_grid, price_bermudan_lmm};
 use super::monte_carlo_lsmc::SwaptionLsmcPricer;
@@ -378,23 +377,23 @@ fn hw1f_intrinsic(
     )
 }
 
-/// Simulate `num_paths` Hull-White 1F short-rate paths on `grid`, returning,
-/// for each path, the rate at every grid point and the realised
-/// money-market account `B(t)` (`B(0)=1`).
-///
-/// `B(t)` integrates the short rate with the **trapezoidal rule**
-/// `∫_{t_k}^{t_{k+1}} r ds ≈ ½·(r(t_k)+r(t_{k+1}))·Δt_k`, matching
-/// `SwaptionLsmcPricer::accumulate_bank_factors`. (The exact-HW1F transition
-/// supplies both endpoint rates, so the trapezoidal rule is O(Δt²) at no extra
-/// cost — the previous left-endpoint Riemann rule left an O(Δt) bias.) This
-/// reference and the LSMC engine must use the **same** integration rule so any
-/// remaining discrepancy is attributable to the discounting *convention*
-/// (pathwise numéraire vs deterministic discount factor), not to a
-/// discretisation mismatch.
-///
-/// This is the *same* generation as the LSMC engine's non-antithetic
-/// path generator: per-path Philox substream, one standard normal per
-/// step, `ExactHullWhite1F` stepper.
+fn flat_fitted_model(hw: &HullWhite1FProcess, rate: f64) -> FittedHullWhite {
+    let as_of = time::macros::date!(2025 - 01 - 01);
+    let curve = finstack_quant_core::market_data::term_structures::DiscountCurve::builder("FLAT")
+        .base_date(as_of)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+        .day_count(finstack_quant_core::dates::DayCount::Act365F)
+        .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+        .knots([(0.0, 1.0), (10.0, (-10.0 * rate).exp())])
+        .build()
+        .expect("curve");
+    FittedHullWhite::new(hw.params().model.clone(), std::sync::Arc::new(curve), as_of)
+        .expect("model")
+}
+
+/// Simulate the joint short rate and money-market account on each grid date.
+/// Reuse the production model and per-path Philox streams so the independent
+/// exercise rollback sees identical rate and discount-factor realizations.
 fn simulate_hw1f_paths(
     hw: &HullWhite1FProcess,
     r0: f64,
@@ -402,33 +401,26 @@ fn simulate_hw1f_paths(
     num_paths: usize,
     seed: u64,
 ) -> (Vec<Vec<f64>>, Vec<Vec<f64>>) {
-    let disc = ExactHullWhite1F::new();
+    let intervals = flat_fitted_model(hw, r0)
+        .prepare_grid(grid)
+        .expect("joint moments");
     let rng = PhiloxRng::new(seed);
-    let num_steps = grid.num_steps();
     let mut rate_paths = Vec::with_capacity(num_paths);
     let mut bank_paths = Vec::with_capacity(num_paths);
     for path_id in 0..num_paths {
         let mut path_rng = rng.substream(path_id as u64);
-        let mut state = vec![r0];
-        let mut z = vec![0.0];
-        let mut work = vec![];
-        let mut rates = Vec::with_capacity(num_steps + 1);
-        let mut banks = Vec::with_capacity(num_steps + 1);
-        rates.push(r0);
-        banks.push(1.0_f64); // B(t_0) = 1
-        let mut acc = 1.0;
-        for step in 0..num_steps {
-            let r_start = rates[step];
-            let t = grid.time(step);
-            let dt = grid.dt(step);
-            path_rng.fill_std_normals(&mut z).expect("normal draws");
-            disc.step(hw, t, dt, &mut state, &z, &mut work)
-                .expect("valid simulation step");
-            let r_end = state[0];
-            rates.push(r_end);
-            // Trapezoidal integral of the short rate over [t_step, t_{step+1}].
-            acc *= (0.5 * (r_start + r_end) * dt).exp();
-            banks.push(acc);
+        let mut x = 0.0;
+        let mut log_bank = 0.0;
+        let mut rates = vec![r0];
+        let mut banks = vec![1.0];
+        for interval in &intervals {
+            let mut z = [0.0; 2];
+            path_rng.fill_std_normals(&mut z).expect("normals");
+            let (next, incr) = interval.advance(x, z[0], z[1]).expect("joint draw");
+            x = next;
+            log_bank += incr;
+            rates.push(interval.short_rate(x));
+            banks.push(log_bank.exp());
         }
         rate_paths.push(rates);
         bank_paths.push(banks);
@@ -619,7 +611,7 @@ fn lsmc_european_uses_pathwise_money_market_numeraire() {
         basis_degree: 3,
         ..Default::default()
     };
-    let pricer = SwaptionLsmcPricer::with_config(config, hw.clone());
+    let pricer = SwaptionLsmcPricer::with_config(config, flat_fitted_model(&hw, r0));
 
     // Probe the longer co-terminal Europeans: the pathwise-vs-deterministic
     // discounting gap grows with exercise time.
@@ -644,7 +636,6 @@ fn lsmc_european_uses_pathwise_money_market_numeraire() {
                         .sum();
                     Ok((swap_rate, annuity, intrinsic))
                 },
-                r0,
                 &grid,
                 &exercise_idx,
                 &basis,
@@ -713,7 +704,7 @@ fn lsmc_bermudan_matches_pathwise_numeraire_reference() {
         basis_degree: 3,
         ..Default::default()
     };
-    let pricer = SwaptionLsmcPricer::with_config(config, hw.clone());
+    let pricer = SwaptionLsmcPricer::with_config(config, flat_fitted_model(&hw, r0));
 
     let (grid, exercise_idx) =
         build_event_aligned_grid(&exercise_times, schedule.end_date, 2).expect("grid");
@@ -735,7 +726,6 @@ fn lsmc_bermudan_matches_pathwise_numeraire_reference() {
                     .sum();
                 Ok((swap_rate, annuity, intrinsic))
             },
-            r0,
             &grid,
             &exercise_idx,
             &basis,

@@ -700,10 +700,11 @@ impl TreeValuator for TermLoanValuator {
         let risky_continuation = if let Some(hazard) = state.hazard_rate {
             let hazard = hazard.max(0.0);
             let survival = (-hazard * dt).exp();
-            let interval_df = state.df.unwrap_or_else(|| {
-                let rate = state.interest_rate.unwrap_or(0.0);
-                (-rate * dt).exp()
-            });
+            let interval_df = state.df.ok_or_else(|| {
+                finstack_quant_core::Error::Validation(
+                    "rates-credit rollback requires the applied interval discount factor".into(),
+                )
+            })?;
             let recovery_weight = continuous_frp_weight(interval_df, survival)?;
             let recovery = self
                 .recovery_rate

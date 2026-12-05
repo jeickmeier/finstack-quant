@@ -78,8 +78,7 @@ use finstack_quant_core::math::fractional::HurstExponent;
 /// Rough Heston model parameters.
 ///
 /// The variance block (v₀, κ, θ, σᵥ, ρ) is the canonical [`HestonParams`],
-/// flattened on the wire, so rough Heston shares the classical Heston domain
-/// checks: positive v₀, κ, θ, σᵥ and ρ ∈ (−1, 1). `r` and `q` must be finite.
+/// flattened on the wire. The rough specification requires positive v₀, κ, θ, σᵥ and ρ ∈ (−1, 1). `r` and `q` must be finite.
 /// The Hurst exponent is validated by [`HurstExponent`]; a warning is logged
 /// when `H ≥ 0.5` (non-rough regime).
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -147,7 +146,8 @@ impl RoughHestonParams {
     /// # Errors
     ///
     /// Returns [`finstack_quant_core::Error::Validation`] when `r` or `q` is
-    /// not finite or the variance block fails [`HestonParams::validate`].
+    /// not finite, the variance block fails [`HestonParams::validate`], or rough
+    /// variance starts at zero or has zero vol-of-vol.
     pub fn validate(&self) -> finstack_quant_core::Result<()> {
         let Self { r, q, hurst, model } = self;
         if !r.is_finite() {
@@ -161,6 +161,11 @@ impl RoughHestonParams {
             )));
         }
         model.validate()?;
+        if model.v0 == 0.0 || model.vol_of_vol == 0.0 {
+            return Err(finstack_quant_core::Error::Validation(
+                "rough Heston requires positive initial variance and vol-of-vol".into(),
+            ));
+        }
 
         if !hurst.is_rough() {
             tracing::warn!(

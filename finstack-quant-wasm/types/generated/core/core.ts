@@ -2167,7 +2167,7 @@ export interface StudentTFit {
    */
   correlation: number;
   /**
-   * Unitless Student-t degrees of freedom inferred from the quote.
+   * Unitless Student-t degrees of freedom inferred from the quote, in `(2, 1e8]`.
    */
   degrees_of_freedom: number;
   /**

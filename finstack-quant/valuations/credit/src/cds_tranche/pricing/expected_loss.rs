@@ -6,11 +6,12 @@ use super::pool::HomogeneousPool;
 use super::pool::PreparedPool;
 #[cfg(test)]
 use super::pricer::PoolExposure;
-use super::pricer::{CdsTranchePricer, ElWdPoint, INTEGRATION_TOLERANCE, PROBABILITY_CLIP};
+use super::pricer::{CdsTranchePricer, ElWdPoint, INTEGRATION_TOLERANCE};
 use crate::cds_tranche::CdsTranche;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::term_structures::{BaseCorrelationCurve, CreditIndexData};
 use finstack_quant_core::{Error, Result};
+#[cfg(test)]
 use finstack_quant_models::correlation::CopulaSpec;
 use std::sync::{Arc, Mutex};
 
@@ -275,10 +276,11 @@ impl CdsTranchePricer {
         )
     }
 
-    /// Gaussian marginal identity, applicable only to valid finite pools.
+    /// Exact capped expectations for nonbinding strikes and the shared Student-t
+    /// default event at unit correlation, applicable only to valid finite pools.
     /// Invalid inputs still reach the checked conditional/integration path, so
     /// eliminating an integral cannot conceal its validation failures.
-    pub(super) fn gaussian_cap_identity(
+    pub(super) fn marginal_cap_identity(
         &self,
         cap: f64,
         count: usize,
@@ -286,21 +288,23 @@ impl CdsTranchePricer {
         exposure: f64,
         correlation: f64,
     ) -> Option<f64> {
-        if self.copula_spec != CopulaSpec::Gaussian
-            || count == 0
-            || !default_prob.is_finite()
+        if count == 0
+            || !(0.0..=1.0).contains(&default_prob)
             || !cap.is_finite()
+            || cap < 0.0
             || !(0.0..=1.0).contains(&exposure)
             || !(0.0..=1.0).contains(&correlation)
         {
             return None;
         }
-        if cap == 0.0 {
+        if cap == 0.0 || default_prob == 0.0 {
             Some(0.0)
-        } else if cap >= exposure {
-            // The same clipping used to construct the Gaussian threshold.
-            // E[Binomial(N, P(default|Z))/N] = effective marginal PD.
-            Some(exposure * default_prob.clamp(PROBABILITY_CLIP, 1.0 - PROBABILITY_CLIP))
+        } else if cap >= exposure
+            || count == 1
+            || default_prob.to_bits() == 1.0_f64.to_bits()
+            || (correlation.to_bits() == 1.0_f64.to_bits() && self.copula_spec.is_student_t())
+        {
+            Some(cap.min(exposure) * default_prob)
         } else {
             None
         }
@@ -534,7 +538,7 @@ mod production_credit_audit {
     }
 
     #[test]
-    fn gaussian_nonbinding_caps_use_clipped_marginal_probability() {
+    fn gaussian_nonbinding_caps_use_literal_marginal_probability() {
         let pricer = CdsTranchePricer::new();
         for count in [1, 125, 10_000] {
             for pd in [0.0_f64, 1e-8, 0.05, 0.9, 1.0] {
@@ -545,8 +549,7 @@ mod production_credit_audit {
                                 PoolExposure::Loss => 1.0 - recovery,
                                 PoolExposure::Recovery => recovery,
                             };
-                            let expected =
-                                amount * pd.clamp(PROBABILITY_CLIP, 1.0 - PROBABILITY_CLIP);
+                            let expected = amount * pd;
                             for cap in [amount, amount.next_up(), 1.0] {
                                 let actual = pricer
                                     .homogeneous_capped_expectation(
@@ -597,7 +600,7 @@ mod production_credit_audit {
     }
 
     #[test]
-    fn cap_identity_never_bypasses_invalid_correlation_or_non_gaussian_model() {
+    fn cap_identity_validates_inputs_and_preserves_student_t_marginals() {
         let pricer = CdsTranchePricer::new();
         for cap in [0.0, 1.0] {
             assert!(
@@ -612,16 +615,22 @@ mod production_credit_audit {
                     )
                     .is_err()
             );
-            assert_eq!(pricer.gaussian_cap_identity(cap, 0, 0.1, 0.6, 0.3), None);
+            assert_eq!(pricer.marginal_cap_identity(cap, 0, 0.1, 0.6, 0.3), None);
             assert_eq!(
-                pricer.gaussian_cap_identity(cap, 125, 0.1, f64::NAN, 0.3),
+                pricer.marginal_cap_identity(cap, 125, 0.1, f64::NAN, 0.3),
                 None
             );
             let student = CdsTranchePricer::with_copula(CopulaSpec::StudentT {
-                degrees_of_freedom: 6.0,
+                degrees_of_freedom: 4.0,
             })
             .expect("copula");
-            assert_eq!(student.gaussian_cap_identity(cap, 125, 0.1, 0.6, 0.3), None);
+            for (pd, expected_dollars) in [(0.001, 60_000.0), (0.0001, 6_000.0)] {
+                let value = student
+                    .homogeneous_capped_expectation(cap, 125, pd, 0.4, 0.3, PoolExposure::Loss)
+                    .expect("full-cap identity");
+                assert_eq!(value, cap.min(0.6) * pd);
+                assert!((value * 100_000_000.0 - cap * expected_dollars).abs() < 1e-8);
+            }
         }
     }
 
@@ -646,10 +655,10 @@ mod production_credit_audit {
                 )
                 .expect("recovery");
             let shared_nodes = pricer
-                .gaussian_cap_identity(loss_cap, 125, 0.12, 0.6, 0.3)
+                .marginal_cap_identity(loss_cap, 125, 0.12, 0.6, 0.3)
                 .is_none()
                 && pricer
-                    .gaussian_cap_identity(recovery_cap, 125, 0.12, 0.4, 0.3)
+                    .marginal_cap_identity(recovery_cap, 125, 0.12, 0.4, 0.3)
                     .is_none();
             if shared_nodes {
                 // Neither cap has a marginal identity, so the Gaussian pair
@@ -661,6 +670,24 @@ mod production_credit_audit {
                 assert_eq!(pair.0.to_bits(), loss.to_bits());
                 assert_eq!(pair.1.to_bits(), recovery.to_bits());
             }
+        }
+    }
+
+    #[test]
+    fn student_t_two_name_partial_tranche_matches_bivariate_t_reference() {
+        let pricer = CdsTranchePricer::with_copula(CopulaSpec::student_t(32.0).expect("df"))
+            .expect("Student-t pricer");
+        // E[min(pool loss, 30%)] = 30% * P(at least one default).
+        // Independent joint PDs integrate the conditional t(33) CDF against
+        // the marginal t(32) density below t(32)^-1(0.05).
+        for (rho, joint) in [
+            (0.0, 0.002_959_043_159_351_085),
+            (0.3, 0.007_750_560_667_115_609),
+        ] {
+            let capped = pricer
+                .homogeneous_capped_expectation(0.30, 2, 0.05, 0.40, rho, PoolExposure::Loss)
+                .expect("qualified Student-t partial tranche");
+            assert!((capped - 0.30 * (0.10 - joint)).abs() < INTEGRATION_TOLERANCE);
         }
     }
 }

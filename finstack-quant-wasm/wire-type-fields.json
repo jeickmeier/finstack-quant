@@ -151,27 +151,19 @@
     "check_local_vol_density",
     "forward_prices",
     "max_volatility",
-    "min_severity",
     "tolerance"
   ],
   "ArbitrageReport": [
     "calendar_coverage_gaps",
-    "counts_by_severity",
     "counts_by_type",
-    "passed",
+    "coverage",
+    "status",
     "violations",
     "vol_surface_id"
   ],
-  "ArbitrageSeverity": [],
+  "ArbitrageStatus": [],
   "ArbitrageType": [],
-  "ArbitrageViolation": [
-    "description",
-    "location",
-    "magnitude",
-    "severity",
-    "suggested_fix",
-    "violation_type"
-  ],
+  "ArbitrageViolation": ["description", "location", "magnitude", "violation_type"],
   "AsianOption": [
     "attributes",
     "averaging_method",
@@ -483,7 +475,6 @@
   "BetaResult": ["beta", "ci_lower", "ci_upper", "confidence_level", "n_obs", "std_err"],
   "BetaShrinkage": [],
   "BinOp": [],
-  "BlackScholesCf": ["q", "r", "sigma"],
   "Bond": [
     "attributes",
     "call_put",
@@ -1230,6 +1221,7 @@
     "materiality_threshold",
     "min_severity"
   ],
+  "CheckCoverage": ["breaches", "check", "evaluated", "required", "status"],
   "CheckFinding": [
     "check_id",
     "comparison",
@@ -1787,7 +1779,7 @@
   "CorrelationStructure": ["structure"],
   "CorrelationWire": [],
   "CorrelationsAttribution": ["by_curve"],
-  "CosConfig": ["num_terms", "truncation_l"],
+  "CosConfig": ["initial_l", "initial_terms", "price_abs_tol"],
   "CouponLegSpec": ["kind"],
   "CouponType": ["split"],
   "CovarianceStrategy": [],
@@ -4121,8 +4113,9 @@
   "LoanCall": ["call_type", "date", "price_pct_of_par"],
   "LoanCallSchedule": ["calls"],
   "LoanCallType": [],
+  "LocalVolGridKind": [],
   "LocalVolParams": ["q", "r", "surface"],
-  "LocalVolSurface": ["expiries", "local_vols", "strikes"],
+  "LocalVolSurface": ["calibration_forwards", "expiries", "kind", "local_vols", "strikes"],
   "LookbackOption": [
     "attributes",
     "currency",
@@ -4331,7 +4324,6 @@
   ],
   "MertonBarrierType": [],
   "MertonImpliedEquity": ["value", "vol"],
-  "MertonJumpCf": ["lambda", "mu_j", "q", "r", "sigma", "sigma_j"],
   "MertonMcCalibrationSpec": [
     "bracket",
     "low_paths",
@@ -4450,6 +4442,7 @@
     "hw1f_mean_reversion",
     "hw1f_sigma",
     "hw1f_sigma_schedule",
+    "hw1f_training_groups",
     "lmm_base_vol",
     "mc_antithetic",
     "mc_paths",
@@ -4457,9 +4450,11 @@
     "mc_target_ci_half_width",
     "oas_quote_compounding",
     "rate_credit_correlation",
+    "rough_heston_fourier",
     "structured_credit_pool_granularity",
     "tree_discount_curve_id",
     "tree_model",
+    "tree_node_budget",
     "tree_steps",
     "vol_surface_extrapolation"
   ],
@@ -5103,7 +5098,7 @@
     "sensitivities"
   ],
   "PortfolioHeader": ["as_of", "base_currency", "books", "entities", "id", "meta", "name", "tags"],
-  "PortfolioLossConfig": ["confidence", "copula", "num_paths", "seed"],
+  "PortfolioLossConfig": ["confidence", "copula", "num_paths", "recovery_factor_index", "seed"],
   "PortfolioLossResult": ["confidence", "expected_loss", "expected_shortfall", "losses", "var"],
   "PortfolioMarginResult": [
     "as_of",
@@ -5909,6 +5904,7 @@
   "RollupProvenance": ["frequency", "methods", "source_periods", "source_run"],
   "RollupSpec": ["frequency", "methods"],
   "RoughBergomiParams": ["eta", "hurst", "q", "r", "rho", "xi"],
+  "RoughHestonControls": ["price_abs_tol", "price_rel_tol"],
   "RoughHestonFourierParams": ["hurst", "kappa", "rho", "theta", "v0", "vol_of_vol"],
   "RoughHestonParams": ["hurst", "kappa", "q", "r", "rho", "theta", "v0", "vol_of_vol"],
   "RoundingContext": [
@@ -6634,10 +6630,10 @@
   ],
   "ThetaDayBasis": [],
   "ThreeFactorPathData": [
+    "bank_discounts",
     "credit_spread_path",
     "payment_dates",
     "short_rate_path",
-    "stochastic_rates",
     "time_points",
     "utilization_path"
   ],
@@ -6687,14 +6683,7 @@
   "TouchType": [],
   "TraceEntry": ["kind"],
   "TradeDirection": [],
-  "TradeParams": [
-    "daily_volatility",
-    "horizon_days",
-    "profile",
-    "quantity",
-    "reference_price",
-    "risk_aversion"
-  ],
+  "TradeParams": ["daily_volatility", "horizon_days", "profile", "quantity", "reference_price"],
   "TradeSpec": [
     "current_quantity",
     "current_weight",
@@ -6908,7 +6897,6 @@
     "var"
   ],
   "VarianceConfig": ["baseline_label", "comparison_label", "metrics", "periods"],
-  "VarianceGammaCf": ["nu", "q", "r", "sigma", "theta"],
   "VarianceReport": ["baseline_label", "comparison_label", "rows"],
   "VarianceRow": ["abs_var", "baseline", "comparison", "metric", "pct_var", "period"],
   "VarianceSwap": [

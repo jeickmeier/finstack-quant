@@ -85,10 +85,10 @@ it("slices the cube natively at the seeded strikes, fixed axis and node", async 
     convention: "normal",
     interpolationMode: "total_variance",
   });
-  // No rate was supplied, so no smile is requested.
+  // No tolerance was supplied, so no smile is requested.
   expect(calls("cubeSmile")).toHaveLength(0);
   expect(
-    screen.getByText(/Enter every strike and a continuously/),
+    screen.getByText(/Enter every strike and a nonnegative premium tolerance/),
   ).toBeTruthy();
   const expected = unwrap(await worker.proxy.cubeSlice(calls("cubeSlice")[0]!));
   if (expected.axis !== "tenor") throw new Error("expected a tenor slice");
@@ -125,7 +125,7 @@ it("slices the cube natively at the seeded strikes, fixed axis and node", async 
   );
   cache.clear();
 });
-it("evaluates the node smile only with an explicit rate and shows the native repair", async () => {
+it("evaluates the node smile only with an explicit premium tolerance and shows the native repair", async () => {
   const cache = new QueryClient();
   render(
     <QueryClientProvider client={cache}>
@@ -134,8 +134,8 @@ it("evaluates the node smile only with an explicit rate and shows the native rep
         initialStrikes={strikes}
         interpolationMode="total_variance"
         initialConvention="normal"
-        initialRate={0.04}
-        repairIterations={10}
+        initialPriceAbsTol={1e-8}
+        maxAbsReduction={10}
         colorDomains={colorDomains}
       />
     </QueryClientProvider>,
@@ -149,8 +149,8 @@ it("evaluates the node smile only with an explicit rate and shows the native rep
     tenorIndex: 0,
     quoteType: "normal",
     strikes,
-    rate: 0.04,
-    repairIterations: 10,
+    priceAbsTol: 1e-8,
+    maxAbsReduction: 10,
   });
   const native = unwrap(await worker.proxy.cubeSmile(calls("cubeSmile")[0]!));
   const rows = within(table).getAllByRole("row").slice(1);
@@ -168,7 +168,7 @@ it("evaluates the node smile only with an explicit rate and shows the native rep
     ]),
   );
   expect(
-    screen.getByText(/no butterfly or monotonicity violations/),
+    screen.getByText(/All sampled call premium checks passed/),
   ).toBeTruthy();
   expect(
     screen.getByRole("img", { name: `${cube.id} node smile` }),
@@ -186,11 +186,13 @@ it("evaluates the node smile only with an explicit rate and shows the native rep
       quoteType: "black_lognormal",
     }),
   );
-  const rate = screen.getByLabelText(/Rate for the arbitrage check/);
+  const rate = screen.getByLabelText(
+    /Premium tolerance for the arbitrage check/,
+  );
   fireEvent.focus(rate);
   fireEvent.change(rate, { target: { value: "" } });
   expect(
-    screen.getByText(/Enter every strike and a continuously/),
+    screen.getByText(/Enter every strike and a nonnegative premium tolerance/),
   ).toBeTruthy();
   cache.clear();
 });

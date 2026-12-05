@@ -34,7 +34,7 @@ pub struct StudentTFit {
     /// Valuation close at calibration.
     #[cfg_attr(feature = "json-schema", schemars(with = "crate::wire::DateWire"))]
     pub base_date: Date,
-    /// Unitless Student-t degrees of freedom inferred from the quote.
+    /// Unitless Student-t degrees of freedom inferred from the quote, in `(2, 1e8]`.
     pub degrees_of_freedom: f64,
     /// Fixed asset correlation applied at both active tranche boundaries.
     pub correlation: f64,
@@ -66,6 +66,7 @@ impl MarketContext {
             || !(fit.attachment < fit.detachment && fit.detachment <= 1.0)
             || !fit.degrees_of_freedom.is_finite()
             || fit.degrees_of_freedom <= 2.0
+            || fit.degrees_of_freedom > crate::math::distributions::MAX_CHI_SQUARED_DF
             || !(0.0..1.0).contains(&fit.correlation)
         {
             return Err(Error::Validation(format!(

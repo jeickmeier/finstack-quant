@@ -43,9 +43,9 @@ use finstack_quant_valuations_core::impl_instrument_base;
 /// - Annuity factor captures the present value of a unit payment stream
 ///
 /// Analytical delta measures currency per unit change in the annuity-weighted
-/// forward price, holding rates and volatility fixed. At zero volatility or
-/// expiry, delta uses the intrinsic-payoff derivative and is defined as zero
-/// exactly at the strike, where that derivative does not exist.
+/// forward price, holding rates and volatility fixed. The live Black-76 Greek
+/// bundle is unavailable at zero volatility or zero time to expiry. The price
+/// still reflects the intrinsic payoff scaled by the swap annuity.
 ///
 /// # Examples
 ///

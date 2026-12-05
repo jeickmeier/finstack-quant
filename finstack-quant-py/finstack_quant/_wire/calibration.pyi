@@ -256,13 +256,13 @@ class CopulaSpecStudentT(TypedDict):
 
     # Invariant
 
-    `degrees_of_freedom` **must** be finite and `> 2`. Programmatic
+    `degrees_of_freedom` **must** be in `(2, 1e8]`. Programmatic
     construction and [`CopulaSpec::build`] both reject invalid values.
     """
 
     degrees_of_freedom: float
     """
-    Degrees of freedom (must be > 2 for finite variance)
+    Degrees of freedom (must lie in `(2, 1e8]`)
     """
     type: Literal["student_t"]
 
@@ -1384,7 +1384,7 @@ class PriorMarketObjectStudentTFit(TypedDict):
     """
     degrees_of_freedom: float
     """
-    Unitless Student-t degrees of freedom inferred from the quote.
+    Unitless Student-t degrees of freedom inferred from the quote, in `(2, 1e8]`.
     """
     detachment: float
     """
@@ -2626,7 +2626,8 @@ class StepParamsStudentT(TypedDict):
     """
     Feasible domain for `df` as `(lower_bound, upper_bound)`.
 
-    `df` must be > 2 for finite variance. Typical range: `(2.1, 50.0)`.
+    Both bounds must be in `(2, 1e8]` and the lower bound must be strictly
+    smaller than the upper bound. A typical range is `(2.1, 50.0)`.
     """
     discount_curve_id: Id
     """
@@ -2938,7 +2939,7 @@ class StudentTFit(TypedDict):
     """
     degrees_of_freedom: float
     """
-    Unitless Student-t degrees of freedom inferred from the quote.
+    Unitless Student-t degrees of freedom inferred from the quote, in `(2, 1e8]`.
     """
     detachment: float
     """
@@ -3995,7 +3996,8 @@ class CalibrationStepStudentT(TypedDict):
     """
     Feasible domain for `df` as `(lower_bound, upper_bound)`.
 
-    `df` must be > 2 for finite variance. Typical range: `(2.1, 50.0)`.
+    Both bounds must be in `(2, 1e8]` and the lower bound must be strictly
+    smaller than the upper bound. A typical range is `(2.1, 50.0)`.
     """
     discount_curve_id: Id
     """

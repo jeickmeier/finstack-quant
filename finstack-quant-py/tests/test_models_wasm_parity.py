@@ -88,6 +88,7 @@ PATH_SPECS = {
             "surface": {
                 "expiries": [0.25, 1.0],
                 "strikes": [80.0, 100.0, 120.0],
+                "kind": "explicit",
                 "local_vols": [0.30, 0.22, 0.18, 0.26, 0.20, 0.17],
             },
         },
@@ -294,7 +295,7 @@ SVI = (0.04, 0.4, -0.4, 0.0, 0.2)
 LV_EXPIRIES = [0.25, 0.5, 1.0, 2.0]
 LV_SMILE = [0.24, 0.22, 0.20, 0.19, 0.185]
 LV_FORWARDS = [100.5, 101.0, 102.0, 104.0]
-CAP_PERIODS = [(0.25, 0.5, 0.25), (0.5, 0.75, 0.25), (0.75, 1.0, 0.25)]
+CAP_PERIODS = [(0.25, 0.25, 0.5, 0.5, 0.25), (0.5, 0.5, 0.75, 0.75, 0.25), (0.75, 0.75, 1.0, 1.0, 0.25)]
 
 
 def _merton() -> MertonModel:
@@ -332,7 +333,7 @@ def _profile() -> liquidity.LiquidityProfile:
 
 
 def _trade() -> liquidity.TradeParams:
-    return liquidity.TradeParams(50_000.0, 5.0, 0.02, _profile(), risk_aversion=1e-6)
+    return liquidity.TradeParams(50_000.0, 5.0, 0.02, _profile())
 
 
 def _panel() -> dtsm.YieldPanel:
@@ -514,7 +515,7 @@ def _credit_cases() -> dict[str, Callable[[], Any]]:
             lgd.EadCalculator(600.0, 400.0, 0.75).utilization,
             lgd.EadCalculator(600.0, 400.0, 0.75).total_commitment,
             lgd.EadCalculator(600.0, 400.0, 0.75).leq_from_observed_ead(800.0),
-            lgd.EadCalculator.revolver(600.0, 400.0).ead,
+            lgd.EadCalculator(600.0, 400.0, 0.40).ead,
             lgd.EadCalculator.term_loan(500.0).ead,
             lgd.EadCalculator.term_loan(500.0).ead,
             lgd.EadCalculator(600.0, 400.0, 0.75).ead,
@@ -523,8 +524,6 @@ def _credit_cases() -> dict[str, Callable[[], Any]]:
             pd_models.pit_to_ttc(0.02, 0.15, -1.0),
             pd_models.ttc_to_pit(0.02, 0.15, -1.0),
             pd_models.central_tendency([0.01, 0.02, 0.015]),
-            pd_models.apply_basel_irb_pd_floor(0.0001),
-            pd_models.BASEL_IRB_PD_FLOOR,
         ],
         "pd.master_scale": lambda: [
             _json(_master_scale().map_pd(0.02)),
@@ -580,7 +579,10 @@ def _credit_cases() -> dict[str, Callable[[], Any]]:
 
 def _correlation_cases() -> dict[str, Callable[[], Any]]:
     exposures = lambda: [correlation.CreditExposure(*row) for row in EXPOSURES]  # noqa: E731
-    config = lambda: correlation.PortfolioLossConfig(2000, 42, 0.99, correlation.CopulaSpec.gaussian())  # noqa: E731
+
+    def config(recovery_factor_index: int | None = None) -> correlation.PortfolioLossConfig:
+        return correlation.PortfolioLossConfig(2000, 42, 0.99, correlation.CopulaSpec.gaussian(), recovery_factor_index)
+
     loss = lambda result: [result.expected_loss, result.var, result.expected_shortfall]  # noqa: E731
     pair = lambda: correlation.CorrelatedBernoulli(0.1, 0.2, 0.3)  # noqa: E731
     return {
@@ -628,7 +630,7 @@ def _correlation_cases() -> dict[str, Callable[[], Any]]:
             loss(correlation.simulate_portfolio_loss(exposures(), config())),
             loss(
                 correlation.simulate_portfolio_loss(
-                    exposures(), config(), correlation.RecoverySpec.market_correlated(0.4, 0.25, 0.4)
+                    exposures(), config(0), correlation.RecoverySpec.market_correlated(0.4, 0.25, 0.4)
                 )
             ),
             correlation.MAX_PORTFOLIO_LOSS_PATHS,
@@ -687,18 +689,18 @@ def _factor_cases() -> dict[str, Callable[[], Any]]:
 
 def _liquidity_cases() -> dict[str, Callable[[], Any]]:
     almgren = lambda: liquidity.AlmgrenChrissModel(1e-7, 1e-6, 1.0)  # noqa: E731
-    kyle = lambda: liquidity.KyleLambdaModel.from_amihud(1e-9, 100.0)  # noqa: E731
+    kyle = lambda: liquidity.KyleLambdaModel(1e-7)  # noqa: E731
     calibrated = lambda: liquidity.AlmgrenChrissModel.from_profile(_profile(), 0.02)  # noqa: E731
     return {
         "liquidity.almgren_chriss": lambda: [
             _json(almgren().estimate_cost(_trade())),
-            _json(almgren().optimal_trajectory(_trade(), 5)),
+            _json(almgren().optimal_trajectory(_trade(), 5, 1e-6)),
             [calibrated().gamma, calibrated().eta, calibrated().delta],
         ],
         "liquidity.kyle": lambda: [
             kyle().lambda_,
             _json(kyle().estimate_cost(_trade())),
-            _json(kyle().optimal_trajectory(_trade(), 4)),
+            _json(kyle().uniform_trajectory(_trade(), 4)),
         ],
     }
 
@@ -775,8 +777,12 @@ def _rates_cases() -> dict[str, Callable[[], Any]]:
             hull_white.hw_bond_vol(0.05, 0.01, 0.0, 1.0, 5.0),
             hull_white.hw1f_zcb_option_price(0.95, 0.80, 0.84, 0.02, True),
             hull_white.hw1f_caplet_forward_rate_normal_vol(0.05, 0.01, 1.0, 0.25),
-            hull_white.hw1f_cap_floor_price(0.05, 0.01, CAP_PERIODS, 0.03, True, curve(0.03), curve(0.03)),
-            hull_white.hw1f_cap_floor_price(0.05, 0.01, CAP_PERIODS, 0.03, False, curve(0.03), curve(0.035)),
+            hull_white.hw1f_cap_floor_price(
+                hull_white.HullWhiteParams(0.05, 0.01), CAP_PERIODS, 0.03, True, curve(0.03), curve(0.03)
+            ),
+            hull_white.hw1f_cap_floor_price(
+                hull_white.HullWhiteParams(0.05, 0.01), CAP_PERIODS, 0.03, False, curve(0.03), curve(0.035)
+            ),
         ],
         "dtsm.yield_panel": lambda: [
             _panel().num_dates,
@@ -985,6 +991,7 @@ def _analytic_cases() -> dict[str, Callable[[], Any]]:
                 0.2,
                 -0.14,
                 0.2,
+                {"initial_terms": 128, "initial_l": 10.0, "price_abs_tol": 1e-8},
             ),
             models.vg_cos_price(
                 {
@@ -998,7 +1005,7 @@ def _analytic_cases() -> dict[str, Callable[[], Any]]:
                 0.2,
                 -0.14,
                 0.2,
-                n_terms=512,
+                {"initial_terms": 512, "initial_l": 10.0, "price_abs_tol": 1e-8},
             ),
             models.merton_jump_cos_price(
                 {
@@ -1013,6 +1020,7 @@ def _analytic_cases() -> dict[str, Callable[[], Any]]:
                 -0.1,
                 0.15,
                 0.5,
+                {"initial_terms": 128, "initial_l": 10.0, "price_abs_tol": 1e-8},
             ),
             models.merton_jump_cos_price(
                 {
@@ -1027,7 +1035,7 @@ def _analytic_cases() -> dict[str, Callable[[], Any]]:
                 -0.1,
                 0.15,
                 0.5,
-                n_terms=512,
+                {"initial_terms": 512, "initial_l": 10.0, "price_abs_tol": 1e-8},
             ),
         ],
         "volatility.convert_atm": lambda: [

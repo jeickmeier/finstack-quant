@@ -60,46 +60,81 @@ pub fn roll_effective_spread(returns: &[f64]) -> Option<f64> {
     Some(2.0 * (-serial_cov).sqrt())
 }
 
-/// Compute the Amihud illiquidity ratio from returns and volume.
-///
-/// ```text
-/// ILLIQ = (1/T) * sum_{t=1}^{T} |r_t| / Volume_t
-/// ```
-///
-/// Higher values indicate less liquid instruments (more price impact
-/// per unit of volume). The ratio is typically averaged over a
-/// rolling window (e.g., 20 or 60 trading days).
+/// Compute mean absolute daily return per unit of cash turnover (inverse currency).
 ///
 /// # Arguments
 ///
-/// * `returns` - Slice of returns (absolute value taken internally).
-/// * `volumes` - Slice of daily trading volumes (same length as `returns`).
+/// * `returns` - Chronological daily simple decimal returns, each at least −1.
+/// * `cash_turnover` - Aligned strictly positive daily traded values in one currency.
 ///
-/// # Returns
+/// # Errors
 ///
-/// The average daily illiquidity ratio. Returns `None` if slices are
-/// empty or mismatched in length, or if any volume entry is zero.
-///
-/// # References
-///
-/// - Amihud, Y. (2002). `docs/REFERENCES.md#amihud-2002`
-pub fn amihud_illiquidity(returns: &[f64], volumes: &[f64]) -> Option<f64> {
-    if returns.is_empty() || returns.len() != volumes.len() {
-        return None;
+/// Returns a validation error for malformed observations or a result outside the
+/// representable range. Empty aligned samples return `Ok(None)`.
+pub fn amihud_illiquidity(
+    returns: &[f64],
+    cash_turnover: &[f64],
+) -> finstack_quant_core::Result<Option<f64>> {
+    mean_return_per_volume(returns, cash_turnover, 1.0)
+}
+
+/// Accumulate positive daily ratios at a shared binary scale. Individual ratios
+/// can lie outside binary64 even when the final price-scaled mean is representable.
+pub(super) fn mean_return_per_volume(
+    returns: &[f64],
+    volumes: &[f64],
+    scale: f64,
+) -> finstack_quant_core::Result<Option<f64>> {
+    if !scale.is_finite() || scale <= 0.0 {
+        return Err(super::invalid_input(
+            "reference price must be finite and positive",
+        ));
+    }
+    if returns.len() != volumes.len() {
+        return Err(super::invalid_input(
+            "returns and volumes must have equal lengths",
+        ));
+    }
+    if returns.is_empty() {
+        return Ok(None);
     }
 
-    let mut sum = 0.0;
-    for (r, v) in returns.iter().zip(volumes.iter()) {
-        if *v <= 0.0 || !v.is_finite() {
-            return None;
+    let mut exponent = i32::MIN;
+    let mut scaled_sum = 0.0;
+    for (&r, &v) in returns.iter().zip(volumes) {
+        if !r.is_finite() || r < -1.0 || !v.is_finite() || v <= 0.0 {
+            return Err(super::invalid_input(
+                "each simple return must be finite and at least -1, and each volume finite and positive",
+            ));
         }
-        if !r.is_finite() {
-            return None;
+        if r == 0.0 {
+            continue;
         }
-        sum += r.abs() / v;
+        let (ret, er) = libm::frexp(r.abs());
+        let (vol, ev) = libm::frexp(v);
+        let e = er - ev;
+        if e > exponent {
+            if scaled_sum != 0.0 {
+                scaled_sum = libm::ldexp(scaled_sum, exponent - e);
+            }
+            exponent = e;
+        }
+        scaled_sum += libm::ldexp(ret / vol, e - exponent);
     }
-
-    Some(sum / returns.len() as f64)
+    if scaled_sum == 0.0 {
+        return Ok(Some(0.0));
+    }
+    let (scale_m, scale_e) = libm::frexp(scale);
+    let mean = libm::ldexp(
+        (scaled_sum / returns.len() as f64) * scale_m,
+        exponent + scale_e,
+    );
+    if !mean.is_finite() || mean == 0.0 {
+        return Err(super::invalid_input(
+            "scaled mean return per volume is outside the representable range",
+        ));
+    }
+    Ok(Some(mean))
 }
 
 #[cfg(test)]
@@ -163,7 +198,7 @@ mod tests {
         let returns = vec![0.01, -0.02, 0.005];
         let volumes = vec![1_000_000.0, 2_000_000.0, 500_000.0];
         let expected = (0.01 / 1_000_000.0 + 0.02 / 2_000_000.0 + 0.005 / 500_000.0) / 3.0;
-        let r = amihud_illiquidity(&returns, &volumes)
+        let r = amihud_illiquidity(&returns, &volumes)?
             .ok_or_else(|| std::io::Error::other("expected Amihud illiquidity estimate"))?;
         assert!((r - expected).abs() < 1e-15, "expected {expected}, got {r}");
         Ok(())
@@ -171,26 +206,26 @@ mod tests {
 
     #[test]
     fn amihud_mismatched_lengths() {
-        assert!(amihud_illiquidity(&[0.01], &[100.0, 200.0]).is_none());
+        assert!(amihud_illiquidity(&[0.01], &[100.0, 200.0]).is_err());
     }
 
     #[test]
     fn amihud_empty_input() {
-        assert!(amihud_illiquidity(&[], &[]).is_none());
+        assert_eq!(amihud_illiquidity(&[], &[]).unwrap(), None);
     }
 
     #[test]
     fn amihud_zero_volume() {
-        assert!(amihud_illiquidity(&[0.01, 0.02], &[100.0, 0.0]).is_none());
+        assert!(amihud_illiquidity(&[0.01, 0.02], &[100.0, 0.0]).is_err());
     }
 
     #[test]
     fn amihud_nan_volume() {
-        assert!(amihud_illiquidity(&[0.01], &[f64::NAN]).is_none());
+        assert!(amihud_illiquidity(&[0.01], &[f64::NAN]).is_err());
     }
 
     #[test]
     fn amihud_nan_return() {
-        assert!(amihud_illiquidity(&[f64::NAN], &[100.0]).is_none());
+        assert!(amihud_illiquidity(&[f64::NAN], &[100.0]).is_err());
     }
 }

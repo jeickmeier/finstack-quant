@@ -8,8 +8,9 @@ use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_models::rates::clock::model_time;
 use finstack_quant_models::rates::hull_white::{
-    HullWhiteCalibrationParams, hw_b, hw_ln_a, hw1f_delayed_coupon_adjustment,
+    HullWhiteCalibrationParams, hw1f_delayed_coupon_adjustment,
 };
+use finstack_quant_models::rates::hw1f::Hw1fTermForward;
 use finstack_quant_models::trees::hull_white_tree::HullWhiteTree;
 use finstack_quant_models::types::OptionType;
 use finstack_quant_valuations_core::instruments::SettlementType;
@@ -163,13 +164,12 @@ impl HwSwaptionCashflows {
     /// Precompute path-independent Hull-White affine bond coefficients
     /// `(ln A(t, T), B(t, T))` and delayed-coupon adjustments for one exercise
     /// date so repeated LSMC path evaluations avoid recomputing curve lookups
-    /// and finite-difference forwards.
+    /// and delayed-coupon adjustments.
     pub(crate) fn prepare_affine(
         &self,
         t: f64,
-        kappa: f64,
-        sigma: f64,
-        discount_curve_fn: impl Fn(f64) -> f64,
+        hw_params: HullWhiteCalibrationParams,
+        forward: &Hw1fTermForward<'_>,
     ) -> Result<PreparedHwExerciseCashflows> {
         let mut unique_times: Vec<f64> = Vec::new();
         let mut bond_coeffs: Vec<(f64, f64)> = Vec::new();
@@ -178,8 +178,7 @@ impl HwSwaptionCashflows {
             if let Some(pos) = unique_times.iter().position(|u| u.to_bits() == bits) {
                 return Ok(pos);
             }
-            let b = hw_b(kappa, t, maturity);
-            let ln_a = hw_ln_a(kappa, sigma, t, maturity, &discount_curve_fn)?;
+            let (ln_a, b) = forward.bond_coeffs(t, maturity)?;
             let idx = unique_times.len();
             unique_times.push(maturity);
             bond_coeffs.push((ln_a, b));
@@ -194,7 +193,7 @@ impl HwSwaptionCashflows {
         let mut float = Vec::with_capacity(self.float.len());
         for &(start, end, pay, tau, reset) in &self.float {
             let adjustment = hw1f_delayed_coupon_adjustment(
-                HullWhiteCalibrationParams { kappa, sigma },
+                hw_params,
                 t,
                 start,
                 end,
@@ -546,18 +545,26 @@ mod tests {
             cash_settlement_time: 1.0,
         };
         let (t, kappa, sigma) = (1.0, 0.03, 0.01);
-        let discount_fn = |u: f64| (-0.04 * u - 0.002 * u * u).exp();
+        let as_of = time::macros::date!(2025 - 01 - 01);
+        let discount_fn = |u: f64| (-0.04 * u - 0.02 * (u - t).max(0.0)).exp();
+        let curve =
+            finstack_quant_core::market_data::term_structures::DiscountCurve::builder("KINK")
+                .base_date(as_of)
+                .day_count(finstack_quant_core::dates::DayCount::Act365F)
+                .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+                .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+                .knots([(0.0, 1.0), (t, discount_fn(t)), (4.0, discount_fn(4.0))])
+                .build()
+                .expect("dated curve");
+        let params = HullWhiteCalibrationParams { kappa, sigma };
+        let forward = Hw1fTermForward::new(params, &curve, as_of).expect("term forward");
         let terms = HwExerciseTerms {
             strike: 0.042,
             notional: 10_000_000.0,
             option_type: OptionType::Call,
         };
-        let hw_params = finstack_quant_models::monte_carlo::process::ou::HullWhite1FParams::new(
-            kappa, sigma, 0.04,
-        )
-        .expect("hw params");
         let prepared = flows
-            .prepare_affine(t, kappa, sigma, discount_fn)
+            .prepare_affine(t, params, &forward)
             .expect("prepare affine");
 
         for r_t in [-0.01, 0.02, 0.04, 0.075] {
@@ -567,13 +574,12 @@ mod tests {
                     kappa,
                     sigma,
                     |maturity| {
-                        crate::swaption::pricing::swap_rate_utils::hw_bond_price(
-                            &hw_params,
-                            r_t,
-                            t,
-                            maturity,
-                            discount_fn,
-                        )
+                        let b = -(-kappa * (maturity - t)).exp_m1() / kappa;
+                        let var = sigma * sigma * -(-2.0 * kappa * t).exp_m1() / (2.0 * kappa);
+                        // The fitted endpoint at this knot uses the left instantaneous forward, 4%.
+                        let price = discount_fn(maturity) / discount_fn(t)
+                            * ((0.04 - r_t) * b - 0.5 * b * b * var).exp();
+                        Ok::<_, finstack_quant_core::Error>(price)
                     },
                     terms,
                 )
@@ -581,9 +587,9 @@ mod tests {
             let cached = prepared
                 .evaluate_rate(r_t, terms)
                 .expect("prepared evaluate");
-            assert_eq!(cached.0.to_bits(), direct.0.to_bits());
-            assert_eq!(cached.1.to_bits(), direct.1.to_bits());
-            assert_eq!(cached.2.to_bits(), direct.2.to_bits());
+            assert!((cached.0 - direct.0).abs() < 1e-12);
+            assert!((cached.1 - direct.1).abs() < 1e-12);
+            assert!((cached.2 - direct.2).abs() < 1e-8);
         }
     }
 
