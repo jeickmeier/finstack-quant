@@ -74,11 +74,60 @@
         }
       ]
     },
+    "CdsUpfrontBasis": {
+      "description": "Representation of a single-name CDS upfront quote.",
+      "oneOf": [
+        {
+          "const": "clean",
+          "description": "Clean fraction of notional, before deducting the accrued premium rebate.",
+          "type": "string"
+        },
+        {
+          "const": "actual_cash",
+          "description": "Actual signed cash as a fraction of notional, including the rebate.",
+          "type": "string"
+        }
+      ]
+    },
     "QuoteId": {
       "description": "A stable identifier for a market quote (e.g., \"USD-OIS-SWAP-5Y\").\n\nThis ID is used for human readability, logging, and potentially matching against external\ndata sources. Quote IDs should be unique within a calibration set and follow a consistent\nnaming convention (e.g., \"{currency}-{index}-{type}-{pillar}\").\n\n[`QuoteId::new`] is infallible, including for empty strings. Empty or\nwhitespace-only IDs are rejected when this type is deserialized from the\nwire, and again by [`MarketQuote::validate`](super::market_quote::MarketQuote::validate).\n\n# Examples\n\n```rust\nuse finstack_quant_calibration::quotes::QuoteId;\n\nlet id = QuoteId::new(\"USD-SOFR-DEP-1M\");\nassert_eq!(id.as_str(), \"USD-SOFR-DEP-1M\");\n```",
       "minLength": 1,
       "pattern": ".*\\S.*",
       "type": "string"
+    },
+    "TrancheCreditEvent": {
+      "additionalProperties": false,
+      "description": "Recognized principal loss and recovery at the close of one credit event date.",
+      "properties": {
+        "date": {
+          "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+          "description": "Recognition date. The change affects opening outstanding the following day."
+        },
+        "exited_issuers": {
+          "description": "Original-roster issuer IDs exiting a named pool on this date. Empty for a homogeneous pool.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "loss": {
+          "description": "Incremental recognized loss as a fraction of original pool principal.",
+          "format": "double",
+          "type": "number"
+        },
+        "recovered": {
+          "description": "Incremental recovered principal as a fraction of original pool principal.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "date",
+        "exited_issuers",
+        "loss",
+        "recovered"
+      ],
+      "type": "object"
     }
   },
   "$id": "https://finstack_quant.dev/schemas/market/1/cds_tranche_quote.schema.json",
@@ -93,11 +142,16 @@
         "doc_clause": "isda_na"
       },
       "coupon_bp": 100.0,
+      "credit_events": [],
       "detachment": 0.07,
+      "fit_tolerance": 0.001,
       "id": "CDX-IG-42-3-7-5Y",
       "index": "CDX.NA.IG",
+      "index_version": 1,
       "maturity": "2029-06-20",
       "series": 42,
+      "settlement_date": "2025-01-20",
+      "upfront_basis": "actual_cash",
       "upfront_pct": 0.0425
     }
   ],
@@ -116,8 +170,20 @@
       "format": "double",
       "type": "number"
     },
+    "credit_events": {
+      "description": "Recognized credit events as of the quote close, in original pool units.",
+      "items": {
+        "$ref": "#/$defs/TrancheCreditEvent"
+      },
+      "type": "array"
+    },
     "detachment": {
       "description": "Detachment point (decimal, e.g. 0.07).",
+      "format": "double",
+      "type": "number"
+    },
+    "fit_tolerance": {
+      "description": "Maximum accepted absolute repricing error as a fraction of original tranche notional.",
       "format": "double",
       "type": "number"
     },
@@ -128,6 +194,13 @@
     "index": {
       "description": "Index identifier (e.g. CDX.NA.HY).",
       "type": "string"
+    },
+    "index_version": {
+      "description": "Published version of this index series, starting at one.",
+      "format": "uint16",
+      "maximum": 65535,
+      "minimum": 0,
+      "type": "integer"
     },
     "maturity": {
       "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
@@ -140,6 +213,14 @@
       "minimum": 0,
       "type": "integer"
     },
+    "settlement_date": {
+      "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+      "description": "Contractual buyer cash settlement date for this quote."
+    },
+    "upfront_basis": {
+      "$ref": "#/$defs/CdsUpfrontBasis",
+      "description": "Whether the signed upfront is clean or actual buyer settlement cash."
+    },
     "upfront_pct": {
       "description": "Upfront payment as a decimal fraction of tranche notional (e.g., -0.025 for -2.5%).",
       "format": "double",
@@ -150,10 +231,15 @@
     "id",
     "index",
     "series",
+    "index_version",
     "attachment",
     "detachment",
     "maturity",
     "upfront_pct",
+    "fit_tolerance",
+    "upfront_basis",
+    "settlement_date",
+    "credit_events",
     "coupon_bp",
     "convention"
   ],

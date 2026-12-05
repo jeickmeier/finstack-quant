@@ -99,7 +99,7 @@ pub(crate) fn build_xccy_instrument(quote: &XccyQuote, ctx: &BuildCtx) -> Result
             calendar_id: Some(conv.base_calendar_id.clone().into()),
             reset_lag_days: base_index.default_reset_lag_days,
             compounding: foreign_compounding,
-            fixing_calendar_id: None,
+            fixing_calendar_id: Some(base_index.fixing_calendar_id.clone().into()),
             end_of_month: false,
         },
     };
@@ -122,7 +122,7 @@ pub(crate) fn build_xccy_instrument(quote: &XccyQuote, ctx: &BuildCtx) -> Result
             calendar_id: Some(conv.quote_calendar_id.clone().into()),
             reset_lag_days: quote_index.default_reset_lag_days,
             compounding: domestic_compounding,
-            fixing_calendar_id: None,
+            fixing_calendar_id: Some(quote_index.fixing_calendar_id.clone().into()),
             end_of_month: false,
         },
     };

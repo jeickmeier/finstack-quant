@@ -186,6 +186,43 @@ class RateIndexConventions(_FactoryOnly):
         ...
 
     @property
+    def fixing_calendar_id(self) -> str:
+        """Read the registered calendar for benchmark fixing dates.
+
+        Returns
+        -------
+        str
+            Calendar identifier used for benchmark observations, such as ``"sofr"`` for SOFR.
+
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def swap_end_of_month(self) -> bool:
+        """Identify the index convention for end-of-month swaps.
+
+        Returns
+        -------
+        bool
+            Whether eligible month and year schedules retain an end-of-month roll.
+
+        This property does not raise.
+        """
+        ...
+    @property
+    def swap_stub(self) -> str:
+        """Read the contractual swap stub convention.
+
+        Returns
+        -------
+        str
+            Stub location and length used to construct swaps on this index.
+
+        This property does not raise.
+        """
+        ...
+    @property
     def default_payment_lag_days(self) -> int:
         """
         Default payment lag in business days after period end.

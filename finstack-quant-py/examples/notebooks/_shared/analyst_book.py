@@ -318,7 +318,12 @@ def ois_quotes(rate_shift: float = 0.0) -> list[RateQuote]:
 
 
 def _ois_step(as_of: date) -> CalibrationStep:
-    discount = DiscountCurveParams(curve_id="USD-OIS", currency="USD", base_date=as_of)
+    discount = DiscountCurveParams(
+        curve_id="USD-OIS",
+        currency="USD",
+        base_date=as_of,
+        overnight_projection={"index_id": "USD-SOFR-OIS", "projection_curve_id": "USD-OIS"},
+    )
     return CalibrationStep("USD-OIS", discount, quote_set="usd_rate_quotes")
 
 

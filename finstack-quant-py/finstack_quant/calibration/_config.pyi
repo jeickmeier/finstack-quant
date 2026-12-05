@@ -296,6 +296,8 @@ class ValidationConfig:
             the serde field names reported by :meth:`to_dict` (for example
             ``max_df_deviation``). Values use the units of the field they set.
 
+            An explicit ``max_hazard_rate`` bounds each annual hazard segment. Omit it or pass ``None`` for an uncapped fit.
+
         Raises
         ------
         ValueError

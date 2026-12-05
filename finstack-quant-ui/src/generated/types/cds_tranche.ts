@@ -11,6 +11,10 @@ export type BusinessDayConvention =
  */
 export type Id = string;
 /**
+ * Recognition date. The change affects opening outstanding the following day.
+ */
+export type Date = string;
+/**
  * Opaque string identifier.
  */
 export type Id1 = string;
@@ -99,7 +103,7 @@ export type D_948Cdc4Db846A21357A4 = "hull_white" | "black_derman_toy" | "black_
 /**
  * Maturity date of the tranche
  */
-export type Date = string;
+export type Date1 = string;
 /**
  * Risk calculation basis for callable/putable bonds.
  *
@@ -283,7 +287,7 @@ export type DB556Bbeb1Ecf96C44C5A =
 /**
  * ISO 8601 calendar date string.
  */
-export type Date1 = string;
+export type Date2 = string;
 /**
  * Canonical schema marker for persisted instrument envelopes.
  */
@@ -315,9 +319,51 @@ export interface DAcd6C3D775D926E416Ed {
    */
   calendar_id?: Id | null;
   /**
+   * Contract's selected dependence law, used across valuation and risk.
+   */
+  copula:
+    | {
+        /**
+         * Fully specified dependence law.
+         */
+        spec:
+          | {
+              type: "gaussian";
+            }
+          | {
+              /**
+               * Degrees of freedom (must be > 2 for finite variance)
+               */
+              degrees_of_freedom: number;
+              type: "student_t";
+            }
+          | {
+              /**
+               * Volatility of the factor loading (correlation vol proxy)
+               */
+              loading_volatility: number;
+              type: "random_factor_loading";
+            }
+          | {
+              type: "multi_factor";
+            };
+        type: "explicit";
+      }
+    | {
+        /**
+         * Authored ID of the fitted Student-t law, fixed correlation and tranche identity.
+         */
+        fit_id: string;
+        type: "fitted_student_t";
+      };
+  /**
    * Running coupon in basis points (e.g., 100 = 1.00%)
    */
   coupon_bp: number;
+  /**
+   * Original-pool loss and recovery increments by recognition date. An empty history is pristine.
+   */
+  credit_events: D_3Bf6201Dadd4Ca773912[];
   credit_index_id: Id1;
   /**
    * Contractual date regime of the coupon schedule (record
@@ -338,15 +384,14 @@ export interface DAcd6C3D775D926E416Ed {
    * Index name (e.g., "CDX.NA.IG", "CDX.NA.HY", "iTraxx EUR")
    */
   index_name: string;
+  /**
+   * Published version of this index series, starting at one.
+   */
+  index_version: number;
   instrument_pricing_overrides?: InstrumentPricingOverrides;
-  maturity: Date;
+  maturity: Date1;
   metric_pricing_overrides?: MetricPricingOverrides;
   notional: Money;
-  /**
-   * Realized (settled) loss on the reference pool as a decimal fraction of
-   * the original portfolio notional, in `[0, 1]`.
-   */
-  realized_loss?: number;
   scenario_pricing_overrides?: ScenarioPricingOverrides;
   /**
    * Series number (e.g., 37)
@@ -360,7 +405,7 @@ export interface DAcd6C3D775D926E416Ed {
   /**
    * Optional effective date for schedule anchoring (if None, uses as_of date)
    */
-  start_date?: Date1 | null;
+  start_date?: Date2 | null;
   /**
    * Stub convention of a bespoke coupon schedule; the standard regime owns
    * its own stub. Defaults to `short_front`.
@@ -372,7 +417,7 @@ export interface DAcd6C3D775D926E416Ed {
    * @minItems 2
    * @maxItems 2
    */
-  upfront?: [Date1, Money1] | null;
+  upfront?: [Date2, Money1] | null;
 }
 /**
  * Attributes for scenario selection and tagging
@@ -388,6 +433,24 @@ export interface Attributes {
    * User-defined tags for categorization.
    */
   tags?: string[];
+}
+/**
+ * Recognized principal loss and recovery at the close of one credit event date.
+ */
+export interface D_3Bf6201Dadd4Ca773912 {
+  date: Date;
+  /**
+   * Original-roster issuer IDs exiting a named pool on this date. Empty for a homogeneous pool.
+   */
+  exited_issuers: string[];
+  /**
+   * Incremental recognized loss as a fraction of original pool principal.
+   */
+  loss: number;
+  /**
+   * Incremental recovered principal as a fraction of original pool principal.
+   */
+  recovered: number;
 }
 /**
  * Payment frequency (typically quarterly)

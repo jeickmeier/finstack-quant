@@ -10,9 +10,9 @@ use finstack_quant_calibration::CalibrationMethod;
 use finstack_quant_calibration::api::market_datum::MarketDatum;
 use finstack_quant_calibration::api::schema::{
     BaseCorrelationParams, CalibrationEnvelope, CalibrationPlan, CalibrationStep,
-    DiscountCurveParams, ForwardCurveParams, HazardCurveParams, HullWhiteStepParams,
-    InflationCurveParams, StepParams, SurfaceExtrapolationPolicy, SviSurfaceParams,
-    SwaptionVolParams, VolSurfaceParams,
+    DiscountCurveParams, FittedExpiryExtrapolation, ForwardCurveParams, HazardCurveParams,
+    HullWhiteStepParams, InflationCurveParams, StepParams, SurfaceExtrapolationPolicy,
+    SviSurfaceParams, SwaptionVolParams, VolSurfaceParams,
 };
 use finstack_quant_calibration::quotes::CdsQuote;
 use finstack_quant_calibration::quotes::CdsTrancheQuote;
@@ -81,7 +81,7 @@ fn envelope_v2_roundtrips() {
                 method: CalibrationMethod::Bootstrap,
                 interpolation: Default::default(),
                 extrapolation: ExtrapolationPolicy::Extend,
-                pricing_discount_id: None,
+                overnight_projection: None,
                 pricing_forward_id: None,
                 conventions: Default::default(),
             }),
@@ -117,7 +117,7 @@ fn step_params_v2_roundtrip_for_all_variants() {
         method: CalibrationMethod::Bootstrap,
         interpolation: Default::default(),
         extrapolation: ExtrapolationPolicy::Extend,
-        pricing_discount_id: None,
+        overnight_projection: None,
         pricing_forward_id: None,
         conventions: Default::default(),
     });
@@ -181,7 +181,7 @@ fn step_params_v2_roundtrip_for_all_variants() {
         target_strikes: vec![0.9, 1.0, 1.1],
         spot_override: Some(100.0),
         dividend_yield_override: Some(0.01),
-        expiry_extrapolation: SurfaceExtrapolationPolicy::Error,
+        expiry_extrapolation: FittedExpiryExtrapolation::Error,
     });
     let _ = roundtrip_json(&vol_surface);
 
@@ -199,15 +199,18 @@ fn step_params_v2_roundtrip_for_all_variants() {
         fixed_day_count: None,
         swap_index: Some("USD-SOFR-3M".into()),
         vol_tolerance: None,
-        sabr_extrapolation: SurfaceExtrapolationPolicy::Error,
+        sabr_extrapolation: SurfaceExtrapolationPolicy::Clamp,
         allow_sabr_missing_bucket_fallback: false,
     });
     let _ = roundtrip_json(&swaption_vol);
 
     let base_corr = StepParams::BaseCorrelation(BaseCorrelationParams {
+        copula: finstack_quant_models::correlation::CopulaSpec::Gaussian,
         index_id: "CDX".to_string(),
         series: 40,
-        maturity_years: 5.0,
+        index_version: 1,
+        curve_id: "CDX_CORR".into(),
+        maturity: time::macros::date!(2030 - 06 - 20),
         base_date,
         discount_curve_id: "USD-OIS".into(),
         currency,
@@ -298,14 +301,43 @@ fn test_hull_white_step_params_serde() {
 }
 
 #[test]
+fn equity_surface_steps_require_explicit_tail_and_svi_quote_cap() {
+    for kind in ["vol_surface", "svi_surface"] {
+        let mut wire = serde_json::json!({
+            "kind": kind, "base_date": "2025-01-02", "underlying_ticker": "SPX",
+        });
+        if kind == "svi_surface" {
+            wire["slice_vol_tolerance"] = 0.005.into();
+        }
+        let missing_tail = serde_json::from_value::<StepParams>(wire.clone()).expect_err("tail");
+        assert!(missing_tail.to_string().contains("expiry_extrapolation"));
+        wire["expiry_extrapolation"] = "clamp".into();
+        assert!(serde_json::from_value::<StepParams>(wire.clone()).is_err());
+        for tail in ["error", "flat_total_variance"] {
+            wire["expiry_extrapolation"] = tail.into();
+            serde_json::from_value::<StepParams>(wire.clone()).expect("elected tail");
+        }
+        if kind == "svi_surface" {
+            wire.as_object_mut()
+                .expect("object")
+                .remove("slice_vol_tolerance");
+            let missing_cap = serde_json::from_value::<StepParams>(wire).expect_err("fit cap");
+            assert!(missing_cap.to_string().contains("slice_vol_tolerance"));
+        }
+    }
+}
+
+#[test]
 fn test_svi_surface_step_params_serde() {
-    let json = r#"{"kind":"svi_surface","id":"svi","quote_set":"vols","vol_surface_id":"EQ_SPX","base_date":"2024-01-02","underlying_ticker":"SPX"}"#;
+    let json = r#"{"kind":"svi_surface","slice_vol_tolerance":0.005,"expiry_extrapolation":"error","id":"svi","quote_set":"vols","vol_surface_id":"EQ_SPX","base_date":"2024-01-02","underlying_ticker":"SPX"}"#;
     let step: CalibrationStep = serde_json::from_str(json).expect("should deserialize");
     assert!(matches!(step.params, StepParams::SviSurface(_)));
 
     // Also test roundtrip through Rust struct construction
     let base_date = Date::from_calendar_date(2024, Month::January, 2).unwrap();
     let svi = StepParams::SviSurface(SviSurfaceParams {
+        expiry_extrapolation: FittedExpiryExtrapolation::Error,
+        slice_vol_tolerance: 0.005,
         vol_surface_id: "EQ_SPX".to_string(),
         base_date,
         underlying_ticker: "SPX".to_string(),
@@ -346,9 +378,14 @@ fn cds_upfront_quote_rejects_running_spread_bp() {
 // schema-rejection-test: CdsTrancheQuote `running_spread_bp`
 fn cds_tranche_quote_rejects_running_spread_bp() {
     let quote = CdsTrancheQuote {
+        fit_tolerance: 1e-3,
+        upfront_basis: finstack_quant_calibration::quotes::CdsUpfrontBasis::ActualCash,
+        settlement_date: time::macros::date!(2025 - 03 - 26),
+        credit_events: Vec::new(),
         id: QuoteId::new("CDX-IG-3-7"),
         index: "CDX.NA.IG".to_string(),
         series: 46,
+        index_version: 1,
         attachment: 0.03,
         detachment: 0.07,
         maturity: Date::from_calendar_date(2029, Month::June, 20).expect("date"),
@@ -372,9 +409,12 @@ fn cds_tranche_quote_rejects_running_spread_bp() {
 // schema-rejection-test: BaseCorrelationParams `use_imm_dates`
 fn base_correlation_params_reject_use_imm_dates() {
     let params = BaseCorrelationParams {
+        copula: finstack_quant_models::correlation::CopulaSpec::Gaussian,
         index_id: "CDX".to_string(),
         series: 40,
-        maturity_years: 5.0,
+        index_version: 1,
+        curve_id: "CDX_CORR".into(),
+        maturity: time::macros::date!(2030 - 06 - 20),
         base_date: Date::from_calendar_date(2025, Month::January, 2).expect("date"),
         discount_curve_id: "USD-OIS".into(),
         currency: Currency::USD,

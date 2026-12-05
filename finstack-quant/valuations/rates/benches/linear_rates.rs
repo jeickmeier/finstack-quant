@@ -372,6 +372,7 @@ fn interest_rate_cap(id: &str, maturity: Date) -> CapFloor {
         exercise_style: ExerciseStyle::European,
         settlement: SettlementType::Cash,
         discount_curve_id: CurveId::new("USD-OIS"),
+        index_id: None,
         forward_curve_id: CurveId::new("USD-SOFR-3M"),
         vol_surface_id: CurveId::new("USD-CAP-VOL"),
         vol_type: Default::default(),

@@ -165,6 +165,11 @@ impl MarketContext {
         curve_id: &CurveId,
         spec: BumpSpec,
     ) -> Result<ContextScratchBump> {
+        if self.is_overnight_alias(curve_id) {
+            return Err(crate::Error::Validation(format!(
+                "shock the source discount curve of linked overnight projection {curve_id}"
+            )));
+        }
         let previous = self.curves.get(curve_id.as_str()).cloned().ok_or_else(|| {
             crate::InputError::NotFound {
                 id: curve_id.to_string(),
@@ -192,6 +197,7 @@ impl MarketContext {
             Arc::make_mut(&mut self.curves).insert(curve_id.clone(), previous);
             return Err(err);
         }
+        self.refresh_overnight_projection(curve_id);
         let (context_id, token_id) = self.allocate_scratch_token();
         Ok(ContextScratchBump {
             context_id,
@@ -230,7 +236,8 @@ impl MarketContext {
                 previous,
                 previous_credit_indices,
             } => {
-                Arc::make_mut(&mut self.curves).insert(id, previous);
+                Arc::make_mut(&mut self.curves).insert(id.clone(), previous);
+                self.refresh_overnight_projection(&id);
                 // Only restore the credit-index map if it was actually rebound
                 // during the bump (see `apply_curve_bump_in_place`).
                 if let Some(previous_credit_indices) = previous_credit_indices {
@@ -429,6 +436,11 @@ impl MarketContext {
         expected: &'static str,
         matches_storage: fn(&CurveStorage) -> bool,
     ) -> Result<bool> {
+        if self.is_overnight_alias(&curve_id) {
+            return Err(crate::Error::Validation(format!(
+                "shock the source discount curve of linked overnight projection {curve_id}"
+            )));
+        }
         let cid = curve_id.as_str();
         let existing = self
             .curves
@@ -458,6 +470,7 @@ impl MarketContext {
                 id: cid.to_string(),
             })?;
         storage.apply_bump_preserving_id(bump_spec)?;
+        self.refresh_overnight_projection(&curve_id);
         Ok(self.curve_affects_credit_indices(&curve_id))
     }
 

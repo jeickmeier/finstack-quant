@@ -480,15 +480,45 @@ export default [
   {
     "path": "#/$defs/d_48766f6cb460f23a8724/oneOf/1",
     "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/RateCalibrationCurveRole/oneOf/1",
+    "description": "One fitted discount evaluator authoritatively supplies a named overnight benchmark role."
+  },
+  {
+    "path": "#/$defs/d_48766f6cb460f23a8724/oneOf/1/properties/linked_overnight",
+    "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/RateCalibrationCurveRole/oneOf/1/properties/linked_overnight"
+  },
+  {
+    "path": "#/$defs/d_48766f6cb460f23a8724/oneOf/1/properties/linked_overnight/properties/discount_curve_id",
+    "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/RateCalibrationCurveRole/oneOf/1/properties/linked_overnight/properties/discount_curve_id",
+    "description": "Source of the calibrated factors and original quote recipe.",
+    "ref": "#/$defs/Id",
+    "resolvedRef": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/Id"
+  },
+  {
+    "path": "#/$defs/d_48766f6cb460f23a8724/oneOf/1/properties/linked_overnight/properties/index_id",
+    "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/RateCalibrationCurveRole/oneOf/1/properties/linked_overnight/properties/index_id",
+    "description": "Exact overnight fixing benchmark qualified by the calibration.",
+    "ref": "#/$defs/Id",
+    "resolvedRef": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/Id"
+  },
+  {
+    "path": "#/$defs/d_48766f6cb460f23a8724/oneOf/1/properties/linked_overnight/properties/projection_curve_id",
+    "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/RateCalibrationCurveRole/oneOf/1/properties/linked_overnight/properties/projection_curve_id",
+    "description": "Identifier under which the overnight projection is queried.",
+    "ref": "#/$defs/Id",
+    "resolvedRef": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/Id"
+  },
+  {
+    "path": "#/$defs/d_48766f6cb460f23a8724/oneOf/2",
+    "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/RateCalibrationCurveRole/oneOf/2",
     "description": "Projection curve, linked to the discount curve used to price its instruments."
   },
   {
-    "path": "#/$defs/d_48766f6cb460f23a8724/oneOf/1/properties/projection",
-    "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/RateCalibrationCurveRole/oneOf/1/properties/projection"
+    "path": "#/$defs/d_48766f6cb460f23a8724/oneOf/2/properties/projection",
+    "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/RateCalibrationCurveRole/oneOf/2/properties/projection"
   },
   {
-    "path": "#/$defs/d_48766f6cb460f23a8724/oneOf/1/properties/projection/properties/discount_curve_id",
-    "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/RateCalibrationCurveRole/oneOf/1/properties/projection/properties/discount_curve_id",
+    "path": "#/$defs/d_48766f6cb460f23a8724/oneOf/2/properties/projection/properties/discount_curve_id",
+    "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/RateCalibrationCurveRole/oneOf/2/properties/projection/properties/discount_curve_id",
     "description": "Discount curve identifier used by the calibration instruments.",
     "ref": "#/$defs/Id",
     "resolvedRef": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/Id"
@@ -502,6 +532,17 @@ export default [
     "path": "#/$defs/d_4ad1b3e6968748946cee/properties/base_correlation_curve_id",
     "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/CreditIndexState/properties/base_correlation_curve_id",
     "description": "ID of the base correlation curve (must exist in context curves)"
+  },
+  {
+    "path": "#/$defs/d_4ad1b3e6968748946cee/properties/correlation_bindings",
+    "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/CreditIndexState/properties/correlation_bindings",
+    "description": "Exact dated correlation sources for calibrated tranches of this index."
+  },
+  {
+    "path": "#/$defs/d_4ad1b3e6968748946cee/properties/correlation_bindings/items",
+    "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/CreditIndexState/properties/correlation_bindings/items",
+    "ref": "#/$defs/TrancheCorrelationBinding",
+    "resolvedRef": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/TrancheCorrelationBinding"
   },
   {
     "path": "#/$defs/d_4ad1b3e6968748946cee/properties/id",
@@ -1644,6 +1685,25 @@ export default [
     "format": "double"
   },
   {
+    "path": "#/$defs/d_a1d926939e201355e5b4",
+    "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/OvernightProjection",
+    "description": "A named overnight projection role supplied by the fitted discount evaluator."
+  },
+  {
+    "path": "#/$defs/d_a1d926939e201355e5b4/properties/index_id",
+    "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/OvernightProjection/properties/index_id",
+    "description": "Exact overnight fixing benchmark authorized for discount-backed projection.",
+    "ref": "#/$defs/Id",
+    "resolvedRef": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/Id"
+  },
+  {
+    "path": "#/$defs/d_a1d926939e201355e5b4/properties/projection_curve_id",
+    "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/OvernightProjection/properties/projection_curve_id",
+    "description": "Market identifier for the projection role. A distinct ID publishes an exact named view.",
+    "ref": "#/$defs/Id",
+    "resolvedRef": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/Id"
+  },
+  {
     "path": "#/$defs/d_a33b682660a7dfa1ea09",
     "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/CurveState",
     "description": "Serializable state representation for any curve type.\n\nProduced when persisting market data snapshots through serde."
@@ -2459,6 +2519,87 @@ export default [
     "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/Seniority/oneOf/3",
     "const": "junior",
     "description": "Junior/mezzanine debt."
+  },
+  {
+    "path": "#/$defs/d_b681cc1044837f955d05",
+    "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/StudentTFit",
+    "description": "Single-tranche Student-t fit on a dated index and a fixed asset correlation."
+  },
+  {
+    "path": "#/$defs/d_b681cc1044837f955d05/properties/attachment",
+    "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/StudentTFit/properties/attachment",
+    "description": "Original pool principal fraction at which losses begin to affect the tranche.",
+    "format": "double"
+  },
+  {
+    "path": "#/$defs/d_b681cc1044837f955d05/properties/base_date",
+    "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/StudentTFit/properties/base_date",
+    "description": "Valuation close at calibration.",
+    "ref": "#/$defs/DateWire",
+    "resolvedRef": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/DateWire"
+  },
+  {
+    "path": "#/$defs/d_b681cc1044837f955d05/properties/correlation",
+    "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/StudentTFit/properties/correlation",
+    "description": "Fixed asset correlation applied at both active tranche boundaries.",
+    "format": "double"
+  },
+  {
+    "path": "#/$defs/d_b681cc1044837f955d05/properties/degrees_of_freedom",
+    "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/StudentTFit/properties/degrees_of_freedom",
+    "description": "Unitless Student-t degrees of freedom inferred from the quote.",
+    "format": "double"
+  },
+  {
+    "path": "#/$defs/d_b681cc1044837f955d05/properties/detachment",
+    "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/StudentTFit/properties/detachment",
+    "description": "Original pool principal fraction at which the tranche is exhausted.",
+    "format": "double"
+  },
+  {
+    "path": "#/$defs/d_b681cc1044837f955d05/properties/discount_curve_id",
+    "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/StudentTFit/properties/discount_curve_id",
+    "description": "Discount role used to value premium, protection and settlement.",
+    "ref": "#/$defs/Id",
+    "resolvedRef": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/Id"
+  },
+  {
+    "path": "#/$defs/d_b681cc1044837f955d05/properties/id",
+    "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/StudentTFit/properties/id",
+    "description": "Authored identifier selected by trades using this fitted law."
+  },
+  {
+    "path": "#/$defs/d_b681cc1044837f955d05/properties/index_id",
+    "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/StudentTFit/properties/index_id",
+    "description": "Market identifier of the index pool."
+  },
+  {
+    "path": "#/$defs/d_b681cc1044837f955d05/properties/index_version",
+    "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/StudentTFit/properties/index_version",
+    "description": "Published version within the index series.",
+    "format": "uint16",
+    "maximum": 65535,
+    "minimum": 0
+  },
+  {
+    "path": "#/$defs/d_b681cc1044837f955d05/properties/maturity",
+    "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/StudentTFit/properties/maturity",
+    "description": "Literal contractual maturity of the quoted tranche.",
+    "ref": "#/$defs/DateWire",
+    "resolvedRef": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/DateWire"
+  },
+  {
+    "path": "#/$defs/d_b681cc1044837f955d05/properties/quote_id",
+    "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/StudentTFit/properties/quote_id",
+    "description": "Identifier of the original tranche quote."
+  },
+  {
+    "path": "#/$defs/d_b681cc1044837f955d05/properties/series",
+    "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/StudentTFit/properties/series",
+    "description": "Published index series.",
+    "format": "uint16",
+    "maximum": 65535,
+    "minimum": 0
   },
   {
     "path": "#/$defs/d_b6a74bd737ef1567b144",
@@ -3484,6 +3625,31 @@ export default [
     "resolvedRef": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/Currency"
   },
   {
+    "path": "#/$defs/d_c93e08de87c869e38e03",
+    "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/PiecewiseConstantCurve",
+    "description": "A finite, right-continuous piecewise-constant curve."
+  },
+  {
+    "path": "#/$defs/d_c93e08de87c869e38e03/properties/times",
+    "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/PiecewiseConstantCurve/properties/times"
+  },
+  {
+    "path": "#/$defs/d_c93e08de87c869e38e03/properties/times/items",
+    "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/PiecewiseConstantCurve/properties/times/items",
+    "format": "double",
+    "minimum": 0
+  },
+  {
+    "path": "#/$defs/d_c93e08de87c869e38e03/properties/values",
+    "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/PiecewiseConstantCurve/properties/values"
+  },
+  {
+    "path": "#/$defs/d_c93e08de87c869e38e03/properties/values/items",
+    "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/PiecewiseConstantCurve/properties/values/items",
+    "format": "double",
+    "minimum": 0
+  },
+  {
     "path": "#/$defs/d_ccdcf39725b3a38d5e6e",
     "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/MarketScalar",
     "description": "Single market observable that doesn't require a full curve.\n\nRepresents point-in-time market data like spot prices, spreads, or unitless\nparameters. Stored in [`MarketContext`](crate::market_data::context::MarketContext)\nalongside curves for simple lookups.\n\n# Use Cases\n\n- **Spot prices**: Equity spots, commodity prices, FX spots\n- **Recovery rates**: Credit recovery assumptions (unitless)\n- **Correlation parameters**: Equity-FX correlation, basis correlations\n- **Spreads**: Credit spreads, basis spreads (unitless or monetary)\n- **Multipliers**: Beta, vega notionals, adjustment factors\n\n# Examples\n\n```rust\nuse finstack_quant_core::market_data::scalars::MarketScalar;\nuse finstack_quant_core::money::Money;\nuse finstack_quant_core::currency::Currency;\n# fn main() -> finstack_quant_core::Result<()> {\n\n// Equity beta (unitless)\nlet beta = MarketScalar::unitless(1.2)?;\n\n// Spot price (with currency)\nlet spot = MarketScalar::price(Money::new(152.75, Currency::USD).expect(\"valid money fixture\"));\n\nassert!(beta.is_unitless());\nif let Some(m) = spot.get_price() {\n    assert_eq!(m.currency(), Currency::USD);\n}\n# Ok(())\n# }\n```"
@@ -3523,6 +3689,32 @@ export default [
     "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/PriceCurveKind/oneOf/1",
     "const": "vol_index",
     "description": "Nonnegative volatility-index levels in index points."
+  },
+  {
+    "path": "#/$defs/d_d53091c3b18b50fb2a7f",
+    "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/CapFloorHullWhiteVolatility",
+    "description": "Absolute short-rate volatility per square root ACT/365F model year."
+  },
+  {
+    "path": "#/$defs/d_d53091c3b18b50fb2a7f/oneOf/0",
+    "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/CapFloorHullWhiteVolatility/oneOf/0",
+    "description": "Positive constant short-rate volatility."
+  },
+  {
+    "path": "#/$defs/d_d53091c3b18b50fb2a7f/oneOf/0/properties/scalar",
+    "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/CapFloorHullWhiteVolatility/oneOf/0/properties/scalar",
+    "format": "double"
+  },
+  {
+    "path": "#/$defs/d_d53091c3b18b50fb2a7f/oneOf/1",
+    "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/CapFloorHullWhiteVolatility/oneOf/1",
+    "description": "Right-continuous absolute volatility by ACT/365F time from the model's base date."
+  },
+  {
+    "path": "#/$defs/d_d53091c3b18b50fb2a7f/oneOf/1/properties/piecewise",
+    "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/CapFloorHullWhiteVolatility/oneOf/1/properties/piecewise",
+    "ref": "#/$defs/PiecewiseConstantCurve",
+    "resolvedRef": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/PiecewiseConstantCurve"
   },
   {
     "path": "#/$defs/d_d7c93a9d6d6ba5ccd0ac",
@@ -3581,6 +3773,78 @@ export default [
     "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/FxButterflyConvention",
     "const": "smile",
     "description": "Butterfly quote convention on [`FxDeltaVolSurface`]."
+  },
+  {
+    "path": "#/$defs/d_e00d067e9ba0b582197e",
+    "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/TrancheCorrelationBinding",
+    "description": "Exact contractual scope of one fitted base-correlation curve within an index."
+  },
+  {
+    "path": "#/$defs/d_e00d067e9ba0b582197e/properties/copula_fingerprint",
+    "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/TrancheCorrelationBinding/properties/copula_fingerprint",
+    "description": "Canonical digest of the pricing copula, including its fitted-model parameters."
+  },
+  {
+    "path": "#/$defs/d_e00d067e9ba0b582197e/properties/curve_id",
+    "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/TrancheCorrelationBinding/properties/curve_id",
+    "description": "Exact market ID of the fitted detachment curve.",
+    "ref": "#/$defs/Id",
+    "resolvedRef": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/Id"
+  },
+  {
+    "path": "#/$defs/d_e00d067e9ba0b582197e/properties/index_version",
+    "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/TrancheCorrelationBinding/properties/index_version",
+    "description": "Published series version, starting at one.",
+    "format": "uint16",
+    "maximum": 65535,
+    "minimum": 0
+  },
+  {
+    "path": "#/$defs/d_e00d067e9ba0b582197e/properties/maturity",
+    "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/TrancheCorrelationBinding/properties/maturity",
+    "description": "Literal contractual maturity before payment-date adjustment.",
+    "ref": "#/$defs/DateWire",
+    "resolvedRef": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/DateWire"
+  },
+  {
+    "path": "#/$defs/d_e00d067e9ba0b582197e/properties/series",
+    "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/TrancheCorrelationBinding/properties/series",
+    "description": "Published index series number.",
+    "format": "uint16",
+    "maximum": 65535,
+    "minimum": 0
+  },
+  {
+    "path": "#/$defs/d_e1ce1cbca4f74bf39d9a",
+    "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/CapFloorHullWhiteModel",
+    "description": "Complete fitted model for one cap/floor strip."
+  },
+  {
+    "path": "#/$defs/d_e1ce1cbca4f74bf39d9a/properties/base_date",
+    "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/CapFloorHullWhiteModel/properties/base_date",
+    "description": "Valuation date at which the volatility clock starts.",
+    "ref": "#/$defs/DateWire",
+    "resolvedRef": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/DateWire"
+  },
+  {
+    "path": "#/$defs/d_e1ce1cbca4f74bf39d9a/properties/kappa",
+    "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/CapFloorHullWhiteModel/properties/kappa",
+    "description": "Mean reversion in inverse model years, finite and positive.",
+    "format": "double"
+  },
+  {
+    "path": "#/$defs/d_e1ce1cbca4f74bf39d9a/properties/key",
+    "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/CapFloorHullWhiteModel/properties/key",
+    "description": "Market roles identifying the fitted strip.",
+    "ref": "#/$defs/CapFloorHullWhiteKey",
+    "resolvedRef": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/CapFloorHullWhiteKey"
+  },
+  {
+    "path": "#/$defs/d_e1ce1cbca4f74bf39d9a/properties/volatility",
+    "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/CapFloorHullWhiteModel/properties/volatility",
+    "description": "Volatility fitted together with this mean reversion.",
+    "ref": "#/$defs/CapFloorHullWhiteVolatility",
+    "resolvedRef": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/CapFloorHullWhiteVolatility"
   },
   {
     "path": "#/$defs/d_e771e792357014c84cb9",
@@ -3666,6 +3930,32 @@ export default [
     "path": "#/$defs/d_e94fd584c7a9c31df19d/oneOf/1/properties/global_solve/properties/use_analytical_jacobian",
     "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/RateCalibrationMethod/oneOf/1/properties/global_solve/properties/use_analytical_jacobian",
     "description": "Whether the original solve requested its specialized Jacobian."
+  },
+  {
+    "path": "#/$defs/d_eee22acf3374bdcd75b0",
+    "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/CapFloorHullWhiteKey",
+    "description": "Market identities of a calibrated cap/floor volatility strip."
+  },
+  {
+    "path": "#/$defs/d_eee22acf3374bdcd75b0/properties/discount_curve_id",
+    "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/CapFloorHullWhiteKey/properties/discount_curve_id",
+    "description": "Discount curve used for premium and coupon present values.",
+    "ref": "#/$defs/Id",
+    "resolvedRef": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/Id"
+  },
+  {
+    "path": "#/$defs/d_eee22acf3374bdcd75b0/properties/forward_curve_id",
+    "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/CapFloorHullWhiteKey/properties/forward_curve_id",
+    "description": "Projection curve used for the coupon's term forward rate.",
+    "ref": "#/$defs/Id",
+    "resolvedRef": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/Id"
+  },
+  {
+    "path": "#/$defs/d_eee22acf3374bdcd75b0/properties/index_id",
+    "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/CapFloorHullWhiteKey/properties/index_id",
+    "description": "Contractual rate index defining the quoted caplet schedule.",
+    "ref": "#/$defs/Id",
+    "resolvedRef": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/Id"
   },
   {
     "path": "#/$defs/d_f401c4e712e4f497feef",
@@ -3954,6 +4244,17 @@ export default [
     "const": "nss"
   },
   {
+    "path": "#/properties/cap_floor_hw1f_models",
+    "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/properties/cap_floor_hw1f_models",
+    "description": "Complete cap/floor calibrations in deterministic market-role order."
+  },
+  {
+    "path": "#/properties/cap_floor_hw1f_models/items",
+    "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/properties/cap_floor_hw1f_models/items",
+    "ref": "#/$defs/CapFloorHullWhiteModel",
+    "resolvedRef": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/CapFloorHullWhiteModel"
+  },
+  {
     "path": "#/properties/credit_indices",
     "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/properties/credit_indices",
     "description": "Credit index aggregates (references curves by ID)"
@@ -4039,6 +4340,17 @@ export default [
     "resolvedRef": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/InflationIndex"
   },
   {
+    "path": "#/properties/overnight_projections",
+    "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/properties/overnight_projections",
+    "description": "Overnight roles by authoritative discount source, including conditioned and directly shocked curves."
+  },
+  {
+    "path": "#/properties/overnight_projections/additionalProperties",
+    "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/properties/overnight_projections/additionalProperties",
+    "ref": "#/$defs/OvernightProjection",
+    "resolvedRef": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/OvernightProjection"
+  },
+  {
     "path": "#/properties/prices",
     "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/properties/prices",
     "description": "Market scalars and prices"
@@ -4066,6 +4378,17 @@ export default [
     "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/properties/series/items",
     "ref": "#/$defs/ScalarTimeSeries",
     "resolvedRef": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/ScalarTimeSeries"
+  },
+  {
+    "path": "#/properties/student_t_fits",
+    "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/properties/student_t_fits",
+    "description": "Dated single-tranche Student-t fits in authored ID order."
+  },
+  {
+    "path": "#/properties/student_t_fits/items",
+    "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/properties/student_t_fits/items",
+    "ref": "#/$defs/StudentTFit",
+    "resolvedRef": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/StudentTFit"
   },
   {
     "path": "#/properties/surfaces",

@@ -425,7 +425,7 @@ impl Swaption {
             return Ok(Some(0.0));
         }
 
-        let disc = curves.get_discount(self.get_discount_curve_id().as_ref())?;
+        let disc = curves.get_discounting(self.get_discount_curve_id().as_ref())?;
         let forward = self.forward_swap_rate(curves, as_of)?;
         let annuity = self.annuity(disc.as_ref(), as_of, forward)?;
         let strike = self.strike_f64()?;
@@ -463,7 +463,7 @@ impl Swaption {
         use finstack_quant_models::closed_form::{black_call, black_put};
 
         let sigma = validate_sigma(quote.sigma)?;
-        let disc = curves.get_discount(self.get_discount_curve_id().as_ref())?;
+        let disc = curves.get_discounting(self.get_discount_curve_id().as_ref())?;
         let annuity = self.annuity(disc.as_ref(), as_of, forward_rate)?;
         let (forward, strike) = quote.model_rates(forward_rate, self.strike_f64()?)?;
         let unit = match quote.convention {
@@ -790,7 +790,7 @@ impl Swaption {
     /// schedules and coupon conventions are identical. Otherwise this method
     /// prices the actual floating leg through the IRS engine.
     pub fn forward_swap_rate(&self, market: &MarketContext, as_of: Date) -> Result<f64> {
-        let disc = market.get_discount(self.get_discount_curve_id().as_ref())?;
+        let disc = market.get_discounting(self.get_discount_curve_id().as_ref())?;
         if self.can_use_single_curve_forward_shortcut(as_of) {
             return self.single_curve_forward_from_fixed_schedule(disc.as_ref(), as_of);
         }
@@ -973,7 +973,7 @@ impl Swaption {
         if as_of >= self.expiry {
             return Ok(None);
         }
-        let disc = market.get_discount(self.get_discount_curve_id().as_ref())?;
+        let disc = market.get_discounting(self.get_discount_curve_id().as_ref())?;
         let forward = self.forward_swap_rate(market, as_of)?;
         let annuity = self.annuity(disc.as_ref(), as_of, forward)?;
         let (quote, t) = self.resolve_volatility_quote_on_date(market, forward, as_of)?;

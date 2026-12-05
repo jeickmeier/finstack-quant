@@ -6,8 +6,7 @@ use crate::build::spot_date::resolve_spot_date;
 use crate::quotes::CdsTrancheQuote;
 use finstack_quant_cashflows::builder::RollRule;
 use finstack_quant_cashflows::builder::ScheduleParams;
-use finstack_quant_core::dates::calendar_by_id_strict;
-use finstack_quant_core::dates::{BusinessDayConvention, DayCount, Tenor, adjust, is_cds_date};
+use finstack_quant_core::dates::{BusinessDayConvention, DayCount, Tenor, is_cds_date};
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::{CurveId, InstrumentId};
 use finstack_quant_core::{Error, Result};
@@ -83,15 +82,6 @@ pub(crate) fn build_cds_tranche_instrument(
     let upfront_pct = quote.upfront_pct;
 
     let conv = registry.resolve_cds(convention_key)?;
-    let spot = resolve_spot_date(
-        ctx.as_of(),
-        &conv.calendar_id,
-        i32::from(conv.settlement_days),
-        conv.business_day_convention,
-    )?;
-
-    let cal = calendar_by_id_strict(&conv.calendar_id)?;
-
     let discount_id = ctx.require_curve_id("discount")?.to_string();
 
     // Index curve ID: usually defaulted to index name if not mapped
@@ -100,17 +90,13 @@ pub(crate) fn build_cds_tranche_instrument(
     let normalization_factor = detachment - attachment;
     let notional_amt = ctx.notional() * normalization_factor;
 
-    // `upfront_pct` is expressed as a decimal fraction (e.g. -0.025 means -2.5% of tranche notional).
-    let upfront = (upfront_pct.abs() > 0.0)
-        .then(|| {
-            Ok::<_, finstack_quant_core::Error>((
-                spot,
-                Money::new(notional_amt * upfront_pct, convention_key.currency)?,
-            ))
-        })
-        .transpose()?;
-
-    let (effective_date, maturity_date) = match overrides.date_regime {
+    if quote.settlement_date < ctx.as_of() {
+        return Err(Error::Validation(format!(
+            "tranche quote {} settled before the valuation date",
+            quote.id
+        )));
+    }
+    let effective_date = match overrides.date_regime {
         CdsDateRegime::Standard => {
             // Premium accrual follows the trade-date coupon period, even when
             // upfront cash settlement crosses the next quarterly roll. The
@@ -123,23 +109,28 @@ pub(crate) fn build_cds_tranche_instrument(
                     quote.id
                 )));
             }
-            (cds_accrual_start(ctx.as_of())?, maturity)
+            cds_accrual_start(ctx.as_of())?
         }
-        CdsDateRegime::Bespoke => {
-            let maturity_adj = adjust(maturity, conv.business_day_convention, cal)?;
-            (spot, maturity_adj)
-        }
+        CdsDateRegime::Bespoke => resolve_spot_date(
+            ctx.as_of(),
+            &conv.calendar_id,
+            i32::from(conv.settlement_days),
+            conv.business_day_convention,
+        )?,
     };
 
-    let tranche_params = CdsTrancheParams::new(
+    let mut tranche_params = CdsTrancheParams::gaussian(
         index.clone(),
         series,
         attachment * 100.0,
         detachment * 100.0,
         Money::new(notional_amt, convention_key.currency)?,
-        maturity_date,
+        maturity,
         coupon_bp,
-    )?;
+    )?
+    .with_credit_events(quote.credit_events.clone())?;
+
+    tranche_params.index_version = quote.index_version;
 
     let schedule_params = ScheduleParams {
         frequency: overrides.frequency.unwrap_or(conv.frequency),
@@ -173,7 +164,19 @@ pub(crate) fn build_cds_tranche_instrument(
         side,
     )?;
     instrument.start_date = Some(effective_date);
-    instrument.upfront = upfront;
+    let elapsed = instrument.clean_quote_accrual(ctx.as_of())?;
+    let cash = match quote.upfront_basis {
+        crate::quotes::CdsUpfrontBasis::Clean => upfront_pct - coupon_bp / 10_000.0 * elapsed,
+        crate::quotes::CdsUpfrontBasis::ActualCash => upfront_pct,
+    };
+    instrument.upfront = if cash == 0.0 {
+        None
+    } else {
+        Some((
+            quote.settlement_date,
+            Money::new(notional_amt * cash, convention_key.currency)?,
+        ))
+    };
 
     Ok(instrument)
 }
@@ -185,7 +188,7 @@ mod tests {
     use crate::quotes::QuoteId;
     use finstack_quant_core::FxHashMap;
     use finstack_quant_core::currency::Currency;
-    use finstack_quant_core::dates::{Date, adjust};
+    use finstack_quant_core::dates::Date;
     use finstack_quant_valuations_core::market::conventions::ids::{
         CdsConventionKey, CdsDocClause,
     };
@@ -206,9 +209,14 @@ mod tests {
         let maturity = Date::from_calendar_date(2029, Month::January, 15).expect("valid date");
 
         let quote = CdsTrancheQuote {
+            fit_tolerance: 1e-3,
+            upfront_basis: crate::quotes::CdsUpfrontBasis::ActualCash,
+            settlement_date: time::macros::date!(2024 - 01 - 05),
+            credit_events: Vec::new(),
             id: QuoteId::new("CDX-IG-3-7"),
             index: "CDX.NA.IG".to_string(),
             series: 1,
+            index_version: 1,
             attachment: 0.03,
             detachment: 0.07,
             maturity,
@@ -236,12 +244,8 @@ mod tests {
             conv.business_day_convention,
         )
         .expect("spot date");
-        let cal = calendar_by_id_strict(&conv.calendar_id).expect("calendar");
-        let maturity_adj =
-            adjust(maturity, conv.business_day_convention, cal).expect("maturity adjustment");
-
         assert_eq!(tranche.start_date, Some(spot));
-        assert_eq!(tranche.maturity, maturity_adj);
+        assert_eq!(tranche.maturity, maturity);
     }
 
     /// Regression test: verify upfront_pct uses decimal fraction semantics.
@@ -262,9 +266,14 @@ mod tests {
         let maturity = Date::from_calendar_date(2029, Month::June, 20).expect("valid date");
 
         let quote = CdsTrancheQuote {
+            fit_tolerance: 1e-3,
+            upfront_basis: crate::quotes::CdsUpfrontBasis::ActualCash,
+            settlement_date: time::macros::date!(2024 - 01 - 05),
+            credit_events: Vec::new(),
             id: QuoteId::new("CDX-IG-3-7"),
             index: "CDX.NA.IG".to_string(),
             series: 1,
+            index_version: 1,
             attachment: 0.03,
             detachment: 0.07,
             maturity,
@@ -314,9 +323,14 @@ mod tests {
 
         // Use old percentage-point notation (-2.5 instead of -0.025)
         let quote = CdsTrancheQuote {
+            fit_tolerance: 1e-3,
+            upfront_basis: crate::quotes::CdsUpfrontBasis::ActualCash,
+            settlement_date: time::macros::date!(2024 - 01 - 05),
+            credit_events: Vec::new(),
             id: QuoteId::new("CDX-IG-3-7"),
             index: "CDX.NA.IG".to_string(),
             series: 1,
+            index_version: 1,
             attachment: 0.03,
             detachment: 0.07,
             maturity,
@@ -354,9 +368,14 @@ mod tests {
         let maturity = Date::from_calendar_date(2029, Month::June, 20).expect("valid date");
 
         let quote = CdsTrancheQuote {
+            fit_tolerance: 1e-3,
+            upfront_basis: crate::quotes::CdsUpfrontBasis::ActualCash,
+            settlement_date: time::macros::date!(2024 - 01 - 05),
+            credit_events: Vec::new(),
             id: QuoteId::new("CDX-IG-3-7"),
             index: "CDX.NA.IG".to_string(),
             series: 1,
+            index_version: 1,
             attachment: 0.03,
             detachment: 0.07,
             maturity,
@@ -374,5 +393,15 @@ mod tests {
             tranche.upfront.is_none(),
             "Zero upfront should result in no upfront payment"
         );
+        let clean_quote = CdsTrancheQuote {
+            upfront_basis: crate::quotes::CdsUpfrontBasis::Clean,
+            ..quote
+        };
+        let clean =
+            build_cds_tranche_instrument(&clean_quote, &ctx, &overrides).expect("clean upfront");
+        let (date, payment) = clean.upfront.expect("zero clean quote settles accrued");
+        assert_eq!(date, clean_quote.settlement_date);
+        // Dec 20 through Jan 2 inclusive, on four million original tranche notional.
+        assert!((payment.amount() + 4_000_000.0 * 0.05 * 14.0 / 360.0).abs() < 1e-8);
     }
 }

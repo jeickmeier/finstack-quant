@@ -457,8 +457,7 @@ pub(crate) fn bond_tree_config(
                     .as_ref()
                     .unwrap_or(&bond.discount_curve_id);
                 let params = resolve_hw1f_params(
-                    Hw1fParamFamily::Swaption,
-                    curve_id.as_str(),
+                    Hw1fParamFamily::Swaption(curve_id.as_str()),
                     model,
                     None,
                     &format!("Bond '{}' Hull-White tree", bond.id.as_str()),

@@ -244,7 +244,7 @@ arbitrage_grid_check!(
     /// @param vols - Implied volatilities as nested rows: one `number[]` per expiry, one decimal volatility per strike.
     /// @param forwardPrices - One forward price to broadcast, or one per expiry.
     /// @param tolerance - Optional non-negative violation tolerance; omitted uses the Rust `DEFAULT_ARBITRAGE_TOLERANCE` (1e-10).
-    /// @returns The `ArbitrageReport` object (`vol_surface_id`, `violations`, `passed`, `counts_by_type`, `counts_by_severity`).
+    /// @returns The `ArbitrageReport` object (`vol_surface_id`, `violations`, `calendar_coverage_gaps`, `passed`, `counts_by_type`, `counts_by_severity`).
     ///
     /// # Errors
     ///
@@ -258,11 +258,12 @@ arbitrage_grid_check!(
 /// @param config - Rust `ArbitrageCheckConfig` as a wire object or JSON text. Omitted fields use Rust defaults.
 /// The density, calendar and Dupire checks default to enabled. Optional `check_call_price_spreads`
 /// enables the Black premium checks. `calendar_probe_scope` selects earlier-row clamped probes
-/// or strict later-row overlap probes. The latter and the call-price checks require one positive
+/// or all knots from both rows inside their shared support. Missing shared support appears in
+/// `calendar_coverage_gaps` and fails the report. The common-overlap and call-price checks require one positive
 /// finite forward per expiry. Other forward-dependent checks can broadcast one forward.
 /// An optional `max_volatility` cap uses the surface’s native annualized quote units and needs no forward data. The
 /// non-negative `tolerance` and `min_severity` set the comparison and report thresholds.
-/// @returns The `ArbitrageReport` object (`vol_surface_id`, `violations` sorted most severe first, `passed`, `counts_by_type`, `counts_by_severity`).
+/// @returns The `ArbitrageReport` object (`vol_surface_id`, `violations` sorted most severe first, `calendar_coverage_gaps`, `passed`, `counts_by_type`, `counts_by_severity`).
 ///
 /// # Errors
 ///

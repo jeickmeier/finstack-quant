@@ -168,7 +168,7 @@ impl SabrCalibrator {
     ///
     /// * `forward` - Unshifted forward price or decimal rate.
     /// * `strikes` - Unshifted strikes in the same units as `forward`; at
-    ///   least three, aligned with `market_vols`.
+    ///   least three distinct coordinates after displacement, aligned with `market_vols`.
     /// * `market_vols` - Implied volatilities aligned with `strikes`.
     /// * `time_to_expiry` - Time to expiry in years.
     /// * `beta` - Fixed SABR elasticity parameter in `[0, 1]`.
@@ -275,6 +275,13 @@ impl SabrCalibrator {
         beta: f64,
         quote_type: VolQuoteType,
     ) -> Result<SabrCalibrationOutcome> {
+        let mut sorted_strikes = strikes.to_vec();
+        sorted_strikes.sort_by(f64::total_cmp);
+        if sorted_strikes.windows(2).any(|pair| pair[0] >= pair[1]) {
+            return Err(Error::Validation(
+                "SABR optimizer strikes must be distinct after displacement".into(),
+            ));
+        }
         if self.atm_pinning {
             self.fit_atm_pinned(
                 forward,

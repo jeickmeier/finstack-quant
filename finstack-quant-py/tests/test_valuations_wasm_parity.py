@@ -366,7 +366,7 @@ def build_cases() -> dict[str, Any]:
             "credit_curve_id": "CDX.NA.IG.HAZARD",
         },
     )
-    tranche_params = ins.CdsTrancheParams.mezzanine_tranche(
+    tranche_params = ins.CdsTrancheParams.gaussian_mezzanine_tranche(
         "CDX.NA.IG", 42, Money(10_000_000.0, USD), "2029-12-20", Bps(100.0)
     )
     tranche = ins.CdsTranche.standard("CDX-42-3X7", tranche_params, "USD-OIS", "CDX.NA.IG.HAZARD", "pay")
@@ -589,10 +589,10 @@ def build_cases() -> dict[str, Any]:
             _json(ins.AmortizationEvent.excess_spread(0.01)),
         ],
         "equity_tranche_attachment": [
-            ins.CdsTrancheParams.equity_tranche(
+            ins.CdsTrancheParams.gaussian_equity_tranche(
                 "CDX.NA.IG", 42, Money(10_000_000.0, USD), "2029-12-20", Bps(500.0)
             ).attach_pct,
-            ins.CdsTrancheParams.equity_tranche(
+            ins.CdsTrancheParams.gaussian_equity_tranche(
                 "CDX.NA.IG", 42, Money(10_000_000.0, USD), "2029-12-20", Bps(500.0)
             ).detach_pct,
         ],
@@ -611,7 +611,9 @@ def build_cases() -> dict[str, Any]:
             "attach_pct": tranche_params.attach_pct,
             "detach_pct": tranche_params.detach_pct,
             "coupon_bp": tranche_params.coupon_bp,
-            "realized_loss": tranche_params.realized_loss,
+            "index_version": tranche_params.index_version,
+            "copula": tranche_params.copula,
+            "credit_events": tranche_params.credit_events,
             "maturity": tranche_params.maturity.isoformat(),
             "notional": _money(tranche_params.notional),
         },

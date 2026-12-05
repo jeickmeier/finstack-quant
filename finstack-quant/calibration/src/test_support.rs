@@ -43,9 +43,21 @@ fn split_market_context_state(
         .collect::<Vec<_>>();
     prior.extend(
         state
+            .student_t_fits
+            .into_iter()
+            .map(PriorMarketObject::StudentTFit),
+    );
+    prior.extend(
+        state
             .surfaces
             .into_iter()
             .map(PriorMarketObject::VolSurface),
+    );
+    prior.extend(
+        state
+            .cap_floor_hw1f_models
+            .into_iter()
+            .map(PriorMarketObject::CapFloorHullWhiteModel),
     );
 
     let mut data = Vec::new();

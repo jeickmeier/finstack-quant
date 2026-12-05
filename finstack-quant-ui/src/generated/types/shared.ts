@@ -5260,6 +5260,10 @@ export type Id101 = string;
 export type BusinessDayConvention16 =
   "unadjusted" | "following" | "modified_following" | "preceding" | "modified_preceding" | "nearest";
 /**
+ * ISO 8601 calendar date string.
+ */
+export type Date90 = string;
+/**
  * Opaque string identifier.
  */
 export type Id102 = string;
@@ -5292,7 +5296,7 @@ export type Id104 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date90 = string;
+export type Date91 = string;
 /**
  * Opaque string identifier.
  */
@@ -5304,7 +5308,7 @@ export type Id106 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date91 = string;
+export type Date92 = string;
 /**
  * Opaque string identifier.
  */
@@ -5312,7 +5316,7 @@ export type Id107 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date92 = string;
+export type Date93 = string;
 /**
  * Opaque string identifier.
  */
@@ -5680,15 +5684,15 @@ export type Id111 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date93 = string;
-/**
- * ISO 8601 calendar date string.
- */
 export type Date94 = string;
 /**
  * ISO 8601 calendar date string.
  */
 export type Date95 = string;
+/**
+ * ISO 8601 calendar date string.
+ */
+export type Date96 = string;
 /**
  * Opaque string identifier.
  */
@@ -5891,7 +5895,7 @@ export type Id115 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date96 = string;
+export type Date97 = string;
 /**
  * Opaque string identifier.
  */
@@ -5933,7 +5937,7 @@ export type Id120 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date97 = string;
+export type Date98 = string;
 /**
  * Business-day adjustment convention.
  */
@@ -5950,7 +5954,7 @@ export type Id122 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date98 = string;
+export type Date99 = string;
 /**
  * Opaque string identifier.
  */
@@ -6473,7 +6477,7 @@ export type Id128 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date99 = string;
+export type Date100 = string;
 /**
  * Opaque string identifier.
  */
@@ -6485,7 +6489,7 @@ export type Id130 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date100 = string;
+export type Date101 = string;
 /**
  * Quote currency (domestic)
  */
@@ -6831,7 +6835,7 @@ export type Id133 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date101 = string;
+export type Date102 = string;
 /**
  * Quote currency (domestic currency, denominator of the pair, PV currency).
  */
@@ -7000,7 +7004,7 @@ export type Currency16 =
 /**
  * ISO 8601 calendar date string.
  */
-export type Date102 = string;
+export type Date103 = string;
 /**
  * Base currency (restricted/non-deliverable currency, numerator).
  */
@@ -7173,7 +7177,7 @@ export type Id134 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date103 = string;
+export type Date104 = string;
 /**
  * Official NDF fixing source/benchmark.
  *
@@ -7233,7 +7237,7 @@ export type Id135 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date104 = string;
+export type Date105 = string;
 /**
  * Settlement currency (freely convertible, typically USD, denominator and PV currency).
  */
@@ -7585,7 +7589,7 @@ export type DayCount36 =
 /**
  * ISO 8601 calendar date string.
  */
-export type Date105 = string;
+export type Date106 = string;
 /**
  * Currency in which the option premium is paid.
  */
@@ -7758,7 +7762,7 @@ export type Id136 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date106 = string;
+export type Date107 = string;
 /**
  * Opaque string identifier.
  */
@@ -8126,7 +8130,7 @@ export type Id140 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date107 = string;
+export type Date108 = string;
 /**
  * Opaque string identifier.
  */
@@ -8494,7 +8498,7 @@ export type Id144 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date108 = string;
+export type Date109 = string;
 /**
  * Opaque string identifier.
  */
@@ -8862,7 +8866,7 @@ export type Id148 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date109 = string;
+export type Date110 = string;
 /**
  * Opaque string identifier.
  */
@@ -9242,7 +9246,7 @@ export type Id155 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date110 = string;
+export type Date111 = string;
 /**
  * Business-day adjustment convention.
  */
@@ -9420,7 +9424,7 @@ export type Currency29 =
 /**
  * ISO 8601 calendar date string.
  */
-export type Date111 = string;
+export type Date112 = string;
 /**
  * Opaque string identifier.
  */
@@ -9615,7 +9619,7 @@ export type Id158 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date112 = string;
+export type Date113 = string;
 /**
  * Opaque string identifier.
  */
@@ -9987,15 +9991,15 @@ export type Id163 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date113 = string;
-/**
- * ISO 8601 calendar date string.
- */
 export type Date114 = string;
 /**
  * ISO 8601 calendar date string.
  */
 export type Date115 = string;
+/**
+ * ISO 8601 calendar date string.
+ */
+export type Date116 = string;
 /**
  * Opaque string identifier.
  */
@@ -10198,7 +10202,7 @@ export type Id167 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date116 = string;
+export type Date117 = string;
 /**
  * Opaque string identifier.
  */
@@ -10403,7 +10407,7 @@ export type Id173 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date117 = string;
+export type Date118 = string;
 /**
  * Business-day adjustment convention.
  */
@@ -10589,11 +10593,11 @@ export type Id176 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date118 = string;
+export type Date119 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date119 = string;
+export type Date120 = string;
 /**
  * Business-day adjustment convention.
  */
@@ -10789,7 +10793,7 @@ export type Id177 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date120 = string;
+export type Date121 = string;
 /**
  * Opaque string identifier.
  */
@@ -10801,11 +10805,11 @@ export type Id179 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date121 = string;
+export type Date122 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date122 = string;
+export type Date123 = string;
 /**
  * Opaque string identifier.
  */
@@ -11000,7 +11004,7 @@ export type Id181 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date123 = string;
+export type Date124 = string;
 /**
  * Opaque string identifier.
  */
@@ -11024,7 +11028,7 @@ export type Id186 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date124 = string;
+export type Date125 = string;
 /**
  * Opaque string identifier.
  */
@@ -11639,7 +11643,7 @@ export type Id206 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date125 = string;
+export type Date126 = string;
 /**
  * Opaque string identifier.
  */
@@ -11685,7 +11689,7 @@ export type Id212 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date126 = string;
+export type Date127 = string;
 /**
  * Opaque string identifier.
  */
@@ -11727,7 +11731,7 @@ export type Id216 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date127 = string;
+export type Date128 = string;
 /**
  * Day-count convention.
  */
@@ -11765,7 +11769,7 @@ export type Id219 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date128 = string;
+export type Date129 = string;
 /**
  * Day-count convention.
  */
@@ -11791,7 +11795,7 @@ export type Id220 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date129 = string;
+export type Date130 = string;
 /**
  * Opaque string identifier.
  */
@@ -11807,7 +11811,7 @@ export type Id223 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date130 = string;
+export type Date131 = string;
 /**
  * Opaque string identifier.
  */
@@ -11853,7 +11857,7 @@ export type Id227 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date131 = string;
+export type Date132 = string;
 /**
  * Business-day adjustment convention.
  */
@@ -11884,7 +11888,7 @@ export type DayCount53 =
 /**
  * ISO 8601 calendar date string.
  */
-export type Date132 = string;
+export type Date133 = string;
 /**
  * Base currency for pricing.
  */
@@ -12395,7 +12399,7 @@ export type Currency43 =
 /**
  * ISO 8601 calendar date string.
  */
-export type Date133 = string;
+export type Date134 = string;
 /**
  * Opaque string identifier.
  */
@@ -12833,11 +12837,11 @@ export type Id234 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date134 = string;
+export type Date135 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date135 = string;
+export type Date136 = string;
 /**
  * Opaque string identifier.
  */
@@ -12871,7 +12875,7 @@ export type Id237 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date136 = string;
+export type Date137 = string;
 /**
  * Opaque string identifier.
  */
@@ -12883,7 +12887,7 @@ export type Id239 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date137 = string;
+export type Date138 = string;
 /**
  * Opaque string identifier.
  */
@@ -12895,11 +12899,11 @@ export type Id241 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date138 = string;
+export type Date139 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date139 = string;
+export type Date140 = string;
 /**
  * Where the template places a coverage test tier.
  *
@@ -12974,7 +12978,7 @@ export type Id242 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date140 = string;
+export type Date141 = string;
 /**
  * Opaque string identifier.
  */
@@ -13017,7 +13021,7 @@ export type LossRecognition = "at_default" | "at_liquidation";
 /**
  * ISO 8601 calendar date string.
  */
-export type Date141 = string;
+export type Date142 = string;
 /**
  * Cashflow prepayment-model specification.
  */
@@ -13065,7 +13069,7 @@ export type PrepaymentModelSpec4 =
 /**
  * ISO 8601 calendar date string.
  */
-export type Date142 = string;
+export type Date143 = string;
 /**
  * Day-count convention.
  */
@@ -13091,7 +13095,7 @@ export type Id244 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date143 = string;
+export type Date144 = string;
 /**
  * Base currency
  */
@@ -13289,11 +13293,11 @@ export type ManagementFeeType = "senior" | "subordinated" | "incentive";
 /**
  * ISO 8601 calendar date string.
  */
-export type Date144 = string;
+export type Date145 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date145 = string;
+export type Date146 = string;
 /**
  * Target balance of the deal reserve account, re-evaluated every period.
  *
@@ -13356,7 +13360,7 @@ export type StepDownTrigger =
 /**
  * ISO 8601 calendar date string.
  */
-export type Date146 = string;
+export type Date147 = string;
 /**
  * Currency (must match asset currency; financing PV is validated at valuation time).
  */
@@ -13895,7 +13899,7 @@ export type BusinessDayConvention22 =
 /**
  * ISO 8601 calendar date string.
  */
-export type Date147 = string;
+export type Date148 = string;
 /**
  * Currency in which value, P&L, additive risk, and capital are reported.
  */
@@ -14141,7 +14145,7 @@ export type MetricId = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date148 = string;
+export type Date149 = string;
 /**
  * Opaque string identifier.
  */
@@ -14856,7 +14860,7 @@ export type CommitmentFeeBase = "undrawn" | "commitment_minus_outstanding";
  */
 export type CommodityFutureFixing =
   | {
-      observation_date: Date124;
+      observation_date: Date125;
       /**
        * Official observed price once the observation date has passed.
        */
@@ -15486,7 +15490,7 @@ export type FxOptionDelivery =
       type: "cash_at_expiry";
     }
   | {
-      date: Date105;
+      date: Date106;
       /**
        * Confirmed expiry outcome. The live option has no known outcome.
        */
@@ -15515,7 +15519,7 @@ export type FxSpotBasis =
       type: "cash";
     }
   | {
-      date: Date102;
+      date: Date103;
       type: "value_date";
     };
 /**
@@ -16110,7 +16114,7 @@ export type RebalanceRule =
       end?: Date1 | null;
       frequency: Tenor29;
       kind: "calendar";
-      start: Date147;
+      start: Date148;
     };
 /**
  * Recipient of waterfall payments
@@ -16439,6 +16443,47 @@ export type ThresholdDirection = "above" | "below";
  * via the `definition` "TouchType".
  */
 export type TouchType = "one_touch" | "no_touch";
+/**
+ * Explicit source of the copula used by a tranche and its risk calculations.
+ *
+ * This interface was referenced by `SharedDefs`'s JSON-Schema
+ * via the `definition` "TrancheCopula".
+ */
+export type TrancheCopula =
+  | {
+      /**
+       * Fully specified dependence law.
+       */
+      spec:
+        | {
+            type: "gaussian";
+          }
+        | {
+            /**
+             * Degrees of freedom (must be > 2 for finite variance)
+             */
+            degrees_of_freedom: number;
+            type: "student_t";
+          }
+        | {
+            /**
+             * Volatility of the factor loading (correlation vol proxy)
+             */
+            loading_volatility: number;
+            type: "random_factor_loading";
+          }
+        | {
+            type: "multi_factor";
+          };
+      type: "explicit";
+    }
+  | {
+      /**
+       * Authored ID of the fitted Student-t law, fixed correlation and tranche identity.
+       */
+      fit_id: string;
+      type: "fitted_student_t";
+    };
 /**
  * Tranche seniority levels
  *
@@ -17727,6 +17772,8 @@ export interface SharedDefs {
   ToggleExerciseModel?: ToggleExerciseModel;
   TouchType?: TouchType;
   Tranche?: Tranche;
+  TrancheCopula?: TrancheCopula;
+  TrancheCreditEvent?: TrancheCreditEvent;
   TrancheDraw?: TrancheDraw;
   TrancheReadvance?: TrancheReadvance;
   TrancheSeniority?: TrancheSeniority;
@@ -38698,6 +38745,11 @@ export interface CapFloor {
   forward_curve_id: Id79;
   frequency: Tenor13;
   id: Id80;
+  /**
+   * Contractual index for coupon conventions, fixings and calibrated Hull-White parameters.
+   * When omitted the projection curve identifier is also the contractual index.
+   */
+  index_id?: Id9 | null;
   instrument_pricing_overrides?: InstrumentPricingOverrides24;
   maturity: Date78;
   metric_pricing_overrides?: MetricPricingOverrides24;
@@ -41503,9 +41555,51 @@ export interface CdsTranche {
    */
   calendar_id?: Id9 | null;
   /**
+   * Contract's selected dependence law, used across valuation and risk.
+   */
+  copula:
+    | {
+        /**
+         * Fully specified dependence law.
+         */
+        spec:
+          | {
+              type: "gaussian";
+            }
+          | {
+              /**
+               * Degrees of freedom (must be > 2 for finite variance)
+               */
+              degrees_of_freedom: number;
+              type: "student_t";
+            }
+          | {
+              /**
+               * Volatility of the factor loading (correlation vol proxy)
+               */
+              loading_volatility: number;
+              type: "random_factor_loading";
+            }
+          | {
+              type: "multi_factor";
+            };
+        type: "explicit";
+      }
+    | {
+        /**
+         * Authored ID of the fitted Student-t law, fixed correlation and tranche identity.
+         */
+        fit_id: string;
+        type: "fitted_student_t";
+      };
+  /**
    * Running coupon in basis points (e.g., 100 = 1.00%)
    */
   coupon_bp: number;
+  /**
+   * Original-pool loss and recovery increments by recognition date. An empty history is pristine.
+   */
+  credit_events: TrancheCreditEvent[];
   credit_index_id: Id102;
   /**
    * Contractual date regime of the coupon schedule (record
@@ -41526,15 +41620,14 @@ export interface CdsTranche {
    * Index name (e.g., "CDX.NA.IG", "CDX.NA.HY", "iTraxx EUR")
    */
   index_name: string;
+  /**
+   * Published version of this index series, starting at one.
+   */
+  index_version: number;
   instrument_pricing_overrides?: InstrumentPricingOverrides31;
-  maturity: Date90;
+  maturity: Date91;
   metric_pricing_overrides?: MetricPricingOverrides31;
   notional: Money65;
-  /**
-   * Realized (settled) loss on the reference pool as a decimal fraction of
-   * the original portfolio notional, in `[0, 1]`.
-   */
-  realized_loss?: number;
   scenario_pricing_overrides?: ScenarioPricingOverrides31;
   /**
    * Series number (e.g., 37)
@@ -41576,6 +41669,27 @@ export interface Attributes32 {
    * User-defined tags for categorization.
    */
   tags?: string[];
+}
+/**
+ * Recognized principal loss and recovery at the close of one credit event date.
+ *
+ * This interface was referenced by `SharedDefs`'s JSON-Schema
+ * via the `definition` "TrancheCreditEvent".
+ */
+export interface TrancheCreditEvent {
+  date: Date90;
+  /**
+   * Original-roster issuer IDs exiting a named pool on this date. Empty for a homogeneous pool.
+   */
+  exited_issuers: string[];
+  /**
+   * Incremental recognized loss as a fraction of original pool principal.
+   */
+  loss: number;
+  /**
+   * Incremental recovered principal as a fraction of original pool principal.
+   */
+  recovered: number;
 }
 /**
  * Parsed financial tenor.
@@ -41873,7 +41987,7 @@ export interface CdsOption {
    * this date; spread variance ends at legal expiry.
    */
   exercise_settlement_date?: Date1 | null;
-  expiry: Date91;
+  expiry: Date92;
   id: Id107;
   /**
    * Current index factor `f` at valuation: the surviving fraction of the
@@ -41963,7 +42077,7 @@ export interface CdsOption {
    * knock out on default and skip it.
    */
   underlying_is_index?: boolean;
-  underlying_maturity: Date92;
+  underlying_maturity: Date93;
   /**
    * Underlying CDS accrual-effective date used for forward spread and risky
    * annuity. Bloomberg CDSO can quote a standard CDS effective date before
@@ -42433,7 +42547,7 @@ export interface EquityOption {
    * Exercise style (European or American)
    */
   exercise_style?: "european" | "american" | "bermudan";
-  expiry: Date95;
+  expiry: Date96;
   id: Id112;
   instrument_pricing_overrides?: InstrumentPricingOverrides34;
   metric_pricing_overrides?: MetricPricingOverrides34;
@@ -42488,12 +42602,12 @@ export interface Attributes35 {
  * via the `definition` "EquityOptionExercise".
  */
 export interface EquityOptionExercise {
-  date: Date93;
+  date: Date94;
   /**
    * Whether the option was exercised or automatically assigned.
    */
   exercised: boolean;
-  settlement_date: Date94;
+  settlement_date: Date95;
   /**
    * Observed underlying level used to determine the fixed cash payoff.
    */
@@ -42595,7 +42709,7 @@ export interface LookbackOption {
    * Optional dividend-yield scalar ID
    */
   div_yield_id?: Id9 | null;
-  expiry: Date96;
+  expiry: Date97;
   /**
    * Terminal underlying fixing observed at expiry, in the same quote units
    * as `strike`.
@@ -42811,7 +42925,7 @@ export interface VarianceSwap {
    * Series ID for low prices (required for Parkinson, GarmanKlass, RogersSatchell, YangZhang).
    */
   low_series_id?: string | null;
-  maturity: Date97;
+  maturity: Date98;
   metric_pricing_overrides?: MetricPricingOverrides36;
   notional: Money67;
   observation_business_day_convention?: BusinessDayConvention17;
@@ -42853,7 +42967,7 @@ export interface VarianceSwap {
    */
   side: "pay" | "receive";
   spot_id: Id122;
-  start_date: Date98;
+  start_date: Date99;
   /**
    * Strike variance (annualized)
    */
@@ -43856,7 +43970,7 @@ export interface FxSwap {
   base_calendar_id?: Id9 | null;
   base_currency: Currency13;
   domestic_discount_curve_id: Id128;
-  far_date: Date99;
+  far_date: Date100;
   /**
    * Optional far leg FX rate (quote per base). If absent, use the market
    * outright forward from the valuation date to far settlement.
@@ -43866,7 +43980,7 @@ export interface FxSwap {
   id: Id130;
   instrument_pricing_overrides?: InstrumentPricingOverrides40;
   metric_pricing_overrides?: MetricPricingOverrides40;
-  near_date: Date100;
+  near_date: Date101;
   /**
    * Optional near leg FX rate (quote per base). If absent, use the market
    * outright forward from the valuation date to near settlement.
@@ -44198,7 +44312,7 @@ export interface FxForward {
   foreign_discount_curve_id: Id132;
   id: Id133;
   instrument_pricing_overrides?: InstrumentPricingOverrides41;
-  maturity: Date101;
+  maturity: Date102;
   metric_pricing_overrides?: MetricPricingOverrides41;
   notional: Money70;
   /**
@@ -44219,7 +44333,7 @@ export interface FxForward {
         type: "cash";
       }
     | {
-        date: Date102;
+        date: Date103;
         type: "value_date";
       };
 }
@@ -44563,7 +44677,7 @@ export interface Ndf {
    */
   contract_rate?: number | null;
   domestic_discount_curve_id: Id134;
-  fixing_date: Date103;
+  fixing_date: Date104;
   /**
    * Official fixing source/benchmark enum for type-safe specification.
    *
@@ -44579,7 +44693,7 @@ export interface Ndf {
   foreign_discount_curve_id?: Id9 | null;
   id: Id135;
   instrument_pricing_overrides?: InstrumentPricingOverrides42;
-  maturity: Date104;
+  maturity: Date105;
   metric_pricing_overrides?: MetricPricingOverrides42;
   notional: Money71;
   /**
@@ -44885,7 +44999,7 @@ export interface FxOption {
         type: "cash_at_expiry";
       }
     | {
-        date: Date105;
+        date: Date106;
         /**
          * Confirmed expiry outcome. The live option has no known outcome.
          */
@@ -44898,7 +45012,7 @@ export interface FxOption {
       };
   delta_convention: FxDeltaConvention;
   domestic_discount_curve_id: Id136;
-  expiry: Date106;
+  expiry: Date107;
   foreign_discount_curve_id: Id137;
   id: Id138;
   instrument_pricing_overrides?: InstrumentPricingOverrides43;
@@ -44918,7 +45032,7 @@ export interface FxOption {
         type: "cash";
       }
     | {
-        date: Date102;
+        date: Date103;
         type: "value_date";
       };
   /**
@@ -45234,7 +45348,7 @@ export interface FxDigitalOption {
   base_currency: Currency22;
   day_count?: DayCount37;
   domestic_discount_curve_id: Id140;
-  expiry: Date107;
+  expiry: Date108;
   foreign_discount_curve_id: Id141;
   id: Id142;
   instrument_pricing_overrides?: InstrumentPricingOverrides44;
@@ -45744,7 +45858,7 @@ export interface FxTouchOption {
   base_currency: Currency24;
   day_count?: DayCount38;
   domestic_discount_curve_id: Id144;
-  expiry: Date108;
+  expiry: Date109;
   foreign_discount_curve_id: Id145;
   id: Id146;
   instrument_pricing_overrides?: InstrumentPricingOverrides45;
@@ -46065,7 +46179,7 @@ export interface FxBarrierOption {
   base_currency: Currency26;
   day_count?: DayCount39;
   domestic_discount_curve_id: Id148;
-  expiry: Date109;
+  expiry: Date110;
   foreign_discount_curve_id: Id149;
   /**
    * Optional FX spot scalar identifier.
@@ -46440,7 +46554,7 @@ export interface FxVarianceSwap {
    * Defaults to `spot_id` (or currency-pair string) when absent.
    */
   low_series_id?: string | null;
-  maturity: Date110;
+  maturity: Date111;
   metric_pricing_overrides?: MetricPricingOverrides47;
   notional: Money77;
   observation_business_day_convention?: BusinessDayConvention18;
@@ -46478,7 +46592,7 @@ export interface FxVarianceSwap {
    * Optional spot identifier used to look up historical series.
    */
   spot_id?: Id9 | null;
-  start_date: Date111;
+  start_date: Date112;
   /**
    * Strike variance (annualized)
    */
@@ -46788,7 +46902,7 @@ export interface QuantoOption {
    */
   div_yield_id?: Id9 | null;
   domestic_discount_curve_id: Id158;
-  expiry: Date112;
+  expiry: Date113;
   foreign_discount_curve_id: Id159;
   /**
    * Optional FX rate identifier.
@@ -47164,7 +47278,7 @@ export interface CommoditySpotOption {
    * Exercise style (European or American).
    */
   exercise_style?: "european" | "american" | "bermudan";
-  expiry: Date115;
+  expiry: Date116;
   forward_curve_id: Id164;
   id: Id165;
   instrument_pricing_overrides?: InstrumentPricingOverrides49;
@@ -47235,12 +47349,12 @@ export interface Attributes50 {
  * via the `definition` "CommoditySpotOptionExercise".
  */
 export interface CommoditySpotOptionExercise {
-  date: Date113;
+  date: Date114;
   /**
    * True for exercise/assignment; false records expiration without exercise.
    */
   exercised: boolean;
-  settlement_date: Date114;
+  settlement_date: Date115;
   /**
    * Positive observed commodity spot price in strike units.
    */
@@ -47355,7 +47469,7 @@ export interface CommodityAsianOption {
   currency: Currency33;
   day_count?: DayCount43;
   discount_curve_id: Id167;
-  expiry: Date116;
+  expiry: Date117;
   /**
    * Dates on which the commodity price is observed for averaging.
    *
@@ -47590,7 +47704,7 @@ export interface CommodityForward {
   forward_curve_id: Id172;
   id: Id173;
   instrument_pricing_overrides?: InstrumentPricingOverrides51;
-  maturity: Date117;
+  maturity: Date118;
   metric_pricing_overrides?: MetricPricingOverrides51;
   /**
    * Contract multiplier (typically 1.0 for OTC forwards, defaults to 1.0).
@@ -47819,7 +47933,7 @@ export interface CommoditySwap {
    */
   index_lag_days?: number | null;
   instrument_pricing_overrides?: InstrumentPricingOverrides52;
-  maturity: Date118;
+  maturity: Date119;
   metric_pricing_overrides?: MetricPricingOverrides52;
   /**
    * Realized floating-index fixings as `(date, price)` pairs.
@@ -47840,7 +47954,7 @@ export interface CommoditySwap {
    * Receive means receiving the fixed price leg.
    */
   side?: "pay" | "receive";
-  start_date: Date119;
+  start_date: Date120;
   /**
    * Commodity symbol label (e.g., "CL", "GC", "NG"); never a market-data key.
    */
@@ -48008,7 +48122,7 @@ export interface CommoditySwaption {
   currency: Currency36;
   day_count?: DayCount44;
   discount_curve_id: Id177;
-  expiry: Date120;
+  expiry: Date121;
   /**
    * Fixed price (strike) of the underlying swap.
    */
@@ -48027,8 +48141,8 @@ export interface CommoditySwaption {
   quantity: number;
   scenario_pricing_overrides?: ScenarioPricingOverrides53;
   swap_frequency: Tenor21;
-  underlying_maturity: Date121;
-  underlying_start_date: Date122;
+  underlying_maturity: Date122;
+  underlying_start_date: Date123;
   /**
    * Commodity symbol label (e.g., "CL", "GC", "NG"); never a market-data key.
    */
@@ -48195,7 +48309,7 @@ export interface CommoditySpreadOption {
   currency: Currency37;
   day_count?: DayCount45;
   discount_curve_id: Id181;
-  expiry: Date123;
+  expiry: Date124;
   id: Id182;
   instrument_pricing_overrides?: InstrumentPricingOverrides54;
   leg1_forward_curve_id: Id183;
@@ -48313,7 +48427,7 @@ export interface CommodityFuture {
    */
   fixing:
     | {
-        observation_date: Date124;
+        observation_date: Date125;
         /**
          * Official observed price once the observation date has passed.
          */
@@ -49547,7 +49661,7 @@ export interface CliquetOption {
    * continuous dividend yield. Set explicitly for index underlyings.
    */
   div_yield_id?: Id9 | null;
-  expiry: Date125;
+  expiry: Date126;
   /**
    * Global cap on sum of all period returns
    */
@@ -49958,7 +50072,7 @@ export interface RangeAccrual {
   quanto?: QuantoSpec | null;
   scenario_pricing_overrides?: ScenarioPricingOverrides63;
   spot_id: Id212;
-  start_date: Date126;
+  start_date: Date127;
   /**
    * Total number of past observations (for mid-life valuations).
    * Must be provided if `past_observations_in_range` is set.
@@ -50284,7 +50398,7 @@ export interface Tarn {
    */
   payment_dates: Date1[];
   scenario_pricing_overrides?: ScenarioPricingOverrides64;
-  start_date: Date127;
+  start_date: Date128;
   /**
    * Target cumulative coupon level (triggers early redemption).
    *
@@ -50635,7 +50749,7 @@ export interface Snowball {
    */
   payment_dates: Date1[];
   scenario_pricing_overrides?: ScenarioPricingOverrides65;
-  start_date: Date128;
+  start_date: Date129;
   /**
    * Snowball or inverse floater variant.
    */
@@ -50981,7 +51095,7 @@ export interface CmsSpreadOption {
   correlation: number;
   day_count: DayCount51;
   discount_curve_id: Id220;
-  expiry: Date129;
+  expiry: Date130;
   forward_curve_id: Id221;
   id: Id222;
   /**
@@ -51008,7 +51122,7 @@ export interface CmsSpreadOption {
    * `max(spread - strike, 0)`, a put pays `max(strike - spread, 0)`.
    */
   option_type: "call" | "put";
-  payment_date: Date130;
+  payment_date: Date131;
   scenario_pricing_overrides?: ScenarioPricingOverrides66;
   /**
    * Explicit CMS benchmark fixing identifier for the short-tenor leg
@@ -51781,9 +51895,9 @@ export interface ScenarioPricingOverrides67 {
  * Schedule specification (payment dates and frequency).
  */
 export interface TrsScheduleSpec {
-  end: Date131;
+  end: Date132;
   params: ScheduleParams;
-  start: Date132;
+  start: Date133;
 }
 /**
  * Schedule parameters (frequency, day count, business_day_convention, calendar, stub).
@@ -52310,9 +52424,9 @@ export interface ScenarioPricingOverrides68 {
  * Schedule specification (payment dates and frequency).
  */
 export interface TrsScheduleSpec1 {
-  end: Date131;
+  end: Date132;
   params: ScheduleParams;
-  start: Date132;
+  start: Date133;
 }
 /**
  * Underlying index parameters (index ID, yield, duration, base currency).
@@ -52401,7 +52515,7 @@ export interface Attributes70 {
  */
 export interface FundEvent {
   amount: Money86;
-  date: Date133;
+  date: Date134;
   /**
    * Deal identifier. Required for every event in an American-style
    * deal-by-deal waterfall.
@@ -52940,7 +53054,7 @@ export interface DiscountedCashFlow {
    * Basic shares outstanding for per-share value calculation.
    */
   shares_outstanding?: number | null;
-  terminal_date: Date134;
+  terminal_date: Date135;
   /**
    * Terminal value specification.
    */
@@ -52983,7 +53097,7 @@ export interface DiscountedCashFlow {
         type: "h_model";
         [k: string]: unknown;
       };
-  valuation_date: Date135;
+  valuation_date: Date136;
   /**
    * Private company valuation discounts (DLOM, DLOC).
    */
@@ -53319,7 +53433,7 @@ export interface RangeAccrualTerms {
    */
   quanto?: QuantoSpec | null;
   spot_id: Id237;
-  start_date: Date136;
+  start_date: Date137;
   /**
    * Total number of past observations (for mid-life valuations).
    * Must be provided if `past_observations_in_range` is set.
@@ -53621,7 +53735,7 @@ export interface BondFuture {
    * @minItems 1
    */
   deliverable_basket: [DeliverableBond, ...DeliverableBond[]];
-  delivery_start: Date137;
+  delivery_start: Date138;
   discount_curve_id: Id240;
   id: Id241;
   instrument_pricing_overrides?: InstrumentPricingOverrides73;
@@ -53858,7 +53972,7 @@ export interface StructuredCredit {
    * Set to `None` to disable clean-up call (default).
    */
   cleanup_call_decimal?: number | null;
-  closing_date: Date139;
+  closing_date: Date140;
   /**
    * Optional correlation structure for stochastic modeling.
    */
@@ -53924,7 +54038,7 @@ export interface StructuredCredit {
    * to apply the deal-type calibration from `types/constants.rs`.
    */
   fees?: DealFees | null;
-  first_payment_date: Date140;
+  first_payment_date: Date141;
   frequency: Tenor27;
   /**
    * Interest rate swaps settled through the waterfall: net receipts join
@@ -53961,7 +54075,7 @@ export interface StructuredCredit {
    */
   loss_recognition?: LossRecognition | null;
   market_conditions: MarketConditions;
-  maturity: Date141;
+  maturity: Date142;
   metric_pricing_overrides?: MetricPricingOverrides74;
   pool: AssetPool2;
   prepayment_spec?: PrepaymentModelSpec4;
@@ -54097,7 +54211,7 @@ export interface CallAssumption {
    * trigger). `None` keeps the scheduled date only.
    */
   after_early_amortization_months?: number | null;
-  date: Date138;
+  date: Date139;
   /**
    * Redemption price as a percent of the notes' current balance
    * (`100.0` = par; above par the premium is paid as interest, below par
@@ -54590,7 +54704,7 @@ export interface ScenarioPricingOverrides74 {
  */
 export interface TrancheDraw {
   amount: Money88;
-  date: Date142;
+  date: Date143;
   /**
    * Id of the note drawn.
    */
@@ -55020,7 +55134,7 @@ export interface Tranche {
    */
   ic_trigger?: CoverageTrigger | null;
   id: Id244;
-  maturity: Date143;
+  maturity: Date144;
   /**
    * Whether the coupon is a non-deferrable claim the template pays from
    * principal proceeds when interest proceeds fall short (and the deal's
@@ -56465,8 +56579,8 @@ export interface WaterfallRules {
  * via the `definition` "ControlledAccumulationSpec".
  */
 export interface ControlledAccumulationSpec {
-  bullet_date: Date144;
-  start: Date145;
+  bullet_date: Date145;
+  start: Date146;
 }
 /**
  * Early-amortization specification for revolving (master-trust) deals.
@@ -56817,7 +56931,7 @@ export interface ShiftingInterestStep {
  * via the `definition` "StepDownSpec".
  */
 export interface StepDownSpec {
-  step_down_date: Date146;
+  step_down_date: Date147;
   /**
    * Performance triggers; all must pass for the step-down to take effect.
    */
@@ -57215,7 +57329,7 @@ export interface CompositeSpec {
         end?: Date1 | null;
         frequency: Tenor29;
         kind: "calendar";
-        start: Date147;
+        start: Date148;
       };
   reporting_currency: Currency50;
   /**
@@ -58471,7 +58585,7 @@ export interface Expr6 {
  * Frozen quantities used for every valuation until explicit rebalance.
  */
 export interface CompositeState {
-  effective_date: Date148;
+  effective_date: Date149;
   /**
    * Resolved top-level quantities in specification order.
    */
@@ -59138,7 +59252,7 @@ export interface CompositeSpec1 {
         end?: Date1 | null;
         frequency: Tenor29;
         kind: "calendar";
-        start: Date147;
+        start: Date148;
       };
   reporting_currency: Currency50;
   /**
@@ -59221,7 +59335,7 @@ export interface CompositeSpec1 {
  * via the `definition` "CompositeState".
  */
 export interface CompositeState1 {
-  effective_date: Date148;
+  effective_date: Date149;
   /**
    * Resolved top-level quantities in specification order.
    */
@@ -60387,7 +60501,7 @@ export interface RangeAccrualTerms1 {
    */
   quanto?: QuantoSpec | null;
   spot_id: Id237;
-  start_date: Date136;
+  start_date: Date137;
   /**
    * Total number of past observations (for mid-life valuations).
    * Must be provided if `past_observations_in_range` is set.
@@ -60514,9 +60628,9 @@ export interface TrancheStructure1 {
  * via the `definition` "TrsScheduleSpec".
  */
 export interface TrsScheduleSpec2 {
-  end: Date131;
+  end: Date132;
   params: ScheduleParams;
-  start: Date132;
+  start: Date133;
 }
 /**
  * Utilization process for stochastic draws/repayments.

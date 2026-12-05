@@ -381,7 +381,7 @@ where
 /// Jacobian before forming the Gram matrix makes the result invariant to a common
 /// scale and avoids squaring very large or small residual sensitivities. Returns
 /// `None` for malformed or non-finite inputs and for numerical rank deficiency.
-pub(super) fn compute_condition_number(
+pub(crate) fn compute_condition_number(
     jacobian: &[Vec<f64>],
     n_params: usize,
     weight_scales: &[f64],

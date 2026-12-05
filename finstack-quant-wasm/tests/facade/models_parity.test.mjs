@@ -1132,7 +1132,8 @@ const CASES = {
       STRIKES,
       STRIKES.map((strike) => volatility.sviImpliedVol(SVI, Math.log(strike / 100.0), 1.0)),
       100.0,
-      1.0
+      1.0,
+      0.001
     ),
 };
 
@@ -1201,4 +1202,18 @@ test('option contract inputs are shared by closed-form and COS pricing', () => {
   assert.deepEqual(models.optionMarketParamsContract(market), contract);
   assert.ok(Math.abs(models.bsCosPrice(market, 256) - models.bsPrice(market)) < 1e-8);
   assert.throws(() => models.optionContractParams({ ...contract, strike: 0 }), /strike/);
+});
+
+test('direct SVI fit rejects a negative annual volatility error budget', () => {
+  assert.throws(
+    () =>
+      models.volatility.calibrateSvi(
+        [80, 90, 100, 110, 120],
+        [0.24, 0.22, 0.2, 0.19, 0.185],
+        100,
+        1,
+        -0.01
+      ),
+    /maximum annual volatility error/
+  );
 });

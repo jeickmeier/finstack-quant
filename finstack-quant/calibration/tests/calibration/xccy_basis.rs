@@ -12,9 +12,10 @@ use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::diff::{
     RateDiffScale, ZeroRateDiffParams, zero_rate_difference,
 };
-use finstack_quant_core::market_data::term_structures::DiscountCurve;
+use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve};
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
+use finstack_quant_core::money::fx::{FxConfig, FxMatrix};
 use time::macros::date;
 
 fn discounting_zero_rate_diff(
@@ -45,6 +46,7 @@ fn params(day_count: DayCount) -> StepParams {
         base_date: date!(2025 - 01 - 02),
         fx_spot: 1.1,
         domestic_discount_id: "USD-OIS".into(),
+        rate_anchor_collateral: [("EUR-DEP-1Y".to_string(), Currency::USD)].into(),
         method: CalibrationMethod::Bootstrap,
         interpolation: InterpStyle::LogLinear,
         extrapolation: ExtrapolationPolicy::Flat,
@@ -53,6 +55,13 @@ fn params(day_count: DayCount) -> StepParams {
             ois_compounding: None,
         },
     })
+}
+
+fn config() -> CalibrationConfig {
+    CalibrationConfig {
+        fx: Some(FxConfig::new(None)),
+        ..Default::default()
+    }
 }
 
 fn market(day_count: DayCount, base: Date) -> MarketContext {
@@ -74,7 +83,22 @@ fn market(day_count: DayCount, base: Date) -> MarketContext {
         .expect("domestic discount curve");
     MarketContext::new()
         .insert(discount)
-        .expect("insert market curve")
+        .unwrap()
+        .insert(ForwardCurve::flat("USD-SOFR-OIS", base, 0.02, DayCount::Act365F).unwrap())
+        .unwrap()
+        .insert(ForwardCurve::flat("EUR-ESTR-OIS", base, 0.01, DayCount::Act365F).unwrap())
+        .unwrap()
+        .insert_fx(FxMatrix::from_quotes(&[(Currency::EUR, Currency::USD, 1.10)], None).unwrap())
+}
+
+fn xccy_basis() -> MarketQuote {
+    MarketQuote::Xccy(finstack_quant_calibration::quotes::XccyQuote {
+        id: "EURUSD-5Y".into(),
+        convention: "EUR/USD-XCCY".into(),
+        far_pillar: Pillar::Tenor("5Y".parse().unwrap()),
+        basis_spread_bp: -10.0,
+        spot_fx: Some(1.10),
+    })
 }
 
 fn deposit(rate: f64) -> MarketQuote {
@@ -93,9 +117,9 @@ fn xccy_basis_builds_signed_spread_output_with_default_discount_interpolation() 
     for (rate, expected_sign) in [(0.01, -1.0), (0.03, 1.0)] {
         let (context, report) = cal_utils::execute_step(
             &params(DayCount::Act365F),
-            &[deposit(rate)],
+            &[deposit(rate), xccy_basis()],
             &market(DayCount::Act365F, base),
-            &CalibrationConfig::default(),
+            &config(),
         )
         .expect("zero and negative basis spreads must build");
         assert!(report.success);
@@ -117,9 +141,9 @@ fn xccy_basis_preserves_foreign_curve_day_count_and_zero_rate_difference() {
     let base = date!(2025 - 01 - 02);
     let (context, report) = cal_utils::execute_step(
         &params(DayCount::Act360),
-        &[deposit(0.03)],
+        &[deposit(0.03), xccy_basis()],
         &market(DayCount::Act365F, base),
-        &CalibrationConfig::default(),
+        &config(),
     )
     .expect("Act360 foreign curve");
     assert!(report.success);
@@ -160,9 +184,9 @@ fn xccy_basis_is_invariant_to_domestic_curve_clock_and_base() {
         for domestic_base in [base, date!(2024 - 10 - 01)] {
             let (context, report) = cal_utils::execute_step(
                 &params(DayCount::Act365F),
-                &[deposit(0.03)],
+                &[deposit(0.03), xccy_basis()],
                 &market(domestic_day_count, domestic_base),
-                &CalibrationConfig::default(),
+                &config(),
             )
             .expect("economically equivalent domestic curve");
             assert!(report.success);
@@ -185,26 +209,29 @@ fn xccy_basis_is_invariant_to_domestic_curve_clock_and_base() {
 }
 
 #[test]
-fn xccy_basis_prices_ordinary_single_curve_swap_quotes() {
+fn xccy_basis_rejects_rates_only_and_wrong_collateral() {
     let base = date!(2025 - 01 - 02);
-    let quote = MarketQuote::Rates(RateQuote::Swap {
-        id: QuoteId::new("EUR-SWAP-1Y"),
-        index: "EUR-ESTR-OIS".into(),
-        pillar: Pillar::Tenor("1Y".parse().expect("tenor")),
-        rate: 0.03,
-        spread_decimal: None,
-    });
-    let (_, report) = cal_utils::execute_step(
-        &params(DayCount::Act365F),
-        &[quote],
-        &market(DayCount::Act365F, base),
-        &CalibrationConfig::default(),
-    )
-    .expect("swap must have a projection curve role");
-    assert!(report.success);
-    let residual_ratio = report.residuals["step-0:EUR-SWAP-1Y:tolerance_ratio"];
-    assert!(residual_ratio.is_finite());
-    assert!(residual_ratio.abs() < 1.0);
+    let market = market(DayCount::Act365F, base);
+    let mut step = params(DayCount::Act365F);
+    let rates_only =
+        cal_utils::execute_step(&step, &[deposit(0.03)], &market, &config()).unwrap_err();
+    assert!(
+        rates_only
+            .to_string()
+            .contains("requires a cross-currency basis quote")
+    );
+    if let StepParams::XccyBasis(p) = &mut step {
+        p.rate_anchor_collateral
+            .insert("EUR-DEP-1Y".into(), Currency::EUR);
+    }
+    let wrong_collateral =
+        cal_utils::execute_step(&step, &[deposit(0.03), xccy_basis()], &market, &config())
+            .unwrap_err();
+    assert!(
+        wrong_collateral
+            .to_string()
+            .contains("collateralized in USD")
+    );
 }
 
 #[test]
@@ -217,9 +244,9 @@ fn xccy_basis_rejects_unimplemented_global_solve() {
     }
     let error = cal_utils::execute_step(
         &step,
-        &[deposit(0.03)],
+        &[deposit(0.03), xccy_basis()],
         &market(DayCount::Act365F, date!(2025 - 01 - 02)),
-        &CalibrationConfig::default(),
+        &config(),
     )
     .expect_err("unsupported method must not silently bootstrap");
     assert!(error.to_string().contains("supports only Bootstrap"));

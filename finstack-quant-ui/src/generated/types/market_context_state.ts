@@ -858,6 +858,10 @@ export type DCcdcf39725B3A38D5E6E =
  */
 export interface MarketContextStateWire {
   /**
+   * Complete cap/floor calibrations in deterministic market-role order.
+   */
+  cap_floor_hw1f_models?: DE1Ce1Cbca4F74Bf39D9A[];
+  /**
    * Credit index aggregates (references curves by ID)
    */
   credit_indices: D_4Ad1B3E6968748946Cee[];
@@ -890,6 +894,12 @@ export interface MarketContextStateWire {
    */
   inflation_indices: DE771E792357014C84Cb9[];
   /**
+   * Overnight roles by authoritative discount source, including conditioned and directly shocked curves.
+   */
+  overnight_projections?: {
+    [k: string]: DA1D926939E201355E5B4;
+  };
+  /**
    * Market scalars and prices
    */
   prices: {
@@ -904,6 +914,10 @@ export interface MarketContextStateWire {
    */
   series: D_7631522C7759Bd704Ba6[];
   /**
+   * Dated single-tranche Student-t fits in authored ID order.
+   */
+  student_t_fits?: DB681Cc1044837F955D05[];
+  /**
    * Volatility surfaces
    */
   surfaces: D_9D04Eee9F565B9C40882[];
@@ -911,6 +925,60 @@ export interface MarketContextStateWire {
    * SABR volatility cubes
    */
   vol_cubes: D_8292Ddf9415F5B0B91Bb[];
+}
+/**
+ * Complete fitted model for one cap/floor strip.
+ */
+export interface DE1Ce1Cbca4F74Bf39D9A {
+  /**
+   * Valuation date at which the volatility clock starts.
+   */
+  base_date: string;
+  /**
+   * Mean reversion in inverse model years, finite and positive.
+   */
+  kappa: number;
+  key: DEee22Acf3374Bdcd75B0;
+  /**
+   * Volatility fitted together with this mean reversion.
+   */
+  volatility:
+    | {
+        scalar: number;
+      }
+    | {
+        piecewise: DC93E08De87C869E38E03;
+      };
+}
+/**
+ * Market roles identifying the fitted strip.
+ */
+export interface DEee22Acf3374Bdcd75B0 {
+  /**
+   * Discount curve used for premium and coupon present values.
+   */
+  discount_curve_id: string;
+  /**
+   * Projection curve used for the coupon's term forward rate.
+   */
+  forward_curve_id: string;
+  /**
+   * Contractual rate index defining the quoted caplet schedule.
+   */
+  index_id: string;
+}
+/**
+ * A finite, right-continuous piecewise-constant curve.
+ */
+export interface DC93E08De87C869E38E03 {
+  /**
+   * @minItems 1
+   */
+  times: [number, ...number[]];
+  /**
+   * @minItems 1
+   */
+  values: [number, ...number[]];
 }
 /**
  * Serializable state for credit index data.
@@ -923,6 +991,10 @@ export interface D_4Ad1B3E6968748946Cee {
    * ID of the base correlation curve (must exist in context curves)
    */
   base_correlation_curve_id: string;
+  /**
+   * Exact dated correlation sources for calibrated tranches of this index.
+   */
+  correlation_bindings?: DE00D067E9Ba0B582197E[];
   /**
    * Unique identifier for this credit index
    */
@@ -957,6 +1029,31 @@ export interface D_4Ad1B3E6968748946Cee {
    * Recovery rate
    */
   recovery_rate: number;
+}
+/**
+ * Exact contractual scope of one fitted base-correlation curve within an index.
+ */
+export interface DE00D067E9Ba0B582197E {
+  /**
+   * Canonical digest of the pricing copula, including its fitted-model parameters.
+   */
+  copula_fingerprint: string;
+  /**
+   * Exact market ID of the fitted detachment curve.
+   */
+  curve_id: string;
+  /**
+   * Published series version, starting at one.
+   */
+  index_version: number;
+  /**
+   * Literal contractual maturity before payment-date adjustment.
+   */
+  maturity: string;
+  /**
+   * Published index series number.
+   */
+  series: number;
 }
 /**
  * Benchmark conventions and quotes associated with a rate curve.
@@ -1179,6 +1276,23 @@ export interface D_17Ffcd7842A3F40268B1 {
         discount: {
           /**
            * Projection curve identifier used by the calibration instruments.
+           */
+          projection_curve_id: string;
+          [k: string]: unknown;
+        };
+      }
+    | {
+        linked_overnight: {
+          /**
+           * Source of the calibrated factors and original quote recipe.
+           */
+          discount_curve_id: string;
+          /**
+           * Exact overnight fixing benchmark qualified by the calibration.
+           */
+          index_id: string;
+          /**
+           * Identifier under which the overnight projection is queried.
            */
           projection_curve_id: string;
           [k: string]: unknown;
@@ -2545,6 +2659,93 @@ export interface D_5C1Ce413Ed4344Df4437 {
   value: number;
 }
 /**
+ * A named overnight projection role supplied by the fitted discount evaluator.
+ */
+export interface DA1D926939E201355E5B4 {
+  /**
+   * A phantom-typed identifier that prevents mixing different kinds of IDs.
+   *
+   * This type wraps a string identifier with a phantom type parameter to ensure
+   * type safety at compile time. Different `Id<T>` types with different `T`
+   * cannot be compared or mixed accidentally, preventing entire classes of bugs.
+   *
+   * # Type Parameters
+   *
+   * * `T` - Phantom type tag that distinguishes this ID from IDs with different tags
+   *
+   * # Invariants
+   *
+   * - Storage uses `Arc<str>` for efficient cloning
+   * - The phantom marker has zero size and runtime cost
+   * - Two `Id<T>` values are equal if their string values are equal
+   * - IDs with different type tags (`Id<A>` vs `Id<B>`) cannot be compared
+   *
+   * # Examples
+   *
+   * ```rust
+   * use finstack_quant_core::types::{CurveId, InstrumentId};
+   *
+   * // Create IDs with different type tags
+   * let curve = CurveId::from("USD-SOFR");
+   * let bond = InstrumentId::from("ISIN:US912828XG60");
+   *
+   * // Can compare IDs of the same type
+   * assert_eq!(curve, CurveId::from("USD-SOFR"));
+   * assert_ne!(curve, CurveId::from("EUR-ESTR"));
+   *
+   * // Cannot compare IDs of different types (compile error):
+   * // let _ = curve == bond;  // Error: mismatched types
+   * ```
+   *
+   * # Thread Safety
+   *
+   * `Id<T>` is `Send + Sync` as it wraps an `Arc<str>`. Multiple threads can
+   * safely share and clone IDs with minimal synchronization overhead.
+   */
+  index_id: string;
+  /**
+   * A phantom-typed identifier that prevents mixing different kinds of IDs.
+   *
+   * This type wraps a string identifier with a phantom type parameter to ensure
+   * type safety at compile time. Different `Id<T>` types with different `T`
+   * cannot be compared or mixed accidentally, preventing entire classes of bugs.
+   *
+   * # Type Parameters
+   *
+   * * `T` - Phantom type tag that distinguishes this ID from IDs with different tags
+   *
+   * # Invariants
+   *
+   * - Storage uses `Arc<str>` for efficient cloning
+   * - The phantom marker has zero size and runtime cost
+   * - Two `Id<T>` values are equal if their string values are equal
+   * - IDs with different type tags (`Id<A>` vs `Id<B>`) cannot be compared
+   *
+   * # Examples
+   *
+   * ```rust
+   * use finstack_quant_core::types::{CurveId, InstrumentId};
+   *
+   * // Create IDs with different type tags
+   * let curve = CurveId::from("USD-SOFR");
+   * let bond = InstrumentId::from("ISIN:US912828XG60");
+   *
+   * // Can compare IDs of the same type
+   * assert_eq!(curve, CurveId::from("USD-SOFR"));
+   * assert_ne!(curve, CurveId::from("EUR-ESTR"));
+   *
+   * // Cannot compare IDs of different types (compile error):
+   * // let _ = curve == bond;  // Error: mismatched types
+   * ```
+   *
+   * # Thread Safety
+   *
+   * `Id<T>` is `Send + Sync` as it wraps an `Arc<str>`. Multiple threads can
+   * safely share and clone IDs with minimal synchronization overhead.
+   */
+  projection_curve_id: string;
+}
+/**
  * Date-indexed time series with flexible interpolation.
  *
  * Provides lightweight storage for historical or forecast data with step or
@@ -2617,6 +2818,96 @@ export interface D_7631522C7759Bd704Ba6 {
    * Observations as (date, value) pairs
    */
   observations: [D_42Ed66Bb80D77E9Fa456, number][];
+}
+/**
+ * Single-tranche Student-t fit on a dated index and a fixed asset correlation.
+ */
+export interface DB681Cc1044837F955D05 {
+  /**
+   * Original pool principal fraction at which losses begin to affect the tranche.
+   */
+  attachment: number;
+  /**
+   * ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.
+   */
+  base_date: string;
+  /**
+   * Fixed asset correlation applied at both active tranche boundaries.
+   */
+  correlation: number;
+  /**
+   * Unitless Student-t degrees of freedom inferred from the quote.
+   */
+  degrees_of_freedom: number;
+  /**
+   * Original pool principal fraction at which the tranche is exhausted.
+   */
+  detachment: number;
+  /**
+   * A phantom-typed identifier that prevents mixing different kinds of IDs.
+   *
+   * This type wraps a string identifier with a phantom type parameter to ensure
+   * type safety at compile time. Different `Id<T>` types with different `T`
+   * cannot be compared or mixed accidentally, preventing entire classes of bugs.
+   *
+   * # Type Parameters
+   *
+   * * `T` - Phantom type tag that distinguishes this ID from IDs with different tags
+   *
+   * # Invariants
+   *
+   * - Storage uses `Arc<str>` for efficient cloning
+   * - The phantom marker has zero size and runtime cost
+   * - Two `Id<T>` values are equal if their string values are equal
+   * - IDs with different type tags (`Id<A>` vs `Id<B>`) cannot be compared
+   *
+   * # Examples
+   *
+   * ```rust
+   * use finstack_quant_core::types::{CurveId, InstrumentId};
+   *
+   * // Create IDs with different type tags
+   * let curve = CurveId::from("USD-SOFR");
+   * let bond = InstrumentId::from("ISIN:US912828XG60");
+   *
+   * // Can compare IDs of the same type
+   * assert_eq!(curve, CurveId::from("USD-SOFR"));
+   * assert_ne!(curve, CurveId::from("EUR-ESTR"));
+   *
+   * // Cannot compare IDs of different types (compile error):
+   * // let _ = curve == bond;  // Error: mismatched types
+   * ```
+   *
+   * # Thread Safety
+   *
+   * `Id<T>` is `Send + Sync` as it wraps an `Arc<str>`. Multiple threads can
+   * safely share and clone IDs with minimal synchronization overhead.
+   */
+  discount_curve_id: string;
+  /**
+   * Authored identifier selected by trades using this fitted law.
+   */
+  id: string;
+  /**
+   * Market identifier of the index pool.
+   */
+  index_id: string;
+  /**
+   * Published version within the index series.
+   */
+  index_version: number;
+  /**
+   * ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.
+   */
+  maturity: string;
+  /**
+   * Identifier of the original tranche quote.
+   */
+  quote_id: string;
+  /**
+   * Published index series.
+   */
+  series: number;
 }
 /**
  * Volatility surface defined on an expiry × secondary-coordinate grid.

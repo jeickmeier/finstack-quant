@@ -20,9 +20,7 @@ use finstack_quant_core::market_data::term_structures::{
     HazardCalibrationInput, HazardCalibrationRecipe, HazardCurve,
 };
 use finstack_quant_valuations_core::market::conventions::ids::{CdsConventionKey, CdsDocClause};
-use finstack_quant_valuations_core::market::conventions::{
-    CdsConvention, CdsConventionSpec, ConventionRegistry,
-};
+use finstack_quant_valuations_core::market::conventions::{CdsConventionSpec, ConventionRegistry};
 use finstack_quant_valuations_credit::cds::{CreditDefaultSwap, PreparedCds};
 use std::str::FromStr;
 use std::sync::Arc;
@@ -66,35 +64,12 @@ impl std::fmt::Debug for PreparedHazardQuote {
     }
 }
 
-fn convention_key_from_params(
-    params: &HazardCurveParams,
-    registry: &ConventionRegistry,
-) -> Result<CdsConventionKey> {
-    let doc_clause = match params.doc_clause.as_deref() {
-        Some(raw) => CdsDocClause::from_str(raw).map_err(finstack_quant_core::Error::Validation)?,
-        None => registry
-            .primary_cds_family(params.currency)
-            .unwrap_or(CdsConvention::IsdaNa)
-            .as_doc_clause(),
-    };
-    Ok(CdsConventionKey {
-        currency: params.currency,
-        doc_clause,
-    })
-}
-
-fn assert_hazard_doc_clause(
-    params: &HazardCurveParams,
-    key: &CdsConventionKey,
-    spec: &CdsConventionSpec,
-) -> Result<()> {
+fn assert_hazard_doc_clause(params: &HazardCurveParams, key: &CdsConventionKey) -> Result<()> {
     let Some(raw) = params.doc_clause.as_deref() else {
         return Ok(());
     };
     let parsed = CdsDocClause::from_str(raw).map_err(finstack_quant_core::Error::Validation)?;
-    if parsed == key.doc_clause
-        || CdsConvention::family_from_doc_clause(parsed) == Some(spec.family)
-    {
+    if parsed.effective() == key.doc_clause.effective() {
         return Ok(());
     }
     Err(finstack_quant_core::Error::Validation(format!(
@@ -107,39 +82,28 @@ fn resolve_hazard_conventions(
     quotes: &[&CdsQuote],
 ) -> Result<&'static CdsConventionSpec> {
     let registry = ConventionRegistry::try_global()?;
-    let key = if let Some(first) = quotes.first() {
-        let first_key = first.convention();
-        if first_key.currency != params.currency {
+    let first = quotes
+        .first()
+        .ok_or(finstack_quant_core::InputError::TooFewPoints)?;
+    let key = first.convention();
+    let spec = registry.resolve_cds(key)?;
+    for quote in quotes {
+        let quote_key = quote.convention();
+        if quote_key.currency != params.currency {
             return Err(finstack_quant_core::Error::Validation(format!(
                 "hazard quote currency {} does not match params.currency {}",
-                first_key.currency, params.currency
+                quote_key.currency, params.currency
             )));
         }
-        let first_spec = registry.resolve_cds(first_key)?;
-        for quote in quotes.iter().skip(1) {
-            let quote_key = quote.convention();
-            if quote_key.currency != params.currency {
-                return Err(finstack_quant_core::Error::Validation(format!(
-                    "hazard quote currency {} does not match params.currency {}",
-                    quote_key.currency, params.currency
-                )));
-            }
-            let spec = registry.resolve_cds(quote_key)?;
-            if spec.family != first_spec.family
-                || spec.day_count != first_spec.day_count
-                || spec.calendar_id != first_spec.calendar_id
-            {
-                return Err(finstack_quant_core::Error::Validation(format!(
-                    "hazard quotes mix incompatible CDS conventions: {first_key} vs {quote_key}"
-                )));
-            }
+        if quote_key.doc_clause.effective() != key.doc_clause.effective()
+            || registry.resolve_cds(quote_key)? != spec
+        {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "hazard quotes mix incompatible CDS conventions: {key} vs {quote_key}"
+            )));
         }
-        first_key.clone()
-    } else {
-        convention_key_from_params(params, registry)?
-    };
-    let spec = registry.resolve_cds(&key)?;
-    assert_hazard_doc_clause(params, &key, spec)?;
+    }
+    assert_hazard_doc_clause(params, key)?;
     Ok(spec)
 }
 
@@ -427,8 +391,10 @@ impl HazardCurveTarget {
         let mut report = report;
         report.update_solver_config(config.solver.clone());
 
+        if !report.success {
+            return Ok((curve, report));
+        }
         let calibrated_context = context.clone().insert(curve.clone())?;
-        let mut par_points = Vec::with_capacity(prepared_quotes.len());
         let mut calibration_inputs = Vec::with_capacity(prepared_quotes.len());
         let mut spread_risk_inputs = Vec::with_capacity(prepared_quotes.len());
         for prepared in &prepared_quotes {
@@ -446,10 +412,7 @@ impl HazardCurveTarget {
             });
 
             let risk_quote = match original_quote {
-                crate::quotes::CdsQuote::CdsParSpread { spread_bp, .. } => {
-                    par_points.push((prepared.pillar_time, *spread_bp));
-                    original_quote.clone()
-                }
+                crate::quotes::CdsQuote::CdsParSpread { .. } => original_quote.clone(),
                 crate::quotes::CdsQuote::CdsUpfront { id, pillar, .. } => {
                     let cds = prepared
                         .instrument
@@ -463,17 +426,17 @@ impl HazardCurveTarget {
                             ))
                         })?;
                     let spread_bp = cds
-                        .par_spread(&calibrated_context, params.base_date)
+                        .zero_upfront_spread(&calibrated_context, params.base_date)
                         .map_err(|error| {
                             finstack_quant_core::Error::Validation(format!(
                                 "cannot derive par-spread replay input for upfront quote '{}': {error}",
                                 id.as_str()
                             ))
                         })?;
-                    par_points.push((prepared.pillar_time, spread_bp));
                     original_quote.to_par_spread_quote(pillar.clone(), spread_bp)
                 }
             };
+            risk_quote.validate()?;
             spread_risk_inputs.push(HazardCalibrationInput {
                 quote: serde_json::to_value(risk_quote).map_err(|error| {
                     finstack_quant_core::Error::Validation(format!(
@@ -786,13 +749,86 @@ mod tests {
         }
     }
 
+    fn par_quote(clause: CdsDocClause) -> CdsQuote {
+        CdsQuote::CdsParSpread {
+            id: crate::quotes::QuoteId::new("ACME-5Y"),
+            entity: "ACME".into(),
+            convention: CdsConventionKey {
+                currency: Currency::USD,
+                doc_clause: clause,
+            },
+            pillar: crate::quotes::Pillar::Date(time::macros::date!(2030 - 03 - 20)),
+            spread_bp: 100.0,
+            recovery_rate: 0.4,
+        }
+    }
+
+    #[test]
+    fn hazard_fit_and_provider_replay_accept_analytic_discount_source() {
+        use finstack_quant_core::market_data::term_structures::{
+            NelsonSiegelModel, ParametricCurve,
+        };
+        use finstack_quant_valuations_core::recalibration::{
+            HazardRecalibrationAction, HazardRecalibrationRequest, QuoteBump, RecalibrationProvider,
+        };
+        let params = base_params();
+        let discount = ParametricCurve::builder(params.discount_curve_id.clone())
+            .base_date(params.base_date)
+            .day_count(finstack_quant_core::dates::DayCount::Act365F)
+            .model(NelsonSiegelModel::ns(0.03, 0.0, 0.0, 2.0).expect("constant 3% NS"))
+            .build()
+            .expect("analytic discount source");
+        let context = MarketContext::new().insert(discount).expect("market");
+        let (market, report) = crate::step_runtime::execute_params_and_apply(
+            &crate::api::schema::StepParams::Hazard(params.clone()),
+            &[MarketQuote::Cds(par_quote(CdsDocClause::IsdaNa))],
+            &context,
+            &CalibrationConfig::default(),
+        )
+        .expect("hazard calibration with analytic discounting");
+        assert!(report.success);
+        let market = Arc::new(market);
+        let hazard = market
+            .get_hazard(params.curve_id.as_str())
+            .expect("fitted hazard");
+        let request = HazardRecalibrationRequest {
+            hazard: Arc::clone(&hazard),
+            source_market: Arc::clone(&market),
+            target_market: market,
+            discount_curve_id: params.discount_curve_id,
+            doc_clause: Some(CdsDocClause::Xr14),
+            cds_valuation_convention: None,
+            deal_quote_override: None,
+            action: HazardRecalibrationAction::SpreadBump(QuoteBump::ParallelBp(1.0)),
+        };
+        let bumped = crate::recalibration::CachedRecalibrationProvider::default()
+            .rebuild_hazard_curve(&request)
+            .expect("accepted par spread shock");
+        assert!(bumped.sp(5.0).expect("bumped survival") < hazard.sp(5.0).expect("base survival"));
+    }
+
+    #[test]
+    fn same_region_different_restructuring_clause_is_rejected() {
+        let cr = par_quote(CdsDocClause::Cr14);
+        let xr = par_quote(CdsDocClause::Xr14);
+        let na = par_quote(CdsDocClause::IsdaNa);
+        let asia = par_quote(CdsDocClause::IsdaAs);
+        let mut params = base_params();
+        assert!(resolve_hazard_conventions(&params, &[&cr, &xr]).is_err());
+        params.doc_clause = Some("xr14".into());
+        assert!(resolve_hazard_conventions(&params, &[&cr]).is_err());
+        assert!(resolve_hazard_conventions(&params, &[&xr]).is_ok());
+        assert!(resolve_hazard_conventions(&params, &[&na, &xr]).is_ok());
+        assert!(resolve_hazard_conventions(&params, &[&asia, &xr]).is_err());
+    }
+
     #[test]
     fn validate_knot_rejects_negative_hazard() {
         let target = HazardCurveTarget::new(
             base_params(),
             MarketContext::default(),
             CalibrationConfig::default(),
-            &[],
+            &[par_quote(CdsDocClause::IsdaNa)],
         )
         .expect("target");
         let err = target
@@ -805,8 +841,13 @@ mod tests {
     fn validate_knot_rejects_hazard_above_max() {
         let config = CalibrationConfig::default();
         let hazard_max = config.hazard_curve.hazard_hard_max;
-        let target = HazardCurveTarget::new(base_params(), MarketContext::default(), config, &[])
-            .expect("target");
+        let target = HazardCurveTarget::new(
+            base_params(),
+            MarketContext::default(),
+            config,
+            &[par_quote(CdsDocClause::IsdaNa)],
+        )
+        .expect("target");
         let err = target
             .validate_knot(1.0, hazard_max + 1e-6)
             .expect_err("should reject excessive hazard");
@@ -879,7 +920,7 @@ mod tests {
             base_params(),
             MarketContext::default(),
             CalibrationConfig::default(),
-            &[],
+            &[par_quote(CdsDocClause::IsdaNa)],
         )
         .expect("target");
 

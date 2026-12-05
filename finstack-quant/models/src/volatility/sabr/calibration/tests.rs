@@ -10,6 +10,28 @@ use finstack_quant_core::Error;
 use finstack_quant_core::market_data::surfaces::VolQuoteType;
 use finstack_quant_core::math::solver_multi::LmSolution;
 #[test]
+fn sabr_requires_distinct_optimizer_coordinates_after_displacement() {
+    for (shift, strikes, quote_type) in [
+        (
+            SabrShift::None,
+            [0.01, 0.01, 0.03],
+            VolQuoteType::BlackLognormal,
+        ),
+        (
+            SabrShift::Fixed(1.0),
+            [0.0, f64::EPSILON / 4.0, 0.02],
+            VolQuoteType::ShiftedBlackLognormal,
+        ),
+    ] {
+        let error = SabrCalibrator::new()
+            .with_shift(shift)
+            .calibrate(0.02, &strikes, &[0.2; 3], 1.0, 1.0, quote_type)
+            .expect_err("only two represented strikes identify this smile");
+        assert!(error.to_string().contains("distinct"), "{error}");
+    }
+}
+
+#[test]
 fn test_sabr_atm_pinning_interpolates_when_grid_lacks_forward() {
     let true_params = SabrParameters::new(0.20, 0.5, 0.30, -0.25).expect("valid params");
 

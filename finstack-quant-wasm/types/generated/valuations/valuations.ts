@@ -2895,6 +2895,24 @@ export type CdsValuationConvention =
  */
 export type IndexPricing = "single_curve" | "constituents";
 /**
+ * Explicit source of the copula used by a tranche and its risk calculations.
+ */
+export type TrancheCopula =
+  | {
+      /**
+       * Fully specified dependence law.
+       */
+      spec: CopulaSpec;
+      type: "explicit";
+    }
+  | {
+      /**
+       * Authored ID of the fitted Student-t law, fixed correlation and tranche identity.
+       */
+      fit_id: string;
+      type: "fitted_student_t";
+    };
+/**
  * Accrual-start convention for the synthetic underlying CDS used by CDSO.
  */
 export type ProtectionStartConvention = "spot" | "forward";
@@ -11226,6 +11244,11 @@ export interface CapFloor {
    */
   id: Id;
   /**
+   * Contractual index for coupon conventions, fixings and calibrated Hull-White parameters.
+   * When omitted the projection curve identifier is also the contractual index.
+   */
+  index_id?: Id | null;
+  /**
    * Instrument-owned pricing inputs.
    */
   instrument_pricing_overrides?: InstrumentPricingOverrides;
@@ -12231,9 +12254,17 @@ export interface CdsTranche {
    */
   calendar_id?: Id | null;
   /**
+   * Contract's selected dependence law, used across valuation and risk.
+   */
+  copula: TrancheCopula;
+  /**
    * Running coupon in basis points (e.g., 100 = 1.00%)
    */
   coupon_bp: number;
+  /**
+   * Original-pool loss and recovery increments by recognition date. An empty history is pristine.
+   */
+  credit_events: TrancheCreditEvent[];
   /**
    * Credit index identifier for survival/loss modeling (placeholder)
    */
@@ -12270,6 +12301,10 @@ export interface CdsTranche {
    */
   index_name: string;
   /**
+   * Published version of this index series, starting at one.
+   */
+  index_version: number;
+  /**
    * Instrument-owned pricing inputs.
    */
   instrument_pricing_overrides?: InstrumentPricingOverrides;
@@ -12285,11 +12320,6 @@ export interface CdsTranche {
    * Notional amount of the tranche
    */
   notional: Money;
-  /**
-   * Realized (settled) loss on the reference pool as a decimal fraction of
-   * the original portfolio notional, in `[0, 1]`.
-   */
-  realized_loss?: number;
   /**
    * Scenario-only pricing adjustments.
    */
@@ -12319,6 +12349,27 @@ export interface CdsTranche {
    * @maxItems 2
    */
   upfront?: [DateWire, Money] | null;
+}
+/**
+ * Recognized principal loss and recovery at the close of one credit event date.
+ */
+export interface TrancheCreditEvent {
+  /**
+   * Recognition date. The change affects opening outstanding the following day.
+   */
+  date: DateWire;
+  /**
+   * Original-roster issuer IDs exiting a named pool on this date. Empty for a homogeneous pool.
+   */
+  exited_issuers: string[];
+  /**
+   * Incremental recognized loss as a fraction of original pool principal.
+   */
+  loss: number;
+  /**
+   * Incremental recovered principal as a fraction of original pool principal.
+   */
+  recovered: number;
 }
 /**
  * Credit option instrument (option on CDS spread or clean index price)
@@ -18389,6 +18440,11 @@ export interface CapFloorParams {
    */
   id: Id;
   /**
+   * Contractual index for coupon conventions, fixings and calibrated Hull-White parameters.
+   * When omitted the projection curve identifier is also the contractual index.
+   */
+  index_id?: Id | null;
+  /**
    * Final payment date.
    */
   maturity: DateWire;
@@ -18657,9 +18713,17 @@ export interface CdsTrancheParams {
    */
   attach_pct: number;
   /**
+   * Explicit copula election for valuation and all risk measures.
+   */
+  copula: TrancheCopula;
+  /**
    * Running coupon in basis points
    */
   coupon_bp: number;
+  /**
+   * Dated loss and recovered principal on the original pool basis. An empty vector means pristine.
+   */
+  credit_events: TrancheCreditEvent[];
   /**
    * Detachment point as percentage
    */
@@ -18669,6 +18733,10 @@ export interface CdsTrancheParams {
    */
   index_name: string;
   /**
+   * Published version of this index series, starting at one.
+   */
+  index_version: number;
+  /**
    * Maturity date
    */
   maturity: DateWire;
@@ -18676,11 +18744,6 @@ export interface CdsTrancheParams {
    * Notional amount
    */
   notional: Money;
-  /**
-   * Realized (settled) loss as a decimal fraction of the original portfolio notional, in `[0.0, 1.0]`
-   * (`0.0` when omitted from the wire form).
-   */
-  realized_loss?: number;
   /**
    * Index series
    */
@@ -21888,6 +21951,10 @@ export interface RateIndexConventions {
    */
   default_reset_lag_days: number;
   /**
+   * Calendar of published benchmark observations and historical fixing lags.
+   */
+  fixing_calendar_id: string;
+  /**
    * Index category (Overnight vs Term).
    */
   kind: RateIndexKind;
@@ -21907,6 +21974,14 @@ export interface RateIndexConventions {
    * Methodology for compounding overnight rates (OIS only).
    */
   ois_compounding?: FloatingLegCompounding | null;
+  /**
+   * Whether a spot-start month/year tenor preserves the last business day of the month.
+   */
+  swap_end_of_month: boolean;
+  /**
+   * Stub rule for the fixed and floating coupon grids of a benchmark swap.
+   */
+  swap_stub: StubKind;
   /**
    * Index tenor (None for overnight indices).
    */

@@ -5,29 +5,25 @@
 //!
 //! # Cross-expiry interpolation
 //!
-//! Per Gatheral (2004, 2013), linear interpolation of SVI parameters
-//! (`a`, `b`, `ρ`, `m`, `σ`) between calibrated expiry slices is *not*
-//! guaranteed to preserve the calendar-spread no-arbitrage constraint
-//! `∂w(k, T)/∂T ≥ 0`. The arbitrage-safe recipe is to interpolate the
-//! **total variance** `w(k, T) = σ²(k, T) · T` directly at each log-
-//! moneyness `k` and recover `σ = √(w/T)`. That preserves calendar
-//! monotonicity of `w` by linearity whenever the calibrated slices
-//! themselves are calendar-monotone.
+//! At each requested cash strike, evaluate the adjacent fits at their respective
+//! forwards and linearly interpolate total variance in expiry. The caller
+//! elects whether materialization beyond the fitted expiries fails or uses
+//! the nearest slice's total variance.
 //!
 //! The delivered grid uses the global forward-aware surface checks. A separate
 //! Durrleman density scan checks each calibrated slice. Acceptance violations
 //! follow the global Warn/Error policy; input and evaluation errors propagate.
 
 use crate::CalibrationReport;
-use crate::api::schema::SurfaceExtrapolationPolicy;
+use crate::api::schema::FittedExpiryExtrapolation;
 use crate::api::schema::SviSurfaceParams;
 use crate::config::CalibrationConfig;
 use crate::constants::OrderedF64;
 use crate::quotes::MarketQuote;
 use crate::quotes::VolQuote;
 use crate::targets::setup::{
-    extract_equity_option_quotes, interpolate_total_variance, resolve_equity_forward_inputs,
-    resolve_equity_spot, surface_quote_residuals,
+    extract_equity_option_quotes, interpolate_total_variance, optimizer_smile,
+    resolve_equity_forward_inputs, resolve_equity_spot, surface_quote_residuals,
 };
 use crate::validation::attach_validation_result;
 use finstack_quant_core::Result;
@@ -42,11 +38,10 @@ use std::collections::BTreeMap;
 
 use crate::validation::surfaces::{surface_violations, violations_result};
 
-/// Target for SVI surface calibration from option volatility quotes.
 /// Calibrate an SVI volatility surface from option vol quotes.
 ///
 /// Groups quotes by expiry, calibrates SVI parameters per expiry slice,
-/// interpolates parameters for target expiries, and evaluates onto a grid.
+/// and materializes total variance onto the requested expiry and strike grid.
 pub(crate) fn solve(
     params: &SviSurfaceParams,
     quotes: &[MarketQuote],
@@ -65,7 +60,7 @@ pub(crate) fn solve(
     let discount = params
         .discount_curve_id
         .as_ref()
-        .map(|curve_id| context.get_discount(curve_id))
+        .map(|curve_id| context.get_discounting(curve_id))
         .transpose()?;
 
     let zero_rate_yield = if discount.is_none() {
@@ -152,10 +147,11 @@ pub(crate) fn solve(
     let mut fitted_slices = Vec::new();
 
     for (&expiry_key, expiry_quotes) in &quotes_by_expiry {
-        if expiry_quotes.len() < 5 {
+        let (strikes, vols) = optimizer_smile(expiry_quotes);
+        if strikes.len() < 5 {
             return Err(finstack_quant_core::Error::Validation(format!(
-                "SVI surface calibration requires at least 5 strikes per expiry; got {} at t={:.6}",
-                expiry_quotes.len(),
+                "SVI surface calibration requires at least 5 distinct strikes per expiry; got {} at t={:.6}",
+                strikes.len(),
                 expiry_key.into_inner()
             )));
         }
@@ -163,13 +159,27 @@ pub(crate) fn solve(
         let expiry = expiry_key.into_inner();
         let forward = forward_fn(expiry)?;
         finstack_quant_core::validation::validate_f64_positive(forward, "SVI forward")?;
-        let strikes: Vec<f64> = expiry_quotes.iter().map(|(strike, _)| *strike).collect();
-        let vols: Vec<f64> = expiry_quotes.iter().map(|(_, vol)| *vol).collect();
 
         let (svi_params, iterations) =
             finstack_quant_models::volatility::svi::calibrate_svi_with_solver(
-                &strikes, &vols, forward, expiry, &solver,
+                &strikes,
+                &vols,
+                forward,
+                expiry,
+                params.slice_vol_tolerance,
+                &solver,
             )?;
+        // The optimum uses one observation per strike. Every authored
+        // companion still has to agree with the fitted slice in native units.
+        for &(strike, observed) in expiry_quotes {
+            let error = evaluate_svi_model_vol(&svi_params, expiry, strike, forward)? - observed;
+            if error.abs() > params.slice_vol_tolerance {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "SVI fitted-slice annual volatility error {error} at strike {strike} exceeds {}",
+                    params.slice_vol_tolerance
+                )));
+            }
+        }
         solver_iterations += iterations;
         fitted_slices.push(crate::report::FittedSlice {
             expiry,
@@ -186,8 +196,13 @@ pub(crate) fn solve(
         let forward = forward_fn(target_expiry)?;
         finstack_quant_core::validation::validate_f64_positive(forward, "SVI forward")?;
         for &target_strike in &params.target_strikes {
-            let vol =
-                interpolate_svi_vol(target_expiry, target_strike, &forward_fn, &params_by_expiry)?;
+            let vol = interpolate_svi_vol(
+                target_expiry,
+                target_strike,
+                &forward_fn,
+                &params_by_expiry,
+                params.expiry_extrapolation,
+            )?;
             if !vol.is_finite() || vol <= 0.0 {
                 return Err(finstack_quant_core::Error::Validation(format!(
                     "SVI surface produced invalid implied vol at t={target_expiry:.6}, strike={target_strike:.6}",
@@ -227,7 +242,15 @@ pub(crate) fn solve(
         .iter()
         .map(|&t| forward_fn(t))
         .collect::<Result<Vec<_>>>()?;
-    let mut violations = surface_violations(&surface, &global_config.validation, &target_forwards)?;
+    let mut violations = surface_violations(
+        &surface,
+        &global_config.validation,
+        &target_forwards,
+        forward_inputs
+            .as_ref()
+            .is_none_or(|inputs| inputs.has_proportional_carry()),
+        &global_config.validation_mode,
+    )?;
 
     // Retain the separate 201-point Durrleman scan with one-unit wing margins.
     if global_config.validation.check_arbitrage {
@@ -272,6 +295,14 @@ pub(crate) fn solve(
     .with_solver_method(crate::report::SolverMethod::PerSliceLeastSquares)
     .with_residual_units(crate::report::ResidualUnits::QuotedVolatility)
     .with_fitted_slices(fitted_slices);
+    report.update_metadata(
+        "expiry_extrapolation_policy",
+        params.expiry_extrapolation.as_str(),
+    );
+    report.update_metadata(
+        "slice_vol_tolerance",
+        params.slice_vol_tolerance.to_string(),
+    );
     report.update_solver_config(global_config.solver.clone());
 
     let report = attach_validation_result(report, violations_result(violations), global_config);
@@ -301,13 +332,13 @@ fn evaluate_svi_model_vol(
 }
 
 /// Interpolate total variance at a fixed absolute strike, evaluating each SVI
-/// slice in its own forward-moneyness coordinate. Extrapolation always holds
-/// the nearest calibrated slice's total variance flat (`Clamp`).
+/// slice in its own forward-moneyness coordinate. The caller elects its expiry tail.
 fn interpolate_svi_vol(
     target_expiry: f64,
     target_strike: f64,
     forward_fn: &impl Fn(f64) -> Result<f64>,
     params_by_expiry: &BTreeMap<OrderedF64, finstack_quant_models::volatility::svi::SviParams>,
+    extrapolation: FittedExpiryExtrapolation,
 ) -> Result<f64> {
     interpolate_total_variance(
         "SVI",
@@ -324,7 +355,7 @@ fn interpolate_svi_vol(
             let vol = evaluate_svi_model_vol(slice, slice_expiry, target_strike, forward)?;
             Ok(vol * vol * slice_expiry)
         },
-        SurfaceExtrapolationPolicy::Clamp,
+        extrapolation,
     )
 }
 
@@ -346,6 +377,8 @@ mod tests {
 
     fn base_params() -> SviSurfaceParams {
         SviSurfaceParams {
+            expiry_extrapolation: crate::api::schema::FittedExpiryExtrapolation::Error,
+            slice_vol_tolerance: 0.005,
             vol_surface_id: "SPX-SVI".to_string(),
             base_date: base_date(),
             underlying_ticker: "SPX".to_string(),
@@ -399,6 +432,118 @@ mod tests {
             })
         })
         .collect()
+    }
+
+    #[test]
+    fn same_strike_calls_and_puts_do_not_identify_five_parameters() {
+        let mut quotes = sample_quotes()[0..3].to_vec();
+        for (i, quote) in quotes.clone().into_iter().take(2).enumerate() {
+            if let MarketQuote::Vol(VolQuote::OptionVol {
+                underlying,
+                expiry,
+                strike,
+                vol,
+                ..
+            }) = quote
+            {
+                quotes.push(MarketQuote::Vol(VolQuote::OptionVol {
+                    id: QuoteId::new(format!("companion-put-{i}")),
+                    underlying,
+                    expiry,
+                    strike,
+                    vol,
+                    option_type: OptionType::Put,
+                }));
+            }
+        }
+        let error = solve(
+            &base_params(),
+            &quotes,
+            &MarketContext::new(),
+            &CalibrationConfig::default(),
+        )
+        .expect_err("only three independent strikes");
+        assert!(error.to_string().contains("5 distinct strikes"));
+    }
+
+    #[test]
+    fn call_and_put_companions_both_reprice_after_the_fit() {
+        let t = 182.0 / 365.0;
+        let mut params = base_params();
+        params.target_expiries = vec![t];
+        let mut quotes = sample_quotes();
+        let truth =
+            finstack_quant_models::volatility::svi::SviParams::new(0.02, 0.1, -0.2, 0.0, 0.1)
+                .expect("SVI slice");
+        for quote in &mut quotes {
+            if let MarketQuote::Vol(VolQuote::OptionVol { strike, vol, .. }) = quote {
+                *vol = truth.implied_vol((*strike / 100.0).ln(), t).expect("vol");
+            }
+        }
+        let mut companion = quotes[2].clone();
+        if let MarketQuote::Vol(VolQuote::OptionVol {
+            id, option_type, ..
+        }) = &mut companion
+        {
+            *id = QuoteId::new("atm-put");
+            *option_type = OptionType::Put;
+        }
+        quotes.push(companion);
+        let (_, report) = solve(
+            &params,
+            &quotes,
+            &MarketContext::new(),
+            &CalibrationConfig::default(),
+        )
+        .expect("matching call and put");
+        assert!(report.residuals["atm-put"].abs() <= params.slice_vol_tolerance);
+        assert_eq!(report.residuals.len(), quotes.len());
+        if let Some(MarketQuote::Vol(VolQuote::OptionVol { vol, .. })) = quotes.last_mut() {
+            *vol += 0.05;
+        }
+        let error = solve(
+            &params,
+            &quotes,
+            &MarketContext::new(),
+            &CalibrationConfig::default(),
+        )
+        .expect_err("mismatched companion quote");
+        assert!(
+            error
+                .to_string()
+                .contains("fitted-slice annual volatility error"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn unquoted_front_expiry_requires_the_elected_tail() {
+        use finstack_quant_models::volatility::svi::SviParams;
+        let slices = [(
+            OrderedF64::from(0.5),
+            SviParams::new(0.02, 0.0, 0.0, 0.0, 0.1).expect("flat slice"),
+        )]
+        .into();
+        let weekly = 7.0 / 365.0;
+        assert!(
+            interpolate_svi_vol(
+                weekly,
+                100.0,
+                &|_| Ok(100.0),
+                &slices,
+                FittedExpiryExtrapolation::Error
+            )
+            .is_err()
+        );
+        let vol = interpolate_svi_vol(
+            weekly,
+            100.0,
+            &|_| Ok(100.0),
+            &slices,
+            FittedExpiryExtrapolation::FlatTotalVariance,
+        )
+        .expect("explicit flat total variance");
+        assert!((vol * vol * weekly - 0.02).abs() < 1e-14);
     }
 
     #[test]
@@ -462,8 +607,14 @@ mod tests {
         // every slice, so the per-slice forward-moneyness recomputation is
         // a no-op here and the assertion still pins the Gatheral value.
         let forward_fn = |_t: f64| Ok(100.0);
-        let vol =
-            interpolate_svi_vol(0.75, 100.0, &forward_fn, &by_expiry).expect("interpolation ok");
+        let vol = interpolate_svi_vol(
+            0.75,
+            100.0,
+            &forward_fn,
+            &by_expiry,
+            FittedExpiryExtrapolation::Error,
+        )
+        .expect("interpolation ok");
         let expected = (0.04_f64 / 0.75).sqrt();
         assert!(
             (vol - expected).abs() < 1e-9,
@@ -607,8 +758,14 @@ mod tests {
             let mut prev_t = t1;
             for i in 0..=n_steps {
                 let t = t1 + (t3 - t1) * (i as f64) / (n_steps as f64);
-                let vol = interpolate_svi_vol(t, strike, &forward_fn, &by_expiry)
-                    .expect("interpolation ok");
+                let vol = interpolate_svi_vol(
+                    t,
+                    strike,
+                    &forward_fn,
+                    &by_expiry,
+                    FittedExpiryExtrapolation::Error,
+                )
+                .expect("interpolation ok");
                 let w = vol * vol * t;
                 assert!(
                     w >= prev_w - 1e-9,

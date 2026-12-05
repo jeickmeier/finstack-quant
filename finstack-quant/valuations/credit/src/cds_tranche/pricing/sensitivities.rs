@@ -149,7 +149,7 @@ impl CdsTranchePricer {
 
     /// Calculate prior realized loss on the tranche as a fraction of original tranche notional.
     pub(super) fn calculate_prior_tranche_loss(&self, tranche: &CdsTranche) -> f64 {
-        let l = tranche.realized_loss;
+        let l = tranche.recognized_loss();
         let attach = tranche.attach_pct / 100.0;
         let detach = tranche.detach_pct / 100.0;
         let width = detach - attach;
@@ -163,24 +163,10 @@ impl CdsTranchePricer {
         loss_in_tranche / width
     }
 
-    /// Realized pool default state implied by the realized loss.
-    ///
-    /// `realized_loss` records the realized pool LOSS fraction `L`
-    /// (original-pool units). With recovery `R`, the defaulted NOTIONAL
-    /// fraction is `X = L / (1 − R)` and the recovered notional `G = X·R`
-    /// is amortized from the top of the capital structure (senior-side
-    /// writedown). Returns `(defaulted_fraction, recovered_fraction)`, both
-    /// clamped so `X ≤ 1`.
-    pub(super) fn realized_default_state(
-        &self,
-        tranche: &CdsTranche,
-        recovery_rate: f64,
-    ) -> (f64, f64) {
-        let l = tranche.realized_loss.clamp(0.0, 1.0);
-        let lgd = (1.0 - recovery_rate).max(1e-9);
-        let defaulted = (l / lgd).min(1.0);
-        let recovered = defaulted * recovery_rate.clamp(0.0, 1.0);
-        (defaulted, recovered)
+    /// Realized gross default and recovery fractions, in original pool units.
+    pub(super) fn realized_default_state(&self, tranche: &CdsTranche) -> (f64, f64) {
+        let recovered: f64 = tranche.credit_events.iter().map(|e| e.recovered).sum();
+        (tranche.recognized_loss() + recovered, recovered)
     }
 
     /// Fraction of the tranche notional already WRITTEN DOWN from the top by
@@ -190,11 +176,7 @@ impl CdsTranchePricer {
     /// tranche `[A, D]` loses `(G − (1−D))⁺ − (G − (1−A))⁺` of notional from
     /// the top. Returned as a fraction of tranche width, clamped so the sum
     /// with `calculate_prior_tranche_loss` never exceeds `1`.
-    pub(super) fn calculate_prior_tranche_writedown(
-        &self,
-        tranche: &CdsTranche,
-        recovery_rate: f64,
-    ) -> f64 {
+    pub(super) fn calculate_prior_tranche_writedown(&self, tranche: &CdsTranche) -> f64 {
         let attach = tranche.attach_pct / 100.0;
         let detach = tranche.detach_pct / 100.0;
         let width = detach - attach;
@@ -203,7 +185,7 @@ impl CdsTranchePricer {
             return 0.0;
         }
 
-        let (_, recovered) = self.realized_default_state(tranche, recovery_rate);
+        let (_, recovered) = self.realized_default_state(tranche);
         let wd_top = (recovered - (1.0 - detach)).max(0.0) - (recovered - (1.0 - attach)).max(0.0);
         let wd_fraction = (wd_top / width).clamp(0.0, 1.0);
 
@@ -243,7 +225,7 @@ impl CdsTranchePricer {
             .collect())
     }
 
-    pub(super) fn generate_coupon_periods(
+    pub(in crate::cds_tranche) fn generate_coupon_periods(
         &self,
         tranche: &CdsTranche,
         as_of: Date,
@@ -301,15 +283,12 @@ impl CdsTranchePricer {
         as_of: Date,
     ) -> Result<(
         Vec<super::pricer::ProjectedDiscountedRow>,
-        std::sync::Arc<finstack_quant_core::market_data::term_structures::DiscountCurve>,
+        std::sync::Arc<dyn finstack_quant_core::market_data::traits::Discounting>,
     )> {
         tranche.validate()?;
-        let curve = market.get_discount(&tranche.discount_curve_id)?;
-        let rows = if tranche.realized_loss >= tranche.detach_pct / 100.0 {
-            Vec::new()
-        } else {
-            self.project_coupon_rows(tranche, market, as_of, 1.0 / BASIS_POINTS_PER_UNIT, true)?
-        };
+        let curve = market.get_discounting(&tranche.discount_curve_id)?;
+        let rows =
+            self.project_coupon_rows(tranche, market, as_of, 1.0 / BASIS_POINTS_PER_UNIT, true)?;
         Ok((rows, curve))
     }
 
@@ -417,7 +396,7 @@ impl CdsTranchePricer {
         market: &MarketContext,
     ) -> Result<f64> {
         tranche.validate()?;
-        let index_data_arc = market.get_credit_index(&tranche.credit_index_id)?;
+        let index_data_arc = self.resolve_index(tranche, market)?;
         let points = self
             .prepare_el_wd_curve(tranche, index_data_arc.as_ref(), &[tranche.maturity])?
             .evaluate(self, index_data_arc.base_correlation_curve())?;
@@ -451,9 +430,32 @@ impl CdsTranchePricer {
         market: &MarketContext,
         as_of: Date,
     ) -> Result<f64> {
-        let prepared = self.prepare(tranche, market, as_of)?;
         let bump_abs = finstack_quant_valuations_core::metrics::CORRELATION_BUMP;
-        let original_index_arc = market.get_credit_index(&tranche.credit_index_id)?;
+        if let Some(rho) = self.fixed_correlation {
+            let low = rho - bump_abs;
+            let high = rho + bump_abs;
+            if low < 0.0 || high >= 1.0 {
+                return Err(Error::Validation(
+                    "Student-t correlation shock exceeds the fixed asset correlation domain [0,1)"
+                        .into(),
+                ));
+            }
+            let trial = |value| {
+                let mut pricer = self.clone();
+                pricer.fixed_correlation = Some(value);
+                pricer
+                    .price_tranche(tranche, market, as_of)
+                    .map(|pv| pv.amount())
+            };
+            return Ok((trial(high)? - trial(low)?) * bump_abs / (high - low));
+        }
+        let prepared = self.prepare(tranche, market, as_of)?;
+        let original_index_arc = market.get_tranche_index(
+            &tranche.credit_index_id,
+            tranche.series,
+            tranche.index_version,
+            tranche.maturity,
+        )?;
         let curve = original_index_arc.base_correlation_curve();
 
         let pv_up = prepared
@@ -480,9 +482,17 @@ impl CdsTranchePricer {
         &self,
         tranche: &CdsTranche,
         market: &MarketContext,
-        _as_of: Date,
+        as_of: Date,
     ) -> Result<f64> {
         tranche.validate()?;
+        if tranche.credit_events.iter().any(|e| e.date > as_of) {
+            return Err(Error::Validation(
+                "tranche event follows the valuation close".into(),
+            ));
+        }
+        if tranche.fully_eroded() {
+            return Ok(0.0);
+        }
         let index_data = market.get_credit_index(&tranche.credit_index_id)?;
 
         let attach_frac = tranche.attach_pct / 100.0;
@@ -498,11 +508,17 @@ impl CdsTranchePricer {
         let num_constituents = index_data.num_constituents() as usize;
         let base_weight = 1.0 / (num_constituents as f64);
         let base_recovery = index_data.recovery_rate();
-        let current_loss = tranche.realized_loss;
-        let loss_in_tranche_before = (current_loss - attach_frac).clamp(0.0, width);
+        let current_loss = tranche.recognized_loss();
+        let recovered: f64 = tranche
+            .credit_events
+            .iter()
+            .map(|event| event.recovered)
+            .sum();
+        let available = (detach_frac.min(1.0 - recovered) - attach_frac).max(0.0);
+        let loss_in_tranche_before = (current_loss - attach_frac).clamp(0.0, available);
         let impact_of = |individual_loss: f64| {
             let loss_in_tranche_after =
-                (current_loss + individual_loss - attach_frac).clamp(0.0, width);
+                (current_loss + individual_loss - attach_frac).clamp(0.0, available);
             let incremental = (loss_in_tranche_after - loss_in_tranche_before).max(0.0);
             if incremental > 0.0 {
                 tranche_notional * (incremental / width)
@@ -519,15 +535,14 @@ impl CdsTranchePricer {
         {
             let mut sorted_ids: Vec<&str> = curves.keys().map(String::as_str).collect();
             sorted_ids.sort();
-            for id in sorted_ids {
+            let exited = tranche.exited_issuers();
+            for id in sorted_ids.into_iter().filter(|id| !exited.contains(id)) {
                 let individual_weight = index_data.get_issuer_weight(id)?;
                 let recovery = index_data.get_issuer_recovery(id)?;
                 impacts.push(impact_of(individual_weight * (1.0 - recovery)));
             }
         } else {
-            for _ in 0..num_constituents {
-                impacts.push(impact_of(base_weight * (1.0 - base_recovery)));
-            }
+            return Ok(impact_of(base_weight * (1.0 - base_recovery)));
         }
 
         if impacts.is_empty() {

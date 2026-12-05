@@ -324,6 +324,9 @@ CASES: dict[str, Any] = {
     "CdsTrancheParams.min": lambda: CdsTrancheParams(
         index_name="CDX.NA.IG",
         series=42,
+        index_version=1,
+        copula={"type": "explicit", "spec": {"type": "gaussian"}},
+        credit_events=[],
         attach_pct=7.0,
         detach_pct=15.0,
         notional=Money(5_000_000.0, USD),
@@ -333,12 +336,14 @@ CASES: dict[str, Any] = {
     "CdsTrancheParams.full": lambda: CdsTrancheParams(
         index_name="CDX.NA.IG",
         series=42,
+        index_version=1,
+        copula={"type": "explicit", "spec": {"type": "gaussian"}},
         attach_pct=0.0,
         detach_pct=3.0,
         notional=Money(1.0, USD),
         maturity="2029-12-20",
         coupon_bp=100.0,
-        realized_loss=0.02,
+        credit_events=[{"date": "2024-01-02", "loss": 0.02, "recovered": 0.0, "exited_issuers": []}],
     ),
     "PoolAsset.min": lambda: PoolAsset(
         id="L1",

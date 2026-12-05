@@ -1035,7 +1035,7 @@ def _analytic_cases() -> dict[str, Callable[[], Any]]:
             volatility.convert_atm_volatility(0.006, "normal", "lognormal", 0.03, 2.0),
             volatility.convert_atm_volatility(0.2, {"shifted_lognormal": {"shift": 0.02}}, "normal", 0.03, 2.0),
         ],
-        "volatility.calibrate_svi": lambda: _json(volatility.calibrate_svi(STRIKES, smile, 100.0, 1.0)),
+        "volatility.calibrate_svi": lambda: _json(volatility.calibrate_svi(STRIKES, smile, 100.0, 1.0, 0.001)),
     }
 
 
@@ -1132,3 +1132,8 @@ def test_bs_batch_pairs_strided_axes_and_broadcasts_scalar() -> None:
     for invalid_spots in (True, [True, 100.0], np.array(True), np.array([True]), ["100"]):
         with pytest.raises(TypeError, match="spots"):
             bs_price_many(market, invalid_spots)  # type: ignore[arg-type]
+
+
+def test_direct_svi_requires_a_nonnegative_quote_error_budget() -> None:
+    with pytest.raises(ValueError, match="maximum annual volatility error"):
+        volatility.calibrate_svi(STRIKES, LV_SMILE, 100.0, 1.0, -0.01)

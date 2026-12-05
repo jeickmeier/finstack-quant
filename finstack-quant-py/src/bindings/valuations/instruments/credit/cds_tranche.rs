@@ -8,6 +8,7 @@ use crate::bindings::core::dates::daycount::extract_day_count;
 use crate::bindings::core::dates::schedule::extract_stub_kind_or;
 use crate::bindings::extract::label;
 use crate::bindings::extract::parse_label;
+use crate::bindings::json_bridge::{py_to_serde, serde_to_py};
 use crate::bindings::repr_support::date_repr;
 use crate::bindings::repr_support::float_repr;
 use crate::bindings::repr_support::money_repr;
@@ -55,7 +56,7 @@ impl PyCdsTrancheParams {
     #[new]
     #[pyo3(
         signature = (**fields),
-        text_signature = "(*, index_name, series, attach_pct, detach_pct, notional, maturity, coupon_bp, realized_loss=0.0)"
+        text_signature = "(*, index_name, series, attach_pct, detach_pct, notional, maturity, coupon_bp, index_version, credit_events, copula)"
     )]
     fn new(py: Python<'_>, fields: Option<&Bound<'_, pyo3::types::PyDict>>) -> PyResult<Self> {
         let inner: CdsTrancheParams =
@@ -63,17 +64,17 @@ impl PyCdsTrancheParams {
         Ok(Self { inner })
     }
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._credit.cds_tranche", "CdsTrancheParams.equity_tranche")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._credit.cds_tranche", "CdsTrancheParams.gaussian_equity_tranche")]
     #[staticmethod]
     #[pyo3(text_signature = "(index_name, series, notional, maturity, coupon_bp)")]
-    fn equity_tranche(
+    fn gaussian_equity_tranche(
         index_name: &str,
         series: u16,
         notional: &PyMoney,
         maturity: &Bound<'_, PyAny>,
         coupon_bp: &Bound<'_, PyAny>,
     ) -> PyResult<Self> {
-        CdsTrancheParams::equity_tranche(
+        CdsTrancheParams::gaussian_equity_tranche(
             index_name,
             series,
             notional.inner,
@@ -84,17 +85,17 @@ impl PyCdsTrancheParams {
         .map_err(core_to_py)
     }
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._credit.cds_tranche", "CdsTrancheParams.mezzanine_tranche")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._credit.cds_tranche", "CdsTrancheParams.gaussian_mezzanine_tranche")]
     #[staticmethod]
     #[pyo3(text_signature = "(index_name, series, notional, maturity, coupon_bp)")]
-    fn mezzanine_tranche(
+    fn gaussian_mezzanine_tranche(
         index_name: &str,
         series: u16,
         notional: &PyMoney,
         maturity: &Bound<'_, PyAny>,
         coupon_bp: &Bound<'_, PyAny>,
     ) -> PyResult<Self> {
-        CdsTrancheParams::mezzanine_tranche(
+        CdsTrancheParams::gaussian_mezzanine_tranche(
             index_name,
             series,
             notional.inner,
@@ -113,7 +114,7 @@ impl PyCdsTrancheParams {
 
     fn __repr__(&self) -> String {
         format!(
-            "CdsTrancheParams(index_name={:?}, series={}, attach_pct={}, detach_pct={}, notional={}, maturity={}, coupon_bp={}, realized_loss={})",
+            "CdsTrancheParams(index_name={:?}, series={}, attach_pct={}, detach_pct={}, notional={}, maturity={}, coupon_bp={}, index_version={}, credit_events={:?}, copula={:?})",
             self.inner.index_name,
             self.inner.series,
             float_repr(self.inner.attach_pct),
@@ -121,7 +122,9 @@ impl PyCdsTrancheParams {
             money_repr(self.inner.notional),
             date_repr(self.inner.maturity),
             float_repr(self.inner.coupon_bp),
-            float_repr(self.inner.realized_loss),
+            self.inner.index_version,
+            self.inner.credit_events,
+            self.inner.copula,
         )
     }
 }
@@ -139,7 +142,7 @@ crate::bindings::macros::py_getters!(PyCdsTrancheParams("CdsTrancheParams", modu
 
     coupon_bp -> f64 = s.inner.coupon_bp;
 
-    realized_loss -> f64 = s.inner.realized_loss;
+    index_version -> u16 = s.inner.index_version;
 });
 
 py_typed_instrument!(
@@ -203,7 +206,7 @@ py_getters!(PyCdsTranche("CdsTranche", module = "finstack_quant.valuations.instr
 
     side -> PyResult<String> = label(&s.inner.side);
 
-    realized_loss -> f64 = s.inner.realized_loss;
+    index_version -> u16 = s.inner.index_version;
 
     date_regime -> String = s.inner.date_regime.to_string();
 
@@ -247,7 +250,13 @@ py_builder_setters!(PyCdsTrancheBuilder("CdsTrancheBuilder", module = "finstack_
     start_date(value: &Bound<'_, PyAny>) {
         let start_date = py_to_date(value)?;
     } => |b| b.start_date(start_date);
-    realized_loss(value: f64) => |b| b.realized_loss(value);
+    index_version(value: u16) => |b| b.index_version(value);
+    credit_events(value: &Bound<'_, PyAny>) {
+        let events = py_to_serde(value.py(), value, "credit_events")?;
+    } => |b| b.credit_events(events);
+    copula(value: &Bound<'_, PyAny>) {
+        let copula = py_to_serde(value.py(), value, "copula")?;
+    } => |b| b.copula(copula);
     date_regime(value: &str) {
         let regime: finstack_quant_valuations::instruments::credit_derivatives::CdsDateRegime =
             value.parse().map_err(crate::errors::core_to_py)?;
@@ -263,7 +272,14 @@ py_builder_setters!(PyCdsTrancheBuilder("CdsTrancheBuilder", module = "finstack_
     } => |b| b.attributes(attrs);
 });
 
+py_py_getters!(PyCdsTrancheParams("CdsTrancheParams", module = "finstack_quant.valuations.instruments._credit.cds_tranche") |s, py, 'py| {
+    credit_events -> PyResult<Bound<'py, PyAny>> = serde_to_py(py, &s.inner.credit_events);
+    copula -> PyResult<Bound<'py, PyAny>> = serde_to_py(py, &s.inner.copula);
+});
+
 py_py_getters!(PyCdsTranche("CdsTranche", module = "finstack_quant.valuations.instruments._credit.cds_tranche") |s, py, 'py| {
+    credit_events -> PyResult<Bound<'py, PyAny>> = serde_to_py(py, &s.inner.credit_events);
+    copula -> PyResult<Bound<'py, PyAny>> = serde_to_py(py, &s.inner.copula);
     maturity -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.maturity);
     start_date -> PyResult<Option<Bound<'py, PyAny>>> = crate::bindings::date_utils::opt_date_to_py(py, s.inner.start_date);
     upfront -> PyResult<Option<(Bound<'py, PyAny>, PyMoney)>> = {

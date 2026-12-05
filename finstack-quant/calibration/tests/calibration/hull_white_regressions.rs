@@ -92,9 +92,12 @@ fn projection(dc: DayCount, shift_years: u32) -> ForwardCurve {
 fn fitted_sigma(envelope: &CalibrationEnvelope) -> f64 {
     let result = engine::calibrate(envelope).expect("calibration");
     assert!(result.result.report.success);
-    result.result.final_market.prices["D_CAPFLOOR_HW1F_SIGMA"]
-        .get_unitless()
-        .expect("sigma is unitless")
+    let finstack_quant_core::market_data::context::CapFloorHullWhiteVolatility::Scalar(sigma) =
+        result.result.final_market.cap_floor_hw1f_models[0].volatility
+    else {
+        unreachable!("expected scalar fit");
+    };
+    sigma
 }
 
 #[test]
@@ -198,4 +201,147 @@ fn m11_hull_white_step_requires_explicit_quote_fit_tolerance() {
         serde_json::from_value::<HullWhiteStepParams>(value).is_err(),
         "missing fit tolerance accepted"
     );
+}
+
+#[test]
+fn restored_cap_model_reprices_after_both_volatility_mode_replacements() {
+    use finstack_quant_core::market_data::context::{
+        CapFloorHullWhiteKey, CapFloorHullWhiteModel, CapFloorHullWhiteVolatility,
+    };
+    use finstack_quant_core::market_data::term_structures::{NelsonSiegelModel, ParametricCurve};
+    use finstack_quant_valuations::pricer::{ModelKey, STANDARD};
+    use finstack_quant_valuations_rates::cap_floor::{CapFloor, CapFloorParams, RateOptionType};
+
+    let day = time::macros::date!(2025 - 01 - 01);
+    let native = ParametricCurve::builder("D")
+        .base_date(day)
+        .day_count(DayCount::Act365F)
+        .model(NelsonSiegelModel::ns(0.03, -0.012, 0.005, 2.0).expect("NS"))
+        .build()
+        .expect("analytic discount curve");
+    for dual in [false, true] {
+        let mut prior = vec![PriorMarketObject::ParametricCurve(native.clone())];
+        if dual {
+            prior.push(PriorMarketObject::ForwardCurve(projection(
+                DayCount::Act365F,
+                0,
+            )));
+        }
+        let untouched = CapFloorHullWhiteModel {
+            key: CapFloorHullWhiteKey {
+                discount_curve_id: "D".into(),
+                forward_curve_id: if dual { "F" } else { "D" }.into(),
+                index_id: "USD-SOFR-6M".into(),
+            },
+            base_date: day,
+            kappa: 0.12,
+            volatility: CapFloorHullWhiteVolatility::Scalar(0.025),
+        };
+        prior.push(PriorMarketObject::CapFloorHullWhiteModel(untouched.clone()));
+        let mut envelope = cap_envelope(prior, dual);
+        let cap = CapFloor::new(CapFloorParams {
+            id: "holdout".into(),
+            rate_option_type: RateOptionType::Caplet,
+            notional: finstack_quant_core::money::Money::from((1_000_000_i64, Currency::USD)),
+            strike: 0.0365,
+            start_date: time::macros::date!(2027 - 01 - 05),
+            maturity: time::macros::date!(2027 - 04 - 05),
+            frequency: None,
+            day_count: DayCount::Act360,
+            discount_curve_id: "D".into(),
+            forward_curve_id: if dual { "F" } else { "D" }.into(),
+            index_id: Some("USD-SOFR-3M".into()),
+            vol_surface_id: "UNUSED".into(),
+        })
+        .expect("term caplet");
+        let mut previous_pv = None;
+        for (mode, quote_vol) in [
+            (HullWhiteVolatilityMode::Scalar, 0.008),
+            (HullWhiteVolatilityMode::Piecewise, 0.012),
+            (HullWhiteVolatilityMode::Scalar, 0.009),
+        ] {
+            let StepParams::CapFloorHullWhite(params) = &mut envelope.plan.steps[0].params else {
+                unreachable!("cap/floor step");
+            };
+            params.volatility_mode = mode;
+            let MarketDatum::VolQuote(VolQuote::CapFloorVol { vol, .. }) =
+                &mut envelope.market_data[0]
+            else {
+                unreachable!("cap quote");
+            };
+            *vol = quote_vol;
+            let result = engine::calibrate(&envelope).expect("calibrate").result;
+            assert!(result.report.success);
+            assert_eq!(result.final_market.cap_floor_hw1f_models.len(), 2);
+            let restored = result.market().expect("restore calibrated snapshot");
+            assert_eq!(
+                restored
+                    .get_cap_floor_hw1f(&untouched.key)
+                    .expect("distinct model"),
+                &untouched
+            );
+            let fitted = restored
+                .get_cap_floor_hw1f(&CapFloorHullWhiteKey {
+                    index_id: "USD-SOFR-3M".into(),
+                    ..untouched.key.clone()
+                })
+                .expect("calibrated strip");
+            let mut explicit = cap.clone();
+            let config = &mut explicit.instrument_pricing_overrides.model_config;
+            config.hw1f_mean_reversion = Some(fitted.kappa);
+            match (mode, &fitted.volatility) {
+                (HullWhiteVolatilityMode::Scalar, CapFloorHullWhiteVolatility::Scalar(sigma)) => {
+                    config.hw1f_sigma = Some(*sigma);
+                }
+                (
+                    HullWhiteVolatilityMode::Piecewise,
+                    CapFloorHullWhiteVolatility::Piecewise(schedule),
+                ) => {
+                    config.hw1f_sigma_schedule = Some(schedule.clone());
+                }
+                _ => unreachable!("published volatility mode differs from the latest fit"),
+            }
+            let price = |deal: &CapFloor| {
+                STANDARD
+                    .pricers()
+                    .price_raw(deal, ModelKey::HullWhite1F, &restored, day)
+            };
+            // The 5Y market cap starts one quarterly reset after T+2 spot.
+            // Reconstruct that quoted strip and value its flat normal premium independently.
+            let mut strip = cap.clone();
+            strip.rate_option_type = RateOptionType::Cap;
+            strip.start_date = time::macros::date!(2025 - 04 - 03);
+            strip.maturity = time::macros::date!(2030 - 01 - 01);
+            strip.frequency = finstack_quant_core::dates::Tenor::quarterly();
+            strip.stub = finstack_quant_core::dates::StubKind::ShortBack;
+            strip.vol_type = finstack_quant_valuations_rates::cap_floor::CapFloorVolType::Normal;
+            strip
+                .instrument_pricing_overrides
+                .market_quotes
+                .implied_volatility = Some(quote_vol);
+            let fitted_strip = price(&strip).expect("price calibrated strip");
+            let quoted_strip = STANDARD
+                .pricers()
+                .price_raw(&strip, ModelKey::Black76, &restored, day)
+                .expect("quoted Bachelier premium");
+            // $1m notional × 5Y × sqrt(5Y)/sqrt(2π) × 1e-6 vol < $5.
+            assert!(
+                (fitted_strip - quoted_strip).abs() < 5.0,
+                "strip PV {fitted_strip} vs quoted premium {quoted_strip} in mode {mode:?} (dual={dual})"
+            );
+            let pv = price(&cap).expect("stored fitted model");
+            assert!((pv - price(&explicit).expect("explicit model")).abs() < 1e-8);
+            assert!(previous_pv.is_none_or(|previous: f64| (pv - previous).abs() > 1.0));
+            previous_pv = Some(pv);
+            let mut other = cap.clone();
+            other.index_id = Some("OTHER-INDEX".into());
+            assert!(price(&other).is_err());
+            envelope
+                .prior_market
+                .retain(|prior| !matches!(prior, PriorMarketObject::CapFloorHullWhiteModel(model) if model.key == fitted.key));
+            envelope
+                .prior_market
+                .push(PriorMarketObject::CapFloorHullWhiteModel(fitted.clone()));
+        }
+    }
 }

@@ -205,7 +205,7 @@ pub fn market_context_with_issuers(n: usize) -> MarketContext {
 
 /// Create standard mezzanine tranche (3-7%)
 pub fn mezzanine_tranche() -> CdsTranche {
-    let tranche_params = CdsTrancheParams::mezzanine_tranche(
+    let tranche_params = CdsTrancheParams::gaussian_mezzanine_tranche(
         "CDX.NA.IG.42",
         42,
         Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"),
@@ -230,7 +230,7 @@ pub fn mezzanine_tranche() -> CdsTranche {
 
 /// Create equity tranche (0-3%)
 pub fn equity_tranche() -> CdsTranche {
-    let tranche_params = CdsTrancheParams::equity_tranche(
+    let tranche_params = CdsTrancheParams::gaussian_equity_tranche(
         "CDX.NA.IG.42",
         42,
         Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"),
@@ -255,7 +255,7 @@ pub fn equity_tranche() -> CdsTranche {
 
 /// Create senior tranche (7-10%)
 pub fn senior_tranche() -> CdsTranche {
-    let tranche_params = CdsTrancheParams::new(
+    let tranche_params = CdsTrancheParams::gaussian(
         "CDX.NA.IG.42",
         42,
         7.0,
@@ -287,7 +287,7 @@ pub fn custom_tranche(
     coupon_bp: f64,
     side: PayReceive,
 ) -> CdsTranche {
-    let tranche_params = CdsTrancheParams::new(
+    let tranche_params = CdsTrancheParams::gaussian(
         "CDX.NA.IG.42",
         42,
         attach_pct,

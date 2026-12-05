@@ -30,9 +30,14 @@ use serde::{Deserialize, Serialize};
 ///
 /// # fn example() -> finstack_quant_core::Result<()> {
 /// let quote = CdsTrancheQuote {
+///     fit_tolerance: 1e-3,
+///     upfront_basis: finstack_quant_calibration::quotes::CdsUpfrontBasis::ActualCash,
+///     settlement_date: time::macros::date!(2025-03-26),
+///     credit_events: Vec::new(),
 ///     id: QuoteId::new("CDX-IG-3-7"),
 ///     index: "CDX.NA.IG".to_string(),
 ///     series: 46,
+///     index_version: 1,
 ///     attachment: 0.03,
 ///     detachment: 0.07,
 ///     maturity: Date::from_calendar_date(2029, time::Month::June, 20).unwrap(),
@@ -56,6 +61,8 @@ pub struct CdsTrancheQuote {
     pub index: String,
     /// CDS index series number.
     pub series: u16,
+    /// Published version of this index series, starting at one.
+    pub index_version: u16,
     /// Attachment point (decimal, e.g. 0.03).
     pub attachment: f64,
     /// Detachment point (decimal, e.g. 0.07).
@@ -68,6 +75,18 @@ pub struct CdsTrancheQuote {
     pub maturity: finstack_quant_core::dates::Date,
     /// Upfront payment as a decimal fraction of tranche notional (e.g., -0.025 for -2.5%).
     pub upfront_pct: f64,
+    /// Maximum accepted absolute repricing error as a fraction of original tranche notional.
+    pub fit_tolerance: f64,
+    /// Whether the signed upfront is clean or actual buyer settlement cash.
+    pub upfront_basis: super::CdsUpfrontBasis,
+    /// Contractual buyer cash settlement date for this quote.
+    #[cfg_attr(
+        feature = "json-schema",
+        schemars(with = "finstack_quant_core::wire::DateWire")
+    )]
+    pub settlement_date: finstack_quant_core::dates::Date,
+    /// Recognized credit events as of the quote close, in original pool units.
+    pub credit_events: Vec<finstack_quant_valuations_credit::cds_tranche::TrancheCreditEvent>,
     /// Contractual running coupon of the tranche, in basis points.
     pub coupon_bp: f64,
     /// Convention key (currency + doc clause).
@@ -92,9 +111,14 @@ impl CdsTrancheQuote {
     ///
     /// # fn example() -> finstack_quant_core::Result<()> {
     /// let quote = CdsTrancheQuote {
+    ///     fit_tolerance: 1e-3,
+    ///     upfront_basis: finstack_quant_calibration::quotes::CdsUpfrontBasis::ActualCash,
+    ///     settlement_date: time::macros::date!(2025-03-26),
+    ///     credit_events: Vec::new(),
     ///     id: QuoteId::new("CDX-IG-3-7"),
     ///     index: "CDX.NA.IG".to_string(),
     ///     series: 46,
+    ///     index_version: 1,
     ///     attachment: 0.03,
     ///     detachment: 0.07,
     ///     maturity: Date::from_calendar_date(2029, time::Month::June, 20).unwrap(),
@@ -116,6 +140,12 @@ impl CdsTrancheQuote {
 
     /// Validate attachment/detachment, running spread, and decimal upfront bounds.
     pub fn validate(&self) -> Result<()> {
+        if self.index_version == 0 {
+            return Err(finstack_quant_core::Error::Validation(
+                "Index version must be positive".into(),
+            ));
+        }
+        validate_f64_positive(self.fit_tolerance, "fit_tolerance")?;
         validate_f64_unit_interval(self.attachment, "attachment")?;
         validate_f64_unit_interval(self.detachment, "detachment")?;
         if self.attachment >= self.detachment {

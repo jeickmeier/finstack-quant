@@ -86,9 +86,15 @@ getters!(JsCdsTranche, "CdsTranche", |i| {
         /// Explicit contract start (effective) date for schedule anchoring.
         /// @returns The date, or `null`.
         start_date as startDate: "string | null" => opt_date(i.start_date),
-        /// Realized portfolio loss so far.
-        /// @returns Fraction of the original portfolio notional.
-        realized_loss as realizedLoss: "NonNullable<generated.valuations.CdsTranche['realized_loss']>" => json(i.realized_loss),
+        /// Get the contractual index version within its series.
+        /// @returns Published index version, starting at one.
+        index_version as indexVersion: "number" => json(i.index_version),
+        /// Read recognized pool credit events.
+        /// @returns Dated incremental losses and recoveries in original pool notional fractions.
+        credit_events as creditEvents: "generated.valuations.CdsTranche['credit_events']" => json(i.credit_events),
+        /// Read the explicit or calibrated dependence model.
+        /// @returns Copula specification or fitted Student-t parameter reference.
+        copula as copula: "generated.valuations.CdsTranche['copula']" => json(i.copula),
         /// Contractual date regime of the coupon schedule.
         /// @returns `"standard"` for the CDS roll dates (20th of Mar/Jun/Sep/Dec); `"bespoke"` for a `frequency`/`stub` schedule.
         date_regime as dateRegime: "generated.valuations.CdsTranche['date_regime']" => json(i.date_regime),
@@ -199,11 +205,21 @@ setters!(JsCdsTrancheBuilder, "CdsTrancheBuilder", {
         /// @returns The builder, for chaining.
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         start_date as startDate: "string" => js_date,
-        /// Set the realized (settled) loss.
-        /// @param value - Realized loss as a fraction of the original portfolio notional; `0.0` when never set.
-        /// @returns The builder, for chaining.
-        /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
-        realized_loss as realizedLoss: "number" => js_f64,
+        /// Set the published index version within its series.
+        /// @param value - Positive version, starting at one.
+        /// @returns This builder.
+        /// @throws Error for an invalid index version or a consumed builder.
+        index_version as indexVersion: "number" => js_uint,
+        /// Set recognized pool credit events, in recognition date order.
+        /// @param value - Dated incremental loss and recovery fractions of original pool notional.
+        /// @returns This builder.
+        /// @throws Error for malformed event data or a consumed builder.
+        credit_events as creditEvents: "generated.valuations.CdsTranche['credit_events']" => js_wire,
+        /// Choose the dependence law for expected tranche loss.
+        /// @param value - Explicit copula specification or fitted Student-t parameter reference.
+        /// @returns This builder.
+        /// @throws Error for malformed copula data or a consumed builder.
+        copula as copula: "generated.valuations.CdsTranche['copula']" => js_wire,
         /// Set the contractual date regime of the coupon schedule (required).
         /// @param value - `"standard"` for the CDS roll dates (20th of Mar, Jun, Sep, Dec), which pay quarterly, or `"bespoke"` for a schedule from `frequency` and `stub`.
         /// @returns The builder, for chaining.
@@ -242,7 +258,7 @@ impl JsCdsTranche {
     ///
     /// Uses the standard quarterly, Act/360, following, CDS-IMM schedule.
     /// @param id - Unique instrument identifier.
-    /// @param params - `CdsTrancheParams`, e.g. from `valuations.instruments.cdsTrancheParamsEquityTranche`.
+    /// @param params - `CdsTrancheParams`, e.g. from `valuations.instruments.cdsTrancheParamsGaussianEquityTranche`.
     /// @param discountCurveId - Discount curve identifier.
     /// @param creditIndexId - Credit index data identifier (index hazard curve and base correlation).
     /// @param side - Protection direction: `pay` (buy protection) or `receive`.

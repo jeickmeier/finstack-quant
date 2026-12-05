@@ -494,6 +494,8 @@ pub struct CalibrationPlan {
     pub description: Option<String>,
     /// Named ID lists; each ID must resolve to a quote in `market_data`.
     #[serde(default)]
+    /// For equity and swaption smiles, the first listed quote ID at each strike
+    /// selects its optimizer observation. All listed companions retain native fit checks.
     pub quote_sets: IndexMap<String, Vec<QuoteId>>,
     /// Sequence of calibration steps to execute.
     pub steps: Vec<CalibrationStep>,

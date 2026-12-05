@@ -1,6 +1,6 @@
 //! Calibration target construction and shared input validation.
 //!
-use crate::api::schema::SurfaceExtrapolationPolicy;
+use crate::api::schema::FittedExpiryExtrapolation;
 use crate::build::context::BuildCtx;
 use crate::build::prepared::PreparedQuote;
 use crate::config::ResidualWeightingScheme;
@@ -15,6 +15,7 @@ use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::surfaces::VolSurface;
+#[cfg(test)]
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_models::rates::clock::model_time_on_curve;
@@ -63,7 +64,11 @@ pub(crate) struct EquityForwardInputs {
 }
 
 impl EquityForwardInputs {
-    pub(crate) fn forward(&self, discount: &DiscountCurve, expiry: f64) -> Result<f64> {
+    pub(crate) fn has_proportional_carry(&self) -> bool {
+        self.continuous_yield.is_some()
+    }
+
+    pub(crate) fn forward(&self, discount: &dyn Discounting, expiry: f64) -> Result<f64> {
         let curve_time = |time| {
             model_time_on_curve(
                 self.base_date,
@@ -98,6 +103,19 @@ impl EquityForwardInputs {
         }
         Ok(forward)
     }
+}
+
+/// Keep the first authored optimizer observation for each strike. All original
+/// IDs, including same-strike call/put companions, remain required replay rows.
+pub(crate) fn optimizer_smile(points: &[(f64, f64)]) -> (Vec<f64>, Vec<f64>) {
+    let mut strikes = std::collections::BTreeSet::new();
+    points
+        .iter()
+        .copied()
+        .filter(|(strike, _)| {
+            strikes.insert(OrderedF64(if *strike == 0.0 { 0.0 } else { *strike }))
+        })
+        .unzip()
 }
 
 /// Filter market quotes down to equity option volatility quotes for `underlying_ticker`.
@@ -198,7 +216,7 @@ pub(crate) fn resolve_equity_forward_inputs(
     base_date: Date,
     quote: EquitySpot,
     dividend_yield_override: Option<f64>,
-    discount: &DiscountCurve,
+    discount: &dyn Discounting,
     context: &MarketContext,
 ) -> Result<EquityForwardInputs> {
     let spot = quote.amount;
@@ -295,22 +313,47 @@ pub(crate) fn surface_quote_residuals(
     Ok(residuals)
 }
 
+/// Resolve the fixing benchmark that owns a rate instrument's accrued interest.
+pub(crate) fn rate_quote_index(
+    quote: &RateQuote,
+) -> Result<&'static finstack_quant_valuations_core::market::conventions::RateIndexConventions> {
+    ConventionRegistry::try_global()?.require_rate_index(rate_quote_index_id(quote)?)
+}
+
+/// Exact historical fixing identity, including exchange-selected futures benchmarks.
+pub(crate) fn rate_quote_index_id(
+    quote: &RateQuote,
+) -> Result<&finstack_quant_core::types::IndexId> {
+    Ok(match quote {
+        RateQuote::Deposit { index, .. }
+        | RateQuote::Fra { index, .. }
+        | RateQuote::Swap { index, .. } => index,
+        RateQuote::Futures { contract, .. } => {
+            &ConventionRegistry::try_global()?
+                .require_ir_future(contract)?
+                .index_id
+        }
+    })
+}
+
+/// Check the benchmark cashflow currency before scaling raw residuals into scalar values.
+pub(crate) fn validate_rate_currency(quote: &RateQuote, expected: Currency) -> Result<()> {
+    let actual = rate_quote_index(quote)?.currency;
+    if actual != expected {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "Rate quote {} references {actual}, but this calibration requires {expected}",
+            quote.id()
+        )));
+    }
+    Ok(())
+}
+
 /// Resolve the day count convention for a discount or forward curve from market conventions.
 pub(crate) fn curve_day_count_from_quotes(quotes: &[RateQuote]) -> Result<DayCount> {
-    let registry = ConventionRegistry::try_global()?;
     let mut curve_day_count: Option<DayCount> = None;
 
     for q in quotes {
-        let index_id = match q {
-            RateQuote::Deposit { index, .. }
-            | RateQuote::Fra { index, .. }
-            | RateQuote::Swap { index, .. } => index.clone(),
-            RateQuote::Futures { contract, .. } => {
-                registry.require_ir_future(contract)?.index_id.clone()
-            }
-        };
-
-        let idx_conv = registry.require_rate_index(&index_id)?;
+        let idx_conv = rate_quote_index(q)?;
         match curve_day_count {
             Some(day_count) if day_count != idx_conv.day_count => {
                 return Err(finstack_quant_core::Error::Validation(format!(
@@ -371,13 +414,8 @@ pub(crate) fn prepare_rate_calibration_quotes(
 
     let mut prepared = Vec::with_capacity(rates_quotes.len());
     for q in rates_quotes {
-        let pq = crate::build::prepared::prepare_rate_quote(
-            q,
-            &build_ctx,
-            curve_day_count,
-            base_date,
-            true,
-        )?;
+        let pq =
+            crate::build::prepared::prepare_rate_quote(q, &build_ctx, curve_day_count, base_date)?;
         prepared.push(pq);
     }
 
@@ -564,10 +602,8 @@ Ensure quotes map to strictly increasing year fractions."
 ///
 /// Each neighbouring slice is evaluated by `total_variance` in its own
 /// forward-moneyness coordinate, so the interpolated `w` refers to the same
-/// absolute strike across `T₁`, `T`, and `T₂`. Linear interpolation of `w` in
-/// `T` is calendar-safe whenever the calibrated slices are calendar-monotone.
-/// Extrapolation holds the nearest slice's `w` flat (`Clamp`) or rejects the
-/// target (`Error`).
+/// absolute strike across `T₁`, `T`, and `T₂`. Extrapolation holds the nearest
+/// slice's total variance (`FlatTotalVariance`) or rejects the target (`Error`).
 ///
 /// # Arguments
 ///
@@ -591,7 +627,7 @@ pub(crate) fn interpolate_total_variance<S>(
     target_strike: f64,
     slices: &BTreeMap<OrderedF64, S>,
     total_variance: impl Fn(f64, &S) -> Result<f64>,
-    extrapolation: SurfaceExtrapolationPolicy,
+    extrapolation: FittedExpiryExtrapolation,
 ) -> Result<f64> {
     if target_expiry <= 0.0 {
         return Err(finstack_quant_core::Error::Validation(format!(
@@ -610,12 +646,12 @@ pub(crate) fn interpolate_total_variance<S>(
     let min_t = min_key.into_inner();
     let max_t = max_key.into_inner();
 
-    if extrapolation == SurfaceExtrapolationPolicy::Error
+    if extrapolation == FittedExpiryExtrapolation::Error
         && (target_expiry < min_t || target_expiry > max_t)
     {
         return Err(finstack_quant_core::Error::Validation(format!(
             "Target expiry t={target_expiry:.6} is out of bounds for calibrated expiries \
-[{min_t:.6}, {max_t:.6}]. Set params.expiry_extrapolation='clamp' to allow flat \
+[{min_t:.6}, {max_t:.6}]. Set params.expiry_extrapolation='flat_total_variance' to allow flat \
 total-variance extrapolation."
         )));
     }
@@ -745,6 +781,7 @@ mod tests {
                     &context,
                 )
                 .expect("carry");
+                assert!(!inputs.has_proportional_carry());
                 assert!((inputs.forward(&curve, 1.0).expect("forward") - expected).abs() < 1e-10);
                 let continuous = resolve_equity_forward_inputs(
                     "SPX",
@@ -758,6 +795,7 @@ mod tests {
                     &context,
                 )
                 .expect("yield");
+                assert!(continuous.has_proportional_carry());
                 assert!(
                     (continuous.forward(&curve, 1.0).expect("forward") - 100.0 * (0.03_f64).exp())
                         .abs()

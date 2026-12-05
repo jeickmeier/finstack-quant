@@ -73,27 +73,8 @@ fn validate_student_t_step(
 
     let index_id = &tranche_quote.index;
 
-    let _ = context.get_base_correlation(&p.base_correlation_curve_id)?;
     let _ = context.get_credit_index(index_id)?;
-
-    if let Some(curve_id) = &p.discount_curve_id {
-        let _ = context.get_discount(curve_id)?;
-    } else {
-        let mut discount_curves = context.iter_discount_curves();
-        if discount_curves.next().is_none() {
-            return Err(finstack_quant_core::Error::Input(
-                finstack_quant_core::InputError::NotFound {
-                    id: "discount curve".to_string(),
-                },
-            ));
-        }
-        if discount_curves.next().is_some() {
-            return Err(finstack_quant_core::Error::Validation(
-                "Student-t calibration requires discount_curve_id when multiple discount curves are present"
-                    .to_string(),
-            ));
-        }
-    }
+    let _ = context.get_discounting(&p.discount_curve_id)?;
 
     Ok(())
 }
@@ -102,6 +83,11 @@ fn validate_svi_surface_step(
     p: &crate::api::schema::SviSurfaceParams,
     context: &MarketContext,
 ) -> Result<()> {
+    if !p.slice_vol_tolerance.is_finite() || p.slice_vol_tolerance < 0.0 {
+        return Err(finstack_quant_core::Error::Validation(
+            "SVI slice_vol_tolerance must be finite and nonnegative in annual Black volatility units".into()
+        ));
+    }
     if p.target_expiries.is_empty() {
         return Err(finstack_quant_core::Error::Validation(
             "SVI surface step requires non-empty target_expiries".to_string(),
@@ -134,7 +120,7 @@ fn validate_svi_surface_step(
         )));
     }
     if let Some(discount_curve_id) = &p.discount_curve_id {
-        let _ = context.get_discount(discount_curve_id)?;
+        let _ = context.get_discounting(discount_curve_id)?;
     }
     Ok(())
 }
@@ -144,7 +130,7 @@ fn validate_xccy_basis_step(
     p: &crate::api::schema::XccyBasisParams,
     context: &MarketContext,
 ) -> Result<()> {
-    let _ = context.get_discount(&p.domestic_discount_id)?;
+    let _ = context.get_discounting(&p.domestic_discount_id)?;
     if !p.fx_spot.is_finite() || p.fx_spot <= 0.0 {
         return Err(finstack_quant_core::Error::Validation(format!(
             "XCCY basis step fx_spot must be finite and positive; got {}",
@@ -172,7 +158,7 @@ fn validate_forward_step(
     context: &MarketContext,
 ) -> Result<()> {
     // Ensure referenced discount curve exists (forward curve depends on it for pricing).
-    let _ = context.get_discount(&p.discount_curve_id)?;
+    let _ = context.get_discounting(&p.discount_curve_id)?;
     require_rate_quotes(quotes)
 }
 
@@ -185,7 +171,7 @@ fn validate_hazard_step(
 ) -> Result<()> {
     let recovery_rate_abs_tolerance = global_config.validation.recovery_rate_abs_tolerance;
     // Ensure referenced discount curve exists.
-    let _ = context.get_discount(&p.discount_curve_id)?;
+    let _ = context.get_discounting(&p.discount_curve_id)?;
 
     if !p.notional.is_finite() || p.notional <= 0.0 {
         return Err(finstack_quant_core::Error::Validation(format!(
@@ -246,7 +232,7 @@ fn validate_inflation_step(
     _quotes: &[MarketQuote],
     context: &MarketContext,
 ) -> Result<()> {
-    let _ = context.get_discount(&p.discount_curve_id)?;
+    let _ = context.get_discounting(&p.discount_curve_id)?;
     if !p.notional.is_finite() || p.notional <= 0.0 {
         return Err(finstack_quant_core::Error::Validation(format!(
             "Inflation calibration notional must be positive; got {}",
@@ -289,7 +275,7 @@ fn validate_vol_surface_step(
             "VolSurface step requires discount_curve_id".to_string(),
         )
     })?;
-    let _ = context.get_discount(discount_id)?;
+    let _ = context.get_discounting(discount_id)?;
     Ok(())
 }
 
@@ -298,7 +284,7 @@ fn validate_swaption_vol_step(
     p: &crate::api::schema::SwaptionVolParams,
     context: &MarketContext,
 ) -> Result<()> {
-    let _ = context.get_discount(&p.discount_curve_id)?;
+    let _ = context.get_discounting(&p.discount_curve_id)?;
     if let crate::api::schema::SwaptionVolConvention::ShiftedLognormal { shift } = p.vol_convention
         && !shift.is_finite()
     {
@@ -334,8 +320,15 @@ fn validate_base_correlation_step(
 
     for q in &tranche_quotes {
         q.validate()?;
-        if q.index != p.index_id {
-            continue;
+        if q.index != p.index_id
+            || q.series != p.series
+            || q.index_version != p.index_version
+            || q.maturity != p.maturity
+        {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "Base correlation quote {} does not match index {}, series {}, version {}, maturity {}",
+                q.id, p.index_id, p.series, p.index_version, p.maturity
+            )));
         }
 
         if q.convention.currency != p.currency {
@@ -386,7 +379,7 @@ mod tests {
                 method: CalibrationMethod::Bootstrap,
                 interpolation: InterpStyle::Linear,
                 extrapolation: ExtrapolationPolicy::Flat,
-                pricing_discount_id: None,
+                overnight_projection: None,
                 pricing_forward_id: None,
                 conventions: Default::default(),
             }),
@@ -452,9 +445,12 @@ mod tests {
             id: "student-t".to_string(),
             quote_set: "credit".to_string(),
             params: StepParams::StudentT(StudentTParams {
+                base_date,
+                notional: 1_000_000.0,
+                date_regime: finstack_quant_valuations_credit::CdsDateRegime::Standard,
+                fit_id: "TRANCHE-1_STUDENT_T_DF".into(),
                 tranche_instrument_id: "TRANCHE-1".to_string(),
-                base_correlation_curve_id: "CDX_CORR".to_string(),
-                discount_curve_id: Some("USD-OIS".into()),
+                discount_curve_id: "USD-OIS".into(),
                 initial_df: 5.0,
                 df_bounds: (2.1, 50.0),
                 correlation: 0.3,
@@ -489,9 +485,14 @@ mod tests {
             .insert_credit_index("CDX.NA.IG", credit_index)
             .expect("credit index dependencies");
         let quotes = vec![MarketQuote::CdsTranche(CdsTrancheQuote {
+            fit_tolerance: 1e-3,
+            upfront_basis: crate::quotes::CdsUpfrontBasis::ActualCash,
+            settlement_date: time::macros::date!(2025 - 03 - 25),
+            credit_events: Vec::new(),
             id: QuoteId::new("TRANCHE-1"),
             index: "CDX.NA.IG".to_string(),
             series: 1,
+            index_version: 1,
             attachment: 0.03,
             detachment: 0.07,
             maturity: Date::from_calendar_date(2030, Month::March, 20).expect("valid maturity"),
@@ -514,9 +515,12 @@ mod tests {
             id: "student-t".to_string(),
             quote_set: "credit".to_string(),
             params: StepParams::StudentT(StudentTParams {
+                base_date,
+                notional: 1_000_000.0,
+                date_regime: finstack_quant_valuations_credit::CdsDateRegime::Standard,
+                fit_id: "TRANCHE-1_STUDENT_T_DF".into(),
                 tranche_instrument_id: "TRANCHE-1".to_string(),
-                base_correlation_curve_id: "CDX_CORR".to_string(),
-                discount_curve_id: Some("USD-OIS".into()),
+                discount_curve_id: "USD-OIS".into(),
                 initial_df: 5.0,
                 df_bounds: (2.1, 50.0),
                 correlation: 0.3,
@@ -553,9 +557,14 @@ mod tests {
             .insert_credit_index("CDX.NA.IG", credit_index)
             .expect("credit index dependencies");
         let quotes = vec![MarketQuote::CdsTranche(CdsTrancheQuote {
+            fit_tolerance: 1e-3,
+            upfront_basis: crate::quotes::CdsUpfrontBasis::ActualCash,
+            settlement_date: time::macros::date!(2025 - 03 - 25),
+            credit_events: Vec::new(),
             id: QuoteId::new("TRANCHE-1"),
             index: "CDX.NA.IG".to_string(),
             series: 1,
+            index_version: 1,
             attachment: 0.03,
             detachment: 0.07,
             maturity: Date::from_calendar_date(2030, Month::March, 20).expect("valid maturity"),
@@ -578,6 +587,8 @@ mod tests {
             id: "svi".to_string(),
             quote_set: "vols".to_string(),
             params: StepParams::SviSurface(SviSurfaceParams {
+                expiry_extrapolation: crate::api::schema::FittedExpiryExtrapolation::Error,
+                slice_vol_tolerance: 0.005,
                 vol_surface_id: "SPX-SVI".to_string(),
                 base_date,
                 underlying_ticker: "SPX".to_string(),
@@ -606,6 +617,8 @@ mod tests {
     fn preflight_rejects_svi_surface_non_positive_spot_override() {
         let base_date = Date::from_calendar_date(2025, Month::January, 1).expect("valid date");
         let params = SviSurfaceParams {
+            expiry_extrapolation: crate::api::schema::FittedExpiryExtrapolation::Error,
+            slice_vol_tolerance: 0.005,
             vol_surface_id: "SPX-SVI".to_string(),
             base_date,
             underlying_ticker: "SPX".to_string(),
@@ -625,6 +638,8 @@ mod tests {
     fn preflight_rejects_svi_surface_non_positive_target_strike() {
         let base_date = Date::from_calendar_date(2025, Month::January, 1).expect("valid date");
         let params = SviSurfaceParams {
+            expiry_extrapolation: crate::api::schema::FittedExpiryExtrapolation::Error,
+            slice_vol_tolerance: 0.005,
             vol_surface_id: "SPX-SVI".to_string(),
             base_date,
             underlying_ticker: "SPX".to_string(),

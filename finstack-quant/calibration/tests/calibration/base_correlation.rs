@@ -100,6 +100,7 @@ fn build_tranche(quote: &CdsTrancheQuote, base_date: Date, notional: f64) -> Cds
         .id(quote.id.as_str().into())
         .index_name(quote.index.clone())
         .series(quote.series)
+        .index_version(quote.index_version)
         .attach_pct(quote.attachment * 100.0)
         .detach_pct(quote.detachment * 100.0)
         .notional(Money::new(tranche_notional, quote.convention.currency).expect("notional"))
@@ -115,7 +116,8 @@ fn build_tranche(quote: &CdsTrancheQuote, base_date: Date, notional: f64) -> Cds
         .start_date_opt(Some(
             prev_cds_date(base_date).expect("prior quarterly roll"),
         ))
-        .realized_loss(0.0)
+        .credit_events(quote.credit_events.clone())
+        .copula(finstack_quant_valuations_credit::cds_tranche::TrancheCopula::gaussian())
         .date_regime(finstack_quant_valuations_credit::CdsDateRegime::Standard)
         .stub(convention.stub)
         .attributes(Attributes::new())
@@ -134,9 +136,14 @@ fn build_tranche(quote: &CdsTrancheQuote, base_date: Date, notional: f64) -> Cds
 
 fn quote(attachment: f64, detachment: f64, maturity: Date) -> CdsTrancheQuote {
     CdsTrancheQuote {
+        fit_tolerance: 1e-3,
+        upfront_basis: finstack_quant_calibration::quotes::CdsUpfrontBasis::ActualCash,
+        settlement_date: time::macros::date!(2025 - 03 - 26),
+        credit_events: Vec::new(),
         id: QuoteId::new(format!("TRANCHE-{attachment}-{detachment}")),
         index: "CDX".to_string(),
         series: 40,
+        index_version: 1,
         attachment,
         detachment,
         maturity,
@@ -209,9 +216,12 @@ fn envelope(
                 id: "corr".to_string(),
                 quote_set: "tranches".to_string(),
                 params: StepParams::BaseCorrelation(BaseCorrelationParams {
+                    copula: finstack_quant_models::correlation::CopulaSpec::Gaussian,
                     index_id: "CDX".to_string(),
                     series: 40,
-                    maturity_years: 5.0,
+                    index_version: 1,
+                    curve_id: "CDX_CORR".into(),
+                    maturity: quotes[0].maturity,
                     base_date,
                     discount_curve_id: "USD-OIS".into(),
                     currency: Currency::USD,
@@ -308,6 +318,77 @@ fn base_correlation_step_builds_curve_and_reprices_settlement_quoted_trades() {
 }
 
 #[test]
+fn restored_market_selects_exact_three_and_five_year_tranche_correlations() {
+    let base = time::macros::date!(2025 - 03 - 21);
+    let notional = 1_000_000.0;
+    let short_market = create_market(base, [0.15, 0.15]);
+    let long_market = create_market(base, [0.45, 0.45]);
+    let short = par_quote(
+        quote(0.0, 0.03, time::macros::date!(2028 - 06 - 20)),
+        base,
+        notional,
+        &short_market,
+    );
+    let mut long = par_quote(
+        quote(0.0, 0.03, time::macros::date!(2030 - 06 - 20)),
+        base,
+        notional,
+        &long_market,
+    );
+    long.id = QuoteId::new("EQUITY-5Y");
+
+    let mut request = envelope(base, notional, std::slice::from_ref(&short), &short_market);
+    let mut second = request.plan.steps[0].clone();
+    second.id = "fit-5y".into();
+    second.quote_set = "5y".into();
+    let StepParams::BaseCorrelation(params) = &mut second.params else {
+        unreachable!()
+    };
+    params.maturity = long.maturity;
+    params.curve_id = "CDX-40-V1-5Y".into();
+    request
+        .plan
+        .quote_sets
+        .insert("5y".into(), vec![long.id.clone()]);
+    request.market_data.push(
+        finstack_quant_calibration::api::market_datum::MarketDatum::CdsTrancheQuote(long.clone()),
+    );
+    request.plan.steps.push(second);
+    let result = engine::calibrate(&request).expect("two dated fits");
+    let bytes = serde_json::to_vec(&result.result.final_market).expect("serialize");
+    let state: finstack_quant_core::market_data::context::MarketContextState =
+        serde_json::from_slice(&bytes).expect("restore");
+    let market = MarketContext::try_from(state).expect("qualified market");
+    for (quote, rho) in [(&short, 0.15), (&long, 0.45)] {
+        let source = market
+            .get_tranche_index("CDX", 40, 1, quote.maturity)
+            .expect("dated source");
+        assert!((source.base_correlation_curve().correlations()[0] - rho).abs() < 1e-4);
+        let tranche = build_tranche(quote, base, notional);
+        let pv = CdsTranchePricer::new()
+            .price_tranche(&tranche, &market, base)
+            .expect("ordinary pricing");
+        assert!((pv.amount() / tranche.notional.amount()).abs() < 1e-7);
+        let other_model = CdsTranchePricer::with_copula(
+            finstack_quant_models::correlation::CopulaSpec::student_t(5.0)
+                .expect("Student-t copula"),
+        )
+        .expect("alternate pricer");
+        assert!(other_model.price_tranche(&tranche, &market, base).is_err());
+        assert!(
+            market
+                .get_tranche_index("CDX", 40, 2, quote.maturity)
+                .is_err()
+        );
+    }
+    assert!(
+        market
+            .get_tranche_index("CDX", 40, 1, time::macros::date!(2029 - 06 - 20))
+            .is_err()
+    );
+}
+
+#[test]
 fn base_correlation_rejects_thin_tranche_mispricing_above_ten_basis_points() {
     let base_date = Date::from_calendar_date(2025, Month::March, 21).expect("base date");
     let maturity = Date::from_calendar_date(2030, Month::June, 20).expect("maturity");
@@ -401,6 +482,7 @@ fn credit_performance_calibrated_off_grid_accuracy() {
         let q = quote(attachment, detachment, maturity);
         let mut tranche = build_tranche(&q, as_of, 10_000_000.0);
         tranche.credit_index_id = "CDX-NA-IG-46".into();
+        tranche.series = 46;
         let prepared = CdsTranchePricer::new()
             .prepare(&tranche, &market, as_of)
             .expect("prepare");
@@ -422,4 +504,32 @@ fn credit_performance_calibrated_off_grid_accuracy() {
             "off-grid {attachment}-{detachment}: {value} vs {expected}, bound {bound}"
         );
     }
+}
+
+#[test]
+fn base_correlation_rejects_unanchored_mezzanine_and_whole_portfolio() {
+    let base = time::macros::date!(2025 - 03 - 21);
+    let maturity = time::macros::date!(2030 - 06 - 20);
+    let market = create_market(base, [0.2, 0.3]);
+    for (attachment, detachment) in [(0.03, 0.07), (0.0, 1.0)] {
+        let q = quote(attachment, detachment, maturity);
+        let request = envelope(base, 1_000_000.0, &[q], &market);
+        let error = engine::calibrate(&request)
+            .expect_err("one quote cannot identify both endpoints or the entire pool");
+        assert!(error.to_string().contains("does not identify"), "{error}");
+    }
+}
+
+#[test]
+fn base_correlation_rejects_two_quotes_for_the_same_effective_knot() {
+    let base = time::macros::date!(2025 - 03 - 21);
+    let maturity = time::macros::date!(2030 - 06 - 20);
+    let market = create_market(base, [0.2, 0.3]);
+    let quotes = [
+        quote(0.0, 0.03, maturity),
+        quote(0.0, 0.03 + 1e-15, maturity),
+    ];
+    let error = engine::calibrate(&envelope(base, 1_000_000.0, &quotes, &market))
+        .expect_err("two indistinguishable detachments cannot identify two correlations");
+    assert!(error.to_string().contains("does not identify"), "{error}");
 }

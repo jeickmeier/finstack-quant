@@ -325,9 +325,11 @@
     "instrument": {
       "type": "cds_tranche",
       "spec": {
+        "copula": {"type":"explicit","spec":{"type":"gaussian"}},
         "id": "CDX-IG-5Y-3-7-MEZZ-GOLDEN",
         "index_name": "CDX.NA.IG",
         "series": 42,
+        "index_version": 1,
         "attach_pct": 3.0,
         "detach_pct": 7.0,
         "notional": {
@@ -347,7 +349,7 @@
         "credit_index_id": "CDX.NA.IG.HAZARD",
         "side": "pay",
         "start_date": "2026-04-30",
-        "realized_loss": 0.0,
+        "credit_events": [],
         "date_regime": "bespoke",
         "attributes": {
           "tags": [

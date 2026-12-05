@@ -69,7 +69,19 @@ pub(crate) fn split_market_context_state(
             .into_iter()
             .map(PriorMarketObject::VolSurface),
     );
+    prior.extend(
+        state
+            .cap_floor_hw1f_models
+            .into_iter()
+            .map(PriorMarketObject::CapFloorHullWhiteModel),
+    );
 
+    prior.extend(
+        state
+            .student_t_fits
+            .into_iter()
+            .map(PriorMarketObject::StudentTFit),
+    );
     let mut data = Vec::new();
     if let Some(fx) = state.fx {
         data.extend(fx.quotes.into_iter().map(|(from, to, rate)| {

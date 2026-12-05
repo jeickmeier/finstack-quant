@@ -71,12 +71,15 @@
             "quote_set": "swpm_490_disc",
             "kind": "discount",
             "curve_id": "USD-SOFR",
+            "overnight_projection": {
+              "index_id": "USD-SOFR",
+              "projection_curve_id": "USD-SOFR"
+            },
             "currency": "USD",
             "base_date": "2026-05-02",
             "method": "bootstrap",
             "interpolation": "log_linear",
             "extrapolation": "extend",
-            "pricing_discount_id": null,
             "pricing_forward_id": null,
             "conventions": {
               "curve_day_count": "act_365f",

@@ -1355,6 +1355,7 @@
   ],
   "volatility.arbitrage": [
     {
+      "calendar_coverage_gaps": [],
       "counts_by_severity": {},
       "counts_by_type": {},
       "passed": true,

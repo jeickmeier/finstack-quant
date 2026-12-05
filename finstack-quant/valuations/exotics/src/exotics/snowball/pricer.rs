@@ -9,6 +9,7 @@ use crate::exotics::snowball::{Snowball, SnowballVariant};
 use finstack_quant_core::Result;
 use finstack_quant_core::dates::{Date, DayCountContext};
 use finstack_quant_core::market_data::context::MarketContext;
+#[cfg(test)]
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::InstrumentId;
@@ -142,7 +143,8 @@ impl SnowballDiscountingPricer {
             )));
         }
 
-        let discount_curve = market.get_discount(inst.discount_curve_id.as_ref())?;
+        let discount_curve = market.get_discounting(inst.discount_curve_id.as_ref())?;
+        market.validate_term_projection(&inst.forward_curve_id)?;
         let forward_curve = market.get_forward(inst.forward_curve_id.as_ref())?;
         finstack_quant_valuations_core::instruments::pricing::term_fixings::validate_term_curve_tenor(
             forward_curve.as_ref(),
@@ -250,8 +252,12 @@ impl Hw1fNote for Snowball {
         &self.id
     }
 
-    fn hw1f_curve_id(&self) -> &str {
-        self.discount_curve_id.as_str()
+    fn hw1f_model_key(&self) -> finstack_quant_core::market_data::context::CapFloorHullWhiteKey {
+        finstack_quant_core::market_data::context::CapFloorHullWhiteKey {
+            discount_curve_id: self.discount_curve_id.clone(),
+            forward_curve_id: self.forward_curve_id.clone(),
+            index_id: self.forward_curve_id.as_str().into(),
+        }
     }
 
     fn model_config(&self) -> &ModelConfig {

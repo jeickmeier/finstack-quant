@@ -594,6 +594,8 @@
       "has_fx": true,
       "inflation_index_count": 1,
       "price_count": 2,
+      "cap_floor_hw1f_model_count": 0,
+      "student_t_fit_count": 0,
       "series_count": 1,
       "surface_count": 1,
       "total_curves": 5,

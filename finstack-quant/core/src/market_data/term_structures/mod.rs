@@ -148,7 +148,7 @@ pub use base_correlation::{
     CorrelationShapeViolation,
 };
 pub(super) use credit_index::deserialize_issuer_map;
-pub use credit_index::{CreditIndexData, CreditIndexDataBuilder};
+pub use credit_index::{CreditIndexData, CreditIndexDataBuilder, TrancheCorrelationBinding};
 pub use discount_curve::builder::DiscountCurveBuilder;
 pub use discount_curve::curve::DiscountCurve;
 pub use forward_curve::builder::ForwardCurveBuilder;
@@ -161,7 +161,7 @@ pub use inflation::{InflationCurve, InflationCurveBuilder};
 pub use parametric_curve::{NelsonSiegelModel, NsVariant, ParametricCurve, ParametricCurveBuilder};
 pub use price_curve::{PriceCurve, PriceCurveBuilder, PriceCurveKind};
 pub use rate_calibration::{
-    RateCalibrationCurveRole, RateCalibrationExecution, RateCalibrationFutureContractId,
-    RateCalibrationMethod, RateCalibrationOisCompounding, RateCalibrationPillar,
-    RateCalibrationQuote, RateCalibrationRecipe, RateQuoteBinding,
+    OvernightProjection, RateCalibrationCurveRole, RateCalibrationExecution,
+    RateCalibrationFutureContractId, RateCalibrationMethod, RateCalibrationOisCompounding,
+    RateCalibrationPillar, RateCalibrationQuote, RateCalibrationRecipe, RateQuoteBinding,
 };

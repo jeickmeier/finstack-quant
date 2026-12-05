@@ -170,7 +170,7 @@ fn discount_curve_deposit_repricing() {
                 method: CalibrationMethod::Bootstrap,
                 interpolation: Default::default(),
                 extrapolation: ExtrapolationPolicy::Extend,
-                pricing_discount_id: None,
+                overnight_projection: None,
                 pricing_forward_id: None,
                 conventions: Default::default(),
             }),
@@ -288,7 +288,12 @@ fn discount_curve_swap_repricing() {
                 },
                 interpolation: Default::default(),
                 extrapolation: ExtrapolationPolicy::Extend,
-                pricing_discount_id: None,
+                overnight_projection: Some(
+                    finstack_quant_core::market_data::term_structures::OvernightProjection {
+                        index_id: "USD-OIS".into(),
+                        projection_curve_id: CurveId::from("USD-OIS"),
+                    },
+                ),
                 pricing_forward_id: None,
                 conventions: Default::default(),
             }),
@@ -350,27 +355,22 @@ fn forward_curve_fra_repricing() {
     ];
 
     // Forward quotes (FRAs)
-    let fra_quotes: Vec<RateQuote> = vec![
+    let april = time::macros::date!(2025 - 04 - 02);
+    let july = time::macros::date!(2025 - 07 - 02);
+    let october = time::macros::date!(2025 - 10 - 02);
+    let fra_quotes = [
         RateQuote::Fra {
-            id: QuoteId::new(format!(
-                "FRA-{:?}-{:?}",
-                base_date + time::Duration::days(91),
-                base_date + time::Duration::days(184)
-            )),
+            id: QuoteId::new("FRA-3X6"),
             index: IndexId::new("USD-LIBOR-3M"),
-            start: Pillar::Date(base_date + time::Duration::days(91)),
-            end: Pillar::Date(base_date + time::Duration::days(184)),
+            start: Pillar::Date(april),
+            end: Pillar::Date(july),
             rate: 0.0470,
         },
         RateQuote::Fra {
-            id: QuoteId::new(format!(
-                "FRA-{:?}-{:?}",
-                base_date + time::Duration::days(184),
-                base_date + time::Duration::days(276)
-            )),
+            id: QuoteId::new("FRA-6X9"),
             index: IndexId::new("USD-LIBOR-3M"),
-            start: Pillar::Date(base_date + time::Duration::days(184)),
-            end: Pillar::Date(base_date + time::Duration::days(276)),
+            start: Pillar::Date(july),
+            end: Pillar::Date(october),
             rate: 0.0480,
         },
     ];
@@ -418,7 +418,7 @@ fn forward_curve_fra_repricing() {
                     method: CalibrationMethod::Bootstrap,
                     interpolation: Default::default(),
                     extrapolation: ExtrapolationPolicy::Extend,
-                    pricing_discount_id: None,
+                    overnight_projection: None,
                     pricing_forward_id: None,
                     conventions: Default::default(),
                 }),
@@ -552,12 +552,7 @@ fn forward_curve_future_global_solve_reprices_compounded_settlement_quote() {
         price: 95.0,
         convexity_adjustment: 0.0,
     };
-    let envelope = forward_only_envelope(
-        base_date,
-        quote.clone(),
-        "USD-SOFR-3M",
-        Some(Tenor::quarterly()),
-    );
+    let envelope = forward_only_envelope(base_date, quote.clone(), "USD-SOFR", None);
     let output = engine::calibrate(&envelope).expect("future forward calibration");
     let report = output
         .result
@@ -570,14 +565,14 @@ fn forward_curve_future_global_solve_reprices_compounded_settlement_quote() {
         Some(crate::SolverMethod::GlobalFitLmWeightedLsq)
     );
     let context = MarketContext::try_from(output.result.final_market).expect("calibrated context");
-    let curve = context.get_forward("USD-SOFR-3M").expect("forward curve");
+    let curve = context.get_forward("USD-SOFR").expect("forward curve");
     let projection_grid = curve.knots();
     let build_ctx = BuildCtx::new(
         base_date,
         fixtures::STANDARD_NOTIONAL,
         [
             ("discount".to_string(), "USD-OIS".to_string()),
-            ("forward".to_string(), "USD-SOFR-3M".to_string()),
+            ("forward".to_string(), "USD-SOFR".to_string()),
         ]
         .into_iter()
         .collect(),
@@ -743,7 +738,7 @@ fn hazard_curve_cds_repricing() {
                     method: CalibrationMethod::Bootstrap,
                     interpolation: Default::default(),
                     extrapolation: ExtrapolationPolicy::Extend,
-                    pricing_discount_id: None,
+                    overnight_projection: None,
                     pricing_forward_id: None,
                     conventions: Default::default(),
                 }),
@@ -864,7 +859,7 @@ fn hazard_curve_step_report_matches_market_built_cds_repricing() {
                     method: CalibrationMethod::Bootstrap,
                     interpolation: Default::default(),
                     extrapolation: ExtrapolationPolicy::Extend,
-                    pricing_discount_id: None,
+                    overnight_projection: None,
                     pricing_forward_id: None,
                     conventions: Default::default(),
                 }),
@@ -939,8 +934,9 @@ fn hazard_curve_step_report_matches_market_built_cds_repricing() {
 
 #[test]
 fn hazard_recipe_upfront_inputs_support_par_space_replay() {
-    let base_date = Date::from_calendar_date(2025, Month::March, 20).unwrap();
+    let base_date = Date::from_calendar_date(2025, Month::April, 17).unwrap();
     let currency = Currency::USD;
+    let convention = finstack_quant_valuations_core::market::conventions::CdsValuationConvention::BloombergCdswCleanFullPremium;
 
     let disc_quotes: Vec<RateQuote> = vec![
         RateQuote::Deposit {
@@ -1022,7 +1018,7 @@ fn hazard_recipe_upfront_inputs_support_par_space_replay() {
                     method: CalibrationMethod::Bootstrap,
                     interpolation: Default::default(),
                     extrapolation: ExtrapolationPolicy::Extend,
-                    pricing_discount_id: None,
+                    overnight_projection: None,
                     pricing_forward_id: None,
                     conventions: Default::default(),
                 }),
@@ -1042,7 +1038,7 @@ fn hazard_recipe_upfront_inputs_support_par_space_replay() {
                     method: CalibrationMethod::Bootstrap,
 
                     doc_clause: None,
-                    cds_valuation_convention: None,
+                    cds_valuation_convention: Some(convention),
                 }),
             },
         ],
@@ -1083,9 +1079,40 @@ fn hazard_recipe_upfront_inputs_support_par_space_replay() {
     let mut curve_ids = FxHashMap::default();
     curve_ids.insert("discount".to_string(), "USD-OIS".to_string());
     curve_ids.insert("credit".to_string(), "REPRICE-UPFRONT-SENIOR".to_string());
-    let build_ctx = BuildCtx::new(base_date, fixtures::STANDARD_NOTIONAL, curve_ids);
+    let build_ctx = BuildCtx::new(base_date, fixtures::STANDARD_NOTIONAL, curve_ids)
+        .with_cds_valuation_convention(Some(convention));
+
+    use finstack_quant_valuations_core::recalibration::{
+        HazardRecalibrationAction, HazardRecalibrationRequest, RecalibrationProvider,
+    };
+    let market = std::sync::Arc::new(ctx.clone());
+    let restored = crate::recalibration::CachedRecalibrationProvider::default()
+        .rebuild_hazard_curve(&HazardRecalibrationRequest {
+            hazard: std::sync::Arc::clone(&hazard),
+            source_market: std::sync::Arc::clone(&market),
+            target_market: market,
+            discount_curve_id: CurveId::new("USD-OIS"),
+            doc_clause: None,
+            cds_valuation_convention: Some(convention),
+            deal_quote_override: None,
+            action: HazardRecalibrationAction::RecoveryRateReplay { recovery_rate: 0.2 },
+        })
+        .expect("reprice original upfronts at changed recovery");
+    let recovery_market = ctx
+        .clone()
+        .insert(restored.as_ref().clone())
+        .expect("changed recovery market");
 
     for quote in &cds_quotes {
+        let recovery_cds = build_cds_instrument(&quote.with_recovery_rate(0.2), &build_ctx)
+            .expect("original upfront under new recovery");
+        let recovery_pv = recovery_cds
+            .value_raw(&recovery_market, base_date)
+            .expect("recovery PV");
+        assert!(
+            recovery_pv.abs() <= CDS_TOLERANCE_DOLLARS,
+            "original upfront recovery PV {recovery_pv}"
+        );
         let inst = build_cds_instrument(quote, &build_ctx).expect("build cds instrument");
         let pv = inst.value(&ctx, base_date).expect("cds valuation");
         assert!(
@@ -1182,7 +1209,7 @@ fn inflation_curve_swap_repricing() {
                     method: CalibrationMethod::Bootstrap,
                     interpolation: Default::default(),
                     extrapolation: ExtrapolationPolicy::Extend,
-                    pricing_discount_id: None,
+                    overnight_projection: None,
                     pricing_forward_id: None,
                     conventions: Default::default(),
                 }),

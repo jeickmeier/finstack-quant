@@ -10,14 +10,19 @@ use finstack_quant_calibration::quotes::RateQuote;
 use finstack_quant_calibration::quotes::{Pillar, QuoteId};
 use finstack_quant_calibration::{CalibrationConfig, DiscountCurveSolveConfig};
 use finstack_quant_core::FxHashMap;
-use finstack_quant_core::dates::{Date, Tenor};
+use finstack_quant_core::dates::{BusinessDayConvention, Date, Tenor};
 use finstack_quant_core::market_data::term_structures::NsVariant;
 use finstack_quant_core::types::IndexId;
 use time::Month;
 
 use crate::calibration::calibration_support as cal_utils;
 
-fn contractual_quote_dates(base: Date, index: &str, tenor: &str) -> (Date, Date) {
+fn contractual_quote_dates(
+    base: Date,
+    index: &str,
+    tenor: &str,
+    maturity_convention: BusinessDayConvention,
+) -> (Date, Date) {
     use finstack_quant_core::dates::{DateExt, adjust, calendar_by_id_strict};
     use finstack_quant_valuations_core::market::conventions::ConventionRegistry;
 
@@ -33,11 +38,7 @@ fn contractual_quote_dates(base: Date, index: &str, tenor: &str) -> (Date, Date)
         .expect("adjusted spot date");
     let maturity = Tenor::parse(tenor)
         .expect("tenor")
-        .add_to_date(
-            spot,
-            Some(calendar),
-            convention.market_business_day_convention,
-        )
+        .add_to_date(spot, Some(calendar), maturity_convention)
         .expect("contractual maturity");
     (spot, maturity)
 }
@@ -149,6 +150,8 @@ fn run_parametric_ns_with_config(
             id: "ns_step".to_string(),
             quote_set: "ns_quotes".to_string(),
             params: StepParams::Parametric(ParametricCurveParams {
+                currency: finstack_quant_core::currency::Currency::USD,
+                forward_curve_id: None,
                 curve_id: curve_id.into(),
                 base_date,
                 model: NsVariant::Ns,
@@ -268,22 +271,26 @@ fn parametric_ns_calibration_fails_for_inconsistent_quotes() {
 }
 
 #[test]
-fn parametric_ns_prices_ordinary_swap_quotes_on_its_candidate_curve() {
+fn parametric_ns_prices_its_swaps_and_discounts_a_dependent_forward_fit() {
     let mut envelope: CalibrationEnvelope = serde_json::from_str(include_str!(
-        "../../examples/market_bootstrap/01_usd_discount.json"
+        "../../examples/market_bootstrap/02_usd_3m_forward_curve.json"
     ))
     .expect("reference envelope");
     let base_date = Date::from_calendar_date(2026, Month::May, 8).expect("date");
     envelope.plan.steps[0].params = StepParams::Parametric(ParametricCurveParams {
-        curve_id: "USD-NS".into(),
+        currency: finstack_quant_core::currency::Currency::USD,
+        forward_curve_id: None,
+        curve_id: "USD-OIS".into(),
         base_date,
         model: NsVariant::Ns,
         initial_params: None,
     });
-    envelope.plan.settings.fail_on_bad_fit = false;
+    envelope.plan.settings.discount_curve.validation_tolerance = 1e-2;
 
     let result = engine::calibrate(&envelope).expect("swaps must have a projection curve role");
     let report = &result.result.step_reports[&envelope.plan.steps[0].id];
+    assert!(report.success);
+    assert!(result.result.step_reports["USD-SOFR-3M"].success);
     assert_eq!(report.residuals.len(), 6);
     for id in [
         "USD-OIS-SWAP-1Y",
@@ -340,12 +347,17 @@ fn parametric_delivered_models_reprice_short_end_deposits_analytically() {
                 pillar: Pillar::Tenor(Tenor::parse(tenor).expect("tenor")),
                 rate: 0.0,
             };
-            let (spot, maturity) = contractual_quote_dates(base, "USD-Deposit", tenor);
             let registry = ConventionRegistry::try_global().expect("conventions");
             let convention = registry
                 .require_rate_index(&IndexId::new("USD-Deposit"))
                 .expect("index conventions");
-            let deposit = Deposit::builder()
+            let (spot, maturity) = contractual_quote_dates(
+                base,
+                "USD-Deposit",
+                tenor,
+                convention.market_business_day_convention,
+            );
+            let mut deposit = Deposit::builder()
                 .id(tenor.into())
                 .notional(Money::from((1_000_000_i64, Currency::USD)))
                 .start_date(spot)
@@ -381,7 +393,15 @@ fn parametric_delivered_models_reprice_short_end_deposits_analytically() {
             {
                 *quote_rate = rate;
             }
-            contracts.push((quote.id().to_string(), start_time, end_time, accrual, rate));
+            deposit.fixed_rate = Some(rust_decimal::Decimal::try_from(rate).expect("deposit rate"));
+            contracts.push((
+                quote.id().to_string(),
+                deposit,
+                start_time,
+                end_time,
+                accrual,
+                rate,
+            ));
             quotes.push(quote);
         }
         let settings = CalibrationConfig {
@@ -409,6 +429,8 @@ fn parametric_delivered_models_reprice_short_end_deposits_analytically() {
                     id: "ns".to_string(),
                     quote_set: "rates".to_string(),
                     params: StepParams::Parametric(ParametricCurveParams {
+                        currency: finstack_quant_core::currency::Currency::USD,
+                        forward_curve_id: None,
                         curve_id: "USD-NS".into(),
                         base_date: base,
                         model: variant,
@@ -422,13 +444,20 @@ fn parametric_delivered_models_reprice_short_end_deposits_analytically() {
         let result = engine::calibrate(&envelope).expect("exact analytical calibration");
         let report = &result.result.step_reports["ns"];
         assert!(report.success, "{}", report.convergence_reason);
-        let context = MarketContext::try_from(result.result.final_market).expect("market");
+        let wire = serde_json::to_vec(&result.result.final_market).expect("market JSON");
+        let state: finstack_quant_core::market_data::context::MarketContextState =
+            serde_json::from_slice(&wire).expect("restore market state");
+        let context = MarketContext::try_from(state).expect("market");
         let delivered = context
             .curve("USD-NS")
             .and_then(|c| c.parametric())
             .cloned()
             .expect("delivered model");
-        for (id, start, end, accrual, rate) in contracts {
+        for (id, deposit, start, end, accrual, rate) in contracts {
+            let pv = deposit
+                .npv_raw(&context, base)
+                .expect("ordinary deposit pricing");
+            assert!((pv / 1_000_000.0 - report.residuals[&id]).abs() < 1e-12);
             // Independent deposit economics evaluated directly on the delivered
             // analytical object, without the calibration's DiscountCurve adapter.
             let residual = (1.0 + rate * accrual) * delivered.df(end).expect("df")
@@ -497,7 +526,13 @@ fn parametric_delivered_curve_reprices_ois_with_payment_lag_analytically() {
             rate: 0.0,
             spread_decimal: None,
         };
-        let (start_date, maturity) = contractual_quote_dates(base, "USD-SOFR-OIS", tenor);
+        // A swap rolls each coupon date from its unadjusted schedule anchor.
+        let (start_date, maturity) = contractual_quote_dates(
+            base,
+            "USD-SOFR-OIS",
+            tenor,
+            BusinessDayConvention::Unadjusted,
+        );
         let swap = InterestRateSwap::from_conventions(ConventionSwapParams {
             id: format!("OIS-{tenor}").into(),
             notional: Money::from((1_000_000_i64, Currency::USD)),
@@ -539,7 +574,7 @@ fn parametric_delivered_curve_reprices_ois_with_payment_lag_analytically() {
             day_count: fixed.day_count,
             payment_lag_days: fixed.payment_lag_days,
             reset_lag_days: None,
-            adjust_accrual_dates: false,
+            adjust_accrual_dates: swap.adjust_fixed_accrual_dates,
             roll_rule: RollRule::None,
         })
         .expect("actual contractual schedule");
@@ -596,6 +631,8 @@ fn parametric_delivered_curve_reprices_ois_with_payment_lag_analytically() {
                 id: "ns".to_string(),
                 quote_set: "rates".to_string(),
                 params: StepParams::Parametric(ParametricCurveParams {
+                    currency: finstack_quant_core::currency::Currency::USD,
+                    forward_curve_id: None,
                     curve_id: "USD-NS-OIS".into(),
                     base_date: base,
                     model: NsVariant::Ns,

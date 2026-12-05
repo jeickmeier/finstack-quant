@@ -94,6 +94,7 @@ fn test_implied_vol_round_trips_pricing_vol() {
         exercise_style: ExerciseStyle::European,
         settlement: SettlementType::Cash,
         discount_curve_id: "USD_OIS".into(),
+        index_id: None,
         forward_curve_id: "USD_LIBOR_3M".into(),
         vol_surface_id: "USD_CAP_VOL".into(),
         vol_type: CapFloorVolType::Lognormal,
@@ -171,6 +172,7 @@ fn test_implied_vol_fails_without_market_price_override() {
         exercise_style: ExerciseStyle::European,
         settlement: SettlementType::Cash,
         discount_curve_id: "USD_OIS".into(),
+        index_id: None,
         forward_curve_id: "USD_LIBOR_3M".into(),
         vol_surface_id: "USD_CAP_VOL".into(),
         vol_type: CapFloorVolType::Lognormal,
@@ -251,6 +253,7 @@ fn compounded_sofr_implied_vol_round_trip_uses_contractual_coupon_and_payment() 
         frequency: None,
         day_count: DayCount::Act360,
         discount_curve_id: "USD_OIS".into(),
+        index_id: None,
         forward_curve_id: "USD-SOFR-OIS".into(),
         vol_surface_id: "USD_CAP_VOL".into(),
     })
@@ -312,6 +315,7 @@ fn normal_implied_vol_round_trips_non_positive_forward() {
         frequency: None,
         day_count: DayCount::Act360,
         discount_curve_id: "USD_OIS".into(),
+        index_id: None,
         forward_curve_id: "NEGATIVE_TERM".into(),
         vol_surface_id: "USD_CAP_VOL".into(),
     })
@@ -358,6 +362,7 @@ fn shifted_lognormal_implied_vol_round_trips_shifted_domain() {
         frequency: None,
         day_count: DayCount::Act360,
         discount_curve_id: "USD_OIS".into(),
+        index_id: None,
         forward_curve_id: "NEGATIVE_TERM".into(),
         vol_surface_id: "USD_CAP_VOL".into(),
     })
@@ -404,6 +409,7 @@ fn same_day_caplet_does_not_synthesize_option_time() {
         frequency: None,
         day_count: DayCount::Act360,
         discount_curve_id: "USD_OIS".into(),
+        index_id: None,
         forward_curve_id: "USD_LIBOR_3M".into(),
         vol_surface_id: "USD_CAP_VOL".into(),
     })
@@ -452,6 +458,7 @@ fn auto_implied_vol_round_trips_negative_rate_normal_quote() {
         frequency: None,
         day_count: DayCount::Act360,
         discount_curve_id: "USD_OIS".into(),
+        index_id: None,
         forward_curve_id: "NEGATIVE_TERM".into(),
         vol_surface_id: "USD_CAP_VOL".into(),
     })

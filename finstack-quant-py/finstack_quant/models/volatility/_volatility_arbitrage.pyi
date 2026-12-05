@@ -100,6 +100,19 @@ class ArbitrageReport(_FactoryOnly):
         ...
 
     @property
+    def calendar_coverage_gaps(self) -> list[str]:
+        """Identify expiry pairs for which common-strike coverage was inadequate.
+
+        Returns
+        -------
+        list[str]
+            One explanation per untested adjacent pair, empty when coverage was complete or not requested.
+
+        This property does not raise.
+        """
+        ...
+
+    @property
     def violations(self) -> list[_ArbitrageViolation]:
         """
         Violation rows as serde dicts, critical first.
@@ -447,8 +460,8 @@ def check_surface(surface: VolSurface, config: ArbitrageCheckConfig) -> Arbitrag
         ``check_local_vol_density`` (Dupire). Enable
         ``check_call_price_spreads`` to test Black premium convexity and vertical
         payoff bounds. Calendar probes default to ``"earlier_clamped"``; use
-        ``"later_overlap"`` for later-row strikes whose matched earlier strikes
-        lie inside the shared grid. Call-price spreads and overlap calendars
+        ``"common_overlap"`` to probe strikes from both rows throughout their
+        overlapping support at common moneyness. Call-price spreads and overlap calendars
         require one positive finite ``forward_prices`` entry per expiry; other
         forward-dependent checks can broadcast a single forward. Setting
         ``max_volatility`` checks every grid volatility is positive and at or

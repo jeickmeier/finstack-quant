@@ -7465,6 +7465,33 @@ class TrancheAccrualPeriod(TypedDict):
     Unadjusted inclusive contractual accrual boundary.
     """
 
+class TrancheCopulaExplicit(TypedDict):
+    """
+    Use the authored copula with the market's qualified base correlation.
+    """
+
+    spec: CopulaSpec
+    """
+    Fully specified dependence law.
+    """
+    type: Literal["explicit"]
+
+class TrancheCopulaFittedStudentT(TypedDict):
+    """
+    Use the fitted Student-t degrees of freedom and its fixed correlation basis.
+    """
+
+    fit_id: str
+    """
+    Authored ID of the fitted Student-t law, fixed correlation and tranche identity.
+    """
+    type: Literal["fitted_student_t"]
+
+TrancheCopula: TypeAlias = TrancheCopulaExplicit | TrancheCopulaFittedStudentT
+"""
+Explicit source of the copula used by a tranche and its risk calculations.
+"""
+
 class TrancheCreditEnhancement(TypedDict):
     """
     One tranche's credit enhancement at a period's end.
@@ -7485,6 +7512,28 @@ class TrancheCreditEnhancement(TypedDict):
     tranche_id: str
     """
     Id of the tranche (`Tranche::id`).
+    """
+
+class TrancheCreditEvent(TypedDict):
+    """
+    Recognized principal loss and recovery at the close of one credit event date.
+    """
+
+    date: DateWire
+    """
+    Recognition date. The change affects opening outstanding the following day.
+    """
+    exited_issuers: list[str]
+    """
+    Original-roster issuer IDs exiting a named pool on this date. Empty for a homogeneous pool.
+    """
+    loss: float
+    """
+    Incremental recognized loss as a fraction of original pool principal.
+    """
+    recovered: float
+    """
+    Incremental recovered principal as a fraction of original pool principal.
     """
 
 class TrancheDraw(TypedDict):
@@ -8943,9 +8992,17 @@ class CdsTrancheParamsDict(TypedDict):
     """
     Attachment point as percentage
     """
+    copula: TrancheCopula
+    """
+    Explicit copula election for valuation and all risk measures.
+    """
     coupon_bp: float
     """
     Running coupon in basis points
+    """
+    credit_events: list[TrancheCreditEvent]
+    """
+    Dated loss and recovered principal on the original pool basis. An empty vector means pristine.
     """
     detach_pct: float
     """
@@ -8955,6 +9012,10 @@ class CdsTrancheParamsDict(TypedDict):
     """
     Index name (e.g., "CDX.NA.IG", "iTraxx Europe")
     """
+    index_version: int
+    """
+    Published version of this index series, starting at one.
+    """
     maturity: DateWire
     """
     Maturity date
@@ -8962,11 +9023,6 @@ class CdsTrancheParamsDict(TypedDict):
     notional: Money
     """
     Notional amount
-    """
-    realized_loss: NotRequired[float]
-    """
-    Realized (settled) loss as a decimal fraction of the original portfolio notional, in `[0.0, 1.0]`
-    (`0.0` when omitted from the wire form).
     """
     series: int
     """
@@ -12770,6 +12826,11 @@ class CapFloorParams(TypedDict):
     """
     Unique instrument identifier.
     """
+    index_id: NotRequired[Id | None]
+    """
+    Contractual index for coupon conventions, fixings and calibrated Hull-White parameters.
+    When omitted the projection curve identifier is also the contractual index.
+    """
     maturity: DateWire
     """
     Final payment date.
@@ -14819,6 +14880,10 @@ class RateIndexConventionsDict(TypedDict):
     """
     Business days between fixing and accrual start.
     """
+    fixing_calendar_id: str
+    """
+    Calendar of published benchmark observations and historical fixing lags.
+    """
     kind: RateIndexKind
     """
     Index category (Overnight vs Term).
@@ -14838,6 +14903,14 @@ class RateIndexConventionsDict(TypedDict):
     ois_compounding: NotRequired[FloatingLegCompounding | None]
     """
     Methodology for compounding overnight rates (OIS only).
+    """
+    swap_end_of_month: bool
+    """
+    Whether a spot-start month/year tenor preserves the last business day of the month.
+    """
+    swap_stub: StubKind
+    """
+    Stub rule for the fixed and floating coupon grids of a benchmark swap.
     """
     tenor: NotRequired[Tenor | None]
     """
@@ -17514,6 +17587,11 @@ class CapFloorDict(TypedDict):
     """
     Unique instrument identifier
     """
+    index_id: NotRequired[Id | None]
+    """
+    Contractual index for coupon conventions, fixings and calibrated Hull-White parameters.
+    When omitted the projection curve identifier is also the contractual index.
+    """
     instrument_pricing_overrides: NotRequired[InstrumentPricingOverrides]
     """
     Instrument-owned pricing inputs.
@@ -17955,9 +18033,17 @@ class CdsTrancheDict(TypedDict):
     """
     Optional holiday calendar id
     """
+    copula: TrancheCopula
+    """
+    Contract's selected dependence law, used across valuation and risk.
+    """
     coupon_bp: float
     """
     Running coupon in basis points (e.g., 100 = 1.00%)
+    """
+    credit_events: list[TrancheCreditEvent]
+    """
+    Original-pool loss and recovery increments by recognition date. An empty history is pristine.
     """
     credit_index_id: Id
     """
@@ -17994,6 +18080,10 @@ class CdsTrancheDict(TypedDict):
     """
     Index name (e.g., "CDX.NA.IG", "CDX.NA.HY", "iTraxx EUR")
     """
+    index_version: int
+    """
+    Published version of this index series, starting at one.
+    """
     instrument_pricing_overrides: NotRequired[InstrumentPricingOverrides]
     """
     Instrument-owned pricing inputs.
@@ -18009,11 +18099,6 @@ class CdsTrancheDict(TypedDict):
     notional: Money
     """
     Notional amount of the tranche
-    """
-    realized_loss: NotRequired[float]
-    """
-    Realized (settled) loss on the reference pool as a decimal fraction of
-    the original portfolio notional, in `[0, 1]`.
     """
     scenario_pricing_overrides: NotRequired[ScenarioPricingOverrides]
     """
@@ -25889,7 +25974,9 @@ __all__ = [
     "Tranche",
     "TrancheAccrualPeriod",
     "TrancheCashflows",
+    "TrancheCopula",
     "TrancheCreditEnhancement",
+    "TrancheCreditEvent",
     "TrancheDraw",
     "TrancheMetrics",
     "TranchePricingResult",

@@ -23,6 +23,61 @@ from finstack_quant.core.market_data._curves.vol_surface import VolSurface
 from finstack_quant.core.market_data._fx import FxConversionPolicy, FxMatrix, FxRateResult
 from finstack_quant.core.market_data._scalars import InflationIndex, ScalarTimeSeries
 
+class Discounting(_FactoryOnly):
+    """Read discount factors from the stored curve that owns the discounting role.
+
+    Examples
+    --------
+    >>> import datetime
+    >>> from finstack_quant.core.market_data import MarketContext, DiscountCurve
+    >>> base = datetime.date(2026, 1, 2)
+    >>> source = (
+    ...     MarketContext().insert(DiscountCurve.flat("USD-OIS", base, 0.04, "act_365f")).get_discounting("USD-OIS")
+    ... )
+    >>> source.df_on_date(base)
+    1.0
+    """
+
+    def df(self, t: float) -> float:
+        """Discount one unit of currency from a curve time to the base date.
+
+        Parameters
+        ----------
+        t : float
+            Finite year fraction measured on the curve clock.
+
+        Returns
+        -------
+        float
+            Positive discount factor.
+
+        Raises
+        ------
+        ValueError
+            If the coordinate lies outside the source domain.
+        """
+        ...
+
+    def df_on_date(self, date: DateLike) -> float:
+        """Discount one unit of currency from a dated payment to the base date.
+
+        Parameters
+        ----------
+        date : DateLike
+            Payment date evaluated using the source day count and calendar.
+
+        Returns
+        -------
+        float
+            Positive discount factor.
+
+        Raises
+        ------
+        ValueError
+            If the date is invalid or outside the source domain.
+        """
+        ...
+
 class ConvertedMoney(_FactoryOnly):
     """
     Result of :meth:`MarketContext.convert_money`.
@@ -504,6 +559,28 @@ class MarketContext:
         """
         ...
 
+    def get_discounting(self, id: str) -> Discounting:
+        """Resolve the stored source used to discount cash flows.
+
+        Parameters
+        ----------
+        id : str
+            Identifier of the discount curve or parametric yield curve in this market.
+
+        Returns
+        -------
+        Discounting
+            Shared, read-only view of the calibrated source.
+
+        Raises
+        ------
+        KeyError
+            If the identifier does not resolve to a curve.
+        ValueError
+            If the stored curve cannot supply discount factors.
+        """
+        ...
+
     def get_discount(self, id: str) -> DiscountCurve:
         """
         Retrieve a discount curve by identifier.
@@ -948,7 +1025,7 @@ class MarketContext:
         dict[str, Any]
             Keys ``curve_counts`` (dict of curve type to count),
             ``total_curves``, ``has_fx``, ``surface_count``,
-            ``vol_cube_count``, ``price_count``, ``series_count``,
+            ``vol_cube_count``, ``cap_floor_hw1f_model_count``, ``student_t_fit_count``, ``price_count``, ``series_count``,
             ``inflation_index_count``, ``credit_index_count``,
             ``dividend_schedule_count`` and ``fx_delta_vol_surface_count``.
 

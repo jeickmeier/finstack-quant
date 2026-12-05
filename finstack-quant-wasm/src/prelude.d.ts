@@ -1177,6 +1177,10 @@ export interface ContextStats {
    * Total number of curves of every type.
    */
   total_curves: number;
+  /** Number of calibrated cap/floor Hull-White market models. */
+  cap_floor_hw1f_model_count: number;
+  /** Number of qualified tranche Student-t fits. */
+  student_t_fit_count: number;
   /**
    * Whether an FX matrix is attached.
    */

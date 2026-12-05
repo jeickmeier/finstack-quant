@@ -22,6 +22,11 @@ use serde::{Deserialize, Serialize};
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum PriorMarketObject {
+    /// Complete cap/floor Hull-White fit for its discount curve, projection curve and index.
+    #[serde(rename = "cap_floor_hw1f_model")]
+    CapFloorHullWhiteModel(finstack_quant_core::market_data::context::CapFloorHullWhiteModel),
+    /// Qualified degrees of freedom, fixed correlation and exact tranche identity.
+    StudentTFit(finstack_quant_core::market_data::context::StudentTFit),
     /// Pre-built discount-factor curve.
     DiscountCurve(DiscountCurve),
     /// Pre-built forward-rate curve.
@@ -43,9 +48,13 @@ pub enum PriorMarketObject {
 }
 
 impl PriorMarketObject {
-    /// Stable identifier for this object, borrowed as a string slice.
-    pub fn id(&self) -> &str {
+    /// Stable identifier for this object, as used by the dependency graph.
+    pub fn id(&self) -> std::borrow::Cow<'_, str> {
         match self {
+            Self::StudentTFit(fit) => &fit.id,
+            Self::CapFloorHullWhiteModel(model) => {
+                return std::borrow::Cow::Owned(model.key.to_string());
+            }
             PriorMarketObject::DiscountCurve(c) => c.id().as_str(),
             PriorMarketObject::ForwardCurve(c) => c.id().as_str(),
             PriorMarketObject::HazardCurve(c) => c.id().as_str(),
@@ -57,11 +66,14 @@ impl PriorMarketObject {
             }
             PriorMarketObject::VolSurface(s) => s.id().as_str(),
         }
+        .into()
     }
 
     /// Serde discriminator tag for this variant (matches the `kind` field).
     pub fn kind_name(&self) -> &'static str {
         match self {
+            Self::StudentTFit(_) => "student_t_fit",
+            Self::CapFloorHullWhiteModel(_) => "cap_floor_hw1f_model",
             PriorMarketObject::DiscountCurve(_) => "discount_curve",
             PriorMarketObject::ForwardCurve(_) => "forward_curve",
             PriorMarketObject::HazardCurve(_) => "hazard_curve",

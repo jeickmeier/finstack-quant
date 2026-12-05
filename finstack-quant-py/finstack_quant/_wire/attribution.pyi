@@ -1376,6 +1376,13 @@ CallScope: TypeAlias = Literal["deal"] | CallScopeTranche
 Which notes an assumed call redeems.
 """
 
+class CapFloorHullWhiteVolatilityScalar(TypedDict):
+    """
+    Positive constant short-rate volatility.
+    """
+
+    scalar: float
+
 CapFloorVolType: TypeAlias = Literal["lognormal", "shifted_lognormal", "normal", "auto"]
 """
 Volatility convention for cap/floor pricing.
@@ -1834,47 +1841,6 @@ CreditFactorModelSchema: TypeAlias = Literal["finstack_quant.credit_factor_model
 """
 Sole supported credit-factor-model contract marker.
 """
-
-class CreditIndexState(TypedDict):
-    """
-    Serializable state for credit index data.
-
-    Instead of serializing `Arc<Curve>` directly, we store curve IDs that
-    reference curves present in the `MarketContextState`.
-    """
-
-    base_correlation_curve_id: str
-    """
-    ID of the base correlation curve (must exist in context curves)
-    """
-    id: str
-    """
-    Unique identifier for this credit index
-    """
-    index_credit_curve_id: str
-    """
-    ID of the index hazard curve (must exist in context curves)
-    """
-    issuer_credit_curve_ids: NotRequired[dict[str, Any] | None]
-    """
-    Optional map of issuer ID → hazard curve ID
-    """
-    issuer_recovery_rates: NotRequired[dict[str, Any] | None]
-    """
-    Optional map of issuer ID → recovery rate
-    """
-    issuer_weights: NotRequired[dict[str, Any] | None]
-    """
-    Optional map of issuer ID → weight
-    """
-    num_constituents: int
-    """
-    Number of constituents
-    """
-    recovery_rate: float
-    """
-    Recovery rate
-    """
 
 CreditRating: TypeAlias = (
     _host_CreditRating
@@ -4978,6 +4944,20 @@ OvernightIndexConstraintApplication: TypeAlias = _host_OvernightIndexConstraintA
 Where overnight index floors/caps are applied for daily-compounded rates.
 """
 
+class OvernightProjection(TypedDict):
+    """
+    A named overnight projection role supplied by the fitted discount evaluator.
+    """
+
+    index_id: Id
+    """
+    Exact overnight fixing benchmark authorized for discount-backed projection.
+    """
+    projection_curve_id: Id
+    """
+    Market identifier for the projection role. A distinct ID publishes an exact named view.
+    """
+
 OvernightSpreadCompounding: TypeAlias = Literal["exclude", "include"]
 """
 Whether a contractual spread is included in overnight daily compounding.
@@ -5812,6 +5792,27 @@ class RateCalibrationCurveRoleDiscount(TypedDict):
 
     discount: Discount
 
+class LinkedOvernight(TypedDict):
+    discount_curve_id: Id
+    """
+    Source of the calibrated factors and original quote recipe.
+    """
+    index_id: Id
+    """
+    Exact overnight fixing benchmark qualified by the calibration.
+    """
+    projection_curve_id: Id
+    """
+    Identifier under which the overnight projection is queried.
+    """
+
+class RateCalibrationCurveRoleLinkedOvernight(TypedDict):
+    """
+    One fitted discount evaluator authoritatively supplies a named overnight benchmark role.
+    """
+
+    linked_overnight: LinkedOvernight
+
 class Projection(TypedDict):
     discount_curve_id: Id
     """
@@ -5825,7 +5826,9 @@ class RateCalibrationCurveRoleProjection(TypedDict):
 
     projection: Projection
 
-RateCalibrationCurveRole: TypeAlias = RateCalibrationCurveRoleDiscount | RateCalibrationCurveRoleProjection
+RateCalibrationCurveRole: TypeAlias = (
+    RateCalibrationCurveRoleDiscount | RateCalibrationCurveRoleLinkedOvernight | RateCalibrationCurveRoleProjection
+)
 """
 Role of a curve and its linked rate-curve identifier during calibration.
 """
@@ -7369,6 +7372,60 @@ Stub conventions are important for:
 - [`ScheduleBuilder::stub_rule`] to configure stub behavior
 """
 
+class StudentTFit(TypedDict):
+    """
+    Single-tranche Student-t fit on a dated index and a fixed asset correlation.
+    """
+
+    attachment: float
+    """
+    Original pool principal fraction at which losses begin to affect the tranche.
+    """
+    base_date: DateWire
+    """
+    Valuation close at calibration.
+    """
+    correlation: float
+    """
+    Fixed asset correlation applied at both active tranche boundaries.
+    """
+    degrees_of_freedom: float
+    """
+    Unitless Student-t degrees of freedom inferred from the quote.
+    """
+    detachment: float
+    """
+    Original pool principal fraction at which the tranche is exhausted.
+    """
+    discount_curve_id: Id
+    """
+    Discount role used to value premium, protection and settlement.
+    """
+    id: str
+    """
+    Authored identifier selected by trades using this fitted law.
+    """
+    index_id: str
+    """
+    Market identifier of the index pool.
+    """
+    index_version: int
+    """
+    Published version within the index series.
+    """
+    maturity: DateWire
+    """
+    Literal contractual maturity of the quoted tranche.
+    """
+    quote_id: str
+    """
+    Identifier of the original tranche quote.
+    """
+    series: int
+    """
+    Published index series.
+    """
+
 class SwapNotionalTranchePar(TypedDict):
     """
     Balance-guaranteed swap on one note: each period's flows are rescaled
@@ -7604,6 +7661,81 @@ TouchType: TypeAlias = Literal["one_touch", "no_touch"]
 """
 Touch type: one-touch (pays if barrier is hit) or no-touch (pays if not hit).
 """
+
+class TrancheCopulaExplicit(TypedDict):
+    """
+    Use the authored copula with the market's qualified base correlation.
+    """
+
+    spec: CopulaSpec
+    """
+    Fully specified dependence law.
+    """
+    type: Literal["explicit"]
+
+class TrancheCopulaFittedStudentT(TypedDict):
+    """
+    Use the fitted Student-t degrees of freedom and its fixed correlation basis.
+    """
+
+    fit_id: str
+    """
+    Authored ID of the fitted Student-t law, fixed correlation and tranche identity.
+    """
+    type: Literal["fitted_student_t"]
+
+TrancheCopula: TypeAlias = TrancheCopulaExplicit | TrancheCopulaFittedStudentT
+"""
+Explicit source of the copula used by a tranche and its risk calculations.
+"""
+
+class TrancheCorrelationBinding(TypedDict):
+    """
+    Exact contractual scope of one fitted base-correlation curve within an index.
+    """
+
+    copula_fingerprint: str
+    """
+    Canonical digest of the pricing copula, including its fitted-model parameters.
+    """
+    curve_id: Id
+    """
+    Exact market ID of the fitted detachment curve.
+    """
+    index_version: int
+    """
+    Published series version, starting at one.
+    """
+    maturity: DateWire
+    """
+    Literal contractual maturity before payment-date adjustment.
+    """
+    series: int
+    """
+    Published index series number.
+    """
+
+class TrancheCreditEvent(TypedDict):
+    """
+    Recognized principal loss and recovery at the close of one credit event date.
+    """
+
+    date: DateWire
+    """
+    Recognition date. The change affects opening outstanding the following day.
+    """
+    exited_issuers: list[str]
+    """
+    Original-roster issuer IDs exiting a named pool on this date. Empty for a homogeneous pool.
+    """
+    loss: float
+    """
+    Incremental recognized loss as a fraction of original pool principal.
+    """
+    recovered: float
+    """
+    Incremental recovered principal as a fraction of original pool principal.
+    """
 
 class TrancheDraw(TypedDict):
     """
@@ -8569,6 +8701,36 @@ class CallPutScheduleDict(TypedDict):
     Put options (holder can redeem early).
     """
 
+class CapFloorHullWhiteKey(TypedDict):
+    """
+    Market identities of a calibrated cap/floor volatility strip.
+    """
+
+    discount_curve_id: Id
+    """
+    Discount curve used for premium and coupon present values.
+    """
+    forward_curve_id: Id
+    """
+    Projection curve used for the coupon's term forward rate.
+    """
+    index_id: Id
+    """
+    Contractual rate index defining the quoted caplet schedule.
+    """
+
+class CapFloorHullWhiteVolatilityPiecewise(TypedDict):
+    """
+    Right-continuous absolute volatility by ACT/365F time from the model's base date.
+    """
+
+    piecewise: PiecewiseConstantCurve
+
+CapFloorHullWhiteVolatility: TypeAlias = CapFloorHullWhiteVolatilityScalar | CapFloorHullWhiteVolatilityPiecewise
+"""
+Absolute short-rate volatility per square root ACT/365F model year.
+"""
+
 class CardPortfolioSpec(TypedDict):
     """
     Portfolio assumptions for a credit-card master trust.
@@ -9334,6 +9496,51 @@ class CreditHierarchySpec(TypedDict):
     levels: list[HierarchyDimension]
     """
     Ordered hierarchy levels, broadest first.
+    """
+
+class CreditIndexState(TypedDict):
+    """
+    Serializable state for credit index data.
+
+    Instead of serializing `Arc<Curve>` directly, we store curve IDs that
+    reference curves present in the `MarketContextState`.
+    """
+
+    base_correlation_curve_id: str
+    """
+    ID of the base correlation curve (must exist in context curves)
+    """
+    correlation_bindings: NotRequired[list[TrancheCorrelationBinding]]
+    """
+    Exact dated correlation sources for calibrated tranches of this index.
+    """
+    id: str
+    """
+    Unique identifier for this credit index
+    """
+    index_credit_curve_id: str
+    """
+    ID of the index hazard curve (must exist in context curves)
+    """
+    issuer_credit_curve_ids: NotRequired[dict[str, Any] | None]
+    """
+    Optional map of issuer ID → hazard curve ID
+    """
+    issuer_recovery_rates: NotRequired[dict[str, Any] | None]
+    """
+    Optional map of issuer ID → recovery rate
+    """
+    issuer_weights: NotRequired[dict[str, Any] | None]
+    """
+    Optional map of issuer ID → weight
+    """
+    num_constituents: int
+    """
+    Number of constituents
+    """
+    recovery_rate: float
+    """
+    Recovery rate
     """
 
 class CreditParams(TypedDict):
@@ -12347,6 +12554,28 @@ class BorrowingBaseRulesDict(TypedDict):
     """
     Concentration limits applied to the eligible collateral before the
     advance rates, in order.
+    """
+
+class CapFloorHullWhiteModel(TypedDict):
+    """
+    Complete fitted model for one cap/floor strip.
+    """
+
+    base_date: DateWire
+    """
+    Valuation date at which the volatility clock starts.
+    """
+    kappa: float
+    """
+    Mean reversion in inverse model years, finite and positive.
+    """
+    key: CapFloorHullWhiteKey
+    """
+    Market roles identifying the fitted strip.
+    """
+    volatility: CapFloorHullWhiteVolatility
+    """
+    Volatility fitted together with this mean reversion.
     """
 
 class CdsIndexConstituentDict(TypedDict):
@@ -16991,6 +17220,11 @@ class CapFloorDict(TypedDict):
     """
     Unique instrument identifier
     """
+    index_id: NotRequired[Id | None]
+    """
+    Contractual index for coupon conventions, fixings and calibrated Hull-White parameters.
+    When omitted the projection curve identifier is also the contractual index.
+    """
     instrument_pricing_overrides: NotRequired[InstrumentPricingOverrides]
     """
     Instrument-owned pricing inputs.
@@ -17439,9 +17673,17 @@ class CdsTrancheDict(TypedDict):
     """
     Optional holiday calendar id
     """
+    copula: TrancheCopula
+    """
+    Contract's selected dependence law, used across valuation and risk.
+    """
     coupon_bp: float
     """
     Running coupon in basis points (e.g., 100 = 1.00%)
+    """
+    credit_events: list[TrancheCreditEvent]
+    """
+    Original-pool loss and recovery increments by recognition date. An empty history is pristine.
     """
     credit_index_id: Id
     """
@@ -17478,6 +17720,10 @@ class CdsTrancheDict(TypedDict):
     """
     Index name (e.g., "CDX.NA.IG", "CDX.NA.HY", "iTraxx EUR")
     """
+    index_version: int
+    """
+    Published version of this index series, starting at one.
+    """
     instrument_pricing_overrides: NotRequired[InstrumentPricingOverrides]
     """
     Instrument-owned pricing inputs.
@@ -17493,11 +17739,6 @@ class CdsTrancheDict(TypedDict):
     notional: Money
     """
     Notional amount of the tranche
-    """
-    realized_loss: NotRequired[float]
-    """
-    Realized (settled) loss on the reference pool as a decimal fraction of
-    the original portfolio notional, in `[0, 1]`.
     """
     scenario_pricing_overrides: NotRequired[ScenarioPricingOverrides]
     """
@@ -24339,6 +24580,10 @@ class MarketContextState(TypedDict):
     persisted to JSON and reconstructed deterministically.
     """
 
+    cap_floor_hw1f_models: NotRequired[list[CapFloorHullWhiteModel]]
+    """
+    Complete cap/floor calibrations in deterministic market-role order.
+    """
     credit_indices: list[CreditIndexState]
     """
     Credit index aggregates (references curves by ID)
@@ -24371,6 +24616,10 @@ class MarketContextState(TypedDict):
     """
     Inflation indices
     """
+    overnight_projections: NotRequired[dict[str, OvernightProjection]]
+    """
+    Overnight roles by authoritative discount source, including conditioned and directly shocked curves.
+    """
     prices: dict[str, MarketScalar]
     """
     Market scalars and prices
@@ -24382,6 +24631,10 @@ class MarketContextState(TypedDict):
     series: list[ScalarTimeSeries]
     """
     Generic time series
+    """
+    student_t_fits: NotRequired[list[StudentTFit]]
+    """
+    Dated single-tranche Student-t fits in authored ID order.
     """
     surfaces: list[VolSurface]
     """
@@ -25274,6 +25527,9 @@ __all__ = [
     "CallScope",
     "CallableRangeAccrual",
     "CapFloor",
+    "CapFloorHullWhiteKey",
+    "CapFloorHullWhiteModel",
+    "CapFloorHullWhiteVolatility",
     "CapFloorVolType",
     "CardPortfolioSpec",
     "CarryDetail",
@@ -25592,6 +25848,7 @@ __all__ = [
     "OveradvancePolicy",
     "OvernightCouponConvention",
     "OvernightIndexConstraintApplication",
+    "OvernightProjection",
     "OvernightSpreadCompounding",
     "PacCollar",
     "PacPayment",
@@ -25718,6 +25975,7 @@ __all__ = [
     "StructuredCredit",
     "StructuredCreditTranche",
     "StubKind",
+    "StudentTFit",
     "SwapNotional",
     "SwapPriority",
     "Swaption",
@@ -25738,6 +25996,9 @@ __all__ = [
     "ToleranceConfig",
     "TouchType",
     "Tranche",
+    "TrancheCopula",
+    "TrancheCorrelationBinding",
+    "TrancheCreditEvent",
     "TrancheDraw",
     "TrancheReadvance",
     "TrancheSeniority",

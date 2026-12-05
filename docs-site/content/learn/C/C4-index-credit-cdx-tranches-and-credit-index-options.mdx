@@ -285,7 +285,7 @@ from finstack_quant.core.market_data import BaseCorrelationCurve
 # Protection bought on the first 3% of losses on the same index, for a 500 bp running coupon.
 equity_tranche = CdsTranche.standard(
     "CDX-0-3",
-    CdsTrancheParams.equity_tranche(
+    CdsTrancheParams.gaussian_equity_tranche(
         "CDX.NA.IG", 43, Money(1_000_000, "USD"), date(2029, 12, 20), 500.0
     ),
     "USD-OIS",

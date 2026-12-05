@@ -61,7 +61,9 @@ def _empty_envelope() -> dict:
 def test_parametric_step_rejects_removed_separate_discount_option() -> None:
     with pytest.raises(ValueError, match="discount_curve_id"):
         CalibrationStep(
-            "NS", ParametricCurveParams(base_date="2026-05-08", discount_curve_id="USD-OIS"), quote_set="rates"
+            "NS",
+            ParametricCurveParams(currency="USD", base_date="2026-05-08", discount_curve_id="USD-OIS"),
+            quote_set="rates",
         )
 
 
@@ -239,7 +241,14 @@ def _request() -> CalibrationEnvelope:
         RateQuote.deposit("USD-DEP-3M", "USD-SOFR-OIS", "3M", 0.052),
         RateQuote.swap("USD-SWAP-2Y", "USD-SOFR-OIS", "2Y", 0.049),
     ]
-    step = CalibrationStep("USD-OIS", DiscountCurveParams(currency="USD", base_date="2026-05-08"))
+    step = CalibrationStep(
+        "USD-OIS",
+        DiscountCurveParams(
+            currency="USD",
+            base_date="2026-05-08",
+            overnight_projection={"index_id": "USD-SOFR-OIS", "projection_curve_id": "USD-OIS"},
+        ),
+    )
     plan = CalibrationPlan([step], quote_sets={"USD-OIS": [quote.id for quote in quotes]})
     return CalibrationEnvelope(plan, market_data=quotes)
 

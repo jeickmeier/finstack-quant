@@ -414,7 +414,9 @@ def test_small_wire_values_pickle_preserves_native_payloads() -> None:
         NodeId("borrower.net-debt"),
         Compounding.from_json('{"periodic":5}'),
         CdsIndexParams.cdx_na_ig(42, 1, 100),
-        CdsTrancheParams.equity_tranche("CDX.NA.IG", 42, Money(1000000, "USD"), datetime.date(2030, 6, 20), 500),
+        CdsTrancheParams.gaussian_equity_tranche(
+            "CDX.NA.IG", 42, Money(1000000, "USD"), datetime.date(2030, 6, 20), 500
+        ),
         PriceExtras(explain=True, metric_pricing_overrides={"bump_config": {"rate_bump_bp": None}}),
     )
     for value in values:

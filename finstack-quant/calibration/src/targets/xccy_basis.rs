@@ -19,8 +19,8 @@
 //! `XccySwap` instances priced through `value_raw` honour `NotionalExchange::MtmResetting`
 //! transparently — the per-period notional and resetting-leg rebalancing cashflows are
 //! computed via the CIP no-FX-vol approximation in `finstack_quant_valuations_rates::xccy_swap::pricing_mtm`.
-//! Today the `XccyBasisTarget` consumes generic `RateQuote::{Deposit, Fra, Swap}` to build
-//! a foreign discount curve.
+//! At least one cross-currency basis swap is required. Supplementary foreign deposits
+//! and independently projected swaps must specify the domestic collateral currency.
 
 use crate::CalibrationReport;
 use crate::api::schema::XccyBasisParams;
@@ -94,7 +94,7 @@ pub(crate) struct XccyBasisTargetParams {
     /// ID for the foreign discount curve being built.
     pub(crate) curve_id: CurveId,
     /// Pre-calibrated domestic discount curve.
-    pub(crate) domestic_discount: Arc<DiscountCurve>,
+    pub(crate) domestic_discount: Arc<dyn finstack_quant_core::market_data::traits::Discounting>,
     /// Interpolation style for the foreign curve.
     pub(crate) solve_interp: InterpStyle,
     /// Extrapolation policy for the foreign curve.
@@ -139,24 +139,55 @@ impl XccyBasisTarget {
                 "XCCY basis calibration supports only Bootstrap; GlobalSolve is unsupported".into(),
             ));
         }
-        let domestic_discount = context.get_discount(&schema_params.domestic_discount_id)?;
+        let domestic_discount = context.get_discounting(&schema_params.domestic_discount_id)?;
 
         let config = global_config.clone();
 
-        // Rates-side preflight: foreign-currency deposits/FRAs/swaps that constrain the
-        // foreign discount curve directly. Required to be present today because the
-        // bootstrap solver needs short-end anchors.
         let rates_quotes: Vec<crate::quotes::RateQuote> = quotes.extract_quotes();
-        let has_rates = !rates_quotes.is_empty();
 
         // XCCY-side preflight: dealer-screen `XccyQuote` quotes (par-spread on
         // either fixed-notional or MtM-resetting XCCY swaps per the pair convention).
         let xccy_quotes: Vec<XccyQuote> = quotes.extract_quotes();
-        let has_xccy = !xccy_quotes.is_empty();
 
-        if !has_rates && !has_xccy {
-            return Err(finstack_quant_core::Error::Input(
-                finstack_quant_core::InputError::TooFewPoints,
+        if xccy_quotes.is_empty() {
+            return Err(finstack_quant_core::Error::Validation(
+                "XCCY calibration requires a cross-currency basis quote; route rates-only curves to discount calibration".into(),
+            ));
+        }
+        let registry =
+            finstack_quant_valuations_core::market::conventions::ConventionRegistry::try_global()?;
+        let first_pair = registry.require_xccy(&xccy_quotes[0].convention)?;
+        for quote in &xccy_quotes {
+            let pair = registry.require_xccy(&quote.convention)?;
+            if [pair.base_index_id.as_str(), pair.quote_index_id.as_str()]
+                .contains(&schema_params.curve_id.as_str())
+            {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "XCCY quote {} requires index projections independent of the fitted foreign discount source {}",
+                    quote.id, schema_params.curve_id
+                )));
+            }
+            if pair.base_currency != schema_params.currency
+                || pair.quote_currency != first_pair.quote_currency
+            {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "XCCY quote {} must have foreign currency {} and common domestic currency {}",
+                    quote.id, schema_params.currency, first_pair.quote_currency
+                )));
+            }
+        }
+        if schema_params.domestic_discount_id == schema_params.curve_id {
+            return Err(finstack_quant_core::Error::Validation(
+                "XCCY domestic and foreign discount sources must be distinct".into(),
+            ));
+        }
+        if quotes.len() != rates_quotes.len() + xccy_quotes.len() {
+            return Err(finstack_quant_core::Error::Validation("XCCY calibration accepts only basis swaps and collateral-qualified foreign rate quotes".into()));
+        }
+        if schema_params.rate_anchor_collateral.len() != rates_quotes.len() {
+            return Err(finstack_quant_core::Error::Validation(
+                "Every supplementary XCCY rate anchor requires an explicit collateral currency"
+                    .into(),
             ));
         }
 
@@ -168,22 +199,50 @@ impl XccyBasisTarget {
         let mut prepared_quotes: Vec<XccyCalibrationQuote> =
             Vec::with_capacity(rates_quotes.len() + xccy_quotes.len());
 
-        if has_rates {
+        for quote in rates_quotes {
+            super::setup::validate_rate_currency(&quote, schema_params.currency)?;
+            if schema_params
+                .rate_anchor_collateral
+                .get(quote.id().as_str())
+                != Some(&first_pair.quote_currency)
+            {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "Foreign rate anchor {} must be collateralized in {}",
+                    quote.id(),
+                    first_pair.quote_currency
+                )));
+            }
+            let projection_id = match &quote {
+                RateQuote::Deposit { .. } => schema_params.curve_id.as_str(),
+                RateQuote::Swap { index, .. } => {
+                    // The pair's independent foreign index supplies projection throughout the fit.
+                    context.get_forward(index.as_str())?;
+                    index.as_str()
+                }
+                _ => {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "Foreign rate anchor {} cannot identify a discount factor under independent projection",
+                        quote.id()
+                    )));
+                }
+            };
+            let ids =
+                discount_and_forward_curve_ids(schema_params.curve_id.as_str(), projection_id);
             let prepared = prepare_rate_calibration_quotes(
-                quotes,
+                &[MarketQuote::Rates(quote)],
                 schema_params.base_date,
-                discount_and_forward_curve_ids(
-                    schema_params.curve_id.as_ref(),
-                    schema_params.curve_id.as_ref(),
-                ),
+                ids,
                 Some(curve_day_count),
                 XCCY_RESIDUAL_NOTIONAL,
-                None,
+                schema_params.conventions.ois_compounding,
             )?;
+            for anchor in &prepared.quotes {
+                anchor.require_discount_cash_dates()?;
+            }
             prepared_quotes.extend(prepared.quotes.into_iter().map(XccyCalibrationQuote::Rates));
         }
 
-        if has_xccy {
+        {
             let mut xccy_curve_ids = finstack_quant_core::FxHashMap::default();
             xccy_curve_ids.insert(
                 "foreign_discount".to_string(),
@@ -379,6 +438,7 @@ mod xccy_quote_calibration_tests {
             base_date: as_of,
             fx_spot: 1.10,
             domestic_discount_id: CurveId::new("USD-OIS"),
+            rate_anchor_collateral: Default::default(),
             method: crate::config::CalibrationMethod::Bootstrap,
             interpolation: InterpStyle::Linear,
             extrapolation: ExtrapolationPolicy::Flat,

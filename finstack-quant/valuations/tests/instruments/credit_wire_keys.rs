@@ -120,7 +120,7 @@ fn structured_credit_tranche_retired_bounds_are_rejected() {
 
 #[test]
 fn cds_tranche_new_carries_schedule_stub_and_date_regime() {
-    let params = CdsTrancheParams::equity_tranche(
+    let params = CdsTrancheParams::gaussian_equity_tranche(
         "CDX.NA.IG",
         42,
         Money::new(10_000_000.0, Currency::USD).expect("money"),

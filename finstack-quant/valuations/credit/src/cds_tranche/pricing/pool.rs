@@ -21,13 +21,37 @@ impl PreparedPool {
         pricer: &CdsTranchePricer,
         index_data: &CreditIndexData,
         maturity: Date,
+        events: &[crate::cds_tranche::TrancheCreditEvent],
     ) -> Result<Self> {
+        let gross_exit: f64 = events.iter().map(|e| e.loss + e.recovered).sum();
+        let live_fraction = 1.0 - gross_exit;
+        if live_fraction <= 0.0 {
+            return Err(Error::Validation(
+                "exhausted pool cannot generate projected defaults".into(),
+            ));
+        }
         if !index_data.has_issuer_curves() {
+            if events.iter().any(|e| !e.exited_issuers.is_empty()) {
+                return Err(Error::Validation(
+                    "homogeneous pool cannot bind named issuer exits".into(),
+                ));
+            }
+            let count = f64::from(index_data.num_constituents());
+            let live = live_fraction * count;
+            if events.iter().any(|e| {
+                let exits = (e.loss + e.recovered) * count;
+                (exits.round() - exits).abs() > 1e-9
+            }) {
+                return Err(Error::Validation(
+                    "historical defaulted notional must reconcile to whole homogeneous names"
+                        .into(),
+                ));
+            }
             let t = pricer.years_from_base(index_data, maturity)?;
             return Ok(Self {
                 kind: PoolKind::Homogeneous(HomogeneousPool::new(
                     pricer,
-                    usize::from(index_data.num_constituents()),
+                    live.round() as usize,
                     pricer.get_default_probability(index_data, t)?,
                     index_data.recovery_rate(),
                 )?),
@@ -43,6 +67,23 @@ impl PreparedPool {
                 "heterogeneous pricing requires complete issuer coverage".to_owned(),
             ));
         }
+        let mut exited = std::collections::BTreeSet::new();
+        for event in events {
+            let mut gross = 0.0;
+            for id in &event.exited_issuers {
+                if !exited.insert(id.as_str()) {
+                    return Err(Error::Validation(format!(
+                        "issuer '{id}' exits the tranche pool twice"
+                    )));
+                }
+                gross += index_data.get_issuer_weight(id)?;
+            }
+            if (gross - event.loss - event.recovered).abs() > 1e-12 {
+                return Err(Error::Validation(
+                    "tranche event does not reconcile to named exited issuer weights".into(),
+                ));
+            }
+        }
         let mut probabilities = Vec::with_capacity(count);
         let mut recoveries = Vec::with_capacity(count);
         let mut weights = Vec::with_capacity(count);
@@ -57,7 +98,7 @@ impl PreparedPool {
             total_weight += weight;
             // Names without exposure must not change the loss distribution or
             // the choice between the binomial and heterogeneous algorithms.
-            if weight == 0.0 {
+            if weight == 0.0 || exited.contains(id.as_str()) {
                 continue;
             }
             let time = curve.day_count().year_fraction(
@@ -67,7 +108,7 @@ impl PreparedPool {
             )?;
             probabilities.push((1.0 - curve.sp(time)?).clamp(0.0, 1.0));
             recoveries.push(index_data.get_issuer_recovery(id)?);
-            weights.push(weight);
+            weights.push(weight / live_fraction);
         }
         if (total_weight - 1.0).abs() > 1e-9 {
             return Err(Error::Validation(
@@ -75,6 +116,11 @@ impl PreparedPool {
             ));
         }
         let count = weights.len();
+        if count == 0 {
+            return Err(Error::Validation(
+                "positive live pool notional requires a surviving issuer".into(),
+            ));
+        }
         let uniform = |values: &[f64]| {
             values
                 .iter()

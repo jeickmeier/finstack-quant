@@ -21,7 +21,9 @@ use finstack_quant_core::market_data::context::MarketContext;
 #[cfg(test)]
 use finstack_quant_core::market_data::fixings::fixing_series_id;
 use finstack_quant_core::market_data::scalars::ScalarTimeSeries;
-use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve};
+#[cfg(test)]
+use finstack_quant_core::market_data::term_structures::DiscountCurve;
+use finstack_quant_core::market_data::term_structures::ForwardCurve;
 use finstack_quant_core::money::Money;
 use rust_decimal::Decimal;
 
@@ -188,7 +190,7 @@ fn resolve_compounded_fixing_calendar(
 /// fixings and invalid monetary cashflows.
 pub(crate) fn projected_compounded_float_leg_schedule(
     irs: &InterestRateSwap,
-    disc: &DiscountCurve,
+    disc: &dyn finstack_quant_core::market_data::traits::Discounting,
     proj: Option<&ForwardCurve>,
     as_of: Date,
     fixings: Option<&ScalarTimeSeries>,
@@ -407,6 +409,9 @@ pub(crate) fn float_leg_schedule_with_curves_as_of(
     include_projected_fixings: bool,
 ) -> Result<CashFlowSchedule> {
     let float = irs.resolved_float_leg()?;
+    if let Some(market) = curves {
+        market.validate_projection_index(&float.forward_curve_id, &float.index_id)?;
+    }
     if matches!(
         float.compounding,
         FloatingLegCompounding::CompoundedInArrears { .. }
@@ -414,7 +419,7 @@ pub(crate) fn float_leg_schedule_with_curves_as_of(
             | FloatingLegCompounding::CompoundedWithRateCutoff { .. }
     ) && let Some(market) = curves
     {
-        let disc = market.get_discount(irs.fixed_leg.discount_curve_id.as_ref())?;
+        let disc = market.get_discounting(irs.fixed_leg.discount_curve_id.as_ref())?;
         let proj = if irs.is_single_curve_ois() {
             // `disc` already resolved under the shared curve ID; unified curve
             // storage cannot also hold a forward curve under the same key.

@@ -28,7 +28,7 @@
 use finstack_quant_calibration::CalibrationConfig;
 use finstack_quant_calibration::api::engine;
 use finstack_quant_calibration::api::schema::{
-    CalibrationEnvelope, CalibrationPlan, CalibrationStep, StepParams, SurfaceExtrapolationPolicy,
+    CalibrationEnvelope, CalibrationPlan, CalibrationStep, FittedExpiryExtrapolation, StepParams,
     SviSurfaceParams, VolSurfaceParams,
 };
 use finstack_quant_calibration::quotes::MarketQuote;
@@ -206,6 +206,8 @@ fn svi_surface_grid_is_calendar_monotone_under_nonflat_curve() {
             id: "svi_step".to_string(),
             quote_set: "svi_quotes".to_string(),
             params: StepParams::SviSurface(SviSurfaceParams {
+                expiry_extrapolation: FittedExpiryExtrapolation::Error,
+                slice_vol_tolerance: 0.005,
                 vol_surface_id: "SPX-SVI".to_string(),
                 base_date,
                 underlying_ticker: UNDERLYING.to_string(),
@@ -357,9 +359,11 @@ fn calibrated_surfaces_preserve_total_variance_between_published_expiries() {
             target_strikes: strikes.clone(),
             spot_override: Some(SPOT),
             dividend_yield_override: Some(0.0),
-            expiry_extrapolation: SurfaceExtrapolationPolicy::Error,
+            expiry_extrapolation: FittedExpiryExtrapolation::Error,
         }),
         StepParams::SviSurface(SviSurfaceParams {
+            expiry_extrapolation: FittedExpiryExtrapolation::Error,
+            slice_vol_tolerance: 0.005,
             vol_surface_id: "FLAT-VOL".into(),
             base_date,
             underlying_ticker: UNDERLYING.into(),
@@ -455,9 +459,11 @@ fn surface_acceptance_policy_preserves_fit_and_execution_controls() {
             target_strikes: strikes.clone(),
             spot_override: Some(SPOT),
             dividend_yield_override: Some(0.0),
-            expiry_extrapolation: SurfaceExtrapolationPolicy::Error,
+            expiry_extrapolation: FittedExpiryExtrapolation::Error,
         }),
         StepParams::SviSurface(SviSurfaceParams {
+            expiry_extrapolation: FittedExpiryExtrapolation::Error,
+            slice_vol_tolerance: 0.005,
             vol_surface_id: "MATRIX".into(),
             base_date,
             underlying_ticker: UNDERLYING.into(),
@@ -615,6 +621,8 @@ fn svi_density_scan_obeys_global_arbitrage_and_report_policy() {
                         id: "surface".into(),
                         quote_set: "quotes".into(),
                         params: StepParams::SviSurface(SviSurfaceParams {
+                            expiry_extrapolation: FittedExpiryExtrapolation::Error,
+                            slice_vol_tolerance: 0.005,
                             vol_surface_id: "DENSITY".into(),
                             base_date,
                             underlying_ticker: UNDERLYING.into(),

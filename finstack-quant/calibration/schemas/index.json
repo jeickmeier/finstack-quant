@@ -2,7 +2,7 @@
   "artifacts": [
     {
       "$id": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json",
-      "bytes": 224147,
+      "bytes": 243351,
       "kind": "input",
       "path": "schemas/calibration/1/calibration.schema.json",
       "summary": "Build a market from quotes: a calibration plan, flat market data, and any pre-built curves or surfaces.",
@@ -11,7 +11,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/calibration/1/calibration_result.schema.json",
-      "bytes": 141033,
+      "bytes": 151690,
       "kind": "output",
       "path": "schemas/calibration/1/calibration_result.schema.json",
       "summary": "The calibrated market snapshot with the plan-level and per-step fit reports.",
@@ -65,7 +65,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/calibration/1/step_params.schema.json",
-      "bytes": 59170,
+      "bytes": 65375,
       "kind": "component",
       "path": "schemas/calibration/1/step_params.schema.json",
       "summary": "Kind-tagged parameters of one calibration step, flattened into `CalibrationStep`.",
@@ -83,7 +83,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/market/1/cds_tranche_quote.schema.json",
-      "bytes": 5933,
+      "bytes": 8823,
       "kind": "component",
       "path": "schemas/market/1/cds_tranche_quote.schema.json",
       "summary": "Index tranche upfront quote.",
@@ -110,7 +110,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/market/1/market_quote.schema.json",
-      "bytes": 31323,
+      "bytes": 33695,
       "kind": "component",
       "path": "schemas/market/1/market_quote.schema.json",
       "summary": "One market observation, tagged by asset class.",

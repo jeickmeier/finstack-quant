@@ -1079,6 +1079,7 @@ export interface CoreNamespace {
   readonly InflationIndex: typeof wasm.InflationIndex;
   readonly MarketContext: typeof wasm.MarketContext;
   readonly ConvertedMoney: typeof wasm.ConvertedMoney;
+  readonly Discounting: typeof wasm.Discounting;
   readonly FxConversionPolicy: typeof wasm.FxConversionPolicy;
   readonly FxRateResult: typeof wasm.FxRateResult;
   readonly FxMatrix: typeof wasm.FxMatrix;
@@ -2293,7 +2294,7 @@ export interface CalibrationNamespace {
    * Callers must place the returned value in `modelConfig.lmmBaseVol` before
    * pricing; the Bermudan pricer never reads or fits the surface itself.
    * @param instrumentJson - Canonical Bermudan swaption instrument envelope, as a plain object or its JSON string.
-   * @param market - Reusable market handle containing discount and swaption-volatility inputs.
+   * @param market - Reusable market carrying the discount curve and dated Black swaption surface. Its clock must start on asOf and the target expiry and ATM strike must lie within the observed grid.
    * @param asOf - ISO-8601 valuation date.
    * @returns Positive finite LMM base volatility.
    *
@@ -2653,7 +2654,7 @@ export interface CalibrationNamespace {
    *
    * # Arguments
    *
-   * * `fields` - Quote fields including the index and series, ISO maturity date, decimal attachment and detachment in [0, 1] with attachment below detachment, decimal upfront in [-1, 1], positive running coupon in basis points, and currency/documentation convention.
+   * * `fields` - Quote fields including the index and series, ISO maturity date, decimal attachment and detachment in [0, 1] with attachment below detachment, decimal upfront in [-1, 1], positive running coupon in basis points and currency/documentation convention. Specify the published index_version, ISO settlement_date, upfront_basis (clean or actual_cash), dated credit_events with exited issuer IDs, and positive fit_tolerance in PV per original tranche notional.
    *
    * @returns The validated canonical CDS index tranche quote object.
    *
@@ -2662,7 +2663,7 @@ export interface CalibrationNamespace {
    * Throws `TypeError` for non-JSON values including nonfinite numbers, or
    * `FinstackError` with kind `validation` for malformed fields, invalid dates or
    * conventions, or violated tranche, upfront, or coupon bounds.
-   * @param fields - Quote fields including the index and series, ISO maturity date, decimal attachment and detachment in [0, 1] with attachment below detachment, decimal upfront in [-1, 1], positive running coupon in basis points, and currency/documentation convention.
+   * @param fields - Quote fields including the index and series, ISO maturity date, decimal attachment and detachment in [0, 1] with attachment below detachment, decimal upfront in [-1, 1], positive running coupon in basis points and currency/documentation convention. Specify the published index_version, ISO settlement_date, upfront_basis (clean or actual_cash), dated credit_events with exited issuer IDs, and positive fit_tolerance in PV per original tranche notional.
    */
   readonly cdsTrancheQuote: typeof wasm.cdsTrancheQuote;
   /**
@@ -5330,11 +5331,12 @@ export interface ModelsVolatilityNamespace {
    *
    * Throws a JavaScript exception if lengths differ, fewer than five quotes are
    * supplied, an input is outside its domain, the optimizer fails to converge,
-   * or the fit violates the SVI no-arbitrage conditions.
+   * the fit violates the SVI no-arbitrage conditions, or any fitted Black volatility misses its quote by more than `maxVolError`.
    * @param strikes - Positive strikes (at least five).
    * @param vols - Black implied vols (decimal) aligned one-for-one with `strikes`.
    * @param forward - Positive forward at `expiry`.
    * @param expiry - Positive time to expiry in years.
+   * @param maxVolError - Finite, nonnegative maximum absolute error per quoted strike in annual Black volatility, in decimal units (0.001 is 0.1 volatility points).
    * @returns Validated SVI parameters `{ a, b, rho, m, sigma }`.
    */
   readonly calibrateSvi: typeof wasm.calibrateSvi;
@@ -5702,11 +5704,12 @@ export interface ModelsVolatilityNamespace {
    * @param config - Rust `ArbitrageCheckConfig` as a wire object or JSON text. Omitted fields use Rust defaults.
    * The density, calendar and Dupire checks default to enabled. Optional `check_call_price_spreads`
    * enables the Black premium checks. `calendar_probe_scope` selects earlier-row clamped probes
-   * or strict later-row overlap probes. The latter and the call-price checks require one positive
+   * or all knots from both rows inside their shared support. Missing shared support appears in
+   * `calendar_coverage_gaps` and fails the report. The common-overlap and call-price checks require one positive
    * finite forward per expiry. Other forward-dependent checks can broadcast one forward.
    * An optional `max_volatility` cap uses the surface’s native annualized quote units and needs no forward data. The
    * non-negative `tolerance` and `min_severity` set the comparison and report thresholds.
-   * @returns The `ArbitrageReport` object (`vol_surface_id`, `violations` sorted most severe first, `passed`, `counts_by_type`, `counts_by_severity`).
+   * @returns The `ArbitrageReport` object (`vol_surface_id`, `violations` sorted most severe first, `calendar_coverage_gaps`, `passed`, `counts_by_type`, `counts_by_severity`).
    *
    * # Errors
    *
@@ -5724,7 +5727,7 @@ export interface ModelsVolatilityNamespace {
    * @param vols - Implied volatilities as nested rows: one `number[]` per expiry, one decimal volatility per strike.
    * @param forwardPrices - One forward price to broadcast, or one per expiry.
    * @param tolerance - Optional non-negative violation tolerance; omitted uses the Rust `DEFAULT_ARBITRAGE_TOLERANCE` (1e-10).
-   * @returns The `ArbitrageReport` object (`vol_surface_id`, `violations`, `passed`, `counts_by_type`, `counts_by_severity`).
+   * @returns The `ArbitrageReport` object (`vol_surface_id`, `violations`, `calendar_coverage_gaps`, `passed`, `counts_by_type`, `counts_by_severity`).
    *
    * # Errors
    *
@@ -8382,15 +8385,15 @@ export interface ValuationsInstrumentsNamespace {
    *
    * * `fields` - Tranche terms in the wire shape. Attachment and detachment are
    *   in percent points, notional is positive Money, and coupon is in basis points.
-   *   Omit realized loss to use zero.
+   *   Supply index version, dated pool credit events, and the copula selection.
    *
-   * @param fields - Tranche terms, with attachment and detachment in percent points, a positive Money notional, ISO-8601 maturity, and a finite running coupon in basis points. Omit realized loss to use zero.
-   * @returns The validated `CdsTrancheParams` object, including the realized-loss default.
+   * @param fields - Tranche terms, with attachment and detachment in percent points, a positive Money notional, ISO-8601 maturity, and a finite running coupon in basis points. Supply the index version, dated pool credit events, and copula selection.
+   * @returns The validated `CdsTrancheParams` object, including its credit history and dependence law.
    * @throws Error - Throws with kind `invalid_type` if the argument cannot be represented as JSON, and kind `validation` for invalid fields or tranche bounds.
    */
   readonly cdsTrancheParams: typeof wasm.cdsTrancheParams;
   /**
-   * Equity tranche, 0% to 3% (mirrors Rust `CdsTrancheParams::equity_tranche`).
+   * Equity tranche, 0% to 3% (mirrors Rust `CdsTrancheParams::gaussian_equity_tranche`).
    * @param indexName - Index family name, e.g. `"CDX.NA.IG"`.
    * @param series - Published series number of the index.
    * @param notional - Positive tranche notional as a `Money` plain object.
@@ -8399,9 +8402,9 @@ export interface ValuationsInstrumentsNamespace {
    * @returns The `CdsTrancheParams` plain object for `CdsTranche.standard`.
    * @throws Error - Throws with kind `validation` for malformed market terms or a nonpositive `notional`, and kind `invalid_type` for a wrong argument type.
    */
-  readonly cdsTrancheParamsEquityTranche: typeof wasm.cdsTrancheParamsEquityTranche;
+  readonly cdsTrancheParamsGaussianEquityTranche: typeof wasm.cdsTrancheParamsGaussianEquityTranche;
   /**
-   * Mezzanine tranche, 3% to 7% (mirrors Rust `CdsTrancheParams::mezzanine_tranche`).
+   * Mezzanine tranche, 3% to 7% (mirrors Rust `CdsTrancheParams::gaussian_mezzanine_tranche`).
    * @param indexName - Index family name, e.g. `"CDX.NA.IG"`.
    * @param series - Published series number of the index.
    * @param notional - Positive tranche notional as a `Money` plain object.
@@ -8410,7 +8413,7 @@ export interface ValuationsInstrumentsNamespace {
    * @returns The `CdsTrancheParams` plain object for `CdsTranche.standard`.
    * @throws Error - Throws with kind `validation` for malformed market terms or a nonpositive `notional`, and kind `invalid_type` for a wrong argument type.
    */
-  readonly cdsTrancheParamsMezzanineTranche: typeof wasm.cdsTrancheParamsMezzanineTranche;
+  readonly cdsTrancheParamsGaussianMezzanineTranche: typeof wasm.cdsTrancheParamsGaussianMezzanineTranche;
   /**
    * Wrap a bare instrument spec in the canonical envelope after validating it.
    *

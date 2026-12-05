@@ -513,7 +513,7 @@ pub fn xccy_quote(
 ///
 /// # Arguments
 ///
-/// * `fields` - Quote fields including the index and series, ISO maturity date, decimal attachment and detachment in [0, 1] with attachment below detachment, decimal upfront in [-1, 1], positive running coupon in basis points, and currency/documentation convention.
+/// * `fields` - Quote fields including the index and series, ISO maturity date, decimal attachment and detachment in [0, 1] with attachment below detachment, decimal upfront in [-1, 1], positive running coupon in basis points and currency/documentation convention. Specify the published index_version, ISO settlement_date, upfront_basis (clean or actual_cash), dated credit_events with exited issuer IDs, and positive fit_tolerance in PV per original tranche notional.
 ///
 /// @returns The validated canonical CDS index tranche quote object.
 ///
@@ -522,7 +522,7 @@ pub fn xccy_quote(
 /// Throws `TypeError` for non-JSON values including nonfinite numbers, or
 /// `FinstackError` with kind `validation` for malformed fields, invalid dates or
 /// conventions, or violated tranche, upfront, or coupon bounds.
-/// @param fields - Quote fields including the index and series, ISO maturity date, decimal attachment and detachment in [0, 1] with attachment below detachment, decimal upfront in [-1, 1], positive running coupon in basis points, and currency/documentation convention.
+/// @param fields - Quote fields including the index and series, ISO maturity date, decimal attachment and detachment in [0, 1] with attachment below detachment, decimal upfront in [-1, 1], positive running coupon in basis points and currency/documentation convention. Specify the published index_version, ISO settlement_date, upfront_basis (clean or actual_cash), dated credit_events with exited issuer IDs, and positive fit_tolerance in PV per original tranche notional.
 #[wasm_bindgen(js_name = cdsTrancheQuote, unchecked_return_type = "generated.calibration.CdsTrancheQuote")]
 pub fn cds_tranche_quote(
     #[wasm_bindgen(unchecked_param_type = "generated.calibration.CdsTrancheQuote")] fields: JsValue,

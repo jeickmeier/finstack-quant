@@ -85,12 +85,11 @@ impl MetricCalculator for RateDv01 {
         if let Some((id, curve)) = &forward
             && let Some(recipe) = curve.rate_calibration()
         {
-            let shared_ois = recipe.ois_compounding.is_some()
-                && matches!(
-                    &recipe.role,
-                    RateCalibrationCurveRole::Projection { discount_curve_id: linked, .. }
-                    if linked == discount_id
-                );
+            let shared_ois = matches!(
+                &recipe.role,
+                RateCalibrationCurveRole::LinkedOvernight { discount_curve_id: linked, .. }
+                if linked == discount_id
+            );
             if !shared_ois {
                 result.push((
                     (*id).clone(),

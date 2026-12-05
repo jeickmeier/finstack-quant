@@ -120,7 +120,9 @@ pub struct ArbitrageReport {
     pub vol_surface_id: String,
     /// All violations found, sorted by severity (critical first).
     pub violations: Vec<ArbitrageViolation>,
-    /// Whether the surface passes all checks (no violations above Negligible).
+    /// Missing or point-only coverage between adjacent expiries for the common-support calendar check.
+    pub calendar_coverage_gaps: Vec<String>,
+    /// Whether all selected checks have coverage and no violations above Negligible.
     pub passed: bool,
     /// Count of violations by type.
     pub counts_by_type: BTreeMap<ArbitrageType, usize>,
@@ -150,6 +152,7 @@ impl ArbitrageReport {
         Self {
             vol_surface_id,
             violations,
+            calendar_coverage_gaps: Vec::new(),
             passed,
             counts_by_type,
             counts_by_severity,

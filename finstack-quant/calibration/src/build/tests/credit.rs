@@ -155,9 +155,14 @@ fn credit_coupon_anchors_follow_trade_date_across_all_quarterly_rolls() {
             assert!(cds.upfront.unwrap().0 > trade, "CDS trade {trade}");
 
             let tranche_quote = CdsTrancheQuote {
+                fit_tolerance: 1e-3,
+                upfront_basis: crate::quotes::CdsUpfrontBasis::ActualCash,
+                settlement_date: cds.upfront.unwrap().0,
+                credit_events: Vec::new(),
                 id: "TRANCHE-ROLL".into(),
                 index: "CDX.NA.IG".to_string(),
                 series: 46,
+                index_version: 1,
                 attachment: 0.03,
                 detachment: 0.07,
                 maturity: Date::from_calendar_date(2031, December, 20).unwrap(),

@@ -4,6 +4,7 @@ use crate::cap_floor::{CapFloor, OvernightSpreadCompounding};
 use finstack_quant_cashflows::builder::SchedulePeriod;
 use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
 use finstack_quant_core::market_data::context::MarketContext;
+#[cfg(test)]
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_valuations_core::instruments::pricing::overnight::{
     OvernightCouponProjectionInput, OvernightObservationExposure, OvernightProjectionCurve,
@@ -46,7 +47,7 @@ pub(crate) struct OptionedCapletInputs {
 
 fn fixing_series_id(cap_floor: &CapFloor) -> finstack_quant_core::Result<String> {
     let index_id = finstack_quant_core::market_data::fixings::validate_fixing_index_id(
-        cap_floor.forward_curve_id.as_str(),
+        cap_floor.contractual_index(),
     )?;
     Ok(finstack_quant_core::market_data::fixings::fixing_series_id(
         index_id,
@@ -63,6 +64,10 @@ pub(crate) fn resolve_optioned_coupon(
     let spread = cap_floor.spread_rate()?;
 
     if let Some(overnight) = &cap_floor.overnight_coupon {
+        market.validate_projection_index(
+            &cap_floor.forward_curve_id,
+            &cap_floor.contractual_index().into(),
+        )?;
         let forward_curve = match market.get_forward(cap_floor.forward_curve_id.as_ref()) {
             Ok(curve) => Some(curve),
             Err(_) if cap_floor.forward_curve_id == cap_floor.discount_curve_id => None,
@@ -71,7 +76,7 @@ pub(crate) fn resolve_optioned_coupon(
         let discount_projection = if forward_curve.is_none()
             && cap_floor.forward_curve_id == cap_floor.discount_curve_id
         {
-            Some(market.get_discount(cap_floor.discount_curve_id.as_ref())?)
+            Some(market.get_discounting(cap_floor.discount_curve_id.as_ref())?)
         } else {
             None
         };
@@ -108,7 +113,7 @@ pub(crate) fn resolve_optioned_coupon(
         let projection = project_overnight_coupon(OvernightCouponProjectionInput {
             curve: projection_curve,
             fixings,
-            fixing_id: cap_floor.forward_curve_id.as_str(),
+            fixing_id: cap_floor.contractual_index(),
             as_of,
             accrual_start: period.accrual_start,
             accrual_end: period.accrual_end,
@@ -141,7 +146,6 @@ pub(crate) fn resolve_optioned_coupon(
         });
     }
 
-    let forward_curve = market.get_forward(cap_floor.forward_curve_id.as_ref())?;
     let fixing_date = period.reset_date.unwrap_or(period.accrual_start);
     // Valuation is at start of day: a fixing dated exactly `as_of` is not yet
     // published, while earlier fixings must be supplied as observations.
@@ -160,12 +164,20 @@ pub(crate) fn resolve_optioned_coupon(
             Err(err) => return Err(err),
         };
         series.get_value_exact(fixing_date)?
+    } else if cap_floor.forward_curve_id == cap_floor.discount_curve_id {
+        market.validate_term_projection(&cap_floor.forward_curve_id)?;
+        let discount = market.get_discounting(&cap_floor.discount_curve_id)?;
+        (discount.df_between_dates(period.accrual_end, period.accrual_start)? - 1.0)
+            / period.accrual_year_fraction
     } else {
-        forward_curve.as_ref().rate_between_dates(
-            period.accrual_start,
-            period.accrual_end,
-            period.accrual_year_fraction,
-        )?
+        market.validate_term_projection(&cap_floor.forward_curve_id)?;
+        market
+            .get_forward(&cap_floor.forward_curve_id)?
+            .rate_between_dates(
+                period.accrual_start,
+                period.accrual_end,
+                period.accrual_year_fraction,
+            )?
     };
 
     Ok(OptionedCouponProjection {
@@ -190,7 +202,7 @@ pub(crate) fn resolve_optioned_caplet_inputs(
 ) -> finstack_quant_core::Result<OptionedCapletInputs> {
     let coupon = resolve_optioned_coupon(cap_floor, period, market, as_of)?;
     let discount_factor = if coupon.payment_date > as_of {
-        let discount = market.get_discount(cap_floor.discount_curve_id.as_ref())?;
+        let discount = market.get_discounting(cap_floor.discount_curve_id.as_ref())?;
         discount
             .as_ref()
             .df_between_dates(as_of, coupon.payment_date)?
@@ -280,6 +292,7 @@ mod tests {
             frequency: None,
             day_count: DayCount::Act360,
             discount_curve_id: "USD-OIS".into(),
+            index_id: None,
             forward_curve_id: "USD-SOFR-OIS".into(),
             vol_surface_id: "USD-CAP-VOL".into(),
         })

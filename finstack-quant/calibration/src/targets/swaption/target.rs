@@ -14,7 +14,6 @@ use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::surfaces::SabrParameterData;
 use finstack_quant_core::market_data::surfaces::VolCube;
 use finstack_quant_core::market_data::surfaces::VolQuoteType;
-use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_models::volatility::sabr::{SabrCalibrator, SabrParameters, SabrShift};
 use finstack_quant_valuations_core::market::conventions::ConventionRegistry;
 use finstack_quant_valuations_rates::swaption::contractual_swap_tenor_years;
@@ -174,8 +173,7 @@ pub(crate) fn solve(
         let fwd_rate =
             calculate_forward_swap_rate_dates(params, swap_start, swap_end, &leg_conv, context)?;
 
-        let mut strikes = Vec::new();
-        let mut vols = Vec::new();
+        let mut points = Vec::new();
         let mut quote_error: Option<String> = None;
 
         for q in bucket_quotes {
@@ -186,9 +184,8 @@ pub(crate) fn solve(
                 ..
             } = q
             {
-                strikes.push(*strike);
                 match validate_quoted_vol(*vol, *quote_type, params.vol_convention) {
-                    Ok(v) => vols.push(v),
+                    Ok(v) => points.push((*strike, v)),
                     Err(e) => {
                         quote_error = Some(format!(
                             "Invalid swaption vol quote at strike={:.12}: {}",
@@ -205,11 +202,12 @@ pub(crate) fn solve(
             continue;
         }
 
+        let (strikes, vols) = crate::targets::setup::optimizer_smile(&points);
         if strikes.len() < 3 {
             bucket_errors.insert(
                 (*kb_exp, *kb_ten),
                 format!(
-                    "Need at least 3 strikes to calibrate SABR; got {}",
+                    "Need at least 3 distinct strikes to calibrate SABR; got {}",
                     strikes.len()
                 ),
             );
@@ -460,27 +458,18 @@ Set params.sabr_extrapolation='clamp' to allow flat extrapolation.",
             let expiry =
                 day_count.year_fraction(params.base_date, *expiry, DayCountContext::default())?;
             let tenor = contractual_swap_tenor_years(start, end)?;
-            let fitted = match params.vol_convention {
-                SwaptionVolConvention::Normal => {
-                    finstack_quant_models::volatility::get_cube_vol_clamped(
-                        &cube,
-                        expiry,
-                        tenor,
-                        *strike,
-                        finstack_quant_models::volatility::VolatilityConvention::Normal,
-                    )
-                }
+            use finstack_quant_models::volatility::{VolatilityConvention, get_cube_vol};
+            let convention = match params.vol_convention {
+                SwaptionVolConvention::Normal => VolatilityConvention::Normal,
                 SwaptionVolConvention::Lognormal
-                | SwaptionVolConvention::ShiftedLognormal { .. } => {
-                    finstack_quant_models::volatility::get_cube_vol_clamped(
-                        &cube,
-                        expiry,
-                        tenor,
-                        *strike,
-                        finstack_quant_models::volatility::VolatilityConvention::Lognormal,
-                    )
-                }
-            }?;
+                | SwaptionVolConvention::ShiftedLognormal { .. } => VolatilityConvention::Lognormal,
+            };
+            let fitted = get_cube_vol(&cube, expiry, tenor, *strike, convention).map_err(|error| {
+                finstack_quant_core::Error::Validation(format!(
+                    "Published swaption cube cannot reprice quote '{}' at expiry {expiry}, tenor {tenor}, strike {strike}: {error}",
+                    vol_quote.id()
+                ))
+            })?;
             residuals.insert(vol_quote.id().to_string(), fitted - vol);
         }
     }
@@ -719,7 +708,7 @@ fn calculate_forward_swap_rate_dates(
     leg_conv: &SwaptionLegConventions<'_>,
     context: &MarketContext,
 ) -> Result<f64> {
-    let disc = context.get_discount(&params.discount_curve_id)?;
+    let disc = context.get_discounting(&params.discount_curve_id)?;
 
     // PV01/annuity using a proper fixed-leg schedule.
     let pv01 = calculate_pv01_proper(swap_start, swap_end, leg_conv, disc.as_ref())?;

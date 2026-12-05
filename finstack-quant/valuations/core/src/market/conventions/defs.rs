@@ -79,6 +79,8 @@ pub struct RateIndexConventions {
     // Swap market defaults
     /// Market-standard calendar identifier.
     pub market_calendar_id: String,
+    /// Calendar of published benchmark observations and historical fixing lags.
+    pub fixing_calendar_id: String,
     /// Market-standard spot settlement lag (business days).
     pub market_settlement_days: i32,
     /// Market-standard business day convention.
@@ -87,6 +89,10 @@ pub struct RateIndexConventions {
     pub default_fixed_leg_day_count: DayCount,
     /// Market-standard fixed leg frequency.
     pub default_fixed_leg_frequency: Tenor,
+    /// Whether a spot-start month/year tenor preserves the last business day of the month.
+    pub swap_end_of_month: bool,
+    /// Stub rule for the fixed and floating coupon grids of a benchmark swap.
+    pub swap_stub: finstack_quant_core::dates::StubKind,
 }
 
 /// Regional ISDA CDS schedule family.
@@ -480,6 +486,8 @@ mod tests {
     fn convention_structs_reject_unknown_fields() {
         assert_rejects_unknown::<RateIndexConventions>(
             serde_json::to_value(RateIndexConventions {
+                swap_end_of_month: true,
+                swap_stub: finstack_quant_core::dates::StubKind::ShortFront,
                 currency: Currency::USD,
                 kind: RateIndexKind::OvernightRfr,
                 tenor: None,
@@ -489,6 +497,7 @@ mod tests {
                 default_reset_lag_days: 0,
                 ois_compounding: None,
                 market_calendar_id: "usny".to_string(),
+                fixing_calendar_id: "usny".to_string(),
                 market_settlement_days: 2,
                 market_business_day_convention: BusinessDayConvention::ModifiedFollowing,
                 default_fixed_leg_day_count: DayCount::Act360,

@@ -7,6 +7,7 @@
 use super::*;
 use crate::api::{engine, schema::StepParams};
 use finstack_quant_core::canonical::content_hash;
+use finstack_quant_core::dates::Date;
 use finstack_quant_core::types::InstrumentId;
 use finstack_quant_valuations_credit::cds_tranche::CdsTranche;
 use serde::Serialize;
@@ -127,7 +128,8 @@ fn base_correlation_performance_control_export() {
             _ => None,
         })
         .collect();
-    let target = BaseCorrelationTarget::new(params.clone(), market.clone());
+    let target =
+        BaseCorrelationTarget::new(params.clone(), market.clone()).expect("tranche copula");
     let mut prepared = target
         .prepare_quotes(quotes)
         .expect("canonical quote trades");

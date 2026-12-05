@@ -653,6 +653,7 @@
       "DayCount",
       "DayCountContext",
       "DiscountCurve",
+      "Discounting",
       "FinstackConfig",
       "FiscalConfig",
       "ForwardCurve",
@@ -1451,7 +1452,13 @@
       "hasIssuerCurves",
       "issuerIds"
     ],
-    "getters": ["baseCorrelationCurve", "indexCreditCurve", "numConstituents", "recoveryRate"]
+    "getters": [
+      "baseCorrelationCurve",
+      "correlationBindings",
+      "indexCreditCurve",
+      "numConstituents",
+      "recoveryRate"
+    ]
   },
   "core.VolSurface": {
     "kind": "class",
@@ -1571,6 +1578,7 @@
       "getBaseCorrelation",
       "getCreditIndex",
       "getDiscount",
+      "getDiscounting",
       "getForward",
       "getFxDeltaVolSurface",
       "getHazard",
@@ -1603,6 +1611,13 @@
     "statics": ["fromJson"],
     "methods": ["free", "toJson"],
     "getters": ["amount", "rate"]
+  },
+  "core.Discounting": {
+    "kind": "class",
+    "constructor": false,
+    "statics": [],
+    "methods": ["df", "dfOnDate", "free"],
+    "getters": []
   },
   "core.FxConversionPolicy": {
     "kind": "class",
@@ -4942,8 +4957,8 @@
       "cdsIndexParamsCdxNaIg",
       "cdsIndexParamsItraxxEurope",
       "cdsTrancheParams",
-      "cdsTrancheParamsEquityTranche",
-      "cdsTrancheParamsMezzanineTranche",
+      "cdsTrancheParamsGaussianEquityTranche",
+      "cdsTrancheParamsGaussianMezzanineTranche",
       "computeQuotes",
       "convertibleSpotLadder",
       "convertibleSpotLadderTable",
@@ -5887,6 +5902,7 @@
       "forwardCurveId",
       "frequency",
       "id",
+      "indexId",
       "instrumentPricingOverrides",
       "maturity",
       "metricPricingOverrides",
@@ -5974,7 +5990,9 @@
       "attributes",
       "businessDayConvention",
       "calendarId",
+      "copula",
       "couponBp",
+      "creditEvents",
       "creditIndexId",
       "dateRegime",
       "dayCount",
@@ -5985,11 +6003,11 @@
       "frequency",
       "id",
       "indexName",
+      "indexVersion",
       "instrumentPricingOverrides",
       "maturity",
       "metricPricingOverrides",
       "notional",
-      "realizedLoss",
       "scenarioPricingOverrides",
       "series",
       "side",
@@ -9105,6 +9123,7 @@
       "free",
       "frequency",
       "id",
+      "indexId",
       "instrumentPricingOverrides",
       "maturity",
       "metricPricingOverrides",
@@ -9191,7 +9210,9 @@
       "build",
       "businessDayConvention",
       "calendarId",
+      "copula",
       "couponBp",
+      "creditEvents",
       "creditIndexId",
       "dateRegime",
       "dayCount",
@@ -9201,11 +9222,11 @@
       "frequency",
       "id",
       "indexName",
+      "indexVersion",
       "instrumentPricingOverrides",
       "maturity",
       "metricPricingOverrides",
       "notional",
-      "realizedLoss",
       "scenarioPricingOverrides",
       "series",
       "side",
@@ -9598,10 +9619,10 @@
   "valuations.instruments.cdsTrancheParams": {
     "kind": "function"
   },
-  "valuations.instruments.cdsTrancheParamsEquityTranche": {
+  "valuations.instruments.cdsTrancheParamsGaussianEquityTranche": {
     "kind": "function"
   },
-  "valuations.instruments.cdsTrancheParamsMezzanineTranche": {
+  "valuations.instruments.cdsTrancheParamsGaussianMezzanineTranche": {
     "kind": "function"
   },
   "valuations.instruments.instrumentEnvelopeFromSpec": {

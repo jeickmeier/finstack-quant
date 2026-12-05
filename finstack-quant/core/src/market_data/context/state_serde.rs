@@ -106,6 +106,9 @@ pub struct CreditIndexState {
     pub index_credit_curve_id: String,
     /// ID of the base correlation curve (must exist in context curves)
     pub base_correlation_curve_id: String,
+    /// Exact dated correlation sources for calibrated tranches of this index.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub correlation_bindings: Vec<crate::market_data::term_structures::TrancheCorrelationBinding>,
     /// Optional map of issuer ID → hazard curve ID
     #[serde(
         default,
@@ -148,7 +151,7 @@ where
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
-// Every key except `fx` is mandatory. `hierarchy` is listed here rather than
+// Collections without an omission policy are mandatory. `hierarchy` is listed here rather than
 // carrying `#[cfg_attr(feature = "json-schema", schemars(required))]` because that attribute also strips the
 // field's `null` branch, which would make the schema reject payloads serde
 // accepts. `market_context_state_schema_permits_explicit_null_hierarchy` keeps
@@ -171,12 +174,24 @@ pub struct MarketContextState {
     pub schema_version: SchemaVersion,
     /// All curves (discount, forward, hazard, inflation, base correlation)
     pub curves: Vec<CurveState>,
+    /// Overnight roles by authoritative discount source, including conditioned and directly shocked curves.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub overnight_projections: std::collections::BTreeMap<
+        CurveId,
+        crate::market_data::term_structures::OvernightProjection,
+    >,
     /// FX matrix state (optional)
     pub fx: Option<FxMatrixState>,
     /// Volatility surfaces
     pub surfaces: Vec<VolSurface>,
     /// Market scalars and prices
     pub prices: std::collections::BTreeMap<String, MarketScalar>,
+    /// Dated single-tranche Student-t fits in authored ID order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub student_t_fits: Vec<super::StudentTFit>,
+    /// Complete cap/floor calibrations in deterministic market-role order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cap_floor_hw1f_models: Vec<super::CapFloorHullWhiteModel>,
     /// Generic time series
     pub series: Vec<ScalarTimeSeries>,
     /// Inflation indices
@@ -285,6 +300,21 @@ fn validate_restore_references(
         state.vol_cubes.iter().map(|entry| entry.id().to_string()),
     );
 
+    duplicate_id_diagnostics(
+        &mut report,
+        limits,
+        "cap_floor_hw1f_models",
+        state
+            .cap_floor_hw1f_models
+            .iter()
+            .map(|m| m.key.to_string()),
+    );
+    duplicate_id_diagnostics(
+        &mut report,
+        limits,
+        "student_t_fits",
+        state.student_t_fits.iter().map(|fit| fit.id.clone()),
+    );
     let hazard_ids: FxHashSet<&str> = state
         .curves
         .iter()
@@ -333,6 +363,14 @@ fn validate_restore_references(
             "base_correlation_curve_id",
             base_correlation_ids.contains(credit_index.base_correlation_curve_id.as_str()),
         );
+        for (i, binding) in credit_index.correlation_bindings.iter().enumerate() {
+            check_reference(
+                binding.curve_id.as_str(),
+                "base-correlation",
+                &format!("correlation_bindings/{i}/curve_id"),
+                base_correlation_ids.contains(binding.curve_id.as_str()),
+            );
+        }
         if let Some(issuer_ids) = &credit_index.issuer_credit_curve_ids {
             for (issuer, curve_id) in issuer_ids {
                 check_reference(
@@ -374,7 +412,15 @@ impl TryFrom<&MarketContext> for MarketContextState {
     ///
     /// Returns an error when the FX provider cannot supply a coherent snapshot.
     fn try_from(ctx: &MarketContext) -> crate::Result<Self> {
-        let curves = sorted_by_id(&ctx.curves, |_, storage| storage.to_state());
+        // Linked overnight views are materialized by inserting their authoritative
+        // discount curve. Persisting a second evaluator would permit divergence.
+        let mut curves: Vec<_> = ctx
+            .curves
+            .values()
+            .filter(|storage| !ctx.is_overnight_alias(storage.id()))
+            .map(CurveStorage::to_state)
+            .collect();
+        curves.sort_by(|left, right| left.id().cmp(right.id()));
 
         let fx = ctx
             .fx
@@ -415,6 +461,7 @@ impl TryFrom<&MarketContext> for MarketContextState {
                 num_constituents: data.num_constituents,
                 recovery_rate: data.recovery_rate,
                 index_credit_curve_id: data.index_credit_curve.id().to_string(),
+                correlation_bindings: data.correlation_bindings.clone(),
                 base_correlation_curve_id: data.base_correlation_curve.id().to_string(),
                 issuer_credit_curve_ids: issuer_ids,
                 issuer_recovery_rates,
@@ -432,9 +479,12 @@ impl TryFrom<&MarketContext> for MarketContextState {
         Ok(MarketContextState {
             schema_version: SchemaVersion::CURRENT,
             curves,
+            overnight_projections: (*ctx.overnight_projections).clone(),
             fx,
             surfaces,
             prices,
+            student_t_fits: ctx.student_t_fits.values().cloned().collect(),
+            cap_floor_hw1f_models: ctx.cap_floor_hw1f_models.values().cloned().collect(),
             series,
             inflation_indices,
             dividends,
@@ -460,6 +510,28 @@ fn restore_market_context(
         ctx.insert_mut(CurveStorage::from_state(curve_state))?;
     }
 
+    for (source, link) in state.overnight_projections {
+        let discount = ctx.get_discount(&source)?;
+        if let Some(existing) = ctx.overnight_projections.get(&source) {
+            if existing != &link {
+                return Err(crate::Error::Validation(format!(
+                    "conflicting overnight projection for discount source {source}"
+                ))
+                .into());
+            }
+        } else {
+            if discount.rate_calibration().is_some() {
+                return Err(crate::Error::Validation(format!(
+                    "discount source {source} has an independent calibration role"
+                ))
+                .into());
+            }
+            ctx.check_overnight_link(&source, &link)?;
+            Arc::make_mut(&mut ctx.overnight_projections).insert(source.clone(), link);
+            ctx.refresh_overnight_projection(&source);
+        }
+    }
+
     for surface in state.surfaces {
         ctx.insert_surface_mut(surface);
     }
@@ -478,6 +550,12 @@ fn restore_market_context(
         ctx.insert_price_mut(id_str, scalar);
     }
 
+    for fit in state.student_t_fits {
+        ctx.insert_student_t_fit_mut(fit)?;
+    }
+    for model in state.cap_floor_hw1f_models {
+        ctx.insert_cap_floor_hw1f_mut(model)?;
+    }
     for series in state.series {
         ctx.insert_series_mut(series);
     }

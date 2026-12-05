@@ -124,7 +124,7 @@ fn test_standard_tranche_derives_contractual_effective_date_for_seasoned_trade()
     let market = standard_market_context();
     let as_of = base_date();
 
-    let params = CdsTrancheParams::mezzanine_tranche(
+    let params = CdsTrancheParams::gaussian_mezzanine_tranche(
         "CDX.NA.IG.42",
         42,
         Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"),
@@ -266,7 +266,7 @@ fn test_standard_quarterly_frequency() {
 fn test_equity_tranche_parameters() {
     // Market Standard: Equity tranche is 0-3%
 
-    let params = CdsTrancheParams::equity_tranche(
+    let params = CdsTrancheParams::gaussian_equity_tranche(
         "CDX.NA.IG.42",
         42,
         finstack_quant_core::money::Money::new(
@@ -287,7 +287,7 @@ fn test_equity_tranche_parameters() {
 fn test_mezzanine_tranche_parameters() {
     // Market Standard: Mezzanine tranche is 3-7%
 
-    let params = CdsTrancheParams::mezzanine_tranche(
+    let params = CdsTrancheParams::gaussian_mezzanine_tranche(
         "CDX.NA.IG.42",
         42,
         finstack_quant_core::money::Money::new(

@@ -34,9 +34,7 @@ use finstack_quant_core::market_data::term_structures::{
 use finstack_quant_core::math::interp::InterpStyle;
 use finstack_quant_valuations_core::market::conventions::ids::IrFutureContractId;
 
-fn linked_single_curve_ois_market(
-    forward_discount_curve_id: CurveId,
-) -> (MarketContext, CurveId, CurveId, Vec<f64>) {
+fn linked_single_curve_ois_market() -> (MarketContext, CurveId, CurveId, Vec<f64>) {
     let base_date = Date::from_calendar_date(2025, time::Month::January, 2).expect("valid date");
     let discount_curve_id = CurveId::new("USD-OIS");
     let forward_curve_id = CurveId::new("USD-SOFR-OIS");
@@ -57,8 +55,11 @@ fn linked_single_curve_ois_market(
         method: CalibrationMethod::Bootstrap,
         interpolation: InterpStyle::LogLinear,
         extrapolation: ExtrapolationPolicy::Extend,
-        pricing_discount_id: Some(discount_curve_id.clone()),
-        pricing_forward_id: Some(forward_curve_id.clone()),
+        overnight_projection: Some(crate::api::schema::OvernightProjection {
+            index_id,
+            projection_curve_id: forward_curve_id.clone(),
+        }),
+        pricing_forward_id: None,
         conventions: RatesStepConventions {
             ois_compounding: Some(
                 finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
@@ -78,40 +79,11 @@ fn linked_single_curve_ois_market(
     .build()
     .expect("discount representation");
 
-    let projection_grid = vec![0.0, 0.5, 1.0, 1.5, 2.0];
-    let forward_knots = projection_grid.iter().map(|&time: &f64| {
-        let date = base_date + Duration::days((time * 360.0).round() as i64);
-        (time, discount.df_on_date(date).expect("projection factor"))
-    });
-
-    let mut forward_recipe = discount
-        .rate_calibration()
-        .expect("executed deposit recipe")
-        .clone();
-    forward_recipe.method = RateCalibrationMethod::GlobalSolve {
-        use_analytical_jacobian: false,
-    };
-    forward_recipe.role = RateCalibrationCurveRole::Projection {
-        discount_curve_id: forward_discount_curve_id,
-    };
-    let forward = ForwardCurve::builder(forward_curve_id.clone())
-        .base_date(base_date)
-        .index_tenor(finstack_quant_core::dates::Tenor::semi_annual())
-        .day_count(DayCount::Act360)
-        .knots(forward_knots)
-        .interp(InterpStyle::CubicHermite)
-        .extrapolation(ExtrapolationPolicy::Extend)
-        .rate_calibration(forward_recipe)
-        .fx_policy("single_curve_ois::USD")
-        .build()
-        .expect("projection representation");
-
+    let projection_grid = vec![0.0, 0.237, 0.849, 1.347, 2.41];
     (
         MarketContext::new()
             .insert(discount)
-            .expect("insert market curve")
-            .insert(forward)
-            .expect("insert market curve"),
+            .expect("publish source and projection"),
         discount_curve_id,
         forward_curve_id,
         projection_grid,
@@ -130,7 +102,7 @@ fn exact_discount_rate_replay_moves_only_the_matched_quote() {
         method: CalibrationMethod::Bootstrap,
         interpolation: InterpStyle::LogLinear,
         extrapolation: ExtrapolationPolicy::Extend,
-        pricing_discount_id: None,
+        overnight_projection: None,
         pricing_forward_id: None,
         conventions: RatesStepConventions {
             curve_day_count: Some(DayCount::Act365F),
@@ -178,8 +150,7 @@ fn exact_discount_rate_replay_moves_only_the_matched_quote() {
 
 #[test]
 fn exact_shared_ois_rate_reprices_one_quote_in_both_views() {
-    let (market, discount_id, forward_id, _) =
-        linked_single_curve_ois_market(CurveId::new("USD-OIS"));
+    let (market, discount_id, forward_id, _) = linked_single_curve_ois_market();
     let discount = market
         .get_discount(discount_id.as_str())
         .expect("center discount");
@@ -207,12 +178,8 @@ fn exact_shared_ois_rate_reprices_one_quote_in_both_views() {
         raised.df_on_date(quote.pillar_date).expect("raised DF")
             < discount.df_on_date(quote.pillar_date).expect("original DF")
     );
-    for (time, factor) in projected.knots().iter().zip(projected.factors()) {
-        let date = date_from_forward_time(&projected, *time).expect("projection date");
-        assert_eq!(
-            *factor,
-            raised.df_on_date(date).expect("projected discount factor")
-        );
+    for t in [0.0, 0.2149, 0.8911, 1.012, 2.5] {
+        assert_eq!(projected.df(t).unwrap(), raised.df(t).unwrap());
     }
     let wrong = CalibrationQuoteCoordinate {
         quote_id: "USD-DEP-2Y".into(),
@@ -224,7 +191,7 @@ fn exact_shared_ois_rate_reprices_one_quote_in_both_views() {
 #[test]
 fn linked_single_curve_ois_quote_shock_derives_projection_from_discount() {
     let (market, discount_curve_id, forward_curve_id, projection_grid) =
-        linked_single_curve_ois_market(CurveId::new("USD-OIS"));
+        linked_single_curve_ois_market();
 
     let shocked = bump_market_via_rate_quote_shock(
         &market,
@@ -248,17 +215,9 @@ fn linked_single_curve_ois_quote_shock_derives_projection_from_discount() {
 
     for period in projection_grid.windows(2) {
         let (start, end) = (period[0], period[1]);
-        let start_date =
-            shocked_forward.base_date() + Duration::days((start * 360.0).round() as i64);
-        let end_date = shocked_forward.base_date() + Duration::days((end * 360.0).round() as i64);
-        let discount_implied = (shocked_discount
-            .df_on_date(start_date)
-            .expect("discount factor on reset date")
-            / shocked_discount
-                .df_on_date(end_date)
-                .expect("discount factor on payment date")
-            - 1.0)
-            / (end - start);
+        let discount_implied =
+            (shocked_discount.df(start).unwrap() / shocked_discount.df(end).unwrap() - 1.0)
+                / (end - start);
         let projected = shocked_forward
             .rate_between(start, end, end - start)
             .expect("projection-grid forward");
@@ -287,29 +246,20 @@ fn linked_single_curve_ois_quote_shock_derives_projection_from_discount() {
         source_forward.extrapolation()
     );
     assert_eq!(shocked_forward.fx_policy(), source_forward.fx_policy());
-    let mut expected_recipe = source_forward
-        .rate_calibration()
-        .expect("source recipe")
-        .clone();
-    expected_recipe.quotes = shocked_discount
-        .rate_calibration()
-        .expect("shocked discount recipe")
-        .quotes
-        .clone();
-    assert_ne!(
-        expected_recipe.quotes,
-        source_forward
-            .rate_calibration()
-            .expect("source recipe")
-            .quotes
+    assert_eq!(
+        shocked_forward.rate_calibration(),
+        shocked_discount.rate_calibration()
     );
-    assert_eq!(shocked_forward.rate_calibration(), Some(&expected_recipe));
+    assert_ne!(
+        shocked_forward.rate_calibration().unwrap().quotes,
+        source_forward.rate_calibration().unwrap().quotes
+    );
 }
 
 #[test]
-fn linked_ois_projection_uses_forward_grid_dates_across_day_counts() {
+fn linked_ois_projection_preserves_curve_clock_and_contractual_accrual() {
     let (market, discount_curve_id, forward_curve_id, projection_grid) =
-        linked_single_curve_ois_market(CurveId::new("USD-OIS"));
+        linked_single_curve_ois_market();
 
     let shocked = bump_market_via_rate_quote_shock(
         &market,
@@ -325,24 +275,21 @@ fn linked_ois_projection_uses_forward_grid_dates_across_day_counts() {
         .get_forward(forward_curve_id.as_str())
         .expect("shocked projection representation");
 
-    assert_eq!(shocked_forward.day_count(), DayCount::Act360);
+    assert_eq!(shocked_forward.day_count(), DayCount::Act365F);
     assert_eq!(shocked_discount.day_count(), DayCount::Act365F);
     for period in projection_grid.windows(2) {
         let (start, end) = (period[0], period[1]);
         let start_date =
             shocked_forward.base_date() + Duration::days((start * 360.0).round() as i64);
         let end_date = shocked_forward.base_date() + Duration::days((end * 360.0).round() as i64);
-        let date_implied = (shocked_discount
-            .df_on_date(start_date)
-            .expect("discount factor on reset date")
-            / shocked_discount
-                .df_on_date(end_date)
-                .expect("discount factor on payment date")
+        let tau = (end_date - start_date).whole_days() as f64 / 360.0;
+        let date_implied = (shocked_discount.df_on_date(start_date).unwrap()
+            / shocked_discount.df_on_date(end_date).unwrap()
             - 1.0)
-            / (end - start);
+            / tau;
         let projected = shocked_forward
-            .rate_between(start, end, end - start)
-            .expect("projection-grid forward");
+            .rate_between_dates(start_date, end_date, tau)
+            .unwrap();
         assert!(
             (projected - date_implied).abs() < 1e-12,
             "mixed-day-count linked projection diverged over {start_date}..{end_date}: \
@@ -353,8 +300,7 @@ fn linked_ois_projection_uses_forward_grid_dates_across_day_counts() {
 
 #[test]
 fn linked_replay_rejects_a_projection_inconsistent_with_its_source_discount() {
-    let (market, discount_id, forward_id, _) =
-        linked_single_curve_ois_market(CurveId::new("USD-OIS"));
+    let (market, discount_id, forward_id, _) = linked_single_curve_ois_market();
     let source = market.get_forward(forward_id.as_str()).unwrap();
     let altered = source
         .rebuild_with_knots(
@@ -369,20 +315,18 @@ fn linked_replay_rejects_a_projection_inconsistent_with_its_source_discount() {
         .rate_calibration(source.rate_calibration().unwrap().clone())
         .build()
         .unwrap();
-    let error = bump_market_via_rate_quote_shock(
-        &market.insert(altered).expect("insert market curve"),
-        &discount_id,
-        &forward_id,
-        &QuoteBump::ParallelBp(1.0),
-    )
-    .unwrap_err();
-    assert!(error.to_string().contains("source factor"), "{error}");
+    let error = market.insert(altered).unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("only be published by its source")
+    );
+    assert_ne!(discount_id, forward_id);
 }
 
 #[test]
 fn linked_ois_quote_shock_verifies_source_before_calibrating_target() {
-    let (market, discount_curve_id, forward_curve_id, _) =
-        linked_single_curve_ois_market(CurveId::new("USD-OIS"));
+    let (market, discount_curve_id, forward_curve_id, _) = linked_single_curve_ois_market();
     DISCOUNT_CALIBRATION_RUNS.with(|runs| runs.set(0));
 
     let shocked = bump_market_via_rate_quote_shock(
@@ -413,8 +357,7 @@ fn linked_ois_quote_shock_verifies_source_before_calibrating_target() {
 
 #[test]
 fn rate_recalibration_cache_reuses_identical_market_shock() {
-    let (market, discount_curve_id, forward_curve_id, _) =
-        linked_single_curve_ois_market(CurveId::new("USD-OIS"));
+    let (market, discount_curve_id, forward_curve_id, _) = linked_single_curve_ois_market();
     let cache = RateRecalibrationCache::default();
     DISCOUNT_CALIBRATION_RUNS.with(|runs| runs.set(0));
 
@@ -447,8 +390,7 @@ fn rate_recalibration_cache_reuses_identical_market_shock() {
 fn linked_rate_cache_preserves_each_source_market() {
     use finstack_quant_core::market_data::scalars::MarketScalar;
 
-    let (market, discount_id, forward_id, _) =
-        linked_single_curve_ois_market(CurveId::new("USD-OIS"));
+    let (market, discount_id, forward_id, _) = linked_single_curve_ois_market();
     let first_market = market.clone().insert_price(
         "EQUITY",
         MarketScalar::unitless(100.0).expect("valid scalar"),
@@ -592,8 +534,7 @@ fn discount_cache_uses_source_curve_and_explicit_recipe() {
 
 #[test]
 fn rate_replay_preserves_observed_fixings_and_does_not_publish_seeds() {
-    let (market, discount_id, forward_id, _) =
-        linked_single_curve_ois_market(CurveId::new("USD-OIS"));
+    let (market, discount_id, forward_id, _) = linked_single_curve_ois_market();
     let base_date = market
         .get_discount(&discount_id)
         .expect("curve")
@@ -666,238 +607,60 @@ fn rate_replay_preserves_observed_fixings_and_does_not_publish_seeds() {
 }
 
 #[test]
-fn malformed_linked_single_curve_ois_recipe_fails_explicitly() {
-    let (market, discount_curve_id, forward_curve_id, _) =
-        linked_single_curve_ois_market(CurveId::new("USD-OTHER"));
-
-    let error = bump_market_via_rate_quote_shock(
-        &market,
-        &discount_curve_id,
-        &forward_curve_id,
-        &QuoteBump::ParallelBp(1.0),
+fn linked_overnight_market_roundtrip_owns_one_evaluator() {
+    use finstack_quant_core::market_data::context::MarketContextState;
+    let (market, discount_id, forward_id, _) = linked_single_curve_ois_market();
+    let state = MarketContextState::try_from(&market).unwrap();
+    assert_eq!(state.curves.len(), 1);
+    let json = serde_json::to_string(&state).unwrap();
+    let restored =
+        MarketContext::try_from(serde_json::from_str::<MarketContextState>(&json).unwrap())
+            .unwrap();
+    let discount = restored.get_discount(&discount_id).unwrap();
+    let forward = restored.get_forward(&forward_id).unwrap();
+    for t in [0.12345, 0.52617, 1.58801, 2.3154] {
+        assert_eq!(discount.df(t).unwrap(), forward.df(t).unwrap());
+    }
+    let independent = ForwardCurve::flat(
+        forward_id.clone(),
+        discount.base_date(),
+        0.03,
+        DayCount::Act365F,
     )
-    .expect_err("non-reciprocal linked OIS roles must fail");
-
+    .unwrap();
+    assert!(restored.clone().insert(independent.clone()).is_err());
     assert!(
-        error.to_string().contains("linked single-curve OIS recipe"),
-        "unexpected error: {error}"
+        MarketContext::new()
+            .insert(independent)
+            .unwrap()
+            .insert(Arc::clone(&discount))
+            .is_err()
     );
-}
-
-#[test]
-fn forward_declared_ois_link_without_discount_recipe_fails_explicitly() {
-    let (market, discount_curve_id, forward_curve_id, _) =
-        linked_single_curve_ois_market(CurveId::new("USD-OIS"));
-    let discount = market
-        .get_discount(discount_curve_id.as_str())
-        .expect("discount representation");
-    let discount_without_recipe = discount
-        .to_builder_with_id(discount_curve_id.clone())
+    let mut invalid = discount.rate_calibration().unwrap().clone();
+    if let RateCalibrationCurveRole::LinkedOvernight {
+        discount_curve_id: source,
+        ..
+    } = &mut invalid.role
+    {
+        *source = "wrong-source".into();
+    }
+    let invalid_source = discount
+        .to_builder_with_id(discount_id.clone())
+        .rate_calibration(invalid)
+        .build()
+        .unwrap();
+    assert!(restored.clone().insert(invalid_source).is_err());
+    let standalone = discount
+        .to_builder_with_id(discount_id)
         .rate_calibration_opt(None)
         .build()
-        .expect("discount representation without recipe");
-    let market = market
-        .insert(discount_without_recipe)
-        .expect("insert market curve");
-
-    let error = bump_market_via_rate_quote_shock(
-        &market,
-        &discount_curve_id,
-        &forward_curve_id,
-        &QuoteBump::ParallelBp(1.0),
-    )
-    .expect_err("one-sided forward OIS link must fail");
-
+        .unwrap();
     assert!(
-        error.to_string().contains("linked single-curve OIS recipe"),
-        "unexpected error: {error}"
-    );
-}
-
-#[test]
-fn linkage_validation_precedes_missing_discount_calibration_error() {
-    let (market, discount_curve_id, forward_curve_id, _) =
-        linked_single_curve_ois_market(CurveId::new("USD-OIS"));
-    let discount = market
-        .get_discount(discount_curve_id.as_str())
-        .expect("discount representation");
-    let discount_without_metadata = discount
-        .to_builder_with_id(discount_curve_id.clone())
-        .rate_calibration_opt(None)
-        .build()
-        .expect("discount representation without calibration metadata");
-    let market = market
-        .insert(discount_without_metadata)
-        .expect("insert market curve");
-
-    let error = bump_market_via_rate_quote_shock(
-        &market,
-        &discount_curve_id,
-        &forward_curve_id,
-        &QuoteBump::ParallelBp(1.0),
-    )
-    .expect_err("linkage validation must run before calibration validation");
-    let message = error.to_string();
-
-    assert!(
-        message.contains("linked single-curve OIS recipe"),
-        "unexpected error: {error}"
-    );
-    assert!(
-        !message.contains("no rate calibration metadata"),
-        "generic metadata error escaped before link validation: {error}"
-    );
-}
-
-#[test]
-fn forward_declared_ois_link_with_reverse_mismatch_fails_explicitly() {
-    let (market, discount_curve_id, forward_curve_id, _) =
-        linked_single_curve_ois_market(CurveId::new("USD-OIS"));
-    let discount = market
-        .get_discount(discount_curve_id.as_str())
-        .expect("discount representation");
-    let mut mismatched_recipe = discount
-        .rate_calibration()
-        .expect("discount recipe")
-        .clone();
-    mismatched_recipe.role = RateCalibrationCurveRole::Discount {
-        projection_curve_id: CurveId::new("USD-OTHER-PROJECTION"),
-    };
-    let mismatched_discount = discount
-        .to_builder_with_id(discount_curve_id.clone())
-        .rate_calibration(mismatched_recipe)
-        .build()
-        .expect("mismatched discount representation");
-    let market = market
-        .insert(mismatched_discount)
-        .expect("insert market curve");
-
-    let error = bump_market_via_rate_quote_shock(
-        &market,
-        &discount_curve_id,
-        &forward_curve_id,
-        &QuoteBump::ParallelBp(1.0),
-    )
-    .expect_err("reverse-mismatched OIS link must fail");
-
-    assert!(
-        error.to_string().contains("linked single-curve OIS recipe"),
-        "unexpected error: {error}"
-    );
-}
-
-#[test]
-fn discount_declared_ois_link_without_forward_recipe_fails_explicitly() {
-    let (market, discount_curve_id, forward_curve_id, _) =
-        linked_single_curve_ois_market(CurveId::new("USD-OIS"));
-    let forward = market
-        .get_forward(forward_curve_id.as_str())
-        .expect("projection representation");
-    let forward_without_recipe = forward
-        .to_builder_with_id(forward_curve_id.clone())
-        .rate_calibration_opt(None)
-        .build()
-        .expect("projection representation without recipe");
-    let market = market
-        .insert(forward_without_recipe)
-        .expect("insert market curve");
-
-    let error = bump_market_via_rate_quote_shock(
-        &market,
-        &discount_curve_id,
-        &forward_curve_id,
-        &QuoteBump::ParallelBp(1.0),
-    )
-    .expect_err("one-sided discount OIS link must fail");
-
-    assert!(
-        error.to_string().contains("linked single-curve OIS recipe"),
-        "unexpected error: {error}"
-    );
-}
-
-#[test]
-fn reciprocal_roles_with_one_sided_ois_metadata_fail_explicitly() {
-    let (market, discount_curve_id, forward_curve_id, _) =
-        linked_single_curve_ois_market(CurveId::new("USD-OIS"));
-    let forward = market
-        .get_forward(forward_curve_id.as_str())
-        .expect("projection representation");
-    let mut partial_recipe = forward
-        .rate_calibration()
-        .expect("projection recipe")
-        .clone();
-    partial_recipe.ois_compounding = None;
-    let partial_forward = forward
-        .to_builder_with_id(forward_curve_id.clone())
-        .rate_calibration(partial_recipe)
-        .build()
-        .expect("projection representation with partial OIS metadata");
-    let market = market.insert(partial_forward).expect("insert market curve");
-
-    let error = bump_market_via_rate_quote_shock(
-        &market,
-        &discount_curve_id,
-        &forward_curve_id,
-        &QuoteBump::ParallelBp(1.0),
-    )
-    .expect_err("one-sided OIS convention metadata must fail");
-
-    assert!(
-        error.to_string().contains("linked single-curve OIS recipe"),
-        "unexpected error: {error}"
-    );
-}
-
-#[test]
-fn term_index_relabel_cannot_reuse_an_ois_derived_projection() {
-    let (market, discount_curve_id, forward_curve_id, _) =
-        linked_single_curve_ois_market(CurveId::new("USD-OIS"));
-    let discount = market
-        .get_discount(discount_curve_id.as_str())
-        .expect("discount representation");
-    let mut discount_recipe = discount
-        .rate_calibration()
-        .expect("discount recipe")
-        .clone();
-    discount_recipe.role = RateCalibrationCurveRole::Discount {
-        projection_curve_id: discount_curve_id.clone(),
-    };
-    let discount = discount
-        .to_builder_with_id(discount_curve_id.clone())
-        .rate_calibration(discount_recipe)
-        .build()
-        .expect("self-projected discount representation");
-
-    let forward = market
-        .get_forward(forward_curve_id.as_str())
-        .expect("projection representation");
-    let mut forward_recipe = forward
-        .rate_calibration()
-        .expect("projection recipe")
-        .clone();
-    forward_recipe.ois_compounding = None;
-    let forward = forward
-        .to_builder_with_id(forward_curve_id.clone())
-        .rate_calibration(forward_recipe)
-        .build()
-        .expect("term-index projection representation");
-    let market = market
-        .insert(discount)
-        .expect("insert market curve")
-        .insert(forward)
-        .expect("insert market curve");
-
-    let mismatch = bump_market_via_rate_quote_shock(
-        &market,
-        &discount_curve_id,
-        &forward_curve_id,
-        &QuoteBump::ParallelBp(1.0),
-    )
-    .expect_err("independent term-index replay requires an independently fitted source");
-    assert!(
-        mismatch.to_string().contains("projection")
-            || mismatch.to_string().contains("source factor")
+        restored
+            .insert(standalone)
+            .unwrap()
+            .get_forward(&forward_id)
+            .is_err()
     );
 }
 
@@ -1058,7 +821,7 @@ fn replay_checks_source_unit_cashflow_before_publishing_target() {
         method: CalibrationMethod::Bootstrap,
         interpolation: InterpStyle::LogLinear,
         extrapolation: ExtrapolationPolicy::Extend,
-        pricing_discount_id: None,
+        overnight_projection: None,
         pricing_forward_id: None,
         conventions: RatesStepConventions {
             curve_day_count: Some(DayCount::Act365F),
@@ -1143,7 +906,7 @@ fn sofr_cutoff_recipe_replays_zero_and_symmetric_quote_shocks() {
         method: CalibrationMethod::Bootstrap,
         interpolation: InterpStyle::Linear,
         extrapolation: ExtrapolationPolicy::Extend,
-        pricing_discount_id: None,
+        overnight_projection: Some(finstack_quant_core::market_data::term_structures::OvernightProjection { index_id: index.clone(), projection_curve_id: CurveId::new("USD-OIS") }),
         pricing_forward_id: None,
         conventions: RatesStepConventions {
             curve_day_count: Some(DayCount::Act365F),
@@ -1283,8 +1046,9 @@ fn discount_replay_rejects_a_failed_fit_before_returning_curve() {
         .expect_err("strict replay");
     assert!(error.to_string().contains("failed fit acceptance"));
     config.fail_on_bad_fit = false;
-    solve_discount_curve(&quotes, &params, &MarketContext::new(), &config)
-        .expect("explicit diagnostic policy");
+    let exploratory = solve_discount_curve(&quotes, &params, &MarketContext::new(), &config)
+        .expect_err("a diagnostic solve cannot deliver a failed risk curve");
+    assert_eq!(exploratory.to_string(), error.to_string());
 }
 
 #[test]
@@ -1367,4 +1131,141 @@ fn typed_recipe_replay_restores_mixed_quote_fields() {
             ..
         } if (*value - 0.00025).abs() < f64::EPSILON
     ));
+}
+
+#[test]
+fn linked_overnight_alias_survives_curve_shock_condition_and_restore() {
+    use finstack_quant_core::market_data::bumps::BumpSpec;
+    use finstack_quant_core::market_data::context::MarketContextState;
+    let (mut market, source, alias, _) = linked_single_curve_ois_market();
+    let as_of = market.get_discount(&source).unwrap().base_date();
+    let before = market.get_forward(&alias).unwrap().df(0.863).unwrap();
+    let token = market
+        .apply_curve_bump_in_place(&source, BumpSpec::parallel_bp(10.0))
+        .unwrap();
+    let check = |m: &MarketContext| {
+        assert_eq!(
+            m.get_discount(&source).unwrap().df(0.863).unwrap(),
+            m.get_forward(&alias).unwrap().df(0.863).unwrap()
+        );
+        assert!(
+            m.validate_projection_index(&alias, &"USD-SOFR-3M".into())
+                .is_err()
+        );
+        assert!(m.validate_term_projection(&source).is_err());
+    };
+    check(&market);
+    assert_ne!(
+        market.get_forward(&alias).unwrap().df(0.863).unwrap(),
+        before
+    );
+    let restored = MarketContext::try_from(
+        MarketContextState::try_from(&market.condition(as_of + Duration::days(37)).unwrap())
+            .unwrap(),
+    )
+    .unwrap();
+    check(&restored);
+    market.revert_scratch_bump(token).unwrap();
+    check(&market);
+    assert_eq!(
+        market.get_forward(&alias).unwrap().df(0.863).unwrap(),
+        before
+    );
+}
+
+#[test]
+fn discount_fit_requires_a_live_benchmark_in_its_currency() {
+    let base = time::macros::date!(2025 - 01 - 02);
+    let mut params = DiscountCurveParams {
+        curve_id: "USD-OIS".into(),
+        currency: Currency::USD,
+        base_date: base,
+        method: CalibrationMethod::GlobalSolve {
+            use_analytical_jacobian: false,
+        },
+        interpolation: InterpStyle::LogLinear,
+        extrapolation: ExtrapolationPolicy::Extend,
+        overnight_projection: None,
+        pricing_forward_id: Some("USD-EXTERNAL".into()),
+        conventions: Default::default(),
+    };
+    let quoted = RateQuote::Futures {
+        id: "SR3-U25".into(),
+        contract: "CME:SR3".into(),
+        expiry: time::macros::date!(2025 - 09 - 16),
+        price: 96.50,
+        convexity_adjustment: 0.0,
+    };
+    let market = MarketContext::new()
+        .insert(ForwardCurve::flat("USD-EXTERNAL", base, 0.035, DayCount::Act365F).unwrap())
+        .unwrap()
+        .insert(ForwardCurve::flat("USD-ZERO", base, 0.0, DayCount::Act365F).unwrap())
+        .unwrap();
+    let fit = |p: &DiscountCurveParams, q: &RateQuote| {
+        solve_discount_curve(
+            std::slice::from_ref(q),
+            p,
+            &market,
+            &CalibrationConfig::default(),
+        )
+    };
+    assert!(
+        fit(&params, &quoted)
+            .unwrap_err()
+            .to_string()
+            .contains("cannot identify a discount knot")
+    );
+    let one_payment = RateQuote::Swap {
+        id: "USD-1W".into(),
+        index: "USD-SOFR-3M".into(),
+        pillar: Pillar::Tenor("1W".parse().unwrap()),
+        rate: 0.035,
+        spread_decimal: None,
+    };
+    assert!(
+        fit(&params, &one_payment)
+            .unwrap_err()
+            .to_string()
+            .contains("one payment date")
+    );
+    params.pricing_forward_id = Some("USD-ZERO".into());
+    let no_cash = RateQuote::Swap {
+        id: "USD-5Y".into(),
+        index: "USD-SOFR-3M".into(),
+        pillar: Pillar::Tenor("5Y".parse().unwrap()),
+        rate: 0.0,
+        spread_decimal: None,
+    };
+    assert!(
+        fit(&params, &no_cash)
+            .unwrap_err()
+            .to_string()
+            .contains("zero sensitivity to the fitted discount curve")
+    );
+    params.pricing_forward_id = None;
+    params.overnight_projection = Some(crate::api::schema::OvernightProjection {
+        index_id: "USD-SOFR".into(),
+        projection_curve_id: "USD-OIS".into(),
+    });
+    assert!(fit(&params, &quoted).unwrap().df(1.0).unwrap() < 1.0);
+    params.overnight_projection.as_mut().unwrap().index_id = "USD-FEDFUNDS".into();
+    assert!(
+        fit(&params, &quoted)
+            .unwrap_err()
+            .to_string()
+            .contains("does not use linked overnight benchmark")
+    );
+    params.overnight_projection = None;
+    let wrong = RateQuote::Deposit {
+        id: "EUR-DEP".into(),
+        index: "EUR-ESTR-OIS".into(),
+        pillar: Pillar::Tenor("1Y".parse().unwrap()),
+        rate: 0.02,
+    };
+    assert!(
+        fit(&params, &wrong)
+            .unwrap_err()
+            .to_string()
+            .contains("requires USD")
+    );
 }

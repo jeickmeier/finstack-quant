@@ -24,6 +24,24 @@ use crate::Result;
 use std::collections::{BTreeMap, btree_map::Entry};
 use std::sync::Arc;
 
+/// Exact contractual scope of one fitted base-correlation curve within an index.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct TrancheCorrelationBinding {
+    /// Published index series number.
+    pub series: u16,
+    /// Published series version, starting at one.
+    pub index_version: u16,
+    /// Literal contractual maturity before payment-date adjustment.
+    #[cfg_attr(feature = "json-schema", schemars(with = "crate::wire::DateWire"))]
+    pub maturity: crate::dates::Date,
+    /// Canonical digest of the pricing copula, including its fitted-model parameters.
+    pub copula_fingerprint: String,
+    /// Exact market ID of the fitted detachment curve.
+    pub curve_id: crate::types::CurveId,
+}
+
 /// Aggregated market data for a specific credit index.
 ///
 /// Contains all the curves and parameters needed to price credit derivatives
@@ -41,6 +59,7 @@ pub struct CreditIndexData {
     pub(crate) index_credit_curve: Arc<HazardCurve>,
     /// Base correlation curve mapping detachment points to correlations
     pub(crate) base_correlation_curve: Arc<BaseCorrelationCurve>,
+    pub(crate) correlation_bindings: Vec<TrancheCorrelationBinding>,
     /// Optional complete set of individual hazard curves for every constituent.
     /// Keys are issuer identifiers (e.g., ticker or CUSIP); when provided the
     /// map must contain exactly `num_constituents` distinct issuers.
@@ -67,6 +86,7 @@ impl CreditIndexData {
             num_constituents: Some(self.num_constituents),
             recovery_rate: Some(self.recovery_rate),
             index_credit_curve: Some(Arc::clone(&self.index_credit_curve)),
+            correlation_bindings: self.correlation_bindings.clone(),
             base_correlation_curve: Some(Arc::clone(&self.base_correlation_curve)),
             issuer_credit_curves: self.issuer_credit_curves.clone().map(Ok),
             issuer_recovery_rates: self.issuer_recovery_rates.clone().map(Ok),
@@ -96,6 +116,11 @@ impl CreditIndexData {
     #[inline]
     pub fn base_correlation_curve(&self) -> &Arc<BaseCorrelationCurve> {
         &self.base_correlation_curve
+    }
+
+    /// Maturity-qualified fitted curve references in this credit index. An independently supplied flat-tenor source has an empty list.
+    pub fn correlation_bindings(&self) -> &[TrancheCorrelationBinding] {
+        &self.correlation_bindings
     }
 
     /// Optional complete set of individual hazard curves for every constituent.
@@ -257,6 +282,7 @@ pub struct CreditIndexDataBuilder {
     recovery_rate: Option<f64>,
     index_credit_curve: Option<Arc<HazardCurve>>,
     base_correlation_curve: Option<Arc<BaseCorrelationCurve>>,
+    correlation_bindings: Vec<TrancheCorrelationBinding>,
     issuer_credit_curves: Option<Result<BTreeMap<String, Arc<HazardCurve>>>>,
     issuer_recovery_rates: Option<Result<BTreeMap<String, f64>>>,
     issuer_weights: Option<Result<BTreeMap<String, f64>>>,
@@ -284,6 +310,16 @@ impl CreditIndexDataBuilder {
     /// Set the base correlation curve.
     pub fn base_correlation_curve(mut self, curve: Arc<BaseCorrelationCurve>) -> Self {
         self.base_correlation_curve = Some(curve);
+        self
+    }
+
+    /// Select the fitted sources for exact tranche contracts.
+    ///
+    /// # Arguments
+    ///
+    /// * `bindings` - One market curve per series, version and contractual maturity.
+    pub fn correlation_bindings(mut self, bindings: Vec<TrancheCorrelationBinding>) -> Self {
+        self.correlation_bindings = bindings;
         self
     }
 
@@ -373,7 +409,35 @@ impl CreditIndexDataBuilder {
             crate::Error::Validation("CreditIndexData requires base_correlation_curve".to_string())
         })?;
 
+        let mut bindings = self.correlation_bindings;
+        bindings.sort_by_key(|b| (b.series, b.index_version, b.maturity));
+        let mut ids = std::collections::BTreeSet::new();
+        for binding in &bindings {
+            if !binding
+                .copula_fingerprint
+                .strip_prefix("sha256:")
+                .is_some_and(|digest| {
+                    digest.len() == 64 && digest.bytes().all(|b| b.is_ascii_hexdigit())
+                })
+                || binding.index_version == 0
+                || binding.curve_id.as_str().trim().is_empty()
+                || !ids.insert(&binding.curve_id)
+            {
+                return Err(crate::Error::Validation(
+                    "Invalid or repeated tranche correlation source".into(),
+                ));
+            }
+        }
+        if bindings.windows(2).any(|w| {
+            (w[0].series, w[0].index_version, w[0].maturity)
+                == (w[1].series, w[1].index_version, w[1].maturity)
+        }) {
+            return Err(crate::Error::Validation(
+                "Duplicate tranche correlation maturity for the same series and version".into(),
+            ));
+        }
         let data = CreditIndexData {
+            correlation_bindings: bindings,
             num_constituents,
             recovery_rate,
             index_credit_curve,

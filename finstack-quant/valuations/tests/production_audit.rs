@@ -628,6 +628,7 @@ fn b2_cap_auto_uses_normal_quote_metadata_and_rejects_black_mismatch() {
             frequency: Some(Tenor::quarterly()),
             day_count: DayCount::Act360,
             discount_curve_id: "DISC".into(),
+            index_id: None,
             forward_curve_id: "FWD".into(),
             vol_surface_id: "NORMAL".into(),
         },

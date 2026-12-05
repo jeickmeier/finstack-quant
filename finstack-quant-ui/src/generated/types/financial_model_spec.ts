@@ -16206,6 +16206,11 @@ export interface DB925Ced0Cbd67041A76F {
    * safely share and clone IDs with minimal synchronization overhead.
    */
   id: string;
+  /**
+   * Contractual index for coupon conventions, fixings and calibrated Hull-White parameters.
+   * When omitted the projection curve identifier is also the contractual index.
+   */
+  index_id?: D_557De6D70142Abc041E8 | null;
   instrument_pricing_overrides?: D_230003E250762A70Be535;
   /**
    * ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.

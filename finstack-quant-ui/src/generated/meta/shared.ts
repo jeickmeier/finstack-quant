@@ -4099,6 +4099,21 @@ export default [
     "resolvedRef": "https://finstack_quant.dev/schemas/common/1/id.schema.json#"
   },
   {
+    "path": "#/$defs/CapFloor/properties/index_id",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/CapFloor/properties/index_id",
+    "description": "Contractual index for coupon conventions, fixings and calibrated Hull-White parameters.\nWhen omitted the projection curve identifier is also the contractual index."
+  },
+  {
+    "path": "#/$defs/CapFloor/properties/index_id/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/CapFloor/properties/index_id/anyOf/0",
+    "ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/id.schema.json#"
+  },
+  {
+    "path": "#/$defs/CapFloor/properties/index_id/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/CapFloor/properties/index_id/anyOf/1"
+  },
+  {
     "path": "#/$defs/CapFloor/properties/instrument_pricing_overrides",
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/CapFloor/properties/instrument_pricing_overrides",
     "description": "Instrument-owned pricing inputs.",
@@ -5322,10 +5337,28 @@ export default [
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/CdsTranche/properties/calendar_id/anyOf/1"
   },
   {
+    "path": "#/$defs/CdsTranche/properties/copula",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/CdsTranche/properties/copula",
+    "description": "Contract's selected dependence law, used across valuation and risk.",
+    "ref": "#/$defs/TrancheCopula",
+    "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/TrancheCopula"
+  },
+  {
     "path": "#/$defs/CdsTranche/properties/coupon_bp",
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/CdsTranche/properties/coupon_bp",
     "description": "Running coupon in basis points (e.g., 100 = 1.00%)",
     "format": "double"
+  },
+  {
+    "path": "#/$defs/CdsTranche/properties/credit_events",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/CdsTranche/properties/credit_events",
+    "description": "Original-pool loss and recovery increments by recognition date. An empty history is pristine."
+  },
+  {
+    "path": "#/$defs/CdsTranche/properties/credit_events/items",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/CdsTranche/properties/credit_events/items",
+    "ref": "#/$defs/TrancheCreditEvent",
+    "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/TrancheCreditEvent"
   },
   {
     "path": "#/$defs/CdsTranche/properties/credit_index_id",
@@ -5381,6 +5414,14 @@ export default [
     "description": "Index name (e.g., \"CDX.NA.IG\", \"CDX.NA.HY\", \"iTraxx EUR\")"
   },
   {
+    "path": "#/$defs/CdsTranche/properties/index_version",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/CdsTranche/properties/index_version",
+    "description": "Published version of this index series, starting at one.",
+    "format": "uint16",
+    "maximum": 65535,
+    "minimum": 0
+  },
+  {
     "path": "#/$defs/CdsTranche/properties/instrument_pricing_overrides",
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/CdsTranche/properties/instrument_pricing_overrides",
     "description": "Instrument-owned pricing inputs.",
@@ -5407,13 +5448,6 @@ export default [
     "description": "Notional amount of the tranche",
     "ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json",
     "resolvedRef": "https://finstack_quant.dev/schemas/common/1/money.schema.json#"
-  },
-  {
-    "path": "#/$defs/CdsTranche/properties/realized_loss",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/CdsTranche/properties/realized_loss",
-    "default": 0,
-    "description": "Realized (settled) loss on the reference pool as a decimal fraction of\nthe original portfolio notional, in `[0, 1]`.",
-    "format": "double"
   },
   {
     "path": "#/$defs/CdsTranche/properties/scenario_pricing_overrides",
@@ -31364,6 +31398,76 @@ export default [
     "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/TrancheSeniority"
   },
   {
+    "path": "#/$defs/TrancheCopula",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/TrancheCopula",
+    "description": "Explicit source of the copula used by a tranche and its risk calculations."
+  },
+  {
+    "path": "#/$defs/TrancheCopula/oneOf/0",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/TrancheCopula/oneOf/0",
+    "description": "Use the authored copula with the market's qualified base correlation."
+  },
+  {
+    "path": "#/$defs/TrancheCopula/oneOf/0/properties/spec",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/TrancheCopula/oneOf/0/properties/spec",
+    "description": "Fully specified dependence law.",
+    "ref": "#/$defs/CopulaSpec",
+    "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/CopulaSpec"
+  },
+  {
+    "path": "#/$defs/TrancheCopula/oneOf/0/properties/type",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/TrancheCopula/oneOf/0/properties/type",
+    "const": "explicit"
+  },
+  {
+    "path": "#/$defs/TrancheCopula/oneOf/1",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/TrancheCopula/oneOf/1",
+    "description": "Use the fitted Student-t degrees of freedom and its fixed correlation basis."
+  },
+  {
+    "path": "#/$defs/TrancheCopula/oneOf/1/properties/fit_id",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/TrancheCopula/oneOf/1/properties/fit_id",
+    "description": "Authored ID of the fitted Student-t law, fixed correlation and tranche identity."
+  },
+  {
+    "path": "#/$defs/TrancheCopula/oneOf/1/properties/type",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/TrancheCopula/oneOf/1/properties/type",
+    "const": "fitted_student_t"
+  },
+  {
+    "path": "#/$defs/TrancheCreditEvent",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/TrancheCreditEvent",
+    "description": "Recognized principal loss and recovery at the close of one credit event date."
+  },
+  {
+    "path": "#/$defs/TrancheCreditEvent/properties/date",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/TrancheCreditEvent/properties/date",
+    "description": "Recognition date. The change affects opening outstanding the following day.",
+    "ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/date.schema.json#"
+  },
+  {
+    "path": "#/$defs/TrancheCreditEvent/properties/exited_issuers",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/TrancheCreditEvent/properties/exited_issuers",
+    "description": "Original-roster issuer IDs exiting a named pool on this date. Empty for a homogeneous pool."
+  },
+  {
+    "path": "#/$defs/TrancheCreditEvent/properties/exited_issuers/items",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/TrancheCreditEvent/properties/exited_issuers/items"
+  },
+  {
+    "path": "#/$defs/TrancheCreditEvent/properties/loss",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/TrancheCreditEvent/properties/loss",
+    "description": "Incremental recognized loss as a fraction of original pool principal.",
+    "format": "double"
+  },
+  {
+    "path": "#/$defs/TrancheCreditEvent/properties/recovered",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/TrancheCreditEvent/properties/recovered",
+    "description": "Incremental recovered principal as a fraction of original pool principal.",
+    "format": "double"
+  },
+  {
     "path": "#/$defs/TrancheDraw",
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/TrancheDraw",
     "description": "A scheduled increase of one note's balance: the lender advances `amount`\ninto the deal on the first payment date at or after `date`; the cash\njoins principal proceeds (recycled while the deal revolves)."
@@ -35001,6 +35105,18 @@ export default [
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/properties/Tranche",
     "ref": "#/$defs/Tranche",
     "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Tranche"
+  },
+  {
+    "path": "#/properties/TrancheCopula",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/properties/TrancheCopula",
+    "ref": "#/$defs/TrancheCopula",
+    "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/TrancheCopula"
+  },
+  {
+    "path": "#/properties/TrancheCreditEvent",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/properties/TrancheCreditEvent",
+    "ref": "#/$defs/TrancheCreditEvent",
+    "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/TrancheCreditEvent"
   },
   {
     "path": "#/properties/TrancheDraw",

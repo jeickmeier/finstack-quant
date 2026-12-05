@@ -16,15 +16,12 @@ use crate::targets::setup::{
     ContextScratch, discount_and_forward_curve_ids, prepare_rate_calibration_quotes,
 };
 use finstack_quant_core::Result;
-use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
+use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::{
     NelsonSiegelModel, NsVariant, ParametricCurve,
 };
-use finstack_quant_core::math::interp::InterpStyle;
 use finstack_quant_core::types::CurveId;
-use finstack_quant_valuations_rates::deposit::Deposit;
-use std::collections::BTreeSet;
 
 /// Parameters for constructing a [`ParametricCurveTarget`].
 #[derive(Clone)]
@@ -51,80 +48,16 @@ pub(crate) struct ParametricCurveTargetParams {
 /// from rate instrument quotes.
 pub(crate) struct ParametricCurveTarget {
     params: ParametricCurveTargetParams,
-    /// Dates at which the rate instruments can query discount factors, mapped
-    /// once onto the analytical curve's ACT/365F clock.
-    sample_times: Vec<f64>,
     /// Reusable scratch context (see [`ContextScratch`]).
     scratch: ContextScratch,
 }
 
 impl ParametricCurveTarget {
-    /// Create a new parametric curve target with pre-computed sample times.
-    pub(crate) fn new(
-        params: ParametricCurveTargetParams,
-        sample_times: Vec<f64>,
-        base_context: MarketContext,
-    ) -> Self {
-        let scratch = ContextScratch::new(base_context);
+    fn new(params: ParametricCurveTargetParams, base_context: MarketContext) -> Self {
         Self {
             params,
-            sample_times,
-            scratch,
+            scratch: ContextScratch::new(base_context),
         }
-    }
-
-    /// Build an exact date grid for the prepared instruments' discount queries.
-    ///
-    /// Instrument pricing resolves a concrete `DiscountCurve`. Deposits only
-    /// query their two cashflow dates, so those dates suffice. Swaps and futures
-    /// can query every overnight observation boundary as well as coupon/payment
-    /// dates; include all calendar dates through their final prepared pillar.
-    /// The prepared swap pillar already includes the payment delay. Lookbacks
-    /// before the valuation date remain historical-fixing requirements.
-    ///
-    /// Every future date used by the canonical rate pricers is consequently an
-    /// exact knot. Residuals depend on analytical discount factors, without an
-    /// interpolation approximation or a tolerance-dependent sampling heuristic.
-    fn build_sample_times(
-        base_date: Date,
-        quotes: &[PreparedQuote<RateQuote>],
-    ) -> Result<Vec<f64>> {
-        let mut dates = BTreeSet::from([base_date]);
-        let mut daily_horizon = base_date;
-        for prepared in quotes {
-            if matches!(prepared.quote.as_ref(), RateQuote::Deposit { .. }) {
-                let deposit = prepared
-                    .instrument
-                    .as_any()
-                    .downcast_ref::<Deposit>()
-                    .ok_or_else(|| {
-                        finstack_quant_core::Error::Validation(format!(
-                            "Prepared deposit quote '{}' does not contain a Deposit instrument",
-                            prepared.quote.id()
-                        ))
-                    })?;
-                dates.insert(deposit.start_date);
-                dates.insert(deposit.maturity);
-            } else {
-                daily_horizon = daily_horizon.max(prepared.pillar_date);
-            }
-        }
-        let mut date = base_date;
-        while date < daily_horizon {
-            date = date.next_day().ok_or_else(|| {
-                finstack_quant_core::Error::Validation(
-                    "Parametric calibration date grid exceeds the supported date range".to_string(),
-                )
-            })?;
-            dates.insert(date);
-        }
-        dates
-            .into_iter()
-            .filter(|date| *date >= base_date)
-            .map(|date| {
-                DayCount::Act365F.year_fraction(base_date, date, DayCountContext::default())
-            })
-            .collect()
     }
 
     /// Clamp NS/NSS parameters to feasible region. Used by both solver-curve and
@@ -165,18 +98,62 @@ impl ParametricCurveTarget {
         global_config: &CalibrationConfig,
     ) -> Result<(ParametricCurve, CalibrationReport)> {
         let residual_notional: f64 = 1_000_000.0;
+        let discount_id = &schema_params.curve_id;
+        let projection = schema_params.forward_curve_id.as_ref();
+        if let Some(id) = projection {
+            context.get_forward(id)?;
+        }
+        let mut projected_index = None;
+        for quote in quotes {
+            let MarketQuote::Rates(rate) = quote else {
+                return Err(finstack_quant_core::Error::Validation(
+                    "Parametric discount fit requires rate quotes".into(),
+                ));
+            };
+            super::setup::validate_rate_currency(rate, schema_params.currency)?;
+            let overnight = super::setup::rate_quote_index(rate)?.kind
+                == finstack_quant_valuations_core::market::conventions::RateIndexKind::OvernightRfr;
+            let eligible = match rate {
+                RateQuote::Deposit { .. } => true,
+                RateQuote::Swap { .. } => projection.is_some() || overnight,
+                RateQuote::Futures { .. } => projection.is_none() && overnight,
+                RateQuote::Fra { .. } => false,
+            };
+            if matches!(rate, RateQuote::Swap { .. } | RateQuote::Futures { .. }) {
+                let index = super::setup::rate_quote_index_id(rate)?;
+                if projected_index
+                    .replace(index)
+                    .is_some_and(|previous| previous != index)
+                {
+                    return Err(finstack_quant_core::Error::Validation(
+                        "One parametric discount fit cannot project two distinct rate benchmarks from the same source".into()
+                    ));
+                }
+            }
+            if !eligible {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "Quote {} cannot identify the selected parametric discount source",
+                    rate.id()
+                )));
+            }
+        }
         let prepared = prepare_rate_calibration_quotes(
             quotes,
             schema_params.base_date,
             discount_and_forward_curve_ids(
-                schema_params.curve_id.as_ref(),
-                schema_params.curve_id.as_ref(),
+                discount_id.as_ref(),
+                projection.unwrap_or(discount_id).as_ref(),
             ),
             Some(DayCount::Act365F),
             residual_notional,
             None,
         )?;
         let prepared_quotes = prepared.quotes;
+        if projection.is_some() {
+            for quote in &prepared_quotes {
+                quote.require_discount_cash_dates()?;
+            }
+        }
 
         let initial_params = schema_params.initial_params.clone().map_or_else(
             || match schema_params.model {
@@ -195,7 +172,6 @@ impl ParametricCurveTarget {
                 initial_params,
                 residual_notional,
             },
-            Self::build_sample_times(schema_params.base_date, &prepared_quotes)?,
             context.clone(),
         );
         let success_tolerance = config.discount_curve.validation_tolerance;
@@ -255,24 +231,7 @@ impl GlobalSolveTarget for ParametricCurveTarget {
         quotes: &[Self::Quote],
         residuals: &mut [f64],
     ) -> Result<()> {
-        let knots: Vec<(f64, f64)> = self
-            .sample_times
-            .iter()
-            .map(|&t| Ok((t, curve.df(t)?)))
-            .collect::<Result<Vec<_>>>()?;
-        let disc_curve = finstack_quant_core::market_data::term_structures::DiscountCurve::builder(
-            self.params.curve_id.clone(),
-        )
-        .base_date(self.params.base_date)
-        .day_count(DayCount::Act365F)
-        .knots(knots)
-        // Interpolation is never used by these date-based calibration quotes:
-        // every economically queried date is an exact analytical knot.
-        .interp(InterpStyle::LogLinear)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()?;
-
-        self.scratch.with_curve(&disc_curve, |ctx| {
+        self.scratch.with_curve(curve, |ctx| {
             for (i, q) in quotes.iter().enumerate() {
                 let pv = q.calibration_value_raw(ctx, self.params.base_date)?;
                 residuals[i] = pv / self.params.residual_notional;

@@ -185,8 +185,12 @@ impl Hw1fNote for Tarn {
         &self.id
     }
 
-    fn hw1f_curve_id(&self) -> &str {
-        self.discount_curve_id.as_str()
+    fn hw1f_model_key(&self) -> finstack_quant_core::market_data::context::CapFloorHullWhiteKey {
+        finstack_quant_core::market_data::context::CapFloorHullWhiteKey {
+            discount_curve_id: self.discount_curve_id.clone(),
+            forward_curve_id: self.forward_curve_id.clone(),
+            index_id: self.forward_curve_id.as_str().into(),
+        }
     }
 
     fn model_config(&self) -> &ModelConfig {

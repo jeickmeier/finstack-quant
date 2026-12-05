@@ -327,8 +327,7 @@ impl BermudanSwaptionPricer {
         market: &MarketContext,
     ) -> std::result::Result<HullWhiteCalibrationParams, PricingError> {
         resolve_hw1f_params(
-            Hw1fParamFamily::Swaption,
-            swaption.get_discount_curve_id().as_str(),
+            Hw1fParamFamily::Swaption(swaption.get_discount_curve_id().as_str()),
             &swaption.instrument_pricing_overrides.model_config,
             None,
             &format!("BermudanSwaption {}", swaption.id),
@@ -356,20 +355,20 @@ impl BermudanSwaptionPricer {
         // optionality: the instrument is settled rather than calibrating a
         // tree with an empty exercise grid.
         let Some(LiveBermudan {
-            disc,
             time_to_maturity: ttm,
             exercise_times,
-        }) = live_bermudan(swaption, market, as_of)?
+        }) = live_bermudan(swaption, as_of)?
         else {
             return Ok(settled_result(swaption, as_of));
         };
 
+        // Prepared trees compare the complete serialized nodal curve on reuse.
+        let disc = market.get_discount(swaption.get_discount_curve_id())?;
         // Use a prepared model if available, otherwise prepare a request-local tree.
         let (pv, used_cached_model) = if let Some(ref cached_tree) = self.config.prepared_model {
             let cached_config = cached_tree.tree.config();
             let resolved = resolve_hw1f_params(
-                Hw1fParamFamily::Swaption,
-                swaption.get_discount_curve_id().as_str(),
+                Hw1fParamFamily::Swaption(swaption.get_discount_curve_id().as_str()),
                 &swaption.instrument_pricing_overrides.model_config,
                 Some(HullWhiteCalibrationParams::new(
                     cached_config.kappa,
@@ -494,16 +493,16 @@ impl BermudanSwaptionPricer {
             swaption.get_discount_curve_id(),
         )?;
         let Some(LiveBermudan {
-            disc,
             time_to_maturity: ttm,
             exercise_times,
-        }) = live_bermudan(swaption, market, as_of)?
+        }) = live_bermudan(swaption, as_of)?
         else {
             return Ok(settled_result(swaption, as_of));
         };
 
         let hw_params = self.effective_hw_params(swaption, market)?;
 
+        let disc = require_discount_curve(market, swaption.get_discount_curve_id().as_str())?;
         // Get exercise times in years
         // Filter exercise times to be within [0, ttm]
         let valid_exercise_times: Vec<f64> = exercise_times
@@ -717,8 +716,7 @@ impl Pricer for BermudanSwaptionPricer {
             })
             .transpose()?;
         let params = resolve_hw1f_params(
-            Hw1fParamFamily::Swaption,
-            swaption.get_discount_curve_id().as_str(),
+            Hw1fParamFamily::Swaption(swaption.get_discount_curve_id().as_str()),
             &swaption.instrument_pricing_overrides.model_config,
             fallback,
             &format!("BermudanSwaption {}", swaption.id),
@@ -882,8 +880,9 @@ pub(crate) fn require_single_curve(
 pub(crate) fn require_discount_curve(
     market: &MarketContext,
     id: &str,
-) -> std::result::Result<Arc<DiscountCurve>, PricingError> {
-    market.get_discount(id).map_err(|e| {
+) -> std::result::Result<Arc<dyn finstack_quant_core::market_data::traits::Discounting>, PricingError>
+{
+    market.get_discounting(id).map_err(|e| {
         PricingError::missing_market_data_with_context(
             e.to_string(),
             PricingErrorContext::default(),
@@ -939,20 +938,16 @@ impl<'a> FallibleDiscountFn<'a> {
 
 /// Inputs of a live Bermudan for the Hull-White tree and LSMC engines.
 struct LiveBermudan {
-    disc: Arc<DiscountCurve>,
     time_to_maturity: f64,
     exercise_times: Vec<f64>,
 }
 
 /// Lifecycle preamble of the Hull-White tree and LSMC engines: `None` once
 /// the swap has matured or the last exercise date has passed (the position
-/// is settled at zero and needs no market data), else the discount curve,
-/// time to maturity and remaining exercise times. The discount curve is
-/// read only after the lifecycle checks, so a settled position does not
-/// fail on an absent curve.
+/// is settled at zero and needs no market data), else the time to maturity
+/// and remaining exercise times.
 fn live_bermudan(
     swaption: &BermudanSwaption,
-    market: &MarketContext,
     as_of: Date,
 ) -> std::result::Result<Option<LiveBermudan>, PricingError> {
     let time_to_maturity = swaption.time_to_maturity(as_of)?;
@@ -963,9 +958,7 @@ fn live_bermudan(
     if exercise_times.is_empty() {
         return Ok(None);
     }
-    let disc = require_discount_curve(market, swaption.get_discount_curve_id().as_str())?;
     Ok(Some(LiveBermudan {
-        disc,
         time_to_maturity,
         exercise_times,
     }))

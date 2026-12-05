@@ -3,7 +3,7 @@
 use finstack_quant_core::dates::{BusinessDayConvention, Date, DateExt, DayCount, StubKind, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::scalars::ScalarTimeSeries;
-use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve};
+use finstack_quant_core::market_data::term_structures::ForwardCurve;
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::types::CurveId;
 use finstack_quant_core::{ErrorKind, Result};
@@ -23,7 +23,7 @@ pub(crate) enum ResolvedProjectionCurve {
     /// Explicit forward curve.
     Forward(Arc<ForwardCurve>),
     /// Single-curve OIS discount curve used for projection.
-    Discount(Arc<DiscountCurve>),
+    Discount(Arc<dyn Discounting>),
 }
 
 impl ResolvedProjectionCurve {
@@ -46,10 +46,10 @@ impl ResolvedProjectionCurve {
                         )
                     ) =>
             {
-                if let Ok(disc) = market.get_discount(forward_curve_id) {
+                if let Ok(disc) = market.get_discounting(forward_curve_id) {
                     Ok(Self::Discount(disc))
                 } else if forward_curve_id == discount_curve_id {
-                    Ok(Self::Discount(market.get_discount(discount_curve_id)?))
+                    Ok(Self::Discount(market.get_discounting(discount_curve_id)?))
                 } else {
                     Err(err)
                 }

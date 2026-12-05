@@ -380,14 +380,15 @@ impl SviParams {
 ///
 /// # Arguments
 ///
-/// * `strikes` — observed option strikes
-/// * `vols` — observed Black-Scholes implied volatilities
-/// * `forward` — forward price for this expiry
-/// * `expiry` — time to expiry in years
+/// * `strikes` — at least five finite positive cash strikes with distinct log forward moneyness.
+/// * `vols` — positive annual Black implied volatilities in decimal units, aligned with `strikes`.
+/// * `forward` — finite positive forward price in the same units as the strikes.
+/// * `expiry` — finite positive time to expiry in years.
+/// * `max_vol_error` — finite nonnegative maximum absolute annual Black volatility error for each quote.
 ///
 /// # Returns
 ///
-/// Calibrated [`SviParams`] that minimise the weighted sum of squared vol errors.
+/// Calibrated [`SviParams`] fitted by least squares to quoted total variances.
 ///
 /// # Errors
 ///
@@ -406,7 +407,7 @@ impl SviParams {
 /// let strikes = &[80.0, 90.0, 95.0, 100.0, 105.0, 110.0, 120.0];
 /// let vols = &[0.30, 0.25, 0.22, 0.20, 0.21, 0.23, 0.28];
 ///
-/// let params = calibrate_svi(strikes, vols, forward, expiry)
+/// let params = calibrate_svi(strikes, vols, forward, expiry, 0.01)
 ///     .expect("calibration should succeed");
 /// params.validate().expect("calibrated params should be valid");
 ///
@@ -424,20 +425,23 @@ pub fn calibrate_svi(
     vols: &[f64],
     forward: f64,
     expiry: f64,
+    max_vol_error: f64,
 ) -> finstack_quant_core::Result<SviParams> {
     let solver =
         finstack_quant_core::math::solver_multi::LevenbergMarquardtSolver::new(1e-12, 1e-12, 300)?;
-    calibrate_svi_with_solver(strikes, vols, forward, expiry, &solver).map(|(params, _)| params)
+    calibrate_svi_with_solver(strikes, vols, forward, expiry, max_vol_error, &solver)
+        .map(|(params, _)| params)
 }
 
 /// Fit an SVI slice with an explicit solver and return the actual iteration count.
 ///
 /// # Arguments
 ///
-/// * `strikes` - At least five finite, positive strikes for this expiry.
+/// * `strikes` - At least five finite positive cash strikes with distinct log forward moneyness.
 /// * `vols` - Positive decimal Black-Scholes implied volatilities, aligned with `strikes`.
 /// * `forward` - Finite, positive forward price in the strike units.
 /// * `expiry` - Finite, positive time to expiry in years.
+/// * `max_vol_error` - Finite nonnegative limit on each absolute model-minus-observed annual Black volatility.
 /// * `solver` - Levenberg-Marquardt settings, including stopping tolerance and iteration limit.
 ///
 /// # Returns
@@ -453,9 +457,14 @@ pub fn calibrate_svi_with_solver(
     vols: &[f64],
     forward: f64,
     expiry: f64,
+    max_vol_error: f64,
     solver: &finstack_quant_core::math::solver_multi::LevenbergMarquardtSolver,
 ) -> finstack_quant_core::Result<(SviParams, usize)> {
-    const MAX_VOL_RMSE: f64 = 0.005;
+    if !max_vol_error.is_finite() || max_vol_error < 0.0 {
+        return Err(finstack_quant_core::Error::Validation(
+            "SVI maximum annual volatility error must be finite and nonnegative".into(),
+        ));
+    }
 
     if strikes.len() != vols.len() {
         return Err(finstack_quant_core::Error::Validation(
@@ -488,6 +497,15 @@ pub fn calibrate_svi_with_solver(
     }
 
     let ks: Vec<f64> = strikes.iter().map(|&k| (k / forward).ln()).collect();
+    let mut sorted_k = ks.clone();
+    sorted_k.sort_by(f64::total_cmp);
+    if sorted_k.iter().any(|k| !k.is_finite()) || sorted_k.windows(2).any(|pair| pair[0] >= pair[1])
+    {
+        return Err(finstack_quant_core::Error::Validation(
+            "SVI optimizer strikes must have distinct finite log forward moneyness".into(),
+        ));
+    }
+
     let ws: Vec<f64> = vols.iter().map(|&v| v * v * expiry).collect();
 
     // Initial guesses from data:
@@ -585,32 +603,29 @@ pub fn calibrate_svi_with_solver(
 
     params.validate()?;
 
-    let sse: f64 = ks
-        .iter()
-        .zip(ws.iter())
-        .map(|(&k, &w_mkt)| {
-            let w_model = params.total_variance(k);
-            (w_model - w_mkt) * (w_model - w_mkt)
-        })
-        .sum();
-    let rmse_w = (sse / n_points as f64).sqrt();
+    check_fitted_quotes(&params, &ks, strikes, vols, expiry, max_vol_error)?;
+    Ok((params, sol.stats.iterations))
+}
 
-    // Convert variance RMSE to approximate vol RMSE for quality check
-    let avg_w: f64 = ws.iter().sum::<f64>() / ws.len() as f64;
-    let rmse_vol_approx = if avg_w > 1e-14 {
-        rmse_w / (2.0 * avg_w.sqrt())
-    } else {
-        rmse_w
-    };
-
-    if !rmse_vol_approx.is_finite() || rmse_vol_approx > MAX_VOL_RMSE {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "SVI calibration RMSE too high: {rmse_vol_approx:.4} (>{:.2}%)",
-            MAX_VOL_RMSE * 100.0
-        )));
+fn check_fitted_quotes(
+    params: &SviParams,
+    ks: &[f64],
+    strikes: &[f64],
+    vols: &[f64],
+    expiry: f64,
+    max_vol_error: f64,
+) -> finstack_quant_core::Result<()> {
+    for ((&strike, &k), &observed) in strikes.iter().zip(ks).zip(vols) {
+        let fitted = params.implied_vol(k, expiry)?;
+        let error = fitted - observed;
+        if error.abs() > max_vol_error {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "SVI annual Black volatility error {error} at strike {strike} exceeds the absolute cap {max_vol_error}"
+            )));
+        }
     }
 
-    Ok((params, sol.stats.iterations))
+    Ok(())
 }
 
 #[cfg(test)]
@@ -750,6 +765,31 @@ mod tests {
     }
 
     #[test]
+    fn annual_fit_cap_is_enforced_per_quote_at_every_expiry() {
+        for expiry in [0.01, 1.0, 5.0] {
+            let params =
+                SviParams::new(0.21 * 0.21 * expiry, 0.0, 0.0, 0.0, 0.1).expect("flat variance");
+            let vols = [0.21, 0.21, 0.20, 0.21, 0.21];
+            let strikes = [80.0, 90.0, 100.0, 110.0, 120.0];
+            let ks = strikes.map(|strike| (strike / 100.0_f64).ln());
+            assert!(check_fitted_quotes(&params, &ks, &strikes, &vols, expiry, 0.005).is_err());
+            check_fitted_quotes(&params, &ks, &strikes, &vols, expiry, 0.011)
+                .expect("all quotes within cap");
+        }
+    }
+
+    #[test]
+    fn duplicate_strikes_are_rejected_by_the_direct_fit() {
+        let result = calibrate_svi(&[90., 90., 100., 110., 110.], &[0.2; 5], 100., 1., 0.005);
+        assert!(
+            result
+                .expect_err("unidentified smile")
+                .to_string()
+                .contains("distinct")
+        );
+    }
+
+    #[test]
     fn calibrate_svi_round_trip() {
         let true_params = SviParams {
             a: 0.04,
@@ -781,13 +821,15 @@ mod tests {
         )
         .expect("valid solver");
         let (calibrated, iterations) =
-            calibrate_svi_with_solver(&strikes, &vols, forward, expiry, &solver)
+            calibrate_svi_with_solver(&strikes, &vols, forward, expiry, 0.005, &solver)
                 .expect("calibration should succeed");
         assert!(iterations > 1 && iterations <= 300);
         let limited =
             finstack_quant_core::math::solver_multi::LevenbergMarquardtSolver::new(1e-12, 1e-12, 1)
                 .expect("valid solver");
-        assert!(calibrate_svi_with_solver(&strikes, &vols, forward, expiry, &limited).is_err());
+        assert!(
+            calibrate_svi_with_solver(&strikes, &vols, forward, expiry, 0.005, &limited).is_err()
+        );
 
         for (&k, &mkt_vol) in strikes.iter().zip(vols.iter()) {
             let log_k = (k / forward).ln();
@@ -805,7 +847,7 @@ mod tests {
     fn calibrate_svi_rejects_insufficient_data() {
         let strikes = &[90.0, 100.0, 110.0, 120.0]; // only 4 points for 5 params
         let vols = &[0.25, 0.20, 0.21, 0.23];
-        let result = calibrate_svi(strikes, vols, 100.0, 1.0);
+        let result = calibrate_svi(strikes, vols, 100.0, 1.0, 0.005);
         assert!(result.is_err());
     }
 
@@ -813,7 +855,7 @@ mod tests {
     fn calibrate_svi_rejects_mismatched_lengths() {
         let strikes = &[90.0, 100.0, 110.0, 120.0, 130.0];
         let vols = &[0.25, 0.20, 0.21];
-        let result = calibrate_svi(strikes, vols, 100.0, 1.0);
+        let result = calibrate_svi(strikes, vols, 100.0, 1.0, 0.005);
         assert!(result.is_err());
     }
 
@@ -822,7 +864,7 @@ mod tests {
         let strikes = &[80.0, 90.0, 100.0, 110.0, 120.0, 130.0, 140.0];
         let vols = &[0.20, 0.26, 0.19, 0.27, 0.18, 0.28, 0.17];
 
-        let result = calibrate_svi(strikes, vols, 100.0, 1.0);
+        let result = calibrate_svi(strikes, vols, 100.0, 1.0, 0.005);
         assert!(
             result.is_err(),
             "alternating smile should be rejected as a poor SVI fit"
@@ -850,7 +892,7 @@ mod tests {
         vols[1] += 0.03;
         vols[5] -= 0.03;
 
-        let result = calibrate_svi(strikes, &vols, 100.0, 1.0);
+        let result = calibrate_svi(strikes, &vols, 100.0, 1.0, 0.005);
         assert!(
             result.is_err(),
             "10 vol-point perturbations should exceed production fit tolerance"
@@ -862,7 +904,7 @@ mod tests {
         let strikes = &[0.0, 90.0, 100.0, 110.0, 120.0];
         let vols = &[0.25, 0.22, 0.20, 0.21, 0.23];
 
-        let err = calibrate_svi(strikes, vols, 100.0, 1.0)
+        let err = calibrate_svi(strikes, vols, 100.0, 1.0, 0.005)
             .expect_err("non-positive strikes should be rejected");
         assert!(
             err.to_string().to_lowercase().contains("strike"),
@@ -875,8 +917,8 @@ mod tests {
         let strikes = &[80.0, 90.0, 100.0, 110.0, 120.0];
         let vols = &[0.30, 0.24, f64::NAN, 0.22, 0.27];
 
-        let err =
-            calibrate_svi(strikes, vols, 100.0, 1.0).expect_err("non-finite vols should fail");
+        let err = calibrate_svi(strikes, vols, 100.0, 1.0, 0.005)
+            .expect_err("non-finite vols should fail");
         assert!(
             err.to_string().to_lowercase().contains("vol"),
             "unexpected error: {err}"

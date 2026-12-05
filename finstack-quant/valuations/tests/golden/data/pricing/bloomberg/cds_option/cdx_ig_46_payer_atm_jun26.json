@@ -81,12 +81,15 @@
             "quote_set": "s531_rates",
             "kind": "discount",
             "curve_id": "USD-S531-SWAP-20260507",
+            "overnight_projection": {
+              "index_id": "USD-SOFR-OIS",
+              "projection_curve_id": "USD-S531-SWAP-20260507"
+            },
             "currency": "USD",
             "base_date": "2026-05-07",
             "method": "bootstrap",
             "interpolation": "linear",
             "extrapolation": "extend",
-            "pricing_discount_id": null,
             "pricing_forward_id": null,
             "conventions": {
               "curve_day_count": null

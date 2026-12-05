@@ -388,6 +388,73 @@ fn lag_calibration_quotes() -> Vec<MarketQuote> {
 }
 
 #[test]
+fn inflation_calibration_requires_live_monthly_exposure_for_every_selected_quote() {
+    let as_of = time::macros::date!(2025 - 01 - 15);
+    let index = create_us_cpi_fixings()
+        .with_expected_releases(vec![
+            finstack_quant_core::market_data::scalars::InflationExpectedRelease {
+                reference_month: time::macros::date!(2025 - 01 - 01),
+                expected_release: time::macros::date!(2025 - 02 - 12),
+                known_on: as_of,
+            },
+        ])
+        .expect("unpublished January print");
+    let market = MarketContext::new()
+        .insert(create_discount_curve(as_of))
+        .expect("discount")
+        .insert_inflation_index(index);
+    let quote = |id: &str, maturity, rate| {
+        MarketQuote::Inflation(InflationQuote::InflationSwap {
+            id: QuoteId::new(id),
+            maturity,
+            rate,
+            index: "USD-CPI".into(),
+            convention: InflationSwapConventionId::new("USD"),
+        })
+    };
+    // March 15 interpolates December (published) and January (unpublished).
+    let partial = quote("PARTIAL", time::macros::date!(2025 - 03 - 15), 0.01);
+    // February 15 interpolates November and December, both already published.
+    let fixed = quote("FIXED", time::macros::date!(2025 - 02 - 15), 0.02);
+    for method in [
+        CalibrationMethod::Bootstrap,
+        CalibrationMethod::GlobalSolve {
+            use_analytical_jacobian: false,
+        },
+    ] {
+        let mut params = lag_calibration_params("3M", method);
+        params.curve_id = "USD-CPI".into();
+        params.currency = Currency::USD;
+        params.index = "USD-CPI".into();
+        params.discount_curve_id = "USD-OIS".into();
+        params.base_cpi = 303.0;
+        params.source_base_date = time::macros::date!(2024 - 12 - 01);
+        params.source_base_cpi = 303.0;
+        let step = StepParams::Inflation(params);
+        let (_, report) = cal_utils::execute_step(
+            &step,
+            std::slice::from_ref(&partial),
+            &market,
+            &CalibrationConfig::default(),
+        )
+        .expect("partial exposure");
+        assert!(report.success, "{report:?}");
+        let error = cal_utils::execute_step(
+            &step,
+            &[fixed.clone(), partial.clone()],
+            &market,
+            &CalibrationConfig::default(),
+        )
+        .expect_err("one live quote cannot hide a fully fixed selected quote");
+        assert!(
+            error.to_string().contains("FIXED")
+                && error.to_string().contains("no live projected CPI"),
+            "{error}"
+        );
+    }
+}
+
+#[test]
 fn delivered_inflation_curve_reprices_with_explicit_contract_lag() {
     for method in [
         CalibrationMethod::Bootstrap,

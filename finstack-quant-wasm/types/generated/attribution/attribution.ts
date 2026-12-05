@@ -3324,6 +3324,24 @@ export type CdsValuationConvention =
  */
 export type IndexPricing = "single_curve" | "constituents";
 /**
+ * Explicit source of the copula used by a tranche and its risk calculations.
+ */
+export type TrancheCopula =
+  | {
+      /**
+       * Fully specified dependence law.
+       */
+      spec: CopulaSpec;
+      type: "explicit";
+    }
+  | {
+      /**
+       * Authored ID of the fitted Student-t law, fixed correlation and tranche identity.
+       */
+      fit_id: string;
+      type: "fitted_student_t";
+    };
+/**
  * Accrual-start convention for the synthetic underlying CDS used by CDSO.
  */
 export type ProtectionStartConvention = "spot" | "forward";
@@ -4396,6 +4414,16 @@ export type BinOp = "add" | "sub" | "mul" | "div" | "mod" | "eq" | "ne" | "lt" |
  */
 export type UnaryOp = "neg" | "not";
 /**
+ * Absolute short-rate volatility per square root ACT/365F model year.
+ */
+export type CapFloorHullWhiteVolatility =
+  | {
+      scalar: number;
+    }
+  | {
+      piecewise: PiecewiseConstantCurve;
+    };
+/**
  * Serializable state representation for any curve type.
  *
  * Produced when persisting market data snapshots through serde.
@@ -4838,6 +4866,23 @@ export type RateCalibrationCurveRole =
       discount: {
         /**
          * Projection curve identifier used by the calibration instruments.
+         */
+        projection_curve_id: Id;
+        [k: string]: unknown;
+      };
+    }
+  | {
+      linked_overnight: {
+        /**
+         * Source of the calibrated factors and original quote recipe.
+         */
+        discount_curve_id: Id;
+        /**
+         * Exact overnight fixing benchmark qualified by the calibration.
+         */
+        index_id: Id;
+        /**
+         * Identifier under which the overnight projection is queried.
          */
         projection_curve_id: Id;
         [k: string]: unknown;
@@ -12652,6 +12697,11 @@ export interface CapFloor {
    */
   id: Id;
   /**
+   * Contractual index for coupon conventions, fixings and calibrated Hull-White parameters.
+   * When omitted the projection curve identifier is also the contractual index.
+   */
+  index_id?: Id | null;
+  /**
    * Instrument-owned pricing inputs.
    */
   instrument_pricing_overrides?: InstrumentPricingOverrides;
@@ -13657,9 +13707,17 @@ export interface CdsTranche {
    */
   calendar_id?: Id | null;
   /**
+   * Contract's selected dependence law, used across valuation and risk.
+   */
+  copula: TrancheCopula;
+  /**
    * Running coupon in basis points (e.g., 100 = 1.00%)
    */
   coupon_bp: number;
+  /**
+   * Original-pool loss and recovery increments by recognition date. An empty history is pristine.
+   */
+  credit_events: TrancheCreditEvent[];
   /**
    * Credit index identifier for survival/loss modeling (placeholder)
    */
@@ -13696,6 +13754,10 @@ export interface CdsTranche {
    */
   index_name: string;
   /**
+   * Published version of this index series, starting at one.
+   */
+  index_version: number;
+  /**
    * Instrument-owned pricing inputs.
    */
   instrument_pricing_overrides?: InstrumentPricingOverrides;
@@ -13711,11 +13773,6 @@ export interface CdsTranche {
    * Notional amount of the tranche
    */
   notional: Money;
-  /**
-   * Realized (settled) loss on the reference pool as a decimal fraction of
-   * the original portfolio notional, in `[0, 1]`.
-   */
-  realized_loss?: number;
   /**
    * Scenario-only pricing adjustments.
    */
@@ -13745,6 +13802,27 @@ export interface CdsTranche {
    * @maxItems 2
    */
   upfront?: [DateWire, Money] | null;
+}
+/**
+ * Recognized principal loss and recovery at the close of one credit event date.
+ */
+export interface TrancheCreditEvent {
+  /**
+   * Recognition date. The change affects opening outstanding the following day.
+   */
+  date: DateWire;
+  /**
+   * Original-roster issuer IDs exiting a named pool on this date. Empty for a homogeneous pool.
+   */
+  exited_issuers: string[];
+  /**
+   * Incremental recognized loss as a fraction of original pool principal.
+   */
+  loss: number;
+  /**
+   * Incremental recovered principal as a fraction of original pool principal.
+   */
+  recovered: number;
 }
 /**
  * Credit option instrument (option on CDS spread or clean index price)
@@ -19916,6 +19994,10 @@ export interface ResolvedCompositeLeg {
  */
 export interface MarketContextState {
   /**
+   * Complete cap/floor calibrations in deterministic market-role order.
+   */
+  cap_floor_hw1f_models?: CapFloorHullWhiteModel[];
+  /**
    * Credit index aggregates (references curves by ID)
    */
   credit_indices: CreditIndexState[];
@@ -19948,6 +20030,12 @@ export interface MarketContextState {
    */
   inflation_indices: InflationIndex[];
   /**
+   * Overnight roles by authoritative discount source, including conditioned and directly shocked curves.
+   */
+  overnight_projections?: {
+    [k: string]: OvernightProjection;
+  };
+  /**
    * Market scalars and prices
    */
   prices: {
@@ -19962,6 +20050,10 @@ export interface MarketContextState {
    */
   series: ScalarTimeSeries[];
   /**
+   * Dated single-tranche Student-t fits in authored ID order.
+   */
+  student_t_fits?: StudentTFit[];
+  /**
    * Volatility surfaces
    */
   surfaces: VolSurface[];
@@ -19969,6 +20061,44 @@ export interface MarketContextState {
    * SABR volatility cubes
    */
   vol_cubes: VolCube[];
+}
+/**
+ * Complete fitted model for one cap/floor strip.
+ */
+export interface CapFloorHullWhiteModel {
+  /**
+   * Valuation date at which the volatility clock starts.
+   */
+  base_date: DateWire;
+  /**
+   * Mean reversion in inverse model years, finite and positive.
+   */
+  kappa: number;
+  /**
+   * Market roles identifying the fitted strip.
+   */
+  key: CapFloorHullWhiteKey;
+  /**
+   * Volatility fitted together with this mean reversion.
+   */
+  volatility: CapFloorHullWhiteVolatility;
+}
+/**
+ * Market identities of a calibrated cap/floor volatility strip.
+ */
+export interface CapFloorHullWhiteKey {
+  /**
+   * Discount curve used for premium and coupon present values.
+   */
+  discount_curve_id: Id;
+  /**
+   * Projection curve used for the coupon's term forward rate.
+   */
+  forward_curve_id: Id;
+  /**
+   * Contractual rate index defining the quoted caplet schedule.
+   */
+  index_id: Id;
 }
 /**
  * Serializable state for credit index data.
@@ -19981,6 +20111,10 @@ export interface CreditIndexState {
    * ID of the base correlation curve (must exist in context curves)
    */
   base_correlation_curve_id: string;
+  /**
+   * Exact dated correlation sources for calibrated tranches of this index.
+   */
+  correlation_bindings?: TrancheCorrelationBinding[];
   /**
    * Unique identifier for this credit index
    */
@@ -20015,6 +20149,31 @@ export interface CreditIndexState {
    * Recovery rate
    */
   recovery_rate: number;
+}
+/**
+ * Exact contractual scope of one fitted base-correlation curve within an index.
+ */
+export interface TrancheCorrelationBinding {
+  /**
+   * Canonical digest of the pricing copula, including its fitted-model parameters.
+   */
+  copula_fingerprint: string;
+  /**
+   * Exact market ID of the fitted detachment curve.
+   */
+  curve_id: Id;
+  /**
+   * Published series version, starting at one.
+   */
+  index_version: number;
+  /**
+   * Literal contractual maturity before payment-date adjustment.
+   */
+  maturity: DateWire;
+  /**
+   * Published index series number.
+   */
+  series: number;
 }
 /**
  * Benchmark conventions and quotes associated with a rate curve.
@@ -20540,6 +20699,19 @@ export interface InflationObservation {
   value: number;
 }
 /**
+ * A named overnight projection role supplied by the fitted discount evaluator.
+ */
+export interface OvernightProjection {
+  /**
+   * Exact overnight fixing benchmark authorized for discount-backed projection.
+   */
+  index_id: Id;
+  /**
+   * Market identifier for the projection role. A distinct ID publishes an exact named view.
+   */
+  projection_curve_id: Id;
+}
+/**
  * Date-indexed time series with flexible interpolation.
  *
  * Provides lightweight storage for historical or forecast data with step or
@@ -20586,6 +20758,59 @@ export interface ScalarTimeSeries {
    * Observations as (date, value) pairs
    */
   observations: [DateWire, number][];
+}
+/**
+ * Single-tranche Student-t fit on a dated index and a fixed asset correlation.
+ */
+export interface StudentTFit {
+  /**
+   * Original pool principal fraction at which losses begin to affect the tranche.
+   */
+  attachment: number;
+  /**
+   * Valuation close at calibration.
+   */
+  base_date: DateWire;
+  /**
+   * Fixed asset correlation applied at both active tranche boundaries.
+   */
+  correlation: number;
+  /**
+   * Unitless Student-t degrees of freedom inferred from the quote.
+   */
+  degrees_of_freedom: number;
+  /**
+   * Original pool principal fraction at which the tranche is exhausted.
+   */
+  detachment: number;
+  /**
+   * Discount role used to value premium, protection and settlement.
+   */
+  discount_curve_id: Id;
+  /**
+   * Authored identifier selected by trades using this fitted law.
+   */
+  id: string;
+  /**
+   * Market identifier of the index pool.
+   */
+  index_id: string;
+  /**
+   * Published version within the index series.
+   */
+  index_version: number;
+  /**
+   * Literal contractual maturity of the quoted tranche.
+   */
+  maturity: DateWire;
+  /**
+   * Identifier of the original tranche quote.
+   */
+  quote_id: string;
+  /**
+   * Published index series.
+   */
+  series: number;
 }
 /**
  * Volatility surface defined on an expiry × secondary-coordinate grid.

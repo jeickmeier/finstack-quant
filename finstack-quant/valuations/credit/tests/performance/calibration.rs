@@ -51,7 +51,7 @@ fn case_record(case: &CalibrationCase, inputs: &CalibrationInputs) -> Value {
     let as_of = inputs.as_of;
     let market = &inputs.market;
     tranche.validate().expect("canonical calibration contract");
-    assert_eq!(tranche.realized_loss, 0.0);
+    assert!(tranche.credit_events.is_empty());
     let notional = tranche.notional.amount();
     assert!(notional.is_finite() && notional > 0.0);
     let coupon = tranche.coupon_bp / 10_000.0;
@@ -63,7 +63,6 @@ fn case_record(case: &CalibrationCase, inputs: &CalibrationInputs) -> Value {
         .el_curve(&pricer, projection.index.base_correlation_curve())
         .expect("actual calibration EL/WD curve");
     let index = projection.index;
-    let settlement = projection.valuation_date;
     let periods = projection.periods;
     assert!(index.issuer_credit_curves().is_none());
     assert_eq!(index.num_constituents(), 125);
@@ -74,7 +73,7 @@ fn case_record(case: &CalibrationCase, inputs: &CalibrationInputs) -> Value {
             .windows(2)
             .all(|pair| pair[0].accrual_end <= pair[1].accrual_end)
     );
-    let effective = pricer.calculate_effective_structure(tranche, index.recovery_rate());
+    let effective = pricer.calculate_effective_structure(tranche);
     let width = (tranche.detach_pct - tranche.attach_pct) / 100.0;
     assert!(width > 0.0 && effective.pool_factor > 0.0);
     // Each EL or WD is a difference of two capped pool expectations, then
@@ -214,7 +213,7 @@ fn case_record(case: &CalibrationCase, inputs: &CalibrationInputs) -> Value {
         "id": case.id,
         "role": case.role,
         "quote_id": case.quote_id,
-        "settlement": settlement,
+        "upfront_settlement": tranche.upfront.map(|(date, _)| date),
         "notional": notional,
         "actual_pv": actual_pv,
         "actual_pv_bits": actual_pv.to_bits(),
@@ -236,7 +235,7 @@ fn case_record(case: &CalibrationCase, inputs: &CalibrationInputs) -> Value {
         "original_tranche_width": width,
         "coupon_decimal": coupon,
         "prior_el": pricer.calculate_prior_tranche_loss(tranche),
-        "prior_wd": pricer.calculate_prior_tranche_writedown(tranche, index.recovery_rate()),
+        "prior_wd": pricer.calculate_prior_tranche_writedown(tranche),
         "periods": records,
     })
 }

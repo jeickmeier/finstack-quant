@@ -715,6 +715,9 @@ getters!(JsCapFloor, "CapFloor", |i| {
         /// Forward curve identifier.
         /// @returns Curve id used to project the index.
         forward_curve_id as forwardCurveId: "string" => text(i.forward_curve_id),
+        /// Get the contractual rate index for Hull-White calibration lookup.
+        /// @returns The explicit index, or null to use the projection curve identifier.
+        index_id as indexId: "string | null" => opt_text(i.index_id),
         /// Volatility surface identifier.
         /// @returns Surface id looked up in the market context.
         vol_surface_id as volSurfaceId: "string" => text(i.vol_surface_id),
@@ -841,6 +844,11 @@ setters!(JsCapFloorBuilder, "CapFloorBuilder", {
         /// @returns The builder, for chaining.
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         forward_curve_id as forwardCurveId: "string" => id,
+        /// Set the contractual rate index for Hull-White calibration lookup.
+        /// @param value - Rate index identifier, for example EUR-EURIBOR-6M.
+        /// @returns This builder for chaining.
+        /// @throws Error for an invalid field or consumed builder.
+        index_id as indexId: "string" => id,
         /// Set the volatility surface identifier.
         /// @param value - Volatility surface identifier.
         /// @returns The builder, for chaining.
@@ -885,7 +893,8 @@ handle_setters!(JsCapFloorBuilder, "CapFloorBuilder", {
 
 #[wasm_bindgen(js_class = InterestRateSwap)]
 impl JsInterestRateSwap {
-    /// Create a swap from the conventions registered for a rate index.
+    /// Create a swap from the conventions registered for a rate index. Each leg adjusts
+    /// coupon accrual boundaries and payment dates with its business-day convention.
     ///
     /// Mirrors Rust `InterestRateSwap::from_conventions`: payment frequency,
     /// day counts, calendar, business-day convention, reset and payment lags

@@ -57,7 +57,12 @@ fn bench_df_bootstrap(c: &mut Criterion) {
         method: CalibrationMethod::Bootstrap,
         interpolation: Default::default(),
         extrapolation: finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
-        pricing_discount_id: None,
+        overnight_projection: Some(
+            finstack_quant_core::market_data::term_structures::OvernightProjection {
+                index_id: "USD-SOFR-OIS".into(),
+                projection_curve_id: "USD-OIS".into(),
+            },
+        ),
         pricing_forward_id: None,
         conventions: Default::default(),
     };
