@@ -452,9 +452,9 @@ fn index_row(artifact: &SchemaArtifact, byte_count: usize) -> Map<String, Value>
 ///
 /// Returns [`Error::Internal`] if serialization fails.
 pub fn deterministic_json_bytes(value: &Value) -> Result<Vec<u8>> {
-    // `serde_json::Map` is a `BTreeMap` (`preserve_order` is off), so object
-    // keys are already byte-ordered; see `canonical::tests::map_keys_iterate_sorted`.
-    let mut json = serde_json::to_vec_pretty(value)
+    let mut sorted = value.clone();
+    sorted.sort_all_objects();
+    let mut json = serde_json::to_vec_pretty(&sorted)
         .map_err(|error| Error::Internal(format!("serialize schema: {error}")))?;
     json.push(b'\n');
     Ok(json)

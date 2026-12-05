@@ -21,7 +21,7 @@
     {
       "name": "table-envelope",
       "type": "registry:ui",
-      "docs": "Display-only table-envelope primitive. Import the installed finstack theme. Pass the TableEnvelope a Rust table function returned (for example statements_analytics.plSummaryReport or Performance#summary) and a caption. Columns and rows keep their native order; numeric columns are right-aligned with every supplied digit; nothing is sorted, grouped, totalled, rounded or converted. missingCell, when supplied, is shown for a null or NaN cell. No worker or workbench is required.",
+      "docs": "Display-only table-envelope primitive. Import the installed finstack theme. Pass the TableEnvelope a Rust table function returned (for example statements_analytics.plSummaryReport or Performance#summary) and a caption. Columns and rows keep their native order; numeric columns are right-aligned with every supplied digit; nothing is sorted, grouped, totalled, rounded or converted. missingCell, when supplied, is shown for a null cell or NaN in non-nullable float storage. No worker or workbench is required.",
       "worker": "none"
     },
     {

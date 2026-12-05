@@ -90,6 +90,29 @@ it("writes exactly the native cells, with a header of native names", () => {
   }
 });
 
+it("reserves empty CSV fields for missing nullable floating-point values", () => {
+  const table: TableEnvelopeWire = {
+    row_count: 5,
+    columns: [
+      {
+        name: "value",
+        data: {
+          type: "nullable_float64",
+          values: [null, NaN, "nan", Infinity, "-inf"],
+        },
+      },
+    ],
+  };
+  expect(parseCsv(statementTableCsv(table))).toEqual([
+    ["value"],
+    [""],
+    ["NaN"],
+    ["nan"],
+    ["Infinity"],
+    ["-inf"],
+  ]);
+});
+
 it("ends every record in CRLF", () => {
   const text = statementTableCsv(wide);
   expect(text.endsWith("\r\n")).toBe(true);

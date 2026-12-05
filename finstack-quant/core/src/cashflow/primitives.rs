@@ -448,8 +448,9 @@ impl TryFrom<CashFlowAccrualWire> for CashFlowAccrual {
 }
 
 impl CashFlowAccrual {
-    /// The one constructor: publish an accrual slice only once it validates
-    /// (record CORE-CONVENTIONS-015 #10).
+    /// Construct a validated accrual slice (record CORE-CONVENTIONS-015 #10).
+    /// A single ACT/ACT ICMA reference period must contain the full slice.
+    /// For a coupon that spans several periods use [`Self::from_nominal_dates`].
     ///
     /// # Arguments
     ///
@@ -594,8 +595,9 @@ impl CashFlowAccrual {
     /// For `DayCount::Act365L`, enclosing `coupon_period` containment over
     /// `[start, end]` is verified here. For `DayCount::ActActIsma`, the
     /// nominal reference `coupon_period` must reproduce one month grid of
-    /// `frequency` and overlap `[start, end]` (admitting regular periods,
-    /// adjusted-boundary spillovers, and multi-period long stubs).
+    /// `frequency` and contain the entire slice. When the slice crosses a
+    /// nominal boundary, supply every applicable boundary via
+    /// [`Self::from_nominal_dates`].
     ///
     /// # Errors
     ///
@@ -671,10 +673,10 @@ impl CashFlowAccrual {
             }
             DayCount::ActActIsma => {
                 if let Some((period_start, period_end)) = self.context.get_coupon_period()
-                    && (self.start >= period_end || period_start >= self.end)
+                    && (self.start < period_start || self.end > period_end)
                 {
                     return Err(crate::Error::Validation(format!(
-                        "ACT/ACT ISMA accrual [{}, {}] must overlap reference coupon_period [{period_start}, {period_end}]",
+                        "ACT/ACT ISMA accrual [{}, {}] must lie within reference coupon_period [{period_start}, {period_end}]; supply all nominal boundaries with CashFlowAccrual::from_nominal_dates for a multi-period accrual",
                         self.start, self.end
                     )));
                 }

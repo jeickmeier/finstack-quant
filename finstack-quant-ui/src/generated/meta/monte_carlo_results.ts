@@ -228,8 +228,17 @@ export default [
   },
   {
     "path": "#/$defs/d_090e21e61cdf3e0563e2/oneOf/3/properties/values/items",
-    "source": "https://finstack_quant.dev/schemas/statements/1/monte_carlo_results.schema.json#/$defs/TableColumnData/oneOf/3/properties/values/items",
-    "format": "double"
+    "source": "https://finstack_quant.dev/schemas/statements/1/monte_carlo_results.schema.json#/$defs/TableColumnData/oneOf/3/properties/values/items"
+  },
+  {
+    "path": "#/$defs/d_090e21e61cdf3e0563e2/oneOf/3/properties/values/items/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/statements/1/monte_carlo_results.schema.json#/$defs/TableColumnData/oneOf/3/properties/values/items/anyOf/0",
+    "ref": "#/$defs/NonFiniteF64Wire",
+    "resolvedRef": "https://finstack_quant.dev/schemas/statements/1/monte_carlo_results.schema.json#/$defs/NonFiniteF64Wire"
+  },
+  {
+    "path": "#/$defs/d_090e21e61cdf3e0563e2/oneOf/3/properties/values/items/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/statements/1/monte_carlo_results.schema.json#/$defs/TableColumnData/oneOf/3/properties/values/items/anyOf/1"
   },
   {
     "path": "#/$defs/d_090e21e61cdf3e0563e2/oneOf/4",

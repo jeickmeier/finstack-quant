@@ -2,6 +2,33 @@
 
 ## Itemized changes
 
+### Core calculations and persisted results
+
+- **Breaking.** ICMA accruals that cross a nominal coupon boundary require
+  the contractual nominal dates. Rebuild affected saved records from the
+  original schedule using `CashFlowAccrual::from_nominal_dates`, then save
+  them again. The core day-count calculation accepts regular IMM reference periods.
+- **Breaking.** Scalar Hazard01 attribution requires a common parallel
+  intensity move. Supply complete bucket sensitivities for a twist. Conditioned
+  curves use their original ending parameters, and Bus/252 comparisons require
+  matching calendars.
+- Canonical JSON hashes are stable when a downstream crate enables
+  `serde_json/preserve_order`. Recompute any hashes produced from unsorted
+  object keys with that feature enabled, using the original artifacts.
+- Nullable floating-point table columns preserve present nonfinite values in
+  JSON with the same sentinel strings as nonnullable columns. Previously
+  stored nulls continue to represent missing values.
+- Volatility clocks validate their reference date at construction and on
+  restore. Bus/252 checks calendar coverage even for a zero-length interval.
+  Converting a borrowed day-count context to its stored form now applies the
+  same validation as constructing it directly.
+- Restoring a term-structure diff rejects an empty measurement vector.
+- Ordinary least squares preserves small differences between observations at
+  large absolute levels. Poisson quantiles use the survival probability to
+  distinguish adjacent counts in the upper tail.
+- Money addition and subtraction accept exact decimal results whose
+  coefficients fit after removing trailing zeros.
+
 ### Component registry: its own site and a pre-beta preview
 
 - The registry's guide pages and gallery are their own application in

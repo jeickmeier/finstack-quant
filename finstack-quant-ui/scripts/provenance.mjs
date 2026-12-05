@@ -425,7 +425,7 @@ const displays = [
     api: "statements.statementResultToTableWide",
     route: "returned-report",
     convention:
-      "Returned TableEnvelope of one StatementResult in the wide or long layout the user picks, statementResultToTableLong for long, in Rust's row and column order. The CSV holds exactly those cells: RFC 4180 quoting, the native column names as its header, and each number as String(value), unrounded. A cell Rust holds with no value (NaN, null in JSON) shows as undefined and is an empty field, never zero. Nothing is computed here.",
+      "Returned TableEnvelope of one StatementResult in the wide or long layout the user picks, statementResultToTableLong for long, in Rust's row and column order. The CSV holds exactly those cells: RFC 4180 quoting, the native column names as its header, and each number as String(value), unrounded. A missing cell shows as undefined and is an empty field. A present nonfinite value keeps its text. Nothing is computed here.",
   },
   {
     id: "normalization-editor",

@@ -268,6 +268,81 @@ pub(crate) fn period_day_count_context<'a>(
     })
 }
 
+/// Build a coupon or fee accrual slice, recording the contractual nominal dates
+/// when an ICMA slice crosses its reference interval.
+///
+/// # Arguments
+///
+/// * `start` - Inclusive actual accrual start.
+/// * `end` - Exclusive actual accrual end, after `start`.
+/// * `day_count` - Contractual accrual convention.
+/// * `projected_index_rate` - Projected decimal index rate before spread, when applicable.
+/// * `context` - Day-count metadata including the adjacent nominal reference coupon and frequency for ICMA.
+/// * `grid_anchor` - Original contractual roll date for ICMA, before business-day adjustments.
+/// * `end_of_month` - Whether the contractual ICMA schedule rolls to month end.
+///
+/// # Errors
+///
+/// Returns an error if the reference grid or accrual metadata is invalid.
+pub fn schedule_cashflow_accrual(
+    start: Date,
+    end: Date,
+    day_count: DayCount,
+    projected_index_rate: Option<f64>,
+    context: finstack_quant_core::dates::DayCountContextState,
+    grid_anchor: Date,
+    end_of_month: bool,
+) -> finstack_quant_core::Result<finstack_quant_core::cashflow::CashFlowAccrual> {
+    use finstack_quant_core::cashflow::CashFlowAccrual;
+    use finstack_quant_core::dates::DayCountContextState;
+
+    if day_count != DayCount::ActActIsma
+        || context
+            .get_coupon_period()
+            .is_none_or(|(lo, hi)| lo <= start && end <= hi)
+    {
+        return CashFlowAccrual::new(start, end, day_count, projected_index_rate, context);
+    }
+    let mut dates = Vec::new();
+    super::date_generation::visit_icma_periods(
+        start,
+        end,
+        context.to_ctx()?,
+        Some(end_of_month),
+        Some(grid_anchor),
+        |lo, hi| {
+            if dates.is_empty() {
+                dates.push(lo);
+            }
+            dates.push(hi);
+            Ok(())
+        },
+    )?;
+    let reference = match dates.as_slice() {
+        [lo, hi] => Some((*lo, *hi)),
+        _ => None,
+    };
+    let context = DayCountContextState::new(
+        context.get_calendar_id().map(str::to_owned),
+        context.get_frequency(),
+        context.get_bus_basis(),
+        reference,
+        context.get_end_is_termination_date(),
+    )?;
+    if dates.len() > 2 {
+        CashFlowAccrual::from_nominal_dates(
+            start,
+            end,
+            day_count,
+            projected_index_rate,
+            context,
+            dates,
+        )
+    } else {
+        CashFlowAccrual::new(start, end, day_count, projected_index_rate, context)
+    }
+}
+
 /// Calculate accrual over a subinterval using the original period's reference grid.
 ///
 /// # Arguments

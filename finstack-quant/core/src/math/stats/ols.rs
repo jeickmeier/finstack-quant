@@ -1,6 +1,7 @@
 //! Ordinary least-squares regression on a complete numeric panel.
 
-use super::mean;
+use super::{frexp_exp, ldexp, mean};
+use crate::math::summation::neumaier_sum;
 use crate::table::{TableColumn, TableColumnData, TableColumnRole, TableEnvelope};
 use crate::{Error, Result};
 use nalgebra::{DMatrix, DVector, linalg::SVD};
@@ -54,20 +55,50 @@ impl OlsResult {
     }
 }
 
+/// In scaled units the column mean is the sum of these two offsets. Keep
+/// them separate so a large level cannot round away the mean displacement.
+struct ColumnScaling {
+    exponent: i32,
+    scaled_origin: f64,
+    mean_displacement: f64,
+}
+
 fn scaled_column(
     values: impl Iterator<Item = f64> + Clone,
     center: bool,
-) -> Result<(Vec<f64>, f64, f64)> {
-    let scale = values.clone().map(f64::abs).fold(0.0, f64::max);
-    let scale = if scale > 0.0 { scale } else { 1.0 };
-    let mut scaled: Vec<_> = values.map(|x| x / scale).collect();
-    let offset = if center {
+) -> Result<(Vec<f64>, ColumnScaling)> {
+    let (low, high) = values
+        .clone()
+        .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), x| {
+            (lo.min(x), hi.max(x))
+        });
+    // For one-sided data, shifting by the endpoint nearest zero preserves
+    // small differences at large levels. A mixed-sign column needs no shift,
+    // so subtracting the origin can never overflow.
+    let origin = if center {
+        0.0_f64.clamp(low, high)
+    } else {
+        0.0
+    };
+    let spread = (high - origin).max(origin - low);
+    let exponent = if spread > 0.0 { frexp_exp(spread) } else { 0 };
+    let mut scaled: Vec<_> = values.map(|x| ldexp(x - origin, -exponent)).collect();
+    let mean_displacement = if center {
         mean(&scaled)?.unwrap_or_default()
     } else {
         0.0
     };
-    scaled.iter_mut().for_each(|value| *value -= offset);
-    Ok((scaled, scale, offset))
+    scaled
+        .iter_mut()
+        .for_each(|value| *value -= mean_displacement);
+    Ok((
+        scaled,
+        ColumnScaling {
+            exponent,
+            scaled_origin: ldexp(origin, -exponent),
+            mean_displacement,
+        },
+    ))
 }
 
 /// Fit slopes and an optional intercept by singular value decomposition.
@@ -105,7 +136,7 @@ pub fn ols(
     if x_row_major.iter().chain(y).any(|value| !value.is_finite()) {
         return Err(Error::Validation("OLS inputs must be finite".into()));
     }
-    let (target, y_scale, y_offset) = scaled_column(y.iter().copied(), add_intercept)?;
+    let (target, y_scaling) = scaled_column(y.iter().copied(), add_intercept)?;
     let target = DVector::from_vec(target);
     let total_ss = target.norm_squared();
     if total_ss == 0.0 {
@@ -115,15 +146,13 @@ pub fn ols(
     }
     let mut design = DMatrix::zeros(n_obs, n_features);
     let mut scales = Vec::with_capacity(n_features);
-    let mut offsets = Vec::with_capacity(n_features);
     for col in 0..n_features {
-        let (column, scale, offset) = scaled_column(
+        let (column, scale) = scaled_column(
             x_row_major.chunks_exact(n_features).map(|row| row[col]),
             add_intercept,
         )?;
         design.set_column(col, &DVector::from_vec(column));
         scales.push(scale);
-        offsets.push(offset);
     }
 
     let svd = SVD::try_new(design.clone(), true, true, f64::EPSILON, 1000).ok_or_else(|| {
@@ -141,23 +170,32 @@ pub fn ols(
     let residual_dof = (n_obs - terms) as f64;
     let coefficients: Vec<_> = scaled_beta
         .iter()
-        .zip(scales)
-        .map(|(beta, scale)| (beta * y_scale) / scale)
+        .zip(&scales)
+        .map(|(&beta, scale)| ldexp(beta, y_scaling.exponent - scale.exponent))
         .collect();
     let intercept = if add_intercept {
-        let contributions = scaled_beta
-            .iter()
-            .zip(offsets)
-            .map(|(slope, offset)| slope * offset);
-        Some((y_offset - super::super::summation::neumaier_sum(contributions)?) * y_scale)
+        let offsets = [y_scaling.scaled_origin, y_scaling.mean_displacement];
+        let contributions = scaled_beta.iter().zip(&scales).flat_map(|(&slope, scale)| {
+            [
+                -slope * scale.scaled_origin,
+                -slope * scale.mean_displacement,
+            ]
+        });
+        Some(ldexp(
+            neumaier_sum(offsets.into_iter().chain(contributions))?,
+            y_scaling.exponent,
+        ))
     } else {
         None
     };
     let r_squared = 1.0 - rss / total_ss;
     let adj_r_squared =
         1.0 - (rss / total_ss) * ((n_obs - usize::from(add_intercept)) as f64 / residual_dof);
-    let residual_std_error = (rss / residual_dof).sqrt() * y_scale;
-    let residuals: Vec<_> = scaled_errors.iter().map(|value| value * y_scale).collect();
+    let residual_std_error = ldexp((rss / residual_dof).sqrt(), y_scaling.exponent);
+    let residuals: Vec<_> = scaled_errors
+        .iter()
+        .map(|&value| ldexp(value, y_scaling.exponent))
+        .collect();
     if coefficients
         .iter()
         .chain(intercept.iter())
@@ -179,4 +217,35 @@ pub fn ols(
         n_obs,
         n_features,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ols;
+
+    #[test]
+    fn centered_fit_preserves_small_differences_at_large_levels() {
+        let x = [1e16, 1e16 + 2.0, 1e16 + 4.0, 1e16 + 6.0];
+        for response_origin in [0.0, -4e15] {
+            let y = [0.0, 1.0, 2.0, 3.0].map(|y| response_origin + y);
+            let fit = ols(&x, 4, 1, &y, true).unwrap();
+            assert!((fit.coefficients[0] - 0.5).abs() <= f64::EPSILON);
+            assert!((fit.intercept.unwrap() - (response_origin - 5e15)).abs() <= 3.0);
+            assert!((fit.r_squared - 1.0).abs() <= f64::EPSILON);
+            assert!(fit.residuals.iter().all(|e| e.abs() < 1e-14));
+        }
+    }
+
+    #[test]
+    fn power_of_two_scaling_handles_full_range_and_through_origin_fits() {
+        let x = [-f64::MAX, 0.0, f64::MAX];
+        let y = x.map(|x| x * 0.25);
+        for center in [false, true] {
+            let fit = ols(&x, 3, 1, &y, center).unwrap();
+            assert!((fit.coefficients[0] - 0.25).abs() < 1e-15);
+            assert_eq!(fit.intercept, center.then_some(0.0));
+        }
+        let fit = ols(&[2.0, 3.0, 4.0], 3, 1, &[1.0, 2.0, 3.0], false).unwrap();
+        assert!((fit.coefficients[0] - 20.0 / 29.0).abs() < 1e-15);
+    }
 }

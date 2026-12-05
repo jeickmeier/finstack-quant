@@ -2218,7 +2218,7 @@ export type TableColumnData =
     }
   | {
       type: "nullable_float64";
-      values: (number | null)[];
+      values: (NonFiniteF64Wire | null)[];
     }
   | {
       type: "u_int32";

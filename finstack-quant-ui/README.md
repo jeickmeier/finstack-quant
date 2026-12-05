@@ -520,8 +520,8 @@ without a value listed instead of plotted, and the summary through
 `statements.statementResultToTableWide` or `statementResultToTableLong` result
 through `TableEnvelope`, with a wide or long switch, and Download CSV writes
 exactly those cells: RFC 4180 quoting, native column names as the header and each
-number as `String(value)`. A node with no value is `NaN` in a live table and null
-in JSON; both show as Undefined and write an empty field, never zero. In the
+number as `String(value)`. A missing node value is null, displays as Undefined,
+and writes an empty field. A present nonfinite value keeps its text. In the
 workbench it sits below the statement grids in a disclosure that calls Rust when
 first opened, over the result the grids show, reported or annual. The native
 fixture is `tests/statements/export/cases.json`.

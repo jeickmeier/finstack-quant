@@ -114,6 +114,7 @@ impl ReplayTemplate {
                     entry.has_cash = true;
                 }
                 entry.day_count = Some(accrual.get_day_count());
+                entry.nominal_dates = accrual.get_nominal_dates().to_vec();
                 entry.day_count_context = Some(DayCountContext {
                     calendar: Some(calendar_by_id_strict(
                         accrual
@@ -121,7 +122,10 @@ impl ReplayTemplate {
                             .get_calendar_id()
                             .unwrap_or(&spec.schedule.calendar_id),
                     )?),
-                    frequency: Some(spec.schedule.frequency),
+                    frequency: accrual
+                        .get_context()
+                        .get_frequency()
+                        .or(Some(spec.schedule.frequency)),
                     bus_basis: None,
                     coupon_period: accrual.get_context().get_coupon_period(),
                     end_is_termination_date: accrual.get_context().get_end_is_termination_date(),
@@ -311,7 +315,7 @@ impl ReplayTemplate {
                     FloatingRateObservation::Term { reset_date: reset },
                 )
             };
-            let compiled = CompiledFloatingCoupon::compile(
+            let compiled = CompiledFloatingCoupon::compile_with_nominal_dates(
                 FloatingCouponPeriod {
                     accrual_start: start,
                     accrual_end: end,
@@ -328,6 +332,7 @@ impl ReplayTemplate {
                     rate_params: params.clone(),
                 },
                 observation,
+                group.nominal_dates,
             )?;
             if let FloatingRateModel::Overnight(overnight) = &rate_model {
                 for source in overnight.sources.values() {

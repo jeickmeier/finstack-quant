@@ -247,7 +247,7 @@
             "$id": "https://finstack_quant.dev/schemas/table/1/table_envelope.schema.json",
             "type_name": "TableEnvelope",
             "kind": "output",
-            "bytes": 11681
+            "bytes": 11764
           }
         ]
       },
@@ -2523,7 +2523,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements/1/monte_carlo_results.schema.json",
             "type_name": "MonteCarloResults",
             "kind": "output",
-            "bytes": 53154
+            "bytes": 53237
           },
           {
             "path": "schemas/statements/1/normalization_config.schema.json",
@@ -4756,7 +4756,7 @@
             "$id": "https://finstack_quant.dev/schemas/table/1/table_envelope.schema.json",
             "type_name": "TableEnvelope",
             "kind": "output",
-            "bytes": 11681
+            "bytes": 11764
           },
           {
             "domain": "factor_model",
@@ -5564,7 +5564,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements/1/monte_carlo_results.schema.json",
             "type_name": "MonteCarloResults",
             "kind": "output",
-            "bytes": 53154
+            "bytes": 53237
           },
           {
             "domain": "statements",

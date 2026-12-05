@@ -49,15 +49,22 @@ pub(crate) fn to_js_table_numeric(
     let columns = js_sys::Reflect::get(&js, &JsValue::from_str("columns"))?;
     let columns = js_sys::Array::from(&columns);
     for (index, column) in table.columns.iter().enumerate() {
-        if let TableColumnData::Float64(values) = &column.data {
-            let host_column = columns.get(index as u32);
-            let data = js_sys::Reflect::get(&host_column, &JsValue::from_str("data"))?;
-            let host_values = js_sys::Array::new_with_length(values.len() as u32);
-            for (row, value) in values.iter().enumerate() {
-                host_values.set(row as u32, JsValue::from_f64(*value));
+        // The wire adapter already emits native numbers and null for ordinary
+        // cells. Only columns containing a string sentinel need replacement.
+        let host_values = match &column.data {
+            TableColumnData::Float64(values) if values.iter().any(|x| !x.is_finite()) => {
+                to_js_value(values)?
             }
-            js_sys::Reflect::set(&data, &JsValue::from_str("values"), &host_values)?;
-        }
+            TableColumnData::NullableFloat64(values)
+                if values.iter().flatten().any(|x| !x.is_finite()) =>
+            {
+                to_js_value(values)?
+            }
+            _ => continue,
+        };
+        let host_column = columns.get(index as u32);
+        let data = js_sys::Reflect::get(&host_column, &JsValue::from_str("data"))?;
+        js_sys::Reflect::set(&data, &JsValue::from_str("values"), &host_values)?;
     }
     Ok(js)
 }
