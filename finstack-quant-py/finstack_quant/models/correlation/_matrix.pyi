@@ -1546,7 +1546,9 @@ def cholesky_correlation(
 
     pivot_tolerance : float
         Finite relative cutoff in [0, 1) against the largest variance. Zero
-        retains every positive computed pivot. Positive cutoffs truncate small directions.
+        attempts every positive pivot. A roundoff-sized residual can represent
+        a null space if further factorization fails. Positive cutoffs also
+        permit truncating small positive directions.
 
     Returns
     -------

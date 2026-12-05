@@ -116,6 +116,24 @@ fn allocate_weights_accepts_singular_psd_covariance() {
 }
 
 #[test]
+fn risk_budget_accepts_rank_two_negative_equicorrelation() {
+    let spec = json!({
+        "scheme": "risk_budget",
+        "total_capital": 1000.0,
+        "strategies": [
+            {"id": "a", "risk_budget": 0.5},
+            {"id": "b", "risk_budget": 0.5},
+            {"id": "c", "risk_budget": 0.0}
+        ],
+        "covariance": [[1.0, -0.5, -0.5], [-0.5, 1.0, -0.5], [-0.5, -0.5, 1.0]]
+    });
+    let result = allocate(&spec).expect("rank-two covariance with a full-rank active block");
+    for (i, expected) in [500.0, 500.0, 0.0].into_iter().enumerate() {
+        assert_eq!(result["allocations"][i]["capital"], expected);
+    }
+}
+
+#[test]
 fn risk_budget_rejects_indefinite_mixed_unit_covariance() {
     let spec = json!({
         "scheme": "risk_budget",

@@ -434,3 +434,78 @@ fn equity_carry_holds_the_opening_quote_and_vol_restore_uses_its_own_date() {
         }
     }
 }
+
+#[test]
+fn swaption_carry_and_vol_restore_hold_opening_cube_coordinates() {
+    use finstack_quant_attribution::AttributionFactor::{Carry, RatesCurves, Volatility};
+    use finstack_quant_core::config::FinstackConfig;
+    use finstack_quant_core::market_data::surfaces::{SabrParameterData, VolCube};
+    use finstack_quant_valuations::instruments::rates::swaption::Swaption;
+
+    let start = date!(2025 - 01 - 02);
+    let end = date!(2025 - 04 - 02);
+    let swaption = Swaption::example().unwrap();
+    let market = |base, rate, alpha| {
+        let node = |level| SabrParameterData::new(level, 1.0, 0.0, 0.0, None).unwrap();
+        let cube = VolCube::from_grid(
+            swaption.vol_surface_id.as_str(),
+            &[1.0, 3.0],
+            &[5.0],
+            &[node(alpha), node(alpha + 0.20)],
+            &[0.03; 2],
+        )
+        .unwrap()
+        .with_expiry_clock(
+            VolatilityClock::new(base, DayCount::Act365F, Default::default()).unwrap(),
+        );
+        MarketContext::new()
+            .insert(DiscountCurve::flat("USD-OIS", base, rate, DayCount::Act365F).unwrap())
+            .unwrap()
+            .insert_vol_cube(cube)
+    };
+    let opening = market(start, 0.030, 0.12);
+    let closing = market(end, 0.035, 0.16);
+
+    // With beta=1 and nu=0 each node's Black volatility equals alpha.
+    // Interpolate the opening 1Y/3Y quotes at the contractual expiry. The
+    // scalar reference keeps the swap rate and annuity live on either curve.
+    let opening_years = (swaption.expiry - start).whole_days() as f64 / 365.0;
+    let opening_sigma = 0.12 + (0.32 - 0.12) * (opening_years - 1.0) / (3.0 - 1.0);
+    let mut frozen = swaption.clone();
+    frozen.instrument_pricing_overrides =
+        InstrumentPricingOverrides::default().with_implied_volatility(opening_sigma);
+    let opening_pv = swaption.value_raw(&opening, start).unwrap();
+    let closing_pv = swaption.value_raw(&closing, end).unwrap();
+    let aged_pv = frozen.value_raw(&opening, end).unwrap();
+    let updated_rates_pv = frozen.value_raw(&closing, end).unwrap();
+    let carry = aged_pv - opening_pv;
+    let rates = updated_rates_pv - aged_pv;
+    let volatility = closing_pv - updated_rates_pv;
+    assert!(carry.abs() > 1.0 && rates.abs() > 1.0 && volatility.abs() > 1.0);
+    assert!(swaption.value_raw(&opening, end).is_err());
+
+    let instrument: Arc<dyn Instrument> = Arc::new(swaption);
+    let config = FinstackConfig::default();
+    let request = AttributionRequest {
+        full_cross_attribution: true,
+        ..AttributionRequest::new(&instrument, &opening, &closing, start, end, &config)
+    };
+    for method in [
+        AttributionMethod::Waterfall(vec![Carry, RatesCurves, Volatility]),
+        AttributionMethod::Parallel,
+        AttributionMethod::Taylor(TaylorAttributionConfig::default()),
+    ] {
+        let pnl = attribute_pnl(&method, &request).unwrap();
+        assert!(!pnl.result_invalid, "{method:?}: {:?}", pnl.meta.notes);
+        assert!((pnl.carry.amount() - carry).abs() < 1e-6, "{method:?}");
+        if !matches!(method, AttributionMethod::Taylor(_)) {
+            assert!(
+                (pnl.vol_pnl.amount() - volatility).abs() < 1e-6,
+                "{method:?}"
+            );
+        }
+        if matches!(method, AttributionMethod::Waterfall(_)) {
+            assert!((pnl.rates_curves_pnl.amount() - rates).abs() < 1e-6);
+        }
+    }
+}

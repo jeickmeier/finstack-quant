@@ -635,6 +635,35 @@ fn multi_brownian_moments_and_correlation() {
 }
 
 #[test]
+fn multi_brownian_retains_the_rank_of_process_correlations() {
+    let simulate = |rho: f64| {
+        let process = ProcessSpec::MultiBrownian {
+            mus: vec![0.0; 3],
+            sigmas: vec![1.0; 3],
+            correlation: Some(vec![1.0, rho, rho, rho, 1.0, rho, rho, rho, 1.0]),
+        };
+        let mut request = spec(process, &[0.0; 3], 1);
+        request.num_paths = 32;
+        simulate_paths(&request)
+    };
+    // At rho = -1/2 the sum has zero variance. Just above it there is a
+    // genuine third factor, even though its variance is below 1e-10.
+    let max_sum = |paths: &PathSummary| {
+        paths
+            .values
+            .chunks_exact(3)
+            .map(|state| state.iter().sum::<f64>().abs())
+            .fold(0.0, f64::max)
+    };
+    let singular = simulate(-0.5).unwrap();
+    assert!(singular.values.iter().any(|x| x.abs() > 0.1));
+    assert!(max_sum(&singular) < 1e-12);
+    assert!(max_sum(&simulate(-0.5 + 1e-13).unwrap()) > 1e-8);
+    assert!(max_sum(&simulate(-0.5 - 1e-12).unwrap()) < 1e-9);
+    assert!(simulate(-0.5001).is_err());
+}
+
+#[test]
 fn multi_ou_euler_mean() {
     // The Euler mean recursion is exact: m_N = θ + (x0 - θ)(1 - κΔt)^N.
     let steps = 252_i32;

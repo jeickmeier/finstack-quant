@@ -202,11 +202,14 @@ impl FactorCovarianceMatrix {
             return cov / self.variance_at(i);
         }
         let scale = stdev_i * stdev_j;
-        if scale.is_normal() {
+        let rho = if scale.is_normal() {
             cov / scale
         } else {
             (cov / stdev_i.min(stdev_j)) / stdev_i.max(stdev_j)
-        }
+        };
+        // The constructor verified the covariance. Rounded standard deviations
+        // can put its normalized value one ulp beyond an exact endpoint.
+        rho.clamp(-1.0, 1.0)
     }
 
     /// Return the variance for a factor, or `0.0` if the factor is unknown.
@@ -457,6 +460,18 @@ mod tests {
         let correlation = covariance.correlation(&FactorId::new("Rates"), &FactorId::new("Credit"));
         assert!((correlation - (1.0 / 6.0)).abs() < 1e-10);
         assert!((covariance.correlation_at(0, 1) - (1.0 / 6.0)).abs() < 1e-10);
+    }
+
+    #[test]
+    fn exact_cauchy_boundary_reports_unit_correlation() -> finstack_quant_core::Result<()> {
+        for sign in [-1.0, 1.0] {
+            let ids = two_factor_ids();
+            let cross = sign * 36.0;
+            let covariance =
+                FactorCovarianceMatrix::new(ids.clone(), vec![18.0, cross, cross, 72.0])?;
+            assert_eq!(covariance.correlation(&ids[0], &ids[1]), sign);
+        }
+        Ok(())
     }
 
     #[test]

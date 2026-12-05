@@ -15,8 +15,9 @@
 //!   is internalized; the returned [`CorrelationFactor`] applies shocks in original
 //!   variable order.
 //! - **Correlation application**: Transform independent normals to correlated via L
-//! - **Matrix validation**: Check positive-definiteness and correlation properties via
-//!   [`validate_correlation_matrix`], with located [`CorrelationError`] diagnostics
+//! - **Matrix validation**: Check unit diagonal, coefficient bounds, symmetry and
+//!   positive semidefiniteness with [`validate_correlation_matrix`]. Use
+//!   [`factor_correlation_matrix`] to obtain the validated shock factor.
 //! - **Nearest correlation repair**: Higham (2002) alternating projections via
 //!   [`nearest_correlation()`] for matrices with small PSD / unit-diagonal defects
 //! - **Ledoit-Wolf shrinkage**: Well-conditioned covariance estimation via [`ledoit_wolf_shrinkage`]
@@ -24,7 +25,7 @@
 //!
 //! # Use Cases
 //!
-//! - **Monte Carlo**: Generate correlated asset paths — use [`cholesky_correlation`]
+//! - **Monte Carlo**: Generate correlated asset paths with [`factor_correlation_matrix`].
 //! - **Portfolio risk**: Covariance matrix factorization for VaR
 //! - **Factor models**: Decompose returns into systematic factors
 //! - **Copula models**: Correlation structure in credit derivatives
@@ -32,11 +33,11 @@
 //! # Examples
 //!
 //! ```
-//! use finstack_quant_core::math::linalg::cholesky_correlation;
+//! use finstack_quant_core::math::linalg::factor_correlation_matrix;
 //!
 //! // 2x2 correlation matrix: [[1.0, 0.5], [0.5, 1.0]]
 //! let corr = vec![1.0, 0.5, 0.5, 1.0];
-//! let factor = cholesky_correlation(&corr, 2, 0.0).expect("valid correlation matrix");
+//! let factor = factor_correlation_matrix(&corr, 2).expect("valid correlation matrix");
 //!
 //! // Transform independent standard normals to correlated
 //! let z = vec![1.0, 0.0]; // Independent N(0,1) shocks
@@ -72,7 +73,8 @@ mod tests;
 
 pub use cholesky::{
     apply_lower_triangular, apply_lower_triangular_many, cholesky_decomposition, cholesky_solve,
-    flatten_square_matrix, rows_of, symmetric_eigen, unflatten_square, validate_correlation_matrix,
+    factor_correlation_matrix, flatten_square_matrix, rows_of, symmetric_eigen, unflatten_square,
+    validate_correlation_matrix,
 };
 use errors::square_len;
 pub use errors::{CholeskyError, CorrelationError, SYMMETRY_TOLERANCE};

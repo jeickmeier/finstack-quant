@@ -4,7 +4,7 @@ use super::errors::{
     CholeskyError, CorrelationError, DIAGONAL_TOLERANCE, SINGULAR_THRESHOLD, SYMMETRY_TOLERANCE,
     check_square_finite, check_symmetric, square_len, square_len_label,
 };
-use super::factor::cholesky_correlation;
+use super::factor::{CorrelationFactor, factor_with_tolerances};
 use crate::Result;
 
 /// Symmetric eigendecomposition of an `n × n` matrix stored row-major.
@@ -549,7 +549,7 @@ pub fn cholesky_solve(chol: &[f64], b: &[f64], x: &mut [f64]) -> Result<()> {
 /// Checks matrix size, unit diagonal, coefficient bounds, symmetry, and
 /// positive semidefiniteness in that order. The diagonal check uses `1e-10`
 /// and the symmetry check uses [`SYMMETRY_TOLERANCE`]; positive
-/// semidefiniteness is tested with [`cholesky_correlation`].
+/// semidefiniteness is tested with [`factor_correlation_matrix`].
 ///
 /// # Arguments
 ///
@@ -565,16 +565,37 @@ pub fn validate_correlation_matrix(
     matrix: &[f64],
     n: usize,
 ) -> std::result::Result<(), CorrelationError> {
+    factor_correlation_matrix(matrix, n).map(|_| ())
+}
+
+/// Validate a correlation matrix and return the factor that maps independent
+/// unit-variance shocks to correlated shocks in the original variable order.
+///
+/// Uses the same numerical admission as [`validate_correlation_matrix`].
+/// Positive pivots are retained when the residual block supports them. A
+/// numerically indefinite residual block within the relative `1e-10`
+/// admission tolerance may be discarded.
+///
+/// # Arguments
+///
+/// * `matrix` - Row-major correlation coefficients with a unit diagonal,
+///   symmetry within [`SYMMETRY_TOLERANCE`], and off-diagonals in `[-1, 1]`.
+/// * `n` - Number of correlated variables. Zero accepts the empty matrix.
+///
+/// # Errors
+///
+/// Returns the first [`CorrelationError`] for size, coefficient, symmetry or
+/// positive-semidefiniteness violations.
+pub fn factor_correlation_matrix(
+    matrix: &[f64],
+    n: usize,
+) -> std::result::Result<CorrelationFactor, CorrelationError> {
     if square_len(n) != Some(matrix.len()) {
         return Err(CorrelationError::InvalidSize {
             expected: n,
             actual: matrix.len(),
         });
     }
-    if n == 0 {
-        return Ok(());
-    }
-
     for i in 0..n {
         let value = matrix[i * n + i];
         if !value.is_finite() {
@@ -607,13 +628,11 @@ pub fn validate_correlation_matrix(
         }
     }
 
-    if let Err(error) = cholesky_correlation(matrix, n, 1e-10) {
+    factor_with_tolerances(matrix, n, 0.0, 1e-10).map_err(|error| {
         let row = match error {
             CholeskyError::NotPositiveDefinite { row, .. } => row,
             _ => 0,
         };
-        return Err(CorrelationError::NotPositiveSemiDefinite { row });
-    }
-
-    Ok(())
+        CorrelationError::NotPositiveSemiDefinite { row }
+    })
 }

@@ -707,6 +707,53 @@ mod unit_tests {
     }
 
     #[test]
+    fn covariance_accepts_exact_cauchy_boundary_after_rounded_normalization() {
+        // 36² = 18 × 72, but sqrt(18) × sqrt(72) rounds below 36.
+        for (a, b) in [(18.0, 72.0), (72.0, 18.0)] {
+            for sign in [-1.0, 1.0] {
+                let boundary = sign * 36.0;
+                assert!(validate_covariance_matrix(&[a, boundary, boundary, b], 2).is_ok());
+                let outside = sign * 36.0_f64.next_up();
+                assert!(validate_covariance_matrix(&[a, outside, outside, b], 2).is_err());
+            }
+        }
+    }
+
+    #[test]
+    fn semidefinite_roundoff_and_positive_pivots_use_different_bounds() {
+        let equicorrelation = |rho| [1.0, rho, rho, rho, 1.0, rho, rho, rho, 1.0];
+        let singular = equicorrelation(-0.5);
+        let factor = cholesky_correlation(&singular, 3, 0.0).expect("eigenvalues 0, 1.5, 1.5");
+        assert_eq!(rank(&factor), 2);
+        for (actual, expected) in mat_mul_lt(factor.factor_matrix(), 3).iter().zip(singular) {
+            assert!((actual - expected).abs() <= f64::EPSILON);
+        }
+        let positive = equicorrelation(-0.5 + f64::EPSILON);
+        let factor = cholesky_correlation(&positive, 3, 0.0).expect("positive third eigenvalue");
+        assert_eq!(rank(&factor), 3);
+        let indefinite = equicorrelation(-0.5 - 1e-12);
+        assert!(validate_covariance_matrix(&indefinite, 3).is_err());
+        // These small axes have a materially indefinite direction even in the
+        // presence of an unrelated variance which is many orders larger.
+        let mixed = [1e20, 0.0, 0.0, 0.0, 1e-20, 2e-20, 0.0, 2e-20, 1e-20];
+        assert!(cholesky_correlation(&mixed, 3, 0.0).is_err());
+    }
+
+    #[test]
+    fn normalized_rank_two_gram_remains_admissible_after_a_weak_pivot() {
+        let loadings = [[5.0, -2.0], [-5.0, 0.0], [0.0, 6.0], [7.0, -3.0]];
+        let mut gram = Vec::new();
+        for a in &loadings {
+            for b in &loadings {
+                gram.push(a[0] * b[0] + a[1] * b[1]);
+            }
+        }
+        validate_covariance_matrix(&gram, 4).expect("exact integral Gram matrix");
+        gram[15] -= 1e-6;
+        assert!(validate_covariance_matrix(&gram, 4).is_err());
+    }
+
+    #[test]
     fn tied_residual_pivots_use_original_index_after_a_permutation() {
         let matrix = [4.0, 1.0, 0.0, 1.0, 4.0, 0.0, 0.0, 0.0, 9.0];
         let factor = cholesky_correlation(&matrix, 3, 0.0).expect("positive definite");

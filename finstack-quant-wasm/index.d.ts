@@ -3803,7 +3803,7 @@ export interface ModelsCorrelationNamespace {
    * Pivoted Cholesky factor of a symmetric covariance or correlation matrix.
    * @param matrix - Flat row-major `n * n` symmetric matrix in the variables’ covariance units.
    * @param n - Nonnegative square-matrix dimension. An empty matrix has dimension zero.
-   * @param pivotTolerance - Finite relative threshold in [0, 1) for discarding residual directions, scaled by the largest diagonal. Zero retains every positive computed pivot.
+   * @param pivotTolerance - Finite relative cutoff in [0, 1), scaled by the largest diagonal. Zero attempts every positive pivot and accepts a roundoff-sized residual if further factorization fails.
    * @returns The flat row-major factor `F` in original variable order. Use a full matrix product to apply it. Its product with its transpose reconstructs the input to the accuracy of the chosen cutoff and floating-point arithmetic.
    * @throws A validation error for invalid dimensions, tolerance, symmetry, or nonfinite input, or a computation error if the numerical factorization fails.
    */

@@ -45,7 +45,7 @@
 
 use crate::correlation::{Error, Result};
 use finstack_quant_core::math::linalg::{
-    CorrelationError, CorrelationFactor, cholesky_correlation, validate_correlation_matrix,
+    CorrelationError, CorrelationFactor, factor_correlation_matrix,
 };
 
 /// Closed enum over the concrete factor models for correlated behavior.
@@ -714,9 +714,7 @@ impl LatentMultiFactor {
             }
         }
 
-        validate_correlation_matrix(&correlations, n)?;
-
-        let cholesky = cholesky_correlation(&correlations, n, 0.0)?;
+        let cholesky = factor_correlation_matrix(&correlations, n)?;
 
         Ok(Self {
             num_factors: n,
@@ -842,7 +840,9 @@ impl LatentMultiFactor {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use finstack_quant_core::math::linalg::CholeskyError;
+    use finstack_quant_core::math::linalg::{
+        CholeskyError, cholesky_correlation, validate_correlation_matrix,
+    };
 
     #[test]
     fn checked_constructors_preserve_zero_and_large_factor_inputs() {
@@ -1214,6 +1214,18 @@ mod tests {
 
         assert_eq!(LatentFactorKind::Multi(model.clone()).num_factors(), 2);
         assert!(model.cholesky_factor().factor_matrix().len() == 4);
+    }
+
+    #[test]
+    fn multi_factor_generates_rank_deficient_draws() {
+        let rho = -0.5;
+        let matrix = vec![1.0, rho, rho, rho, 1.0, rho, rho, rho, 1.0];
+        let model = LatentMultiFactor::new(3, vec![1.0; 3], matrix).unwrap();
+        let draws = model
+            .generate_correlated_factors(&[1.0, -0.5, 2.0])
+            .unwrap();
+        assert!(draws.iter().sum::<f64>().abs() < 1e-12);
+        assert!(draws.iter().any(|shock| shock.abs() > 0.1));
     }
 
     #[test]

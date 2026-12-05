@@ -11,7 +11,7 @@
 use crate::monte_carlo::discretization::qe_common::qe_step_variance;
 use crate::monte_carlo::process::credit_line::{CreditLineProcess, InterestRateSpec};
 use crate::monte_carlo::traits::Discretization;
-use finstack_quant_core::math::linalg::{CholeskyError, cholesky_correlation};
+use finstack_quant_core::math::linalg::{CorrelationFactor, factor_correlation_matrix};
 
 /// Discretization scheme for revolving credit process.
 ///
@@ -25,7 +25,7 @@ use finstack_quant_core::math::linalg::{CholeskyError, cholesky_correlation};
 pub struct CreditLineDiscretization {
     /// Pivoted Cholesky factor of correlation matrix (if correlation is used), in
     /// original variable order [utilization, rate, credit].
-    cholesky_factor: Option<finstack_quant_core::math::linalg::CorrelationFactor>,
+    cholesky_factor: Option<CorrelationFactor>,
 }
 
 impl CreditLineDiscretization {
@@ -33,30 +33,17 @@ impl CreditLineDiscretization {
     ///
     /// # Arguments
     ///
-    /// * `correlation` - Optional 3x3 correlation matrix [utilization, rate, credit]
+    /// * `correlation` - Optional 3×3 correlation matrix in utilization, rate
+    ///   and credit order. `None` uses independent shocks.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if the matrix violates the coefficient bounds,
+    /// unit diagonal, symmetry or positive-semidefiniteness requirements.
     pub fn new(correlation: Option<&[[f64; 3]; 3]>) -> finstack_quant_core::Result<Self> {
-        let cholesky_factor = if let Some(corr) = correlation {
-            // Convert 3x3 array to row-major vector
-            let corr_vec: Vec<f64> = corr.iter().flat_map(|row| row.iter().copied()).collect();
-            Some(cholesky_correlation(&corr_vec, 3, 0.0).map_err(|e| {
-                match e {
-                    CholeskyError::NotPositiveDefinite { .. } => {
-                        finstack_quant_core::Error::Validation(
-                            "utilization/rate/credit correlation matrix is not positive definite"
-                                .to_string(),
-                        )
-                    }
-                    CholeskyError::DimensionMismatch { .. } => finstack_quant_core::Error::Input(
-                        finstack_quant_core::InputError::DimensionMismatch,
-                    ),
-                    _ => finstack_quant_core::Error::Validation(
-                        "Cholesky factorization of the correlation matrix failed".to_string(),
-                    ),
-                }
-            })?)
-        } else {
-            None
-        };
+        let cholesky_factor = correlation
+            .map(|matrix| factor_correlation_matrix(matrix.as_flattened(), 3))
+            .transpose()?;
 
         Ok(Self { cholesky_factor })
     }
@@ -312,6 +299,47 @@ mod tests {
             engine_factor.is_none(),
             "engine must not apply Cholesky a second time when CreditLineDiscretization correlates internally"
         );
+    }
+
+    #[test]
+    fn credit_line_handles_singular_process_correlations() {
+        let matrix = |rho| [[1.0, rho, rho], [rho, 1.0, rho], [rho, rho, 1.0]];
+        let params = CreditLineProcessParams::new(
+            UtilizationParams::new(0.5, 0.6, 0.1).unwrap(),
+            InterestRateSpec::Floating {
+                params: HullWhite1FParams::new(0.1, 0.01, 0.05).unwrap(),
+                initial: 0.05,
+            },
+            CreditSpreadParams::new(0.3, 0.02, 0.05, 0.015).unwrap(),
+        )
+        .with_correlation(matrix(-0.5));
+        let process = CreditLineProcess::new(params);
+        let disc = CreditLineDiscretization::from_process(&process).unwrap();
+        let mut state = [0.6, 0.05, 0.015];
+        let mut expected = state;
+        disc.step(
+            &process,
+            0.0,
+            0.1,
+            &mut state,
+            &[0.3, -0.4, 1.0],
+            &mut [0.0; 3],
+        )
+        .unwrap();
+        // The first two independent shocks generate all three factor moves.
+        let second = -0.15 - 0.2 * 3.0_f64.sqrt();
+        let shocks = [0.3, second, -0.3 - second];
+        CreditLineDiscretization::new(None)
+            .unwrap()
+            .step(&process, 0.0, 0.1, &mut expected, &shocks, &mut [])
+            .unwrap();
+        for (actual, expected) in state.into_iter().zip(expected) {
+            assert!((actual - expected).abs() < 1e-14);
+        }
+        assert!(CreditLineDiscretization::new(Some(&matrix(-0.5001))).is_err());
+        let mut invalid_diagonal = matrix(0.0);
+        invalid_diagonal[0][0] = 2.0;
+        assert!(CreditLineDiscretization::new(Some(&invalid_diagonal)).is_err());
     }
 
     #[test]

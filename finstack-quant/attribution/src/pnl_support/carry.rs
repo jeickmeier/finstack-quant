@@ -16,10 +16,11 @@ use finstack_quant_valuations::instruments::fixed_income::bond::pricing::quote_c
 };
 use finstack_quant_valuations::instruments::{Instrument, PricingOptions};
 use finstack_quant_valuations::metrics::{MetricId, collect_period_cash};
+use finstack_quant_valuations::pricer::InstrumentType;
 
-/// Value a hybrid market at the horizon. When its volatility comes from the
-/// opening snapshot, hold an equity option's opening model-equivalent quote
-/// just as in theta. All other market inputs come from the hybrid market.
+/// For an opening volatility snapshot, use the equity option's opening effective
+/// quote or the swaption's opening cube coordinates, as in theta. Price the
+/// remaining term using the other inputs from the hybrid market.
 pub(crate) fn horizon_value(
     instrument: &dyn Instrument,
     market: &MarketContext,
@@ -27,8 +28,10 @@ pub(crate) fn horizon_value(
     as_of_t0: Date,
     as_of_t1: Date,
 ) -> Result<Money> {
-    if instrument.key() == finstack_quant_valuations::pricer::InstrumentType::EquityOption
-        && as_of_t1 > as_of_t0
+    if matches!(
+        instrument.key(),
+        InstrumentType::EquityOption | InstrumentType::Swaption
+    ) && as_of_t1 > as_of_t0
         && let Some(opening) = opening_vol_market
         && let Some(held) = instrument.theta_observed_state(
             opening,
