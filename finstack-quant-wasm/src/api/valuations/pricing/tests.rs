@@ -734,15 +734,30 @@ fn price_instrument_inverse_floater_discounting() {
 
 #[test]
 fn price_instrument_callable_range_accrual_hull_white_mc() {
-    let parsed = priced_document(
-        &callable_range_accrual_json(),
-        &tarn_market_context_json(),
-        "2025-01-01",
-        "monte_carlo_hull_white_1f",
-    );
-    assert!(amount_from_result(&parsed) > 0.0);
-    assert_eq!(parsed["measures"]["mc_num_paths"], 8.0);
-    assert_eq!(parsed["measures"]["mc_num_simulated_paths"], 16.0);
+    let mut trade: serde_json::Value = serde_json::from_str(&callable_range_accrual_json())
+        .expect("callable range accrual fixture");
+    let market = tarn_market_context_json();
+    for training_groups in [None, Some(12)] {
+        if let Some(groups) = training_groups {
+            trade["instrument"]["spec"]["instrument_pricing_overrides"]["model_config"]["hw1f_training_groups"] =
+                groups.into();
+        }
+        let priced = priced_document(
+            &trade.to_string(),
+            &market,
+            "2025-01-01",
+            "monte_carlo_hull_white_1f",
+        );
+        assert!(amount_from_result(&priced) > 0.0);
+        assert_eq!(priced["measures"]["mc_num_paths"], 8.0);
+        // Each independent group has two antithetic legs. Only pricing groups
+        // count toward the standard error; total work also includes training.
+        let total = 2 * (8 + training_groups.unwrap_or(8));
+        assert_eq!(
+            priced["measures"]["mc_num_simulated_paths"],
+            f64::from(total)
+        );
+    }
 }
 
 #[test]

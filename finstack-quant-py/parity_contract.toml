@@ -487,7 +487,7 @@ schema       = { python = "finstack_quant.models.schema", status = "missing", no
 # `strike_type` = `DEFAULT_LOOKBACK_STRIKE_TYPE`. The
 # option payoff direction is part of the validated `market` or `contract`.
 # Rust-only closed-form
-# items, deliberately not bound: `bs_price_unchecked` / `bs_greeks_unchecked`,
+# items, deliberately not bound: `bs_price_unchecked`,
 # `barrier_rebate` / `PayoutTiming` /
 # `BarrierParams` / `barrier_touch_probability`, `quanto_price` /
 # `quanto_drift_adjustment` (use `quanto_option_price`),
@@ -495,7 +495,7 @@ schema       = { python = "finstack_quant.models.schema", status = "missing", no
 # `heston_*_prices_fourier` strips, `AsianFixingSchedule` and the
 # `*_asian_price*` leaves, `ExerciseStyle`, `OptionType` (hosts pass `is_call`
 # or the serde `option_type`), `ONE_PERCENT`, and the per-model COS
-# `CosPricer` / `CosConfig` / characteristic functions (hosts use `*_cos_price`).
+# COS pricing controls are schema values passed to `*_cos_price`.
 [crates.models.module_symbols.monte_carlo]
 # `finite_diff_delta` / `finite_diff_gamma` bind the Rust
 # `greeks::gbm_european` functions of the same names (the generic kernels are
@@ -540,7 +540,7 @@ public = [
 # the Rust `LiquidityConfig::try_new`), `LiquidityTier` (surfaced as
 # the `"tier1".."tier5"` strings) and `SpreadVolatilityKind` (surfaced as the
 # `"relative"` / `"absolute"` strings on `LiquidityProfile`).
-# `kyle_lambda(returns, volumes, reference_price)` is the canonical Rust
+# `kyle_volume_proxy(returns, share_volumes, reference_price)` is the canonical Rust
 # estimator and uses the same argument order in both hosts.
 [crates.models.module_symbols.liquidity]
 public = [
@@ -553,7 +553,7 @@ public = [
     "TradeParams",
     "amihud_illiquidity",
     "days_to_liquidate",
-    "kyle_lambda",
+    "kyle_volume_proxy",
     "liquidity_tier",
     "lvar_bangia",
     "roll_effective_spread",
@@ -562,8 +562,8 @@ public = [
 [crates.models.module_symbols.rates]
 public = ["dtsm", "hull_white"]
 
-# Rust-only in `rates::hull_white`: `HullWhiteCalibrationParams` (the scalar
-# `(kappa, sigma)` pair is passed directly to `hw1f_cap_floor_price`), the
+# Rust-only in `rates::hull_white`: `HullWhiteCalibrationParams` (cap/floor
+# valuation accepts the piecewise `HullWhiteParams` model), the
 # market-scalar key helpers (`hw1f_scalar_keys`, `capfloor_hw1f_scalar_keys`,
 # `capfloor_hw1f_sigma_schedule_key`), `hw_b`, `hw_ln_a`,
 # `fd_instantaneous_forward`, `hw1f_caplet_price_from_dfs`,
@@ -1213,11 +1213,9 @@ public = [
 
 [crates.models.module_symbols."credit.pd"]
 public = [
-    "BASEL_IRB_PD_FLOOR",
     "MasterScale",
     "MasterScaleGrade",
     "MasterScaleResult",
-    "apply_basel_irb_pd_floor",
     "central_tendency",
     "pit_to_ttc",
     "ttc_to_pit",
@@ -2751,7 +2749,7 @@ to_scores_table = "arrow"
 total_violations = "literal"
 
 [parity.members."finstack_quant.models.volatility.LocalVolSurface"]
-renames = { from_implied_vol = { js = "models.volatility.localVolFromImpliedVol", reason = "free-function twin of the Rust method: the type crosses the boundary as a plain object" }, from_implied_vol_smoothed = { js = "models.volatility.localVolFromImpliedVolSmoothed", reason = "free-function twin of the Rust method: the type crosses the boundary as a plain object" }, value = { js = "models.volatility.localVolValue", reason = "free-function twin of the Rust method: the type crosses the boundary as a plain object" } }
+renames = { calibrate = { js = "models.volatility.calibrateLocalVol", reason = "free-function twin of the Rust calibration method" }, from_implied_vol = { js = "models.volatility.localVolFromImpliedVol", reason = "free-function twin of the Rust method: the type crosses the boundary as a plain object" }, from_implied_vol_smoothed = { js = "models.volatility.localVolFromImpliedVolSmoothed", reason = "free-function twin of the Rust method: the type crosses the boundary as a plain object" }, value = { js = "models.volatility.localVolValue", reason = "free-function twin of the Rust method: the type crosses the boundary as a plain object" } }
 excluded = { grid_shape = "literal" }
 
 [parity.members."finstack_quant.models.credit.lgd.CollateralPiece".renames]

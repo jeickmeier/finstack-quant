@@ -156,6 +156,16 @@ pub(crate) fn build_observation_dates(facility: &RevolvingCredit) -> Result<Vec<
     Ok(dates)
 }
 
+/// Settlement midpoint for utilization changes over a live constant-commitment interval.
+///
+/// # Arguments
+///
+/// * `start` - Later of valuation and the start of the constant-commitment interval.
+/// * `end` - Next commitment change or accrual end, strictly after `start`.
+pub(crate) fn principal_date(start: Date, end: Date) -> Date {
+    start + time::Duration::days(((end - start).whole_days() / 2).max(1))
+}
+
 /// Floating-rate parameters in force on `date`: the facility spec with the
 /// cumulative margin step delta applied to the spread.
 ///
@@ -190,8 +200,7 @@ pub(crate) fn fixed_rate_at(facility: &RevolvingCredit, rate: f64, date: Date) -
 /// the discount curve's instantaneous forward on the ACT/365F model clock.
 ///
 /// The stochastic-rates path simulates the OIS numeraire short rate on the
-/// model clock anchored at `anchor` (the same clock `prepare_hw1f_params` and
-/// `initial_short_rate_from_curve` use), so a term-index fixing is rebuilt as
+/// valuation-date model clock, so a term-index fixing is rebuilt as
 /// `F_index(t) + (r_t − f_OIS(t))`. Adding the basis keeps the σ → 0 limit
 /// equal to the deterministic index forward and preserves the OIS/index basis
 /// in expectation; using the bare short rate silently priced every index
@@ -200,8 +209,7 @@ pub(crate) fn fixed_rate_at(facility: &RevolvingCredit, rate: f64, date: Date) -
 /// # Arguments
 ///
 /// * `date` - Reset-effective date of the fixing being projected.
-/// * `anchor` - Simulation anchor (t = 0 of the short-rate process): the later
-///   of the valuation and commitment dates.
+/// * `anchor` - Valuation date anchoring the curve-fitted short-rate model.
 /// * `fwd` - Term index forward curve (e.g. `USD-SOFR-3M`).
 /// * `disc` - Facility discount curve the Hull-White process was fitted to.
 /// * `accrual_start` - Inclusive start of the full contractual payment coupon.

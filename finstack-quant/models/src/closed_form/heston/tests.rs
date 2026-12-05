@@ -413,7 +413,7 @@ fn test_heston_call_strip_consistency_across_many_strikes() {
 fn test_validation_rejects_invalid_params() {
     assert!(HestonProcessParams::new(0.05, 0.02, -1.0, 0.04, 0.3, -0.7, 0.04).is_err());
     assert!(HestonProcessParams::new(0.05, 0.02, 2.0, 0.04, 0.3, 1.1, 0.04).is_err());
-    assert!(HestonProcessParams::new(0.05, 0.02, 2.0, 0.04, 0.3, -0.7, 0.0).is_err());
+    assert!(HestonProcessParams::new(0.05, 0.02, 2.0, 0.04, 0.3, -0.7, -0.01).is_err());
 }
 
 /// W-02: unsupported `gl_order` must be rejected at the construction
@@ -770,8 +770,8 @@ fn heston_short_expiry_defaults_match_converged_reference_prices() {
 
 #[test]
 fn heston_small_vol_of_vol_is_continuous_to_deterministic_variance() {
-    for (v0, theta) in [(0.04, 0.04), (0.01, 0.09)] {
-        for vol_of_vol in [1e-5, 1e-7, 1e-8, 1e-9, 1e-10, 1e-11, 1e-12] {
+    for (v0, theta) in [(0.0, 0.04), (0.04, 0.04), (0.01, 0.09)] {
+        for vol_of_vol in [0.0, 1e-5, 1e-7, 1e-8, 1e-9, 1e-10, 1e-11, 1e-12] {
             let params = HestonProcessParams::new(0.05, 0.0, 2.0, theta, vol_of_vol, -0.7, v0)
                 .expect("valid");
             let expected = black_scholes_call(

@@ -1622,7 +1622,7 @@ class EadCalculator:
     Examples
     --------
     >>> from finstack_quant.models.credit import lgd
-    >>> calc = lgd.EadCalculator.revolver(60.0, 40.0)
+    >>> calc = lgd.EadCalculator(60.0, 40.0, 0.75)
     >>> (calc.ead, calc.utilization)
     (90.0, 0.6)
 
@@ -1673,36 +1673,6 @@ class EadCalculator:
         >>> from finstack_quant.models.credit import lgd
         >>> lgd.EadCalculator.term_loan(100.0).ead
         100.0
-        """
-        ...
-
-    @staticmethod
-    def revolver(drawn: float, undrawn: float) -> EadCalculator:
-        """
-        Revolver with the Basel IRB CCF of ``0.75``.
-
-        Parameters
-        ----------
-        drawn : float
-            Currently drawn amount (>= 0).
-        undrawn : float
-            Undrawn commitment (>= 0).
-
-        Returns
-        -------
-        EadCalculator
-            Calculator with ``ead = drawn + 0.75 * undrawn``.
-
-        Raises
-        ------
-        ValueError
-            If an amount is negative or non-finite.
-
-        Examples
-        --------
-        >>> from finstack_quant.models.credit import lgd
-        >>> lgd.EadCalculator.revolver(60.0, 40.0).ead
-        90.0
         """
         ...
 
@@ -1796,7 +1766,7 @@ class EadCalculator:
         Examples
         --------
         >>> from finstack_quant.models.credit import lgd
-        >>> value = lgd.EadCalculator.revolver(60.0, 40.0)
+        >>> value = lgd.EadCalculator(60.0, 40.0, 0.75)
         >>> lgd.EadCalculator.from_json(value.to_json()).to_json() == value.to_json()
         True
         """

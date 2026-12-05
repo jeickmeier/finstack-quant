@@ -721,34 +721,34 @@ fn test_sabr_arbitrage_validation_clean_smile() {
     let smile = SabrSmile::new(params, 100.0, 1.0, VolQuoteType::BlackLognormal);
 
     let strikes: Vec<f64> = (70..=130).step_by(5).map(|k| k as f64).collect();
-    let r = 0.05;
+    let price_abs_tol = 1e-10;
 
     let result = smile
-        .validate_no_arbitrage(&strikes, r)
+        .validate_no_arbitrage(&strikes, price_abs_tol)
         .expect("Validation should succeed");
 
     assert!(
-        result.passed,
+        result.status == crate::volatility::arbitrage::ArbitrageStatus::Passed,
         "Standard SABR parameters should be arbitrage-free: {:?}",
         result.violations
     );
 }
 
 #[test]
-fn test_sabr_arbitrage_too_few_strikes() {
-    // With fewer than 3 strikes, validation should return empty result
+fn test_two_black_strikes_cover_the_spread_and_anchor_triple() {
+    // The Black support anchor provides the third point for a convexity check.
     let params = SabrParameters::new(0.2, 0.5, 0.3, -0.2).expect("Valid SABR parameters");
     let smile = SabrSmile::new(params, 100.0, 1.0, VolQuoteType::BlackLognormal);
 
     let strikes = vec![95.0, 100.0]; // Only 2 strikes
 
     let result = smile
-        .validate_no_arbitrage(&strikes, 0.05)
+        .validate_no_arbitrage(&strikes, 1e-10)
         .expect("Validation should succeed");
 
     assert!(
-        result.passed,
-        "With < 3 strikes, no violations should be reported"
+        result.status == crate::volatility::arbitrage::ArbitrageStatus::Passed,
+        "Clean two-strike Black smile passes the sampled inequalities"
     );
 }
 
@@ -763,7 +763,7 @@ fn test_sabr_arbitrage_extreme_params_may_have_violations() {
 
     // This tests that the validation runs without panicking
     // The result may or may not have violations depending on exact parameters
-    let result = smile.validate_no_arbitrage(&strikes, 0.05);
+    let result = smile.validate_no_arbitrage(&strikes, 1e-10);
     assert!(result.is_ok(), "Validation should complete without error");
 }
 
@@ -1611,9 +1611,10 @@ fn sabr_arbitrage_report_serializes_its_verdict() {
         let result = smile
             .validate_no_arbitrage(&strikes, 0.0)
             .expect("validate");
-        assert!(result.passed);
+        assert!(result.status == crate::volatility::arbitrage::ArbitrageStatus::Passed);
         let json = serde_json::to_value(&result).expect("serialize");
-        assert_eq!(json["passed"], serde_json::Value::Bool(true));
+        assert_eq!(json["status"], "passed");
+        assert!(json.get("passed").is_none());
     }
 }
 

@@ -50,10 +50,11 @@ class TestCopulaSpec:
         # Shared-W t-copula integrates over [Z, W]: 2 quadrature factors.
         assert copula.num_factors == 2
 
-    def test_student_t_invalid_df(self) -> None:
-        """Student-t with df <= 2 should raise."""
-        with pytest.raises(ValueError, match=r"(?i)degrees|freedom|df|greater"):
-            CopulaSpec.student_t(2.0)
+    @pytest.mark.parametrize("df", [2.0, 1e8 + 1.0, float("nan")])
+    def test_student_t_invalid_df(self, df: float) -> None:
+        """Student-t rejects degrees of freedom outside its qualified range."""
+        with pytest.raises(ValueError, match=r"(?i)degrees|freedom|df"):
+            CopulaSpec.student_t(df)
 
     def test_rfl_builds(self) -> None:
         """Random Factor Loading copula builds successfully."""

@@ -46,6 +46,18 @@ def test_portfolio_loss_binding_accepts_canonical_recovery_spec() -> None:
     assert modeled.losses == direct.losses
 
 
+def test_recovery_coordinate_survives_json_and_preserves_default_loading_sign() -> None:
+    exposures = [CreditExposure("A", 100.0, 0.5, 0.6, [0.0, -1.0])]
+    recovery = RecoverySpec.market_correlated(0.5, 0.25, 1.0)
+    config = PortfolioLossConfig(100, 7, 0.99, CopulaSpec.student_t(5.0), recovery_factor_index=1)
+    restored = PortfolioLossConfig.from_json(config.to_json())
+    assert restored.recovery_factor_index == 1
+    losses = simulate_portfolio_loss(exposures, restored, recovery).losses
+    assert 0 < max(losses) <= 50.0
+    with pytest.raises(ValueError, match="requires recovery_factor_index"):
+        simulate_portfolio_loss(exposures, PortfolioLossConfig(100, 7, 0.99, CopulaSpec.gaussian()), recovery)
+
+
 def test_portfolio_loss_binding_maps_validation_errors() -> None:
     config = PortfolioLossConfig(100, 1, 0.99, CopulaSpec.gaussian())
     invalid = CreditExposure("bad", 100.0, 0.05, 0.6, [0.9, 0.9])

@@ -1025,10 +1025,10 @@ export interface CubeSmileRequest {
   readonly quoteType: StoredSurfaceWire["quote_type"];
   /** Absolute strikes in the model domain, strictly increasing. */
   readonly strikes: readonly number[];
-  /** Continuously compounded decimal rate discounting the arbitrage-check prices; never defaulted. */
-  readonly rate: number;
-  /** Repair passes for SabrSmile#repairArbitrage; omitted means no repair is run. */
-  readonly repairIterations?: number | null;
+  /** Nonnegative tolerance on each sampled constraint, in unit-forward premium. */
+  readonly priceAbsTol: number;
+  /** Maximum permitted premium reduction at each quoted strike. Omit to skip repair. */
+  readonly maxAbsReduction?: number | null;
 }
 /** Native smile values for one node, in the request's explicit annualized quote units. */
 export interface CubeSmile {

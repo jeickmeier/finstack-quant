@@ -50,6 +50,7 @@ def simulate_paths(spec: PathSimulationSpec) -> PathSummary:
             ``sigma_y``, ``rho_xy``, optional ``lambda_x``. State ``[x, y]``.
           - ``"local_vol"`` : ``r``, ``q`` and ``surface``, a Dupire local
             volatility grid ``{"expiries": [...], "strikes": [...],
+            "kind": "explicit",
             "local_vols": [...]}`` (row-major, expiry as the slow axis) such
             as ``json.loads(LocalVolSurface.to_json())`` from
             :mod:`finstack_quant.models.volatility`. State ``[spot]``. Use a

@@ -554,7 +554,22 @@ fn test_vol_models_quantlib_parity() {
                 let params =
                     RoughHestonFourierParams::new(*v0, *kappa, *theta, *sigma, *rho, *hurst)
                         .expect("valid rough Heston params");
-                let call = params.price_european(*spot, *strike, *rate, *dividend_yield, *t, true);
+                let call = params
+                    .price_european(
+                        &finstack_quant_models::types::OptionContractParams {
+                            spot: *spot,
+                            strike: *strike,
+                            rate: *rate,
+                            dividend_yield: *dividend_yield,
+                            time_to_expiry: *t,
+                            option_type: finstack_quant_models::types::OptionType::Call,
+                        },
+                        &finstack_quant_models::volatility::rough_heston::RoughHestonControls::new(
+                            0.001, 0.001,
+                        )
+                        .unwrap(),
+                    )
+                    .unwrap();
                 check_rel(
                     &mut failures,
                     id,

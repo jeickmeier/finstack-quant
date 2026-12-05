@@ -93,7 +93,7 @@ pub enum Error {
         actual: usize,
     },
     /// Student-t degrees of freedom is invalid.
-    #[error("Invalid Student-t degrees of freedom {value}: must be finite and > 2.0")]
+    #[error("Invalid Student-t degrees of freedom {value}: must be in (2, 1e8]")]
     InvalidStudentTDegreesOfFreedom {
         /// The offending degrees-of-freedom value.
         value: f64,

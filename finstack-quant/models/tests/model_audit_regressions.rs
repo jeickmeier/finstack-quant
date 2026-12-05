@@ -14,7 +14,7 @@ use finstack_quant_models::monte_carlo::{
 use finstack_quant_models::pde::{BlackScholesPde, Grid1D, PdeProblem1D, Solver1D};
 use finstack_quant_models::types::OptionType;
 use finstack_quant_models::volatility::arbitrage::{
-    ArbitrageCheckConfig, ArbitrageSeverity, DEFAULT_ARBITRAGE_TOLERANCE,
+    ArbitrageCheckConfig, ArbitrageStatus, DEFAULT_ARBITRAGE_TOLERANCE,
     check_local_vol_density_grid, check_surface, check_surface_grid,
 };
 
@@ -104,9 +104,18 @@ fn cos_requires_a_nonempty_expansion_and_reconciles_to_black_scholes() {
         time_to_expiry: 1.0,
         option_type: OptionType::Call,
     };
-    assert!(bs_cos_price(&market, Some(0)).is_err());
+    assert!(finstack_quant_models::fourier::cos::CosConfig::new(0, 10.0, 1e-8).is_err());
     let exact = bs_price(&market).unwrap();
-    assert!((bs_cos_price(&market, Some(128)).unwrap() - exact).abs() < 1e-8);
+    assert!(
+        (bs_cos_price(
+            &market,
+            &finstack_quant_models::fourier::cos::CosConfig::new(128, 10.0, 1e-8).unwrap()
+        )
+        .unwrap()
+            - exact)
+            .abs()
+            < 1e-8
+    );
 }
 
 #[test]
@@ -238,9 +247,10 @@ fn arbitrage_checks_reject_missing_or_invalid_forwards_and_tolerance() {
         assert!(check_surface_grid(&expiries, &strikes, &vols, vec![100.0], tolerance).is_err());
     }
     assert!(
-        !check_surface_grid(&expiries, &strikes, &vols, vec![100.0], 1e-10)
+        check_surface_grid(&expiries, &strikes, &vols, vec![100.0], 1e-10)
             .unwrap()
-            .passed
+            .status
+            == ArbitrageStatus::Failed
     );
     assert!(check_local_vol_density_grid(&expiries, &strikes, &vols, vec![100.0]).is_err());
 }
@@ -295,7 +305,6 @@ fn arbitrage_check_config_fills_omitted_fields_from_default_and_rejects_unknown_
     assert!(config.check_butterfly && config.check_calendar_spread);
     assert!(config.check_local_vol_density);
     assert_eq!(config.tolerance, DEFAULT_ARBITRAGE_TOLERANCE);
-    assert_eq!(config.min_severity, ArbitrageSeverity::Negligible);
 
     let surface = {
         use finstack_quant_core::market_data::surfaces::{
@@ -311,7 +320,7 @@ fn arbitrage_check_config_fills_omitted_fields_from_default_and_rejects_unknown_
             .build()
             .unwrap()
     };
-    assert!(check_surface(&surface, &config).unwrap().passed);
+    assert!(check_surface(&surface, &config).unwrap().status == ArbitrageStatus::Passed);
 
     assert!(serde_json::from_str::<ArbitrageCheckConfig>(r#"{"forwards":[100.0]}"#).is_err());
 }

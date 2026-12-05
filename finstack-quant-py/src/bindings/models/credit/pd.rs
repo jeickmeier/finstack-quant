@@ -4,8 +4,7 @@ use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::macros::{py_getters, serde_repr, tabular_methods, wire_methods};
 use crate::bindings::pydoc::pydoc;
 use finstack_quant_models::credit::pd::{
-    BASEL_IRB_PD_FLOOR, MasterScale, MasterScaleGrade, MasterScaleResult, PdCycleParams,
-    apply_basel_irb_pd_floor as core_apply_basel_irb_pd_floor,
+    MasterScale, MasterScaleGrade, MasterScaleResult, PdCycleParams,
     central_tendency as core_central_tendency, pit_to_ttc as core_pit_to_ttc,
     ttc_to_pit as core_ttc_to_pit,
 };
@@ -42,13 +41,6 @@ fn ttc_to_pit(pd_ttc: f64, asset_correlation: f64, cycle_index: f64) -> PyResult
 #[pyo3(text_signature = "(annual_default_rates)")]
 fn central_tendency(annual_default_rates: Vec<f64>) -> PyResult<f64> {
     core_central_tendency(&annual_default_rates).map_err(core_to_py)
-}
-
-#[doc = pydoc!("finstack_quant.models.credit.pd", "apply_basel_irb_pd_floor")]
-#[pyfunction]
-#[pyo3(text_signature = "(pd)")]
-fn apply_basel_irb_pd_floor(pd: f64) -> f64 {
-    core_apply_basel_irb_pd_floor(pd)
 }
 
 #[doc = pydoc!("finstack_quant.models.credit.pd", "MasterScaleGrade")]
@@ -251,8 +243,6 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
         pydoc!("finstack_quant.models.credit.pd", "__module__"),
     )?;
 
-    m.add("BASEL_IRB_PD_FLOOR", BASEL_IRB_PD_FLOOR)?;
-    m.add_function(wrap_pyfunction!(apply_basel_irb_pd_floor, &m)?)?;
     m.add_function(wrap_pyfunction!(pit_to_ttc, &m)?)?;
     m.add_function(wrap_pyfunction!(ttc_to_pit, &m)?)?;
     m.add_function(wrap_pyfunction!(central_tendency, &m)?)?;
@@ -263,11 +253,9 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     let all = PyList::new(
         py,
         [
-            "BASEL_IRB_PD_FLOOR",
             "MasterScale",
             "MasterScaleGrade",
             "MasterScaleResult",
-            "apply_basel_irb_pd_floor",
             "central_tendency",
             "pit_to_ttc",
             "ttc_to_pit",

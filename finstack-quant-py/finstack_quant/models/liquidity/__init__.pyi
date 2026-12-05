@@ -33,7 +33,7 @@ __all__ = [
     "TradeParams",
     "amihud_illiquidity",
     "days_to_liquidate",
-    "kyle_lambda",
+    "kyle_volume_proxy",
     "liquidity_tier",
     "lvar_bangia",
     "roll_effective_spread",
@@ -419,8 +419,6 @@ class TradeParams:
         Positive daily return volatility as a decimal (``0.02`` for 2%).
     profile : LiquidityProfile
         Market microstructure snapshot of the instrument.
-    risk_aversion : float or None, default None
-        Trajectory risk-aversion; ``None`` uses the model default (``1e-6``).
     reference_price : float or None, default None
         Arrival/decision price converting return-space volatility into
         currency; ``None`` falls back to ``profile.mid``.
@@ -453,7 +451,6 @@ class TradeParams:
         horizon_days: float,
         daily_volatility: float,
         profile: LiquidityProfile,
-        risk_aversion: float | None = None,
         reference_price: float | None = None,
     ) -> None: ...
     @property
@@ -513,22 +510,6 @@ class TradeParams:
         -------
         LiquidityProfile
             The :class:`LiquidityProfile` supplying mid, spread, volume and trade-size statistics for this order.
-
-        Notes
-        -----
-        This accessor does not raise; it returns the stored value.
-        """
-        ...
-
-    @property
-    def risk_aversion(self) -> float | None:
-        """
-        Optional risk-aversion coefficient for the mean-variance trade-off.
-
-        Returns
-        -------
-        float | None
-            The Almgren-Chriss risk-aversion parameter in inverse currency units, or ``None`` when the model's own default applies.
 
         Notes
         -----
@@ -994,7 +975,7 @@ class ExecutionTrajectory(_FactoryOnly):
     ...     avg_trade_size=500.0,
     ...     spread_volatility=0.0,
     ... )
-    >>> traj = KyleLambdaModel(0.001).optimal_trajectory(TradeParams(1_000.0, 2.0, 0.02, profile), 4)
+    >>> traj = KyleLambdaModel(0.001).uniform_trajectory(TradeParams(1_000.0, 2.0, 0.02, profile), 4)
     >>> (len(traj.quantities), len(traj.remaining), traj.remaining[-1])
     (4, 5, 0.0)
     """
@@ -1002,7 +983,7 @@ class ExecutionTrajectory(_FactoryOnly):
     @property
     def quantities(self) -> list[float]:
         """
-        Per-bucket trade sizes of the optimal schedule.
+        Signed trade sizes in each execution bucket.
 
         Returns
         -------
@@ -1105,7 +1086,7 @@ class ExecutionTrajectory(_FactoryOnly):
         ...     avg_trade_size=500.0,
         ...     spread_volatility=0.0,
         ... )
-        >>> traj = KyleLambdaModel(0.001).optimal_trajectory(TradeParams(1_000.0, 2.0, 0.02, profile), 4)
+        >>> traj = KyleLambdaModel(0.001).uniform_trajectory(TradeParams(1_000.0, 2.0, 0.02, profile), 4)
         >>> traj.to_arrow().column_names()
         ['t', 'holdings', 'trade']
         """
@@ -1139,7 +1120,7 @@ class ExecutionTrajectory(_FactoryOnly):
         ...     avg_trade_size=500.0,
         ...     spread_volatility=0.0,
         ... )
-        >>> traj = KyleLambdaModel(0.001).optimal_trajectory(TradeParams(1_000.0, 2.0, 0.02, profile), 4)
+        >>> traj = KyleLambdaModel(0.001).uniform_trajectory(TradeParams(1_000.0, 2.0, 0.02, profile), 4)
         >>> traj.to_pandas().columns.tolist()
         ['t', 'holdings', 'trade']
         """
@@ -1214,7 +1195,7 @@ class ExecutionTrajectory(_FactoryOnly):
         ...     avg_trade_size=500.0,
         ...     spread_volatility=0.0,
         ... )
-        >>> traj = KyleLambdaModel(0.001).optimal_trajectory(TradeParams(1_000.0, 2.0, 0.02, profile), 2)
+        >>> traj = KyleLambdaModel(0.001).uniform_trajectory(TradeParams(1_000.0, 2.0, 0.02, profile), 2)
         >>> ExecutionTrajectory.from_json(traj.to_json()).quantities == traj.quantities
         True
         """
@@ -1675,7 +1656,7 @@ class AlmgrenChrissModel:
         """
         ...
 
-    def optimal_trajectory(self, params: TradeParams, num_buckets: int) -> ExecutionTrajectory:
+    def optimal_trajectory(self, params: TradeParams, num_buckets: int, risk_aversion: float) -> ExecutionTrajectory:
         """Cost-plus-risk optimal schedule over ``num_buckets`` intervals.
 
         Only defined for ``delta == 1.0`` (linear temporary impact).
@@ -1683,9 +1664,11 @@ class AlmgrenChrissModel:
         Parameters
         ----------
         params : TradeParams
-            Trade inputs; ``risk_aversion`` weights the variance term.
+            Signed trade, horizon and market inputs.
         num_buckets : int
             Positive number of execution intervals.
+        risk_aversion : float
+            Finite nonnegative weight on inventory variance, in inverse currency.
 
         Returns
         -------
@@ -1695,7 +1678,7 @@ class AlmgrenChrissModel:
         Raises
         ------
         ValueError
-            If ``num_buckets`` is zero, the trade inputs are invalid, or the
+            If ``num_buckets`` is zero, the risk weight or trade inputs are invalid, or the
             model's ``delta`` is not ``1.0``.
 
         Examples
@@ -1711,7 +1694,7 @@ class AlmgrenChrissModel:
         ...     spread_volatility=0.0,
         ... )
         >>> model = AlmgrenChrissModel(1e-7, 1e-4, 1.0)
-        >>> len(model.optimal_trajectory(TradeParams(10_000.0, 2.0, 0.02, profile), 4).quantities)
+        >>> len(model.optimal_trajectory(TradeParams(10_000.0, 2.0, 0.02, profile), 4, 1e-6).quantities)
         4
         """
         ...
@@ -1807,35 +1790,6 @@ class KyleLambdaModel:
     """
 
     def __init__(self, lambda_: float) -> None: ...
-    @classmethod
-    def from_amihud(cls, amihud_ratio: float, reference_price: float) -> KyleLambdaModel:
-        """Build from an Amihud ratio: ``lambda = amihud_ratio * reference_price``.
-
-        Parameters
-        ----------
-        amihud_ratio : float
-            Non-negative mean absolute return per unit volume.
-        reference_price : float
-            Positive price per share or contract.
-
-        Returns
-        -------
-        KyleLambdaModel
-            Price-space model.
-
-        Raises
-        ------
-        ValueError
-            If the ratio is negative/non-finite or the price is non-positive.
-
-        Examples
-        --------
-        >>> from finstack_quant.models.liquidity import KyleLambdaModel
-        >>> KyleLambdaModel.from_amihud(0.0001, 50.0).lambda_
-        0.005
-        """
-        ...
-
     @property
     def lambda_(self) -> float:
         """
@@ -1887,7 +1841,7 @@ class KyleLambdaModel:
         """
         ...
 
-    def optimal_trajectory(self, params: TradeParams, num_buckets: int) -> ExecutionTrajectory:
+    def uniform_trajectory(self, params: TradeParams, num_buckets: int) -> ExecutionTrajectory:
         """Uniform execution schedule over ``num_buckets`` intervals.
 
         Parameters
@@ -1919,7 +1873,7 @@ class KyleLambdaModel:
         ...     avg_trade_size=500.0,
         ...     spread_volatility=0.0,
         ... )
-        >>> KyleLambdaModel(0.001).optimal_trajectory(TradeParams(1_000.0, 2.0, 0.02, profile), 4).quantities
+        >>> KyleLambdaModel(0.001).uniform_trajectory(TradeParams(1_000.0, 2.0, 0.02, profile), 4).quantities
         [250.0, 250.0, 250.0, 250.0]
         """
         ...
@@ -2017,25 +1971,26 @@ def roll_effective_spread(returns: Sequence[float]) -> float | None:
     """
     ...
 
-def amihud_illiquidity(returns: Sequence[float], volumes: Sequence[float]) -> float | None:
-    """Compute Amihud illiquidity from aligned returns and volumes.
+def amihud_illiquidity(returns: Sequence[float], cash_turnover: Sequence[float]) -> float | None:
+    """Compute mean absolute return per unit of actual daily cash turnover.
 
     Parameters
     ----------
     returns : Sequence[float]
-        Ordered decimal period returns.
-    volumes : Sequence[float]
-        Strictly positive traded volumes aligned with ``returns``.
+        Daily simple decimal returns, each at least −1.
+    cash_turnover : Sequence[float]
+        Cash traded per observation in one currency, strictly positive and aligned with ``returns``.
 
     Returns
     -------
     float | None
-        Mean ``abs(return) / volume``, or ``None`` for empty, mismatched,
-        non-finite, or non-positive-volume inputs.
+        Mean absolute return divided by cash turnover, in inverse currency, or ``None`` for empty samples.
 
-    Notes
-    -----
-    This helper does not raise; unavailable estimates return ``None``.
+    Raises
+    ------
+    ValueError
+        If sample lengths differ, an input is non-finite, a simple return is below −1,
+        turnover is nonpositive, or a positive result falls outside the representable range.
 
     Examples
     --------
@@ -2156,39 +2111,37 @@ def lvar_bangia(
     """
     ...
 
-def kyle_lambda(
+def kyle_volume_proxy(
     returns: Sequence[float],
-    volumes: Sequence[float],
+    share_volumes: Sequence[float],
     reference_price: float,
 ) -> float | None:
-    """Estimate price-space Kyle lambda from return and volume observations.
-
-    Argument order matches :func:`amihud_illiquidity`: returns first, then
-    volumes.
+    """Estimate a Kyle price-impact proxy from absolute returns and unsigned trading volume.
 
     Parameters
     ----------
     returns : Sequence[float]
-        Finite decimal returns aligned one-for-one with ``volumes``.
-    volumes : Sequence[float]
-        Strictly positive finite volume observations in consistent units.
+        Daily simple decimal returns of at least −1 aligned one-for-one with ``share_volumes``.
+    share_volumes : Sequence[float]
+        Strictly positive quantities traded in shares or contracts.
     reference_price : float
         Positive finite price per share or contract.
 
     Returns
     -------
     float | None
-        Estimated price-space impact coefficient, or ``None`` for invalid
-        samples or reference price.
+        Reference price times mean absolute return per traded unit, in currency per squared unit. Empty samples return ``None`.
 
-    Notes
-    -----
-    This helper does not raise; unavailable estimates return ``None``.
+    Raises
+    ------
+    ValueError
+        If sample lengths differ, an input is non-finite, a simple return is below −1,
+        a traded quantity or the reference price is nonpositive, or a positive result falls outside the representable range.
 
     Examples
     --------
-    >>> from finstack_quant.models.liquidity import kyle_lambda
-    >>> kyle_lambda([0.01, -0.02], [100.0, 200.0], 50.0)
+    >>> from finstack_quant.models.liquidity import kyle_volume_proxy
+    >>> kyle_volume_proxy([0.01, -0.02], [100.0, 200.0], 50.0)
     0.005
     """
     ...

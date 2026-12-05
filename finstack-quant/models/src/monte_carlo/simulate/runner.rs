@@ -26,7 +26,7 @@ use crate::monte_carlo::process::gbm::{GbmParams, GbmProcess, MultiGbmProcess};
 use crate::monte_carlo::process::gbm_dividends::{Dividend, GbmWithDividends};
 use crate::monte_carlo::process::heston::HestonProcess;
 use crate::monte_carlo::process::lmm::LmmProcess;
-use crate::monte_carlo::process::local_vol::{LocalVolParams, LocalVolProcess};
+use crate::monte_carlo::process::local_vol::LocalVolProcess;
 use crate::monte_carlo::process::multi_ou::MultiOuProcess;
 use crate::monte_carlo::process::ou::HullWhite1FProcess;
 use crate::monte_carlo::process::rough_bergomi::{RoughBergomiParams, RoughBergomiProcess};
@@ -47,7 +47,8 @@ use finstack_quant_core::{Error, Result};
 ///
 /// # Returns
 ///
-/// Every simulated state, including the initial state at time zero.
+/// The states at the requested grid times, including time zero. Local-volatility
+/// trajectories additionally evolve at each calibrated tenor inside a requested step.
 ///
 /// # Errors
 ///
@@ -352,7 +353,7 @@ pub(super) fn dispatch(spec: &PathSimulationSpec, parallel: bool) -> Result<Path
             }
         }
         ProcessSpec::LocalVol(p) => {
-            let process = LocalVolProcess::new(LocalVolParams::new(p.r, p.q, p.surface.clone())?);
+            let process = LocalVolProcess::new(p.clone())?;
             require_domain(spec, &process, f64::MIN_POSITIVE)?;
             match spec.scheme {
                 SchemeSpec::Default | SchemeSpec::LogEuler => {
@@ -602,13 +603,40 @@ where
         .filter(|&values| values <= MAX_STORED_VALUES)
         .ok_or_else(too_large)?;
 
-    let time_grid = spec.time_grid.build()?;
-    process.validate_time_grid(&time_grid)?;
+    let capture_grid = spec.time_grid.build()?;
+    let mut integration_grid = None;
+    if let ProcessSpec::LocalVol(p) = &spec.process {
+        let knots = p.surface.tenor_knots();
+        let interior = &knots[..knots.partition_point(|t| *t < capture_grid.t_max())];
+        let missing = interior.iter().copied().filter(|time| {
+            capture_grid
+                .times()
+                .binary_search_by(|knot| knot.total_cmp(time))
+                .is_err()
+        });
+        let count = missing.clone().count();
+        if count > 0 {
+            let size = stride
+                .checked_add(count)
+                .filter(|n| *n <= MAX_STORED_VALUES)
+                .ok_or_else(too_large)?;
+            let mut times = Vec::with_capacity(size);
+            times.extend_from_slice(capture_grid.times());
+            times.extend(missing);
+            times.sort_unstable_by(f64::total_cmp);
+            integration_grid = Some(finstack_quant_core::math::time_grid::TimeGrid::from_times(
+                times,
+            )?);
+        }
+    }
+    let time_grid = integration_grid.as_ref().unwrap_or(&capture_grid);
+    let num_steps = time_grid.num_steps();
+    process.validate_time_grid(time_grid)?;
     let mut scheme = scheme.clone();
-    scheme.prepare(process, &time_grid);
+    scheme.prepare(process, time_grid);
     let scheme = &scheme;
     let noise = fractional
-        .map(|(fbm, hurst)| FractionalNoise::new(fbm, hurst, &spec.time_grid, &time_grid))
+        .map(|(fbm, hurst)| FractionalNoise::new(fbm, hurst, &spec.time_grid, time_grid))
         .transpose()?;
     let noise = noise.as_ref();
     let correlation = match noise {
@@ -637,14 +665,21 @@ where
         fbm_normals: vec![0.0; noise.map_or(0, FractionalNoise::normals_len)],
         fbm_increments: vec![0.0; noise.map_or(0, |_| num_steps)],
     };
-    let record = |path: &mut [f64], step: usize, state: &[f64], stream: usize| -> Result<()> {
+    let record = |path: &mut [f64],
+                  capture: Option<usize>,
+                  step: usize,
+                  state: &[f64],
+                  stream: usize|
+     -> Result<()> {
         if let Some(factor) = state.iter().position(|x| !x.is_finite()) {
             return Err(Error::Validation(format!(
                 "non-finite {} on stream {stream} at step {step}",
                 factor_names[factor]
             )));
         }
-        path[step * dim..(step + 1) * dim].copy_from_slice(state);
+        if let Some(idx) = capture {
+            path[idx * dim..(idx + 1) * dim].copy_from_slice(state);
+        }
         Ok(())
     };
     // `block` holds the stream's path followed by its antithetic partner.
@@ -664,6 +699,7 @@ where
             noise.generate(&s.fbm_normals, &mut s.fbm_increments);
         }
         let hook = NoiseHook::Correlation(correlation.as_ref());
+        let mut next_capture = 1;
         for step in 0..num_steps {
             let (t, dt) = (time_grid.time(step), time_grid.dt(step));
             fill_shocks(&mut path_rng, &mut s.z, &mut s.z_raw, step, &hook)?;
@@ -672,13 +708,19 @@ where
                 s.z[DRIVE_Z_INDEX] = noise.driving_normal(&s.fbm_normals, step);
             }
             scheme.step(process, t, dt, &mut s.state, &s.z, &mut s.work)?;
-            record(primary, step + 1, &s.state, stream)?;
+            let capture = (time_grid.time(step + 1).to_bits()
+                == capture_grid.time(next_capture).to_bits())
+            .then_some(next_capture);
+            record(primary, capture, step + 1, &s.state, stream)?;
             if spec.antithetic {
                 for z in &mut s.z {
                     *z = -*z;
                 }
                 scheme.step(process, t, dt, &mut s.state_anti, &s.z, &mut s.work_anti)?;
-                record(mirrored, step + 1, &s.state_anti, stream)?;
+                record(mirrored, capture, step + 1, &s.state_anti, stream)?;
+            }
+            if capture.is_some() {
+                next_capture += 1;
             }
         }
         Ok(())
@@ -710,7 +752,7 @@ where
             .try_for_each(|block| fill(&mut scratch, block))?;
     }
 
-    let times = time_grid.times().to_vec();
+    let times = capture_grid.times().to_vec();
     Ok(PathSummary {
         num_paths: spec.num_paths,
         num_simulated_paths,

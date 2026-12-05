@@ -1777,7 +1777,7 @@ export type StochasticDefaultSpec =
     }
   | {
       /**
-       * Base annual hazard rate
+       * Finite nonnegative intensity per year, with no probability upper bound.
        */
       base_hazard: number;
       /**
@@ -1825,7 +1825,7 @@ export type CopulaSpec =
     }
   | {
       /**
-       * Degrees of freedom (must be > 2 for finite variance)
+       * Degrees of freedom (must lie in `(2, 1e8]`)
        */
       degrees_of_freedom: number;
       type: "student_t";
@@ -4916,6 +4916,10 @@ export interface ModelConfig {
    */
   hw1f_sigma_schedule?: PiecewiseConstantCurve | null;
   /**
+   * Additional independent base streams for fitting a callable HW1F issuer policy. Defaults to the pricing group count.
+   */
+  hw1f_training_groups?: number | null;
+  /**
    * Pre-calibrated flat LMM forward-rate volatility loading scale.
    *
    * This is the positive annualized decimal scale applied to the Bermudan
@@ -4982,6 +4986,10 @@ export interface ModelConfig {
    */
   rate_credit_correlation?: number | null;
   /**
+   * Required absolute premium and relative time-value tolerances on the rough Heston Fourier route.
+   */
+  rough_heston_fourier?: RoughHestonControls | null;
+  /**
    * Pool-granularity policy for structured-credit copula default models.
    *
    * When set, overrides the default
@@ -5006,7 +5014,11 @@ export interface ModelConfig {
    */
   tree_model?: ShortRateTreeModel | null;
   /**
-   * Number of time steps for tree-based pricing (e.g., 100).
+   * Maximum node evaluations per dated equity or commodity tree. The owner default is 10,000,000.
+   */
+  tree_node_budget?: number | null;
+  /**
+   * Tree step count; dated equity and commodity lattices treat this as the minimum target for exact event alignment.
    */
   tree_steps?: number | null;
   /**
@@ -5026,6 +5038,19 @@ export interface PiecewiseConstantCurve {
    * @minItems 1
    */
   values: [number, ...number[]];
+}
+/**
+ * Explicit error controls for a discounted rough Heston premium.
+ */
+export interface RoughHestonControls {
+  /**
+   * Positive absolute tolerance in discounted premium per unit.
+   */
+  price_abs_tol: number;
+  /**
+   * Relative tolerance strictly between zero and one, applied to time value.
+   */
+  price_rel_tol: number;
 }
 /**
  * Metric-time pricing and finite-difference configuration.
@@ -12601,10 +12626,11 @@ export interface EquityOption {
    * Required when `exercise_style` is `Bermudan`. Each date represents a time
    * at which early exercise is permitted. Dates before as_of or after expiry
    * are filtered out automatically.
+   * A date-only Bermudan opportunity is exercised on the ex-dividend stock when dates coincide.
    */
   exercise_dates?: DateWire[] | null;
   /**
-   * Exercise style (European or American)
+   * Exercise style. American exercise includes both sides of an interior cash-dividend transfer.
    */
   exercise_style?: ExerciseStyle;
   /**
@@ -14146,9 +14172,10 @@ export interface QuantoOption {
  *   the forward/spot relationship
  *
  * Analytical delta measures currency per unit change in the resolved forward,
- * holding discount factors and volatility fixed. At zero volatility or expiry,
- * the intrinsic-payoff derivative is used; delta is defined as zero exactly at
- * the strike, where the mathematical derivative does not exist.
+ * holding discount factors and volatility fixed. The live Black-76 Greek
+ * bundle is unavailable at zero volatility or zero time to expiry. The price
+ * still reflects discounted intrinsic value. After an exercise or fixing is
+ * observed, exposure follows the resulting cash or physical settlement.
  *
  * # American Option Assumptions
  *
@@ -14709,9 +14736,9 @@ export interface CommoditySwap {
  * - Annuity factor captures the present value of a unit payment stream
  *
  * Analytical delta measures currency per unit change in the annuity-weighted
- * forward price, holding rates and volatility fixed. At zero volatility or
- * expiry, delta uses the intrinsic-payoff derivative and is defined as zero
- * exactly at the strike, where that derivative does not exist.
+ * forward price, holding rates and volatility fixed. The live Black-76 Greek
+ * bundle is unavailable at zero volatility or zero time to expiry. The price
+ * still reflects the intrinsic payoff scaled by the swap annuity.
  */
 export interface CommoditySwaption {
   /**
@@ -20034,7 +20061,7 @@ export interface MoneyEstimate {
    *
    * See [`crate::monte_carlo::estimate::Estimate::num_simulated_paths`]. Equal to
    * `num_paths` without variance reduction, or `2 * num_paths` with
-   * antithetic variates.
+   * antithetic variates for a pure pricing run. Fitted issuer policies also count their independent training legs.
    */
   num_simulated_paths: number;
   /**
@@ -20275,6 +20302,11 @@ export interface PathResult {
  */
 export interface ThreeFactorPathData {
   /**
+   * Dated pathwise discount factors from valuation, ordered by cash or recovery date.
+   * Present for fitted short-rate paths. Fixed and deterministic-forward paths use the market curve.
+   */
+  bank_discounts?: [DateWire, number][] | null;
+  /**
    * Credit spread trajectory (for survival probability)
    */
   credit_spread_path: number[];
@@ -20293,13 +20325,6 @@ export interface ThreeFactorPathData {
    * zero-volatility constant-rate paths store contractual rates.
    */
   short_rate_path: number[];
-  /**
-   * Whether `short_rate_path` was simulated by a stochastic rate process
-   * (Hull-White with σ > 0). When true the pricer discounts pathwise on
-   * the simulated bank account; when false the static discount curve is
-   * used (deterministic-forward or fixed-rate modes).
-   */
-  stochastic_rates?: boolean;
   /**
    * Time points corresponding to each value: years from the commitment date
    * on the ACT/365F model clock (`MC_CLOCK_DAY_COUNT`).

@@ -69764,7 +69764,7 @@
         }
       }
     },
-    "zero_vol_rejects_greeks": {
+    "zero_vol_unavailable_greeks": {
       "request": {
         "model": {
           "kind": "black_scholes",
@@ -69781,11 +69781,11 @@
         }
       },
       "envelope": {
-        "ok": false,
-        "error": {
-          "name": "FinstackError",
-          "message": "Validation error: Black-Scholes Greeks require positive vol, expiry, and theta_days_per_year, got vol=0, expiry=1, theta_days_per_year=365",
-          "kind": "validation"
+        "ok": true,
+        "value": {
+          "price": 3.8820409248453984,
+          "implied_vol": 0,
+          "greeks": null
         }
       }
     },
@@ -73137,7 +73137,7 @@
     "sources": [
       {
         "path": "finstack-quant/valuations/tests/instruments/pricing-cases.json",
-        "sha256": "7b9aee5767db7d9e885d8ad785641db754f994d362a445d06b8c2f1127a2482c"
+        "sha256": "6011b4880aeba1d174a876d3867ef827dc4535368e617040ded78ef56baacc83"
       },
       {
         "path": "finstack-quant/valuations/tests/instruments/json_examples/interest_rate_swap.json",
@@ -73559,7 +73559,7 @@
     "sources": [
       {
         "path": "finstack-quant-ui/tests/portfolio/margin/cases.json",
-        "sha256": "08ebdcf5d1ab32810de182909172313aa09d3d9ec9223641d52a42a26a867d50"
+        "sha256": "e3bb42680c664272df543c0a297f1d3cbe712285ecd153f6104964f5f84e1a22"
       },
       {
         "path": "finstack-quant/valuations/tests/instruments/pricing-market.json",
@@ -75044,7 +75044,7 @@
     "sources": [
       {
         "path": "finstack-quant-ui/tests/portfolio/workbench/cases.json",
-        "sha256": "287dfdc41e5f6ec1c88ccf30f81a3aee991a1fc51f22dbd0f4d436a988808fa6"
+        "sha256": "aa223148198695d9672a56db4b69a2bfad26c80934ea0f25dd207136a5947dc9"
       },
       {
         "path": "finstack-quant/valuations/tests/instruments/pricing-market.json",
@@ -75313,7 +75313,7 @@
     "sources": [
       {
         "path": "finstack-quant-ui/tests/portfolio/workbench/cases.json",
-        "sha256": "287dfdc41e5f6ec1c88ccf30f81a3aee991a1fc51f22dbd0f4d436a988808fa6"
+        "sha256": "aa223148198695d9672a56db4b69a2bfad26c80934ea0f25dd207136a5947dc9"
       },
       {
         "path": "finstack-quant/valuations/tests/instruments/pricing-market.json",

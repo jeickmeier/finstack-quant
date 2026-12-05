@@ -7,9 +7,7 @@
 //! # Expiry convention
 //!
 //! Positive time retains the analytic model Greek, however short the horizon.
-//! Expired contracts return zero. At zero volatility the shared model kernel
-//! uses call delta one at the exact ATM kink (put delta zero), and zero gamma
-//! and vega; these are finite reporting conventions at a nondifferentiable point.
+//! Expired contracts return zero. Live contracts at zero volatility have unavailable quote Greeks.
 
 //! # Cash-settled (ParYield) limitation — frozen annuity
 //!
@@ -25,11 +23,6 @@
 use crate::swaption::Swaption;
 use crate::vol_resolution::ResolvedVolatility;
 use finstack_quant_core::Result;
-use finstack_quant_models::closed_form::{
-    bachelier_delta_call, bachelier_delta_put, black_delta_call, black_delta_put,
-};
-use finstack_quant_models::types::OptionType;
-use finstack_quant_models::volatility::VolatilityConvention;
 use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext};
 
 /// Delta calculator for swaptions
@@ -52,26 +45,17 @@ impl MetricCalculator for DeltaCalculator {
             return Ok(0.0); // Option expired
         };
 
-        let (forward, strike) = ResolvedVolatility {
+        let delta = ResolvedVolatility {
             sigma: inputs.sigma,
             convention: inputs.convention,
         }
-        .model_rates(inputs.forward, strike)?;
-        let delta = match (inputs.convention, option.option_type) {
-            (VolatilityConvention::Normal, OptionType::Call) => {
-                bachelier_delta_call(forward, strike, inputs.sigma, inputs.time_to_expiry)
-            }
-            (VolatilityConvention::Normal, OptionType::Put) => {
-                bachelier_delta_put(forward, strike, inputs.sigma, inputs.time_to_expiry)
-            }
-            (_, OptionType::Call) => {
-                black_delta_call(forward, strike, inputs.sigma, inputs.time_to_expiry)
-            }
-            (_, OptionType::Put) => {
-                black_delta_put(forward, strike, inputs.sigma, inputs.time_to_expiry)
-            }
-        };
-
+        .greeks(
+            inputs.forward,
+            strike,
+            inputs.time_to_expiry,
+            option.option_type,
+        )?
+        .delta;
         // Scale by notional and annuity for cash delta
         Ok(delta * option.notional.amount() * inputs.annuity)
     }

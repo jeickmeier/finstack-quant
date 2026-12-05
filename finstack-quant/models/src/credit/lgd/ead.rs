@@ -21,7 +21,7 @@ use finstack_quant_core::Result;
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(try_from = "CreditConversionFactorWire")]
 pub struct CreditConversionFactor {
-    /// CCF value in \[0, 1\]. Basel IRB: typically 0.75 for revolvers.
+    /// CCF value in \[0, 1\].
     ccf: f64,
 }
 
@@ -62,11 +62,6 @@ impl CreditConversionFactor {
             ));
         }
         Ok(Self { ccf })
-    }
-
-    /// Basel IRB standardized CCF for revolving facilities (75%).
-    pub fn basel_revolver() -> Self {
-        Self { ccf: 0.75 }
     }
 
     /// Full draw assumption (100% CCF).
@@ -163,11 +158,6 @@ impl EadCalculator {
         Self::new(drawn, 0.0, CreditConversionFactor::full_draw())
     }
 
-    /// Create for a revolving facility with Basel standard CCF.
-    pub fn revolver(drawn: f64, undrawn: f64) -> Result<Self> {
-        Self::new(drawn, undrawn, CreditConversionFactor::basel_revolver())
-    }
-
     /// Compute exposure at default.
     pub fn ead(&self) -> f64 {
         self.drawn + self.undrawn * self.ccf.value()
@@ -218,7 +208,7 @@ mod tests {
         for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
             assert!(CreditConversionFactor::new(value).is_err());
             assert!(EadCalculator::term_loan(value).is_err());
-            assert!(EadCalculator::revolver(0.0, value).is_err());
+            assert!(EadCalculator::new(0.0, value, CreditConversionFactor::full_draw()).is_err());
         }
         for wire in [
             serde_json::json!({"drawn": -1.0, "undrawn": 2.0, "ccf": {"ccf": 0.75}}),
@@ -250,7 +240,6 @@ mod tests {
 
     #[test]
     fn ccf_presets() {
-        assert!((CreditConversionFactor::basel_revolver().value() - 0.75).abs() < 1e-12);
         assert!((CreditConversionFactor::full_draw().value() - 1.0).abs() < 1e-12);
     }
 
@@ -263,7 +252,8 @@ mod tests {
 
     #[test]
     fn ead_revolver_with_ccf() {
-        let calc = EadCalculator::revolver(60.0, 40.0).expect("valid");
+        let calc = EadCalculator::new(60.0, 40.0, CreditConversionFactor::new(0.75).unwrap())
+            .expect("valid");
         // EAD = 60 + 40 * 0.75 = 60 + 30 = 90
         assert!(
             (calc.ead() - 90.0).abs() < 1e-12,
@@ -274,7 +264,8 @@ mod tests {
 
     #[test]
     fn ead_utilization() {
-        let calc = EadCalculator::revolver(60.0, 40.0).expect("valid");
+        let calc = EadCalculator::new(60.0, 40.0, CreditConversionFactor::new(0.75).unwrap())
+            .expect("valid");
         assert!(
             (calc.utilization() - 0.60).abs() < 1e-12,
             "utilization = {}, expected 0.60",
@@ -284,13 +275,15 @@ mod tests {
 
     #[test]
     fn ead_total_commitment() {
-        let calc = EadCalculator::revolver(60.0, 40.0).expect("valid");
+        let calc = EadCalculator::new(60.0, 40.0, CreditConversionFactor::new(0.75).unwrap())
+            .expect("valid");
         assert!((calc.total_commitment() - 100.0).abs() < 1e-12);
     }
 
     #[test]
     fn ead_leq_roundtrip() {
-        let calc = EadCalculator::revolver(60.0, 40.0).expect("valid");
+        let calc = EadCalculator::new(60.0, 40.0, CreditConversionFactor::new(0.75).unwrap())
+            .expect("valid");
         let ead = calc.ead(); // 90
         let leq = calc.leq_from_observed_ead(ead).expect("undrawn > 0");
         // LEQ = (90 - 60) / 40 = 0.75 = CCF
@@ -303,7 +296,8 @@ mod tests {
 
     #[test]
     fn ead_leq_returns_raw_realized_values() {
-        let calc = EadCalculator::revolver(60.0, 40.0).expect("valid");
+        let calc = EadCalculator::new(60.0, 40.0, CreditConversionFactor::new(0.75).unwrap())
+            .expect("valid");
 
         assert_eq!(calc.leq_from_observed_ead(120.0), Some(1.5));
         assert_eq!(calc.leq_from_observed_ead(40.0), Some(-0.5));
@@ -344,7 +338,8 @@ mod tests {
 
     #[test]
     fn ead_serialization_roundtrip() {
-        let calc = EadCalculator::revolver(60.0, 40.0).expect("valid");
+        let calc = EadCalculator::new(60.0, 40.0, CreditConversionFactor::new(0.75).unwrap())
+            .expect("valid");
         let json = serde_json::to_string(&calc).expect("serialize");
         let calc2: EadCalculator = serde_json::from_str(&json).expect("deserialize");
         assert!((calc.ead() - calc2.ead()).abs() < 1e-12);

@@ -27,6 +27,7 @@ fn config(copula: CopulaSpec) -> PortfolioLossConfig {
         seed: 42,
         confidence: 0.99,
         copula,
+        recovery_factor_index: None,
     }
 }
 
@@ -88,6 +89,78 @@ fn constant_recovery_model_matches_equivalent_exposure_lgd_bit_for_bit() {
         .expect("recovery-model simulation");
 
     assert_eq!(direct, modeled);
+}
+
+#[test]
+fn common_recovery_uses_the_selected_gaussian_coordinate_for_both_copulas() {
+    use finstack_quant_models::monte_carlo::{rng::philox::PhiloxRng, traits::RandomStream};
+
+    // With R = sigmoid(Z_j), a negatively loaded default at PD 50% occurs
+    // exactly when Z_1 is positive. The recovery factor retains its own sign.
+    let portfolio = [exposure("short-factor", 100.0, 0.5, 0.6, vec![0.0, -1.0])];
+    let recovery = RecoverySpec::market_correlated(0.5, 0.25, 1.0).expect("valid recovery");
+    for copula in [
+        CopulaSpec::Gaussian,
+        CopulaSpec::student_t(5.0).expect("valid t"),
+    ] {
+        let t_mixing = matches!(copula, CopulaSpec::StudentT { .. });
+        let mut cfg = config(copula);
+        cfg.num_paths = 64;
+        for coordinate in 0..2 {
+            cfg.recovery_factor_index = Some(coordinate);
+            let result =
+                simulate_portfolio_loss(&portfolio, &cfg, Some(&recovery)).expect("valid run");
+            for (i, observed) in result.losses.iter().enumerate() {
+                let mut rng = PhiloxRng::with_stream(cfg.seed, i as u64);
+                if t_mixing {
+                    rng.next_u01();
+                }
+                let mut z = [0.0; 2];
+                rng.fill_std_normals(&mut z).expect("systematic factors");
+                let expected = if z[1] >= 0.0 {
+                    100.0 / (1.0 + z[coordinate].exp())
+                } else {
+                    0.0
+                };
+                assert!((observed - expected).abs() < 1e-12);
+            }
+            assert!(result.losses.iter().any(|loss| *loss > 0.0));
+            assert_eq!(
+                result.losses.iter().any(|loss| *loss > 50.0),
+                coordinate == 0
+            );
+        }
+    }
+}
+
+#[test]
+fn recovery_coordinate_is_required_exactly_for_systematic_recovery() {
+    let portfolio = [exposure("zero-default-loading", 1.0, 1.0, 0.5, vec![0.0])];
+    let mut cfg = config(CopulaSpec::Gaussian);
+    cfg.num_paths = 8;
+    let systematic = RecoverySpec::market_correlated(0.5, 0.25, -1.0).expect("valid recovery");
+    assert!(simulate_portfolio_loss(&portfolio, &cfg, Some(&systematic)).is_err());
+    cfg.recovery_factor_index = Some(1);
+    assert!(simulate_portfolio_loss(&portfolio, &cfg, Some(&systematic)).is_err());
+    let empty = simulate_portfolio_loss(&[], &cfg, Some(&systematic)).expect("empty roster");
+    assert_eq!(empty.losses, vec![0.0; cfg.num_paths]);
+
+    cfg.recovery_factor_index = Some(0);
+    let modeled =
+        simulate_portfolio_loss(&portfolio, &cfg, Some(&systematic)).expect("valid coordinate");
+    assert!(modeled.losses.windows(2).any(|pair| pair[0] != pair[1]));
+    for spec in [
+        None,
+        Some(RecoverySpec::constant(0.4).expect("constant")),
+        Some(RecoverySpec::market_correlated(0.5, 0.25, 0.0).expect("independent")),
+        Some(RecoverySpec::market_correlated(0.0, 0.25, 1.0).expect("constant endpoint")),
+        Some(RecoverySpec::market_correlated(0.5, 0.0, 1.0).expect("constant zero volatility")),
+    ] {
+        cfg.recovery_factor_index = Some(0);
+        assert!(simulate_portfolio_loss(&portfolio, &cfg, spec.as_ref()).is_err());
+        cfg.recovery_factor_index = None;
+        simulate_portfolio_loss(&portfolio, &cfg, spec.as_ref()).expect("no systematic recovery");
+    }
 }
 
 #[test]

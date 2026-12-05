@@ -4,7 +4,7 @@
 //! ```text
 //! PdeProblem1D (coefficients + boundary conditions + domain)
 //!   → TridiagOperator (discretizes PDE on a Grid1D)
-//!     → ThetaStepper (theta scheme: explicit/implicit/CN/Rannacher)
+//!     → ThetaStepper (theta scheme: implicit/CN/Rannacher)
 //!       → PenaltyExercise (American/Bermudan constraint)
 //!         → PdeSolution (values + interpolation + Greeks)
 //! ```

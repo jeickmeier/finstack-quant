@@ -205,8 +205,8 @@ impl AlmgrenChrissModel {
     ///
     /// * `params` - Signed finite quantity to execute, positive horizon in
     ///   trading days, daily decimal return volatility and reference price.
-    ///   An omitted price uses `params.profile.mid`; omitted risk aversion
-    ///   uses `1e-6`, while supplied risk aversion must be finite and non-negative.
+    ///   An omitted price uses `params.profile.mid`.
+    /// * `risk_aversion` - Nonnegative finite weight on inventory variance, in inverse currency.
     /// * `num_buckets` - Positive number of equal time intervals spanning the
     ///   execution horizon; determines the returned quantity vector length.
     ///
@@ -223,6 +223,7 @@ impl AlmgrenChrissModel {
         &self,
         params: &TradeParams,
         num_buckets: usize,
+        risk_aversion: f64,
     ) -> Result<ExecutionTrajectory> {
         if num_buckets == 0 {
             return Err(invalid_input("num_buckets must be > 0"));
@@ -232,7 +233,6 @@ impl AlmgrenChrissModel {
         let q = params.quantity;
         let t = params.horizon_days;
         let dt = t / num_buckets as f64;
-        let risk_aversion = params.risk_aversion.unwrap_or(1e-6);
         if !risk_aversion.is_finite() || risk_aversion < 0.0 {
             return Err(invalid_input(
                 "risk_aversion must be finite and non-negative",
@@ -355,7 +355,6 @@ mod tests {
             horizon_days: 5.0,
             daily_volatility: 0.02,
             profile: test_profile()?,
-            risk_aversion: None,
             reference_price: None,
         })
     }
@@ -368,11 +367,11 @@ mod tests {
             let mut params = test_params(1_000.0)?;
             params.reference_price = Some(reference_price);
             assert!(model.estimate_cost(&params).is_err());
-            assert!(model.optimal_trajectory(&params, 2).is_err());
+            assert!(model.optimal_trajectory(&params, 2, 1e-6).is_err());
             params.reference_price = None;
             params.profile.mid = reference_price;
             assert!(model.estimate_cost(&params).is_err());
-            assert!(model.optimal_trajectory(&params, 2).is_err());
+            assert!(model.optimal_trajectory(&params, 2, 1e-6).is_err());
         }
         Ok(())
     }
@@ -456,7 +455,7 @@ mod tests {
         // see `optimal_trajectory` rejection contract.
         let model = AlmgrenChrissModel::new(0.001, 0.01, 1.0)?;
         let params = test_params(50_000.0)?;
-        let traj = model.optimal_trajectory(&params, 10)?;
+        let traj = model.optimal_trajectory(&params, 10, 1e-6)?;
 
         assert_eq!(traj.quantities.len(), 10);
         assert_eq!(traj.remaining.len(), 11);
@@ -477,9 +476,11 @@ mod tests {
     fn trajectory_zero_risk_aversion_is_uniform()
     -> std::result::Result<(), Box<dyn std::error::Error>> {
         let model = AlmgrenChrissModel::new(0.001, 0.01, 1.0)?;
-        let mut params = test_params(10_000.0)?;
-        params.risk_aversion = Some(0.0);
-        let traj = model.optimal_trajectory(&params, 5)?;
+        let params = test_params(10_000.0)?;
+        let traj = model.optimal_trajectory(&params, 5, 0.0)?;
+
+        let urgent = model.optimal_trajectory(&params, 5, 0.01)?;
+        assert!(urgent.quantities[0] > traj.quantities[0]);
 
         // With zero risk aversion, kappa = 0 => uniform execution
         let expected_per_bucket = 10_000.0 / 5.0;
@@ -503,12 +504,11 @@ mod tests {
         let gamma = 0.001;
         let eta = 0.01;
         let model = AlmgrenChrissModel::new(gamma, eta, 1.0)?;
-        let mut params = test_params(10_000.0)?;
-        params.risk_aversion = Some(0.0);
+        let params = test_params(10_000.0)?;
         let q = params.quantity;
         let t = params.horizon_days;
 
-        let traj = model.optimal_trajectory(&params, 5)?;
+        let traj = model.optimal_trajectory(&params, 5, 0.0)?;
 
         let expected_permanent = 0.5 * gamma * q * q;
         let expected_temporary = eta * q * q / t;
@@ -531,12 +531,11 @@ mod tests {
     fn trajectory_cost_variance_matches_execution_risk_squared_for_uniform()
     -> std::result::Result<(), Box<dyn std::error::Error>> {
         let model = AlmgrenChrissModel::new(0.001, 0.01, 1.0)?;
-        let mut params = test_params(10_000.0)?;
-        params.risk_aversion = Some(0.0);
+        let params = test_params(10_000.0)?;
         let expected = model.estimate_cost(&params)?.execution_risk.powi(2);
         assert!(expected > 0.0);
         for n in [1_usize, 5] {
-            let traj = model.optimal_trajectory(&params, n)?;
+            let traj = model.optimal_trajectory(&params, n, 0.0)?;
             assert!(
                 ((traj.cost_variance - expected) / expected).abs() < 1e-9,
                 "n={n}: cost_variance {} must reproduce execution_risk^2 {expected}",
@@ -550,7 +549,7 @@ mod tests {
     fn trajectory_rejects_zero_buckets() -> std::result::Result<(), Box<dyn std::error::Error>> {
         let model = AlmgrenChrissModel::new(0.001, 0.01, 1.0)?;
         let params = test_params(10_000.0)?;
-        assert!(model.optimal_trajectory(&params, 0).is_err());
+        assert!(model.optimal_trajectory(&params, 0, 1e-6).is_err());
         Ok(())
     }
 
@@ -558,9 +557,8 @@ mod tests {
     fn trajectory_rejects_negative_risk_aversion()
     -> std::result::Result<(), Box<dyn std::error::Error>> {
         let model = AlmgrenChrissModel::new(0.001, 0.01, 1.0)?;
-        let mut params = test_params(10_000.0)?;
-        params.risk_aversion = Some(-1.0);
-        assert!(model.optimal_trajectory(&params, 5).is_err());
+        let params = test_params(10_000.0)?;
+        assert!(model.optimal_trajectory(&params, 5, -1.0).is_err());
         Ok(())
     }
 
@@ -568,9 +566,8 @@ mod tests {
     fn trajectory_large_kappa_t_stays_finite() -> std::result::Result<(), Box<dyn std::error::Error>>
     {
         let model = AlmgrenChrissModel::new(0.001, 1e-6, 1.0)?;
-        let mut params = test_params(10_000.0)?;
-        params.risk_aversion = Some(1e8);
-        let traj = model.optimal_trajectory(&params, 5)?;
+        let params = test_params(10_000.0)?;
+        let traj = model.optimal_trajectory(&params, 5, 1e8)?;
         assert!(traj.quantities.iter().all(|v| v.is_finite()));
         assert!(traj.remaining.iter().all(|v| v.is_finite()));
         assert!(traj.expected_cost.is_finite());
@@ -585,7 +582,7 @@ mod tests {
         // must error out instead of returning a sub-optimal plan silently.
         let model = AlmgrenChrissModel::new(0.001, 0.01, 0.5)?;
         let params = test_params(10_000.0)?;
-        assert!(model.optimal_trajectory(&params, 5).is_err());
+        assert!(model.optimal_trajectory(&params, 5, 1e-6).is_err());
         Ok(())
     }
 
@@ -599,7 +596,7 @@ mod tests {
         // 1.0 - 1e-13 is within 1e-12 of 1.0 and must be accepted.
         let model = AlmgrenChrissModel::new(0.001, 0.01, 1.0_f64 - 1e-13)?;
         let params = test_params(10_000.0)?;
-        let traj = model.optimal_trajectory(&params, 4)?;
+        let traj = model.optimal_trajectory(&params, 4, 1e-6)?;
         let total: f64 = traj.quantities.iter().sum();
         assert!(
             (total - 10_000.0).abs() < 1e-6,

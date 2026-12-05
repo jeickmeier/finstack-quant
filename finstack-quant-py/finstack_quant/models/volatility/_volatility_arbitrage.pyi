@@ -8,15 +8,15 @@ import polars as pl
 from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.market_data import VolSurface
 from finstack_quant.core.table import ArrowTable
-from finstack_quant._wire.models import ArbitrageCheckConfig
+from finstack_quant._wire.models import ArbitrageCheckConfig, CheckCoverage
 
 _ArbitrageTypeName = Literal[
     "butterfly",
     "calendar_spread",
     "local_vol_density",
-    "svi_moment_bound",
-    "svi_butterfly_condition",
-    "svi_calendar_spread",
+    "vertical_spread",
+    "volatility_bounds",
+    "premium_bounds",
 ]
 
 class _ViolationLocation(TypedDict):
@@ -29,10 +29,8 @@ class _ArbitrageViolation(TypedDict):
 
     violation_type: _ArbitrageTypeName
     location: _ViolationLocation
-    severity: Literal["negligible", "minor", "major", "critical"]
     magnitude: float
     description: str
-    suggested_fix: float | None
 
 class ArbitrageReport(_FactoryOnly):
     """
@@ -47,8 +45,8 @@ class ArbitrageReport(_FactoryOnly):
     >>> strikes, expiries = [90.0, 100.0, 110.0], [1.0, 2.0]
     >>> vols, forwards = [[0.2, 0.2, 0.2], [0.2, 0.2, 0.2]], [100.0, 100.0]
     >>> report = check_surface_grid(expiries, strikes, vols, forwards)
-    >>> (report.passed, report.total_violations)
-    (True, 0)
+    >>> (report.status, report.total_violations)
+    ('passed', 0)
     """
 
     @property
@@ -68,30 +66,31 @@ class ArbitrageReport(_FactoryOnly):
         ...
 
     @property
-    def passed(self) -> bool:
+    def status(self) -> Literal["failed", "incomplete", "passed"]:
         """
-        ``True`` when no violation above ``negligible`` severity was found.
+        Overall verdict from all selected probes.
 
         Returns
         -------
-        bool
-            ``True`` if every arbitrage check passed or produced only negligible-severity violations, ``False`` otherwise.
+        str
+            Failed if any criterion breached, incomplete for missing coverage,
+            or passed if every required probe completed without a breach.
 
         Notes
         -----
-        This accessor does not raise; it returns the stored value.
+        This accessor does not raise.
         """
         ...
 
     @property
     def total_violations(self) -> int:
         """
-        Number of violations of any severity.
+        Number of recorded breaches.
 
         Returns
         -------
         int
-            Count of all violation rows, including negligible ones; equals ``len(violations)``.
+            Count of all violation rows, equals ``len(violations)``.
 
         Notes
         -----
@@ -102,12 +101,12 @@ class ArbitrageReport(_FactoryOnly):
     @property
     def violations(self) -> list[_ArbitrageViolation]:
         """
-        Violation rows as serde dicts, critical first.
+        Violation rows as serde dicts, in native evaluation order.
 
         Returns
         -------
         list[_ArbitrageViolation]
-            One dict per detected violation, ordered by descending severity; empty when the surface is arbitrage-free.
+            One dict per detected violation, in check and source order.
 
         Notes
         -----
@@ -116,18 +115,18 @@ class ArbitrageReport(_FactoryOnly):
         ...
 
     @property
-    def counts_by_severity(self) -> dict[Literal["negligible", "minor", "major", "critical"], int]:
+    def coverage(self) -> list[CheckCoverage]:
         """
-        Violation counts keyed by severity name; only severities that occur.
+        Probe coverage for each selected check family.
 
         Returns
         -------
-        dict[Literal["negligible", "minor", "major", "critical"], int]
-            Counts per severity label (the Rust ``counts_by_severity`` map); a severity with no violation is absent, so a clean surface gives ``{}``.
+        list[CheckCoverage]
+            Evaluated and required counts and the resulting status per selected family.
 
         Notes
         -----
-        This accessor does not raise; it returns the stored value.
+        This accessor does not raise.
         """
         ...
 
@@ -154,8 +153,8 @@ class ArbitrageReport(_FactoryOnly):
         Returns
         -------
         ArrowTable
-            Columns ``violation_type``, ``severity``, ``strike``, ``expiry``,
-            ``adjacent_expiry``, ``magnitude``, ``suggested_fix``,
+            Columns ``violation_type``, ``strike``, ``expiry``,
+            ``adjacent_expiry``, ``magnitude``,
             ``description``; empty with schema preserved when the surface passed.
 
         Raises
@@ -172,8 +171,8 @@ class ArbitrageReport(_FactoryOnly):
         Returns
         -------
         pandas.DataFrame
-            Columns ``violation_type``, ``severity``, ``strike``, ``expiry``,
-            ``adjacent_expiry``, ``magnitude``, ``suggested_fix``,
+            Columns ``violation_type``, ``strike``, ``expiry``,
+            ``adjacent_expiry``, ``magnitude``,
             ``description``; empty when the surface passed.
 
         Raises
@@ -192,8 +191,8 @@ class ArbitrageReport(_FactoryOnly):
         Returns
         -------
         polars.DataFrame
-            Columns ``violation_type``, ``severity``, ``strike``, ``expiry``,
-            ``adjacent_expiry``, ``magnitude``, ``suggested_fix``,
+            Columns ``violation_type``, ``strike``, ``expiry``,
+            ``adjacent_expiry``, ``magnitude``,
             ``description``; empty when the surface passed.
 
         Raises
@@ -212,8 +211,8 @@ class ArbitrageReport(_FactoryOnly):
         Returns
         -------
         pyarrow.Table
-            Columns ``violation_type``, ``severity``, ``strike``, ``expiry``,
-            ``adjacent_expiry``, ``magnitude``, ``suggested_fix``,
+            Columns ``violation_type``, ``strike``, ``expiry``,
+            ``adjacent_expiry``, ``magnitude``,
             ``description``; empty when the surface passed.
 
         Raises
@@ -263,8 +262,8 @@ class ArbitrageReport(_FactoryOnly):
         --------
         >>> from finstack_quant.models.volatility import ArbitrageReport, check_surface_grid
         >>> r = check_surface_grid([1.0, 2.0], [90.0, 100.0, 110.0], [[0.2] * 3, [0.2] * 3], [100.0])
-        >>> ArbitrageReport.from_json(r.to_json()).passed
-        True
+        >>> ArbitrageReport.from_json(r.to_json()).status
+        'passed'
         """
         ...
 
@@ -313,7 +312,7 @@ def check_butterfly_grid(
     list[_ArbitrageViolation]
         One serde dict per violation with keys ``violation_type``,
         ``location`` (``strike``, ``expiry``, ``adjacent_expiry``),
-        ``severity``, ``magnitude``, ``description``, ``suggested_fix``.
+        ``magnitude``, and ``description``.
 
     Raises
     ------
@@ -429,8 +428,7 @@ def check_surface(surface: VolSurface, config: ArbitrageCheckConfig) -> Arbitrag
     Report the selected arbitrage and volatility-bound checks on a volatility surface.
 
     The model-free detector reads the surface's expiry by secondary-axis grid without
-    modifying it. Violations below ``config["min_severity"]`` are dropped and the
-    rest are sorted from most to least severe. It reports violations; it does not
+    modifying it. Every detected breach contributes to the verdict. It reports violations; it does not
     repair the surface or prove the absence of arbitrage between grid points.
 
     Parameters
@@ -455,14 +453,12 @@ def check_surface(surface: VolSurface, config: ArbitrageCheckConfig) -> Arbitrag
         below that cap in the surface's native annualized quote units. That
         check alone requires no forward prices. The default ``tolerance`` is 1e-10 in total variance units;
         the call-price tolerance is ``max(tolerance, 1e-12) * forward``.
-        ``min_severity`` filters the reported findings and defaults to
-        ``"negligible"``.
 
     Returns
     -------
     ArbitrageReport
         Typed report carrying the surface id in ``vol_surface_id``, with
-        ``passed``, ``total_violations``, ``counts_by_severity``, ``counts_by_type``,
+        ``status``, ``total_violations``, ``coverage``, ``counts_by_type``,
         ``violations`` and ``to_pandas()`` / ``to_arrow()``.
 
     Raises
@@ -489,8 +485,8 @@ def check_surface(surface: VolSurface, config: ArbitrageCheckConfig) -> Arbitrag
     ...     interpolation_mode="vol",
     ... )
     >>> report = check_surface(surface, {"forward_prices": [100.0]})
-    >>> (report.passed, report.vol_surface_id)
-    (True, 'SPX-VOL')
+    >>> (report.status, report.vol_surface_id)
+    ('passed', 'SPX-VOL')
 
     """
     ...
@@ -521,7 +517,7 @@ def check_surface_grid(
     Returns
     -------
     ArbitrageReport
-        Typed report with ``total_violations``, ``passed``, ``counts_by_severity``,
+        Typed report with ``total_violations``, ``status``, ``coverage``,
         ``counts_by_type``, ``violations`` and ``to_pandas()`` / ``to_arrow()``.
 
     Raises
@@ -534,8 +530,8 @@ def check_surface_grid(
     >>> from finstack_quant.models.volatility import check_surface_grid
     >>> strikes, expiries = [90.0, 100.0, 110.0], [1.0, 2.0]
     >>> vols, forwards = [[0.2, 0.2, 0.2], [0.2, 0.2, 0.2]], [100.0, 100.0]
-    >>> check_surface_grid(expiries, strikes, vols, forwards).passed
-    True
+    >>> check_surface_grid(expiries, strikes, vols, forwards).status
+    'passed'
 
     """
     ...

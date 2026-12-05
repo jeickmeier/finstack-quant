@@ -74,7 +74,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/arbitrage_check_config.schema.json",
-      "bytes": 4222,
+      "bytes": 2684,
       "kind": "input",
       "path": "schemas/models/1/arbitrage_check_config.schema.json",
       "summary": "Configuration for the arbitrage detection suite.",
@@ -83,7 +83,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/arbitrage_report.schema.json",
-      "bytes": 7149,
+      "bytes": 6420,
       "kind": "output",
       "path": "schemas/models/1/arbitrage_report.schema.json",
       "summary": "Aggregated arbitrage report for a volatility surface.",
@@ -107,15 +107,6 @@
       "summary": "Supported regression basis families for LSMC pricers.",
       "title": "BasisKind",
       "type_name": "BasisKind"
-    },
-    {
-      "$id": "https://finstack_quant.dev/schemas/models/1/black_scholes_cf.schema.json",
-      "bytes": 664,
-      "kind": "component",
-      "path": "schemas/models/1/black_scholes_cf.schema.json",
-      "summary": "Black-Scholes characteristic function.",
-      "title": "BlackScholesCf",
-      "type_name": "BlackScholesCf"
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/brownian_params.schema.json",
@@ -164,7 +155,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/cos_config.schema.json",
-      "bytes": 825,
+      "bytes": 955,
       "kind": "input",
       "path": "schemas/models/1/cos_config.schema.json",
       "summary": "COS method configuration.",
@@ -461,7 +452,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/local_vol_params.schema.json",
-      "bytes": 3838,
+      "bytes": 5052,
       "kind": "input",
       "path": "schemas/models/1/local_vol_params.schema.json",
       "summary": "Rates and local volatility surface of the Dupire local-volatility process.",
@@ -470,7 +461,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/local_vol_surface.schema.json",
-      "bytes": 1128,
+      "bytes": 2284,
       "kind": "component",
       "path": "schemas/models/1/local_vol_surface.schema.json",
       "summary": "Dupire local volatility on an expiry-by-strike grid.",
@@ -479,7 +470,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/lrm_greeks.schema.json",
-      "bytes": 29125,
+      "bytes": 29215,
       "kind": "output",
       "path": "schemas/models/1/lrm_greeks.schema.json",
       "summary": "Monte Carlo price with likelihood-ratio delta and vega from the same paths.",
@@ -488,7 +479,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/lsmc_result.schema.json",
-      "bytes": 27264,
+      "bytes": 27354,
       "kind": "output",
       "path": "schemas/models/1/lsmc_result.schema.json",
       "summary": "Least-squares Monte Carlo price estimate and fitted exercise diagnostics.",
@@ -532,15 +523,6 @@
       "type_name": "MasterScaleResult"
     },
     {
-      "$id": "https://finstack_quant.dev/schemas/models/1/merton_jump_cf.schema.json",
-      "bytes": 1112,
-      "kind": "component",
-      "path": "schemas/models/1/merton_jump_cf.schema.json",
-      "summary": "Merton (1976) jump-diffusion characteristic function.",
-      "title": "MertonJumpCf",
-      "type_name": "MertonJumpCf"
-    },
-    {
       "$id": "https://finstack_quant.dev/schemas/models/1/merton_model.schema.json",
       "bytes": 5868,
       "kind": "input",
@@ -578,7 +560,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/monte_carlo_result.schema.json",
-      "bytes": 36201,
+      "bytes": 36291,
       "kind": "output",
       "path": "schemas/models/1/monte_carlo_result.schema.json",
       "summary": "Monte Carlo pricing result with optional captured paths.",
@@ -614,7 +596,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/option_calculation_result.schema.json",
-      "bytes": 3621,
+      "bytes": 3773,
       "kind": "output",
       "path": "schemas/models/1/option_calculation_result.schema.json",
       "summary": "Price, volatility and Greeks of one closed-form option calculation.",
@@ -650,7 +632,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/path_simulation_spec.schema.json",
-      "bytes": 44463,
+      "bytes": 45677,
       "kind": "input",
       "path": "schemas/models/1/path_simulation_spec.schema.json",
       "summary": "Complete, serializable description of one path simulation.",
@@ -695,7 +677,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/portfolio_loss_config.schema.json",
-      "bytes": 3761,
+      "bytes": 4139,
       "kind": "input",
       "path": "schemas/models/1/portfolio_loss_config.schema.json",
       "summary": "Portfolio credit-loss simulation settings.",
@@ -740,7 +722,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/process_spec.schema.json",
-      "bytes": 33692,
+      "bytes": 34906,
       "kind": "input",
       "path": "schemas/models/1/process_spec.schema.json",
       "summary": "Stochastic process to simulate, with its parameters.",
@@ -829,6 +811,15 @@
       "type_name": "RoughBergomiParams"
     },
     {
+      "$id": "https://finstack_quant.dev/schemas/models/1/rough_heston_controls.schema.json",
+      "bytes": 865,
+      "kind": "input",
+      "path": "schemas/models/1/rough_heston_controls.schema.json",
+      "summary": "Absolute-premium and relative-time-value tolerances for rough Heston Fourier inversion.",
+      "title": "RoughHestonControls",
+      "type_name": "RoughHestonControls"
+    },
+    {
       "$id": "https://finstack_quant.dev/schemas/models/1/rough_heston_fourier_params.schema.json",
       "bytes": 1144,
       "kind": "input",
@@ -911,7 +902,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/stochastic_default_spec.schema.json",
-      "bytes": 14805,
+      "bytes": 14944,
       "kind": "input",
       "path": "schemas/models/1/stochastic_default_spec.schema.json",
       "summary": "Stochastic default model specification.",
@@ -956,7 +947,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/trade_params.schema.json",
-      "bytes": 5889,
+      "bytes": 5587,
       "kind": "input",
       "path": "schemas/models/1/trade_params.schema.json",
       "summary": "Input parameters for a market impact calculation.",
@@ -980,15 +971,6 @@
       "summary": "Row-stochastic N×N transition matrix representing migration probabilities over a fixed time horizon.",
       "title": "TransitionMatrix",
       "type_name": "TransitionMatrix"
-    },
-    {
-      "$id": "https://finstack_quant.dev/schemas/models/1/variance_gamma_cf.schema.json",
-      "bytes": 1015,
-      "kind": "component",
-      "path": "schemas/models/1/variance_gamma_cf.schema.json",
-      "summary": "Variance Gamma model characteristic function.",
-      "title": "VarianceGammaCf",
-      "type_name": "VarianceGammaCf"
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/volatility_convention.schema.json",

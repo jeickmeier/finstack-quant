@@ -1608,13 +1608,17 @@ LoadPhase: TypeAlias = Literal["parse", "version", "structure", "semantic", "can
 Stage of persisted artifact loading that produced a diagnostic.
 """
 
+LocalVolGridKind: TypeAlias = Literal["explicit", "pointwise", "calibrated"]
+"""
+Origin and time interpretation of a local volatility grid.
+"""
+
 class LocalVolSurfaceDict(TypedDict):
     """
     Local volatility surface `σ_loc(T, K)` on a rectangular expiry-by-strike
-    grid, extracted from an implied volatility surface via the Dupire formula.
-
-    Off-grid queries are interpolated bilinearly; outside the grid the nearest
-    boundary value applies (flat extrapolation).
+    grid. Explicit and pointwise grids interpolate bilinearly. Premium-calibrated
+    rows are constant across each preceding tenor interval and linear in strike.
+    Outside the grid the nearest boundary value applies.
 
     # Invariants
 
@@ -1626,9 +1630,17 @@ class LocalVolSurfaceDict(TypedDict):
     Deserialization enforces the same invariants.
     """
 
+    calibration_forwards: NotRequired[list[float] | None]
+    """
+    Calibration carry basis indexed by time: inception spot followed by one outright forward per tenor.
+    """
     expiries: list[float]
     """
     Expiry axis in years, strictly increasing and non-negative.
+    """
+    kind: LocalVolGridKind
+    """
+    Source and time interpolation policy.
     """
     local_vols: list[float]
     """
@@ -8811,6 +8823,7 @@ __all__ = [
     "LevelVolContribution",
     "LinkedReturn",
     "LoadPhase",
+    "LocalVolGridKind",
     "LocalVolSurface",
     "MarginCallTiming",
     "MarginTenor",

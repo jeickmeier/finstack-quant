@@ -62,7 +62,7 @@ class CopulaSpec(_FactoryOnly):
         Parameters
         ----------
         degrees_of_freedom : float
-            Degrees of freedom; must be finite and ``> 2`` (finite variance).
+            Degrees of freedom; must be in ``(2, 1e8]``.
             Typical calibration range for CDX tranches is 4-10. Matches the
             Rust ``CopulaSpec::StudentT { degrees_of_freedom }`` field.
 
@@ -74,7 +74,7 @@ class CopulaSpec(_FactoryOnly):
         Raises
         ------
         ValueError
-            If ``degrees_of_freedom`` is not finite or is ``<= 2``.
+            If ``degrees_of_freedom`` is outside ``(2, 1e8]`` or is nonfinite.
 
         Examples
         --------

@@ -446,8 +446,8 @@ fn test_commodity_spot_option_dv01_and_bucketed_dv01() -> finstack_quant_core::R
 }
 
 #[test]
-fn commodity_spot_option_zero_vol_delta_matches_resolved_forward_payoff()
--> finstack_quant_core::Result<()> {
+fn commodity_spot_option_zero_vol_payoff_and_smooth_delta_limit() -> finstack_quant_core::Result<()>
+{
     use finstack_quant_valuations::instruments::{GreekBumps, OptionGreeksProvider};
     for kind in [OptionType::Call, OptionType::Put] {
         for f in [80.0, 100.0, 120.0] {
@@ -464,18 +464,16 @@ fn commodity_spot_option_zero_vol_delta_matches_resolved_forward_payoff()
                     .clone()
                     .insert(flat_price_curve("CL-FWD", as_of, f, 2.0))
                     .expect("insert market curve");
-                let delta = option
-                    .option_greeks(
-                        &market,
-                        as_of,
-                        &finstack_quant_valuations::instruments::OptionGreeksRequest {
-                            greek: finstack_quant_valuations::instruments::OptionGreekKind::Delta,
-                            base_pv: None,
-                            bumps: GreekBumps::default(),
-                        },
-                    )?
-                    .delta
-                    .expect("delta");
+                let greeks = option.option_greeks(
+                    &market,
+                    as_of,
+                    &finstack_quant_valuations::instruments::OptionGreeksRequest {
+                        greek: finstack_quant_valuations::instruments::OptionGreekKind::Delta,
+                        base_pv: None,
+                        bumps: GreekBumps::default(),
+                    },
+                )?;
+                assert!(greeks.delta.is_none() && greeks.gamma.is_none() && greeks.vega.is_none());
                 let df = market
                     .get_discount("USD-OIS")?
                     .df_between_dates(as_of, option.expiry)?;
@@ -483,7 +481,12 @@ fn commodity_spot_option_zero_vol_delta_matches_resolved_forward_payoff()
                     OptionType::Call => f64::from(f > option.strike),
                     OptionType::Put => -f64::from(f < option.strike),
                 };
-                assert!((delta - intrinsic_delta * df * 2000.0).abs() < 1e-9);
+                let intrinsic = match kind {
+                    OptionType::Call => (f - option.strike).max(0.0),
+                    OptionType::Put => (option.strike - f).max(0.0),
+                };
+                let scale = df * option.quantity * option.multiplier;
+                assert!((option.value(&market, as_of)?.amount() - intrinsic * scale).abs() < 1e-8);
                 if f != option.strike {
                     let mut up = option.clone();
                     let mut down = option.clone();
@@ -506,7 +509,7 @@ fn commodity_spot_option_zero_vol_delta_matches_resolved_forward_payoff()
                     let fd = (up.value(&up_market, as_of)?.amount()
                         - down.value(&down_market, as_of)?.amount())
                         / 0.002;
-                    assert!((delta - fd).abs() < 1e-5);
+                    assert!((intrinsic_delta * scale - fd).abs() < 1e-5);
                     option
                         .instrument_pricing_overrides
                         .market_quotes
@@ -524,7 +527,7 @@ fn commodity_spot_option_zero_vol_delta_matches_resolved_forward_payoff()
                         )?
                         .delta
                         .expect("limit");
-                    assert!((limit - delta).abs() < 1e-9);
+                    assert!((limit - fd).abs() < 1e-5);
                 }
             }
         }

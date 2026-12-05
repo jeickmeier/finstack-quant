@@ -45,10 +45,10 @@ export interface VolCubeSliceProps extends Pick<
   >["interpolationMode"];
   /** Fixed axis shown first; omitted fixes the underlying tenor. */
   initialAxis?: CubeSliceRequest["axis"];
-  /** Continuously compounded decimal rate for the smile's arbitrage check. Omitted leaves the field empty. */
-  initialRate?: number;
-  /** Repair passes for SabrSmile#repairArbitrage. Omitted runs no repair. */
-  repairIterations?: number;
+  /** Absolute tolerance in unit-forward premium. Omitted leaves the field empty. */
+  initialPriceAbsTol?: number;
+  /** Maximum premium reduction at each strike for SabrSmile#repairArbitrage. Omitted runs no repair. */
+  maxAbsReduction?: number;
   /** Explicit extents in each evaluator's output units. */
   colorDomains: Record<OutputConvention, readonly [number, number]>;
 }
@@ -104,7 +104,9 @@ export function VolCubeSlice(props: VolCubeSliceProps) {
   const [strikes, setStrikes] = useState(() =>
     props.initialStrikes.map(String),
   );
-  const [rate, setRate] = useState(String(props.initialRate ?? ""));
+  const [priceAbsTol, setPriceAbsTol] = useState(
+    String(props.initialPriceAbsTol ?? ""),
+  );
   const values = useMemo(() => {
     const parsed = strikes.map(decimalValue);
     return parsed.length && parsed.every((value) => value !== null)
@@ -132,7 +134,7 @@ export function VolCubeSlice(props: VolCubeSliceProps) {
     props.interpolationMode,
   ]);
   const smileRequest = useMemo<CubeSmileRequest | null>(() => {
-    const r = decimalValue(rate);
+    const tolerance = decimalValue(priceAbsTol);
     // finstack-arith: row-major index into the stored SABR parameters
     const nodeIndex = expiryIndex * cube.tenors.length + tenorIndex;
     const shift = cube.params[nodeIndex]?.shift;
@@ -142,15 +144,15 @@ export function VolCubeSlice(props: VolCubeSliceProps) {
         : shift == null
           ? "black_lognormal"
           : "shifted_black_lognormal";
-    return values && r !== null
+    return values && tolerance !== null
       ? {
           cube,
           expiryIndex,
           tenorIndex,
           strikes: values,
           quoteType,
-          rate: r,
-          repairIterations: props.repairIterations,
+          priceAbsTol: tolerance,
+          maxAbsReduction: props.maxAbsReduction,
         }
       : null;
   }, [
@@ -158,9 +160,9 @@ export function VolCubeSlice(props: VolCubeSliceProps) {
     expiryIndex,
     tenorIndex,
     values,
-    rate,
+    priceAbsTol,
     convention,
-    props.repairIterations,
+    props.maxAbsReduction,
   ]);
   const slice = useCubeSlice(sliceRequest);
   const smile = useCubeSmile(smileRequest);
@@ -317,13 +319,13 @@ export function VolCubeSlice(props: VolCubeSliceProps) {
           SABR smile at expiry {node.expiry}, tenor {node.tenor} (years)
         </h4>
         <DecimalInput
-          label="Rate for the arbitrage check (continuously compounded decimal)"
-          value={rate}
-          onValueChange={setRate}
+          label="Premium tolerance for the arbitrage check (unit-forward premium)"
+          value={priceAbsTol}
+          onValueChange={setPriceAbsTol}
         />
         {!smileRequest ? (
           <p>
-            Enter every strike and a continuously compounded rate to evaluate
+            Enter every strike and a nonnegative premium tolerance to evaluate
             the node smile.
           </p>
         ) : smile.error ? (
@@ -336,13 +338,15 @@ export function VolCubeSlice(props: VolCubeSliceProps) {
               {smileValue} for the node&apos;s forward {smile.data.forward} at
               expiry {smile.data.expiry} years.{" "}
               {smile.data.repaired
-                ? `Repaired values come from repairArbitrage with ${props.repairIterations} passes.`
+                ? `Repaired values come from repairArbitrage with maximum premium reduction ${props.maxAbsReduction}.`
                 : "No repair was requested."}
             </p>
             <p role="status">
-              {smile.data.arbitrage.passed
-                ? "Rust arbitrage check: no butterfly or monotonicity violations."
-                : `Rust arbitrage check: ${smile.data.arbitrage.counts_by_type.butterfly ?? 0} butterfly and ${smile.data.arbitrage.counts_by_type.vertical_spread ?? 0} monotonicity violations.`}
+              {smile.data.arbitrage.status === "passed"
+                ? "All sampled call premium checks passed."
+                : smile.data.arbitrage.status === "incomplete"
+                  ? "Coverage of the sampled call premiums is incomplete."
+                  : `The sampled call premiums have ${smile.data.arbitrage.violations.length} arbitrage violations.`}
             </p>
             <FinstackChart
               definition={definition}

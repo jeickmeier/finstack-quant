@@ -215,14 +215,14 @@ impl PySabrSmile {
     }
 
     #[doc = pydoc!("finstack_quant.models.volatility", "SabrSmile.validate_no_arbitrage")]
-    #[pyo3(signature = (strikes, r))]
+    #[pyo3(signature = (strikes, price_abs_tol))]
     fn validate_no_arbitrage(
         &self,
         strikes: Vec<f64>,
-        r: f64,
+        price_abs_tol: f64,
     ) -> PyResult<super::volatility_arbitrage::PyArbitrageReport> {
         self.inner
-            .validate_no_arbitrage(&strikes, r)
+            .validate_no_arbitrage(&strikes, price_abs_tol)
             .map(|inner| super::volatility_arbitrage::PyArbitrageReport { inner })
             .map_err(core_to_py)
     }
@@ -239,11 +239,14 @@ impl PySabrSmile {
         &self,
         py: Python<'_>,
         strikes: Vec<f64>,
-        r: f64,
-        max_iterations: usize,
+        price_abs_tol: f64,
+        max_abs_reduction: f64,
     ) -> PyResult<Vec<f64>> {
-        py.detach(|| self.inner.repair_arbitrage(&strikes, r, max_iterations))
-            .map_err(core_to_py)
+        py.detach(|| {
+            self.inner
+                .repair_arbitrage(&strikes, price_abs_tol, max_abs_reduction)
+        })
+        .map_err(core_to_py)
     }
 
     fn __repr__(&self) -> String {
@@ -668,6 +671,30 @@ impl PyLocalVolSurface {
             .map_err(core_to_py)
     }
 
+    #[doc = pydoc!("finstack_quant.models.volatility", "LocalVolSurface.calibrate")]
+    #[staticmethod]
+    #[pyo3(signature = (surface, spot, forwards, discount_factors, premium_tolerance))]
+    fn calibrate(
+        py: Python<'_>,
+        surface: &PyVolSurface,
+        spot: f64,
+        forwards: Vec<f64>,
+        discount_factors: Vec<f64>,
+        premium_tolerance: f64,
+    ) -> PyResult<Self> {
+        py.detach(|| {
+            LocalVolSurface::calibrate(
+                &surface.inner,
+                spot,
+                &forwards,
+                &discount_factors,
+                premium_tolerance,
+            )
+        })
+        .map(|inner| Self { inner })
+        .map_err(core_to_py)
+    }
+
     #[doc = pydoc!("finstack_quant.models.volatility", "LocalVolSurface.from_implied_vol")]
     #[staticmethod]
     #[pyo3(signature = (surface, forwards))]
@@ -715,6 +742,16 @@ py_getters!(PyLocalVolSurface("LocalVolSurface", module = "finstack_quant.models
     local_vols -> Vec<f64> = s.inner.local_vols().to_vec();
     grid_shape -> (usize, usize) = s.inner.grid_shape();
 });
+
+serde_getters!(
+    PyLocalVolSurface(
+        "LocalVolSurface",
+        module = "finstack_quant.models.volatility"
+    ) | s
+        | {
+            kind = &s.inner.kind();
+        }
+);
 
 impl PyLocalVolSurface {
     fn to_arrow_table(&self) -> PyResult<PyArrowTable> {

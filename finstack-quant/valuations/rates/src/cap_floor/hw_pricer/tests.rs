@@ -14,13 +14,13 @@ use finstack_quant_core::dates::{DateExt, DayCount, DayCountContext, calendar_by
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::scalars::ScalarTimeSeries;
 use finstack_quant_core::money::Money;
-use finstack_quant_models::monte_carlo::process::ou::HullWhite1FParams;
 use finstack_quant_models::monte_carlo::results::MoneyEstimate;
 use finstack_quant_models::monte_carlo::traits::{PathState, Payoff, StateKey};
 use finstack_quant_models::rates::hull_white::{
     HullWhiteParams, TermCapletPeriod, capfloor_hw1f_scalar_keys, capfloor_hw1f_sigma_schedule_key,
     hw1f_term_caplet_price_from_dfs_with_model,
 };
+use finstack_quant_models::rates::hw1f::FittedHullWhite;
 use finstack_quant_models::rates::hw1f::{Hw1fMcConfig, Hw1fMcPricer};
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::pricer::ModelKey;
@@ -58,6 +58,8 @@ struct CompoundedSofrMcPayoff {
     factors: Vec<HwAffineOvernightFactor>,
     events: Vec<CompoundedSofrMcEvent>,
     short_rate_center: f64,
+    kappa: f64,
+    sigma: f64,
     notional: f64,
     strike: f64,
     accrual_year_fraction: f64,
@@ -75,7 +77,8 @@ impl Payoff for CompoundedSofrMcPayoff {
         let short_rate = state
             .get_key(StateKey::ShortRate)
             .unwrap_or(self.short_rate_center);
-        let short_rate_state = short_rate - self.short_rate_center;
+        let b = hw1f_affine_b(self.kappa, state.time);
+        let short_rate_state = short_rate - self.short_rate_center - 0.5 * (self.sigma * b).powi(2);
         for &factor_index in &event.factor_indices {
             let factor = self.factors[factor_index];
             let rate = factor.rate_at_state(short_rate_state);
@@ -182,12 +185,12 @@ fn compounded_sofr_hw_mc_benchmark(
     let strike = caplet.strike_f64().expect("valid strike");
     let is_cap = caplet.rate_option_type.is_cap();
     let pricer = Hw1fMcPricer {
-        // A flat θ = r₀ keeps the centered short-rate state exactly
-        // zero-mean, so the independently reconstructed affine factors are
-        // normalized to the resolver's deterministic projections.
-        process_params: HullWhite1FParams::new(kappa, sigma, short_rate)
-            .expect("valid Hull-White parameters"),
-        r0: short_rate,
+        model: FittedHullWhite::new(
+            HullWhiteParams::constant(kappa, sigma).unwrap(),
+            std::sync::Arc::new(flat_discount_with_tenor("MC", as_of, short_rate, 10.0)),
+            as_of,
+        )
+        .unwrap(),
         event_times,
         config,
         currency: caplet.notional.currency(),
@@ -197,6 +200,8 @@ fn compounded_sofr_hw_mc_benchmark(
             factors: factors.clone(),
             events: events.clone(),
             short_rate_center: short_rate,
+            kappa,
+            sigma,
             notional: caplet.notional.amount(),
             strike,
             accrual_year_fraction: projection.accrual_year_fraction,

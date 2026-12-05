@@ -779,6 +779,90 @@ fn a_scheduled_revolver_earns_interest_on_its_actual_drawn_path() {
 }
 
 #[test]
+fn fitted_bank_discounts_commitment_segment_funding_and_lagged_repayment() {
+    use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve};
+    use finstack_quant_valuations_fixed_income::loan_terms::CommitmentStep;
+    use finstack_quant_valuations_fixed_income::revolving_credit::{
+        CreditSpreadProcessSpec, InterestRateProcessSpec, McConfig, StochasticUtilizationSpec,
+        UtilizationProcess,
+    };
+
+    let mut facility = RevolvingCredit::example().unwrap();
+    let as_of = date!(2023 - 12 - 20);
+    facility.maturity = date!(2024 - 04 - 01);
+    facility.payment_lag_days = 5;
+    facility.commitment_steps.push(CommitmentStep {
+        date: date!(2024 - 01 - 19),
+        amount: facility.commitment.checked_mul_f64(0.8).unwrap(),
+        reduction_fee_bp: Default::default(),
+    });
+    let market = MarketContext::new()
+        .insert(DiscountCurve::flat("USD-OIS", as_of, 0.03, DayCount::Act365F).unwrap())
+        .unwrap()
+        .insert(ForwardCurve::flat("USD-SOFR-3M", as_of, 0.04, DayCount::Act360).unwrap())
+        .unwrap();
+    let config = McConfig {
+        credit_spread_process: CreditSpreadProcessSpec::Constant(0.0),
+        interest_rate_process: Some(InterestRateProcessSpec::HullWhite1F {
+            hw1f_mean_reversion: 0.1,
+            hw1f_sigma: 0.01,
+            initial: 0.03,
+            theta: 0.03,
+        }),
+        correlation_matrix: None,
+        util_credit_corr: None,
+    };
+    let stochastic = StochasticUtilizationSpec {
+        utilization_process: UtilizationProcess::MeanReverting {
+            theta: 0.5,
+            kappa: 1.0,
+            sigma: 0.1,
+            spread_sensitivity: 0.0,
+        },
+        mc_config: Some(config),
+    };
+    facility.draw_repay_spec = DrawRepaySpec::Stochastic(Box::new(stochastic));
+    facility.instrument_pricing_overrides.model_config.mc_paths = Some(2);
+    let result = facility.price_with_paths(&market, as_of).unwrap();
+    assert!(!result.path_results.is_empty());
+    for path in result.path_results {
+        let flows = path.cashflows.get_flows();
+        let bank = path
+            .path_data
+            .as_ref()
+            .unwrap()
+            .bank_discounts
+            .as_ref()
+            .unwrap();
+        // Jan 1 to Jan 19 and Jan 19 to Apr 1 are funded separately. The
+        // step itself posts on Jan 19. Terminal cash settles after maturity.
+        for date in [
+            date!(2024 - 01 - 10),
+            date!(2024 - 01 - 19),
+            date!(2024 - 02 - 24),
+        ] {
+            assert!(
+                flows
+                    .iter()
+                    .any(|flow| flow.get_date() == date && flow.get_kind() == CFKind::Notional)
+            );
+        }
+        assert!(
+            flows
+                .iter()
+                .any(|flow| flow.get_date() > facility.maturity
+                    && flow.get_kind() == CFKind::Notional)
+        );
+        for flow in flows {
+            let i = bank
+                .binary_search_by_key(&flow.get_date(), |point| point.0)
+                .expect("cashflow settlement has a simulated discount");
+            assert!(bank[i].1.is_finite() && bank[i].1 > 0.0);
+        }
+    }
+}
+
+#[test]
 fn a_term_revolver_uses_the_benchmark_publication_calendar_at_reset_and_reporting() {
     use finstack_quant_cashflows::builder::{FloatingLegCompounding, FloatingRateSpec};
     use finstack_quant_core::market_data::scalars::{
@@ -851,7 +935,7 @@ fn a_term_revolver_uses_the_benchmark_publication_calendar_at_reset_and_reportin
             utilization_path: vec![0.5; 2],
             short_rate_path: vec![0.20; 2],
             credit_spread_path: vec![0.0; 2],
-            stochastic_rates: true,
+            bank_discounts: Some(vec![(as_of, 1.0)]),
         })
         .expect("path uses the published fixing");
     let path_coupon = path.schedule.coupons().next().expect("path coupon");

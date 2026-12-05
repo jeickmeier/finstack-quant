@@ -516,6 +516,194 @@ test('equity LR prices and implied volatility match independent QuantLib cases',
   }
 });
 
+test('Bermudan exercise on the day after ex-dividend uses the ex-dividend spot', () => {
+  const fixture = JSON.parse(
+    readFileSync(
+      new URL(
+        '../../../finstack-quant/valuations/tests/fixtures/production_equity.json',
+        import.meta.url
+      )
+    )
+  );
+  const spec = fixture.instrument.instrument.spec;
+  Object.assign(spec, {
+    option_type: 'call',
+    strike: 99,
+    exercise_style: 'bermudan',
+    exercise_dates: ['2025-07-02'],
+    discrete_dividends: [['2025-07-01', 3]],
+    instrument_pricing_overrides: { model_config: { tree_steps: 201 } },
+  });
+  fixture.market.curves[0].knot_points = [
+    [0, 1],
+    [1, 1],
+  ];
+  fixture.market.prices.DIV.unitless = 0;
+  const price = () =>
+    valuations.instruments.priceInstrument(
+      JSON.stringify(fixture.instrument),
+      JSON.stringify(fixture.market),
+      fixture.as_of,
+      'black76',
+      []
+    );
+  assert.ok(Math.abs(Number(price().value.amount) - 6.846724486800689) < 1e-9);
+  spec.instrument_pricing_overrides.model_config.tree_node_budget = 67160;
+  assert.throws(price, /node evaluations/);
+});
+
+test('a one-day rough Heston premium must resolve the frequency tail', () => {
+  const f = JSON.parse(
+    readFileSync(
+      new URL(
+        '../../../finstack-quant/valuations/tests/fixtures/production_equity.json',
+        import.meta.url
+      )
+    )
+  );
+  const spec = f.instrument.instrument.spec;
+  Object.assign(spec, {
+    exercise_style: 'european',
+    option_type: 'call',
+    expiry: '2025-01-02',
+    instrument_pricing_overrides: {
+      model_config: {
+        rough_heston_fourier: {
+          price_abs_tol: 1e-4,
+          price_rel_tol: 1e-3,
+        },
+      },
+    },
+  });
+  f.market.curves[0].knot_points = [
+    [0, 1],
+    [1, 1],
+  ];
+  f.market.prices.DIV.unitless = 0;
+  for (const [key, unitless] of Object.entries({
+    V0: 0.01,
+    KAPPA: 2,
+    THETA: 0.01,
+    SIGMA_V: 1e-8,
+    RHO: 0,
+    HURST: 0.1,
+  }))
+    f.market.prices[`ROUGH_HESTON_${key}`] = { unitless };
+  let premium;
+  try {
+    premium = Number(
+      valuations.instruments.priceInstrument(
+        JSON.stringify(f.instrument),
+        JSON.stringify(f.market),
+        f.as_of,
+        'rough_heston_fourier',
+        []
+      ).value.amount
+    );
+  } catch (error) {
+    assert.match(error.message, /converg|frequency tail|tail enclosure/i);
+    return;
+  }
+  assert.ok(Math.abs(premium - 0.2088157) < 1e-4, `one-day ATM call ${premium}`);
+});
+
+test('zero normal volatility preserves price and rejects live cash Greeks', () => {
+  const base = '../../../finstack-quant/valuations/tests/instruments/';
+  const market = readFileSync(new URL(`${base}pricing-market.json`, import.meta.url), 'utf8');
+  for (const [kind, model] of [
+    ['swaption', 'normal'],
+    ['cap_floor', 'black76'],
+  ]) {
+    const trade = JSON.parse(
+      readFileSync(new URL(`${base}json_examples/${kind}.json`, import.meta.url))
+    );
+    const spec = trade.instrument.spec;
+    spec[kind === 'swaption' ? 'vol_model' : 'vol_type'] = 'normal';
+    spec.instrument_pricing_overrides = { market_quotes: { implied_volatility: 0 } };
+    const price = (metrics) =>
+      valuations.instruments.priceInstrument(
+        JSON.stringify(trade),
+        market,
+        '2023-12-28',
+        model,
+        metrics
+      );
+    assert.ok(Number(price([]).value.amount) > 0);
+    for (const metric of ['delta', 'gamma', 'vega']) {
+      assert.throws(() => price([metric]), /quote Greeks are unavailable at zero volatility/);
+    }
+  }
+});
+
+test('callable Hull–White pricing requires independent policy training groups', () => {
+  const base = '../../../finstack-quant/valuations/tests/instruments/';
+  const trade = JSON.parse(
+    readFileSync(new URL(`${base}json_examples/callable_range_accrual.json`, import.meta.url))
+  );
+  const market = readFileSync(new URL(`${base}pricing-market.json`, import.meta.url), 'utf8');
+  const controls = {
+    mc_paths: 32,
+    mc_seed_scenario: 'registry-pr020',
+    hw1f_mean_reversion: 0.03,
+    hw1f_sigma: 0.01,
+    hw1f_training_groups: 1,
+  };
+  trade.instrument.spec.instrument_pricing_overrides = { model_config: controls };
+  const price = () =>
+    valuations.instruments.priceInstrument(
+      JSON.stringify(trade),
+      market,
+      '2023-12-28',
+      'monte_carlo_hull_white_1f',
+      []
+    );
+  assert.throws(price, /training.*(two|2)/i);
+  controls.hw1f_training_groups = 2;
+  assert.throws(price, /training groups|decision basis/i);
+  controls.hw1f_training_groups = 64;
+  assert.ok(Number.isFinite(Number(price().value.amount)));
+});
+
+test('Hull–White discounts unit redemption across a seven-day curve turn', () => {
+  const base = '../../../finstack-quant/valuations/tests/instruments/';
+  const trade = JSON.parse(
+    readFileSync(new URL(`${base}json_examples/callable_range_accrual.json`, import.meta.url))
+  );
+  const market = JSON.parse(readFileSync(new URL(`${base}pricing-market.json`, import.meta.url)));
+  const asOf = '2023-12-28';
+  const dateAt = (days) => new Date(Date.parse(asOf) + days * 86400000).toISOString().slice(0, 10);
+  const maturity = dateAt(365);
+  const pv = (days) => Math.exp(-(0.03 * days + 0.02 * Math.min(7, Math.max(0, days - 100))) / 365);
+  const curve = market.curves.find(({ id }) => id === 'USD-OIS');
+  curve.knot_points = [0, 100, 107, 365].map((d) => [d / 365, pv(d)]);
+  const spec = trade.instrument.spec;
+  Object.assign(spec.range_accrual, {
+    start_date: asOf,
+    observation_dates: [90, 180, 270, 365].map(dateAt),
+    payment_date: maturity,
+    coupon_rate: 0,
+    notional: { amount: '100', currency: 'USD' },
+  });
+  spec.call_provision = { call_dates: [maturity], lockout_end: asOf, price_pct_of_par: 100 };
+  spec.instrument_pricing_overrides = {
+    model_config: {
+      mc_paths: 64,
+      mc_seed_scenario: 'curve-turn',
+      hw1f_mean_reversion: 0.1,
+      hw1f_sigma: 1e-6,
+      hw1f_training_groups: 8,
+    },
+  };
+  const value = valuations.instruments.priceInstrument(
+    JSON.stringify(trade),
+    JSON.stringify(market),
+    asOf,
+    'monte_carlo_hull_white_1f',
+    []
+  );
+  assert.ok(Math.abs(Number(value.value.amount) - 100 * pv(365)) < 0.0001);
+});
+
 test('inflation fixed leg compounds annual 1/1 and requires historical CPI', () => {
   const fixture = JSON.parse(
     readFileSync(

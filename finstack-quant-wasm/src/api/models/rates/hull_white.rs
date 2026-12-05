@@ -8,7 +8,8 @@ use std::sync::Arc;
 use crate::api::core::market_discount::JsDiscountCurve;
 use crate::utils::input::{from_js_json, js_bool, js_f64, js_f64_seq};
 use crate::utils::to_js_err;
-use finstack_quant_models::rates::hull_white::{self, HullWhiteCalibrationParams, HullWhiteParams};
+use finstack_quant_models::rates::clock::ModelDiscountCurve;
+use finstack_quant_models::rates::hull_white::{self, HullWhiteParams};
 use wasm_bindgen::prelude::*;
 
 /// Hull-White one-factor parameters: constant mean reversion and a
@@ -32,13 +33,12 @@ json_round_trip!(JsHullWhiteParams, HullWhiteParams);
 #[wasm_bindgen(js_class = HullWhiteParams)]
 impl JsHullWhiteParams {
     /// Parameters with a constant volatility.
-    /// @param kappa - Mean-reversion speed per year; positive.
+    /// @param kappa - Non-negative mean-reversion speed per year.
     /// @param sigma - Short-rate volatility per square-root year, as a decimal; non-negative.
     ///
     /// # Errors
     ///
-    /// Throws a `validation` error if `kappa` is not positive or `sigma` is
-    /// negative or non-finite.
+    /// Throws a `validation` error if either parameter is negative or non-finite.
     #[wasm_bindgen(constructor)]
     pub fn new(
         #[wasm_bindgen(unchecked_param_type = "number")] kappa: JsValue,
@@ -50,7 +50,7 @@ impl JsHullWhiteParams {
     }
 
     /// Parameters with a piecewise-constant volatility schedule.
-    /// @param kappa - Mean-reversion speed per year; positive.
+    /// @param kappa - Non-negative mean-reversion speed per year.
     /// @param times - Segment start times in years: the first must be 0 and the rest strictly increasing; the last segment extends to infinity.
     /// @param values - Short-rate volatility on each segment, as decimals; same length as `times`, non-negative.
     /// @returns The piecewise-volatility parameters.
@@ -287,9 +287,8 @@ pub fn hw1f_caplet_forward_rate_normal_vol(
 
 /// Price of a cap or floor under Hull-White one-factor, per unit notional.
 ///
-/// @param kappa - Mean-reversion speed per year; positive.
-/// @param sigma - Short-rate volatility per square-root year, as a decimal; positive.
-/// @param periods - Array of `[tFix, tPay, accrual]` triples in years, one per caplet or floorlet.
+/// @param params - Hull–White mean reversion and piecewise constant short-rate volatility schedule.
+/// @param periods - Ordered `[fixing, start, end, payment, accrual]` periods. The four times use ACT/365F years from the discount curve base date. Accrual is the index day-count fraction.
 /// @param strike - Cap or floor strike rate, as a decimal.
 /// @param isCap - `true` for a cap, `false` for a floor.
 /// @param discountCurve - `core.DiscountCurve` handle used to discount the payoffs.
@@ -299,14 +298,12 @@ pub fn hw1f_caplet_forward_rate_normal_vol(
 /// # Errors
 ///
 /// Throws an error if either required curve handle is missing or has the wrong type.
-/// Throws a `validation` error if `kappa` or `sigma` is out of range or
-/// `periods` is malformed.
+/// Throws a `validation` error if a period, strike, or curve value is invalid.
 #[wasm_bindgen(js_name = hw1fCapFloorPrice)]
 pub fn hw1f_cap_floor_price(
-    #[wasm_bindgen(unchecked_param_type = "number")] kappa: JsValue,
-    #[wasm_bindgen(unchecked_param_type = "number")] sigma: JsValue,
+    params: &JsHullWhiteParams,
     #[wasm_bindgen(
-        unchecked_param_type = "readonly (readonly [number, number, number])[] | string"
+        unchecked_param_type = "readonly (readonly [fixing: number, start: number, end: number, payment: number, accrual: number])[] | string"
     )]
     periods: JsValue,
     #[wasm_bindgen(unchecked_param_type = "number")] strike: JsValue,
@@ -314,18 +311,18 @@ pub fn hw1f_cap_floor_price(
     #[wasm_bindgen(js_name = "discountCurve")] discount_curve: &JsDiscountCurve,
     #[wasm_bindgen(js_name = "forwardCurve")] forward_curve: &JsDiscountCurve,
 ) -> Result<f64, JsValue> {
-    let params =
-        HullWhiteCalibrationParams::new(js_f64(&kappa, "kappa")?, js_f64(&sigma, "sigma")?)
-            .map_err(to_js_err)?;
-    let periods: Vec<(f64, f64, f64)> = from_js_json(&periods, "periods")?;
+    let periods: Vec<(f64, f64, f64, f64, f64)> = from_js_json(&periods, "periods")?;
     let strike = js_f64(&strike, "strike")?;
     let is_cap = js_bool(&is_cap, "isCap")?;
     let discount = Arc::clone(&discount_curve.inner);
     let forward = Arc::clone(&forward_curve.inner);
+    let as_of = discount.base_date();
+    let projection = ModelDiscountCurve::new(forward.as_ref(), as_of).map_err(to_js_err)?;
+    let payment = ModelDiscountCurve::new(discount.as_ref(), as_of).map_err(to_js_err)?;
     hull_white::hw1f_cap_floor_price(
-        params,
-        &|t: f64| discount.df(t),
-        &|t: f64| forward.df(t),
+        &params.inner,
+        &|t| payment.get_df(t),
+        &|t| projection.get_df(t),
         &periods,
         strike,
         is_cap,

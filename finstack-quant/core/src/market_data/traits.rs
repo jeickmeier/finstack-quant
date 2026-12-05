@@ -79,6 +79,12 @@ pub trait Discounting: Send + Sync {
     /// Base (valuation) date of the curve.
     fn base_date(&self) -> Date;
 
+    /// Original source date on whose day-count axis numeric discount queries advance.
+    /// Dated conditioning changes the displayed base date while retaining this clock.
+    fn source_base_date(&self) -> Date {
+        self.base_date()
+    }
+
     /// Discount factor at time `t` (year fraction from [`base_date`](Self::base_date)).
     ///
     /// # Arguments

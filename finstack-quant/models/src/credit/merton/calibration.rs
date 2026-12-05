@@ -37,10 +37,9 @@ impl MertonModel {
     ///
     /// # Dynamics
     ///
-    /// Diffusion-only. `JumpDiffusion` is rejected because the returned
-    /// `sigma_E` is the delta-scaled *diffusive* equity volatility, which is
-    /// not the observable equity volatility once jumps contribute variance;
-    /// pairing them would silently corrupt a KMV inversion.
+    /// Available for geometric Brownian assets with a terminal barrier. A
+    /// first-passage default extinguishes equity before maturity; jump risk
+    /// also invalidates the diffusion-only equity-volatility formula.
     ///
     /// # Arguments
     ///
@@ -56,7 +55,7 @@ impl MertonModel {
     /// # Errors
     ///
     /// Returns [`Error::Validation`] if `horizon` is not positive or the
-    /// model uses `JumpDiffusion` dynamics, and [`Error::Validation`](finstack_quant_core::Error::Validation) if
+    /// model is not terminal GBM, or if
     /// the implied equity value or `N(d1)` is below the well-posed floor (the
     /// firm is economically in default).
     pub fn implied_equity(&self, horizon: f64) -> Result<(f64, f64)> {
@@ -65,13 +64,11 @@ impl MertonModel {
                 "implied_equity: horizon must be > 0, got {horizon}"
             )));
         }
-        if matches!(self.dynamics, AssetDynamics::JumpDiffusion { .. }) {
+        if !matches!(self.barrier_type, MertonBarrierType::Terminal)
+            || !matches!(self.dynamics, AssetDynamics::GeometricBrownian)
+        {
             return Err(Error::Validation(
-                "implied_equity: the Black-Scholes equity-vol inversion is \
-                 diffusion-only; under JumpDiffusion the delta-scaled volatility is \
-                 the diffusive component alone and would misstate observed equity \
-                 volatility. Use GeometricBrownian dynamics for equity calibration."
-                    .to_string(),
+                "implied_equity requires geometric Brownian dynamics with a terminal default barrier".into(),
             ));
         }
         let v = self.asset_value;

@@ -6,12 +6,15 @@ use finstack_quant_core::dates::{Date, DayCountContext};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::money::Money;
-use finstack_quant_models::trees::binomial_tree::BinomialTree;
+use finstack_quant_models::trees::binomial_tree::{
+    BinomialTree, DividendPhase, LatticeExercise, TreeType,
+};
 use finstack_quant_models::types::OptionMarketParams;
 use finstack_quant_models::types::{ExerciseStyle, OptionType};
 use finstack_quant_valuations_core::impl_instrument_base;
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::instruments::SettlementType;
+use finstack_quant_valuations_core::instruments::pricing::equity_lattice::aligned_lr_nodes;
 
 pub(super) struct CommoditySpotOptionInputs {
     pub(super) forward: f64,
@@ -118,16 +121,31 @@ impl Instrument for CommoditySpotOption {
                     self.option_type,
                 )?
             }
-            ExerciseStyle::American => {
-                let steps = self
-                    .instrument_pricing_overrides
-                    .model_config
-                    .tree_steps
-                    .unwrap_or(201);
-                let tree = BinomialTree::new(
-                    steps,
-                    finstack_quant_models::trees::binomial_tree::TreeType::LeisenReimer,
-                );
+            ExerciseStyle::American | ExerciseStyle::Bermudan => {
+                let dates: Vec<_> = match self.exercise_style {
+                    ExerciseStyle::Bermudan => self
+                        .exercise_dates
+                        .as_ref()
+                        .ok_or_else(|| {
+                            finstack_quant_core::Error::Validation(
+                                "commodity Bermudan option requires exercise_dates".into(),
+                            )
+                        })?
+                        .iter()
+                        .copied()
+                        .filter(|d| *d >= as_of)
+                        .collect(),
+                    _ => Vec::new(),
+                };
+                let (steps, nodes) = aligned_lr_nodes(
+                    &self.instrument_pricing_overrides.model_config,
+                    201,
+                    as_of,
+                    self.expiry,
+                    self.day_count,
+                    &dates,
+                    inputs.sigma == 0.0,
+                )?;
                 let params = OptionMarketParams {
                     spot: inputs.spot,
                     strike: self.strike,
@@ -137,55 +155,20 @@ impl Instrument for CommoditySpotOption {
                     time_to_expiry: inputs.t,
                     option_type: self.option_type,
                 };
-                params.validate()?;
-                tree.price_american(&params, &[])?
-            }
-            ExerciseStyle::Bermudan => {
-                let schedule = self.exercise_dates.as_ref().ok_or_else(|| {
-                    finstack_quant_core::Error::Validation(
-                        "Commodity Bermudan option requires exercise_dates".to_string(),
-                    )
-                })?;
-                let steps = self
-                    .instrument_pricing_overrides
-                    .model_config
-                    .tree_steps
-                    .unwrap_or(201);
-                let tree = BinomialTree::new(
-                    steps,
-                    finstack_quant_models::trees::binomial_tree::TreeType::LeisenReimer,
-                );
-                let params = OptionMarketParams {
-                    spot: inputs.spot,
-                    strike: self.strike,
-                    rate: inputs.r,
-                    dividend_yield: inputs.q,
-                    volatility: inputs.sigma,
-                    time_to_expiry: inputs.t,
-                    option_type: self.option_type,
-                };
-                params.validate()?;
-                let exercise_times: Vec<f64> = schedule
-                    .iter()
-                    .filter_map(|date| {
-                        let yf = self
-                            .day_count
-                            .year_fraction(as_of, *date, DayCountContext::default())
-                            .ok()?;
-                        if yf > 0.0 && yf <= inputs.t {
-                            Some(yf)
-                        } else {
-                            None
-                        }
-                    })
+                let rights: Vec<_> = nodes
+                    .into_iter()
+                    .map(|step| (step, DividendPhase::Ex))
                     .collect();
-                if exercise_times.is_empty() {
-                    return Err(finstack_quant_core::Error::Validation(
-                        "Commodity Bermudan option requires at least one future exercise date"
-                            .to_string(),
-                    ));
-                }
-                tree.price_bermudan(&params, &exercise_times, &[])?
+                let exercise = if self.exercise_style == ExerciseStyle::American {
+                    LatticeExercise::American
+                } else {
+                    LatticeExercise::Bermudan(&rights)
+                };
+                BinomialTree::new(steps, TreeType::LeisenReimer).price_at_nodes(
+                    &params,
+                    exercise,
+                    &[],
+                )?
             }
         };
 

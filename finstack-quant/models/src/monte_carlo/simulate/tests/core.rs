@@ -228,6 +228,21 @@ pub(super) fn assert_mean(xs: &[f64], expected: f64, what: &str) {
     );
 }
 
+#[test]
+fn one_step_qe_paths_recover_the_forward_in_the_underflow_regime() {
+    for sigma in [0.0, 1e-100, 1e-5] {
+        let params = HestonProcessParams::new(0.0, 0.0, 2.0, 0.01, sigma, -0.7, 0.09).unwrap();
+        let mut request = spec(ProcessSpec::Heston(params), &[100.0], 1);
+        request.time_grid = TimeGridSpec::Uniform {
+            expiry: 1.0 / 12.0,
+            num_steps: 1,
+        };
+        let paths = simulate_paths(&request).unwrap();
+        let spots: Vec<_> = paths.values.chunks_exact(4).map(|row| row[2]).collect();
+        assert_mean(&spots, 100.0, "Heston one-step stock martingale");
+    }
+}
+
 /// Assert the sample variance is within four standard errors of `expected`
 /// (normal-sample standard error `σ² √(2/n)`).
 fn assert_var(xs: &[f64], expected: f64, what: &str) {

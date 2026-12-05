@@ -213,7 +213,7 @@ fn bs_cos_call_atm_is_positive() {
         JsValue::from_str(
             r#"{"spot": 100.0, "strike": 100.0, "rate": 0.05, "dividend_yield": 0.02, "time_to_expiry": 1.0, "volatility": 0.2, "option_type": "call"}"#,
         ),
-        None,
+        JsValue::from_str(r#"{"initial_terms":64,"initial_l":10,"price_abs_tol":1e-8}"#),
     )
     .expect("price");
     assert!(p > 0.0);

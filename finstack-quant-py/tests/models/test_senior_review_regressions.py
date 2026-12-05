@@ -117,4 +117,4 @@ def test_kyle_cost_and_trajectory_reject_invalid_risk_inputs(field: str, invalid
     with pytest.raises(ValueError, match=field):
         model.estimate_cost(params)
     with pytest.raises(ValueError, match=field):
-        model.optimal_trajectory(params, 1)
+        model.uniform_trajectory(params, 1)

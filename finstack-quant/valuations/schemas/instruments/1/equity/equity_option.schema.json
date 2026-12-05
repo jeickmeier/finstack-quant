@@ -63,7 +63,7 @@
           "description": "Observed exercise or expiry state.\n\nRequired from expiry onward. It fixes cash-settled intrinsic value or\nidentifies a physical-delivery obligation through its settlement date."
         },
         "exercise_dates": {
-          "description": "Exercise schedule for Bermudan options.\n\nRequired when `exercise_style` is `Bermudan`. Each date represents a time\nat which early exercise is permitted. Dates before as_of or after expiry\nare filtered out automatically.",
+          "description": "Exercise schedule for Bermudan options.\n\nRequired when `exercise_style` is `Bermudan`. Each date represents a time\nat which early exercise is permitted. Dates before as_of or after expiry\nare filtered out automatically.\nA date-only Bermudan opportunity is exercised on the ex-dividend stock when dates coincide.",
           "items": {
             "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json"
           },
@@ -75,7 +75,7 @@
         "exercise_style": {
           "$ref": "#/$defs/ExerciseStyle",
           "default": "european",
-          "description": "Exercise style (European or American)"
+          "description": "Exercise style. American exercise includes both sides of an interior cash-dividend transfer."
         },
         "expiry": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",

@@ -20,6 +20,9 @@ fn sampled_checks(
     call_spreads: bool,
     cap: bool,
 ) -> Result<()> {
+    if !(cap || config.check_arbitrage && (calendars || call_spreads)) {
+        return Ok(());
+    }
     let report = check_surface(
         surface,
         &ArbitrageCheckConfig {
@@ -31,13 +34,12 @@ fn sampled_checks(
             max_volatility: cap.then_some(config.max_volatility),
             forward_prices: forwards.map(<[f64]>::to_vec),
             tolerance: config.tolerance,
-            ..Default::default()
         },
     )?;
-    if report.passed {
+    if report.status == finstack_quant_models::volatility::arbitrage::ArbitrageStatus::Passed {
         return Ok(());
     }
-    let details = report
+    let mut details = report
         .violations
         .iter()
         .map(|v| {
@@ -51,6 +53,13 @@ fn sampled_checks(
             }
         })
         .collect::<Vec<_>>();
+    details.extend(
+        report
+            .coverage
+            .iter()
+            .filter(|c| c.evaluated < c.required)
+            .map(|c| format!("Incomplete {} coverage", c.check)),
+    );
     Err(Error::Validation(details.join("; ")))
 }
 
@@ -779,7 +788,12 @@ fn calendar_checks_fixed_forward_moneyness_and_respects_tolerance() {
         tolerance: 0.09,
         ..Default::default()
     };
-    assert!(sampled_checks(&surface, &config, Some(&[100.0, 200.0]), true, false, false).is_ok());
+    assert!(
+        sampled_checks(&surface, &config, Some(&[100.0, 200.0]), true, false, false)
+            .expect_err("only a single overlapping node")
+            .to_string()
+            .contains("Incomplete")
+    );
 }
 
 #[test]
@@ -853,5 +867,5 @@ fn surface_validation_rejects_zero_expiry_and_preserves_small_positive_expiry_no
         true,
         true,
     )
-    .expect("small positive expiry preserves exact variance and call monotonicity");
+    .expect_err("only one overlapping calendar probe despite positive expiry");
 }

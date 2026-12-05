@@ -69,15 +69,22 @@ fn validate_oas_quote_compounding(compounding: Compounding) -> finstack_quant_co
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 pub struct ModelConfig {
+    /// Required absolute premium and relative time-value tolerances on the rough Heston Fourier route.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rough_heston_fourier:
+        Option<finstack_quant_models::volatility::rough_heston::RoughHestonControls>,
     /// Volatility surface extrapolation policy when `implied_volatility` is not set.
     pub vol_surface_extrapolation: VolSurfaceExtrapolation,
     /// Short-rate lattice for the rates-only bond tree (`hull_white`,
     /// `black_derman_toy` or `black_karasinski`). `None` selects Hull-White.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tree_model: Option<ShortRateTreeModel>,
-    /// Number of time steps for tree-based pricing (e.g., 100).
+    /// Tree step count; dated equity and commodity lattices treat this as the minimum target for exact event alignment.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tree_steps: Option<usize>,
+    /// Maximum node evaluations per dated equity or commodity tree. The owner default is 10,000,000.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tree_node_budget: Option<usize>,
     /// Exercise friction cost for issuer/borrower calls, expressed as **cents per 100 of par**.
     ///
     /// This models the real-world costs of refinancing / reissue (fees, OID, documentation),
@@ -242,6 +249,9 @@ pub struct ModelConfig {
     /// tests, benchmarks, and controlled revaluation, not as a market quote.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mc_paths: Option<usize>,
+    /// Additional independent base streams for fitting a callable HW1F issuer policy. Defaults to the pricing group count.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hw1f_training_groups: Option<usize>,
     /// Optional antithetic-variates override for Monte Carlo pricing.
     ///
     /// `None` keeps the selected pricer's default. Structured equity pricers
@@ -281,9 +291,11 @@ pub struct ModelConfig {
 impl Default for ModelConfig {
     fn default() -> Self {
         Self {
+            rough_heston_fourier: None,
             vol_surface_extrapolation: VolSurfaceExtrapolation::default(),
             tree_model: None,
             tree_steps: None,
+            tree_node_budget: None,
             call_friction_cents: None,
             hw1f_sigma: None,
             hw1f_sigma_schedule: None,
@@ -301,6 +313,7 @@ impl Default for ModelConfig {
             government_curve_id: None,
             oas_quote_compounding: default_oas_quote_compounding(),
             mc_paths: None,
+            hw1f_training_groups: None,
             mc_antithetic: None,
             mc_seed_scenario: None,
             mc_target_ci_half_width: None,
@@ -334,6 +347,16 @@ impl ModelConfig {
 
     /// Validate model config (tree steps > 0, non-negative vol/friction).
     pub fn validate(&self) -> finstack_quant_core::Result<()> {
+        if self.hw1f_training_groups.is_some_and(|n| n < 2) {
+            return Err(finstack_quant_core::Error::Validation(
+                "hw1f_training_groups must be at least two".into(),
+            ));
+        }
+        if self.tree_node_budget == Some(0) {
+            return Err(finstack_quant_core::Error::Validation(
+                "tree_node_budget must be positive".into(),
+            ));
+        }
         if let Some(steps) = self.tree_steps
             && steps == 0
         {

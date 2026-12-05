@@ -825,8 +825,11 @@ calibration diagnostics.
 
 ### Models: option pricers take one market object in Rust, Python and WASM
 
-The option market inputs travel as one object. Rust: `closed_form::bs_greeks`
-and `bs_greeks_unchecked` take `(&OptionMarketParams, theta_days_per_year)`;
+The option market inputs travel as one object. Rust `closed_form::bs_greeks`
+takes `(&OptionMarketParams, theta_days_per_year)`. Zero volatility or expiry
+makes Black–Scholes and forward-model Greek bundles unavailable. A price request
+still returns intrinsic value under the applicable discount convention.
+
 `barrier_option_price`, `asian_option_price`, `lookback_option_price`,
 `quanto_option_price`, `quanto_price`, `geometric_asian_price` and
 `arithmetic_asian_tw_price` take `&OptionMarketParams` plus their product
@@ -843,8 +846,9 @@ volatility, time_to_expiry, option_type` (`"call"`/`"put"`, replacing `is_call`)
 the finite-difference Greek `spec` takes the same keys plus optional
 `num_paths, seed, num_steps, bump_size, currency`. Black–Scholes COS uses
 `OptionMarketParams`. Variance Gamma and Merton COS share
-`OptionContractParams` and take model dynamics separately. COS term counts
-are optional arguments. Heston and rough Heston simulations take only opening
+`OptionContractParams` and take model dynamics separately. All three COS entry points require `config` with `initial_terms`, `initial_l`
+and `price_abs_tol`. Rough Heston Fourier pricing requires absolute premium and
+relative time-value tolerances in `model_config.rough_heston_fourier`. Heston and rough Heston simulations take only opening
 spot in `initial_state`; both derive opening variance from `v0`. Heston
 pricing uses `OptionContractParams` and separate `HestonParams` with
 `v0, kappa, theta, vol_of_vol, rho`. A non-finite number inside one of these objects is rejected
@@ -857,9 +861,9 @@ unchanged. Old → new (WASM: the camelCase twin with the same arguments):
 - `lookback_option_price(spot, strike, rate, div_yield, vol, expiry, extremum, strike_type, is_call)` → `lookback_option_price(market, extremum, strike_type)`
 - `quanto_option_price(spot, strike, expiry, rate_domestic, rate_foreign, div_yield, vol_asset, vol_fx, correlation, is_call)` → `quanto_option_price(market, rate_foreign, vol_fx, correlation)`
 - `heston_price(spot, strike, expiry, rate, div_yield, kappa, theta, vol_of_vol, rho, v0, is_call)` → `heston_price(contract, heston, settings)`
-- `bs_cos_price(spot, strike, rate, div_yield, vol, expiry, is_call, n_terms)` → `bs_cos_price(market, n_terms)`
-- `vg_cos_price(spot, strike, rate, div_yield, sigma, theta, nu, expiry, is_call, n_terms)` → `vg_cos_price(contract, sigma, theta, nu, n_terms)`
-- `merton_jump_cos_price(spot, strike, rate, div_yield, sigma, mu_jump, sigma_jump, lambda_, expiry, is_call, n_terms)` → `merton_jump_cos_price(contract, sigma, mu_jump, sigma_jump, lambda_, n_terms)` (WASM `lambda`)
+- `bs_cos_price(spot, strike, rate, div_yield, vol, expiry, is_call, n_terms)` → `bs_cos_price(market, config)`
+- `vg_cos_price(spot, strike, rate, div_yield, sigma, theta, nu, expiry, is_call, n_terms)` → `vg_cos_price(contract, sigma, theta, nu, config)`
+- `merton_jump_cos_price(spot, strike, rate, div_yield, sigma, mu_jump, sigma_jump, lambda_, expiry, is_call, n_terms)` → `merton_jump_cos_price(contract, sigma, mu_jump, sigma_jump, lambda_, config)` (WASM `lambda`)
 - `monte_carlo.price_heston(spot, strike, rate, div_yield, kappa, theta, vol_of_vol, rho, v0, expiry, is_call, num_paths, seed, num_steps, currency)` → `price_heston(contract, heston, settings)` (`settings`: optional `num_paths`, `seed`, `num_steps`, `currency`)
 - `monte_carlo.finite_diff_delta` / `finite_diff_gamma(spot, strike, rate, div_yield, vol, expiry, is_call, num_paths, seed, num_steps, bump_size, currency)` → `finite_diff_delta(spec)` / `finite_diff_gamma(spec)`
 - `EuropeanPricer.price_gbm`, `PathDependentPricer.price_asian` and `price_with_lrm_greeks(spot, strike, rate, div_yield, vol, expiry, is_call, num_steps, currency)` → `(market, num_steps, currency)`

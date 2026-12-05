@@ -142,7 +142,7 @@ pub struct EquityOption {
     pub strike: f64,
     /// Option type (call or put)
     pub option_type: OptionType,
-    /// Exercise style (European or American)
+    /// Exercise style. American exercise includes both sides of an interior cash-dividend transfer.
     #[serde(default)]
     #[builder(default)]
     pub exercise_style: ExerciseStyle,
@@ -234,6 +234,7 @@ pub struct EquityOption {
         feature = "json-schema",
         schemars(with = "Option<Vec<finstack_quant_core::wire::DateWire>>")
     )]
+    /// A date-only Bermudan opportunity is exercised on the ex-dividend stock when dates coincide.
     pub exercise_dates: Option<Vec<Date>>,
     /// Instrument-owned pricing inputs.
     #[builder(default)]
@@ -520,7 +521,12 @@ impl finstack_quant_valuations_core::instruments::OptionGreeksProvider for Equit
             | OptionGreekKind::Vega
             | OptionGreekKind::Theta
             | OptionGreekKind::Rho => {
-                let computed = pricing::compute_greeks(self, market, as_of)?;
+                let computed = pricing::compute_greeks(
+                    self,
+                    market,
+                    as_of,
+                    request.greek == OptionGreekKind::Theta,
+                )?;
                 greeks.delta = Some(computed.delta);
                 greeks.gamma = Some(computed.gamma);
                 greeks.vega = Some(computed.vega);
@@ -906,7 +912,7 @@ mod tests {
         // Slightly wider tolerance due to MonotoneConvex interpolation (vs Linear)
         approx_eq(price.amount(), expected_unit * option.quantity, 5e-3);
 
-        let expected = pricing::compute_greeks(&option, &curves, as_of)
+        let expected = pricing::compute_greeks(&option, &curves, as_of, true)
             .expect("Greeks computation should succeed in test");
 
         use finstack_quant_valuations_core::instruments::{
@@ -965,7 +971,7 @@ mod tests {
             .compute(&[MetricId::Dividend01], &mut context)
             .expect("dividend risk");
         let actual = results[&MetricId::Dividend01];
-        let delta = pricing::compute_greeks(&option, &curves, as_of)
+        let delta = pricing::compute_greeks(&option, &curves, as_of, true)
             .expect("delta")
             .delta;
         let pricing::inputs::EquityOptionInputs {
@@ -1007,13 +1013,13 @@ mod tests {
         let expiry = date(2026, 1, 3);
         let curves = build_market_context(as_of, 100.0, 0.9, 0.02, 0.0);
         let mut option = base_option(expiry);
-        let expected = pricing::compute_greeks(&option, &curves, as_of)
+        let expected = pricing::compute_greeks(&option, &curves, as_of, true)
             .expect("analytic gamma")
             .gamma;
         option.exercise_style = ExerciseStyle::American;
         for steps in [101, 201, 401] {
             option.instrument_pricing_overrides.model_config.tree_steps = Some(steps);
-            let actual = pricing::compute_greeks(&option, &curves, as_of)
+            let actual = pricing::compute_greeks(&option, &curves, as_of, true)
                 .expect("tree gamma")
                 .gamma;
             assert!(
@@ -1112,7 +1118,8 @@ mod tests {
         let pv = option.value(&curves, as_of).expect("should succeed");
         assert_eq!(pv.amount(), (120.0 - 100.0) * 50.0);
 
-        let greeks = pricing::compute_greeks(&option, &curves, as_of).expect("should succeed");
+        let greeks =
+            pricing::compute_greeks(&option, &curves, as_of, true).expect("should succeed");
         assert_eq!(greeks.delta, 0.0);
         assert_eq!(greeks.gamma, 0.0);
         assert_eq!(greeks.vega, 0.0);
@@ -1211,7 +1218,7 @@ mod tests {
         approx_eq(bsm_forward, no_arb_forward, 1e-9);
 
         // Verify greeks are computed correctly
-        let greeks = pricing::compute_greeks(&option, &curves, as_of)
+        let greeks = pricing::compute_greeks(&option, &curves, as_of, true)
             .expect("Greeks should succeed with mixed day counts");
         assert!(greeks.delta > 0.0 && greeks.delta < option.quantity);
         assert!(greeks.gamma > 0.0);
@@ -1552,7 +1559,7 @@ mod tests {
 
         let curves = build_market_context(as_of, 105.0, 0.22, 0.03, 0.0);
 
-        let greeks = pricing::compute_greeks(&option, &curves, as_of)
+        let greeks = pricing::compute_greeks(&option, &curves, as_of, true)
             .expect("Greeks should succeed with discrete dividends");
 
         // For an ITM call with dividends, delta should be positive
@@ -1575,7 +1582,7 @@ mod tests {
             "Expected Bermudan pricing to fail without exercise schedule"
         );
 
-        let greeks = pricing::compute_greeks(&option, &curves, as_of);
+        let greeks = pricing::compute_greeks(&option, &curves, as_of, true);
         assert!(
             greeks.is_err(),
             "Expected Bermudan greeks to fail without exercise schedule"

@@ -9,7 +9,8 @@ use crate::bindings::core::market_data::curves::PyDiscountCurve;
 use crate::bindings::macros::{py_getters, serde_repr, wire_methods};
 use crate::bindings::pydoc::pydoc;
 use crate::errors::core_to_py;
-use finstack_quant_models::rates::hull_white::{self, HullWhiteCalibrationParams, HullWhiteParams};
+use finstack_quant_models::rates::clock::ModelDiscountCurve;
+use finstack_quant_models::rates::hull_white::{self, HullWhiteParams};
 use pyo3::prelude::*;
 use pyo3::types::{PyList, PyModule, PyType};
 
@@ -142,24 +143,26 @@ fn hw1f_caplet_forward_rate_normal_vol(kappa: f64, sigma: f64, t_fix: f64, accru
 
 #[doc = pydoc!("finstack_quant.models.rates.hull_white", "hw1f_cap_floor_price")]
 #[pyfunction]
-#[pyo3(signature = (kappa, sigma, periods, strike, is_cap, discount_curve, forward_curve))]
-#[pyo3(text_signature = "(kappa, sigma, periods, strike, is_cap, discount_curve, forward_curve)")]
+#[pyo3(signature = (params, periods, strike, is_cap, discount_curve, forward_curve))]
+#[pyo3(text_signature = "(params, periods, strike, is_cap, discount_curve, forward_curve)")]
 fn hw1f_cap_floor_price(
-    kappa: f64,
-    sigma: f64,
-    periods: Vec<(f64, f64, f64)>,
+    params: &PyHullWhiteParams,
+    periods: Vec<(f64, f64, f64, f64, f64)>,
     strike: f64,
     is_cap: bool,
     discount_curve: PyRef<'_, PyDiscountCurve>,
     forward_curve: PyRef<'_, PyDiscountCurve>,
 ) -> PyResult<f64> {
     let py = discount_curve.py();
-    let params = HullWhiteCalibrationParams::new(kappa, sigma).map_err(core_to_py)?;
+    let params = &params.inner;
     let discount = &discount_curve.inner;
     let forward = &forward_curve.inner;
     py.detach(|| {
-        let discount_df = |t: f64| discount.df(t);
-        let forward_df = |t: f64| forward.df(t);
+        let as_of = discount.base_date();
+        let projection = ModelDiscountCurve::new(forward.as_ref(), as_of)?;
+        let payment = ModelDiscountCurve::new(discount.as_ref(), as_of)?;
+        let discount_df = |t| payment.get_df(t);
+        let forward_df = |t| projection.get_df(t);
         hull_white::hw1f_cap_floor_price(
             params,
             &discount_df,

@@ -63,7 +63,7 @@ pub use lvar::{LvarBangiaScalar, lvar_bangia};
 
 pub use almgren_chriss::AlmgrenChrissModel;
 pub use impact::{ExecutionTrajectory, ImpactEstimate, TradeParams};
-pub use kyle::{KyleLambdaModel, kyle_lambda};
+pub use kyle::{KyleLambdaModel, kyle_volume_proxy};
 
 #[cfg(test)]
 mod tests;

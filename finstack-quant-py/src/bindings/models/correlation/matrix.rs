@@ -159,14 +159,22 @@ pub struct PyPortfolioLossConfig {
 impl PyPortfolioLossConfig {
     #[doc = pydoc!("finstack_quant.models.correlation._matrix", "PortfolioLossConfig.__init__")]
     #[new]
-    #[pyo3(text_signature = "(num_paths, seed, confidence, copula)")]
-    fn new(num_paths: usize, seed: u64, confidence: f64, copula: PyCopulaSpec) -> Self {
+    #[pyo3(signature = (num_paths, seed, confidence, copula, recovery_factor_index=None))]
+    #[pyo3(text_signature = "(num_paths, seed, confidence, copula, recovery_factor_index=None)")]
+    fn new(
+        num_paths: usize,
+        seed: u64,
+        confidence: f64,
+        copula: PyCopulaSpec,
+        recovery_factor_index: Option<usize>,
+    ) -> Self {
         Self {
             inner: PortfolioLossConfig {
                 num_paths,
                 seed,
                 confidence,
                 copula: copula.inner,
+                recovery_factor_index,
             },
         }
     }
@@ -179,6 +187,7 @@ py_getters!(PyPortfolioLossConfig("PortfolioLossConfig", module = "finstack_quan
     seed -> u64 = s.inner.seed;
     confidence -> f64 = s.inner.confidence;
     copula -> PyCopulaSpec = PyCopulaSpec::from_inner(s.inner.copula.clone());
+    recovery_factor_index -> Option<usize> = s.inner.recovery_factor_index;
 });
 
 wire_methods!(

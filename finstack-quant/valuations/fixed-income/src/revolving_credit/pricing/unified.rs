@@ -783,7 +783,7 @@ mod tests {
             credit_spread_path: vec![0.01, 0.01],
             time_points: vec![0.0, 0.5],
             payment_dates: vec![start, d2],
-            stochastic_rates: false,
+            bank_discounts: None,
         };
         let err = bad.validate().expect_err("length mismatch must error");
         assert!(err.to_string().contains("short_rate_path"), "got: {err}");
@@ -794,7 +794,7 @@ mod tests {
             credit_spread_path: vec![0.01, 0.01],
             time_points: vec![0.5, 0.0],
             payment_dates: vec![start, d2],
-            stochastic_rates: false,
+            bank_discounts: None,
         };
         assert!(
             non_monotone.validate().is_err(),

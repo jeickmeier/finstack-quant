@@ -1004,8 +1004,8 @@ and implementation and validation evidence.
 
 ### Kyle 1985
 
-- Kyle, A. S. "Continuous Auctions and Insider Trading." Price-impact
-  coefficient estimated by `kyle_lambda`.
+- Kyle, A. S. "Continuous Auctions and Insider Trading." Linear permanent impact. `kyle_volume_proxy` estimates an unsigned-volume proxy
+  in currency per squared traded unit.
 
 <a id="hasbrouck-2007"></a>
 

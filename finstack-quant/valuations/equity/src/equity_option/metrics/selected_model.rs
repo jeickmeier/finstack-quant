@@ -29,8 +29,12 @@ pub(crate) fn selected_equity_greek(
         .as_ref()
         .is_some_and(|exercise| exercise.date <= context.as_of)
     {
-        let g =
-            crate::equity_option::pricing::compute_greeks(option, &context.curves, context.as_of)?;
+        let g = crate::equity_option::pricing::compute_greeks(
+            option,
+            &context.curves,
+            context.as_of,
+            true,
+        )?;
         return Ok(match kind {
             OptionGreekKind::Delta => g.delta,
             OptionGreekKind::Gamma => g.gamma,
@@ -105,6 +109,7 @@ mod tests {
         term_structures::DiscountCurve,
     };
     use finstack_quant_models::types::OptionType;
+    use finstack_quant_models::volatility::rough_heston::RoughHestonControls;
     use finstack_quant_valuations_core::instruments::PricingOptions;
     use finstack_quant_valuations_core::metrics::MetricId;
     use finstack_quant_valuations_core::pricer::ModelKey;
@@ -253,9 +258,14 @@ mod tests {
             .expect("native Greeks");
         assert_eq!(
             native.measures[&MetricId::Delta],
-            crate::equity_option::pricing::compute_greeks(&option, &market, date!(2025 - 01 - 01))
-                .expect("native delta")
-                .delta
+            crate::equity_option::pricing::compute_greeks(
+                &option,
+                &market,
+                date!(2025 - 01 - 01),
+                true
+            )
+            .expect("native delta")
+            .delta
         );
         assert!((native.measures[&MetricId::Delta] - delta).abs() > 0.05);
     }
@@ -263,11 +273,12 @@ mod tests {
     #[test]
     fn selected_rough_and_mc_models_keep_their_pricing_dispatch() {
         let (mut option, mut market) = fixture();
-        option.instrument_pricing_overrides.model_config.mc_paths = Some(512);
-        option
-            .instrument_pricing_overrides
-            .model_config
-            .mc_seed_scenario = Some("greeks_crn".into());
+        let config = &mut option.instrument_pricing_overrides.model_config;
+        config.mc_paths = Some(512);
+        config.mc_seed_scenario = Some("greeks_crn".into());
+        // A tenth of a cent per share and 0.1% of time value for each stencil price.
+        config.rough_heston_fourier =
+            Some(RoughHestonControls::new(1e-3, 1e-3).expect("valid rough Heston controls"));
         for (name, value) in [
             ("ROUGH_HESTON_KAPPA", 2.0),
             ("ROUGH_HESTON_THETA", 0.04),
@@ -291,6 +302,10 @@ mod tests {
             ModelKey::MonteCarloRoughBergomi,
         ] {
             let base = price(&option, &market, model);
+            if model == ModelKey::RoughHestonFourier {
+                // Independent unit-spot premium from the model's fractional reference.
+                assert!((base - 100.0 * 0.075750688498).abs() < 1e-3);
+            }
             let up = price(
                 &option,
                 &market.clone().insert_price(
