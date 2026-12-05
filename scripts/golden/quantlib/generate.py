@@ -7,6 +7,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from .american import AMERICAN_BUILDERS
 from .attribution import build_bond_fixture, build_fx_forward_fixture, build_irs_fixture
 from .basis import build_basis_swap, build_xccy_swap
 from .bonds import (
@@ -73,7 +74,7 @@ from .rate_options import (
     build_black_caplet,
     build_black_swaption,
 )
-from .rates import build_fra, build_irs, build_sofr_future
+from .rates import build_fra, build_irs, build_ois, build_sofr_future
 from .short_rate import build_hull_white_bermudan_swaption, build_hull_white_cap, build_hull_white_swaption
 from .short_rate_monte_carlo import SHORT_RATE_MONTE_CARLO_BUILDERS
 from .stochastic_vol import build_heston_equity_call, build_heston_equity_put
@@ -89,6 +90,8 @@ PRODUCTS: dict[str, tuple[str, Callable[[], dict[str, Any]]]] = {
         build_single_name_cds,
     ),
     "fra": ("fra/usd_fra_3x6_quantlib.json", build_fra),
+    "irs": ("irs/usd_term_sofr_5y_quantlib.json", build_irs),
+    "ois": ("irs/usd_sofr_ois_5y_quantlib.json", build_ois),
     "sofr_future": (
         "ir_future/sofr_3m_quarterly_quantlib.json",
         build_sofr_future,
@@ -301,6 +304,7 @@ PRODUCTS: dict[str, tuple[str, Callable[[], dict[str, Any]]]] = {
     **FUTURE_OPTION_BUILDERS,
     **MONTE_CARLO_BUILDERS,
     **PDE_BUILDERS,
+    **AMERICAN_BUILDERS,
     "inflation_linked_bond": (
         "inflation_linked_bond/usd_inflation_linked_bond_5y_quantlib.json",
         build_inflation_linked_bond,
@@ -309,21 +313,16 @@ PRODUCTS: dict[str, tuple[str, Callable[[], dict[str, Any]]]] = {
     **HESTON_MONTE_CARLO_BUILDERS,
     **SHORT_RATE_MONTE_CARLO_BUILDERS,
 }
-DEFERRED_PRODUCTS: dict[str, tuple[str, Callable[[], dict[str, Any]]]] = {
-    "irs": ("irs/usd_sofr_5y_quantlib.json", build_irs),
-}
 ATTRIBUTION_PRODUCTS: dict[str, tuple[str, Callable[[], dict[str, Any]]]] = {
     "bond": ("bond_5pct_10y_usd.json", build_bond_fixture),
     "irs": ("irs_5y_usd.json", build_irs_fixture),
     "fx_forward": ("fx_forward_1y_eurusd.json", build_fx_forward_fixture),
 }
 
-FamilyConfig = tuple[
-    Path, dict[str, tuple[str, Callable[[], dict[str, Any]]]], dict[str, tuple[str, Callable[[], dict[str, Any]]]]
-]
+FamilyConfig = tuple[Path, dict[str, tuple[str, Callable[[], dict[str, Any]]]]]
 FAMILIES: dict[str, FamilyConfig] = {
-    "pricing": (DEFAULT_PRICING_ROOT, PRODUCTS, DEFERRED_PRODUCTS),
-    "attribution": (DEFAULT_ATTRIBUTION_ROOT, ATTRIBUTION_PRODUCTS, {}),
+    "pricing": (DEFAULT_PRICING_ROOT, PRODUCTS),
+    "attribution": (DEFAULT_ATTRIBUTION_ROOT, ATTRIBUTION_PRODUCTS),
 }
 
 
@@ -337,7 +336,7 @@ def generate(
     """Generate one product or every registered product for a fixture family.
 
     # Arguments
-    - `product`: Product key, or ``all`` for every non-deferred product in the family.
+    - `product`: Product key, or ``all`` for every product in the family.
     - `output_root`: Directory that receives relative fixture paths.
     - `family`: ``pricing`` (golden schema) or ``attribution`` (T0/T1 parity JSON).
     - `check`: When true, fail if committed content differs instead of writing.
@@ -346,14 +345,13 @@ def generate(
     if family not in FAMILIES:
         msg = f"Unknown QuantLib fixture family: {family}"
         raise ValueError(msg)
-    _, products, deferred = FAMILIES[family]
-    all_products = products | deferred
+    _, products = FAMILIES[family]
     if product == "all":
         selected = products.items()
-    elif product in all_products:
-        selected = [(product, all_products[product])]
+    elif product in products:
+        selected = [(product, products[product])]
     else:
-        known = ", ".join(["all", *sorted(all_products)])
+        known = ", ".join(["all", *sorted(products)])
         msg = f"Unknown {family} product {product!r}; expected one of: {known}"
         raise ValueError(msg)
     paths = []
@@ -386,7 +384,7 @@ def main() -> None:
     )
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
-    default_root, _, _ = FAMILIES[args.family]
+    default_root, _ = FAMILIES[args.family]
     output_root = args.output_root if args.output_root is not None else default_root
     for path in generate(args.product, output_root, family=args.family, check=args.check):
         print(f"checked {path}" if args.check else f"wrote {path}")

@@ -210,7 +210,10 @@ committed fixtures have not drifted.
 | Continuous floating-strike lookback option | Executable | `ContinuousFloatingLookbackOption` + `AnalyticContinuousFloatingLookbackEngine`; fresh-trade NPV |
 | Single-name CDS | Executable | `CreditDefaultSwap` + `IsdaCdsEngine`; decomposition, par spread, DV01, and direct-hazard CS01 |
 | USD deposit | Executable | `LogLinearInterpolation` and QuantLib day counts; holder-view NPV, par rate, and parallel DV01 |
-| IRS | Deferred | Native `VanillaSwap` schedule and projected-fixing conventions do not yet match Finstack strictly; generate the diagnostic candidate with `--product irs` |
+| Term-SOFR IRS | Executable | `VanillaSwap` + `DiscountingSwapEngine`; NPV, par rate, and parallel DV01. QuantLib's `Schedule` accrues on adjusted dates, so the fixture sets `adjust_fixed_accrual_dates` and `adjust_float_accrual_dates` (Finstack's default is unadjusted) |
+| SOFR OIS | Executable | `OvernightIndexedSwap` + `DiscountingSwapEngine`; daily compounding in arrears, two-day payment lag; NPV, par rate, and parallel DV01 at 1e-6 for the compounding residual |
+| American equity option (tree) | Executable | `BinomialVanillaEngine('lr', 201)`, the same Leisen-Reimer tree Finstack's `black76` model uses for American exercise; NPV and Greeks at Finstack's bump-and-reprice stencils, put and high-dividend call |
+| American equity option (PDE) | Executable | `QdFpAmericanEngine` high-precision reference for the 1D Crank-Nicolson PDE; the penalty scheme converges at first order and is about 6.7bp of price off on the production grid (QuantLib's own FD engine on the same grid is first order too, at about 4.5bp), so the step-doubling tolerance carries no margin |
 | CDS tranche | Unsupported | QuantLib 1.42 Python bindings expose no native tranche, synthetic CDO, or base-correlation instrument |
 | Floating callable bond OAS | Unsupported | QuantLib 1.42 exposes callable fixed and zero-coupon bonds, but no callable floating-rate bond |
 
