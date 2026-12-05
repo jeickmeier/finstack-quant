@@ -160,11 +160,11 @@
     },
     "risky_annuity": {
       "abs": 0.0001,
-      "tolerance_reason": "Canonical sum of discounted survival-weighted accruals, excluding the accrual-on-default contribution included in QuantLib couponLegNPV."
+      "tolerance_reason": "Sum of QuantLib coupon accruals discounted and survival-weighted at each payment date on QuantLib's flat curves, excluding the accrual-on-default contribution included in QuantLib couponLegNPV."
     },
     "risky_pv01": {
       "abs": 0.1,
-      "tolerance_reason": "Canonical sum of discounted survival-weighted accruals, excluding the accrual-on-default contribution included in QuantLib couponLegNPV."
+      "tolerance_reason": "Sum of QuantLib coupon accruals discounted and survival-weighted at each payment date on QuantLib's flat curves, excluding the accrual-on-default contribution included in QuantLib couponLegNPV."
     }
   }
 }

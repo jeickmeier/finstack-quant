@@ -18,6 +18,7 @@ from .bonds import (
     build_floating_risk_free_bond,
 )
 from .carry import build_equity_future, build_fx_swap
+from .cds_option import build_single_name_front_end_protection
 from .cms import CMS_BUILDERS
 from .cms_spread import CMS_SPREAD_BUILDERS
 from .commodity import (
@@ -34,7 +35,7 @@ from .convertible import (
     build_tf_convertible_out_of_the_money,
     build_zero_coupon_convertible,
 )
-from .credit import build_single_name_cds
+from .credit import build_forward_single_name_cds, build_single_name_cds
 from .credit_index import build_cds_index
 from .deposits import build_deposit
 from .early_exercise import EARLY_EXERCISE_BUILDERS
@@ -94,6 +95,14 @@ PRODUCTS: dict[str, tuple[str, Callable[[], dict[str, Any]]]] = {
     "single_name_cds": (
         "cds/cds_quantlib_flat_hazard_decomposition.json",
         build_single_name_cds,
+    ),
+    "forward_single_name_cds": (
+        "cds/cds_quantlib_flat_hazard_forward_start.json",
+        build_forward_single_name_cds,
+    ),
+    "cds_option_front_end_protection": (
+        "cds_option/cds_option_quantlib_single_name_front_end_protection.json",
+        build_single_name_front_end_protection,
     ),
     "fra": ("fra/usd_fra_3x6_quantlib.json", build_fra),
     "irs": ("irs/usd_term_sofr_5y_quantlib.json", build_irs),

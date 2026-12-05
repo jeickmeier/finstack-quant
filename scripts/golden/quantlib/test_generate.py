@@ -158,6 +158,8 @@ def test_swaption_forward_quotes_use_the_quantlib_index_day_count(tmp_path, prod
         "irs",
         "deposit",
         "single_name_cds",
+        "forward_single_name_cds",
+        "cds_option_front_end_protection",
         "sofr_future",
         "fixed_risk_free_bond",
         "fixed_hazard_bond",
@@ -190,6 +192,7 @@ def test_generate_other_rates_is_complete(tmp_path, product: str) -> None:
     fixture = json.loads(path.read_text(encoding="utf-8"))
     assert set(fixture["expected"]) == set(fixture["tolerances"])
     if product not in {
+        "cds_option_front_end_protection",
         "barrier_option",
         "european_equity_option",
         "european_fx_option",
@@ -206,6 +209,6 @@ def test_generate_other_rates_is_complete(tmp_path, product: str) -> None:
         assert "dv01" in fixture["expected"]
     if product == "fixed_callable_oas_bond":
         assert "oas" in fixture["expected"]
-    if product in {"single_name_cds", "fixed_hazard_bond", "floating_hazard_bond"}:
+    if product in {"single_name_cds", "forward_single_name_cds", "fixed_hazard_bond", "floating_hazard_bond"}:
         assert all(not metric.startswith("cs01") for metric in fixture["expected"])
     assert all(math.isfinite(value) for value in fixture["expected"].values())

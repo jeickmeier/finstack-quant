@@ -513,6 +513,17 @@ mod tests {
             (CdsValuationConvention::BloombergCdswClean, forward, forward),
             // QuantLib IsdaCdsEngine: max(protectionStart, evalDate + 1) - 1.
             (CdsValuationConvention::QuantLibIsdaParity, spot, as_of),
+            // A T+1 step-in covers the whole valuation day in QuantLib.
+            (
+                CdsValuationConvention::QuantLibIsdaParity,
+                date!(2026 - 01 - 06),
+                as_of,
+            ),
+            (
+                CdsValuationConvention::IsdaDirty,
+                date!(2026 - 01 - 06),
+                date!(2026 - 01 - 06),
+            ),
             (
                 CdsValuationConvention::QuantLibIsdaParity,
                 forward,

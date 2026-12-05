@@ -1,0 +1,160 @@
+{
+  "expected": {
+    "dv01": 61.85060321437777,
+    "npv": -193208.34990004974,
+    "par_spread": 58.71569421684306,
+    "premium_leg_pv": 467994.6682762785,
+    "protection_leg_pv": 274786.31837622874
+  },
+  "instrument": {
+    "instrument": {
+      "spec": {
+        "attributes": {
+          "meta": {
+            "calendar": "WeekendsOnly",
+            "discount_rate_continuous": "0.02",
+            "flat_hazard_rate": "0.01",
+            "quantlib_engine": "IsdaCdsEngine",
+            "quantlib_version": "1.43",
+            "schedule_generation": "DateGeneration.CDS"
+          },
+          "tags": [
+            "golden",
+            "quantlib",
+            "cds",
+            "flat-hazard",
+            "forward-start"
+          ]
+        },
+        "convention": "isda_na",
+        "doc_clause": "xr14",
+        "id": "QL-FLAT-HAZARD-CDS-FWD-5Y-20260622",
+        "include_valuation_date_cashflows": false,
+        "notional": {
+          "amount": "10000000",
+          "currency": "USD"
+        },
+        "premium_leg": {
+          "calendar_id": "weekends_only",
+          "coupon_bp": "100.0",
+          "date_regime": "standard",
+          "day_count": "act_360",
+          "discount_curve_id": "USD-FLAT-2PCT",
+          "end": "2031-06-20",
+          "frequency": {
+            "count": 3,
+            "unit": "months"
+          },
+          "start": "2026-06-22"
+        },
+        "protection_effective_date": "2026-06-22",
+        "protection_leg": {
+          "credit_curve_id": "QL-FLAT-HAZARD",
+          "recovery_rate": 0.4,
+          "settlement_delay": 0
+        },
+        "side": "pay",
+        "valuation_convention": "quant_lib_isda_parity"
+      },
+      "type": "credit_default_swap"
+    },
+    "schema": "finstack_quant.instrument/1"
+  },
+  "kind": "pricing",
+  "market": {
+    "envelope": {
+      "market_data": [],
+      "plan": {
+        "description": "Pre-built deterministic flat curves; no calibration steps required.",
+        "id": "cds_quantlib_flat_hazard_forward_start_tier_a_wrap",
+        "quote_sets": {},
+        "settings": {
+          "fx": {
+            "cache_capacity": 256,
+            "pivot_currency": "USD"
+          }
+        },
+        "steps": []
+      },
+      "prior_market": [
+        {
+          "base": "2026-01-05",
+          "currency": null,
+          "day_count": "act_365f",
+          "id": "QL-FLAT-HAZARD",
+          "issuer": null,
+          "kind": "hazard_curve",
+          "knot_points": [
+            [
+              10.0,
+              0.01
+            ]
+          ],
+          "recovery_rate": 0.4,
+          "seniority": null
+        },
+        {
+          "base": "2026-01-05",
+          "day_count": "act_365f",
+          "extrapolation": "extend",
+          "fx_policy": null,
+          "id": "USD-FLAT-2PCT",
+          "interp_style": "log_linear",
+          "kind": "discount_curve",
+          "knot_points": [
+            [
+              0.0,
+              1.0
+            ],
+            [
+              10.0,
+              0.8187307530779818
+            ]
+          ],
+          "rate_calibration": null
+        }
+      ],
+      "schema": "finstack_quant.calibration/1"
+    },
+    "kind": "envelope"
+  },
+  "metadata": {
+    "captured_by": "finstack-quant",
+    "captured_on": "2026-07-11",
+    "description": "QuantLib IsdaCdsEngine forward-starting CDS: protection and accrual from 2026-06-22.",
+    "domain": "credit.cds",
+    "last_reviewed_by": "finstack-quant",
+    "last_reviewed_on": "2026-07-11",
+    "name": "cds_quantlib_flat_hazard_forward_start",
+    "regen_command": "uv run python -m scripts.golden.quantlib.generate --product forward_single_name_cds",
+    "review_interval_months": 6,
+    "screenshots": [],
+    "source": "quantlib",
+    "source_detail": "QuantLib 1.43; IsdaCdsEngine(Taylor, HalfDayBias, Piecewise), flat 1% Actual/365F hazard and flat 2% continuous Actual/365F discount curve. CreditDefaultSwap with a DateGeneration.CDS schedule from 2026-06-22 to 2031-06-20, protectionStart 2026-06-22, Actual360(true) for every period and rebatesAccrual=false: accrual starts on the protection start, so there is no accrued premium to rebate.",
+    "valuation_date": "2026-01-05"
+  },
+  "model": "hazard_rate",
+  "schema": "finstack_quant.golden/1",
+  "tolerances": {
+    "dv01": {
+      "abs": 0.1,
+      "tolerance_reason": "QuantLib central finite difference under a 1bp parallel continuous-rate bump."
+    },
+    "npv": {
+      "abs": 1.0,
+      "tolerance_reason": "Strict executable QuantLib IsdaCdsEngine benchmark. QuantLib integrates the protection leg from max(protectionStart, evaluationDate + 1) - 1, so a forward CDS is covered from the day before its protection start; the quant_lib_isda_parity convention follows that rule."
+    },
+    "par_spread": {
+      "abs": 0.01,
+      "tolerance_reason": "Strict executable QuantLib IsdaCdsEngine benchmark. QuantLib integrates the protection leg from max(protectionStart, evaluationDate + 1) - 1, so a forward CDS is covered from the day before its protection start; the quant_lib_isda_parity convention follows that rule."
+    },
+    "premium_leg_pv": {
+      "abs": 1.0,
+      "tolerance_reason": "Strict executable QuantLib IsdaCdsEngine benchmark. QuantLib integrates the protection leg from max(protectionStart, evaluationDate + 1) - 1, so a forward CDS is covered from the day before its protection start; the quant_lib_isda_parity convention follows that rule."
+    },
+    "protection_leg_pv": {
+      "abs": 1.0,
+      "tolerance_reason": "Strict executable QuantLib IsdaCdsEngine benchmark. QuantLib integrates the protection leg from max(protectionStart, evaluationDate + 1) - 1, so a forward CDS is covered from the day before its protection start; the quant_lib_isda_parity convention follows that rule."
+    }
+  }
+}

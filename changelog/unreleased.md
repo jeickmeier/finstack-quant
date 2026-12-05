@@ -2,6 +2,27 @@
 
 ## Itemized changes
 
+### CDS `quant_lib_isda_parity`: a forward-starting CDS is covered from the day before its protection start
+
+- The QuantLib parity convention now bounds the protection-leg integral the
+  way QuantLib's `IsdaCdsEngine` does: from
+  `max(protection_start, valuation_date + 1) - 1`. Spot CDS values do not
+  move. A forward-starting CDS (`protection_effective_date` after the
+  valuation date) gains one day of protection, which on a 5Y 10mm 100bp
+  name is about USD 240, and now matches QuantLib to 3e-8 on the protection
+  leg.
+- Rust `CdsValuationConvention::protection_step_in_days` is replaced by
+  `protection_leg_start(as_of, protection_start)`, which returns the bound
+  date for every convention. The ISDA dirty and Bloomberg conventions are
+  unchanged.
+- New QuantLib golden
+  `pricing/quantlib/cds/cds_quantlib_flat_hazard_forward_start.json`.
+- New QuantLib golden
+  `pricing/quantlib/cds_option/cds_option_quantlib_single_name_front_end_protection.json`
+  pins the front-end protection of a single-name no-knockout CDS option (NPV
+  and DV01). The option value away from that limit keeps the Bloomberg CDSO
+  forward, which QuantLib's frozen-annuity Black engine does not reproduce.
+
 ### `VolSurface.flat`: a flat volatility surface is one marked level
 
 - New in all three hosts: Rust
