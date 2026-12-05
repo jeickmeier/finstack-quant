@@ -464,42 +464,6 @@ fn bench_floating_term_scaling(c: &mut Criterion) {
     group.finish();
 }
 
-fn bench_pv_by_period_scaling(c: &mut Criterion) {
-    let mut group = c.benchmark_group("scaling_pv_by_period");
-
-    for years in [5i32, 10, 20, 40] {
-        let n = (years * 12) as u64;
-        group.throughput(Throughput::Elements(n));
-        group.bench_with_input(BenchmarkId::from_parameter(n), &years, |b, &y| {
-            let base = fixtures::base_date();
-            let market = fixtures::make_discount_market(base);
-            let disc_id = finstack_quant_core::types::CurveId::from("USD-OIS");
-            let schedule = fixtures::build_monthly(base, y);
-            let periods = fixtures::make_quarterly_periods(base, (y * 4) as u32 + 4);
-            checks::fixed_bullet(&schedule, base, y, n as usize, false);
-            let output = schedule
-                .pv_by_period(&periods, &market, &disc_id, None, base)
-                .unwrap();
-            checks::period_pv(&schedule, &periods, &output, &market, base, None);
-            drop(output);
-            b.iter(|| {
-                black_box(
-                    black_box(&schedule)
-                        .pv_by_period(
-                            black_box(&periods),
-                            black_box(&market),
-                            black_box(&disc_id),
-                            None,
-                            base,
-                        )
-                        .unwrap(),
-                )
-            });
-        });
-    }
-    group.finish();
-}
-
 fn bench_outstanding_scaling(c: &mut Criterion) {
     let mut group = c.benchmark_group("scaling_outstanding_by_date");
 
@@ -525,7 +489,6 @@ criterion_group!(
     bench_accrued_single,
     bench_accrued_per_exercise_date,
     accrual_workloads::register,
-    bench_pv_by_period_scaling,
     bench_outstanding_scaling,
 );
 criterion_main!(benches);

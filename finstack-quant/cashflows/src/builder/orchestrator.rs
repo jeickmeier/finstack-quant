@@ -37,6 +37,7 @@ pub(super) struct LevelPaymentRuntime {
 /// Internal state accumulated during schedule building.
 #[derive(Debug)]
 pub(super) struct BuildState {
+    pub(super) overnight_coupons: Vec<super::OvernightCoupon>,
     pub(super) flows: Vec<CashFlow>,
     pub(super) projected_fixings: Vec<crate::fixings::ProjectedFixing>,
     /// Economic balances in ascending effective-date order for accrual scans.
@@ -522,6 +523,7 @@ pub(super) fn initialize_build_state(
     }
 
     Ok(BuildState {
+        overnight_coupons: Vec::new(),
         projected_fixings: Vec::new(),
         flows,
         outstanding_history,
@@ -579,6 +581,8 @@ fn compute_redemption_dates(
 /// off-cycle boundary moves every earlier coupon date of that piece onto the
 /// boundary's roll and puts the stub at the piece's start. With
 /// `StubKind::None` a boundary that does not leave whole periods is rejected.
+/// At a shared boundary the two windows must produce the same actual accrual
+/// date after their individual adjustments. Their payment dates may differ.
 /// `step_up_cf` keeps one full-horizon grid instead: each step applies from
 /// the first period starting on or after its date. Snap off-cycle dates onto
 /// the accrual grid first when coupon dates must not move.
@@ -591,6 +595,7 @@ pub struct CashFlowBuilder {
     pub(super) fees: Vec<FeeSpec>,
     pub(super) principal_events: Vec<PrincipalEventSpec>,
     pub(super) coupon_program: Vec<CouponProgramPiece>,
+    pub(super) term_reset_starts: Option<std::sync::Arc<[Date]>>,
     pub(super) payment_program: Vec<PaymentProgramPiece>,
     /// Whether to emit issue funding and maturity redemption notionals.
     pub(super) principal_exchange: PrincipalExchange,
@@ -623,6 +628,21 @@ impl std::fmt::Display for CashFlowBuilder {
 }
 
 impl CashFlowBuilder {
+    /// Supply the economic starts of term-index components resolved by the instrument.
+    ///
+    /// Each component fixes once and settles on its parent coupon's payment or
+    /// capitalization date. Principal installments keep the parent payment grid.
+    ///
+    /// # Arguments
+    ///
+    /// * `starts` - Strictly increasing contractual starts including the first
+    ///   accrual start of every term coupon. The compiler rejects a missing
+    ///   parent start or a date outside the instrument horizon.
+    pub fn term_reset_starts(&mut self, starts: Vec<Date>) -> &mut Self {
+        self.term_reset_starts = Some(starts.into());
+        self
+    }
+
     /// Build the cashflow schedule with optional market curves for floating rate projection.
     ///
     /// When curves are provided, floating rate coupons use forward rates:
@@ -634,10 +654,8 @@ impl CashFlowBuilder {
     /// cutoff: resets before it need exact fixings under `FIXING:{index_id}`.
     /// Use [`build_as_of`](Self::build_as_of) to set the cutoff explicitly.
     ///
-    /// When a coupon cannot be projected (for example its forward curve is not
-    /// in `curves`), the fallback policy on its floating spec controls behavior
-    /// (default: error; `SpreadOnly` uses just margin; `FixedRate(r)` uses a fixed
-    /// index); see [`FloatingRateFallback`](crate::builder::FloatingRateFallback).
+    /// A fully observed coupon requires only its fixing series and valuation cutoff.
+    /// An unpublished observation requires its associated projection curve.
     ///
     /// The builder compiles dates, coupon programs, fees, and principal events
     /// into a canonical ordered [`CashFlowSchedule`]. `curves` is used only for
@@ -667,7 +685,7 @@ impl CashFlowBuilder {
     ///
     /// Returns any deferred builder-configuration error, invalid core input or
     /// schedule/coupon/fee/principal-event error, or a floating-rate projection
-    /// failure. In particular, a floating spec with the default error fallback
+    /// failure. In particular, a floating coupon
     /// fails when its required market data is unavailable.
     /// Returns a validation error for a principal event after the effective
     /// terminal accrual boundary, even if it falls before raw maturity.
@@ -678,8 +696,7 @@ impl CashFlowBuilder {
     /// # Arguments
     ///
     /// * `curves` - Optional market context used to project floating legs.
-    ///   Pass `None` for fixed-only schedules; floating specs with the
-    ///   default error fallback fail when required curves are missing
+    ///   Pass `None` for fixed-only schedules.
     pub fn build(
         &self,
         curves: Option<&finstack_quant_core::market_data::context::MarketContext>,
@@ -694,9 +711,10 @@ impl CashFlowBuilder {
     ///
     /// * `curves` - Market context supplying projection curves and exact-date
     ///   historical fixings under `FIXING:{index_id}`. Required floating
-    ///   inputs must be present unless the coupon explicitly configures a fallback.
-    /// * `as_of` - Observation cutoff: resets before this date require historical
-    ///   fixings; on this date an available fixing takes precedence over projection.
+    ///   inputs must be present for every observation.
+    /// * `as_of` - Valuation date for publication qualification. Earlier releases
+    ///   require exact fixings. On this date the benchmark must be marked released
+    ///   in the market to consume its fixing.
     pub fn build_as_of(
         &self,
         curves: &finstack_quant_core::market_data::context::MarketContext,

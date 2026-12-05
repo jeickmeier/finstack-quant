@@ -14,6 +14,30 @@ use finstack_quant_valuations_core::pricer::InstrumentType;
 use rust_decimal::Decimal;
 use time::macros::date;
 
+/// Build an observed benchmark series for a USD bond test market.
+///
+/// # Arguments
+///
+/// * `index_id` - Contractual index identifier used by the coupon.
+/// * `observations` - Fixing dates and annual decimal rates published on those dates.
+pub(super) fn usd_fixings(
+    index_id: &str,
+    observations: &[(finstack_quant_core::dates::Date, f64)],
+) -> finstack_quant_core::market_data::scalars::ScalarTimeSeries {
+    use finstack_quant_core::market_data::fixings::fixing_series_id;
+    use finstack_quant_core::market_data::scalars::{
+        ScalarTimeSeries, SeriesExtrapolation, SeriesInterpolation,
+    };
+    ScalarTimeSeries::new(
+        fixing_series_id(index_id),
+        observations.to_vec(),
+        Some(Currency::USD),
+        SeriesInterpolation::Step,
+        SeriesExtrapolation::Error,
+    )
+    .expect("valid USD fixing observations")
+}
+
 #[test]
 fn test_bond_builder_minimal() {
     let bond = Bond::builder()
@@ -128,6 +152,52 @@ fn test_bond_with_convention_us_treasury() {
         CashflowSpec::Fixed(spec)
             if spec.schedule.stub == finstack_quant_core::dates::StubKind::ShortFront
     ));
+}
+
+#[test]
+fn treasury_coupons_follow_the_dated_security_roll() {
+    use finstack_quant_core::market_data::context::MarketContext;
+
+    // 91282CMP3's offering specifies the last calendar day of February and August.
+    // https://treasurydirect.gov/instit/annceresult/press/preanre/2025/A_20250220_4.pdf
+    for (issue, maturity, accrual_end, payment) in [
+        (
+            date!(2025 - 02 - 28),
+            date!(2027 - 02 - 28),
+            date!(2025 - 08 - 31),
+            date!(2025 - 09 - 02),
+        ),
+        (
+            date!(2025 - 02 - 15),
+            date!(2027 - 02 - 15),
+            date!(2025 - 08 - 15),
+            date!(2025 - 08 - 15),
+        ),
+    ] {
+        let bond = Bond::with_convention(
+            "UST",
+            Money::from((100_000_000_i64, Currency::USD)),
+            finstack_quant_core::types::Rate::from_decimal(0.04125).expect("valid coupon"),
+            issue,
+            maturity,
+            BondConvention::UsTreasury,
+            "USD-TREASURY",
+        )
+        .expect("valid Treasury");
+        let schedule = bond
+            .full_cashflow_schedule(&MarketContext::new(), bond.issue_date)
+            .expect("schedule");
+        let first = schedule.coupons().next().expect("first coupon");
+        assert_eq!(
+            first.get_accrual().as_ref().expect("accrual").get_end(),
+            accrual_end
+        );
+        assert_eq!(first.get_date(), payment);
+        assert_eq!(
+            first.get_amount(),
+            Money::from((2_062_500_i64, Currency::USD))
+        );
+    }
 }
 
 #[test]

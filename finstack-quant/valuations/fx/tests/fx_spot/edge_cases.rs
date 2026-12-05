@@ -91,6 +91,23 @@ fn test_negative_notional() {
         EPSILON,
         "Negative notional (short)",
     );
+    let schedule = fx.cashflow_schedule(&market, test_date()).unwrap();
+    assert_eq!(schedule.get_notional().initial, fx.notional.abs());
+    assert_eq!(schedule.get_flows()[0].get_amount(), pv);
+    assert_eq!(
+        schedule.get_flows()[0].get_principal_delta(),
+        Some(pv.checked_neg())
+    );
+
+    let settled = FxSpot {
+        settlement_date: Some(test_date()),
+        ..fx
+    };
+    let no_residual = settled
+        .cashflow_schedule(&market, test_date().next_day().unwrap())
+        .unwrap();
+    assert!(no_residual.get_flows().is_empty());
+    assert_eq!(no_residual.get_notional().initial, settled.notional.abs());
 }
 
 #[test]

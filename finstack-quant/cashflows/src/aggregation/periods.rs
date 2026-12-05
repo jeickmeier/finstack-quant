@@ -9,8 +9,7 @@ use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 
 use indexmap::IndexMap;
 
-/// Per-period, per-currency totals produced by [`aggregate_by_period`] and
-/// [`crate::builder::CashFlowSchedule::pv_by_period`].
+/// Per-period, per-currency totals produced by [`aggregate_by_period`].
 ///
 /// Wraps the ordered `period -> currency -> amount` map (insertion order
 /// follows the supplied reporting periods; empty periods are omitted) and
@@ -220,23 +219,22 @@ pub(super) fn sum_by_period_money(
 ) -> finstack_quant_core::Result<PeriodAggregation> {
     let mut out: IndexMap<PeriodId, IndexMap<Currency, Money>> =
         IndexMap::with_capacity(periods.len());
-    let mut per_currency: IndexMap<Currency, Money> = IndexMap::new();
-
     for_each_period_bucket(
         sorted,
         periods,
         |row| row.0,
         |p, _, bucket| {
-            per_currency.clear();
+            let mut grouped: IndexMap<Currency, Vec<Money>> = IndexMap::new();
             for &(_, amount) in bucket {
-                let ccy = amount.currency();
-                if let Some(existing) = per_currency.get_mut(&ccy) {
-                    *existing = existing.checked_add(amount)?;
-                } else {
-                    per_currency.insert(ccy, amount);
-                }
+                grouped.entry(amount.currency()).or_default().push(amount);
             }
-            out.insert(p.id, std::mem::take(&mut per_currency));
+            let totals = grouped
+                .into_iter()
+                .map(|(currency, amounts)| {
+                    Ok((currency, Money::zero(currency).checked_sum_exact(amounts)?))
+                })
+                .collect::<finstack_quant_core::Result<_>>()?;
+            out.insert(p.id, totals);
             Ok(())
         },
     )?;
@@ -366,7 +364,7 @@ pub fn aggregate_by_period(
 /// - Empty input returns `Ok(0 target)`.
 /// - All flows must match `target` currency; otherwise returns `Error::CurrencyMismatch`.
 /// - Sums [`Money`] values with exact checked `Decimal` addition via
-///   [`Money::checked_add`]; no per-flow ISO-4217 rounding is applied during
+///   [`Money::checked_sum_exact`]; no per-flow ISO-4217 rounding is applied during
 ///   accumulation.
 ///
 /// # Arguments
@@ -381,7 +379,7 @@ pub fn aggregate_by_period(
 /// # Errors
 ///
 /// Returns `CurrencyMismatch` if any flow currency differs from `target`, or an
-/// arithmetic overflow error if the cumulative `Decimal` sum exceeds the
+/// arithmetic overflow error if the exact final `Decimal` total exceeds the
 /// representable range.
 ///
 /// # Examples
@@ -406,11 +404,7 @@ pub fn aggregate_cashflows_checked(
     flows: &[(Date, Money)],
     target: Currency,
 ) -> finstack_quant_core::Result<Money> {
-    let mut total = Money::zero(target);
-    for &(_d, m) in flows {
-        total = total.checked_add(m)?;
-    }
-    Ok(total)
+    Money::zero(target).checked_sum_exact(flows.iter().map(|(_, amount)| *amount))
 }
 
 /// Calendar-year non-principal / principal / PV totals for one reporting year.

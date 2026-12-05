@@ -66,7 +66,6 @@ LABEL_CLASSES: dict[str, str] = {
     "FeeAccrualBasis": _VARIANT,
     "FeeBase": "the label of a fee base without parameters",
     "FloatingLegCompounding": _VARIANT,
-    "FloatingRateFallback": _VARIANT,
     "FxConversionPolicy": _VARIANT,
     "GridMode": _VARIANT,
     "HolidayCalendar": "a calendar code such as 'nyse'",

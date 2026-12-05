@@ -275,12 +275,20 @@ pub(crate) fn generate_three_factor_paths(
         );
         for period in build_payment_periods(facility)? {
             discount_dates.push(period.payment_date);
-            if period.accrual_end > as_of {
-                discount_dates.push(principal_date(
-                    period.accrual_start,
-                    period.accrual_end,
-                    as_of,
-                ));
+            let mut start = period.accrual_start.max(as_of);
+            if period.accrual_end > start {
+                let mut commitment = facility.commitment_at(start);
+                for step in &facility.commitment_steps {
+                    if step.date > start
+                        && step.date < period.accrual_end
+                        && step.amount != commitment
+                    {
+                        discount_dates.push(principal_date(start, step.date));
+                        start = step.date;
+                        commitment = step.amount;
+                    }
+                }
+                discount_dates.push(principal_date(start, period.accrual_end));
             }
         }
         discount_dates.retain(|d| *d >= as_of);

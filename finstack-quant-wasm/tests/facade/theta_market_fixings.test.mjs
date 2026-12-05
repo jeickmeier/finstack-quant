@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
-import init, { calibration, scenarios, valuations } from '../../index.js';
+import init, { calibration, core, scenarios, valuations } from '../../index.js';
 
 await init({
   module_or_path: readFileSync(new URL('../../pkg/finstack_quant_wasm_bg.wasm', import.meta.url)),
@@ -26,9 +26,13 @@ const golden = JSON.parse(
 const AS_OF = '2026-05-04';
 const ROLLED = '2026-05-05';
 const INSTRUMENT = JSON.stringify(golden.instrument);
-const MARKET = JSON.stringify(
+const calibrationMarket = core.MarketContext.fromJson(
   calibration.calibrate(JSON.stringify(golden.market.envelope)).result.final_market
 );
+const postReleaseMarket = calibrationMarket.withPublishedFixings(AS_OF, ['USD-SOFR']);
+const MARKET = postReleaseMarket.toJson();
+postReleaseMarket.free();
+calibrationMarket.free();
 
 function pv(marketJson, asOf) {
   return Number(
@@ -75,5 +79,9 @@ test('rolled OIS pricing still requires the SOFR fixing', () => {
     ],
   };
   const rolled = scenarios.applyScenario(JSON.stringify(spec), MARKET, AS_OF);
-  assert.throws(() => pv(JSON.stringify(rolled.market), ROLLED), /FIXING:USD-SOFR/);
+  const market = core.MarketContext.fromJson(rolled.market);
+  const published = market.withPublishedFixings(ROLLED, ['USD-SOFR']);
+  assert.throws(() => pv(published.toJson(), ROLLED), /FIXING:USD-SOFR/);
+  published.free();
+  market.free();
 });

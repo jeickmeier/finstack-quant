@@ -2959,9 +2959,8 @@ class TraceEntryCashflowPv(TypedDict):
     """
     Conditional survival probability to the payment date, `S(date) / S(as_of)`.
 
-    Present only for credit-risky valuations. `pv_amount` then also
-    includes the recovery leg, so it is not `cashflow_amount ×
-    discount_factor × survival_probability`.
+    Present for credit-risky valuations. Model default recovery is
+    attributed separately from the promised contractual payment.
     """
 
 class TraceEntryComputationStep(TypedDict):
@@ -6777,6 +6776,10 @@ class MarketContextState(TypedDict):
     prices: dict[str, MarketScalar]
     """
     Market scalars and prices
+    """
+    published_fixings: NotRequired[dict[str, DateWire]]
+    """
+    Exact benchmark IDs whose scheduled publication was available on the recorded date.
     """
     schema_version: SchemaVersion
     """

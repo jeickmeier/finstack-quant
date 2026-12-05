@@ -75,12 +75,13 @@ pub(super) fn holder_option_value(
     mut bond: Bond,
     model: ModelKey,
 ) -> finstack_quant_core::Result<f64> {
-    let price_with_options = reprice_selected(context, &bond, model, context.as_of)?;
+    let price_with_options =
+        reprice_selected(context, &bond, model, &context.curves, context.as_of)?;
     // Remove only the exercise rights; every model input stays, so this is the
     // straight-bond value under the same process.
     bond.call_put = None;
     bond.return_floor = None;
-    let price_straight = reprice_selected(context, &bond, model, context.as_of)?;
+    let price_straight = reprice_selected(context, &bond, model, &context.curves, context.as_of)?;
     Ok(price_with_options - price_straight)
 }
 

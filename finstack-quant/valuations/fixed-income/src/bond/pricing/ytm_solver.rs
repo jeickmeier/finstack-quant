@@ -242,7 +242,15 @@ mod tests {
                 )
                 .expect("forward curve"),
             )
-            .expect("insert market curve");
+            .expect("insert market curve")
+            .insert_series(crate::bond::tests::usd_fixings(
+                "ACT365L-FWD",
+                &[
+                    (issue, 0.04),
+                    (date!(2023 - 10 - 16), 0.04),
+                    (date!(2023 - 12 - 01), 0.04),
+                ],
+            ));
         for (maturity, convention, lag, final_time, final_payment) in [
             (
                 date!(2025 - 04 - 15),

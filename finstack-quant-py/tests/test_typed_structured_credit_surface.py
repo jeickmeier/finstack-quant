@@ -679,10 +679,17 @@ def test_curve_shape_constructors_match_their_rust_shapes() -> None:
     }
     assert json.loads(DefaultModelSpec.vector([0.01]).to_json()) == {"curve": "vector", "monthly_cdr": [0.01]}
     timing = DefaultModelSpec.timing(0.1, [20.0, 30.0, 50.0])
-    assert json.loads(timing.to_json())["annual_pct"] == [20.0, 30.0, 50.0]
+    assert json.loads(timing.to_json())["annual_weights"] == [20.0, 30.0, 50.0]
     timing.validate()
-    with pytest.raises(ValueError, match="100"):
-        DefaultModelSpec.timing(0.1, [20.0, 30.0]).validate()
+    assert DefaultModelSpec.timing(0.24, [1.0, 3.0]).cumulative_default_fraction(12) == pytest.approx(0.06)
+    with pytest.raises(ValueError, match="positive total"):
+        DefaultModelSpec.timing(0.1, [0.0, 0.0])
+    with pytest.raises(ValueError, match=r"annual_pct|annual_weights"):
+        DefaultModelSpec.from_json('{"curve":"timing","cumulative_default_rate":0.1,"annual_pct":[100]}')
+    with pytest.raises(ValueError, match="annual_pct"):
+        DefaultModelSpec.from_json(
+            '{"curve":"timing","cumulative_default_rate":0.1,"annual_weights":[1],"annual_pct":[100]}'
+        )
     with pytest.raises(ValueError, match="speed"):
         PrepaymentModelSpec.abs(1.5).validate()
     recovery = RecoveryModelSpec(0.4, 12).with_severity_vector([0.5, 0.7])

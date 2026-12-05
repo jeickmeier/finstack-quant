@@ -261,3 +261,119 @@ def test_revolving_credit_credit_cashflows_fail_closed() -> None:
             "2024-01-01",
             "discounting",
         ).to_json()
+
+
+def test_credit_envelope_excludes_prefunding_recovery() -> None:
+    from math import log
+
+    from finstack_quant.core.money import Money
+    from finstack_quant.portfolio import Portfolio, Position, value_portfolio
+    from finstack_quant.valuations.instruments import Bond
+
+    as_of, issue, maturity = date(2024, 4, 2), date(2025, 4, 2), date(2026, 4, 2)
+    market = (
+        MarketContext()
+        .insert(
+            DiscountCurve(
+                "USD-OIS",
+                as_of,
+                [(0.0, 1.0), (3.0, 1.0)],
+                day_count="act_365f",
+                interp="log_linear",
+                extrapolation="extend",
+            )
+        )
+        .insert(HazardCurve.flat("ISSUER", as_of, -log(0.8), 0.4, "act_365f"))
+    )
+    bond = Bond.zero_coupon("FUNDED", Money(100, "USD"), issue, maturity, "continuous", "USD-OIS")
+    bond = bond.to_builder().credit_curve_id("ISSUER").build()
+    for origin, expected_recovery, expected_pv in ((as_of, 6.4, 70.4), (issue, 8.0, 88.0)):
+        envelope = instrument_cashflows(bond, market, origin, "hazard_rate")
+        assert sum(float(item["native_pv"]["amount"]) for item in envelope.recovery) == pytest.approx(expected_recovery)
+        assert all(str(item["date"]) > issue.isoformat() for item in envelope.recovery)
+        assert envelope.total_pv == pytest.approx(expected_pv)
+        result = price_instrument(bond, market, origin, "hazard_rate", extras={"explain": True})
+        assert envelope.total_pv == pytest.approx(result.price)
+        trace = result.explanation
+        assert trace is not None
+        assert not trace.get("truncated")
+        payments = [entry for entry in trace["entries"] if entry["kind"] == "cashflow_pv"]
+        defaults = [entry["metadata"] for entry in trace["entries"] if entry.get("name") == "default_recovery_pv"]
+        assert len(payments) + len(defaults) == len(trace["entries"])
+        assert len(defaults) == len(envelope.recovery)
+        assert all(str(item["interval_end"]) > issue.isoformat() for item in defaults)
+        explained_recovery = sum(item["pv_amount"] for item in defaults)
+        assert explained_recovery == pytest.approx(expected_recovery)
+        assert sum(entry["pv_amount"] for entry in payments) + explained_recovery == pytest.approx(result.price)
+        funding = next(entry for entry in payments if entry["date"] == issue.isoformat())
+        assert funding["pv_amount"] == 0
+        assert funding.get("survival_probability") is None
+
+    book = (
+        Portfolio
+        .builder("SIGNED", "USD", issue)
+        .position(Position("LONG", bond, 1.0))
+        .position(Position("SHORT", bond, -1.0))
+        .build()
+    )
+    valuation = value_portfolio(book, market)
+    assert valuation.get_position_value("LONG").value_native.amount == pytest.approx(88.0)
+    assert valuation.get_position_value("SHORT").value_native.amount == pytest.approx(-88.0)
+
+
+def test_native_swap_pv_uses_each_currency_curve() -> None:
+    from finstack_quant.core.dates import build_periods
+    from finstack_quant.core.market_data import FxMatrix
+    from finstack_quant.core.money import Money
+    from finstack_quant.valuations.instruments import FxSwap
+
+    origin = date(2024, 1, 1)
+    fx = FxMatrix(None)
+    fx.set_quotes([("EUR", "USD", 1.1)])
+    market = MarketContext().insert_fx(fx)
+    for curve, factor in (("USD-OIS", 0.95), ("EUR-OIS", 0.98)):
+        market.insert(
+            DiscountCurve(
+                curve,
+                origin,
+                [(0.0, 1.0), (1.0, factor)],
+                day_count="act_365f",
+                interp="log_linear",
+                extrapolation="extend",
+            )
+        )
+    swap = (
+        FxSwap.example().to_builder().far_date("2024-12-31").far_rate(1.0).notional(Money(100_000_000, "EUR")).build()
+    )
+    envelope = instrument_cashflows(swap, market, origin, "discounting")
+    by_period = envelope.native_pv_by_period(build_periods("2024Q4..Q4").periods)
+    assert by_period["2024Q4"]["USD"].amount == pytest.approx(95_000_000)
+    assert by_period["2024Q4"]["EUR"].amount == pytest.approx(-98_000_000)
+
+
+def test_agency_wal_includes_pending_june_principal() -> None:
+    from finstack_quant.valuations.instruments import AgencyMbsPassthrough
+
+    origin = date(2025, 6, 2)
+    pool = (
+        AgencyMbsPassthrough
+        .example()
+        .to_builder()
+        .issue_date("2025-01-01")
+        .maturity("2025-05-31")
+        .wam_months(1)
+        .last_paid_accrual_end("2025-04-30")
+        .build()
+    )
+    market = MarketContext().insert(
+        DiscountCurve(
+            pool.discount_curve_id,
+            origin,
+            [(0.0, 1.0), (1.0, 0.95)],
+            interp="log_linear",
+            extrapolation="extend",
+            day_count="act_365f",
+        )
+    )
+    result = price_instrument(pool, market, origin, model="discounting", metrics=["wal"])
+    assert result.get_metric("wal") == pytest.approx(23.0 / 360.0)

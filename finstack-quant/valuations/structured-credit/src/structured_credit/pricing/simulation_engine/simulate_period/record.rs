@@ -119,13 +119,13 @@ pub(super) fn record_tranche_flows(
             .get(recipient_key)
             .copied()
             .unwrap_or(Money::from((0_i64, state.currency)));
-        let principal_classified = Money::from_model_value(
+        let principal_classified = Money::from_decimal(
             principal_from_waterfall
-                .amount()
-                .min(payment_received.amount())
-                .max(0.0),
+                .amount_decimal()
+                .min(payment_received.amount_decimal())
+                .max(rust_decimal::Decimal::ZERO),
             state.currency,
-        )?;
+        );
         let interest_paid = payment_received
             .checked_sub(principal_classified)
             .unwrap_or(Money::from((0_i64, state.currency)));

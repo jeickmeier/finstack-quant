@@ -79,7 +79,7 @@ fn floating(spread_bp: f64) -> FloatingRateSpec {
         fixing_calendar_id: None,
         compounding: None,
         overnight_basis: None,
-        fallback: Default::default(),
+        index_day_count: None,
     }
 }
 
@@ -208,8 +208,12 @@ fn balance_guaranteed_swap_keeps_the_floating_senior_note_current_under_a_rate_s
             .map(|(_, amount)| amount.amount())
             .sum::<f64>()
     };
-    // 80M × 7.5% × 31/360 on the first monthly payment date.
-    let expected = 80_000_000.0 * 0.075 * 31.0 / 360.0;
+    // The January 2 SOFR quote is still projected at closing. Its underlying
+    // three-month loan runs January 4 through April 4; the note pays monthly.
+    let three_month_rate = flat_forward_curve(0.06, CLOSE, INDEX)
+        .rate_between_dates(date!(2024 - 01 - 04), date!(2024 - 04 - 04), 91.0 / 360.0)
+        .expect("three-month SOFR quote");
+    let expected = 80_000_000.0 * (three_month_rate + 0.015) * 31.0 / 360.0;
     assert!(
         (a_coupon(&shocked_hedged) - expected).abs() < 1.0,
         "first hedged coupon {} vs {expected}",

@@ -267,104 +267,6 @@ fn default_reset_lag() -> i32 {
     FloatingRateSpec::DEFAULT_RESET_LAG_DAYS
 }
 
-/// Policy for handling floating rate projection failures.
-///
-/// The cashflow builder consults it whenever projecting a floating coupon
-/// fails: a missing forward curve, a pre-cutoff observation with no
-/// `FIXING:{index_id}` series supplied, a reset before the curve base
-/// date, or an overnight or day-count projection error. It never fills a gap
-/// in recorded history: when a curve and a fixing series are both supplied, a
-/// missing pre-cutoff observation is an error under every policy.
-///
-/// A non-`Error` policy replaces the index for the whole coupon (every
-/// overnight observation of the period, not only a failing one), logs
-/// `warn!`, and the coupon still records the substituted index as its
-/// `projected_index_rate`. The default (`Error`) surfaces failures
-/// explicitly; the other variants are explicit opt-in degradation modes. The
-/// bond LSMC pricer applies the policy per overnight observation instead.
-///
-/// # References
-///
-/// - `docs/REFERENCES.md#andersen-piterbarg-interest-rate-modeling`
-/// - `docs/REFERENCES.md#hull-options-futures`
-#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
-#[serde(rename_all = "snake_case")]
-pub enum FloatingRateFallback {
-    /// Return an error with curve ID and reset date (strictest, safest).
-    #[default]
-    Error,
-    /// Treat the index component as zero, so the coupon rate is the spread
-    /// (plus any floors/caps/gearing). An explicit opt-in for spread-only
-    /// projection when no forward curve is available; emits `warn!`.
-    SpreadOnly,
-    /// Use a fixed rate as the index component; emits `warn!`.
-    ///
-    /// The value is a **decimal annual rate**, not basis points: `0.045`
-    /// means 4.5%. This differs from the bp-denominated spread/floor/cap
-    /// fields on [`FloatingRateSpec`] because it substitutes directly for
-    /// the projected index rate.
-    FixedRate(
-        #[serde(with = "finstack_quant_core::wire::decimal")]
-        #[cfg_attr(
-            feature = "json-schema",
-            schemars(with = "finstack_quant_core::wire::DecimalWire")
-        )]
-        rust_decimal::Decimal,
-    ),
-}
-
-impl FloatingRateFallback {
-    /// Returns `true` when the variant is the default (`Error`).
-    ///
-    /// Used by serde `skip_serializing_if` to omit the field from JSON
-    /// when it carries the default value.
-    fn is_default(&self) -> bool {
-        matches!(self, Self::Error)
-    }
-
-    /// Index rate to use when the floating rate cannot be observed or projected.
-    ///
-    /// # Arguments
-    ///
-    /// * `error` - Why the rate is unavailable; returned unchanged under
-    ///   [`Self::Error`].
-    ///
-    /// # Errors
-    ///
-    /// Returns `error` when the policy is [`Self::Error`].
-    pub fn index_rate(
-        &self,
-        error: finstack_quant_core::Error,
-    ) -> finstack_quant_core::Result<f64> {
-        match self {
-            Self::Error => Err(error),
-            Self::SpreadOnly => Ok(0.0),
-            Self::FixedRate(rate) => Ok(rate.as_f64()),
-        }
-    }
-
-    pub(crate) fn resolve_with_warning(
-        &self,
-        error: finstack_quant_core::Error,
-        reset_date: Date,
-        spread_bp: f64,
-        message: &'static str,
-    ) -> finstack_quant_core::Result<f64> {
-        if !matches!(self, Self::Error) {
-            tracing::warn!(
-                reset_date = %reset_date,
-                spread_bp = %spread_bp,
-                fallback = ?self,
-                error = %error,
-                "{message}"
-            );
-        }
-        self.index_rate(error)
-    }
-}
-
 /// Where overnight index floors/caps are applied for daily-compounded rates.
 #[derive(
     Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
@@ -446,11 +348,9 @@ impl OvernightIndexConstraintApplication {
 /// An observation exactly on the cutoff prefers a published same-day fixing
 /// when the series has one, otherwise projects on the curve clock.
 ///
-/// The [`FloatingRateFallback`] policy applies when projection fails and never
-/// fills a gap in a supplied fixing series (see its doc): `Error` (the
-/// default) fails the build with a descriptive message naming the date,
-/// index, and expected series id; `FixedRate(r)` uses `r` as the index rate
-/// for the whole coupon; `SpreadOnly` projects spread-only.
+/// Published observations must be supplied exactly. Only pending observations
+/// use a projection curve; missing dependencies are reported as errors.
+///
 ///
 /// # Example
 ///
@@ -477,7 +377,7 @@ impl OvernightIndexConstraintApplication {
 ///     fixing_calendar_id: None,
 ///     compounding: None,
 ///     overnight_basis: None,
-///     fallback: Default::default(),
+///     index_day_count: None,
 /// };
 /// ```
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -576,24 +476,16 @@ pub struct FloatingRateSpec {
     )]
     pub overnight_index_constraints: OvernightIndexConstraintApplication,
 
-    /// Index reset cadence, for instruments that reset inside a payment period.
-    ///
-    /// The bare cashflow builder does not read it: it observes one term fixing
-    /// at each coupon period's accrual start, with the configured reset lag,
-    /// and overnight methods observe their compiled daily fixing schedule. The
-    /// revolving credit facility builds its intra-period reset grid from it.
+    /// Contractual reset frequency. A simple coupon uses one observation per
+    /// reset component. A payment containing multiple resets requires its
+    /// instrument owner to supply the component dates. Overnight coupons
+    /// observe every fixing business day.
     pub reset_frequency: Tenor,
 
-    /// Expected term-index tenor, checked against the resolved forward curve.
-    ///
-    /// The named forward curve is already the term index (for example a 3M
-    /// EURIBOR curve) and owns the quoted tenor. Projection is
-    /// `fwd.rate(reset_date)`, not a FRA-style average over
-    /// `[reset, reset + tenor]`. The builder and
-    /// [`RateSpec::rate_for_period`](crate::builder::RateSpec::rate_for_period)
-    /// reject schedules when it disagrees with the resolved curve's tenor by
-    /// more than 10%; the curve remains authoritative. Ignored for
-    /// overnight-compounded legs.
+    /// Contractual term-index tenor. Registered indices derive this from the
+    /// benchmark conventions. An explicit tenor must match both the registry
+    /// and any tenor on the resolved curve. A custom index without a specified
+    /// tenor uses the contractual accrual interval. Ignored for overnight rates.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub index_tenor: Option<Tenor>,
 
@@ -631,14 +523,11 @@ pub struct FloatingRateSpec {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub overnight_basis: Option<DayCount>,
 
-    /// Policy when projecting a coupon fails; see [`FloatingRateFallback`]
-    /// for when it applies and what it replaces.
-    ///
-    /// Defaults to `Error`, which surfaces projection failures.
-    /// Set to `SpreadOnly` for spread-only projection, or `FixedRate(r)`
-    /// to use a fixed index rate.
-    #[serde(default, skip_serializing_if = "FloatingRateFallback::is_default")]
-    pub fallback: FloatingRateFallback,
+    /// Annualization convention for a custom term benchmark. Registered indices
+    /// require the registered day count if this is supplied. When the custom
+    /// index value period differs from the coupon period this field is required.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub index_day_count: Option<DayCount>,
 }
 
 impl FloatingRateSpec {
@@ -714,7 +603,7 @@ impl FloatingRateSpec {
     /// Reset lag in business days when a spec omits it: `2` (T-2).
     pub(crate) const DEFAULT_RESET_LAG_DAYS: i32 = 2;
 
-    /// Shared preset skeleton: unit gearing, no floors/caps, `Error` fallback.
+    /// Shared preset skeleton: unit gearing and no floors/caps.
     fn preset(
         benchmark: &str,
         spread_bp: Decimal,
@@ -740,7 +629,7 @@ impl FloatingRateSpec {
             fixing_calendar_id: Some(fixing_calendar_id.into()),
             compounding: None,
             overnight_basis: None,
-            fallback: FloatingRateFallback::Error,
+            index_day_count: None,
         }
     }
 
@@ -749,7 +638,7 @@ impl FloatingRateSpec {
     /// Index id `USD-SOFR`, daily compounding in arrears on
     /// an Act/360 basis, no reset lag (the ARRC convention places the lag on
     /// payment, see [`super::ScheduleParams::usd_sofr_swap`]), `sofr` fixing
-    /// calendar, unit gearing, no floors or caps, `Error` fallback. The fixing
+    /// calendar, unit gearing, no floors or caps. The fixing
     /// calendar follows Treasury repo value dates, including Good Friday
     /// closures, independently of the schedule's payment calendar.
     ///
@@ -785,7 +674,7 @@ impl FloatingRateSpec {
     ///
     /// Index id `GBP-SONIA`, daily compounding in arrears on an
     /// Act/365F basis, no reset lag, GBLO fixing calendar, unit gearing, no
-    /// floors or caps, `Error` fallback. Pair with
+    /// floors or caps. Pair with
     /// [`super::ScheduleParams::gbp_sonia_swap`].
     ///
     /// # Arguments
@@ -817,7 +706,7 @@ impl FloatingRateSpec {
     /// Index id `EUR-EURIBOR-3M`, one fixing per coupon period at its lagged
     /// accrual start, with a two-business-day reset lag on the TARGET2
     /// calendar, explicit 3M index
-    /// tenor, unit gearing, no floors or caps, `Error` fallback.
+    /// tenor, unit gearing, no floors or caps.
     ///
     /// # Arguments
     ///

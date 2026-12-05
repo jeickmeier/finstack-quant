@@ -239,7 +239,7 @@ Commodity presets all return USD. Power uses T+1/ModifiedFollowing/nerc; gold an
   requires quote orientation, while the trade-date helper still selects
   BasePerSettlement. The [bond constructors](../../../../finstack-quant/valuations/fixed-income/src/bond/types/construction.rs)
   retain inferred fixed and floating construction presets.
-- The [USD-Deposit row](../../../../finstack-quant/valuations/core/data/conventions/rate_index_conventions.json)
+- The [USD-Deposit row](../../../../finstack-quant/cashflows/data/rate_index_conventions.json)
   has `1D`, but the scalar calibration template supplies cash at the
   quoted maturity. That synthetic template is not an observed one-day
   term benchmark.

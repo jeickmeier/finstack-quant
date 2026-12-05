@@ -3,7 +3,7 @@
   "sources": [
     {
       "path": "finstack-quant/valuations/tests/instruments/pricing-cases.json",
-      "sha256": "9eda32cd0bf613dd6324a74821a06611b1197e315483a7e358b37e6f5abf4e56"
+      "sha256": "6011b4880aeba1d174a876d3867ef827dc4535368e617040ded78ef56baacc83"
     },
     {
       "path": "finstack-quant/valuations/tests/instruments/json_examples/interest_rate_swap.json",
@@ -29,13 +29,13 @@
         "as_of": "2023-12-28",
         "base_currency": "USD",
         "total_initial_margin": {
-          "amount": "844986.3136094112",
+          "amount": "844853.0047169991",
           "currency": "USD"
         },
         "by_csa": {
           "CSA-B": {
             "gross_initial_margin": {
-              "amount": "563324.2090729409",
+              "amount": "563235.3364779995",
               "currency": "USD"
             },
             "required_collateral": {
@@ -54,7 +54,7 @@
           },
           "USD-REGULATORY-CSA": {
             "gross_initial_margin": {
-              "amount": "281662.10453647043",
+              "amount": "281617.66823899973",
               "currency": "USD"
             },
             "required_collateral": {
@@ -89,7 +89,7 @@
           "currency": "USD"
         },
         "total_margin": {
-          "amount": "844986.3136094112",
+          "amount": "844853.0047169991",
           "currency": "USD"
         },
         "netting_sets": [
@@ -102,7 +102,7 @@
             "csa_id": "CSA-B",
             "as_of": "2023-12-28",
             "initial_margin": {
-              "amount": "563324.2090729409",
+              "amount": "563235.3364779995",
               "currency": "USD"
             },
             "variation_margin": {
@@ -110,7 +110,7 @@
               "currency": "USD"
             },
             "total_margin": {
-              "amount": "563324.2090729409",
+              "amount": "563235.3364779995",
               "currency": "USD"
             },
             "position_count": 1,
@@ -121,13 +121,13 @@
               "ir_delta": [
                 ["USD", "10Y", 84.38926881272346],
                 ["USD", "15Y", 0],
-                ["USD", "1Y", 51.145708264783025],
+                ["USD", "1Y", 51.145708265015855],
                 ["USD", "20Y", 0],
-                ["USD", "2Y", 113.98388471640646],
+                ["USD", "2Y", 139.28053029929288],
                 ["USD", "30Y", 0],
-                ["USD", "3Y", 272.7286331381183],
-                ["USD", "5Y", 8875.76004466461],
-                ["USD", "6M", -12.971304634818807]
+                ["USD", "3Y", 222.8798899485264],
+                ["USD", "5Y", 8900.545168205863],
+                ["USD", "6M", -12.971304635284469]
               ],
               "ir_vega": [],
               "credit_qualifying_delta": [],
@@ -144,7 +144,7 @@
             },
             "im_breakdown": {
               "IR_Delta": {
-                "amount": "563324.2090729409",
+                "amount": "563235.3364779995",
                 "currency": "USD"
               }
             }
@@ -158,7 +158,7 @@
             "csa_id": "USD-REGULATORY-CSA",
             "as_of": "2023-12-28",
             "initial_margin": {
-              "amount": "281662.10453647043",
+              "amount": "281617.66823899973",
               "currency": "USD"
             },
             "variation_margin": {
@@ -166,7 +166,7 @@
               "currency": "USD"
             },
             "total_margin": {
-              "amount": "281662.10453647043",
+              "amount": "281617.66823899973",
               "currency": "USD"
             },
             "position_count": 1,
@@ -177,13 +177,13 @@
               "ir_delta": [
                 ["USD", "10Y", 42.19463440636173],
                 ["USD", "15Y", 0],
-                ["USD", "1Y", 25.572854132391512],
+                ["USD", "1Y", 25.572854132507928],
                 ["USD", "20Y", 0],
-                ["USD", "2Y", 56.99194235820323],
+                ["USD", "2Y", 69.64026514964644],
                 ["USD", "30Y", 0],
-                ["USD", "3Y", 136.36431656905916],
-                ["USD", "5Y", 4437.880022332305],
-                ["USD", "6M", -6.485652317409404]
+                ["USD", "3Y", 111.4399449742632],
+                ["USD", "5Y", 4450.272584102931],
+                ["USD", "6M", -6.485652317642234]
               ],
               "ir_vega": [],
               "credit_qualifying_delta": [],
@@ -200,7 +200,7 @@
             },
             "im_breakdown": {
               "IR_Delta": {
-                "amount": "281662.10453647043",
+                "amount": "281617.66823899973",
                 "currency": "USD"
               }
             }
@@ -224,13 +224,13 @@
         "as_of": "2023-12-28",
         "base_currency": "USD",
         "total_initial_margin": {
-          "amount": "844986.3136094112",
+          "amount": "844853.0047169991",
           "currency": "USD"
         },
         "by_csa": {
           "CSA-B": {
             "gross_initial_margin": {
-              "amount": "563324.2090729409",
+              "amount": "563235.3364779995",
               "currency": "USD"
             },
             "required_collateral": {
@@ -249,7 +249,7 @@
           },
           "USD-REGULATORY-CSA": {
             "gross_initial_margin": {
-              "amount": "281662.10453647043",
+              "amount": "281617.66823899973",
               "currency": "USD"
             },
             "required_collateral": {
@@ -284,7 +284,7 @@
           "currency": "USD"
         },
         "total_margin": {
-          "amount": "844986.3136094112",
+          "amount": "844853.0047169991",
           "currency": "USD"
         },
         "netting_sets": [
@@ -297,7 +297,7 @@
             "csa_id": "CSA-B",
             "as_of": "2023-12-28",
             "initial_margin": {
-              "amount": "563324.2090729409",
+              "amount": "563235.3364779995",
               "currency": "USD"
             },
             "variation_margin": {
@@ -305,7 +305,7 @@
               "currency": "USD"
             },
             "total_margin": {
-              "amount": "563324.2090729409",
+              "amount": "563235.3364779995",
               "currency": "USD"
             },
             "position_count": 1,
@@ -316,13 +316,13 @@
               "ir_delta": [
                 ["USD", "10Y", 84.38926881272346],
                 ["USD", "15Y", 0],
-                ["USD", "1Y", 51.145708264783025],
+                ["USD", "1Y", 51.145708265015855],
                 ["USD", "20Y", 0],
-                ["USD", "2Y", 113.98388471640646],
+                ["USD", "2Y", 139.28053029929288],
                 ["USD", "30Y", 0],
-                ["USD", "3Y", 272.7286331381183],
-                ["USD", "5Y", 8875.76004466461],
-                ["USD", "6M", -12.971304634818807]
+                ["USD", "3Y", 222.8798899485264],
+                ["USD", "5Y", 8900.545168205863],
+                ["USD", "6M", -12.971304635284469]
               ],
               "ir_vega": [],
               "credit_qualifying_delta": [],
@@ -339,7 +339,7 @@
             },
             "im_breakdown": {
               "IR_Delta": {
-                "amount": "563324.2090729409",
+                "amount": "563235.3364779995",
                 "currency": "USD"
               }
             }
@@ -353,7 +353,7 @@
             "csa_id": "USD-REGULATORY-CSA",
             "as_of": "2023-12-28",
             "initial_margin": {
-              "amount": "281662.10453647043",
+              "amount": "281617.66823899973",
               "currency": "USD"
             },
             "variation_margin": {
@@ -361,7 +361,7 @@
               "currency": "USD"
             },
             "total_margin": {
-              "amount": "281662.10453647043",
+              "amount": "281617.66823899973",
               "currency": "USD"
             },
             "position_count": 1,
@@ -372,13 +372,13 @@
               "ir_delta": [
                 ["USD", "10Y", 42.19463440636173],
                 ["USD", "15Y", 0],
-                ["USD", "1Y", 25.572854132391512],
+                ["USD", "1Y", 25.572854132507928],
                 ["USD", "20Y", 0],
-                ["USD", "2Y", 56.99194235820323],
+                ["USD", "2Y", 69.64026514964644],
                 ["USD", "30Y", 0],
-                ["USD", "3Y", 136.36431656905916],
-                ["USD", "5Y", 4437.880022332305],
-                ["USD", "6M", -6.485652317409404]
+                ["USD", "3Y", 111.4399449742632],
+                ["USD", "5Y", 4450.272584102931],
+                ["USD", "6M", -6.485652317642234]
               ],
               "ir_vega": [],
               "credit_qualifying_delta": [],
@@ -395,7 +395,7 @@
             },
             "im_breakdown": {
               "IR_Delta": {
-                "amount": "281662.10453647043",
+                "amount": "281617.66823899973",
                 "currency": "USD"
               }
             }

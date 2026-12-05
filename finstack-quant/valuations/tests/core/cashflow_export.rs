@@ -149,7 +149,12 @@ fn malformed_instrument_precedes_model_and_date_errors() {
 #[test]
 fn mixed_currency_fx_swap_rows_use_native_curves_and_reporting_currency_pv() {
     let as_of = Date::from_calendar_date(2024, Month::January, 1).expect("date");
-    let swap = FxSwap::example().expect("example");
+    let mut swap = FxSwap::example().expect("example");
+    swap.far_date = time::macros::date!(2024 - 12 - 31);
+    swap.far_rate = Some(1.0);
+    swap.scenario_pricing_overrides =
+        ScenarioPricingOverrides::default().with_scenario_price_shock_decimal(-0.10);
+    swap.notional = Money::from((100_000_000_i64, Currency::EUR));
     let provider = Arc::new(SimpleFxProvider::new());
     provider
         .set_quotes(&[(Currency::EUR, Currency::USD, 1.10)])
@@ -169,7 +174,7 @@ fn mixed_currency_fx_swap_rows_use_native_curves_and_reporting_currency_pv() {
         .insert(
             DiscountCurve::builder("EUR-OIS")
                 .base_date(as_of)
-                .knots([(0.0, 1.0), (1.0, 0.97)])
+                .knots([(0.0, 1.0), (1.0, 0.98)])
                 .day_count(finstack_quant_core::dates::DayCount::Act365F)
                 .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
                 .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
@@ -197,13 +202,29 @@ fn mixed_currency_fx_swap_rows_use_native_curves_and_reporting_currency_pv() {
     assert!(envelope.flows.iter().any(|row| {
         row.currency == Currency::USD && row.discount_curve_id.as_str() == "USD-OIS"
     }));
+    let far_period = finstack_quant_core::dates::Period {
+        id: finstack_quant_core::dates::PeriodId::quarter(2024, 4).expect("quarter"),
+        start: time::macros::date!(2024 - 10 - 01),
+        end: time::macros::date!(2025 - 01 - 01),
+        is_actual: false,
+    };
+    let totals = envelope
+        .native_pv_by_period(&[far_period])
+        .expect("native PV buckets");
+    let usd = totals.get_amount("2024Q4", Currency::USD).expect("USD leg");
+    let eur = totals.get_amount("2024Q4", Currency::EUR).expect("EUR leg");
+    assert!((usd.amount() - 95_000_000.0).abs() < 1e-7);
+    assert!((eur.amount() + 98_000_000.0).abs() < 1e-7);
+    assert_eq!(envelope.scenario_price_shock_decimal, Some(-0.10));
     for row in &envelope.flows {
-        if row.currency == Currency::EUR {
+        let fx = if row.currency == Currency::EUR {
             assert_eq!(row.fx_rate, Some(1.10));
-            assert!((row.native_pv * 1.10 - row.pv).abs() < 0.01);
+            1.10
         } else {
             assert!(row.fx_rate.is_none());
-        }
+            1.0
+        };
+        assert!((row.native_pv.map_or(0.0, |pv| pv.amount()) * fx * 0.90 - row.pv).abs() < 1e-7);
     }
 }
 
@@ -279,7 +300,7 @@ fn discounting_reconciles_with_schedule_pv_for_fixed_bond() {
         assert!(row.discount_factor > 0.0);
         assert!(row.fx_rate.is_none());
         if row.date > as_of_date {
-            assert!((row.pv - row.native_pv).abs() < 1e-9);
+            assert!((row.pv - row.native_pv.map_or(0.0, |pv| pv.amount())).abs() < 1e-9);
         }
     }
     assert!(envelope.scenario_price_shock_decimal.is_none());
@@ -588,13 +609,105 @@ fn rejects_unsupported_model_for_equity_option_style_instrument() {
     );
 }
 
-// NOTE: A hazard_rate reconciliation test would require an instrument that
-// (a) declares a canonical credit-curve dependency AND (b) has a
-// registered `HazardRate` pricer. The existing CDS and bond-with-hazard
-// pathways satisfy both via the instrument JSON layer, which is exercised
-// by the workspace-wide test suite (see `tests/instruments/cds/`). The
-// per-flow PV formula here is byte-identical to the one validated by
-// `period_pv.rs::test_periodized_pv_credit_adjusted_matches_detailed_engine`.
+#[test]
+fn bond_recovery_is_funded_and_attributed_to_default_intervals() {
+    use finstack_quant_core::explain::{ExplainOpts, TraceEntry};
+    use finstack_quant_core::math::Compounding;
+    use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
+    use finstack_quant_valuations::instruments::PricingOptions;
+    use time::macros::date;
+
+    let as_of = date!(2024 - 04 - 02);
+    let issue = date!(2025 - 04 - 02);
+    let maturity = date!(2026 - 04 - 02);
+    let mut bond = Bond::zero_coupon(
+        "FUNDED",
+        Money::from((100_i64, Currency::USD)),
+        issue,
+        maturity,
+        Compounding::Continuous,
+        "USD-OIS",
+    )
+    .expect("bond");
+    bond.credit_curve_id = Some("ISSUER".into());
+    let market = MarketContext::new()
+        .insert(
+            DiscountCurve::builder("USD-OIS")
+                .base_date(as_of)
+                .day_count(DayCount::Act365F)
+                .interp(InterpStyle::LogLinear)
+                .extrapolation(ExtrapolationPolicy::Extend)
+                .knots([(0.0, 1.0), (3.0, 1.0)])
+                .build()
+                .expect("zero rates"),
+        )
+        .expect("discount")
+        .insert(
+            HazardCurve::builder("ISSUER")
+                .base_date(as_of)
+                .day_count(DayCount::Act365F)
+                .knots([(3.0, -0.8_f64.ln())])
+                .recovery_rate(0.4)
+                .build()
+                .expect("issuer"),
+        )
+        .expect("hazard");
+    for (origin, survival_to_funding) in [(as_of, 0.8), (issue, 1.0)] {
+        let envelope = instrument_cashflows(&bond, &market, &origin.to_string(), "hazard_rate")
+            .expect("bond decomposition");
+        assert!(envelope.recovery.iter().all(|r| r.date > issue));
+        let expected_recovery = survival_to_funding * 0.2 * 40.0;
+        let actual_recovery: f64 = envelope.recovery.iter().map(|r| r.native_pv.amount()).sum();
+        assert!((actual_recovery - expected_recovery).abs() < 1e-7);
+        assert!((envelope.total_pv - 88.0 * survival_to_funding).abs() < 1e-7);
+        let priced = bond
+            .price_with_metrics(
+                &market,
+                origin,
+                &[],
+                PricingOptions::default()
+                    .with_model(ModelKey::HazardRate)
+                    .with_explain(ExplainOpts::enabled()),
+            )
+            .expect("explained hazard price");
+        let trace = priced.explanation.expect("trace");
+        assert!(!trace.is_truncated());
+        let (mut cash_pv, mut recovery_pv) = (0.0, 0.0);
+        for entry in &trace.entries {
+            match entry {
+                TraceEntry::CashflowPV {
+                    date,
+                    pv_amount,
+                    survival_probability,
+                    ..
+                } => {
+                    if *date == issue {
+                        assert_eq!(*pv_amount, 0.0);
+                        assert!(survival_probability.is_none());
+                    }
+                    cash_pv += pv_amount;
+                }
+                TraceEntry::ComputationStep {
+                    name,
+                    metadata: Some(metadata),
+                    ..
+                } if name == "default_recovery_pv" => {
+                    recovery_pv += metadata["pv_amount"].as_f64().expect("reporting PV");
+                }
+                other @ TraceEntry::ComputationStep { .. } => {
+                    panic!("unexpected hazard trace entry {other:?}")
+                }
+            }
+        }
+        assert!((recovery_pv - expected_recovery).abs() < 1e-7);
+        assert!((cash_pv + recovery_pv - priced.value.amount()).abs() < 1e-7);
+        let annual = envelope.calendar_year_ladder_by_currency().expect("ladder");
+        assert!(
+            (annual[0].rows.iter().map(|r| r.pv).sum::<f64>() - envelope.total_pv).abs() < 1e-7
+        );
+        assert!(envelope.flows.iter().all(|r| r.kind != CFKind::Recovery));
+    }
+}
 
 /// Outstanding principal a row moves, read only from exported fields.
 fn principal_effect(row: &CashflowRow) -> f64 {
@@ -617,6 +730,14 @@ fn principal_effect(row: &CashflowRow) -> f64 {
 fn assert_balances_roll(envelope: &InstrumentCashflowEnvelope, opening: f64, closing: f64) {
     let mut previous: Option<f64> = None;
     for row in &envelope.flows {
+        if row.beginning_balance.is_none() {
+            assert!(row.ending_balance.is_none());
+            assert!(row.principal_date.is_none() && row.accrual_end.is_none());
+            assert!(envelope.flows.iter().any(|other| {
+                other.principal_date == Some(row.date) && principal_effect(other) != 0.0
+            }));
+            continue;
+        }
         let begin = row.beginning_balance.expect("beginning balance");
         let end = row.ending_balance.expect("ending balance");
         assert!(

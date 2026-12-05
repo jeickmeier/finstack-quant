@@ -140,7 +140,11 @@ it("prices default risk on a hazard curve, and a curve with no recipe errors CS0
     "calibration recipe",
   );
 });
-it("a floating coupon has a discount margin and no par asset swap", () => {
+it("prices the floating coupon spread and pre-release settlement OAS", () => {
+  // Repricing at settlement with the July 15 forecast fixed at 3.94536707784%
+  // (July 17–October 17, ACT/360) gives the same option-adjusted spread.
+  expect(value(cases.frn, "oas")).toBeCloseTo(0.025945764994, 10);
+  expect(value(cases.frn, "discount_margin")).toBeGreaterThan(0);
   expect(failing(cases.frn)).toEqual([
     "g_spread",
     "asw_par",

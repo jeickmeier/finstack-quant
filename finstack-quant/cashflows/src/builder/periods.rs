@@ -21,11 +21,8 @@ use finstack_quant_core::dates::calendar_by_id_strict;
 /// **business days** using the fixing calendar (or accrual calendar), then adjusted
 /// to a business day using the specified business-day convention.
 ///
-/// With a zero lag, the reset date is exactly the accrual start. Callers that
-/// require a business-day fixing must provide an adjusted accrual start or a
-/// positive reset lag; silently moving an explicit zero-lag reset earlier
-/// changes the contract and can incorrectly turn a new trade into a seasoned
-/// one that requires historical fixings.
+/// With a zero lag the supplied convention still adjusts the date. An
+/// explicitly unadjusted date retains the contractual accrual start.
 ///
 /// # Arguments
 ///
@@ -47,9 +44,6 @@ pub fn compute_reset_date(
         return Err(finstack_quant_core::Error::Validation(format!(
             "reset_lag_days must be non-negative; got {reset_lag_days}"
         )));
-    }
-    if reset_lag_days == 0 {
-        return Ok(accrual_start);
     }
 
     // Business-day subtraction avoids weekend/holiday traps where calendar-day subtraction
@@ -451,7 +445,7 @@ pub(crate) fn prorated_actual_accrual(
 /// * `start` - Inclusive start of the subperiod being accrued.
 /// * `end` - Exclusive end of the subperiod being accrued.
 /// * `context` - Original calendar, frequency, ICMA reference dates, and termination status.
-pub(crate) fn contractual_accrual(
+pub fn contractual_accrual(
     day_count: DayCount,
     full_period: (Date, Date),
     start: Date,
@@ -655,6 +649,65 @@ pub fn build_periods(
     let params = params.validated_effective()?;
     let periods = generate_periods_with_adjustment(&params)?;
     enrich_periods(periods, &params)
+}
+
+/// Resolve a facility's contractual term-rate reset grid within its payment periods.
+///
+/// # Arguments
+///
+/// * `spec` - Contractual rate terms. Simple coupons use the specified reset
+///   frequency independently of the index deposit tenor. Overnight coupons
+///   retain their daily observation conventions.
+/// * `schedule` - Coupon payment frequency, stub, end-of-month, calendar and
+///   roll conventions used to determine the parent accrual periods.
+/// * `start` - First contractual accrual date of the facility or term-out phase.
+/// * `end` - Last contractual accrual date, including any accelerated maturity.
+///
+/// Returns the ordered component starts for a distinct term reset cadence.
+/// An overnight or single-reset coupon needs no separate grid.
+///
+/// # Errors
+///
+/// Returns an error for invalid schedule conventions or for a term reset
+/// cadence longer than its contractual payment cadence.
+pub fn term_reset_starts(
+    spec: &super::FloatingRateSpec,
+    schedule: &ScheduleParams,
+    start: Date,
+    end: Date,
+) -> finstack_quant_core::Result<Option<Vec<Date>>> {
+    use super::FloatingLegCompounding;
+    use BusinessDayConvention::Unadjusted;
+
+    if spec.compounding.unwrap_or_default() != FloatingLegCompounding::Simple
+        || spec.reset_frequency == schedule.frequency
+    {
+        return Ok(None);
+    }
+    let coupons = build_periods(BuildPeriodsParams::from_schedule(
+        schedule, start, end, None,
+    ))?;
+    let mut reset_schedule = schedule.clone();
+    reset_schedule.frequency = spec.reset_frequency;
+    let mut starts = Vec::new();
+    for coupon in coupons {
+        let start = coupon.accrual_start;
+        if spec.reset_frequency.add_to_date(start, None, Unadjusted)?
+            > schedule.frequency.add_to_date(start, None, Unadjusted)?
+        {
+            return Err(finstack_quant_core::Error::Validation(
+                "loan reset cadence must be at least as frequent as payments".into(),
+            ));
+        }
+        let resets = build_periods(BuildPeriodsParams::from_schedule(
+            &reset_schedule,
+            start,
+            coupon.accrual_end,
+            None,
+        ))?;
+        starts.extend(resets.into_iter().map(|period| period.accrual_start));
+    }
+    Ok(Some(starts))
 }
 
 #[cfg(test)]

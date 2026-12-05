@@ -21,6 +21,7 @@ use crate::fixings::ProjectedFixing;
 use finstack_quant_core::InputError;
 use finstack_quant_core::cashflow::{CFKind, CashFlowParams};
 use finstack_quant_core::dates::{Date, DayCount};
+use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::fixings::fixing_series_id;
 use finstack_quant_core::market_data::scalars::ScalarTimeSeries;
 use finstack_quant_core::market_data::term_structures::ForwardCurve;
@@ -28,6 +29,11 @@ use finstack_quant_core::money::Money;
 use rust_decimal::Decimal;
 use std::sync::Arc;
 use tracing::debug;
+
+type FloatInputs<'a> = (
+    Vec<Option<Arc<ForwardCurve>>>,
+    Vec<Option<&'a ScalarTimeSeries>>,
+);
 
 pub(super) struct CompiledCashFlowPlan {
     pub(super) notional: Notional,
@@ -81,8 +87,8 @@ impl CompiledCashFlowPlan {
         d: Date,
         state: &mut BuildState,
     ) -> finstack_quant_core::Result<Decimal> {
-        let first = self.principal_events.partition_point(|ev| ev.date < d);
         let mut funded = Decimal::ZERO;
+        let first = self.principal_events.partition_point(|ev| ev.date < d);
         for ev in self.principal_events[first..]
             .iter()
             .take_while(|ev| ev.date == d)
@@ -198,19 +204,18 @@ impl CompiledCashFlowPlan {
         projected_rates: &[ProjectedPeriodRate],
     ) -> finstack_quant_core::Result<()> {
         let ccy = self.notional.initial.currency();
-        let mut coupon_summary = emit_fixed_coupons_on(d, &self.fixed_schedules, ccy, state)?;
-        let float_summary = emit_float_coupons_on(d, &self.float_schedules, ccy, market, state)?;
-        coupon_summary.merge(float_summary)?;
-        if coupon_summary.pik_interest > rust_decimal::Decimal::ZERO {
-            state.outstanding = state
-                .outstanding
-                .checked_add(coupon_summary.pik_interest)
-                .ok_or_else(|| {
-                    finstack_quant_core::Error::Validation(
-                        "outstanding principal exceeds the supported decimal range".into(),
-                    )
-                })?;
-        }
+        let mut stock = Money::from_decimal(state.outstanding, ccy);
+        let mut coupon_summary =
+            emit_fixed_coupons_on(d, &self.fixed_schedules, ccy, &mut stock, state)?;
+        coupon_summary.merge(emit_float_coupons_on(
+            d,
+            &self.float_schedules,
+            ccy,
+            market,
+            &mut stock,
+            state,
+        )?)?;
+        state.outstanding = stock.amount_decimal();
         let funded = self.process_principal_events(d, state)?;
         let ctx = AmortizationContext {
             date: d,
@@ -290,52 +295,31 @@ impl CompiledCashFlowPlan {
         Ok(dates)
     }
 
+    fn floating_market_inputs<'a>(&self, market: Option<&'a MarketContext>) -> FloatInputs<'a> {
+        self.float_schedules
+            .iter()
+            .map(|schedule| {
+                let spec = &schedule.spec.rate_spec;
+                (
+                    market.and_then(|ctx| ctx.get_forward(spec.forward_curve_id.as_str()).ok()),
+                    market.and_then(|ctx| {
+                        ctx.get_series(fixing_series_id(spec.index_id.as_str()))
+                            .ok()
+                    }),
+                )
+            })
+            .unzip()
+    }
+
     /// Project exact `(year_fraction, rate)` for every coupon period of this compiled plan.
     pub(super) fn project_period_rates(
         &self,
         curves: Option<&finstack_quant_core::market_data::context::MarketContext>,
         observation_date: Option<Date>,
     ) -> finstack_quant_core::Result<Vec<ProjectedPeriodRate>> {
-        let (resolved_curves, resolved_fixings): (
-            Vec<Option<Arc<ForwardCurve>>>,
-            Vec<Option<&ScalarTimeSeries>>,
-        ) = if let Some(mkt) = curves {
-            self.float_schedules
-                .iter()
-                .map(|schedule| {
-                    let forward_curve_id = schedule.spec.rate_spec.forward_curve_id.as_str();
-                    (
-                        mkt.get_forward(forward_curve_id).ok(),
-                        mkt.get_series(fixing_series_id(schedule.spec.rate_spec.index_id.as_str()))
-                            .ok(),
-                    )
-                })
-                .unzip()
-        } else {
-            (
-                vec![None; self.float_schedules.len()],
-                vec![None; self.float_schedules.len()],
-            )
-        };
-        for (schedule, resolved_curve) in self.float_schedules.iter().zip(&resolved_curves) {
-            let Some(curve) = resolved_curve.as_deref() else {
-                continue;
-            };
-            if schedule
-                .spec
-                .rate_spec
-                .compounding
-                .is_some_and(|c| c.is_overnight())
-            {
-                continue;
-            }
-            validate_index_tenor_match(
-                schedule.spec.rate_spec.index_tenor,
-                curve,
-                schedule.spec.rate_spec.forward_curve_id.as_str(),
-            )?;
-        }
+        let (resolved_curves, resolved_fixings) = self.floating_market_inputs(curves);
         let market_view = ResolvedFloatMarket {
+            snapshot: curves,
             curves: &resolved_curves,
             observation_date,
             fixings: &resolved_fixings,
@@ -370,48 +354,9 @@ impl CompiledCashFlowPlan {
             );
         }
 
-        let (resolved_curves, resolved_fixings): (
-            Vec<Option<Arc<ForwardCurve>>>,
-            Vec<Option<&ScalarTimeSeries>>,
-        ) = if let Some(mkt) = curves {
-            self.float_schedules
-                .iter()
-                .map(|schedule| {
-                    let forward_curve_id = schedule.spec.rate_spec.forward_curve_id.as_str();
-                    (
-                        mkt.get_forward(forward_curve_id).ok(),
-                        mkt.get_series(fixing_series_id(schedule.spec.rate_spec.index_id.as_str()))
-                            .ok(),
-                    )
-                })
-                .unzip()
-        } else {
-            (
-                vec![None; self.float_schedules.len()],
-                vec![None; self.float_schedules.len()],
-            )
-        };
-
-        for (schedule, resolved_curve) in self.float_schedules.iter().zip(&resolved_curves) {
-            let Some(curve) = resolved_curve.as_deref() else {
-                continue;
-            };
-            if schedule
-                .spec
-                .rate_spec
-                .compounding
-                .is_some_and(|c| c.is_overnight())
-            {
-                continue;
-            }
-            validate_index_tenor_match(
-                schedule.spec.rate_spec.index_tenor,
-                curve,
-                schedule.spec.rate_spec.forward_curve_id.as_str(),
-            )?;
-        }
-
+        let (resolved_curves, resolved_fixings) = self.floating_market_inputs(curves);
         let market_view = ResolvedFloatMarket {
+            snapshot: curves,
             curves: &resolved_curves,
             observation_date,
             fixings: &resolved_fixings,
@@ -431,43 +376,17 @@ impl CompiledCashFlowPlan {
         }
 
         let flows = state.flows;
-        let (meta, out_day_count) = finalize_flows(
+        let (mut meta, out_day_count) = finalize_flows(
             &self.fixed_schedules,
             &self.float_schedules,
             self.issue,
             self.maturity,
             state.projected_fixings,
         );
+        meta.overnight_coupons = state.overnight_coupons;
         debug!(flows = flows.len(), "cashflow schedule: project complete");
-        let schedule =
-            CashFlowSchedule::from_flows(flows, self.notional.clone(), out_day_count, meta);
-        schedule.validate()?;
-        Ok(schedule)
+        CashFlowSchedule::from_flows(flows, self.notional.clone(), out_day_count, meta)
     }
-}
-
-/// Reject term-index tenors that disagree with the resolved forward curve's metadata tenor by > 10%.
-pub(crate) fn validate_index_tenor_match(
-    index_tenor: Option<finstack_quant_core::dates::Tenor>,
-    curve: &ForwardCurve,
-    forward_curve_id: &str,
-) -> finstack_quant_core::Result<()> {
-    let (Some(spec_tenor), Some(curve_tenor)) = (index_tenor, curve.index_tenor()) else {
-        return Ok(());
-    };
-    if spec_tenor == curve_tenor {
-        return Ok(());
-    }
-    let spec_years = spec_tenor.to_years_approx();
-    let curve_years = curve_tenor.to_years_approx();
-    if curve_years > 0.0 && spec_years > 0.0 && (spec_years - curve_years).abs() / curve_years > 0.1
-    {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "floating leg index_tenor {spec_tenor:?} ({spec_years:.6}y) disagrees with resolved \
-             forward curve '{forward_curve_id}' tenor {curve_tenor:?} ({curve_years:.6}y)"
-        )));
-    }
-    Ok(())
 }
 
 /// Build the metadata and representative day count of a compiled schedule.
@@ -492,6 +411,8 @@ fn finalize_flows(
     cals.sort_unstable();
     cals.dedup();
     let meta = CashFlowMeta {
+        untracked_principal: false,
+        overnight_coupons: Vec::new(),
         projected_fixings,
         calendar_ids: cals,
         commitment: None,

@@ -2,16 +2,16 @@
   "artifacts": [
     {
       "$id": "https://finstack_quant.dev/schemas/cashflow/1/accrual_config.schema.json",
-      "bytes": 4267,
+      "bytes": 2280,
       "kind": "input",
       "path": "schemas/cashflow/1/accrual_config.schema.json",
-      "summary": "Accrual method, ex-coupon rule, PIK inclusion and coupon frequency for accrued interest.",
+      "summary": "Optional ex-coupon rule and coupon frequency for linear quotation of the original cash coupon.",
       "title": "AccrualConfig",
       "type_name": "AccrualConfig"
     },
     {
       "$id": "https://finstack_quant.dev/schemas/cashflow/1/amortization_spec.schema.json",
-      "bytes": 13747,
+      "bytes": 13636,
       "kind": "component",
       "path": "schemas/cashflow/1/amortization_spec.schema.json",
       "summary": "How principal is repaid over the schedule.",
@@ -20,7 +20,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/cashflow/1/cashflow_schedule.schema.json",
-      "bytes": 43351,
+      "bytes": 72623,
       "kind": "output",
       "path": "schemas/cashflow/1/cashflow_schedule.schema.json",
       "summary": "Ordered classified cashflows with their notional, day count and schedule metadata.",
@@ -29,7 +29,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/cashflow/1/cashflow_schedule_build_spec.schema.json",
-      "bytes": 89357,
+      "bytes": 86571,
       "kind": "input",
       "path": "schemas/cashflow/1/cashflow_schedule_build_spec.schema.json",
       "summary": "Notional, dates, coupon program, fees and principal events that build a schedule.",
@@ -47,7 +47,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/cashflow/1/default_model_spec.schema.json",
-      "bytes": 4168,
+      "bytes": 4185,
       "kind": "component",
       "path": "schemas/cashflow/1/default_model_spec.schema.json",
       "summary": "CDR curve, cumulative-loss or timing assumption driving defaults.",
@@ -65,7 +65,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/cashflow/1/floating_coupon_spec.schema.json",
-      "bytes": 30911,
+      "bytes": 28236,
       "kind": "component",
       "path": "schemas/cashflow/1/floating_coupon_spec.schema.json",
       "summary": "Index, spread, caps and floors, reset rules and schedule for one floating leg.",
@@ -101,7 +101,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/cashflow/1/schedule_build_opts.schema.json",
-      "bytes": 6210,
+      "bytes": 40221,
       "kind": "input",
       "path": "schemas/cashflow/1/schedule_build_opts.schema.json",
       "summary": "Notional hint and metadata stamped on a schedule built from dated or classified flows.",
@@ -119,7 +119,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/cashflow/1/sculpted_debt_result.schema.json",
-      "bytes": 54131,
+      "bytes": 83403,
       "kind": "output",
       "path": "schemas/cashflow/1/sculpted_debt_result.schema.json",
       "summary": "Sized principal, binding constraint, CustomPrincipal amortization, materialized CashFlowSchedule, and per-period DSCR diagnostics.",
@@ -128,7 +128,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/cashflow/1/sculpting_request.schema.json",
-      "bytes": 39378,
+      "bytes": 36515,
       "kind": "input",
       "path": "schemas/cashflow/1/sculpting_request.schema.json",
       "summary": "CFADS forecast, target DSCR profile, coupon/schedule terms, and sizing constraints for debt sculpting.",

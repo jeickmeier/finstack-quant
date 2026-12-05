@@ -76,11 +76,11 @@
       },
       "reference": {
         "baseline": {
-          "amount": "1021513.365242683",
+          "amount": "1025122.4214187037",
           "currency": "USD"
         },
         "edited": {
-          "amount": "1019005.912902719",
+          "amount": "1022020.9389408153",
           "currency": "USD"
         }
       }
@@ -304,11 +304,11 @@
       },
       "reference": {
         "baseline": {
-          "amount": "250621.8511144237",
+          "amount": "250555.299826675",
           "currency": "USD"
         },
         "edited": {
-          "amount": "275684.036225866",
+          "amount": "275610.8298093426",
           "currency": "USD"
         }
       }
@@ -583,11 +583,11 @@
       },
       "reference": {
         "baseline": {
-          "amount": "493103.3424869091",
+          "amount": "493124.8984316873",
           "currency": "USD"
         },
         "edited": {
-          "amount": "542413.6767355999",
+          "amount": "542437.388274856",
           "currency": "USD"
         }
       }
@@ -2153,11 +2153,11 @@
       },
       "reference": {
         "baseline": {
-          "amount": "8922.36176020559",
+          "amount": "8947.124163371976",
           "currency": "USD"
         },
         "edited": {
-          "amount": "9814.59793622652",
+          "amount": "9841.836579709314",
           "currency": "USD"
         }
       }
@@ -2952,11 +2952,11 @@
       },
       "reference": {
         "baseline": {
-          "amount": "415227.02919234283",
+          "amount": "415220.8995392881",
           "currency": "USD"
         },
         "edited": {
-          "amount": "367769.5649534219",
+          "amount": "367763.43530036707",
           "currency": "USD"
         }
       }

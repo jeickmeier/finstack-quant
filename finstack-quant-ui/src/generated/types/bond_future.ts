@@ -193,10 +193,6 @@ export type Id4 = string;
  */
 export type Decimal6 = string;
 /**
- * Opaque string identifier.
- */
-export type Id5 = string;
-/**
  * Day-count convention.
  */
 export type DayCount2 =
@@ -214,6 +210,10 @@ export type DayCount2 =
   | "act_act_isma"
   | "act_act_afb"
   | "bus_252";
+/**
+ * Opaque string identifier.
+ */
+export type Id5 = string;
 /**
  * Exact decimal encoded as a JSON string.
  */
@@ -443,9 +443,178 @@ export type Date6 = string;
  */
 export type Date7 = string;
 /**
+ * Currency of the funded balance to which the overnight rate applies.
+ */
+export type Currency =
+  | "AED"
+  | "AFN"
+  | "ALL"
+  | "AMD"
+  | "ANG"
+  | "AOA"
+  | "ARS"
+  | "AUD"
+  | "AWG"
+  | "AZN"
+  | "BAM"
+  | "BBD"
+  | "BDT"
+  | "BGN"
+  | "BHD"
+  | "BIF"
+  | "BMD"
+  | "BND"
+  | "BOB"
+  | "BRL"
+  | "BSD"
+  | "BTN"
+  | "BWP"
+  | "BYN"
+  | "BZD"
+  | "CAD"
+  | "CDF"
+  | "CHF"
+  | "CLF"
+  | "CLP"
+  | "CNY"
+  | "COP"
+  | "CRC"
+  | "CUC"
+  | "CUP"
+  | "CVE"
+  | "CZK"
+  | "DJF"
+  | "DKK"
+  | "DOP"
+  | "DZD"
+  | "EGP"
+  | "ERN"
+  | "ETB"
+  | "EUR"
+  | "FJD"
+  | "FKP"
+  | "GBP"
+  | "GEL"
+  | "GHS"
+  | "GIP"
+  | "GMD"
+  | "GNF"
+  | "GTQ"
+  | "GYD"
+  | "HKD"
+  | "HNL"
+  | "HRK"
+  | "HTG"
+  | "HUF"
+  | "IDR"
+  | "ILS"
+  | "INR"
+  | "IQD"
+  | "IRR"
+  | "ISK"
+  | "JMD"
+  | "JOD"
+  | "JPY"
+  | "KES"
+  | "KGS"
+  | "KHR"
+  | "KMF"
+  | "KPW"
+  | "KRW"
+  | "KWD"
+  | "KYD"
+  | "KZT"
+  | "LAK"
+  | "LBP"
+  | "LKR"
+  | "LRD"
+  | "LSL"
+  | "LYD"
+  | "MAD"
+  | "MDL"
+  | "MGA"
+  | "MKD"
+  | "MMK"
+  | "MNT"
+  | "MOP"
+  | "MRU"
+  | "MUR"
+  | "MVR"
+  | "MWK"
+  | "MXN"
+  | "MYR"
+  | "MZN"
+  | "NAD"
+  | "NGN"
+  | "NIO"
+  | "NOK"
+  | "NPR"
+  | "NZD"
+  | "OMR"
+  | "PAB"
+  | "PEN"
+  | "PGK"
+  | "PHP"
+  | "PKR"
+  | "PLN"
+  | "PYG"
+  | "QAR"
+  | "RON"
+  | "RSD"
+  | "RUB"
+  | "RWF"
+  | "SAR"
+  | "SBD"
+  | "SCR"
+  | "SDG"
+  | "SEK"
+  | "SGD"
+  | "SHP"
+  | "SLE"
+  | "SLL"
+  | "SOS"
+  | "SRD"
+  | "SSP"
+  | "STN"
+  | "SYP"
+  | "SZL"
+  | "THB"
+  | "TJS"
+  | "TMT"
+  | "TND"
+  | "TOP"
+  | "TRY"
+  | "TTD"
+  | "TWD"
+  | "TZS"
+  | "UAH"
+  | "UGX"
+  | "USD"
+  | "UYU"
+  | "UZS"
+  | "VED"
+  | "VES"
+  | "VND"
+  | "VUV"
+  | "WST"
+  | "XAF"
+  | "XCD"
+  | "XCG"
+  | "XOF"
+  | "XPF"
+  | "YER"
+  | "ZAR"
+  | "ZMW"
+  | "ZWG"
+  | "ZWL";
+/**
  * ISO 8601 calendar date string.
  */
 export type Date8 = string;
+/**
+ * ISO 8601 calendar date string.
+ */
+export type Date9 = string;
 /**
  * Opaque string identifier.
  */
@@ -513,11 +682,11 @@ export type D_948Cdc4Db846A21357A4 = "hull_white" | "black_derman_toy" | "black_
 /**
  * ISO 8601 calendar date string.
  */
-export type Date9 = string;
+export type Date10 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date10 = string;
+export type Date11 = string;
 /**
  * Per-coupon PIK behavior for the MC engine.
  *
@@ -737,11 +906,11 @@ export type DB556Bbeb1Ecf96C44C5A =
 /**
  * ISO 8601 calendar date string.
  */
-export type Date11 = string;
+export type Date12 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date12 = string;
+export type Date13 = string;
 /**
  * Opaque string identifier.
  */
@@ -749,7 +918,7 @@ export type Id9 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date13 = string;
+export type Date14 = string;
 /**
  * Opaque string identifier.
  */
@@ -761,7 +930,7 @@ export type Id11 = string;
 /**
  * Currency in which variation margin is paid.
  */
-export type Currency =
+export type Currency1 =
   | "AED"
   | "AFN"
   | "ALL"
@@ -926,11 +1095,11 @@ export type Currency =
 /**
  * ISO 8601 calendar date string.
  */
-export type Date14 = string;
+export type Date15 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date15 = string;
+export type Date16 = string;
 /**
  * Canonical schema marker for persisted instrument envelopes.
  */
@@ -1025,7 +1194,7 @@ export interface DD7F0Aa83744A0794Bfe5 {
    * @minItems 1
    */
   deliverable_basket: [D_83D45912Dd5Fd6Adb40F, ...D_83D45912Dd5Fd6Adb40F[]];
-  delivery_start: Date13;
+  delivery_start: Date14;
   discount_curve_id: Id10;
   id: Id11;
   instrument_pricing_overrides?: InstrumentPricingOverrides1;
@@ -1095,17 +1264,6 @@ export interface D_5193595B8B998A0Dc94C {
  * remain settlement-anchored.
  */
 export interface D_0E4F6595F5E014Bbb86A {
-  /**
-   * Accrual method for interest calculation between coupon dates.
-   *
-   * Determines how accrued interest is calculated:
-   * - `Linear` (default): Simple interest interpolation (most bonds)
-   * - `Compounded`: Actuarial accrual per ICMA Rule 251 (some European bonds)
-   *
-   * For inflation-linked bonds (TIPS, UK Linkers), use the dedicated
-   * `InflationLinkedBond` instrument which handles index-ratio accrual.
-   */
-  accrual_method?: "linear" | "compounded";
   attributes: Attributes1;
   /**
    * Optional call/put schedule (dates and redemption prices as % of par amount).
@@ -1250,6 +1408,11 @@ export interface D_0E4F6595F5E014Bbb86A {
   custom_cashflows?: D_610217A060F73Ced8379 | null;
   discount_curve_id: Id7;
   /**
+   * Whether the offset denotes the last settlement carrying the coupon. For gilts,
+   * settlement goes ex on the next eligible business day after this record date.
+   */
+  ex_coupon_after_record?: boolean;
+  /**
    * Calendar identifier for ex-coupon day counting.
    */
   ex_coupon_calendar_id?: Id3 | null;
@@ -1259,8 +1422,8 @@ export interface D_0E4F6595F5E014Bbb86A {
   ex_coupon_days?: number;
   id: Id8;
   instrument_pricing_overrides?: InstrumentPricingOverrides;
-  issue_date: Date9;
-  maturity: Date10;
+  issue_date: Date10;
+  maturity: Date11;
   /**
    * Optional Merton Monte Carlo configuration for structural credit PIK/toggle pricing.
    *
@@ -1615,20 +1778,6 @@ export interface D_0067Baa6B86C47F45A9E {
    */
   compounding?: D_74E12B9De60A5731F116 | null;
   /**
-   * Policy when projecting a coupon fails; see [`FloatingRateFallback`]
-   * for when it applies and what it replaces.
-   *
-   * Defaults to `Error`, which surfaces projection failures.
-   * Set to `SpreadOnly` for spread-only projection, or `FixedRate(r)`
-   * to use a fixed index rate.
-   */
-  fallback?:
-    | "error"
-    | "spread_only"
-    | {
-        fixed_rate: Decimal5;
-      };
-  /**
    * Optional calendar for rate fixing (reset lag).
    *
    * If not provided, defaults to the coupon schedule calendar.
@@ -1648,6 +1797,12 @@ export interface D_0067Baa6B86C47F45A9E {
    */
   index_cap_bp?: Decimal5 | null;
   /**
+   * Annualization convention for a custom term benchmark. Registered indices
+   * require the registered day count if this is supplied. When the custom
+   * index value period differs from the coupon period this field is required.
+   */
+  index_day_count?: DayCount2 | null;
+  /**
    * Floor on index rate in basis points (applied to index component).
    *
    * Example: index_floor_bp = Some(0.0) ensures index rate >= 0%.
@@ -1655,16 +1810,10 @@ export interface D_0067Baa6B86C47F45A9E {
   index_floor_bp?: Decimal5 | null;
   index_id: Id5;
   /**
-   * Expected term-index tenor, checked against the resolved forward curve.
-   *
-   * The named forward curve is already the term index (for example a 3M
-   * EURIBOR curve) and owns the quoted tenor. Projection is
-   * `fwd.rate(reset_date)`, not a FRA-style average over
-   * `[reset, reset + tenor]`. The builder and
-   * [`RateSpec::rate_for_period`](crate::builder::RateSpec::rate_for_period)
-   * reject schedules when it disagrees with the resolved curve's tenor by
-   * more than 10%; the curve remains authoritative. Ignored for
-   * overnight-compounded legs.
+   * Contractual term-index tenor. Registered indices derive this from the
+   * benchmark conventions. An explicit tenor must match both the registry
+   * and any tenor on the resolved curve. A custom index without a specified
+   * tenor uses the contractual accrual interval. Ignored for overnight rates.
    */
   index_tenor?: Tenor2 | null;
   /**
@@ -2317,6 +2466,10 @@ export interface D_26255163Cf9C21445D19 {
  */
 export interface D_7658F074507Acce0D3Be {
   context: DB6E0E2B400C3317Cb7Fe;
+  /**
+   * Original payment-period accrual when this row represents only a component.
+   */
+  coupon_period?: D_7658F074507Acce0D3Be | null;
   day_count: DayCount5;
   end: Date5;
   /**
@@ -2570,18 +2723,19 @@ export interface DB298E98Ea5050D260A3B {
   /**
    * Issue date of the instrument.
    *
-   * Required by accrual and by `outstanding_by_date` /
-   * `outstanding_at_dates`, which return an error when it is missing rather
-   * than infer the first coupon period start from flow dates. `validate`
-   * and the public lifecycle normalization instead fall back to the first
-   * flow date to locate the issue funding row. Merging schedules keeps it
-   * only when every input carries the same date.
+   * Used to validate that interest-bearing payments fall on or after issue.
+   * Merging schedules retains the date only when every input agrees. Each
+   * cash coupon carries its own accrual dates for quotation.
    */
   issue_date?: Date2 | null;
   /**
    * Contractual maturity date, distinct from an adjusted final payment date.
    */
   maturity?: Date2 | null;
+  /**
+   * Original overnight parents used to replay earned interest at an exercise cutoff.
+   */
+  overnight_coupons?: D_9403704502A762F3B551[];
   /**
    * Raw index observations used by projected floating coupons, before spread,
    * gearing, caps and floors; retained for deterministic time-roll fixings.
@@ -2591,12 +2745,120 @@ export interface DB298E98Ea5050D260A3B {
    * Meaning of the schedule relative to waterfall policy.
    */
   representation?: "contractual" | "projected" | "placeholder" | "no_residual";
+  /**
+   * Whether this collection contains native cash/events without a tracked principal
+   * account. Its representative notional supplies display currency only.
+   */
+  untracked_principal?: boolean;
+}
+/**
+ * An original overnight coupon retained for cutoff-specific exercise claims.
+ */
+export interface D_9403704502A762F3B551 {
+  accrual: D_7658F074507Acce0D3Be1;
+  currency: Currency;
+  payment_date: Date8;
+  spec: D_0555F752Dff2D680B0B61;
+}
+/**
+ * Original accrual period with its complete contractual day-count context.
+ */
+export interface D_7658F074507Acce0D3Be1 {
+  context: DB6E0E2B400C3317Cb7Fe;
+  /**
+   * Original payment-period accrual when this row represents only a component.
+   */
+  coupon_period?: D_7658F074507Acce0D3Be | null;
+  day_count: DayCount5;
+  end: Date5;
+  /**
+   * Consecutive nominal boundaries for a coupon spanning multiple ICMA reference periods.
+   */
+  nominal_dates?: Date2[];
+  /**
+   * Projected index rate before spread, gearing, caps, or floors.
+   * Serialization rejects non-finite rates instead of encoding them as absent.
+   */
+  projected_index_rate?: number | null;
+  start: Date6;
+}
+/**
+ * Floating coupon specification (composes FloatingRateSpec).
+ *
+ * Used by the cashflow builder for instruments with floating rate coupons.
+ * Embeds the canonical `FloatingRateSpec` for rate projection and adds
+ * coupon-specific settings like payment frequency and PIK behavior.
+ */
+export interface D_0555F752Dff2D680B0B61 {
+  /**
+   * Whether accrual-period boundaries are business-day adjusted with
+   * `business_day_convention`.
+   *
+   * - `false` (default, bond convention): accrual periods run between the
+   *   unadjusted schedule anchors; only payment dates roll.
+   * - `true` (swap convention, ISDA 2006 §4.10 / ARRC SOFR conventions):
+   *   both accrual-period boundaries are rolled with `business_day_convention` before year
+   *   fractions and overnight observation windows are computed. The swap
+   *   presets ([`Self::usd_sofr_swap`], [`Self::eur_estr_swap`],
+   *   [`Self::gbp_sonia_swap`], [`Self::jpy_tona_swap`]) set this to
+   *   `true`.
+   *
+   * Serialized only when `true`, so existing wire payloads are unchanged.
+   */
+  adjust_accrual_dates?: boolean;
+  business_day_convention: BusinessDayConvention1;
+  calendar_id: Id2;
+  /**
+   * Coupon type (Cash/PIK/Split).
+   */
+  coupon_type?:
+    | "cash"
+    | "pik"
+    | {
+        split: {
+          cash_fraction: Decimal3;
+          pik_fraction: Decimal4;
+        };
+      };
+  day_count: DayCount1;
+  /**
+   * Whether end-of-month rolling should be preserved when generating the
+   * schedule.
+   *
+   * Incompatible with explicit IMM roll rules. With ACT/ACT ICMA, the
+   * regular grid anchor must be month-end: maturity for front stubs, or
+   * start for back stubs and schedules without stubs. An irregular opposite
+   * endpoint remains supported.
+   */
+  end_of_month?: boolean;
+  frequency: Tenor1;
+  /**
+   * Payment lag in business days after the adjusted accrual end date.
+   */
+  payment_lag_days?: number;
+  rate_spec: D_0067Baa6B86C47F45A9E;
+  /**
+   * Roll-date rule for schedule anchors (plain or standard IMM grid).
+   *
+   * [`RollRule::None`] (default) keeps plain tenor stepping.
+   * [`RollRule::Imm`] rolls on IMM dates at `frequency` with `stub`;
+   * See [`RollRule`].
+   *
+   * Serialized only when not `None`, so existing wire payloads are
+   * unchanged.
+   */
+  roll_rule?: "none" | "imm";
+  /**
+   * Stub-handling rule used when the start/end dates do not fit an exact
+   * whole number of periods.
+   */
+  stub?: "none" | "short_front" | "short_back" | "long_front" | "long_back";
 }
 /**
  * One raw index observation needed by a projected floating coupon.
  */
 export interface D_0F57Da7205Ae9D2Bdc2F {
-  date: Date8;
+  date: Date9;
   /**
    * Canonical market-series identifier, including the `FIXING:` prefix.
    */
@@ -2605,9 +2867,8 @@ export interface D_0F57Da7205Ae9D2Bdc2F {
    * Raw observed quantity in the index convention: annualized decimal rate
    * before spread/gearing/caps/floors for rates, or quote currency per base
    * currency for an FX fixing series. The series identifier fixes orientation.
-   * `None` records an observation for which the coupon's fallback policy
-   * masked a missing projection dependency; a time roll must supply an
-   * existing fixing or fail explicitly when crossing that date. Serialization
+   * A missing projection requires an existing fixing when a scenario roll
+   * crosses publication. Serialization
    * rejects non-finite values so they cannot be mistaken for an unavailable fixing.
    */
   value?: number | null;
@@ -4165,8 +4426,8 @@ export interface D_7C31Ba12F69Da3273650 {
       }
     | {
         between: {
-          end: Date11;
-          start: Date12;
+          end: Date12;
+          start: Date13;
           [k: string]: unknown;
         };
       };
@@ -4292,12 +4553,12 @@ export interface D_55A54D75602Dabdf9121 {
    * portfolio aggregation but must be finite and strictly positive.
    */
   contracts: number;
-  currency: Currency;
+  currency: Currency1;
   /**
    * Trade fill price in the same price-point units as the market mark.
    */
   entry_price: number;
-  last_trading_date: Date14;
+  last_trading_date: Date15;
   /**
    * Settlement-currency value of one full price point per contract.
    */
@@ -4328,7 +4589,7 @@ export interface D_55A54D75602Dabdf9121 {
         quantity_per_contract: number;
         type: "physical";
       };
-  settlement_date: Date15;
+  settlement_date: Date16;
   /**
    * Optional official final settlement price, in price points.
    */

@@ -1050,6 +1050,19 @@ fn test_fi_index_trs_theta_across_a_financing_reset() {
         assert!(trs.schedule.start > as_of);
         trs.initial_level = Some(100.0);
         trs.financing_leg.compounding = compounding;
+        if compounding == finstack_quant_cashflows::builder::FloatingLegCompounding::Simple {
+            let schedule = trs
+                .cashflow_schedule(&market, as_of)
+                .expect("projected financing");
+            let first_reset = schedule
+                .get_meta()
+                .projected_fixings
+                .iter()
+                .filter(|fixing| fixing.series_id == "FIXING:USD-SOFR-3M")
+                .map(|fixing| fixing.date)
+                .min();
+            assert_eq!(first_reset, Some(time::macros::date!(2025 - 01 - 06)));
+        }
         trs.metric_pricing_overrides.theta_period =
             Some(finstack_quant_core::dates::Tenor::parse("1W").expect("tenor"));
         let result = trs

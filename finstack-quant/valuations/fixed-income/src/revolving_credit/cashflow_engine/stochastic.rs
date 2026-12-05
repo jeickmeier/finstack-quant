@@ -5,7 +5,7 @@ use super::fees::{FeeAccrual, FeeBalances};
 use super::{CashflowEngine, ThreeFactorPathData};
 use finstack_quant_cashflows::builder::{CashFlowSchedule, RateSpec};
 use finstack_quant_core::Result;
-use finstack_quant_core::cashflow::{CFKind, CashFlowParams};
+use finstack_quant_core::cashflow::{CFKind, CashFlow, CashFlowParams};
 use finstack_quant_core::config::{RoundingContext, ZeroKind};
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::money::Money;
@@ -88,8 +88,7 @@ impl<'a> CashflowEngine<'a> {
         };
 
         // Add initial draw at issue_date (from lender perspective: negative cashflow)
-        if self.facility.issue_date > self.as_of
-            && !rc.is_effectively_zero(self.facility.drawn.amount(), ZeroKind::Money(ccy))
+        if self.facility.issue_date > self.as_of && !self.facility.drawn.amount_decimal().is_zero()
         {
             flows.push(Self::notional_flow(
                 self.facility.issue_date,
@@ -100,15 +99,10 @@ impl<'a> CashflowEngine<'a> {
         let anchor = self.facility.issue_date.max(self.as_of);
         self.check_anchor_capacity(anchor)?;
 
-        // Running drawn balance at the last observation, for the principal
-        // leg: `C(t) · u(t)` where `C` is the commitment in force. The first
-        // observation on or before the valuation date records the t₀ state,
-        // which the path generator seeds from `drawn`.
-        let mut prev_balance = if path.payment_dates[0] <= self.as_of {
-            self.facility.commitment_at(anchor).amount() * path.utilization_path[0].clamp(0.0, 1.0)
-        } else {
-            self.facility.drawn.amount()
-        };
+        // The draw is an opening stock on or after issue and a future funding
+        // cashflow before issue. Subsequent simulated movements start from the
+        // same admitted amount in either case.
+        let mut drawn = self.facility.drawn;
 
         // Process each contractual accrual period. Interest and fees accrue
         // per observation sub-interval (accrual boundaries, term-index reset
@@ -134,10 +128,9 @@ impl<'a> CashflowEngine<'a> {
             // projected with.
             let mut overnight_rate: Option<(f64, f64)> = None;
 
-            // Commitment steps inside the period move the balance on their own
-            // date (they are observation dates); only the utilization-driven
-            // change is booked at the period midpoint below.
-            let mut step_legs = 0.0;
+            // Utilization changes are funded at the midpoint of each interval
+            // of constant commitment. A commitment step settles on its own date.
+            let mut principal_start = period_start.max(self.as_of);
             for k in idx_start..idx_end {
                 let sub_start = path.payment_dates[k];
                 let sub_end = path.payment_dates[k + 1];
@@ -146,23 +139,31 @@ impl<'a> CashflowEngine<'a> {
                     .year_fraction(sub_start, sub_end, accrual_context)?;
                 let utilization_start = path.utilization_path[k].clamp(0.0, 1.0);
                 let utilization_end = path.utilization_path[k + 1].clamp(0.0, 1.0);
-                let commitment_change = self.facility.commitment_at(sub_end).amount()
-                    - self.facility.commitment_at(sub_start).amount();
-                if commitment_change != 0.0 && sub_end > self.as_of {
-                    let leg = commitment_change * utilization_end;
-                    if leg.abs() > 0.0 {
-                        // Draw (increase) is negative for lender, repay (decrease) is positive
-                        flows.push(Self::notional_flow(
+                let commitment = self.facility.commitment_at(sub_start);
+                let next_commitment = self.facility.commitment_at(sub_end);
+                if sub_end > self.as_of && (sub_end == period_end || commitment != next_commitment)
+                {
+                    let midpoint =
+                        super::super::schedule_projection::principal_date(principal_start, sub_end);
+                    Self::post_path_balance(
+                        &mut flows,
+                        &mut drawn,
+                        commitment.checked_mul_f64(utilization_end)?,
+                        midpoint,
+                    )?;
+                    if commitment != next_commitment {
+                        Self::post_path_balance(
+                            &mut flows,
+                            &mut drawn,
+                            next_commitment.checked_mul_f64(utilization_end)?,
                             sub_end,
-                            Money::from_model_value(-leg, ccy)?,
-                        )?);
-                        step_legs += leg;
+                        )?;
                     }
+                    principal_start = sub_end;
                 }
                 // Average utilization over the sub-interval: the unbiased
                 // accrual base for a change occurring uniformly within it.
                 let avg_utilization = (utilization_start + utilization_end) / 2.0;
-                let commitment = self.facility.commitment_at(sub_start);
                 let lc_outstanding = self.facility.lc_outstanding_at(sub_start);
                 let drawn_balance = commitment.checked_mul_f64(avg_utilization)?;
                 // Letters of credit consume availability; the utilization
@@ -193,7 +194,7 @@ impl<'a> CashflowEngine<'a> {
                         let fixing_date = super::super::schedule_projection::floating_fixing_date(
                             spec,
                             reset_effective,
-                            self.facility.calendar_id.as_deref(),
+                            self.facility,
                         )?;
                         first_fixing.get_or_insert(fixing_date);
                         if let Some(fwd) = overnight_fwd.as_ref() {
@@ -210,6 +211,7 @@ impl<'a> CashflowEngine<'a> {
                                 _ => {
                                     let rate = super::super::schedule_projection::project_revolver_floating_rate(
                                         super::super::schedule_projection::RevolverFloatingProjection {
+                                            published_today: self.market.is_some_and(|market|market.get_fixing_published(spec.index_id.as_str(),self.as_of)),
                                             accrual_start: period_start,
                                             accrual_end: period_end,
                                             as_of: self.as_of,
@@ -235,12 +237,20 @@ impl<'a> CashflowEngine<'a> {
                                 spec,
                                 sub_start,
                             )?;
-                            let base_rate = if fixing_date < self.as_of {
-                                finstack_quant_core::market_data::fixings::require_fixing_value_exact(
-                                    self.fixing_series,
-                                    spec.index_id.as_ref(),
+                            let base_rate = if let Some(fixing) =
+                                finstack_quant_cashflows::builder::observed_index_fixing(
                                     fixing_date,
-                                )?
+                                    self.fixing_series,
+                                    spec.index_id.as_str(),
+                                    self.as_of,
+                                    self.market.is_some_and(|market| {
+                                        market.get_fixing_published(
+                                            spec.index_id.as_str(),
+                                            self.as_of,
+                                        )
+                                    }),
+                                )? {
+                                fixing
                             } else {
                                 let simulated =
                                     path.short_rate_path[observation_index(reset_effective)?];
@@ -265,7 +275,6 @@ impl<'a> CashflowEngine<'a> {
                                                 self.term_reset_window(period, reset_effective)?;
                                             let contractual_index =
                                                 finstack_quant_cashflows::builder::project_index_rate(
-                                                    reset_effective,
                                                     fwd.as_ref(),
                                                     obs_start,
                                                     obs_end,
@@ -328,73 +337,50 @@ impl<'a> CashflowEngine<'a> {
                             accrual,
                             (accrual > 0.0).then(|| weighted_rate / accrual),
                         )
+                        .with_accrual(finstack_quant_core::cashflow::CashFlowAccrual::new(
+                            period_start,
+                            period_end,
+                            self.day_count,
+                            None,
+                            accrual_context.try_into()?,
+                        )?)
                         .build()?,
                     );
                 }
                 fees.emit(&mut flows, payment_date, accrual, &rc)?;
             }
-
-            // Principal leg: the change of the drawn balance `C(t) · u(t)`
-            // over the period, booked at the midpoint of the simulated
-            // interval (`[period start, period end]`, or `[as_of, period end]`
-            // for the period containing the valuation date). Interest uses
-            // average utilization, so the midpoint is the matching, unbiased
-            // funding date for a change occurring uniformly within the
-            // period; a commitment step inside the period moves the balance
-            // through the same leg. This intentionally differs from the
-            // deterministic engine, which posts principal on contractual
-            // event dates.
-            let end_balance = self.facility.commitment_at(period_end).amount()
-                * path.utilization_path[idx_end].clamp(0.0, 1.0);
-            if period_end <= self.as_of {
-                // History: the anchor balance is the known state, nothing to book.
-                prev_balance = self.facility.drawn.amount();
-                continue;
-            }
-            let balance_change = end_balance - prev_balance - step_legs;
-            let principal_date = super::super::schedule_projection::principal_date(
-                period_start,
-                period_end,
-                self.as_of,
-            );
-            // Every draw and repayment is funded; a change below a cent is
-            // carried into the next period rather than dropped, so the funding
-            // leg nets exactly to the terminal repayment.
-            if !rc.is_effectively_zero(balance_change, ZeroKind::Money(ccy)) {
-                // Draw (increase) is negative for lender, repay (decrease) is positive
-                flows.push(Self::notional_flow(
-                    principal_date,
-                    Money::from_model_value(-balance_change, ccy)?,
-                )?);
-                prev_balance = end_balance;
-            } else {
-                prev_balance += step_legs;
-            }
         }
 
         self.push_scheduled_fees(&mut flows)?;
 
-        // Terminal repayment of outstanding balance
-        let final_balance = Money::from_model_value(prev_balance, ccy)?;
+        self.push_terminal_repayment(&mut flows, drawn)?;
 
-        let terminal_payment_date = self
-            .payment_periods
-            .last()
-            .map(|period| period.payment_date)
-            .ok_or(finstack_quant_core::InputError::TooFewPoints)?;
-        if terminal_payment_date > self.as_of
-            && !rc.is_effectively_zero(final_balance.amount(), ZeroKind::Money(ccy))
-        {
-            flows.push(Self::notional_flow(terminal_payment_date, final_balance)?);
-        }
-
-        Ok(finstack_quant_cashflows::schedule_from_classified_flows(
+        finstack_quant_cashflows::schedule_from_classified_flows(
             flows,
             self.facility.day_count,
             finstack_quant_cashflows::ScheduleBuildOpts {
-                notional_hint: Some(Money::from((0_i64, self.facility.commitment.currency()))),
+                notional_hint: Some(if self.facility.issue_date <= self.as_of {
+                    self.facility.drawn
+                } else {
+                    Money::zero(ccy)
+                }),
                 meta: self.schedule_meta(),
             },
-        ))
+        )
+    }
+
+    /// Book the exact lender cash needed to move between two simulated drawn stocks.
+    fn post_path_balance(
+        flows: &mut Vec<CashFlow>,
+        drawn: &mut Money,
+        target: Money,
+        date: Date,
+    ) -> Result<()> {
+        if *drawn != target {
+            let cash = drawn.checked_sum_exact([target.checked_neg()])?;
+            flows.push(Self::notional_flow(date, cash)?);
+            *drawn = target;
+        }
+        Ok(())
     }
 }

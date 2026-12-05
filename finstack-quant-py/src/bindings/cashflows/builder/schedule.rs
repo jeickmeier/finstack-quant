@@ -5,15 +5,12 @@ use finstack_quant_cashflows::builder::{
     CashFlowMeta, CashFlowRow, CashFlowSchedule, CashflowRepresentation,
     merge_cashflow_schedules as rust_merge_cashflow_schedules,
 };
-use finstack_quant_core::types::CurveId;
 use pyo3::prelude::*;
 use pyo3::types::PyString;
 
-use crate::bindings::cashflows::aggregation::PyPeriodAggregation;
 use crate::bindings::core::cashflow::{PyCashFlow, extract_cf_kind};
 use crate::bindings::core::currency::extract_currency;
 use crate::bindings::core::dates::daycount::PyDayCount;
-use crate::bindings::core::dates::periods::PyPeriod;
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::dataframe_utils::{
@@ -28,7 +25,6 @@ use crate::errors::{core_to_py, serde_json_to_py};
 use super::orchestrator::PyCashFlowBuilder;
 use super::specs::PyNotional;
 use crate::bindings::cashflows::fixings::PyProjectedFixing;
-use crate::bindings::core::market_data::context::PyMarketContext;
 
 #[doc = pydoc!("finstack_quant.cashflows.builder._schedule", "CashFlowMeta")]
 #[pyclass(
@@ -48,34 +44,26 @@ impl PyCashFlowMeta {
     #[doc = pydoc!("finstack_quant.cashflows.builder._schedule", "CashFlowMeta.__init__")]
     #[new]
     #[pyo3(
-        signature = (representation="contractual", calendar_ids=None, commitment=None, issue_date=None, maturity=None, projected_fixings=None),
-        text_signature = "(representation=\"contractual\", calendar_ids=None, commitment=None, issue_date=None, maturity=None, projected_fixings=None)"
+        signature = (**fields),
+        text_signature = "(*, representation='contractual', calendar_ids=(), commitment=None, issue_date=None, maturity=None, projected_fixings=(), untracked_principal=False, overnight_coupons=())"
     )]
-    fn new(
-        representation: &str,
-        calendar_ids: Option<Vec<String>>,
-        commitment: Option<PyMoney>,
-        issue_date: Option<&Bound<'_, PyAny>>,
-        maturity: Option<&Bound<'_, PyAny>>,
-        projected_fixings: Option<Vec<PyProjectedFixing>>,
-    ) -> PyResult<Self> {
+    fn new(py: Python<'_>, fields: Option<&Bound<'_, pyo3::types::PyDict>>) -> PyResult<Self> {
+        let fields = match fields {
+            Some(fields) => fields.copy()?,
+            None => pyo3::types::PyDict::new(py),
+        };
+        if !fields.contains("calendar_ids")? {
+            fields.set_item("calendar_ids", Vec::<String>::new())?;
+        }
         Ok(Self {
-            inner: CashFlowMeta {
-                projected_fixings: projected_fixings
-                    .unwrap_or_default()
-                    .into_iter()
-                    .map(|fixing| fixing.inner)
-                    .collect(),
-                representation: parse_label::<CashflowRepresentation>(
-                    representation,
-                    "representation",
-                )?,
-                calendar_ids: calendar_ids.unwrap_or_default(),
-                commitment: commitment.map(|m| m.inner),
-                issue_date: crate::bindings::date_utils::opt_py_to_date(issue_date)?,
-                maturity: crate::bindings::date_utils::opt_py_to_date(maturity)?,
-            },
+            inner: py_to_serde(py, fields.as_any(), "CashFlowMeta")?,
         })
+    }
+
+    #[doc = pydoc!("finstack_quant.cashflows.builder._schedule", "CashFlowMeta.overnight_coupons")]
+    #[getter]
+    fn overnight_coupons<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        crate::bindings::json_bridge::serde_to_py(py, &self.inner.overnight_coupons)
     }
 
     #[doc = pydoc!("finstack_quant.cashflows.builder._schedule", "CashFlowMeta.issue_date")]
@@ -94,6 +82,7 @@ impl PyCashFlowMeta {
 crate::bindings::macros::serde_repr!(PyCashFlowMeta, "CashFlowMeta");
 
 py_getters!(PyCashFlowMeta("CashFlowMeta", module = "finstack_quant.cashflows.builder._schedule") |s| {
+    untracked_principal -> bool = s.inner.untracked_principal;
     representation -> PyResult<String> = crate::bindings::extract::tag(&s.inner.representation);
     calendar_ids -> Vec<String> = s.inner.calendar_ids.clone();
     commitment -> Option<PyMoney> = s.inner.commitment.map(PyMoney::from_inner);
@@ -276,8 +265,8 @@ impl PyCashFlowSchedule {
                 notional.inner.clone(),
                 day_count.inner,
                 meta,
-            );
-            schedule.validate().map_err(core_to_py)?;
+            )
+            .map_err(core_to_py)?;
             return Ok(Self::from_inner(schedule));
         }
         if is_dataframe_like(flows)? || flows.hasattr("columns")? {
@@ -302,8 +291,12 @@ impl PyCashFlowSchedule {
 
     #[doc = pydoc!("finstack_quant.cashflows.builder._schedule", "CashFlowSchedule.with_notional")]
     #[pyo3(text_signature = "($self, notional)")]
-    fn with_notional(&self, notional: PyRef<'_, PyNotional>) -> Self {
-        Self::from_inner(self.inner.clone().with_notional(notional.inner.clone()))
+    fn with_notional(&self, notional: PyRef<'_, PyNotional>) -> PyResult<Self> {
+        self.inner
+            .clone()
+            .with_notional(notional.inner.clone())
+            .map(Self::from_inner)
+            .map_err(core_to_py)
     }
 
     #[doc = pydoc!("finstack_quant.cashflows.builder._schedule", "CashFlowSchedule.get_flows")]
@@ -361,22 +354,6 @@ impl PyCashFlowSchedule {
         self.inner.validate().map_err(core_to_py)
     }
 
-    #[doc = pydoc!("finstack_quant.cashflows.builder._schedule", "CashFlowSchedule.scale_amounts")]
-    #[pyo3(text_signature = "($self, scale)")]
-    fn scale_amounts(&self, scale: f64) -> PyResult<Self> {
-        self.inner
-            .clone()
-            .scale_amounts(scale)
-            .map(Self::from_inner)
-            .map_err(core_to_py)
-    }
-
-    #[doc = pydoc!("finstack_quant.cashflows.builder._schedule", "CashFlowSchedule.wal")]
-    #[pyo3(text_signature = "($self, as_of)")]
-    fn wal(&self, as_of: &Bound<'_, PyAny>) -> PyResult<f64> {
-        self.inner.wal(py_to_date(as_of)?).map_err(core_to_py)
-    }
-
     #[doc = pydoc!("finstack_quant.cashflows.builder._schedule", "CashFlowSchedule.dated_flows")]
     #[pyo3(text_signature = "($self)")]
     fn dated_flows<'py>(&self, py: Python<'py>) -> PyResult<Vec<(Bound<'py, PyAny>, PyMoney)>> {
@@ -390,31 +367,6 @@ impl PyCashFlowSchedule {
         py: Python<'py>,
     ) -> PyResult<Vec<(Bound<'py, PyAny>, PyMoney)>> {
         date_money_to_py(py, &self.inner.outstanding_by_date().map_err(core_to_py)?)
-    }
-
-    #[doc = pydoc!("finstack_quant.cashflows.builder._schedule", "CashFlowSchedule.pv_by_period")]
-    #[pyo3(signature = (periods, market, disc_curve_id, base, credit_curve_id=None))]
-    fn pv_by_period<'py>(
-        &self,
-        py: Python<'py>,
-        periods: Vec<PyRef<'_, PyPeriod>>,
-        market: PyRef<'_, PyMarketContext>,
-        disc_curve_id: &str,
-        base: &Bound<'_, PyAny>,
-        credit_curve_id: Option<&str>,
-    ) -> PyResult<PyPeriodAggregation> {
-        let periods: Vec<finstack_quant_core::dates::Period> =
-            periods.iter().map(|p| p.inner.clone()).collect();
-        let market = market.inner.clone();
-        let base = py_to_date(base)?;
-        let disc_id = CurveId::from(disc_curve_id);
-        let hazard_id = credit_curve_id.map(CurveId::from);
-        let schedule = self.inner.clone();
-        py.detach(move || {
-            schedule.pv_by_period(&periods, &market, &disc_id, hazard_id.as_ref(), base)
-        })
-        .map(PyPeriodAggregation::from_inner)
-        .map_err(core_to_py)
     }
 
     #[doc = pydoc!("finstack_quant.cashflows.builder._schedule", "CashFlowSchedule.calendar_year_ladder")]
@@ -464,11 +416,12 @@ pub(crate) fn merge_cashflow_schedules(
     schedules: Vec<PyRef<'_, PyCashFlowSchedule>>,
     notional: PyRef<'_, PyNotional>,
     day_count: PyRef<'_, PyDayCount>,
-) -> PyCashFlowSchedule {
+) -> PyResult<PyCashFlowSchedule> {
     let inner = rust_merge_cashflow_schedules(
         schedules.iter().map(|s| s.inner.clone()),
         notional.inner.clone(),
         day_count.inner,
-    );
-    PyCashFlowSchedule::from_inner(inner)
+    )
+    .map_err(core_to_py)?;
+    Ok(PyCashFlowSchedule::from_inner(inner))
 }

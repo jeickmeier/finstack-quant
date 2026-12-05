@@ -63,7 +63,7 @@ getters!(JsTermLoan, "TermLoan", |i| {
         /// Rate specification in serde form.
         /// @returns `{"fixed": {"rate": 0.06}}` (decimal rate) or `{"floating": {...}}`.
         rate as rate: "generated.valuations.TermLoan['rate']" => json(i.rate),
-        /// Payment frequency.
+        /// Coupon and fee payment frequency. Multiple simple term resets may settle on one payment date.
         /// @returns The payment tenor.
         frequency as frequency: "Tenor" => tenor(i.frequency),
         /// Quote compounding of the discount margin and z-spread (pricing, quote inversion and CS01), stated independently of the payment frequency.
@@ -273,7 +273,7 @@ handle_setters!(JsTermLoanBuilder, "TermLoanBuilder", {
         /// @throws Error - Throws with kind `validation` if the builder was already consumed by `build()`.
         notional_limit as notionalLimit => JsMoney,
         /// Set the payment frequency.
-        /// @param value - Payment frequency, as a `Tenor` handle.
+        /// @param value - Coupon and fee payment cadence as a `Tenor`. With semiannual payments and quarterly term resets, both accrual components settle on the semiannual date.
         /// @returns The builder, for chaining.
         /// @throws Error - Throws with kind `validation` if the builder was already consumed by `build()`.
         frequency as frequency => JsTenor,

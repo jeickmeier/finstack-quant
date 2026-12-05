@@ -227,6 +227,42 @@ class CashFlowAccrual:
     'weekends_only'
     """
 
+    @property
+    def coupon_period(self) -> CashFlowAccrual | None:
+        """Return the original coupon accrual period of a split calculation slice.
+
+        Returns
+        -------
+        CashFlowAccrual | None
+            Parent coupon metadata, or ``None`` for an original period.
+
+        Notes
+        -----
+        Reading this property does not raise.
+        """
+        ...
+
+    def with_coupon_period(self, original: CashFlowAccrual) -> CashFlowAccrual:
+        """Associate a calculation slice with its original coupon period.
+
+        Parameters
+        ----------
+        original : CashFlowAccrual
+            Unsplit parent with the same day count, enclosing the entire slice.
+
+        Returns
+        -------
+        CashFlowAccrual
+            Copy of this slice carrying the original coupon quotation period.
+
+        Raises
+        ------
+        ValueError
+            If the parent already has a parent, uses a different day count,
+            or does not contain this slice.
+        """
+        ...
+
     @staticmethod
     def from_json(json: str) -> CashFlowAccrual:
         """Restore contractual cashflow accrual metadata from canonical JSON.

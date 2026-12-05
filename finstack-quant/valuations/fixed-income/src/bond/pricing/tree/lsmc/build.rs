@@ -6,7 +6,6 @@ use crate::bond::{Bond, CallPut, ProtectionWindow};
 use finstack_quant_cashflows::builder::{CouponType, FloatingCouponSpec};
 use finstack_quant_cashflows::builder::{
     FloatingRateObservation, OvernightObservationSchedule, OvernightRateConstraints,
-    observed_index_fixing,
 };
 use finstack_quant_core::cashflow::{CFKind, CashFlow};
 use finstack_quant_core::dates::calendar_by_id_strict;
@@ -32,11 +31,12 @@ pub(super) fn contractual_reset_date(start: Date, spec: &FloatingCouponSpec) -> 
         .fixing_calendar_id
         .as_deref()
         .unwrap_or(&spec.schedule.calendar_id);
-    finstack_quant_cashflows::builder::compute_reset_date(
+    finstack_quant_cashflows::builder::term_reset_date(
+        spec.rate_spec.index_id.as_str(),
         start,
         spec.rate_spec.reset_lag_days,
-        spec.schedule.business_day_convention,
-        calendar_by_id_strict(calendar_id)?,
+        Some(spec.schedule.business_day_convention),
+        Some(calendar_id),
     )
 }
 
@@ -84,47 +84,43 @@ pub(super) fn build_overnight_coupon(
             continue;
         }
         let observation_date = observation.observation_date;
-        let observed = match observed_index_fixing(observation_date, fixings, index_id, as_of) {
-            Ok(rate) => rate,
-            Err(error) => Some(spec.rate_spec.fallback.index_rate(error)?),
-        };
+        let observation_end = observation.observation_end;
+        let publication =
+            finstack_quant_cashflows::builder::rate_publication_date(index_id, observation_date)?;
+        let observed = finstack_quant_cashflows::builder::observed_published_fixing(
+            observation_date,
+            publication,
+            fixings,
+            index_id,
+            as_of,
+            market.get_fixing_published(index_id, as_of),
+        )?;
         let source = if let Some(rate) = observed {
             ObservedRateSource::Fixed(rate)
-        } else if let Some(forward) = forward.as_ref() {
-            if observation_date < forward.base_date() {
-                ObservedRateSource::Fixed(spec.rate_spec.fallback.index_rate(Error::Validation(format!(
-                        "overnight observation {observation_date} for index '{forward_curve_id}' precedes forward-curve base {}",
-                        forward.base_date()
-                    )),
-                )?)
+        } else {
+            let forward = forward.as_ref().ok_or_else(|| Error::Validation(format!(
+                "forward curve '{forward_curve_id}' is required for unpublished overnight observation {observation_date}")))?;
+            let base_index_rate = finstack_quant_cashflows::builder::project_overnight_rate(
+                forward,
+                observation_date,
+                observation_end,
+                day_count_basis,
+            )?;
+            if observation_date < as_of {
+                // The value period has begun but the selected release has not occurred.
+                // Its pre-valuation path cannot be resimulated on a forward-starting tree.
+                ObservedRateSource::Fixed(base_index_rate)
             } else {
-                let base_index_rate = finstack_quant_cashflows::builder::project_overnight_rate(
-                    forward,
-                    observation_date,
-                    day_count_basis,
-                )?;
-                let accrual = 1.0 / day_count_basis;
-                let observation_end = observation_date
-                    .checked_add(Duration::days(1))
-                    .ok_or_else(|| {
-                        Error::Validation(
-                            "bond hazard LSMC overnight observation end overflows the supported date range"
-                                .to_string(),
-                        )
-                    })?;
+                let accrual =
+                    (observation_end - observation_date).whole_days() as f64 / day_count_basis;
                 let base_df = discount.df_between_dates(observation_date, observation_end)?;
                 if !base_df.is_finite() || base_df <= 0.0 {
                     return Err(Error::Validation(format!(
-                        "bond hazard LSMC has an invalid discount factor for overnight observation {observation_date}"
+                        "invalid overnight discount factor on {observation_date}"
                     )));
                 }
                 let observation_step = exact_grid_step(times, as_of, observation_date)?;
                 let end_step = exact_grid_step(times, as_of, observation_end)?;
-                if observation_step >= end_step {
-                    return Err(Error::Validation(format!(
-                        "bond hazard LSMC overnight observation {observation_date} to {observation_end} maps to one tree step"
-                    )));
-                }
                 ObservedRateSource::Conditional(ConditionalRate {
                     observation_step,
                     accrual,
@@ -134,11 +130,6 @@ pub(super) fn build_overnight_coupon(
                         .conditional_discount_factors(observation_step, end_step)?,
                 })
             }
-        } else {
-            ObservedRateSource::Fixed(spec.rate_spec.fallback.index_rate(Error::Validation(format!(
-                    "forward curve '{forward_curve_id}' is required for stochastic overnight observation {observation_date}"
-                )),
-            )?)
         };
         sources.insert(key, source);
     }
@@ -169,9 +160,13 @@ pub(super) fn build_overnight_coupon(
 }
 
 pub(super) fn exact_grid_step(times: &[f64], as_of: Date, date: Date) -> Result<usize> {
+    // Historical resets and accrual starts enter replay at the opening state.
+    if date <= as_of {
+        return Ok(0);
+    }
     let time = DayCount::Act365F.year_fraction(as_of, date, DayCountContext::default())?;
-    let step = nearest_step(times, time.max(0.0));
-    let offset = times[step] - time.max(0.0);
+    let step = nearest_step(times, time);
+    let offset = times[step] - time;
     if offset.abs() > 1.0e-10 {
         return Err(Error::Validation(format!(
             "bond hazard LSMC date {date} is not an exact node on the daily ACT/365F grid (offset {offset})"

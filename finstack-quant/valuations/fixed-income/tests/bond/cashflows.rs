@@ -356,19 +356,6 @@ fn test_pik_cashflows() {
         0.0,
         "default accrual excludes PIK"
     );
-    assert!(
-        finstack_quant_cashflows::accrual::accrued_interest_amount(
-            &schedule,
-            date!(2025 - 04 - 01),
-            &finstack_quant_cashflows::accrual::AccrualConfig {
-                include_pik: true,
-                ..Default::default()
-            },
-        )
-        .unwrap()
-        .amount()
-            > 0.0
-    );
 }
 
 #[test]
@@ -486,32 +473,53 @@ fn test_zero_coupon_cashflows() {
 }
 
 #[test]
-fn test_cashflows_notional_scaling() {
-    let as_of = date!(2025 - 01 - 01);
-    let maturity = date!(2027 - 01 - 01);
+fn half_and_double_sized_bullets_rebuild_coupons_and_principal() {
+    let issue = date!(2025 - 01 - 15);
+    let maturity = date!(2026 - 01 - 15);
+    let market = MarketContext::new();
 
-    let notionals = vec![100.0, 1_000.0, 1_000_000.0, 10_000_000.0];
-
-    for notional_amt in notionals {
+    for par in [
+        100_i64,
+        1_000,
+        1_000_000,
+        10_000_000,
+        50_000_000,
+        200_000_000,
+    ] {
+        let notional = Money::from((par, Currency::USD));
         let bond = Bond::fixed(
-            format!("SCALE_{}", notional_amt),
-            Money::new(notional_amt, Currency::USD).expect("valid money fixture"),
-            finstack_quant_core::types::Rate::from_decimal(0.05).expect("valid rate fixture"),
-            as_of,
+            "SIZED-BULLET",
+            notional,
+            finstack_quant_core::types::Rate::from_percent(6.0).unwrap(),
+            issue,
             maturity,
-            finstack_quant_core::dates::StubKind::ShortFront,
+            StubKind::None,
             "USD-OIS",
         )
         .unwrap();
-
-        let curves = create_test_curves(as_of);
-        let flows = bond.dated_cashflows(&curves, as_of).unwrap();
-
-        assert!(!flows.is_empty());
-
-        // Last flow should scale with notional
-        let last_amount = flows.last().unwrap().1.amount();
-        assert!(last_amount > notional_amt * 0.5); // At least includes partial principal
+        let schedule = bond.cashflow_schedule(&market, issue).unwrap();
+        let coupons: Vec<_> = schedule.coupons().map(|flow| flow.get_amount()).collect();
+        assert_eq!(
+            coupons,
+            vec![Money::from((par * 3 / 100, Currency::USD)); 2]
+        );
+        let redemption = schedule
+            .get_flows()
+            .iter()
+            .find(|row| {
+                row.get_date() == maturity
+                    && row.get_kind() == finstack_quant_core::cashflow::CFKind::Notional
+            })
+            .expect("bullet redemption");
+        assert_eq!(redemption.get_amount(), notional);
+        assert_eq!(
+            redemption.get_principal_delta(),
+            Some(notional.checked_neg())
+        );
+        assert_eq!(
+            schedule.outstanding_at_dates(&[issue, maturity]).unwrap(),
+            [notional, Money::zero(Currency::USD)]
+        );
     }
 }
 

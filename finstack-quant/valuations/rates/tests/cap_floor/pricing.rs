@@ -537,7 +537,8 @@ fn test_fixing_vs_payment_date_timing() {
 
 #[test]
 fn test_seasoned_caplet_uses_historical_fixing_after_reset() {
-    let fixing_date = date!(2024 - 01 - 01);
+    let accrual_start = date!(2024 - 01 - 01);
+    let fixing_date = date!(2024 - 01 - 02);
     let as_of = date!(2024 - 02 - 15);
     let payment_date = date!(2024 - 04 - 01);
 
@@ -546,7 +547,7 @@ fn test_seasoned_caplet_uses_historical_fixing_after_reset() {
         rate_option_type: RateOptionType::Caplet,
         notional: Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
         strike: Decimal::try_from(0.05).expect("valid decimal"),
-        start_date: fixing_date,
+        start_date: accrual_start,
         maturity: payment_date,
         frequency: Tenor::quarterly(),
         day_count: DayCount::Act360,
@@ -592,7 +593,7 @@ fn test_seasoned_caplet_uses_historical_fixing_after_reset() {
     let pv = caplet.value(&market, as_of).unwrap().amount();
 
     let tau = DayCount::Act360
-        .year_fraction(fixing_date, payment_date, Default::default())
+        .year_fraction(accrual_start, payment_date, Default::default())
         .unwrap();
     let df = market
         .get_discount("USD_OIS")

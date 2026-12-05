@@ -391,7 +391,7 @@
               "type": "string"
             },
             "survival_probability": {
-              "description": "Conditional survival probability to the payment date, `S(date) / S(as_of)`.\n\nPresent only for credit-risky valuations. `pv_amount` then also\nincludes the recovery leg, so it is not `cashflow_amount ×\ndiscount_factor × survival_probability`.",
+              "description": "Conditional survival probability to the payment date, `S(date) / S(as_of)`.\n\nPresent for credit-risky valuations. Model default recovery is\nattributed separately from the promised contractual payment.",
               "format": "double",
               "type": [
                 "number",

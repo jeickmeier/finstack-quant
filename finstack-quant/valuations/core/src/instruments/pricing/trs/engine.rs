@@ -69,6 +69,8 @@ impl FinancingPeriodProjection {
 /// Period-invariant inputs of [`financing_period_projection`] for one
 /// financing leg.
 pub(super) struct FinancingLegContext<'a> {
+    /// Whether the benchmark release scheduled for the valuation date is available.
+    pub(super) published_today: bool,
     /// Financing leg terms: forward curve id, day count and compounding.
     pub(super) financing: &'a FinancingLegSpec,
     /// Forward curve projecting the leg's rate.
@@ -81,7 +83,7 @@ pub(super) struct FinancingLegContext<'a> {
     pub(super) as_of: Date,
     /// Overnight fixing calendar id; empty resolves the currency default.
     pub(super) calendar_id: &'a str,
-    /// Business-day convention for overnight accrual boundaries.
+    /// Business-day convention for term resets or overnight accrual boundaries.
     pub(super) accrual_bdc: BusinessDayConvention,
     /// Leg currency, used to resolve the default fixing calendar.
     pub(super) currency: Currency,
@@ -91,15 +93,14 @@ pub(super) struct FinancingLegContext<'a> {
 
 /// Project one financing-leg accrual period's floating rate, excluding spread.
 ///
-/// `simple` legs use the discount-factor-implied simple forward over the period;
+/// `simple` legs use the discount-factor-implied forward for the quoted term index;
 /// compounded (OIS / RFR) legs daily-compound the overnight forward
 /// and return the equivalent simple rate `(∏(1+rᵢ·dᵢ)−1)/τ`, capturing the
 /// daily-compounding convexity the arithmetic average drops.
 ///
-/// A `simple` period that started before `as_of` requires its published
-/// fixing. One that starts on `as_of` uses that day's fixing when the series
-/// already holds it and the forward projection otherwise; later periods are
-/// always projected. Only projected rates are reported as fixing exposures.
+/// A term reset uses the schedule convention and the benchmark publication
+/// calendar. Earlier releases require exact fixings. Today's release is used
+/// when the market marks it published. Only projections become fixing exposures.
 ///
 /// For compounded periods that have already started
 /// (`period_start <= as_of < period_end`), the function splices realized daily
@@ -117,6 +118,7 @@ pub(super) fn financing_period_projection(
     period_year_fraction: f64,
 ) -> finstack_quant_core::Result<FinancingPeriodProjection> {
     let &FinancingLegContext {
+        published_today,
         financing,
         fwd,
         fixings,
@@ -134,30 +136,39 @@ pub(super) fn financing_period_projection(
                 .to_string(),
         )),
         FloatingLegCompounding::Simple => {
-            let published = if period_start < as_of {
-                Some(
-                    finstack_quant_core::market_data::fixings::require_fixing_value_exact(
-                        fixings,
-                        financing.forward_curve_id.as_str(),
-                        period_start,
-                    )?,
-                )
-            } else if period_start == as_of {
-                match fixings {
-                    Some(series) => match series.get_value_exact(period_start) {
-                        Ok(rate) => Some(rate),
-                        Err(err) if err.kind() == finstack_quant_core::ErrorKind::NotFound => None,
-                        Err(err) => return Err(err),
-                    },
-                    None => None,
-                }
-            } else {
-                None
-            };
+            let index_id = financing.forward_curve_id.as_str();
+            let fixing = finstack_quant_cashflows::builder::term_reset_date(
+                index_id,
+                period_start,
+                0,
+                Some(accrual_bdc),
+                Some(calendar_id),
+            )?;
+            let published = finstack_quant_cashflows::builder::observed_index_fixing(
+                fixing,
+                fixings,
+                index_id,
+                as_of,
+                published_today,
+            )?;
             let is_projected = published.is_none();
             let rate = match published {
                 Some(rate) => rate,
-                None => fwd.rate_between_dates(period_start, period_end, period_year_fraction)?,
+                None => {
+                    finstack_quant_cashflows::builder::validate_projection_tenor(
+                        index_id, None, fwd,
+                    )?;
+                    let (start, end, index_alpha) =
+                        finstack_quant_cashflows::builder::term_index_interval(
+                            index_id,
+                            None,
+                            None,
+                            fixing,
+                            (period_start, period_end, period_year_fraction),
+                            finstack_quant_core::dates::calendar_by_id_strict(calendar_id)?,
+                        )?;
+                    fwd.rate_between_dates(start, end, index_alpha)?
+                }
             };
             let mut projection = FinancingPeriodProjection::new(
                 rate,
@@ -167,7 +178,7 @@ pub(super) fn financing_period_projection(
             if collect_fixings && is_projected {
                 projection.fixings.push(ProjectedFixing {
                     series_id: fixing_series_id(financing.forward_curve_id.as_str()),
-                    date: period_start,
+                    date: fixing,
                     value: Some(rate),
                 });
             }
@@ -202,6 +213,7 @@ pub(super) fn financing_period_projection(
                 return FinancingPeriodProjection::new(0.0, 0.0, 1.0);
             }
             let projection = project_overnight_coupon(OvernightCouponProjectionInput {
+                published_today,
                 curve: OvernightProjectionCurve::Forward(fwd),
                 fixings,
                 fixing_id: financing.forward_curve_id.as_str(),
@@ -267,12 +279,14 @@ fn for_each_financing_period(
     let period_schedule = schedule.period_schedule()?;
     // Overnight accrual boundaries always land on business days; unadjusted
     // schedules fall back to Modified Following for that adjustment.
-    let accrual_bdc = if schedule.params.adjust_accrual_dates {
-        schedule.params.business_day_convention
-    } else {
-        BusinessDayConvention::ModifiedFollowing
-    };
+    let accrual_bdc =
+        if schedule.params.adjust_accrual_dates || !financing.compounding.is_overnight() {
+            schedule.params.business_day_convention
+        } else {
+            BusinessDayConvention::ModifiedFollowing
+        };
     let leg = FinancingLegContext {
+        published_today: market.get_fixing_published(financing.forward_curve_id.as_str(), as_of),
         financing,
         fwd: fwd.as_ref(),
         fixings,
@@ -323,6 +337,7 @@ pub(super) fn financing_period_rate(
     currency: Currency,
 ) -> finstack_quant_core::Result<f64> {
     let leg = FinancingLegContext {
+        published_today: false,
         financing,
         fwd,
         fixings,

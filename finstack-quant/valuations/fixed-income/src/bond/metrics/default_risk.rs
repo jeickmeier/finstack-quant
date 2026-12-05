@@ -109,7 +109,7 @@ impl MetricCalculator for BondJumpToDefaultCalculator {
             .get_hazard(&hazard_id)?
             .recovery_rate()
             .clamp(0.0, 1.0);
-        let schedule = bond.full_cashflow_schedule(&context.curves)?;
+        let schedule = bond.full_cashflow_schedule(&context.curves, context.as_of)?;
         let path = crate::bond::pricing::settlement::recovery_principal_path(&schedule)?;
         let principal = finstack_quant_cashflows::builder::outstanding_on(
             &path,

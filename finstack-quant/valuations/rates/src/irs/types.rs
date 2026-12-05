@@ -229,7 +229,33 @@ pub struct ConventionSwapParams {
     pub forward_curve_id: CurveId,
 }
 
+fn last_scheduled_payment(
+    params: finstack_quant_cashflows::builder::BuildPeriodsParams<'_>,
+) -> finstack_quant_core::Result<Option<Date>> {
+    Ok(finstack_quant_cashflows::builder::build_periods(params)?
+        .iter()
+        .map(|period| period.payment_date)
+        .max())
+}
+
 impl InterestRateSwap {
+    pub(super) fn last_float_payment_date(&self) -> finstack_quant_core::Result<Option<Date>> {
+        let float = self.resolved_float_leg()?;
+        last_scheduled_payment(float.schedule_params(
+            float.calendar_or_weekends(),
+            None,
+            self.adjust_float_accrual_dates,
+        ))
+    }
+
+    pub(super) fn last_contractual_payment_date(
+        &self,
+    ) -> finstack_quant_core::Result<Option<Date>> {
+        let fixed = self.resolved_fixed_leg()?;
+        let last_fixed =
+            last_scheduled_payment(fixed.schedule_params(self.adjust_fixed_accrual_dates))?;
+        Ok(last_fixed.max(self.last_float_payment_date()?))
+    }
     /// Create an IRS from market conventions resolved via `ConventionRegistry`.
     ///
     /// This is the preferred way to construct standard swaps. Conventions
@@ -595,6 +621,10 @@ impl InterestRateSwap {
 // Attributable implementation is provided by the impl_instrument! macro
 
 impl finstack_quant_valuations_core::instruments::Instrument for InterestRateSwap {
+    fn cashflow_discount_curve(&self) -> Option<&finstack_quant_core::types::CurveId> {
+        Some(&self.fixed_leg.discount_curve_id)
+    }
+
     impl_instrument_base!(
         finstack_quant_valuations_core::pricer::InstrumentType::Irs,
         crate::RATES
@@ -637,17 +667,10 @@ impl finstack_quant_valuations_core::instruments::Instrument for InterestRateSwa
 
     fn last_payment_date(
         &self,
-        curves: &finstack_quant_core::market_data::context::MarketContext,
-        as_of: finstack_quant_core::dates::Date,
+        _curves: &finstack_quant_core::market_data::context::MarketContext,
+        _as_of: finstack_quant_core::dates::Date,
     ) -> finstack_quant_core::Result<Option<finstack_quant_core::dates::Date>> {
-        let schedule =
-            finstack_quant_cashflows::CashflowProvider::cashflow_schedule(self, curves, as_of)?;
-        Ok(schedule
-            .get_flows()
-            .iter()
-            .map(|flow| flow.get_date())
-            .chain(self.expiry())
-            .max())
+        self.last_contractual_payment_date()
     }
 
     fn includes_valuation_date_cashflows(&self) -> bool {

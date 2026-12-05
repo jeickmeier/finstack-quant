@@ -8,14 +8,14 @@ use wasm_bindgen::prelude::*;
 
 /// Materialize the reset observations crossed by a realized-forward market roll.
 ///
-/// Every projected fixing recorded in the schedules' metadata with a date in
-/// `[oldDate, newDate]` is written into a copy of the market as an observed
-/// fixing; existing observations take precedence and are kept unchanged.
+/// A projected observation enters the market when its scheduled benchmark
+/// publication crosses the selected cutoffs. Each index uses its own release
+/// lag and calendar. Existing exact-date observations take precedence.
 ///
 /// @param market - `MarketContext` handle of the pre-roll market; it is not modified.
 /// @param schedules - Schedules projected on `market` at `oldDate`: `CashFlowSchedule` handles, canonical JSON strings or plain objects.
-/// @param oldDate - ISO-8601 inclusive start of the fixing window: same-day projections become observed.
-/// @param newDate - ISO-8601 inclusive end of the window; must be on or after `oldDate`.
+/// @param oldDate - ISO-8601 date of the opening cutoff. Its published-fixing markers identify the indices already released that day.
+/// @param newDate - ISO-8601 closing date on or after oldDate. The roll carries each benchmark's pre-release or post-release phase to this date.
 /// @returns A new `MarketContext` handle with the crossed fixings materialized; release it with free().
 /// @throws If the window runs backward, a fixing-series identifier is malformed, a crossed projection is unavailable or non-finite, or two schedules project the same index and date differently (kind `validation`).
 #[wasm_bindgen(js_name = materializeFixings)]

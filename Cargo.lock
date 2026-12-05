@@ -762,6 +762,7 @@ dependencies = [
  "finstack-quant-core",
  "indexmap",
  "jsonschema",
+ "num-rational",
  "proptest",
  "rust_decimal",
  "rust_decimal_macros",

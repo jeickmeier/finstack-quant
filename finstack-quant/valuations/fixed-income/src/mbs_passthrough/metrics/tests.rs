@@ -199,3 +199,38 @@ fn mc_oas_config_reads_paths_and_seed_from_model_config() {
         finstack_quant_models::monte_carlo::seed::derive_seed(&mbs.id, "stress")
     );
 }
+
+#[test]
+fn wal_times_pending_principal_at_investor_receipt() {
+    let as_of = time::macros::date!(2025 - 06 - 02);
+    let mut pool = AgencyMbsPassthrough::example().expect("pool");
+    pool.agency = AgencyProgram::Fnma;
+    pool.issue_date = time::macros::date!(2025 - 01 - 01);
+    pool.maturity = time::macros::date!(2025 - 05 - 31);
+    pool.wam_months = 1;
+    pool.last_paid_accrual_end = Some(time::macros::date!(2025 - 04 - 30));
+    let pool = Arc::new(pool);
+    let context = |date| {
+        MetricContext::new(
+            Arc::<AgencyMbsPassthrough>::clone(&pool),
+            Arc::new(MarketContext::new()),
+            date,
+            Money::zero(Currency::USD),
+            MetricContext::default_config(),
+        )
+    };
+    let wal = super::register::MbsWalCalculator
+        .calculate(&mut context(as_of))
+        .expect("pending June 25 payment");
+    assert!((wal - 23.0 / 360.0).abs() < 1e-14);
+    for closed in [
+        time::macros::date!(2025 - 06 - 25),
+        time::macros::date!(2025 - 06 - 26),
+    ] {
+        assert!(
+            super::register::MbsWalCalculator
+                .calculate(&mut context(closed))
+                .is_err()
+        );
+    }
+}

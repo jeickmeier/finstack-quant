@@ -93,7 +93,7 @@ impl<'a> std::fmt::Debug for DayCountContext<'a> {
 /// [`DayCountContext::default`].
 pub struct DayCountContextState {
     /// Optional calendar code (e.g. "target2").
-    calendar_id: Option<String>,
+    calendar_id: Option<Box<str>>,
     /// Optional coupon frequency, required for ACT/ACT ISMA.
     frequency: Option<Tenor>,
     /// Optional custom business-day divisor (defaults to 252 when `None`).
@@ -180,7 +180,7 @@ impl DayCountContextState {
     ) -> crate::Result<Self> {
         validate_fields(bus_basis, coupon_period)?;
         Ok(Self {
-            calendar_id,
+            calendar_id: calendar_id.map(String::into_boxed_str),
             frequency,
             bus_basis,
             coupon_period,

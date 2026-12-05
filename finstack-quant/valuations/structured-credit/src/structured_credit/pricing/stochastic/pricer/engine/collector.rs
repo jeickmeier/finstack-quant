@@ -31,9 +31,8 @@ pub(super) struct PathScenarioOutput {
 pub(super) struct PathTrancheMetrics {
     pub(super) pv: f64,
     pub(super) loss: f64,
-    pub(super) wal: f64,
-    /// Principal the tranche received on the path after the valuation date.
-    pub(super) principal: f64,
+    /// Payment-date life in years when this path receives future principal.
+    pub(super) wal: Option<f64>,
     pub(super) duration: f64,
     /// Present value less the counterfactual (fair draw interest) present value.
     pub(super) option_cost: f64,
@@ -72,19 +71,14 @@ impl PathTrancheMetrics {
             }
         }
 
-        let wal = crate::structured_credit::metrics::calculate_tranche_wal(cashflows, as_of)?;
-        let principal: f64 = cashflows
-            .principal_flows
-            .iter()
-            .filter(|(date, _)| *date > as_of)
-            .map(|(_, amount)| amount.amount())
-            .sum();
+        let wal = crate::structured_credit::metrics::pricing::wal::future_repayment_life(
+            cashflows, as_of,
+        )?;
 
         Ok(Self {
             pv,
             loss: cashflows.total_writedown.amount(),
             wal,
-            principal,
             duration: if positive_pv > f64::EPSILON {
                 weighted_duration / positive_pv
             } else {
@@ -137,8 +131,8 @@ impl TrancheScenarioStats {
         self.pv_stats.update(metrics.pv)?;
         self.loss_stats.update(metrics.loss)?;
         self.losses.push(metrics.loss);
-        if metrics.principal > 0.0 {
-            self.wal_sum += metrics.wal;
+        if let Some(wal) = metrics.wal {
+            self.wal_sum += wal;
             self.paths_with_principal += 1;
         }
         self.duration_sum += metrics.duration;

@@ -49,7 +49,7 @@ fn actual_windowed_bond_record() -> Value {
             .accrued_at(date)
             .expect("selector-date accrued claim")
             .amount();
-        let expected_ai = support::expected_linear(&schedule, date, cfg.include_pik);
+        let expected_ai = support::expected_linear(&schedule, date);
         support::close(ai, expected_ai, support::AI_BOUND_USD);
         let time = discount.day_count().year_fraction(as_of, date, DayCountContext::default()).expect("exercise time");
         json!({

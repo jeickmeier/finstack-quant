@@ -431,6 +431,7 @@ pub(crate) fn settlement_asw_components(
     bond: &Bond,
     market: &MarketContext,
     settlement: Date,
+    as_of: Date,
 ) -> finstack_quant_core::Result<(f64, f64, f64)> {
     let params = bond.cashflow_spec.schedule();
     let disc = market.get_discount(&bond.discount_curve_id)?;
@@ -440,7 +441,7 @@ pub(crate) fn settlement_asw_components(
         ));
     }
     let df_settlement = disc.df_on_date(settlement)?;
-    let schedule = bond.full_cashflow_schedule(market)?;
+    let schedule = bond.full_cashflow_schedule(market, as_of)?;
     let ex_coupon = bond.accrual_config().ex_coupon;
     let mut coupon_pv = 0.0;
     let mut principal_pv = 0.0;
@@ -837,8 +838,10 @@ mod tests {
         let market = MarketContext::new().insert(disc).expect("market");
 
         let (coupon_pv, _, _) =
-            settlement_asw_components(&bond, &market, issue).expect("settlement asw");
-        let sched = bond.full_cashflow_schedule(&market).expect("schedule");
+            settlement_asw_components(&bond, &market, issue, issue).expect("settlement asw");
+        let sched = bond
+            .full_cashflow_schedule(&market, bond.issue_date)
+            .expect("schedule");
         let disc_ref = market.get_discount("USD-OIS").expect("disc");
         let expected_coupon_pv: f64 = sched
             .get_flows()

@@ -454,6 +454,28 @@ pub fn price_driver_fields() -> Result<JsValue, JsValue> {
     to_js_value(&finstack_quant_valuations::instruments::pricing_overrides::price_driver_fields())
 }
 
+/// Bucket model-priced native cash and default recovery by period and currency.
+///
+/// @param envelope - Instrument cashflow envelope returned by the selected pricer, as an object or JSON.
+/// @param periods - Ordered, non-overlapping half-open periods containing the payment or recovery interval end date.
+/// @returns A sparse map from period ID to native-currency Money totals before FX conversion and scenario price shocks.
+/// @throws Error - Throws a validation error if the envelope or period grid is malformed or a total is out of range.
+#[wasm_bindgen(js_name = nativePvByPeriod, unchecked_return_type = "generated.cashflows.PeriodAggregation")]
+pub fn native_pv_by_period(
+    #[wasm_bindgen(
+        unchecked_param_type = "generated.valuations.InstrumentCashflowEnvelope | string"
+    )]
+    envelope: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "readonly generated.core.Period[]")] periods: JsValue,
+) -> Result<JsValue, JsValue> {
+    let envelope: finstack_quant_valuations::instruments::cashflow_export::InstrumentCashflowEnvelope =
+        crate::utils::input::from_js_json(&envelope, "envelope")?;
+    let periods = crate::utils::wire::js_wire::<Vec<finstack_quant_core::dates::Period>>(
+        &periods, "periods",
+    )?;
+    to_js_value(&envelope.native_pv_by_period(&periods).map_err(to_js_err)?)
+}
+
 /// Calendar-year ladders of a cashflow envelope, one per row currency.
 ///
 /// Free-function twin of Python `InstrumentCashflowEnvelope.calendar_year_ladder_by_currency`

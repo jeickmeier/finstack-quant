@@ -325,7 +325,7 @@ fn production_structured_metrics_discount_margin_settles_clean_price_at_quote_da
         fixing_calendar_id: None,
         compounding: None,
         overnight_basis: None,
-        fallback: Default::default(),
+        index_day_count: None,
     });
     let market = market
         .insert(
@@ -336,7 +336,7 @@ fn production_structured_metrics_discount_margin_settles_clean_price_at_quote_da
         .insert_series(
             ScalarTimeSeries::new(
                 "FIXING:SOFR-3M",
-                vec![(deal.closing_date, 0.05)],
+                vec![(date!(2024 - 01 - 02), 0.05)],
                 None,
                 finstack_quant_core::market_data::scalars::SeriesInterpolation::Step,
                 finstack_quant_core::market_data::scalars::SeriesExtrapolation::Error,

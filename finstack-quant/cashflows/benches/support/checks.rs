@@ -1,12 +1,9 @@
 //! Untimed assertions for the cashflow benchmark fixtures.
 
-use finstack_quant_cashflows::aggregation::PeriodAggregation;
 use finstack_quant_cashflows::builder::CashFlowSchedule;
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{Date, DateExt, DayCount, Period};
-use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::market_data::traits::Discounting;
+use finstack_quant_core::dates::{Date, DateExt, DayCount};
 
 pub(super) fn close(actual: f64, expected: f64, tolerance: f64) {
     assert!(actual.is_finite(), "non-finite benchmark output: {actual}");
@@ -208,57 +205,6 @@ pub(super) fn floating_bullet(
         principal[1].get_date(),
         schedule.coupons().last().expect("final coupon").get_date()
     );
-}
-
-pub(super) fn period_pv(
-    schedule: &CashFlowSchedule,
-    periods: &[Period],
-    actual: &PeriodAggregation,
-    market: &MarketContext,
-    base: Date,
-    credit: Option<f64>,
-) {
-    let discount = market.get_discount("USD-OIS").expect("fixture discount");
-    let mut occupied = 0;
-    for period in periods {
-        let flows: Vec<_> = schedule
-            .get_flows()
-            .iter()
-            .filter(|f| period.start <= f.get_date() && f.get_date() < period.end)
-            .collect();
-        if flows.is_empty() {
-            assert!(!actual.contains_key(&period.id));
-            continue;
-        }
-        occupied += 1;
-        let mut expected = 0.0;
-        for flow in flows {
-            if flow.get_date() <= base {
-                continue;
-            }
-            let df = discount
-                .df_between_dates(base, flow.get_date())
-                .expect("fixture DF");
-            let survival = if credit.is_some() {
-                (-0.015 * (flow.get_date() - base).whole_days() as f64 / 365.0).exp()
-            } else {
-                1.0
-            };
-            expected += flow.get_amount().amount() * df * survival;
-            if let Some(recovery) = credit
-                && flow.get_kind() == CFKind::Notional
-                && flow.get_amount().amount() > 0.0
-            {
-                expected += 1_000_000.0 * recovery * df * (1.0 - survival);
-            }
-        }
-        let by_currency = actual.get(&period.id).expect("occupied reporting period");
-        assert_eq!(by_currency.len(), 1);
-        let amount = by_currency.get(&Currency::USD).expect("USD period total");
-        assert_eq!(amount.currency(), Currency::USD);
-        close(amount.amount(), expected, 1e-6);
-    }
-    assert_eq!(actual.len(), occupied);
 }
 
 pub(super) fn linear_accrued(schedule: &CashFlowSchedule, date: Date) -> f64 {

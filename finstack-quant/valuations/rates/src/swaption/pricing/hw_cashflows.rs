@@ -87,7 +87,7 @@ impl HwSwaptionCashflows {
             .collect::<Result<Vec<_>>>()?;
         let float_params = float.schedule_params(
             float.calendar_or_weekends(),
-            Some(float.reset_lag_days),
+            compounded.then_some(float.reset_lag_days),
             false,
         );
         let spread = float.spread_bp.as_f64() / 10_000.0;
@@ -95,6 +95,11 @@ impl HwSwaptionCashflows {
             .iter()
             .filter(|p| p.accrual_end > exercise && p.payment_date > exercise)
             .map(|p| {
+                let reset = if compounded {
+                    p.reset_date.unwrap_or(p.accrual_start)
+                } else {
+                    float.term_reset_date(p.accrual_start, float_params.calendar_id)?
+                };
                 Ok((
                     model_time(as_of, p.accrual_start.max(exercise)),
                     model_time(as_of, p.accrual_end),
@@ -105,7 +110,7 @@ impl HwSwaptionCashflows {
                         p.accrual_end,
                         &float_params,
                     )?,
-                    model_time(as_of, p.reset_date.unwrap_or(p.accrual_start).max(exercise)),
+                    model_time(as_of, reset.max(exercise)),
                 ))
             })
             .collect::<Result<Vec<_>>>()?;

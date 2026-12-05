@@ -122,6 +122,7 @@ const EXPORTED_KEYS = [
   'defaultModelSpecCumulativeDefaultFraction',
   'defaultModelSpecMdr',
   'defaultModelSpecMdrWithSurvival',
+  'defaultModelSpecTiming',
   'defaultModelSpecValidate',
   'exCouponRuleExDate',
   'exCouponRuleIsExCoupon',
@@ -154,7 +155,6 @@ const EXPORTED_KEYS = [
   'scheduleParamsSemiannual30360',
   'scheduleParamsUsdCorporateBond',
   'scheduleParamsUsdSofrSwap',
-  'scheduleParamsUsdTreasury',
   'scheduleParamsValidate',
   'schema',
   'sculptDebt',
@@ -315,12 +315,11 @@ test('cashflows facade builds fixed-to-float and preserves Rust window errors', 
   };
   const floating = {
     rate_spec: {
-      index_id: 'TEST-INDEX',
-      forward_curve_id: 'TEST-INDEX',
+      index_id: 'USD-SOFR-3M',
+      forward_curve_id: 'USD-SOFR-3M',
       spread_bp: '150',
       reset_frequency: { count: 3, unit: 'months' },
       reset_lag_days: 0,
-      fallback: 'spread_only',
     },
     coupon_type: 'cash',
     ...schedule,
@@ -344,7 +343,8 @@ test('cashflows facade builds fixed-to-float and preserves Rust window errors', 
       },
     ],
   });
-  const built = JSON.parse(buildScheduleJson(fixedToFloat, null));
+  const market = readFileSync(join(__dirname, 'golden', 'parity_market.json'), 'utf8');
+  const built = JSON.parse(buildScheduleJson(fixedToFloat, market));
   const kinds = new Set(built.flows.map((flow) => flow.kind));
   assert.ok(kinds.has('fixed'));
   assert.ok(kinds.has('floating'));
@@ -515,7 +515,31 @@ test('cashflows rejects malformed schedule JSON', () => {
   );
 });
 
-test('cashflows rejects invalid compounded rates and supports valid negative rates', () => {
+test('cash accrued quotation requires explicit coupon accrual dates', () => {
+  const raw = JSON.parse(buildScheduleJson(cashflowSpec));
+  assert.ok(raw.meta.issue_date);
+  delete raw.flows.find((flow) => flow.kind === 'fixed').accrual;
+  assert.throws(() => accruedInterest(JSON.stringify(raw), '2025-02-28', null), /accrual/);
+});
+
+test('cashflow accrual slices preserve the original coupon period', () => {
+  const parent = {
+    start: '2025-01-01',
+    end: '2025-07-01',
+    day_count: 'act_360',
+    context: { calendar_id: 'weekends_only', end_is_termination_date: false },
+  };
+  const slice = { ...parent, start: '2025-04-01' };
+  const quoted = core.cashFlowAccrualWithCouponPeriod(slice, parent);
+  assert.equal(quoted.start, '2025-04-01');
+  assert.equal(quoted.coupon_period.start, '2025-01-01');
+  assert.throws(
+    () => core.cashFlowAccrualWithCouponPeriod(parent, slice),
+    /coupon quotation period/
+  );
+});
+
+test('cashflows quotes negative fixed cash interest and rejects obsolete options', () => {
   const spec = JSON.parse(cashflowSpec);
   spec.issue_date = '2025-01-01';
   spec.maturity = '2025-07-01';
@@ -523,30 +547,16 @@ test('cashflows rejects invalid compounded rates and supports valid negative rat
     frequency: { count: 6, unit: 'months' },
     business_day_convention: 'unadjusted',
   });
-  const config = JSON.stringify({
-    method: 'compounded',
-    ex_coupon: null,
-    include_pik: true,
-    frequency: { count: 6, unit: 'months' },
-  });
-  for (const rate of ['-2', '-4']) {
-    spec.coupon_program[0].spec.rate = rate;
-    const schedule = buildScheduleJson(JSON.stringify(spec), null);
-    assert.throws(
-      () => accruedInterest(schedule, '2025-04-01', config),
-      (error) => {
-        assert.ok(error instanceof Error);
-        assert.equal(error.name, 'FinstackError');
-        assert.equal(error.kind, 'validation');
-        assert.match(error.message, /period rate.*greater than -1/);
-        return true;
-      }
-    );
-  }
   spec.coupon_program[0].spec.rate = '-0.4';
   const schedule = buildScheduleJson(JSON.stringify(spec), null);
-  const accrued = accruedInterest(schedule, '2025-04-01', config);
-  assert.ok(Math.abs(accrued - 1000000 * (Math.sqrt(0.8) - 1)) < 1e-8);
+  const accrued = accruedInterest(schedule, '2025-04-01', null);
+  assert.ok(Math.abs(accrued + 100000) < 1e-8);
+  for (const config of [{ method: 'compounded' }, { include_pik: true }]) {
+    assert.throws(
+      () => accruedInterest(schedule, '2025-04-01', JSON.stringify(config)),
+      /unknown field/
+    );
+  }
 });
 
 test('cashflows preserves principal deltas and accrual calendars through JSON', () => {
@@ -578,7 +588,9 @@ test('cashflows preserves principal deltas and accrual calendars through JSON', 
     built.flows.find((flow) => flow.kind === 'fixed').accrual.context.calendar_id,
     'weekends_only'
   );
-  assert.ok(Math.abs(accruedInterest(raw, '2025-02-01', null) - (100000 * 23) / 252) < 1e-8);
+  // The full coupon covers 23 business days before the draw and 41 days after it.
+  const coupon = (0.1 * (1000000 * 23 + 1000100 * 41)) / 252;
+  assert.ok(Math.abs(accruedInterest(raw, '2025-02-01', null) - (coupon * 23) / 64) < 1e-8);
 });
 
 test('cashflows retains earned accrual until the delayed payment', () => {
@@ -613,9 +625,7 @@ test('cashflows accrual preserves ICMA reference periods and ISDA termination da
     });
     const raw = validateScheduleJson(buildScheduleJson(JSON.stringify(spec), null));
     const cfg = JSON.stringify({
-      method: 'linear',
       ex_coupon: null,
-      include_pik: true,
       frequency: { count: 6, unit: 'months' },
     });
     assert.ok(Math.abs(accruedInterest(raw, asOf, cfg) - expected) < 1e-8);
@@ -683,7 +693,7 @@ test('currency arguments accept any ASCII case, as the Rust parser does', () => 
   assert.throws(() => cashflows.notionalPar(100, 'us d'), /currency/);
 });
 
-test('AccrualIndex exposes getCurrency, defaults include_pik to false, and recoveryRate rejects 0', () => {
+test('AccrualIndex excludes PIK and recoveryRate rejects zero seasoning', () => {
   const pikSpec = {
     notional: { initial: { amount: '1000000', currency: 'EUR' }, amort: 'none' },
     issue_date: '2025-01-15',
@@ -701,12 +711,6 @@ test('AccrualIndex exposes getCurrency, defaults include_pik to false, and recov
   };
   const schedule = cashflows.buildCashflowSchedule(pikSpec);
   const defaultIndex = cashflows.AccrualIndex.build(schedule);
-  const pikIndex = cashflows.AccrualIndex.build(schedule, {
-    method: 'linear',
-    ex_coupon: null,
-    include_pik: true,
-    frequency: null,
-  });
   try {
     assert.equal(defaultIndex.getCurrency(), 'EUR');
     assert.deepEqual(defaultIndex.accruedAt('2025-04-15'), { amount: '0', currency: 'EUR' });
@@ -714,11 +718,8 @@ test('AccrualIndex exposes getCurrency, defaults include_pik to false, and recov
       amount: '0',
       currency: 'EUR',
     });
-    assert.equal(pikIndex.getCurrency(), 'EUR');
-    assert.ok(Number(pikIndex.accruedAt('2025-04-15').amount) > 0);
   } finally {
     defaultIndex.free();
-    pikIndex.free();
     schedule.free();
   }
 

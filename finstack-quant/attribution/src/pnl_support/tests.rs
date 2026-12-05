@@ -146,6 +146,7 @@ fn carry_helper_counts_all_attempted_metric_flat_and_funding_valuations() {
         let inputs = total_return_carry_inputs(
             &instrument,
             &counting_market(),
+            &counting_market(),
             date!(2025 - 01 - 15),
             date!(2025 - 01 - 16),
             Currency::USD,
@@ -213,6 +214,7 @@ fn unavailable_yield_preserves_the_independently_available_accrual_change() {
     };
     let inputs = total_return_carry_inputs(
         &instrument,
+        &counting_market(),
         &counting_market(),
         date!(2025 - 01 - 15),
         date!(2025 - 01 - 16),

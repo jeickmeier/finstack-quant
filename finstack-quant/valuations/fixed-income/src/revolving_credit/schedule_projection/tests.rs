@@ -140,7 +140,7 @@ fn test_build_reset_dates_floating_returns_some() {
             fixing_calendar_id: None,
             compounding: None,
             overnight_basis: None,
-            fallback: Default::default(),
+            index_day_count: None,
         }),
         None,
     );
@@ -175,7 +175,7 @@ fn floating_projection_applies_full_coupon_economics() {
         fixing_calendar_id: None,
         compounding: None,
         overnight_basis: None,
-        fallback: Default::default(),
+        index_day_count: None,
     };
     let forward = ForwardCurve::flat(
         "USD-SOFR-3M",
@@ -186,7 +186,6 @@ fn floating_projection_applies_full_coupon_economics() {
     .expect("forward curve");
 
     let rate = finstack_quant_cashflows::builder::project_floating_rate(
-        reset,
         &forward,
         &finstack_quant_cashflows::builder::FloatingRateParams::try_from(&spec)
             .expect("rate params"),
@@ -226,7 +225,7 @@ fn overnight_index_uses_shared_compounding_engine() {
         fixing_calendar_id: Some("usny".into()),
         compounding: None,
         overnight_basis: None,
-        fallback: Default::default(),
+        index_day_count: None,
     };
     let forward = ForwardCurve::flat(
         "USD-SOFR-OIS",
@@ -237,6 +236,7 @@ fn overnight_index_uses_shared_compounding_engine() {
     .expect("forward curve");
     let revolver_rate = project_revolver_floating_rate(
         RevolverFloatingProjection {
+            published_today: false,
             accrual_start: start,
             accrual_end: end,
             as_of: start,
@@ -259,6 +259,7 @@ fn overnight_index_uses_shared_compounding_engine() {
         .expect("overnight");
     let calendar = calendar_by_id_strict("usny").expect("usny");
     let expected = project_overnight_coupon(OvernightCouponProjectionInput {
+        published_today: false,
         curve: OvernightProjectionCurve::Forward(&forward),
         fixings: None,
         fixing_id: "USD-SOFR-OIS",
@@ -309,7 +310,7 @@ fn act365l_overnight_slices_keep_the_actual_annual_coupon_denominator() {
         fixing_calendar_id: Some("weekends_only".into()),
         compounding: Some(FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 }),
         overnight_basis: None,
-        fallback: Default::default(),
+        index_day_count: None,
     };
     let forward = ForwardCurve::flat("USD-SOFR-OIS", coupon_start, 0.05, DayCount::Act365F)
         .expect("flat overnight curve");
@@ -317,6 +318,7 @@ fn act365l_overnight_slices_keep_the_actual_annual_coupon_denominator() {
     for (start, end, margin_delta_bp) in [(coupon_start, split, 0.0), (split, coupon_end, 100.0)] {
         let projected = project_revolver_floating_rate(
             RevolverFloatingProjection {
+                published_today: false,
                 accrual_start: start,
                 accrual_end: end,
                 as_of: coupon_start,
@@ -432,10 +434,11 @@ fn overnight_index_floor_applies_daily_or_per_period() {
             fixing_calendar_id: Some("usny".into()),
             compounding: Some(FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 }),
             overnight_basis: Some(DayCount::Act360),
-            fallback: Default::default(),
+            index_day_count: None,
         };
         project_revolver_floating_rate(
             RevolverFloatingProjection {
+                published_today: true,
                 accrual_start: start,
                 accrual_end: end,
                 as_of: end,
@@ -596,7 +599,7 @@ fn resolve_fixings_propagates_invalid_index_id_and_allows_missing_valid_series()
                 fixing_calendar_id: None,
                 compounding: None,
                 overnight_basis: None,
-                fallback: Default::default(),
+                index_day_count: None,
             }),
             None,
         )

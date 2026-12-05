@@ -635,9 +635,20 @@ impl Repo {
 }
 
 impl Instrument for Repo {
+    fn cashflow_discount_curve(&self) -> Option<&finstack_quant_core::types::CurveId> {
+        Some(&self.discount_curve_id)
+    }
+
     fn includes_valuation_date_cashflows(&self) -> bool {
         false
     }
+
+    fn includes_cashflows_on(&self, as_of: Date) -> Result<bool> {
+        // Funding is due on the adjusted start day. Principal and interest
+        // have settled on the adjusted maturity day.
+        Ok(as_of == self.adjusted_dates()?.0)
+    }
+
     impl_instrument_base!(
         finstack_quant_valuations_core::pricer::InstrumentType::Repo,
         crate::RATES
@@ -755,7 +766,7 @@ impl finstack_quant_cashflows::CashflowScheduleSource for Repo {
                     ..Default::default()
                 },
             },
-        );
+        )?;
         Ok(schedule.with_representation(
             finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
         ))

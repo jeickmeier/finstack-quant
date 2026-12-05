@@ -481,6 +481,10 @@ impl CommodityForward {
 }
 
 impl finstack_quant_valuations_core::instruments::Instrument for CommodityForward {
+    fn cashflow_discount_curve(&self) -> Option<&finstack_quant_core::types::CurveId> {
+        (self.settlement == SettlementType::Cash).then_some(&self.discount_curve_id)
+    }
+
     fn includes_valuation_date_cashflows(&self) -> bool {
         true
     }
@@ -652,7 +656,7 @@ impl finstack_quant_cashflows::CashflowScheduleSource for CommodityForward {
                     ..Default::default()
                 },
             },
-        );
+        )?;
         Ok(schedule)
     }
 }

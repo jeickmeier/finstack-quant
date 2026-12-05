@@ -198,7 +198,7 @@ pub(super) fn price_from_asw_market(
         )));
     }
     let (coupon_pv, float_pv, float_annuity) =
-        super::annuity::settlement_asw_components(bond, curves, as_of)?;
+        super::annuity::settlement_asw_components(bond, curves, as_of, as_of)?;
     Ok((1.0 + coupon_pv - float_pv - asw_market * float_annuity) * bond.notional.amount())
 }
 
@@ -253,7 +253,7 @@ pub(crate) fn quoted_workout_path(
         quote_ctx.dirty_from_clean_pct(clean_px, bond.notional.amount()),
         bond.notional.currency(),
     )?;
-    let schedule = effective_bond.full_cashflow_schedule(curves)?;
+    let schedule = effective_bond.full_cashflow_schedule(curves, as_of)?;
     let (yield_rate, flows) = super::solve_ytw_from_flows(
         &effective_bond,
         curves,

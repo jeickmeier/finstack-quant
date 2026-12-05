@@ -907,21 +907,6 @@ class Bond(_FactoryOnly):
         """
         ...
     @property
-    def accrual_method(self) -> str:
-        """
-        Accrual method (serde string).
-
-        Returns
-        -------
-        str
-            ``"linear"`` unless overridden.
-
-        Notes
-        -----
-        This accessor does not raise; it returns the stored value.
-        """
-        ...
-    @property
     def settlement_convention(self) -> dict[str, object] | None:
         """
         Regular-way settlement and ex-coupon conventions in serde form.
@@ -929,7 +914,7 @@ class Bond(_FactoryOnly):
         Returns
         -------
         dict[str, object] | None
-            The settlement lag and ex-coupon period in business days and their optional calendar IDs, or ``None`` when unset.
+            The settlement lag, ex-coupon period, their calendar IDs and the record-date convention, or ``None`` when unset.
 
         Notes
         -----
@@ -1438,26 +1423,6 @@ class BondBuilder(_FactoryOnly):
             If the builder was already consumed by ``build()`` or ``value`` does not deserialize as a ``CashFlowSchedule``.
         """
         ...
-    def accrual_method(self, value: str) -> BondBuilder:
-        """
-        Set the accrual method.
-
-        Parameters
-        ----------
-        value : str
-            Accrual method (serde string). ``"linear"`` is the default.
-
-        Returns
-        -------
-        BondBuilder
-            ``self``, for chaining.
-
-        Raises
-        ------
-        ValueError
-            If the builder was already consumed by ``build()`` or ``value`` is not a recognized name.
-        """
-        ...
     def settlement_convention(self, value: BondSettlementConvention) -> BondBuilder:
         """
         Set the settlement convention (settlement lag and ex-coupon period).
@@ -1468,6 +1433,7 @@ class BondBuilder(_FactoryOnly):
             All keys are optional. For U.S. Treasury secondary settlement use
             ``{"settlement_days": 1, "settlement_calendar_id": "ficc_gsd"}``.
             An omitted settlement calendar uses the payment calendar.
+            Set ``ex_coupon_after_record`` when settlement on the record date retains the coupon.
 
         Returns
         -------

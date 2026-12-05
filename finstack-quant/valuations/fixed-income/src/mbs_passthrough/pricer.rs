@@ -98,7 +98,7 @@ pub fn generate_cashflows(
     let calendar = finstack_quant_core::dates::calendar_by_id_strict("usny")?;
     let mut projected_count: u32 = 0;
     loop {
-        if balance < 0.01 || projected_count >= max_periods {
+        if balance <= 0.0 || projected_count >= max_periods || period_start > mbs.maturity {
             break;
         }
 
@@ -120,7 +120,11 @@ pub fn generate_cashflows(
         // amortization horizon shrinks by one per projected period — not by
         // the pool's seasoning, which would double-count the age already
         // netted out of a remaining WAM (matching the MC-OAS pricer).
-        let remaining_months = mbs.wam_months.saturating_sub(projected_count - 1);
+        let remaining_months = if period_end >= mbs.maturity {
+            1
+        } else {
+            mbs.wam_months.saturating_sub(projected_count - 1)
+        };
         // Investor interest accrues at the pass-through rate over the actual
         // accrual-period day-count fraction, not a flat 1/12. The accrual
         // period is the full calendar month `[period_start, next_month_start)`.
@@ -230,7 +234,7 @@ pub fn pool_month_step(
         scheduled_principal,
         prepayment,
         interest: balance * coupon * accrual_fraction,
-        ending_balance: (balance - (scheduled_principal + prepayment)).max(0.0),
+        ending_balance: (balance - scheduled_principal).max(0.0) * (1.0 - smm),
     }
 }
 
@@ -262,14 +266,16 @@ fn schedule_from_projection(
     projected: &[MbsCashflow],
 ) -> finstack_quant_core::Result<CashFlowSchedule> {
     let mut flows = Vec::with_capacity(projected.len() * 3);
-
+    let mut opening_face = mbs.current_face;
+    let ccy = opening_face.currency();
     for cf in projected {
-        if cf.interest.abs() > f64::EPSILON {
+        let interest = Money::from_model_value(cf.interest, ccy)?;
+        if !interest.amount_decimal().is_zero() {
             flows.push(
                 CashFlowParams::new(
                     cf.payment_date,
                     None,
-                    Money::from_model_value(cf.interest, mbs.current_face.currency())?,
+                    interest,
                     CFKind::Fixed,
                     0.0,
                     Some(mbs.coupon),
@@ -277,35 +283,42 @@ fn schedule_from_projection(
                 .build()?,
             );
         }
-        if cf.scheduled_principal.abs() > f64::EPSILON {
-            flows.push({
-                // The par change equals the cash (record CORE-CONVENTIONS-015 #4).
-                let cash =
-                    Money::from_model_value(cf.scheduled_principal, mbs.current_face.currency())?;
-                CashFlowParams::new(cf.payment_date, None, cash, CFKind::Amortization, 0.0, None)
-                    .with_principal_delta(cash.checked_neg())
-                    .with_principal_date(cf.payment_date)
-                    .build()?
-            });
+        // Admit the projected stocks once. Their exact successive differences
+        // telescope to the contractual face even at full prepayment or maturity.
+        let closing_face = Money::from_model_value(cf.ending_balance, ccy)?;
+        let after_scheduled = if cf.scheduled_principal == 0.0 {
+            opening_face
+        } else if cf.prepayment == 0.0 {
+            closing_face
+        } else {
+            Money::from_model_value(cf.beginning_balance - cf.scheduled_principal, ccy)?
+        };
+        let scheduled = opening_face.checked_sum_exact([after_scheduled.checked_neg()])?;
+        let prepaid = after_scheduled.checked_sum_exact([closing_face.checked_neg()])?;
+        for (cash, kind) in [
+            (scheduled, CFKind::Amortization),
+            (prepaid, CFKind::PrePayment),
+        ] {
+            if !cash.amount_decimal().is_zero() {
+                flows.push(
+                    CashFlowParams::new(cf.payment_date, None, cash, kind, 0.0, None)
+                        .with_principal_delta(cash.checked_neg())
+                        .with_principal_date(cf.payment_date)
+                        .build()?,
+                );
+            }
         }
-        if cf.prepayment.abs() > f64::EPSILON {
-            flows.push({
-                // The par change equals the cash (record CORE-CONVENTIONS-015 #4).
-                let cash = Money::from_model_value(cf.prepayment, mbs.current_face.currency())?;
-                CashFlowParams::new(cf.payment_date, None, cash, CFKind::PrePayment, 0.0, None)
-                    .with_principal_delta(cash.checked_neg())
-                    .with_principal_date(cf.payment_date)
-                    .build()?
-            });
-        }
+        opening_face = closing_face;
     }
 
-    Ok(finstack_quant_cashflows::schedule_from_classified_flows(
+    finstack_quant_cashflows::schedule_from_classified_flows(
         flows,
         mbs.day_count,
         finstack_quant_cashflows::ScheduleBuildOpts {
             notional_hint: Some(mbs.current_face),
             meta: CashFlowMeta {
+                overnight_coupons: Vec::new(),
+                untracked_principal: false,
                 projected_fixings: Vec::new(),
                 representation:
                     finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
@@ -315,7 +328,7 @@ fn schedule_from_projection(
                 maturity: None,
             },
         },
-    ))
+    )
 }
 
 /// First day of the calendar month after `date`'s.
@@ -694,6 +707,30 @@ mod tests {
             "pool must be fully paid off at the remaining WAM, residual {}",
             last.ending_balance
         );
+    }
+
+    #[test]
+    fn investor_principal_receipts_repay_exactly_the_opening_face() {
+        let mut pool = create_test_mbs();
+        pool.current_face =
+            Money::from_decimal_str("999999.99999999991111", Currency::USD).unwrap();
+        let as_of = time::macros::date!(2024 - 01 - 15);
+        for speed in [0.0, 1.0, 5.0] {
+            pool.prepayment_spec = PrepaymentModelSpec::psa(speed);
+            let schedule = build_projected_schedule(&pool, as_of, None).unwrap();
+            let paid = Money::zero(Currency::USD)
+                .checked_sum_exact(
+                    schedule
+                        .get_flows()
+                        .iter()
+                        .filter(|flow| {
+                            matches!(flow.get_kind(), CFKind::Amortization | CFKind::PrePayment)
+                        })
+                        .map(|flow| flow.get_amount()),
+                )
+                .unwrap();
+            assert_eq!(paid, pool.current_face);
+        }
     }
 
     #[test]

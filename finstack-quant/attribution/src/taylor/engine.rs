@@ -493,10 +493,12 @@ pub(super) fn compute_taylor_result(
         Ok(outcome) => {
             let ThetaFactorOutcome {
                 factor: result,
+                frozen,
                 coupon_income,
                 cash_paid,
             } = outcome;
 
+            record_fixing_factor(&mut acc, request, &frozen, pv_t1);
             acc.theta_coupon_income = Some(coupon_income);
             acc.theta_cash_paid = Some(cash_paid);
             acc.factors.push(result);
@@ -527,7 +529,7 @@ pub(super) fn compute_taylor_result(
 /// correlations, market scalars, model parameters, and theta**.
 /// [`attribute_pnl_taylor`] computes bump-and-reprice sensitivities for discount
 /// curves, forward curves, hazard curves and vol surfaces, restore-and-reprice
-/// isolation for FX, inflation curves, base-correlation curves, and market
+/// isolation for benchmark fixings, FX, inflation curves, base-correlation curves, and market
 /// scalars (the same `MarketRestoreFlags` families the parallel methodology
 /// uses), T₀-vs-T₁ model-parameter snapshot P&L via the internal
 /// snapshot/restore pnl_support, and
@@ -663,8 +665,8 @@ pub(crate) fn attribute_pnl_taylor(
     attribution.meta.notes.push(
         "Taylor coverage: rates/credit/vol/FX-exposure/inflation/correlations/\
          market-scalars/model-parameters/theta. Restore-and-reprice families \
-         (FX, inflation, correlations, scalars, model parameters) isolate the \
-         full family P&L; rates/credit/vol remain sensitivity × observed move."
+         (rate fixings, FX, inflation, correlations, scalars, model parameters) isolate the \
+         full family P&L; curve and surface contributions use sensitivity × observed move."
             .to_string(),
     );
 

@@ -214,6 +214,12 @@ impl PrivateMarketsFund {
 // Attributable is provided via blanket impl for all Instrument types
 
 impl Instrument for PrivateMarketsFund {
+    fn cashflow_discount_curve(&self) -> Option<&finstack_quant_core::types::CurveId> {
+        self.discount_curve_id
+            .as_ref()
+            .filter(|_| self.unrealized_nav.is_none())
+    }
+
     fn includes_valuation_date_cashflows(&self) -> bool {
         false
     }

@@ -1845,17 +1845,6 @@ export interface D_880C3Cc8D0Fc2E09823E {
  * remain settlement-anchored.
  */
 export interface D_0C72F5Cb09B10476Ecb7 {
-  /**
-   * Accrual method for interest calculation between coupon dates.
-   *
-   * Determines how accrued interest is calculated:
-   * - `Linear` (default): Simple interest interpolation (most bonds)
-   * - `Compounded`: Actuarial accrual per ICMA Rule 251 (some European bonds)
-   *
-   * For inflation-linked bonds (TIPS, UK Linkers), use the dedicated
-   * `InflationLinkedBond` instrument which handles index-ratio accrual.
-   */
-  accrual_method?: "linear" | "compounded";
   attributes: D_87642A02554Ab08B56E3;
   /**
    * Optional call/put schedule (dates and redemption prices as % of par amount).
@@ -2045,6 +2034,11 @@ export interface D_0C72F5Cb09B10476Ecb7 {
    * safely share and clone IDs with minimal synchronization overhead.
    */
   discount_curve_id: string;
+  /**
+   * Whether the offset denotes the last settlement carrying the coupon. For gilts,
+   * settlement goes ex on the next eligible business day after this record date.
+   */
+  ex_coupon_after_record?: boolean;
   /**
    * Calendar identifier for ex-coupon day counting.
    */
@@ -2661,20 +2655,6 @@ export interface D_7Af15F20A258D1Def9Dd {
    */
   compounding?: D_872965Bd151A7E141244 | null;
   /**
-   * Policy when projecting a coupon fails; see [`FloatingRateFallback`]
-   * for when it applies and what it replaces.
-   *
-   * Defaults to `Error`, which surfaces projection failures.
-   * Set to `SpreadOnly` for spread-only projection, or `FixedRate(r)`
-   * to use a fixed index rate.
-   */
-  fallback?:
-    | "error"
-    | "spread_only"
-    | {
-        fixed_rate: DB375E274438Ab847F1Fc;
-      };
-  /**
    * Optional calendar for rate fixing (reset lag).
    *
    * If not provided, defaults to the coupon schedule calendar.
@@ -2743,6 +2723,12 @@ export interface D_7Af15F20A258D1Def9Dd {
    */
   index_cap_bp?: DB375E274438Ab847F1Fc | null;
   /**
+   * Annualization convention for a custom term benchmark. Registered indices
+   * require the registered day count if this is supplied. When the custom
+   * index value period differs from the coupon period this field is required.
+   */
+  index_day_count?: D_686A28Cd91Db32D9583D | null;
+  /**
    * Floor on index rate in basis points (applied to index component).
    *
    * Example: index_floor_bp = Some(0.0) ensures index rate >= 0%.
@@ -2790,16 +2776,10 @@ export interface D_7Af15F20A258D1Def9Dd {
    */
   index_id: string;
   /**
-   * Expected term-index tenor, checked against the resolved forward curve.
-   *
-   * The named forward curve is already the term index (for example a 3M
-   * EURIBOR curve) and owns the quoted tenor. Projection is
-   * `fwd.rate(reset_date)`, not a FRA-style average over
-   * `[reset, reset + tenor]`. The builder and
-   * [`RateSpec::rate_for_period`](crate::builder::RateSpec::rate_for_period)
-   * reject schedules when it disagrees with the resolved curve's tenor by
-   * more than 10%; the curve remains authoritative. Ignored for
-   * overnight-compounded legs.
+   * Contractual term-index tenor. Registered indices derive this from the
+   * benchmark conventions. An explicit tenor must match both the registry
+   * and any tenor on the resolved curve. A custom index without a specified
+   * tenor uses the contractual accrual interval. Ignored for overnight rates.
    */
   index_tenor?: DCc937Fbaa12E32D4187E3 | null;
   /**
@@ -4034,6 +4014,10 @@ export interface DCe740Ebb40B6A9A3Bc22 {
 export interface D_63Aec3D47748D9F3D86A {
   context: D_620Bc345692Daa9479B7;
   /**
+   * Original payment-period accrual when this row represents only a component.
+   */
+  coupon_period?: D_63Aec3D47748D9F3D86A | null;
+  /**
    * Supported day-count conventions with industry-standard definitions.
    *
    * Each variant implements a specific day count convention as defined by
@@ -4519,18 +4503,19 @@ export interface DBba0Ef481F913F00873A {
   /**
    * Issue date of the instrument.
    *
-   * Required by accrual and by `outstanding_by_date` /
-   * `outstanding_at_dates`, which return an error when it is missing rather
-   * than infer the first coupon period start from flow dates. `validate`
-   * and the public lifecycle normalization instead fall back to the first
-   * flow date to locate the issue funding row. Merging schedules keeps it
-   * only when every input carries the same date.
+   * Used to validate that interest-bearing payments fall on or after issue.
+   * Merging schedules retains the date only when every input agrees. Each
+   * cash coupon carries its own accrual dates for quotation.
    */
   issue_date?: D_2331411247Fb4Fdd46Dd | null;
   /**
    * Contractual maturity date, distinct from an adjusted final payment date.
    */
   maturity?: D_2331411247Fb4Fdd46Dd | null;
+  /**
+   * Original overnight parents used to replay earned interest at an exercise cutoff.
+   */
+  overnight_coupons?: DE3520F4B22656751B35F[];
   /**
    * Raw index observations used by projected floating coupons, before spread,
    * gearing, caps and floors; retained for deterministic time-roll fixings.
@@ -4540,6 +4525,571 @@ export interface DBba0Ef481F913F00873A {
    * Meaning of the schedule relative to waterfall policy.
    */
   representation?: "contractual" | "projected" | "placeholder" | "no_residual";
+  /**
+   * Whether this collection contains native cash/events without a tracked principal
+   * account. Its representative notional supplies display currency only.
+   */
+  untracked_principal?: boolean;
+}
+/**
+ * An original overnight coupon retained for cutoff-specific exercise claims.
+ */
+export interface DE3520F4B22656751B35F {
+  accrual: D_63Aec3D47748D9F3D86A1;
+  /**
+   * Currency of the funded balance to which the overnight rate applies.
+   */
+  currency:
+    | "AED"
+    | "AFN"
+    | "ALL"
+    | "AMD"
+    | "ANG"
+    | "AOA"
+    | "ARS"
+    | "AUD"
+    | "AWG"
+    | "AZN"
+    | "BAM"
+    | "BBD"
+    | "BDT"
+    | "BGN"
+    | "BHD"
+    | "BIF"
+    | "BMD"
+    | "BND"
+    | "BOB"
+    | "BRL"
+    | "BSD"
+    | "BTN"
+    | "BWP"
+    | "BYN"
+    | "BZD"
+    | "CAD"
+    | "CDF"
+    | "CHF"
+    | "CLF"
+    | "CLP"
+    | "CNY"
+    | "COP"
+    | "CRC"
+    | "CUC"
+    | "CUP"
+    | "CVE"
+    | "CZK"
+    | "DJF"
+    | "DKK"
+    | "DOP"
+    | "DZD"
+    | "EGP"
+    | "ERN"
+    | "ETB"
+    | "EUR"
+    | "FJD"
+    | "FKP"
+    | "GBP"
+    | "GEL"
+    | "GHS"
+    | "GIP"
+    | "GMD"
+    | "GNF"
+    | "GTQ"
+    | "GYD"
+    | "HKD"
+    | "HNL"
+    | "HRK"
+    | "HTG"
+    | "HUF"
+    | "IDR"
+    | "ILS"
+    | "INR"
+    | "IQD"
+    | "IRR"
+    | "ISK"
+    | "JMD"
+    | "JOD"
+    | "JPY"
+    | "KES"
+    | "KGS"
+    | "KHR"
+    | "KMF"
+    | "KPW"
+    | "KRW"
+    | "KWD"
+    | "KYD"
+    | "KZT"
+    | "LAK"
+    | "LBP"
+    | "LKR"
+    | "LRD"
+    | "LSL"
+    | "LYD"
+    | "MAD"
+    | "MDL"
+    | "MGA"
+    | "MKD"
+    | "MMK"
+    | "MNT"
+    | "MOP"
+    | "MRU"
+    | "MUR"
+    | "MVR"
+    | "MWK"
+    | "MXN"
+    | "MYR"
+    | "MZN"
+    | "NAD"
+    | "NGN"
+    | "NIO"
+    | "NOK"
+    | "NPR"
+    | "NZD"
+    | "OMR"
+    | "PAB"
+    | "PEN"
+    | "PGK"
+    | "PHP"
+    | "PKR"
+    | "PLN"
+    | "PYG"
+    | "QAR"
+    | "RON"
+    | "RSD"
+    | "RUB"
+    | "RWF"
+    | "SAR"
+    | "SBD"
+    | "SCR"
+    | "SDG"
+    | "SEK"
+    | "SGD"
+    | "SHP"
+    | "SLE"
+    | "SLL"
+    | "SOS"
+    | "SRD"
+    | "SSP"
+    | "STN"
+    | "SYP"
+    | "SZL"
+    | "THB"
+    | "TJS"
+    | "TMT"
+    | "TND"
+    | "TOP"
+    | "TRY"
+    | "TTD"
+    | "TWD"
+    | "TZS"
+    | "UAH"
+    | "UGX"
+    | "USD"
+    | "UYU"
+    | "UZS"
+    | "VED"
+    | "VES"
+    | "VND"
+    | "VUV"
+    | "WST"
+    | "XAF"
+    | "XCD"
+    | "XCG"
+    | "XOF"
+    | "XPF"
+    | "YER"
+    | "ZAR"
+    | "ZMW"
+    | "ZWG"
+    | "ZWL";
+  /**
+   * ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.
+   */
+  payment_date: string;
+  spec: D_210Ab4B44Ffb533F12661;
+}
+/**
+ * Original accrual period with its complete contractual day-count context.
+ */
+export interface D_63Aec3D47748D9F3D86A1 {
+  context: D_620Bc345692Daa9479B7;
+  /**
+   * Original payment-period accrual when this row represents only a component.
+   */
+  coupon_period?: D_63Aec3D47748D9F3D86A | null;
+  /**
+   * Supported day-count conventions with industry-standard definitions.
+   *
+   * Each variant implements a specific day count convention as defined by
+   * ISDA, ICMA, or local market conventions. The conventions determine how
+   * interest accrues between payment dates.
+   *
+   * The variant docs are deliberately short: they are published verbatim as the
+   * `description` of each wire value in the `common/1/day_count` JSON Schema,
+   * which every instrument contract inlines. Each one carries the convention
+   * name, its defining rule and its standards citation. Formulas, market usage
+   * and worked examples live in the sections below.
+   *
+   * # Standards References
+   *
+   * Implementations follow:
+   * - **ISDA**: 2006 ISDA Definitions, Section 4.16.
+   *   `docs/REFERENCES.md#isda-2006-definitions`
+   * - **ICMA**: ICMA Rule Book, Rule 251. `docs/REFERENCES.md#icma-rule-book`
+   * - **ISMA** (1999). "Recommendations for Accrued Interest Calculations."
+   * - **SIA/PSA**: Standard Securities Calculation Methods (SIA Standard Formulas)
+   * - **ISO**: ISO 20022 Day Count Fraction Codes
+   *
+   * # Formulas
+   *
+   * The 30/360 family shares one day-count formula and differs only in how the
+   * day-of-month values are adjusted:
+   *
+   * ```text
+   * Days = 360(Y₂ - Y₁) + 30(M₂ - M₁) + (D₂' - D₁')
+   * year_fraction = Days / 360
+   *
+   * Thirty360 (fixed US 30U/360 EOM):
+   *   D₁' = 30   if D₁ is 31 or last day of February
+   *   D₂' = 30   if D₂ is 31 and D₁' = 30
+   *   D₂' = 30   if D₂ is last day of Feb and D₁ is last day of Feb
+   *
+   * Thirty360Isda (ISDA bond basis, §4.16(f)):
+   *   D₁' = min(D₁, 30)
+   *   D₂' = 30   if D₂ is 31 and D₁' = 30
+   *
+   * ThirtyE360 (ISDA §4.16(g)):
+   *   D₁' = min(D₁, 30)
+   *   D₂' = min(D₂, 30)
+   *
+   * ThirtyE360Isda (ISDA §4.16(h)):
+   *   D₁' = 30   if D₁ is the last day of its month (incl. end of February)
+   *   D₂' = 30   if D₂ is 31, or if D₂ is the last day of February and the
+   *              period does not end on the termination (maturity) date
+   *
+   * Thirty360It (QuantLib `Thirty360::Italian`):
+   *   D₁' = 30   if D₁ is 31 or (month is February and D₁ > 27)
+   *   D₂' = 30   if D₂ is 31 or (month is February and D₂ > 27)
+   * ```
+   *
+   * - **`Thirty360` versus `Thirty360Isda`**: `Thirty360` is the fixed US
+   *   30U/360 EOM algorithm with its paired February month-end rule (QuantLib
+   *   `Thirty360::USA`); it is not `30/360 PSA`, which lacks the paired end
+   *   adjustment. `Thirty360Isda` is ISDA 2006 §4.16(f) bond basis without any
+   *   February rule (QuantLib `Thirty360::BondBasis`). They differ for periods
+   *   that start or end on the last day of February.
+   * - **`ThirtyE360Isda` termination-date exception**: ISDA §4.16(h) keeps D₂
+   *   unadjusted when the period ends on the termination date and that date is
+   *   the last day of February. [`DayCountContext::end_is_termination_date`]
+   *   must be explicit for this convention: `Some(true)` when the
+   *   chronologically later endpoint is the contractual termination date,
+   *   `Some(false)` otherwise. QuantLib's `Thirty360::ISDA` is this convention.
+   * - **`Thirty360It`** is distinct from US 30U/360 EOM (February EOM only when both
+   *   ends are February EOM) and from 30E/360 (no February-after-27 rule).
+   *
+   * The actual-day conventions:
+   *
+   * - **`Act365L`** (ISDA, A009): requires the enclosing calculation period
+   *   `coupon_period` in [`DayCountContext`]; no frequency is needed. The
+   *   denominator is 366 if that period's end date is in a leap year, else
+   *   365, for every coupon frequency. Partial accrual keeps the enclosing
+   *   coupon's denominator.
+   *   Accrual dates outside that coupon are rejected; sum separate coupon
+   *   slices for calculations spanning multiple coupon periods. This is **not**
+   *   ACT/ACT AFB, which uses a sub-period splitting algorithm; use
+   *   [`DayCount::ActActAfb`] for AFB / Actual/Actual Euro.
+   * - **`Nl365`**: counts the actual calendar days in `(start, end]` and removes
+   *   every February 29 that falls in the period, so a full leap year still
+   *   yields exactly 1.0.
+   * - **`ActAct`** (ISDA): split the period at calendar-year boundaries, take
+   *   (days in segment) / (days in that year) for each segment, and sum.
+   * - **`ActActIsma`** (ICMA): single-period contained ICMA fraction
+   *   `actual_days(start, end) / (coupons_per_year * actual_days(coupon_period))`.
+   *   Requires both `frequency` (`1M`, `2M`, `3M`, `4M`, `6M`, `12M` or `1Y`)
+   *   and the enclosing unadjusted nominal `coupon_period` in
+   *   [`DayCountContext`]; spans crossing nominal coupon boundaries must be
+   *   sliced by the schedule builder before calling `year_fraction`.
+   * - **`ActActAfb`** (QuantLib `ActualActual::AFB`): walk whole years
+   *   **backwards from `end`** until the candidate is before `start`; each
+   *   accepted year-step adds `1.0`. A year-step that lands on 28 February of a
+   *   leap year is bumped to 29 February. The residual fraction is
+   *   `days(start, residual_end) / den`, where `den` is 366 if 29 February lies
+   *   in `[start, residual_end)`, else 365. No [`DayCountContext`] is required.
+   * - **`Bus252`**: requires `calendar` in [`DayCountContext`] and counts its
+   *   business days in `[start, end)` through
+   *   [`HolidayCalendar::count_business_days`](crate::dates::HolidayCalendar::count_business_days).
+   *   Built-in calendars answer from a cached per-year prefix count; custom
+   *   calendars scan each calendar day unless they override the count. A count
+   *   outside `0..=elapsed days` is an error.
+   * - **`OneOne`**: inflation fixed legs compound across annual periods using
+   *   this convention. Empty intervals return zero and reversed intervals are
+   *   rejected, as for all day counts in this API.
+   *
+   * # Usage
+   *
+   * | Convention | Standard for |
+   * | --- | --- |
+   * | `Act360` | USD and EUR money markets, short-term rate derivatives (SOFR, €STR), FX swaps and forwards |
+   * | `Act365F` | GBP money markets (SONIA), cable (GBP/USD) FX, some Commonwealth bond markets |
+   * | `Act365L` | GBP floating-rate notes, some European bond markets |
+   * | `Thirty360` | US corporate bonds, US municipal bonds, US agency debt |
+   * | `ThirtyE360` | Eurobonds, international bonds, some interest rate swaps |
+   * | `Nl365` | Some Canadian money-market and mortgage instruments, legacy systems that ignore leap days |
+   * | `ActAct` | US Treasury bonds, USD and EUR swap fixed legs, government bonds in many markets |
+   * | `ActActIsma` | International bonds with regular coupons, Eurobonds, ICMA-governed securities |
+   * | `Bus252` | BRL-denominated instruments (ANBIMA), some equity derivatives and variance swaps |
+   *
+   * # Examples
+   *
+   * ```rust
+   * use finstack_quant_core::dates::{calendar_by_id_strict, Date, DayCount, DayCountContext, Tenor};
+   * use time::Month;
+   *
+   * let date = |y, m, d| Date::from_calendar_date(y, m, d).expect("Valid date");
+   * let yf = |convention: DayCount, start, end, ctx| {
+   *     convention.year_fraction(start, end, ctx).expect("Year fraction calculation should succeed")
+   * };
+   * let none = DayCountContext::default;
+   *
+   * // Actual/360: 90 days / 360
+   * let (start, end) = (date(2025, Month::January, 1), date(2025, Month::April, 1));
+   * assert_eq!(yf(DayCount::Act360, start, end, none()), 90.0 / 360.0);
+   *
+   * // Actual/365 Fixed: 365 days / 365
+   * let (start, end) = (date(2025, Month::January, 1), date(2026, Month::January, 1));
+   * assert!((yf(DayCount::Act365F, start, end, none()) - 1.0).abs() < 1e-9);
+   *
+   * // Actual/365L: 29 days over a period containing Feb 29 → 366 denominator
+   * let (start, end) = (date(2024, Month::February, 1), date(2024, Month::March, 1));
+   * let ctx = DayCountContext {
+   *     coupon_period: Some((start, end)),
+   *     ..Default::default()
+   * };
+   * assert_eq!(yf(DayCount::Act365L, start, end, ctx), 29.0 / 366.0);
+   * // Actual/Actual AFB: 29 February lies in the residual period
+   * assert_eq!(yf(DayCount::ActActAfb, start, end, none()), 29.0 / 366.0);
+   *
+   * // The 30/360 family differs on month ends: Jan 31 → Feb 28
+   * let (start, end) = (date(2025, Month::January, 31), date(2025, Month::February, 28));
+   * // US: Jan 31 is day 30, Feb 28 stays 28
+   * assert_eq!(yf(DayCount::Thirty360, start, end, none()), 28.0 / 360.0);
+   * // Italian: Feb 28 > 27 also becomes day 30
+   * assert_eq!(yf(DayCount::Thirty360It, start, end, none()), 30.0 / 360.0);
+   *
+   * // 30E/360: both 31sts count as day 30
+   * let (start, end) = (date(2025, Month::January, 31), date(2025, Month::March, 31));
+   * assert_eq!(yf(DayCount::ThirtyE360, start, end, none()), 60.0 / 360.0);
+   *
+   * // 30E/360 (ISDA): both end-of-Feb and Aug 31 count as day 30 for an
+   * // ordinary (non-termination) end; the termination status is required
+   * let (start, end) = (date(2011, Month::August, 31), date(2012, Month::February, 29));
+   * let ordinary = DayCountContext { end_is_termination_date: Some(false), ..Default::default() };
+   * assert_eq!(yf(DayCount::ThirtyE360Isda, start, end, ordinary), 180.0 / 360.0);
+   *
+   * // NL/365: full leap year, Feb 29 excluded → 365/365
+   * let (start, end) = (date(2024, Month::January, 1), date(2025, Month::January, 1));
+   * assert_eq!(yf(DayCount::Nl365, start, end, none()), 1.0);
+   *
+   * // Actual/Actual (ISDA): 184/366 (Jul-Dec 2024) + 181/365 (Jan-Jun 2025)
+   * let (start, end) = (date(2024, Month::July, 1), date(2025, Month::July, 1));
+   * assert!((yf(DayCount::ActAct, start, end, none()) - 1.0).abs() < 0.01);
+   *
+   * // Actual/Actual (ICMA): one full semi-annual period is 0.5
+   * let (start, end) = (date(2025, Month::January, 15), date(2025, Month::July, 15));
+   * let ctx = DayCountContext {
+   *     frequency: Some(Tenor::semi_annual()),
+   *     coupon_period: Some((start, end)),
+   *     ..Default::default()
+   * };
+   * assert!((yf(DayCount::ActActIsma, start, end, ctx) - 0.5).abs() < 1e-6);
+   *
+   * // Business/252: Monday to next Monday is 4 business days, because the
+   * // NYSE was closed on January 9, 2025.
+   * let (start, end) = (date(2025, Month::January, 6), date(2025, Month::January, 13));
+   * let nyse = calendar_by_id_strict("nyse").expect("built-in calendar");
+   * let ctx = DayCountContext { calendar: Some(nyse), ..Default::default() };
+   * assert!((yf(DayCount::Bus252, start, end, ctx) * 252.0 - 4.0).abs() < 1e-12);
+   * ```
+   */
+  day_count:
+    | "one_one"
+    | "act_360"
+    | "act_365f"
+    | "act_365l"
+    | "30_360"
+    | "30_360_isda"
+    | "30e_360"
+    | "30e_360_isda"
+    | "30_360_it"
+    | "nl_365"
+    | "act_act"
+    | "act_act_isma"
+    | "act_act_afb"
+    | "bus_252";
+  /**
+   * ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.
+   */
+  end: string;
+  /**
+   * Consecutive nominal boundaries for a coupon spanning multiple ICMA reference periods.
+   */
+  nominal_dates?: D_2331411247Fb4Fdd46Dd[];
+  /**
+   * Projected index rate before spread, gearing, caps, or floors.
+   * Serialization rejects non-finite rates instead of encoding them as absent.
+   */
+  projected_index_rate?: number | null;
+  /**
+   * ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.
+   */
+  start: string;
+}
+/**
+ * Floating coupon specification (composes FloatingRateSpec).
+ *
+ * Used by the cashflow builder for instruments with floating rate coupons.
+ * Embeds the canonical `FloatingRateSpec` for rate projection and adds
+ * coupon-specific settings like payment frequency and PIK behavior.
+ */
+export interface D_210Ab4B44Ffb533F12661 {
+  /**
+   * Whether accrual-period boundaries are business-day adjusted with
+   * `business_day_convention`.
+   *
+   * - `false` (default, bond convention): accrual periods run between the
+   *   unadjusted schedule anchors; only payment dates roll.
+   * - `true` (swap convention, ISDA 2006 §4.10 / ARRC SOFR conventions):
+   *   both accrual-period boundaries are rolled with `business_day_convention` before year
+   *   fractions and overnight observation windows are computed. The swap
+   *   presets ([`Self::usd_sofr_swap`], [`Self::eur_estr_swap`],
+   *   [`Self::gbp_sonia_swap`], [`Self::jpy_tona_swap`]) set this to
+   *   `true`.
+   *
+   * Serialized only when `true`, so existing wire payloads are unchanged.
+   */
+  adjust_accrual_dates?: boolean;
+  /**
+   * Business-day convention applied when rolling **payment dates** onto
+   * valid business days.
+   *
+   * Accrual boundaries are left unadjusted (bond/ICMA convention) unless
+   * [`Self::adjust_accrual_dates`] is `true`, in which case the same
+   * convention also rolls both accrual-period boundaries (swap/ISDA 2006
+   * §4.10 convention). Required: there is no default convention.
+   */
+  business_day_convention:
+    "unadjusted" | "following" | "modified_following" | "preceding" | "modified_preceding" | "nearest";
+  /**
+   * A phantom-typed identifier that prevents mixing different kinds of IDs.
+   *
+   * This type wraps a string identifier with a phantom type parameter to ensure
+   * type safety at compile time. Different `Id<T>` types with different `T`
+   * cannot be compared or mixed accidentally, preventing entire classes of bugs.
+   *
+   * # Type Parameters
+   *
+   * * `T` - Phantom type tag that distinguishes this ID from IDs with different tags
+   *
+   * # Invariants
+   *
+   * - Storage uses `Arc<str>` for efficient cloning
+   * - The phantom marker has zero size and runtime cost
+   * - Two `Id<T>` values are equal if their string values are equal
+   * - IDs with different type tags (`Id<A>` vs `Id<B>`) cannot be compared
+   *
+   * # Examples
+   *
+   * ```rust
+   * use finstack_quant_core::types::{CurveId, InstrumentId};
+   *
+   * // Create IDs with different type tags
+   * let curve = CurveId::from("USD-SOFR");
+   * let bond = InstrumentId::from("ISIN:US912828XG60");
+   *
+   * // Can compare IDs of the same type
+   * assert_eq!(curve, CurveId::from("USD-SOFR"));
+   * assert_ne!(curve, CurveId::from("EUR-ESTR"));
+   *
+   * // Cannot compare IDs of different types (compile error):
+   * // let _ = curve == bond;  // Error: mismatched types
+   * ```
+   *
+   * # Thread Safety
+   *
+   * `Id<T>` is `Send + Sync` as it wraps an `Arc<str>`. Multiple threads can
+   * safely share and clone IDs with minimal synchronization overhead.
+   */
+  calendar_id: string;
+  /**
+   * Coupon type (Cash/PIK/Split).
+   */
+  coupon_type?:
+    | "cash"
+    | "pik"
+    | {
+        split: {
+          /**
+           * Fraction of the coupon paid in cash, expressed as a decimal share in
+           * `[0, 1]`.
+           */
+          cash_fraction: string;
+          /**
+           * Fraction of the coupon capitalized as PIK, expressed as a decimal
+           * share in `[0, 1]`.
+           */
+          pik_fraction: string;
+        };
+      };
+  /**
+   * Day-count convention used to convert each generated accrual period into a
+   * year fraction.
+   */
+  day_count:
+    | "one_one"
+    | "act_360"
+    | "act_365f"
+    | "act_365l"
+    | "30_360"
+    | "30_360_isda"
+    | "30e_360"
+    | "30e_360_isda"
+    | "30_360_it"
+    | "nl_365"
+    | "act_act"
+    | "act_act_isma"
+    | "act_act_afb"
+    | "bus_252";
+  /**
+   * Whether end-of-month rolling should be preserved when generating the
+   * schedule.
+   *
+   * Incompatible with explicit IMM roll rules. With ACT/ACT ICMA, the
+   * regular grid anchor must be month-end: maturity for front stubs, or
+   * start for back stubs and schedules without stubs. An irregular opposite
+   * endpoint remains supported.
+   */
+  end_of_month?: boolean;
+  frequency: DCc937Fbaa12E32D4187E2;
+  /**
+   * Payment lag in business days after the adjusted accrual end date.
+   */
+  payment_lag_days?: number;
+  rate_spec: D_7Af15F20A258D1Def9Dd;
+  /**
+   * Roll-date rule for schedule anchors (plain or standard IMM grid).
+   *
+   * [`RollRule::None`] (default) keeps plain tenor stepping.
+   * [`RollRule::Imm`] rolls on IMM dates at `frequency` with `stub`;
+   * See [`RollRule`].
+   *
+   * Serialized only when not `None`, so existing wire payloads are
+   * unchanged.
+   */
+  roll_rule?: "none" | "imm";
+  /**
+   * Stub-handling rule used when the start/end dates do not fit an exact
+   * whole number of periods.
+   */
+  stub?: "none" | "short_front" | "short_back" | "long_front" | "long_back";
 }
 /**
  * One raw index observation needed by a projected floating coupon.
@@ -4557,9 +5107,8 @@ export interface D_9D8Fb4C899D488Cb8518 {
    * Raw observed quantity in the index convention: annualized decimal rate
    * before spread/gearing/caps/floors for rates, or quote currency per base
    * currency for an FX fixing series. The series identifier fixes orientation.
-   * `None` records an observation for which the coupon's fallback policy
-   * masked a missing projection dependency; a time roll must supply an
-   * existing fixing or fail explicitly when crossing that date. Serialization
+   * A missing projection requires an existing fixing when a scenario roll
+   * crosses publication. Serialization
    * rejects non-finite values so they cannot be mistaken for an unavailable fixing.
    */
   value?: number | null;
@@ -10221,11 +10770,9 @@ export interface D_3B1170Fe3280Aa725Fb4 {
  * An observation exactly on the cutoff prefers a published same-day fixing
  * when the series has one, otherwise projects on the curve clock.
  *
- * The [`FloatingRateFallback`] policy applies when projection fails and never
- * fills a gap in a supplied fixing series (see its doc): `Error` (the
- * default) fails the build with a descriptive message naming the date,
- * index, and expected series id; `FixedRate(r)` uses `r` as the index rate
- * for the whole coupon; `SpreadOnly` projects spread-only.
+ * Published observations must be supplied exactly. Only pending observations
+ * use a projection curve; missing dependencies are reported as errors.
+ *
  *
  * # Example
  *
@@ -10252,7 +10799,7 @@ export interface D_3B1170Fe3280Aa725Fb4 {
  *     fixing_calendar_id: None,
  *     compounding: None,
  *     overnight_basis: None,
- *     fallback: Default::default(),
+ *     index_day_count: None,
  * };
  * ```
  */
@@ -10279,20 +10826,6 @@ export interface D_7Af15F20A258D1Def9Dd1 {
    * the bare cashflow builder treats it as `simple`.
    */
   compounding?: D_872965Bd151A7E141244 | null;
-  /**
-   * Policy when projecting a coupon fails; see [`FloatingRateFallback`]
-   * for when it applies and what it replaces.
-   *
-   * Defaults to `Error`, which surfaces projection failures.
-   * Set to `SpreadOnly` for spread-only projection, or `FixedRate(r)`
-   * to use a fixed index rate.
-   */
-  fallback?:
-    | "error"
-    | "spread_only"
-    | {
-        fixed_rate: DB375E274438Ab847F1Fc;
-      };
   /**
    * Optional calendar for rate fixing (reset lag).
    *
@@ -10362,6 +10895,12 @@ export interface D_7Af15F20A258D1Def9Dd1 {
    */
   index_cap_bp?: DB375E274438Ab847F1Fc | null;
   /**
+   * Annualization convention for a custom term benchmark. Registered indices
+   * require the registered day count if this is supplied. When the custom
+   * index value period differs from the coupon period this field is required.
+   */
+  index_day_count?: D_686A28Cd91Db32D9583D | null;
+  /**
    * Floor on index rate in basis points (applied to index component).
    *
    * Example: index_floor_bp = Some(0.0) ensures index rate >= 0%.
@@ -10409,16 +10948,10 @@ export interface D_7Af15F20A258D1Def9Dd1 {
    */
   index_id: string;
   /**
-   * Expected term-index tenor, checked against the resolved forward curve.
-   *
-   * The named forward curve is already the term index (for example a 3M
-   * EURIBOR curve) and owns the quoted tenor. Projection is
-   * `fwd.rate(reset_date)`, not a FRA-style average over
-   * `[reset, reset + tenor]`. The builder and
-   * [`RateSpec::rate_for_period`](crate::builder::RateSpec::rate_for_period)
-   * reject schedules when it disagrees with the resolved curve's tenor by
-   * more than 10%; the curve remains authoritative. Ignored for
-   * overnight-compounded legs.
+   * Contractual term-index tenor. Registered indices derive this from the
+   * benchmark conventions. An explicit tenor must match both the registry
+   * and any tenor on the resolved curve. A custom index without a specified
+   * tenor uses the contractual accrual interval. Ignored for overnight rates.
    */
   index_tenor?: DCc937Fbaa12E32D4187E3 | null;
   /**

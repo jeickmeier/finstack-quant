@@ -70,11 +70,11 @@ impl PyDefaultModelSpec {
 
     #[doc = pydoc!("finstack_quant.cashflows.builder._specs.default", "DefaultModelSpec.timing")]
     #[staticmethod]
-    #[pyo3(text_signature = "(cumulative_default_rate, annual_pct)")]
-    fn timing(cumulative_default_rate: f64, annual_pct: Vec<f64>) -> PyResult<Self> {
+    #[pyo3(text_signature = "(cumulative_default_rate, annual_weights)")]
+    fn timing(cumulative_default_rate: f64, annual_weights: Vec<f64>) -> PyResult<Self> {
         Self::validated(DefaultModelSpec::timing(
             cumulative_default_rate,
-            annual_pct,
+            annual_weights,
         ))
     }
 

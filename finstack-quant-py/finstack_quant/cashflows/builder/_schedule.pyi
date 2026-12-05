@@ -7,11 +7,10 @@ from typing import Any
 import pandas as pd
 import polars as pl
 from finstack_quant._factory_only import _FactoryOnly
-from finstack_quant.cashflows.aggregation import PeriodAggregation
+from finstack_quant._wire.cashflows import OvernightCoupon
 from finstack_quant.cashflows.fixings import ProjectedFixing
 from finstack_quant.core.cashflow import CashFlow
-from finstack_quant.core.dates import DayCount, Period
-from finstack_quant.core.market_data import MarketContext
+from finstack_quant.core.dates import DayCount
 from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.cashflows.builder._orchestrator import CashFlowBuilder
@@ -30,12 +29,15 @@ class CashFlowMeta:
 
     def __init__(
         self,
+        *,
         representation: str = "contractual",
-        calendar_ids: list[str] | None = None,
+        calendar_ids: list[str] = ...,
         commitment: Money | None = None,
         issue_date: datetime.date | str | None = None,
         maturity: datetime.date | str | None = None,
-        projected_fixings: list[ProjectedFixing] | None = None,
+        projected_fixings: list[ProjectedFixing] = ...,
+        untracked_principal: bool = False,
+        overnight_coupons: list[OvernightCoupon] = ...,
     ) -> None:
         """
         Construct schedule metadata.
@@ -52,27 +54,64 @@ class CashFlowMeta:
             Facility limit / commitment for revolving structures.
             Informational: no Rust engine reads it.
         issue_date : datetime.date or str, optional
-            Instrument issue date. Accrual raises ``ValueError`` without it;
-            balance replay does not need it, since every principal row states
-            its own delta and balance date.
+            Instrument issue date. Coupon quotation uses the accrual dates
+            carried by each coupon row.
         maturity : datetime.date or str, optional
             Contractual maturity date.
         projected_fixings : list[ProjectedFixing], optional
             Raw rate or FX observations from canonical coupon projection, before
             spread/gearing/caps/floors; defaults to an empty list. Time rolls use
             them to materialize crossed resets while preserving existing fixings.
+        overnight_coupons : list[OvernightCoupon], optional
+            Original overnight coupon terms, indexed by contractual period and
+            settlement date, for replaying the published fixings up to a cutoff.
+            Defaults to an empty list.
+        untracked_principal : bool, optional
+            Set to True for a native cash collection without a single tracked principal balance.
 
         Raises
         ------
         ValueError
-            If ``representation`` is not an accepted label or a date cannot
-            be parsed.
+            If any supplied field cannot be converted to its canonical wire type,
+            including invalid dates, unknown fields, or nonfinite fixing values.
 
         Examples
         --------
         >>> from finstack_quant.cashflows.builder import CashFlowMeta
-        >>> CashFlowMeta("projected").representation
+        >>> CashFlowMeta(representation="projected").representation
         'projected'
+        """
+        ...
+
+    @property
+    def overnight_coupons(self) -> list[OvernightCoupon]:
+        """Return the original overnight coupons used to replay earned interest.
+
+        Returns
+        -------
+        list[OvernightCoupon]
+            Contractual accrual periods, payment dates, currencies and coupon terms.
+
+        Raises
+        ------
+        ValueError
+            If the underlying contractual terms cannot be serialized.
+        """
+        ...
+
+    @property
+    def untracked_principal(self) -> bool:
+        """
+        Whether the native cash collection omits a tracked principal account.
+
+        Returns
+        -------
+        bool
+            True when a scalar principal balance is unavailable.
+
+        Notes
+        -----
+        Reading this field does not raise.
         """
         ...
 
@@ -135,8 +174,7 @@ class CashFlowMeta:
         Returns
         -------
         datetime.date, optional
-            The issue date, which accrual requires as the first coupon period
-            start, or ``None`` when unset.
+            Contractual issue date, or ``None`` when unset.
 
         Notes
         -----
@@ -398,63 +436,6 @@ class CashFlowSchedule(_FactoryOnly):
         """
         ...
 
-    def scale_amounts(self, scale: float) -> CashFlowSchedule:
-        """
-        Return a new schedule with every amount scaled by ``scale``.
-
-        Parameters
-        ----------
-        scale : float
-            Multiplier applied to every flow amount; a negative value
-            reverses the cashflow direction.
-
-        Returns
-        -------
-        CashFlowSchedule
-            A new schedule with scaled amounts; the representative
-            notional and flow classification/date metadata are unchanged.
-
-        Raises
-        ------
-        ValueError
-            If *scale* is non-finite or a scaled cash amount or principal
-            movement exceeds the Decimal range.
-        """
-        ...
-
-    def wal(self, as_of: datetime.date | str) -> float:
-        """
-        Weighted Average Life (WAL) in years from ``as_of``.
-
-        Computed on an Act/365F basis regardless of the schedule's accrual
-        day count, matching conventional desk reporting. Each repayment is
-        timed at its balance-effective date (the principal date, else the
-        payment date) and weighted by its par principal (the principal
-        delta, else the cash amount), so a payment lag or a premium/OID cash
-        amount does not move WAL.
-
-        Parameters
-        ----------
-        as_of : datetime.date
-            Valuation date from which the WAL is measured; only repayments
-            whose balance-effective date is after it contribute.
-
-        Returns
-        -------
-        float
-            The weighted average life in years; ``0.0`` if there are no
-            future principal repayments. Funding draws and non-cash PIK or
-            default write-downs do not contribute; scheduled amortization,
-            prepayments, final redemption, and revolving repayments do.
-
-        Raises
-        ------
-        ValueError
-            If future principal repayments mix currencies or the day-count
-            year-fraction calculation fails.
-        """
-        ...
-
     def outstanding_by_date(self) -> list[tuple[datetime.date, Money]]:
         """
         Outstanding principal balance path over the schedule's life.
@@ -470,55 +451,6 @@ class CashFlowSchedule(_FactoryOnly):
         ------
         ValueError
             If a currency mismatch is found between flows and the notional.
-        """
-        ...
-
-    def pv_by_period(
-        self,
-        periods: list[Period],
-        market: MarketContext,
-        disc_curve_id: str,
-        base: datetime.date,
-        credit_curve_id: str | None = None,
-    ) -> PeriodAggregation:
-        """
-        Periodized present values resolved from a market context.
-
-        Parameters
-        ----------
-        periods : list[Period]
-            Reporting periods that define the output buckets (half-open
-            boundaries).
-        market : MarketContext
-            Market context containing the required discount (and optional
-            hazard) curves.
-        disc_curve_id : str
-            Discount curve identifier.
-        base : datetime.date
-            Valuation date: discount factors and survival are relative to it,
-            and flows on or before it have zero present value. Each curve uses
-            its own day count.
-        credit_curve_id : str, optional
-            Hazard curve identifier for credit-adjusted present value.
-
-        Returns
-        -------
-        PeriodAggregation
-            Read-only mapping from period id label (e.g. ``"2025Q1"``) to
-            per-currency present-value totals, with ``to_pandas()`` /
-            ``to_polars()`` / ``to_arrow()``; periods with no flows are omitted.
-
-        Raises
-        ------
-        KeyError
-            If the discount or hazard curve id cannot be found in *market*.
-        ValueError
-            If a discount factor or survival probability is invalid, or
-            credit-adjusted inputs are internally inconsistent.
-
-        Notes
-        -----
-        Binds Rust ``CashFlowSchedule::pv_by_period`` (market-resolved).
         """
         ...
 
@@ -801,9 +733,11 @@ class CashFlowSchedule(_FactoryOnly):
         CashFlowSchedule
             New schedule with the replaced notional.
 
-        Notes
-        -----
-        This method does not raise.
+        Raises
+        ------
+        ValueError
+            If the notional is invalid, its currency differs from a tracked
+            principal movement, or a closing balance would be negative.
         """
         ...
 
@@ -819,7 +753,8 @@ class CashFlowSchedule(_FactoryOnly):
 
         ``CashFlow`` rows are valid by construction; each tabular row is built
         as a ``CashFlow`` (and validated) before Rust
-        ``CashFlowSchedule::from_flows`` sorts them.
+        ``CashFlowSchedule::from_flows`` sorts them and validates the closing
+        principal balance on each economic date.
 
         Parameters
         ----------
@@ -831,13 +766,15 @@ class CashFlowSchedule(_FactoryOnly):
             ``reset_date``, ``rate`` (``NaN`` / ``None`` / ``null`` = absent),
             ``accrual`` and ``principal_date`` (optional economic date),
             ``principal_delta`` (canonical JSON-compatible dicts or None).
-            Exported metadata is preserved when rebuilding.
+            The accrual and principal columns preserve the original row metadata.
         notional : Notional
             Representative notional stamped on the schedule.
         day_count : DayCount
             Representative day-count convention.
         meta : CashFlowMeta, optional
-            Schedule metadata (default contractual, no calendars).
+            Schedule metadata (default contractual and tracked, no calendars).
+            Pass the source schedule's ``get_meta()`` to retain its tracking
+            mode, issue date and other schedule-level terms on a table round trip.
 
         Returns
         -------
@@ -850,7 +787,9 @@ class CashFlowSchedule(_FactoryOnly):
             If a required frame column is missing, a currency code, kind
             label or date cannot be parsed, or a frame row is not a valid
             ``CashFlow`` (e.g. a negative or non-finite ``accrual_factor``,
-            or a reset date after the payment date).
+            or a reset date after the payment date), schedule dates are
+            invalid, or tracked principal movements use a different currency
+            from the opening notional or produce a negative closing balance.
         TypeError
             If ``flows`` is neither a list of ``CashFlow`` nor a DataFrame.
 
@@ -902,6 +841,9 @@ def merge_cashflow_schedules(
     TypeError
         If an element of *schedules* is not a ``CashFlowSchedule``, or
         *notional* / *day_count* are not the expected types.
+    ValueError
+        If the notional is invalid or the merged tracked principal movements
+        do not reconcile with it on each economic date.
 
     Examples
     --------

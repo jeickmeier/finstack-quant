@@ -153,7 +153,7 @@ fn timing_curve_sums_to_the_cumulative_default_rate() {
     assert!((defaulted - 0.06).abs() < TOL);
 
     assert!(
-        DefaultModelSpec::timing(0.06, vec![50.0, 40.0])
+        DefaultModelSpec::timing(0.06, vec![0.0, 0.0])
             .validate()
             .is_err()
     );
@@ -167,6 +167,26 @@ fn timing_curve_sums_to_the_cumulative_default_rate() {
             .validate()
             .is_err()
     );
+}
+
+#[test]
+fn timing_weights_normalize_before_any_month_is_evaluated() {
+    for weights in [vec![1.0, 3.0], vec![25.0, 75.0]] {
+        let model = DefaultModelSpec::timing(0.24, weights);
+        assert_eq!(model.cumulative_default_fraction(12).unwrap(), Some(0.06));
+        assert_eq!(model.cumulative_default_fraction(24).unwrap(), Some(0.24));
+        assert_eq!(model.mdr_with_survival(1, 1.0).unwrap(), 0.005);
+        assert_eq!(model.mdr_with_survival(13, 1.0).unwrap(), 0.015);
+    }
+    let huge = DefaultModelSpec::timing(0.24, vec![f64::MAX, f64::MAX]);
+    assert_eq!(huge.cumulative_default_fraction(12).unwrap(), Some(0.12));
+    let smallest = f64::from_bits(1);
+    let tiny = DefaultModelSpec::timing(smallest, vec![1.0]);
+    assert!(tiny.cumulative_default_fraction(1).is_err());
+    assert_eq!(tiny.mdr_with_survival(1, smallest).unwrap(), 1.0 / 12.0);
+    let bad = DefaultModelSpec::vector(vec![0.1, -0.1]);
+    assert!(bad.mdr(1).is_err());
+    assert!(bad.mdr_with_survival(1, 1.0).is_err());
 }
 
 #[test]

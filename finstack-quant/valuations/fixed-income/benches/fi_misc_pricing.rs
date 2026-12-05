@@ -232,7 +232,7 @@ fn revolving_credit_floating(maturity: Date) -> RevolvingCredit {
                 fixing_calendar_id: None,
                 compounding: None,
                 overnight_basis: None,
-                fallback: Default::default(),
+                index_day_count: None,
             },
         ))
         .day_count(DayCount::Act360)
@@ -427,7 +427,7 @@ fn bench_term_loan_discount_margin(c: &mut Criterion) {
             fixing_calendar_id: None,
             compounding: None,
             overnight_basis: None,
-            fallback: Default::default(),
+            index_day_count: None,
         });
         loan.frequency = Tenor::quarterly();
         loan.instrument_pricing_overrides

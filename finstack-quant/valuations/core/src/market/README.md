@@ -20,7 +20,7 @@ process-wide singleton loaded from JSON embedded at compile time from
 
 | Registry | Data file | Key type |
 |----------|-----------|----------|
-| Rate index | `rate_index_conventions.json` | `finstack_quant_core::types::IndexId` |
+| Rate index | [rate_index_conventions.json](../../../../cashflows/data/rate_index_conventions.json) | `finstack_quant_core::types::IndexId` |
 | CDS | `cds_conventions.json` | `conventions::ids::CdsConventionKey` |
 | Swaption | `swaption_conventions.json` | `conventions::ids::SwaptionConventionId` |
 | Inflation swap | `inflation_swap_conventions.json` | `conventions::ids::InflationSwapConventionId` |

@@ -299,7 +299,7 @@ impl From<MarketScalar> for MarketScalarWire {
 ///
 /// Stores dates (days since 1970-01-01) and values in parallel arrays,
 /// sorted ascending with no duplicate dates.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 struct TimeSeriesStorage {
     /// Dates as days since epoch (1970-01-01), sorted ascending, no duplicates
     dates: Box<[i32]>,
@@ -420,7 +420,7 @@ impl TimeSeriesStorage {
 /// let interpolated = series.get_value(mid).expect("Value lookup should succeed");
 /// assert!(interpolated > 3.7 && interpolated < 3.9);
 /// ```
-#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(try_from = "ScalarTimeSeriesWire", into = "ScalarTimeSeriesWire")]
 #[cfg_attr(feature = "json-schema", schemars(try_from = "ScalarTimeSeriesWire"))]

@@ -618,7 +618,7 @@ not `"3M"`; a date a `datetime.date` or an ISO string, not a
 or dict, not JSON text. The params hook now also encodes `decimal.Decimal`
 and the schedule enums (`BusinessDayConvention`, `StubKind`, `RollRule`,
 `FloatingLegCompounding`, `OvernightIndexConstraintApplication`,
-`FloatingRateFallback`, `FeeAccrualBasis`) as their wire forms. Every
+`FeeAccrualBasis`) as their wire forms. Every
 `to_json()` built from the same inputs is unchanged. Rust defaults added:
 `LiquidityProfile.spread_volatility_kind` (`relative`) and `observation_days`
 (20), `CdsTrancheParams.realized_loss` (0.0); `RecoveryClaim` gains

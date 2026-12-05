@@ -1037,7 +1037,7 @@
     },
     "d_8426ebf5dcce24ed2cdf": {
       "additionalProperties": false,
-      "description": "One floating leg of an XCCY swap.\n\nThe leg's schedule, curves, spread, lags and compounding are a canonical\n[`FloatLegSpec`]; the leg currency is `notional`'s currency. A reset lag of\n`0` fixes on the accrual start; negative reset lags are rejected.",
+      "description": "One floating leg of an XCCY swap.\n\nThe leg's schedule, curves, spread, lags and compounding are a canonical\n[`FloatLegSpec`]; the leg currency is `notional`'s currency. A reset lag of\n`0` fixes on the business-day-adjusted accrual start; negative reset lags are rejected.",
       "properties": {
         "leg": {
           "$ref": "#/$defs/d_2479a404fecfb3f42644",

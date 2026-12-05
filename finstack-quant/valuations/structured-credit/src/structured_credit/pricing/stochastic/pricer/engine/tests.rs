@@ -118,13 +118,19 @@ mod core_tests {
         let metrics =
             PathTrancheMetrics::from_cashflows(&cashflows, as_of, test_discount_curve().as_ref())
                 .expect("path metrics");
-        let expected = finstack_quant_cashflows::aggregation::weighted_average_life_from_principal(
-            cashflows.principal_flows.iter().copied(),
-            as_of,
-        )
-        .expect("canonical WAL");
+        let expected = crate::structured_credit::calculate_tranche_wal(&cashflows, as_of)
+            .expect("canonical WAL");
 
-        assert_eq!(metrics.wal, expected);
+        assert_eq!(metrics.wal, Some(expected));
+
+        let unpaid = TrancheCashflows {
+            final_balance: Money::from((50_i64, Currency::USD)),
+            ..cashflows
+        };
+        let no_future_principal =
+            PathTrancheMetrics::from_cashflows(&unpaid, second, test_discount_curve().as_ref())
+                .expect("other path metrics remain available");
+        assert_eq!(no_future_principal.wal, None);
     }
 
     fn test_instrument() -> StructuredCredit {

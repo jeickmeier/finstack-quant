@@ -189,6 +189,26 @@ impl PyMarketContext {
         Ok(slf)
     }
 
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._context", "MarketContext.with_published_fixings")]
+    fn with_published_fixings(
+        &self,
+        as_of: &Bound<'_, PyAny>,
+        index_ids: Vec<String>,
+    ) -> PyResult<Self> {
+        self.inner
+            .clone()
+            .with_published_fixings(py_to_date(as_of)?, index_ids)
+            .map(Self::from_inner)
+            .map_err(core_to_py)
+    }
+
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._context", "MarketContext.get_fixing_published")]
+    fn get_fixing_published(&self, index_id: &str, as_of: &Bound<'_, PyAny>) -> PyResult<bool> {
+        Ok(self
+            .inner
+            .get_fixing_published(index_id, py_to_date(as_of)?))
+    }
+
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._context", "MarketContext.insert_inflation_index")]
     #[pyo3(text_signature = "($self, index)")]
     fn insert_inflation_index<'py>(
