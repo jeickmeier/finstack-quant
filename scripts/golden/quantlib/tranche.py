@@ -2,7 +2,7 @@
 
 QuantLib's Python package exposes no synthetic CDO, so the reference comes
 from ``cpp/tranche_reference.cpp``, compiled on demand against the C++
-library (``quantlib-config`` must be on ``PATH``; ``brew install quantlib``).
+library by ``cpp_reference`` (``brew install quantlib``).
 This module owns every input and passes it to the program on the command
 line.
 
@@ -27,19 +27,13 @@ error. QuantLib's bucketed ``HomogeneousPoolLossModel`` is reported in
 from __future__ import annotations
 
 from collections.abc import Callable
-import json
 import math
-from pathlib import Path
-import shutil
-import subprocess
 from typing import Any
 
+from . import cpp_reference
 from .common import SCHEMA, VALUATION_DATE, metadata
 
 CAPTURED_ON = "2026-12-05"
-SOURCE = Path(__file__).resolve().parent / "cpp" / "tranche_reference.cpp"
-BUILD_DIR = Path(__file__).resolve().parents[3] / "target" / "golden-quantlib-cpp"
-BINARY = BUILD_DIR / "tranche_reference"
 
 MATURITY = "2031-04-30"
 NAMES = 100
@@ -54,37 +48,9 @@ COUPON = 0.01
 DV01_REL_TOLERANCE = 0.01
 
 
-def _binary() -> Path:
-    """Compile the reference program when it is missing or older than its source.
-
-    ``quantlib-config`` gives QuantLib's own flags; Boost's headers sit in the
-    ``include`` directory beside the ``bin`` directory that holds it, as in a
-    Homebrew prefix.
-    """
-    if BINARY.exists() and BINARY.stat().st_mtime >= SOURCE.stat().st_mtime:
-        return BINARY
-    config = shutil.which("quantlib-config")
-    compiler = shutil.which("c++")
-    if config is None or compiler is None:
-        msg = "quantlib-config and c++ are required; install the QuantLib C++ library (brew install quantlib)"
-        raise RuntimeError(msg)
-    flags = subprocess.run(  # noqa: S603 -- resolved executable with fixed arguments; no shell.
-        [config, "--cflags", "--libs"], check=True, capture_output=True, text=True
-    ).stdout.split()
-    boost_include = Path(config).parent.parent / "include"
-    BUILD_DIR.mkdir(parents=True, exist_ok=True)
-    subprocess.run(  # noqa: S603 -- resolved compiler, repository source; no shell.
-        [compiler, "-O2", str(SOURCE), "-o", str(BINARY), f"-I{boost_include}", *flags], check=True
-    )
-    return BINARY
-
-
 def _reference(attach: float, detach: float) -> dict[str, Any]:
     args = [VALUATION_DATE, MATURITY, NAMES, HAZARD, RECOVERY, CORRELATION, attach, detach, DISCOUNT_RATE, COUPON]
-    output = subprocess.run(  # noqa: S603 -- binary built above from repository source; no shell.
-        [str(_binary()), *(str(arg) for arg in args)], check=True, capture_output=True, text=True
-    ).stdout
-    return json.loads(output)
+    return cpp_reference.run("tranche_reference", args)
 
 
 def _market(plan_id: str) -> dict[str, Any]:

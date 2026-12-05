@@ -82,6 +82,7 @@ from .short_rate import build_hull_white_bermudan_swaption, build_hull_white_cap
 from .short_rate_monte_carlo import SHORT_RATE_MONTE_CARLO_BUILDERS
 from .stochastic_vol import build_heston_equity_call, build_heston_equity_put
 from .tranche import TRANCHE_BUILDERS
+from .variance import VARIANCE_BUILDERS
 
 WORKSPACE_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_PRICING_ROOT = WORKSPACE_ROOT / "finstack-quant/valuations/tests/golden/data/pricing/quantlib"
@@ -316,6 +317,7 @@ PRODUCTS: dict[str, tuple[str, Callable[[], dict[str, Any]]]] = {
     **BOND_ANALYTICS_BUILDERS,
     **TRANCHE_BUILDERS,
     **CMS_BUILDERS,
+    **VARIANCE_BUILDERS,
     "inflation_linked_bond": (
         "inflation_linked_bond/usd_inflation_linked_bond_5y_quantlib.json",
         build_inflation_linked_bond,
