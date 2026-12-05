@@ -217,6 +217,7 @@ fn cds_coupon_anchor_cash_settlement_and_protection_step_in_remain_distinct() {
     };
     for (convention, expected_step_in) in [
         (CdsValuationConvention::BloombergCdswClean, trade),
+        (CdsValuationConvention::QuantLibIsdaParity, trade),
         (
             CdsValuationConvention::IsdaDirty,
             Date::from_calendar_date(2026, March, 19).unwrap(),
@@ -234,10 +235,9 @@ fn cds_coupon_anchor_cash_settlement_and_protection_step_in_remain_distinct() {
             Date::from_calendar_date(2026, March, 23).unwrap()
         );
         assert_eq!(cds.valuation_convention, convention);
-        let step_in = trade
-            .add_days(cds.valuation_convention.protection_step_in_days())
-            .unwrap()
-            .max(cds.protection_start());
+        let step_in = cds
+            .valuation_convention
+            .protection_leg_start(trade, cds.protection_start());
         assert_eq!(step_in, expected_step_in);
     }
 }

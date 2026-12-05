@@ -446,27 +446,42 @@ impl CdsValuationConvention {
         matches!(self, Self::QuantLibIsdaParity)
     }
 
-    /// Calendar days between `as_of` and the protection step-in (effective)
-    /// date used as the lower bound of the protection-leg integral.
+    /// Lower bound of the protection-leg integral: the last date on which a
+    /// default is *not* covered, so protection runs from the end of this day.
+    ///
+    /// # Arguments
+    ///
+    /// * `as_of` - Valuation date; defaults on or before it are already known
+    ///   and never covered.
+    /// * `protection_start` - The contract's protection effective date
+    ///   (`CreditDefaultSwap::protection_start`): the premium start for a spot
+    ///   CDS, the forward protection date for a forward-starting CDS.
     ///
     /// - ISDA Standard Model / Markit step protection in at T+1: a default on
     ///   the valuation date itself is not covered (~$5/$10M/day on a 100bp
-    ///   name).
-    /// - QuantLib's `IsdaCdsEngine` integrates the default leg from the
-    ///   valuation date even when the instrument carries a T+1 protection
-    ///   start (verified against QuantLib 1.42.1; the in-tree
-    ///   `cds_quantlib_flat_hazard_decomposition` golden pins this), so the
-    ///   parity convention uses 0 days.
+    ///   name), so the bound is `max(as_of + 1, protection_start)`.
+    /// - QuantLib's `IsdaCdsEngine` covers the whole effective start day: it
+    ///   integrates from `max(protection_start, as_of + 1) - 1`. For a spot
+    ///   CDS that is the valuation date (the in-tree
+    ///   `cds_quantlib_flat_hazard_decomposition` golden pins it); for a
+    ///   forward-starting CDS it is the day before the protection start.
     /// - Bloomberg CDSW/CDSO integrate from the valuation date itself
-    ///   ("Protection starts immediately", DOCS 2057273 §3); the in-tree
-    ///   Bloomberg parity goldens pin this behaviour.
+    ///   ("Protection starts immediately", DOCS 2057273 §3), or from the
+    ///   forward protection date; the in-tree Bloomberg parity goldens pin
+    ///   this behaviour.
     #[must_use]
-    pub fn protection_step_in_days(self) -> i64 {
+    pub fn protection_leg_start(
+        self,
+        as_of: finstack_quant_core::dates::Date,
+        protection_start: finstack_quant_core::dates::Date,
+    ) -> finstack_quant_core::dates::Date {
+        let next_day = as_of + time::Duration::days(1);
         match self {
-            Self::IsdaDirty => 1,
-            Self::QuantLibIsdaParity
-            | Self::BloombergCdswClean
-            | Self::BloombergCdswCleanFullPremium => 0,
+            Self::IsdaDirty => next_day.max(protection_start),
+            Self::QuantLibIsdaParity => next_day.max(protection_start) - time::Duration::days(1),
+            Self::BloombergCdswClean | Self::BloombergCdswCleanFullPremium => {
+                as_of.max(protection_start)
+            }
         }
     }
 }
@@ -479,6 +494,38 @@ mod tests {
         let mut obj = value;
         obj["unexpected"] = serde_json::json!(1);
         assert!(serde_json::from_value::<T>(obj).is_err());
+    }
+
+    #[test]
+    fn protection_leg_start_matches_each_engine_for_spot_and_forward_cds() {
+        use time::macros::date;
+        let as_of = date!(2026 - 01 - 05);
+        let spot = as_of;
+        let forward = date!(2026 - 06 - 22);
+        let cases = [
+            (
+                CdsValuationConvention::IsdaDirty,
+                spot,
+                date!(2026 - 01 - 06),
+            ),
+            (CdsValuationConvention::IsdaDirty, forward, forward),
+            (CdsValuationConvention::BloombergCdswClean, spot, as_of),
+            (CdsValuationConvention::BloombergCdswClean, forward, forward),
+            // QuantLib IsdaCdsEngine: max(protectionStart, evalDate + 1) - 1.
+            (CdsValuationConvention::QuantLibIsdaParity, spot, as_of),
+            (
+                CdsValuationConvention::QuantLibIsdaParity,
+                forward,
+                date!(2026 - 06 - 21),
+            ),
+        ];
+        for (convention, protection_start, expected) in cases {
+            assert_eq!(
+                convention.protection_leg_start(as_of, protection_start),
+                expected,
+                "{convention:?} with protection start {protection_start}"
+            );
+        }
     }
 
     #[test]

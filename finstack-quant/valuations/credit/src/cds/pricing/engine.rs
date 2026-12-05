@@ -164,10 +164,9 @@ fn pv_protection_leg_prepared(
     // in both legs; mismatched recoveries silently mis-scale (1 − R).
     validate_recovery_consistency(cds.protection_leg.recovery_rate, surv)?;
 
-    // Protection step-in: ISDA-standard conventions step protection in at T+1
-    // calendar; Bloomberg CDSW/CDSO integrate immediately from as_of.
-    let step_in = as_of + time::Duration::days(cds.valuation_convention.protection_step_in_days());
-    let protection_start = step_in.max(cds.protection_start());
+    let protection_start = cds
+        .valuation_convention
+        .protection_leg_start(as_of, cds.protection_start());
     let protection_end = cds.premium_leg.end;
 
     if protection_end <= as_of || protection_start >= protection_end {
