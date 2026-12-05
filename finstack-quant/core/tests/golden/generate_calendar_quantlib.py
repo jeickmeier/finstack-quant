@@ -10,14 +10,64 @@ supported period when later, to 2050-12-31 that QuantLib closes. The
 test checks every weekday in that window against Finstack's calendar: a listed
 date must be a holiday and every other weekday a business day.
 
-Only pairs that agree on every weekday in the window are listed. On
-2026-12-05 the other Finstack calendars differed from their nearest QuantLib
-counterpart: one-off closures (12 September 2001 for ``sifma`` and ``tsx``,
-6 May 2003 for ``jpto``, Whit Monday 2015 for ``eurex``), exchange closing days
-(24 and 31 December for ``six`` and ``defr``), Anzac Day substitutes (``auce``,
-``asx``), and lunar or exchange calendars (``hkex``, ``sgsi``, ``sse``, ``nse``)
-beyond QuantLib's hard-coded years. Each needs a primary source before it can
-be pinned in either direction.
+Only pairs that agree on every weekday in the window are listed. The other
+Finstack calendars were checked against their nearest QuantLib 1.43 calendar on
+2026-12-05. Every date QuantLib closes and Finstack keeps open was checked
+against a primary source, as was every one-off Finstack closure below; for the
+four lunar calendars, Finstack-only closures rest on the per-date sources in
+their JSON (``sse``, ``nse``, and the ``hkex`` and ``sgsi`` exceptions) and on
+spot checks of the gazetted lists for rule-derived dates. ``hkex`` dates after
+2027 are statutory projections that no published list yet covers. Finstack is
+right wherever it was checked, so these calendars stay out:
+
+- ``sifma`` (``UnitedStates(GovernmentBond)``) and ``tsx`` (``Canada(TSX)``):
+  QuantLib opens 12 September 2001. The Bond Market Association closed the US
+  bond market that day; US Treasury release po605 of 12 September says it "will
+  resume trading tomorrow". The Bank of Canada update of 12 September 2001 says
+  "Equity and futures markets were closed today".
+- ``jpto`` (``Japan()``): QuantLib closes 6 May 2003. The Cabinet Office holiday
+  list (syukujitsu.csv), which includes every substitute day, has only 3 and 5
+  May that year.
+- ``eurex`` (``Germany(Eurex)``): QuantLib opens Whit Monday 2015. Eurex
+  circular 164/14 cancelled all trading on 25 May 2015 as a one-off; the 2014
+  calendar and circular 004/16 show Whit Monday open in 2014 and 2016.
+- ``six`` (``Switzerland()``): ``Switzerland()`` is a bank calendar (``chzh``
+  pairs with it) and has no 24 or 31 December. SIX closes the exchange on both
+  days. QuantLib has no SIX calendar, so this is a missing counterpart.
+- ``defr`` (``Germany(Settlement)``): QuantLib opens 31 December and 31 October
+  2017. The Bundesbank lists 24 and 31 December as bank non-business days
+  ("Bankfeiertage"); Hesse made 31 October 2017 a statutory holiday (GVBl. 2013
+  Nr. 25 p. 566).
+- ``auce`` (``Australia(Settlement)``) and ``asx`` (``Australia(ASX)``): QuantLib
+  1.43 opens 26 April 2011 (NSW Government Gazette No. 75 of 2010 appoints it a
+  bank holiday; ASX's 2011 calendar shows it closed), the NSW additional Anzac
+  days 27 April 2026 and 26 April 2027 (NSW holiday table and RBA bank-holiday
+  list), and for ``asx`` 26 April 2010 (ASX's 2010 calendar shows it closed).
+  QuantLib's development branch has the three NSW dates; its ASX calendar still
+  has no substitute.
+- ``hkex`` (``HongKong(HKEx)``): QuantLib has no data before 2004 or, in 1.43,
+  after 2025, has none of the typhoon and rainstorm closures Finstack records,
+  misses Christmas substitutes such as 27 December 2004 and 2021 (GovHK lists), and
+  closes 10 May 2012, its 2011 Buddha's Birthday date (the 2012 holiday was
+  Saturday 28 April, GovHK 2012 list).
+- ``sgsi`` (``Singapore(SGX)``): QuantLib has no data for 2011 or 2015-2018 and
+  closes five ordinary days that the Ministry of Manpower lists as working
+  days: 28 October 2008 and 23 October 2014 (Deepavali was the 27th and 22nd),
+  16 November 2009 (withdrawn), 15 January 2010 (Chinese New Year was 14-15
+  February) and 20 March 2026 (Hari Raya Puasa was Saturday 21 March).
+- ``sse`` (``China(SSE)``): QuantLib closes 4 April, 9 June and 15 September in
+  every year up to 2008, a ``y <= 2008`` scoping bug; State Council Decree 513
+  made Qingming, Dragon Boat and Mid-Autumn holidays from 1 January 2008
+  (SSE session records for those 13 dates were not obtained). It
+  also lacks the 2000-2003 Spring Festival, SARS and year-end closures Finstack
+  cites from SSE notices.
+- ``nse`` (``India(NSE)``): QuantLib's NSE calendar is NSE's clearing-holiday
+  list ("Clearing holidays for the National Stock Exchange"), so it closes
+  settlement-only days that are trading days, such as 19 February (Shivaji
+  Jayanti) and 1 April (annual bank closing). Finstack's ``nse`` is the cash
+  market's trading calendar. QuantLib also lacks the pre-2005 dates, election
+  and emergency closures, Muhurat-only Diwali days, and NSE circular 93/2013,
+  which moved Muharram from 14 to 15 November 2013.
 """
 
 from __future__ import annotations

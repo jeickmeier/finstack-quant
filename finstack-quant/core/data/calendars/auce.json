@@ -19,7 +19,7 @@
   ],
   "notes": "Sydney/NSW weekday banking convention. The Public Holidays Act 2010, Retail Trading Act, amendments and additional-day orders support the current regime from 2011. The August bank holiday and additional ANZAC days in the pinned NSW annual table apply to banks. Historical local declarations and bank-specific dispensations under the former Banks and Bank Holidays Act are unqualified for 1970–2010. Future dates beyond the published schedule project the statutory rules. https://legislation.nsw.gov.au/view/pdf/asmade/act-2010-115",
   "exceptions": [
-    { "date": "2011-04-26", "status": "closed", "reason": "Easter Monday displaced by ANZAC Day", "source": "https://legislation.nsw.gov.au/view/pdf/asmade/act-2010-115" },
+    { "date": "2011-04-26", "status": "closed", "reason": "Easter Monday displaced by ANZAC Day; appointed a bank holiday by proclamation under s 19(1) of the Banks and Bank Holidays Act 1912", "source": "https://gazette.nsw.gov.au/gazette/2010/6/2010-75.pdf" },
     { "date": "2022-09-22", "status": "closed", "reason": "National Day of Mourning for Queen Elizabeth II", "source": "https://legislation.nsw.gov.au/view/pdf/asmade/sl-2022-550" },
     { "date": "2026-04-27", "status": "closed", "reason": "Additional Day for ANZAC Day (NSW trial, 2026)", "source": "https://www.nsw.gov.au/about-nsw/public-holidays" },
     { "date": "2027-04-26", "status": "closed", "reason": "Additional Day for ANZAC Day (NSW trial, 2027)", "source": "https://www.nsw.gov.au/about-nsw/public-holidays" }
