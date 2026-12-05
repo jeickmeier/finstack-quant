@@ -3,7 +3,7 @@
   "sources": [
     {
       "path": "finstack-quant/valuations/tests/instruments/pricing-cases.json",
-      "sha256": "c8836d02b7c5abae7c316714296211d218a193bc806e2c94d5b8d8af213bbc69"
+      "sha256": "2c903eee73c24ca040f6109b32c798f969d4f9462a11e1feeb4734e1c0b77d6b"
     },
     {
       "path": "finstack-quant/valuations/tests/instruments/json_examples/interest_rate_swap.json",

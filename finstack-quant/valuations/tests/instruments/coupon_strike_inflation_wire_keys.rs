@@ -88,13 +88,14 @@ const PINNED_PV: &[(&str, PvReference)] = &[
     ("cap_floor", PvReference::ContractualRate),
     // Recorded on the factor-native projection curve: floating-leg growth is
     // the projection-factor ratio annualized on the contractual ACT/360
-    // accrual, rather than the ACT/365F curve clock.
-    ("cms_option", PvReference::Recorded("147739.45717150686")),
+    // accrual, rather than the ACT/365F curve clock. Re-recorded 2026-12-05
+    // when the CMS reference swap moved to accrual on adjusted dates.
+    ("cms_option", PvReference::Recorded("147741.20117431736")),
     (
         "cms_spread_option",
-        PvReference::Recorded("14329.171454284997"),
+        PvReference::Recorded("14331.773027820978"),
     ),
-    ("cms_swap", PvReference::Recorded("-99607.96611350501")),
+    ("cms_swap", PvReference::Recorded("-99609.73751908023")),
     ("commodity_swap", PvReference::Recorded("57241.7791093929")),
     ("deposit", PvReference::Recorded("725.21946906583275")),
     ("forward_rate_agreement", PvReference::ContractualRate),
@@ -426,7 +427,7 @@ fn rescaled_inputs_reprice_to_recorded_reference() {
             ],
             // The funding leg accrues its explicit 0.25 fractions, distinct
             // from the 92/92/91/90-day projection-factor spans.
-            PvReference::Recorded("-19228.070089784625"),
+            PvReference::Recorded("-19229.841495359782"),
         ),
         (
             // A floating pool asset at SOFR + 450bp with a 5000bp index floor
