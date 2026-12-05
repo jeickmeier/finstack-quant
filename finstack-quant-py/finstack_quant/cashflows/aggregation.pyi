@@ -43,7 +43,7 @@ __all__ = [
 class PeriodAggregation(_FactoryOnly):
     """
     Per-period, per-currency totals from :func:`aggregate_by_period` or
-    ``CashFlowSchedule.pv_by_period``.
+    ``InstrumentCashflowEnvelope.native_pv_by_period``.
 
     Read-only mapping ``{period_id_label: {currency_code: Money}}``
     (``agg["2025Q1"]["USD"]``, ``"2025Q1" in agg``, ``len(agg)``) plus tidy

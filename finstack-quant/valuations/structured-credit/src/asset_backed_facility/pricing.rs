@@ -460,7 +460,7 @@ impl finstack_quant_cashflows::CashflowScheduleSource for AssetBackedFacility {
                 });
             }
         }
-        Ok(schedule_from_classified_flows(
+        schedule_from_classified_flows(
             flows,
             self.day_count,
             ScheduleBuildOpts {
@@ -471,11 +471,15 @@ impl finstack_quant_cashflows::CashflowScheduleSource for AssetBackedFacility {
                     ..Default::default()
                 },
             },
-        ))
+        )
     }
 }
 
 impl Instrument for AssetBackedFacility {
+    fn cashflow_discount_curve(&self) -> Option<&finstack_quant_core::types::CurveId> {
+        Some(&self.discount_curve_id)
+    }
+
     fn includes_valuation_date_cashflows(&self) -> bool {
         false
     }

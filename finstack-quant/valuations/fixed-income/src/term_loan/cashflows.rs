@@ -8,8 +8,7 @@ use crate::term_loan::types::TermLoan;
 use finstack_quant_cashflows::builder::ScheduleParams;
 use finstack_quant_cashflows::builder::{CashFlowSchedule, merge_cashflow_schedules};
 use finstack_quant_cashflows::builder::{
-    CouponType, FeeBase, FeeSpec, FloatingCouponSpec, FloatingRateSpec, PrincipalEventSpec,
-    StepUpCouponSpec,
+    CouponType, FeeBase, FeeSpec, FloatingCouponSpec, PrincipalEventSpec, StepUpCouponSpec,
 };
 use finstack_quant_core::cashflow::{CFKind, CashFlow, CashFlowParams};
 use finstack_quant_core::dates::Date;
@@ -18,7 +17,7 @@ use finstack_quant_core::money::Money;
 use rust_decimal::Decimal;
 use std::collections::BTreeMap;
 
-fn loan_schedule_params(loan: &TermLoan) -> ScheduleParams {
+pub(super) fn loan_schedule_params(loan: &TermLoan) -> ScheduleParams {
     ScheduleParams {
         frequency: loan.frequency,
         day_count: loan.day_count,
@@ -39,8 +38,9 @@ fn loan_schedule_params(loan: &TermLoan) -> ScheduleParams {
 pub(crate) fn generate_cashflows(
     loan: &TermLoan,
     market: &MarketContext,
+    as_of: Date,
 ) -> finstack_quant_core::Result<CashFlowSchedule> {
-    generate_cashflows_with_postings(loan, market, &[], &[])
+    generate_cashflows_with_postings(loan, market, as_of, &[], &[])
 }
 
 /// Unadjusted start date of each coupon period of `loan`, in order.
@@ -71,10 +71,11 @@ pub(crate) fn coupon_period_starts(loan: &TermLoan) -> finstack_quant_core::Resu
 pub(crate) fn generate_cashflows_with_postings(
     loan: &TermLoan,
     market: &MarketContext,
+    as_of: Date,
     postings: &[crate::loan_terms::PrincipalPosting],
     elections: &[crate::loan_terms::CouponElection],
 ) -> finstack_quant_core::Result<CashFlowSchedule> {
-    let (mut schedule, mut capped) = build_schedule(loan, market, postings, elections, &[])?;
+    let (mut schedule, mut capped) = build_schedule(loan, market, as_of, postings, elections, &[])?;
     // Settle one amortization date per pass, in date order. Interest
     // capitalized up to a date is exact once every earlier amortization is
     // settled; later dates stay capped at the funded balance, which is never
@@ -105,7 +106,8 @@ pub(crate) fn generate_cashflows_with_postings(
         if capitalized.is_empty() {
             continue;
         }
-        (schedule, capped) = build_schedule(loan, market, postings, elections, &capitalized)?;
+        (schedule, capped) =
+            build_schedule(loan, market, as_of, postings, elections, &capitalized)?;
     }
     Ok(schedule)
 }
@@ -116,6 +118,7 @@ pub(crate) fn generate_cashflows_with_postings(
 fn build_schedule(
     loan: &TermLoan,
     market: &MarketContext,
+    as_of: Date,
     postings: &[crate::loan_terms::PrincipalPosting],
     elections: &[crate::loan_terms::CouponElection],
     capitalized: &[(Date, Decimal)],
@@ -486,27 +489,46 @@ fn build_schedule(
 
             let base_spec = FloatingCouponSpec {
                 coupon_type: loan.coupon_type,
-                rate_spec: FloatingRateSpec {
-                    index_id: spec.index_id.clone(),
-                    forward_curve_id: spec.forward_curve_id.clone(),
-                    spread_bp: spec.spread_bp,
-                    gearing: spec.gearing,
-                    gearing_includes_spread: spec.gearing_includes_spread,
-                    index_floor_bp: spec.index_floor_bp,
-                    all_in_cap_bp: spec.all_in_cap_bp,
-                    all_in_floor_bp: spec.all_in_floor_bp,
-                    index_cap_bp: spec.index_cap_bp,
-                    overnight_index_constraints: spec.overnight_index_constraints,
-                    reset_frequency: spec.reset_frequency,
-                    index_tenor: spec.index_tenor,
-                    reset_lag_days: spec.reset_lag_days,
-                    fixing_calendar_id: spec.fixing_calendar_id.clone(),
-                    compounding: spec.compounding,
-                    overnight_basis: spec.overnight_basis,
-                    fallback: spec.fallback.clone(),
-                },
+                rate_spec: spec.clone(),
                 schedule: loan_schedule_params(loan),
             };
+            if spec.compounding.unwrap_or_default()
+                == finstack_quant_cashflows::builder::FloatingLegCompounding::Simple
+                && spec.reset_frequency != loan.frequency
+            {
+                use finstack_quant_cashflows::builder::{BuildPeriodsParams, build_periods};
+                let mut reset_schedule = loan_schedule_params(loan);
+                reset_schedule.frequency = spec.reset_frequency;
+                let mut starts = Vec::new();
+                for dates in coupon_dates.windows(2) {
+                    let start = dates[0].0;
+                    let end = dates[1].0;
+                    let first_regular_reset = spec.reset_frequency.add_to_date(
+                        start,
+                        None,
+                        finstack_quant_core::dates::BusinessDayConvention::Unadjusted,
+                    )?;
+                    let first_regular_payment = loan.frequency.add_to_date(
+                        start,
+                        None,
+                        finstack_quant_core::dates::BusinessDayConvention::Unadjusted,
+                    )?;
+                    if first_regular_reset > first_regular_payment {
+                        return Err(finstack_quant_core::Error::Validation(
+                            "term-loan reset cadence must be at least as frequent as payments"
+                                .into(),
+                        ));
+                    }
+                    let resets = build_periods(BuildPeriodsParams::from_schedule(
+                        &reset_schedule,
+                        start,
+                        end,
+                        None,
+                    ))?;
+                    starts.extend(resets.into_iter().map(|period| period.accrual_start));
+                }
+                builder.term_reset_starts(starts);
+            }
             let _ = builder.float_margin_steps(&steps, base_spec);
         }
     }
@@ -584,7 +606,7 @@ fn build_schedule(
     }
 
     // Build via shared builder (use market for forwards)
-    let mut schedule = builder.build(Some(market))?;
+    let mut schedule = builder.build_as_of(market, as_of)?;
 
     if let Some(ddtl) = &loan.ddtl
         && !ddtl.commitment_fee_bp.is_zero()
@@ -600,9 +622,9 @@ fn build_schedule(
                     notional_hint: Some(notional.initial),
                     meta: schedule.get_meta().clone(),
                 },
-            )
-            .with_notional(notional.clone());
-            schedule = merge_cashflow_schedules([schedule, fee_schedule], notional, day_count);
+            )?
+            .with_notional(notional.clone())?;
+            schedule = merge_cashflow_schedules([schedule, fee_schedule], notional, day_count)?;
         }
     }
 
@@ -765,8 +787,9 @@ use crate::loan_quotes::OidEirSchedule;
 pub(crate) fn build_oid_eir_schedule(
     loan: &TermLoan,
     market: &MarketContext,
+    as_of: Date,
 ) -> finstack_quant_core::Result<OidEirSchedule> {
-    let schedule = generate_cashflows(loan, market)?;
+    let schedule = generate_cashflows(loan, market, as_of)?;
     let spec = loan.oid_eir.clone().unwrap_or_default();
     crate::loan_quotes::oid_eir_schedule_from_flows(
         &schedule,
@@ -816,7 +839,8 @@ mod tests {
             fee_base: CommitmentFeeBase::Undrawn,
             oid_policy: None,
         });
-        let schedule = generate_cashflows(&loan, &MarketContext::new()).expect("DDTL schedule");
+        let schedule = generate_cashflows(&loan, &MarketContext::new(), loan.issue_date)
+            .expect("DDTL schedule");
         let fees: Vec<_> = schedule
             .get_flows()
             .iter()

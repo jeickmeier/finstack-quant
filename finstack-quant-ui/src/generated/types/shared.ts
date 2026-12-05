@@ -2,17 +2,6 @@
 // JSON wire shape only; runtime constraints remain in the schema.
 
 /**
- * Generic accrual method usable across instruments.
- *
- * This mirrors the semantics of bond accrual methods but is defined at the
- * cashflow layer so it can be reused by any instrument that exposes a
- * `CashFlowSchedule`.
- *
- * This interface was referenced by `SharedDefs`'s JSON-Schema
- * via the `definition` "AccrualMethod".
- */
-export type AccrualMethod = "linear" | "compounded";
-/**
  * ISO 8601 calendar date string.
  *
  * This interface was referenced by `SharedDefs`'s JSON-Schema
@@ -1322,10 +1311,6 @@ export type Id18 = string;
  */
 export type Decimal6 = string;
 /**
- * Opaque string identifier.
- */
-export type Id19 = string;
-/**
  * Day-count convention.
  *
  * This interface was referenced by `SharedDefs`'s JSON-Schema
@@ -1346,6 +1331,10 @@ export type DayCount5 =
   | "act_act_isma"
   | "act_act_afb"
   | "bus_252";
+/**
+ * Opaque string identifier.
+ */
+export type Id19 = string;
 /**
  * Exact decimal encoded as a JSON string.
  */
@@ -1507,9 +1496,178 @@ export type Date15 = string;
  */
 export type Date16 = string;
 /**
+ * Currency of the funded balance to which the overnight rate applies.
+ */
+export type Currency2 =
+  | "AED"
+  | "AFN"
+  | "ALL"
+  | "AMD"
+  | "ANG"
+  | "AOA"
+  | "ARS"
+  | "AUD"
+  | "AWG"
+  | "AZN"
+  | "BAM"
+  | "BBD"
+  | "BDT"
+  | "BGN"
+  | "BHD"
+  | "BIF"
+  | "BMD"
+  | "BND"
+  | "BOB"
+  | "BRL"
+  | "BSD"
+  | "BTN"
+  | "BWP"
+  | "BYN"
+  | "BZD"
+  | "CAD"
+  | "CDF"
+  | "CHF"
+  | "CLF"
+  | "CLP"
+  | "CNY"
+  | "COP"
+  | "CRC"
+  | "CUC"
+  | "CUP"
+  | "CVE"
+  | "CZK"
+  | "DJF"
+  | "DKK"
+  | "DOP"
+  | "DZD"
+  | "EGP"
+  | "ERN"
+  | "ETB"
+  | "EUR"
+  | "FJD"
+  | "FKP"
+  | "GBP"
+  | "GEL"
+  | "GHS"
+  | "GIP"
+  | "GMD"
+  | "GNF"
+  | "GTQ"
+  | "GYD"
+  | "HKD"
+  | "HNL"
+  | "HRK"
+  | "HTG"
+  | "HUF"
+  | "IDR"
+  | "ILS"
+  | "INR"
+  | "IQD"
+  | "IRR"
+  | "ISK"
+  | "JMD"
+  | "JOD"
+  | "JPY"
+  | "KES"
+  | "KGS"
+  | "KHR"
+  | "KMF"
+  | "KPW"
+  | "KRW"
+  | "KWD"
+  | "KYD"
+  | "KZT"
+  | "LAK"
+  | "LBP"
+  | "LKR"
+  | "LRD"
+  | "LSL"
+  | "LYD"
+  | "MAD"
+  | "MDL"
+  | "MGA"
+  | "MKD"
+  | "MMK"
+  | "MNT"
+  | "MOP"
+  | "MRU"
+  | "MUR"
+  | "MVR"
+  | "MWK"
+  | "MXN"
+  | "MYR"
+  | "MZN"
+  | "NAD"
+  | "NGN"
+  | "NIO"
+  | "NOK"
+  | "NPR"
+  | "NZD"
+  | "OMR"
+  | "PAB"
+  | "PEN"
+  | "PGK"
+  | "PHP"
+  | "PKR"
+  | "PLN"
+  | "PYG"
+  | "QAR"
+  | "RON"
+  | "RSD"
+  | "RUB"
+  | "RWF"
+  | "SAR"
+  | "SBD"
+  | "SCR"
+  | "SDG"
+  | "SEK"
+  | "SGD"
+  | "SHP"
+  | "SLE"
+  | "SLL"
+  | "SOS"
+  | "SRD"
+  | "SSP"
+  | "STN"
+  | "SYP"
+  | "SZL"
+  | "THB"
+  | "TJS"
+  | "TMT"
+  | "TND"
+  | "TOP"
+  | "TRY"
+  | "TTD"
+  | "TWD"
+  | "TZS"
+  | "UAH"
+  | "UGX"
+  | "USD"
+  | "UYU"
+  | "UZS"
+  | "VED"
+  | "VES"
+  | "VND"
+  | "VUV"
+  | "WST"
+  | "XAF"
+  | "XCD"
+  | "XCG"
+  | "XOF"
+  | "XPF"
+  | "YER"
+  | "ZAR"
+  | "ZMW"
+  | "ZWG"
+  | "ZWL";
+/**
  * ISO 8601 calendar date string.
  */
 export type Date17 = string;
+/**
+ * ISO 8601 calendar date string.
+ */
+export type Date18 = string;
 /**
  * Opaque string identifier.
  */
@@ -1521,11 +1679,11 @@ export type Id22 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date18 = string;
+export type Date19 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date19 = string;
+export type Date20 = string;
 /**
  * Per-coupon PIK behavior for the MC engine.
  *
@@ -1571,11 +1729,11 @@ export type ToggleExerciseModel =
 /**
  * ISO 8601 calendar date string.
  */
-export type Date20 = string;
+export type Date21 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date21 = string;
+export type Date22 = string;
 /**
  * Rule the pool engine applies to issuer call options on the collateral.
  *
@@ -1638,7 +1796,7 @@ export type BusinessDayConvention3 =
 /**
  * ISO 8601 calendar date string.
  */
-export type Date22 = string;
+export type Date23 = string;
 /**
  * Exact decimal encoded as a JSON string.
  */
@@ -1668,7 +1826,7 @@ export type Id24 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date23 = string;
+export type Date24 = string;
 /**
  * Opaque string identifier.
  */
@@ -1684,7 +1842,7 @@ export type Decimal11 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date24 = string;
+export type Date25 = string;
 /**
  * Upfront (arrangement or original-issue-discount) fee of a facility.
  *
@@ -1709,15 +1867,15 @@ export type Id26 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date25 = string;
-/**
- * ISO 8601 calendar date string.
- */
 export type Date26 = string;
 /**
  * ISO 8601 calendar date string.
  */
 export type Date27 = string;
+/**
+ * ISO 8601 calendar date string.
+ */
+export type Date28 = string;
 /**
  * Exact decimal encoded as a JSON string.
  */
@@ -1725,20 +1883,16 @@ export type Decimal12 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date28 = string;
+export type Date29 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date29 = string;
+export type Date30 = string;
 /**
  * Business day convention
  */
 export type BusinessDayConvention4 =
   "unadjusted" | "following" | "modified_following" | "preceding" | "modified_preceding" | "nearest";
-/**
- * ISO 8601 calendar date string.
- */
-export type Date30 = string;
 /**
  * ISO 8601 calendar date string.
  */
@@ -1748,9 +1902,13 @@ export type Date31 = string;
  */
 export type Date32 = string;
 /**
+ * ISO 8601 calendar date string.
+ */
+export type Date33 = string;
+/**
  * Currency for all cashflows
  */
-export type Currency2 =
+export type Currency3 =
   | "AED"
   | "AFN"
   | "ALL"
@@ -1933,11 +2091,11 @@ export type DayCount10 =
 /**
  * ISO 8601 calendar date string.
  */
-export type Date33 = string;
+export type Date34 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date34 = string;
+export type Date35 = string;
 /**
  * Exact decimal encoded as a JSON string.
  */
@@ -1945,7 +2103,7 @@ export type Decimal13 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date35 = string;
+export type Date36 = string;
 /**
  * Original Issue Discount (OID) policy for term loan origination.
  *
@@ -2025,15 +2183,15 @@ export type Id28 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date36 = string;
-/**
- * ISO 8601 calendar date string.
- */
 export type Date37 = string;
 /**
  * ISO 8601 calendar date string.
  */
 export type Date38 = string;
+/**
+ * ISO 8601 calendar date string.
+ */
+export type Date39 = string;
 /**
  * Day-count convention.
  */
@@ -2055,7 +2213,7 @@ export type DayCount11 =
 /**
  * ISO 8601 calendar date string.
  */
-export type Date39 = string;
+export type Date40 = string;
 /**
  * Exact decimal encoded as a JSON string.
  */
@@ -2144,10 +2302,10 @@ export type DefaultModelSpec =
     }
   | {
       /**
-       * Share of lifetime defaults occurring in each year of seasoning, in
-       * percent (e.g. `[15, 30, 30, 15, 10]`); must sum to 100.
+       * Nonnegative relative weights by seasoning year. At least one weight must
+       * be positive. For instance, `[1, 3]` allocates 25% and 75%.
        */
-      annual_pct: number[];
+      annual_weights: number[];
       /**
        * Lifetime defaults as a decimal fraction of the original balance.
        */
@@ -2165,7 +2323,7 @@ export type Id30 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date40 = string;
+export type Date41 = string;
 /**
  * Cashflow prepayment-model specification.
  */
@@ -2213,7 +2371,7 @@ export type PrepaymentModelSpec2 =
 /**
  * ISO 8601 calendar date string.
  */
-export type Date41 = string;
+export type Date42 = string;
 /**
  * Stochastic default model specification.
  *
@@ -2265,10 +2423,10 @@ export type StochasticDefaultSpec =
         }
       | {
           /**
-           * Share of lifetime defaults occurring in each year of seasoning, in
-           * percent (e.g. `[15, 30, 30, 15, 10]`); must sum to 100.
+           * Nonnegative relative weights by seasoning year. At least one weight must
+           * be positive. For instance, `[1, 3]` allocates 25% and 75%.
            */
-          annual_pct: number[];
+          annual_weights: number[];
           /**
            * Lifetime defaults as a decimal fraction of the original balance.
            */
@@ -2390,10 +2548,10 @@ export type DefaultModelSpec1 =
     }
   | {
       /**
-       * Share of lifetime defaults occurring in each year of seasoning, in
-       * percent (e.g. `[15, 30, 30, 15, 10]`); must sum to 100.
+       * Nonnegative relative weights by seasoning year. At least one weight must
+       * be positive. For instance, `[1, 3]` allocates 25% and 75%.
        */
-      annual_pct: number[];
+      annual_weights: number[];
       /**
        * Lifetime defaults as a decimal fraction of the original balance.
        */
@@ -2837,7 +2995,7 @@ export type Id31 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date42 = string;
+export type Date43 = string;
 /**
  * Opaque string identifier.
  */
@@ -2887,7 +3045,7 @@ export type BarrierDirection = "up" | "down";
 /**
  * Currency of the strike, premium and present value.
  */
-export type Currency3 =
+export type Currency4 =
   | "AED"
   | "AFN"
   | "ALL"
@@ -3074,7 +3232,7 @@ export type Id35 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date43 = string;
+export type Date44 = string;
 /**
  * Opaque string identifier.
  */
@@ -3145,7 +3303,7 @@ export type Id40 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date44 = string;
+export type Date45 = string;
 /**
  * Opaque string identifier.
  */
@@ -3161,7 +3319,7 @@ export type Decimal16 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date45 = string;
+export type Date46 = string;
 /**
  * Canonical tagged union of all supported instrument serde types.
  *
@@ -3488,15 +3646,15 @@ export type InstrumentJson =
 /**
  * ISO 8601 calendar date string.
  */
-export type Date46 = string;
-/**
- * ISO 8601 calendar date string.
- */
 export type Date47 = string;
 /**
  * ISO 8601 calendar date string.
  */
 export type Date48 = string;
+/**
+ * ISO 8601 calendar date string.
+ */
+export type Date49 = string;
 /**
  * Events that may trigger conversion.
  *
@@ -3512,7 +3670,7 @@ export type ConversionEvent =
 /**
  * ISO 8601 calendar date string.
  */
-export type Date49 = string;
+export type Date50 = string;
 /**
  * Opaque string identifier.
  */
@@ -3521,10 +3679,6 @@ export type Id43 = string;
  * Opaque string identifier.
  */
 export type Id44 = string;
-/**
- * ISO 8601 calendar date string.
- */
-export type Date50 = string;
 /**
  * ISO 8601 calendar date string.
  */
@@ -3538,6 +3692,10 @@ export type Date52 = string;
  */
 export type Date53 = string;
 /**
+ * ISO 8601 calendar date string.
+ */
+export type Date54 = string;
+/**
  * Opaque string identifier.
  */
 export type Id45 = string;
@@ -3548,7 +3706,7 @@ export type Id46 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date54 = string;
+export type Date55 = string;
 /**
  * Business day convention
  */
@@ -3587,11 +3745,11 @@ export type Id49 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date55 = string;
+export type Date56 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date56 = string;
+export type Date57 = string;
 /**
  * Exact decimal encoded as a JSON string.
  */
@@ -3634,7 +3792,7 @@ export type Id52 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date57 = string;
+export type Date58 = string;
 /**
  * Exact decimal encoded as a JSON string.
  */
@@ -3642,7 +3800,7 @@ export type Decimal18 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date58 = string;
+export type Date59 = string;
 /**
  * Opaque string identifier.
  */
@@ -3653,7 +3811,7 @@ export type Id53 = string;
  * All exposures and collateral values are converted to this currency
  * for netting and comparison with thresholds.
  */
-export type Currency4 =
+export type Currency5 =
   | "AED"
   | "AFN"
   | "ALL"
@@ -3861,7 +4019,7 @@ export type Id55 = string;
 /**
  * PV reporting currency (output currency of `value`/`npv`).
  */
-export type Currency5 =
+export type Currency6 =
   | "AED"
   | "AFN"
   | "ALL"
@@ -4127,11 +4285,11 @@ export type InflationLag =
 /**
  * ISO 8601 calendar date string.
  */
-export type Date59 = string;
+export type Date60 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date60 = string;
+export type Date61 = string;
 /**
  * Business day convention for payment date adjustment.
  */
@@ -4174,11 +4332,11 @@ export type Id61 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date61 = string;
+export type Date62 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date62 = string;
+export type Date63 = string;
 /**
  * Business day convention for schedule and payments.
  */
@@ -4217,11 +4375,11 @@ export type Id64 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date63 = string;
+export type Date64 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date64 = string;
+export type Date65 = string;
 /**
  * Exact decimal encoded as a JSON string.
  */
@@ -4275,15 +4433,15 @@ export type Id68 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date65 = string;
-/**
- * ISO 8601 calendar date string.
- */
 export type Date66 = string;
 /**
  * ISO 8601 calendar date string.
  */
 export type Date67 = string;
+/**
+ * ISO 8601 calendar date string.
+ */
+export type Date68 = string;
 /**
  * Opaque string identifier.
  */
@@ -4333,7 +4491,7 @@ export type Id75 = string;
 /**
  * Currency in which variation margin is paid.
  */
-export type Currency6 =
+export type Currency7 =
   | "AED"
   | "AFN"
   | "ALL"
@@ -4498,11 +4656,11 @@ export type Currency6 =
 /**
  * ISO 8601 calendar date string.
  */
-export type Date68 = string;
+export type Date69 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date69 = string;
+export type Date70 = string;
 /**
  * Opaque string identifier.
  */
@@ -4510,7 +4668,7 @@ export type Id76 = string;
 /**
  * Premium, variation-margin, and settlement currency.
  */
-export type Currency7 =
+export type Currency8 =
   | "AED"
   | "AFN"
   | "ALL"
@@ -4697,10 +4855,6 @@ export type Id77 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date70 = string;
-/**
- * ISO 8601 calendar date string.
- */
 export type Date71 = string;
 /**
  * ISO 8601 calendar date string.
@@ -4714,6 +4868,10 @@ export type Date73 = string;
  * ISO 8601 calendar date string.
  */
 export type Date74 = string;
+/**
+ * ISO 8601 calendar date string.
+ */
+export type Date75 = string;
 /**
  * Business-day adjustment convention.
  */
@@ -4752,7 +4910,7 @@ export type Id80 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date75 = string;
+export type Date76 = string;
 /**
  * Exact decimal encoded as a JSON string.
  */
@@ -4760,7 +4918,7 @@ export type Decimal23 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date76 = string;
+export type Date77 = string;
 /**
  * Exact decimal encoded as a JSON string.
  */
@@ -4820,10 +4978,6 @@ export type DayCount26 =
 /**
  * ISO 8601 calendar date string.
  */
-export type Date77 = string;
-/**
- * ISO 8601 calendar date string.
- */
 export type Date78 = string;
 /**
  * ISO 8601 calendar date string.
@@ -4833,6 +4987,10 @@ export type Date79 = string;
  * ISO 8601 calendar date string.
  */
 export type Date80 = string;
+/**
+ * ISO 8601 calendar date string.
+ */
+export type Date81 = string;
 /**
  * Exact decimal encoded as a JSON string.
  */
@@ -4943,11 +5101,11 @@ export type Id92 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date81 = string;
+export type Date82 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date82 = string;
+export type Date83 = string;
 /**
  * Business-day adjustment convention.
  */
@@ -4990,7 +5148,7 @@ export type Id96 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date83 = string;
+export type Date84 = string;
 /**
  * Exact decimal encoded as a JSON string.
  */
@@ -4998,7 +5156,7 @@ export type Decimal29 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date84 = string;
+export type Date85 = string;
 /**
  * CDS market standard documentation clauses.
  *
@@ -5057,11 +5215,11 @@ export type Id98 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date85 = string;
+export type Date86 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date86 = string;
+export type Date87 = string;
 /**
  * Opaque string identifier.
  */
@@ -5112,7 +5270,7 @@ export type Id104 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date87 = string;
+export type Date88 = string;
 /**
  * Opaque string identifier.
  */
@@ -5124,7 +5282,7 @@ export type Id106 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date88 = string;
+export type Date89 = string;
 /**
  * Opaque string identifier.
  */
@@ -5132,7 +5290,7 @@ export type Id107 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date89 = string;
+export type Date90 = string;
 /**
  * Opaque string identifier.
  */
@@ -5140,7 +5298,7 @@ export type Id108 = string;
 /**
  * Currency in which the equity is quoted
  */
-export type Currency8 =
+export type Currency9 =
   | "AED"
   | "AFN"
   | "ALL"
@@ -5313,7 +5471,7 @@ export type Id110 = string;
 /**
  * Currency of the strike, premium and present value.
  */
-export type Currency9 =
+export type Currency10 =
   | "AED"
   | "AFN"
   | "ALL"
@@ -5500,15 +5658,15 @@ export type Id111 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date90 = string;
-/**
- * ISO 8601 calendar date string.
- */
 export type Date91 = string;
 /**
  * ISO 8601 calendar date string.
  */
 export type Date92 = string;
+/**
+ * ISO 8601 calendar date string.
+ */
+export type Date93 = string;
 /**
  * Opaque string identifier.
  */
@@ -5524,7 +5682,7 @@ export type Id114 = string;
 /**
  * Currency of the strike, premium and present value.
  */
-export type Currency10 =
+export type Currency11 =
   | "AED"
   | "AFN"
   | "ALL"
@@ -5711,7 +5869,7 @@ export type Id115 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date93 = string;
+export type Date94 = string;
 /**
  * Opaque string identifier.
  */
@@ -5753,7 +5911,7 @@ export type Id120 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date94 = string;
+export type Date95 = string;
 /**
  * Business-day adjustment convention.
  */
@@ -5770,7 +5928,7 @@ export type Id122 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date95 = string;
+export type Date96 = string;
 /**
  * Opaque string identifier.
  */
@@ -5790,7 +5948,7 @@ export type Id126 = string;
 /**
  * Base currency (the currency being priced)
  */
-export type Currency11 =
+export type Currency12 =
   | "AED"
   | "AFN"
   | "ALL"
@@ -5959,7 +6117,7 @@ export type Id127 = string;
 /**
  * Quote currency (the currency used for pricing)
  */
-export type Currency12 =
+export type Currency13 =
   | "AED"
   | "AFN"
   | "ALL"
@@ -6124,7 +6282,7 @@ export type Currency12 =
 /**
  * Base currency (foreign)
  */
-export type Currency13 =
+export type Currency14 =
   | "AED"
   | "AFN"
   | "ALL"
@@ -6293,7 +6451,7 @@ export type Id128 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date96 = string;
+export type Date97 = string;
 /**
  * Opaque string identifier.
  */
@@ -6305,11 +6463,11 @@ export type Id130 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date97 = string;
+export type Date98 = string;
 /**
  * Quote currency (domestic)
  */
-export type Currency14 =
+export type Currency15 =
   | "AED"
   | "AFN"
   | "ALL"
@@ -6474,7 +6632,7 @@ export type Currency14 =
 /**
  * Base currency (foreign currency, numerator of the pair).
  */
-export type Currency15 =
+export type Currency16 =
   | "AED"
   | "AFN"
   | "ALL"
@@ -6651,11 +6809,11 @@ export type Id133 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date98 = string;
+export type Date99 = string;
 /**
  * Quote currency (domestic currency, denominator of the pair, PV currency).
  */
-export type Currency16 =
+export type Currency17 =
   | "AED"
   | "AFN"
   | "ALL"
@@ -6820,11 +6978,11 @@ export type Currency16 =
 /**
  * ISO 8601 calendar date string.
  */
-export type Date99 = string;
+export type Date100 = string;
 /**
  * Base currency (restricted/non-deliverable currency, numerator).
  */
-export type Currency17 =
+export type Currency18 =
   | "AED"
   | "AFN"
   | "ALL"
@@ -6993,7 +7151,7 @@ export type Id134 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date100 = string;
+export type Date101 = string;
 /**
  * Official NDF fixing source/benchmark.
  *
@@ -7053,11 +7211,11 @@ export type Id135 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date101 = string;
+export type Date102 = string;
 /**
  * Settlement currency (freely convertible, typically USD, denominator and PV currency).
  */
-export type Currency18 =
+export type Currency19 =
   | "AED"
   | "AFN"
   | "ALL"
@@ -7222,7 +7380,7 @@ export type Currency18 =
 /**
  * Base currency (foreign currency)
  */
-export type Currency19 =
+export type Currency20 =
   | "AED"
   | "AFN"
   | "ALL"
@@ -7405,11 +7563,11 @@ export type DayCount36 =
 /**
  * ISO 8601 calendar date string.
  */
-export type Date102 = string;
+export type Date103 = string;
 /**
  * Currency in which the option premium is paid.
  */
-export type Currency20 =
+export type Currency21 =
   | "AED"
   | "AFN"
   | "ALL"
@@ -7578,7 +7736,7 @@ export type Id136 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date103 = string;
+export type Date104 = string;
 /**
  * Opaque string identifier.
  */
@@ -7590,7 +7748,7 @@ export type Id138 = string;
 /**
  * Quote currency (domestic currency)
  */
-export type Currency21 =
+export type Currency22 =
   | "AED"
   | "AFN"
   | "ALL"
@@ -7759,7 +7917,7 @@ export type Id139 = string;
 /**
  * Base currency (foreign currency)
  */
-export type Currency22 =
+export type Currency23 =
   | "AED"
   | "AFN"
   | "ALL"
@@ -7946,7 +8104,7 @@ export type Id140 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date104 = string;
+export type Date105 = string;
 /**
  * Opaque string identifier.
  */
@@ -7958,7 +8116,7 @@ export type Id142 = string;
 /**
  * Quote currency (domestic currency)
  */
-export type Currency23 =
+export type Currency24 =
   | "AED"
   | "AFN"
   | "ALL"
@@ -8127,7 +8285,7 @@ export type Id143 = string;
 /**
  * Base currency (foreign currency)
  */
-export type Currency24 =
+export type Currency25 =
   | "AED"
   | "AFN"
   | "ALL"
@@ -8314,7 +8472,7 @@ export type Id144 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date105 = string;
+export type Date106 = string;
 /**
  * Opaque string identifier.
  */
@@ -8326,7 +8484,7 @@ export type Id146 = string;
 /**
  * Quote currency (domestic currency)
  */
-export type Currency25 =
+export type Currency26 =
   | "AED"
   | "AFN"
   | "ALL"
@@ -8495,7 +8653,7 @@ export type Id147 = string;
 /**
  * Base currency (the currency being priced, formerly foreign_currency)
  */
-export type Currency26 =
+export type Currency27 =
   | "AED"
   | "AFN"
   | "ALL"
@@ -8682,7 +8840,7 @@ export type Id148 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date106 = string;
+export type Date107 = string;
 /**
  * Opaque string identifier.
  */
@@ -8694,7 +8852,7 @@ export type Id150 = string;
 /**
  * Quote currency (the pricing/settlement currency, formerly domestic_currency)
  */
-export type Currency27 =
+export type Currency28 =
   | "AED"
   | "AFN"
   | "ALL"
@@ -8867,7 +9025,7 @@ export type Id152 = string;
 /**
  * Base currency (foreign)
  */
-export type Currency28 =
+export type Currency29 =
   | "AED"
   | "AFN"
   | "ALL"
@@ -9062,7 +9220,7 @@ export type Id155 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date107 = string;
+export type Date108 = string;
 /**
  * Business-day adjustment convention.
  */
@@ -9075,7 +9233,7 @@ export type Id156 = string;
 /**
  * Quote currency (domestic)
  */
-export type Currency29 =
+export type Currency30 =
   | "AED"
   | "AFN"
   | "ALL"
@@ -9240,7 +9398,7 @@ export type Currency29 =
 /**
  * ISO 8601 calendar date string.
  */
-export type Date108 = string;
+export type Date109 = string;
 /**
  * Opaque string identifier.
  */
@@ -9248,7 +9406,7 @@ export type Id157 = string;
 /**
  * Base currency (equity denomination)
  */
-export type Currency30 =
+export type Currency31 =
   | "AED"
   | "AFN"
   | "ALL"
@@ -9435,7 +9593,7 @@ export type Id158 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date109 = string;
+export type Date110 = string;
 /**
  * Opaque string identifier.
  */
@@ -9447,7 +9605,7 @@ export type Id160 = string;
 /**
  * Quote currency (payment/settlement currency)
  */
-export type Currency31 =
+export type Currency32 =
   | "AED"
   | "AFN"
   | "ALL"
@@ -9620,7 +9778,7 @@ export type Id162 = string;
 /**
  * Base currency for pricing
  */
-export type Currency32 =
+export type Currency33 =
   | "AED"
   | "AFN"
   | "ALL"
@@ -9807,15 +9965,15 @@ export type Id163 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date110 = string;
-/**
- * ISO 8601 calendar date string.
- */
 export type Date111 = string;
 /**
  * ISO 8601 calendar date string.
  */
 export type Date112 = string;
+/**
+ * ISO 8601 calendar date string.
+ */
+export type Date113 = string;
 /**
  * Opaque string identifier.
  */
@@ -9831,7 +9989,7 @@ export type Id166 = string;
 /**
  * Base currency for pricing
  */
-export type Currency33 =
+export type Currency34 =
   | "AED"
   | "AFN"
   | "ALL"
@@ -10018,7 +10176,7 @@ export type Id167 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date113 = string;
+export type Date114 = string;
 /**
  * Opaque string identifier.
  */
@@ -10046,7 +10204,7 @@ export type CommodityConvention =
 /**
  * Base currency for pricing
  */
-export type Currency34 =
+export type Currency35 =
   | "AED"
   | "AFN"
   | "ALL"
@@ -10223,7 +10381,7 @@ export type Id173 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date114 = string;
+export type Date115 = string;
 /**
  * Business-day adjustment convention.
  */
@@ -10232,7 +10390,7 @@ export type BusinessDayConvention19 =
 /**
  * Base currency for pricing
  */
-export type Currency35 =
+export type Currency36 =
   | "AED"
   | "AFN"
   | "ALL"
@@ -10409,11 +10567,11 @@ export type Id176 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date115 = string;
+export type Date116 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date116 = string;
+export type Date117 = string;
 /**
  * Business-day adjustment convention.
  */
@@ -10422,7 +10580,7 @@ export type BusinessDayConvention20 =
 /**
  * Base currency for pricing
  */
-export type Currency36 =
+export type Currency37 =
   | "AED"
   | "AFN"
   | "ALL"
@@ -10609,7 +10767,7 @@ export type Id177 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date117 = string;
+export type Date118 = string;
 /**
  * Opaque string identifier.
  */
@@ -10621,11 +10779,11 @@ export type Id179 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date118 = string;
+export type Date119 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date119 = string;
+export type Date120 = string;
 /**
  * Opaque string identifier.
  */
@@ -10633,7 +10791,7 @@ export type Id180 = string;
 /**
  * Settlement currency.
  */
-export type Currency37 =
+export type Currency38 =
   | "AED"
   | "AFN"
   | "ALL"
@@ -10820,7 +10978,7 @@ export type Id181 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date120 = string;
+export type Date121 = string;
 /**
  * Opaque string identifier.
  */
@@ -10844,7 +11002,7 @@ export type Id186 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date121 = string;
+export type Date122 = string;
 /**
  * Opaque string identifier.
  */
@@ -10860,7 +11018,7 @@ export type Id189 = string;
 /**
  * Base currency, the numerator of the quoted pair.
  */
-export type Currency38 =
+export type Currency39 =
   | "AED"
   | "AFN"
   | "ALL"
@@ -11049,7 +11207,7 @@ export type Id195 = string;
 /**
  * Currency in which the underlying asset is quoted and financed.
  */
-export type Currency39 =
+export type Currency40 =
   | "AED"
   | "AFN"
   | "ALL"
@@ -11230,7 +11388,7 @@ export type Id199 = string;
 /**
  * Currency in which the underlying spot and dividends are quoted.
  */
-export type Currency40 =
+export type Currency41 =
   | "AED"
   | "AFN"
   | "ALL"
@@ -11459,7 +11617,7 @@ export type Id206 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date122 = string;
+export type Date123 = string;
 /**
  * Opaque string identifier.
  */
@@ -11505,7 +11663,7 @@ export type Id212 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date123 = string;
+export type Date124 = string;
 /**
  * Opaque string identifier.
  */
@@ -11547,7 +11705,7 @@ export type Id216 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date124 = string;
+export type Date125 = string;
 /**
  * Day-count convention.
  */
@@ -11585,7 +11743,7 @@ export type Id219 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date125 = string;
+export type Date126 = string;
 /**
  * Day-count convention.
  */
@@ -11611,7 +11769,7 @@ export type Id220 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date126 = string;
+export type Date127 = string;
 /**
  * Opaque string identifier.
  */
@@ -11627,7 +11785,7 @@ export type Id223 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date127 = string;
+export type Date128 = string;
 /**
  * Opaque string identifier.
  */
@@ -11673,7 +11831,7 @@ export type Id227 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date128 = string;
+export type Date129 = string;
 /**
  * Business-day adjustment convention.
  */
@@ -11704,11 +11862,11 @@ export type DayCount53 =
 /**
  * ISO 8601 calendar date string.
  */
-export type Date129 = string;
+export type Date130 = string;
 /**
  * Base currency for pricing.
  */
-export type Currency41 =
+export type Currency42 =
   | "AED"
   | "AFN"
   | "ALL"
@@ -11881,7 +12039,7 @@ export type Id230 = string;
 /**
  * Currency the index (and so the swap notional) is denominated in.
  */
-export type Currency42 =
+export type Currency43 =
   | "AED"
   | "AFN"
   | "ALL"
@@ -12050,7 +12208,7 @@ export type Id231 = string;
 /**
  * Functional currency of the fund.
  */
-export type Currency43 =
+export type Currency44 =
   | "AED"
   | "AFN"
   | "ALL"
@@ -12215,7 +12373,7 @@ export type Currency43 =
 /**
  * ISO 8601 calendar date string.
  */
-export type Date130 = string;
+export type Date131 = string;
 /**
  * Opaque string identifier.
  */
@@ -12289,7 +12447,7 @@ export type PeFundWaterfallTranche =
 /**
  * Currency for valuation.
  */
-export type Currency44 =
+export type Currency45 =
   | "AED"
   | "AFN"
   | "ALL"
@@ -12484,7 +12642,7 @@ export type RealEstatePropertyType =
 /**
  * Currency for all cashflows.
  */
-export type Currency45 =
+export type Currency46 =
   | "AED"
   | "AFN"
   | "ALL"
@@ -12653,11 +12811,11 @@ export type Id234 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date131 = string;
+export type Date132 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date132 = string;
+export type Date133 = string;
 /**
  * Opaque string identifier.
  */
@@ -12691,7 +12849,7 @@ export type Id237 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date133 = string;
+export type Date134 = string;
 /**
  * Opaque string identifier.
  */
@@ -12703,7 +12861,7 @@ export type Id239 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date134 = string;
+export type Date135 = string;
 /**
  * Opaque string identifier.
  */
@@ -12715,11 +12873,11 @@ export type Id241 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date135 = string;
+export type Date136 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date136 = string;
+export type Date137 = string;
 /**
  * Where the template places a coverage test tier.
  *
@@ -12777,10 +12935,10 @@ export type DefaultModelSpec2 =
     }
   | {
       /**
-       * Share of lifetime defaults occurring in each year of seasoning, in
-       * percent (e.g. `[15, 30, 30, 15, 10]`); must sum to 100.
+       * Nonnegative relative weights by seasoning year. At least one weight must
+       * be positive. For instance, `[1, 3]` allocates 25% and 75%.
        */
-      annual_pct: number[];
+      annual_weights: number[];
       /**
        * Lifetime defaults as a decimal fraction of the original balance.
        */
@@ -12794,7 +12952,7 @@ export type Id242 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date137 = string;
+export type Date138 = string;
 /**
  * Opaque string identifier.
  */
@@ -12837,7 +12995,7 @@ export type LossRecognition = "at_default" | "at_liquidation";
 /**
  * ISO 8601 calendar date string.
  */
-export type Date138 = string;
+export type Date139 = string;
 /**
  * Cashflow prepayment-model specification.
  */
@@ -12885,7 +13043,7 @@ export type PrepaymentModelSpec4 =
 /**
  * ISO 8601 calendar date string.
  */
-export type Date139 = string;
+export type Date140 = string;
 /**
  * Day-count convention.
  */
@@ -12911,11 +13069,11 @@ export type Id244 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date140 = string;
+export type Date141 = string;
 /**
  * Base currency
  */
-export type Currency46 =
+export type Currency47 =
   | "AED"
   | "AFN"
   | "ALL"
@@ -13109,11 +13267,11 @@ export type ManagementFeeType = "senior" | "subordinated" | "incentive";
 /**
  * ISO 8601 calendar date string.
  */
-export type Date141 = string;
+export type Date142 = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date142 = string;
+export type Date143 = string;
 /**
  * Target balance of the deal reserve account, re-evaluated every period.
  *
@@ -13176,11 +13334,11 @@ export type StepDownTrigger =
 /**
  * ISO 8601 calendar date string.
  */
-export type Date143 = string;
+export type Date144 = string;
 /**
  * Currency (must match asset currency; financing PV is validated at valuation time).
  */
-export type Currency47 =
+export type Currency48 =
   | "AED"
   | "AFN"
   | "ALL"
@@ -13372,7 +13530,7 @@ export type Id245 = string;
 /**
  * Base currency (numerator).
  */
-export type Currency48 =
+export type Currency49 =
   | "AED"
   | "AFN"
   | "ALL"
@@ -13537,7 +13695,7 @@ export type Currency48 =
 /**
  * Quote currency (denominator).
  */
-export type Currency49 =
+export type Currency50 =
   | "AED"
   | "AFN"
   | "ALL"
@@ -13715,11 +13873,11 @@ export type BusinessDayConvention22 =
 /**
  * ISO 8601 calendar date string.
  */
-export type Date144 = string;
+export type Date145 = string;
 /**
  * Currency in which value, P&L, additive risk, and capital are reported.
  */
-export type Currency50 =
+export type Currency51 =
   | "AED"
   | "AFN"
   | "ALL"
@@ -13961,7 +14119,7 @@ export type MetricId = string;
 /**
  * ISO 8601 calendar date string.
  */
-export type Date145 = string;
+export type Date146 = string;
 /**
  * Opaque string identifier.
  */
@@ -13982,7 +14140,7 @@ export type Id253 = string;
  * Reporting currency of the basket: NAV and PV are stated in it and every
  * constituent in another currency is FX-converted into it.
  */
-export type Currency51 =
+export type Currency52 =
   | "AED"
   | "AFN"
   | "ALL"
@@ -14617,7 +14775,7 @@ export type CommitmentFeeBase = "undrawn" | "commitment_minus_outstanding";
  */
 export type CommodityFutureFixing =
   | {
-      observation_date: Date121;
+      observation_date: Date122;
       /**
        * Official observed price once the observation date has passed.
        */
@@ -14711,8 +14869,8 @@ export type ConversionPolicy =
     }
   | {
       window: {
-        end: Date47;
-        start: Date48;
+        end: Date48;
+        start: Date49;
       };
     }
   | {
@@ -14720,7 +14878,7 @@ export type ConversionPolicy =
     }
   | {
       mandatory_variable: {
-        conversion_date: Date49;
+        conversion_date: Date50;
         /**
          * Lower conversion price (below this, holder receives max shares).
          */
@@ -15101,37 +15259,6 @@ export type FinalPayoffType =
       };
     };
 /**
- * Policy for handling floating rate projection failures.
- *
- * The cashflow builder consults it whenever projecting a floating coupon
- * fails: a missing forward curve, a pre-cutoff observation with no
- * `FIXING:{index_id}` series supplied, a reset before the curve base
- * date, or an overnight or day-count projection error. It never fills a gap
- * in recorded history: when a curve and a fixing series are both supplied, a
- * missing pre-cutoff observation is an error under every policy.
- *
- * A non-`Error` policy replaces the index for the whole coupon (every
- * overnight observation of the period, not only a failing one), logs
- * `warn!`, and the coupon still records the substituted index as its
- * `projected_index_rate`. The default (`Error`) surfaces failures
- * explicitly; the other variants are explicit opt-in degradation modes. The
- * bond LSMC pricer applies the policy per overnight observation instead.
- *
- * # References
- *
- * - `docs/REFERENCES.md#andersen-piterbarg-interest-rate-modeling`
- * - `docs/REFERENCES.md#hull-options-futures`
- *
- * This interface was referenced by `SharedDefs`'s JSON-Schema
- * via the `definition` "FloatingRateFallback".
- */
-export type FloatingRateFallback =
-  | "error"
-  | "spread_only"
-  | {
-      fixed_rate: Decimal5;
-    };
-/**
  * Timing election for the dates of the explicit FCFF projection.
  *
  * This interface was referenced by `SharedDefs`'s JSON-Schema
@@ -15204,13 +15331,13 @@ export type FutureOptionPremiumStyle = "premium_paid" | "futures_style";
  */
 export type FutureOptionSettlement =
   | {
-      payment_date: Date72;
+      payment_date: Date73;
       type: "cash";
     }
   | {
       type: "future";
-      underlying_last_trading_date: Date73;
-      underlying_settlement_date: Date74;
+      underlying_last_trading_date: Date74;
+      underlying_settlement_date: Date75;
       /**
        * Official final settlement of the delivered future once trading has ended.
        */
@@ -15247,7 +15374,7 @@ export type FxOptionDelivery =
       type: "cash_at_expiry";
     }
   | {
-      date: Date102;
+      date: Date103;
       /**
        * Confirmed expiry outcome. The live option has no known outcome.
        */
@@ -15276,7 +15403,7 @@ export type FxSpotBasis =
       type: "cash";
     }
   | {
-      date: Date99;
+      date: Date100;
       type: "value_date";
     };
 /**
@@ -15760,8 +15887,8 @@ export type ProtectionWindow =
     }
   | {
       between: {
-        end: Date20;
-        start: Date21;
+        end: Date21;
+        start: Date22;
         [k: string]: unknown;
       };
     };
@@ -15846,7 +15973,7 @@ export type RebalanceRule =
       end?: Date | null;
       frequency: Tenor29;
       kind: "calendar";
-      start: Date144;
+      start: Date145;
     };
 /**
  * Recipient of waterfall payments
@@ -16827,7 +16954,7 @@ export type DBdf84B73C34F6Ec51Af5 = string;
  * This interface was referenced by `SharedDefs`'s JSON-Schema
  * via the `definition` "d_be98333e68c25ab5ae57".
  */
-export type Currency52 =
+export type Currency53 =
   | "AED"
   | "AFN"
   | "ALL"
@@ -17032,10 +17159,10 @@ export type DefaultModelSpec3 =
     }
   | {
       /**
-       * Share of lifetime defaults occurring in each year of seasoning, in
-       * percent (e.g. `[15, 30, 30, 15, 10]`); must sum to 100.
+       * Nonnegative relative weights by seasoning year. At least one weight must
+       * be positive. For instance, `[1, 3]` allocates 25% and 75%.
        */
-      annual_pct: number[];
+      annual_weights: number[];
       /**
        * Lifetime defaults as a decimal fraction of the original balance.
        */
@@ -17078,7 +17205,6 @@ export type DEd218C734E46De57Eeb9 = "linear" | "iterative";
 export type DF80F2B90E7Af690C5898 = "full_revaluation" | "taylor_approximation";
 
 export interface SharedDefs {
-  AccrualMethod?: AccrualMethod;
   AdvanceRate?: AdvanceRate;
   AdvancingPolicy?: AdvancingPolicy;
   AfcSpec?: AfcSpec;
@@ -17256,7 +17382,6 @@ export interface SharedDefs {
   FloatLegSpec?: FloatLegSpec6;
   FloatingCouponSpec?: FloatingCouponSpec;
   FloatingLegCompounding?: FloatingLegCompounding;
-  FloatingRateFallback?: FloatingRateFallback;
   FloatingRateSpec?: FloatingRateSpec1;
   ForecastTiming?: ForecastTiming;
   ForwardRateAgreement?: ForwardRateAgreement;
@@ -17350,6 +17475,7 @@ export interface SharedDefs {
   OptimalToggle?: OptimalToggle;
   OptionType?: OptionType;
   OtcMarginSpec?: OtcMarginSpec;
+  OvernightCoupon?: OvernightCoupon;
   OvernightCouponConvention?: OvernightCouponConvention;
   OvernightIndexConstraintApplication?: OvernightIndexConstraintApplication;
   OvernightSpreadCompounding?: OvernightSpreadCompounding;
@@ -20156,7 +20282,7 @@ export interface AssetBackedFacility {
    * of par (`None` = par).
    */
   liquidation_price_pct?: number | null;
-  maturity: Date40;
+  maturity: Date41;
   metric_pricing_overrides?: MetricPricingOverrides7;
   prepayment_spec?: PrepaymentModelSpec2;
   /**
@@ -20191,7 +20317,7 @@ export interface AssetBackedFacility {
    */
   readvance_to_borrowing_base?: boolean;
   recovery_spec?: RecoveryModelSpec;
-  revolving_end: Date41;
+  revolving_end: Date42;
   scenario_pricing_overrides?: ScenarioPricingOverrides7;
   /**
    * Optional stochastic default model specification.
@@ -22197,14 +22323,6 @@ export interface InstrumentCollateral {
  * via the `definition` "Bond".
  */
 export interface Bond {
-  /**
-   * Generic accrual method usable across instruments.
-   *
-   * This mirrors the semantics of bond accrual methods but is defined at the
-   * cashflow layer so it can be reused by any instrument that exposes a
-   * `CashFlowSchedule`.
-   */
-  accrual_method?: "linear" | "compounded";
   attributes: Attributes5;
   /**
    * Optional call/put schedule (dates and redemption prices as % of par amount).
@@ -22293,6 +22411,11 @@ export interface Bond {
   custom_cashflows?: CashFlowSchedule | null;
   discount_curve_id: Id21;
   /**
+   * Whether the offset denotes the last settlement carrying the coupon. For gilts,
+   * settlement goes ex on the next eligible business day after this record date.
+   */
+  ex_coupon_after_record?: boolean;
+  /**
    * Calendar identifier for ex-coupon day counting.
    */
   ex_coupon_calendar_id?: Id9 | null;
@@ -22302,8 +22425,8 @@ export interface Bond {
   ex_coupon_days?: number;
   id: Id22;
   instrument_pricing_overrides?: InstrumentPricingOverrides4;
-  issue_date: Date18;
-  maturity: Date19;
+  issue_date: Date19;
+  maturity: Date20;
   /**
    * Optional Merton Monte Carlo configuration for structural credit PIK/toggle pricing.
    *
@@ -22668,20 +22791,6 @@ export interface FloatingRateSpec {
    */
   compounding?: FloatingLegCompounding | null;
   /**
-   * Policy when projecting a coupon fails; see [`FloatingRateFallback`]
-   * for when it applies and what it replaces.
-   *
-   * Defaults to `Error`, which surfaces projection failures.
-   * Set to `SpreadOnly` for spread-only projection, or `FixedRate(r)`
-   * to use a fixed index rate.
-   */
-  fallback?:
-    | "error"
-    | "spread_only"
-    | {
-        fixed_rate: Decimal5;
-      };
-  /**
    * Optional calendar for rate fixing (reset lag).
    *
    * If not provided, defaults to the coupon schedule calendar.
@@ -22701,6 +22810,12 @@ export interface FloatingRateSpec {
    */
   index_cap_bp?: Decimal5 | null;
   /**
+   * Annualization convention for a custom term benchmark. Registered indices
+   * require the registered day count if this is supplied. When the custom
+   * index value period differs from the coupon period this field is required.
+   */
+  index_day_count?: DayCount5 | null;
+  /**
    * Floor on index rate in basis points (applied to index component).
    *
    * Example: index_floor_bp = Some(0.0) ensures index rate >= 0%.
@@ -22708,16 +22823,10 @@ export interface FloatingRateSpec {
   index_floor_bp?: Decimal5 | null;
   index_id: Id19;
   /**
-   * Expected term-index tenor, checked against the resolved forward curve.
-   *
-   * The named forward curve is already the term index (for example a 3M
-   * EURIBOR curve) and owns the quoted tenor. Projection is
-   * `fwd.rate(reset_date)`, not a FRA-style average over
-   * `[reset, reset + tenor]`. The builder and
-   * [`RateSpec::rate_for_period`](crate::builder::RateSpec::rate_for_period)
-   * reject schedules when it disagrees with the resolved curve's tenor by
-   * more than 10%; the curve remains authoritative. Ignored for
-   * overnight-compounded legs.
+   * Contractual term-index tenor. Registered indices derive this from the
+   * benchmark conventions. An explicit tenor must match both the registry
+   * and any tenor on the resolved curve. A custom index without a specified
+   * tenor uses the contractual accrual interval. Ignored for overnight rates.
    */
   index_tenor?: Tenor2 | null;
   /**
@@ -23031,6 +23140,10 @@ export interface CashFlow {
  */
 export interface CashFlowAccrual {
   context: DayCountContextState;
+  /**
+   * Original payment-period accrual when this row represents only a component.
+   */
+  coupon_period?: CashFlowAccrual | null;
   day_count: DayCount8;
   end: Date14;
   /**
@@ -23284,18 +23397,19 @@ export interface CashFlowMeta {
   /**
    * Issue date of the instrument.
    *
-   * Required by accrual and by `outstanding_by_date` /
-   * `outstanding_at_dates`, which return an error when it is missing rather
-   * than infer the first coupon period start from flow dates. `validate`
-   * and the public lifecycle normalization instead fall back to the first
-   * flow date to locate the issue funding row. Merging schedules keeps it
-   * only when every input carries the same date.
+   * Used to validate that interest-bearing payments fall on or after issue.
+   * Merging schedules retains the date only when every input agrees. Each
+   * cash coupon carries its own accrual dates for quotation.
    */
   issue_date?: Date | null;
   /**
    * Contractual maturity date, distinct from an adjusted final payment date.
    */
   maturity?: Date | null;
+  /**
+   * Original overnight parents used to replay earned interest at an exercise cutoff.
+   */
+  overnight_coupons?: OvernightCoupon[];
   /**
    * Raw index observations used by projected floating coupons, before spread,
    * gearing, caps and floors; retained for deterministic time-roll fixings.
@@ -23305,6 +23419,117 @@ export interface CashFlowMeta {
    * Meaning of the schedule relative to waterfall policy.
    */
   representation?: "contractual" | "projected" | "placeholder" | "no_residual";
+  /**
+   * Whether this collection contains native cash/events without a tracked principal
+   * account. Its representative notional supplies display currency only.
+   */
+  untracked_principal?: boolean;
+}
+/**
+ * An original overnight coupon retained for cutoff-specific exercise claims.
+ *
+ * This interface was referenced by `SharedDefs`'s JSON-Schema
+ * via the `definition` "OvernightCoupon".
+ */
+export interface OvernightCoupon {
+  accrual: CashFlowAccrual1;
+  currency: Currency2;
+  payment_date: Date17;
+  spec: FloatingCouponSpec1;
+}
+/**
+ * Original accrual period with its complete contractual day-count context.
+ */
+export interface CashFlowAccrual1 {
+  context: DayCountContextState;
+  /**
+   * Original payment-period accrual when this row represents only a component.
+   */
+  coupon_period?: CashFlowAccrual | null;
+  day_count: DayCount8;
+  end: Date14;
+  /**
+   * Consecutive nominal boundaries for a coupon spanning multiple ICMA reference periods.
+   */
+  nominal_dates?: Date[];
+  /**
+   * Projected index rate before spread, gearing, caps, or floors.
+   * Serialization rejects non-finite rates instead of encoding them as absent.
+   */
+  projected_index_rate?: number | null;
+  start: Date15;
+}
+/**
+ * Floating coupon specification (composes FloatingRateSpec).
+ *
+ * Used by the cashflow builder for instruments with floating rate coupons.
+ * Embeds the canonical `FloatingRateSpec` for rate projection and adds
+ * coupon-specific settings like payment frequency and PIK behavior.
+ */
+export interface FloatingCouponSpec1 {
+  /**
+   * Whether accrual-period boundaries are business-day adjusted with
+   * `business_day_convention`.
+   *
+   * - `false` (default, bond convention): accrual periods run between the
+   *   unadjusted schedule anchors; only payment dates roll.
+   * - `true` (swap convention, ISDA 2006 §4.10 / ARRC SOFR conventions):
+   *   both accrual-period boundaries are rolled with `business_day_convention` before year
+   *   fractions and overnight observation windows are computed. The swap
+   *   presets ([`Self::usd_sofr_swap`], [`Self::eur_estr_swap`],
+   *   [`Self::gbp_sonia_swap`], [`Self::jpy_tona_swap`]) set this to
+   *   `true`.
+   *
+   * Serialized only when `true`, so existing wire payloads are unchanged.
+   */
+  adjust_accrual_dates?: boolean;
+  business_day_convention: BusinessDayConvention1;
+  calendar_id: Id17;
+  /**
+   * Coupon type (Cash/PIK/Split).
+   */
+  coupon_type?:
+    | "cash"
+    | "pik"
+    | {
+        split: {
+          cash_fraction: Decimal3;
+          pik_fraction: Decimal4;
+        };
+      };
+  day_count: DayCount4;
+  /**
+   * Whether end-of-month rolling should be preserved when generating the
+   * schedule.
+   *
+   * Incompatible with explicit IMM roll rules. With ACT/ACT ICMA, the
+   * regular grid anchor must be month-end: maturity for front stubs, or
+   * start for back stubs and schedules without stubs. An irregular opposite
+   * endpoint remains supported.
+   */
+  end_of_month?: boolean;
+  frequency: Tenor1;
+  /**
+   * Payment lag in business days after the adjusted accrual end date.
+   */
+  payment_lag_days?: number;
+  rate_spec: FloatingRateSpec;
+  /**
+   * Roll-date rule for schedule anchors (plain or standard IMM grid).
+   *
+   * [`RollRule::None`] (default) keeps plain tenor stepping.
+   * [`RollRule::Imm`] rolls on IMM dates at `frequency` with `stub`;
+   * See [`RollRule`].
+   *
+   * Serialized only when not `None`, so existing wire payloads are
+   * unchanged.
+   */
+  roll_rule?: "none" | "imm";
+  /**
+   * Stub-handling rule used when the start/end dates do not fit an exact
+   * whole number of periods.
+   */
+  stub?: "none" | "short_front" | "short_back" | "long_front" | "long_back";
 }
 /**
  * One raw index observation needed by a projected floating coupon.
@@ -23313,7 +23538,7 @@ export interface CashFlowMeta {
  * via the `definition` "ProjectedFixing".
  */
 export interface ProjectedFixing {
-  date: Date17;
+  date: Date18;
   /**
    * Canonical market-series identifier, including the `FIXING:` prefix.
    */
@@ -23322,9 +23547,8 @@ export interface ProjectedFixing {
    * Raw observed quantity in the index convention: annualized decimal rate
    * before spread/gearing/caps/floors for rates, or quote currency per base
    * currency for an FX fixing series. The series identifier fixes orientation.
-   * `None` records an observation for which the coupon's fallback policy
-   * masked a missing projection dependency; a time roll must supply an
-   * existing fixing or fail explicitly when crossing that date. Serialization
+   * A missing projection requires an existing fixing when a scenario roll
+   * crosses publication. Serialization
    * rejects non-finite values so they cannot be mistaken for an unavailable fixing.
    */
   value?: number | null;
@@ -24369,8 +24593,8 @@ export interface ReturnFloorSpec {
       }
     | {
         between: {
-          end: Date20;
-          start: Date21;
+          end: Date21;
+          start: Date22;
           [k: string]: unknown;
         };
       };
@@ -24477,7 +24701,7 @@ export interface RevolvingCredit {
   frequency: Tenor5;
   id: Id26;
   instrument_pricing_overrides?: InstrumentPricingOverrides5;
-  issue_date: Date25;
+  issue_date: Date26;
   /**
    * Letter-of-credit sub-facility. Outstanding letters of credit reduce
    * availability and the commitment-fee base, count as usage for fee
@@ -24506,7 +24730,7 @@ export interface RevolvingCredit {
    * facility life. Empty by default.
    */
   margin_steps?: MarginStep[];
-  maturity: Date28;
+  maturity: Date29;
   metric_pricing_overrides?: MetricPricingOverrides5;
   /**
    * Effective-interest-rate reporting switch for the `oid_eir_rate` and
@@ -24798,7 +25022,7 @@ export interface Money17 {
  */
 export interface CommitmentStep {
   amount: Money18;
-  date: Date22;
+  date: Date23;
   reduction_fee_bp?: Decimal9;
 }
 /**
@@ -24986,7 +25210,7 @@ export interface Money18 {
  */
 export interface DrawRepayEvent {
   amount: Money19;
-  date: Date23;
+  date: Date24;
   /**
    * True if this is a draw, false if it's a repayment.
    */
@@ -25583,7 +25807,7 @@ export interface FeeStep {
    * points per annum. Defaults to `0.0`.
    */
   commitment_delta_bp?: number;
-  date: Date24;
+  date: Date25;
   /**
    * Change to the facility fee on the total commitment, in basis points
    * per annum. Defaults to `0.0`.
@@ -25662,7 +25886,7 @@ export interface LetterOfCreditSpec {
  */
 export interface LcEvent {
   amount: Money21;
-  date: Date26;
+  date: Date27;
   /**
    * `true` for an issuance (LC outstanding rises), `false` for an expiry
    * or cancellation.
@@ -26211,7 +26435,7 @@ export interface Money23 {
  * via the `definition` "MarginStep".
  */
 export interface MarginStep {
-  date: Date27;
+  date: Date28;
   delta_bp: Decimal12;
 }
 /**
@@ -26316,11 +26540,9 @@ export interface OidEirSpec {
  * An observation exactly on the cutoff prefers a published same-day fixing
  * when the series has one, otherwise projects on the curve clock.
  *
- * The [`FloatingRateFallback`] policy applies when projection fails and never
- * fills a gap in a supplied fixing series (see its doc): `Error` (the
- * default) fails the build with a descriptive message naming the date,
- * index, and expected series id; `FixedRate(r)` uses `r` as the index rate
- * for the whole coupon; `SpreadOnly` projects spread-only.
+ * Published observations must be supplied exactly. Only pending observations
+ * use a projection curve; missing dependencies are reported as errors.
+ *
  *
  * # Example
  *
@@ -26347,7 +26569,7 @@ export interface OidEirSpec {
  *     fixing_calendar_id: None,
  *     compounding: None,
  *     overnight_basis: None,
- *     fallback: Default::default(),
+ *     index_day_count: None,
  * };
  * ```
  *
@@ -26378,20 +26600,6 @@ export interface FloatingRateSpec1 {
    */
   compounding?: FloatingLegCompounding | null;
   /**
-   * Policy when projecting a coupon fails; see [`FloatingRateFallback`]
-   * for when it applies and what it replaces.
-   *
-   * Defaults to `Error`, which surfaces projection failures.
-   * Set to `SpreadOnly` for spread-only projection, or `FixedRate(r)`
-   * to use a fixed index rate.
-   */
-  fallback?:
-    | "error"
-    | "spread_only"
-    | {
-        fixed_rate: Decimal5;
-      };
-  /**
    * Optional calendar for rate fixing (reset lag).
    *
    * If not provided, defaults to the coupon schedule calendar.
@@ -26411,6 +26619,12 @@ export interface FloatingRateSpec1 {
    */
   index_cap_bp?: Decimal5 | null;
   /**
+   * Annualization convention for a custom term benchmark. Registered indices
+   * require the registered day count if this is supplied. When the custom
+   * index value period differs from the coupon period this field is required.
+   */
+  index_day_count?: DayCount5 | null;
+  /**
    * Floor on index rate in basis points (applied to index component).
    *
    * Example: index_floor_bp = Some(0.0) ensures index rate >= 0%.
@@ -26418,16 +26632,10 @@ export interface FloatingRateSpec1 {
   index_floor_bp?: Decimal5 | null;
   index_id: Id19;
   /**
-   * Expected term-index tenor, checked against the resolved forward curve.
-   *
-   * The named forward curve is already the term index (for example a 3M
-   * EURIBOR curve) and owns the quoted tenor. Projection is
-   * `fwd.rate(reset_date)`, not a FRA-style average over
-   * `[reset, reset + tenor]`. The builder and
-   * [`RateSpec::rate_for_period`](crate::builder::RateSpec::rate_for_period)
-   * reject schedules when it disagrees with the resolved curve's tenor by
-   * more than 10%; the curve remains authoritative. Ignored for
-   * overnight-compounded legs.
+   * Contractual term-index tenor. Registered indices derive this from the
+   * benchmark conventions. An explicit tenor must match both the registry
+   * and any tenor on the resolved curve. A custom index without a specified
+   * tenor uses the contractual accrual interval. Ignored for overnight rates.
    */
   index_tenor?: Tenor2 | null;
   /**
@@ -26497,7 +26705,7 @@ export interface ScenarioPricingOverrides5 {
  */
 export interface ScheduledFee {
   amount: Money24;
-  date: Date29;
+  date: Date30;
 }
 /**
  * Currency-tagged monetary amount.
@@ -26810,7 +27018,7 @@ export interface TermLoan {
    * Optional credit curve identifier (defaults to discount_curve_id if None)
    */
   credit_curve_id?: Id9 | null;
-  currency: Currency2;
+  currency: Currency3;
   day_count: DayCount10;
   /**
    * Optional DDTL parameters; None => plain term loan
@@ -26820,8 +27028,8 @@ export interface TermLoan {
   frequency: Tenor6;
   id: Id28;
   instrument_pricing_overrides?: InstrumentPricingOverrides6;
-  issue_date: Date36;
-  maturity: Date37;
+  issue_date: Date37;
+  maturity: Date38;
   metric_pricing_overrides?: MetricPricingOverrides6;
   notional_limit: Money28;
   /**
@@ -26972,7 +27180,7 @@ export interface LoanCall {
     | {
         make_whole: MakeWholeSpec;
       };
-  date: Date30;
+  date: Date31;
   /**
    * Redemption price as percentage of par (e.g., 102.0 = 102% of par).
    * For make-whole calls, this is the minimum (floor) price.
@@ -27019,7 +27227,7 @@ export interface TermLoanCovenantEvents {
  */
 export interface CashSweepEvent {
   amount: Money25;
-  date: Date31;
+  date: Date32;
 }
 /**
  * Currency-tagged monetary amount.
@@ -27208,7 +27416,7 @@ export interface Money25 {
  * via the `definition` "PikToggle".
  */
 export interface PikToggle {
-  date: Date32;
+  date: Date33;
   /**
    * True to enable PIK, false to disable
    */
@@ -27268,8 +27476,8 @@ export interface PikToggle {
  * via the `definition` "DdtlSpec".
  */
 export interface DdtlSpec {
-  availability_end: Date33;
-  availability_start: Date34;
+  availability_end: Date34;
+  availability_start: Date35;
   commitment: Money26;
   commitment_fee_bp: Decimal13;
   /**
@@ -27482,7 +27690,7 @@ export interface Money26 {
  */
 export interface DrawEvent {
   amount: Money27;
-  date: Date35;
+  date: Date36;
 }
 /**
  * Currency-tagged monetary amount.
@@ -27944,7 +28152,7 @@ export interface ReinvestmentPeriod {
    */
   assumptions?: ReinvestmentAssumptions | null;
   criteria: ReinvestmentCriteria;
-  end: Date38;
+  end: Date39;
   /**
    * Whether reinvestment is currently active.
    */
@@ -28214,7 +28422,7 @@ export interface RepLine {
    * Interest-only months from origination (see `PoolAsset::io_months`).
    */
   io_months?: number | null;
-  maturity: Date39;
+  maturity: Date40;
   /**
    * Weighted average coupon
    */
@@ -29524,7 +29732,7 @@ export interface Autocallable {
    * continuous dividend yield. Set explicitly for index underlyings.
    */
   div_yield_id?: Id9 | null;
-  expiry: Date42;
+  expiry: Date43;
   /**
    * Final barrier level for final payoff determination
    */
@@ -29900,14 +30108,14 @@ export interface BarrierOption {
    * Barrier type (up/down, in/out)
    */
   barrier_type: "up_and_out" | "up_and_in" | "down_and_out" | "down_and_in";
-  currency: Currency3;
+  currency: Currency4;
   day_count: DayCount14;
   discount_curve_id: Id35;
   /**
    * Optional dividend-yield scalar ID
    */
   div_yield_id?: Id9 | null;
-  expiry: Date43;
+  expiry: Date44;
   /**
    * Terminal underlying fixing observed at expiry, in the same quote units
    * as `strike`.
@@ -30468,7 +30676,7 @@ export interface FloatLegSpec {
       };
   day_count: DayCount15;
   discount_curve_id: Id40;
-  end: Date44;
+  end: Date45;
   /**
    * End-of-month roll convention (default: false).
    */
@@ -30489,7 +30697,7 @@ export interface FloatLegSpec {
    */
   reset_lag_days?: number;
   spread_bp: Decimal16;
-  start: Date45;
+  start: Date46;
   /**
    * Stub period handling rule.
    */
@@ -30586,7 +30794,7 @@ export interface FloatLegSpec1 {
       };
   day_count: DayCount15;
   discount_curve_id: Id40;
-  end: Date44;
+  end: Date45;
   /**
    * End-of-month roll convention (default: false).
    */
@@ -30607,7 +30815,7 @@ export interface FloatLegSpec1 {
    */
   reset_lag_days?: number;
   spread_bp: Decimal16;
-  start: Date45;
+  start: Date46;
   /**
    * Stub period handling rule.
    */
@@ -30678,7 +30886,7 @@ export interface Basket {
   metric_pricing_overrides?: MetricPricingOverrides77;
   notional: Money97;
   pricing_config: BasketPricingConfig;
-  reporting_currency: Currency51;
+  reporting_currency: Currency52;
   scenario_pricing_overrides?: ScenarioPricingOverrides77;
 }
 /**
@@ -30844,8 +31052,8 @@ export interface ConvertibleBond {
   div_yield_id?: Id9 | null;
   id: Id44;
   instrument_pricing_overrides?: InstrumentPricingOverrides11;
-  issue_date: Date50;
-  maturity: Date51;
+  issue_date: Date51;
+  maturity: Date52;
   metric_pricing_overrides?: MetricPricingOverrides11;
   notional: Money36;
   /**
@@ -30934,8 +31142,8 @@ export interface ConversionSpec {
       }
     | {
         window: {
-          end: Date47;
-          start: Date48;
+          end: Date48;
+          start: Date49;
         };
       }
     | {
@@ -30943,7 +31151,7 @@ export interface ConversionSpec {
       }
     | {
         mandatory_variable: {
-          conversion_date: Date49;
+          conversion_date: Date50;
           /**
            * Lower conversion price (below this, holder receives max shares).
            */
@@ -30970,7 +31178,7 @@ export interface ConversionSpec {
  * via the `definition` "DilutionEvent".
  */
 export interface DilutionEvent {
-  date: Date46;
+  date: Date47;
   /**
    * New issue price per share (for below-market issuances).
    */
@@ -31235,8 +31443,8 @@ export interface Money36 {
  */
 export interface ConvertibleSettlement {
   cash: Money37;
-  delivery_date: Date52;
-  exercise_date: Date53;
+  delivery_date: Date53;
+  exercise_date: Date54;
   recovery_basis: Money38;
   /**
    * Fixed number of shares to deliver, finite and nonnegative.
@@ -31637,7 +31845,7 @@ export interface InflationLinkedBond {
    * Base CPI/index value at issue
    */
   base_cpi: number;
-  base_date: Date54;
+  base_date: Date55;
   business_day_convention?: BusinessDayConvention6;
   /**
    * Holiday calendar identifier
@@ -31666,7 +31874,7 @@ export interface InflationLinkedBond {
   indexation_method: "canadian" | "tips" | "uk" | "french" | "japanese";
   inflation_index_id: Id49;
   instrument_pricing_overrides?: InstrumentPricingOverrides12;
-  issue_date: Date55;
+  issue_date: Date56;
   /**
    * Inflation lag
    */
@@ -31678,7 +31886,7 @@ export interface InflationLinkedBond {
         days: number;
       }
     | "none";
-  maturity: Date56;
+  maturity: Date57;
   metric_pricing_overrides?: MetricPricingOverrides12;
   notional: Money39;
   real_coupon: Decimal17;
@@ -32478,7 +32686,7 @@ export interface FixedLegSpec {
   calendar_id?: Id9 | null;
   day_count: DayCount17;
   discount_curve_id: Id52;
-  end: Date57;
+  end: Date58;
   /**
    * End-of-month roll convention (default: false).
    */
@@ -32489,7 +32697,7 @@ export interface FixedLegSpec {
    */
   payment_lag_days?: number;
   rate: Decimal18;
-  start: Date58;
+  start: Date59;
   /**
    * Stub period handling rule.
    */
@@ -32586,7 +32794,7 @@ export interface FloatLegSpec2 {
       };
   day_count: DayCount15;
   discount_curve_id: Id40;
-  end: Date44;
+  end: Date45;
   /**
    * End-of-month roll convention (default: false).
    */
@@ -32607,7 +32815,7 @@ export interface FloatLegSpec2 {
    */
   reset_lag_days?: number;
   spread_bp: Decimal16;
-  start: Date45;
+  start: Date46;
   /**
    * Stub period handling rule.
    */
@@ -32687,7 +32895,7 @@ export interface OtcMarginSpec {
  * For cleared trades, this represents the terms with the CCP.
  */
 export interface CsaSpec {
-  base_currency: Currency4;
+  base_currency: Currency5;
   /**
    * Contractual business-day calendar for calls and settlements.
    */
@@ -34233,7 +34441,7 @@ export interface XccySwap {
           resetting_side: "leg1" | "leg2";
         };
       };
-  reporting_currency: Currency5;
+  reporting_currency: Currency6;
   scenario_pricing_overrides?: ScenarioPricingOverrides15;
 }
 /**
@@ -34346,7 +34554,7 @@ export interface FloatLegSpec3 {
       };
   day_count: DayCount15;
   discount_curve_id: Id40;
-  end: Date44;
+  end: Date45;
   /**
    * End-of-month roll convention (default: false).
    */
@@ -34367,7 +34575,7 @@ export interface FloatLegSpec3 {
    */
   reset_lag_days?: number;
   spread_bp: Decimal16;
-  start: Date45;
+  start: Date46;
   /**
    * Stub period handling rule.
    */
@@ -34670,7 +34878,7 @@ export interface InflationSwap {
    * Explicit contractual CPI observation lag; missing terms fail reference resolution.
    */
   lag?: InflationLag | null;
-  maturity: Date59;
+  maturity: Date60;
   metric_pricing_overrides?: MetricPricingOverrides16;
   notional: Money49;
   scenario_pricing_overrides?: ScenarioPricingOverrides16;
@@ -34678,7 +34886,7 @@ export interface InflationSwap {
    * Trade side
    */
   side: "pay" | "receive";
-  start_date: Date60;
+  start_date: Date61;
 }
 /**
  * Attributes for scenario selection and tagging
@@ -34972,7 +35180,7 @@ export interface YoYInflationSwap {
    * Explicit contractual CPI observation lag; missing terms fail reference resolution.
    */
   lag?: InflationLag | null;
-  maturity: Date61;
+  maturity: Date62;
   metric_pricing_overrides?: MetricPricingOverrides17;
   notional: Money50;
   scenario_pricing_overrides?: ScenarioPricingOverrides17;
@@ -34980,7 +35188,7 @@ export interface YoYInflationSwap {
    * Trade side
    */
   side: "pay" | "receive";
-  start_date: Date62;
+  start_date: Date63;
 }
 /**
  * Attributes for scenario selection and tagging
@@ -35282,7 +35490,7 @@ export interface InflationCapFloor {
    * Explicit contractual CPI observation lag; missing terms fail reference resolution.
    */
   lag?: InflationLag | null;
-  maturity: Date63;
+  maturity: Date64;
   metric_pricing_overrides?: MetricPricingOverrides18;
   notional: Money51;
   /**
@@ -35291,7 +35499,7 @@ export interface InflationCapFloor {
    */
   rate_option_type: "cap" | "floor" | "caplet" | "floorlet";
   scenario_pricing_overrides?: ScenarioPricingOverrides18;
-  start_date: Date64;
+  start_date: Date65;
   strike: Decimal21;
   /**
    * Schedule stub convention.
@@ -35619,7 +35827,7 @@ export interface ForwardRateAgreement {
   forward_curve_id: Id67;
   id: Id68;
   instrument_pricing_overrides?: InstrumentPricingOverrides19;
-  maturity: Date65;
+  maturity: Date66;
   metric_pricing_overrides?: MetricPricingOverrides19;
   notional: Money52;
   /**
@@ -35636,7 +35844,7 @@ export interface ForwardRateAgreement {
    * Receive means receiving the fixed rate (paying floating).
    */
   side?: "pay" | "receive";
-  start_date: Date66;
+  start_date: Date67;
 }
 /**
  * Attributes for scenario selection and tagging
@@ -35921,7 +36129,7 @@ export interface Swaption {
    * - `ZeroCoupon`: Single discount to swap maturity
    */
   cash_settlement_method: "collateralized_cash_price" | "par_yield" | "isda_par_par" | "zero_coupon";
-  expiry: Date67;
+  expiry: Date68;
   id: Id69;
   instrument_pricing_overrides?: InstrumentPricingOverrides20;
   metric_pricing_overrides?: MetricPricingOverrides20;
@@ -36243,7 +36451,7 @@ export interface FixedLegSpec1 {
   calendar_id?: Id9 | null;
   day_count: DayCount17;
   discount_curve_id: Id52;
-  end: Date57;
+  end: Date58;
   /**
    * End-of-month roll convention (default: false).
    */
@@ -36254,7 +36462,7 @@ export interface FixedLegSpec1 {
    */
   payment_lag_days?: number;
   rate: Decimal18;
-  start: Date58;
+  start: Date59;
   /**
    * Stub period handling rule.
    */
@@ -36336,7 +36544,7 @@ export interface FloatLegSpec4 {
       };
   day_count: DayCount15;
   discount_curve_id: Id40;
-  end: Date44;
+  end: Date45;
   /**
    * End-of-month roll convention (default: false).
    */
@@ -36357,7 +36565,7 @@ export interface FloatLegSpec4 {
    */
   reset_lag_days?: number;
   spread_bp: Decimal16;
-  start: Date45;
+  start: Date46;
   /**
    * Stub period handling rule.
    */
@@ -36704,7 +36912,7 @@ export interface FixedLegSpec2 {
   calendar_id?: Id9 | null;
   day_count: DayCount17;
   discount_curve_id: Id52;
-  end: Date57;
+  end: Date58;
   /**
    * End-of-month roll convention (default: false).
    */
@@ -36715,7 +36923,7 @@ export interface FixedLegSpec2 {
    */
   payment_lag_days?: number;
   rate: Decimal18;
-  start: Date58;
+  start: Date59;
   /**
    * Stub period handling rule.
    */
@@ -36797,7 +37005,7 @@ export interface FloatLegSpec5 {
       };
   day_count: DayCount15;
   discount_curve_id: Id40;
-  end: Date44;
+  end: Date45;
   /**
    * End-of-month roll convention (default: false).
    */
@@ -36818,7 +37026,7 @@ export interface FloatLegSpec5 {
    */
   reset_lag_days?: number;
   spread_bp: Decimal16;
-  start: Date45;
+  start: Date46;
   /**
    * Stub period handling rule.
    */
@@ -37079,12 +37287,12 @@ export interface ListedFutureTerms {
    * portfolio aggregation but must be finite and strictly positive.
    */
   contracts: number;
-  currency: Currency6;
+  currency: Currency7;
   /**
    * Trade fill price in the same price-point units as the market mark.
    */
   entry_price: number;
-  last_trading_date: Date68;
+  last_trading_date: Date69;
   /**
    * Settlement-currency value of one full price point per contract.
    */
@@ -37115,7 +37323,7 @@ export interface ListedFutureTerms {
         quantity_per_contract: number;
         type: "physical";
       };
-  settlement_date: Date69;
+  settlement_date: Date70;
   /**
    * Optional official final settlement price, in price points.
    */
@@ -37229,7 +37437,7 @@ export interface FutureOptionTerms {
    * Number of option contracts.
    */
   contracts: number;
-  currency: Currency7;
+  currency: Currency8;
   day_count: DayCount23;
   discount_curve_id: Id77;
   /**
@@ -37240,7 +37448,7 @@ export interface FutureOptionTerms {
    * European or American exercise convention.
    */
   exercise_style: "european" | "american" | "bermudan";
-  expiry: Date71;
+  expiry: Date72;
   /**
    * Current futures mark in the contract's price units.
    */
@@ -37278,13 +37486,13 @@ export interface FutureOptionTerms {
    */
   settlement:
     | {
-        payment_date: Date72;
+        payment_date: Date73;
         type: "cash";
       }
     | {
         type: "future";
-        underlying_last_trading_date: Date73;
-        underlying_settlement_date: Date74;
+        underlying_last_trading_date: Date74;
+        underlying_settlement_date: Date75;
         /**
          * Official final settlement of the delivered future once trading has ended.
          */
@@ -37314,7 +37522,7 @@ export interface FutureOptionTerms {
  * via the `definition` "FutureOptionExercise".
  */
 export interface FutureOptionExercise {
-  date: Date70;
+  date: Date71;
   /**
    * Official underlying futures price used to determine exercise.
    */
@@ -37351,7 +37559,7 @@ export interface CapFloor {
   frequency: Tenor13;
   id: Id80;
   instrument_pricing_overrides?: InstrumentPricingOverrides24;
-  maturity: Date75;
+  maturity: Date76;
   metric_pricing_overrides?: MetricPricingOverrides24;
   notional: Money55;
   /**
@@ -37383,7 +37591,7 @@ export interface CapFloor {
    */
   settlement?: "physical" | "cash";
   spread_bp?: Decimal23;
-  start_date: Date76;
+  start_date: Date77;
   strike: Decimal24;
   /**
    * Schedule stub convention
@@ -37926,14 +38134,14 @@ export interface Tenor14 {
  * via the `definition` "FundingPeriod".
  */
 export interface FundingPeriod {
-  accrual_end: Date77;
-  accrual_start: Date78;
+  accrual_end: Date78;
+  accrual_start: Date79;
   /**
    * Positive year fraction measured using the funding leg day count.
    */
   accrual_year_fraction: number;
-  payment_date: Date79;
-  reset_date: Date80;
+  payment_date: Date80;
+  reset_date: Date81;
 }
 /**
  * Instrument-owned pricing inputs.
@@ -38558,11 +38766,11 @@ export interface Deposit {
   fixed_rate?: Decimal5 | null;
   id: Id92;
   instrument_pricing_overrides?: InstrumentPricingOverrides27;
-  maturity: Date81;
+  maturity: Date82;
   metric_pricing_overrides?: MetricPricingOverrides27;
   notional: Money58;
   scenario_pricing_overrides?: ScenarioPricingOverrides27;
-  start_date: Date82;
+  start_date: Date83;
 }
 /**
  * Attributes for scenario selection and tagging
@@ -38851,7 +39059,7 @@ export interface Repo {
    * and margin interest calculations. See [`RepoMarginSpec`] for details.
    */
   margin_spec?: RepoMarginSpec | null;
-  maturity: Date83;
+  maturity: Date84;
   metric_pricing_overrides?: MetricPricingOverrides28;
   repo_rate: Decimal29;
   /**
@@ -38859,7 +39067,7 @@ export interface Repo {
    */
   repo_type: "term" | "open" | "overnight";
   scenario_pricing_overrides?: ScenarioPricingOverrides28;
-  start_date: Date84;
+  start_date: Date85;
   /**
    * Whether this is a tri-party repo
    */
@@ -39644,9 +39852,9 @@ export interface PremiumLegSpec {
   date_regime: "standard" | "bespoke";
   day_count: DayCount31;
   discount_curve_id: Id98;
-  end: Date85;
+  end: Date86;
   frequency: Tenor16;
-  start: Date86;
+  start: Date87;
   /**
    * Stub convention of a bespoke schedule; the standard regime owns its
    * own stub.
@@ -40085,9 +40293,9 @@ export interface PremiumLegSpec1 {
   date_regime: "standard" | "bespoke";
   day_count: DayCount31;
   discount_curve_id: Id98;
-  end: Date85;
+  end: Date86;
   frequency: Tenor16;
-  start: Date86;
+  start: Date87;
   /**
    * Stub convention of a bespoke schedule; the standard regime owns its
    * own stub.
@@ -40178,7 +40386,7 @@ export interface CdsTranche {
    */
   index_name: string;
   instrument_pricing_overrides?: InstrumentPricingOverrides31;
-  maturity: Date87;
+  maturity: Date88;
   metric_pricing_overrides?: MetricPricingOverrides31;
   notional: Money62;
   /**
@@ -40524,7 +40732,7 @@ export interface CdsOption {
    * this date; spread variance ends at legal expiry.
    */
   exercise_settlement_date?: Date | null;
-  expiry: Date88;
+  expiry: Date89;
   id: Id107;
   /**
    * Current index factor `f` at valuation: the surviving fraction of the
@@ -40614,7 +40822,7 @@ export interface CdsOption {
    * knock out on default and skip it.
    */
   underlying_is_index?: boolean;
-  underlying_maturity: Date89;
+  underlying_maturity: Date90;
   /**
    * Underlying CDS accrual-effective date used for forward spread and risky
    * annuity. Bloomberg CDSO can quote a standard CDS effective date before
@@ -40893,7 +41101,7 @@ export interface ScenarioPricingOverrides32 {
  */
 export interface Equity {
   attributes: Attributes34;
-  currency: Currency8;
+  currency: Currency9;
   discount_curve_id: Id109;
   /**
    * Optional discrete cash dividends `(ex_date, amount)` for single-name forwards.
@@ -41016,7 +41224,7 @@ export interface ScenarioPricingOverrides33 {
  */
 export interface EquityOption {
   attributes: Attributes35;
-  currency: Currency9;
+  currency: Currency10;
   day_count?: DayCount33;
   discount_curve_id: Id111;
   /**
@@ -41084,7 +41292,7 @@ export interface EquityOption {
    * Exercise style (European or American)
    */
   exercise_style?: "european" | "american" | "bermudan";
-  expiry: Date92;
+  expiry: Date93;
   id: Id112;
   instrument_pricing_overrides?: InstrumentPricingOverrides34;
   metric_pricing_overrides?: MetricPricingOverrides34;
@@ -41139,12 +41347,12 @@ export interface Attributes35 {
  * via the `definition` "EquityOptionExercise".
  */
 export interface EquityOptionExercise {
-  date: Date90;
+  date: Date91;
   /**
    * Whether the option was exercised or automatically assigned.
    */
   exercised: boolean;
-  settlement_date: Date91;
+  settlement_date: Date92;
   /**
    * Observed underlying level used to determine the fixed cash payoff.
    */
@@ -41239,14 +41447,14 @@ export interface ScenarioPricingOverrides34 {
  */
 export interface LookbackOption {
   attributes: Attributes36;
-  currency: Currency10;
+  currency: Currency11;
   day_count: DayCount34;
   discount_curve_id: Id115;
   /**
    * Optional dividend-yield scalar ID
    */
   div_yield_id?: Id9 | null;
-  expiry: Date93;
+  expiry: Date94;
   /**
    * Terminal underlying fixing observed at expiry, in the same quote units
    * as `strike`.
@@ -41462,7 +41670,7 @@ export interface VarianceSwap {
    * Series ID for low prices (required for Parkinson, GarmanKlass, RogersSatchell, YangZhang).
    */
   low_series_id?: string | null;
-  maturity: Date94;
+  maturity: Date95;
   metric_pricing_overrides?: MetricPricingOverrides36;
   notional: Money64;
   observation_business_day_convention?: BusinessDayConvention17;
@@ -41504,7 +41712,7 @@ export interface VarianceSwap {
    */
   side: "pay" | "receive";
   spot_id: Id122;
-  start_date: Date95;
+  start_date: Date96;
   /**
    * Strike variance (annualized)
    */
@@ -41941,12 +42149,12 @@ export interface ListedFutureTerms1 {
    * portfolio aggregation but must be finite and strictly positive.
    */
   contracts: number;
-  currency: Currency6;
+  currency: Currency7;
   /**
    * Trade fill price in the same price-point units as the market mark.
    */
   entry_price: number;
-  last_trading_date: Date68;
+  last_trading_date: Date69;
   /**
    * Settlement-currency value of one full price point per contract.
    */
@@ -41977,7 +42185,7 @@ export interface ListedFutureTerms1 {
         quantity_per_contract: number;
         type: "physical";
       };
-  settlement_date: Date69;
+  settlement_date: Date70;
   /**
    * Optional official final settlement price, in price points.
    */
@@ -42087,7 +42295,7 @@ export interface FutureOptionTerms1 {
    * Number of option contracts.
    */
   contracts: number;
-  currency: Currency7;
+  currency: Currency8;
   day_count: DayCount23;
   discount_curve_id: Id77;
   /**
@@ -42098,7 +42306,7 @@ export interface FutureOptionTerms1 {
    * European or American exercise convention.
    */
   exercise_style: "european" | "american" | "bermudan";
-  expiry: Date71;
+  expiry: Date72;
   /**
    * Current futures mark in the contract's price units.
    */
@@ -42136,13 +42344,13 @@ export interface FutureOptionTerms1 {
    */
   settlement:
     | {
-        payment_date: Date72;
+        payment_date: Date73;
         type: "cash";
       }
     | {
         type: "future";
-        underlying_last_trading_date: Date73;
-        underlying_settlement_date: Date74;
+        underlying_last_trading_date: Date74;
+        underlying_settlement_date: Date75;
         /**
          * Official final settlement of the delivered future once trading has ended.
          */
@@ -42201,7 +42409,7 @@ export interface FxSpot {
    * A date is a good business day only if it's valid in both calendars.
    */
   base_calendar_id?: Id9 | null;
-  base_currency: Currency11;
+  base_currency: Currency12;
   /**
    * Optional quote-currency discount curve for PV-ing the settlement
    * cashflow. When absent the settlement amount is reported undiscounted
@@ -42219,7 +42427,7 @@ export interface FxSpot {
    * A date is a good business day only if it's valid in both calendars.
    */
   quote_calendar_id?: Id9 | null;
-  quote_currency: Currency12;
+  quote_currency: Currency13;
   /**
    * Optional quoted FX spot rate (quote per base); `None` reads the FxMatrix.
    */
@@ -42505,9 +42713,9 @@ export interface FxSwap {
    * Optional base currency calendar for spot/settlement adjustment metadata.
    */
   base_calendar_id?: Id9 | null;
-  base_currency: Currency13;
+  base_currency: Currency14;
   domestic_discount_curve_id: Id128;
-  far_date: Date96;
+  far_date: Date97;
   /**
    * Optional far leg FX rate (quote per base). If absent, use the market
    * outright forward from the valuation date to far settlement.
@@ -42517,7 +42725,7 @@ export interface FxSwap {
   id: Id130;
   instrument_pricing_overrides?: InstrumentPricingOverrides40;
   metric_pricing_overrides?: MetricPricingOverrides40;
-  near_date: Date97;
+  near_date: Date98;
   /**
    * Optional near leg FX rate (quote per base). If absent, use the market
    * outright forward from the valuation date to near settlement.
@@ -42528,7 +42736,7 @@ export interface FxSwap {
    * Optional quote currency calendar for spot/settlement adjustment metadata.
    */
   quote_calendar_id?: Id9 | null;
-  quote_currency: Currency14;
+  quote_currency: Currency15;
   scenario_pricing_overrides?: ScenarioPricingOverrides40;
 }
 /**
@@ -42840,7 +43048,7 @@ export interface FxForward {
    * Optional base currency calendar for business day adjustment.
    */
   base_calendar_id?: Id9 | null;
-  base_currency: Currency15;
+  base_currency: Currency16;
   /**
    * Contract forward rate (quote per base). If None, valued at-market.
    */
@@ -42849,14 +43057,14 @@ export interface FxForward {
   foreign_discount_curve_id: Id132;
   id: Id133;
   instrument_pricing_overrides?: InstrumentPricingOverrides41;
-  maturity: Date98;
+  maturity: Date99;
   metric_pricing_overrides?: MetricPricingOverrides41;
   notional: Money67;
   /**
    * Optional quote currency calendar for business day adjustment.
    */
   quote_calendar_id?: Id9 | null;
-  quote_currency: Currency16;
+  quote_currency: Currency17;
   /**
    * Optional spot rate override (quote per base). If None, source from FxMatrix.
    */
@@ -42870,7 +43078,7 @@ export interface FxForward {
         type: "cash";
       }
     | {
-        date: Date99;
+        date: Date100;
         type: "value_date";
       };
 }
@@ -43203,7 +43411,7 @@ export interface Ndf {
    * Optional base currency calendar.
    */
   base_calendar_id?: Id9 | null;
-  base_currency: Currency17;
+  base_currency: Currency18;
   /**
    * Contract forward rate. Interpretation depends on `quote_convention`:
    * - BasePerSettlement: base per settlement (e.g., 7.25 CNY per USD)
@@ -43214,7 +43422,7 @@ export interface Ndf {
    */
   contract_rate?: number | null;
   domestic_discount_curve_id: Id134;
-  fixing_date: Date100;
+  fixing_date: Date101;
   /**
    * Official fixing source/benchmark enum for type-safe specification.
    *
@@ -43230,7 +43438,7 @@ export interface Ndf {
   foreign_discount_curve_id?: Id9 | null;
   id: Id135;
   instrument_pricing_overrides?: InstrumentPricingOverrides42;
-  maturity: Date101;
+  maturity: Date102;
   metric_pricing_overrides?: MetricPricingOverrides42;
   notional: Money68;
   /**
@@ -43259,7 +43467,7 @@ export interface Ndf {
    * Optional settlement currency calendar.
    */
   settlement_calendar_id?: Id9 | null;
-  settlement_currency: Currency18;
+  settlement_currency: Currency19;
 }
 /**
  * Attributes for scenario selection and tagging
@@ -43526,7 +43734,7 @@ export interface ScenarioPricingOverrides42 {
  */
 export interface FxOption {
   attributes: Attributes44;
-  base_currency: Currency19;
+  base_currency: Currency20;
   day_count?: DayCount36;
   /**
    * Booked payoff and settlement profile.
@@ -43536,7 +43744,7 @@ export interface FxOption {
         type: "cash_at_expiry";
       }
     | {
-        date: Date102;
+        date: Date103;
         /**
          * Confirmed expiry outcome. The live option has no known outcome.
          */
@@ -43549,7 +43757,7 @@ export interface FxOption {
       };
   delta_convention: FxDeltaConvention;
   domestic_discount_curve_id: Id136;
-  expiry: Date103;
+  expiry: Date104;
   foreign_discount_curve_id: Id137;
   id: Id138;
   instrument_pricing_overrides?: InstrumentPricingOverrides43;
@@ -43559,7 +43767,7 @@ export interface FxOption {
    * Option type (call or put on base currency)
    */
   option_type: "call" | "put";
-  quote_currency: Currency21;
+  quote_currency: Currency22;
   scenario_pricing_overrides?: ScenarioPricingOverrides43;
   /**
    * Selected spot quote's fixed value-date basis.
@@ -43569,7 +43777,7 @@ export interface FxOption {
         type: "cash";
       }
     | {
-        date: Date99;
+        date: Date100;
         type: "value_date";
       };
   /**
@@ -43606,7 +43814,7 @@ export interface FxDeltaConvention {
    * Delta convention quoted by the venue.
    */
   kind: "spot" | "forward" | "premium_adjusted_spot" | "premium_adjusted_forward";
-  premium_currency: Currency20;
+  premium_currency: Currency21;
   /**
    * Non-empty market venue or quoting-source identifier.
    */
@@ -43882,10 +44090,10 @@ export interface ScenarioPricingOverrides43 {
  */
 export interface FxDigitalOption {
   attributes: Attributes45;
-  base_currency: Currency22;
+  base_currency: Currency23;
   day_count?: DayCount37;
   domestic_discount_curve_id: Id140;
-  expiry: Date104;
+  expiry: Date105;
   foreign_discount_curve_id: Id141;
   id: Id142;
   instrument_pricing_overrides?: InstrumentPricingOverrides44;
@@ -43900,7 +44108,7 @@ export interface FxDigitalOption {
    * Payout type (cash-or-nothing or asset-or-nothing)
    */
   payout_type: "cash_or_nothing" | "asset_or_nothing";
-  quote_currency: Currency23;
+  quote_currency: Currency24;
   scenario_pricing_overrides?: ScenarioPricingOverrides44;
   /**
    * Strike exchange rate (quote per base)
@@ -44392,10 +44600,10 @@ export interface FxTouchOption {
    * current spot: an observation already at or beyond the barrier is a hit.
    */
   barrier_direction: "up" | "down";
-  base_currency: Currency24;
+  base_currency: Currency25;
   day_count?: DayCount38;
   domestic_discount_curve_id: Id144;
-  expiry: Date105;
+  expiry: Date106;
   foreign_discount_curve_id: Id145;
   id: Id146;
   instrument_pricing_overrides?: InstrumentPricingOverrides45;
@@ -44428,7 +44636,7 @@ export interface FxTouchOption {
    * `AtHit` for it rather than silently replacing the selection.
    */
   payout_timing: "at_hit" | "at_expiry";
-  quote_currency: Currency25;
+  quote_currency: Currency26;
   scenario_pricing_overrides?: ScenarioPricingOverrides45;
   /**
    * Touch type (one-touch or no-touch)
@@ -44713,10 +44921,10 @@ export interface FxBarrierOption {
    * state.
    */
   barrier_type: "up_and_out" | "up_and_in" | "down_and_out" | "down_and_in";
-  base_currency: Currency26;
+  base_currency: Currency27;
   day_count?: DayCount39;
   domestic_discount_curve_id: Id148;
-  expiry: Date106;
+  expiry: Date107;
   foreign_discount_curve_id: Id149;
   /**
    * Optional FX spot scalar identifier.
@@ -44767,7 +44975,7 @@ export interface FxBarrierOption {
    * Option type (call or put on foreign currency)
    */
   option_type: "call" | "put";
-  quote_currency: Currency27;
+  quote_currency: Currency28;
   /**
    * Total contractual trade rebate, paid in the quote (settlement)
    * currency and independent of notional. Knock-outs pay on a hit according
@@ -45071,7 +45279,7 @@ export interface ScenarioPricingOverrides46 {
 export interface FxVarianceSwap {
   attributes: Attributes48;
   base_calendar_id: Id152;
-  base_currency: Currency28;
+  base_currency: Currency29;
   /**
    * Series ID for close prices. Defaults to `spot_id` (or currency-pair string) when absent.
    */
@@ -45091,7 +45299,7 @@ export interface FxVarianceSwap {
    * Defaults to `spot_id` (or currency-pair string) when absent.
    */
   low_series_id?: string | null;
-  maturity: Date107;
+  maturity: Date108;
   metric_pricing_overrides?: MetricPricingOverrides47;
   notional: Money74;
   observation_business_day_convention?: BusinessDayConvention18;
@@ -45111,7 +45319,7 @@ export interface FxVarianceSwap {
    */
   previous_close_date?: Date | null;
   quote_calendar_id: Id156;
-  quote_currency: Currency29;
+  quote_currency: Currency30;
   /**
    * Method for calculating realized variance (defaults to CloseToClose)
    */
@@ -45129,7 +45337,7 @@ export interface FxVarianceSwap {
    * Optional spot identifier used to look up historical series.
    */
   spot_id?: Id9 | null;
-  start_date: Date108;
+  start_date: Date109;
   /**
    * Strike variance (annualized)
    */
@@ -45428,7 +45636,7 @@ export interface ScenarioPricingOverrides47 {
  */
 export interface QuantoOption {
   attributes: Attributes49;
-  base_currency: Currency30;
+  base_currency: Currency31;
   /**
    * Correlation between equity price and FX rate
    */
@@ -45439,7 +45647,7 @@ export interface QuantoOption {
    */
   div_yield_id?: Id9 | null;
   domestic_discount_curve_id: Id158;
-  expiry: Date109;
+  expiry: Date110;
   foreign_discount_curve_id: Id159;
   /**
    * Optional FX rate identifier.
@@ -45484,7 +45692,7 @@ export interface QuantoOption {
    * This quantity converts the per-unit price into contract-level exposure.
    */
   quantity?: number | null;
-  quote_currency: Currency31;
+  quote_currency: Currency32;
   scenario_pricing_overrides?: ScenarioPricingOverrides48;
   spot_id: Id161;
   /**
@@ -45798,7 +46006,7 @@ export interface CommoditySpotOption {
    * Commodity type (e.g., "Energy", "Metal", "Agricultural")
    */
   commodity_type: string;
-  currency: Currency32;
+  currency: Currency33;
   day_count?: DayCount42;
   discount_curve_id: Id163;
   /**
@@ -45815,7 +46023,7 @@ export interface CommoditySpotOption {
    * Exercise style (European or American).
    */
   exercise_style?: "european" | "american" | "bermudan";
-  expiry: Date112;
+  expiry: Date113;
   forward_curve_id: Id164;
   id: Id165;
   instrument_pricing_overrides?: InstrumentPricingOverrides49;
@@ -45886,12 +46094,12 @@ export interface Attributes50 {
  * via the `definition` "CommoditySpotOptionExercise".
  */
 export interface CommoditySpotOptionExercise {
-  date: Date110;
+  date: Date111;
   /**
    * True for exercise/assignment; false records expiration without exercise.
    */
   exercised: boolean;
-  settlement_date: Date111;
+  settlement_date: Date112;
   /**
    * Positive observed commodity spot price in strike units.
    */
@@ -46003,10 +46211,10 @@ export interface CommodityAsianOption {
    * Commodity type (e.g., "Energy", "Metal", "Agricultural")
    */
   commodity_type: string;
-  currency: Currency33;
+  currency: Currency34;
   day_count?: DayCount43;
   discount_curve_id: Id167;
-  expiry: Date113;
+  expiry: Date114;
   /**
    * Dates on which the commodity price is observed for averaging.
    *
@@ -46232,7 +46440,7 @@ export interface CommodityForward {
    * explicitly specified. See `CommodityConvention` for available options.
    */
   convention?: CommodityConvention | null;
-  currency: Currency34;
+  currency: Currency35;
   discount_curve_id: Id171;
   /**
    * Optional exchange identifier (e.g., "NYMEX", "ICE").
@@ -46241,7 +46449,7 @@ export interface CommodityForward {
   forward_curve_id: Id172;
   id: Id173;
   instrument_pricing_overrides?: InstrumentPricingOverrides51;
-  maturity: Date114;
+  maturity: Date115;
   metric_pricing_overrides?: MetricPricingOverrides51;
   /**
    * Contract multiplier (typically 1.0 for OTC forwards, defaults to 1.0).
@@ -46454,7 +46662,7 @@ export interface CommoditySwap {
    * Commodity type (e.g., "Energy", "Metal", "Agricultural")
    */
   commodity_type: string;
-  currency: Currency35;
+  currency: Currency36;
   discount_curve_id: Id174;
   /**
    * Fixed price per commodity unit, in the notional currency (finite).
@@ -46470,7 +46678,7 @@ export interface CommoditySwap {
    */
   index_lag_days?: number | null;
   instrument_pricing_overrides?: InstrumentPricingOverrides52;
-  maturity: Date115;
+  maturity: Date116;
   metric_pricing_overrides?: MetricPricingOverrides52;
   /**
    * Realized floating-index fixings as `(date, price)` pairs.
@@ -46491,7 +46699,7 @@ export interface CommoditySwap {
    * Receive means receiving the fixed price leg.
    */
   side?: "pay" | "receive";
-  start_date: Date116;
+  start_date: Date117;
   /**
    * Commodity symbol label (e.g., "CL", "GC", "NG"); never a market-data key.
    */
@@ -46656,10 +46864,10 @@ export interface CommoditySwaption {
    * Commodity type (e.g., "Energy", "Metal", "Agricultural")
    */
   commodity_type: string;
-  currency: Currency36;
+  currency: Currency37;
   day_count?: DayCount44;
   discount_curve_id: Id177;
-  expiry: Date117;
+  expiry: Date118;
   /**
    * Fixed price (strike) of the underlying swap.
    */
@@ -46678,8 +46886,8 @@ export interface CommoditySwaption {
   quantity: number;
   scenario_pricing_overrides?: ScenarioPricingOverrides53;
   swap_frequency: Tenor21;
-  underlying_maturity: Date118;
-  underlying_start_date: Date119;
+  underlying_maturity: Date119;
+  underlying_start_date: Date120;
   /**
    * Commodity symbol label (e.g., "CL", "GC", "NG"); never a market-data key.
    */
@@ -46843,10 +47051,10 @@ export interface CommoditySpreadOption {
    * Correlation between the two commodity prices, in [-1, 1].
    */
   correlation: number;
-  currency: Currency37;
+  currency: Currency38;
   day_count?: DayCount45;
   discount_curve_id: Id181;
-  expiry: Date120;
+  expiry: Date121;
   id: Id182;
   instrument_pricing_overrides?: InstrumentPricingOverrides54;
   leg1_forward_curve_id: Id183;
@@ -46964,7 +47172,7 @@ export interface CommodityFuture {
    */
   fixing:
     | {
-        observation_date: Date121;
+        observation_date: Date122;
         /**
          * Official observed price once the observation date has passed.
          */
@@ -47082,12 +47290,12 @@ export interface ListedFutureTerms2 {
    * portfolio aggregation but must be finite and strictly positive.
    */
   contracts: number;
-  currency: Currency6;
+  currency: Currency7;
   /**
    * Trade fill price in the same price-point units as the market mark.
    */
   entry_price: number;
-  last_trading_date: Date68;
+  last_trading_date: Date69;
   /**
    * Settlement-currency value of one full price point per contract.
    */
@@ -47118,7 +47326,7 @@ export interface ListedFutureTerms2 {
         quantity_per_contract: number;
         type: "physical";
       };
-  settlement_date: Date69;
+  settlement_date: Date70;
   /**
    * Optional official final settlement price, in price points.
    */
@@ -47228,7 +47436,7 @@ export interface FutureOptionTerms2 {
    * Number of option contracts.
    */
   contracts: number;
-  currency: Currency7;
+  currency: Currency8;
   day_count: DayCount23;
   discount_curve_id: Id77;
   /**
@@ -47239,7 +47447,7 @@ export interface FutureOptionTerms2 {
    * European or American exercise convention.
    */
   exercise_style: "european" | "american" | "bermudan";
-  expiry: Date71;
+  expiry: Date72;
   /**
    * Current futures mark in the contract's price units.
    */
@@ -47277,13 +47485,13 @@ export interface FutureOptionTerms2 {
    */
   settlement:
     | {
-        payment_date: Date72;
+        payment_date: Date73;
         type: "cash";
       }
     | {
         type: "future";
-        underlying_last_trading_date: Date73;
-        underlying_settlement_date: Date74;
+        underlying_last_trading_date: Date74;
+        underlying_settlement_date: Date75;
         /**
          * Official final settlement of the delivered future once trading has ended.
          */
@@ -47324,7 +47532,7 @@ export interface FutureOptionTerms2 {
  */
 export interface FxFuture {
   attributes?: Attributes58;
-  base_currency: Currency38;
+  base_currency: Currency39;
   domestic_discount_curve_id: Id190;
   foreign_discount_curve_id: Id191;
   id: Id192;
@@ -47427,12 +47635,12 @@ export interface ListedFutureTerms3 {
    * portfolio aggregation but must be finite and strictly positive.
    */
   contracts: number;
-  currency: Currency6;
+  currency: Currency7;
   /**
    * Trade fill price in the same price-point units as the market mark.
    */
   entry_price: number;
-  last_trading_date: Date68;
+  last_trading_date: Date69;
   /**
    * Settlement-currency value of one full price point per contract.
    */
@@ -47463,7 +47671,7 @@ export interface ListedFutureTerms3 {
         quantity_per_contract: number;
         type: "physical";
       };
-  settlement_date: Date69;
+  settlement_date: Date70;
   /**
    * Optional official final settlement price, in price points.
    */
@@ -47573,7 +47781,7 @@ export interface FutureOptionTerms3 {
    * Number of option contracts.
    */
   contracts: number;
-  currency: Currency7;
+  currency: Currency8;
   day_count: DayCount23;
   discount_curve_id: Id77;
   /**
@@ -47584,7 +47792,7 @@ export interface FutureOptionTerms3 {
    * European or American exercise convention.
    */
   exercise_style: "european" | "american" | "bermudan";
-  expiry: Date71;
+  expiry: Date72;
   /**
    * Current futures mark in the contract's price units.
    */
@@ -47622,13 +47830,13 @@ export interface FutureOptionTerms3 {
    */
   settlement:
     | {
-        payment_date: Date72;
+        payment_date: Date73;
         type: "cash";
       }
     | {
         type: "future";
-        underlying_last_trading_date: Date73;
-        underlying_settlement_date: Date74;
+        underlying_last_trading_date: Date74;
+        underlying_settlement_date: Date75;
         /**
          * Official final settlement of the delivered future once trading has ended.
          */
@@ -47680,7 +47888,7 @@ export interface EquityFuture {
   scenario_pricing_overrides?: ScenarioPricingOverrides59;
   spot_id: Id199;
   terms: ListedFutureTerms4;
-  underlying_currency: Currency40;
+  underlying_currency: Currency41;
   /**
    * Equity or index ticker.
    */
@@ -47751,7 +47959,7 @@ export interface MetricPricingOverrides59 {
  * via the `definition` "QuantoSpec".
  */
 export interface QuantoSpec {
-  asset_currency: Currency39;
+  asset_currency: Currency40;
   asset_discount_curve_id: Id196;
   /**
    * Correlation between the asset price and payoff-currency units per asset-currency unit.
@@ -47798,12 +48006,12 @@ export interface ListedFutureTerms4 {
    * portfolio aggregation but must be finite and strictly positive.
    */
   contracts: number;
-  currency: Currency6;
+  currency: Currency7;
   /**
    * Trade fill price in the same price-point units as the market mark.
    */
   entry_price: number;
-  last_trading_date: Date68;
+  last_trading_date: Date69;
   /**
    * Settlement-currency value of one full price point per contract.
    */
@@ -47834,7 +48042,7 @@ export interface ListedFutureTerms4 {
         quantity_per_contract: number;
         type: "physical";
       };
-  settlement_date: Date69;
+  settlement_date: Date70;
   /**
    * Optional official final settlement price, in price points.
    */
@@ -47944,7 +48152,7 @@ export interface FutureOptionTerms4 {
    * Number of option contracts.
    */
   contracts: number;
-  currency: Currency7;
+  currency: Currency8;
   day_count: DayCount23;
   discount_curve_id: Id77;
   /**
@@ -47955,7 +48163,7 @@ export interface FutureOptionTerms4 {
    * European or American exercise convention.
    */
   exercise_style: "european" | "american" | "bermudan";
-  expiry: Date71;
+  expiry: Date72;
   /**
    * Current futures mark in the contract's price units.
    */
@@ -47993,13 +48201,13 @@ export interface FutureOptionTerms4 {
    */
   settlement:
     | {
-        payment_date: Date72;
+        payment_date: Date73;
         type: "cash";
       }
     | {
         type: "future";
-        underlying_last_trading_date: Date73;
-        underlying_settlement_date: Date74;
+        underlying_last_trading_date: Date74;
+        underlying_settlement_date: Date75;
         /**
          * Official final settlement of the delivered future once trading has ended.
          */
@@ -48138,12 +48346,12 @@ export interface ListedFutureTerms5 {
    * portfolio aggregation but must be finite and strictly positive.
    */
   contracts: number;
-  currency: Currency6;
+  currency: Currency7;
   /**
    * Trade fill price in the same price-point units as the market mark.
    */
   entry_price: number;
-  last_trading_date: Date68;
+  last_trading_date: Date69;
   /**
    * Settlement-currency value of one full price point per contract.
    */
@@ -48174,7 +48382,7 @@ export interface ListedFutureTerms5 {
         quantity_per_contract: number;
         type: "physical";
       };
-  settlement_date: Date69;
+  settlement_date: Date70;
   /**
    * Optional official final settlement price, in price points.
    */
@@ -48198,7 +48406,7 @@ export interface CliquetOption {
    * continuous dividend yield. Set explicitly for index underlyings.
    */
   div_yield_id?: Id9 | null;
-  expiry: Date122;
+  expiry: Date123;
   /**
    * Global cap on sum of all period returns
    */
@@ -48609,7 +48817,7 @@ export interface RangeAccrual {
   quanto?: QuantoSpec | null;
   scenario_pricing_overrides?: ScenarioPricingOverrides63;
   spot_id: Id212;
-  start_date: Date123;
+  start_date: Date124;
   /**
    * Total number of past observations (for mid-life valuations).
    * Must be provided if `past_observations_in_range` is set.
@@ -48935,7 +49143,7 @@ export interface Tarn {
    */
   payment_dates: Date[];
   scenario_pricing_overrides?: ScenarioPricingOverrides64;
-  start_date: Date124;
+  start_date: Date125;
   /**
    * Target cumulative coupon level (triggers early redemption).
    *
@@ -49286,7 +49494,7 @@ export interface Snowball {
    */
   payment_dates: Date[];
   scenario_pricing_overrides?: ScenarioPricingOverrides65;
-  start_date: Date125;
+  start_date: Date126;
   /**
    * Snowball or inverse floater variant.
    */
@@ -49632,7 +49840,7 @@ export interface CmsSpreadOption {
   correlation: number;
   day_count: DayCount51;
   discount_curve_id: Id220;
-  expiry: Date126;
+  expiry: Date127;
   forward_curve_id: Id221;
   id: Id222;
   /**
@@ -49659,7 +49867,7 @@ export interface CmsSpreadOption {
    * `max(spread - strike, 0)`, a put pays `max(strike - spread, 0)`.
    */
   option_type: "call" | "put";
-  payment_date: Date127;
+  payment_date: Date128;
   scenario_pricing_overrides?: ScenarioPricingOverrides66;
   /**
    * Explicit CMS benchmark fixing identifier for the short-tenor leg
@@ -50432,9 +50640,9 @@ export interface ScenarioPricingOverrides67 {
  * Schedule specification (payment dates and frequency).
  */
 export interface TrsScheduleSpec {
-  end: Date128;
+  end: Date129;
   params: ScheduleParams;
-  start: Date129;
+  start: Date130;
 }
 /**
  * Schedule parameters (frequency, day count, business_day_convention, calendar, stub).
@@ -50510,7 +50718,7 @@ export interface Tenor26 {
  * Underlying equity parameters (spot ID, dividend yield, contract size).
  */
 export interface EquityUnderlyingParams {
-  currency: Currency41;
+  currency: Currency42;
   /**
    * Optional dividend yield identifier.
    */
@@ -50961,15 +51169,15 @@ export interface ScenarioPricingOverrides68 {
  * Schedule specification (payment dates and frequency).
  */
 export interface TrsScheduleSpec1 {
-  end: Date128;
+  end: Date129;
   params: ScheduleParams;
-  start: Date129;
+  start: Date130;
 }
 /**
  * Underlying index parameters (index ID, yield, duration, base currency).
  */
 export interface IndexUnderlyingParams {
-  currency: Currency42;
+  currency: Currency43;
   /**
    * Market scalar identifier for signed index duration in years. Required when
    * requesting FI TRS duration risk; the scalar must be unitless and finite.
@@ -50994,7 +51202,7 @@ export interface IndexUnderlyingParams {
  */
 export interface PrivateMarketsFund {
   attributes?: Attributes70;
-  currency: Currency43;
+  currency: Currency44;
   /**
    * Optional discount curve for future LP cashflows.
    *
@@ -51052,7 +51260,7 @@ export interface Attributes70 {
  */
 export interface FundEvent {
   amount: Money83;
-  date: Date130;
+  date: Date131;
   /**
    * Deal identifier. Required for every event in an American-style
    * deal-by-deal waterfall.
@@ -51370,7 +51578,7 @@ export interface RealEstateAsset {
    * When present, cashflows are valued as `NOI - CapEx` (unlevered net cash flow).
    */
   capex_schedule?: [Date, number][] | null;
-  currency: Currency44;
+  currency: Currency45;
   day_count: DayCount55;
   /**
    * Discount rate for DCF (annualized).
@@ -51553,7 +51761,7 @@ export interface ScenarioPricingOverrides70 {
  */
 export interface DiscountedCashFlow {
   attributes: Attributes72;
-  currency: Currency45;
+  currency: Currency46;
   /**
    * Dilutive securities (options, warrants, RSUs, convertibles) for treasury stock method.
    */
@@ -51591,7 +51799,7 @@ export interface DiscountedCashFlow {
    * Basic shares outstanding for per-share value calculation.
    */
   shares_outstanding?: number | null;
-  terminal_date: Date131;
+  terminal_date: Date132;
   /**
    * Terminal value specification.
    */
@@ -51634,7 +51842,7 @@ export interface DiscountedCashFlow {
         type: "h_model";
         [k: string]: unknown;
       };
-  valuation_date: Date132;
+  valuation_date: Date133;
   /**
    * Private company valuation discounts (DLOM, DLOC).
    */
@@ -51970,7 +52178,7 @@ export interface RangeAccrualTerms {
    */
   quanto?: QuantoSpec | null;
   spot_id: Id237;
-  start_date: Date133;
+  start_date: Date134;
   /**
    * Total number of past observations (for mid-life valuations).
    * Must be provided if `past_observations_in_range` is set.
@@ -52272,7 +52480,7 @@ export interface BondFuture {
    * @minItems 1
    */
   deliverable_basket: [DeliverableBond, ...DeliverableBond[]];
-  delivery_start: Date134;
+  delivery_start: Date135;
   discount_curve_id: Id240;
   id: Id241;
   instrument_pricing_overrides?: InstrumentPricingOverrides73;
@@ -52419,12 +52627,12 @@ export interface ListedFutureTerms6 {
    * portfolio aggregation but must be finite and strictly positive.
    */
   contracts: number;
-  currency: Currency6;
+  currency: Currency7;
   /**
    * Trade fill price in the same price-point units as the market mark.
    */
   entry_price: number;
-  last_trading_date: Date68;
+  last_trading_date: Date69;
   /**
    * Settlement-currency value of one full price point per contract.
    */
@@ -52455,7 +52663,7 @@ export interface ListedFutureTerms6 {
         quantity_per_contract: number;
         type: "physical";
       };
-  settlement_date: Date69;
+  settlement_date: Date70;
   /**
    * Optional official final settlement price, in price points.
    */
@@ -52509,7 +52717,7 @@ export interface StructuredCredit {
    * Set to `None` to disable clean-up call (default).
    */
   cleanup_call_decimal?: number | null;
-  closing_date: Date136;
+  closing_date: Date137;
   /**
    * Optional correlation structure for stochastic modeling.
    */
@@ -52575,7 +52783,7 @@ export interface StructuredCredit {
    * to apply the deal-type calibration from `types/constants.rs`.
    */
   fees?: DealFees | null;
-  first_payment_date: Date137;
+  first_payment_date: Date138;
   frequency: Tenor27;
   /**
    * Interest rate swaps settled through the waterfall: net receipts join
@@ -52612,7 +52820,7 @@ export interface StructuredCredit {
    */
   loss_recognition?: LossRecognition | null;
   market_conditions: MarketConditions;
-  maturity: Date138;
+  maturity: Date139;
   metric_pricing_overrides?: MetricPricingOverrides74;
   pool: AssetPool2;
   prepayment_spec?: PrepaymentModelSpec4;
@@ -52748,7 +52956,7 @@ export interface CallAssumption {
    * trigger). `None` keeps the scheduled date only.
    */
   after_early_amortization_months?: number | null;
-  date: Date135;
+  date: Date136;
   /**
    * Redemption price as a percent of the notes' current balance
    * (`100.0` = par; above par the premium is paid as interest, below par
@@ -53241,7 +53449,7 @@ export interface ScenarioPricingOverrides74 {
  */
 export interface TrancheDraw {
   amount: Money85;
-  date: Date139;
+  date: Date140;
   /**
    * Id of the note drawn.
    */
@@ -53671,7 +53879,7 @@ export interface Tranche {
    */
   ic_trigger?: CoverageTrigger | null;
   id: Id244;
-  maturity: Date140;
+  maturity: Date141;
   /**
    * Whether the coupon is a non-deferrable claim the template pays from
    * principal proceeds when interest proceeds fall short (and the deal's
@@ -54301,7 +54509,7 @@ export interface Waterfall {
    * at par with defaulted assets at recovery.
    */
   coverage_rules?: CoverageRules | null;
-  currency: Currency46;
+  currency: Currency47;
   /**
    * Ordered payment tiers, including [`PaymentType::CoverageTest`] positions
    */
@@ -55116,8 +55324,8 @@ export interface WaterfallRules {
  * via the `definition` "ControlledAccumulationSpec".
  */
 export interface ControlledAccumulationSpec {
-  bullet_date: Date141;
-  start: Date142;
+  bullet_date: Date142;
+  start: Date143;
 }
 /**
  * Early-amortization specification for revolving (master-trust) deals.
@@ -55468,7 +55676,7 @@ export interface ShiftingInterestStep {
  * via the `definition` "StepDownSpec".
  */
 export interface StepDownSpec {
-  step_down_date: Date143;
+  step_down_date: Date144;
   /**
    * Performance triggers; all must pass for the step-down to take effect.
    */
@@ -55530,7 +55738,7 @@ export interface StructuredCreditTranche {
 export interface LeveredRealEstateEquity {
   asset: RealEstateAsset1;
   attributes: Attributes77;
-  currency: Currency47;
+  currency: Currency48;
   /**
    * Supported borrower liabilities, valued from the lender perspective and
    * netted from asset PV.
@@ -55567,7 +55775,7 @@ export interface RealEstateAsset1 {
    * When present, cashflows are valued as `NOI - CapEx` (unlevered net cash flow).
    */
   capex_schedule?: [Date, number][] | null;
-  currency: Currency44;
+  currency: Currency45;
   day_count: DayCount55;
   /**
    * Discount rate for DCF (annualized).
@@ -55866,9 +56074,9 @@ export interface CompositeSpec {
         end?: Date | null;
         frequency: Tenor29;
         kind: "calendar";
-        start: Date144;
+        start: Date145;
       };
-  reporting_currency: Currency50;
+  reporting_currency: Currency51;
   /**
    * Rule used to resolve quantities at initialization and rebalance.
    */
@@ -56141,8 +56349,8 @@ export interface Money94 {
  * via the `definition` "FxPair".
  */
 export interface FxPair {
-  base: Currency48;
-  quote: Currency49;
+  base: Currency49;
+  quote: Currency50;
 }
 /**
  * One self-contained leg in a composite specification.
@@ -57122,7 +57330,7 @@ export interface Expr6 {
  * Frozen quantities used for every valuation until explicit rebalance.
  */
 export interface CompositeState {
-  effective_date: Date145;
+  effective_date: Date146;
   /**
    * Resolved top-level quantities in specification order.
    */
@@ -57680,18 +57888,19 @@ export interface CashFlowMeta1 {
   /**
    * Issue date of the instrument.
    *
-   * Required by accrual and by `outstanding_by_date` /
-   * `outstanding_at_dates`, which return an error when it is missing rather
-   * than infer the first coupon period start from flow dates. `validate`
-   * and the public lifecycle normalization instead fall back to the first
-   * flow date to locate the issue funding row. Merging schedules keeps it
-   * only when every input carries the same date.
+   * Used to validate that interest-bearing payments fall on or after issue.
+   * Merging schedules retains the date only when every input agrees. Each
+   * cash coupon carries its own accrual dates for quotation.
    */
   issue_date?: Date | null;
   /**
    * Contractual maturity date, distinct from an adjusted final payment date.
    */
   maturity?: Date | null;
+  /**
+   * Original overnight parents used to replay earned interest at an exercise cutoff.
+   */
+  overnight_coupons?: OvernightCoupon[];
   /**
    * Raw index observations used by projected floating coupons, before spread,
    * gearing, caps and floors; retained for deterministic time-roll fixings.
@@ -57701,6 +57910,11 @@ export interface CashFlowMeta1 {
    * Meaning of the schedule relative to waterfall policy.
    */
   representation?: "contractual" | "projected" | "placeholder" | "no_residual";
+  /**
+   * Whether this collection contains native cash/events without a tracked principal
+   * account. Its representative notional supplies display currency only.
+   */
+  untracked_principal?: boolean;
 }
 /**
  * CMO waterfall configuration.
@@ -57789,9 +58003,9 @@ export interface CompositeSpec1 {
         end?: Date | null;
         frequency: Tenor29;
         kind: "calendar";
-        start: Date144;
+        start: Date145;
       };
-  reporting_currency: Currency50;
+  reporting_currency: Currency51;
   /**
    * Rule used to resolve quantities at initialization and rebalance.
    */
@@ -57872,7 +58086,7 @@ export interface CompositeSpec1 {
  * via the `definition` "CompositeState".
  */
 export interface CompositeState1 {
-  effective_date: Date145;
+  effective_date: Date146;
   /**
    * Resolved top-level quantities in specification order.
    */
@@ -57913,8 +58127,8 @@ export interface ConversionSpec1 {
       }
     | {
         window: {
-          end: Date47;
-          start: Date48;
+          end: Date48;
+          start: Date49;
         };
       }
     | {
@@ -57922,7 +58136,7 @@ export interface ConversionSpec1 {
       }
     | {
         mandatory_variable: {
-          conversion_date: Date49;
+          conversion_date: Date50;
           /**
            * Lower conversion price (below this, holder receives max shares).
            */
@@ -58004,7 +58218,7 @@ export interface CreditParams1 {
  * via the `definition` "CsaSpec".
  */
 export interface CsaSpec1 {
-  base_currency: Currency4;
+  base_currency: Currency5;
   /**
    * Contractual business-day calendar for calls and settlements.
    */
@@ -58146,7 +58360,7 @@ export interface EquityBridge1 {
  * via the `definition` "EquityUnderlyingParams".
  */
 export interface EquityUnderlyingParams1 {
-  currency: Currency41;
+  currency: Currency42;
   /**
    * Optional dividend yield identifier.
    */
@@ -58248,7 +58462,7 @@ export interface FixedLegSpec3 {
   calendar_id?: Id9 | null;
   day_count: DayCount17;
   discount_curve_id: Id52;
-  end: Date57;
+  end: Date58;
   /**
    * End-of-month roll convention (default: false).
    */
@@ -58259,7 +58473,7 @@ export interface FixedLegSpec3 {
    */
   payment_lag_days?: number;
   rate: Decimal18;
-  start: Date58;
+  start: Date59;
   /**
    * Stub period handling rule.
    */
@@ -58344,7 +58558,7 @@ export interface FloatLegSpec6 {
       };
   day_count: DayCount15;
   discount_curve_id: Id40;
-  end: Date44;
+  end: Date45;
   /**
    * End-of-month roll convention (default: false).
    */
@@ -58365,7 +58579,7 @@ export interface FloatLegSpec6 {
    */
   reset_lag_days?: number;
   spread_bp: Decimal16;
-  start: Date45;
+  start: Date46;
   /**
    * Stub period handling rule.
    */
@@ -58425,7 +58639,7 @@ export interface FutureOptionTerms5 {
    * Number of option contracts.
    */
   contracts: number;
-  currency: Currency7;
+  currency: Currency8;
   day_count: DayCount23;
   discount_curve_id: Id77;
   /**
@@ -58436,7 +58650,7 @@ export interface FutureOptionTerms5 {
    * European or American exercise convention.
    */
   exercise_style: "european" | "american" | "bermudan";
-  expiry: Date71;
+  expiry: Date72;
   /**
    * Current futures mark in the contract's price units.
    */
@@ -58474,13 +58688,13 @@ export interface FutureOptionTerms5 {
    */
   settlement:
     | {
-        payment_date: Date72;
+        payment_date: Date73;
         type: "cash";
       }
     | {
         type: "future";
-        underlying_last_trading_date: Date73;
-        underlying_settlement_date: Date74;
+        underlying_last_trading_date: Date74;
+        underlying_settlement_date: Date75;
         /**
          * Official final settlement of the delivered future once trading has ended.
          */
@@ -58514,7 +58728,7 @@ export interface FxDeltaConvention1 {
    * Delta convention quoted by the venue.
    */
   kind: "spot" | "forward" | "premium_adjusted_spot" | "premium_adjusted_forward";
-  premium_currency: Currency20;
+  premium_currency: Currency21;
   /**
    * Non-empty market venue or quoting-source identifier.
    */
@@ -58527,7 +58741,7 @@ export interface FxDeltaConvention1 {
  * via the `definition` "IndexUnderlyingParams".
  */
 export interface IndexUnderlyingParams1 {
-  currency: Currency42;
+  currency: Currency43;
   /**
    * Market scalar identifier for signed index duration in years. Required when
    * requesting FI TRS duration risk; the scalar must be unitless and finite.
@@ -58551,12 +58765,12 @@ export interface ListedFutureTerms7 {
    * portfolio aggregation but must be finite and strictly positive.
    */
   contracts: number;
-  currency: Currency6;
+  currency: Currency7;
   /**
    * Trade fill price in the same price-point units as the market mark.
    */
   entry_price: number;
-  last_trading_date: Date68;
+  last_trading_date: Date69;
   /**
    * Settlement-currency value of one full price point per contract.
    */
@@ -58587,7 +58801,7 @@ export interface ListedFutureTerms7 {
         quantity_per_contract: number;
         type: "physical";
       };
-  settlement_date: Date69;
+  settlement_date: Date70;
   /**
    * Optional official final settlement price, in price points.
    */
@@ -58890,9 +59104,9 @@ export interface PremiumLegSpec2 {
   date_regime: "standard" | "bespoke";
   day_count: DayCount31;
   discount_curve_id: Id98;
-  end: Date85;
+  end: Date86;
   frequency: Tenor16;
-  start: Date86;
+  start: Date87;
   /**
    * Stub convention of a bespoke schedule; the standard regime owns its
    * own stub.
@@ -58979,7 +59193,7 @@ export interface RangeAccrualTerms1 {
    */
   quanto?: QuantoSpec | null;
   spot_id: Id237;
-  start_date: Date133;
+  start_date: Date134;
   /**
    * Total number of past observations (for mid-life valuations).
    * Must be provided if `past_observations_in_range` is set.
@@ -59106,9 +59320,9 @@ export interface TrancheStructure1 {
  * via the `definition` "TrsScheduleSpec".
  */
 export interface TrsScheduleSpec2 {
-  end: Date128;
+  end: Date129;
   params: ScheduleParams;
-  start: Date129;
+  start: Date130;
 }
 /**
  * Utilization process for stochastic draws/repayments.
@@ -59206,7 +59420,7 @@ export interface VmParameters1 {
  *
  * The leg's schedule, curves, spread, lags and compounding are a canonical
  * [`FloatLegSpec`]; the leg currency is `notional`'s currency. A reset lag of
- * `0` fixes on the accrual start; negative reset lags are rejected.
+ * `0` fixes on the business-day-adjusted accrual start; negative reset lags are rejected.
  *
  * This interface was referenced by `SharedDefs`'s JSON-Schema
  * via the `definition` "XccySwapLeg".

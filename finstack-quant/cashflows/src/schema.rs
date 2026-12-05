@@ -189,7 +189,7 @@ fn default_model_examples() -> finstack_quant_core::Result<Vec<serde_json::Value
     )
 }
 
-/// Canonical `AccrualConfig`: the linear, PIK-inclusive default.
+/// Canonical `AccrualConfig`: linear cash-coupon quotation with no ex-coupon rule.
 fn accrual_config_examples() -> finstack_quant_core::Result<Vec<serde_json::Value>> {
     serialize_example(&crate::accrual::AccrualConfig::default(), "accrual config")
 }
@@ -333,7 +333,7 @@ pub const ARTIFACTS: &[finstack_quant_core::schema::SchemaArtifact] = &[
     )
     .with_packager(package_cashflow_schema)
     .with_summary(
-        "Accrual method, ex-coupon rule, PIK inclusion and coupon frequency for accrued interest.",
+        "Optional ex-coupon rule and coupon frequency for linear quotation of the original cash coupon.",
     )
     .with_examples(accrual_config_examples),
     finstack_quant_core::schema_artifact!(

@@ -114,7 +114,7 @@ fn create_test_tranches() -> TrancheStructure {
             fixing_calendar_id: None,
             compounding: None,
             overnight_basis: None,
-            fallback: Default::default(),
+            index_day_count: None,
         }),
         maturity_date(),
     )

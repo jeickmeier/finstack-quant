@@ -18,9 +18,9 @@
 //! [`TrsEngine::pv_financing_leg`] projects each period's floating rate
 //! according to the financing leg's `FinancingLegSpec.compounding` setting:
 //!
-//! - `simple` — the **discount-factor-implied simple forward** over the accrual
-//!   period ([`ForwardCurve::rate_between_dates`]), correct for a term-rate-financed TRS
-//!   (e.g. 3M Term SOFR) where the period length matches the index tenor.
+//! - `simple` — the discount-factor-implied forward on the benchmark's spot
+//!   value dates and quoted tenor (for example, three-month Term SOFR).
+//!   A custom index with no registered tenor uses the financing accrual period.
 //! - `compounded_*` — **daily-compounds** the overnight forward via
 //!   [`crate::instruments::pricing::overnight::project_overnight_coupon`]
 //!   with the leg's lookback / observation shift / rate cut-off

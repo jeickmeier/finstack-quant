@@ -40,6 +40,8 @@ class CashFlowBuilder(_FactoryOnly):
     ``StubKind.NONE`` such a boundary is rejected. :meth:`step_up_cf` keeps
     one full-horizon grid instead. Snap off-cycle dates onto the accrual grid
     first when coupon dates must not move.
+    Adjoining windows must resolve their shared boundary to the same actual
+    accrual date. A gap or overlap raises ``ValueError`` at build.
 
     Examples
     --------
@@ -510,9 +512,7 @@ class CashFlowBuilder(_FactoryOnly):
         ----------
         market : MarketContext, optional
             Market context supplying observed fixings and forward curves for
-            floating coupons. Every floating coupon needs its forward curve,
-            even when the fixing series covers it, unless an explicit
-            fallback applies. Without ``as_of`` each forward curve's base date
+            floating coupons. Without ``as_of`` each forward curve's base date
             is the observation cutoff. Fixed coupons and deterministic fees
             do not require a market context.
 
@@ -525,22 +525,17 @@ class CashFlowBuilder(_FactoryOnly):
         ------
         KeyError
             If required inputs are missing, such as an unset principal or a
-            forward curve needed for an unobserved fixing with fallback ERROR.
+            forward curve needed for projection.
         ValueError
             If a spec or date validation fails, including any deferred
             error recorded by an earlier fluent call or a negative reset lag.
             Invalid accrual grids include end-of-month rolling with either
             IMM rule, ACT/ACT ICMA with third-Wednesday IMM, and a plain
             ACT/ACT ICMA end-of-month grid whose regular anchor is not month-end.
-            Supplied fixing history must contain exact-date observations
-            before the forward curve's base date, under every fallback policy.
-            An explicit fallback replaces the whole coupon when its projection
-            fails (missing curve, absent fixing series, a reset before the
-            curve base date, or a projection day-count error); errors outside
-            coupon projection still propagate.
+            Published observations require exact value-date fixings.
         RuntimeError
             If an operational or numerical computation failure occurs during
-            construction; a fallback policy does not suppress it.
+            construction.
         """
         ...
 
@@ -552,8 +547,9 @@ class CashFlowBuilder(_FactoryOnly):
         market : MarketContext
             Projection curves and exact historical index fixings.
         as_of : datetime.date
-            Earlier resets require fixings independently of curve base dates;
-            available same-day fixings take precedence over projection.
+            Releases before this date require exact historical fixings. On this
+            date the market snapshot identifies which indices have published.
+            Outstanding releases are projected from their forward curves.
 
         Returns
         -------

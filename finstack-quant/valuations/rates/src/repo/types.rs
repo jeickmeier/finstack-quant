@@ -635,6 +635,10 @@ impl Repo {
 }
 
 impl Instrument for Repo {
+    fn cashflow_discount_curve(&self) -> Option<&finstack_quant_core::types::CurveId> {
+        Some(&self.discount_curve_id)
+    }
+
     fn includes_valuation_date_cashflows(&self) -> bool {
         false
     }
@@ -755,7 +759,7 @@ impl finstack_quant_cashflows::CashflowScheduleSource for Repo {
                     ..Default::default()
                 },
             },
-        );
+        )?;
         Ok(schedule.with_representation(
             finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
         ))

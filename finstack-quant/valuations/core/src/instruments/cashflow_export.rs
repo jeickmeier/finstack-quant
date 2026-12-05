@@ -3,7 +3,7 @@
 //! Provides [`instrument_cashflows`](crate::instruments::cashflow_export::instrument_cashflows), the Rust cashflow envelope behind the
 //! Python and WASM `instrument_cashflows` bindings. Produces a structured envelope for any instrument
 //! that is priceable under either the `Discounting` or `HazardRate` model. For
-//! those two models, `sum(flows.pv) ≈ base_value` within rounding.
+//! supported models, the sum of promised cash PV and model recovery PV reconciles to the canonical price.
 //!
 //! # Not supported
 //!
@@ -44,10 +44,9 @@
 //! **CMO tranche pool state** is intentionally exported as `null`: the waterfall
 //! engine does not yet expose a stable per-tranche balance hook for this path.
 
-use finstack_quant_cashflows::aggregation::credit_adjusted_cashflow_pvs;
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{Date, DayCountContext};
+use finstack_quant_core::dates::{Date, Period};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::math::summation::NeumaierAccumulator;
@@ -84,8 +83,10 @@ pub struct InstrumentCashflowEnvelope {
         schemars(with = "finstack_quant_core::wire::DateWire")
     )]
     pub as_of: Date,
-    /// Discount curve ID used.
-    pub discount_curve_id: CurveId,
+    /// Primary discount curve assigned to a native leg in the reporting currency.
+    /// Absent when both legs settle in other currencies. Each row names its actual curve.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub discount_curve_id: Option<CurveId>,
     /// Hazard curve ID (`credit_curve_id`) used (omitted for `discounting` model).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub credit_curve_id: Option<CurveId>,
@@ -98,13 +99,45 @@ pub struct InstrumentCashflowEnvelope {
     pub scenario_price_shock_decimal: Option<f64>,
     /// Per-row enriched cashflows.
     pub flows: Vec<CashflowRow>,
-    /// Sum of `flows[i].pv`. Matches `base_value` for supported products.
+    /// Separately attributed default-time recovery, excluded from contractual cash.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub recovery: Vec<RecoveryContribution>,
+    /// Total reporting-currency PV of promised cash and model recovery.
     pub total_pv: f64,
     /// `true` when `total_pv` agrees with the instrument's canonical
     /// `base_value` (`Instrument::value`) within rounding tolerance. The
     /// exporter returns an error instead of emitting a non-reconciling
     /// envelope, so every successful response carries `true`.
     pub reconciles_with_base_value: bool,
+}
+
+/// A model recovery PV attributed to defaults in the interval ending on `date`.
+#[derive(Debug, Clone, Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct RecoveryContribution {
+    /// Last day of the default interval, independent of contractual settlements.
+    #[cfg_attr(
+        feature = "json-schema",
+        schemars(with = "finstack_quant_core::wire::DateWire")
+    )]
+    pub date: Date,
+    /// Model PV at valuation in the recoverable claim's own currency, before scenario shocks.
+    pub native_pv: Money,
+    /// Scenario-adjusted PV in the envelope reporting currency.
+    pub pv: f64,
+}
+
+/// Credit components supplied by the instrument that prices the claim.
+pub struct CreditAttribution {
+    /// Issuer hazard source used in this decomposition.
+    pub curve_id: CurveId,
+    /// Fraction of funded principal recovered in the selected model.
+    pub recovery_rate: f64,
+    /// Aligned promised cash PV and conditional survival for each source row.
+    pub cash: Vec<(Option<Money>, f64)>,
+    /// Native PV of recovery during each interval, dated at its endpoint.
+    pub recovery: Vec<(Date, Money)>,
 }
 
 /// One row currency's calendar-year ladder from an [`InstrumentCashflowEnvelope`].
@@ -171,12 +204,40 @@ impl InstrumentCashflowEnvelope {
                 column!(prepayment_smm, NullableFloat64),
                 column!(beginning_balance, NullableFloat64),
                 column!(ending_balance, NullableFloat64),
-                column!(native_pv, Float64),
+                column!(native_pv, NullableFloat64, |row| row
+                    .native_pv
+                    .map(|value| value.amount())),
                 column!(fx_rate, NullableFloat64),
                 column!(pv, Float64),
             ],
             Default::default(),
         )
+    }
+
+    /// Bucket priced native cash and recovery contributions by period and currency.
+    /// Each total is in the paying currency, before FX and scenario price shocks.
+    /// Reporting PV applies the owner's FX rate and then the envelope's scenario multiplier.
+    ///
+    /// # Arguments
+    ///
+    /// * `periods` - Ordered, disjoint reporting periods with half-open date boundaries.
+    ///   Cash uses payment date and recovery uses the end of its model default interval.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation or arithmetic error for invalid periods or amounts.
+    pub fn native_pv_by_period(
+        &self,
+        periods: &[Period],
+    ) -> Result<finstack_quant_cashflows::aggregation::PeriodAggregation> {
+        let mut values = Vec::new();
+        for flow in &self.flows {
+            if let Some(native) = flow.qualified_native_pv()? {
+                values.push((flow.date, native));
+            }
+        }
+        values.extend(self.recovery.iter().map(|item| (item.date, item.native_pv)));
+        finstack_quant_cashflows::aggregation::aggregate_by_period(&values, periods)
     }
 
     /// Calendar-year ladders of this envelope, one per row currency.
@@ -186,7 +247,8 @@ impl InstrumentCashflowEnvelope {
     /// each one reads [`CashflowRow::native_pv`], the row-currency PV before FX
     /// conversion and any scenario price shock, because a ladder's PVs are in the
     /// units of its amounts. Ladders count cash only: PIK capitalization and
-    /// defaulted-notional write-down rows contribute to no column.
+    /// defaulted-notional write-down rows contribute to no column. Model recovery
+    /// contributes to PV only, dated at the end of its default interval.
     ///
     /// # Errors
     ///
@@ -195,18 +257,33 @@ impl InstrumentCashflowEnvelope {
     pub fn calendar_year_ladder_by_currency(
         &self,
     ) -> finstack_quant_core::Result<Vec<CurrencyLadder>> {
-        let mut groups: indexmap::IndexMap<Currency, Vec<&CashflowRow>> = indexmap::IndexMap::new();
-        for flow in &self.flows {
-            groups.entry(flow.currency).or_default().push(flow);
+        let mut groups: indexmap::IndexMap<Currency, Vec<(Date, CFKind, f64, f64)>> =
+            indexmap::IndexMap::new();
+        for row in &self.flows {
+            groups.entry(row.currency).or_default().push((
+                row.date,
+                row.kind,
+                row.amount,
+                row.qualified_native_pv()?.map_or(0.0, |m| m.amount()),
+            ));
+        }
+        // A model recovery contributes PV to its default year and no cash to either column.
+        for row in &self.recovery {
+            groups.entry(row.native_pv.currency()).or_default().push((
+                row.date,
+                CFKind::Recovery,
+                0.0,
+                row.native_pv.amount(),
+            ));
         }
         groups
             .into_iter()
-            .map(|(currency, flows)| {
-                let dates: Vec<Date> = flows.iter().map(|flow| flow.date).collect();
-                let kinds: Vec<String> = flows.iter().map(|flow| flow.kind.to_string()).collect();
-                let kinds: Vec<&str> = kinds.iter().map(String::as_str).collect();
-                let amounts: Vec<f64> = flows.iter().map(|flow| flow.amount).collect();
-                let pvs: Vec<f64> = flows.iter().map(|flow| flow.native_pv).collect();
+            .map(|(currency, rows)| {
+                let dates: Vec<_> = rows.iter().map(|r| r.0).collect();
+                let labels: Vec<_> = rows.iter().map(|r| r.1.to_string()).collect();
+                let kinds: Vec<_> = labels.iter().map(String::as_str).collect();
+                let amounts: Vec<_> = rows.iter().map(|r| r.2).collect();
+                let pvs: Vec<_> = rows.iter().map(|r| r.3).collect();
                 Ok(CurrencyLadder {
                     currency,
                     rows: calendar_year_ladder(&dates, &kinds, &amounts, &pvs)?,
@@ -317,15 +394,34 @@ pub struct CashflowRow {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ending_balance: Option<f64>,
     /// Present value in row currency, before FX conversion and before any
-    /// scenario price shock.
-    pub native_pv: f64,
+    /// scenario price shock. Absent when the pricer excludes this source row.
+    pub native_pv: Option<Money>,
     /// FX rate (reporting currency per unit of row currency) applied to
     /// `native_pv`. Absent when the row is already in the reporting currency.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fx_rate: Option<f64>,
     /// Per-flow present value in the envelope reporting currency, after FX
-    /// conversion and any scenario price shock. Sums to `total_pv`.
+    /// conversion and any scenario price shock. Model recovery is attributed separately.
     pub pv: f64,
+}
+
+impl CashflowRow {
+    fn qualified_native_pv(&self) -> Result<Option<Money>> {
+        if let Some(value) = self.native_pv {
+            if self.currency != value.currency() {
+                return Err(Error::CurrencyMismatch {
+                    expected: self.currency,
+                    actual: value.currency(),
+                });
+            }
+            if !self.kind.is_cash_settlement() {
+                return Err(Error::Validation(
+                    "a noncash source row cannot carry contractual cash PV".into(),
+                ));
+            }
+        }
+        Ok(self.native_pv)
+    }
 }
 
 /// Build the enriched cashflow envelope for a Rust instrument.
@@ -481,6 +577,21 @@ pub fn pricing_trace(
                     explain.max_entries,
                 );
             }
+            for item in &envelope.recovery {
+                trace.push(
+                    TraceEntry::ComputationStep {
+                        name: "default_recovery_pv".into(),
+                        description:
+                            "Discounted recovery on the funded claim during the default interval"
+                                .into(),
+                        metadata: Some(serde_json::json!({
+                            "interval_end": item.date, "native_pv": item.native_pv,
+                            "pv_amount": item.pv, "pv_currency": envelope.currency,
+                        })),
+                    },
+                    explain.max_entries,
+                );
+            }
         }
         Err(error) => trace.push(
             TraceEntry::ComputationStep {
@@ -503,7 +614,7 @@ pub fn pricing_trace(
 /// flows.
 ///
 /// [`Instrument::cashflow_export_terms`] returns these; the default exports the
-/// instrument's own schedule on its first declared discount curve, and
+/// instrument's own schedule on its assigned native discount curve, and
 /// instruments with several leg currencies, a projected (prepaying) schedule
 /// or inflation-indexed flows fill the optional parts.
 #[derive(Debug, Clone)]
@@ -511,19 +622,25 @@ pub struct CashflowExportTerms {
     /// Flows to export, in schedule order.
     pub schedule: CashFlowSchedule,
     /// Discount curve per flow currency when legs settle in several currencies;
-    /// a currency not listed discounts on `discount_curve_id`.
+    /// foreign currencies without an assignment are rejected.
     pub currency_discount_curves: HashMap<Currency, CurveId>,
-    /// Curve discounting flows whose currency is not listed; `None` uses the
-    /// instrument's first declared discount curve.
+    /// Row-aligned curve assignments for different discounting legs in the same
+    /// currency. Takes precedence over the coarser currency association.
+    pub row_discount_curves: Option<Vec<CurveId>>,
+    /// Cash FX rates into the reporting currency for products whose pricing quote
+    /// has an explicit override or value date. Other currencies use valuation-date spot.
+    pub reporting_fx_rates: HashMap<Currency, f64>,
+    /// Primary native discount curve on a reporting-currency leg. When absent,
+    /// use its explicit currency mapping or the static cash schedule's assigned source.
     pub discount_curve_id: Option<CurveId>,
-    /// Currency the envelope reports in; `None` uses the first flow's currency.
+    /// Currency of reported PVs. When absent, the registered pricer supplies it.
     pub reporting_currency: Option<Currency>,
     /// Pool paydown state per payment date for prepaying pools.
     pub pool_states: Option<HashMap<Date, CashflowPoolState>>,
     /// Inflation index ratio per flow date for index-linked flows; a date
     /// without a ratio exports an empty cell.
     pub index_ratios: Option<HashMap<Date, f64>>,
-    flow_balances: Option<Vec<(f64, f64)>>,
+    flow_balances: Option<Vec<Option<(f64, f64)>>>,
 }
 
 impl CashflowExportTerms {
@@ -538,6 +655,8 @@ impl CashflowExportTerms {
         Self {
             schedule,
             currency_discount_curves: HashMap::new(),
+            row_discount_curves: None,
+            reporting_fx_rates: HashMap::new(),
             discount_curve_id: None,
             reporting_currency: None,
             pool_states: None,
@@ -550,18 +669,23 @@ impl CashflowExportTerms {
     /// whose notional is an outstanding principal balance.
     ///
     /// A schedule with no issue date, such as custom flows, cannot replay
-    /// balances and leaves the balance columns empty.
+    /// balances and leaves the balance columns empty. A dated settlement
+    /// without accrual metadata uses the stock then in effect. If principal
+    /// moves on that date, its intraday position is unknown and both cells
+    /// remain empty.
     ///
     /// # Errors
     ///
     /// Propagates currency mismatches or decimal overflow from balance replay.
     pub fn with_schedule_balances(mut self) -> Result<Self> {
-        if self.schedule.get_meta().issue_date.is_some() {
+        if self.schedule.get_meta().issue_date.is_some()
+            && !self.schedule.get_meta().untracked_principal
+        {
             self.flow_balances = Some(
                 self.schedule
                     .balances_by_flow()?
                     .into_iter()
-                    .map(|(before, after)| (before.amount(), after.amount()))
+                    .map(|pair| pair.map(|(before, after)| (before.amount(), after.amount())))
                     .collect(),
             );
         }
@@ -589,181 +713,107 @@ fn envelope_for_priced(
     let instrument_id = instrument.id().to_string();
     let as_of_date = canonical_result.as_of;
 
-    let deps = instrument.market_dependencies()?;
-    let curves = &deps.curves;
-    let default_discount_curve_id = curves.discount_curves.first().cloned().ok_or_else(|| {
-        Error::Validation(
-            "instrument has no declared discount curve; cannot compute cashflow DFs".into(),
-        )
-    })?;
     let terms = instrument.cashflow_export_terms(market, as_of_date)?;
-    let currency_discount_curves = terms.currency_discount_curves;
-    let discount_curve_id = terms.discount_curve_id.unwrap_or(default_discount_curve_id);
-    let reporting_currency = terms.reporting_currency;
-    let primary_discount = market.get_discount(discount_curve_id.as_str())?;
-
-    let (credit_curve_id, hazard_arc) = if matches!(model_key, ModelKey::HazardRate) {
-        let id = curves.credit_curves.first().cloned().ok_or_else(|| {
-            Error::Validation(
-                "instrument declares no hazard curve; hazard_rate model requires one".into(),
-            )
-        })?;
-        let arc = market.get_hazard(id.as_str())?;
-        (Some(id), Some(arc))
-    } else {
-        (None, None)
-    };
-    let recovery_rate = hazard_arc.as_ref().map(|h| h.recovery_rate());
-
-    // --- Build one schedule, retaining MBS diagnostics from the same projection. ---
     let schedule = terms.schedule;
     let mbs_state = terms.pool_states;
-    let dc_ctx = DayCountContext::default();
-
-    // Survival probability at `as_of` under the hazard curve's own time origin.
-    // The exporter must report *conditional* survival Q(as_of, T) = S(T)/S(as_of)
-    // so the PV is correct even when the hazard curve's base date differs from
-    // `as_of` (a seasoned instrument or a reused prior-day curve). This mirrors
-    // the hazard-rate pricing kernel, which renormalizes by S(as_of).
-    let survival_at_as_of = match hazard_arc.as_ref() {
-        Some(h) => {
-            let s0 = h.sp_on_date(as_of_date)?;
-            if !s0.is_finite() || s0 <= 0.0 {
-                return Err(Error::Validation(format!(
-                    "instrument_cashflows: hazard curve '{}' implies survival probability {s0} \
-                     at as_of {as_of_date}; an already-defaulted name cannot be exported as a \
-                     surviving cashflow stream — value recovery proceeds instead. \
-                     Check the hazard curve's base date and calibration.",
-                    credit_curve_id
-                        .as_ref()
-                        .map(|id| id.as_str())
-                        .unwrap_or("<unknown>")
-                )));
-            }
-            Some(s0)
-        }
-        None => None,
+    let currency = terms
+        .reporting_currency
+        .unwrap_or(canonical_result.value.currency());
+    let mut currency_discount_curves = terms.currency_discount_curves;
+    let discount_curve_id = terms
+        .discount_curve_id
+        .or_else(|| currency_discount_curves.get(&currency).cloned())
+        .or_else(|| instrument.cashflow_discount_curve().cloned());
+    if let Some(curve_id) = &discount_curve_id {
+        currency_discount_curves
+            .entry(currency)
+            .or_insert_with(|| curve_id.clone());
+    }
+    let credit = if model_key == ModelKey::HazardRate {
+        Some(instrument.credit_cashflow_attribution(market, as_of_date, &schedule)?)
+    } else {
+        None
     };
-
+    if credit
+        .as_ref()
+        .is_some_and(|v| v.cash.len() != schedule.get_flows().len())
+    {
+        return Err(Error::Validation(
+            "credit PV attribution length differs from source cashflows".into(),
+        ));
+    }
+    let credit_curve_id = credit.as_ref().map(|v| v.curve_id.clone());
+    let recovery_rate = credit.as_ref().map(|v| v.recovery_rate);
+    let convert_native = |amount: Money| -> Result<(f64, Option<f64>)> {
+        if let Some(&rate) = terms.reporting_fx_rates.get(&amount.currency()) {
+            return Ok((
+                amount.convert_at_rate_f64(currency, rate)?.amount(),
+                Some(rate),
+            ));
+        }
+        let converted = market.convert_money(
+            amount,
+            currency,
+            as_of_date,
+            finstack_quant_core::money::fx::FxConversionPolicy::CashflowDate,
+        )?;
+        Ok((
+            converted.amount.amount(),
+            converted.rate.map(|quote| quote.rate),
+        ))
+    };
+    if terms
+        .row_discount_curves
+        .as_ref()
+        .is_some_and(|curves| curves.len() != schedule.get_flows().len())
+    {
+        return Err(Error::Validation(format!(
+            "{instrument_id}: native discount assignments must match the source row count"
+        )));
+    }
     let mut rows = Vec::with_capacity(schedule.get_flows().len());
-    let mut envelope_currency = reporting_currency;
-    let row_discounts: Vec<_> = schedule
-        .get_flows()
-        .iter()
-        .map(|flow| {
-            let id = currency_discount_curves
-                .get(&flow.get_amount().currency())
-                .unwrap_or(&discount_curve_id);
-            if id == &discount_curve_id {
-                Ok(std::sync::Arc::clone(&primary_discount))
-            } else {
-                market.get_discount(id.as_str())
-            }
-        })
-        .collect::<Result<_>>()?;
-    let discount_factors: Vec<_> = schedule
-        .get_flows()
-        .iter()
-        .zip(&row_discounts)
-        .map(|(flow, discount)| {
-            if flow.get_date() <= as_of_date {
-                Ok(1.0)
-            } else {
-                discount.df_between_dates(as_of_date, flow.get_date())
-            }
-        })
-        .collect::<Result<_>>()?;
-    let row_discount_refs: Vec<&dyn Discounting> = row_discounts
-        .iter()
-        .map(|d| d.as_ref() as &dyn Discounting)
-        .collect();
-    let native_pvs = credit_adjusted_cashflow_pvs(
-        schedule.get_flows(),
-        &row_discount_refs,
-        hazard_arc.as_deref(),
-        recovery_rate,
-        as_of_date,
-    )?;
-
     let accrual_notionals = accrual_start_balances(&schedule)?;
 
     for (row_index, flow) in schedule.get_flows().iter().enumerate() {
         let ccy = flow.get_amount().currency();
-        if envelope_currency.is_none() {
-            envelope_currency = Some(ccy);
-        }
-
-        let row_discount_curve_id = currency_discount_curves
-            .get(&ccy)
-            .unwrap_or(&discount_curve_id);
-        let row_discount = &row_discounts[row_index];
-        let curve_day_count = row_discount.day_count();
-        let year_fraction =
-            curve_day_count.signed_year_fraction(as_of_date, flow.get_date(), dc_ctx)?;
-
-        // Flows on or before `as_of` are already settled (holder view): they
-        // are not part of present value, matching `core::cashflow::npv` and
-        // therefore `Instrument::value` / `base_value` (2026-06-09 core quant
-        // review: market-standard position value excludes flows with
-        // `date <= as_of`). Discounting them would also extrapolate the curve
-        // backwards and can return DF > 1. The rows stay in the export for the
-        // audit trail (face amount, DF 1, no default adjustment) but carry
-        // `pv = 0` so `total_pv` reconciles with `base_value` — including for
-        // T+0 instruments like a deposit valued on its effective date, whose
-        // initial notional exchange settles on `as_of`.
-        let settled = flow.get_date() <= as_of_date;
-        let (discount_factor, survival_probability) = if settled {
-            let sp = if hazard_arc.is_some() {
-                Some(1.0)
-            } else {
-                None
-            };
-            (1.0, sp)
+        let row_discount_curve_id = terms
+            .row_discount_curves
+            .as_ref()
+            .and_then(|curves| curves.get(row_index))
+            .or_else(|| currency_discount_curves.get(&ccy))
+            .ok_or_else(|| {
+                Error::Validation(format!(
+                    "{instrument_id}: missing native discount curve assignment for {ccy}"
+                ))
+            })?;
+        let row_discount = market.get_discount(row_discount_curve_id.as_str())?;
+        let year_fraction = row_discount.day_count().signed_year_fraction(
+            as_of_date,
+            flow.get_date(),
+            row_discount.day_count_context(),
+        )?;
+        let discount_factor = if flow.get_date() <= as_of_date {
+            1.0
         } else {
-            // Date-based discounting: `DiscountCurve::df` expects time from
-            // the curve's own `base_date`, not from `as_of`. For a seasoned
-            // instrument (`as_of != base_date`), feeding an `as_of`-relative
-            // year fraction into `df` lands on the wrong time origin and
-            // breaks reconciliation with `Instrument::value`, which uses
-            // `df_between_dates`. Use the same date-based helper here.
-            let df = discount_factors[row_index];
-            let sp = match (hazard_arc.as_ref(), survival_at_as_of) {
-                (Some(h), Some(s0)) => {
-                    // Conditional survival Q(as_of, T) = S(T) / S(as_of).
-                    let s_t = h.sp_on_date(flow.get_date())?;
-                    Some((s_t / s0).clamp(0.0, 1.0))
-                }
-                _ => None,
-            };
-            (df, sp)
+            row_discount.df_between_dates(as_of_date, flow.get_date())?
         };
-
-        let native_pv = native_pvs[row_index];
-        let row_reporting_currency = envelope_currency.unwrap_or(ccy);
-        let base_pv = market
-            .convert_money(
-                Money::from_model_value(native_pv, ccy)?,
-                row_reporting_currency,
-                as_of_date,
-                finstack_quant_core::money::fx::FxConversionPolicy::CashflowDate,
-            )?
-            .amount
-            .amount();
-        let fx_rate = if row_reporting_currency == ccy {
-            None
+        let (native_pv, survival_probability) = if let Some(attribution) = &credit {
+            let (value, survival) = attribution.cash[row_index];
+            (value, value.map(|_| survival))
         } else {
-            Some(
-                market
-                    .fx_required()?
-                    .rate(finstack_quant_core::money::fx::FxQuery::new(
-                        ccy,
-                        row_reporting_currency,
-                        as_of_date,
-                        finstack_quant_core::money::fx::FxConversionPolicy::CashflowDate,
-                    ))?
-                    .rate,
+            (
+                instrument.discounted_cashflow(flow, row_discount.as_ref(), as_of_date)?,
+                None,
             )
         };
+        let native_money = native_pv.unwrap_or_else(|| Money::zero(ccy));
+        if native_money.currency() != ccy {
+            return Err(Error::CurrencyMismatch {
+                expected: ccy,
+                actual: native_money.currency(),
+            });
+        }
+        let (base_pv, fx_rate) = convert_native(native_money)?;
         let pv = crate::instruments::lifecycle::apply_scenario_raw_value(instrument, base_pv);
 
         let mbs_row = mbs_state.as_ref().and_then(|m| m.get(&flow.get_date()));
@@ -779,7 +829,8 @@ fn envelope_for_priced(
                     ))
                 })
             })
-            .transpose()?;
+            .transpose()?
+            .flatten();
 
         let inflation_index_ratio = terms
             .index_ratios
@@ -830,20 +881,23 @@ fn envelope_for_priced(
         });
     }
 
-    // The reporting currency comes from the schedule's flows. An empty
-    // schedule (or one whose currency couldn't be inferred for any other
-    // reason) is a real problem for an XccySwap / FxSwap export, where a
-    // silent USD default would mis-tag `total_pv` against the wrong unit.
-    // Fail loudly instead.
-    let currency = envelope_currency.ok_or_else(|| {
-        Error::Validation(format!(
-            "instrument_cashflows: cannot determine reporting currency for instrument '{instrument_id}' \
-             — schedule has no flows with a currency stamp. \
-             This typically indicates a corrupt or empty cashflow schedule."
-        ))
-    })?;
-
-    let total_pv = sum_pvs(rows.iter().map(|row| row.pv))?;
+    let mut recovery = Vec::new();
+    if let Some(attribution) = credit {
+        for (date, native_pv) in attribution.recovery {
+            let (base_pv, _) = convert_native(native_pv)?;
+            let pv = crate::instruments::lifecycle::apply_scenario_raw_value(instrument, base_pv);
+            recovery.push(RecoveryContribution {
+                date,
+                native_pv,
+                pv,
+            });
+        }
+    }
+    let total_pv = sum_pvs(
+        rows.iter()
+            .map(|row| row.pv)
+            .chain(recovery.iter().map(|item| item.pv)),
+    )?;
 
     // Compare against the same selected registry result that supplied the
     // effective date. Per-flow and model PVs use different compensated sums,
@@ -874,6 +928,7 @@ fn envelope_for_priced(
             .get_scenario_pricing_overrides()
             .and_then(|overrides| overrides.scenario_price_shock_decimal),
         flows: rows,
+        recovery,
         total_pv,
         reconciles_with_base_value: true,
     })
@@ -889,7 +944,7 @@ fn envelope_for_priced(
 fn accrual_start_balances(
     schedule: &finstack_quant_cashflows::builder::CashFlowSchedule,
 ) -> Result<Option<Vec<Option<f64>>>> {
-    if schedule.get_meta().issue_date.is_none() {
+    if schedule.get_meta().issue_date.is_none() || schedule.get_meta().untracked_principal {
         return Ok(None);
     }
     let flows = schedule.get_flows();
@@ -962,7 +1017,7 @@ mod tests {
             "rate": null,
             "discount_factor": 1.0,
             "discount_curve_id": "USD-OIS",
-            "native_pv": native_pv,
+            "native_pv": {"amount": native_pv.to_string(), "currency": currency},
             "pv": native_pv * 2.0,
         })
     }
@@ -1003,6 +1058,48 @@ mod tests {
         assert_eq!(eur[0].pv, 13.0);
         assert_eq!(eur[1].principal, 100.0);
         assert_eq!(ladders[1].rows[0].pv, 18.0);
+    }
+
+    #[test]
+    fn period_reporting_preserves_exact_pv_money_and_qualified_zeroes() {
+        use finstack_quant_core::dates::{Period, PeriodId};
+        use finstack_quant_core::money::Money;
+        use time::macros::date;
+
+        let mut long = flow("2026-04-01", "USD", "fixed", 0.0, 0.0);
+        let mut short = long.clone();
+        long["native_pv"]["amount"] = "9007199254740992.01".into();
+        short["native_pv"]["amount"] = "-9007199254740992".into();
+        let zero = flow("2026-04-01", "EUR", "fixed", 0.0, 0.0);
+        let mut excluded = flow("2026-04-01", "GBP", "pik", 3.0, 0.0);
+        excluded["native_pv"] = serde_json::Value::Null;
+        let envelope = envelope(vec![long, zero, short, excluded]);
+        let table = envelope.to_table().expect("numeric presentation");
+        let finstack_quant_core::table::TableColumnData::NullableFloat64(native) =
+            &table.column("native_pv").unwrap().data
+        else {
+            panic!("native PV must preserve missingness")
+        };
+        assert_eq!(native[1], Some(0.0));
+        assert_eq!(native[3], None);
+        let year = Period {
+            id: PeriodId::annual(2026).expect("annual"),
+            start: date!(2026 - 01 - 01),
+            end: date!(2027 - 01 - 01),
+            is_actual: false,
+        };
+        let totals = envelope
+            .native_pv_by_period(&[year])
+            .expect("period report");
+        assert_eq!(
+            totals.get_amount("2026", Currency::USD),
+            Some(Money::from_decimal_str("0.01", Currency::USD).unwrap())
+        );
+        assert_eq!(
+            totals.get_amount("2026", Currency::EUR),
+            Some(Money::zero(Currency::EUR))
+        );
+        assert_eq!(totals.get_amount("2026", Currency::GBP), None);
     }
 
     #[test]
@@ -1047,6 +1144,54 @@ mod tests {
     }
 
     #[test]
+    fn fixed_fee_exports_outstanding_on_its_settlement_date() {
+        use finstack_quant_cashflows::builder::{CashFlowSchedule, FeeSpec};
+        use finstack_quant_core::{cashflow::CFKind, money::Money};
+        use time::macros::date;
+
+        let cash = |amount| Money::from((amount, Currency::USD));
+        let economic = date!(2025 - 02 - 10);
+        let mut builder = CashFlowSchedule::builder();
+        let _ = builder
+            .principal(
+                cash(100_000_000_i64),
+                date!(2025 - 01 - 01),
+                date!(2026 - 01 - 01),
+            )
+            .add_principal_event(
+                economic,
+                date!(2025 - 02 - 14),
+                cash(-80_000_000),
+                None,
+                CFKind::Amortization,
+            );
+        for date in [date!(2025 - 02 - 07), economic, date!(2025 - 02 - 12)] {
+            let _ = builder.fee(FeeSpec::Fixed {
+                date,
+                amount: cash(1_000),
+            });
+        }
+        let terms = super::CashflowExportTerms::from_schedule(builder.build(None).unwrap())
+            .with_schedule_balances()
+            .unwrap();
+        let fee_balances: Vec<_> = terms
+            .schedule
+            .get_flows()
+            .iter()
+            .zip(terms.flow_balances.unwrap())
+            .filter_map(|(row, balance)| (row.get_kind() == CFKind::Fee).then_some(balance))
+            .collect();
+        assert_eq!(
+            fee_balances,
+            [
+                Some((100_000_000.0, 100_000_000.0)),
+                None,
+                Some((20_000_000.0, 20_000_000.0))
+            ]
+        );
+    }
+
+    #[test]
     fn accrual_start_balances_propagates_replay_errors_and_skips_issueless() {
         use finstack_quant_cashflows::builder::{CashFlowMeta, CashFlowSchedule, Notional};
         use finstack_quant_core::cashflow::{CFKind, CashFlowAccrual, CashFlowParams};
@@ -1081,7 +1226,8 @@ mod tests {
             Notional::par(100.0, Currency::USD).expect("notional"),
             DayCount::Act360,
             CashFlowMeta::default(),
-        );
+        )
+        .expect("valid schedule fixture");
         assert!(
             super::accrual_start_balances(&issueless)
                 .expect("issueless returns Ok(None)")
@@ -1110,8 +1256,7 @@ mod tests {
                 ..CashFlowMeta::default()
             },
         );
-        let err = super::accrual_start_balances(&corrupt)
-            .expect_err("over-repayment must not be swallowed");
+        let err = corrupt.expect_err("over-repayment must prevent admission");
         assert!(matches!(err, finstack_quant_core::Error::Validation(_)));
     }
 

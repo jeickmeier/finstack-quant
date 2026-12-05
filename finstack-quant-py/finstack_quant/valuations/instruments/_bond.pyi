@@ -906,21 +906,6 @@ class Bond(_FactoryOnly):
         """
         ...
     @property
-    def accrual_method(self) -> str:
-        """
-        Accrual method (serde string).
-
-        Returns
-        -------
-        str
-            ``"linear"`` unless overridden.
-
-        Notes
-        -----
-        This accessor does not raise; it returns the stored value.
-        """
-        ...
-    @property
     def settlement_convention(self) -> dict[str, object] | None:
         """
         Settlement convention (settlement lag, ex-coupon period) in serde form.
@@ -928,7 +913,7 @@ class Bond(_FactoryOnly):
         Returns
         -------
         dict[str, object] | None
-            ``{"settlement_days": ..., "ex_coupon_days": ..., "ex_coupon_calendar_id": ...}`` or ``None``.
+            ``{"settlement_days": ..., "ex_coupon_days": ..., "ex_coupon_calendar_id": ..., "ex_coupon_after_record": ...}`` or ``None``.
 
         Notes
         -----
@@ -1437,26 +1422,6 @@ class BondBuilder(_FactoryOnly):
             If the builder was already consumed by ``build()`` or ``value`` does not deserialize as a ``CashFlowSchedule``.
         """
         ...
-    def accrual_method(self, value: str) -> BondBuilder:
-        """
-        Set the accrual method.
-
-        Parameters
-        ----------
-        value : str
-            Accrual method (serde string). ``"linear"`` is the default.
-
-        Returns
-        -------
-        BondBuilder
-            ``self``, for chaining.
-
-        Raises
-        ------
-        ValueError
-            If the builder was already consumed by ``build()`` or ``value`` is not a recognized name.
-        """
-        ...
     def settlement_convention(self, value: BondSettlementConvention) -> BondBuilder:
         """
         Set the settlement convention (settlement lag and ex-coupon period).
@@ -1464,7 +1429,7 @@ class BondBuilder(_FactoryOnly):
         Parameters
         ----------
         value : BondSettlementConvention
-            Rust ``BondSettlementConvention`` in serde form (a ``dict``); every key is optional, e.g. ``{"settlement_days": 2, "ex_coupon_days": 0, "ex_coupon_calendar_id": None}``.
+            Rust ``BondSettlementConvention`` in serde form (a ``dict``); every key is optional, e.g. ``{"settlement_days": 2, "ex_coupon_days": 0, "ex_coupon_calendar_id": None}``. Set ``ex_coupon_after_record`` when settlement on the record date retains the coupon.
 
         Returns
         -------

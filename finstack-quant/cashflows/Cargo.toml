@@ -14,6 +14,7 @@ autotests = false
 finstack-quant-core = { path = "../core", version = "0.11.0-dev.202610210600", default-features = false }
 indexmap = { workspace = true, features = ["serde"] }
 jsonschema = { version = "0.28", default-features = false, optional = true }
+num-rational = "0.4"
 rust_decimal = { workspace = true }
 schemars = { workspace = true, optional = true }
 serde = { workspace = true, features = ["derive"] }

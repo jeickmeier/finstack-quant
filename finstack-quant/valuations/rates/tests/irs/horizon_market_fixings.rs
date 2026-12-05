@@ -136,6 +136,8 @@ fn sofr_market(as_of: Date, fixings_from: Date) -> MarketContext {
         .insert(forward)
         .expect("insert market curve")
         .insert_series(sofr_fixings(fixings_from, history_end))
+        .with_published_fixings(as_of, vec!["USD-SOFR".into()])
+        .expect("as-of SOFR release")
 }
 
 fn theta(instrument: &dyn Instrument, market: &MarketContext, as_of: Date) -> f64 {
@@ -154,18 +156,19 @@ fn ois_swap_theta_observes_crossed_sofr_fixings_at_the_as_of_forward() {
         let mut swap = seasoned_ois_swap(start);
         swap.metric_pricing_overrides.theta_period = Some(Tenor::parse(period).expect("tenor"));
 
-        // Ordinary pricing still requires every past fixing.
-        assert!(
-            swap.value(&market.condition(rolled).expect("condition"), rolled)
-                .is_err(),
-            "{period}: the roll must cross an unpublished SOFR fixing"
-        );
-
-        let injected = market
-            .clone()
-            .insert_series(sofr_fixings(start, rolled))
+        // Tuesday's release makes Monday's SOFR fixing observable.
+        let closing = market
+            .roll_fixing_publications(as_of, rolled)
             .condition(rolled)
             .expect("condition");
+        let missing = swap.value(&closing, rolled).expect_err("crossed fixing");
+        assert!(
+            missing
+                .to_string()
+                .contains("Missing fixing for 'USD-SOFR' on 2025-02-03")
+        );
+
+        let injected = closing.insert_series(sofr_fixings(start, rolled.previous_day().unwrap()));
         let expected = swap.value(&injected, rolled).expect("rolled PV").amount()
             - swap.value(&market, as_of).expect("base PV").amount();
         let actual = theta(&swap, &market, as_of);
@@ -206,14 +209,16 @@ fn ois_swap_carry_decomposition_observes_crossed_sofr_fixings_at_the_as_of_forwa
         let mut swap = seasoned_ois_swap(start);
         swap.metric_pricing_overrides.theta_period = Some(Tenor::parse(period).expect("tenor"));
 
-        // Carry reprices on the unrolled curves; without the crossed SOFR
-        // fixings that reprice fails.
+        // Carry reprices on the unrolled curves after the horizon's SOFR release.
+        let closing = market.roll_fixing_publications(as_of, rolled);
+        let missing = swap.value(&closing, rolled).expect_err("crossed fixing");
         assert!(
-            swap.value(&market, rolled).is_err(),
-            "{period}: the horizon must cross an unpublished SOFR fixing"
+            missing
+                .to_string()
+                .contains("Missing fixing for 'USD-SOFR' on 2025-02-03")
         );
 
-        let injected = market.clone().insert_series(sofr_fixings(start, rolled));
+        let injected = closing.insert_series(sofr_fixings(start, rolled.previous_day().unwrap()));
         let expected_pv_change = swap.value(&injected, rolled).expect("horizon PV").amount()
             - swap.value(&market, as_of).expect("base PV").amount();
 
@@ -261,8 +266,9 @@ fn ois_swap_iterative_breakeven_observes_crossed_sofr_fixings_at_the_as_of_forwa
             target: BreakevenTarget::Ytm,
             mode: BreakevenMode::Iterative,
         });
+    let closing = market.roll_fixing_publications(as_of, rolled);
     assert!(
-        swap.value(&market, rolled).is_err(),
+        swap.value(&closing, rolled).is_err(),
         "the horizon must cross an unpublished SOFR fixing"
     );
 
@@ -294,7 +300,7 @@ fn ois_swap_iterative_breakeven_observes_crossed_sofr_fixings_at_the_as_of_forwa
         )
         .cloned()
         .collect();
-    let injected = market.insert_series(sofr_fixings(start, rolled));
+    let injected = closing.insert_series(sofr_fixings(start, rolled.previous_day().unwrap()));
     let bumps: Vec<_> = rate_curves
         .into_iter()
         .map(|id| {

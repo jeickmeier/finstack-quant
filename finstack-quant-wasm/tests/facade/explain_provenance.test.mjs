@@ -57,10 +57,20 @@ test('explain attaches a cashflow trace that sums to the price', () => {
     assert.equal(type, 'pricing');
     assert.ok(entries.length > 0);
     assert.ok(entries.every((entry) => entry.kind === 'cashflow_pv'));
-    assert.equal(
-      entries.every((entry) => typeof entry.survival_probability === 'number'),
-      model === 'hazard_rate'
-    );
+    const [funding, ...holderPayments] = entries;
+    assert.equal(funding.date, asOf);
+    assert.ok(funding.cashflow_amount < 0);
+    assert.equal(funding.pv_amount, 0);
+    assert.equal(funding.survival_probability, undefined);
+    assert.ok(holderPayments.length > 0);
+    for (const entry of holderPayments) {
+      assert.ok(entry.cashflow_amount > 0);
+      if (model === 'hazard_rate') {
+        assert.ok(entry.survival_probability > 0 && entry.survival_probability < 1);
+      } else {
+        assert.equal(entry.survival_probability, undefined);
+      }
+    }
     const total = entries.reduce((sum, entry) => sum + entry.pv_amount, 0);
     assert.ok(Math.abs(total - result.value.amount) < 0.01, `${name}: ${total}`);
 

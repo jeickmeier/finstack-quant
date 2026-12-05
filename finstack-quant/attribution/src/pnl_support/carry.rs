@@ -39,6 +39,20 @@ pub(crate) struct TotalReturnCarryInputs {
     pub num_repricings: usize,
 }
 
+/// Keep the opening curves and realize their projected resets through the closing cutoff.
+pub(crate) fn frozen_market_at_horizon(
+    instrument: &dyn Instrument,
+    opening: &MarketContext,
+    as_of_t0: Date,
+    as_of_t1: Date,
+) -> Result<MarketContext> {
+    if as_of_t0 == as_of_t1 {
+        return Ok(opening.clone());
+    }
+    let schedule = instrument.cashflow_schedule(opening, as_of_t0)?;
+    finstack_quant_cashflows::fixings::project_fixings(opening, &schedule, as_of_t0, as_of_t1)
+}
+
 /// Gather the repricing-based pieces of the carry decomposition over `[as_of_t0, as_of_t1]`,
 /// pricing on `market` (the market on which `theta` was computed: `market_t0` for the parallel
 /// path, the accumulated market for the waterfall path). Accrued and YTM are read via the
@@ -48,6 +62,7 @@ pub(crate) struct TotalReturnCarryInputs {
 pub(crate) fn total_return_carry_inputs(
     instrument: &dyn Instrument,
     market: &MarketContext,
+    horizon_market: &MarketContext,
     as_of_t0: Date,
     as_of_t1: Date,
     currency: Currency,
@@ -93,7 +108,7 @@ pub(crate) fn total_return_carry_inputs(
     num_repricings += 1;
     let accrued_t1 = instrument
         .price_with_metrics(
-            market,
+            horizon_market,
             as_of_t1,
             &[MetricId::Accrued],
             PricingOptions::default(),
@@ -108,7 +123,7 @@ pub(crate) fn total_return_carry_inputs(
     let flat_window_diff = match ytm {
         Some(ytm) => flat_window_diff_from_ytm(
             instrument,
-            market,
+            (market, horizon_market),
             as_of_t0,
             as_of_t1,
             currency,
@@ -144,14 +159,14 @@ pub(crate) fn total_return_carry_inputs(
 /// `F_t1 - F_t0` on a flat-YTM(t0) curve, or `None` if flat pricing is unavailable.
 pub(super) fn flat_window_diff_from_ytm(
     instrument: &dyn Instrument,
-    market: &MarketContext,
+    markets: (&MarketContext, &MarketContext),
     as_of_t0: Date,
     as_of_t1: Date,
     currency: Currency,
     ytm: f64,
     num_repricings: &mut usize,
 ) -> Result<Option<Money>> {
-    let Ok(flat) = build_flat_ytm_market(instrument, market, ytm) else {
+    let Ok(flat) = build_flat_ytm_market(instrument, markets.0, ytm) else {
         return Ok(None);
     };
     *num_repricings += 1;
@@ -160,7 +175,10 @@ pub(super) fn flat_window_diff_from_ytm(
     };
     let f_t0 = f_t0.amount();
     *num_repricings += 1;
-    let Ok(f_t1) = instrument.value(&flat, as_of_t1) else {
+    let Ok(flat_horizon) = build_flat_ytm_market(instrument, markets.1, ytm) else {
+        return Ok(None);
+    };
+    let Ok(f_t1) = instrument.value(&flat_horizon, as_of_t1) else {
         return Ok(None);
     };
     let f_t1 = f_t1.amount();

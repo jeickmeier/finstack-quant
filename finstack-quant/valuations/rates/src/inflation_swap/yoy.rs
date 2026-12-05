@@ -437,6 +437,10 @@ impl YoYInflationSwap {
 impl YoYInflationSwapBuilder {}
 
 impl finstack_quant_valuations_core::instruments::Instrument for YoYInflationSwap {
+    fn cashflow_discount_curve(&self) -> Option<&finstack_quant_core::types::CurveId> {
+        Some(&self.discount_curve_id)
+    }
+
     impl_instrument_base!(
         finstack_quant_valuations_core::pricer::InstrumentType::YoYInflationSwap,
         crate::RATES
@@ -535,7 +539,7 @@ impl finstack_quant_cashflows::CashflowScheduleSource for YoYInflationSwap {
                     ..Default::default()
                 },
             },
-        );
+        )?;
         Ok(schedule.with_representation(
             finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
         ))

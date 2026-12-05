@@ -495,7 +495,7 @@ impl InflationLinkedBond {
                 .build()?
             });
         }
-        Ok(finstack_quant_cashflows::schedule_from_classified_flows(
+        finstack_quant_cashflows::schedule_from_classified_flows(
             flows,
             self.day_count,
             finstack_quant_cashflows::ScheduleBuildOpts {
@@ -505,7 +505,7 @@ impl InflationLinkedBond {
                     ..Default::default()
                 },
             },
-        ))
+        )
     }
 
     /// Real accrued interest at `as_of` on the real schedule, from the shared
@@ -773,6 +773,10 @@ impl InflationLinkedBond {
 
 // Explicit Instrument trait implementation (replaces macro for better IDE visibility)
 impl finstack_quant_valuations_core::instruments::Instrument for InflationLinkedBond {
+    fn cashflow_discount_curve(&self) -> Option<&finstack_quant_core::types::CurveId> {
+        Some(&self.discount_curve_id)
+    }
+
     fn cashflow_export_terms(
         &self,
         market: &finstack_quant_core::market_data::context::MarketContext,
@@ -891,14 +895,14 @@ impl finstack_quant_cashflows::CashflowScheduleSource for InflationLinkedBond {
         as_of: Date,
     ) -> Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
         if self.issue_date >= self.maturity {
-            return Ok(finstack_quant_cashflows::schedule_from_classified_flows(
+            return finstack_quant_cashflows::schedule_from_classified_flows(
                 Vec::new(),
                 self.day_count,
                 finstack_quant_cashflows::ScheduleBuildOpts {
                     notional_hint: Some(self.notional),
                     ..Default::default()
                 },
-            ));
+            );
         }
         let periods = self.periods()?;
         let coupon_rate = self.real_coupon_rate()?;
@@ -935,7 +939,7 @@ impl finstack_quant_cashflows::CashflowScheduleSource for InflationLinkedBond {
                 self.deflation_protection != DeflationProtection::None,
             )?;
             detailed_flows.push({
-                // The par change equals the cash (record CORE-CONVENTIONS-015 #4).
+                // Indexed cash settles the redemption of the bond's real face.
                 let cash = self.notional.checked_mul_f64(principal_ratio)?;
                 finstack_quant_core::cashflow::CashFlowParams::new(
                     principal_date,
@@ -945,7 +949,7 @@ impl finstack_quant_cashflows::CashflowScheduleSource for InflationLinkedBond {
                     0.0,
                     None,
                 )
-                .with_principal_delta(cash.checked_neg())
+                .with_principal_delta(self.notional.checked_neg())
                 .with_principal_date(principal_date)
                 .build()?
             });
@@ -955,10 +959,14 @@ impl finstack_quant_cashflows::CashflowScheduleSource for InflationLinkedBond {
             detailed_flows,
             self.day_count,
             finstack_quant_cashflows::ScheduleBuildOpts {
-                notional_hint: Some(self.notional),
+                notional_hint: Some(if principal_date > as_of {
+                    self.notional
+                } else {
+                    Money::zero(self.notional.currency())
+                }),
                 ..Default::default()
             },
-        );
+        )?;
         Ok(schedule.with_representation(
             finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
         ))

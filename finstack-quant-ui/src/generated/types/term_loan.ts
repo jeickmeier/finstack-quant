@@ -661,10 +661,6 @@ export type Id4 = string;
  */
 export type Decimal7 = string;
 /**
- * Opaque string identifier.
- */
-export type Id5 = string;
-/**
  * Day-count convention.
  */
 export type DayCount1 =
@@ -682,6 +678,10 @@ export type DayCount1 =
   | "act_act_isma"
   | "act_act_afb"
   | "bus_252";
+/**
+ * Opaque string identifier.
+ */
+export type Id5 = string;
 /**
  * Exact decimal encoded as a JSON string.
  */
@@ -2257,7 +2257,8 @@ export interface Money5 {
     | "ZWL";
 }
 /**
- * Payment frequency for coupons/fees
+ * Payment frequency for coupons and fees. Simple term resets may be more
+ * frequent, with their interest settling together on the payment date.
  */
 export interface Tenor {
   /**
@@ -3010,11 +3011,9 @@ export interface DE805C3231C7C576C5303 {
  * An observation exactly on the cutoff prefers a published same-day fixing
  * when the series has one, otherwise projects on the curve clock.
  *
- * The [`FloatingRateFallback`] policy applies when projection fails and never
- * fills a gap in a supplied fixing series (see its doc): `Error` (the
- * default) fails the build with a descriptive message naming the date,
- * index, and expected series id; `FixedRate(r)` uses `r` as the index rate
- * for the whole coupon; `SpreadOnly` projects spread-only.
+ * Published observations must be supplied exactly. Only pending observations
+ * use a projection curve; missing dependencies are reported as errors.
+ *
  *
  * # Example
  *
@@ -3041,7 +3040,7 @@ export interface DE805C3231C7C576C5303 {
  *     fixing_calendar_id: None,
  *     compounding: None,
  *     overnight_basis: None,
- *     fallback: Default::default(),
+ *     index_day_count: None,
  * };
  * ```
  */
@@ -3069,20 +3068,6 @@ export interface D_082C9Df57E6F2F432594 {
    */
   compounding?: D_7Ce89Bf77E1734D78Fe6 | null;
   /**
-   * Policy when projecting a coupon fails; see [`FloatingRateFallback`]
-   * for when it applies and what it replaces.
-   *
-   * Defaults to `Error`, which surfaces projection failures.
-   * Set to `SpreadOnly` for spread-only projection, or `FixedRate(r)`
-   * to use a fixed index rate.
-   */
-  fallback?:
-    | "error"
-    | "spread_only"
-    | {
-        fixed_rate: Decimal5;
-      };
-  /**
    * Optional calendar for rate fixing (reset lag).
    *
    * If not provided, defaults to the coupon schedule calendar.
@@ -3102,6 +3087,12 @@ export interface D_082C9Df57E6F2F432594 {
    */
   index_cap_bp?: Decimal5 | null;
   /**
+   * Annualization convention for a custom term benchmark. Registered indices
+   * require the registered day count if this is supplied. When the custom
+   * index value period differs from the coupon period this field is required.
+   */
+  index_day_count?: DayCount1 | null;
+  /**
    * Floor on index rate in basis points (applied to index component).
    *
    * Example: index_floor_bp = Some(0.0) ensures index rate >= 0%.
@@ -3109,16 +3100,10 @@ export interface D_082C9Df57E6F2F432594 {
   index_floor_bp?: Decimal5 | null;
   index_id: Id5;
   /**
-   * Expected term-index tenor, checked against the resolved forward curve.
-   *
-   * The named forward curve is already the term index (for example a 3M
-   * EURIBOR curve) and owns the quoted tenor. Projection is
-   * `fwd.rate(reset_date)`, not a FRA-style average over
-   * `[reset, reset + tenor]`. The builder and
-   * [`RateSpec::rate_for_period`](crate::builder::RateSpec::rate_for_period)
-   * reject schedules when it disagrees with the resolved curve's tenor by
-   * more than 10%; the curve remains authoritative. Ignored for
-   * overnight-compounded legs.
+   * Contractual term-index tenor. Registered indices derive this from the
+   * benchmark conventions. An explicit tenor must match both the registry
+   * and any tenor on the resolved curve. A custom index without a specified
+   * tenor uses the contractual accrual interval. Ignored for overnight rates.
    */
   index_tenor?: Tenor1 | null;
   /**

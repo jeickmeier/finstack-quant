@@ -828,9 +828,7 @@ impl finstack_quant_valuations_core::instruments::Instrument for ConvertibleBond
         &self,
     ) -> Option<finstack_quant_cashflows::accrual::AccrualConfig> {
         Some(finstack_quant_cashflows::accrual::AccrualConfig {
-            method: finstack_quant_cashflows::accrual::AccrualMethod::Linear,
             ex_coupon: None,
-            include_pik: false,
             frequency: Some(self.cashflow_spec.frequency()),
         })
     }
@@ -959,7 +957,7 @@ impl finstack_quant_cashflows::CashflowScheduleSource for ConvertibleBond {
             } else {
                 Vec::new()
             };
-            return Ok(CashFlowSchedule::from_flows(
+            return CashFlowSchedule::from_flows(
                 flows,
                 finstack_quant_cashflows::builder::Notional::par(
                     claim.cash.amount(),
@@ -971,7 +969,7 @@ impl finstack_quant_cashflows::CashflowScheduleSource for ConvertibleBond {
                     maturity: Some(claim.delivery_date),
                     ..Default::default()
                 },
-            ));
+            );
         }
         let mut schedule = pricing::build_convertible_schedule(self, curves)?;
         let mandatory = match self.conversion.policy {
@@ -989,7 +987,7 @@ impl finstack_quant_cashflows::CashflowScheduleSource for ConvertibleBond {
                         .get_accrual()
                         .as_ref()
                         .is_some_and(|period| period.get_end() <= date)
-            });
+            })?;
         }
         Ok(schedule.with_representation(
             finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,

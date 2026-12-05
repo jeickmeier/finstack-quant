@@ -6,8 +6,8 @@
 
 use finstack_quant_cashflows::builder::{
     AmortizationSpec, CashFlowMeta, CashFlowSchedule, CouponType, FeeBase, FeeSpec,
-    FixedCouponSpec, FloatingCouponSpec, FloatingLegCompounding, FloatingRateFallback,
-    FloatingRateSpec, Notional, OvernightIndexConstraintApplication, ScheduleParams,
+    FixedCouponSpec, FloatingCouponSpec, FloatingLegCompounding, FloatingRateSpec, Notional,
+    OvernightIndexConstraintApplication, ScheduleParams,
 };
 use finstack_quant_cashflows::{ScheduleBuildOpts, schedule_from_classified_flows};
 use finstack_quant_core::cashflow::{CFKind, CashFlow, CashFlowParams};
@@ -16,7 +16,7 @@ use finstack_quant_core::dates::{
     BusinessDayConvention, Date, DayCount, Period, PeriodId, StubKind, Tenor,
 };
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve, HazardCurve};
+use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve};
 use finstack_quant_core::math::interp::InterpStyle;
 use finstack_quant_core::money::Money;
 use rust_decimal::Decimal;
@@ -76,17 +76,8 @@ pub fn make_discount_market(base: Date) -> MarketContext {
         .build()
         .unwrap();
 
-    let hazard = HazardCurve::builder("USD-CREDIT")
-        .base_date(base)
-        .recovery_rate(0.40)
-        .knots([(0.0, 0.015), (5.0, 0.015), (10.0, 0.015)])
-        .build()
-        .unwrap();
-
     MarketContext::new()
         .insert(disc)
-        .expect("insert market curve")
-        .insert(hazard)
         .expect("insert market curve")
 }
 
@@ -206,7 +197,7 @@ pub fn term_float_spec(frequency: Tenor) -> FloatingCouponSpec {
             fixing_calendar_id: None,
             compounding: None,
             overnight_basis: None,
-            fallback: FloatingRateFallback::Error,
+            index_day_count: None,
         },
         coupon_type: CouponType::Cash,
         schedule: float_params(frequency),
@@ -235,7 +226,7 @@ pub fn overnight_float_spec(
             fixing_calendar_id: None,
             compounding: Some(method),
             overnight_basis: Some(DayCount::Act360),
-            fallback: FloatingRateFallback::Error,
+            index_day_count: None,
         },
         coupon_type: CouponType::Cash,
         schedule: float_params(frequency),
@@ -365,16 +356,13 @@ pub fn make_amortizing_schedule(base: Date, n_periods: usize) -> CashFlowSchedul
     let flows: Vec<CashFlow> = (0..n_periods)
         .map(|i| {
             let days = ((i + 1) as i64) * 90;
-            CashFlowParams::new(
-                base + time::Duration::days(days),
-                None,
-                Money::new(per, Currency::USD).expect("valid money fixture"),
-                CFKind::Amortization,
-                0.25,
-                None,
-            )
-            .build()
-            .expect("valid cashflow")
+            let date = base + time::Duration::days(days);
+            let amount = Money::new(per, Currency::USD).expect("valid repayment");
+            CashFlowParams::new(date, None, amount, CFKind::Amortization, 0.25, None)
+                .with_principal_delta(amount.checked_neg())
+                .with_principal_date(date)
+                .build()
+                .expect("valid cashflow")
         })
         .collect();
 
@@ -391,6 +379,7 @@ pub fn make_amortizing_schedule(base: Date, n_periods: usize) -> CashFlowSchedul
             },
         },
     )
+    .expect("valid schedule fixture")
 }
 
 pub fn five_year_fixed_json() -> &'static str {

@@ -39,6 +39,7 @@ const discount = {
 };
 const supplemental = {
   ...calibrated,
+  published_fixings: { "USD-SOFR": "2026-05-08" },
   curves: [...curves, discount],
   prices: { ...calibrated.prices, "USD/CSA": { unitless: 1.25 } },
   hierarchy: {

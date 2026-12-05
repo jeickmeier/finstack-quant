@@ -51,7 +51,7 @@ pub(super) fn instrument_cashflow() -> Result<Vec<Value>> {
             "rate": 0.0425,
             "discount_factor": 0.9789,
             "discount_curve_id": "USD-OIS",
-            "native_pv": 20_801.625,
+            "native_pv": {"amount": "20801.625", "currency": "USD"},
             "pv": 20_801.625
         }],
         "total_pv": 20_801.625,
@@ -844,6 +844,7 @@ pub(super) fn bond_settlement_convention() -> Result<Vec<Value>> {
             settlement_days: 1,
             ex_coupon_days: 0,
             ex_coupon_calendar_id: Some(finstack_quant_core::types::CalendarId::new("sifma")),
+            ex_coupon_after_record: false,
         },
     )
 }

@@ -38,8 +38,6 @@ pub(crate) mod schedule;
 mod vectors;
 
 pub(crate) use amortization::AmortizationSpec;
-#[cfg(test)]
-pub(crate) use coupon::FloatingRateFallback;
 pub(crate) use coupon::{
     CouponType, FixedCouponSpec, FloatingCouponSpec, FloatingLegCompounding, FloatingRateSpec,
     OvernightIndexConstraintApplication, StepUpCouponSpec,

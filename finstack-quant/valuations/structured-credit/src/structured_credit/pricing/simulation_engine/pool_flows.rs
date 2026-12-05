@@ -872,8 +872,13 @@ pub(super) fn calculate_pool_flows_with_rates(
             0.0
         };
 
-        total_scheduled =
-            total_scheduled.checked_add(Money::from_model_value(scheduled_principal, currency)?)?;
+        // Admit each projected balance once. Their differences conserve par over
+        // the life of the asset, including its final balloon payment.
+        let open = Money::from_model_value(balance_after_default, currency)?;
+        let after_scheduled =
+            Money::from_model_value(balance_after_default - scheduled_principal, currency)?;
+        total_scheduled = total_scheduled
+            .checked_add(open.checked_sum_exact([after_scheduled.checked_neg()])?)?;
 
         // Scheduled principal arrears a curing balance repays this period.
         let mut cured_arrears_principal = 0.0_f64;
@@ -984,7 +989,10 @@ pub(super) fn calculate_pool_flows_with_rates(
         } else {
             (card_base.unwrap_or(balance_after_sched) * period_smm).min(balance_after_sched)
         };
-        total_prepay = total_prepay.checked_add(Money::from_model_value(prepay_amt, currency)?)?;
+        let balance_after_prepay = balance_after_default - scheduled_principal - prepay_amt;
+        let after_prepay = Money::from_model_value(balance_after_prepay, currency)?;
+        total_prepay = total_prepay
+            .checked_add(after_scheduled.checked_sum_exact([after_prepay.checked_neg()])?)?;
         // Prepayment penalties reach the trust as interest.
         if let Some(penalty) = &state.pool_state.prepayment_penalty[i] {
             let curve = match penalty.discount_curve_id() {
@@ -1023,8 +1031,7 @@ pub(super) fn calculate_pool_flows_with_rates(
             special_servicing_fees += fee;
         }
 
-        let new_balance =
-            balance_after_default - scheduled_principal - prepay_amt - cured_arrears_principal;
+        let new_balance = balance_after_prepay - cured_arrears_principal;
         state.pool_state.balances[i] = new_balance.max(0.0);
     }
 

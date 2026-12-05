@@ -794,7 +794,7 @@ fn ois_control_lookback_shift_and_cutoff_match_manual_products() {
                 )
                 .unwrap(),
             );
-            let expected = "Missing fixing for 'USD-OIS' on 2024-12-31 in series 'FIXING:USD-OIS': no exact observation: Requested item not found: series 'FIXING:USD-OIS' observation on 2024-12-31";
+            let expected = "Validation error: Missing fixing for 'USD-OIS' on 2024-12-31 in series 'FIXING:USD-OIS': no exact observation: Requested item not found: series 'FIXING:USD-OIS' observation on 2024-12-31 (valuation date: 2025-01-02)";
             for error in [
                 swap.value(&missing, as_of).unwrap_err(),
                 swap.cashflow_schedule(&missing, as_of).unwrap_err(),
@@ -1043,6 +1043,7 @@ fn ois_control_compounded_spread_stays_on_daily_projection() {
     let compounding = FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 };
     let project = |need_observation_exposures| {
         project_overnight_coupon(OvernightCouponProjectionInput {
+            published_today: false,
             curve: OvernightProjectionCurve::Discount(curve.as_ref()),
             fixings: None,
             fixing_id: "USD-OIS",
@@ -1555,18 +1556,9 @@ fn ois_control_calendar_range_exhaustion_preserves_errors() {
     );
 }
 
-#[test]
-fn ois_control_nonbusiness_minimum_date_preserves_success() {
-    // USNY is rule-only (no lunar/equinox tables or Easter), so it is
-    // defined at Date::MIN, where its New Year's Day closure applies.
-    let calendar = calendar_by_id_strict("usny").unwrap();
-    let start = Date::MIN;
-    assert!(!calendar.is_business_day(start).expect("calendar lookup"));
-    let end = start.add_business_days(1, calendar).unwrap();
-    assert!(end > start && calendar.is_business_day(end).expect("calendar lookup"));
-    let alpha = (end - start).whole_days() as f64 / 360.0;
+fn minimum_date_swap(start: Date, end: Date) -> (InterestRateSwap, MarketContext) {
     let mut swap = compact_swap();
-    swap.id = "OIS-NONBUSINESS-MINIMUM-DATE".into();
+    swap.id = "OIS-MINIMUM-DATE".into();
     swap.fixed_leg.start = start;
     swap.fixed_leg.end = end;
     swap.fixed_leg.stub = StubKind::ShortBack;
@@ -1580,6 +1572,62 @@ fn ois_control_nonbusiness_minimum_date_preserves_success() {
     swap.float_leg.reset_lag_days = 0;
     swap.float_leg.fixing_calendar_id = Some("usny".into());
     swap.validate().unwrap();
+    let market = MarketContext::new()
+        .insert(
+            DiscountCurve::builder("USD-OIS")
+                .base_date(start)
+                .day_count(DayCount::Act365F)
+                .knots([(0.0, 1.0), (1.0, 0.96)])
+                .interp(InterpStyle::Linear)
+                .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+                .build()
+                .unwrap(),
+        )
+        .expect("insert market curve");
+    assert!(market.get_forward("USD-OIS").is_err());
+    (swap, market)
+}
+
+#[test]
+fn ois_control_nonbusiness_minimum_date_requires_preceding_fixing() {
+    let calendar = calendar_by_id_strict("usny").unwrap();
+    let start = Date::MIN;
+    assert!(!calendar.is_business_day(start).unwrap());
+    let end = start.add_business_days(1, calendar).unwrap();
+    let (swap, market) = minimum_date_swap(start, end);
+    let expected =
+        finstack_quant_core::Error::from(finstack_quant_core::InputError::AdjustmentFailed {
+            date: start,
+            convention: BusinessDayConvention::Preceding,
+        });
+    assert_eq!(
+        adjust(start, BusinessDayConvention::Preceding, calendar).unwrap_err(),
+        expected
+    );
+    let pricing_error = swap.value(&market, start).unwrap_err();
+    let schedule_error = swap.cashflow_schedule(&market, start).unwrap_err();
+    assert_eq!(pricing_error, expected);
+    assert_eq!(schedule_error, expected);
+    emit(
+        "ois_p3/nonbusiness_minimum_date",
+        json!({
+            "fixture": {"instrument": swap, "market": market, "as_of": start.to_string(),
+                "source": "discount", "fixing_calendar": "usny"},
+            "reference": {"start_is_business_day": false, "first_business_day": end.to_string(),
+                "required_fixing_convention": "preceding", "expected_error": expected},
+            "errors": {"value": pricing_error, "cashflow_schedule": schedule_error},
+        }),
+    );
+}
+
+#[test]
+fn ois_control_first_business_day_projects_overnight_fixing() {
+    let calendar = calendar_by_id_strict("usny").unwrap();
+    let start = Date::MIN.add_business_days(1, calendar).unwrap();
+    let end = start.add_business_days(1, calendar).unwrap();
+    assert!(calendar.is_business_day(start).unwrap() && calendar.is_business_day(end).unwrap());
+    let alpha = (end - start).whole_days() as f64 / 360.0;
+    let (swap, market) = minimum_date_swap(start, end);
     assert_eq!(swap.default_model(), ModelKey::Discounting);
     assert_eq!(swap.side, PayReceive::Pay);
     assert_eq!(swap.fixed_leg.rate, dec!(0.04));
@@ -1594,8 +1642,7 @@ fn ois_control_nonbusiness_minimum_date_preserves_success() {
     assert_eq!(swap.float_leg.discount_curve_id.as_str(), "USD-OIS");
     assert_eq!(swap.float_leg.forward_curve_id.as_str(), "USD-OIS");
 
-    // ShortBack rolls forward from Date::MIN, so neither schedule generation
-    // nor the fixed stub classification needs an unsupported earlier date.
+    // Both legs accrue over the same first full, representable overnight interval.
     for periods in [
         build_periods(swap.fixed_leg.schedule_params(false)).unwrap(),
         build_periods(swap.float_leg.schedule_params("weekends_only", None, false)).unwrap(),
@@ -1620,19 +1667,6 @@ fn ois_control_nonbusiness_minimum_date_preserves_success() {
         end
     );
 
-    let market = MarketContext::new()
-        .insert(
-            DiscountCurve::builder("USD-OIS")
-                .base_date(start)
-                .day_count(DayCount::Act365F)
-                .knots([(0.0, 1.0), (1.0, 0.96)])
-                .interp(InterpStyle::Linear)
-                .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-                .build()
-                .unwrap(),
-        )
-        .expect("insert market curve");
-    assert!(market.get_forward("USD-OIS").is_err());
     let curve = market.get_discount("USD-OIS").unwrap();
     assert_eq!(curve.base_date(), start);
     let factor = curve.df_on_date(start).unwrap() / curve.df_on_date(end).unwrap();
@@ -1671,21 +1705,19 @@ fn ois_control_nonbusiness_minimum_date_preserves_success() {
             }],
         }],
     };
-    // This reference is a single dated discount ratio. It never searches
-    // backward for a fixing before the supported date range. check_price
-    // also checks exact export stability across the intervening value call.
+    // The first full fixing interval has the independently computed discount-ratio price.
     let (schedule, record) = check_price(&swap, &market, start, &oracle);
     assert_eq!(schedule.get_meta().projected_fixings.len(), 1);
     assert_eq!(schedule.get_meta().projected_fixings[0].date, start);
     emit(
-        "ois_p3/nonbusiness_minimum_date",
+        "ois_p3/first_business_day_after_minimum_date",
         json!({
             "fixture": {"instrument": swap, "market": market,
                 "as_of": start.to_string(), "model": swap.default_model(),
                 "source": "discount", "fixing_calendar": "usny",
                 "payment_calendar": "weekends_only"},
-            "reference": {"start_is_business_day": false,
-                "first_business_day": end.to_string(), "observation_count": 1,
+            "reference": {"start_is_business_day": true,
+                "first_business_day": start.to_string(), "observation_count": 1,
                 "factor": factor, "alpha": alpha, "raw_rate_decimal": rate,
                 "float_amount_usd": floating_amount, "fixed_amount_usd": fixed_amount,
                 "discount_to_as_of": discount, "payer_pv_usd": oracle.pv()},

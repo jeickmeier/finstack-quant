@@ -59,7 +59,6 @@ impl CompiledCashFlowPlan {
             self.issue,
             self.notional.initial.currency(),
             &self.amort_setup,
-            Decimal::ZERO,
             state,
         )?;
         if let Some((_, balance)) = state.outstanding_history.last_mut() {
@@ -73,22 +72,13 @@ impl CompiledCashFlowPlan {
         &self,
         d: Date,
         state: &mut BuildState,
-    ) -> finstack_quant_core::Result<Decimal> {
+    ) -> finstack_quant_core::Result<()> {
         let first = self.principal_events.partition_point(|ev| ev.date < d);
-        let mut funded = Decimal::ZERO;
         for ev in self.principal_events[first..]
             .iter()
             .take_while(|ev| ev.date == d)
         {
             apply_principal_event(ev, &mut state.outstanding, &mut state.flows)?;
-            let delta = ev.delta.amount_decimal();
-            if ev.kind == CFKind::Notional && delta > Decimal::ZERO {
-                funded = funded.checked_add(delta).ok_or_else(|| {
-                    finstack_quant_core::Error::Validation(
-                        "funding exceeds the supported decimal range".into(),
-                    )
-                })?;
-            }
         }
         if state.outstanding < Decimal::ZERO {
             return Err(finstack_quant_core::Error::Validation(format!(
@@ -96,7 +86,7 @@ impl CompiledCashFlowPlan {
                 state.outstanding
             )));
         }
-        Ok(funded)
+        Ok(())
     }
 
     /// Handle maturity redemption: emit final principal repayment if outstanding > 0.
@@ -136,28 +126,12 @@ impl CompiledCashFlowPlan {
         market: ResolvedFloatMarket<'_>,
     ) -> finstack_quant_core::Result<()> {
         let ccy = self.notional.initial.currency();
-        let pik_to_add = emit_fixed_coupons_on(d, &self.fixed_schedules, ccy, state)?
-            .checked_add(emit_float_coupons_on(
-                d,
-                &self.float_schedules,
-                ccy,
-                market,
-                state,
-            )?)
-            .ok_or_else(|| {
-                finstack_quant_core::Error::Validation(
-                    "accumulated PIK principal exceeds the supported decimal range".into(),
-                )
-            })?;
-        if pik_to_add > rust_decimal::Decimal::ZERO {
-            state.outstanding = state.outstanding.checked_add(pik_to_add).ok_or_else(|| {
-                finstack_quant_core::Error::Validation(
-                    "outstanding principal exceeds the supported decimal range".into(),
-                )
-            })?;
-        }
-        let funded = self.process_principal_events(d, state)?;
-        emit_amortization_on(d, ccy, &self.amort_setup, funded, state)?;
+        let mut stock = Money::from_decimal(state.outstanding, ccy);
+        emit_fixed_coupons_on(d, &self.fixed_schedules, ccy, &mut stock, state)?;
+        emit_float_coupons_on(d, &self.float_schedules, ccy, market, &mut stock, state)?;
+        state.outstanding = stock.amount_decimal();
+        self.process_principal_events(d, state)?;
+        emit_amortization_on(d, ccy, &self.amort_setup, state)?;
         emit_fees_on(
             d,
             &self.periodic_fees,
@@ -271,31 +245,13 @@ impl CompiledCashFlowPlan {
             )
         };
 
-        for (schedule, resolved_curve) in self.float_schedules.iter().zip(&resolved_curves) {
-            let Some(curve) = resolved_curve.as_deref() else {
-                continue;
-            };
-            if schedule
-                .spec
-                .rate_spec
-                .compounding
-                .is_some_and(|c| c.is_overnight())
-            {
-                continue;
-            }
-            validate_index_tenor_match(
-                schedule.spec.rate_spec.index_tenor,
-                curve,
-                schedule.spec.rate_spec.forward_curve_id.as_str(),
-            )?;
-        }
-
         self.process_issue_amortization(&mut state)?;
         for &d in self.dates.iter().filter(|&&d| d > self.issue) {
             self.process_date(
                 d,
                 &mut state,
                 ResolvedFloatMarket {
+                    snapshot: curves,
                     curves: &resolved_curves,
                     observation_date,
                     fixings: &resolved_fixings,
@@ -304,43 +260,17 @@ impl CompiledCashFlowPlan {
         }
 
         let flows = state.flows;
-        let (meta, out_day_count) = finalize_flows(
+        let (mut meta, out_day_count) = finalize_flows(
             &self.fixed_schedules,
             &self.float_schedules,
             self.issue,
             self.maturity,
             state.projected_fixings,
         );
+        meta.overnight_coupons = state.overnight_coupons;
         debug!(flows = flows.len(), "cashflow schedule: project complete");
-        let schedule =
-            CashFlowSchedule::from_flows(flows, self.notional.clone(), out_day_count, meta);
-        schedule.validate()?;
-        Ok(schedule)
+        CashFlowSchedule::from_flows(flows, self.notional.clone(), out_day_count, meta)
     }
-}
-
-/// Reject term-index tenors that disagree with the resolved forward curve's metadata tenor by > 10%.
-pub(crate) fn validate_index_tenor_match(
-    index_tenor: Option<finstack_quant_core::dates::Tenor>,
-    curve: &ForwardCurve,
-    forward_curve_id: &str,
-) -> finstack_quant_core::Result<()> {
-    let (Some(spec_tenor), Some(curve_tenor)) = (index_tenor, curve.index_tenor()) else {
-        return Ok(());
-    };
-    if spec_tenor == curve_tenor {
-        return Ok(());
-    }
-    let spec_years = spec_tenor.to_years_approx();
-    let curve_years = curve_tenor.to_years_approx();
-    if curve_years > 0.0 && spec_years > 0.0 && (spec_years - curve_years).abs() / curve_years > 0.1
-    {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "floating leg index_tenor {spec_tenor:?} ({spec_years:.6}y) disagrees with resolved \
-             forward curve '{forward_curve_id}' tenor {curve_tenor:?} ({curve_years:.6}y)"
-        )));
-    }
-    Ok(())
 }
 
 /// Build the metadata and representative day count of a compiled schedule.
@@ -365,6 +295,8 @@ fn finalize_flows(
     cals.sort_unstable();
     cals.dedup();
     let meta = CashFlowMeta {
+        untracked_principal: false,
+        overnight_coupons: Vec::new(),
         projected_fixings,
         calendar_ids: cals,
         commitment: None,

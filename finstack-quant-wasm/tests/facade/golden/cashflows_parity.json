@@ -140,6 +140,14 @@
       "maturity": "2027-01-15"
     }
   },
+  "builder.treasury_first_coupon": {
+    "accrual_end": "2025-08-31",
+    "payment": "2025-09-02",
+    "amount": {
+      "amount": "2062500",
+      "currency": "USD"
+    }
+  },
   "builder.amortizing_with_fee_and_event": {
     "flows": [
       {
@@ -234,6 +242,18 @@
           "start": "2025-10-15",
           "end": "2026-01-15",
           "day_count": "30_360",
+          "coupon_period": {
+            "start": "2025-07-15",
+            "end": "2026-01-15",
+            "day_count": "30_360",
+            "context": {
+              "calendar_id": "weekends_only",
+              "frequency": null,
+              "bus_basis": null,
+              "coupon_period": ["2025-07-15", "2026-01-15"],
+              "end_is_termination_date": false
+            }
+          },
           "context": {
             "calendar_id": "weekends_only",
             "frequency": null,
@@ -257,6 +277,18 @@
           "start": "2025-07-15",
           "end": "2025-10-15",
           "day_count": "30_360",
+          "coupon_period": {
+            "start": "2025-07-15",
+            "end": "2026-01-15",
+            "day_count": "30_360",
+            "context": {
+              "calendar_id": "weekends_only",
+              "frequency": null,
+              "bus_basis": null,
+              "coupon_period": ["2025-07-15", "2026-01-15"],
+              "end_is_termination_date": false
+            }
+          },
           "context": {
             "calendar_id": "weekends_only",
             "frequency": null,
@@ -916,17 +948,17 @@
         "date": "2025-04-15",
         "reset_date": "2025-01-15",
         "amount": {
-          "amount": "13798.604761857507",
+          "amount": "13805.548490204515",
           "currency": "USD"
         },
         "kind": "floating",
         "accrual_factor": 0.25,
-        "rate": 0.05519441904743003,
+        "rate": 0.05522219396081806,
         "accrual": {
           "start": "2025-01-15",
           "end": "2025-04-15",
           "day_count": "act_360",
-          "projected_index_rate": 0.04019441904743003,
+          "projected_index_rate": 0.04022219396081806,
           "context": {
             "calendar_id": "weekends_only",
             "frequency": null,
@@ -940,17 +972,17 @@
         "date": "2025-07-15",
         "reset_date": "2025-04-15",
         "amount": {
-          "amount": "14271.427923670792",
+          "amount": "14278.372467708648",
           "currency": "USD"
         },
         "kind": "floating",
         "accrual_factor": 0.25277777777777777,
-        "rate": 0.05645839618155478,
+        "rate": 0.05648586910302322,
         "accrual": {
           "start": "2025-04-15",
           "end": "2025-07-15",
           "day_count": "act_360",
-          "projected_index_rate": 0.04145839618155478,
+          "projected_index_rate": 0.041485869103023224,
           "context": {
             "calendar_id": "weekends_only",
             "frequency": null,
@@ -964,17 +996,17 @@
         "date": "2025-10-15",
         "reset_date": "2025-07-15",
         "amount": {
-          "amount": "14754.75648221052",
+          "amount": "14761.70191361091",
           "currency": "USD"
         },
         "kind": "floating",
         "accrual_factor": 0.25555555555555554,
-        "rate": 0.05773600362604117,
+        "rate": 0.057763181401086175,
         "accrual": {
           "start": "2025-07-15",
           "end": "2025-10-15",
           "day_count": "act_360",
-          "projected_index_rate": 0.04273600362604117,
+          "projected_index_rate": 0.042763181401086175,
           "context": {
             "calendar_id": "weekends_only",
             "frequency": null,
@@ -988,17 +1020,17 @@
         "date": "2026-01-15",
         "reset_date": "2025-10-15",
         "amount": {
-          "amount": "15081.22294683487",
+          "amount": "15098.01551394796",
           "currency": "USD"
         },
         "kind": "floating",
         "accrual_factor": 0.25555555555555554,
-        "rate": 0.05901348109631037,
+        "rate": 0.059079191141535495,
         "accrual": {
           "start": "2025-10-15",
           "end": "2026-01-15",
           "day_count": "act_360",
-          "projected_index_rate": 0.04401348109631037,
+          "projected_index_rate": 0.044079191141535495,
           "context": {
             "calendar_id": "weekends_only",
             "frequency": null,
@@ -1012,17 +1044,17 @@
         "date": "2026-04-15",
         "reset_date": "2026-01-15",
         "amount": {
-          "amount": "15032.984100915053",
+          "amount": "15041.6643062814",
           "currency": "USD"
         },
         "kind": "floating",
         "accrual_factor": 0.25,
-        "rate": 0.06013193640366021,
+        "rate": 0.0601666572251256,
         "accrual": {
           "start": "2026-01-15",
           "end": "2026-04-15",
           "day_count": "act_360",
-          "projected_index_rate": 0.045131936403660214,
+          "projected_index_rate": 0.0451666572251256,
           "context": {
             "calendar_id": "weekends_only",
             "frequency": null,
@@ -1036,17 +1068,17 @@
         "date": "2026-07-15",
         "reset_date": "2026-04-15",
         "amount": {
-          "amount": "15360.105380399606",
+          "amount": "15363.577897162908",
           "currency": "USD"
         },
         "kind": "floating",
         "accrual_factor": 0.25277777777777777,
-        "rate": 0.06076525205432811,
+        "rate": 0.06077898948328183,
         "accrual": {
           "start": "2026-04-15",
           "end": "2026-07-15",
           "day_count": "act_360",
-          "projected_index_rate": 0.04576525205432811,
+          "projected_index_rate": 0.04577898948328183,
           "context": {
             "calendar_id": "weekends_only",
             "frequency": null,
@@ -1060,17 +1092,17 @@
         "date": "2026-10-15",
         "reset_date": "2026-07-15",
         "amount": {
-          "amount": "15692.49253228634",
+          "amount": "15700.002234519909",
           "currency": "USD"
         },
         "kind": "floating",
         "accrual_factor": 0.25555555555555554,
-        "rate": 0.061405405561120466,
+        "rate": 0.061434791352469216,
         "accrual": {
           "start": "2026-07-15",
           "end": "2026-10-15",
           "day_count": "act_360",
-          "projected_index_rate": 0.046405405561120466,
+          "projected_index_rate": 0.04643479135246922,
           "context": {
             "calendar_id": "weekends_only",
             "frequency": null,
@@ -1084,17 +1116,17 @@
         "date": "2027-01-15",
         "reset_date": "2026-10-15",
         "amount": {
-          "amount": "15855.728959854841",
+          "amount": "15862.674976005537",
           "currency": "USD"
         },
         "kind": "floating",
         "accrual_factor": 0.25555555555555554,
-        "rate": 0.062044156799431996,
+        "rate": 0.06207133686263037,
         "accrual": {
           "start": "2026-10-15",
           "end": "2027-01-15",
           "day_count": "act_360",
-          "projected_index_rate": 0.047044156799431996,
+          "projected_index_rate": 0.04707133686263037,
           "context": {
             "calendar_id": "weekends_only",
             "frequency": null,
@@ -1133,42 +1165,42 @@
         {
           "series_id": "FIXING:USD-SOFR-3M",
           "date": "2025-01-15",
-          "value": 0.04019441904743003
+          "value": 0.04022219396081806
         },
         {
           "series_id": "FIXING:USD-SOFR-3M",
           "date": "2025-04-15",
-          "value": 0.04145839618155478
+          "value": 0.041485869103023224
         },
         {
           "series_id": "FIXING:USD-SOFR-3M",
           "date": "2025-07-15",
-          "value": 0.04273600362604117
+          "value": 0.042763181401086175
         },
         {
           "series_id": "FIXING:USD-SOFR-3M",
           "date": "2025-10-15",
-          "value": 0.04401348109631037
+          "value": 0.044079191141535495
         },
         {
           "series_id": "FIXING:USD-SOFR-3M",
           "date": "2026-01-15",
-          "value": 0.045131936403660214
+          "value": 0.0451666572251256
         },
         {
           "series_id": "FIXING:USD-SOFR-3M",
           "date": "2026-04-15",
-          "value": 0.04576525205432811
+          "value": 0.04577898948328183
         },
         {
           "series_id": "FIXING:USD-SOFR-3M",
           "date": "2026-07-15",
-          "value": 0.046405405561120466
+          "value": 0.04643479135246922
         },
         {
           "series_id": "FIXING:USD-SOFR-3M",
           "date": "2026-10-15",
-          "value": 0.047044156799431996
+          "value": 0.04707133686263037
         }
       ],
       "representation": "contractual",
@@ -1291,17 +1323,17 @@
         "date": "2026-04-15",
         "reset_date": "2026-01-15",
         "amount": {
-          "amount": "15032.984100915053",
+          "amount": "15041.6643062814",
           "currency": "USD"
         },
         "kind": "floating",
         "accrual_factor": 0.25,
-        "rate": 0.06013193640366021,
+        "rate": 0.0601666572251256,
         "accrual": {
           "start": "2026-01-15",
           "end": "2026-04-15",
           "day_count": "act_360",
-          "projected_index_rate": 0.045131936403660214,
+          "projected_index_rate": 0.0451666572251256,
           "context": {
             "calendar_id": "weekends_only",
             "frequency": null,
@@ -1315,17 +1347,17 @@
         "date": "2026-07-15",
         "reset_date": "2026-04-15",
         "amount": {
-          "amount": "15360.105380399606",
+          "amount": "15363.577897162908",
           "currency": "USD"
         },
         "kind": "floating",
         "accrual_factor": 0.25277777777777777,
-        "rate": 0.06076525205432811,
+        "rate": 0.06077898948328183,
         "accrual": {
           "start": "2026-04-15",
           "end": "2026-07-15",
           "day_count": "act_360",
-          "projected_index_rate": 0.04576525205432811,
+          "projected_index_rate": 0.04577898948328183,
           "context": {
             "calendar_id": "weekends_only",
             "frequency": null,
@@ -1339,17 +1371,17 @@
         "date": "2026-10-15",
         "reset_date": "2026-07-15",
         "amount": {
-          "amount": "15692.49253228634",
+          "amount": "15700.002234519909",
           "currency": "USD"
         },
         "kind": "floating",
         "accrual_factor": 0.25555555555555554,
-        "rate": 0.061405405561120466,
+        "rate": 0.061434791352469216,
         "accrual": {
           "start": "2026-07-15",
           "end": "2026-10-15",
           "day_count": "act_360",
-          "projected_index_rate": 0.046405405561120466,
+          "projected_index_rate": 0.04643479135246922,
           "context": {
             "calendar_id": "weekends_only",
             "frequency": null,
@@ -1363,17 +1395,17 @@
         "date": "2027-01-15",
         "reset_date": "2026-10-15",
         "amount": {
-          "amount": "15855.728959854841",
+          "amount": "15862.674976005537",
           "currency": "USD"
         },
         "kind": "floating",
         "accrual_factor": 0.25555555555555554,
-        "rate": 0.062044156799431996,
+        "rate": 0.06207133686263037,
         "accrual": {
           "start": "2026-10-15",
           "end": "2027-01-15",
           "day_count": "act_360",
-          "projected_index_rate": 0.047044156799431996,
+          "projected_index_rate": 0.04707133686263037,
           "context": {
             "calendar_id": "weekends_only",
             "frequency": null,
@@ -1412,22 +1444,22 @@
         {
           "series_id": "FIXING:USD-SOFR-3M",
           "date": "2026-01-15",
-          "value": 0.045131936403660214
+          "value": 0.0451666572251256
         },
         {
           "series_id": "FIXING:USD-SOFR-3M",
           "date": "2026-04-15",
-          "value": 0.04576525205432811
+          "value": 0.04577898948328183
         },
         {
           "series_id": "FIXING:USD-SOFR-3M",
           "date": "2026-07-15",
-          "value": 0.046405405561120466
+          "value": 0.04643479135246922
         },
         {
           "series_id": "FIXING:USD-SOFR-3M",
           "date": "2026-10-15",
-          "value": 0.047044156799431996
+          "value": 0.04707133686263037
         }
       ],
       "representation": "contractual",
@@ -1459,17 +1491,17 @@
           "date": "2025-04-15",
           "reset_date": "2025-01-15",
           "amount": {
-            "amount": "13798.604761857507",
+            "amount": "13805.548490204515",
             "currency": "USD"
           },
           "kind": "floating",
           "accrual_factor": 0.25,
-          "rate": 0.05519441904743003,
+          "rate": 0.05522219396081806,
           "accrual": {
             "start": "2025-01-15",
             "end": "2025-04-15",
             "day_count": "act_360",
-            "projected_index_rate": 0.04019441904743003,
+            "projected_index_rate": 0.04022219396081806,
             "context": {
               "calendar_id": "weekends_only",
               "frequency": null,
@@ -1483,17 +1515,17 @@
           "date": "2025-07-15",
           "reset_date": "2025-04-15",
           "amount": {
-            "amount": "14271.427923670792",
+            "amount": "14278.372467708648",
             "currency": "USD"
           },
           "kind": "floating",
           "accrual_factor": 0.25277777777777777,
-          "rate": 0.05645839618155478,
+          "rate": 0.05648586910302322,
           "accrual": {
             "start": "2025-04-15",
             "end": "2025-07-15",
             "day_count": "act_360",
-            "projected_index_rate": 0.04145839618155478,
+            "projected_index_rate": 0.041485869103023224,
             "context": {
               "calendar_id": "weekends_only",
               "frequency": null,
@@ -1507,17 +1539,17 @@
           "date": "2025-10-15",
           "reset_date": "2025-07-15",
           "amount": {
-            "amount": "14754.75648221052",
+            "amount": "14761.70191361091",
             "currency": "USD"
           },
           "kind": "floating",
           "accrual_factor": 0.25555555555555554,
-          "rate": 0.05773600362604117,
+          "rate": 0.057763181401086175,
           "accrual": {
             "start": "2025-07-15",
             "end": "2025-10-15",
             "day_count": "act_360",
-            "projected_index_rate": 0.04273600362604117,
+            "projected_index_rate": 0.042763181401086175,
             "context": {
               "calendar_id": "weekends_only",
               "frequency": null,
@@ -1531,17 +1563,17 @@
           "date": "2026-01-15",
           "reset_date": "2025-10-15",
           "amount": {
-            "amount": "15081.22294683487",
+            "amount": "15098.01551394796",
             "currency": "USD"
           },
           "kind": "floating",
           "accrual_factor": 0.25555555555555554,
-          "rate": 0.05901348109631037,
+          "rate": 0.059079191141535495,
           "accrual": {
             "start": "2025-10-15",
             "end": "2026-01-15",
             "day_count": "act_360",
-            "projected_index_rate": 0.04401348109631037,
+            "projected_index_rate": 0.044079191141535495,
             "context": {
               "calendar_id": "weekends_only",
               "frequency": null,
@@ -1555,17 +1587,17 @@
           "date": "2026-04-15",
           "reset_date": "2026-01-15",
           "amount": {
-            "amount": "17532.984100915055",
+            "amount": "17541.6643062814",
             "currency": "USD"
           },
           "kind": "floating",
           "accrual_factor": 0.25,
-          "rate": 0.07013193640366022,
+          "rate": 0.0701666572251256,
           "accrual": {
             "start": "2026-01-15",
             "end": "2026-04-15",
             "day_count": "act_360",
-            "projected_index_rate": 0.045131936403660214,
+            "projected_index_rate": 0.0451666572251256,
             "context": {
               "calendar_id": "weekends_only",
               "frequency": null,
@@ -1579,17 +1611,17 @@
           "date": "2026-07-15",
           "reset_date": "2026-04-15",
           "amount": {
-            "amount": "17887.883158177385",
+            "amount": "17891.355674940685",
             "currency": "USD"
           },
           "kind": "floating",
           "accrual_factor": 0.25277777777777777,
-          "rate": 0.07076525205432811,
+          "rate": 0.07077898948328183,
           "accrual": {
             "start": "2026-04-15",
             "end": "2026-07-15",
             "day_count": "act_360",
-            "projected_index_rate": 0.04576525205432811,
+            "projected_index_rate": 0.04577898948328183,
             "context": {
               "calendar_id": "weekends_only",
               "frequency": null,
@@ -1603,17 +1635,17 @@
           "date": "2026-10-15",
           "reset_date": "2026-07-15",
           "amount": {
-            "amount": "18248.048087841893",
+            "amount": "18255.557790075465",
             "currency": "USD"
           },
           "kind": "floating",
           "accrual_factor": 0.25555555555555554,
-          "rate": 0.07140540556112046,
+          "rate": 0.07143479135246922,
           "accrual": {
             "start": "2026-07-15",
             "end": "2026-10-15",
             "day_count": "act_360",
-            "projected_index_rate": 0.046405405561120466,
+            "projected_index_rate": 0.04643479135246922,
             "context": {
               "calendar_id": "weekends_only",
               "frequency": null,
@@ -1627,17 +1659,17 @@
           "date": "2027-01-15",
           "reset_date": "2026-10-15",
           "amount": {
-            "amount": "18411.284515410396",
+            "amount": "18418.230531561094",
             "currency": "USD"
           },
           "kind": "floating",
           "accrual_factor": 0.25555555555555554,
-          "rate": 0.07204415679943199,
+          "rate": 0.07207133686263037,
           "accrual": {
             "start": "2026-10-15",
             "end": "2027-01-15",
             "day_count": "act_360",
-            "projected_index_rate": 0.047044156799431996,
+            "projected_index_rate": 0.04707133686263037,
             "context": {
               "calendar_id": "weekends_only",
               "frequency": null,
@@ -1676,42 +1708,42 @@
           {
             "series_id": "FIXING:USD-SOFR-3M",
             "date": "2025-01-15",
-            "value": 0.04019441904743003
+            "value": 0.04022219396081806
           },
           {
             "series_id": "FIXING:USD-SOFR-3M",
             "date": "2025-04-15",
-            "value": 0.04145839618155478
+            "value": 0.041485869103023224
           },
           {
             "series_id": "FIXING:USD-SOFR-3M",
             "date": "2025-07-15",
-            "value": 0.04273600362604117
+            "value": 0.042763181401086175
           },
           {
             "series_id": "FIXING:USD-SOFR-3M",
             "date": "2025-10-15",
-            "value": 0.04401348109631037
+            "value": 0.044079191141535495
           },
           {
             "series_id": "FIXING:USD-SOFR-3M",
             "date": "2026-01-15",
-            "value": 0.045131936403660214
+            "value": 0.0451666572251256
           },
           {
             "series_id": "FIXING:USD-SOFR-3M",
             "date": "2026-04-15",
-            "value": 0.04576525205432811
+            "value": 0.04577898948328183
           },
           {
             "series_id": "FIXING:USD-SOFR-3M",
             "date": "2026-07-15",
-            "value": 0.046405405561120466
+            "value": 0.04643479135246922
           },
           {
             "series_id": "FIXING:USD-SOFR-3M",
             "date": "2026-10-15",
-            "value": 0.047044156799431996
+            "value": 0.04707133686263037
           }
         ],
         "representation": "contractual",
@@ -1742,17 +1774,17 @@
           "date": "2025-04-15",
           "reset_date": "2025-01-15",
           "amount": {
-            "amount": "13798.604761857507",
+            "amount": "13805.548490204515",
             "currency": "USD"
           },
           "kind": "floating",
           "accrual_factor": 0.25,
-          "rate": 0.05519441904743003,
+          "rate": 0.05522219396081806,
           "accrual": {
             "start": "2025-01-15",
             "end": "2025-04-15",
             "day_count": "act_360",
-            "projected_index_rate": 0.04019441904743003,
+            "projected_index_rate": 0.04022219396081806,
             "context": {
               "calendar_id": "weekends_only",
               "frequency": null,
@@ -1766,17 +1798,17 @@
           "date": "2025-07-15",
           "reset_date": "2025-04-15",
           "amount": {
-            "amount": "14271.427923670792",
+            "amount": "14278.372467708648",
             "currency": "USD"
           },
           "kind": "floating",
           "accrual_factor": 0.25277777777777777,
-          "rate": 0.05645839618155478,
+          "rate": 0.05648586910302322,
           "accrual": {
             "start": "2025-04-15",
             "end": "2025-07-15",
             "day_count": "act_360",
-            "projected_index_rate": 0.04145839618155478,
+            "projected_index_rate": 0.041485869103023224,
             "context": {
               "calendar_id": "weekends_only",
               "frequency": null,
@@ -1790,17 +1822,17 @@
           "date": "2025-10-15",
           "reset_date": "2025-07-15",
           "amount": {
-            "amount": "14754.75648221052",
+            "amount": "14761.70191361091",
             "currency": "USD"
           },
           "kind": "floating",
           "accrual_factor": 0.25555555555555554,
-          "rate": 0.05773600362604117,
+          "rate": 0.057763181401086175,
           "accrual": {
             "start": "2025-07-15",
             "end": "2025-10-15",
             "day_count": "act_360",
-            "projected_index_rate": 0.04273600362604117,
+            "projected_index_rate": 0.042763181401086175,
             "context": {
               "calendar_id": "weekends_only",
               "frequency": null,
@@ -1814,17 +1846,17 @@
           "date": "2026-01-15",
           "reset_date": "2025-10-15",
           "amount": {
-            "amount": "15081.22294683487",
+            "amount": "15098.01551394796",
             "currency": "USD"
           },
           "kind": "floating",
           "accrual_factor": 0.25555555555555554,
-          "rate": 0.05901348109631037,
+          "rate": 0.059079191141535495,
           "accrual": {
             "start": "2025-10-15",
             "end": "2026-01-15",
             "day_count": "act_360",
-            "projected_index_rate": 0.04401348109631037,
+            "projected_index_rate": 0.044079191141535495,
             "context": {
               "calendar_id": "weekends_only",
               "frequency": null,
@@ -1838,17 +1870,17 @@
           "date": "2026-04-15",
           "reset_date": "2026-01-15",
           "amount": {
-            "amount": "15032.984100915053",
+            "amount": "15041.6643062814",
             "currency": "USD"
           },
           "kind": "floating",
           "accrual_factor": 0.25,
-          "rate": 0.06013193640366021,
+          "rate": 0.0601666572251256,
           "accrual": {
             "start": "2026-01-15",
             "end": "2026-04-15",
             "day_count": "act_360",
-            "projected_index_rate": 0.045131936403660214,
+            "projected_index_rate": 0.0451666572251256,
             "context": {
               "calendar_id": "weekends_only",
               "frequency": null,
@@ -1862,17 +1894,17 @@
           "date": "2026-07-15",
           "reset_date": "2026-04-15",
           "amount": {
-            "amount": "15360.105380399606",
+            "amount": "15363.577897162908",
             "currency": "USD"
           },
           "kind": "floating",
           "accrual_factor": 0.25277777777777777,
-          "rate": 0.06076525205432811,
+          "rate": 0.06077898948328183,
           "accrual": {
             "start": "2026-04-15",
             "end": "2026-07-15",
             "day_count": "act_360",
-            "projected_index_rate": 0.04576525205432811,
+            "projected_index_rate": 0.04577898948328183,
             "context": {
               "calendar_id": "weekends_only",
               "frequency": null,
@@ -1886,17 +1918,17 @@
           "date": "2026-10-15",
           "reset_date": "2026-07-15",
           "amount": {
-            "amount": "15692.49253228634",
+            "amount": "15700.002234519909",
             "currency": "USD"
           },
           "kind": "floating",
           "accrual_factor": 0.25555555555555554,
-          "rate": 0.061405405561120466,
+          "rate": 0.061434791352469216,
           "accrual": {
             "start": "2026-07-15",
             "end": "2026-10-15",
             "day_count": "act_360",
-            "projected_index_rate": 0.046405405561120466,
+            "projected_index_rate": 0.04643479135246922,
             "context": {
               "calendar_id": "weekends_only",
               "frequency": null,
@@ -1910,17 +1942,17 @@
           "date": "2027-01-15",
           "reset_date": "2026-10-15",
           "amount": {
-            "amount": "15855.728959854841",
+            "amount": "15862.674976005537",
             "currency": "USD"
           },
           "kind": "floating",
           "accrual_factor": 0.25555555555555554,
-          "rate": 0.062044156799431996,
+          "rate": 0.06207133686263037,
           "accrual": {
             "start": "2026-10-15",
             "end": "2027-01-15",
             "day_count": "act_360",
-            "projected_index_rate": 0.047044156799431996,
+            "projected_index_rate": 0.04707133686263037,
             "context": {
               "calendar_id": "weekends_only",
               "frequency": null,
@@ -1959,42 +1991,42 @@
           {
             "series_id": "FIXING:USD-SOFR-3M",
             "date": "2025-01-15",
-            "value": 0.04019441904743003
+            "value": 0.04022219396081806
           },
           {
             "series_id": "FIXING:USD-SOFR-3M",
             "date": "2025-04-15",
-            "value": 0.04145839618155478
+            "value": 0.041485869103023224
           },
           {
             "series_id": "FIXING:USD-SOFR-3M",
             "date": "2025-07-15",
-            "value": 0.04273600362604117
+            "value": 0.042763181401086175
           },
           {
             "series_id": "FIXING:USD-SOFR-3M",
             "date": "2025-10-15",
-            "value": 0.04401348109631037
+            "value": 0.044079191141535495
           },
           {
             "series_id": "FIXING:USD-SOFR-3M",
             "date": "2026-01-15",
-            "value": 0.045131936403660214
+            "value": 0.0451666572251256
           },
           {
             "series_id": "FIXING:USD-SOFR-3M",
             "date": "2026-04-15",
-            "value": 0.04576525205432811
+            "value": 0.04577898948328183
           },
           {
             "series_id": "FIXING:USD-SOFR-3M",
             "date": "2026-07-15",
-            "value": 0.046405405561120466
+            "value": 0.04643479135246922
           },
           {
             "series_id": "FIXING:USD-SOFR-3M",
             "date": "2026-10-15",
-            "value": 0.047044156799431996
+            "value": 0.04707133686263037
           }
         ],
         "representation": "contractual",
@@ -2241,7 +2273,6 @@
       "maturity": "2027-01-15"
     }
   },
-  "schedule.wal": 2,
   "schedule.outstanding_by_date": [
     {
       "date": "2025-01-15",
@@ -2258,147 +2289,6 @@
       }
     }
   ],
-  "schedule.scale_amounts": {
-    "flows": [
-      {
-        "date": "2025-01-15",
-        "reset_date": null,
-        "amount": {
-          "amount": "250000",
-          "currency": "USD"
-        },
-        "kind": "notional",
-        "accrual_factor": 0,
-        "principal_delta": {
-          "amount": "0",
-          "currency": "USD"
-        },
-        "principal_date": "2025-01-15"
-      },
-      {
-        "date": "2025-07-15",
-        "reset_date": null,
-        "amount": {
-          "amount": "-7500",
-          "currency": "USD"
-        },
-        "kind": "fixed",
-        "accrual_factor": 0.5,
-        "rate": 0.06,
-        "accrual": {
-          "start": "2025-01-15",
-          "end": "2025-07-15",
-          "day_count": "30_360",
-          "context": {
-            "calendar_id": "weekends_only",
-            "frequency": null,
-            "bus_basis": null,
-            "coupon_period": ["2025-01-15", "2025-07-15"],
-            "end_is_termination_date": false
-          }
-        }
-      },
-      {
-        "date": "2026-01-15",
-        "reset_date": null,
-        "amount": {
-          "amount": "-7500",
-          "currency": "USD"
-        },
-        "kind": "fixed",
-        "accrual_factor": 0.5,
-        "rate": 0.06,
-        "accrual": {
-          "start": "2025-07-15",
-          "end": "2026-01-15",
-          "day_count": "30_360",
-          "context": {
-            "calendar_id": "weekends_only",
-            "frequency": null,
-            "bus_basis": null,
-            "coupon_period": ["2025-07-15", "2026-01-15"],
-            "end_is_termination_date": false
-          }
-        }
-      },
-      {
-        "date": "2026-07-15",
-        "reset_date": null,
-        "amount": {
-          "amount": "-7500",
-          "currency": "USD"
-        },
-        "kind": "fixed",
-        "accrual_factor": 0.5,
-        "rate": 0.06,
-        "accrual": {
-          "start": "2026-01-15",
-          "end": "2026-07-15",
-          "day_count": "30_360",
-          "context": {
-            "calendar_id": "weekends_only",
-            "frequency": null,
-            "bus_basis": null,
-            "coupon_period": ["2026-01-15", "2026-07-15"],
-            "end_is_termination_date": false
-          }
-        }
-      },
-      {
-        "date": "2027-01-15",
-        "reset_date": null,
-        "amount": {
-          "amount": "-7500",
-          "currency": "USD"
-        },
-        "kind": "fixed",
-        "accrual_factor": 0.5,
-        "rate": 0.06,
-        "accrual": {
-          "start": "2026-07-15",
-          "end": "2027-01-15",
-          "day_count": "30_360",
-          "context": {
-            "calendar_id": "weekends_only",
-            "frequency": null,
-            "bus_basis": null,
-            "coupon_period": ["2026-07-15", "2027-01-15"],
-            "end_is_termination_date": true
-          }
-        }
-      },
-      {
-        "date": "2027-01-15",
-        "reset_date": null,
-        "amount": {
-          "amount": "-250000",
-          "currency": "USD"
-        },
-        "kind": "notional",
-        "accrual_factor": 0,
-        "principal_delta": {
-          "amount": "250000",
-          "currency": "USD"
-        },
-        "principal_date": "2027-01-15"
-      }
-    ],
-    "notional": {
-      "initial": {
-        "amount": "1000000",
-        "currency": "USD"
-      },
-      "amort": "none"
-    },
-    "day_count": "30_360",
-    "meta": {
-      "representation": "contractual",
-      "calendar_ids": ["weekends_only"],
-      "commitment": null,
-      "issue_date": "2025-01-15",
-      "maturity": "2027-01-15"
-    }
-  },
   "schedule.with_representation": {
     "flows": [
       {
@@ -2681,38 +2571,6 @@
       "maturity": "2027-01-15"
     }
   },
-  "schedule.pv_by_period": {
-    "2025Q1": {
-      "USD": {
-        "amount": "0",
-        "currency": "USD"
-      }
-    },
-    "2025Q3": {
-      "USD": {
-        "amount": "29410.7944529988",
-        "currency": "USD"
-      }
-    },
-    "2026Q1": {
-      "USD": {
-        "amount": "28823.683174569695",
-        "currency": "USD"
-      }
-    },
-    "2026Q3": {
-      "USD": {
-        "amount": "28257.580707520974",
-        "currency": "USD"
-      }
-    },
-    "2027Q1": {
-      "USD": {
-        "amount": "950809.8367782349",
-        "currency": "USD"
-      }
-    }
-  },
   "schedule.calendar_year_ladder": [
     {
       "year": 2025,
@@ -2960,17 +2818,17 @@
         "date": "2025-04-15",
         "reset_date": "2025-01-15",
         "amount": {
-          "amount": "13798.604761857507",
+          "amount": "13805.548490204515",
           "currency": "USD"
         },
         "kind": "floating",
         "accrual_factor": 0.25,
-        "rate": 0.05519441904743003,
+        "rate": 0.05522219396081806,
         "accrual": {
           "start": "2025-01-15",
           "end": "2025-04-15",
           "day_count": "act_360",
-          "projected_index_rate": 0.04019441904743003,
+          "projected_index_rate": 0.04022219396081806,
           "context": {
             "calendar_id": "weekends_only",
             "frequency": null,
@@ -2984,17 +2842,17 @@
         "date": "2025-07-15",
         "reset_date": "2025-04-15",
         "amount": {
-          "amount": "14271.427923670792",
+          "amount": "14278.372467708648",
           "currency": "USD"
         },
         "kind": "floating",
         "accrual_factor": 0.25277777777777777,
-        "rate": 0.05645839618155478,
+        "rate": 0.05648586910302322,
         "accrual": {
           "start": "2025-04-15",
           "end": "2025-07-15",
           "day_count": "act_360",
-          "projected_index_rate": 0.04145839618155478,
+          "projected_index_rate": 0.041485869103023224,
           "context": {
             "calendar_id": "weekends_only",
             "frequency": null,
@@ -3008,17 +2866,17 @@
         "date": "2025-10-15",
         "reset_date": "2025-07-15",
         "amount": {
-          "amount": "14754.75648221052",
+          "amount": "14761.70191361091",
           "currency": "USD"
         },
         "kind": "floating",
         "accrual_factor": 0.25555555555555554,
-        "rate": 0.05773600362604117,
+        "rate": 0.057763181401086175,
         "accrual": {
           "start": "2025-07-15",
           "end": "2025-10-15",
           "day_count": "act_360",
-          "projected_index_rate": 0.04273600362604117,
+          "projected_index_rate": 0.042763181401086175,
           "context": {
             "calendar_id": "weekends_only",
             "frequency": null,
@@ -3032,17 +2890,17 @@
         "date": "2026-01-15",
         "reset_date": "2025-10-15",
         "amount": {
-          "amount": "15081.22294683487",
+          "amount": "15098.01551394796",
           "currency": "USD"
         },
         "kind": "floating",
         "accrual_factor": 0.25555555555555554,
-        "rate": 0.05901348109631037,
+        "rate": 0.059079191141535495,
         "accrual": {
           "start": "2025-10-15",
           "end": "2026-01-15",
           "day_count": "act_360",
-          "projected_index_rate": 0.04401348109631037,
+          "projected_index_rate": 0.044079191141535495,
           "context": {
             "calendar_id": "weekends_only",
             "frequency": null,
@@ -3056,17 +2914,17 @@
         "date": "2026-04-15",
         "reset_date": "2026-01-15",
         "amount": {
-          "amount": "15032.984100915053",
+          "amount": "15041.6643062814",
           "currency": "USD"
         },
         "kind": "floating",
         "accrual_factor": 0.25,
-        "rate": 0.06013193640366021,
+        "rate": 0.0601666572251256,
         "accrual": {
           "start": "2026-01-15",
           "end": "2026-04-15",
           "day_count": "act_360",
-          "projected_index_rate": 0.045131936403660214,
+          "projected_index_rate": 0.0451666572251256,
           "context": {
             "calendar_id": "weekends_only",
             "frequency": null,
@@ -3080,17 +2938,17 @@
         "date": "2026-07-15",
         "reset_date": "2026-04-15",
         "amount": {
-          "amount": "15360.105380399606",
+          "amount": "15363.577897162908",
           "currency": "USD"
         },
         "kind": "floating",
         "accrual_factor": 0.25277777777777777,
-        "rate": 0.06076525205432811,
+        "rate": 0.06077898948328183,
         "accrual": {
           "start": "2026-04-15",
           "end": "2026-07-15",
           "day_count": "act_360",
-          "projected_index_rate": 0.04576525205432811,
+          "projected_index_rate": 0.04577898948328183,
           "context": {
             "calendar_id": "weekends_only",
             "frequency": null,
@@ -3104,17 +2962,17 @@
         "date": "2026-10-15",
         "reset_date": "2026-07-15",
         "amount": {
-          "amount": "15692.49253228634",
+          "amount": "15700.002234519909",
           "currency": "USD"
         },
         "kind": "floating",
         "accrual_factor": 0.25555555555555554,
-        "rate": 0.061405405561120466,
+        "rate": 0.061434791352469216,
         "accrual": {
           "start": "2026-07-15",
           "end": "2026-10-15",
           "day_count": "act_360",
-          "projected_index_rate": 0.046405405561120466,
+          "projected_index_rate": 0.04643479135246922,
           "context": {
             "calendar_id": "weekends_only",
             "frequency": null,
@@ -3128,17 +2986,17 @@
         "date": "2027-01-15",
         "reset_date": "2026-10-15",
         "amount": {
-          "amount": "15855.728959854841",
+          "amount": "15862.674976005537",
           "currency": "USD"
         },
         "kind": "floating",
         "accrual_factor": 0.25555555555555554,
-        "rate": 0.062044156799431996,
+        "rate": 0.06207133686263037,
         "accrual": {
           "start": "2026-10-15",
           "end": "2027-01-15",
           "day_count": "act_360",
-          "projected_index_rate": 0.047044156799431996,
+          "projected_index_rate": 0.04707133686263037,
           "context": {
             "calendar_id": "weekends_only",
             "frequency": null,
@@ -3177,42 +3035,42 @@
         {
           "series_id": "FIXING:USD-SOFR-3M",
           "date": "2025-01-15",
-          "value": 0.04019441904743003
+          "value": 0.04022219396081806
         },
         {
           "series_id": "FIXING:USD-SOFR-3M",
           "date": "2025-04-15",
-          "value": 0.04145839618155478
+          "value": 0.041485869103023224
         },
         {
           "series_id": "FIXING:USD-SOFR-3M",
           "date": "2025-07-15",
-          "value": 0.04273600362604117
+          "value": 0.042763181401086175
         },
         {
           "series_id": "FIXING:USD-SOFR-3M",
           "date": "2025-10-15",
-          "value": 0.04401348109631037
+          "value": 0.044079191141535495
         },
         {
           "series_id": "FIXING:USD-SOFR-3M",
           "date": "2026-01-15",
-          "value": 0.045131936403660214
+          "value": 0.0451666572251256
         },
         {
           "series_id": "FIXING:USD-SOFR-3M",
           "date": "2026-04-15",
-          "value": 0.04576525205432811
+          "value": 0.04577898948328183
         },
         {
           "series_id": "FIXING:USD-SOFR-3M",
           "date": "2026-07-15",
-          "value": 0.046405405561120466
+          "value": 0.04643479135246922
         },
         {
           "series_id": "FIXING:USD-SOFR-3M",
           "date": "2026-10-15",
-          "value": 0.047044156799431996
+          "value": 0.04707133686263037
         }
       ],
       "representation": "contractual",
@@ -3420,10 +3278,6 @@
       "amount": "15000",
       "currency": "USD"
     },
-    "amount_compounded": {
-      "amount": "14889.156509221946",
-      "currency": "USD"
-    },
     "index_currency": "USD",
     "index": [
       {
@@ -3445,11 +3299,11 @@
     ],
     "index_ex_coupon": [
       {
-        "amount": "14889.156509221946",
+        "amount": "15000",
         "currency": "USD"
       },
       {
-        "amount": "-821.415016729059",
+        "amount": "-833.3333333333337",
         "currency": "USD"
       }
     ],
@@ -3659,9 +3513,7 @@
         "stub": "short_front"
       }
     },
-    {
-      "fixed_rate": "0.03"
-    },
+    "act_360",
     {
       "compounded_in_arrears": {
         "lookback_days": 5
@@ -3781,16 +3633,16 @@
       {
         "curve": "timing",
         "cumulative_default_rate": 0.1,
-        "annual_pct": [15, 30, 30, 15, 10]
+        "annual_weights": [15, 30, 30, 15, 10]
       }
     ],
     "mdr": [
       [0.0025350486138367213, 0.0025350486138367213, 0.0025350486138367213, 0.0025350486138367213],
-      [2.500343815899557e-5, 0.0003004961414970192, 0.0007531116566323619, 0.0003946052978783281],
+      [0.00002500343815899557, 0.0003004961414970192, 0.0007531116566323619, 0.0003946052978783281],
       [0.0016821425527395358, 0.0016821425527395358, 0.0016821425527395358, 0.0016821425527395358],
       [0.0008371773591205603, 0.0033960531989175907, 0.0033960531989175907, 0.0033960531989175907],
       [0.012499999999999999, 0, 0, 0],
-      [0.00125, 0.0012674271229404321, 0.002659574468085109, 0]
+      [0.00125, 0.001267427122940431, 0.0026595744680851068, 0]
     ]
   },
   "specs.prepayment_model": {
@@ -3897,18 +3749,6 @@
         "unit": "months"
       },
       "day_count": "30_360",
-      "business_day_convention": "following",
-      "calendar_id": "usny",
-      "stub": "short_front",
-      "end_of_month": false,
-      "payment_lag_days": 0
-    },
-    {
-      "frequency": {
-        "count": 6,
-        "unit": "months"
-      },
-      "day_count": "act_act_isma",
       "business_day_convention": "following",
       "calendar_id": "usny",
       "stub": "short_front",

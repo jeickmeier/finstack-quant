@@ -38,8 +38,8 @@
 //!
 //! Fallible builders, checked aggregation, and JSON helpers return
 //! `finstack_quant_core::Error` for malformed or incomplete inputs, invalid
-//! dates, currency mismatches, and missing floating-rate market data when a
-//! leg's fallback policy requires it.
+//! dates, currency mismatches, and missing floating-rate market data. Published
+//! fixings require index history. Unpublished fixings require a projection curve.
 //!
 //! # Example
 //!

@@ -1,7 +1,6 @@
 {
   "AccountType": [],
-  "AccrualConfig": ["ex_coupon", "frequency", "include_pik", "method"],
-  "AccrualMethod": [],
+  "AccrualConfig": ["ex_coupon", "frequency"],
   "AdderVolSource": [],
   "Adjustment": ["cap", "category", "id", "name", "value"],
   "AdjustmentCap": ["type"],
@@ -461,13 +460,13 @@
   "BinOp": [],
   "BlackScholesCf": ["q", "r", "sigma"],
   "Bond": [
-    "accrual_method",
     "attributes",
     "call_put",
     "cashflow_spec",
     "credit_curve_id",
     "custom_cashflows",
     "discount_curve_id",
+    "ex_coupon_after_record",
     "ex_coupon_calendar_id",
     "ex_coupon_days",
     "id",
@@ -518,7 +517,12 @@
     "z_spread"
   ],
   "BondRiskBasis": [],
-  "BondSettlementConvention": ["ex_coupon_calendar_id", "ex_coupon_days", "settlement_days"],
+  "BondSettlementConvention": [
+    "ex_coupon_after_record",
+    "ex_coupon_calendar_id",
+    "ex_coupon_days",
+    "settlement_days"
+  ],
   "BondWorkoutLadder": [
     "as_of",
     "clean_price_pct",
@@ -852,6 +856,7 @@
   ],
   "CashFlowAccrual": [
     "context",
+    "coupon_period",
     "day_count",
     "end",
     "nominal_dates",
@@ -863,8 +868,10 @@
     "commitment",
     "issue_date",
     "maturity",
+    "overnight_coupons",
     "projected_fixings",
-    "representation"
+    "representation",
+    "untracked_principal"
   ],
   "CashFlowSchedule": ["day_count", "flows", "meta", "notional"],
   "CashReconciliation": [
@@ -2799,17 +2806,16 @@
     "stub"
   ],
   "FloatingLegCompounding": [],
-  "FloatingRateFallback": [],
   "FloatingRateSpec": [
     "all_in_cap_bp",
     "all_in_floor_bp",
     "compounding",
-    "fallback",
     "fixing_calendar_id",
     "forward_curve_id",
     "gearing",
     "gearing_includes_spread",
     "index_cap_bp",
+    "index_day_count",
     "index_floor_bp",
     "index_id",
     "index_tenor",
@@ -3641,6 +3647,7 @@
     "instrument_id",
     "model",
     "reconciles_with_base_value",
+    "recovery",
     "recovery_rate",
     "scenario_price_shock_decimal",
     "total_pv"
@@ -4019,6 +4026,7 @@
     "hierarchy",
     "inflation_indices",
     "prices",
+    "published_fixings",
     "schema_version",
     "series",
     "surfaces",
@@ -4534,6 +4542,7 @@
   "OptionType": [],
   "OrdinaryDeltaStatus": [],
   "OtcMarginSpec": ["clearing_status", "csa", "simm_credit_classification"],
+  "OvernightCoupon": ["accrual", "currency", "payment_date", "spec"],
   "OvernightCouponConvention": [
     "compounding",
     "fixing_calendar_id",
@@ -5302,6 +5311,7 @@
     "priority",
     "seniority"
   ],
+  "RecoveryContribution": ["date", "native_pv", "pv"],
   "RecoveryEvidence": ["amount", "date", "source_id"],
   "RecoveryModelClass": ["prototype"],
   "RecoveryModelSpec": ["rate", "recovery_lag", "severity_vector"],

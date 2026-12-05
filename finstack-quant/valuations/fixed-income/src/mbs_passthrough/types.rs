@@ -192,7 +192,7 @@ impl finstack_quant_cashflows::CashflowScheduleSource for AgencyMbsPassthrough {
             as_of,
             Some(self.wam_months + 12),
         )?;
-        schedule.retain_flows(|flow| flow.get_date() > as_of);
+        schedule.retain_flows(|flow| flow.get_date() > as_of)?;
         Ok(schedule.with_representation(
             finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
         ))
@@ -570,6 +570,10 @@ impl AgencyMbsPassthrough {
 }
 
 impl finstack_quant_valuations_core::instruments::Instrument for AgencyMbsPassthrough {
+    fn cashflow_discount_curve(&self) -> Option<&finstack_quant_core::types::CurveId> {
+        Some(&self.discount_curve_id)
+    }
+
     fn includes_valuation_date_cashflows(&self) -> bool {
         false
     }

@@ -105,12 +105,12 @@ fn bumped_default_specs(spec: &DefaultModelSpec) -> (DefaultModelSpec, DefaultMo
         }
         DefaultModelSpec::Timing {
             cumulative_default_rate,
-            annual_pct,
+            annual_weights,
         } => {
             let rate_up = (cumulative_default_rate + DEFAULT_BUMP_CDR).min(1.0);
             let rate_down = (cumulative_default_rate - DEFAULT_BUMP_CDR).max(0.0);
-            let up = DefaultModelSpec::timing(rate_up, annual_pct.clone());
-            let down = DefaultModelSpec::timing(rate_down, annual_pct.clone());
+            let up = DefaultModelSpec::timing(rate_up, annual_weights.clone());
+            let down = DefaultModelSpec::timing(rate_down, annual_weights.clone());
             (up, down, rate_up - rate_down)
         }
         DefaultModelSpec::Constant { cdr } => {

@@ -849,7 +849,7 @@ mod haircut_tests {
             .expect("forward curve");
         let fixing = ScalarTimeSeries::new(
             fixing_series_id("USD-3M"),
-            vec![(as_of, 0.04)],
+            vec![(as_of, 0.0325)],
             None,
             finstack_quant_core::market_data::scalars::SeriesInterpolation::Step,
             finstack_quant_core::market_data::scalars::SeriesExtrapolation::Error,
@@ -858,7 +858,9 @@ mod haircut_tests {
         let market = MarketContext::new()
             .insert(forward)
             .expect("insert market curve")
-            .insert_series(fixing);
+            .insert_series(fixing)
+            .with_published_fixings(as_of, vec!["USD-3M".into()])
+            .expect("April fixing was published");
         let floating_coupon = RateSpec::Floating(FloatingRateSpec {
             index_id: "USD-3M".into(),
             forward_curve_id,
@@ -876,7 +878,7 @@ mod haircut_tests {
             fixing_calendar_id: None,
             compounding: None,
             overnight_basis: None,
-            fallback: Default::default(),
+            index_day_count: None,
         });
         let tranche = Tranche::new(
             "A",
@@ -915,42 +917,18 @@ mod haircut_tests {
             deferred_interest: None,
         };
 
-        let result = CoverageTestSpec::ic("A", trigger_level)
-            .evaluate(&ctx)
-            .expect("IC test");
-        let actual = result.cure_amount.expect("breach cure").amount();
-        let coupon_end = tranches.tranches[0]
-            .frequency
-            .add_to_date(
-                as_of,
-                None,
-                finstack_quant_core::dates::BusinessDayConvention::Unadjusted,
-            )
-            .expect("next coupon boundary");
-        let coupon_accrual = tranches.tranches[0]
-            .day_count
-            .year_fraction(
-                as_of,
-                coupon_end,
-                finstack_quant_core::dates::DayCountContext::default(),
-            )
-            .expect("coupon accrual");
-        let all_in_rate = tranches.tranches[0]
-            .coupon
-            .rate_for_period(as_of, coupon_end, coupon_accrual, as_of, &market)
-            .expect("market-aware coupon");
-        let tau = 1.0
-            / (tranches.tranches[0].frequency)
-                .payments_per_year()
-                .expect("monthly tranche frequency");
-        let total_due = 100_000.0 * all_in_rate * tau;
-        let expected = (total_due - collections / trigger_level) / (all_in_rate * tau);
-
-        assert!(
-            (actual - expected).abs() < 1e-6,
-            "floating cure must use the denominator's market-aware all-in rate: \
-             expected {expected:.6}, got {actual:.6}"
-        );
+        let ic = CoverageTestSpec::ic("A", trigger_level);
+        let assert_cure = |context: &TestContext<'_>, interest_per_dollar: f64| {
+            let result = ic.evaluate(context).expect("IC test");
+            let expected_ratio = collections / (100_000.0 * interest_per_dollar);
+            let expected_cure = 100_000.0 - collections / (trigger_level * interest_per_dollar);
+            assert!((result.ratio - expected_ratio).abs() < 1e-12);
+            assert!(
+                (result.cure_amount.expect("breach cure").amount() - expected_cure).abs() < 1e-6
+            );
+        };
+        // The published 3.25% reset plus 100 bp determines quarterly point-in-time coverage.
+        assert_cure(&ctx, (0.0325 + 0.01) / 4.0);
 
         let payment = Date::from_calendar_date(2025, Month::August, 1).unwrap();
         let start = Date::from_calendar_date(2025, Month::May, 1).unwrap();
@@ -960,32 +938,28 @@ mod haircut_tests {
             period_start: Some(start),
             ..ctx
         };
-        let result = CoverageTestSpec::ic("A", trigger_level)
-            .evaluate(&projected)
-            .expect("future coverage dates must not require future fixings");
-        let accrual = tranches.tranches[0]
-            .day_count
-            .year_fraction(
-                start,
-                payment,
-                finstack_quant_core::dates::DayCountContext::default(),
-            )
-            .unwrap();
-        let rate = tranches.tranches[0]
-            .coupon
-            .rate_for_period(start, payment, accrual, as_of, &market)
-            .unwrap();
-        assert!((result.ratio - collections / (100_000.0 * rate * accrual)).abs() < 1e-12);
-        let expected_cure = 100_000.0 - collections / (trigger_level * rate * accrual);
-        assert!((result.cure_amount.unwrap().amount() - expected_cure).abs() < 1e-6);
-
-        let missing_fixing = TestContext {
+        // May 1 to August 1 spans 92 actual days. The flat 4% continuous curve
+        // implies exp(0.04 * accrual) - 1 interest per dollar before the spread.
+        let accrual = 92.0 / 360.0;
+        let projected_interest = (0.04_f64 * accrual).exp_m1() + 0.01 * accrual;
+        assert_cure(&projected, projected_interest);
+        let before_release = TestContext {
             valuation_date: start,
             ..projected
         };
-        let error = CoverageTestSpec::ic("A", trigger_level)
-            .evaluate(&missing_fixing)
-            .expect_err("a reset on the valuation date still requires its exact fixing");
+        assert_cure(&before_release, projected_interest);
+
+        let published_market = market
+            .clone()
+            .with_published_fixings(start, vec!["USD-3M".into()])
+            .expect("May publication cutoff");
+        let after_release = TestContext {
+            market: Some(&published_market),
+            ..before_release
+        };
+        let error = ic
+            .evaluate(&after_release)
+            .expect_err("missing published May fixing");
         assert!(error.to_string().contains("2025-05-01"), "{error}");
     }
 

@@ -636,7 +636,8 @@ pub(super) fn compute_theta_factor(
     use finstack_quant_valuations::metrics::collect_period_cash;
 
     *repricings += 1;
-    let pv_t0_at_t1 = instrument.value(market_t0, as_of_t1)?;
+    let frozen = frozen_market_at_horizon(instrument.as_ref(), market_t0, as_of_t0, as_of_t1)?;
+    let pv_t0_at_t1 = instrument.value(&frozen, as_of_t1)?;
     let pv_diff = pv_t0_at_t1.amount() - pv_t0.amount();
 
     let cash = collect_period_cash(

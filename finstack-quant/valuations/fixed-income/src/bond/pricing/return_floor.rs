@@ -62,8 +62,9 @@ pub(crate) fn realized_distributions(
     bond: &Bond,
     curves: &MarketContext,
     anchor: Date,
+    as_of: Date,
 ) -> finstack_quant_core::Result<Vec<DistPoint>> {
-    let schedule = bond.full_cashflow_schedule(curves)?;
+    let schedule = bond.full_cashflow_schedule(curves, as_of)?;
     let outstanding_by_date = schedule.outstanding_by_date()?;
     let initial = bond.notional.amount();
 
@@ -222,7 +223,7 @@ pub(crate) fn lower_return_floor(
     spec.validate()?;
     let v0 = spec.issue_price.resolve(bond.notional)?;
     let issue = bond.issue_date;
-    let schedule = bond.full_cashflow_schedule(curves)?;
+    let schedule = bond.full_cashflow_schedule(curves, as_of)?;
     let accrual_index =
         finstack_quant_cashflows::accrual::AccrualIndex::build(&schedule, &bond.accrual_config())?;
     // The XIRR floor discounts on the verification metric's fixed basis
@@ -422,7 +423,8 @@ mod tests {
     fn distributions_accumulate_coupons_and_outstanding_is_constant_for_bullet() {
         let bond = fixed_10pct_bullet();
         let curves = MarketContext::new();
-        let dist = realized_distributions(&bond, &curves, date!(2024 - 01 - 15)).unwrap();
+        let dist =
+            realized_distributions(&bond, &curves, date!(2024 - 01 - 15), bond.issue_date).unwrap();
 
         // Bullet: outstanding stays at notional until the terminal redemption.
         assert!(
@@ -529,7 +531,8 @@ mod tests {
                 maturity: Some(maturity),
                 ..CashFlowMeta::default()
             },
-        );
+        )
+        .expect("valid schedule fixture");
         let bond = Bond::from_cashflows(
             "SEASONED-PIK-AMORT",
             schedule,
@@ -539,7 +542,7 @@ mod tests {
         )
         .expect("custom bond");
 
-        let dist = realized_distributions(&bond, &MarketContext::new(), issue)
+        let dist = realized_distributions(&bond, &MarketContext::new(), issue, issue)
             .expect("realized distributions");
         let pik = dist
             .iter()
@@ -568,7 +571,8 @@ mod tests {
     fn cum_before_starts_at_zero_for_first_coupon() {
         let bond = fixed_10pct_bullet();
         let curves = MarketContext::new();
-        let dist = realized_distributions(&bond, &curves, date!(2024 - 01 - 15)).unwrap();
+        let dist =
+            realized_distributions(&bond, &curves, date!(2024 - 01 - 15), bond.issue_date).unwrap();
 
         assert!(!dist.is_empty(), "Expected at least one distribution point");
         assert!(
@@ -583,7 +587,8 @@ mod tests {
         let bond = fixed_10pct_bullet();
         let curves = MarketContext::new();
         // Anchor at maturity → no dates strictly after anchor.
-        let dist = realized_distributions(&bond, &curves, date!(2026 - 01 - 15)).unwrap();
+        let dist =
+            realized_distributions(&bond, &curves, date!(2026 - 01 - 15), bond.issue_date).unwrap();
         assert!(
             dist.is_empty(),
             "Expected no distribution points when anchor == maturity"
@@ -681,7 +686,9 @@ mod tests {
             .find(|call| call.start == between_coupon_date)
             .expect("the protection window starts at as_of");
         assert_eq!(call.end, between_coupon_date);
-        let full_schedule = bond.full_cashflow_schedule(&curves).unwrap();
+        let full_schedule = bond
+            .full_cashflow_schedule(&curves, between_coupon_date)
+            .unwrap();
         let accrued = finstack_quant_cashflows::accrual::AccrualIndex::build(
             &full_schedule,
             &bond.accrual_config(),
@@ -719,7 +726,9 @@ mod tests {
             .iter()
             .find(|call| call.start == exercise_date)
             .expect("between-coupon floor date");
-        let full_schedule = bond.full_cashflow_schedule(&curves).unwrap();
+        let full_schedule = bond
+            .full_cashflow_schedule(&curves, bond.issue_date)
+            .unwrap();
         let accrued = finstack_quant_cashflows::accrual::AccrualIndex::build(
             &full_schedule,
             &bond.accrual_config(),
@@ -884,7 +893,11 @@ mod tests {
             .insert(disc)
             .expect("insert market curve")
             .insert(fwd)
-            .expect("insert market curve");
+            .expect("insert market curve")
+            .insert_series(crate::bond::tests::usd_fixings(
+                "USD-SOFR-3M",
+                &[(date!(2024 - 01 - 11), 0.045)],
+            ));
 
         let spec = bond.return_floor.as_ref().unwrap();
         let sched = lower_return_floor(&bond, spec, &curves, as_of).unwrap();
@@ -988,10 +1001,10 @@ mod tests {
                 "Expected non-empty call schedule at rate={r}"
             );
 
-            let dist = realized_distributions(&bond, &market, bond.issue_date)
+            let dist = realized_distributions(&bond, &market, bond.issue_date, as_of)
                 .unwrap_or_else(|e| panic!("realized_distributions failed at rate={r}: {e}"));
             let cashflow_schedule = bond
-                .full_cashflow_schedule(&market)
+                .full_cashflow_schedule(&market, as_of)
                 .expect("cashflow schedule");
             let accrual_index = finstack_quant_cashflows::accrual::AccrualIndex::build(
                 &cashflow_schedule,
@@ -1040,9 +1053,9 @@ mod tests {
 
         let market = flat_discount_market(0.05, as_of);
         let sched = lower_return_floor(&bond, spec, &market, as_of).unwrap();
-        let dist = realized_distributions(&bond, &market, bond.issue_date).unwrap();
+        let dist = realized_distributions(&bond, &market, bond.issue_date, as_of).unwrap();
         let cashflow_schedule = bond
-            .full_cashflow_schedule(&market)
+            .full_cashflow_schedule(&market, as_of)
             .expect("cashflow schedule");
         let accrual_index = finstack_quant_cashflows::accrual::AccrualIndex::build(
             &cashflow_schedule,
@@ -1108,9 +1121,9 @@ mod tests {
             "Expected non-empty call schedule for XIRR-floored bond"
         );
 
-        let dist = realized_distributions(&bond, &market, bond.issue_date).unwrap();
+        let dist = realized_distributions(&bond, &market, bond.issue_date, as_of).unwrap();
         let cashflow_schedule = bond
-            .full_cashflow_schedule(&market)
+            .full_cashflow_schedule(&market, as_of)
             .expect("cashflow schedule");
         let accrual_index = finstack_quant_cashflows::accrual::AccrualIndex::build(
             &cashflow_schedule,
@@ -1200,7 +1213,11 @@ mod tests {
                 .insert(disc)
                 .expect("insert market curve")
                 .insert(fwd)
-                .expect("insert market curve");
+                .expect("insert market curve")
+                .insert_series(crate::bond::tests::usd_fixings(
+                    "USD-SOFR-3M",
+                    &[(date!(2024 - 01 - 11), 0.045)],
+                ));
 
             let sched = lower_return_floor(&bond, spec, &market, as_of)
                 .unwrap_or_else(|e| panic!("lower_return_floor failed at fwd={fwd_rate}: {e}"));
@@ -1210,13 +1227,21 @@ mod tests {
                 "Expected non-empty call schedule at fwd_rate={fwd_rate}"
             );
 
-            let dist =
-                realized_distributions(&bond, &market, bond.issue_date).unwrap_or_else(|e| {
+            let dist = realized_distributions(&bond, &market, bond.issue_date, as_of)
+                .unwrap_or_else(|e| {
                     panic!("realized_distributions failed at fwd_rate={fwd_rate}: {e}")
                 });
             let cashflow_schedule = bond
-                .full_cashflow_schedule(&market)
+                .full_cashflow_schedule(&market, as_of)
                 .expect("cashflow schedule");
+            // The already fixed first coupon stays at 4.5% plus the 150 bp margin
+            // under both projection-curve scenarios.
+            let observed_coupon = cashflow_schedule
+                .get_flows()
+                .iter()
+                .find(|flow| flow.get_reset_date() == Some(date!(2024 - 01 - 11)))
+                .expect("first coupon uses the January 11 fixing");
+            assert!((observed_coupon.get_rate().expect("coupon rate") - 0.06).abs() < 1e-14);
             let accrual_index = finstack_quant_cashflows::accrual::AccrualIndex::build(
                 &cashflow_schedule,
                 &bond.accrual_config(),

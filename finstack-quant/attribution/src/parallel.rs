@@ -404,24 +404,21 @@ pub(crate) fn attribute_pnl_parallel(request: &AttributionRequest<'_>) -> Result
     // factor captures only the *pricing impact* of swapping the FX matrix
     // inside the pricer.
     //
-    // FIXINGS UNDER CARRY: the frozen T₀ market has no
-    // fixing for the T₁ date, so seasoned floating-rate pricing falls back to
-    // last-observation-carried-forward (`ScalarTimeSeries::value_on` LOCF) —
-    // i.e. carry assumes the latest known fixing persists, the "unchanged
-    // market" convention. The actual reset P&L (yesterday's projection
-    // becoming today's fixing) is attributed to the rates factor: fixing
-    // series restore with the FORWARD family in `MarketSnapshot`.
-    //
-    // Carry must isolate *pure time passage*: it reprices the T₀-parameter
-    // instrument (`instrument_t0`), not `instrument`. Using `instrument` here
-    // would fold any T₀→T₁ model-parameter drift into theta, since `val_t0`
-    // was itself priced with `instrument_t0`.
-    let val_carry = instrument_t0.value(market_t0, as_of_t1)?;
+    // Realize crossed resets at their opening projections. Restoring this
+    // rates family at T₁ isolates the difference from the actual closing fixings.
+    let frozen = frozen_market_at_horizon(instrument_t0.as_ref(), market_t0, as_of_t0, as_of_t1)?;
+    let val_carry = instrument_t0.value(&frozen, as_of_t1)?;
     num_repricings += 1;
 
     let theta = compute_pnl(val_t0, val_carry, ccy, market_t1, as_of_t1)?;
-    let carry_inputs =
-        total_return_carry_inputs(instrument_t0.as_ref(), market_t0, as_of_t0, as_of_t1, ccy)?;
+    let carry_inputs = total_return_carry_inputs(
+        instrument_t0.as_ref(),
+        market_t0,
+        &frozen,
+        as_of_t0,
+        as_of_t1,
+        ccy,
+    )?;
     num_repricings += apply_total_return_carry(&mut attribution, theta, carry_inputs)?;
 
     // Steps 3-10: restore each factor to T₀ on the T₁ market and reprice.
@@ -476,7 +473,7 @@ pub(crate) fn attribute_pnl_parallel(request: &AttributionRequest<'_>) -> Result
         }
 
         let snapshot =
-            MarketSnapshot::extract_with_dependencies(market_t0, spec.flags, &dependencies);
+            MarketSnapshot::extract_with_dependencies(&frozen, spec.flags, &dependencies);
         if !snapshot.has_data(spec.flags) {
             return Ok(eval(snapshot, None, None));
         }

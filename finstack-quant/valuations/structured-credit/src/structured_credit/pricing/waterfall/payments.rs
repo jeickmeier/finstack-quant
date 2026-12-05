@@ -368,7 +368,7 @@ pub(super) fn calculate_payment_amount(
             // without this the tranche requests its full balance twice and
             // gets over-paid into a negative balance.
             let unpaid =
-                unpaid_tranche_balance(tranche, tranche_balances, principal_paid_in_period);
+                unpaid_tranche_balance(tranche, tranche_balances, principal_paid_in_period)?;
             // A coverage-cure diversion pays the senior tranche *below* its
             // scheduled target (toward zero) to de-leverage the structure;
             // the scheduled target only applies to the tier's regular pass.
@@ -377,11 +377,18 @@ pub(super) fn calculate_payment_amount(
             } else {
                 target_balance.unwrap_or(Money::from((0_i64, currency)))
             };
-            let needed = (unpaid - target.amount()).max(0.0);
-            (needed, *rounding)
+            let needed = unpaid.checked_sum_exact([target.checked_neg()])?;
+            let cash = Money::from_decimal(
+                needed.amount_decimal().max(rust_decimal::Decimal::ZERO),
+                currency,
+            );
+            if rounding.is_none() {
+                return Ok(cash);
+            }
+            (cash.amount(), *rounding)
         }
 
-        PaymentCalculation::ResidualCash => (available.amount(), None),
+        PaymentCalculation::ResidualCash => return Ok(available),
 
         PaymentCalculation::NetWacCarryover { amount, .. } => (amount.amount().max(0.0), None),
 

@@ -87,7 +87,7 @@ fn two_tranches(floating_senior: bool) -> TrancheStructure {
             fixing_calendar_id: None,
             compounding: None,
             overnight_basis: None,
-            fallback: Default::default(),
+            index_day_count: None,
         })
     } else {
         RateSpec::Fixed { rate: 0.05 }

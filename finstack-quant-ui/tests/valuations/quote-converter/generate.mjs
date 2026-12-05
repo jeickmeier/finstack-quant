@@ -27,12 +27,25 @@ const callable = withSpec(bullet, {
   instrument_pricing_overrides: { model_config: hullWhite },
 });
 const exampleFloating = native.Bond.exampleFloating();
-// Issued on the valuation date, so no past fixing is needed.
+// The fixture's first coupon fixes at a synthetic 4% two business days before issue.
+const frnMarketJson = JSON.stringify({
+  ...baseMarket,
+  series: [
+    ...baseMarket.series,
+    {
+      id: "FIXING:USD-SOFR-3M",
+      currency: null,
+      observations: [["2024-07-11", 0.04]],
+      interpolation: "step",
+      extrapolation: "error",
+    },
+  ],
+});
 const frn = withSpec(JSON.parse(exampleFloating.toJson()), {
   issue_date: asOf,
 });
 exampleFloating.free();
-const compute = (spec, quoteInput) => {
+const compute = (spec, quoteInput, marketJson) => {
   const instrumentJson = JSON.stringify(spec);
   const bond = native.Bond.fromJson(instrumentJson);
   try {
@@ -45,8 +58,8 @@ const compute = (spec, quoteInput) => {
   }
 };
 /** The native set of one quote, with what priceInstrument measures at its clean price. */
-function quoteCase(spec, quoteInput, metrics) {
-  const entry = compute(spec, quoteInput);
+function quoteCase(spec, quoteInput, metrics, snapshot = marketJson) {
+  const entry = compute(spec, quoteInput, snapshot);
   const quoted = withSpec(spec, {
     instrument_pricing_overrides: {
       ...spec.instrument.spec.instrument_pricing_overrides,
@@ -57,7 +70,7 @@ function quoteCase(spec, quoteInput, metrics) {
     ...entry,
     metrics: native.priceInstrument(
       JSON.stringify(quoted),
-      marketJson,
+      snapshot,
       asOf,
       "default",
       metrics,
@@ -83,15 +96,20 @@ const cases = {
   // At a premium the call is worst, so ytw sits below ytm.
   callable: quoteCase(callable, { clean_price_pct: 106 }, fixedMetrics),
   // A floating coupon has a discount margin and no fixed-rate quote.
-  frn: quoteCase(frn, { discount_margin: 0.01 }, [
-    "ytm",
-    "ytw",
-    "z_spread",
-    "discount_margin",
-    "oas",
-    "i_spread",
-    "moosmuller_ytm",
-  ]),
+  frn: quoteCase(
+    frn,
+    { discount_margin: 0.01 },
+    [
+      "ytm",
+      "ytw",
+      "z_spread",
+      "discount_margin",
+      "oas",
+      "i_spread",
+      "moosmuller_ytm",
+    ],
+    frnMarketJson,
+  ),
 };
 /** The native error of a request, kept as returned. */
 function nativeError(spec, quoteInput) {

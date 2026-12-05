@@ -274,6 +274,7 @@ mod period_flow_waterfall_integration {
                 ..CashFlowMeta::default()
             },
         )
+        .expect("valid schedule fixture")
     }
 
     /// Conservation through the full pipeline: an amortizing loan's fees +
@@ -292,6 +293,16 @@ mod period_flow_waterfall_integration {
                     CFKind::Fixed,
                     0.25,
                     Some(0.04),
+                )
+                .with_accrual(
+                    finstack_quant_core::cashflow::CashFlowAccrual::new(
+                        issue,
+                        time::macros::date!(2025 - 02 - 15),
+                        DayCount::Act365F,
+                        None,
+                        Default::default(),
+                    )
+                    .expect("original coupon period"),
                 )
                 .build()
                 .expect("valid cashflow"),
@@ -399,6 +410,16 @@ mod period_flow_waterfall_integration {
                     CFKind::Fixed,
                     0.25,
                     Some(0.08),
+                )
+                .with_accrual(
+                    finstack_quant_core::cashflow::CashFlowAccrual::new(
+                        issue,
+                        time::macros::date!(2025 - 11 - 15),
+                        DayCount::Act365F,
+                        None,
+                        Default::default(),
+                    )
+                    .expect("original coupon period"),
                 )
                 .build()
                 .expect("valid cashflow"),

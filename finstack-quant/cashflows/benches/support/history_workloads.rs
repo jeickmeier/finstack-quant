@@ -2,8 +2,7 @@
 
 use finstack_quant_cashflows::builder::{
     CashFlowBuilder, CashFlowSchedule, CouponType, FloatingCouponSpec, FloatingLegCompounding,
-    FloatingRateFallback, FloatingRateSpec, OvernightIndexConstraintApplication, RollRule,
-    ScheduleParams,
+    FloatingRateSpec, OvernightIndexConstraintApplication, RollRule, ScheduleParams,
 };
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::currency::Currency;
@@ -221,7 +220,7 @@ pub(super) fn fixture(case: Case, as_of: Date) -> Fixture {
             } else {
                 Some(DayCount::Act360)
             },
-            fallback: FloatingRateFallback::Error,
+            index_day_count: None,
         },
         schedule: ScheduleParams {
             frequency: Tenor::quarterly(),
@@ -283,12 +282,12 @@ fn expected_overnight_raw(fixture: &Fixture, date: Date) -> f64 {
     if date < fixture.as_of {
         historical_rate(date)
     } else {
-        let obs_end = date + time::Duration::days(1);
+        let obs_end = payment(date + time::Duration::days(1));
         fixture
             .market
             .get_forward(fixture.case.leg.index())
             .expect("forward curve")
-            .rate_between_dates(date, obs_end, 1.0 / 360.0)
+            .rate_between_dates(date, obs_end, (obs_end - date).whole_days() as f64 / 360.0)
             .expect("projected overnight rate")
     }
 }

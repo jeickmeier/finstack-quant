@@ -68,7 +68,7 @@
           "uri": "https://finstack_quant.dev/schemas/instrument/1/composite/composite.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/instruments/1/composite/composite.schema.json",
-          "sha256": "27ce164e43922baf463b97848a100d6c26df4fac7d02f43908daa2c2b4a4d731",
+          "sha256": "ca851584f2190dc5a8cb28c620d93b7524f393384ab4acc3bca5c6dd632b3a5a",
           "description": "Canonical single-instrument v1 envelope generated from its serde type."
         },
         {
@@ -159,7 +159,7 @@
           "uri": "https://finstack_quant.dev/schemas/instrument/1/equity/levered_real_estate_equity.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/instruments/1/equity/levered_real_estate_equity.schema.json",
-          "sha256": "9b2f2d7065df79ef671b12de1d0f40c97be67af046b81bcecb6f83b7817b29de",
+          "sha256": "1c3b6763d41a7975b170a481745af69c2703129efcef0660519402a72ab3d370",
           "description": "Canonical single-instrument v1 envelope generated from its serde type."
         },
         {
@@ -222,7 +222,7 @@
           "uri": "https://finstack_quant.dev/schemas/instrument/1/exotics/basket.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/instruments/1/exotics/basket.schema.json",
-          "sha256": "c10bede8cb7ee9fe0135babfa6043bf897f48cc701065deddf756db1dd38317f",
+          "sha256": "385b15d2bf08050ccc90fbdd28dfc84717378ea1fe135b83be73ef8752afcb76",
           "description": "Canonical single-instrument v1 envelope generated from its serde type."
         },
         {
@@ -285,28 +285,28 @@
           "uri": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/asset_backed_facility.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/instruments/1/fixed_income/asset_backed_facility.schema.json",
-          "sha256": "2592924a091972fb4b585885a308491b47bc7c3de0a8c68de6d1adf0e759069f",
+          "sha256": "292a05f703b74e481c227ce3bbf75ae95fdb12d3ff3d4b2a1e08d2c93b896ca5",
           "description": "Canonical single-instrument v1 envelope generated from its serde type."
         },
         {
           "uri": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/bond.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/instruments/1/fixed_income/bond.schema.json",
-          "sha256": "78b5f39c71f6f859dbad388ed3a92eac9d921fa7906ff22ca1a390626fb29306",
+          "sha256": "751311281444df947ebfbdf4d265fc50cd7adf751b781fe8ebe908d0b4c7b8fc",
           "description": "Canonical single-instrument v1 envelope generated from its serde type."
         },
         {
           "uri": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/bond_future.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/instruments/1/fixed_income/bond_future.schema.json",
-          "sha256": "bf78980408d76834724c64e29d16f7bb7dd1e123819e2e28056bcb229150a11f",
+          "sha256": "651569664c4ba0aa92aecaa938f6cedaa32133be3f6e9315ed9bc6fe3da1ea16",
           "description": "Canonical single-instrument v1 envelope generated from its serde type."
         },
         {
           "uri": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/convertible_bond.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/instruments/1/fixed_income/convertible_bond.schema.json",
-          "sha256": "4c1f4f9899a39d686254b8ef1bb539d17e6b95cd26ca99615ccab5cea496668f",
+          "sha256": "b8770e99e189cdc5251e4c85c8748d47ab00b932c59c1390cdbfd42aa844042d",
           "description": "Canonical single-instrument v1 envelope generated from its serde type."
         },
         {
@@ -327,28 +327,28 @@
           "uri": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/instruments/1/fixed_income/revolving_credit.schema.json",
-          "sha256": "6e024944fcba7ea30ca39f2f5244b5418491c8750fb92f38fe4491ccd6d0833a",
+          "sha256": "73e4b847469720a038d7ede7e179d789882ce12349f8ab479864b343ebd244c3",
           "description": "Canonical single-instrument v1 envelope generated from its serde type."
         },
         {
           "uri": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/structured_credit.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/instruments/1/fixed_income/structured_credit.schema.json",
-          "sha256": "3bf9b83d50ce19cd7ff6fc8d11ff17567ec724e51ef7c086acf17a2d344a5f0c",
+          "sha256": "370149b6ec80000d8a8eff3efda52cf0474ff975e60aa16b3864add248c74a66",
           "description": "Canonical single-instrument v1 envelope generated from its serde type."
         },
         {
           "uri": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/structured_credit_tranche.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/instruments/1/fixed_income/structured_credit_tranche.schema.json",
-          "sha256": "1a5e08a29a5b22b67ac3a5c1f90ba148e997cd50973d9e77a61e24a9bdf82bd0",
+          "sha256": "8e76878292816221d2c9a29e1dab7a17b351610a13641cd772902aec2855c847",
           "description": "Canonical single-instrument v1 envelope generated from its serde type."
         },
         {
           "uri": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/term_loan.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/instruments/1/fixed_income/term_loan.schema.json",
-          "sha256": "4664b9f08d7cc0917d04940aed900a2e466eeca2776bba4724a0c8c0a5d5afdb",
+          "sha256": "c6268225ccaa778cc2dbcf7a20799eaff44268b971b4172a99e718f6415ce1af",
           "description": "Canonical single-instrument v1 envelope generated from its serde type."
         },
         {
@@ -551,7 +551,7 @@
           "uri": "https://finstack_quant.dev/schemas/instrument/1/rates/xccy_swap.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/instruments/1/rates/xccy_swap.schema.json",
-          "sha256": "4a38535001b8d7176b308feccf2e14b3e9eee39264fbba261665cdbeffa540df",
+          "sha256": "5f8c98ebcc9988c9a118b674dd405757fc671c6de0fb542979b470b7da9fd428",
           "description": "Canonical single-instrument v1 envelope generated from its serde type."
         },
         {
@@ -572,7 +572,7 @@
           "uri": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json",
           "pointer": "#",
           "source": "finstack-quant/core/schemas/market_data/1/market_context_state.schema.json",
-          "sha256": "9f13b62a12ac4813b1041a4dd7ae0841b2acc343117873e5295c0f5ac05450d9",
+          "sha256": "69b79230bf4d8f37fb5765aec8e33eaf5cdf372c47876f63969f16b6fb524ddf",
           "description": "Canonical v1 persisted snapshot of a complete market-data context."
         }
       ]
@@ -973,7 +973,7 @@
     {
       "id": "cashflow-viewer",
       "route": "native-envelope-table",
-      "convention": "The returned envelope object, validated against the Rust-generated cashflow schema. Native row currency and reporting-currency PV; Rust supplies total and reconciliation. beginning_balance and ending_balance show as supplied (per row for bonds, term loans and revolvers, per period for agency MBS), never accumulated, and their columns hide only when no row carries one. Its JSON view is a host serialization, not native text. The optional annual ladder is cashflows.calendarYearLadder per row currency (worker partition, first-appearance order) over each flow's native_pv: row-currency PV before FX conversion and any scenario price shock.",
+      "convention": "The returned envelope object, validated against the Rust-generated cashflow schema. Native row currency and reporting-currency PV; Rust supplies total and reconciliation. beginning_balance and ending_balance show as supplied (per row for bonds, term loans and revolvers, per period for agency MBS), never accumulated, and their columns hide only when no row carries one. Its JSON view is a host serialization, not native text. The optional annual ladder uses valuations.instruments.calendarYearLadderByCurrency. It groups native cash and model recovery PV by currency in first-appearance order, before FX conversion and any scenario price shock.",
       "api": {
         "name": "valuations.instruments.instrumentCashflows",
         "source": "finstack-quant-wasm/pkg/finstack_quant_wasm.d.ts",
@@ -1010,7 +1010,7 @@
           "uri": "https://finstack_quant.dev/schemas/results/1/instrument_cashflow.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/results/1/instrument_cashflow.schema.json",
-          "sha256": "2baceea7e454abe33178760e8a7a522cfcee0c9f454a94603a74d8ced0e95075",
+          "sha256": "c3748144ddfabac92a04751c517d540f398e2f715da7ef12b92b4182095b3f8b",
           "description": "Native cashflow rows, reporting-currency PV and reconciliation status."
         }
       ]
@@ -1344,7 +1344,7 @@
           "uri": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json",
           "pointer": "#",
           "source": "finstack-quant/core/schemas/market_data/1/market_context_state.schema.json",
-          "sha256": "9f13b62a12ac4813b1041a4dd7ae0841b2acc343117873e5295c0f5ac05450d9",
+          "sha256": "69b79230bf4d8f37fb5765aec8e33eaf5cdf372c47876f63969f16b6fb524ddf",
           "description": "Canonical v1 persisted snapshot of a complete market-data context."
         }
       ]
@@ -2849,7 +2849,7 @@
   ],
   "hostContract": {
     "source": "finstack-quant-wasm/schemas/host/1/valuation_result.schema.json",
-    "sha256": "c007418122eaeaf9a50074736cd14304622d0f188d85adc512746c560f8ab973"
+    "sha256": "145ee16848c1bcd44817a40e0064a558ba772bb2682cb82309f3fd58f6112f94"
   },
   "details": [
     {

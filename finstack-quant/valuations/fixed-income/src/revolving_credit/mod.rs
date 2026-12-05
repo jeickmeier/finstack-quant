@@ -71,6 +71,7 @@ pub(crate) mod metrics;
 mod pricing;
 pub(crate) mod types;
 
+mod earned;
 pub(crate) mod schedule_projection;
 mod validation;
 

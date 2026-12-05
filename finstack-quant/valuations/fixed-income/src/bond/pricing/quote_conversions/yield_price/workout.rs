@@ -30,8 +30,8 @@ impl<'a> RedemptionBasis<'a> {
     /// # Arguments
     ///
     /// * `schedule` - The bond's full cashflow schedule.
-    /// * `accrual_config` - The bond's accrual conventions (ex-coupon,
-    ///   accrual method) used for accrued interest at exercise dates.
+    /// * `accrual_config` - Coupon frequency and first ex-dividend settlement rule
+    ///   applied to the original cash coupon at exercise dates.
     pub(crate) fn new(
         schedule: &'a CashFlowSchedule,
         accrual_config: &finstack_quant_cashflows::accrual::AccrualConfig,
@@ -554,7 +554,7 @@ pub fn price_from_ytw(
     let effective_bond = bond.effective_for_pricing(market, as_of)?;
     let quote_ctx = QuoteDateContext::new(&effective_bond, market, as_of)?;
     let flows = quote_ctx.entitled_flows(&effective_bond, market, as_of)?;
-    let schedule = effective_bond.full_cashflow_schedule(market)?;
+    let schedule = effective_bond.full_cashflow_schedule(market, as_of)?;
     let paths = workout_cashflow_paths(
         &effective_bond,
         market,
@@ -617,7 +617,7 @@ pub(crate) fn price_from_i_spread(
         return price_from_ytm(bond, &flows, quote_date, i_spread + par);
     }
 
-    let schedule = effective_bond.full_cashflow_schedule(curves)?;
+    let schedule = effective_bond.full_cashflow_schedule(curves, as_of)?;
     let paths = workout_cashflow_paths(&effective_bond, curves, &flows, quote_date, &schedule)?;
     let mut candidates = Vec::with_capacity(paths.len());
     for path in paths {

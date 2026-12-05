@@ -139,7 +139,7 @@ impl CashflowSpec {
                 fixing_calendar_id: None,
                 compounding: None,
                 overnight_basis: None,
-                fallback: Default::default(),
+                index_day_count: None,
             },
             coupon_type: CouponType::Cash,
             schedule: default_schedule(frequency, day_count, &calendar_id),

@@ -6,23 +6,6 @@ export default [
     "title": "SharedDefs"
   },
   {
-    "path": "#/$defs/AccrualMethod",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/AccrualMethod",
-    "description": "Generic accrual method usable across instruments.\n\nThis mirrors the semantics of bond accrual methods but is defined at the\ncashflow layer so it can be reused by any instrument that exposes a\n`CashFlowSchedule`."
-  },
-  {
-    "path": "#/$defs/AccrualMethod/oneOf/0",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/AccrualMethod/oneOf/0",
-    "const": "linear",
-    "description": "Linear accrual (simple interest interpolation).\n\n`Accrued = Coupon × (elapsed / period)`"
-  },
-  {
-    "path": "#/$defs/AccrualMethod/oneOf/1",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/AccrualMethod/oneOf/1",
-    "const": "compounded",
-    "description": "Compounded accrual.\n\n`Accrued = N × expm1(f × ln1p(r))`\n\nwhich is the numerically stable form of\n`N × [(1 + r)^f − 1]`, where `r = coupon_amount / notional`\nand `f = elapsed / period` (time fraction within the current\ncoupon period).\n\nThe period rate must be finite and greater than `-1`; valid negative\nrates in `(-1, 0)` remain supported.\n\n**Note:** ICMA Rule 251.1 prescribes *linear* accrual for bond\nAI calculations. This variant uses true exponential compounding\nand should not be cited as ICMA-style. It is intended for\ninstruments that genuinely compound within a coupon period\n(e.g. some leveraged loans).\n\n**Ex-coupon window convention:** inside an ex-coupon window the\naccrued interest is the negative rebate of the *remaining* stub,\ncompounded on the same basis:\n\n`Accrued = −N × expm1((1 − f) × ln1p(r))`\n\nwhere `f = elapsed / period`. ICMA Rule 251.1 (and the UK DMO\ngilt convention) prescribe a *linear* ex-coupon rebate\n(`−C × (1 − f)`); use [`AccrualMethod::Linear`] for those markets."
-  },
-  {
     "path": "#/$defs/AdvanceRate",
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/AdvanceRate",
     "description": "Advance rate applied to one collateral class.\n\n`asset_class` is the wire name of the [`AssetType`](super::AssetType)\nvariant (`\"first_lien_loan\"`, `\"new_auto_loan\"`, ...) or `\"*\"` for every\nclass without a more specific entry; collateral with no matching entry is\nineligible."
@@ -747,7 +730,7 @@ export default [
   {
     "path": "#/$defs/AmortizationSpec/oneOf/5",
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/AmortizationSpec/oneOf/5",
-    "description": "Equal principal installments on coupon accrual boundaries in `(start, end]`.\nThe installment is fixed from outstanding after all start-date movements,\nincluding PIK and explicit principal events. Each subsequent funded draw\nadds equal installments over the remaining boundaries after its draw date.\nThe final installment pays the live remaining balance, including subsequent PIK.\nPrincipal changes economically on each accrual boundary; cash settles on\nthat coupon's adjusted, lagged payment date."
+    "description": "Pay the current outstanding principal in equal installments over the\nremaining coupon accrual boundaries in `(start, end]`. Each boundary\nuses the balance after that date's PIK, draws, and explicit repayments.\nThe final installment pays the remaining principal in full.\nPrincipal changes economically on each accrual boundary; cash settles on\nthat coupon's adjusted, lagged payment date."
   },
   {
     "path": "#/$defs/AmortizationSpec/oneOf/5/properties/linear_between",
@@ -3032,14 +3015,6 @@ export default [
     "description": "Bond instrument with fixed, floating, or amortizing cashflows.\n\nCashflow sign convention (holder view):\n- All contractual cashflows **received by a long holder** (coupons,\n  amortization, final redemption) are represented as **positive** amounts.\n- Cash outflows for the holder (e.g., purchase price, funding, short\n  positions) are represented as **negative** amounts and are handled at\n  trade level rather than in the bond's contractual schedule.\n\nSupports call/put schedules, quoted prices for yield-to-maturity calculations,\nand custom cashflow schedule overrides. Uses a clean `CashflowSpec` that wraps\nthe canonical builder coupon specs for maximum flexibility and parity.\n\n[`finstack_quant_valuations_core::instruments::Instrument::value`] is the **dirty NPV at `as_of`**,\nnot the market dirty quote at settlement. Quoted YTM, z-spread, and DM\nremain settlement-anchored."
   },
   {
-    "path": "#/$defs/Bond/properties/accrual_method",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Bond/properties/accrual_method",
-    "default": "linear",
-    "description": "Accrual method for interest calculation between coupon dates.\n\nDetermines how accrued interest is calculated:\n- `Linear` (default): Simple interest interpolation (most bonds)\n- `Compounded`: Actuarial accrual per ICMA Rule 251 (some European bonds)\n\nFor inflation-linked bonds (TIPS, UK Linkers), use the dedicated\n`InflationLinkedBond` instrument which handles index-ratio accrual.",
-    "ref": "#/$defs/AccrualMethod",
-    "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/AccrualMethod"
-  },
-  {
     "path": "#/$defs/Bond/properties/attributes",
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Bond/properties/attributes",
     "description": "Attributes for scenario selection and tagging.",
@@ -3104,6 +3079,11 @@ export default [
     "description": "Discount curve identifier for pricing.",
     "ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
     "resolvedRef": "https://finstack_quant.dev/schemas/common/1/id.schema.json#"
+  },
+  {
+    "path": "#/$defs/Bond/properties/ex_coupon_after_record",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Bond/properties/ex_coupon_after_record",
+    "description": "Whether the offset denotes the last settlement carrying the coupon. For gilts,\nsettlement goes ex on the next eligible business day after this record date."
   },
   {
     "path": "#/$defs/Bond/properties/ex_coupon_calendar_id",
@@ -4173,6 +4153,21 @@ export default [
     "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/DayCountContextState"
   },
   {
+    "path": "#/$defs/CashFlowAccrual/properties/coupon_period",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/CashFlowAccrual/properties/coupon_period",
+    "description": "Original payment-period accrual when this row represents only a component."
+  },
+  {
+    "path": "#/$defs/CashFlowAccrual/properties/coupon_period/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/CashFlowAccrual/properties/coupon_period/anyOf/0",
+    "ref": "#/$defs/CashFlowAccrual",
+    "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/CashFlowAccrual"
+  },
+  {
+    "path": "#/$defs/CashFlowAccrual/properties/coupon_period/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/CashFlowAccrual/properties/coupon_period/anyOf/1"
+  },
+  {
     "path": "#/$defs/CashFlowAccrual/properties/day_count",
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/CashFlowAccrual/properties/day_count",
     "description": "Day-count convention used for the accrual factor.",
@@ -4242,7 +4237,7 @@ export default [
   {
     "path": "#/$defs/CashFlowMeta/properties/issue_date",
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/CashFlowMeta/properties/issue_date",
-    "description": "Issue date of the instrument.\n\nRequired by accrual and by `outstanding_by_date` /\n`outstanding_at_dates`, which return an error when it is missing rather\nthan infer the first coupon period start from flow dates. `validate`\nand the public lifecycle normalization instead fall back to the first\nflow date to locate the issue funding row. Merging schedules keeps it\nonly when every input carries the same date."
+    "description": "Issue date of the instrument.\n\nUsed to validate that interest-bearing payments fall on or after issue.\nMerging schedules retains the date only when every input agrees. Each\ncash coupon carries its own accrual dates for quotation."
   },
   {
     "path": "#/$defs/CashFlowMeta/properties/issue_date/anyOf/0",
@@ -4270,6 +4265,17 @@ export default [
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/CashFlowMeta/properties/maturity/anyOf/1"
   },
   {
+    "path": "#/$defs/CashFlowMeta/properties/overnight_coupons",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/CashFlowMeta/properties/overnight_coupons",
+    "description": "Original overnight parents used to replay earned interest at an exercise cutoff."
+  },
+  {
+    "path": "#/$defs/CashFlowMeta/properties/overnight_coupons/items",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/CashFlowMeta/properties/overnight_coupons/items",
+    "ref": "#/$defs/OvernightCoupon",
+    "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/OvernightCoupon"
+  },
+  {
     "path": "#/$defs/CashFlowMeta/properties/projected_fixings",
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/CashFlowMeta/properties/projected_fixings",
     "description": "Raw index observations used by projected floating coupons, before spread,\ngearing, caps and floors; retained for deterministic time-roll fixings."
@@ -4287,6 +4293,11 @@ export default [
     "description": "Meaning of the schedule relative to waterfall policy.",
     "ref": "#/$defs/CashflowRepresentation",
     "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/CashflowRepresentation"
+  },
+  {
+    "path": "#/$defs/CashFlowMeta/properties/untracked_principal",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/CashFlowMeta/properties/untracked_principal",
+    "description": "Whether this collection contains native cash/events without a tracked principal\naccount. Its representative notional supplies display currency only."
   },
   {
     "path": "#/$defs/CashflowRepresentation",
@@ -13967,13 +13978,13 @@ export default [
     "description": "Rating-agency default timing: a lifetime cumulative default rate\nspread over the years of the pool's life. Defaults within a year\naccrue linearly by month."
   },
   {
-    "path": "#/$defs/d_c367978e081b7093ec11/oneOf/4/properties/annual_pct",
-    "source": "https://finstack_quant.dev/schemas/cashflow/1/default_model_spec.schema.json#/oneOf/4/properties/annual_pct",
-    "description": "Share of lifetime defaults occurring in each year of seasoning, in\npercent (e.g. `[15, 30, 30, 15, 10]`); must sum to 100."
+    "path": "#/$defs/d_c367978e081b7093ec11/oneOf/4/properties/annual_weights",
+    "source": "https://finstack_quant.dev/schemas/cashflow/1/default_model_spec.schema.json#/oneOf/4/properties/annual_weights",
+    "description": "Nonnegative relative weights by seasoning year. At least one weight must\nbe positive. For instance, `[1, 3]` allocates 25% and 75%."
   },
   {
-    "path": "#/$defs/d_c367978e081b7093ec11/oneOf/4/properties/annual_pct/items",
-    "source": "https://finstack_quant.dev/schemas/cashflow/1/default_model_spec.schema.json#/oneOf/4/properties/annual_pct/items",
+    "path": "#/$defs/d_c367978e081b7093ec11/oneOf/4/properties/annual_weights/items",
+    "source": "https://finstack_quant.dev/schemas/cashflow/1/default_model_spec.schema.json#/oneOf/4/properties/annual_weights/items",
     "format": "double"
   },
   {
@@ -16999,37 +17010,9 @@ export default [
     "minimum": 0
   },
   {
-    "path": "#/$defs/FloatingRateFallback",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/FloatingRateFallback",
-    "description": "Policy for handling floating rate projection failures.\n\nThe cashflow builder consults it whenever projecting a floating coupon\nfails: a missing forward curve, a pre-cutoff observation with no\n`FIXING:{index_id}` series supplied, a reset before the curve base\ndate, or an overnight or day-count projection error. It never fills a gap\nin recorded history: when a curve and a fixing series are both supplied, a\nmissing pre-cutoff observation is an error under every policy.\n\nA non-`Error` policy replaces the index for the whole coupon (every\novernight observation of the period, not only a failing one), logs\n`warn!`, and the coupon still records the substituted index as its\n`projected_index_rate`. The default (`Error`) surfaces failures\nexplicitly; the other variants are explicit opt-in degradation modes. The\nbond LSMC pricer applies the policy per overnight observation instead.\n\n# References\n\n- `docs/REFERENCES.md#andersen-piterbarg-interest-rate-modeling`\n- `docs/REFERENCES.md#hull-options-futures`"
-  },
-  {
-    "path": "#/$defs/FloatingRateFallback/oneOf/0",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/FloatingRateFallback/oneOf/0",
-    "const": "error",
-    "description": "Return an error with curve ID and reset date (strictest, safest)."
-  },
-  {
-    "path": "#/$defs/FloatingRateFallback/oneOf/1",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/FloatingRateFallback/oneOf/1",
-    "const": "spread_only",
-    "description": "Treat the index component as zero, so the coupon rate is the spread\n(plus any floors/caps/gearing). An explicit opt-in for spread-only\nprojection when no forward curve is available; emits `warn!`."
-  },
-  {
-    "path": "#/$defs/FloatingRateFallback/oneOf/2",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/FloatingRateFallback/oneOf/2",
-    "description": "Use a fixed rate as the index component; emits `warn!`.\n\nThe value is a **decimal annual rate**, not basis points: `0.045`\nmeans 4.5%. This differs from the bp-denominated spread/floor/cap\nfields on [`FloatingRateSpec`] because it substitutes directly for\nthe projected index rate."
-  },
-  {
-    "path": "#/$defs/FloatingRateFallback/oneOf/2/properties/fixed_rate",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/FloatingRateFallback/oneOf/2/properties/fixed_rate",
-    "ref": "https://finstack_quant.dev/schemas/common/1/decimal.schema.json",
-    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/decimal.schema.json#"
-  },
-  {
     "path": "#/$defs/FloatingRateSpec",
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/FloatingRateSpec",
-    "description": "Canonical floating rate specification for all instruments.\n\nUsed by bonds, swaps, credit facilities, and structured products.\nAll instruments should compose this type rather than defining their own\nfloating rate specifications.\n\n# Rate Calculation\n\nThe all-in rate is computed as:\n1. Look up forward rate from `forward_curve_id` curve for the accrual period\n2. Apply `index_floor_bp` / `index_cap_bp` to the index rate (if specified),\n   BEFORE adding spread\n3. Combine with `spread_bp` and `gearing`: `(index + spread) * gearing` by\n   default, `index * gearing + spread` when `gearing_includes_spread` is false\n4. Apply `all_in_floor_bp` / `all_in_cap_bp` to the result (if specified),\n   AFTER spread and gearing\n\nDefault formula: `all_in_bounds(gearing * (index_bounds(index) + spread))`\n\n# Negative Rate Handling\n\nNegative index rates are supported and will flow through calculations\nunless constrained by floors. For markets with negative rates (EUR, JPY, CHF):\n\n- Set `index_floor_bp: Some(0.0)` to floor the index at zero\n- Set `all_in_floor_bp: Some(0.0)` to floor the total coupon at zero\n- Omit floors to allow negative coupons (rare but valid in some structures)\n\nThe implementation does not reject negative rates; the policy is controlled\nby the floor configuration.\n\n# Seasoned Instruments (Historical Fixings)\n\nHistorical fixings **are supported** via the `MarketContext`: store a\n`ScalarTimeSeries` under the canonical id `FIXING:{index_id}` (see\n`finstack_quant_core::market_data::fixings`) containing realized index\nobservations. Observation dates strictly before the valuation cutoff then\nresolve from that series instead of the curve. The cutoff is the forward\ncurve base date under `build` and the valuation date under `build_as_of`:\n\n- **Overnight observations** (compounded/averaged paths) use exact-date\n  lookup on the index's fixing business days. Weekend and holiday carry\n  comes from each observation's accrual-day weight, so a missing required\n  business-day fixing is an error rather than reuse of an older fixing.\n  A partially seasoned compounding window mixes realized fixings and\n  curve-projected forwards with identical `(rate, days)` weighting.\n- **Term-rate resets** use exact-date lookup on the (business-day\n  adjusted) reset date — a term rate fixes on a specific published date.\n  The fixing is the index rate only; gearing/spread/floors/caps apply on\n  top exactly as for projected rates.\n\nAn observation exactly on the cutoff prefers a published same-day fixing\nwhen the series has one, otherwise projects on the curve clock.\n\nThe [`FloatingRateFallback`] policy applies when projection fails and never\nfills a gap in a supplied fixing series (see its doc): `Error` (the\ndefault) fails the build with a descriptive message naming the date,\nindex, and expected series id; `FixedRate(r)` uses `r` as the index rate\nfor the whole coupon; `SpreadOnly` projects spread-only.\n\n# Example\n\n```rust\nuse finstack_quant_core::dates::Tenor;\nuse finstack_quant_cashflows::builder::{FloatingRateSpec, OvernightIndexConstraintApplication};\nuse rust_decimal_macros::dec;\n\n// 3M SOFR + 200bps with 0% floor\nlet spec = FloatingRateSpec {\n    index_id: \"USD-SOFR-3M\".into(),\n    forward_curve_id: \"USD-SOFR-3M\".into(),\n    spread_bp: dec!(200.0),\n    gearing: dec!(1.0),\n    gearing_includes_spread: true,\n    index_floor_bp: Some(dec!(0.0)),\n    all_in_floor_bp: None,\n    all_in_cap_bp: None,\n    index_cap_bp: None,\n    overnight_index_constraints: OvernightIndexConstraintApplication::Daily,\n    reset_frequency: Tenor::quarterly(),\n    index_tenor: None,\n    reset_lag_days: 2,\n    fixing_calendar_id: None,\n    compounding: None,\n    overnight_basis: None,\n    fallback: Default::default(),\n};\n```"
+    "description": "Canonical floating rate specification for all instruments.\n\nUsed by bonds, swaps, credit facilities, and structured products.\nAll instruments should compose this type rather than defining their own\nfloating rate specifications.\n\n# Rate Calculation\n\nThe all-in rate is computed as:\n1. Look up forward rate from `forward_curve_id` curve for the accrual period\n2. Apply `index_floor_bp` / `index_cap_bp` to the index rate (if specified),\n   BEFORE adding spread\n3. Combine with `spread_bp` and `gearing`: `(index + spread) * gearing` by\n   default, `index * gearing + spread` when `gearing_includes_spread` is false\n4. Apply `all_in_floor_bp` / `all_in_cap_bp` to the result (if specified),\n   AFTER spread and gearing\n\nDefault formula: `all_in_bounds(gearing * (index_bounds(index) + spread))`\n\n# Negative Rate Handling\n\nNegative index rates are supported and will flow through calculations\nunless constrained by floors. For markets with negative rates (EUR, JPY, CHF):\n\n- Set `index_floor_bp: Some(0.0)` to floor the index at zero\n- Set `all_in_floor_bp: Some(0.0)` to floor the total coupon at zero\n- Omit floors to allow negative coupons (rare but valid in some structures)\n\nThe implementation does not reject negative rates; the policy is controlled\nby the floor configuration.\n\n# Seasoned Instruments (Historical Fixings)\n\nHistorical fixings **are supported** via the `MarketContext`: store a\n`ScalarTimeSeries` under the canonical id `FIXING:{index_id}` (see\n`finstack_quant_core::market_data::fixings`) containing realized index\nobservations. Observation dates strictly before the valuation cutoff then\nresolve from that series instead of the curve. The cutoff is the forward\ncurve base date under `build` and the valuation date under `build_as_of`:\n\n- **Overnight observations** (compounded/averaged paths) use exact-date\n  lookup on the index's fixing business days. Weekend and holiday carry\n  comes from each observation's accrual-day weight, so a missing required\n  business-day fixing is an error rather than reuse of an older fixing.\n  A partially seasoned compounding window mixes realized fixings and\n  curve-projected forwards with identical `(rate, days)` weighting.\n- **Term-rate resets** use exact-date lookup on the (business-day\n  adjusted) reset date — a term rate fixes on a specific published date.\n  The fixing is the index rate only; gearing/spread/floors/caps apply on\n  top exactly as for projected rates.\n\nAn observation exactly on the cutoff prefers a published same-day fixing\nwhen the series has one, otherwise projects on the curve clock.\n\nPublished observations must be supplied exactly. Only pending observations\nuse a projection curve; missing dependencies are reported as errors.\n\n\n# Example\n\n```rust\nuse finstack_quant_core::dates::Tenor;\nuse finstack_quant_cashflows::builder::{FloatingRateSpec, OvernightIndexConstraintApplication};\nuse rust_decimal_macros::dec;\n\n// 3M SOFR + 200bps with 0% floor\nlet spec = FloatingRateSpec {\n    index_id: \"USD-SOFR-3M\".into(),\n    forward_curve_id: \"USD-SOFR-3M\".into(),\n    spread_bp: dec!(200.0),\n    gearing: dec!(1.0),\n    gearing_includes_spread: true,\n    index_floor_bp: Some(dec!(0.0)),\n    all_in_floor_bp: None,\n    all_in_cap_bp: None,\n    index_cap_bp: None,\n    overnight_index_constraints: OvernightIndexConstraintApplication::Daily,\n    reset_frequency: Tenor::quarterly(),\n    index_tenor: None,\n    reset_lag_days: 2,\n    fixing_calendar_id: None,\n    compounding: None,\n    overnight_basis: None,\n    index_day_count: None,\n};\n```"
   },
   {
     "path": "#/$defs/FloatingRateSpec/properties/all_in_cap_bp",
@@ -17077,13 +17060,6 @@ export default [
   {
     "path": "#/$defs/FloatingRateSpec/properties/compounding/anyOf/1",
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/FloatingRateSpec/properties/compounding/anyOf/1"
-  },
-  {
-    "path": "#/$defs/FloatingRateSpec/properties/fallback",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/FloatingRateSpec/properties/fallback",
-    "description": "Policy when projecting a coupon fails; see [`FloatingRateFallback`]\nfor when it applies and what it replaces.\n\nDefaults to `Error`, which surfaces projection failures.\nSet to `SpreadOnly` for spread-only projection, or `FixedRate(r)`\nto use a fixed index rate.",
-    "ref": "#/$defs/FloatingRateFallback",
-    "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/FloatingRateFallback"
   },
   {
     "path": "#/$defs/FloatingRateSpec/properties/fixing_calendar_id",
@@ -17139,6 +17115,21 @@ export default [
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/FloatingRateSpec/properties/index_cap_bp/anyOf/1"
   },
   {
+    "path": "#/$defs/FloatingRateSpec/properties/index_day_count",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/FloatingRateSpec/properties/index_day_count",
+    "description": "Annualization convention for a custom term benchmark. Registered indices\nrequire the registered day count if this is supplied. When the custom\nindex value period differs from the coupon period this field is required."
+  },
+  {
+    "path": "#/$defs/FloatingRateSpec/properties/index_day_count/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/FloatingRateSpec/properties/index_day_count/anyOf/0",
+    "ref": "https://finstack_quant.dev/schemas/common/1/day_count.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/day_count.schema.json#"
+  },
+  {
+    "path": "#/$defs/FloatingRateSpec/properties/index_day_count/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/FloatingRateSpec/properties/index_day_count/anyOf/1"
+  },
+  {
     "path": "#/$defs/FloatingRateSpec/properties/index_floor_bp",
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/FloatingRateSpec/properties/index_floor_bp",
     "default": null,
@@ -17164,7 +17155,7 @@ export default [
   {
     "path": "#/$defs/FloatingRateSpec/properties/index_tenor",
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/FloatingRateSpec/properties/index_tenor",
-    "description": "Expected term-index tenor, checked against the resolved forward curve.\n\nThe named forward curve is already the term index (for example a 3M\nEURIBOR curve) and owns the quoted tenor. Projection is\n`fwd.rate(reset_date)`, not a FRA-style average over\n`[reset, reset + tenor]`. The builder and\n[`RateSpec::rate_for_period`](crate::builder::RateSpec::rate_for_period)\nreject schedules when it disagrees with the resolved curve's tenor by\nmore than 10%; the curve remains authoritative. Ignored for\novernight-compounded legs."
+    "description": "Contractual term-index tenor. Registered indices derive this from the\nbenchmark conventions. An explicit tenor must match both the registry\nand any tenor on the resolved curve. A custom index without a specified\ntenor uses the contractual accrual interval. Ignored for overnight rates."
   },
   {
     "path": "#/$defs/FloatingRateSpec/properties/index_tenor/anyOf/0",
@@ -17201,7 +17192,7 @@ export default [
   {
     "path": "#/$defs/FloatingRateSpec/properties/reset_frequency",
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/FloatingRateSpec/properties/reset_frequency",
-    "description": "Index reset cadence, for instruments that reset inside a payment period.\n\nThe bare cashflow builder does not read it: it observes one term fixing\nat each coupon period's accrual start, with the configured reset lag,\nand overnight methods observe their compiled daily fixing schedule. The\nrevolving credit facility builds its intra-period reset grid from it.",
+    "description": "Contractual reset frequency. A simple coupon uses one observation per\nreset component. A payment containing multiple resets requires its\ninstrument owner to supply the component dates. Overnight coupons\nobserve every fixing business day.",
     "ref": "https://finstack_quant.dev/schemas/common/1/tenor.schema.json",
     "resolvedRef": "https://finstack_quant.dev/schemas/common/1/tenor.schema.json#"
   },
@@ -24041,6 +24032,39 @@ export default [
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/OtcMarginSpec/properties/simm_credit_classification/anyOf/1"
   },
   {
+    "path": "#/$defs/OvernightCoupon",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/OvernightCoupon",
+    "description": "An original overnight coupon retained for cutoff-specific exercise claims."
+  },
+  {
+    "path": "#/$defs/OvernightCoupon/properties/accrual",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/OvernightCoupon/properties/accrual",
+    "description": "Original accrual period with its complete contractual day-count context.",
+    "ref": "#/$defs/CashFlowAccrual",
+    "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/CashFlowAccrual"
+  },
+  {
+    "path": "#/$defs/OvernightCoupon/properties/currency",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/OvernightCoupon/properties/currency",
+    "description": "Currency of the funded balance to which the overnight rate applies.",
+    "ref": "https://finstack_quant.dev/schemas/common/1/currency.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#"
+  },
+  {
+    "path": "#/$defs/OvernightCoupon/properties/payment_date",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/OvernightCoupon/properties/payment_date",
+    "description": "Cash settlement date for this parent; PIK capitalizes on its accrual end.",
+    "ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/date.schema.json#"
+  },
+  {
+    "path": "#/$defs/OvernightCoupon/properties/spec",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/OvernightCoupon/properties/spec",
+    "description": "Effective contractual rate, observation conventions and cash/PIK split.",
+    "ref": "#/$defs/FloatingCouponSpec",
+    "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/FloatingCouponSpec"
+  },
+  {
     "path": "#/$defs/OvernightCouponConvention",
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/OvernightCouponConvention",
     "description": "Contractual terms for an option on a compounded overnight RFR coupon.\n\nThe shared [`FloatingLegCompounding`] type is reused so lookback,\nobservation-shift, and rate-cutoff semantics cannot drift from IRS pricing.\nPayment and fixing calendars are separate because operational payment\ndelays need not use the index publication calendar."
@@ -25550,7 +25574,7 @@ export default [
   {
     "path": "#/$defs/ProjectedFixing/properties/value",
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/ProjectedFixing/properties/value",
-    "description": "Raw observed quantity in the index convention: annualized decimal rate\nbefore spread/gearing/caps/floors for rates, or quote currency per base\ncurrency for an FX fixing series. The series identifier fixes orientation.\n`None` records an observation for which the coupon's fallback policy\nmasked a missing projection dependency; a time roll must supply an\nexisting fixing or fail explicitly when crossing that date. Serialization\nrejects non-finite values so they cannot be mistaken for an unavailable fixing.",
+    "description": "Raw observed quantity in the index convention: annualized decimal rate\nbefore spread/gearing/caps/floors for rates, or quote currency per base\ncurrency for an FX fixing series. The series identifier fixes orientation.\nA missing projection requires an existing fixing when a scenario roll\ncrosses publication. Serialization\nrejects non-finite values so they cannot be mistaken for an unavailable fixing.",
     "format": "double"
   },
   {
@@ -26382,7 +26406,7 @@ export default [
   {
     "path": "#/$defs/RateSpec/oneOf/1",
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/RateSpec/oneOf/1",
-    "description": "Floating index plus spread, with the canonical floor, cap, gearing and\nreset conventions of [`FloatingRateSpec`](super::FloatingRateSpec).\n\n[`RateSpec::rate_for_period`] aligns `compounding` (`None` or\n`Simple`), `index_tenor` validation, and `fallback` for missing market\nsources with the cashflow builder; single-period calls still treat\n`reset_date <= as_of` as a required historical fixing and use the\nweekends-only calendar when `fixing_calendar_id` is omitted."
+    "description": "Floating index plus spread, with the canonical floor, cap, gearing and\nreset conventions of [`FloatingRateSpec`](super::FloatingRateSpec).\n\nSingle-observation term coupons share the builder's benchmark projection\nand fixing selection; without a fixing calendar they count weekdays."
   },
   {
     "path": "#/$defs/RateSpec/oneOf/1/properties/floating",
@@ -28867,13 +28891,13 @@ export default [
     "description": "Rating-agency default timing: a lifetime cumulative default rate\nspread over the years of the pool's life. Defaults within a year\naccrue linearly by month."
   },
   {
-    "path": "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/4/properties/annual_pct",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/4/properties/annual_pct",
-    "description": "Share of lifetime defaults occurring in each year of seasoning, in\npercent (e.g. `[15, 30, 30, 15, 10]`); must sum to 100."
+    "path": "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/4/properties/annual_weights",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/4/properties/annual_weights",
+    "description": "Nonnegative relative weights by seasoning year. At least one weight must\nbe positive. For instance, `[1, 3]` allocates 25% and 75%."
   },
   {
-    "path": "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/4/properties/annual_pct/items",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/4/properties/annual_pct/items",
+    "path": "#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/4/properties/annual_weights/items",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/StochasticDefaultSpec/oneOf/0/oneOf/4/properties/annual_weights/items",
     "format": "double"
   },
   {
@@ -30319,7 +30343,7 @@ export default [
   {
     "path": "#/$defs/TermLoan/properties/frequency",
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/TermLoan/properties/frequency",
-    "description": "Payment frequency for coupons/fees",
+    "description": "Payment frequency for coupons and fees. Simple term resets may be more\nfrequent, with their interest settling together on the payment date.",
     "ref": "https://finstack_quant.dev/schemas/common/1/tenor.schema.json",
     "resolvedRef": "https://finstack_quant.dev/schemas/common/1/tenor.schema.json#"
   },
@@ -31867,7 +31891,7 @@ export default [
   {
     "path": "#/$defs/XccySwapLeg",
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/XccySwapLeg",
-    "description": "One floating leg of an XCCY swap.\n\nThe leg's schedule, curves, spread, lags and compounding are a canonical\n[`FloatLegSpec`]; the leg currency is `notional`'s currency. A reset lag of\n`0` fixes on the accrual start; negative reset lags are rejected."
+    "description": "One floating leg of an XCCY swap.\n\nThe leg's schedule, curves, spread, lags and compounding are a canonical\n[`FloatLegSpec`]; the leg currency is `notional`'s currency. A reset lag of\n`0` fixes on the business-day-adjusted accrual start; negative reset lags are rejected."
   },
   {
     "path": "#/$defs/XccySwapLeg/properties/leg",
@@ -32068,12 +32092,6 @@ export default [
     "description": "Start date of the first accrual period",
     "ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
     "resolvedRef": "https://finstack_quant.dev/schemas/common/1/date.schema.json#"
-  },
-  {
-    "path": "#/properties/AccrualMethod",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/properties/AccrualMethod",
-    "ref": "#/$defs/AccrualMethod",
-    "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/AccrualMethod"
   },
   {
     "path": "#/properties/AdvanceRate",
@@ -33132,12 +33150,6 @@ export default [
     "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/FloatingLegCompounding"
   },
   {
-    "path": "#/properties/FloatingRateFallback",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/properties/FloatingRateFallback",
-    "ref": "#/$defs/FloatingRateFallback",
-    "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/FloatingRateFallback"
-  },
-  {
     "path": "#/properties/FloatingRateSpec",
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/properties/FloatingRateSpec",
     "ref": "#/$defs/FloatingRateSpec",
@@ -33700,6 +33712,12 @@ export default [
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/properties/OtcMarginSpec",
     "ref": "#/$defs/OtcMarginSpec",
     "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/OtcMarginSpec"
+  },
+  {
+    "path": "#/properties/OvernightCoupon",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/properties/OvernightCoupon",
+    "ref": "#/$defs/OvernightCoupon",
+    "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/OvernightCoupon"
   },
   {
     "path": "#/properties/OvernightCouponConvention",

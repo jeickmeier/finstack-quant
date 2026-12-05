@@ -149,7 +149,6 @@ test('cashflows.absToSmm matches the Rust ABS kernel', () => {
 
 test('cashflows schedule analytics match the typed Python CashFlowSchedule methods', () => {
   const schedule = cashflows.buildCashflowSchedule(CASHFLOW_SPEC);
-  assert.equal(schedule.wal('2024-08-31'), 1);
   // The path lists principal balance dates only; the lagged coupon payment
   // moves no principal (record CORE-CONVENTIONS-015 #6).
   const balances = schedule.outstandingByDate();
@@ -951,4 +950,127 @@ test('attributeReturnContribution runs the Rust return-contribution engine', () 
     () => attribution.attributeReturnContribution({ as_of: '2026-01-02', positions: [] }),
     (e) => e.kind === 'validation'
   );
+});
+
+test('hazard bond cashflows pay recovery only after funding', () => {
+  const origin = '2024-04-02';
+  const issue = '2025-04-02';
+  const market = JSON.parse(FLAT_USD_MARKET);
+  market.curves = [
+    discountCurve('USD-OIS', origin, 0),
+    {
+      type: 'hazard',
+      id: 'ISSUER',
+      base: origin,
+      day_count: 'act_365f',
+      recovery_rate: 0.4,
+      knot_points: [[3, -Math.log(0.8)]],
+    },
+  ];
+  const bond = valuations.instruments.Bond.zeroCoupon(
+    'FUNDED',
+    new core.Money(100, usd()),
+    issue,
+    '2026-04-02',
+    'continuous',
+    'USD-OIS'
+  );
+  const instrument = JSON.parse(bond.toJson());
+  bond.free();
+  instrument.instrument.spec.credit_curve_id = 'ISSUER';
+  for (const [asOf, recovery, price] of [
+    [origin, 6.4, 70.4],
+    [issue, 8, 88],
+  ]) {
+    const args = [JSON.stringify(instrument), JSON.stringify(market), asOf, 'hazard_rate'];
+    const envelope = valuations.instruments.instrumentCashflows(...args);
+    assert.ok(envelope.recovery.every((item) => item.date > issue));
+    const recovered = envelope.recovery.reduce(
+      (sum, item) => sum + Number(item.native_pv.amount),
+      0
+    );
+    close(recovered, recovery, 1e-8, 'funded recovery');
+    close(envelope.total_pv, price, 1e-8, 'claim');
+    const result = valuations.instruments.priceInstrument(...args, null, { explain: true });
+    const { entries, truncated } = result.explanation;
+    assert.ok(!truncated);
+    const payments = entries.filter((entry) => entry.kind === 'cashflow_pv');
+    const defaults = entries.filter((entry) => entry.name === 'default_recovery_pv');
+    assert.equal(payments.length + defaults.length, entries.length);
+    assert.equal(defaults.length, envelope.recovery.length);
+    assert.ok(defaults.every((entry) => entry.metadata.interval_end > issue));
+    const recoveryPv = defaults.reduce((sum, entry) => sum + entry.metadata.pv_amount, 0);
+    const paymentPv = payments.reduce((sum, entry) => sum + entry.pv_amount, 0);
+    close(recoveryPv, recovery, 1e-8, 'explained recovery');
+    close(paymentPv + recoveryPv, Number(result.value.amount), 1e-8, 'explained claim');
+    close(Number(result.value.amount), price, 1e-8, 'model');
+  }
+  const encoded = JSON.stringify(instrument);
+  const long = new portfolio.Position('LONG', encoded, 1);
+  const short = new portfolio.Position('SHORT', encoded, -1);
+  const book = portfolio.Portfolio.builder('SIGNED', 'USD', issue)
+    .position(long)
+    .position(short)
+    .build();
+  const context = core.MarketContext.fromJson(JSON.stringify(market));
+  try {
+    const values = portfolio.valuePortfolio(book, context, false).position_values;
+    close(Number(values.LONG.value_native.amount), 88, 1e-8, 'long');
+    close(Number(values.SHORT.value_native.amount), -88, 1e-8, 'short');
+  } finally {
+    for (const handle of [long, short, book, context]) handle.free();
+  }
+});
+
+test('native period values use the discount curve of each FX leg', () => {
+  const origin = '2024-01-01';
+  const market = JSON.parse(FX_MARKET);
+  market.curves = [
+    discountCurve('USD-OIS', origin, -Math.log(0.95)),
+    discountCurve('EUR-OIS', origin, -Math.log(0.98)),
+  ];
+  const swap = valuations.instruments.FxSwap.example();
+  const instrument = JSON.parse(swap.toJson());
+  swap.free();
+  Object.assign(instrument.instrument.spec, {
+    far_date: '2024-12-31',
+    far_rate: 1,
+    notional: { amount: '100000000', currency: 'EUR' },
+  });
+  const args = [JSON.stringify(instrument), JSON.stringify(market), origin, 'discounting'];
+  const envelope = valuations.instruments.instrumentCashflows(...args);
+  const result = valuations.instruments.nativePvByPeriod(envelope, [
+    { id: '2024Q4', start: '2024-10-01', end: '2025-01-01', is_actual: false },
+  ]);
+  close(Number(result['2024Q4'].USD.amount), 95_000_000, 1e-6, 'USD');
+  close(Number(result['2024Q4'].EUR.amount), -98_000_000, 1e-6, 'EUR');
+  close(
+    envelope.total_pv,
+    Number(valuations.instruments.priceInstrument(...args).value.amount),
+    1e-6,
+    'reported price'
+  );
+});
+
+test('agency WAL dates the outstanding May principal at its June remittance', () => {
+  const origin = '2025-06-02';
+  const pool = valuations.instruments.AgencyMbsPassthrough.example();
+  const instrument = JSON.parse(pool.toJson());
+  pool.free();
+  Object.assign(instrument.instrument.spec, {
+    issue_date: '2025-01-01',
+    maturity: '2025-05-31',
+    wam_months: 1,
+    last_paid_accrual_end: '2025-04-30',
+  });
+  const market = JSON.parse(FLAT_USD_MARKET);
+  market.curves = [discountCurve(instrument.instrument.spec.discount_curve_id, origin, 0)];
+  const result = valuations.instruments.priceInstrument(
+    JSON.stringify(instrument),
+    JSON.stringify(market),
+    origin,
+    'discounting',
+    ['wal']
+  );
+  close(result.measures.wal, 23 / 360, 1e-12, 'SIFMA WAL');
 });

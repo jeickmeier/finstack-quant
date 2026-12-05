@@ -5,7 +5,7 @@ mod history_workloads;
 
 use finstack_quant_cashflows::builder::{
     CashFlowBuilder, CashFlowSchedule, CouponType, FloatingCouponSpec, FloatingLegCompounding,
-    FloatingRateFallback, FloatingRateSpec, OvernightObservationSchedule, ScheduleParams,
+    FloatingRateSpec, OvernightObservationSchedule, ScheduleParams,
 };
 use finstack_quant_cashflows::fixings::materialize_fixings;
 use finstack_quant_core::canonical::{CANONICAL_VERSION, content_hash};
@@ -97,7 +97,7 @@ fn matrix_record(fixture: &Fixture, schedule: &CashFlowSchedule) -> Value {
         "payment_convention":"modified_following", "adjust_accrual_dates":false,
         "payment_lag_days":0, "term_reset_lag_business_days":2,
         "overnight_reset_lag":0, "spread_bp":200, "gearing":1,
-        "compounding":"in_arrears_lookback0", "fallback":"error",
+        "compounding":"in_arrears_lookback0",
         "curve_knots":[[0.0,0.03],[40.0,0.05]], "curve_interpolation":"linear",
         "series_currency":"USD", "series_interpolation":"linear",
     });
@@ -219,16 +219,12 @@ fn ccm_history_cutoffs_and_irrelevant_history_preserve_selection() {
     }
 }
 
-fn short_builder(
-    method: FloatingLegCompounding,
-    fallback: FloatingRateFallback,
-) -> CashFlowBuilder {
+fn short_builder(method: FloatingLegCompounding) -> CashFlowBuilder {
     let mut rate_spec = FloatingRateSpec::sofr(dec!(0));
     rate_spec.index_id = "CCM-SHORT".into();
     rate_spec.forward_curve_id = "CCM-SHORT".into();
     rate_spec.fixing_calendar_id = Some("weekends_only".into());
     rate_spec.compounding = Some(method);
-    rate_spec.fallback = fallback;
     let mut params = ScheduleParams::quarterly_act360();
     params.stub = StubKind::ShortBack;
     let mut builder = CashFlowSchedule::builder();
@@ -281,16 +277,23 @@ fn short_past() -> Vec<(Date, f64)> {
 
 fn short_record() -> Value {
     let method = FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 };
-    let builder = short_builder(method, FloatingRateFallback::Error);
+    let builder = short_builder(method);
     let cutoff = d(2025, Month::June, 9);
     let mut history = short_past();
     history.push((cutoff, 0.032));
-    let market = short_market(history.clone());
+    let market = short_market(history.clone())
+        .with_published_fixings(cutoff, vec!["CCM-SHORT".into()])
+        .unwrap();
     let output = builder.build_as_of(&market, cutoff).unwrap();
     let mut future_history = history;
     future_history.push((d(2025, Month::June, 10), 0.99));
     let future_output = builder
-        .build_as_of(&short_market(future_history), cutoff)
+        .build_as_of(
+            &short_market(future_history)
+                .with_published_fixings(cutoff, vec!["CCM-SHORT".into()])
+                .unwrap(),
+            cutoff,
+        )
         .unwrap();
     assert_eq!(flow_record(&output), flow_record(&future_output));
     let proj_1d = ((0.09_f64 / 360.0).exp() - 1.0) * 360.0;
@@ -304,7 +307,7 @@ fn short_record() -> Value {
         (proj_1d, 1.0),
         (proj_1d, 1.0),
         (proj_1d, 1.0),
-        (proj_1d, 3.0),
+        ((0.09_f64 * 3.0 / 360.0).exp_m1() * 360.0 / 3.0, 3.0),
     ];
     let expected = 1_000_000.0
         * (weights.iter().fold(1.0, |product, (rate, days)| {
@@ -314,40 +317,21 @@ fn short_record() -> Value {
     assert!((amount - expected).abs() <= 1e-8);
     let mut missing = short_past();
     missing.retain(|(date, _)| *date != d(2025, Month::June, 4));
-    let mut errors = Vec::new();
-    for fallback in [
-        FloatingRateFallback::Error,
-        FloatingRateFallback::SpreadOnly,
-        FloatingRateFallback::FixedRate(dec!(0.01)),
-    ] {
-        let error = short_builder(method, fallback.clone())
-            .build_as_of(&short_market(missing.clone()), cutoff)
-            .unwrap_err();
-        assert!(error.to_string().contains("2025-06-04"));
-        errors.push(json!({"fallback":fallback, "kind":error.kind().as_str(), "debug":format!("{error:?}"), "message":error.to_string()}));
-    }
-    let missing_error = short_builder(FloatingLegCompounding::Simple, FloatingRateFallback::Error)
+    let error = short_builder(method)
+        .build_as_of(&short_market(missing), cutoff)
+        .unwrap_err();
+    assert!(error.to_string().contains("2025-06-04"));
+    let errors = [
+        json!({"kind":error.kind().as_str(), "debug":format!("{error:?}"), "message":error.to_string()}),
+    ];
+    let missing_error = short_builder(FloatingLegCompounding::Simple)
         .build_as_of(&short_market(vec![]), cutoff)
         .unwrap_err();
-    let fallback_output = short_builder(
-        FloatingLegCompounding::Simple,
-        FloatingRateFallback::FixedRate(dec!(0.01)),
-    )
-    .build_as_of(&short_market(vec![]), cutoff)
-    .unwrap();
-    let fallback_amount = fallback_output
-        .coupons()
-        .next()
-        .unwrap()
-        .get_amount()
-        .amount();
-    assert!((fallback_amount - 1_000_000.0 * 0.01 * 14.0 / 360.0).abs() <= 1e-8);
     json!({"id":"same_day_future_and_missing_history", "market":market,
         "observations_and_weights":weights, "expected_amount":expected, "amount_bound_usd":1e-8,
         "output":flow_record(&output), "future_junk_output":flow_record(&future_output),
         "missing_supplied_history_errors":errors,
-        "absent_series_error":{"kind":missing_error.kind().as_str(),"debug":format!("{missing_error:?}"),"message":missing_error.to_string()},
-        "absent_series_fixed_fallback_output":flow_record(&fallback_output)})
+        "absent_series_error":{"kind":missing_error.kind().as_str(),"debug":format!("{missing_error:?}"),"message":missing_error.to_string()}})
 }
 
 #[test]
@@ -372,6 +356,9 @@ fn holiday_record() -> Value {
             )
             .unwrap(),
         );
+    let market = market
+        .with_published_fixings(end, vec!["USD-SOFR".into()])
+        .unwrap();
     let mut builder = CashFlowSchedule::builder();
     let output = builder
         .principal(Money::new(1_000_000.0, Currency::USD).unwrap(), start, end)
@@ -455,7 +442,7 @@ fn convention_records() -> Vec<Value> {
         let mut observed = std::collections::BTreeMap::new();
         for (date,_) in &expected_slices { observed.insert(*date,history_workloads::historical_rate(*date)); }
         let market = short_market(observed.iter().map(|(date,rate)| (*date,*rate)).collect());
-        let output = short_builder(method,FloatingRateFallback::Error)
+        let output = short_builder(method)
             .build_as_of(&market,d(2025,june,16)).unwrap();
         let compiled = OvernightObservationSchedule::compile(d(2025,june,2),d(2025,june,16),method,
             calendar_by_id_strict("weekends_only").unwrap()).unwrap();

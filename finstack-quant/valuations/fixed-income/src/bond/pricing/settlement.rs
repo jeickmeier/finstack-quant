@@ -97,7 +97,7 @@ impl QuoteDateContext {
     pub(crate) fn new(bond: &Bond, curves: &MarketContext, as_of: Date) -> Result<Self> {
         let quote_date = settlement_date(bond, as_of)?;
 
-        let schedule = bond.full_cashflow_schedule(curves)?;
+        let schedule = bond.full_cashflow_schedule(curves, as_of)?;
         let accrued_at_quote_date = finstack_quant_cashflows::accrual::accrued_interest_amount(
             &schedule,
             quote_date,
@@ -109,6 +109,25 @@ impl QuoteDateContext {
             quote_date,
             accrued_at_quote_date,
         })
+    }
+
+    /// Keep trade-date information when the OAS model prices on the settlement date.
+    pub(crate) fn oas_market(
+        &self,
+        bond: &Bond,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> Result<MarketContext> {
+        if self.quote_date == as_of {
+            return Ok(market.clone());
+        }
+        let schedule = bond.full_cashflow_schedule(market, as_of)?;
+        finstack_quant_cashflows::fixings::project_fixings(
+            market,
+            &schedule,
+            as_of,
+            self.quote_date,
+        )
     }
 
     /// Compute dirty price in currency from a clean price quote (% of par).
@@ -177,7 +196,7 @@ fn quote_carry(
     // Aggregate the valuation-date holder flows, then subtract every flow
     // retained by a buyer settling on `quote_date`. The residual includes
     // payments before settlement and coupons detached by an ex-coupon rule.
-    let schedule = bond.full_cashflow_schedule(curves)?;
+    let schedule = bond.full_cashflow_schedule(curves, as_of)?;
     let mut detached_by_date = std::collections::BTreeMap::<Date, f64>::new();
     for (date, amount) in bond.pricing_dated_cashflows_from_schedule(&schedule, as_of, as_of)? {
         *detached_by_date.entry(date).or_default() += amount.amount();
@@ -373,6 +392,7 @@ mod tests {
             settlement_days: 1,
             ex_coupon_days: 7,
             ex_coupon_calendar_id: None,
+            ex_coupon_after_record: false,
         });
         let market = MarketContext::new();
 

@@ -24,7 +24,7 @@ fn test_bond_dated_cashflows_include_floating_cfkind() {
     let frn = Bond::floating(crate::bond::FloatingBondParams {
         id: "FRN-CFKIND-TEST".into(),
         notional: Money::from((1_000_000_i64, Currency::USD)),
-        forward_curve_id: "USD-LIBOR-3M".into(),
+        forward_curve_id: "USD-SOFR-3M".into(),
         spread_bp: 200.into(),
         issue_date: issue,
         maturity,
@@ -44,7 +44,7 @@ fn test_bond_dated_cashflows_include_floating_cfkind() {
         .build()
         .expect("CashFlowSchedule builder should succeed with valid test data");
 
-    let fwd = ForwardCurve::builder("USD-LIBOR-3M")
+    let fwd = ForwardCurve::builder("USD-SOFR-3M")
         .base_date(issue - time::Duration::days(10))
         .day_count(DayCount::Act360)
         .knots([
@@ -75,7 +75,11 @@ fn test_bond_dated_cashflows_include_floating_cfkind() {
         .insert(disc)
         .expect("insert market curve")
         .insert(fwd)
-        .expect("insert market curve");
+        .expect("insert market curve")
+        .insert_series(crate::bond::tests::usd_fixings(
+            "USD-SOFR-3M",
+            &[(time::macros::date!(2024 - 12 - 30), 0.04)],
+        ));
 
     // Build simplified schedule
     let flows = frn
@@ -421,7 +425,7 @@ fn build_step_up_bond_schedule(
         .expect("insert market curve");
 
     let schedule = bond
-        .full_cashflow_schedule(&market)
+        .full_cashflow_schedule(&market, bond.issue_date)
         .expect("full_cashflow_schedule should succeed for step-up bond");
 
     (bond, schedule)
@@ -470,7 +474,7 @@ fn step_up_no_steps_equals_fixed_rate() {
         .expect("insert market curve");
 
     let fixed_sched = fixed_bond
-        .full_cashflow_schedule(&market)
+        .full_cashflow_schedule(&market, fixed_bond.issue_date)
         .expect("full_cashflow_schedule should succeed for fixed bond");
 
     // Compare coupon flows

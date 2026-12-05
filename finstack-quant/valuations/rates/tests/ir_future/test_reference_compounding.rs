@@ -76,7 +76,9 @@ fn one_month_sofr_uses_calendar_day_weighted_arithmetic_average() {
     let market = MarketContext::new()
         .insert(flat_forward(curve_id, as_of, 0.10, DayCount::Act360))
         .expect("insert market curve")
-        .insert_series(fixings);
+        .insert_series(fixings)
+        .with_published_fixings(as_of, vec![curve_id.into()])
+        .expect("same-day release");
 
     let rate = future
         .model_settlement_rate(&market, as_of)
@@ -111,7 +113,9 @@ fn one_month_sofr_carries_the_prior_fixing_when_month_starts_on_weekend() {
     let market = MarketContext::new()
         .insert(flat_forward(curve_id, as_of, 0.10, DayCount::Act360))
         .expect("insert market curve")
-        .insert_series(fixings);
+        .insert_series(fixings)
+        .with_published_fixings(as_of, vec![curve_id.into()])
+        .expect("same-day release");
 
     let rate = future
         .model_settlement_rate(&market, as_of)
@@ -150,7 +154,9 @@ fn corra_compounds_on_actual_365_with_weekend_weights() {
     let market = MarketContext::new()
         .insert(flat_forward(curve_id, as_of, 0.10, DayCount::Act365F))
         .expect("insert market curve")
-        .insert_series(fixings);
+        .insert_series(fixings)
+        .with_published_fixings(as_of, vec![curve_id.into()])
+        .expect("same-day release");
 
     let rate = future
         .model_settlement_rate(&market, as_of)
@@ -188,9 +194,18 @@ fn seasoned_overnight_future_requires_every_published_fixing() {
         .expect("insert market curve")
         .insert_series(incomplete);
 
-    let error = future
+    // Friday's SOFR is released on Monday. Before release the Friday observation
+    // is still projected, even though its accrual interval has already elapsed.
+    let before = future
         .model_settlement_rate(&market, as_of)
-        .expect_err("missing Friday fixing must fail");
+        .expect("Friday remains projectable on Monday before the release");
+    assert!(before.is_finite());
+    let published = market
+        .with_published_fixings(as_of, vec![curve_id.into()])
+        .expect("Monday SOFR release");
+    let error = future
+        .model_settlement_rate(&published, as_of)
+        .expect_err("missing Friday fixing must fail after Monday's release");
     assert!(error.to_string().contains("2025-01-03"));
 }
 
@@ -236,11 +251,15 @@ fn realized_arithmetic_observations_drop_out_of_forward_risk() {
     let low = MarketContext::new()
         .insert(simple_forward(0.03))
         .expect("insert market curve")
-        .insert_series(fixings.clone());
+        .insert_series(fixings.clone())
+        .with_published_fixings(as_of, vec![curve_id.into()])
+        .expect("same-day release");
     let high = MarketContext::new()
         .insert(simple_forward(0.05))
         .expect("insert market curve")
-        .insert_series(fixings);
+        .insert_series(fixings)
+        .with_published_fixings(as_of, vec![curve_id.into()])
+        .expect("same-day release");
 
     let low_rate = future
         .model_settlement_rate(&low, as_of)

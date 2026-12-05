@@ -308,11 +308,14 @@ fn test_wal_golden_uniform_amortization() {
         ), // Year 4
     ];
 
-    let wal = finstack_quant_cashflows::aggregation::weighted_average_life_from_principal(
+    let wal = finstack_quant_cashflows::aggregation::repayment_life(
         cashflows.iter().copied(),
         as_of,
+        Currency::USD,
+        false,
     )
-    .expect("WAL");
+    .expect("valid principal repayments")
+    .expect("future repayments");
 
     // Expected WAL = (1 + 2 + 3 + 4) / 4 = 2.5 years
     let expected_wal = 2.5;
@@ -351,11 +354,14 @@ fn test_wal_golden_front_loaded() {
         ), // Year 3: 10%
     ];
 
-    let wal = finstack_quant_cashflows::aggregation::weighted_average_life_from_principal(
+    let wal = finstack_quant_cashflows::aggregation::repayment_life(
         cashflows.iter().copied(),
         as_of,
+        Currency::USD,
+        false,
     )
-    .expect("WAL");
+    .expect("valid principal repayments")
+    .expect("future repayments");
 
     // Expected WAL = 0.70 × 1 + 0.20 × 2 + 0.10 × 3 = 1.4 years
     let expected_wal = 0.70 * 1.0 + 0.20 * 2.0 + 0.10 * 3.0;
@@ -394,11 +400,14 @@ fn test_wal_golden_back_loaded() {
         ), // Year 3: 70%
     ];
 
-    let wal = finstack_quant_cashflows::aggregation::weighted_average_life_from_principal(
+    let wal = finstack_quant_cashflows::aggregation::repayment_life(
         cashflows.iter().copied(),
         as_of,
+        Currency::USD,
+        false,
     )
-    .expect("WAL");
+    .expect("valid principal repayments")
+    .expect("future repayments");
 
     // Expected WAL = 0.10 × 1 + 0.20 × 2 + 0.70 × 3 = 2.6 years
     let expected_wal = 0.10 * 1.0 + 0.20 * 2.0 + 0.70 * 3.0;

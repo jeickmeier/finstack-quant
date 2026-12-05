@@ -790,6 +790,16 @@ mod opening_tests {
                         0.25,
                         Some(0.08),
                     )
+                    .with_accrual(
+                        finstack_quant_core::cashflow::CashFlowAccrual::new(
+                            issue,
+                            coupon_date,
+                            DayCount::Act365F,
+                            None,
+                            Default::default(),
+                        )
+                        .expect("original coupon period"),
+                    )
                     .build()
                     .expect("valid cashflow"),
                     {
@@ -814,7 +824,8 @@ mod opening_tests {
                     issue_date: Some(issue),
                     ..CashFlowMeta::default()
                 },
-            ),
+            )
+            .expect("valid schedule fixture"),
         };
 
         let market_ctx = MarketContext::new();
@@ -860,7 +871,8 @@ mod opening_tests {
                         issue_date: Some(issue),
                         ..Default::default()
                     },
-                ),
+                )
+                .expect("valid schedule fixture"),
             };
             let opening = resolve_opening_balance(
                 &instrument,
@@ -894,7 +906,8 @@ mod opening_tests {
                     ),
                     ..Default::default()
                 },
-            ),
+            )
+            .expect("valid schedule fixture"),
         };
         let opening = resolve_opening_balance(
             &instrument,

@@ -370,7 +370,6 @@ fn production_convertible_floating_coupons_use_the_forward_curve() {
         panic!("floating coupon");
     };
     floating.rate_spec.reset_lag_days = 0;
-    floating.rate_spec.fallback = finstack_quant_cashflows::builder::FloatingRateFallback::Error;
     let ctx = market(as_of, 0.0, 0.001, 0.2)
         .insert(simple_quarterly_forward_curve(
             "USD-SOFR-3M",
@@ -384,7 +383,16 @@ fn production_convertible_floating_coupons_use_the_forward_curve() {
             0.04,
         ))
         .expect("insert market curve");
-    let expected = 1000.0 + 1000.0 * 0.04 * 365.0 / 360.0;
+    // Log-linear projection across quarter-length pillars. The Jan 2 and Apr 1
+    // fixings cover Jan 6–Apr 7 and Apr 3–Jul 3 respectively. The last deposit
+    // runs Oct 3–Jan 5, two days longer than the coupon it sets.
+    let growth =
+        |pillar_days: f64, days: f64| (1.0 + 0.04 * pillar_days / 360.0).powf(days / pillar_days);
+    let first = (growth(90.0, 85.0) * growth(91.0, 6.0) - 1.0) * 90.0 / 91.0;
+    let second = growth(91.0, 89.0) * growth(92.0, 2.0) - 1.0;
+    let third = 0.04 * 92.0 / 360.0;
+    let fourth = (growth(92.0, 94.0) - 1.0) * 92.0 / 94.0;
+    let expected = 1000.0 * (1.0 + first + second + third + fourth);
     let actual = bond
         .value(&ctx, as_of)
         .expect("project floating coupons")
@@ -403,7 +411,6 @@ fn production_convertible_seasoned_floater_uses_fixings_and_current_accrual() {
         panic!("floating coupon");
     };
     floating.rate_spec.reset_lag_days = 0;
-    floating.rate_spec.fallback = finstack_quant_cashflows::builder::FloatingRateFallback::Error;
     let ctx = market(as_of, 0.0, 0.001, 0.2)
         .insert(simple_quarterly_forward_curve(
             "USD-SOFR-3M",
@@ -423,7 +430,7 @@ fn production_convertible_seasoned_floater_uses_fixings_and_current_accrual() {
     let ctx = ctx.insert_series(
         ScalarTimeSeries::new(
             "FIXING:USD-SOFR-3M",
-            vec![(date!(2025 - 01 - 01), 0.03), (date!(2025 - 04 - 01), 0.05)],
+            vec![(date!(2025 - 01 - 02), 0.03), (date!(2025 - 04 - 01), 0.05)],
             None,
             finstack_quant_core::market_data::scalars::SeriesInterpolation::Step,
             finstack_quant_core::market_data::scalars::SeriesExtrapolation::Error,
@@ -433,8 +440,15 @@ fn production_convertible_seasoned_floater_uses_fixings_and_current_accrual() {
     let result = bond
         .price_with_metrics(&ctx, as_of, &[MetricId::Accrued], PricingOptions::default())
         .expect("seasoned floater");
-    let expected = 1000.0 + 1000.0 * (0.05 * 91.0 + 0.07 * 184.0) / 360.0;
-    assert!((result.value.amount() - expected).abs() < 1e-8);
+    // The July deposit and coupon both cover 92 days. The October fixing quotes
+    // a 94-day deposit projected from the 92-day terminal pillar.
+    let fourth = ((1.0_f64 + 0.07 * 92.0 / 360.0).powf(94.0 / 92.0) - 1.0) * 92.0 / 94.0;
+    let expected = 1000.0 * (1.0 + 0.05 * 91.0 / 360.0 + 0.07 * 92.0 / 360.0 + fourth);
+    assert!(
+        (result.value.amount() - expected).abs() < 1e-8,
+        "{} vs {expected}",
+        result.value.amount()
+    );
     assert!((result.measures["accrued"] - 1000.0 * 0.05 / 360.0).abs() < 1e-10);
 }
 

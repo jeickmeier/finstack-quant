@@ -31,11 +31,8 @@ pub enum RateSpec {
     /// Floating index plus spread, with the canonical floor, cap, gearing and
     /// reset conventions of [`FloatingRateSpec`](super::FloatingRateSpec).
     ///
-    /// [`RateSpec::rate_for_period`] aligns `compounding` (`None` or
-    /// `Simple`), `index_tenor` validation, and `fallback` for missing market
-    /// sources with the cashflow builder; single-period calls still treat
-    /// `reset_date <= as_of` as a required historical fixing and use the
-    /// weekends-only calendar when `fixing_calendar_id` is omitted.
+    /// Single-observation term coupons share the builder's benchmark projection
+    /// and fixing selection; without a fixing calendar they count weekdays.
     Floating(FloatingRateSpec),
 }
 
@@ -53,35 +50,17 @@ impl RateSpec {
 
     /// Contractual rate for an explicit accrual period, as a decimal.
     ///
-    /// A floating rate whose reset date (accrual start less `reset_lag_days`
-    /// business days on the fixing calendar) is on or before `as_of` reads the
-    /// fixing series (consulting `fallback` when the series itself is absent);
-    /// later resets project from the forward curve at the reset date, enforcing
-    /// `index_tenor` against `ForwardCurve::index_tenor()` and consulting `fallback`
-    /// only when the curve is absent or does not reach `reset_date`.
-    ///
-    /// # Differences from the cashflow builder
-    ///
-    /// This path serves loan and tranche coupons and keeps two intentional
-    /// single-period conventions:
-    ///
-    /// - With no `fixing_calendar_id`, the reset lag counts weekends-only
-    ///   business days; the builder uses the coupon schedule calendar.
-    /// - A reset on `as_of` requires that day's recorded fixing when a fixing
-    ///   series is present; the builder uses it when published and otherwise
-    ///   projects.
-    /// - Overnight compounding (`SimpleAverage` / `CompoundedInArrears` /
-    ///   `CompoundedWithObservationShift` / `CompoundedWithRateCutoff`) is
-    ///   rejected because a single-period call carries no observation schedule;
-    ///   `None` and `Simple` are both accepted.
+    /// The selected snapshot supplies eligible exact-date fixings. Pending
+    /// term observations project over their own index value dates and basis.
+    /// Overnight coupons require the schedule-based observation engine.
     ///
     /// # Arguments
     ///
-    /// * `accrual_start` - Start of the accrual period; the reset date is this
-    ///   date less `reset_lag_days` business days.
+    /// * `accrual_start` - Start of the coupon. The fixing lag and registered benchmark
+    ///   business-day convention determine its observation date.
     /// * `accrual_end` - Exclusive end of the full contractual coupon period.
     /// * `accrual_year_fraction` - Positive finite contractual coupon accrual,
-    ///   used to convert the curve-basis quote before spreads and rate bounds.
+    ///   used by an explicitly variable-term custom index.
     /// * `as_of` - Valuation date separating observed fixings from projections.
     /// * `market` - Market holding the forward curve and fixings.
     ///
@@ -89,7 +68,7 @@ impl RateSpec {
     ///
     /// Returns an error if a fixed rate is not finite, `reset_lag_days` is
     /// negative, an overnight `compounding` method is set, `index_tenor`
-    /// disagrees with the resolved forward curve tenor by more than 10%, the
+    /// disagrees with the benchmark or projection curve tenor, the
     /// fixing calendar is unknown, a required observation in a supplied fixing
     /// series is missing, or curve projection fails.
     pub fn rate_for_period(
@@ -112,7 +91,7 @@ impl RateSpec {
             Self::Floating(spec) => {
                 if spec.reset_lag_days < 0 {
                     return Err(finstack_quant_core::Error::Validation(format!(
-                        "reset_lag_days must be non-negative (0 = on accrual start, >0 = prior business days); got {}",
+                        "reset_lag_days must be non-negative; got {}",
                         spec.reset_lag_days
                     )));
                 }
@@ -128,88 +107,50 @@ impl RateSpec {
                     .as_deref()
                     .unwrap_or(finstack_quant_core::dates::WEEKENDS_ONLY_ID);
                 let calendar = finstack_quant_core::dates::calendar_by_id_strict(calendar_id)?;
-                let reset_date = finstack_quant_core::dates::DateExt::add_business_days(
+                let reset_date = crate::builder::term_reset_date(
+                    spec.index_id.as_str(),
                     accrual_start,
-                    -spec.reset_lag_days,
-                    calendar,
+                    spec.reset_lag_days,
+                    None,
+                    spec.fixing_calendar_id.as_deref(),
                 )?;
-                // Tranche coupons treat a reset on the valuation date as fixed:
-                // an existing fixing series must carry that day's fixing; only an
-                // absent series consults `fallback`.
-                if reset_date <= as_of {
-                    match finstack_quant_core::market_data::fixings::get_fixing_series(
-                        market,
-                        spec.index_id.as_str(),
-                    ) {
-                        Ok(fixings) => {
-                            let raw = finstack_quant_core::market_data::fixings::require_fixing_value_exact(
-                                Some(fixings),
-                                spec.index_id.as_str(),
-                                reset_date,
-                            )?;
-                            return Ok(crate::builder::calculate_floating_rate(raw, &params));
-                        }
-                        Err(err) => {
-                            let raw = spec.fallback.resolve_with_warning(
-                                err,
-                                reset_date,
-                                params.spread_bp,
-                                "Floating fixing series unavailable, using configured fallback",
-                            )?;
-                            return Ok(crate::builder::calculate_floating_rate(raw, &params));
-                        }
-                    }
-                }
-                match market.get_forward(spec.forward_curve_id.as_str()) {
-                    Ok(fwd) => {
-                        crate::builder::pipeline::validate_index_tenor_match(
+                let index_id = spec.index_id.as_str();
+                let fixings = market
+                    .get_series(finstack_quant_core::market_data::fixings::fixing_series_id(
+                        index_id,
+                    ))
+                    .ok();
+                let publication = crate::builder::rate_publication_date(index_id, reset_date)?;
+                let observed = crate::builder::observed_published_fixing(
+                    reset_date,
+                    publication,
+                    fixings,
+                    index_id,
+                    as_of,
+                    market.get_fixing_published(index_id, as_of),
+                )?;
+                let raw = match observed {
+                    Some(rate) => rate,
+                    None => {
+                        let curve = market.get_forward(spec.forward_curve_id.as_str())?;
+                        crate::builder::index_conventions::validate_projection_tenor(
+                            spec.index_id.as_str(),
                             spec.index_tenor,
-                            fwd.as_ref(),
-                            spec.forward_curve_id.as_str(),
+                            curve.as_ref(),
                         )?;
-                        if reset_date < fwd.base_date() {
-                            let err = finstack_quant_core::Error::Validation(format!(
-                                "floating-rate observation date {} is before the '{}' curve base date {}",
+                        let (start, end, alpha) =
+                            crate::builder::index_conventions::term_index_interval(
+                                spec.index_id.as_str(),
+                                spec.index_tenor,
+                                spec.index_day_count,
                                 reset_date,
-                                fwd.id(),
-                                fwd.base_date(),
-                            ));
-                            let raw = spec.fallback.resolve_with_warning(
-                                err,
-                                reset_date,
-                                params.spread_bp,
-                                "Floating reset precedes curve base date, using configured fallback",
+                                (accrual_start, accrual_end, accrual_year_fraction),
+                                calendar,
                             )?;
-                            return Ok(crate::builder::calculate_floating_rate(raw, &params));
-                        }
-                        crate::builder::project_floating_rate(
-                            reset_date,
-                            fwd.as_ref(),
-                            &params,
-                            accrual_start,
-                            accrual_end,
-                            accrual_year_fraction,
-                        )
+                        crate::builder::project_index_rate(curve.as_ref(), start, end, alpha)?
                     }
-                    Err(err)
-                        if matches!(
-                            err,
-                            finstack_quant_core::Error::Input(
-                                finstack_quant_core::InputError::NotFound { .. }
-                                    | finstack_quant_core::InputError::MissingCurve { .. }
-                            )
-                        ) =>
-                    {
-                        let raw = spec.fallback.resolve_with_warning(
-                            err,
-                            reset_date,
-                            params.spread_bp,
-                            "Forward curve unavailable, using configured fallback",
-                        )?;
-                        Ok(crate::builder::calculate_floating_rate(raw, &params))
-                    }
-                    Err(err) => Err(err),
-                }
+                };
+                Ok(crate::builder::calculate_floating_rate(raw, &params))
             }
         }
     }
@@ -218,7 +159,7 @@ impl RateSpec {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::builder::{FloatingLegCompounding, FloatingRateFallback, FloatingRateSpec};
+    use crate::builder::{FloatingLegCompounding, FloatingRateSpec};
     use finstack_quant_core::dates::{DayCount, Tenor};
     use finstack_quant_core::market_data::context::MarketContext;
     use finstack_quant_core::market_data::term_structures::ForwardCurve;
@@ -281,7 +222,11 @@ mod tests {
         )
         .expect("valid curve");
         let expected_proj = fwd
-            .rate_between_dates(start, end, 91.0 / 360.0)
+            .rate_between_dates(
+                time::macros::date!(2025 - 04 - 09),
+                time::macros::date!(2025 - 07 - 09),
+                91.0 / 360.0,
+            )
             .expect("factor projection");
         let market = MarketContext::new()
             .insert(fwd)
@@ -310,7 +255,7 @@ mod tests {
             fixing_calendar_id: None,
             compounding: None,
             overnight_basis: None,
-            fallback: FloatingRateFallback::Error,
+            index_day_count: None,
         };
 
         let mut neg_lag = base_float.clone();
@@ -333,12 +278,12 @@ mod tests {
         let mut zero_lag = base_float.clone();
         zero_lag.reset_lag_days = 0;
 
-        // With reset_lag_days = 2, reset_date precedes curve base_date (2025-04-04) and errors without FIXING:
+        // The two-day lag moves publication before the valuation date (April 4).
         assert!(
             RateSpec::Floating(base_float)
                 .rate_for_period(start, end, 91.0 / 360.0, base, &market)
                 .is_err(),
-            "reset_lag_days = 2 shifts reset before base_date and requires observed fixing"
+            "the already published reset requires an observed fixing"
         );
 
         let r_lag0 = RateSpec::Floating(zero_lag)

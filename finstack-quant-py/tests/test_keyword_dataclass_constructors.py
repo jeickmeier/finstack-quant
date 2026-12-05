@@ -21,7 +21,6 @@ from finstack_quant.cashflows.builder import (
     FeeBase,
     FeeSpec,
     FloatingLegCompounding,
-    FloatingRateFallback,
     FloatingRateSpec,
     OvernightIndexConstraintApplication,
     ScheduleParams,
@@ -125,7 +124,6 @@ CASES: dict[str, Any] = {
         fixing_calendar_id="weekends_only",
         compounding=FloatingLegCompounding.compounded_in_arrears(2),
         overnight_basis=DayCount.ACT_360,
-        fallback=FloatingRateFallback.SPREAD_ONLY,
     ),
     "ScheduleParams.min": lambda: ScheduleParams(
         frequency=Tenor.parse("3M"),

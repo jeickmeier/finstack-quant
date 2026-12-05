@@ -139,7 +139,7 @@ class DefaultModelSpec(_FactoryOnly):
         ...
 
     @staticmethod
-    def timing(cumulative_default_rate: float, annual_pct: list[float]) -> DefaultModelSpec:
+    def timing(cumulative_default_rate: float, annual_weights: list[float]) -> DefaultModelSpec:
         """
         Default-timing curve: a lifetime default rate spread over years of
         seasoning.
@@ -148,9 +148,9 @@ class DefaultModelSpec(_FactoryOnly):
         ----------
         cumulative_default_rate : float
             Lifetime default rate as a decimal of the original balance.
-        annual_pct : list[float]
-            Percent of the lifetime defaults realized in each year of seasoning
-            (sums to 100).
+        annual_weights : list[float]
+            Finite nonnegative relative weights, one per seasoning year. A positive
+            total is required. For example, [1, 3] allocates 25% then 75%.
 
         Returns
         -------
@@ -160,7 +160,9 @@ class DefaultModelSpec(_FactoryOnly):
         Raises
         ------
         TypeError
-            If ``annual_pct`` is not a list of floats.
+            If ``annual_weights`` is not a sequence of floats.
+        ValueError
+            If the lifetime rate lies outside [0, 1] or the weights are invalid.
 
         Examples
         --------
@@ -179,7 +181,7 @@ class DefaultModelSpec(_FactoryOnly):
         ------
         ValueError
             If a rate is non-finite or out of range, a cumulative-loss curve
-            decreases, or a timing curve does not sum to 100.
+            decreases, or timing weights are invalid or have zero total.
         """
         ...
 
@@ -202,7 +204,8 @@ class DefaultModelSpec(_FactoryOnly):
         ------
         ValueError
             If ``seasoning_months`` is ``0`` or the underlying curve parameters
-            are invalid, such as a negative SDA speed multiplier.
+            are invalid, such as a negative SDA speed multiplier, or a positive
+            timing result is too small to represent.
         """
         ...
 
@@ -230,14 +233,16 @@ class DefaultModelSpec(_FactoryOnly):
         Returns
         -------
         float
-            Monthly default rate as a decimal in ``[0, 1]``; zero once the
-            surviving balance is exhausted.
+            Monthly default rate as a decimal in ``[0, 1]``. A timing curve
+            returns zero in months with no scheduled defaults.
 
         Raises
         ------
         ValueError
             If ``seasoning_months`` is ``0``, ``surviving_balance_fraction`` is
-            negative or non-finite, or the curve parameters are invalid.
+            negative or non-finite, the curve parameters are invalid, scheduled
+            defaults exceed the surviving balance, or a positive timing result
+            is too small to represent.
 
         Examples
         --------
@@ -270,7 +275,8 @@ class DefaultModelSpec(_FactoryOnly):
         Raises
         ------
         ValueError
-            If the curve parameters are invalid.
+            If the curve parameters are invalid or a positive timing target is
+            too small to represent.
 
         Examples
         --------

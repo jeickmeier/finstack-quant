@@ -100,6 +100,11 @@ Notes that bite:
   `fixing_calendar_id` (the loan calendar when unset) drives the reset lag and
   overnight observations. Overnight index floors and caps apply to each daily
   fixing unless `overnight_index_constraints` is `period`.
+- For a simple term rate, `rate.floating.reset_frequency` controls when the
+  index fixes and `frequency` controls when the coupon settles. On $100m
+  with two 30/360 quarters fixed at 2% and 6%, the semiannual cash coupon is
+  $2m. At the end of the first quarter the loan has earned $500k. A PIK election
+  capitalizes the $2m on the semiannual capitalization date.
 - `settlement_days` defaults to **2** as the quote anchor, not the LSTA
   par-trade convention (T+7, with delayed compensation beyond T+7). Set
   `settlement_days: 7` when marking to the LSTA par target:

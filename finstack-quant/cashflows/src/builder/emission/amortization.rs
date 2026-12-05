@@ -26,14 +26,18 @@ fn emit_principal_repayment(
 
     // Amortization cash is par: the balance falls by the amount paid
     // (record CORE-CONVENTIONS-015 #4, #5).
-    let cash = Money::from_decimal(pay, ccy);
+    let (closing, movement) = super::post_modelled_principal(
+        Money::from_decimal(*outstanding, ccy),
+        Money::from_decimal(-pay, ccy),
+    )?;
+    let cash = movement.checked_neg();
     new_flows.push(
         CashFlowParams::new(payment_date, None, cash, CFKind::Amortization, 0.0, None)
-            .with_principal_delta(cash.checked_neg())
+            .with_principal_delta(movement)
             .with_principal_date(d)
             .build()?,
     );
-    *outstanding -= pay;
+    *outstanding = closing.amount_decimal();
     Ok(())
 }
 
@@ -44,12 +48,17 @@ pub(in crate::builder) fn emit_amortization_on(
     d: Date,
     ccy: Currency,
     setup: &AmortizationSetup,
-    funded_today: Decimal,
     state: &mut BuildState,
 ) -> finstack_quant_core::Result<()> {
     let outstanding = &mut state.outstanding;
     let is_maturity = setup.final_amortization_date == Some(d);
     let on_boundary = setup.payment_dates.contains_key(&d);
+    let opening = Money::from_decimal(*outstanding, ccy);
+    let payoff_to = |target: Decimal| {
+        opening
+            .checked_sum_exact([Money::from_decimal(-target, ccy)])
+            .map(|cash| cash.amount_decimal())
+    };
     let pay = match &setup.rule {
         PreparedAmortization::LinearTo {
             installment,
@@ -61,7 +70,7 @@ pub(in crate::builder) fn emit_amortization_on(
                         "LinearTo maturity balance {outstanding} on {d} is below target final_notional {final_notional}"
                     )));
                 }
-                *outstanding - *final_notional
+                payoff_to(*final_notional)?
             } else {
                 (*installment).min((*outstanding - *final_notional).max(Decimal::ZERO))
             }
@@ -74,7 +83,7 @@ pub(in crate::builder) fn emit_amortization_on(
                         "StepRemaining target {target} exceeds outstanding principal {outstanding} on {d}"
                     )));
                 }
-                *outstanding - target
+                payoff_to(target)?
             } else {
                 Decimal::ZERO
             }
@@ -89,8 +98,7 @@ pub(in crate::builder) fn emit_amortization_on(
                 if remaining_boundaries == 1 {
                     *outstanding
                 } else {
-                    (*outstanding - funded_today).max(Decimal::ZERO)
-                        / Decimal::from(remaining_boundaries as u64)
+                    *outstanding / Decimal::from(remaining_boundaries as u64)
                 }
             } else {
                 Decimal::ZERO
@@ -103,6 +111,7 @@ pub(in crate::builder) fn emit_amortization_on(
                     "CustomPrincipal repayment {amount} exceeds outstanding principal {outstanding} on {d}"
                 )));
             }
+            opening.checked_sum_exact([Money::from_decimal(-amount, ccy)])?;
             amount
         }
         _ => Decimal::ZERO,

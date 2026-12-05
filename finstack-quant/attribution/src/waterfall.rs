@@ -262,11 +262,12 @@ pub(crate) fn attribute_pnl_waterfall(
     let mut credit_step_pnls: Vec<finstack_quant_core::money::Money> = Vec::new();
 
     // Build hybrid market: start with all T₀, progressively apply T₁
+    let frozen = frozen_market_at_horizon(instrument_t0.as_ref(), market_t0, as_of_t0, as_of_t1)?;
     let mut ctx = WaterfallContext {
         target_instrument: instrument,
         current_instrument: instrument_t0,
         source_market: market_t0,
-        current_market: market_t0.clone(),
+        current_market: frozen,
         current_val: val_t0,
         market_t1,
         as_of_t0,
@@ -305,6 +306,8 @@ pub(crate) fn attribute_pnl_waterfall(
                 let theta = factor_pnl;
                 let carry_inputs = total_return_carry_inputs(
                     ctx.current_instrument.as_ref(),
+                    &ctx.current_market
+                        .roll_fixing_publications(ctx.as_of_t1, ctx.as_of_t0),
                     &ctx.current_market,
                     ctx.as_of_t0,
                     ctx.as_of_t1,

@@ -10,7 +10,6 @@ from finstack_quant.cashflows.builder._specs.coupon import (
     FixedCouponSpec,
     FloatingCouponSpec,
     FloatingLegCompounding,
-    FloatingRateFallback,
     FloatingRateSpec,
     OvernightIndexConstraintApplication,
     StepUpCouponSpec,

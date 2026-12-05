@@ -96,6 +96,22 @@ const json = (handle) => {
 const cases = {
   // --- CashFlowBuilder / CashFlowSchedule -------------------------------------
   'builder.fixed_bond': () => json(bond()),
+  'builder.treasury_first_coupon': () => {
+    const schedule = json(
+      cashflows.CashFlowSchedule.builder()
+        .principal(usd('100000000'), '2025-02-28', '2027-02-28')
+        .fixedCf({
+          ...fixedSpec,
+          rate: '0.04125',
+          day_count: 'act_act_isma',
+          calendar_id: 'usny',
+          end_of_month: true,
+        })
+        .build()
+    );
+    const coupon = schedule.flows.find((flow) => flow.kind === 'fixed');
+    return { accrual_end: coupon.accrual.end, payment: coupon.date, amount: coupon.amount };
+  },
   'builder.amortizing_with_fee_and_event': () =>
     json(
       cashflows.CashFlowSchedule.builder()
@@ -185,17 +201,11 @@ const cases = {
       day_count: schedule.getDayCount(),
       meta: schedule.getMeta(),
     })),
-  'schedule.wal': () => withBond((schedule) => schedule.wal(ISSUE)),
   'schedule.outstanding_by_date': () => withBond((schedule) => schedule.outstandingByDate()),
-  'schedule.scale_amounts': () => withBond((schedule) => json(schedule.scaleAmounts(-0.25))),
   'schedule.with_representation': () =>
     withBond((schedule) => json(schedule.withRepresentation('projected'))),
   'schedule.with_notional': () =>
     withBond((schedule) => json(schedule.withNotional(cashflows.notionalPar(2_000_000, 'USD')))),
-  'schedule.pv_by_period': () =>
-    withBond((schedule) =>
-      withMarket((market) => schedule.pvByPeriod(periods, market, 'USD-OIS', ISSUE))
-    ),
   'schedule.calendar_year_ladder': () =>
     withBond((schedule) =>
       schedule.calendarYearLadder(schedule.getFlows().map((_, index) => index + 0.5))
@@ -259,25 +269,17 @@ const cases = {
         () => [
           cashflows.AccrualIndex.build(schedule),
           cashflows.AccrualIndex.build(schedule, {
-            method: 'compounded',
             ex_coupon: { days_before_coupon: 7, calendar_id: null },
-            include_pik: true,
             frequency: null,
           }),
         ],
-        (linear, compounded) => ({
+        (linear, withExCoupon) => ({
           amount: cashflows.accruedInterestAmount(schedule, '2025-04-15'),
-          amount_compounded: cashflows.accruedInterestAmount(schedule, '2025-04-15', {
-            method: 'compounded',
-            ex_coupon: null,
-            include_pik: true,
-            frequency: null,
-          }),
           index_currency: linear.getCurrency(),
           index: ['2025-01-15', '2025-04-15', '2025-07-10', '2026-12-31'].map((date) =>
             linear.accruedAt(date)
           ),
-          index_ex_coupon: ['2025-04-15', '2025-07-10'].map((date) => compounded.accruedAt(date)),
+          index_ex_coupon: ['2025-04-15', '2025-07-10'].map((date) => withExCoupon.accruedAt(date)),
           ex_date_calendar_days: cashflows.exCouponRuleExDate(
             { days_before_coupon: 7, calendar_id: null },
             '2025-07-15'
@@ -419,7 +421,7 @@ const cases = {
         stub: 'short_front',
       },
     },
-    { fixed_rate: '0.03' },
+    'act_360',
     { compounded_in_arrears: { lookback_days: 5 } },
     { compounded_with_observation_shift: { shift_days: 2 } },
     { compounded_with_rate_cutoff: { cutoff_days: 3 } },
@@ -438,7 +440,7 @@ const cases = {
       { curve: 'constant', cdr: 0.02 },
       { curve: 'vector', monthly_cdr: [0.01, 0.02, 0.04] },
       { curve: 'cumulative_loss', cumulative_net_loss_pct: [0.5, 1.5, 2.0], severity: 0.4 },
-      { curve: 'timing', cumulative_default_rate: 0.1, annual_pct: [15, 30, 30, 15, 10] },
+      { curve: 'timing', cumulative_default_rate: 0.1, annual_weights: [15, 30, 30, 15, 10] },
     ];
     return {
       models,
@@ -479,7 +481,6 @@ const cases = {
     cashflows.scheduleParamsAnnualActact(),
     cashflows.scheduleParamsUsdSofrSwap(),
     cashflows.scheduleParamsUsdCorporateBond(),
-    cashflows.scheduleParamsUsdTreasury(),
     cashflows.scheduleParamsEurEstrSwap(),
     cashflows.scheduleParamsEurGovBond(),
     cashflows.scheduleParamsGbpSoniaSwap(),
@@ -490,6 +491,7 @@ const cases = {
     withMarket((market) =>
       withHandles(
         () => [
+          market.withPublishedFixings('2025-01-02', ['USD-SOFR']),
           cashflows.CashFlowSchedule.fromFlows([], cashflows.notionalPar(1, 'USD'), 'act_360', {
             projected_fixings: [{ series_id: 'FIXING:USD-SOFR', date: '2025-01-03', value: 0.03 }],
             representation: 'contractual',
@@ -497,8 +499,10 @@ const cases = {
             commitment: null,
           }),
         ],
-        (schedule) =>
-          json(cashflows.materializeFixings(market, [schedule], '2025-01-02', '2025-01-06')).series
+        (postReleaseMarket, schedule) =>
+          json(
+            cashflows.materializeFixings(postReleaseMarket, [schedule], '2025-01-02', '2025-01-06')
+          ).series
       )
     ),
 };
@@ -579,27 +583,19 @@ test('builder and schedule errors are structured and Rust-owned', () => {
   );
   assert.throws(() => cashflows.CashFlowSchedule.fromJson(7), kind('invalid_type', /^json: /));
   withBond((schedule) => {
-    assert.throws(() => schedule.scaleAmounts(Number.NaN), kind('validation', /scale/i));
-    assert.throws(() => schedule.scaleAmounts('2'), kind('invalid_type', /^scale: /));
     assert.throws(() => schedule.calendarYearLadder([1]), kind('validation', /equal lengths/));
     assert.throws(
       () => schedule.withRepresentation('bogus'),
       kind('validation', /representation: unknown variant `bogus`/)
     );
-    withMarket((market) => {
-      assert.throws(
-        () => schedule.pvByPeriod(periods, market, 'MISSING', ISSUE),
-        kind('not_found', /MISSING/)
-      );
-    });
-    // A floating leg without its forward curve fails with the default `error` fallback.
+    // With no market, Rust cannot resolve the valuation date or this projection curve.
     assert.throws(
       () =>
         cashflows.CashFlowSchedule.builder()
           .principal(usd('1000000'), ISSUE, MATURITY)
           .floatingCf(floatingSpec)
           .build(),
-      kind('not_found', /forward curve 'USD-SOFR-3M' not found/)
+      kind('not_found', /valuation cutoff or forward curve 'USD-SOFR-3M'/)
     );
   });
 });
@@ -772,6 +768,31 @@ test('CFCC-008: fromFlows validates every row in Rust', () => {
       kind('validation', pattern)
     );
   }
+  const repayment = row({
+    kind: 'amortization',
+    amount: usd('1500'),
+    accrual_factor: 0,
+    principal_delta: usd('-1500'),
+    principal_date: '2025-07-15',
+  });
+  const tracked = {
+    flows: [repayment],
+    notional,
+    day_count: 'act_360',
+    meta: { calendar_ids: [] },
+  };
+  assert.throws(
+    () => cashflows.CashFlowSchedule.fromFlows([repayment], notional, 'act_360'),
+    /repayments exceed/
+  );
+  assert.throws(() => cashflows.CashFlowSchedule.fromJson(tracked), /repayments exceed/);
+  const untracked = cashflows.CashFlowSchedule.fromJson({
+    ...tracked,
+    meta: { calendar_ids: [], untracked_principal: true },
+  });
+  assert.equal(untracked.datedFlows().length, 1);
+  assert.throws(() => untracked.outstandingByDate(), /no tracked principal/);
+  untracked.free();
   assert.equal(
     cashflows.CashFlowSchedule.fromFlows([row({})], notional, 'act_360').getFlows().length,
     1
@@ -790,7 +811,20 @@ test('CFCC-010: compounding presets and default-model survival helpers come from
   assert.equal(cashflows.floatingLegCompoundingIsOvernight('simple_average'), true);
   assert.equal(cashflows.floatingLegCompoundingIsOvernight(inArrears), true);
 
-  const timing = { curve: 'timing', cumulative_default_rate: 0.1, annual_pct: [50, 50] };
+  const timing = cashflows.defaultModelSpecTiming(0.1, [1, 1]);
+  assert.throws(() =>
+    cashflows.defaultModelSpecMdr({ curve: 'vector', monthly_cdr: [0.1, -0.1] }, 1)
+  );
+  assert.throws(() =>
+    cashflows.defaultModelSpecMdr(
+      { curve: 'timing', cumulative_default_rate: 0.1, annual_pct: [100] },
+      1
+    )
+  );
+  assert.throws(
+    () => cashflows.defaultModelSpecMdr({ ...timing, annual_pct: [100] }, 1),
+    /annual_pct/
+  );
   assert.ok(
     Math.abs(cashflows.defaultModelSpecCumulativeDefaultFraction(timing, 12) - 0.05) < 1e-12
   );
@@ -820,6 +854,12 @@ test('explicit observation cutoff requires and consumes post-anchor fixings', ()
   market.insertSeries(
     new core.ScalarTimeSeries('FIXING:USD-SOFR-3M', [['2025-01-15', 0.06]], 'step', 'error')
   );
+  const before = builder().buildAsOf(market, ISSUE);
+  const released = market.withPublishedFixings(ISSUE, ['USD-SOFR-3M']);
+  const after = builder().buildAsOf(released, ISSUE);
+  assert.notEqual(before.getFlows().find((row) => row.kind === 'floating').rate, 0.06);
+  assert.equal(after.getFlows().find((row) => row.kind === 'floating').rate, 0.06);
+  for (const handle of [before, released, after]) handle.free();
   const result = builder().buildAsOf(market, '2025-02-01');
   const coupon = result.getFlows().find((flow) => flow.kind === 'floating');
   assert.ok(coupon);

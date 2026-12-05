@@ -241,7 +241,7 @@ fn test_floating_vs_margin_only() {
                 fixing_calendar_id: None,
                 compounding: None,
                 overnight_basis: None,
-                fallback: Default::default(),
+                index_day_count: None,
             },
         ))
         .day_count(DayCount::Act360)
@@ -346,7 +346,7 @@ fn test_reset_frequency_mismatch() {
                 fixing_calendar_id: None,
                 compounding: None,
                 overnight_basis: None,
-                fallback: Default::default(),
+                index_day_count: None,
             },
         ))
         .day_count(DayCount::Act360)

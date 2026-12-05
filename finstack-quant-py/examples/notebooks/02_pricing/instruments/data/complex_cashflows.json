@@ -1,7 +1,6 @@
 {
   "bond_amort": {
     "spec": {
-      "accrual_method": "linear",
       "attributes": {
         "meta": {},
         "tags": []

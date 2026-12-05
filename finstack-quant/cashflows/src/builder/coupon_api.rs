@@ -155,8 +155,8 @@ impl CashFlowBuilder {
     ///
     /// The coupon leg spans the full principal horizon set by
     /// [`principal`](Self::principal). Floating-rate projection is deferred
-    /// until [`build`](Self::build), where the forward
-    /// curve or fallback policy is applied.
+    /// until [`build`](Self::build), which resolves published observations and
+    /// projects pending releases on the configured index curve.
     ///
     /// # Arguments
     ///
@@ -170,14 +170,14 @@ impl CashFlowBuilder {
     /// # Errors
     ///
     /// This method may be called before principal dates are set. Floating spec
-    /// validation, missing forward curves, calendar errors, and fallback-policy
-    /// failures are returned by the terminal build or project step.
+    /// validation, missing fixings or projection sources, and calendar errors
+    /// are reported by the terminal build or project step.
     ///
     /// # Examples
     ///
     /// ```rust
     /// use finstack_quant_cashflows::builder::{
-    ///     CashFlowSchedule, CouponType, FloatingCouponSpec, FloatingRateFallback,
+    ///     CashFlowSchedule, CouponType, FloatingCouponSpec,
     ///     FloatingRateSpec, OvernightIndexConstraintApplication, ScheduleParams,
     /// };
     /// use finstack_quant_core::currency::Currency;
@@ -212,7 +212,7 @@ impl CashFlowBuilder {
     ///             fixing_calendar_id: None,
     ///             compounding: None,
     ///             overnight_basis: None,
-    ///             fallback: FloatingRateFallback::SpreadOnly,
+    ///             index_day_count: None,
     ///         },
     ///         schedule: ScheduleParams::quarterly_act360(),
     ///     });
@@ -498,7 +498,7 @@ impl CashFlowBuilder {
     ///         fixing_calendar_id: None,
     ///         compounding: None,
     ///         overnight_basis: None,
-    ///         fallback: Default::default(),
+    ///         index_day_count: None,
     ///     },
     ///     schedule: ScheduleParams::quarterly_act360(),
     /// };
@@ -593,7 +593,7 @@ impl CashFlowBuilder {
     ///         fixing_calendar_id: None,
     ///         compounding: None,
     ///         overnight_basis: None,
-    ///         fallback: Default::default(),
+    ///         index_day_count: None,
     ///     },
     ///     schedule: ScheduleParams::quarterly_act360(),
     /// };

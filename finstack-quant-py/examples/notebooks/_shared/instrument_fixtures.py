@@ -36,7 +36,6 @@ def fixed_bond(idx: int) -> tuple[str, dict]:
             "issue_date": "2024-01-15",
             "maturity": f"{mat_year}-01-15",
             "discount_curve_id": "USD-OIS",
-            "accrual_method": "linear",
             "settlement_days": 1,
             "ex_coupon_days": 0,
             "cashflow_spec": {
@@ -72,7 +71,6 @@ def floating_bond(idx: int) -> tuple[str, dict]:
             "issue_date": "2024-01-15",
             "maturity": f"{mat_year}-01-15",
             "discount_curve_id": "USD-OIS",
-            "accrual_method": "linear",
             "settlement_days": 2,
             "ex_coupon_days": 0,
             "cashflow_spec": {

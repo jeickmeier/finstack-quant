@@ -9,7 +9,6 @@ use super::fi::term_loan::{LoanCall, LoanCallSchedule, LoanCallType, TermLoan};
 use finstack_quant_cashflows::accrual::{AccrualConfig, AccrualIndex, accrued_interest_amount};
 use finstack_quant_cashflows::builder::{AmortizationSpec, CashFlowSchedule, CouponType, RateSpec};
 use finstack_quant_core::canonical::{CANONICAL_VERSION, content_hash};
-use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, StubKind, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
@@ -234,15 +233,12 @@ fn thirty360_days(start: Date, end: Date) -> f64 {
     )
 }
 
-pub(super) fn expected_linear(schedule: &CashFlowSchedule, date: Date, include_pik: bool) -> f64 {
+pub(super) fn expected_linear(schedule: &CashFlowSchedule, date: Date) -> f64 {
     schedule
-        .get_flows()
-        .iter()
-        .filter(|flow| {
-            flow.get_kind().is_coupon() || (include_pik && flow.get_kind() == CFKind::Pik)
-        })
+        .coupons()
         .map(|flow| {
-            let accrual = flow.get_accrual().as_ref().expect("contractual accrual");
+            let component = flow.get_accrual().as_ref().expect("contractual accrual");
+            let accrual = component.get_coupon_period().unwrap_or(component);
             if date < accrual.get_start() || date >= flow.get_date() {
                 return 0.0;
             }
@@ -258,12 +254,7 @@ pub(super) fn expected_linear(schedule: &CashFlowSchedule, date: Date, include_p
                 ),
                 other => panic!("unsupported independent consumer convention {other:?}"),
             };
-            // A PIK row's value is its explicit capitalization, not cash.
-            let value = if flow.get_kind() == CFKind::Pik {
-                flow.get_principal_delta().expect("PIK delta").amount()
-            } else {
-                flow.get_amount().amount()
-            };
+            let value = flow.get_amount().amount();
             value * elapsed / total
         })
         .sum()
@@ -283,7 +274,7 @@ pub(super) fn queries(schedule: &CashFlowSchedule, cfg: &AccrualConfig, dates: &
             let direct = accrued_interest_amount(schedule, date, cfg)
                 .expect("direct accrued query")
                 .amount();
-            let expected = expected_linear(schedule, date, cfg.include_pik);
+            let expected = expected_linear(schedule, date);
             close(value, expected, AI_BOUND_USD);
             assert_eq!(
                 value.to_bits(),
@@ -296,8 +287,7 @@ pub(super) fn queries(schedule: &CashFlowSchedule, cfg: &AccrualConfig, dates: &
                 .iter()
                 .enumerate()
                 .filter_map(|(row, flow)| {
-                    let eligible = flow.get_kind().is_coupon()
-                        || (cfg.include_pik && flow.get_kind() == CFKind::Pik);
+                    let eligible = flow.get_kind().is_coupon();
                     let accrual = flow.get_accrual().as_ref()?;
                     (eligible && accrual.get_start() <= date && date < flow.get_date())
                         .then_some(row)

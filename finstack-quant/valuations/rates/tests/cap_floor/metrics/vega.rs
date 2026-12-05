@@ -278,16 +278,26 @@ fn test_vega_scales_with_maturity() {
     );
 }
 
+fn hull_white_term_sofr_cap(strike: f64) -> CapFloor {
+    // With T+2 settlement the first fixing is Jan 2, before the Jan 4 start.
+    let mut cap = create_standard_cap(date!(2024 - 01 - 04), date!(2029 - 01 - 04), strike);
+    cap.forward_curve_id = "USD-SOFR-3M".into();
+    cap.instrument_pricing_overrides
+        .model_config
+        .hw1f_mean_reversion = Some(0.03);
+    cap.instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.01);
+    cap
+}
+
 /// Market-quote vega and direct Hull-White σ vega live on distinct axes.
 #[test]
 fn test_hull_white_1f_market_and_sigma_vegas_are_distinct() {
     use finstack_quant_valuations_core::pricer::ModelKey;
 
     let as_of = date!(2024 - 01 - 01);
-    let end = date!(2029 - 01 - 01);
 
     let disc_curve = build_flat_discount_curve(0.05, as_of, "USD_OIS");
-    let fwd_curve = build_flat_forward_curve(0.05, as_of, "USD_LIBOR_3M");
+    let fwd_curve = build_flat_forward_curve(0.05, as_of, "USD-SOFR-3M");
     let vol_surface = finstack_quant_valuations_test_support::volatility::relabel_quote_type(
         &build_flat_vol_surface(0.01, as_of, "USD_CAP_VOL"),
         VolQuoteType::Normal,
@@ -306,12 +316,7 @@ fn test_hull_white_1f_market_and_sigma_vegas_are_distinct() {
 
     // Explicit κ/σ make PV independent of the market surface, while direct
     // model-parameter σ sensitivity remains non-zero.
-    let mut atm_cap = create_standard_cap(as_of, end, 0.05);
-    atm_cap
-        .instrument_pricing_overrides
-        .model_config
-        .hw1f_mean_reversion = Some(0.03);
-    atm_cap.instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.01);
+    let atm_cap = hull_white_term_sofr_cap(0.05);
     let err = atm_cap
         .price_with_metrics(&market, as_of, &[MetricId::Vega], opts.clone())
         .expect_err("HullWhite1F cap/floor must reject market surface Vega");
@@ -331,12 +336,7 @@ fn test_hull_white_1f_market_and_sigma_vegas_are_distinct() {
     );
 
     // Away from the money, changing σ changes direct model-parameter vega.
-    let mut otm_cap = create_standard_cap(as_of, end, 0.08);
-    otm_cap
-        .instrument_pricing_overrides
-        .model_config
-        .hw1f_mean_reversion = Some(0.03);
-    otm_cap.instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.01);
+    let otm_cap = hull_white_term_sofr_cap(0.08);
     let low_sigma_vega = *otm_cap
         .price_with_metrics(&market, as_of, &[MetricId::HwSigmaVega], opts.clone())
         .unwrap()
@@ -371,15 +371,10 @@ fn test_hull_white_1f_pricing_does_not_sample_vol_surface() {
     use finstack_quant_valuations_core::pricer::ModelKey;
 
     let as_of = date!(2024 - 01 - 01);
-    let end = date!(2029 - 01 - 01);
-    let mut cap = create_standard_cap(as_of, end, 0.05);
-    cap.instrument_pricing_overrides
-        .model_config
-        .hw1f_mean_reversion = Some(0.03);
-    cap.instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.01);
+    let cap = hull_white_term_sofr_cap(0.05);
 
     let disc_curve = build_flat_discount_curve(0.05, as_of, "USD_OIS");
-    let fwd_curve = build_flat_forward_curve(0.05, as_of, "USD_LIBOR_3M");
+    let fwd_curve = build_flat_forward_curve(0.05, as_of, "USD-SOFR-3M");
     let vol_surface = finstack_quant_valuations_test_support::volatility::relabel_quote_type(
         &build_flat_vol_surface(0.01, as_of, "USD_CAP_VOL"),
         VolQuoteType::Normal,

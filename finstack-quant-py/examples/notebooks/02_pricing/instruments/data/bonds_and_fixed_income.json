@@ -1,7 +1,6 @@
 {
   "amort_bond": {
     "spec": {
-      "accrual_method": "linear",
       "attributes": {
         "meta": {},
         "tags": []
@@ -52,7 +51,6 @@
   },
   "callable_bond": {
     "spec": {
-      "accrual_method": "linear",
       "attributes": {
         "meta": {},
         "tags": []
@@ -109,7 +107,6 @@
   },
   "fixed_bond": {
     "spec": {
-      "accrual_method": "linear",
       "attributes": {
         "meta": {},
         "tags": []
@@ -153,7 +150,6 @@
   },
   "frn_bond": {
     "spec": {
-      "accrual_method": "linear",
       "attributes": {
         "meta": {},
         "tags": []
@@ -208,7 +204,6 @@
   },
   "hazard_bond": {
     "spec": {
-      "accrual_method": "linear",
       "attributes": {
         "meta": {},
         "tags": []
@@ -247,7 +242,6 @@
   },
   "pik_bond": {
     "spec": {
-      "accrual_method": "linear",
       "attributes": {
         "meta": {},
         "tags": []

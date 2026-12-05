@@ -247,7 +247,7 @@ impl BondFuturePricer {
 
         // One CTD schedule feeds both the interim flows and the accrued at
         // delivery.
-        let schedule = ctd_bond.full_cashflow_schedule(market)?;
+        let schedule = ctd_bond.full_cashflow_schedule(market, as_of)?;
 
         // Present value of coupons/principal received strictly between today
         // and delivery — these are credited to the carry (the long forward
@@ -961,7 +961,9 @@ mod tests {
             .df_between_dates(as_of, delivery_date)
             .expect("delivery df");
         let forward_dirty = (spot_dirty - pv_interim) / df_delivery;
-        let schedule = bond.full_cashflow_schedule(&market).expect("schedule");
+        let schedule = bond
+            .full_cashflow_schedule(&market, as_of)
+            .expect("schedule");
         let accrued_delivery =
             accrued_interest_amount(&schedule, delivery_date, &bond.accrual_config())
                 .expect("accrued at delivery")

@@ -254,7 +254,7 @@ it("compares real worker results and errors with the direct native facade", asyn
         cashflows.flows.map((flow) => flow.date),
         cashflows.flows.map((flow) => flow.kind),
         cashflows.flows.map((flow) => flow.amount),
-        cashflows.flows.map((flow) => flow.native_pv),
+        cashflows.flows.map((flow) => Number(flow.native_pv?.amount ?? 0)),
       ),
     },
   ]);

@@ -56,9 +56,7 @@ def test_json_accrual_excludes_coupon_starting_on_ex_date() -> None:
         "meta": {"issue_date": "2025-01-01", "calendar_ids": []},
     })
     config = json.dumps({
-        "method": "linear",
         "ex_coupon": {"days_before_coupon": 7, "calendar_id": "gblo"},
-        "include_pik": True,
         "frequency": {"count": 6, "unit": "months"},
     })
     assert accrued_interest(schedule, "2025-06-19", config) == pytest.approx(25_000 * 169 / 181)
@@ -66,7 +64,7 @@ def test_json_accrual_excludes_coupon_starting_on_ex_date() -> None:
     assert accrued_interest(schedule, "2025-06-23", config) < 0
 
 
-def test_ex_coupon_rebates_future_principal_segments() -> None:
+def test_ex_coupon_rebates_the_whole_coupon_over_its_contractual_period() -> None:
     schedule = build_cashflow_schedule({
         "notional": {"initial": {"amount": "100", "currency": "USD"}, "amort": "none"},
         "issue_date": "2025-01-01",
@@ -95,9 +93,10 @@ def test_ex_coupon_rebates_future_principal_segments() -> None:
         ],
     }).to_json()
     config = json.dumps({
-        "method": "linear",
-        "include_pik": True,
         "ex_coupon": {"days_before_coupon": 7, "calendar_id": None},
     })
-    assert accrued_interest(schedule, "2025-06-25", config) == pytest.approx(-0.3)
-    assert accrued_interest(schedule, "2025-06-29", config) == pytest.approx(-0.12 * 200 * 2 / 360)
+    # The balance rises on June 28. Both settlement quotes allocate the same
+    # cash coupon over the original January 1 to July 1 accrual period.
+    coupon = 0.12 * (100 * 178 + 200 * 3) / 360
+    assert accrued_interest(schedule, "2025-06-25", config) == pytest.approx(-coupon * 6 / 181)
+    assert accrued_interest(schedule, "2025-06-29", config) == pytest.approx(-coupon * 2 / 181)

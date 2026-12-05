@@ -21,11 +21,8 @@ use finstack_quant_core::dates::calendar_by_id_strict;
 /// **business days** using the fixing calendar (or accrual calendar), then adjusted
 /// to a business day using the specified business-day convention.
 ///
-/// With a zero lag, the reset date is exactly the accrual start. Callers that
-/// require a business-day fixing must provide an adjusted accrual start or a
-/// positive reset lag; silently moving an explicit zero-lag reset earlier
-/// changes the contract and can incorrectly turn a new trade into a seasoned
-/// one that requires historical fixings.
+/// With a zero lag the supplied convention still adjusts the date. An
+/// explicitly unadjusted date retains the contractual accrual start.
 ///
 /// # Arguments
 ///
@@ -47,9 +44,6 @@ pub fn compute_reset_date(
         return Err(finstack_quant_core::Error::Validation(format!(
             "reset_lag_days must be non-negative; got {reset_lag_days}"
         )));
-    }
-    if reset_lag_days == 0 {
-        return Ok(accrual_start);
     }
 
     // Business-day subtraction avoids weekend/holiday traps where calendar-day subtraction
@@ -451,7 +445,7 @@ pub(crate) fn prorated_actual_accrual(
 /// * `start` - Inclusive start of the subperiod being accrued.
 /// * `end` - Exclusive end of the subperiod being accrued.
 /// * `context` - Original calendar, frequency, ICMA reference dates, and termination status.
-pub(crate) fn contractual_accrual(
+pub fn contractual_accrual(
     day_count: DayCount,
     full_period: (Date, Date),
     start: Date,

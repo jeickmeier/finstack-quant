@@ -10,13 +10,14 @@ use crate::revolving_credit::schedule_projection::resolve_fixings;
 use crate::revolving_credit::types::{DrawRepaySpec, RevolvingCredit, RevolvingCreditMcRun};
 use finstack_quant_cashflows::builder::{CashFlowMeta, CashFlowSchedule, CashflowRepresentation};
 use finstack_quant_cashflows::{ScheduleBuildOpts, schedule_from_classified_flows};
-use finstack_quant_core::cashflow::{CFKind, CashFlowParams};
+use finstack_quant_core::cashflow::{CFKind, CashFlowAccrual, CashFlowParams};
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::{FxHashMap, Result};
 use finstack_quant_models::monte_carlo::estimate::{Estimate, independent_estimator_stats};
 use finstack_quant_models::monte_carlo::results::{MoneyEstimate, MonteCarloResult};
+use std::collections::BTreeMap;
 
 /// Accumulator for one expected flow across Monte Carlo paths.
 struct ExpectedFlow {
@@ -26,6 +27,54 @@ struct ExpectedFlow {
     rate_sum: f64,
     rate_count: usize,
     accrual_factor: f64,
+    accrual: Option<CashFlowAccrual>,
+}
+
+/// Average each economic day's closing drawn stock. Independent rounding of
+/// mean movements can leave a residual at maturity even when every path closes
+/// exactly. The final same-day principal row carries the rounding residual.
+fn reconcile_expected_principal(
+    flows: &mut [CashFlowParams],
+    schedules: &[CashFlowSchedule],
+    opening: Money,
+) -> Result<()> {
+    let mut by_date: BTreeMap<Date, Vec<usize>> = BTreeMap::new();
+    for (index, flow) in flows.iter().enumerate() {
+        if let Some(date) = flow.principal_date {
+            by_date.entry(date).or_default().push(index);
+        }
+    }
+    let dates: Vec<_> = by_date.keys().copied().collect();
+    let mut totals = vec![Money::zero(opening.currency()); dates.len()];
+    for schedule in schedules {
+        for (total, stock) in totals
+            .iter_mut()
+            .zip(schedule.outstanding_at_dates(&dates)?)
+        {
+            *total = total.checked_add(stock)?;
+        }
+    }
+    let num_paths = schedules.len() as f64;
+    let mut previous = opening;
+    for (indices, total) in by_date.into_values().zip(totals) {
+        let Some((&last, others)) = indices.split_last() else {
+            continue;
+        };
+        let closing = total.checked_div_f64(num_paths)?;
+        // Subtract the opening and the day's other admitted movements together.
+        let delta = closing.checked_sum_exact(
+            std::iter::once(previous.checked_neg()).chain(
+                others
+                    .iter()
+                    .filter_map(|&index| flows[index].principal_delta.map(Money::checked_neg)),
+            ),
+        )?;
+        flows[last].principal_delta = Some(delta);
+        // Revolver principal rows settle the opposite signed lender cash.
+        flows[last].amount = delta.checked_neg();
+        previous = closing;
+    }
+    Ok(())
 }
 
 /// Monte Carlo estimate of per-path values with Bessel-corrected variance.
@@ -116,7 +165,13 @@ impl RevolvingCreditPricer {
         // (paths share dates and emission order).
         // A principal row's balance date is part of its identity, so rows
         // sharing a payment but not a balance date stay apart.
-        type Key = (Date, Option<Date>, CFKind, Option<Date>);
+        type Key = (
+            Date,
+            Option<Date>,
+            CFKind,
+            Option<Date>,
+            Option<(Date, Date)>,
+        );
         let mut order: Vec<Key> = Vec::new();
         let mut buckets: FxHashMap<Key, ExpectedFlow> = FxHashMap::default();
         for schedule in &schedules {
@@ -126,6 +181,9 @@ impl RevolvingCreditPricer {
                     cf.get_reset_date(),
                     cf.get_kind(),
                     cf.get_balance_date(),
+                    cf.get_accrual()
+                        .as_ref()
+                        .map(|a| (a.get_start(), a.get_end())),
                 );
                 let entry = buckets.entry(key).or_insert_with(|| {
                     order.push(key);
@@ -135,6 +193,7 @@ impl RevolvingCreditPricer {
                         rate_sum: 0.0,
                         rate_count: 0,
                         accrual_factor: cf.get_accrual_factor(),
+                        accrual: cf.get_accrual().clone(),
                     }
                 });
                 entry.amount = entry.amount.checked_add(cf.get_amount())?;
@@ -153,17 +212,18 @@ impl RevolvingCreditPricer {
             }
         }
 
-        let flows = order
+        let mut flows = order
             .into_iter()
             .map(|key| {
                 let flow = &buckets[&key];
                 let rate = (flow.rate_count > 0).then(|| flow.rate_sum / flow.rate_count as f64);
-                CashFlowParams {
+                Ok(CashFlowParams {
                     principal_delta: flow
                         .principal_delta
                         .map(|sum| sum.checked_div_f64(num_paths))
                         .transpose()?,
                     principal_date: key.3,
+                    accrual: flow.accrual.clone(),
                     ..CashFlowParams::new(
                         key.0,
                         key.1,
@@ -172,17 +232,28 @@ impl RevolvingCreditPricer {
                         flow.accrual_factor,
                         rate,
                     )
-                }
-                .build()
+                })
             })
             .collect::<finstack_quant_core::Result<Vec<_>>>()?;
+        let opening = schedules
+            .first()
+            .ok_or(finstack_quant_core::InputError::TooFewPoints)?
+            .get_notional()
+            .initial;
+        reconcile_expected_principal(&mut flows, &schedules, opening)?;
+        let flows = flows
+            .into_iter()
+            .map(CashFlowParams::build)
+            .collect::<Result<_>>()?;
 
-        Ok(schedule_from_classified_flows(
+        schedule_from_classified_flows(
             flows,
             facility.day_count,
             ScheduleBuildOpts {
-                notional_hint: Some(Money::from((0_i64, ccy))),
+                notional_hint: Some(opening),
                 meta: CashFlowMeta {
+                    overnight_coupons: Vec::new(),
+                    untracked_principal: false,
                     projected_fixings: Vec::new(),
                     representation: CashflowRepresentation::Projected,
                     calendar_ids: Vec::new(),
@@ -191,7 +262,7 @@ impl RevolvingCreditPricer {
                     maturity: None,
                 },
             },
-        ))
+        )
     }
 
     /// Internal MC pricing with 3-factor path generation and aggregation.

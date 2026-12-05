@@ -305,3 +305,24 @@ fn test_pricing_with_different_day_counts() {
         );
     }
 }
+
+#[test]
+fn native_cashflow_export_rejects_an_at_market_futures_mark() {
+    let (as_of, start, end) = standard_dates();
+    let market = build_standard_market(as_of, 0.05);
+    let mut future = create_standard_future(start, end);
+    future.terms.quoted_price = Some(97.50);
+    assert_eq!(future.value(&market, as_of).unwrap().amount(), 0.0);
+    let error = finstack_quant_valuations_core::instruments::cashflow_export::instrument_cashflows(
+        &future,
+        &market,
+        "2024-01-01",
+        "discounting",
+    )
+    .expect_err("an empty schedule cannot explain a daily margined futures mark");
+    assert!(
+        error
+            .to_string()
+            .contains("no model-specific cashflow decomposition")
+    );
+}

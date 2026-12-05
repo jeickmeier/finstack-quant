@@ -300,7 +300,7 @@ fn test_ytm_current_period_coupon_uses_fixing() {
                 fixing_calendar_id: None,
                 compounding: None,
                 overnight_basis: None,
-                fallback: Default::default(),
+                index_day_count: None,
             }))
             .frequency(Tenor::quarterly())
             .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
@@ -329,11 +329,11 @@ fn test_ytm_current_period_coupon_uses_fixing() {
         let fixings = ScalarTimeSeries::new(
             "FIXING:USD-SOFR-3M",
             vec![
-                (date!(2024 - 01 - 01), rate),
+                (date!(2024 - 01 - 02), rate),
                 (date!(2024 - 04 - 01), rate),
                 (date!(2024 - 07 - 01), rate),
                 (date!(2024 - 10 - 01), rate),
-                (date!(2025 - 01 - 01), rate),
+                (date!(2025 - 01 - 02), rate),
                 (date!(2025 - 04 - 01), rate),
             ],
             None,

@@ -25,7 +25,7 @@ fn raw_cashflow_schedule_matches_full_pricing_path_averages() {
             implied_vol: 0.4,
             tenor_years: None,
         },
-        8,
+        3,
     );
     let market = market()
         .insert(widening_hazard_curve())
@@ -36,6 +36,31 @@ fn raw_cashflow_schedule_matches_full_pricing_path_averages() {
     let expected = facility
         .raw_cashflow_schedule(&market, AS_OF)
         .expect("expected schedule");
+    assert_eq!(expected.get_notional().initial, facility.drawn);
+    let expected_stocks = expected
+        .outstanding_by_date()
+        .expect("expected drawn stock");
+    let dates: Vec<_> = expected_stocks.iter().map(|(date, _)| *date).collect();
+    let zero = Money::zero(facility.drawn.currency());
+    let mut totals = vec![zero; dates.len()];
+    for path in &result.path_results {
+        for (total, stock) in totals.iter_mut().zip(
+            path.cashflows
+                .outstanding_at_dates(&dates)
+                .expect("path stocks"),
+        ) {
+            *total = total.checked_add(stock).expect("stock sum");
+        }
+    }
+    for ((_, stock), total) in expected_stocks.iter().zip(totals) {
+        assert_eq!(
+            *stock,
+            total
+                .checked_div_f64(result.path_results.len() as f64)
+                .expect("mean stock")
+        );
+    }
+    assert_eq!(expected_stocks.last().expect("terminal stock").1, zero);
     let key = |cf: &CashFlow| {
         (
             cf.get_date(),
@@ -75,15 +100,18 @@ fn raw_cashflow_schedule_matches_full_pricing_path_averages() {
             }
         }
         let paths = result.path_results.len() as f64;
-        assert_eq!(
-            cf.get_amount(),
-            amount.checked_div_f64(paths).expect("path average")
-        );
-        if cf.get_principal_delta().is_some() {
+        let mean_cash = amount.checked_div_f64(paths).expect("path average");
+        if let Some(change) = cf.get_principal_delta() {
+            assert_eq!(cf.get_amount(), change.checked_neg());
+            // The principal cash mean carries the rounding residual needed
+            // to match the admitted mean closing stock.
+            assert_eq!(cf.get_amount().amount(), mean_cash.amount());
             assert_eq!(
-                cf.get_principal_delta(),
-                Some(delta.checked_div_f64(paths).expect("delta average"))
+                change.amount(),
+                delta.checked_div_f64(paths).expect("delta mean").amount()
             );
+        } else {
+            assert_eq!(cf.get_amount(), mean_cash);
         }
         if rate_count > 0 {
             assert_eq!(cf.get_rate(), Some(rate_sum / f64::from(rate_count)));

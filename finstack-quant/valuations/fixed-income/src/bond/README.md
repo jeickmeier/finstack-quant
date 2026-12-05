@@ -22,7 +22,6 @@ Import path: `finstack_quant_valuations::instruments::fixed_income::bond`
 | `MakeWholeSpec` | Make-whole call: `max(price_pct_of_par, PV @ reference curve + spread)`. |
 | `ReturnFloorSpec`, `ReturnFloorKind`, `IssuePrice`, `ProtectionWindow` | Guaranteed minimum MOIC/XIRR call protection. |
 | `BondSettlementConvention` | Settlement days and ex-coupon days. |
-| `AccrualMethod` | `Linear` (default) or `Compounded` (ICMA Rule 251). |
 | `Bond::from_cashflows` | Build a `Bond` from an explicit cashflow list. |
 | `pricing::{discount, hazard, tree, merton_mc}` | Pricing engines and their registry adapters. |
 | `pricing::quote_conversions`, `pricing::ytm_solver` | Price ↔ yield ↔ spread conversions and the YTM root finder. |
@@ -283,8 +282,10 @@ Public types: `MertonMcConfig`, `MertonMcResult`, `MertonMcCalibrationSpec`,
 - **Rate units**: `f64` model inputs are decimals (`0.05` = 5%). Fields and
   arguments suffixed `_bp` are basis points; `Bps` and `Rate` are the typed
   forms.
-- **Accrual**: `AccrualMethod::Linear` by default; `Compounded` follows ICMA
-  Rule 251. Ex-coupon windows drop accrual to zero.
+- **Accrual** allocates the original cash coupon across its contractual accrual
+  period. Settlement inside the ex-coupon window rebates the unearned portion.
+  The UK gilt convention retains the coupon on the record date and goes ex on
+  the following eligible settlement day.
 - **Quote overrides**: `InstrumentPricingOverrides::market_quotes` accepts at
   most one price driver (clean price, dirty price, YTM, YTW, Z-spread, OAS,
   discount margin, I-spread, ASW). `validate()` rejects two. A scenario spread

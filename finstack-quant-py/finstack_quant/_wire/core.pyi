@@ -2682,6 +2682,10 @@ class MarketContextState(TypedDict):
     """
     Market scalars and prices
     """
+    published_fixings: NotRequired[dict[str, DateWire]]
+    """
+    Exact benchmark IDs whose scheduled publication was available on the recorded date.
+    """
     schema_version: SchemaVersion
     """
     Required schema version. Only version `1` is accepted.

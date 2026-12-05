@@ -565,7 +565,7 @@ fn test_term_forward_with_floor() {
                 fixing_calendar_id: None,
                 compounding: None,
                 overnight_basis: None,
-                fallback: Default::default(),
+                index_day_count: None,
             },
         ))
         .day_count(DayCount::Act360)
@@ -604,7 +604,7 @@ fn test_term_forward_with_floor() {
                 fixing_calendar_id: None,
                 compounding: None,
                 overnight_basis: None,
-                fallback: Default::default(),
+                index_day_count: None,
             },
         ))
         .day_count(DayCount::Act360)

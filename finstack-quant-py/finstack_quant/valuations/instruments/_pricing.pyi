@@ -8,7 +8,8 @@ import pandas as pd
 import polars as pl
 from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.config import FinstackConfig
-from finstack_quant.core.dates import Tenor
+from finstack_quant.cashflows.aggregation import PeriodAggregation
+from finstack_quant.core.dates import Period, Tenor
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.valuations import ValuationResult
@@ -210,8 +211,9 @@ def price_instrument(
         trace as ``result.explanation``. For the ``"discounting"`` and
         ``"hazard_rate"`` models it holds one ``cashflow_pv`` entry per
         projected cashflow (date, amount, discount factor, curve, survival
-        probability, present value) that sums to the price, capped at 1000
-        entries. Other models get one ``computation_step`` entry saying no
+        probability, present value). Default recovery contributes separate
+        computation steps dated by default interval. Their combined PV sums to
+        the price before trace truncation at 1000 entries. Other models get one ``computation_step`` entry saying no
         per-flow decomposition exists.
         ``None`` (the default) means no extras.
         ``instrument_pricing_overrides`` optionally patches stored quote or model
@@ -1223,7 +1225,8 @@ def instrument_cashflows(
     Returns
     -------
     InstrumentCashflowEnvelope
-        Header fields plus one ``flows`` row per cashflow.
+        Header fields, one ``flows`` row per source cashflow and dated ``recovery``
+        contributions when the model prices a default recovery claim.
 
     Raises
     ------
@@ -1341,14 +1344,14 @@ class InstrumentCashflowEnvelope(_FactoryOnly):
         """
         ...
     @property
-    def discount_curve_id(self) -> str:
+    def discount_curve_id(self) -> str | None:
         """
-        Discount curve used for every row.
+        Primary discount curve on a native leg in the reporting currency.
 
         Returns
         -------
-        str
-            Discount curve id.
+        str | None
+            Curve identifier, or None when all legs pay in other currencies.
 
         Notes
         -----
@@ -1409,7 +1412,9 @@ class InstrumentCashflowEnvelope(_FactoryOnly):
         Returns
         -------
         list[dict[str, Any]]
-            One dict per cashflow, in schedule order.
+            One dict per cashflow in schedule order. Its native_pv is a currency-
+            tagged Money object with an exact decimal amount, or None for an
+            excluded source row. In the numeric table these are nullable floating-point values.
 
         Notes
         -----
@@ -1417,9 +1422,24 @@ class InstrumentCashflowEnvelope(_FactoryOnly):
         """
         ...
     @property
+    def recovery(self) -> list[dict[str, Any]]:
+        """Dated model recovery contributions on the funded claim.
+
+        Returns
+        -------
+        list[dict[str, Any]]
+            Each entry holds the interval end date, a native-currency Money PV
+            before scenario shocks, and the shocked reporting-currency PV.
+
+        Notes
+        -----
+        Reading the stored contributions does not raise.
+        """
+        ...
+    @property
     def total_pv(self) -> float:
         """
-        Sum of the row PVs in the envelope currency.
+        Sum of contractual cash and model recovery PVs in the envelope currency.
 
         Returns
         -------
@@ -1446,6 +1466,27 @@ class InstrumentCashflowEnvelope(_FactoryOnly):
         This accessor does not raise; it returns the stored value.
         """
         ...
+    def native_pv_by_period(self, periods: list[Period]) -> PeriodAggregation:
+        """Bucket model-priced cash and default recovery by native currency.
+
+        Parameters
+        ----------
+        periods : list[Period]
+            Ordered, disjoint half-open periods. Cash uses its payment date and
+            recovery uses the end date of its default interval.
+
+        Returns
+        -------
+        PeriodAggregation
+            Sparse native-currency PV totals before FX conversion and scenario
+            price shocks. Dates outside the supplied grid are excluded.
+
+        Raises
+        ------
+        ValueError
+            If the periods are invalid or a total is outside the money range.
+        """
+        ...
     def calendar_year_ladder_by_currency(self) -> list[dict[str, Any]]:
         """
         Calendar-year ladders of this envelope, one per row currency.
@@ -1454,7 +1495,7 @@ class InstrumentCashflowEnvelope(_FactoryOnly):
         currency in ``flows``, and each reads ``native_pv``, the row-currency PV
         before FX conversion and any scenario price shock. Ladders count cash
         only: PIK capitalization and defaulted-notional write-down rows are
-        excluded from every column.
+        excluded from every column. Model recovery contributes to PV only.
 
         Returns
         -------

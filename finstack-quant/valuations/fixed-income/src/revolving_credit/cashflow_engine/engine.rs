@@ -163,8 +163,38 @@ impl<'a> CashflowEngine<'a> {
             .build()
     }
 
+    /// Retire the exact drawn stock at contractual maturity, settling cash on its payment date.
+    pub(super) fn push_terminal_repayment(
+        &self,
+        flows: &mut Vec<CashFlow>,
+        drawn: Money,
+    ) -> Result<()> {
+        let terminal = self
+            .payment_periods
+            .last()
+            .ok_or(finstack_quant_core::InputError::TooFewPoints)?;
+        if terminal.payment_date > self.as_of && !drawn.amount_decimal().is_zero() {
+            flows.push(
+                CashFlowParams::new(
+                    terminal.payment_date,
+                    None,
+                    drawn,
+                    CFKind::Notional,
+                    0.0,
+                    None,
+                )
+                .with_principal_delta(drawn.checked_neg())
+                .with_principal_date(terminal.accrual_end)
+                .build()?,
+            );
+        }
+        Ok(())
+    }
+
     pub(super) fn schedule_meta(&self) -> finstack_quant_cashflows::builder::CashFlowMeta {
         finstack_quant_cashflows::builder::CashFlowMeta {
+            overnight_coupons: Vec::new(),
+            untracked_principal: false,
             projected_fixings: Vec::new(),
             representation: finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
             calendar_ids: Vec::new(),

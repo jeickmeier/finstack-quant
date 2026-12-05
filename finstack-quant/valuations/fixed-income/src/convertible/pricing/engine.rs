@@ -985,9 +985,7 @@ pub(super) fn accrual_index(
     finstack_quant_cashflows::accrual::AccrualIndex::build(
         schedule,
         &finstack_quant_cashflows::accrual::AccrualConfig {
-            method: finstack_quant_cashflows::accrual::AccrualMethod::Linear,
             ex_coupon: None,
-            include_pik: false,
             frequency,
         },
     )

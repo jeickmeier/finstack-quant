@@ -177,7 +177,7 @@ impl TryFrom<&crate::builder::specs::FloatingRateSpec> for FloatingRateParams {
 
 /// All-in floating rate after index/all-in floors and caps, gearing, and spread.
 ///
-/// Used for both curve-projected index rates and fallback scenarios (`index_rate = 0`).
+/// Applies identically to a recorded fixing and a projected rate.
 ///
 /// # Arguments
 ///
@@ -228,22 +228,17 @@ pub fn apply_bp_bounds(rate: f64, floor_bp: Option<f64>, cap_bp: Option<f64>) ->
 
 /// Project the all-in floating rate from a resolved forward curve and coupon parameters.
 ///
-/// Looks up the curve-basis term-index rate at `reset_date`, converts its
-/// annualization to the contractual accrual fraction, then applies
+/// Projects the quote over its benchmark value interval, then applies
 /// [`calculate_floating_rate`]. Spreads and rate bounds use the contractual
 /// convention and are not rescaled.
 ///
 /// # Arguments
 ///
-/// * `reset_date` - Rate fixing date used to locate the term-index forward on
-///   `fwd`.
 /// * `fwd` - Resolved forward curve supplying the underlying index rate at the
 ///   reset date.
 /// * `params` - Floating-rate adjustments: spread and gearing plus index and
 ///   all-in floors or caps, quoted in the documented parameter units.
-/// * `accrual_start` - Start of the full contractual coupon period whose basis
-///   annualizes the projected index; may precede the curve base for a future
-///   reset inside an already-running coupon.
+/// * `accrual_start` - Effective date of the benchmark loan whose rate was requested.
 /// * `accrual_end` - Exclusive end of that coupon period, after `accrual_start`.
 /// * `accrual_year_fraction` - Finite positive contractual coupon accrual,
 ///   including any frequency, reference-period, stub, or termination context.
@@ -257,15 +252,6 @@ pub fn apply_bp_bounds(rate: f64, floor_bp: Option<f64>, cap_bp: Option<f64>) ->
 /// Returns an error if:
 ///
 /// - `params` fails validation
-/// - `reset_date` is strictly before the curve base date. A strictly-past
-///   observation is a realized historical fixing that the curve cannot
-///   supply; this function projects only. The emission layer resolves
-///   seasoned resets from a `MarketContext` `ScalarTimeSeries` with id
-///   `FIXING:{index_id}` *before* calling this function, and routes this
-///   error through the spec's
-///   [`crate::builder::FloatingRateFallback`] policy (see its doc for when
-///   that applies). A reset exactly on the curve base date (T+0) is projected
-///   from `t = 0`.
 /// - the accrual window or fraction is invalid, or a required curve-time
 ///   conversion fails
 ///
@@ -302,11 +288,10 @@ pub fn apply_bp_bounds(rate: f64, floor_bp: Option<f64>, cap_bp: Option<f64>) ->
 ///     ..Default::default()
 /// };
 /// let accrual = DayCount::Act360.year_fraction(reset, period_end, DayCountContext::default())?;
-/// let rate = project_floating_rate(reset, &fwd, &params, reset, period_end, accrual)?;
+/// let rate = project_floating_rate(&fwd, &params, reset, period_end, accrual)?;
 /// # Ok::<(), finstack_quant_core::Error>(())
 /// ```
 pub fn project_floating_rate(
-    reset_date: Date,
     fwd: &ForwardCurve,
     params: &FloatingRateParams,
     accrual_start: Date,
@@ -314,32 +299,27 @@ pub fn project_floating_rate(
     accrual_year_fraction: f64,
 ) -> Result<f64> {
     params.validate()?;
-    let index_rate = project_index_rate(
-        reset_date,
-        fwd,
-        accrual_start,
-        accrual_end,
-        accrual_year_fraction,
-    )?;
+    let index_rate = project_index_rate(fwd, accrual_start, accrual_end, accrual_year_fraction)?;
     Ok(calculate_floating_rate(index_rate, params))
 }
 
 /// Recorded term or overnight index fixing at a valuation cutoff.
 ///
-/// A fixing is required before `as_of`. On `as_of`, a published exact-date
-/// fixing applies when present; otherwise `None` asks the caller to project.
+/// A fixing is required after its registered publication date. On that date, the
+/// caller selects the benchmark release phase. Before release, the query projects.
 /// Dates after `as_of` always return `None`, even if the series contains a
 /// future observation. The forward curve's base date does not set this cutoff.
 ///
 /// # Arguments
 ///
-/// * `observation_date` - Contractual index publication date (term reset or
+/// * `observation_date` - Contractual index value date (term reset or
 ///   overnight observation), without carrying earlier observations forward.
 /// * `fixings` - Optional recorded `FIXING:{index_id}` series of decimal
 ///   annual rates. Missing exact historical observations are errors.
 /// * `index_id` - Index identifier used for canonical-series guidance
 ///   and error diagnostics; this function does not look up a forward curve.
 /// * `as_of` - Valuation date separating realized from projected observations.
+/// * `published_today` - Whether this benchmark has released the observation scheduled for `as_of`.
 ///
 /// # Errors
 ///
@@ -350,82 +330,84 @@ pub fn observed_index_fixing(
     fixings: Option<&ScalarTimeSeries>,
     index_id: &str,
     as_of: Date,
+    published_today: bool,
 ) -> Result<Option<f64>> {
-    if observation_date < as_of {
-        return require_fixing_value_exact(fixings, index_id, observation_date)
+    observed_published_fixing(
+        observation_date,
+        super::rate_publication_date(index_id, observation_date)?,
+        fixings,
+        index_id,
+        as_of,
+        published_today,
+    )
+}
+
+/// Resolve an eligible exact-date fixing from a point-in-time market snapshot.
+///
+/// # Arguments
+///
+/// * `value_date` - Benchmark value date used as the exact observation key.
+/// * `publication_date` - Earliest date on which this value is published.
+/// * `fixings` - Selected publication vintage, containing observations available at the cutoff.
+/// * `index_id` - Contractual benchmark identifier without the FIXING prefix.
+/// * `as_of` - Valuation date. Earlier releases must be present and later releases project.
+/// * `published_today` - Whether the scheduled publication on `as_of` has occurred.
+///
+/// # Errors
+///
+/// Missing required releases and inconsistent series identities are errors.
+pub fn observed_published_fixing(
+    value_date: Date,
+    publication_date: Date,
+    fixings: Option<&ScalarTimeSeries>,
+    index_id: &str,
+    as_of: Date,
+    published_today: bool,
+) -> Result<Option<f64>> {
+    if publication_date < as_of || (publication_date == as_of && published_today) {
+        return require_fixing_value_exact(fixings, index_id, value_date)
             .map(Some)
             .map_err(|err| {
                 finstack_quant_core::Error::Validation(format!("{err} (valuation date: {as_of})"))
             });
     }
-    if observation_date == as_of {
-        return Ok(fixings.and_then(|series| series.get_value_exact(observation_date).ok()));
-    }
     Ok(None)
 }
 
-/// Project the one-day overnight index rate observed on a date.
-///
-/// The forward curve's one-day simple rate from `observation_date` is
-/// re-annualized from the curve clock to the overnight basis
-/// (`1 / day_count_basis` years per day). Observation-day carry weights and
-/// coupon constraints are applied by the caller.
+/// Project the overnight index quote over its full business-day value interval.
 ///
 /// # Arguments
 ///
-/// * `fwd` - Overnight forward curve; its day count supplies the curve clock.
-/// * `observation_date` - Fixing date on or after the curve base date.
-/// * `day_count_basis` - Overnight annualization basis in days (360 or 365).
+/// * `fwd` - Index projection factor curve.
+/// * `observation_date` - Inclusive effective date of the overnight deposit.
+/// * `observation_end` - Next fixing business day, independent of coupon weights.
+/// * `day_count_basis` - Overnight index annualization denominator (360 or 365).
 ///
 /// # Errors
 ///
-/// Returns a validation error when the one-day interval leaves the supported
-/// date range, the curve or index accrual is not finite and positive, or the
-/// projection is non-finite; day-count errors propagate.
+/// Returns an error for an invalid basis, interval or unavailable projection factors.
 pub fn project_overnight_rate(
     fwd: &ForwardCurve,
     observation_date: Date,
+    observation_end: Date,
     day_count_basis: f64,
 ) -> Result<f64> {
-    if observation_date < fwd.base_date() {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "overnight observation date {} is before the '{}' curve base date {}",
-            observation_date,
-            fwd.id(),
-            fwd.base_date(),
-        )));
-    }
-    let observation_end = observation_date
-        .checked_add(time::Duration::days(1))
-        .ok_or_else(|| {
-            finstack_quant_core::Error::Validation(format!(
-                "overnight projection endpoint exceeds the date range for {observation_date}"
-            ))
-        })?;
-    let index_year_fraction = 1.0 / day_count_basis;
-    if !day_count_basis.is_finite()
-        || day_count_basis <= 0.0
-        || !index_year_fraction.is_finite()
-        || index_year_fraction <= 0.0
-    {
+    if ![360.0, 365.0].contains(&day_count_basis) {
         return Err(finstack_quant_core::Error::Validation(
-            "overnight projection requires finite positive curve and index accrual fractions"
-                .into(),
+            "overnight index basis must be 360 or 365".into(),
         ));
     }
-    fwd.rate_between_dates(observation_date, observation_end, index_year_fraction)
+    let accrual = (observation_end - observation_date).whole_days() as f64 / day_count_basis;
+    fwd.rate_between_dates(observation_date, observation_end, accrual)
 }
 
 /// Project a term-index fixing in the contractual accrual convention from projection factors.
 ///
 /// Evaluates `(P(accrual_start) / P(accrual_end) - 1) / accrual_year_fraction`
-/// via [`ForwardCurve::rate_between_dates`], after rejecting historical
-/// resets before [`ForwardCurve::base_date`].
+/// via [`ForwardCurve::rate_between_dates`], independently of the fixing date and curve origin.
 ///
 /// # Arguments
 ///
-/// * `reset_date` - Contractual reset-effective date on or after the forward
-///   curve base date; past resets require recorded observations instead.
 /// * `fwd` - Term-index forward projection factor curve.
 /// * `accrual_start` - Full contractual index period start.
 /// * `accrual_end` - Exclusive full index period end after `accrual_start`.
@@ -434,32 +416,14 @@ pub fn project_overnight_rate(
 ///
 /// # Errors
 ///
-/// Returns a validation error for a past reset (`reset_date < fwd.base_date()`),
-/// an empty or reversed period, a non-finite or non-positive accrual, or factor
+/// Returns a validation error for an empty or reversed period, a non-finite or non-positive accrual, or factor
 /// evaluation failure.
 pub fn project_index_rate(
-    reset_date: Date,
     fwd: &ForwardCurve,
     accrual_start: Date,
     accrual_end: Date,
     accrual_year_fraction: f64,
 ) -> Result<f64> {
-    let fwd_base = fwd.base_date();
-
-    // Strictly-past resets are realized fixings; the curve must not clamp them
-    // to today's short end. Emission resolves `FIXING:{index_id}` first.
-    if reset_date < fwd_base {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "floating-rate observation date {} is before the '{}' curve base date {}; the \
-             realized historical fixings are missing — provide a MarketContext \
-             ScalarTimeSeries with id 'FIXING:{}', supply a curve based on/before the \
-             observation date, or configure a FloatingRateFallback",
-            reset_date,
-            fwd.id(),
-            fwd_base,
-            fwd.id(),
-        )));
-    }
     fwd.rate_between_dates(accrual_start, accrual_end, accrual_year_fraction)
 }
 
@@ -493,7 +457,7 @@ mod tests {
         )
         .expect("no historical or valuation-day observation");
         for history in [None, Some(&incomplete), Some(&complete)] {
-            let past_result = observed_index_fixing(past, history, "TEST", as_of);
+            let past_result = observed_index_fixing(past, history, "TEST", as_of, false);
             if history.is_some_and(|series| series.get_value_exact(past).is_ok()) {
                 assert_eq!(past_result.expect("recorded fixing"), Some(0.041));
             } else {
@@ -503,11 +467,13 @@ mod tests {
                 ));
             }
             assert_eq!(
-                observed_index_fixing(as_of, history, "TEST", as_of).expect("same-day policy"),
-                history.and_then(|series| series.get_value_exact(as_of).ok()),
+                observed_index_fixing(as_of, history, "TEST", as_of, false)
+                    .expect("same-day policy"),
+                None,
             );
             assert_eq!(
-                observed_index_fixing(future, history, "TEST", as_of).expect("future projection"),
+                observed_index_fixing(future, history, "TEST", as_of, false)
+                    .expect("future projection"),
                 None,
             );
         }
@@ -525,14 +491,7 @@ mod tests {
         let period_end = reset_date.add_months(3)?;
         let accrual =
             DayCount::Act360.year_fraction(reset_date, period_end, DayCountContext::default())?;
-        project_floating_rate(
-            reset_date,
-            fwd.as_ref(),
-            params,
-            reset_date,
-            period_end,
-            accrual,
-        )
+        project_floating_rate(fwd.as_ref(), params, reset_date, period_end, accrual)
     }
 
     fn create_test_market(base_date: Date) -> MarketContext {
@@ -710,7 +669,7 @@ mod tests {
         }; // 150 bp
         let period_end = reset.add_months(3).expect("quarter end");
         let accrual = (period_end - reset).whole_days() as f64 / 360.0;
-        let rate = project_floating_rate(reset, &fwd_curve, &params, reset, period_end, accrual)
+        let rate = project_floating_rate(&fwd_curve, &params, reset, period_end, accrual)
             .expect("Rate projection should succeed in test");
 
         assert!(
@@ -741,9 +700,8 @@ mod tests {
             .rate_between_dates(reset, period_end, accrual)
             .expect("factor interval rate");
 
-        let projected =
-            project_floating_rate(reset, &fwd_curve, &params, reset, period_end, accrual)
-                .expect("term projection should succeed");
+        let projected = project_floating_rate(&fwd_curve, &params, reset, period_end, accrual)
+            .expect("term projection should succeed");
 
         assert!((projected - expected).abs() < 1e-14);
     }
@@ -758,8 +716,8 @@ mod tests {
         let fwd = ForwardCurve::flat("USD-TERM", reset, simple_365_cont_equiv, DayCount::Act365F)
             .expect("curve");
         let accrual = days / 360.0;
-        let index = project_index_rate(reset, &fwd, reset, period_end, accrual)
-            .expect("contractual index rate");
+        let index =
+            project_index_rate(&fwd, reset, period_end, accrual).expect("contractual index rate");
         assert!((index - 0.04 * 360.0 / 365.0).abs() < 1e-14);
 
         // The contractual 3.98% floor binds after converting the 4% curve quote.
@@ -769,7 +727,7 @@ mod tests {
             index_floor_bp: Some(398.0),
             ..Default::default()
         };
-        let all_in = project_floating_rate(reset, &fwd, &params, reset, period_end, accrual)
+        let all_in = project_floating_rate(&fwd, &params, reset, period_end, accrual)
             .expect("floored contractual coupon");
         assert!((all_in - (0.0398 + 0.01) * 1.5).abs() < 1e-14);
     }
@@ -780,10 +738,10 @@ mod tests {
         let period_end = Date::from_calendar_date(2025, Month::July, 2).expect("period end");
         let fwd = ForwardCurve::flat("USD-TERM", reset, 0.04, DayCount::Act360).expect("curve");
         for accrual in [0.0, -0.25, f64::NAN, f64::INFINITY] {
-            assert!(project_index_rate(reset, &fwd, reset, period_end, accrual).is_err());
+            assert!(project_index_rate(&fwd, reset, period_end, accrual).is_err());
         }
-        assert!(project_index_rate(reset, &fwd, period_end, reset, 0.25).is_err());
-        assert!(project_index_rate(reset, &fwd, reset, reset, 0.25).is_err());
+        assert!(project_index_rate(&fwd, period_end, reset, 0.25).is_err());
+        assert!(project_index_rate(&fwd, reset, reset, 0.25).is_err());
     }
 
     #[test]
@@ -937,15 +895,13 @@ mod tests {
 
         let period_end = reset.add_months(3).expect("quarter end");
         let accrual = (period_end - reset).whole_days() as f64 / 360.0;
-        let result = project_floating_rate(reset, &fwd_curve, &params, reset, period_end, accrual);
+        let result = project_floating_rate(&fwd_curve, &params, reset, period_end, accrual);
         assert!(result.is_err(), "Should fail with contradictory floor/cap");
     }
 
     #[test]
     fn try_from_floating_rate_spec_round_trips_all_fields() {
-        use crate::builder::specs::{
-            FloatingRateFallback, FloatingRateSpec, OvernightIndexConstraintApplication,
-        };
+        use crate::builder::specs::{FloatingRateSpec, OvernightIndexConstraintApplication};
         use finstack_quant_core::dates::Tenor;
         use rust_decimal_macros::dec;
 
@@ -966,7 +922,7 @@ mod tests {
             fixing_calendar_id: None,
             compounding: None,
             overnight_basis: None,
-            fallback: FloatingRateFallback::Error,
+            index_day_count: None,
         };
 
         let params = FloatingRateParams::try_from(&spec).expect("conversion should succeed");
@@ -982,9 +938,7 @@ mod tests {
 
     #[test]
     fn try_from_floating_rate_spec_maps_none_constraints() {
-        use crate::builder::specs::{
-            FloatingRateFallback, FloatingRateSpec, OvernightIndexConstraintApplication,
-        };
+        use crate::builder::specs::{FloatingRateSpec, OvernightIndexConstraintApplication};
         use finstack_quant_core::dates::Tenor;
         use rust_decimal_macros::dec;
 
@@ -1005,7 +959,7 @@ mod tests {
             fixing_calendar_id: None,
             compounding: None,
             overnight_basis: None,
-            fallback: FloatingRateFallback::Error,
+            index_day_count: None,
         };
 
         let params = FloatingRateParams::try_from(&spec).expect("conversion should succeed");
@@ -1017,9 +971,7 @@ mod tests {
 
     #[test]
     fn try_from_floating_rate_spec_rejects_contradictory_caps_and_floors() {
-        use crate::builder::specs::{
-            FloatingRateFallback, FloatingRateSpec, OvernightIndexConstraintApplication,
-        };
+        use crate::builder::specs::{FloatingRateSpec, OvernightIndexConstraintApplication};
         use finstack_quant_core::dates::Tenor;
         use rust_decimal_macros::dec;
 
@@ -1040,7 +992,7 @@ mod tests {
             fixing_calendar_id: None,
             compounding: None,
             overnight_basis: None,
-            fallback: FloatingRateFallback::SpreadOnly,
+            index_day_count: None,
         };
 
         assert!(

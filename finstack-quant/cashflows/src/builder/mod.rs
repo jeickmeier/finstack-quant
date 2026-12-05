@@ -71,19 +71,27 @@ pub use overnight::{
 };
 pub use periods::{
     BuildPeriodsParams, SchedulePeriod, build_periods, build_single_period, compute_reset_date,
-    period_accrual, schedule_cashflow_accrual,
+    contractual_accrual, period_accrual, schedule_cashflow_accrual,
+};
+mod index_conventions;
+pub(crate) use index_conventions::validate_term_fixing_key;
+pub use index_conventions::{
+    RATE_INDEX_CONVENTIONS_JSON, rate_publication_date, term_index_interval, term_reset_date,
+    validate_projection_tenor,
 };
 pub use rate_helpers::{
     FloatingRateParams, apply_bp_bounds, calculate_floating_rate, observed_index_fixing,
-    project_floating_rate, project_index_rate, project_overnight_rate,
+    observed_published_fixing, project_floating_rate, project_index_rate, project_overnight_rate,
 };
 pub use schedule::merge::{merge_cashflow_schedules, outstanding_on};
 pub use schedule::table::CashFlowRow;
-pub use schedule::types::{CashFlowMeta, CashFlowSchedule, CashflowRepresentation};
+pub use schedule::types::{
+    CashFlowMeta, CashFlowSchedule, CashflowRepresentation, OvernightCoupon,
+};
 pub use specs::amortization::{AmortizationSpec, Notional};
 pub use specs::coupon::{
-    CouponType, FixedCouponSpec, FloatingCouponSpec, FloatingLegCompounding, FloatingRateFallback,
-    FloatingRateSpec, OvernightIndexConstraintApplication, StepUpCouponSpec,
+    CouponType, FixedCouponSpec, FloatingCouponSpec, FloatingLegCompounding, FloatingRateSpec,
+    OvernightIndexConstraintApplication, StepUpCouponSpec,
 };
 pub use specs::default::DefaultModelSpec;
 pub use specs::fees::{FeeAccrualBasis, FeeBase, FeeSpec, FeeTier, evaluate_fee_tiers};

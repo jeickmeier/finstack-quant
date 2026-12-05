@@ -37,6 +37,47 @@ fn duration_and_convexity(context: &mut MetricContext) -> finstack_quant_core::R
     Ok((result.duration, result.convexity))
 }
 
+/// Average time to receipt of the remaining investor principal, SIFMA SF §G.1.
+pub(super) struct MbsWalCalculator;
+
+impl MetricCalculator for MbsWalCalculator {
+    fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
+        use finstack_quant_core::dates::{DayCount, DayCountContext};
+        use finstack_quant_core::math::summation::NeumaierAccumulator;
+
+        let mbs: &AgencyMbsPassthrough = context.instrument_as()?;
+        let cash = super::super::pricer::build_projected_schedule(mbs, context.as_of, None)?;
+        let mut weights = NeumaierAccumulator::new();
+        let mut weighted_time = NeumaierAccumulator::new();
+        for row in cash.get_flows() {
+            if row.get_date() <= context.as_of
+                || !matches!(
+                    row.get_kind(),
+                    finstack_quant_core::cashflow::CFKind::Amortization
+                        | finstack_quant_core::cashflow::CFKind::PrePayment
+                )
+            {
+                continue;
+            }
+            let principal = row.get_amount().amount();
+            let time = DayCount::Thirty360.year_fraction(
+                context.as_of,
+                row.get_date(),
+                DayCountContext::default(),
+            )?;
+            weights.add(principal)?;
+            weighted_time.add(principal * time)?;
+        }
+        let total = weights.get_total()?;
+        if total <= 0.0 {
+            return Err(finstack_quant_core::Error::Validation(
+                "agency MBS WAL requires remaining investor principal receipts".into(),
+            ));
+        }
+        Ok(weighted_time.get_total()? / total)
+    }
+}
+
 /// Calculator for effective duration (mapped to DurationMod).
 pub(crate) struct EffectiveDurationCalculator;
 
@@ -103,6 +144,7 @@ pub(crate) fn register_mbs_passthrough_metrics(
             (DurationMod, EffectiveDurationCalculator),
             (Convexity, EffectiveConvexityCalculator),
             (Oas, OasCalculator),
+            (WAL, MbsWalCalculator),
             (Dv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::parallel_combined())),
             (BucketedDv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::triangular_key_rate())),
         ]

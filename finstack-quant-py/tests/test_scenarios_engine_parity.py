@@ -18,7 +18,7 @@ import pytest
 from finstack_quant.attribution import default_waterfall_order
 from finstack_quant.core.config import FinstackConfig
 from finstack_quant.core.dates import DayCount, Tenor
-from finstack_quant.core.market_data import DiscountCurve, MarketContext
+from finstack_quant.core.market_data import DiscountCurve, MarketContext, ScalarTimeSeries
 from finstack_quant.core.math import Compounding
 from finstack_quant.core.money import Money
 from finstack_quant.portfolio import ContractValidationError
@@ -408,8 +408,13 @@ def test_horizon_methods_support_standard_fixed_income_instruments(method: str, 
 
 
 @pytest.mark.parametrize("method", HORIZON_METHODS, ids=["parallel", "waterfall", "metrics_based", "taylor"])
-@pytest.mark.parametrize("issue_date", ["2025-01-02", "2025-01-03"])
-def test_floating_horizons_preserve_opening_and_crossed_fixings(method: str, issue_date: str) -> None:
+@pytest.mark.parametrize(
+    ("issue_date", "after_release"),
+    [("2025-01-02", False), ("2025-01-03", False), ("2025-01-02", True), ("2025-01-06", False), ("2025-01-06", True)],
+)
+def test_floating_horizons_preserve_opening_and_crossed_fixings(
+    method: str, issue_date: str, after_release: bool
+) -> None:
     origin = "2025-01-02"
     market = MarketContext()
     market.insert(
@@ -423,6 +428,11 @@ def test_floating_horizons_preserve_opening_and_crossed_fixings(method: str, iss
         )
     )
     market.insert(projection_curve("USD-SOFR-3M", origin, [(2.0, 0.03)]))
+    if after_release:
+        market = market.with_published_fixings(origin, ["USD-SOFR-3M"])
+        market.insert_fixing(
+            "USD-SOFR-3M", ScalarTimeSeries("FIXING:USD-SOFR-3M", [(origin, 0.075)], "step", "error", "USD")
+        )
     bond = Bond.floating({
         "id": "HORIZON-FRN",
         "notional": Money(1_000_000.0, "USD"),
@@ -445,6 +455,17 @@ def test_floating_horizons_preserve_opening_and_crossed_fixings(method: str, iss
     opening = price_instrument(instrument, market, origin).value
     rolled = apply_scenario(scenario, market, origin, instruments=[instrument])
     assert rolled.instruments is not None
+    observations = {
+        day: value
+        for series in json.loads(rolled.market.to_json())["series"]
+        if series["id"] == "FIXING:USD-SOFR-3M"
+        for day, value in series["observations"]
+    }
+    assert (issue_date in observations) == (issue_date < rolled.report.time_roll["new_date"] or after_release)
+    if after_release and issue_date == origin:
+        assert observations[origin] == 0.075
+    elif issue_date in observations:
+        assert 0.029 < observations[issue_date] < 0.031
     closing = price_instrument(rolled.instruments[0], rolled.market, rolled.report.time_roll["new_date"]).value
 
     result = compute_horizon_return(instrument, market, origin, scenario, method=method)
@@ -456,9 +477,30 @@ def test_floating_horizons_preserve_opening_and_crossed_fixings(method: str, iss
     assert math.isfinite(result.total_return)
     assert result.horizon_days == 4
     assert result.warnings == []
+    assert not any("theta factor failed" in note for note in payload["attribution"]["meta"]["notes"])
     assert bond.to_json() == original
     assert instrument.to_json() == instrument_before
     assert market.to_json() == market_before
+
+    # A realized closing quote can differ from the opening projection used under carry.
+    if method == "parallel" and issue_date == "2025-01-03":
+        from finstack_quant.attribution import AttributionInputs, attribute_pnl
+
+        realized = MarketContext.from_json(rolled.market.to_json())
+        realized.insert_fixing(
+            "USD-SOFR-3M", ScalarTimeSeries("FIXING:USD-SOFR-3M", [(issue_date, 0.075)], "step", "error", "USD")
+        )
+        horizon = rolled.report.time_roll["new_date"]
+        realized_close = price_instrument(instrument, realized, horizon).value.amount
+        observed = attribute_pnl(
+            instrument,
+            AttributionInputs(market_t0=market, market_t1=realized, as_of_t0=origin, as_of_t1=horizon, method=method),
+        )
+        scenario_pnl = payload["attribution"]
+        assert observed.carry == pytest.approx(float(scenario_pnl["carry"]["amount"]))
+        assert observed.rates_curves_pnl - float(scenario_pnl["rates_curves_pnl"]["amount"]) == pytest.approx(
+            realized_close - closing.amount
+        )
 
 
 def test_compute_horizon_return_config_and_method_handling() -> None:

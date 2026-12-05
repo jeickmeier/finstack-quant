@@ -163,7 +163,7 @@ fn test_floating_rcf_declares_forward_dependency() {
                 fixing_calendar_id: None,
                 compounding: None,
                 overnight_basis: None,
-                fallback: Default::default(),
+                index_day_count: None,
             },
         ))
         .day_count(DayCount::Act360)
@@ -223,7 +223,7 @@ fn test_floating_rcf_dv01_bumps_forward_curve() {
                 fixing_calendar_id: None,
                 compounding: None,
                 overnight_basis: None,
-                fallback: Default::default(),
+                index_day_count: None,
             },
         ))
         .day_count(DayCount::Act360)

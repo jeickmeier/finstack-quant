@@ -402,12 +402,9 @@ getters!(JsBond, "Bond", |i| {
         /// Explicit cashflow schedule overriding generated coupons, in serde form.
         /// @returns The schedule plain object, or `null`.
         custom_cashflows as customCashflows: "NonNullable<generated.valuations.Bond['custom_cashflows']> | null" => json(i.custom_cashflows),
-        /// Accrual method (serde string).
-        /// @returns `"linear"` unless overridden.
-        accrual_method as accrualMethod: "NonNullable<generated.valuations.Bond['accrual_method']>" => json(i.accrual_method),
         /// Settlement convention (settlement lag, ex-coupon period) in serde form.
-        /// @returns `{"settlement_days": ..., "ex_coupon_days": ..., "ex_coupon_calendar_id": ...}` or `null`.
-        settlement_convention as settlementConvention: "Pick< generated.valuations.Bond, 'settlement_days' | 'ex_coupon_days' | 'ex_coupon_calendar_id' > | null" => json(i.settlement_convention),
+        /// @returns `{"settlement_days": ..., "ex_coupon_days": ..., "ex_coupon_calendar_id": ..., "ex_coupon_after_record": ...}` or `null`.
+        settlement_convention as settlementConvention: "Pick< generated.valuations.Bond, 'settlement_days' | 'ex_coupon_days' | 'ex_coupon_calendar_id' | 'ex_coupon_after_record' > | null" => json(i.settlement_convention),
         /// Settlement lag in business days.
         /// @returns The lag, or `null` when no settlement convention is set.
         settlement_days as settlementDays: "number | null" => json(i.settlement_days()),
@@ -512,16 +509,11 @@ setters!(JsBondBuilder, "BondBuilder", {
         /// @returns The builder, for chaining.
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         custom_cashflows as customCashflows: "NonNullable<generated.valuations.Bond['custom_cashflows']>" => from_js_json,
-        /// Set the accrual method.
-        /// @param value - Accrual method (serde string). `"linear"` is the default.
-        /// @returns The builder, for chaining.
-        /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
-        accrual_method as accrualMethod: "NonNullable<generated.valuations.Bond['accrual_method']>" => js_wire,
         /// Set the settlement convention (settlement lag and ex-coupon period).
-        /// @param value - Rust `BondSettlementConvention` in serde form (plain object or JSON string), e.g. `{"settlement_days": 2, "ex_coupon_days": 0, "ex_coupon_calendar_id": `null`}`.
+        /// @param value - Rust `BondSettlementConvention` in serde form (plain object or JSON string), with optional settlement lag, ex-coupon offset and calendar. Set ex_coupon_after_record when settlement on the record date retains the coupon.
         /// @returns The builder, for chaining.
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
-        settlement_convention as settlementConvention: "Pick< generated.valuations.Bond, 'settlement_days' | 'ex_coupon_days' | 'ex_coupon_calendar_id' >" => from_js_json,
+        settlement_convention as settlementConvention: "Pick< generated.valuations.Bond, 'settlement_days' | 'ex_coupon_days' | 'ex_coupon_calendar_id' | 'ex_coupon_after_record' >" => from_js_json,
 });
 
 common_setters!(JsBondBuilder, "BondBuilder");

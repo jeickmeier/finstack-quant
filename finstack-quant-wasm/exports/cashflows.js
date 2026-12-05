@@ -10,7 +10,7 @@ import { chain } from './chain.js';
  *
  * The builder is not consumed and can be built again.
  *
- * @param market - Optional `MarketContext` handle holding the forward curves and fixings the floating legs reference; omitted means floating coupons that need a forward curve use their fallback policy.
+ * @param market - Optional `MarketContext` handle holding the historical fixings and forward curves required by the floating legs.
  * @returns The built `CashFlowSchedule` handle; release it with free().
  * @throws If a setter recorded an error, the principal is unset, a referenced curve or fixing is missing (kind `not_found`), or schedule generation fails (kind `validation`).
  *
@@ -92,8 +92,8 @@ export const cashflows = {
    * Build a cashflow schedule from a build spec.
    *
    * @param spec - `CashflowScheduleBuildSpec` wire object or JSON: notional, issue and maturity dates, coupon program, fees and principal events.
-   * @param market - Optional `MarketContext` handle holding the forward curves and fixings the floating legs reference; omitted means floating coupons that need a forward curve use their fallback policy.
-   * @param asOf - Optional ISO-8601 valuation cutoff date overriding `spec.as_of`; resets before the cutoff require historical fixings.
+   * @param market - Optional `MarketContext` handle holding the historical fixings and forward curves required by the floating legs.
+   * @param asOf - Optional ISO-8601 valuation cutoff date overriding `spec.as_of`; published observations require exact value-date fixings. Same-day releases use the market snapshot’s publication status.
    * @returns The built `CashFlowSchedule` handle; release it with free().
    * @throws If `spec` does not match the build-spec schema (kind `invalid_type` or `validation`), `asOf` is not an ISO-8601 date string, a referenced curve or fixing is missing (kind `not_found`), or schedule construction fails (kind `validation`).
    *
@@ -109,6 +109,7 @@ export const cashflows = {
   defaultModelSpecCumulativeDefaultFraction: wasm.defaultModelSpecCumulativeDefaultFraction,
   defaultModelSpecMdr: wasm.defaultModelSpecMdr,
   defaultModelSpecMdrWithSurvival: wasm.defaultModelSpecMdrWithSurvival,
+  defaultModelSpecTiming: wasm.defaultModelSpecTiming,
   defaultModelSpecValidate: wasm.defaultModelSpecValidate,
   exCouponRuleExDate: wasm.exCouponRuleExDate,
   exCouponRuleIsExCoupon: wasm.exCouponRuleIsExCoupon,
@@ -141,7 +142,6 @@ export const cashflows = {
   scheduleParamsSemiannual30360: wasm.scheduleParamsSemiannual30360,
   scheduleParamsUsdCorporateBond: wasm.scheduleParamsUsdCorporateBond,
   scheduleParamsUsdSofrSwap: wasm.scheduleParamsUsdSofrSwap,
-  scheduleParamsUsdTreasury: wasm.scheduleParamsUsdTreasury,
   scheduleParamsValidate: wasm.scheduleParamsValidate,
   schema,
 };

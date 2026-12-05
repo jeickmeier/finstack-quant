@@ -3,9 +3,9 @@
 //! CMO pricing projects collateral cashflows and distributes them
 //! through the waterfall to calculate the PV of the reference tranche.
 
-use super::types::AgencyCmo;
 #[cfg(test)]
-use super::types::{CmoTranche, CmoTrancheType};
+use super::types::CmoTranche;
+use super::types::{AgencyCmo, CmoTrancheType};
 use super::waterfall::execute_waterfall_with_principal_breakdown;
 use crate::structured_credit::assumptions::CMO_COLLATERAL_DEFAULTS;
 use finstack_quant_cashflows::builder::PrepaymentModelSpec;
@@ -34,9 +34,9 @@ pub(crate) struct TrancheCashflow {
     pub(crate) interest: f64,
     /// Total payment
     pub(crate) total: f64,
-    /// Ending balance after this period. Pricing reads only cash; the
-    /// balance path is kept for the accretion/amortization invariant tests.
-    #[cfg(test)]
+    /// Funded interest capitalized into a Z tranche’s face.
+    pub(crate) accreted_interest: f64,
+    /// Tranche face after capitalization and principal payments.
     pub(crate) ending_balance: f64,
 }
 
@@ -122,8 +122,14 @@ pub(crate) fn tranche_cashflows_on(
                 prepayment_principal: alloc.prepayment_principal,
                 interest: alloc.interest,
                 total: alloc.principal + alloc.interest,
-                #[cfg(test)]
-                ending_balance: alloc.ending_balance,
+                accreted_interest: alloc.accreted_interest,
+                // The agency pool repays all principal to its funded tranches when
+                // the last collateral balance is extinguished.
+                ending_balance: if cf.ending_balance == 0.0 {
+                    0.0
+                } else {
+                    alloc.ending_balance
+                },
             });
         }
     }
@@ -152,13 +158,17 @@ pub(crate) fn build_reference_tranche_schedule(
     let tranche_cashflows = generate_tranche_cashflows(cmo, as_of, max_periods)?;
     let mut flows = Vec::with_capacity(tranche_cashflows.len() * 2);
 
+    let mut opening = tranche.current_face;
+    let ccy = opening.currency();
+    let interest_only = tranche.tranche_type == CmoTrancheType::InterestOnly;
     for cf in tranche_cashflows {
-        if cf.interest.abs() > f64::EPSILON {
+        let interest = Money::from_model_value(cf.interest, ccy)?;
+        if !interest.amount_decimal().is_zero() {
             flows.push(
                 CashFlowParams::new(
                     cf.payment_date,
                     None,
-                    Money::new(cf.interest, tranche.current_face.currency())?,
+                    interest,
                     CFKind::Fixed,
                     0.0,
                     Some(tranche.coupon),
@@ -166,34 +176,78 @@ pub(crate) fn build_reference_tranche_schedule(
                 .build()?,
             );
         }
-        if cf.scheduled_principal.abs() > f64::EPSILON {
-            flows.push({
-                // The par change equals the cash (record CORE-CONVENTIONS-015 #4).
-                let cash = Money::new(cf.scheduled_principal, tranche.current_face.currency())?;
-                CashFlowParams::new(cf.payment_date, None, cash, CFKind::Amortization, 0.0, None)
-                    .with_principal_delta(cash.checked_neg())
-                    .with_principal_date(cf.payment_date)
-                    .build()?
-            });
+        if interest_only {
+            continue;
         }
-        if cf.prepayment_principal.abs() > f64::EPSILON {
-            flows.push({
-                // The par change equals the cash (record CORE-CONVENTIONS-015 #4).
-                let cash = Money::new(cf.prepayment_principal, tranche.current_face.currency())?;
-                CashFlowParams::new(cf.payment_date, None, cash, CFKind::PrePayment, 0.0, None)
-                    .with_principal_delta(cash.checked_neg())
-                    .with_principal_date(cf.payment_date)
-                    .build()?
-            });
+        // Use the waterfall's admitted face at each boundary. Independently
+        // converting its binary64 cash pieces can over-redeem the last period.
+        let closing = if cf.scheduled_principal == 0.0
+            && cf.prepayment_principal == 0.0
+            && cf.accreted_interest == 0.0
+            && cf.ending_balance != 0.0
+        {
+            opening
+        } else {
+            Money::from_model_value(cf.ending_balance, ccy)?
+        };
+        let capitalized = if cf.accreted_interest == 0.0 {
+            opening
+        } else if cf.scheduled_principal == 0.0 && cf.prepayment_principal == 0.0 {
+            closing
+        } else {
+            Money::from_model_value(opening.amount() + cf.accreted_interest, ccy)?
+        };
+        let pik = capitalized.checked_sum_exact([opening.checked_neg()])?;
+        if !pik.amount_decimal().is_zero() {
+            flows.push(
+                CashFlowParams::new(
+                    cf.payment_date,
+                    None,
+                    Money::zero(ccy),
+                    CFKind::Pik,
+                    0.0,
+                    None,
+                )
+                .with_principal_delta(pik)
+                .with_principal_date(cf.payment_date)
+                .build()?,
+            );
         }
+        let total_principal = capitalized.checked_sum_exact([closing.checked_neg()])?;
+        let scheduled = if cf.prepayment_principal == 0.0 {
+            total_principal
+        } else {
+            let cash = Money::from_model_value(cf.scheduled_principal, ccy)?;
+            Money::from_decimal(
+                cash.amount_decimal().min(total_principal.amount_decimal()),
+                ccy,
+            )
+        };
+        let prepaid = total_principal.checked_sum_exact([scheduled.checked_neg()])?;
+        for (kind, cash) in [
+            (CFKind::Amortization, scheduled),
+            (CFKind::PrePayment, prepaid),
+        ] {
+            if !cash.amount_decimal().is_zero() {
+                flows.push(
+                    CashFlowParams::new(cf.payment_date, None, cash, kind, 0.0, None)
+                        .with_principal_delta(cash.checked_neg())
+                        .with_principal_date(cf.payment_date)
+                        .build()?,
+                );
+            }
+        }
+        opening = closing;
     }
 
-    Ok(finstack_quant_cashflows::schedule_from_classified_flows(
+    finstack_quant_cashflows::schedule_from_classified_flows(
         flows,
         DayCount::Thirty360,
         finstack_quant_cashflows::ScheduleBuildOpts {
             notional_hint: Some(tranche.current_face),
             meta: CashFlowMeta {
+                overnight_coupons: Vec::new(),
+                untracked_principal: interest_only,
                 projected_fixings: Vec::new(),
                 representation:
                     finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
@@ -203,21 +257,19 @@ pub(crate) fn build_reference_tranche_schedule(
                 maturity: None,
             },
         },
-    ))
+    )
 }
 
 /// Create assumed collateral for CMO valuation.
 fn create_assumed_collateral(cmo: &AgencyCmo, as_of: Date) -> Result<AgencyMbsPassthrough> {
     let defaults = CMO_COLLATERAL_DEFAULTS;
     let total_face = cmo.waterfall.total_current_face()?;
-    let original_face = Money::new(
+    let original_face = Money::zero(total_face.currency()).checked_sum_exact(
         cmo.waterfall
             .tranches
             .iter()
             .filter(|tranche| tranche.receives_principal())
-            .map(|tranche| tranche.original_face.amount())
-            .sum(),
-        total_face.currency(),
+            .map(|tranche| tranche.original_face),
     )?;
     let wac = cmo.collateral_wac.unwrap_or(defaults.wac);
     let wam = cmo.collateral_wam_months.unwrap_or(defaults.wam_months);
@@ -360,6 +412,42 @@ mod tests {
                 .iter()
                 .any(|cf| cf.get_kind() == CFKind::PrePayment)
         );
+    }
+
+    #[test]
+    fn principal_tranche_receipts_retire_exact_face_including_z_accretion() {
+        let as_of = time::macros::date!(2024 - 01 - 15);
+        let mut cmo = AgencyCmo::example_accrual().unwrap();
+        let face = Money::from_decimal_str("39999999.99999999991111", Currency::USD).unwrap();
+        cmo.waterfall.tranches[0].current_face = face;
+        for tranche in &cmo.waterfall.tranches {
+            let mut reference = cmo.clone();
+            reference.reference_tranche_id = tranche.id.clone();
+            let schedule = build_reference_tranche_schedule(&reference, as_of, None).unwrap();
+            let flows = schedule.get_flows();
+            let capitalized = flows.iter().filter(|row| row.get_kind() == CFKind::Pik);
+            let claim = tranche
+                .current_face
+                .checked_sum_exact(capitalized.map(|row| {
+                    assert_eq!(row.get_amount(), Money::zero(Currency::USD));
+                    row.get_principal_delta().unwrap()
+                }))
+                .unwrap();
+            let repaid = Money::zero(Currency::USD)
+                .checked_sum_exact(
+                    flows
+                        .iter()
+                        .filter(|row| {
+                            matches!(row.get_kind(), CFKind::Amortization | CFKind::PrePayment)
+                        })
+                        .map(|row| row.get_amount()),
+                )
+                .unwrap();
+            assert_eq!(claim, repaid, "unsettled face on {}", tranche.id);
+            if tranche.tranche_type == CmoTrancheType::Accrual {
+                assert!(claim.amount_decimal() > tranche.current_face.amount_decimal());
+            }
+        }
     }
 
     /// PAC/support schedule classification.
@@ -887,13 +975,13 @@ mod production_mortgage_audit {
     fn collateral_face_must_match_principal_tranches() {
         let mut pool = AgencyMbsPassthrough::example().expect("pool");
         pool.original_face = Money::new(100_000_000.0, Currency::USD).expect("money");
-        pool.current_face = Money::new(90_000_000.0, Currency::USD).expect("money");
         let mut cmo = AgencyCmo::example_io_po().expect("cmo");
-        cmo.collateral = Some(Box::new(pool));
-        let err = cmo
-            .validate()
-            .expect_err("90mm pool cannot back a 100mm PO");
-        assert!(err.to_string().contains("collateral current face"), "{err}");
+        for face in ["90000000", "99999999.999999999"] {
+            pool.current_face = Money::from_decimal_str(face, Currency::USD).unwrap();
+            cmo.collateral = Some(Box::new(pool.clone()));
+            let err = cmo.validate().expect_err("underfunded PO");
+            assert!(err.to_string().contains("collateral current face"), "{err}");
+        }
     }
 }
 

@@ -28,7 +28,7 @@ def _flow(date: str, currency: str, kind: str, amount: float, native_pv: float) 
         "rate": None,
         "discount_factor": 1.0,
         "discount_curve_id": "USD-OIS",
-        "native_pv": native_pv,
+        "native_pv": {"amount": str(native_pv), "currency": currency},
         "pv": native_pv * 2.0,
     }
 
@@ -55,3 +55,13 @@ def test_ladders_match_the_records_pinned_for_both_hosts() -> None:
         FIXTURE.write_text(json.dumps({"envelope": ENVELOPE, "ladders": actual}, indent=2) + "\n")
     assert actual == json.loads(FIXTURE.read_text())["ladders"]
     assert [ladder["currency"] for ladder in actual] == ["EUR", "USD"]
+
+
+def test_period_pv_preserves_admitted_native_money() -> None:
+    from finstack_quant.core.dates import build_periods
+
+    fixture = json.loads(FIXTURE.read_text())
+    envelope = InstrumentCashflowEnvelope.from_json(json.dumps(fixture["envelope"]))
+    by_period = envelope.native_pv_by_period(build_periods("2026Q1..Q4").periods)
+    assert by_period["2026Q1"]["EUR"].amount == 9.0
+    assert by_period["2026Q2"]["USD"].amount == 18.0

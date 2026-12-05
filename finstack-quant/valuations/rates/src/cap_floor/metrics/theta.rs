@@ -141,14 +141,10 @@ fn next_option_theta_expiry(
             }
         } else if fixing_date > as_of {
             return Ok(Some(fixing_date));
-        } else if fixing_date == as_of {
-            let series_id = term_fixing_series_id(option)?;
-            let is_published = market
-                .get_series(&series_id)
-                .is_ok_and(|series| series.get_value_exact(fixing_date).is_ok());
-            if !is_published {
-                has_unpublished_same_day = true;
-            }
+        } else if fixing_date == as_of
+            && !market.get_fixing_published(option.forward_curve_id.as_str(), as_of)
+        {
+            has_unpublished_same_day = true;
         }
     }
     if has_unpublished_same_day {

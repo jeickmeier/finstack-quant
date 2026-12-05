@@ -262,7 +262,7 @@ impl RevolvingCredit {
             fixing_calendar_id: None,
             compounding: None,
             overnight_basis: None,
-            fallback: Default::default(),
+            index_day_count: None,
         });
         let fees = RevolvingCreditFees::flat(25.0, 10.0, 5.0)?;
         let draw_repay = DrawRepaySpec::Deterministic(vec![

@@ -251,6 +251,10 @@ impl FxSpot {
 }
 
 impl finstack_quant_valuations_core::instruments::Instrument for FxSpot {
+    fn cashflow_discount_curve(&self) -> Option<&finstack_quant_core::types::CurveId> {
+        self.domestic_discount_curve_id.as_ref()
+    }
+
     fn includes_valuation_date_cashflows(&self) -> bool {
         true
     }
@@ -352,9 +356,10 @@ impl finstack_quant_cashflows::CashflowScheduleSource for FxSpot {
     ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
         self.validate_economics()?;
         let settle_date = self.effective_settlement_date(as_of)?;
+        let notional_hint = Some(self.notional.abs());
 
         if crate::market_inputs::event_has_occurred(settle_date, as_of) {
-            return crate::market_inputs::settled_schedule(self.notional()?);
+            return crate::market_inputs::settled_schedule(notional_hint);
         }
 
         let flows = {
@@ -398,14 +403,15 @@ impl finstack_quant_cashflows::CashflowScheduleSource for FxSpot {
             finstack_quant_core::dates::DayCount::Act365F,
             // Standard for FX spot
             finstack_quant_cashflows::ScheduleBuildOpts {
-                notional_hint: self.notional()?,
+                notional_hint,
                 meta: finstack_quant_cashflows::builder::CashFlowMeta {
+                    untracked_principal: true,
                     representation:
                         finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
                     ..Default::default()
                 },
             },
-        );
+        )?;
         Ok(schedule)
     }
 }
