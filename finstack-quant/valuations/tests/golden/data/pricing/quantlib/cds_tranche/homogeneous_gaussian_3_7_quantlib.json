@@ -16,7 +16,14 @@
         },
         "business_day_convention": "following",
         "calendar_id": "weekends_only",
+        "copula": {
+          "spec": {
+            "type": "gaussian"
+          },
+          "type": "explicit"
+        },
         "coupon_bp": 100.0,
+        "credit_events": [],
         "credit_index_id": "QL.POOL",
         "date_regime": "bespoke",
         "day_count": "act_360",
@@ -28,12 +35,12 @@
         },
         "id": "HOMOGENEOUS-GAUSSIAN-3-7-QUANTLIB",
         "index_name": "QL100",
+        "index_version": 1,
         "maturity": "2031-04-30",
         "notional": {
           "amount": "10000000",
           "currency": "USD"
         },
-        "realized_loss": 0.0,
         "series": 1,
         "side": "pay",
         "start_date": "2026-04-30"
