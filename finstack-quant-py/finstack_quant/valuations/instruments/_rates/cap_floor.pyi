@@ -409,6 +409,18 @@ class CapFloor(_FactoryOnly):
         """
         ...
     @property
+    def index_id(self) -> str | None:
+        """Identify the contractual rate index for cap/floor calibration.
+
+        Returns
+        -------
+        str | None
+            Explicit rate index, or None to use the projection curve identifier.
+
+        This property does not raise.
+        """
+        ...
+    @property
     def forward_curve_id(self) -> str:
         """
         Forward curve identifier.
@@ -984,6 +996,25 @@ class CapFloorBuilder(_FactoryOnly):
         ------
         ValueError
             If the builder was already consumed by ``build()``.
+        """
+        ...
+    def index_id(self, value: str) -> CapFloorBuilder:
+        """Set the contractual rate index for Hull–White calibration lookup.
+
+        Parameters
+        ----------
+        value : str
+            Rate index identifier, for example EUR-EURIBOR-6M.
+
+        Returns
+        -------
+        CapFloorBuilder
+            The builder for further configuration.
+
+        Raises
+        ------
+        ValueError
+            If the value is invalid or the builder was consumed.
         """
         ...
     def forward_curve_id(self, value: str) -> CapFloorBuilder:

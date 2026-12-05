@@ -85,7 +85,7 @@ fn parametric_calibration_rejects_disconnected_discount_curve() {
     let discount = envelope["plan"]["steps"][0].clone();
     let step = serde_json::json!({
         "id": "NS", "quote_set": discount["quote_set"], "kind": "parametric",
-        "curve_id": "NS", "base_date": discount["base_date"], "model": "ns",
+        "curve_id": "NS", "currency": "USD", "base_date": discount["base_date"], "model": "ns",
         "discount_curve_id": discount["curve_id"]
     });
     envelope["plan"]["steps"]
@@ -545,14 +545,11 @@ fn example_12_full_credit_desk_market_chains_steps() {
     let fx = market.fx().expect("fx matrix from source_market");
     let _ = fx;
 
-    // Hazard at 5y reflects the SYNTHETIC sub-1bp CDS spreads used to keep
-    // the chained tranche calibration well-bracketed (see envelope's
-    // plan.description for the rationale). Realistic IG hazards would give
-    // SP(5y) ≈ 0.92 — the narrow band below locks the synthetic value so
-    // that any unit-class regression in step 2 of the chain is caught here.
+    // A 100 bp five-year par spread at 40% recovery gives a survival
+    // probability close to exp(-0.01 * 5 / 0.60).
     let sp_5y = hazard.sp(5.0).expect("valid");
     assert!(
-        (0.999..1.0).contains(&sp_5y),
-        "5y SP should reflect synthetic sub-1bp spreads (~0.9997), got {sp_5y}"
+        (0.91..0.94).contains(&sp_5y),
+        "5y SP should reflect a 100 bp par spread at 40% recovery, got {sp_5y}"
     );
 }

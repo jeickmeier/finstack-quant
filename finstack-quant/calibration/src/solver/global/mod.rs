@@ -9,4 +9,5 @@ mod optimize;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use diagnostics::compute_condition_number;
 pub(crate) use optimize::{optimize, optimize_with_multi_start};

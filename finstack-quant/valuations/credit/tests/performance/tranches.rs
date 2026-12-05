@@ -264,7 +264,7 @@ struct Cap {
 }
 
 fn caps(pricer: &CdsTranchePricer, index: &CreditIndexData, tranche: &CdsTranche) -> [Cap; 4] {
-    let effective = pricer.calculate_effective_structure(tranche, index.recovery_rate());
+    let effective = pricer.calculate_effective_structure(tranche);
     let attach = pricer.smooth_correlation_boundary(
         index
             .base_correlation_curve()
@@ -367,6 +367,7 @@ fn scenario_market(case: &FrozenCase, market: &MarketContext, bump: f64) -> Mark
 fn scenario_record(case: &FrozenCase, market: &MarketContext, name: &str, bump: f64) -> Value {
     let calls = Arc::new(AtomicUsize::new(0));
     let pricer = CdsTranchePricer {
+        fixed_correlation: None,
         copula_spec: case.copula.clone(),
         student_t_rules: Default::default(),
         copula: Arc::new(CountedCopula {
@@ -393,8 +394,8 @@ fn scenario_record(case: &FrozenCase, market: &MarketContext, name: &str, bump: 
         tranche.upfront.is_none(),
         "frozen B4 tranche inputs have no upfront"
     );
-    assert_eq!(
-        tranche.realized_loss, 0.0,
+    assert!(
+        tranche.credit_events.is_empty(),
         "frozen B4 tranche inputs are unseasoned"
     );
     let projection = pricer
@@ -405,7 +406,6 @@ fn scenario_record(case: &FrozenCase, market: &MarketContext, name: &str, bump: 
         .expect("actual projected EL/WD curve");
     let projection_conditional_pd_calls = calls.swap(0, Ordering::Relaxed);
     let index = projection.index;
-    let settlement = projection.valuation_date;
     let periods = projection.periods;
     assert_eq!(periods.len(), el_wd.len());
     assert!(!periods.is_empty());
@@ -437,7 +437,7 @@ fn scenario_record(case: &FrozenCase, market: &MarketContext, name: &str, bump: 
             .all(|pair| pair[1].el_fraction >= pair[0].el_fraction - 1e-12
                 && pair[1].wd_fraction >= pair[0].wd_fraction - 1e-12)
     );
-    let effective = pricer.calculate_effective_structure(tranche, index.recovery_rate());
+    let effective = pricer.calculate_effective_structure(tranche);
     let width = (tranche.detach_pct - tranche.attach_pct) / 100.0;
     let cap_budget = if matches!(case.copula, CopulaSpec::StudentT { .. }) {
         STUDENT_CAP_BUDGET
@@ -565,7 +565,7 @@ fn scenario_record(case: &FrozenCase, market: &MarketContext, name: &str, bump: 
         .expect("diagnostic PV")
         .amount();
     json!({
-        "name": name, "correlation_bump": bump, "settlement": settlement,
+        "name": name, "correlation_bump": bump, "upfront_settlement": tranche.upfront.map(|(date, _)| date),
         "actual_pv": actual_pv, "cap_error_bound": cap_budget,
         "period_error_bound": period_error_bound, "pv_error_bound": pv_error_bound,
         "pv_roundoff_allowance": pv_roundoff_allowance, "roundoff_operation_budget": operations,
@@ -573,7 +573,7 @@ fn scenario_record(case: &FrozenCase, market: &MarketContext, name: &str, bump: 
         "student_accumulation_operation_budget": if student_accumulation_allowance.is_some() { Some(student_operations) } else { None },
         "pv_coefficient_sum": coefficients, "absolute_cashflow_scale": absolute_cashflow_scale,
         "prior_el": pricer.calculate_prior_tranche_loss(tranche),
-        "prior_wd": pricer.calculate_prior_tranche_writedown(tranche, index.recovery_rate()),
+        "prior_wd": pricer.calculate_prior_tranche_writedown(tranche),
         "notional": notional, "coupon_decimal": coupon,
         "pool_factor": effective.pool_factor, "original_tranche_width": width,
         "premium_sign": tranche.side.sign(), "protection_sign": -tranche.side.sign(),

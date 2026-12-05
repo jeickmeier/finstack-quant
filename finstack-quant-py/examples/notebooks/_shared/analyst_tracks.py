@@ -289,7 +289,7 @@ def structured_index_inputs() -> dict[str, CdsIndex | CdsTranche]:
     )
     tranche = CdsTranche.standard(
         "CDX-0-3",
-        CdsTrancheParams.equity_tranche(
+        CdsTrancheParams.gaussian_equity_tranche(
             "CDX.NA.IG", 43, Money(1_000_000, "USD"), date(2029, 12, 20), 500.0
         ),
         "USD-OIS",

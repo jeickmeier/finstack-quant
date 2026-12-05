@@ -425,7 +425,7 @@ impl Swaption {
             return Ok(Some(0.0));
         }
 
-        let disc = curves.get_discount(self.get_discount_curve_id().as_ref())?;
+        let disc = curves.get_discounting(self.get_discount_curve_id().as_ref())?;
         let forward = self.forward_swap_rate(curves, as_of)?;
         let annuity = self.annuity(disc.as_ref(), as_of, forward)?;
         let strike = self.strike_f64()?;
@@ -463,7 +463,7 @@ impl Swaption {
         use finstack_quant_models::closed_form::{black_call, black_put};
 
         let sigma = validate_sigma(quote.sigma)?;
-        let disc = curves.get_discount(self.get_discount_curve_id().as_ref())?;
+        let disc = curves.get_discounting(self.get_discount_curve_id().as_ref())?;
         let annuity = self.annuity(disc.as_ref(), as_of, forward_rate)?;
         let (forward, strike) = quote.model_rates(forward_rate, self.strike_f64()?)?;
         let unit = match quote.convention {
@@ -786,11 +786,19 @@ impl Swaption {
 
     /// Forward par swap rate implied by float-leg PV and fixed-leg annuity.
     ///
-    /// The single-curve telescoping shortcut is used only when both underlying
-    /// schedules and coupon conventions are identical. Otherwise this method
-    /// prices the actual floating leg through the IRS engine.
+    /// For a single discount-backed projection, matching legs can use the fixed
+    /// schedule, while simple coupons with different schedules use the floating
+    /// leg's own periods. Other configurations use the underlying IRS pricer.
+    ///
+    /// # Arguments
+    ///
+    /// * `market` - Discount and projection curves for the underlying swap. A
+    ///   linked overnight projection must supply the floating leg's contractual index.
+    /// * `as_of` - Valuation date for discounting future coupon cash flows.
     pub fn forward_swap_rate(&self, market: &MarketContext, as_of: Date) -> Result<f64> {
-        let disc = market.get_discount(self.get_discount_curve_id().as_ref())?;
+        let float = &self.underlying_float_leg;
+        market.validate_projection_index(&float.forward_curve_id, &float.index_id)?;
+        let disc = market.get_discounting(self.get_discount_curve_id().as_ref())?;
         if self.can_use_single_curve_forward_shortcut(as_of) {
             return self.single_curve_forward_from_fixed_schedule(disc.as_ref(), as_of);
         }
@@ -799,7 +807,6 @@ impl Swaption {
         if annuity.abs() < 1e-10 {
             return Ok(0.0);
         }
-        let float = &self.underlying_float_leg;
         if as_of <= float.start
             && float.forward_curve_id == self.underlying_fixed_leg.discount_curve_id
             && matches!(float.compounding, FloatingLegCompounding::Simple)
@@ -973,7 +980,7 @@ impl Swaption {
         if as_of >= self.expiry {
             return Ok(None);
         }
-        let disc = market.get_discount(self.get_discount_curve_id().as_ref())?;
+        let disc = market.get_discounting(self.get_discount_curve_id().as_ref())?;
         let forward = self.forward_swap_rate(market, as_of)?;
         let annuity = self.annuity(disc.as_ref(), as_of, forward)?;
         let (quote, t) = self.resolve_volatility_quote_on_date(market, forward, as_of)?;

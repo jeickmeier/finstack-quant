@@ -127,12 +127,17 @@ fn test_all_quote_types_instrument_construction() {
     // 5. Base Correlation Quotes (Tranches)
     let correlation_quotes = vec![
         MarketQuote::CdsTranche(CdsTrancheQuote {
+            fit_tolerance: 1e-3,
+            upfront_basis: crate::quotes::CdsUpfrontBasis::ActualCash,
+            settlement_date: time::macros::date!(2025 - 02 - 10),
+            credit_events: Vec::new(),
             id: QuoteId::new(format!(
                 "TR-0-3-{:?}",
                 base_date.add_months(60).expect("valid fixture date")
             )),
             index: "NA-HY".to_string(),
             series: 40,
+            index_version: 1,
             attachment: 0.0,
             detachment: 0.03, // 0-3% Equity
             // A standard-regime tranche matures on its literal CDS roll date
@@ -150,12 +155,17 @@ fn test_all_quote_types_instrument_construction() {
             },
         }),
         MarketQuote::CdsTranche(CdsTrancheQuote {
+            fit_tolerance: 1e-3,
+            upfront_basis: crate::quotes::CdsUpfrontBasis::ActualCash,
+            settlement_date: time::macros::date!(2025 - 02 - 10),
+            credit_events: Vec::new(),
             id: QuoteId::new(format!(
                 "TR-3-7-{:?}",
                 base_date.add_months(60).expect("valid fixture date")
             )),
             index: "NA-HY".to_string(),
             series: 40,
+            index_version: 1,
             attachment: 0.03,
             detachment: 0.07, // 3-7% Mezz
             maturity: crate::build::cds::resolve_cds_tenor_maturity(

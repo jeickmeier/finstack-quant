@@ -358,7 +358,12 @@ fn test_bloomberg_usd_ois_calibration_accuracy() {
         },
         interpolation: InterpStyle::LogLinear,
         extrapolation: finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
-        pricing_discount_id: None,
+        overnight_projection: Some(
+            finstack_quant_core::market_data::term_structures::OvernightProjection {
+                index_id: "USD-FEDFUNDS-OIS".into(),
+                projection_curve_id: "USD-OIS".into(),
+            },
+        ),
         pricing_forward_id: None,
         conventions: finstack_quant_calibration::RatesStepConventions {
             ois_compounding: None,
@@ -494,7 +499,12 @@ fn test_interpolation_method_comparison() {
         method: CalibrationMethod::Bootstrap,
         interpolation: InterpStyle::MonotoneConvex,
         extrapolation: finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
-        pricing_discount_id: None,
+        overnight_projection: Some(
+            finstack_quant_core::market_data::term_structures::OvernightProjection {
+                index_id: "USD-FEDFUNDS-OIS".into(),
+                projection_curve_id: "USD-OIS-MC".into(),
+            },
+        ),
         pricing_forward_id: None,
         conventions: Default::default(),
     };
@@ -514,7 +524,12 @@ fn test_interpolation_method_comparison() {
         method: CalibrationMethod::Bootstrap,
         interpolation: InterpStyle::LogLinear,
         extrapolation: finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
-        pricing_discount_id: None,
+        overnight_projection: Some(
+            finstack_quant_core::market_data::term_structures::OvernightProjection {
+                index_id: "USD-FEDFUNDS-OIS".into(),
+                projection_curve_id: "USD-OIS-LL".into(),
+            },
+        ),
         pricing_forward_id: None,
         conventions: Default::default(),
     };

@@ -9,7 +9,7 @@
         "SR3"
       ],
       "record": {
-        "index_id": "USD-SOFR-3M",
+        "index_id": "USD-SOFR",
         "compounding": {
           "compounded_in_arrears": {
             "lookback_days": 0

@@ -4,6 +4,8 @@ from collections.abc import Callable
 import datetime
 from decimal import Decimal
 import json
+import math
+from pathlib import Path
 import pickle
 from typing import TYPE_CHECKING
 
@@ -38,7 +40,8 @@ from finstack_quant.calibration import (
 )
 from finstack_quant.calibration.hull_white import CapFloorQuote, SwaptionQuote
 from finstack_quant.core.currency import Currency
-from finstack_quant.core.market_data import MarketContext, VolSurface
+from finstack_quant.core.dates import DayCount, DayCountContext, VolatilityClock
+from finstack_quant.core.market_data import DiscountCurve, MarketContext, VolSurface
 from finstack_quant.core.money import Money
 from finstack_quant.models.volatility import check_surface
 from finstack_quant.portfolio import ContractLimitExceededError
@@ -92,7 +95,16 @@ def test_swap_quote_preserves_finite_or_absent_spread(spread: float | None) -> N
     result = calibrate(
         CalibrationEnvelope(
             CalibrationPlan(
-                [CalibrationStep("USD-OIS", DiscountCurveParams(currency="USD", base_date="2026-09-30"))],
+                [
+                    CalibrationStep(
+                        "USD-OIS",
+                        DiscountCurveParams(
+                            currency="USD",
+                            base_date="2026-09-30",
+                            overnight_projection={"index_id": "USD-SOFR-OIS", "projection_curve_id": "USD-OIS"},
+                        ),
+                    )
+                ],
                 quote_sets={"USD-OIS": [quote.id]},
             ),
             market_data=[quote],
@@ -203,11 +215,11 @@ def test_omitted_optional_fields_take_the_rust_authoring_defaults() -> None:
         ),
     )
     assert hazard.params["seniority"] == "senior"
-    surface = {"base_date": "2026-05-08", "underlying_ticker": "AAPL"}
+    surface = {"base_date": "2026-05-08", "underlying_ticker": "AAPL", "expiry_extrapolation": "error"}
     assert "model" not in CalibrationStep("V", VolSurfaceParams(**surface)).params
     with pytest.raises(ValueError, match=r"unknown field.*model"):
         CalibrationStep("V", VolSurfaceParams(**surface, model="sabr"))
-    assert CalibrationStep("P", ParametricCurveParams(base_date="2026-05-08")).params["model"] == "ns"
+    assert CalibrationStep("P", ParametricCurveParams(currency="USD", base_date="2026-05-08")).params["model"] == "ns"
 
 
 def test_hull_white_quote_flags_are_required() -> None:
@@ -239,7 +251,16 @@ def test_typed_market_data_feeds_the_envelope() -> None:
         RateQuote.swap("USD-SWAP-2Y", "USD-SOFR-OIS", "2Y", 0.049),
     ]
     plan = CalibrationPlan(
-        [CalibrationStep("USD-OIS", DiscountCurveParams(currency="USD", base_date="2026-05-08"))],
+        [
+            CalibrationStep(
+                "USD-OIS",
+                DiscountCurveParams(
+                    currency="USD",
+                    base_date="2026-05-08",
+                    overnight_projection={"index_id": "USD-SOFR-OIS", "projection_curve_id": "USD-OIS"},
+                ),
+            )
+        ],
         quote_sets={"USD-OIS": [quote.id for quote in quotes]},
         settings={"fx": {"pivot_currency": None}},
     )
@@ -251,6 +272,11 @@ def test_typed_market_data_feeds_the_envelope() -> None:
             "id": "IG-3-7",
             "index": "CDX.NA.IG",
             "series": 42,
+            "index_version": 1,
+            "upfront_basis": "clean",
+            "settlement_date": "2026-05-13",
+            "credit_events": [],
+            "fit_tolerance": 0.001,
             "attachment": 0.03,
             "detachment": 0.07,
             "maturity": "2031-06-20",
@@ -304,6 +330,11 @@ def test_typed_quotes_expose_fields_and_reject_invalid_inputs() -> None:
             "id": "T",
             "index": "CDX.NA.IG",
             "series": 42,
+            "index_version": 1,
+            "upfront_basis": "clean",
+            "settlement_date": "2026-05-13",
+            "credit_events": [],
+            "fit_tolerance": 0.001,
             "attachment": 0.08,
             "detachment": 0.07,
             "maturity": "2031-06-20",
@@ -324,7 +355,7 @@ def _overlap_checks(forwards: list[float]) -> "ArbitrageCheckConfig":
         "check_butterfly": False,
         "check_calendar_spread": True,
         "check_local_vol_density": False,
-        "calendar_probe_scope": "later_overlap",
+        "calendar_probe_scope": "common_overlap",
         "forward_prices": forwards,
         "tolerance": 1e-8,
     }
@@ -444,6 +475,11 @@ def test_calibration_currency_conversion_uses_the_core_contract() -> None:
             "id": "IG-3-7",
             "index": "CDX.NA.IG",
             "series": 42,
+            "index_version": 1,
+            "upfront_basis": "clean",
+            "settlement_date": "2026-05-13",
+            "credit_events": [],
+            "fit_tolerance": 0.001,
             "attachment": 0.03,
             "detachment": 0.07,
             "maturity": "2031-06-20",
@@ -484,11 +520,14 @@ def test_surface_calendar_uses_forward_moneyness() -> None:
         interpolation_mode="vol",
     )
     assert check_surface(surface, _overlap_checks([100.0, 100.0])).status == "passed"
-    drift = _overlap_checks([100.0, 200.0])
+    point_only = check_surface(surface, _overlap_checks([100.0, 200.0]) | {"tolerance": 0.09})
+    assert point_only.status == "incomplete"
+    assert len(point_only.calendar_coverage_gaps) == 1
+    drift = _overlap_checks([100.0, 150.0])
     report = check_surface(surface, drift)
     assert report.status == "failed"
     assert report.counts_by_type["calendar_spread"] > 0
-    assert check_surface(surface, drift | {"tolerance": 0.09}).status == "incomplete"
+    assert check_surface(surface, drift | {"tolerance": 0.09}).status == "passed"
 
 
 def test_calibration_params_objects_take_python_dates() -> None:
@@ -632,3 +671,29 @@ def test_step_constructor_and_serde_reject_blank_identifiers() -> None:
         wire[field] = " "
         with pytest.raises(ValueError, match="IDs must be nonempty"):
             CalibrationStep.from_json(json.dumps(wire))
+
+
+def test_lmm_replays_annual_black_vol_on_the_delivered_surface_clock() -> None:
+    as_of = datetime.date(2025, 1, 2)
+    fixture = Path(__file__).parent / "data/calibration_wasm_parity.json"
+    trade = BermudanSwaption.from_json(json.dumps(json.loads(fixture.read_text())["restored_lmm"]))
+
+    def evaluate(clock: DayCount, annual_vol: float, last_expiry: float) -> float:
+        surface = VolSurface(
+            "USD-SWPNVOL",
+            [0.001, last_expiry],
+            [0.001, 0.20],
+            [[annual_vol, annual_vol], [annual_vol, annual_vol]],
+            secondary_axis="strike",
+            quote_type="black_lognormal",
+            interpolation_mode="vol",
+            expiry_clock=VolatilityClock(as_of, clock, DayCountContext()),
+        )
+        market = MarketContext().insert(DiscountCurve.flat("D", as_of, 0.03, "act_365f")).insert(surface)
+        return calibrate_bermudan_lmm_base_vol(trade, MarketContext.from_json(market.to_json()), as_of)
+
+    model_sigma = evaluate(DayCount.ACT_365F, 0.2, 15.0)
+    assert model_sigma > 0
+    assert evaluate(DayCount.ACT_360, 0.2 * math.sqrt(360.0 / 365.0), 15.0) == pytest.approx(model_sigma, abs=1e-12)
+    with pytest.raises(ValueError, match="out of bounds"):
+        evaluate(DayCount.ACT_365F, 0.2, 3.0)

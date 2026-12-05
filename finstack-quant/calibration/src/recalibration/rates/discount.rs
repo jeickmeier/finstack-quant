@@ -116,7 +116,7 @@ pub(super) fn solve_discount_curve(
     }
     let (curve, report) = DiscountCurveTarget::solve(params, &market_quotes, base_context, config)?;
 
-    super::super::ensure_replay_fit_accepted(params.curve_id.as_str(), config, &report)?;
+    super::super::ensure_replay_fit_accepted(params.curve_id.as_str(), &report)?;
     Ok(curve)
 }
 
@@ -235,13 +235,7 @@ pub fn bump_discount_curve_from_rate_calibration(
         )));
     }
     bump.validate()?;
-    bump_discount_curve_from_rate_calibration_with_projection(
-        curve,
-        calibration,
-        context,
-        RateQuoteShock::Bucket(bump),
-        None,
-    )
+    bump_discount_with_shock(curve, calibration, context, RateQuoteShock::Bucket(bump))
 }
 
 /// Reprice one exact rate quote of a calibrated discount curve, holding the supplied dependencies fixed.
@@ -266,12 +260,11 @@ pub fn bump_discount_rate_quote(
     bp: f64,
 ) -> finstack_quant_core::Result<DiscountCurve> {
     let calibration = required_discount_rate_calibration(curve)?;
-    bump_discount_curve_from_rate_calibration_with_projection(
+    bump_discount_with_shock(
         curve,
         calibration,
         context,
         RateQuoteShock::Exact { target, bp },
-        None,
     )
 }
 
@@ -294,17 +287,16 @@ pub(crate) fn bump_discount_curve_from_rate_calibration_cached(
     })
 }
 
-pub(super) fn bump_discount_curve_from_rate_calibration_with_projection(
+pub(super) fn bump_discount_with_shock(
     curve: &DiscountCurve,
     calibration: &RateCalibrationRecipe,
     context: &MarketContext,
     bump: RateQuoteShock<'_>,
-    pricing_forward_id_override: Option<CurveId>,
 ) -> finstack_quant_core::Result<DiscountCurve> {
     ensure_recipe_has_quotes(curve.id(), calibration)?;
     let quotes = rate_quotes_from_recipe(calibration, curve.id())?;
 
-    let StepParams::Discount(mut params) = replay_step(calibration)? else {
+    let StepParams::Discount(params) = replay_step(calibration)? else {
         return Err(finstack_quant_core::Error::Validation(
             "discount curve requires its original discount evaluator".into(),
         ));
@@ -319,9 +311,6 @@ pub(super) fn bump_discount_curve_from_rate_calibration_with_projection(
             "discount curve {} differs from its recorded evaluator",
             curve.id()
         )));
-    }
-    if let Some(projection) = pricing_forward_id_override {
-        params.pricing_forward_id = Some(projection);
     }
 
     let cfg = replay_config(calibration)?;
@@ -342,14 +331,8 @@ pub(super) fn bump_discount_curve_from_rate_calibration_with_projection(
         &original_execution(calibration)?.bindings,
     )?;
     let bumped = solve_discount_curve(&quotes, &params, context, &cfg)?;
-    let mut recipe = required_discount_rate_calibration(&bumped)?.clone();
-    recipe.role = calibration.role.clone();
-    if let Some(execution) = &mut recipe.execution {
-        execution.step_params = original_execution(calibration)?.step_params.clone();
-    }
     bumped
         .to_builder_with_id(curve.id().clone())
-        .rate_calibration(recipe)
         .fx_policy_opt(curve.fx_policy().map(str::to_owned))
         .build()
 }
@@ -358,7 +341,9 @@ pub(super) fn verify_replayed_bindings(
     source: &RateCalibrationRecipe,
     reconstructed: &RateCalibrationRecipe,
 ) -> finstack_quant_core::Result<()> {
-    if source.method != reconstructed.method
+    if source.role != reconstructed.role
+        || original_execution(source)?.step_params != original_execution(reconstructed)?.step_params
+        || source.method != reconstructed.method
         || source.currency != reconstructed.currency
         || source.curve_day_count != reconstructed.curve_day_count
         || source.ois_compounding != reconstructed.ois_compounding

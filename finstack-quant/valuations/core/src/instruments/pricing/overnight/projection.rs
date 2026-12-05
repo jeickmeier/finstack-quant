@@ -9,7 +9,7 @@ use finstack_quant_core::dates::{
     adjust, calendar_by_id_strict,
 };
 use finstack_quant_core::market_data::scalars::ScalarTimeSeries;
-use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve};
+use finstack_quant_core::market_data::term_structures::ForwardCurve;
 use finstack_quant_core::market_data::traits::Discounting;
 
 /// Curve source used to project future overnight fixings.
@@ -18,7 +18,7 @@ pub enum OvernightProjectionCurve<'a> {
     /// Explicit overnight forward curve.
     Forward(&'a ForwardCurve),
     /// Single-curve OIS fallback projected from discount factors.
-    Discount(&'a DiscountCurve),
+    Discount(&'a dyn Discounting),
 }
 
 impl OvernightProjectionCurve<'_> {
@@ -307,7 +307,7 @@ fn projection_from_compound_factor(
     })
 }
 
-fn discount_compound_factor(discount: &DiscountCurve, start: Date, end: Date) -> Result<f64> {
+fn discount_compound_factor(discount: &dyn Discounting, start: Date, end: Date) -> Result<f64> {
     let df = discount.df_between_dates(start, end)?;
     if !df.is_finite() || df <= 0.0 {
         return Err(finstack_quant_core::Error::Validation(format!(

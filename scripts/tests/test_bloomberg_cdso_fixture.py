@@ -1,4 +1,10 @@
-"""Reconcile the archived CDSO payer using independent ISDA forward and strike amounts."""
+"""Reconcile the archived CDSO payer using independent ISDA forward and strike amounts.
+
+The reference calculations use QuantLib 1.43 and the S531 discount knots calibrated
+from the captured quotes with business-day-adjusted ACT/360 OIS accruals and T+2
+coupon payments. Bloomberg's premium, volatility and Greek observations come from
+the archived fixture. The cash substitutions and fitted scenarios are model outputs.
+"""
 
 from copy import deepcopy
 from datetime import date, timedelta
@@ -159,7 +165,7 @@ def test_cdx_ig_46_independent_cds_settlement(isda_cash) -> None:
     """Check QuantLib's CDSW invoice and the discounted payoff at the displayed breakeven."""
     assert round(isda_cash.accrued) == -136_111
     assert abs(isda_cash.invoice - (-2_273_847)) < 6.0
-    assert isda_cash.breakeven_payoff_pv == pytest.approx(118_786.09, abs=0.01, rel=0)
+    assert isda_cash.breakeven_payoff_pv == pytest.approx(118_785.88, abs=0.01, rel=0)
     print(
         f"QuantLib CDSW invoice {isda_cash.invoice:.2f}, payoff at CDSO breakeven {isda_cash.breakeven_payoff_pv:.2f}"
     )
@@ -172,12 +178,16 @@ class _Payer:
         self.fixture = json.loads(FIXTURE.read_text())
         self.instrument = self.fixture["instrument"]
         self.spec = self.instrument["instrument"]["spec"]
-        self.envelope = self.fixture["market"]["envelope"]
-        self.market = calibrate(self.envelope).market
-        (quote,) = [row for row in self.envelope["market_data"] if row["kind"] == "cds_quote"]
+        envelope = self.fixture["market"]["envelope"]
+        self.market = calibrate(envelope).market
+        (quote,) = [row for row in envelope["market_data"] if row["kind"] == "cds_quote"]
         self.spot_bp = quote["spread_bp"]
         self.today = date.fromisoformat(self.fixture["metadata"]["valuation_date"])
         self.discount = self.market.get_discount(self.spec["discount_curve_id"])
+        # Hold the fitted S531 curve fixed when solving for the single credit quote.
+        self.credit_envelope = deepcopy(envelope)
+        self.credit_envelope["plan"]["steps"] = [step for step in envelope["plan"]["steps"] if step["kind"] == "hazard"]
+        self.credit_envelope["prior_market"].append({"kind": "discount_curve", **json.loads(self.discount.to_json())})
         self.df = self.discount.df(date.fromisoformat(self.spec["exercise_settlement_date"]))
         self.coupon = {"spread": str(float(self.spec["coupon_bp"]) / 10_000)}
         self.strike = self.spec["strike"]
@@ -205,7 +215,7 @@ class _Payer:
         return {"clean_price_pct": f"{100 * (1 - fraction):.14f}"}
 
     def market_at_spread(self, spread_bp):
-        bumped = deepcopy(self.envelope)
+        bumped = deepcopy(self.credit_envelope)
         (quote,) = [row for row in bumped["market_data"] if row["kind"] == "cds_quote"]
         quote["spread_bp"] = spread_bp
         return calibrate(bumped).market
@@ -245,9 +255,7 @@ def test_cdx_ig_46_quantlib_forward_and_strike(isda_cash) -> None:
     # Average the two orders so their nonlinear interaction is shared equally.
     forward_effect = ((forward_only - baseline) + (both - strike_only)) / 2
     strike_effect = ((strike_only - baseline) + (both - forward_only)) / 2
-    # 2026-12-04: -2,442.25 before the North American CDS record moved to Following on usny,
-    # which raised the native premium by USD 0.11. The strike effect did not move.
-    assert forward_effect == pytest.approx(-2_442.36, abs=0.01, rel=0)
+    assert forward_effect == pytest.approx(-2_442.34, abs=0.01, rel=0)
     assert strike_effect == pytest.approx(850.46, abs=0.01, rel=0)
 
     # Invert the screen premium separately for each input, holding the other at
@@ -312,11 +320,9 @@ def test_cdx_ig_46_screen_constraints(isda_cash) -> None:
 
     # Given a reference value for the delivered CDS at breakeven, the option
     # premium determines a cash strike. Solving for the forward then uses only price.
-    # 2026-12-04: 419.33 and -425.77 before the North American CDS record moved to
-    # Following on usny; both follow the native premium, which rose by USD 0.11.
     for label, mark, expected_forward_effect in [
-        ("Finstack breakeven mark", native_be_mark, 419.22),
-        ("QuantLib breakeven mark", ql_be_mark, -425.88),
+        ("Finstack breakeven mark", native_be_mark, 419.29),
+        ("QuantLib breakeven mark", ql_be_mark, -425.81),
     ]:
         cash = mark - target
         cash_strike = p.clean_strike(cash)
@@ -346,8 +352,8 @@ def test_cdx_ig_46_screen_constraints(isda_cash) -> None:
     )
     _, _, d, v, be_error = report("Screen delta", delta_curves, fit_strike(delta_curves))
     assert d == pytest.approx(screen["delta"], abs=1e-8, rel=0)
-    assert v == pytest.approx(3363.84, abs=0.01, rel=0)
-    assert be_error == pytest.approx(2765.01, abs=0.01, rel=0)
+    assert v == pytest.approx(3363.83, abs=0.01, rel=0)
+    assert be_error == pytest.approx(2765.27, abs=0.01, rel=0)
 
     # Repeat at the four corners of the displayed delta rounding and the external NPV band.
     corner_vegas = []
@@ -365,7 +371,7 @@ def test_cdx_ig_46_screen_constraints(isda_cash) -> None:
     vega_curves = p.fit_market(lambda m: vega(m, fit_strike(m)) - screen["vega"])
     _, _, d, v, _ = report("Screen vega", vega_curves, fit_strike(vega_curves))
     assert v == pytest.approx(screen["vega"], abs=0.01, rel=0)
-    assert d == pytest.approx(0.5542342, abs=1e-6, rel=0)
+    assert d == pytest.approx(0.5542403, abs=1e-6, rel=0)
 
 
 def test_cdx_ig_46_isda_expiry_values() -> None:
@@ -411,7 +417,7 @@ def test_cdx_ig_46_isda_expiry_values() -> None:
             assert premium(sigma, 48) == pytest.approx(value, abs=0.01, rel=0)
     native = p.result(p.market, p.strike, metrics=["vega"])
     assert values[0] - float(native.price) == pytest.approx(103.65, abs=0.01, rel=0)
-    assert values[1] - values[0] == pytest.approx(3369.19, abs=0.01, rel=0)
+    assert values[1] - values[0] == pytest.approx(3369.18, abs=0.01, rel=0)
     print(
         f"ISDA expiry values only: premium {values[0]:.2f} ({values[0] - float(native.price):+.2f}), "
         f"one-point vega {values[1] - values[0]:.2f} ({values[1] - values[0] - native.get_metric('vega'):+.2f})"

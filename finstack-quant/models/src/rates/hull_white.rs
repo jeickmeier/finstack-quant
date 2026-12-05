@@ -20,29 +20,6 @@ pub fn hw1f_scalar_keys(curve_id: &str) -> (String, String) {
     )
 }
 
-/// Market-scalar keys for cap/floor-calibrated HW1F mean reversion and volatility.
-///
-/// # Arguments
-///
-/// * `curve_id` - Discount or projection curve identifier prefixed into both keys.
-#[must_use]
-pub fn capfloor_hw1f_scalar_keys(curve_id: &str) -> (String, String) {
-    (
-        format!("{curve_id}_CAPFLOOR_HW1F_KAPPA"),
-        format!("{curve_id}_CAPFLOOR_HW1F_SIGMA"),
-    )
-}
-
-/// Market-series key for a cap/floor-calibrated piecewise HW1F sigma schedule.
-///
-/// # Arguments
-///
-/// * `curve_id` - Discount or projection curve identifier prefixed into the key.
-#[must_use]
-pub fn capfloor_hw1f_sigma_schedule_key(curve_id: &str) -> String {
-    format!("{curve_id}_CAPFLOOR_HW1F_SIGMA_SCHEDULE")
-}
-
 /// Validated constant-parameter Hull-White one-factor model.
 ///
 /// # Examples
@@ -230,6 +207,11 @@ impl HullWhiteParams {
     #[must_use]
     pub fn get_values(&self) -> &[f64] {
         self.volatility.get_values()
+    }
+
+    /// Take the fitted ACT/365F volatility schedule for market-state publication.
+    pub fn into_volatility(self) -> PiecewiseConstantCurve {
+        self.volatility
     }
 
     /// Compute zero-coupon bond-option volatility under scheduled σ(t).

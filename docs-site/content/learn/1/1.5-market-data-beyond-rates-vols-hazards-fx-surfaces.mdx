@@ -185,7 +185,11 @@ def bootstrap_acme(recovery_rate: float) -> CalibrationResultEnvelope:
         )
         for tenor, spread_bp in CDS_SPREADS_BP.items()
     ]
-    discount = DiscountCurveParams(currency="USD", base_date=AS_OF)
+    discount = DiscountCurveParams(
+        currency="USD",
+        base_date=AS_OF,
+        overnight_projection={"index_id": "USD-SOFR-OIS", "projection_curve_id": "USD-OIS"},
+    )
     credit = HazardCurveParams(
         entity="ACME",
         currency="USD",

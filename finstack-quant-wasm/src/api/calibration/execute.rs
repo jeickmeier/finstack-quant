@@ -170,7 +170,7 @@ pub fn dry_run(
 /// Callers must place the returned value in `modelConfig.lmmBaseVol` before
 /// pricing; the Bermudan pricer never reads or fits the surface itself.
 /// @param instrumentJson - Canonical Bermudan swaption instrument envelope, as a plain object or its JSON string.
-/// @param market - Reusable market handle containing discount and swaption-volatility inputs.
+/// @param market - Reusable market carrying the discount curve and dated Black swaption surface. Its clock must start on asOf and the target expiry and ATM strike must lie within the observed grid.
 /// @param asOf - ISO-8601 valuation date.
 /// @returns Positive finite LMM base volatility.
 ///

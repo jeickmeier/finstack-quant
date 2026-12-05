@@ -52,6 +52,17 @@ pub enum RateCalibrationOisCompounding {
     },
 }
 
+/// A named overnight projection role supplied by the fitted discount evaluator.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct OvernightProjection {
+    /// Exact overnight fixing benchmark authorized for discount-backed projection.
+    pub index_id: IndexId,
+    /// Market identifier for the projection role. A distinct ID publishes an exact named view.
+    pub projection_curve_id: CurveId,
+}
+
 /// Role of a curve and its linked rate-curve identifier during calibration.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
@@ -61,6 +72,15 @@ pub enum RateCalibrationCurveRole {
     Discount {
         /// Projection curve identifier used by the calibration instruments.
         projection_curve_id: CurveId,
+    },
+    /// One fitted discount evaluator authoritatively supplies a named overnight benchmark role.
+    LinkedOvernight {
+        /// Source of the calibrated factors and original quote recipe.
+        discount_curve_id: CurveId,
+        /// Identifier under which the overnight projection is queried.
+        projection_curve_id: CurveId,
+        /// Exact overnight fixing benchmark qualified by the calibration.
+        index_id: IndexId,
     },
     /// Projection curve, linked to the discount curve used to price its instruments.
     Projection {

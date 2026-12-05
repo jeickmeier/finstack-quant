@@ -9,19 +9,14 @@ use crate::quotes::MarketQuote;
 use crate::quotes::Pillar;
 use crate::step_runtime;
 use crate::targets::hazard::ReplayQuote;
-use finstack_quant_core::dates::DayCountContext;
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::market_data::term_structures::{HazardCalibrationRecipe, HazardCurve};
+use finstack_quant_core::market_data::term_structures::HazardCurve;
 use finstack_quant_core::types::CurveId;
 use finstack_quant_valuations_core::market::conventions::CdsValuationConvention;
 use finstack_quant_valuations_core::market::conventions::ids::CdsDocClause;
-use finstack_quant_valuations_core::market::conventions::{CdsConvention, ConventionRegistry};
 use finstack_quant_valuations_core::recalibration::{
     DealCdsQuoteOverride, HazardSpreadRiskBucket, QuoteBump,
 };
-#[cfg(test)]
-use std::collections::HashMap;
-use std::str::FromStr;
 use std::sync::Arc;
 
 #[cfg(test)]
@@ -124,6 +119,8 @@ struct ValidatedHazardSource {
 pub(crate) struct HazardRecalibrationCache {
     entries: KeyedOnceCache<HazardRecalibrationKey, HazardCurve>,
     sources: KeyedOnceCache<HazardSourceKey, ValidatedHazardSource>,
+    deal_centers:
+        KeyedOnceCache<(HazardSourceKey, finstack_quant_core::dates::Date, u64), HazardCurve>,
 }
 
 impl std::fmt::Debug for HazardRecalibrationCache {
@@ -141,9 +138,14 @@ fn hazard_dependencies(
     hazard_id: &CurveId,
 ) -> finstack_quant_core::Result<HazardDependencies> {
     Ok(HazardDependencies {
-        discount: finstack_quant_core::canonical::content_hash(
-            context.get_discount(discount_id)?.as_ref(),
-        )?,
+        discount: match context.curve(discount_id) {
+            Some(finstack_quant_core::market_data::context::CurveStorage::Parametric(curve)) => {
+                finstack_quant_core::canonical::content_hash(curve.as_ref())?
+            }
+            _ => finstack_quant_core::canonical::content_hash(
+                context.get_discount(discount_id)?.as_ref(),
+            )?,
+        },
         seed: context
             .get_hazard(hazard_id)
             .ok()
@@ -218,126 +220,88 @@ fn recipe_inputs(
     })?;
     let (calibration_inputs, spread_risk_inputs) =
         crate::targets::hazard::validate_hazard_recipe_bindings(&params, recipe)?;
-    let config = serde_json::from_value(recipe.calibration_config().clone()).map_err(|error| {
-        finstack_quant_core::Error::Validation(format!(
-            "hazard curve '{}' contains an invalid replay policy: {error}",
-            hazard.id()
-        ))
-    })?;
+    let config: CalibrationConfig = serde_json::from_value(recipe.calibration_config().clone())
+        .map_err(|error| {
+            finstack_quant_core::Error::Validation(format!(
+                "hazard curve '{}' contains an invalid replay policy: {error}",
+                hazard.id()
+            ))
+        })?;
+    config.validate()?;
+    for input in &calibration_inputs {
+        input.quote.validate()?;
+        if input.quote.entity() != params.entity
+            || (input.quote.recovery_rate() - params.recovery_rate).abs()
+                > config.validation.recovery_rate_abs_tolerance
+        {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "Hazard replay quote '{}' does not match original entity or recovery",
+                input.quote.id()
+            )));
+        }
+    }
     Ok((params, calibration_inputs, spread_risk_inputs, config))
 }
 
-pub(crate) fn hazard_with_deal_quote_override(
-    hazard: &HazardCurve,
-    deal_override: DealCdsQuoteOverride,
-) -> finstack_quant_core::Result<HazardCurve> {
-    if !deal_override.spread_bp.is_finite() {
-        return Err(finstack_quant_core::Error::Validation(
-            "deal CDS quote override must be finite".to_string(),
-        ));
-    }
-    let source_recipe =
-        hazard
-            .hazard_calibration()
-            .ok_or_else(|| finstack_quant_core::Error::Calibration {
-                message: format!(
-                    "CDS quote override for '{}' requires a hazard replay recipe",
-                    hazard.id()
-                ),
-                category: "cs01_rebootstrap".to_string(),
-            })?;
-    let mut risk_inputs = source_recipe.spread_risk_inputs().to_vec();
-    let template_input =
-        risk_inputs
-            .first()
-            .ok_or_else(|| finstack_quant_core::Error::Calibration {
-                message: format!(
-                    "CDS quote override for '{}' requires at least one spread-risk replay input",
-                    hazard.id()
-                ),
-                category: "cs01_rebootstrap".to_string(),
-            })?;
-    let template_quote: CdsQuote =
-        serde_json::from_value(template_input.quote.clone()).map_err(|error| {
-            finstack_quant_core::Error::Validation(format!(
-                "CDS quote override for '{}' found an invalid spread-risk quote: {error}",
-                hazard.id()
-            ))
-        })?;
-    if matches!(template_quote, CdsQuote::CdsUpfront { .. }) {
-        return Err(finstack_quant_core::Error::Calibration {
-            message: format!(
-                "CDS quote override for '{}' found an upfront quote in par-spread risk inputs",
-                hazard.id()
-            ),
-            category: "cs01_rebootstrap".to_string(),
-        });
-    }
-    let deal_quote = template_quote.to_par_spread_quote(
-        Pillar::Date(deal_override.contract_end),
-        deal_override.spread_bp,
-    );
-    let contractual_pillar =
-        crate::build::cds::cds_pillar_maturity(hazard.base_date(), deal_quote.pillar())?;
-    let contractual_time = hazard.day_count().year_fraction(
-        hazard.base_date(),
-        contractual_pillar,
-        DayCountContext::default(),
-    )?;
-    let target_index = risk_inputs
-        .iter()
-        .enumerate()
-        .find(|(_, input)| {
-            let scale = input
-                .pillar_time
-                .abs()
-                .max(contractual_time.abs())
-                .max(1.0);
-            input.pillar_date == contractual_pillar
-                && (input.pillar_time - contractual_time).abs() <= 1e-12 * scale
-        })
-        .map(|(index, _)| index)
-        .ok_or_else(|| finstack_quant_core::Error::Calibration {
-            message: format!(
-                "CDS quote override for '{}' has no exact spread-risk replay pillar for contractual date {} (time {})",
-                hazard.id(), contractual_pillar, contractual_time
-            ),
-            category: "cs01_rebootstrap".to_string(),
-        })?;
-    let source_quote: CdsQuote = serde_json::from_value(risk_inputs[target_index].quote.clone())
-        .map_err(|error| {
-            finstack_quant_core::Error::Validation(format!(
-                "CDS quote override for '{}' found an invalid spread-risk quote: {error}",
-                hazard.id()
-            ))
-        })?;
-    if matches!(source_quote, CdsQuote::CdsUpfront { .. }) {
-        return Err(finstack_quant_core::Error::Calibration {
-            message: format!(
-                "CDS quote override for '{}' found an upfront quote in par-spread risk inputs",
-                hazard.id()
-            ),
-            category: "cs01_rebootstrap".to_string(),
-        });
-    }
-    let overridden_quote =
-        source_quote.to_par_spread_quote(source_quote.pillar().clone(), deal_override.spread_bp);
-    risk_inputs[target_index].quote = serde_json::to_value(overridden_quote).map_err(|error| {
-        finstack_quant_core::Error::Validation(format!(
-            "failed to persist CDS quote override for '{}': {error}",
-            hazard.id()
-        ))
-    })?;
-    let derived_recipe = HazardCalibrationRecipe::new(
-        source_recipe.hazard_params().clone(),
-        source_recipe.calibration_inputs().to_vec(),
-        risk_inputs,
-        source_recipe.calibration_config().clone(),
-    )?;
-    hazard
-        .to_builder_with_id(hazard.id().clone())
-        .hazard_calibration(derived_recipe)
-        .build()
+/// Qualify the market curve first, then price explicit deal shocks around a
+/// separately calibrated replacement spread. Both histories retain their own inputs.
+pub(super) fn deal_spread_center(
+    cache: &HazardRecalibrationCache,
+    request: &finstack_quant_valuations_core::recalibration::HazardRecalibrationRequest,
+    replacement: DealCdsQuoteOverride,
+) -> finstack_quant_core::Result<Arc<HazardCurve>> {
+    let base = HazardParRecalibration {
+        hazard: &request.hazard,
+        context: &request.source_market,
+        identity_context: None,
+        discount_id: &request.discount_curve_id,
+        recovery_rate: request.hazard.recovery_rate(),
+        doc_clause: request.doc_clause,
+        cds_valuation_convention: request.cds_valuation_convention,
+        spread_bump: None,
+        exact_spread_bump: None,
+        replay_spread_risk_center: false,
+    };
+    let key = HazardSourceKey {
+        source: finstack_quant_core::canonical::content_hash(base.hazard)?,
+        discount_id: base.discount_id.clone(),
+        dependencies: hazard_dependencies(base.context, base.discount_id, base.hazard.id())?,
+        doc_clause: base.doc_clause,
+        cds_valuation_convention: base.cds_valuation_convention,
+    };
+    cache.deal_centers.get_or_compute(
+        (
+            key.clone(),
+            replacement.contract_end,
+            replacement.spread_bp.to_bits(),
+        ),
+        || {
+            let source = cache
+                .sources
+                .get_or_compute(key, || validate_replay_source(base))?;
+            let mut quotes = source.spread_risk_inputs.clone();
+            let mut matches = quotes.iter_mut().filter(|input| input.pillar_date == replacement.contract_end);
+            let input = matches.next().ok_or_else(|| finstack_quant_core::Error::Validation(format!(
+                "CDS quote override for '{}' has no exact spread-risk replay pillar for contractual date {}",
+                base.hazard.id(), replacement.contract_end
+            )))?;
+            if matches.next().is_some() {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "Ambiguous CDS quote override for '{}' at {}", base.hazard.id(), replacement.contract_end
+                )));
+            }
+            input.quote = input.quote.to_par_spread_quote(input.quote.pillar().clone(), replacement.spread_bp);
+            input.quote.validate()?;
+            replay_once(
+                &base,
+                source.params.clone(),
+                &quotes,
+                &source.config,
+                None,
+                None,
+            )
+        },
+    )
 }
 
 /// Return the exact, deterministically ordered spread-risk replay bindings.
@@ -448,11 +412,8 @@ fn replay_once(
     HAZARD_REPLAY_CALLS.set(HAZARD_REPLAY_CALLS.get() + 1);
     let (context, report) =
         step_runtime::execute_params_and_apply(&step, &market_quotes, request.context, config)?;
-    ensure_replay_fit_accepted(params.curve_id.as_str(), config, &report)?;
-    let replayed = context
-        .get_hazard(params.curve_id.as_str())?
-        .as_ref()
-        .clone();
+    ensure_replay_fit_accepted(params.curve_id.as_str(), &report)?;
+    let replayed = context.get_hazard(params.curve_id.as_str())?;
     replayed
         .to_builder_with_id(replayed.id().clone())
         .hazard_calibration_opt(replayed.hazard_calibration().cloned())
@@ -475,7 +436,17 @@ fn require_zero_shock_identity(
                     && (expected_h - replayed_h).abs() <= 1e-10 * h_scale
             },
         );
-    if !same_knots {
+    if !same_knots
+        || expected.id() != replayed.id()
+        || expected.base_date() != replayed.base_date()
+        || expected.source_base_date() != replayed.source_base_date()
+        || expected.day_count() != replayed.day_count()
+        || expected.calendar_id() != replayed.calendar_id()
+        || expected.recovery_rate() != replayed.recovery_rate()
+        || expected.currency() != replayed.currency()
+        || expected.issuer() != replayed.issuer()
+        || expected.seniority() != replayed.seniority()
+    {
         return Err(finstack_quant_core::Error::Calibration {
             message: format!(
                 "zero-shock hazard replay for '{}' does not reproduce the stored curve",
@@ -485,26 +456,6 @@ fn require_zero_shock_identity(
         });
     }
     Ok(())
-}
-
-/// Whether two documentation clauses name the same regional family for
-/// `currency`. Exact restructuring clauses (`cr14`, `xr14`, ...) take the
-/// currency's primary family, as the convention registry resolves them.
-fn same_doc_clause_family(
-    requested: CdsDocClause,
-    stored: CdsDocClause,
-    currency: finstack_quant_core::currency::Currency,
-) -> finstack_quant_core::Result<bool> {
-    if requested == stored {
-        return Ok(true);
-    }
-    let registry = ConventionRegistry::try_global()?;
-    let family = |clause| {
-        CdsConvention::family_from_doc_clause(clause)
-            .or_else(|| registry.primary_cds_family(currency))
-            .unwrap_or(CdsConvention::IsdaNa)
-    };
-    Ok(family(requested) == family(stored))
 }
 
 fn validate_replay_source(
@@ -524,19 +475,24 @@ fn validate_replay_source(
             params.discount_curve_id, request.discount_id
         )));
     }
-    if let (Some(requested), Some(stored)) = (request.doc_clause, params.doc_clause.as_deref()) {
-        let stored_clause =
-            CdsDocClause::from_str(stored).map_err(finstack_quant_core::Error::Validation)?;
-        if !same_doc_clause_family(requested, stored_clause, params.currency)? {
+    if let Some(requested) = request.doc_clause {
+        let stored = calibration_inputs
+            .first()
+            .ok_or_else(|| {
+                finstack_quant_core::Error::Validation("empty hazard calibration recipe".into())
+            })?
+            .quote
+            .convention()
+            .doc_clause;
+        if requested.effective() != stored.effective() {
             return Err(finstack_quant_core::Error::Validation(format!(
                 "hazard replay documentation clause {requested:?} conflicts with stored clause {stored:?}"
             )));
         }
     }
-    if let (Some(requested), Some(stored)) = (
-        request.cds_valuation_convention,
-        params.cds_valuation_convention,
-    ) && stored != requested
+    let stored = params.cds_valuation_convention.unwrap_or_default();
+    if let Some(requested) = request.cds_valuation_convention
+        && stored != requested
     {
         return Err(finstack_quant_core::Error::Validation(format!(
             "hazard replay valuation convention {requested:?} conflicts with stored convention {stored:?}"
@@ -561,6 +517,28 @@ fn validate_replay_source(
         None,
     )?;
     require_zero_shock_identity(request.hazard, &replayed_base)?;
+    if calibration_inputs
+        .iter()
+        .any(|input| matches!(input.quote, CdsQuote::CdsUpfront { .. }))
+    {
+        let par_center = replay_once(
+            &base_request,
+            params.clone(),
+            &spread_risk_inputs,
+            &config,
+            None,
+            None,
+        )?;
+        require_zero_shock_identity(request.hazard, &par_center)?;
+    } else if calibration_inputs
+        .iter()
+        .zip(&spread_risk_inputs)
+        .any(|(original, risk)| original.quote.coupon_bp() != risk.quote.coupon_bp())
+    {
+        return Err(finstack_quant_core::Error::Validation(
+            "unshocked hazard spread-risk quotes differ from their original par quotes".into(),
+        ));
+    }
 
     Ok(ValidatedHazardSource {
         params,
@@ -603,6 +581,7 @@ fn replay_from_source(
             spread_risk_inputs.len()
         )));
     }
+    validate_tenor_bump_targets(spread_risk_inputs, request.spread_bump)?;
     if request.recovery_rate.to_bits() == params.recovery_rate.to_bits()
         && request.spread_bump.is_none_or(QuoteBump::is_zero)
         && request
@@ -616,7 +595,6 @@ fn replay_from_source(
     let replay_inputs = if request.replay_spread_risk_center
         || request.spread_bump.is_some()
         || request.exact_spread_bump.is_some()
-        || request.recovery_rate.to_bits() != params.recovery_rate.to_bits()
     {
         spread_risk_inputs
     } else {
@@ -633,11 +611,12 @@ fn replay_from_source(
 }
 
 /// Replay a scenario spread shock while verifying against its source dependencies.
-pub(crate) fn bump_hazard_on_target_market(
+pub(super) fn replay_spread_on_target_market(
     cache: &HazardRecalibrationCache,
     request: &finstack_quant_valuations_core::recalibration::HazardRecalibrationRequest,
     hazard: &HazardCurve,
-    bump: &QuoteBump,
+    spread_bump: Option<&QuoteBump>,
+    exact_spread_bump: Option<(usize, f64)>,
 ) -> finstack_quant_core::Result<Arc<HazardCurve>> {
     let source_dependencies = hazard_dependencies(
         &request.source_market,
@@ -661,47 +640,11 @@ pub(crate) fn bump_hazard_on_target_market(
             recovery_rate: hazard.recovery_rate(),
             doc_clause: request.doc_clause,
             cds_valuation_convention: request.cds_valuation_convention,
-            spread_bump: Some(bump),
-            exact_spread_bump: None,
-            replay_spread_risk_center: false,
+            spread_bump,
+            exact_spread_bump,
+            replay_spread_risk_center: spread_bump.is_none() && exact_spread_bump.is_none(),
         },
     )
-}
-
-/// Bump exactly one spread-risk replay binding and recalibrate.
-///
-/// # Arguments
-///
-/// * `cache` - Batch-local recalibration cache.
-/// * `hazard` - Existing hazard curve carrying its lossless replay recipe.
-/// * `context` - Market context supplying calibration dependencies.
-/// * `quote_bump` - Exact ordered `spread_risk_inputs` index and additive
-///   spread shock in basis points.
-/// * `discount_id` - Discount curve ID required by the stored recipe.
-/// * `doc_clause` - Optional documentation-clause assertion.
-/// * `cds_valuation_convention` - Optional valuation-convention assertion.
-pub(crate) fn bump_hazard_spread_risk_input_cached(
-    cache: &HazardRecalibrationCache,
-    hazard: &HazardCurve,
-    context: &MarketContext,
-    quote_bump: (usize, f64),
-    discount_id: &CurveId,
-    doc_clause: Option<CdsDocClause>,
-    cds_valuation_convention: Option<CdsValuationConvention>,
-) -> finstack_quant_core::Result<Arc<HazardCurve>> {
-    let request = HazardParRecalibration {
-        hazard,
-        context,
-        identity_context: None,
-        discount_id,
-        recovery_rate: hazard.recovery_rate(),
-        doc_clause,
-        cds_valuation_convention,
-        spread_bump: None,
-        exact_spread_bump: Some(quote_bump),
-        replay_spread_risk_center: false,
-    };
-    recalibrate_from_par_spreads_cached(cache, request)
 }
 
 /// Bump hazard curve by shocking par spreads and re-calibrating.
@@ -717,9 +660,9 @@ pub(crate) fn bump_hazard_spread_risk_input_cached(
 /// * `bump` - Parallel or tenor-specific CDS spread shock in [`QuoteBump`]
 ///   basis point units.
 /// * `discount_id` - Discount curve ID, which must match the stored recipe.
-/// * `doc_clause` - Optional documentation-clause assertion. When supplied, it
-///   must name the stored recipe's regional family (exact restructuring
-///   clauses resolve through the recipe currency); `None` skips the check.
+/// * `doc_clause` - Optional ISDA restructuring election. Regional standard
+///   labels resolve to their effective legal clause for comparison with the
+///   original quotes. `None` uses the stored quote terms.
 /// * `cds_valuation_convention` - Optional valuation-convention assertion.
 ///   When supplied, it must match the stored recipe; `None` uses the stored value.
 pub fn bump_hazard_spreads(
@@ -744,41 +687,6 @@ pub fn bump_hazard_spreads(
         replay_spread_risk_center: false,
     };
     recalibrate_from_par_spreads(request)
-}
-
-/// Replay the curve from its quote-space spread-risk center.
-///
-/// Unlike a normal zero bump, this explicitly uses `spread_risk_inputs`.
-/// That distinction is required when a deal quote overrides one risk pillar
-/// while `calibration_inputs` retain the original calibration provenance.
-///
-/// # Arguments
-///
-/// * `hazard` - Existing hazard curve carrying its lossless calibration recipe.
-/// * `context` - Market context supplying the original calibration dependencies.
-/// * `discount_id` - Discount curve ID, which must match the stored recipe.
-/// * `doc_clause` - Optional documentation-clause assertion.
-/// * `cds_valuation_convention` - Optional valuation-convention assertion.
-pub(crate) fn replay_hazard_spread_risk_center(
-    hazard: &HazardCurve,
-    context: &MarketContext,
-    discount_id: &CurveId,
-    doc_clause: Option<CdsDocClause>,
-    cds_valuation_convention: Option<CdsValuationConvention>,
-) -> finstack_quant_core::Result<HazardCurve> {
-    let zero_bump = QuoteBump::ParallelBp(0.0);
-    recalibrate_from_par_spreads(HazardParRecalibration {
-        hazard,
-        context,
-        identity_context: None,
-        discount_id,
-        recovery_rate: hazard.recovery_rate(),
-        doc_clause,
-        cds_valuation_convention,
-        spread_bump: Some(&zero_bump),
-        exact_spread_bump: None,
-        replay_spread_risk_center: true,
-    })
 }
 
 /// Requote the conditional-survival curve at the horizon, then persist a fresh
@@ -828,7 +736,7 @@ pub(crate) fn replay_hazard_at_horizon(
             .quote
             .to_par_spread_quote(Pillar::Date(input.pillar_date), *spread_bp);
         let cds = crate::build::cds::build_cds_instrument(&initial_quote, &build_ctx)?;
-        let par = cds.par_spread(&request.target_market, params.base_date)?;
+        let par = cds.zero_upfront_spread(&request.target_market, params.base_date)?;
         horizon_quotes.push(MarketQuote::Cds(
             initial_quote.to_par_spread_quote(Pillar::Date(input.pillar_date), par),
         ));
@@ -847,7 +755,7 @@ pub(crate) fn replay_hazard_at_horizon(
         &request.target_market,
         &config,
     )?;
-    ensure_replay_fit_accepted(params.curve_id.as_str(), &config, &report)?;
+    ensure_replay_fit_accepted(params.curve_id.as_str(), &report)?;
     let rebuilt = context.get_hazard(params.curve_id.as_str())?;
     // Requoting must retain the conditional survival economics, including the
     // intervals between pillars. Reject any material projection drift.
@@ -907,7 +815,7 @@ pub(crate) fn replay_hazard_on_dependency_market(
 }
 
 /// Re-bootstrap a hazard curve with a new recovery assumption while holding
-/// observed CDS par spreads constant.
+/// the original par-spread or upfront observations constant.
 pub(super) fn recalibrate_hazard_with_recovery(
     hazard: &HazardCurve,
     new_recovery: f64,
@@ -939,12 +847,7 @@ pub(super) fn recalibrate_hazard_with_recovery(
 mod tests {
     use super::*;
     use crate::CalibrationReport;
-    use crate::quotes::{Pillar, QuoteId};
-    use finstack_quant_core::market_data::term_structures::{
-        HazardCalibrationInput, HazardCalibrationRecipe,
-    };
-    use finstack_quant_valuations_core::market::conventions::ids::CdsConventionKey;
-    use finstack_quant_valuations_credit::cds::CreditDefaultSwap;
+    use finstack_quant_core::market_data::term_structures::HazardCalibrationRecipe;
     use std::collections::BTreeMap;
 
     fn failed_report() -> CalibrationReport {
@@ -959,66 +862,12 @@ mod tests {
 
     #[test]
     fn hazard_replay_strict_bad_fit_is_rejected_with_worst_quote() {
-        let config = CalibrationConfig::default();
-        let error = ensure_replay_fit_accepted("ACME-HZD", &config, &failed_report())
+        let error = ensure_replay_fit_accepted("ACME-HZD", &failed_report())
             .expect_err("strict replay must reject a failed fit");
         let message = error.to_string();
         assert!(message.contains("1.000e-8"), "{message}");
         assert!(message.contains("CDS-5Y"), "{message}");
         assert!(message.contains("-3.000e-5"), "{message}");
-    }
-
-    #[test]
-    fn hazard_replay_permissive_bad_fit_is_allowed() {
-        let config = CalibrationConfig {
-            fail_on_bad_fit: false,
-            ..CalibrationConfig::default()
-        };
-        ensure_replay_fit_accepted("ACME-HZD", &config, &failed_report())
-            .expect("permissive replay should preserve the reported curve");
-    }
-
-    fn deal_quote_source_curve(cds: &CreditDefaultSwap) -> HazardCurve {
-        let base_date = cds.premium_leg.start;
-        let pillar_date = cds.premium_leg.end;
-        let pillar_time = finstack_quant_core::dates::DayCount::Act365F
-            .year_fraction(
-                base_date,
-                pillar_date,
-                finstack_quant_core::dates::DayCountContext::default(),
-            )
-            .expect("valid pillar time");
-        let quote = CdsQuote::CdsParSpread {
-            id: QuoteId::new("ACME-5Y"),
-            entity: "ACME".to_string(),
-            convention: CdsConventionKey {
-                currency: cds.notional.currency(),
-                doc_clause: CdsDocClause::IsdaNa,
-            },
-            pillar: Pillar::Date(pillar_date),
-            spread_bp: 150.0,
-            recovery_rate: cds.protection_leg.recovery_rate,
-        };
-        let input = HazardCalibrationInput {
-            quote: serde_json::to_value(quote).expect("serialize source quote"),
-            pillar_date,
-            pillar_time,
-        };
-        let recipe = HazardCalibrationRecipe::new(
-            serde_json::json!({"curve_id": "ACME-HZD"}),
-            vec![input.clone()],
-            vec![input],
-            serde_json::json!({"fail_on_bad_fit": true}),
-        )
-        .expect("valid deal quote recipe");
-        HazardCurve::builder("ACME-HZD")
-            .base_date(base_date)
-            .day_count(finstack_quant_core::dates::DayCount::Act365F)
-            .recovery_rate(cds.protection_leg.recovery_rate)
-            .knots([(pillar_time, 0.02)])
-            .hazard_calibration(recipe)
-            .build()
-            .expect("deal quote curve")
     }
 
     #[test]
@@ -1198,52 +1047,50 @@ mod tests {
 
     #[test]
     fn hazard_cache_identity_distinguishes_deal_quote_replay_inputs() {
-        let mut low_deal = CreditDefaultSwap::example().expect("example");
-        low_deal
-            .instrument_pricing_overrides
-            .market_quotes
-            .cds_quote_bp = Some(100.0);
-        let mut high_deal = low_deal.clone();
-        high_deal
-            .instrument_pricing_overrides
-            .market_quotes
-            .cds_quote_bp = Some(300.0);
-        let source = deal_quote_source_curve(&low_deal);
-        let low_quote = hazard_with_deal_quote_override(
-            &source,
-            DealCdsQuoteOverride {
-                contract_end: low_deal.premium_leg.end,
-                spread_bp: 100.0,
-            },
-        )
-        .expect("low deal quote override");
-        let high_quote = hazard_with_deal_quote_override(
-            &source,
-            DealCdsQuoteOverride {
-                contract_end: high_deal.premium_leg.end,
-                spread_bp: 300.0,
-            },
-        )
-        .expect("high deal quote override");
-
-        let low_fingerprint =
-            finstack_quant_core::canonical::content_hash(&low_quote).expect("source hash");
-        let high_fingerprint =
-            finstack_quant_core::canonical::content_hash(&high_quote).expect("source hash");
-        assert_ne!(
-            low_fingerprint, high_fingerprint,
-            "deal curves with distinct replay quotes must not alias in the batch cache"
+        use finstack_quant_valuations_core::recalibration::{
+            HazardRecalibrationAction, HazardRecalibrationRequest,
+        };
+        let (market, hazard, discount_id) = source_cache_fixture();
+        let market = Arc::new(market);
+        let cache = HazardRecalibrationCache::default();
+        let request = HazardRecalibrationRequest {
+            hazard: Arc::clone(&hazard),
+            source_market: Arc::clone(&market),
+            target_market: market,
+            discount_curve_id: discount_id,
+            doc_clause: None,
+            cds_valuation_convention: None,
+            action: HazardRecalibrationAction::SpreadRiskCenterReplay,
+            deal_quote_override: None,
+        };
+        let first = &hazard
+            .hazard_calibration()
+            .expect("recipe")
+            .spread_risk_inputs()[0];
+        let base_bp = first.quote["spread_bp"].as_f64().expect("par quote");
+        let center = |change| {
+            deal_spread_center(
+                &cache,
+                &request,
+                DealCdsQuoteOverride {
+                    contract_end: first.pillar_date,
+                    spread_bp: base_bp + change,
+                },
+            )
+            .expect("accepted independent center")
+        };
+        let higher = center(5.0);
+        let lower = center(-5.0);
+        assert!(Arc::ptr_eq(&higher, &center(5.0)));
+        assert!(
+            higher.sp(first.pillar_time).expect("survival")
+                < lower.sp(first.pillar_time).expect("survival")
         );
-        let low_then_high = HashMap::from([
-            (low_fingerprint.clone(), 100.0),
-            (high_fingerprint.clone(), 300.0),
-        ]);
-        let high_then_low = HashMap::from([(high_fingerprint, 300.0), (low_fingerprint, 100.0)]);
-        assert_eq!(
-            low_then_high, high_then_low,
-            "cache results must be independent of deal evaluation order"
-        );
+        let (_, original, par, _) = recipe_inputs(&higher).expect("updated provenance");
+        assert_eq!(original[0].quote.coupon_bp(), base_bp + 5.0);
+        assert_eq!(par[0].quote.coupon_bp(), base_bp + 5.0);
     }
+
     fn source_cache_fixture() -> (MarketContext, Arc<HazardCurve>, CurveId) {
         let envelope = crate::api::validate::parse_envelope(include_str!(
             "../../examples/market_bootstrap/03_single_name_hazard.json"
@@ -1254,6 +1101,57 @@ mod tests {
         let market = MarketContext::try_from(output.result.final_market).expect("market");
         let hazard = market.get_hazard("ISSUER-A-CDS").expect("hazard");
         (market, hazard, CurveId::new("USD-OIS"))
+    }
+
+    #[test]
+    fn source_replay_rejects_relabelled_clock_clause_and_corrupted_spread_center() {
+        use finstack_quant_core::dates::DayCount;
+        let (market, hazard, discount_id) = source_cache_fixture();
+        let bump = QuoteBump::ParallelBp(0.0);
+        let recipe = hazard.hazard_calibration().expect("recipe");
+        let stored_clock = hazard.day_count();
+        let other_clock = if stored_clock == DayCount::Act365F {
+            DayCount::Act360
+        } else {
+            DayCount::Act365F
+        };
+        let relabelled = hazard
+            .to_builder_with_id(hazard.id().clone())
+            .day_count(other_clock)
+            .hazard_calibration(recipe.clone())
+            .build()
+            .expect("relabelled curve");
+        let error = bump_hazard_spreads(&relabelled, &market, &bump, &discount_id, None, None)
+            .expect_err("zero bump must reproduce date-based survival");
+        assert!(error.to_string().contains("zero-shock hazard replay"));
+        let error = bump_hazard_spreads(
+            &hazard,
+            &market,
+            &bump,
+            &discount_id,
+            Some(CdsDocClause::Cr14),
+            None,
+        )
+        .expect_err("economic clause must match exactly");
+        assert!(error.to_string().contains("documentation clause"));
+
+        let mut par = recipe.spread_risk_inputs().to_vec();
+        par[0].quote["spread_bp"] = serde_json::json!(732.0);
+        let stale = HazardCalibrationRecipe::new(
+            recipe.hazard_params().clone(),
+            recipe.calibration_inputs().to_vec(),
+            par,
+            recipe.calibration_config().clone(),
+        )
+        .expect("structural recipe");
+        let wrong_center = hazard
+            .to_builder_with_id(hazard.id().clone())
+            .hazard_calibration(stale)
+            .build()
+            .expect("stale spread center");
+        assert!(
+            bump_hazard_spreads(&wrong_center, &market, &bump, &discount_id, None, None).is_err()
+        );
     }
 
     #[test]

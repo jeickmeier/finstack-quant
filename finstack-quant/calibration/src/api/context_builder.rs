@@ -56,6 +56,10 @@ pub(crate) fn build_initial_context(
     //    references out of the populated context.
     for obj in prior {
         match obj {
+            PriorMarketObject::StudentTFit(fit) => ctx.insert_student_t_fit_mut(fit.clone())?,
+            PriorMarketObject::CapFloorHullWhiteModel(model) => {
+                ctx.insert_cap_floor_hw1f_mut(model.clone())?;
+            }
             PriorMarketObject::DiscountCurve(c) => {
                 ctx.insert_mut(c.clone())?;
             }
@@ -299,6 +303,7 @@ mod tests {
             num_constituents: 0,
             recovery_rate: 0.4,
             index_credit_curve_id: "CDX-HAZARD".to_string(),
+            correlation_bindings: Vec::new(),
             base_correlation_curve_id: "CDX-CORRELATION".to_string(),
             issuer_credit_curve_ids: None,
             issuer_recovery_rates: None,

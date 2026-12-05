@@ -40,6 +40,7 @@ serde_repr!(PyArbitrageReport, "ArbitrageReport");
 
 py_getters!(PyArbitrageReport("ArbitrageReport", module = "finstack_quant.models.volatility._volatility_arbitrage") |s| {
     vol_surface_id -> &str = &s.inner.vol_surface_id;
+    calendar_coverage_gaps -> Vec<String> = s.inner.calendar_coverage_gaps.clone();
     total_violations -> usize = s.inner.violations.len();
 });
 

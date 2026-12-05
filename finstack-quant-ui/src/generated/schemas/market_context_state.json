@@ -19,6 +19,13 @@
     }
   ],
   "properties": {
+    "cap_floor_hw1f_models": {
+      "description": "Complete cap/floor calibrations in deterministic market-role order.",
+      "items": {
+        "$ref": "#/$defs/d_e1ce1cbca4f74bf39d9a"
+      },
+      "type": "array"
+    },
     "credit_indices": {
       "description": "Credit index aggregates (references curves by ID)",
       "items": {
@@ -76,6 +83,13 @@
       },
       "type": "array"
     },
+    "overnight_projections": {
+      "additionalProperties": {
+        "$ref": "#/$defs/d_a1d926939e201355e5b4"
+      },
+      "description": "Overnight roles by authoritative discount source, including conditioned and directly shocked curves.",
+      "type": "object"
+    },
     "prices": {
       "additionalProperties": {
         "$ref": "#/$defs/d_ccdcf39725b3a38d5e6e"
@@ -98,6 +112,13 @@
       "description": "Generic time series",
       "items": {
         "$ref": "#/$defs/d_7631522c7759bd704ba6"
+      },
+      "type": "array"
+    },
+    "student_t_fits": {
+      "description": "Dated single-tranche Student-t fits in authored ID order.",
+      "items": {
+        "$ref": "#/$defs/d_b681cc1044837f955d05"
       },
       "type": "array"
     },
@@ -558,6 +579,38 @@
         },
         {
           "additionalProperties": false,
+          "description": "One fitted discount evaluator authoritatively supplies a named overnight benchmark role.",
+          "properties": {
+            "linked_overnight": {
+              "properties": {
+                "discount_curve_id": {
+                  "$ref": "#/$defs/d_33ee2f2e4664717e30ef",
+                  "description": "Source of the calibrated factors and original quote recipe."
+                },
+                "index_id": {
+                  "$ref": "#/$defs/d_33ee2f2e4664717e30ef",
+                  "description": "Exact overnight fixing benchmark qualified by the calibration."
+                },
+                "projection_curve_id": {
+                  "$ref": "#/$defs/d_33ee2f2e4664717e30ef",
+                  "description": "Identifier under which the overnight projection is queried."
+                }
+              },
+              "required": [
+                "discount_curve_id",
+                "projection_curve_id",
+                "index_id"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "linked_overnight"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
           "description": "Projection curve, linked to the discount curve used to price its instruments.",
           "properties": {
             "projection": {
@@ -587,6 +640,13 @@
         "base_correlation_curve_id": {
           "description": "ID of the base correlation curve (must exist in context curves)",
           "type": "string"
+        },
+        "correlation_bindings": {
+          "description": "Exact dated correlation sources for calibrated tranches of this index.",
+          "items": {
+            "$ref": "#/$defs/d_e00d067e9ba0b582197e"
+          },
+          "type": "array"
         },
         "id": {
           "description": "Unique identifier for this credit index",
@@ -1766,6 +1826,25 @@
       ],
       "type": "object"
     },
+    "d_a1d926939e201355e5b4": {
+      "additionalProperties": false,
+      "description": "A named overnight projection role supplied by the fitted discount evaluator.",
+      "properties": {
+        "index_id": {
+          "$ref": "#/$defs/d_33ee2f2e4664717e30ef",
+          "description": "Exact overnight fixing benchmark authorized for discount-backed projection."
+        },
+        "projection_curve_id": {
+          "$ref": "#/$defs/d_33ee2f2e4664717e30ef",
+          "description": "Market identifier for the projection role. A distinct ID publishes an exact named view."
+        }
+      },
+      "required": [
+        "index_id",
+        "projection_curve_id"
+      ],
+      "type": "object"
+    },
     "d_a33b682660a7dfa1ea09": {
       "description": "Serializable state representation for any curve type.\n\nProduced when persisting market data snapshots through serde.",
       "oneOf": [
@@ -2522,6 +2601,85 @@
           "type": "string"
         }
       ]
+    },
+    "d_b681cc1044837f955d05": {
+      "additionalProperties": false,
+      "description": "Single-tranche Student-t fit on a dated index and a fixed asset correlation.",
+      "properties": {
+        "attachment": {
+          "description": "Original pool principal fraction at which losses begin to affect the tranche.",
+          "format": "double",
+          "type": "number"
+        },
+        "base_date": {
+          "$ref": "#/$defs/d_42ed66bb80d77e9fa456",
+          "description": "Valuation close at calibration."
+        },
+        "correlation": {
+          "description": "Fixed asset correlation applied at both active tranche boundaries.",
+          "format": "double",
+          "type": "number"
+        },
+        "degrees_of_freedom": {
+          "description": "Unitless Student-t degrees of freedom inferred from the quote, in `(2, 1e8]`.",
+          "format": "double",
+          "type": "number"
+        },
+        "detachment": {
+          "description": "Original pool principal fraction at which the tranche is exhausted.",
+          "format": "double",
+          "type": "number"
+        },
+        "discount_curve_id": {
+          "$ref": "#/$defs/d_33ee2f2e4664717e30ef",
+          "description": "Discount role used to value premium, protection and settlement."
+        },
+        "id": {
+          "description": "Authored identifier selected by trades using this fitted law.",
+          "type": "string"
+        },
+        "index_id": {
+          "description": "Market identifier of the index pool.",
+          "type": "string"
+        },
+        "index_version": {
+          "description": "Published version within the index series.",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "maturity": {
+          "$ref": "#/$defs/d_42ed66bb80d77e9fa456",
+          "description": "Literal contractual maturity of the quoted tranche."
+        },
+        "quote_id": {
+          "description": "Identifier of the original tranche quote.",
+          "type": "string"
+        },
+        "series": {
+          "description": "Published index series.",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "quote_id",
+        "index_id",
+        "series",
+        "index_version",
+        "maturity",
+        "attachment",
+        "detachment",
+        "discount_curve_id",
+        "base_date",
+        "degrees_of_freedom",
+        "correlation"
+      ],
+      "type": "object"
     },
     "d_b6a74bd737ef1567b144": {
       "description": "ISO 4217 currency enumeration",
@@ -3384,6 +3542,35 @@
       ],
       "type": "object"
     },
+    "d_c93e08de87c869e38e03": {
+      "additionalProperties": false,
+      "description": "A finite, right-continuous piecewise-constant curve.",
+      "properties": {
+        "times": {
+          "items": {
+            "format": "double",
+            "minimum": 0,
+            "type": "number"
+          },
+          "minItems": 1,
+          "type": "array"
+        },
+        "values": {
+          "items": {
+            "format": "double",
+            "minimum": 0,
+            "type": "number"
+          },
+          "minItems": 1,
+          "type": "array"
+        }
+      },
+      "required": [
+        "times",
+        "values"
+      ],
+      "type": "object"
+    },
     "d_ccdcf39725b3a38d5e6e": {
       "description": "Single market observable that doesn't require a full curve.\n\nRepresents point-in-time market data like spot prices, spreads, or unitless\nparameters. Stored in [`MarketContext`](crate::market_data::context::MarketContext)\nalongside curves for simple lookups.\n\n# Use Cases\n\n- **Spot prices**: Equity spots, commodity prices, FX spots\n- **Recovery rates**: Credit recovery assumptions (unitless)\n- **Correlation parameters**: Equity-FX correlation, basis correlations\n- **Spreads**: Credit spreads, basis spreads (unitless or monetary)\n- **Multipliers**: Beta, vega notionals, adjustment factors\n\n# Examples\n\n```rust\nuse finstack_quant_core::market_data::scalars::MarketScalar;\nuse finstack_quant_core::money::Money;\nuse finstack_quant_core::currency::Currency;\n# fn main() -> finstack_quant_core::Result<()> {\n\n// Equity beta (unitless)\nlet beta = MarketScalar::unitless(1.2)?;\n\n// Spot price (with currency)\nlet spot = MarketScalar::price(Money::new(152.75, Currency::USD).expect(\"valid money fixture\"));\n\nassert!(beta.is_unitless());\nif let Some(m) = spot.get_price() {\n    assert_eq!(m.currency(), Currency::USD);\n}\n# Ok(())\n# }\n```",
       "oneOf": [
@@ -3426,6 +3613,38 @@
           "const": "vol_index",
           "description": "Nonnegative volatility-index levels in index points.",
           "type": "string"
+        }
+      ]
+    },
+    "d_d53091c3b18b50fb2a7f": {
+      "description": "Absolute short-rate volatility per square root ACT/365F model year.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Positive constant short-rate volatility.",
+          "properties": {
+            "scalar": {
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "scalar"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Right-continuous absolute volatility by ACT/365F time from the model's base date.",
+          "properties": {
+            "piecewise": {
+              "$ref": "#/$defs/d_c93e08de87c869e38e03"
+            }
+          },
+          "required": [
+            "piecewise"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -3482,6 +3701,76 @@
       "const": "smile",
       "description": "Butterfly quote convention on [`FxDeltaVolSurface`].",
       "type": "string"
+    },
+    "d_e00d067e9ba0b582197e": {
+      "additionalProperties": false,
+      "description": "Exact contractual scope of one fitted base-correlation curve within an index.",
+      "properties": {
+        "copula_fingerprint": {
+          "description": "Canonical digest of the pricing copula, including its fitted-model parameters.",
+          "type": "string"
+        },
+        "curve_id": {
+          "$ref": "#/$defs/d_33ee2f2e4664717e30ef",
+          "description": "Exact market ID of the fitted detachment curve."
+        },
+        "index_version": {
+          "description": "Published series version, starting at one.",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "maturity": {
+          "$ref": "#/$defs/d_42ed66bb80d77e9fa456",
+          "description": "Literal contractual maturity before payment-date adjustment."
+        },
+        "series": {
+          "description": "Published index series number.",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "series",
+        "index_version",
+        "maturity",
+        "copula_fingerprint",
+        "curve_id"
+      ],
+      "type": "object"
+    },
+    "d_e1ce1cbca4f74bf39d9a": {
+      "additionalProperties": false,
+      "description": "Complete fitted model for one cap/floor strip.",
+      "properties": {
+        "base_date": {
+          "$ref": "#/$defs/d_42ed66bb80d77e9fa456",
+          "description": "Valuation date at which the volatility clock starts."
+        },
+        "kappa": {
+          "description": "Mean reversion in inverse model years, finite and positive.",
+          "format": "double",
+          "type": "number"
+        },
+        "key": {
+          "$ref": "#/$defs/d_eee22acf3374bdcd75b0",
+          "description": "Market roles identifying the fitted strip."
+        },
+        "volatility": {
+          "$ref": "#/$defs/d_d53091c3b18b50fb2a7f",
+          "description": "Volatility fitted together with this mean reversion."
+        }
+      },
+      "required": [
+        "key",
+        "base_date",
+        "kappa",
+        "volatility"
+      ],
+      "type": "object"
     },
     "d_e771e792357014c84cb9": {
       "additionalProperties": false,
@@ -3563,6 +3852,30 @@
           "type": "object"
         }
       ]
+    },
+    "d_eee22acf3374bdcd75b0": {
+      "additionalProperties": false,
+      "description": "Market identities of a calibrated cap/floor volatility strip.",
+      "properties": {
+        "discount_curve_id": {
+          "$ref": "#/$defs/d_33ee2f2e4664717e30ef",
+          "description": "Discount curve used for premium and coupon present values."
+        },
+        "forward_curve_id": {
+          "$ref": "#/$defs/d_33ee2f2e4664717e30ef",
+          "description": "Projection curve used for the coupon's term forward rate."
+        },
+        "index_id": {
+          "$ref": "#/$defs/d_33ee2f2e4664717e30ef",
+          "description": "Contractual rate index defining the quoted caplet schedule."
+        }
+      },
+      "required": [
+        "discount_curve_id",
+        "forward_curve_id",
+        "index_id"
+      ],
+      "type": "object"
     },
     "d_f401c4e712e4f497feef": {
       "additionalProperties": false,

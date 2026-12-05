@@ -1,6 +1,8 @@
 # CDX.NA.IG.46 payer option reconciliation
 
-On the May 7, 2026 capture, CDSO shows **USD 118,781.76** for the USD 100 million payer. Finstack gives **USD 118,373.49**, or **USD 408.27 below Bloomberg**. The external USD 6 tolerance is still open. The captured spread volatility is 36.63%, the strike is 55.2848 bp, expiry is June 17 and exercise settles June 23. [CDSO capture](screenshots/cdx_ig_46_payer_atm_jun26__main.png)
+On the May 7, 2026 capture, CDSO shows **USD 118,781.76** for the USD 100 million payer. With the S531 OIS curve calibrated using business-day-adjusted ACT/360 accruals and a two-business-day payment lag, Finstack gives **USD 118,354.32**, or **USD 427.44 below Bloomberg**. This exceeds the external **USD 6** tolerance. The captured spread volatility is 36.63%, the strike is 55.2848 bp, expiry is June 17 and exercise settles June 23. [CDSO capture](screenshots/cdx_ig_46_payer_atm_jun26__main.png)
+
+The calculations and tables below preserve the earlier reconciliation, which used a Finstack payer value of **USD 118,373.49** and a **USD 408.27** gap. The executable test rebuilds S531 from the May 7 quotes before checking the forward and strike substitutions. [Revaluation test](../../../../../../../../scripts/tests/test_bloomberg_cdso_fixture.py)
 
 ## Rebuilding the market
 

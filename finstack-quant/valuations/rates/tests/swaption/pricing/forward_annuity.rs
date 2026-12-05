@@ -285,6 +285,60 @@ fn test_forward_swap_rate_single_curve_matches_payment_date_cashflows() {
 }
 
 #[test]
+fn single_curve_swaption_shortcuts_require_the_contractual_projection_index() {
+    use finstack_quant_cashflows::builder::FloatingLegCompounding;
+    use finstack_quant_core::market_data::context::{MarketContext, MarketContextState};
+    use finstack_quant_core::market_data::term_structures::OvernightProjection;
+
+    let (as_of, expiry, start, end) = standard_dates();
+    let mut swaption = create_standard_payer_swaption(expiry, start, end, 0.05);
+    let source = swaption.get_discount_curve_id().clone();
+    let mut state = MarketContextState::try_from(&create_flat_market(as_of, 0.05, 0.30)).unwrap();
+    state.overnight_projections.insert(
+        source.clone(),
+        OvernightProjection {
+            index_id: "USD-SOFR-OIS".into(),
+            projection_curve_id: source.clone(),
+        },
+    );
+    let market = MarketContext::try_from(state).unwrap();
+    swaption.underlying_float_leg.forward_curve_id = source;
+
+    // Both schedules match, so the floating PV telescopes on the fixed schedule.
+    swaption.underlying_fixed_leg.frequency = swaption.underlying_float_leg.frequency;
+    swaption.underlying_fixed_leg.day_count = swaption.underlying_float_leg.day_count;
+    swaption.underlying_float_leg.compounding =
+        FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 };
+    swaption.underlying_float_leg.index_id = "USD-FEDFUNDS-OIS".into();
+    let error = swaption.forward_swap_rate(&market, as_of).unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("contract requires USD-FEDFUNDS-OIS"),
+        "{error}"
+    );
+
+    swaption.underlying_float_leg.index_id = "USD-SOFR-OIS".into();
+    assert_approx_eq(
+        swaption.forward_swap_rate(&market, as_of).unwrap(),
+        expected_discount_projected_par_rate(&swaption, &market, as_of),
+        1e-12,
+        "linked SOFR forward",
+    );
+
+    // A semiannual fixed leg against quarterly simple coupons selects the
+    // float-schedule shortcut when the source exists only as a discount curve.
+    swaption.underlying_fixed_leg.frequency = Tenor::semi_annual();
+    swaption.underlying_float_leg.compounding = FloatingLegCompounding::Simple;
+    swaption.underlying_float_leg.index_id = "USD-SOFR-3M".into();
+    let error = swaption.forward_swap_rate(&market, as_of).unwrap_err();
+    assert!(
+        error.to_string().contains("contract requires USD-SOFR-3M"),
+        "{error}"
+    );
+}
+
+#[test]
 fn test_single_curve_forward_honors_explicit_fixed_leg_payment_cashflows() {
     let (as_of, expiry, swap_start, swap_end) = standard_dates();
     let market = create_flat_market(as_of, 0.05, 0.30);

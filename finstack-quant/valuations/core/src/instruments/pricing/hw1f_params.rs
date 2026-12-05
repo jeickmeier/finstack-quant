@@ -7,28 +7,19 @@
 
 use crate::instruments::pricing_overrides::ModelConfig;
 use finstack_quant_core::Result;
-use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::market_data::scalars::MarketScalar;
-use finstack_quant_models::rates::hull_white::{
-    HullWhiteCalibrationParams, capfloor_hw1f_scalar_keys, hw1f_scalar_keys,
+use finstack_quant_core::market_data::context::{
+    CapFloorHullWhiteKey, CapFloorHullWhiteVolatility, MarketContext,
 };
+use finstack_quant_core::market_data::scalars::MarketScalar;
+use finstack_quant_models::rates::hull_white::{HullWhiteCalibrationParams, hw1f_scalar_keys};
 
-/// Parameter family that determines the market-scalar key convention.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Hw1fParamFamily {
+/// Market source of fitted one-factor Hull–White parameters.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Hw1fParamFamily<'a> {
     /// Parameters fitted to a swaption volatility grid.
-    Swaption,
-    /// Parameters fitted to a cap/floor volatility strip.
-    CapFloor,
-}
-
-impl Hw1fParamFamily {
-    fn scalar_keys(self, curve_id: &str) -> (String, String) {
-        match self {
-            Self::Swaption => hw1f_scalar_keys(curve_id),
-            Self::CapFloor => capfloor_hw1f_scalar_keys(curve_id),
-        }
-    }
+    Swaption(&'a str),
+    /// Parameters fitted to the strip identified by the three contractual market roles.
+    CapFloor(CapFloorHullWhiteKey),
 }
 
 fn scalar_as_unitless_positive_f64(scalar: &MarketScalar, key: &str, context: &str) -> Result<f64> {
@@ -61,27 +52,25 @@ fn override_positive_f64(value: Option<f64>, key: &str) -> Result<Option<f64>> {
 /// Precedence: a complete `(hw1f_mean_reversion, hw1f_sigma)` pair on
 /// `config` wins; a partial pair is an error. Otherwise `fallback` (a pair the
 /// pricer was constructed with) is used when present; otherwise the complete
-/// pre-fitted market scalar pair keyed by `family` and `curve_id`.
+/// fitted market state selected by `family`.
 ///
 /// # Arguments
 ///
-/// * `family` - Scalar-key convention (swaption grid or cap/floor strip fit).
-/// * `curve_id` - Curve identifier used by the fitting step when storing scalars.
+/// * `family` - Swaption fit or cap/floor model with its exact discount, projection and index identifiers.
 /// * `config` - Instrument model configuration carrying the optional
 ///   `hw1f_mean_reversion` (κ, inverse years) and `hw1f_sigma` (short-rate
 ///   absolute volatility, annual decimal) overrides.
 /// * `fallback` - Optional complete pair supplied by the pricer, consulted
 ///   only when `config` sets neither override.
 /// * `context` - Instrument or pricing-path label included in validation errors.
-/// * `market` - Pre-calibrated market that may contain the complete scalar pair.
+/// * `market` - Market containing the swaption scalar pair or a cap/floor fit with scalar volatility.
 ///
 /// # Errors
 ///
 /// Returns a validation error for invalid, partial, or missing parameters, or
 /// a volatility schedule supplied to a scalar-only pricing path.
 pub fn resolve_hw1f_params(
-    family: Hw1fParamFamily,
-    curve_id: &str,
+    family: Hw1fParamFamily<'_>,
     config: &ModelConfig,
     fallback: Option<HullWhiteCalibrationParams>,
     context: &str,
@@ -114,7 +103,23 @@ pub fn resolve_hw1f_params(
         return HullWhiteCalibrationParams::new(params.kappa, params.sigma);
     }
 
-    let (kappa_key, sigma_key) = family.scalar_keys(curve_id);
+    let curve_id = match family {
+        Hw1fParamFamily::Swaption(curve_id) => curve_id,
+        Hw1fParamFamily::CapFloor(key) => {
+            let model = market.get_cap_floor_hw1f(&key)?;
+            return match model.volatility {
+                CapFloorHullWhiteVolatility::Scalar(sigma) => {
+                    HullWhiteCalibrationParams::new(model.kappa, sigma)
+                }
+                CapFloorHullWhiteVolatility::Piecewise(_) => {
+                    Err(finstack_quant_core::Error::Validation(format!(
+                        "{context}: calibrated cap/floor model {key} has scheduled volatility; a scalar-only engine requires a complete scalar override"
+                    )))
+                }
+            };
+        }
+    };
+    let (kappa_key, sigma_key) = hw1f_scalar_keys(curve_id);
     let kappa = market
         .get_price(&kappa_key)
         .ok()
@@ -165,8 +170,7 @@ mod tests {
         market: &MarketContext,
     ) -> Result<HullWhiteCalibrationParams> {
         resolve_hw1f_params(
-            Hw1fParamFamily::Swaption,
-            "USD-OIS",
+            Hw1fParamFamily::Swaption("USD-OIS"),
             config,
             fallback,
             "test",

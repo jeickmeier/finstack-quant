@@ -201,6 +201,9 @@ py_getters!(PyCdsTrancheQuote("CdsTrancheQuote", module = "finstack_quant.calibr
     id -> String = s.inner.id.as_str().to_string();
     index -> String = s.inner.index.clone();
     series -> u16 = s.inner.series;
+    index_version -> u16 = s.inner.index_version;
+    upfront_basis -> PyResult<String> = extract::label(&s.inner.upfront_basis);
+    fit_tolerance -> f64 = s.inner.fit_tolerance;
     attachment -> f64 = s.inner.attachment;
     detachment -> f64 = s.inner.detachment;
     upfront_pct -> f64 = s.inner.upfront_pct;
@@ -209,6 +212,7 @@ py_getters!(PyCdsTrancheQuote("CdsTrancheQuote", module = "finstack_quant.calibr
 
 py_py_getters!(PyCdsTrancheQuote("CdsTrancheQuote", module = "finstack_quant.calibration._quotes.market") |s, py, 'py| {
     maturity -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.maturity);
+    settlement_date -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.settlement_date);
 });
 
 serde_getters!(
@@ -218,6 +222,7 @@ serde_getters!(
     ) | s
         | {
             convention = &s.inner.convention;
+            credit_events = &s.inner.credit_events;
         }
 );
 

@@ -316,6 +316,8 @@ def build_cds_tranche() -> CdsTranche:
         .id("CDX-IG-42-3-7")
         .index_name("CDX.NA.IG")
         .series(42)
+        .credit_events([])
+        .copula({"type": "explicit", "spec": {"type": "gaussian"}})
         .attach_pct(3.0)
         .detach_pct(7.0)
         .notional(Money(10_000_000.0, Currency("USD")))

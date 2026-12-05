@@ -41,13 +41,17 @@ pub(crate) struct Correlation01Calculator;
 impl MetricCalculator for Correlation01Calculator {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
         let tranche: &CdsTranche = context.instrument_as()?;
-        CdsTranchePricer::new().calculate_correlation_delta(tranche, &context.curves, context.as_of)
+        CdsTranchePricer::for_tranche(tranche, &context.curves)?.calculate_correlation_delta(
+            tranche,
+            &context.curves,
+            context.as_of,
+        )
     }
 }
 
 /// Expected Loss calculator for CDS Tranche
 ///
-/// Computes the total expected loss at maturity using the Gaussian Copula engine.
+/// Computes the total expected loss at maturity using the selected dependence model.
 pub(crate) struct ExpectedLossCalculator;
 
 impl MetricCalculator for ExpectedLossCalculator {
@@ -55,7 +59,8 @@ impl MetricCalculator for ExpectedLossCalculator {
         let tranche: &CdsTranche = context.instrument_as()?;
         // Propagate error when credit index data is missing rather than silently
         // returning zero, which would mask missing market data in risk reports.
-        CdsTranchePricer::new().calculate_expected_loss(tranche, &context.curves)
+        CdsTranchePricer::for_tranche(tranche, &context.curves)?
+            .calculate_expected_loss(tranche, &context.curves)
     }
 }
 
@@ -69,20 +74,28 @@ impl MetricCalculator for JumpToDefaultCalculator {
         let tranche: &CdsTranche = context.instrument_as()?;
         // Propagate error when credit index data is missing rather than silently
         // returning zero, which would mask missing market data in risk reports.
-        CdsTranchePricer::new().calculate_jump_to_default(tranche, &context.curves, context.as_of)
+        CdsTranchePricer::for_tranche(tranche, &context.curves)?.calculate_jump_to_default(
+            tranche,
+            &context.curves,
+            context.as_of,
+        )
     }
 }
 
 /// Par spread calculator for CDS tranches.
 ///
 /// Computes the running coupon in basis points that sets the tranche NPV to zero
-/// using the Gaussian copula tranche pricer.
+/// using the selected tranche model.
 pub(crate) struct ParSpreadCalculator;
 
 impl MetricCalculator for ParSpreadCalculator {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
         let tranche: &CdsTranche = context.instrument_as()?;
-        CdsTranchePricer::new().calculate_par_spread(tranche, &context.curves, context.as_of)
+        CdsTranchePricer::for_tranche(tranche, &context.curves)?.calculate_par_spread(
+            tranche,
+            &context.curves,
+            context.as_of,
+        )
     }
 }
 
@@ -96,6 +109,10 @@ impl MetricCalculator for SpreadDv01Calculator {
         let tranche: &CdsTranche = context.instrument_as()?;
         // Propagate error when credit index data is missing rather than silently
         // returning zero, which would mask missing market data in risk reports.
-        CdsTranchePricer::new().calculate_spread_dv01(tranche, &context.curves, context.as_of)
+        CdsTranchePricer::for_tranche(tranche, &context.curves)?.calculate_spread_dv01(
+            tranche,
+            &context.curves,
+            context.as_of,
+        )
     }
 }

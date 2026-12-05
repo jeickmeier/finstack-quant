@@ -89,6 +89,7 @@ fn make_caplet(
         exercise_style: ExerciseStyle::European,
         settlement: finstack_quant_valuations_core::instruments::SettlementType::Cash,
         discount_curve_id: "DISC".into(),
+        index_id: None,
         forward_curve_id: "FWD".into(),
         vol_surface_id: "VOL".into(),
         vol_type,

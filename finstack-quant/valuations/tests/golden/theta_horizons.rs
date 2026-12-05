@@ -37,11 +37,6 @@ const HORIZONS: [(&str, u32, &str); 3] =
 const EXPECTED_FAILURES: &[(&str, &[&str], &str)] = &[
     // Market-held observations the rolled repricing does not yet receive.
     (
-        "golden/bloomberg/cap_floor/usd_cap_5y_atm_black",
-        &["1M", "6M"],
-        CAP_FIXINGS,
-    ),
-    (
         "golden/regression_goldens/structured_credit/abs_credit_card_senior",
         &["1M", "6M"],
         SC_FIXINGS,
@@ -112,7 +107,6 @@ const EXPECTED_FAILURES: &[(&str, &[&str], &str)] = &[
 ];
 
 const CURVE_DATED_AFTER_AS_OF: &str = "the Bloomberg screen curves are dated after the bond's valuation date, so the 1D roll date precedes their base date and the curves cannot be conditioned onto it";
-const CAP_FIXINGS: &str = "the CapFloor theta calculator reprices without the caplet fixings the horizon crosses; its schedule records no projected fixings";
 const SC_FIXINGS: &str = "the structured-credit schedule records no projected fixings, so the SOFR-3M resets the roll crosses are not materialized";
 const PRICE_SERIES: &str = "observed price series are not extended over the roll and variance swaps have no theta_observed_state";
 const HELD: &str = "instrument-held period state (TRS period-start level, range-accrual in-range count) is not rolled; needs a theta_observed_state extension";

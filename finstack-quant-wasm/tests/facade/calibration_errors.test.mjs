@@ -68,6 +68,7 @@ function swapEnvelope(spread) {
           id: 'USD-OIS',
           kind: 'discount',
           curve_id: 'USD-OIS',
+          overnight_projection: { index_id: 'USD-SOFR-OIS', projection_curve_id: 'USD-OIS' },
           currency: 'USD',
           base_date: '2026-09-30',
           quote_set: 'quotes',

@@ -326,7 +326,7 @@ test('credit instruments match Python', () => {
   close(measures.risky_pv01, credit.index_risky_pv01, LOOSE, 'rpv01');
   close(measures.cs01, credit.index_cs01, 1e-4, 'cs01');
 
-  const params = instruments.cdsTrancheParamsMezzanineTranche(
+  const params = instruments.cdsTrancheParamsGaussianMezzanineTranche(
     'CDX.NA.IG',
     42,
     { amount: '10000000', currency: 'USD' },
@@ -345,7 +345,7 @@ test('credit instruments match Python', () => {
   );
   assert.equal(tranche.toJson(), credit.tranche);
   same(plain(instruments.cdsIndexParamsCdxNaHy(42, 1, 500)), golden.data.cds_index_params, 'hy');
-  const equityParams = instruments.cdsTrancheParamsEquityTranche(
+  const equityParams = instruments.cdsTrancheParamsGaussianEquityTranche(
     'CDX.NA.IG',
     42,
     { amount: '10000000', currency: 'USD' },
@@ -374,8 +374,8 @@ test('credit instruments match Python', () => {
 
 test('CDS tranche parameter presets reject invalid terms', () => {
   for (const preset of [
-    instruments.cdsTrancheParamsEquityTranche,
-    instruments.cdsTrancheParamsMezzanineTranche,
+    instruments.cdsTrancheParamsGaussianEquityTranche,
+    instruments.cdsTrancheParamsGaussianMezzanineTranche,
   ]) {
     assert.throws(
       () => preset('CDX.NA.IG', 42, { amount: '-1', currency: 'USD' }, '2029-12-20', 100),
@@ -397,8 +397,11 @@ test('CDS tranche parameter constructor validates its wire fields', () => {
     notional: { amount: '10000000', currency: 'USD' },
     maturity: '2029-12-20',
     coupon_bp: 100,
+    index_version: 1,
+    copula: { type: 'explicit', spec: { type: 'gaussian' } },
+    credit_events: [],
   };
-  assert.equal(instruments.cdsTrancheParams(fields).realized_loss, 0);
+  assert.deepEqual(instruments.cdsTrancheParams(fields).credit_events, []);
   assert.throws(
     () => instruments.cdsTrancheParams({ ...fields, attach_pct: 7 }),
     (error) => error.kind === 'validation' && /attach_pct/.test(error.message)

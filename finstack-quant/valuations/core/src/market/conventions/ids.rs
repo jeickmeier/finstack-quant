@@ -159,6 +159,21 @@ impl fmt::Display for CdsConventionKey {
 }
 
 impl CdsDocClause {
+    /// Resolve a regional standard to its contractual ISDA restructuring clause.
+    ///
+    /// North American, Asian, Australian and New Zealand standard corporate
+    /// contracts exclude restructuring (XR14). The European standard uses
+    /// modified-modified restructuring (MM14). Explicit clauses and `Custom`
+    /// retain their authored meaning.
+    #[must_use]
+    pub fn effective(self) -> Self {
+        match self {
+            Self::IsdaNa | Self::IsdaAs | Self::IsdaAu | Self::IsdaNz => Self::Xr14,
+            Self::IsdaEu => Self::Mm14,
+            other => other,
+        }
+    }
+
     /// Returns the canonical snake_case string representation for registry lookups.
     pub fn as_str(&self) -> &'static str {
         match self {

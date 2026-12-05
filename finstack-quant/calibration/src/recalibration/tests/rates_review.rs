@@ -258,7 +258,7 @@ fn discount_floor_fixture(
         method: CalibrationMethod::Bootstrap,
         interpolation: InterpStyle::LogLinear,
         extrapolation: ExtrapolationPolicy::Extend,
-        pricing_discount_id: None,
+        overnight_projection: None,
         pricing_forward_id: None,
         conventions: RatesStepConventions {
             curve_day_count: Some(DayCount::Act365F),

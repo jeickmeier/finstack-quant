@@ -88,5 +88,5 @@ pub(crate) use metrics::premium_leg_annuity;
 pub(crate) use metrics::{
     clean_quote_accrual_fraction, coupon_periods, default_accrued_fraction, generate_isda_schedule,
     npv_full, par_spread, par_spread_denominator, premium_cashflow_accruals, risky_annuity,
-    risky_pv01,
+    risky_pv01, zero_upfront_spread,
 };

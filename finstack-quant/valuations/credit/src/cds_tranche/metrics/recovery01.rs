@@ -75,7 +75,9 @@ fn market_with_recovery(
 impl MetricCalculator for Recovery01Calculator {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
         let tranche: &CdsTranche = context.instrument_as()?;
-        let original_index = context.curves.get_credit_index(&tranche.credit_index_id)?;
+        let original_index =
+            crate::cds_tranche::CdsTranchePricer::for_tranche(tranche, &context.curves)?
+                .resolve_index(tranche, &context.curves)?;
         let base_recovery = original_index.recovery_rate();
         let recalibrate = original_index
             .index_credit_curve()

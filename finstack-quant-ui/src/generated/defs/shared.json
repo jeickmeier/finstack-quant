@@ -1154,6 +1154,12 @@
     "Tranche": {
       "$ref": "#/$defs/Tranche"
     },
+    "TrancheCopula": {
+      "$ref": "#/$defs/TrancheCopula"
+    },
+    "TrancheCreditEvent": {
+      "$ref": "#/$defs/TrancheCreditEvent"
+    },
     "TrancheDraw": {
       "$ref": "#/$defs/TrancheDraw"
     },
@@ -5021,6 +5027,17 @@
           "$ref": "#/$defs/d_9c3fc047c6fea21344ad",
           "description": "Unique instrument identifier"
         },
+        "index_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/d_9c3fc047c6fea21344ad"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Contractual index for coupon conventions, fixings and calibrated Hull-White parameters.\nWhen omitted the projection curve identifier is also the contractual index."
+        },
         "instrument_pricing_overrides": {
           "$ref": "#/$defs/d_c08279a20372931820e0",
           "description": "Instrument-owned pricing inputs."
@@ -6096,10 +6113,21 @@
           ],
           "description": "Optional holiday calendar id"
         },
+        "copula": {
+          "$ref": "#/$defs/TrancheCopula",
+          "description": "Contract's selected dependence law, used across valuation and risk."
+        },
         "coupon_bp": {
           "description": "Running coupon in basis points (e.g., 100 = 1.00%)",
           "format": "double",
           "type": "number"
+        },
+        "credit_events": {
+          "description": "Original-pool loss and recovery increments by recognition date. An empty history is pristine.",
+          "items": {
+            "$ref": "#/$defs/TrancheCreditEvent"
+          },
+          "type": "array"
         },
         "credit_index_id": {
           "$ref": "#/$defs/d_9c3fc047c6fea21344ad",
@@ -6134,6 +6162,13 @@
           "description": "Index name (e.g., \"CDX.NA.IG\", \"CDX.NA.HY\", \"iTraxx EUR\")",
           "type": "string"
         },
+        "index_version": {
+          "description": "Published version of this index series, starting at one.",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
         "instrument_pricing_overrides": {
           "$ref": "#/$defs/d_c08279a20372931820e0",
           "description": "Instrument-owned pricing inputs."
@@ -6149,12 +6184,6 @@
         "notional": {
           "$ref": "#/$defs/d_4ba43030fede59fe5993",
           "description": "Notional amount of the tranche"
-        },
-        "realized_loss": {
-          "default": 0,
-          "description": "Realized (settled) loss on the reference pool as a decimal fraction of\nthe original portfolio notional, in `[0, 1]`.",
-          "format": "double",
-          "type": "number"
         },
         "scenario_pricing_overrides": {
           "$ref": "#/$defs/d_f80c8a31d359e1cb5dd4",
@@ -6211,6 +6240,7 @@
         "id",
         "index_name",
         "series",
+        "index_version",
         "attach_pct",
         "detach_pct",
         "notional",
@@ -6221,6 +6251,8 @@
         "discount_curve_id",
         "credit_index_id",
         "side",
+        "credit_events",
+        "copula",
         "date_regime",
         "attributes"
       ],
@@ -29699,6 +29731,83 @@
         "deferred_interest",
         "maturity",
         "attributes"
+      ],
+      "type": "object"
+    },
+    "TrancheCopula": {
+      "description": "Explicit source of the copula used by a tranche and its risk calculations.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Use the authored copula with the market's qualified base correlation.",
+          "properties": {
+            "spec": {
+              "$ref": "#/$defs/CopulaSpec",
+              "description": "Fully specified dependence law."
+            },
+            "type": {
+              "const": "explicit",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "spec"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Use the fitted Student-t degrees of freedom and its fixed correlation basis.",
+          "properties": {
+            "fit_id": {
+              "description": "Authored ID of the fitted Student-t law, fixed correlation and tranche identity.",
+              "type": "string"
+            },
+            "type": {
+              "const": "fitted_student_t",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "fit_id"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "TrancheCreditEvent": {
+      "additionalProperties": false,
+      "description": "Recognized principal loss and recovery at the close of one credit event date.",
+      "properties": {
+        "date": {
+          "$ref": "#/$defs/d_1b2ccb88c9229e7463e8",
+          "description": "Recognition date. The change affects opening outstanding the following day."
+        },
+        "exited_issuers": {
+          "description": "Original-roster issuer IDs exiting a named pool on this date. Empty for a homogeneous pool.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "loss": {
+          "description": "Incremental recognized loss as a fraction of original pool principal.",
+          "format": "double",
+          "type": "number"
+        },
+        "recovered": {
+          "description": "Incremental recovered principal as a fraction of original pool principal.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "date",
+        "exited_issuers",
+        "loss",
+        "recovered"
       ],
       "type": "object"
     },

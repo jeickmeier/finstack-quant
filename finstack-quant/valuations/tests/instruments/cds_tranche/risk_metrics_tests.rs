@@ -555,7 +555,14 @@ fn affine_coupon_matches_public_repricing_with_upfront_and_seasoned_losses() {
     for side in [PayReceive::Pay, PayReceive::Receive] {
         let mut tranche = mezzanine_tranche();
         tranche.side = side;
-        tranche.realized_loss = 0.01;
+        tranche.credit_events = vec![
+            finstack_quant_valuations_credit::cds_tranche::TrancheCreditEvent {
+                date: time::macros::date!(2000 - 01 - 01),
+                exited_issuers: vec![],
+                loss: 0.01,
+                recovered: 0.006,
+            },
+        ];
         tranche.coupon_bp = 0.0;
         tranche.upfront = Some((
             as_of + time::Duration::days(7),

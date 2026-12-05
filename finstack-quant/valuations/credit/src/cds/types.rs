@@ -73,20 +73,6 @@ use finstack_quant_valuations_core::impl_instrument_base;
 use crate::{PremiumLegSpec, ProtectionLegSpec};
 use finstack_quant_valuations_core::instruments::PayReceive;
 
-/// Resolve a meta documentation clause (e.g., `IsdaNa`, `IsdaEu`) to its
-/// concrete restructuring variant. Concrete clauses pass through unchanged.
-fn resolve_doc_clause(clause: CdsDocClause) -> CdsDocClause {
-    match clause {
-        CdsDocClause::IsdaNa
-        | CdsDocClause::IsdaAs
-        | CdsDocClause::IsdaAu
-        | CdsDocClause::IsdaNz => CdsDocClause::Xr14,
-        CdsDocClause::IsdaEu => CdsDocClause::Mm14,
-        // Concrete clauses pass through
-        other => other,
-    }
-}
-
 /// Credit Default Swap instrument.
 ///
 /// # Market Standards & Citations (Week 5)
@@ -315,8 +301,9 @@ impl CreditDefaultSwap {
     ///
     /// The result is expressed in basis points and uses this contract's
     /// valuation convention, premium schedule, discount curve, hazard curve,
-    /// and recovery assumption. This narrow entry point supports calibration
-    /// residuals without exposing the internal CDS pricer.
+    /// and recovery assumption. Bloomberg CDSW clean full-premium presentation
+    /// uses the full annuity in this measure. Use [`Self::zero_upfront_spread`]
+    /// for the running coupon that reprices a no-upfront contract at zero PV.
     ///
     /// # Arguments
     ///
@@ -335,9 +322,33 @@ impl CreditDefaultSwap {
         as_of: finstack_quant_core::dates::Date,
     ) -> finstack_quant_core::Result<f64> {
         finstack_quant_valuations_core::instruments::Instrument::validate_for_pricing(self)?;
-        let discount = market.get_discount(self.premium_leg.discount_curve_id.as_str())?;
+        let discount = market.get_discounting(self.premium_leg.discount_curve_id.as_str())?;
         let hazard = market.get_hazard(self.protection_leg.credit_curve_id.as_str())?;
         par_spread(self, discount.as_ref(), hazard.as_ref(), as_of)
+    }
+
+    /// Running coupon in basis points that gives zero PV without an upfront payment.
+    ///
+    /// A clean valuation uses the full premium annuity less accrued premium per
+    /// unit coupon. This is the equivalent running quote for hazard spread risk.
+    ///
+    /// # Arguments
+    ///
+    /// * `market` - Snapshot containing this CDS's discount and calibrated hazard curves.
+    /// * `as_of` - Valuation date for cashflow eligibility and accrued premium.
+    ///
+    /// # Errors
+    /// Returns an error for invalid CDS terms, missing curves, inconsistent recovery,
+    /// or a nonpositive or numerically unusable annuity.
+    pub fn zero_upfront_spread(
+        &self,
+        market: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: Date,
+    ) -> finstack_quant_core::Result<f64> {
+        finstack_quant_valuations_core::instruments::Instrument::validate_for_pricing(self)?;
+        let discount = market.get_discounting(self.premium_leg.discount_curve_id.as_str())?;
+        let hazard = market.get_hazard(self.protection_leg.credit_curve_id.as_str())?;
+        super::pricing::zero_upfront_spread(self, discount.as_ref(), &hazard, as_of)
     }
 
     /// Accrued premium fraction for a clean quote on this CDS.
@@ -638,7 +649,7 @@ impl CreditDefaultSwap {
     #[must_use]
     pub fn doc_clause_effective(&self) -> CdsDocClause {
         match self.doc_clause {
-            Some(clause) => resolve_doc_clause(clause),
+            Some(clause) => clause.effective(),
             None => match self.convention {
                 CdsConvention::IsdaNa | CdsConvention::IsdaAs | CdsConvention::Custom => {
                     CdsDocClause::Xr14
@@ -731,7 +742,7 @@ impl CreditDefaultSwap {
     ) -> finstack_quant_core::Result<f64> {
         // Unchecked kernel: every caller enters through the validated pricing
         // lifecycle (`Instrument::value*` or the pricer registry).
-        let disc = market.get_discount(&self.premium_leg.discount_curve_id)?;
+        let disc = market.get_discounting(&self.premium_leg.discount_curve_id)?;
         let surv = market.get_hazard(&self.protection_leg.credit_curve_id)?;
         npv_full(self, disc.as_ref(), surv.as_ref(), as_of)
     }

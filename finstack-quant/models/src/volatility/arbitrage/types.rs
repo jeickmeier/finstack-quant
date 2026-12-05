@@ -130,6 +130,8 @@ pub struct ArbitrageReport {
     pub status: ArbitrageStatus,
     /// One entry per selected family, in evaluation order.
     pub coverage: Vec<CheckCoverage>,
+    /// Missing or point-only forward-moneyness coverage for adjacent expiry pairs.
+    pub calendar_coverage_gaps: Vec<String>,
     /// Count of violations by type.
     pub counts_by_type: BTreeMap<ArbitrageType, usize>,
 }
@@ -142,6 +144,7 @@ struct RawArbitrageReport {
     violations: Vec<ArbitrageViolation>,
     status: ArbitrageStatus,
     coverage: Vec<CheckCoverage>,
+    calendar_coverage_gaps: Vec<String>,
     counts_by_type: BTreeMap<ArbitrageType, usize>,
 }
 
@@ -177,7 +180,20 @@ impl TryFrom<RawArbitrageReport> for ArbitrageReport {
         if raw.coverage.is_empty() || raw.violations.len() != breaches {
             return Err(invalid());
         }
-        let report = Self::from_violations(raw.vol_surface_id, raw.violations, raw.coverage);
+        let missing_calendar_probes = raw
+            .coverage
+            .iter()
+            .find(|entry| entry.check == "calendar_spread")
+            .map_or(0, |entry| entry.required - entry.evaluated);
+        if raw.calendar_coverage_gaps.len() > missing_calendar_probes {
+            return Err(invalid());
+        }
+        let report = Self::from_violations(
+            raw.vol_surface_id,
+            raw.violations,
+            raw.coverage,
+            raw.calendar_coverage_gaps,
+        );
         if report.status != raw.status || report.counts_by_type != raw.counts_by_type {
             return Err(invalid());
         }
@@ -190,6 +206,7 @@ impl ArbitrageReport {
         vol_surface_id: String,
         violations: Vec<ArbitrageViolation>,
         coverage: Vec<CheckCoverage>,
+        calendar_coverage_gaps: Vec<String>,
     ) -> Self {
         let mut counts_by_type = BTreeMap::new();
         for violation in &violations {
@@ -211,6 +228,7 @@ impl ArbitrageReport {
             violations,
             status,
             coverage,
+            calendar_coverage_gaps,
             counts_by_type,
         }
     }

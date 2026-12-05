@@ -72,7 +72,7 @@ impl InterestRateSwap {
     /// the curve-level positivity check in `df_between_dates`.
     pub(crate) fn pv_fixed_leg(
         &self,
-        disc: &finstack_quant_core::market_data::term_structures::DiscountCurve,
+        disc: &dyn Discounting,
         as_of: Date,
     ) -> finstack_quant_core::Result<f64> {
         let sched = crate::irs::cashflow::fixed_leg_schedule(self)?;
@@ -149,7 +149,7 @@ impl InterestRateSwap {
         {
             return Ok(0.0);
         }
-        let disc = context.get_discount(self.fixed_leg.discount_curve_id.as_ref())?;
+        let disc = context.get_discounting(self.fixed_leg.discount_curve_id.as_ref())?;
         let float_sched = crate::irs::cashflow::float_leg_schedule_with_curves_as_of(
             self,
             Some(context),
@@ -244,7 +244,7 @@ pub(crate) fn compute_pv_raw(
     {
         return Ok(0.0);
     }
-    let disc = context.get_discount(irs.fixed_leg.discount_curve_id.as_ref())?;
+    let disc = context.get_discounting(irs.fixed_leg.discount_curve_id.as_ref())?;
     let pv_fixed = irs.pv_fixed_leg(disc.as_ref(), as_of)?;
     let pv_float = compute_float_leg_pv(irs, context, as_of)?;
 

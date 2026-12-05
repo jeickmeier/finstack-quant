@@ -26,9 +26,7 @@ use finstack_quant_core::math::Compounding;
 use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
 use finstack_quant_core::types::CurveId;
 use finstack_quant_valuations_rates::deposit::Deposit;
-use finstack_quant_valuations_rates::fra::ForwardRateAgreement;
 use finstack_quant_valuations_rates::ir_future::InterestRateFuture;
-use finstack_quant_valuations_rates::irs::InterestRateSwap;
 use std::cell::Cell;
 
 /// Parameters for constructing a `ForwardCurveTarget`.
@@ -89,6 +87,33 @@ impl ForwardCurveTarget {
         // Forward-curve preflight: prepare quotes; both the discount curve (already in
         // `context`) and the forward curve being built are registered so projected legs
         // price against the right curves.
+        let mut benchmark = None;
+        for quote in quotes {
+            let MarketQuote::Rates(quote) = quote else {
+                return Err(finstack_quant_core::Error::Validation(
+                    "Forward curve calibration requires rate quotes".into(),
+                ));
+            };
+            super::setup::validate_rate_currency(quote, params.currency)?;
+            let index = super::setup::rate_quote_index_id(quote)?;
+            let conventions = super::setup::rate_quote_index(quote)?;
+            if benchmark
+                .replace(index)
+                .is_some_and(|previous| previous != index)
+            {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "Forward curve {} requires quotes on one fixing benchmark",
+                    params.curve_id
+                )));
+            }
+            if params.index_tenor.is_some() && conventions.tenor != params.index_tenor {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "Forward quote {} references {} with a different index tenor",
+                    quote.id(),
+                    index
+                )));
+            }
+        }
         let prepared = prepare_rate_calibration_quotes(
             quotes,
             params.base_date,
@@ -145,6 +170,12 @@ impl ForwardCurveTarget {
                 }
             ),
         )?;
+        let observations = target.projected_benchmark_rates(&curve, &prepared_quotes)?;
+        report = crate::validation::attach_validation_result(
+            report,
+            target.validate_benchmark_rates(&observations),
+            &config,
+        );
         let rate_calibration = rate_calibration_recipe(
             crate::api::schema::StepParams::Forward(params.clone()),
             curve_day_count,
@@ -166,8 +197,91 @@ impl ForwardCurveTarget {
         Ok((curve, report))
     }
 
-    /// Return the deposit accrual interval `(start_date, maturity)`.
-    fn deposit_interval(&self, pq: &PreparedQuote<RateQuote>) -> Result<(Date, Date)> {
+    /// Reuse the same instrument schedules and index day counts as quote pricing.
+    fn projected_benchmark_rates<'a>(
+        &self,
+        curve: &ForwardCurve,
+        quotes: &'a [PreparedQuote<RateQuote>],
+    ) -> Result<Vec<(&'a str, Date, f64)>> {
+        use finstack_quant_cashflows::CashflowScheduleSource;
+        use finstack_quant_valuations_rates::{fra::ForwardRateAgreement, irs::InterestRateSwap};
+        let as_of = self.params.base_date;
+        self.scratch.with_curve(curve, |ctx| {
+            let mut rates = Vec::new();
+            for pq in quotes {
+                let id = pq.quote.id();
+                let invalid_type = || finstack_quant_core::Error::Validation(format!(
+                    "Forward benchmark {id} has an inconsistent prepared instrument"
+                ));
+                let mut record = |date, rate| rates.push((id.as_str(), date, rate));
+                match pq.quote.as_ref() {
+                    RateQuote::Deposit { .. } => {
+                        let (date, rate, _) = Self::deposit_projection(curve, pq)?;
+                        record(date, rate);
+                    }
+                    RateQuote::Fra { .. } => {
+                        let fra = pq.instrument.as_any().downcast_ref::<ForwardRateAgreement>().ok_or_else(invalid_type)?;
+                        let fixing = fra.resolved_fixing_date()?;
+                        if fixing >= as_of && fra.start_date > as_of {
+                            let accrual = fra.day_count.year_fraction(fra.start_date, fra.maturity, DayCountContext::default())?;
+                            record(fixing, curve.rate_between_dates(fra.start_date, fra.maturity, accrual)?);
+                        }
+                    }
+                    RateQuote::Futures { .. } => {
+                        let future = pq.instrument.as_any().downcast_ref::<InterestRateFuture>().ok_or_else(invalid_type)?;
+                        for (date, rate) in future.projected_index_rates(ctx, as_of)? {
+                            record(date, rate);
+                        }
+                    }
+                    RateQuote::Swap { .. } => {
+                        let swap = pq.instrument.as_any().downcast_ref::<InterestRateSwap>().ok_or_else(invalid_type)?;
+                        let schedule = swap.raw_cashflow_schedule(ctx, as_of)?;
+                        use finstack_quant_cashflows::builder::FloatingLegCompounding;
+                        let uses_same_day_print = matches!(swap.float_leg.compounding,
+                            FloatingLegCompounding::Simple | FloatingLegCompounding::SimpleAverage);
+                        for fixing in &schedule.get_meta().projected_fixings {
+                            if fixing.date < as_of {
+                                continue;
+                            }
+                            // Term-rate coupons use an available same-day publication.
+                            // Compounded OIS is valued before the overnight publication.
+                            if uses_same_day_print && fixing.date == as_of
+                                && ctx.get_series(&fixing.series_id)
+                                    .and_then(|series| series.get_value_exact(as_of)).is_ok() {
+                                continue;
+                            }
+                            let rate = fixing.value.ok_or_else(|| finstack_quant_core::Error::Validation(format!(
+                                "Forward benchmark {id} has an unavailable projected fixing on {}", fixing.date
+                            )))?;
+                            record(fixing.date, rate);
+                        }
+                    }
+                }
+            }
+            Ok(rates)
+        })
+    }
+
+    fn validate_benchmark_rates(&self, observations: &[(&str, Date, f64)]) -> Result<()> {
+        let policy = &self.params.config.validation;
+        for (id, date, rate) in observations {
+            let below_floor = (policy.check_forward_positivity || policy.check_arbitrage)
+                && *rate < policy.min_forward_rate;
+            if !rate.is_finite() || below_floor || *rate > policy.max_forward_rate {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "Forward benchmark {id} projected rate {rate} on {date} outside contractual simple rate limits [{}, {}]",
+                    policy.min_forward_rate, policy.max_forward_rate
+                )));
+            }
+        }
+        Ok(())
+    }
+
+    /// Date, contractual simple index rate, and accrual fraction used by both the fit and the bounds check.
+    fn deposit_projection(
+        curve: &ForwardCurve,
+        pq: &PreparedQuote<RateQuote>,
+    ) -> Result<(Date, f64, f64)> {
         let deposit = pq
             .instrument
             .as_any()
@@ -178,82 +292,13 @@ impl ForwardCurveTarget {
                     pq.quote.id()
                 ))
             })?;
-        Ok((deposit.start_date, deposit.maturity))
-    }
-
-    /// Return the contractual terminal projection date for a quote.
-    fn pillar_date(&self, pq: &PreparedQuote<RateQuote>) -> Result<Date> {
-        match pq.quote.as_ref() {
-            RateQuote::Deposit { .. } => Ok(self.deposit_interval(pq)?.1),
-            RateQuote::Fra { .. } => {
-                let fra = pq
-                    .instrument
-                    .as_any()
-                    .downcast_ref::<ForwardRateAgreement>()
-                    .ok_or_else(|| {
-                        finstack_quant_core::Error::Validation(format!(
-                            "Forward FRA quote {} did not build a ForwardRateAgreement",
-                            pq.quote.id()
-                        ))
-                    })?;
-                Ok(fra.maturity)
-            }
-            RateQuote::Futures { .. } => {
-                let future = pq
-                    .instrument
-                    .as_any()
-                    .downcast_ref::<InterestRateFuture>()
-                    .ok_or_else(|| {
-                        finstack_quant_core::Error::Validation(format!(
-                            "Forward futures quote {} did not build an InterestRateFuture",
-                            pq.quote.id()
-                        ))
-                    })?;
-                Ok(future.resolve_dates()?.2)
-            }
-            RateQuote::Swap { .. } => {
-                let swap = pq
-                    .instrument
-                    .as_any()
-                    .downcast_ref::<InterestRateSwap>()
-                    .ok_or_else(|| {
-                        finstack_quant_core::Error::Validation(format!(
-                            "Forward swap quote {} did not build an InterestRateSwap",
-                            pq.quote.id()
-                        ))
-                    })?;
-                let schedule = finstack_quant_cashflows::builder::build_periods(
-                    finstack_quant_cashflows::builder::BuildPeriodsParams {
-                        start: swap.float_leg.start,
-                        end: swap.float_leg.end,
-                        frequency: swap.float_leg.frequency,
-                        stub: swap.float_leg.stub,
-                        business_day_convention: swap.float_leg.business_day_convention,
-                        calendar_id: swap
-                            .float_leg
-                            .calendar_id
-                            .as_deref()
-                            .unwrap_or(finstack_quant_core::dates::WEEKENDS_ONLY_ID),
-                        end_of_month: swap.float_leg.end_of_month,
-                        day_count: finstack_quant_core::dates::DayCount::Act365F,
-                        payment_lag_days: swap.float_leg.payment_lag_days,
-                        reset_lag_days: None,
-                        adjust_accrual_dates: false,
-                        roll_rule: finstack_quant_cashflows::builder::RollRule::None,
-                    },
-                )?;
-                schedule
-                    .last()
-                    .map(|period| period.accrual_end.max(period.payment_date))
-                    .ok_or_else(|| finstack_quant_core::Error::Calibration {
-                        message: format!(
-                            "Forward swap quote {} produced an empty floating schedule",
-                            pq.quote.id()
-                        ),
-                        category: "global_solve".to_string(),
-                    })
-            }
-        }
+        let accrual = deposit.day_count.year_fraction(
+            deposit.start_date,
+            deposit.maturity,
+            DayCountContext::default(),
+        )?;
+        let rate = curve.rate_between_dates(deposit.start_date, deposit.maturity, accrual)?;
+        Ok((deposit.start_date, rate, accrual))
     }
 }
 
@@ -273,7 +318,7 @@ impl GlobalSolveTarget for ForwardCurveTarget {
 
         let mut entries = Vec::with_capacity(quotes.len());
         for pq in quotes {
-            let pillar_date = self.pillar_date(pq)?;
+            let pillar_date = pq.pillar_date;
             let pillar_time = self.params.time_day_count.year_fraction(
                 self.params.base_date,
                 pillar_date,
@@ -396,7 +441,8 @@ impl GlobalSolveTarget for ForwardCurveTarget {
         }
         self.scratch.with_curve(curve, |ctx| {
             for (residual, pq) in residuals.iter_mut().zip(quotes) {
-                if !self.params.residual_notional.is_finite() || self.params.residual_notional <= 0.0
+                if !self.params.residual_notional.is_finite()
+                    || self.params.residual_notional <= 0.0
                 {
                     return Err(finstack_quant_core::Error::Validation(format!(
                         "Invalid residual_notional {}: expected finite positive value",
@@ -407,28 +453,9 @@ impl GlobalSolveTarget for ForwardCurveTarget {
                 // being fitted. Convert the index-basis forward error into PV per
                 // unit notional (`τ·Δr`) so deposits share residual space with
                 // FRA / futures / swap `value_raw / notional`.
-                *residual = if let RateQuote::Deposit { rate, index, .. } = pq.quote.as_ref() {
-                    let (start, end) = self.deposit_interval(pq)?;
-                    let idx_conv =
-                        finstack_quant_valuations_core::market::conventions::ConventionRegistry::try_global()?
-                            .require_rate_index(index)?;
-                    let deposit_accrual = idx_conv.day_count.year_fraction(
-                        start,
-                        end,
-                        DayCountContext::default(),
-                    )?;
-                    if deposit_accrual <= 0.0 {
-                        return Err(finstack_quant_core::Error::Calibration {
-                            message: format!(
-                                "Forward deposit quote {} has non-positive accrual {deposit_accrual}",
-                                pq.quote.id()
-                            ),
-                            category: "global_solve".to_string(),
-                        });
-                    }
-                    let growth =
-                        curve.rate_between_dates(start, end, deposit_accrual)? * deposit_accrual;
-                    growth - rate * deposit_accrual
+                *residual = if let RateQuote::Deposit { rate, .. } = pq.quote.as_ref() {
+                    let (_, projected, accrual) = Self::deposit_projection(curve, pq)?;
+                    (projected - rate) * accrual
                 } else {
                     pq.instrument.value_raw(ctx, self.params.base_date)?
                         / self.params.residual_notional
@@ -828,6 +855,22 @@ mod tests {
             .expect("mixed day-count deposit global solve");
         assert!(report.success, "{}", report.convergence_reason);
 
+        let observations = target
+            .projected_benchmark_rates(&curve, &quotes)
+            .expect("actual index forwards");
+        let mut target = target;
+        target.params.config.validation.max_forward_rate = 0.0501;
+        target
+            .validate_benchmark_rates(&observations)
+            .expect("5% contractual ACT/360 passes even though ACT/365F exceeds 5.01%");
+        target.params.config.validation.max_forward_rate = 0.0499;
+        assert!(
+            target
+                .validate_benchmark_rates(&observations)
+                .expect_err("5% exceeds cap")
+                .to_string()
+                .contains("DEP-180D")
+        );
         for (days, quote_rate) in [(90_f64, 0.04), (180_f64, 0.05)] {
             let t_end = days / 365.0;
             let growth = curve
@@ -959,8 +1002,8 @@ mod tests {
             let quote = MarketQuote::Rates(RateQuote::Fra {
                 id: QuoteId::new("FRA-3X6"),
                 index: finstack_quant_core::types::IndexId::new("USD-SOFR-3M"),
-                start: crate::quotes::Pillar::Date(base_date + time::Duration::days(90)),
-                end: crate::quotes::Pillar::Date(base_date + time::Duration::days(180)),
+                start: crate::quotes::Pillar::Date(time::macros::date!(2025 - 04 - 01)),
+                end: crate::quotes::Pillar::Date(time::macros::date!(2025 - 07 - 01)),
                 rate: 0.04,
             });
             let params = ForwardCurveParams {
@@ -998,14 +1041,13 @@ mod tests {
 
         assert_eq!(act365f.day_count(), DayCount::Act365F);
         assert_eq!(act360.day_count(), DayCount::Act360);
-        let base_date = Date::from_calendar_date(2025, Month::January, 1).expect("valid date");
-        let start = base_date + time::Duration::days(90);
-        let end = base_date + time::Duration::days(180);
+        let start = time::macros::date!(2025 - 04 - 01);
+        let end = time::macros::date!(2025 - 07 - 01);
         for curve in [&act365f, &act360] {
             let growth = curve.df_on_date(start).expect("start DF")
                 / curve.df_on_date(end).expect("end DF")
                 - 1.0;
-            let index_rate = growth / (90.0 / 360.0);
+            let index_rate = growth / ((end - start).whole_days() as f64 / 360.0);
             assert!(
                 (index_rate - 0.04).abs() < 1e-8,
                 "a curve-clock change must preserve the quoted ACT/360 rate; got {index_rate}"
@@ -1031,8 +1073,9 @@ mod tests {
         let grid_360 = act360.knots();
         assert_eq!(grid_365.len(), 2);
         assert_eq!(grid_360.len(), 2);
-        assert!((grid_365[1] - 180.0 / 365.0).abs() < 1e-12);
-        assert!((grid_360[1] - 180.0 / 360.0).abs() < 1e-12);
+        let days_to_pillar = (end - act365f.base_date()).whole_days() as f64;
+        assert!((grid_365[1] - days_to_pillar / 365.0).abs() < 1e-12);
+        assert!((grid_360[1] - days_to_pillar / 360.0).abs() < 1e-12);
     }
 
     #[test]
@@ -1060,7 +1103,7 @@ mod tests {
                     curve_id: CurveId::new("USD-FWD"),
                     currency: Currency::USD,
                     base_date,
-                    index_tenor: Some(Tenor::quarterly()),
+                    index_tenor: (contract == "CME:ED").then(Tenor::quarterly),
                     discount_curve_id: CurveId::new("USD-OIS"),
                     method: CalibrationMethod::GlobalSolve {
                         use_analytical_jacobian: false,

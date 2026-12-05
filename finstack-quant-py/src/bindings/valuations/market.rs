@@ -88,6 +88,11 @@ crate::bindings::macros::py_getters!(PyRateIndexConventions("RateIndexConvention
 
     default_payment_frequency -> String = s.inner.default_payment_frequency.to_string();
 
+    fixing_calendar_id -> String = s.inner.fixing_calendar_id.clone();
+    swap_end_of_month -> bool = s.inner.swap_end_of_month;
+
+    swap_stub -> PyResult<String> = label(&s.inner.swap_stub);
+
     default_payment_lag_days -> i32 = s.inner.default_payment_lag_days;
 
     default_reset_lag_days -> i32 = s.inner.default_reset_lag_days;

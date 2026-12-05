@@ -77,6 +77,8 @@
 //! - [`finstack_quant_models::correlation`] for copula model implementations
 //! - Base correlation calibration via plan-driven `calibration::api`
 
+mod basis;
+pub use basis::{TrancheCopula, TrancheCreditEvent};
 pub(crate) mod metrics;
 pub(crate) mod parameters;
 pub(crate) mod pricing;

@@ -1059,7 +1059,7 @@ pub fn create_institutional_portfolio(num_positions: usize) -> Portfolio {
     // 13. CDS Tranches
     for i in 0..positions_per_exotic.min(2) {
         let tranche_id = format!("CDSTRANCHE_{}", i);
-        let tranche_params = CdsTrancheParams::equity_tranche(
+        let tranche_params = CdsTrancheParams::gaussian_equity_tranche(
             "CDX.NA.IG",
             42,
             Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"),

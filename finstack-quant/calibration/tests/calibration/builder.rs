@@ -38,7 +38,7 @@ fn missing_quote_set_fails_fast() {
                 method: CalibrationMethod::Bootstrap,
                 interpolation: Default::default(),
                 extrapolation: ExtrapolationPolicy::Extend,
-                pricing_discount_id: None,
+                overnight_projection: None,
                 pricing_forward_id: None,
                 conventions: Default::default(),
             }),
@@ -92,7 +92,7 @@ fn plan_and_envelope_serde_roundtrip() {
                 method: CalibrationMethod::Bootstrap,
                 interpolation: Default::default(),
                 extrapolation: ExtrapolationPolicy::Extend,
-                pricing_discount_id: None,
+                overnight_projection: None,
                 pricing_forward_id: None,
                 conventions: Default::default(),
             }),
@@ -167,7 +167,12 @@ fn two_step_envelope(use_parallel: bool) -> CalibrationEnvelope {
         method: CalibrationMethod::Bootstrap,
         interpolation: Default::default(),
         extrapolation: ExtrapolationPolicy::Extend,
-        pricing_discount_id: None,
+        overnight_projection: Some(
+            finstack_quant_core::market_data::term_structures::OvernightProjection {
+                index_id: "USD-OIS".into(),
+                projection_curve_id: curve_id.into(),
+            },
+        ),
         pricing_forward_id: None,
         conventions: Default::default(),
     };

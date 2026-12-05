@@ -2,18 +2,15 @@
 //! settlement for `CdsTranchePricer`.
 
 use super::prepared::{PeriodTiming, PreparedProjection};
-use super::pricer::{
-    BESPOKE_SETTLEMENT_DAYS, CdsTranchePricer, EffectiveStructure, INDEX_SETTLEMENT_DAYS,
-    ProjectedDiscountedRow,
-};
+use super::pricer::{CdsTranchePricer, EffectiveStructure, ProjectedDiscountedRow};
 use crate::cds_tranche::CdsTranche;
 use finstack_quant_cashflows::builder::{CashFlowMeta, CashFlowSchedule};
-use finstack_quant_core::dates::{Date, DateExt, HolidayCalendar, calendar_by_id_strict};
+use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::math::units::BASIS_POINTS_PER_UNIT;
 use finstack_quant_core::money::Money;
-use finstack_quant_core::{Error, Result};
+use finstack_quant_core::{Error, InputError, Result};
 use finstack_quant_models::correlation::{Copula, CopulaSpec, GaussianCopula};
 use std::sync::Arc;
 
@@ -45,10 +42,24 @@ impl CdsTranchePricer {
             .conditional_default_prob(default_threshold, factor_realization, correlation)
             .clamp(0.0, 1.0)
     }
+    /// Resolve the explicit dependence law and fit basis selected for this trade.
+    ///
+    /// # Arguments
+    ///
+    /// * `tranche` - Contract carrying the selected literal model or fitted df ID.
+    /// * `market` - Snapshot providing the fitted law and its qualified tranche and correlation basis.
+    pub fn for_tranche(tranche: &CdsTranche, market: &MarketContext) -> Result<Self> {
+        let (copula, correlation) = tranche.copula.resolve(market, tranche)?;
+        let mut pricer = Self::with_copula(copula)?;
+        pricer.fixed_correlation = correlation;
+        Ok(pricer)
+    }
+
     /// Create a new one-factor Gaussian copula pricer.
     pub fn new() -> Self {
         Self {
             copula_spec: CopulaSpec::Gaussian,
+            fixed_correlation: None,
             copula: Arc::new(GaussianCopula::new()),
             student_t_rules: Default::default(),
         }
@@ -78,12 +89,30 @@ impl CdsTranchePricer {
             .map_err(|error| Error::Validation(error.to_string()))?;
         Ok(Self {
             copula_spec,
+            fixed_correlation: None,
             copula: Arc::from(copula),
             student_t_rules: Default::default(),
         })
     }
 
-    /// Price a CDS tranche using the Gaussian Copula model.
+    /// Price on a single flat asset correlation for the specified copula.
+    ///
+    /// # Arguments
+    ///
+    /// * `copula_spec` - Dependence law used in both attachment and detachment loss legs.
+    /// * `correlation` - Finite fixed asset correlation in [0, 1), shared by both legs.
+    pub fn with_fixed_correlation(copula_spec: CopulaSpec, correlation: f64) -> Result<Self> {
+        if !(0.0..1.0).contains(&correlation) {
+            return Err(Error::Validation(
+                "tranche correlation must be in [0,1)".into(),
+            ));
+        }
+        let mut pricer = Self::with_copula(copula_spec)?;
+        pricer.fixed_correlation = Some(correlation);
+        Ok(pricer)
+    }
+
+    /// Price a CDS tranche using this pricer’s dependence model.
     ///
     /// # Arguments
     /// * `tranche` - The CDS tranche to price
@@ -102,9 +131,8 @@ impl CdsTranchePricer {
     ///
     /// # Settlement Convention
     ///
-    /// Uses ISDA standard settlement:
-    /// - Index CDS tranches (CDX, iTraxx): T+1 business days (Big Bang 2009)
-    /// - Bespoke tranches: T+3 business days
+    /// The upfront specifies its own settlement date. Premium is accrued from
+    /// the contractual schedule, including the running period at the valuation close.
     #[must_use = "pricing result should be used"]
     pub fn price_tranche(
         &self,
@@ -159,12 +187,11 @@ impl CdsTranchePricer {
                 },
             );
         }
-        let inputs = self.prepare_projection_inputs(tranche, market, as_of)?;
-        let valuation_date = inputs.valuation_date;
         let flows = self
-            .project_prepared_rows(
-                &inputs,
-                inputs.index.base_correlation_curve(),
+            .project_coupon_rows(
+                tranche,
+                market,
+                as_of,
                 tranche.coupon_bp / BASIS_POINTS_PER_UNIT,
                 false,
             )?
@@ -189,7 +216,7 @@ impl CdsTranchePricer {
                         .map(ToString::to_string)
                         .collect(),
                     commitment: None,
-                    issue_date: tranche.contractual_start_date(valuation_date),
+                    issue_date: tranche.contractual_start_date(as_of),
                     maturity: Some(tranche.maturity),
                 },
             },
@@ -220,6 +247,9 @@ impl CdsTranchePricer {
         coupon: f64,
         include_tiny_premiums: bool,
     ) -> Result<Vec<ProjectedDiscountedRow>> {
+        if tranche.fully_eroded() {
+            return self.eroded_rows(tranche, as_of, coupon);
+        }
         let inputs = self.prepare_projection_inputs(tranche, market_ctx, as_of)?;
         self.project_prepared_rows(
             &inputs,
@@ -248,22 +278,63 @@ impl CdsTranchePricer {
         Ok(pv)
     }
 
+    pub(crate) fn resolve_index(
+        &self,
+        tranche: &CdsTranche,
+        market_ctx: &MarketContext,
+    ) -> Result<Arc<finstack_quant_core::market_data::term_structures::CreditIndexData>> {
+        let index_error = |error| match error {
+            Error::Input(InputError::NotFound { id }) if id == tranche.credit_index_id.as_str() => {
+                InputError::NotFound {
+                    id: format!(
+                        "Credit index '{id}' required for tranche '{}' pricing",
+                        tranche.id
+                    ),
+                }
+                .into()
+            }
+            other => other,
+        };
+        if self.fixed_correlation.is_some() {
+            return market_ctx
+                .get_credit_index(&tranche.credit_index_id)
+                .map_err(index_error);
+        }
+        let index = market_ctx
+            .get_tranche_index(
+                &tranche.credit_index_id,
+                tranche.series,
+                tranche.index_version,
+                tranche.maturity,
+            )
+            .map_err(index_error)?;
+        if let Some(binding) = index
+            .correlation_bindings()
+            .iter()
+            .find(|binding| binding.curve_id == *index.base_correlation_curve().id())
+            && binding.copula_fingerprint
+                != finstack_quant_core::canonical::content_hash(&self.copula_spec)?
+        {
+            return Err(Error::Validation(format!(
+                "Tranche {} requests a different copula from the fit for {}",
+                tranche.id, binding.curve_id,
+            )));
+        }
+        Ok(index)
+    }
+
     pub(super) fn prepare_projection_inputs(
         &self,
         tranche: &CdsTranche,
         market_ctx: &MarketContext,
         as_of: Date,
     ) -> Result<PreparedProjection> {
-        let index_data_arc = market_ctx
-            .get_credit_index(&tranche.credit_index_id)
-            .map_err(|_| {
-                finstack_quant_core::Error::Input(finstack_quant_core::InputError::NotFound {
-                    id: format!(
-                        "Credit index '{}' required for tranche '{}' pricing",
-                        tranche.credit_index_id, tranche.id
-                    ),
-                })
-            })?;
+        if tranche.credit_events.iter().any(|event| event.date > as_of) {
+            return Err(Error::Validation(
+                "recognized tranche credit event follows valuation close".into(),
+            ));
+        }
+        let index_data_arc = self.resolve_index(tranche, market_ctx)?;
         if as_of < tranche.maturity && index_data_arc.index_credit_curve().base_date() != as_of {
             return Err(finstack_quant_core::Error::Validation(format!(
                 "CDS tranche '{}' requires credit curve '{}' to be based on valuation date {}; got {}. Rebase the curve or provide a conditionally rebased credit index.",
@@ -276,8 +347,9 @@ impl CdsTranchePricer {
         if as_of < tranche.maturity
             && let Some(issuer_curves) = index_data_arc.issuer_credit_curves()
         {
+            let exited = tranche.exited_issuers();
             for (issuer_id, curve) in issuer_curves {
-                if curve.base_date() != as_of {
+                if !exited.contains(issuer_id.as_str()) && curve.base_date() != as_of {
                     return Err(finstack_quant_core::Error::Validation(format!(
                         "CDS tranche '{}' requires issuer credit curve '{}' to be based on valuation date {}; got {}. Rebase the curve or provide a conditionally rebased credit index.",
                         tranche.id,
@@ -288,9 +360,8 @@ impl CdsTranchePricer {
                 }
             }
         }
-        let valuation_date = self.calculate_settlement_date(tranche, market_ctx, as_of)?;
         let periods: Vec<_> = self
-            .generate_coupon_periods(tranche, valuation_date)?
+            .generate_coupon_periods(tranche, as_of)?
             .into_iter()
             .filter(|period| period.payment_date >= as_of)
             .collect();
@@ -350,55 +421,11 @@ impl CdsTranchePricer {
             tranche: tranche.clone(),
             index: index_data_arc,
             as_of,
-            valuation_date,
             periods,
             timing,
             losses,
             known_count,
         })
-    }
-
-    /// Calculate the settlement date based on ISDA conventions.
-    ///
-    /// - If start_date is set, uses as_of directly (explicit settlement)
-    /// - For index tranches (CDX, iTraxx): T+1 business days
-    /// - For bespoke tranches: T+3 business days
-    ///
-    /// Uses business day calendars when available via the tranche's `calendar_id`.
-    /// Falls back to weekend-only logic when no calendar is specified.
-    pub(super) fn calculate_settlement_date(
-        &self,
-        tranche: &CdsTranche,
-        _market_ctx: &MarketContext,
-        as_of: Date,
-    ) -> Result<Date> {
-        // If effective date is explicitly set, use as_of directly
-        if tranche.start_date.is_some() {
-            return Ok(as_of);
-        }
-
-        // Determine settlement lag based on index type
-        let is_standard_index = tranche.index_name.starts_with("CDX")
-            || tranche.index_name.starts_with("iTraxx")
-            || tranche.index_name.starts_with("ITRAXX");
-        let settlement_lag = if is_standard_index {
-            INDEX_SETTLEMENT_DAYS
-        } else {
-            BESPOKE_SETTLEMENT_DAYS
-        };
-
-        // Use calendar if available, otherwise fall back to weekday-only adjustment
-        let calendar: Option<&dyn HolidayCalendar> = tranche
-            .calendar_id
-            .as_deref()
-            .map(calendar_by_id_strict)
-            .transpose()?;
-
-        if let Some(cal) = calendar {
-            as_of.add_business_days(settlement_lag, cal)
-        } else {
-            as_of.add_weekdays(settlement_lag)
-        }
     }
 
     /// Survival-weighted mean within-period default fraction.
@@ -479,16 +506,9 @@ impl CdsTranchePricer {
     /// Calculate effective attachment/detachment points given realized
     /// defaults (losses AND recoveries).
     ///
-    /// `realized_loss` is the realized pool LOSS fraction `L`
-    /// (original-pool units). With recovery `R` the realized DEFAULTED
-    /// notional fraction is `X = L / (1 − R)`:
-    ///
-    /// - The loss `L` erodes the structure from the BOTTOM (attachment up).
-    /// - The recovered notional `G = X·R` amortizes the structure from the
-    ///   TOP (detachment down) — senior-side recovery writedown.
-    /// - The surviving pool is `1 − X` (defaulted names leave the pool
-    ///   entirely), NOT `1 − L` — using the loss conflates loss with
-    ///   defaulted notional and is exact only at `R = 0`.
+    /// Recognized pool loss erodes tranches from the bottom, while realized
+    /// recovered principal erodes them from the top. Both are dated original
+    /// pool principal fractions and are independent of future recovery assumptions.
     ///
     /// Strikes are re-normalized to the surviving pool.
     ///
@@ -497,12 +517,8 @@ impl CdsTranchePricer {
     /// - Realized loss is in [0, 1]
     /// - Attachment <= Detachment (after percentage conversion)
     /// - Results are always in [0, 1]
-    pub(super) fn calculate_effective_structure(
-        &self,
-        tranche: &CdsTranche,
-        recovery_rate: f64,
-    ) -> EffectiveStructure {
-        let l = tranche.realized_loss;
+    pub(super) fn calculate_effective_structure(&self, tranche: &CdsTranche) -> EffectiveStructure {
+        let l = tranche.recognized_loss();
         let attach = tranche.attach_pct / 100.0;
         let detach = tranche.detach_pct / 100.0;
 
@@ -518,7 +534,7 @@ impl CdsTranchePricer {
             "detachment must be in [0, 1]"
         );
 
-        let (defaulted, recovered) = self.realized_default_state(tranche, recovery_rate);
+        let (defaulted, recovered) = self.realized_default_state(tranche);
 
         if defaulted >= 1.0 - 1e-9 {
             return EffectiveStructure {

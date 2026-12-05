@@ -9,17 +9,11 @@ use finstack_quant_valuations_core::metrics::MetricCalculator;
 use finstack_quant_valuations_core::metrics::MetricContext;
 use finstack_quant_valuations_core::metrics::MetricRegistry;
 
-/// Regional documentation family a hazard replay is asserted against: the
-/// family of an explicit meta clause (`isda_eu`, `isda_au`, ...), else the
-/// CDS's own `convention`. Exact restructuring clauses (`cr14`, `xr14`, ...)
-/// carry no family of their own, so they defer to the convention.
+/// Contractual documentation clause asserted against the hazard source.
 pub(crate) fn market_doc_clause(
     cds: &crate::cds::CreditDefaultSwap,
 ) -> finstack_quant_valuations_core::market::conventions::ids::CdsDocClause {
-    cds.doc_clause
-        .and_then(finstack_quant_valuations_core::market::conventions::CdsConvention::family_from_doc_clause)
-        .unwrap_or(cds.convention)
-        .as_doc_clause()
+    cds.doc_clause_effective()
 }
 
 pub(crate) fn deal_quote_override(
@@ -153,7 +147,7 @@ impl MetricCalculator for ParSpreadCalculator {
         let cds: &CreditDefaultSwap = context.instrument_as()?;
         let disc = context
             .curves
-            .get_discount(&cds.premium_leg.discount_curve_id)?;
+            .get_discounting(&cds.premium_leg.discount_curve_id)?;
         let surv = context
             .curves
             .get_hazard(&cds.protection_leg.credit_curve_id)?;
@@ -172,7 +166,7 @@ impl MetricCalculator for PremiumLegPvCalculator {
         let cds: &CreditDefaultSwap = context.instrument_as()?;
         let disc = context
             .curves
-            .get_discount(&cds.premium_leg.discount_curve_id)?;
+            .get_discounting(&cds.premium_leg.discount_curve_id)?;
         let surv = context
             .curves
             .get_hazard(&cds.protection_leg.credit_curve_id)?;
@@ -192,7 +186,7 @@ impl MetricCalculator for ProtectionLegPvCalculator {
         let cds: &CreditDefaultSwap = context.instrument_as()?;
         let disc = context
             .curves
-            .get_discount(&cds.premium_leg.discount_curve_id)?;
+            .get_discounting(&cds.premium_leg.discount_curve_id)?;
         let surv = context
             .curves
             .get_hazard(&cds.protection_leg.credit_curve_id)?;
@@ -214,7 +208,7 @@ impl MetricCalculator for RiskyAnnuityCalculator {
         let cds: &CreditDefaultSwap = context.instrument_as()?;
         let disc = context
             .curves
-            .get_discount(&cds.premium_leg.discount_curve_id)?;
+            .get_discounting(&cds.premium_leg.discount_curve_id)?;
         let surv = context
             .curves
             .get_hazard(&cds.protection_leg.credit_curve_id)?;
@@ -235,7 +229,7 @@ impl MetricCalculator for RiskyPv01Calculator {
         let cds: &CreditDefaultSwap = context.instrument_as()?;
         let disc = context
             .curves
-            .get_discount(&cds.premium_leg.discount_curve_id)?;
+            .get_discounting(&cds.premium_leg.discount_curve_id)?;
         let surv = context
             .curves
             .get_hazard(&cds.protection_leg.credit_curve_id)?;

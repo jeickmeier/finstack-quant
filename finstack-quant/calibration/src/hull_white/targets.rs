@@ -112,7 +112,10 @@ where
     T: GlobalSolveTarget + Sync,
     T::Quote: Sync,
 {
-    let mut config = CalibrationConfig::default();
+    let mut config = CalibrationConfig {
+        compute_diagnostics: true,
+        ..CalibrationConfig::default()
+    };
     config.solver = config.solver.with_tolerance(1e-12).with_max_iterations(300);
 
     let multi_start = MultiStartConfig {
@@ -120,14 +123,25 @@ where
         perturbation_scale: HW_PERTURB_SCALE,
     };
 
-    global::optimize_with_multi_start(
+    let (curve, report) = global::optimize_with_multi_start(
         target,
         quotes,
         &config,
         fit_tolerance,
         Some(&multi_start),
         false,
-    )
+    )?;
+    if report
+        .diagnostics
+        .as_ref()
+        .and_then(|d| d.condition_number)
+        .is_none()
+    {
+        return Err(finstack_quant_core::Error::Validation(
+            "Hull-White calibration cannot identify both mean reversion and volatility: the quote sensitivity matrix lacks two independent finite directions".into(),
+        ));
+    }
+    Ok((curve, report))
 }
 
 /// Format the display label for a cap/floor quote (`"{maturity}Y_{cap|floor}_{strike:.6}"`).
@@ -169,6 +183,12 @@ pub(super) fn quote_fit_report(
         tolerance,
     );
     fit.metadata.extend(report.metadata);
+    if let Some(condition) = report.diagnostics.as_ref().and_then(|d| d.condition_number) {
+        fit.metadata.insert(
+            "optimizer_normal_matrix_condition".into(),
+            condition.to_string(),
+        );
+    }
     fit.metadata
         .insert("optimizer_termination".into(), report.convergence_reason);
     fit.solver_method = report.solver_method;

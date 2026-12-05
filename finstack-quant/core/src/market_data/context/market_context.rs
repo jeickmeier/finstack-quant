@@ -136,6 +136,14 @@ pub struct MarketContext {
     /// All curves stored in unified enum-based map
     pub(super) curves: Arc<FxHashMap<CurveId, CurveStorage>>,
 
+    /// Overnight benchmark and alias supplied by each explicitly linked discount source.
+    pub(super) overnight_projections: Arc<
+        std::collections::BTreeMap<
+            CurveId,
+            crate::market_data::term_structures::OvernightProjection,
+        >,
+    >,
+
     /// Foreign-exchange matrix
     pub(super) fx: Option<Arc<FxMatrix>>,
 
@@ -145,6 +153,12 @@ pub struct MarketContext {
     /// Market scalars and prices
     pub(super) prices: Arc<FxHashMap<CurveId, MarketScalar>>,
 
+    /// Atomic cap/floor Hull-White model states by exact market roles.
+    pub(super) cap_floor_hw1f_models:
+        Arc<std::collections::BTreeMap<super::CapFloorHullWhiteKey, super::CapFloorHullWhiteModel>>,
+
+    /// Exact, atomic single-tranche Student-t fits by authored ID.
+    pub(super) student_t_fits: Arc<std::collections::BTreeMap<String, super::StudentTFit>>,
     /// Generic time series
     pub(super) series: Arc<FxHashMap<CurveId, ScalarTimeSeries>>,
 
@@ -181,9 +195,12 @@ impl Default for MarketContext {
         Self {
             published_fixings: Arc::default(),
             curves: Arc::default(),
+            overnight_projections: Arc::default(),
             fx: None,
             surfaces: Arc::default(),
             prices: Arc::default(),
+            cap_floor_hw1f_models: Arc::default(),
+            student_t_fits: Arc::default(),
             series: Arc::default(),
             inflation_indices: Arc::default(),
             credit_indices: Arc::default(),
@@ -203,9 +220,12 @@ impl Clone for MarketContext {
         Self {
             published_fixings: Arc::clone(&self.published_fixings),
             curves: Arc::clone(&self.curves),
+            overnight_projections: Arc::clone(&self.overnight_projections),
             fx: self.fx.clone(),
             surfaces: Arc::clone(&self.surfaces),
             prices: Arc::clone(&self.prices),
+            cap_floor_hw1f_models: Arc::clone(&self.cap_floor_hw1f_models),
+            student_t_fits: Arc::clone(&self.student_t_fits),
             series: Arc::clone(&self.series),
             inflation_indices: Arc::clone(&self.inflation_indices),
             credit_indices: Arc::clone(&self.credit_indices),
@@ -401,6 +421,9 @@ impl MarketContext {
         &self,
         data: &CreditIndexData,
     ) -> crate::Result<CreditIndexData> {
+        for binding in data.correlation_bindings() {
+            self.get_base_correlation(&binding.curve_id)?;
+        }
         let mut rebuilt = data.clone();
 
         rebuilt.index_credit_curve = self.get_hazard(rebuilt.index_credit_curve.id().as_str())?;
@@ -465,6 +488,10 @@ impl MarketContext {
         self.credit_indices.values().any(|data| {
             data.index_credit_curve.id().as_str() == id_str
                 || data.base_correlation_curve.id().as_str() == id_str
+                || data
+                    .correlation_bindings
+                    .iter()
+                    .any(|binding| binding.curve_id.as_str() == id_str)
                 || data
                     .issuer_credit_curves
                     .as_ref()

@@ -30,7 +30,7 @@ fn sampled_checks(
             check_calendar_spread: calendars && config.check_arbitrage,
             check_local_vol_density: false,
             check_call_price_spreads: call_spreads && config.check_arbitrage,
-            calendar_probe_scope: CalendarProbeScope::LaterOverlap,
+            calendar_probe_scope: CalendarProbeScope::CommonOverlap,
             max_volatility: cap.then_some(config.max_volatility),
             forward_prices: forwards.map(<[f64]>::to_vec),
             tolerance: config.tolerance,
@@ -53,6 +53,7 @@ fn sampled_checks(
             }
         })
         .collect::<Vec<_>>();
+    details.extend(report.calendar_coverage_gaps);
     details.extend(
         report
             .coverage
@@ -157,7 +158,7 @@ fn test_forward_curve_validation() {
 
     let negative_curve = ForwardCurve::flat("TEST-NEG-FWD", base_date, -0.08, DayCount::Act365F)
         .expect("negative rates are valid curve inputs");
-    assert!(negative_curve.validate_bounds(&config).is_err());
+    assert!(negative_curve.validate(&config).is_ok());
 }
 
 #[test]
@@ -664,27 +665,35 @@ fn test_discount_curve_bounds_rejects_excessive_df() {
 }
 
 #[test]
-fn test_forward_curve_bounds_rejects_excessive_rate() {
-    use finstack_quant_core::market_data::term_structures::ForwardCurve;
-
-    let base_date = Date::from_calendar_date(2025, Month::January, 1).expect("valid date");
-    let config = ValidationConfig::default();
-
-    let curve = ForwardCurve::from_zero_rates(
-        "TEST-FWD-HIGH",
-        base_date,
-        &[(0.25, 0.02), (1.0, 0.75), (2.0, 0.03)],
-        Compounding::Continuous,
-        DayCount::Act365F,
-        InterpStyle::LogLinear,
-        ExtrapolationPolicy::Extend,
-    )
-    .expect("forward curve");
-
-    let err = curve
-        .validate_bounds(&config)
-        .expect_err("should reject extreme forward rate");
-    assert!(err.to_string().contains("too high"));
+fn native_hazard_spike_and_finite_cpi_support() {
+    use finstack_quant_core::market_data::term_structures::{HazardCurve, InflationCurve};
+    let origin = time::macros::date!(2025 - 01 - 01);
+    let hazard = HazardCurve::builder("HZ")
+        .base_date(origin)
+        .day_count(DayCount::Act365F)
+        .recovery_rate(0.4)
+        .knots([(0.1, 0.1), (0.2, 1.2), (1.0, 0.1)])
+        .build()
+        .expect("piecewise intensity");
+    assert!(hazard.validate(&ValidationConfig::default()).is_ok());
+    let policy = ValidationConfig {
+        max_hazard_rate: Some(0.5),
+        ..ValidationConfig::default()
+    };
+    let error = hazard
+        .validate(&policy)
+        .expect_err("cap applies on (0.1, 0.2]");
+    assert!(error.to_string().contains("segment ending at 0.2"));
+    let cpi = InflationCurve::builder("CPI")
+        .base_date(origin)
+        .day_count(DayCount::Act365F)
+        .interp(InterpStyle::LogLinear)
+        .extrapolation(ExtrapolationPolicy::Error)
+        .knots([(0.0, 300.0), (1.0, 294.0), (5.0, 308.0)])
+        .build()
+        .expect("finite support");
+    cpi.validate(&policy)
+        .expect("valid deflation on finite support");
 }
 
 #[test]
@@ -748,7 +757,8 @@ fn sampled_checks_require_full_forward_vectors_and_can_check_bounds_independentl
 
 #[test]
 fn calendar_checks_fixed_forward_moneyness_and_respects_tolerance() {
-    // Absolute-strike variances increase, but K=200 at T=2 maps to K=100 at T=1.
+    // Absolute-strike variances increase. At common moneyness 1 the earlier
+    // variance is 0.16 and the later variance is 2 × 0.21² at K=190.
     let surface = VolSurface::from_grid(
         "FORWARD-MONEYNESS",
         &[1.0, 2.0],
@@ -777,7 +787,7 @@ fn calendar_checks_fixed_forward_moneyness_and_respects_tolerance() {
     let error = sampled_checks(
         &surface,
         &ValidationConfig::default(),
-        Some(&[100.0, 200.0]),
+        Some(&[100.0, 190.0]),
         true,
         false,
         false,
@@ -788,6 +798,7 @@ fn calendar_checks_fixed_forward_moneyness_and_respects_tolerance() {
         tolerance: 0.09,
         ..Default::default()
     };
+    assert!(sampled_checks(&surface, &config, Some(&[100.0, 190.0]), true, false, false).is_ok());
     assert!(
         sampled_checks(&surface, &config, Some(&[100.0, 200.0]), true, false, false)
             .expect_err("only a single overlapping node")
@@ -867,5 +878,5 @@ fn surface_validation_rejects_zero_expiry_and_preserves_small_positive_expiry_no
         true,
         true,
     )
-    .expect_err("only one overlapping calendar probe despite positive expiry");
+    .expect("two supported probes on the common interval and positive total variance");
 }

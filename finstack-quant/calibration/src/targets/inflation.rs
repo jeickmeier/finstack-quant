@@ -16,12 +16,11 @@ use crate::targets::setup::{
 };
 
 use finstack_quant_core::Result;
-use finstack_quant_core::dates::DateExt;
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::market_data::scalars::{InflationLag, SeriesInterpolation};
+use finstack_quant_core::market_data::scalars::InflationLag;
 use finstack_quant_core::market_data::term_structures::InflationCurve;
 use finstack_quant_core::money::Money;
-use finstack_quant_valuations_core::instruments::PayReceive;
+use finstack_quant_valuations_core::instruments::{Instrument, PayReceive};
 use finstack_quant_valuations_core::market::conventions::ConventionRegistry;
 use finstack_quant_valuations_rates::inflation_swap::{InflationSwap, YoYInflationSwap};
 use std::sync::Arc;
@@ -126,66 +125,93 @@ impl InflationCurveTarget {
         }
 
         let base_date = self.params.base_date;
-        let lag = parse_observation_lag(&self.params.observation_lag)?;
-        self.base_context
+        if maturity <= base_date {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "Inflation quote '{}' maturity {maturity} must follow its start {base_date}",
+                raw.id()
+            )));
+        }
+        let lag = parse_observation_lag(&self.params.observation_lag)?
+            .map_or(InflationLag::None, InflationLag::months);
+        let index = self
+            .base_context
             .get_inflation_index(self.params.curve_id.as_str())?;
         let base_cpi = self.params.base_cpi;
 
-        let swap: std::sync::Arc<dyn finstack_quant_valuations_core::instruments::Instrument> =
-            if let Some(frequency) = frequency {
-                let instrument = YoYInflationSwap::builder()
-                    .id("CALIB_YOY".into())
-                    .notional(Money::new(self.params.notional, self.params.currency)?)
-                    .start_date(base_date)
-                    .maturity(maturity)
-                    .fixed_rate(finstack_quant_core::decimal::f64_to_decimal(rate)?)
-                    .frequency(frequency)
-                    .base_cpi_opt(Some(base_cpi))
-                    .inflation_index_id(self.params.curve_id.clone())
-                    .discount_curve_id(self.params.discount_curve_id.clone())
-                    .day_count(conventions.day_count)
-                    .side(PayReceive::Pay)
-                    .lag_opt(Some(lag.map_or(InflationLag::None, InflationLag::months)))
-                    .interpolation_opt(Some(conventions.interpolation))
-                    .business_day_convention(conventions.business_day_convention)
-                    .calendar_id_opt(Some(conventions.calendar_id.clone().into()))
-                    .build()
-                    .map_err(|e| finstack_quant_core::Error::Validation(e.to_string()))?;
-                Arc::new(instrument)
+        let reference_dates;
+        let swap: Arc<dyn Instrument> = if let Some(frequency) = frequency {
+            let instrument = YoYInflationSwap::builder()
+                .id("CALIB_YOY".into())
+                .notional(Money::new(self.params.notional, self.params.currency)?)
+                .start_date(base_date)
+                .maturity(maturity)
+                .fixed_rate(finstack_quant_core::decimal::f64_to_decimal(rate)?)
+                .frequency(frequency)
+                .base_cpi_opt(Some(base_cpi))
+                .inflation_index_id(self.params.curve_id.clone())
+                .discount_curve_id(self.params.discount_curve_id.clone())
+                .day_count(conventions.day_count)
+                .side(PayReceive::Pay)
+                .lag_opt(Some(lag))
+                .interpolation_opt(Some(conventions.interpolation))
+                .business_day_convention(conventions.business_day_convention)
+                .calendar_id_opt(Some(conventions.calendar_id.clone().into()))
+                .build()
+                .map_err(|e| finstack_quant_core::Error::Validation(e.to_string()))?;
+            reference_dates = instrument.live_reference_dates(base_date)?;
+            Arc::new(instrument)
+        } else {
+            let instrument = InflationSwap::builder()
+                .id("CALIB_ZCIS".into())
+                .notional(Money::new(self.params.notional, self.params.currency)?)
+                .start_date(base_date)
+                .maturity(maturity)
+                .fixed_rate(finstack_quant_core::decimal::f64_to_decimal(rate)?)
+                .inflation_index_id(self.params.curve_id.clone())
+                .discount_curve_id(self.params.discount_curve_id.clone())
+                .day_count(conventions.day_count)
+                .side(PayReceive::Pay)
+                .lag_opt(Some(lag))
+                .interpolation_opt(Some(conventions.interpolation))
+                .base_cpi_opt(Some(base_cpi))
+                .business_day_convention(conventions.business_day_convention)
+                .calendar_id_opt(Some(conventions.calendar_id.clone().into()))
+                .build()
+                .map_err(|e| finstack_quant_core::Error::Validation(e.to_string()))?;
+            reference_dates = if instrument
+                .last_payment_date(&self.base_context, base_date)?
+                .is_some_and(|pay| pay > base_date)
+            {
+                vec![maturity]
             } else {
-                let instrument = InflationSwap::builder()
-                    .id("CALIB_ZCIS".into())
-                    .notional(Money::new(self.params.notional, self.params.currency)?)
-                    .start_date(base_date)
-                    .maturity(maturity)
-                    .fixed_rate(finstack_quant_core::decimal::f64_to_decimal(rate)?)
-                    .inflation_index_id(self.params.curve_id.clone())
-                    .discount_curve_id(self.params.discount_curve_id.clone())
-                    .day_count(conventions.day_count)
-                    .side(PayReceive::Pay)
-                    .lag_opt(Some(lag.map_or(InflationLag::None, InflationLag::months)))
-                    .interpolation_opt(Some(conventions.interpolation))
-                    .base_cpi_opt(Some(base_cpi))
-                    .business_day_convention(conventions.business_day_convention)
-                    .calendar_id_opt(Some(conventions.calendar_id.clone().into()))
-                    .build()
-                    .map_err(|e| finstack_quant_core::Error::Validation(e.to_string()))?;
-                Arc::new(instrument)
+                Vec::new()
             };
-
-        // The final required monthly anchor bounds projection exposure. A daily
-        // reference index after day one consumes the next monthly observation.
-        let fixing_date = {
-            let first = maturity
-                .replace_day(1)
-                .map_err(|_| finstack_quant_core::InputError::InvalidDateRange)?;
-            let anchor = first.add_months(-i32::from(lag.unwrap_or(0)))?;
-            if conventions.interpolation == SeriesInterpolation::Linear && maturity.day() > 1 {
-                anchor.add_months(1)?
-            } else {
-                anchor
-            }
+            Arc::new(instrument)
         };
+
+        let mut final_month = None;
+        for date in reference_dates {
+            for month in finstack_quant_valuations_core::instruments::pricing::inflation::projected_reference_months(
+                &index, date, lag, conventions.interpolation,
+            )? {
+                if month < self.params.source_base_date {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "Inflation quote '{}' requires projected CPI for {month} before source origin {}",
+                        raw.id(), self.params.source_base_date
+                    )));
+                }
+                if month > self.params.source_base_date {
+                    final_month = final_month.max(Some(month));
+                }
+            }
+        }
+        let fixing_date = final_month.ok_or_else(|| {
+            finstack_quant_core::Error::Validation(format!(
+                "Inflation quote '{}' has no live projected CPI exposure beyond source origin {}",
+                raw.id(),
+                self.params.source_base_date
+            ))
+        })?;
         let source = self.curve_from_knots(vec![
             (0.0, self.params.source_base_cpi),
             (1.0, self.params.source_base_cpi),
@@ -196,10 +222,16 @@ impl InflationCurveTarget {
             source.day_count_context(),
         )?;
 
+        if !pillar_time.is_finite() || pillar_time <= 0.0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "Inflation quote '{}' has no positive source-clock pillar at {fixing_date}",
+                raw.id()
+            )));
+        }
         Ok(PreparedQuote::new(
             Arc::new(raw),
             swap,
-            maturity,
+            fixing_date,
             pillar_time,
         ))
     }
@@ -393,9 +425,6 @@ impl GlobalSolveTarget for InflationCurveTarget {
 
         for quote in quotes {
             let t = self.quote_time(quote)?;
-            if !t.is_finite() || t <= 0.0 {
-                continue;
-            }
 
             let rate = quote.quote.rate();
 

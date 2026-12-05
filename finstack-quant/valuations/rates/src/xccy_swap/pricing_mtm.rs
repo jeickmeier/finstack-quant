@@ -95,8 +95,8 @@ pub(crate) fn pv_mtm_reset_raw(
         ))
     })?;
     let (constant_leg, resetting_leg) = swap.partition_legs(resetting_side)?;
-    let constant_discount = context.get_discount(&constant_leg.leg.discount_curve_id)?;
-    let resetting_discount = context.get_discount(&resetting_leg.leg.discount_curve_id)?;
+    let constant_discount = context.get_discounting(&constant_leg.leg.discount_curve_id)?;
+    let resetting_discount = context.get_discounting(&resetting_leg.leg.discount_curve_id)?;
     let mut pv = NeumaierAccumulator::new();
     for cashflow in flows.iter().filter(|flow| flow.get_date() > as_of) {
         let curve = if cashflow.get_amount().currency() == constant_leg.notional.currency() {
@@ -158,12 +158,20 @@ fn project_mtm_cashflows(
 
     let (constant_leg, resetting_leg) = swap.partition_legs(resetting_side)?;
 
-    let disc_c = context.get_discount(&constant_leg.leg.discount_curve_id)?;
-    let disc_r = context.get_discount(&resetting_leg.leg.discount_curve_id)?;
+    let disc_c = context.get_discounting(&constant_leg.leg.discount_curve_id)?;
+    let disc_r = context.get_discounting(&resetting_leg.leg.discount_curve_id)?;
+    context.validate_projection_index(
+        &constant_leg.leg.forward_curve_id,
+        &constant_leg.leg.index_id,
+    )?;
     let fwd_c = crate::swap_legs::ResolvedProjectionCurve::resolve(
         context,
         &constant_leg.leg.forward_curve_id,
         &constant_leg.leg.discount_curve_id,
+    )?;
+    context.validate_projection_index(
+        &resetting_leg.leg.forward_curve_id,
+        &resetting_leg.leg.index_id,
     )?;
     let fwd_r = crate::swap_legs::ResolvedProjectionCurve::resolve(
         context,
@@ -502,8 +510,8 @@ fn compute_resetting_notional(
     spot_x_at_as_of: f64,
     as_of: Date,
     date: Date,
-    disc_c: &finstack_quant_core::market_data::term_structures::DiscountCurve,
-    disc_r: &finstack_quant_core::market_data::term_structures::DiscountCurve,
+    disc_c: &dyn Discounting,
+    disc_r: &dyn Discounting,
     swap_id: &finstack_quant_core::types::InstrumentId,
 ) -> Result<f64> {
     let p_c = disc_c.df_between_dates(as_of, date)?;

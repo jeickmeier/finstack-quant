@@ -79,6 +79,12 @@ pub trait Discounting: Send + Sync {
     /// Base (valuation) date of the curve.
     fn base_date(&self) -> Date;
 
+    /// Interior interpolation boundaries in curve time for discount-sensitive integration.
+    /// Analytic curves have no nodal boundaries.
+    fn knot_times(&self) -> &[f64] {
+        &[]
+    }
+
     /// Original source date on whose day-count axis numeric discount queries advance.
     /// Dated conditioning changes the displayed base date while retaining this clock.
     fn source_base_date(&self) -> Date {

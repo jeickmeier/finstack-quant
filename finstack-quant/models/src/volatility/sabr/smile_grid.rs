@@ -186,6 +186,7 @@ impl Grid {
             "sabr-smile".into(),
             violations,
             coverage,
+            Vec::new(),
         ))
     }
 

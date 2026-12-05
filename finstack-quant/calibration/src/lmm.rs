@@ -224,7 +224,7 @@ fn calibrate_base_vol(
 ///
 /// The helper constructs the same valuations-owned tenor, forward,
 /// displacement, and loading shape used by pricing, validates the swaption
-/// surface as an ACT/365F expiry-by-strike Black-lognormal grid, targets the
+/// surface as a dated expiry-by-strike Black-lognormal grid, targets the
 /// earliest future exercise, and matches its ATM premium in the Rebonato
 /// approximation. Past exercises and their preceding tenor periods are omitted.
 ///
@@ -233,7 +233,8 @@ fn calibrate_base_vol(
 /// * `swaption` - Bermudan contract whose schedule, exercise dates, curve
 ///   roles, and volatility-surface identifier define the target.
 /// * `market` - Immutable market containing discount/projection curves and the
-///   Black-lognormal swaption volatility surface.
+///   Black-lognormal swaption volatility surface with an explicit expiry clock
+///   anchored on `as_of`. The market ATM and exercise must lie inside its grid.
 /// * `as_of` - Calibration date used for curve and expiry year fractions;
 ///   only exercise dates strictly after this date remain eligible.
 ///
@@ -249,7 +250,8 @@ pub fn calibrate_bermudan_lmm_base_vol(
     market: &MarketContext,
     as_of: Date,
 ) -> Result<f64> {
-    let discount = market.get_discount(swaption.get_discount_curve_id().as_str())?;
+    market.validate_term_projection(swaption.get_forward_curve_id())?;
+    let discount = market.get_discounting(swaption.get_discount_curve_id().as_str())?;
     let structure =
         BermudanSwaptionLmmPricer::build_lmm_params(swaption, discount.as_ref(), as_of, 1.0)
             .map_err(|error| {
@@ -289,11 +291,34 @@ pub fn calibrate_bermudan_lmm_base_vol(
     surface.require_quote_type(
         finstack_quant_core::market_data::surfaces::VolQuoteType::BlackLognormal,
     )?;
-    let market_vol = finstack_quant_models::volatility::get_surface_vol_clamped(
+    let clock = surface.expiry_clock().ok_or_else(|| {
+        finstack_quant_core::Error::Validation(
+            "Bermudan LMM calibration requires an explicit surface expiry clock".into(),
+        )
+    })?;
+    if clock.get_reference_date() != as_of {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "Bermudan LMM surface reference date {} differs from calibration date {as_of}",
+            clock.get_reference_date()
+        )));
+    }
+    let exercise = swaption
+        .exercise_schedule
+        .effective_dates()
+        .into_iter()
+        .find(|date| *date > as_of)
+        .ok_or_else(|| {
+            finstack_quant_core::Error::Validation("Bermudan LMM requires a future exercise".into())
+        })?;
+    let source_time = clock.expiry_time(exercise)?;
+    let quote = finstack_quant_models::volatility::get_surface_vol(
         &surface,
-        expiry,
+        source_time,
         factors.swap_rate,
-    );
+    )?;
+    // Black premiums depend on total variance. Preserve the market premium
+    // when the surface volatility is annualized on a different clock.
+    let market_vol = quote * (source_time / expiry).sqrt();
     calibrate_base_vol(&factors, market_vol, expiry).ok_or_else(|| {
         finstack_quant_core::Error::Validation(format!(
             "LMM calibration for '{}' is degenerate at expiry {expiry} and swap rate {}",
@@ -378,9 +403,17 @@ mod tests {
             .expect("discount curve")
     }
 
-    fn test_surface() -> VolSurface {
+    fn test_surface(as_of: Date) -> VolSurface {
         VolSurface::builder("USD-SWPNVOL")
-            .expiries(&[0.5, 12.0])
+            .expiry_clock(
+                finstack_quant_core::dates::VolatilityClock::new(
+                    as_of,
+                    finstack_quant_core::dates::DayCount::Act365F,
+                    Default::default(),
+                )
+                .expect("source clock"),
+            )
+            .expiries(&[0.001, 12.0])
             .secondary_values(&[0.001, 0.20])
             .secondary_axis(VolSurfaceAxis::Strike)
             .quote_type(VolQuoteType::BlackLognormal)
@@ -440,15 +473,80 @@ mod tests {
         let market = MarketContext::new()
             .insert(test_discount_curve(as_of, "D"))
             .expect("insert market curve")
-            .insert_surface(test_surface());
+            .insert_surface(test_surface(as_of));
         let base_vol = calibrate_bermudan_lmm_base_vol(&test_swaption(), &market, as_of)
             .expect("LMM base-vol calibration");
 
+        use finstack_quant_core::market_data::term_structures::{
+            NelsonSiegelModel, ParametricCurve,
+        };
+        let native = ParametricCurve::builder("D")
+            .base_date(as_of)
+            .day_count(finstack_quant_core::dates::DayCount::Act365F)
+            .model(NelsonSiegelModel::ns(0.03, 0.0, 0.0, 2.0).expect("flat analytic model"))
+            .build()
+            .expect("analytic discount source");
+        let analytic_market = MarketContext::new()
+            .insert(native)
+            .expect("insert native curve")
+            .insert_surface(test_surface(as_of));
+        let analytic_vol =
+            calibrate_bermudan_lmm_base_vol(&test_swaption(), &analytic_market, as_of)
+                .expect("analytic curve LMM fit");
+        assert!((base_vol - analytic_vol).abs() < 1e-12);
         assert!(base_vol.is_finite() && base_vol > 0.0);
         assert!(
             (base_vol - SURFACE_VOL).abs() > 1.0e-6,
             "the forward-loading scale must not be the raw swaption quote"
         );
+    }
+
+    #[test]
+    fn lmm_uses_source_clock_and_requires_observed_coordinates() {
+        use finstack_quant_core::dates::{DayCount, VolatilityClock};
+        let day = time::macros::date!(2025 - 01 - 17);
+        let mut swaption = test_swaption();
+        swaption.instrument_pricing_overrides.model_config.vol_surface_extrapolation =
+            finstack_quant_valuations_core::instruments::pricing_overrides::VolSurfaceExtrapolation::Clamp;
+        let run = |base, day_count, emax, kmax, dated| {
+            let mut builder = VolSurface::builder("USD-SWPNVOL")
+                .expiries(&[0.001, emax])
+                .secondary_values(&[0.001, kmax])
+                .secondary_axis(VolSurfaceAxis::Strike)
+                .quote_type(VolQuoteType::BlackLognormal)
+                .interpolation_mode(VolInterpolationMode::Vol)
+                .row(&[0.2, 0.2])
+                .row(&[0.2, 0.2]);
+            if dated {
+                builder = builder.expiry_clock(
+                    VolatilityClock::new(base, day_count, Default::default()).expect("clock"),
+                );
+            }
+            let market = MarketContext::new()
+                .insert(test_discount_curve(day, "D"))
+                .expect("discount")
+                .insert_surface(builder.build().expect("vols"));
+            calibrate_bermudan_lmm_base_vol(&swaption, &market, day)
+        };
+        let ref_vol = run(day, DayCount::Act365F, 10.0, 0.20, true).expect("source");
+        let other = run(day, DayCount::Act360, 10.0, 0.20, true).expect("different annualization");
+        assert!((other / ref_vol - (365.0_f64 / 360.0).sqrt()).abs() < 1e-12);
+        assert!(run(day, DayCount::Act365F, 10.0, 0.20, false).is_err());
+        assert!(
+            run(
+                day - time::Duration::days(1),
+                DayCount::Act365F,
+                10.0,
+                0.20,
+                true
+            )
+            .is_err()
+        );
+        // The contractual three-year exercise is 3.0417 ACT/360 years.
+        assert!(run(day, DayCount::Act365F, 3.02, 0.20, true).is_ok());
+        assert!(run(day, DayCount::Act360, 3.02, 0.20, true).is_err());
+        assert!(run(day, DayCount::Act365F, 1.0, 0.20, true).is_err());
+        assert!(run(day, DayCount::Act365F, 10.0, 0.01, true).is_err());
     }
 
     #[test]
@@ -479,7 +577,15 @@ mod tests {
             .build()
             .expect("low-rate curve");
         let surface = VolSurface::builder("USD-SWPNVOL")
-            .expiries(&[0.5, 12.0])
+            .expiry_clock(
+                finstack_quant_core::dates::VolatilityClock::new(
+                    as_of,
+                    finstack_quant_core::dates::DayCount::Act365F,
+                    Default::default(),
+                )
+                .expect("source clock"),
+            )
+            .expiries(&[0.001, 12.0])
             .secondary_values(&[0.001, 0.20])
             .secondary_axis(VolSurfaceAxis::Strike)
             .quote_type(VolQuoteType::BlackLognormal)
@@ -552,7 +658,7 @@ mod tests {
             let market = MarketContext::new()
                 .insert(curve.clone())
                 .expect("insert market curve")
-                .insert_surface(test_surface());
+                .insert_surface(test_surface(as_of));
             let base_vol = calibrate_bermudan_lmm_base_vol(&swaption, &market, as_of)
                 .expect("remaining-exercise calibration");
             let params =
@@ -642,7 +748,7 @@ mod tests {
         let market = MarketContext::new()
             .insert(test_discount_curve(as_of, "D"))
             .expect("insert market curve")
-            .insert_surface(test_surface());
+            .insert_surface(test_surface(as_of));
         let swaption = test_swaption();
         let typed = calibrate_bermudan_lmm_base_vol(&swaption, &market, as_of)
             .expect("typed LMM base-vol calibration");
@@ -685,7 +791,7 @@ mod tests {
         let calibration_market = MarketContext::new()
             .insert(curve.clone())
             .expect("insert market curve")
-            .insert_surface(test_surface());
+            .insert_surface(test_surface(as_of));
         let mut swaption = test_swaption();
         let base_vol = calibrate_bermudan_lmm_base_vol(&swaption, &calibration_market, as_of)
             .expect("LMM base-vol calibration");

@@ -11,6 +11,7 @@ same Rust constructors and calibrators.
 
 from __future__ import annotations
 
+import copy
 import datetime
 import json
 import math
@@ -58,8 +59,9 @@ from finstack_quant.calibration.hull_white import (
     calibrate_hull_white_to_cap_floors,
     calibrate_hull_white_to_swaptions,
 )
-from finstack_quant.core.market_data import DiscountCurve
+from finstack_quant.core.market_data import DiscountCurve, MarketContext
 from finstack_quant.models.rates.hull_white import HullWhiteParams
+from finstack_quant.valuations.instruments import CapFloor, CdsTranche, Deposit, price_instrument
 
 GOLDEN: dict[str, Any] = json.loads((Path(__file__).parent / "data" / "calibration_wasm_parity.json").read_text())
 HW: dict[str, Any] = GOLDEN["hull_white"]
@@ -71,6 +73,11 @@ QUOTES = {
         "id": "T",
         "index": "CDX.NA.IG",
         "series": 42,
+        "index_version": 1,
+        "upfront_basis": "clean",
+        "settlement_date": "2026-05-13",
+        "credit_events": [],
+        "fit_tolerance": 0.001,
         "attachment": 0.03,
         "detachment": 0.07,
         "maturity": "2031-05-08",
@@ -131,21 +138,35 @@ STEPS = {
             extrapolation="extend",
         ),
     ),
-    "vol_surface": lambda: CalibrationStep("AAPL-VOL", VolSurfaceParams(base_date=BASE, underlying_ticker="AAPL")),
+    "vol_surface": lambda: CalibrationStep(
+        "AAPL-VOL", VolSurfaceParams(base_date=BASE, underlying_ticker="AAPL", expiry_extrapolation="error")
+    ),
     "swaption_vol": lambda: CalibrationStep("USD-SWPT", SwaptionVolParams(**RATES, discount_curve_id="USD-OIS")),
     "base_correlation": lambda: CalibrationStep(
         "CDX-CORR",
         BaseCorrelationParams(
+            copula={"type": "gaussian"},
             **RATES,
             index_id="CDX.NA.IG",
             series=42,
-            maturity_years=5.0,
+            curve_id="CDX-42-V1-2031",
+            index_version=1,
+            maturity="2031-05-08",
             discount_curve_id="USD-OIS",
             date_regime="bespoke",
         ),
     ),
     "student_t": lambda: CalibrationStep(
-        "T", StudentTParams(tranche_instrument_id="TRANCHE-1", base_correlation_curve_id="CDX.NA.IG_CORR")
+        "T",
+        StudentTParams(
+            base_date=BASE,
+            notional=1.0,
+            date_regime="bespoke",
+            fit_id="TRANCHE-1-DF",
+            tranche_instrument_id="TRANCHE-1",
+            correlation=0.3,
+            discount_curve_id="USD-OIS",
+        ),
     ),
     "hull_white": lambda: CalibrationStep("HW", HullWhiteStepParams(**RATES, curve_id="USD-OIS", fit_tolerance=1e-4)),
     "cap_floor_hull_white": lambda: CalibrationStep(
@@ -158,11 +179,16 @@ STEPS = {
             fit_tolerance=1e-4,
         ),
     ),
-    "svi_surface": lambda: CalibrationStep("AAPL-SVI", SviSurfaceParams(base_date=BASE, underlying_ticker="AAPL")),
+    "svi_surface": lambda: CalibrationStep(
+        "AAPL-SVI",
+        SviSurfaceParams(
+            base_date=BASE, underlying_ticker="AAPL", expiry_extrapolation="error", slice_vol_tolerance=0.001
+        ),
+    ),
     "xccy_basis": lambda: CalibrationStep(
         "EUR-XCCY", XccyBasisParams(currency="EUR", base_date=BASE, fx_spot=1.1, domestic_discount_id="USD-OIS")
     ),
-    "parametric": lambda: CalibrationStep("USD-NS", ParametricCurveParams(base_date=BASE)),
+    "parametric": lambda: CalibrationStep("USD-NS", ParametricCurveParams(currency="USD", base_date=BASE)),
 }
 
 
@@ -314,6 +340,11 @@ def test_checked_quote_constructors_reject_invalid_values() -> None:
         "id": "T",
         "index": "CDX.NA.IG",
         "series": 42,
+        "index_version": 1,
+        "upfront_basis": "clean",
+        "settlement_date": "2026-05-13",
+        "credit_events": [],
+        "fit_tolerance": 0.001,
         "attachment": 0.03,
         "detachment": 0.07,
         "maturity": "2031-05-08",
@@ -360,3 +391,124 @@ def test_explanation_options_reach_step_report(enabled: bool, limit: int | None)
         assert trace.get("truncated", False) == (limit is not None and count > limit)
     else:
         assert report.get("explanation") is None
+
+
+def test_restored_parametric_market_prices_the_quoted_deposit() -> None:
+    case = GOLDEN["restored_parametric"]
+    result = calibrate(case["envelope"])
+    assert result.success
+    market = MarketContext.from_json(result.market.to_json())
+    source = market.get_discounting("USD-NS")
+    spec = case["deposit"]["instrument"]["spec"]
+    assert source.df_on_date(spec["start_date"]) == pytest.approx(case["expected_spot_df"], abs=1e-10, rel=0)
+    assert source.df_on_date(spec["maturity"]) == pytest.approx(case["expected_maturity_df"], abs=1e-10, rel=0)
+    trade = Deposit.from_json(json.dumps(case["deposit"]))
+    assert price_instrument(trade, market, "2025-01-02").value.amount == pytest.approx(0.0, abs=1e-4)
+
+
+def test_scalar_cap_refit_replaces_piecewise_model_in_restored_market() -> None:
+    case = GOLDEN["restored_cap_fit"]
+    cap = CapFloor.from_json(json.dumps(case["cap"]))
+
+    def restored_price(warm_start: bool) -> float:
+        envelope = copy.deepcopy(case["envelope"])
+        if warm_start:
+            scalar = envelope["plan"]["steps"][0]
+            envelope["plan"]["steps"].insert(
+                0, scalar | {"id": "old-strip", "quote_set": "old-caps", "volatility_mode": "piecewise"}
+            )
+            quote = envelope["market_data"][0]["cap_floor_vol"]
+            envelope["market_data"].append({
+                "kind": "vol_quote",
+                "cap_floor_vol": quote | {"id": "old-cap", "vol": 0.02},
+            })
+            envelope["plan"]["quote_sets"]["old-caps"] = ["old-cap"]
+        result = calibrate(envelope)
+        assert result.success
+        market = MarketContext.from_json(result.market.to_json())
+        models = json.loads(market.to_json())["cap_floor_hw1f_models"]
+        assert len(models) == 1
+        assert models[0]["volatility"]["scalar"] > 0
+        return price_instrument(cap, market, "2025-01-02", "hull_white_1f").value.amount
+
+    cold = restored_price(False)
+    assert cold == pytest.approx(case["expected_pv"], abs=1e-6, rel=1e-10)
+    assert restored_price(True) == pytest.approx(cold, abs=1e-7, rel=0)
+
+
+def _cdx_calibration_envelope() -> dict[str, Any]:
+    fixture = (
+        Path(__file__).parents[2] / "finstack-quant/calibration/examples/market_bootstrap/05_cdx_base_correlation.json"
+    )
+    envelope = json.loads(fixture.read_text())
+    envelope.pop("$schema", None)
+    return envelope
+
+
+def test_restored_tranche_selects_the_quoted_index_version_and_maturity() -> None:
+    envelope = _cdx_calibration_envelope()
+    result = calibrate(envelope)
+    assert result.success
+    market = MarketContext.from_json(result.market.to_json())
+    wire = copy.deepcopy(GOLDEN["restored_tranche"])
+    spec = wire["instrument"]["spec"]
+    bindings = market.get_credit_index(spec["credit_index_id"]).correlation_bindings
+    assert len(bindings) == 1
+    binding = bindings[0]
+    assert (binding["series"], binding["index_version"], binding["maturity"]) == (46, 1, "2031-06-20")
+    assert binding["copula_fingerprint"]
+    trade = CdsTranche.from_json(json.dumps(wire))
+    quote = next(q for q in envelope["market_data"] if q["kind"] == "cds_tranche_quote")
+    pv = price_instrument(trade, market, "2026-05-08").value.amount
+    assert abs(pv) <= float(spec["notional"]["amount"]) * quote["fit_tolerance"]
+    spec["index_version"] = 2
+    with pytest.raises((ValueError, KeyError), match=r"correlation|Correlation"):
+        price_instrument(CdsTranche.from_json(json.dumps(wire)), market, "2026-05-08")
+
+
+def test_student_t_fit_reprices_the_settled_quote_after_market_restoration() -> None:
+    fixture = (
+        Path(__file__).parents[2]
+        / "finstack-quant/valuations/credit/tests/fixtures/student_t_two_name_calibration.json"
+    )
+    envelope = json.loads(fixture.read_text())
+    (step,) = envelope["plan"]["steps"]
+    quote = next(row for row in envelope["market_data"] if row["kind"] == "cds_tranche_quote")
+    result = calibrate(envelope)
+    assert result.success
+    market = MarketContext.from_json(result.market.to_json())
+    (fit,) = json.loads(market.to_json())["student_t_fits"]
+    assert fit["id"] == step["fit_id"]
+    assert fit["quote_id"] == quote["id"]
+    assert fit["degrees_of_freedom"] == pytest.approx(32.0, abs=1e-6, rel=0)
+    assert fit["correlation"] == step["correlation"]
+
+    wire = copy.deepcopy(GOLDEN["restored_student_t"])
+    spec = wire["instrument"]["spec"]
+    settlement, cash = spec["upfront"]
+    assert settlement == quote["settlement_date"]
+    assert float(cash["amount"]) == quote["upfront_pct"] * float(spec["notional"]["amount"])
+
+    def price() -> float:
+        return price_instrument(CdsTranche.from_json(json.dumps(wire)), market, step["base_date"]).value.amount
+
+    net_pv = price()
+    assert abs(net_pv) < 1e-10
+    spec["upfront"] = None
+    # The protection buyer pays this upfront in five days at the fixture's flat 3% rate.
+    assert price() - net_pv == pytest.approx(float(cash["amount"]) * math.exp(-0.03 * 5 / 365), abs=1e-10, rel=0)
+    spec["index_version"] += 1
+    with pytest.raises(ValueError, match=r"Student-t fit.*different index"):
+        price()
+
+
+def test_fra_quote_must_match_the_registered_index_tenor() -> None:
+    fixture = (
+        Path(__file__).parents[2] / "finstack-quant/calibration/examples/market_bootstrap/02_usd_3m_forward_curve.json"
+    )
+    envelope = json.loads(fixture.read_text())
+    envelope.pop("$schema", None)
+    quote = next(q for q in envelope["market_data"] if q["id"] == "FRA-SOFR-3M-12X15")
+    quote["end"] = {"date": "2027-11-12"}
+    with pytest.raises(CalibrationEnvelopeError, match=r"FRA.*tenor of USD-SOFR-3M"):
+        calibrate(envelope)

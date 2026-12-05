@@ -107,6 +107,36 @@
           "type": "string"
         }
       ]
+    },
+    "StubKind": {
+      "description": "Stub period handling when start/end dates don't align with payment frequency.\n\nControls how schedules are generated when the start and end dates don't\ndivide evenly by the payment frequency, resulting in an irregular period\n(stub) at the beginning or end of the schedule.\n\n# Variants\n\n- **`None`**: No stub allowed (default). Generates regular periods from\n  start to end and returns an error\n  ([`InputError::NonIntegerScheduleTenor`]) when the dates don't divide\n  evenly by the frequency. Use a stub variant for misaligned schedules.\n\n[`InputError::NonIntegerScheduleTenor`]: crate::InputError::NonIntegerScheduleTenor\n- **`ShortFront`**: Short stub period at the start. Schedule is built\n  backward from the end date, creating a short first period.\n- **`ShortBack`**: Short stub period at the end. Schedule is built forward\n  from the start date, creating a short final period.\n- **`LongFront`**: Long stub period at the start. Combines the first two\n  periods into a single longer period.\n- **`LongBack`**: Long stub period at the end. Combines the last two periods\n  into a single longer period.\n\n# Financial Context\n\nStub conventions are important for:\n- Interest accrual calculations (short/long first coupons)\n- Cash flow present value computations\n- Matching market conventions for specific instruments\n\n# Examples\n\n```rust\nuse finstack_quant_core::dates::{GridMode, Schedule, StubKind, Tenor};\nuse time::{Date, Month};\n\nlet start = Date::from_calendar_date(2025, Month::January, 10)?;\nlet end = Date::from_calendar_date(2025, Month::December, 15)?;\n\n// Short stub at front\nlet sched = Schedule::builder(start, end)?\n    .frequency(Tenor::quarterly())\n    .stub_rule(StubKind::ShortFront)\n    .grid(GridMode::Natural)\n    .unadjusted()\n    .build()?;\n# Ok::<(), Box<dyn std::error::Error>>(())\n```\n\n# See Also\n\n- [`ScheduleBuilder::stub_rule`] to configure stub behavior",
+      "oneOf": [
+        {
+          "const": "none",
+          "description": "No stub allowed: start/end must align exactly with the frequency,\notherwise schedule generation returns an error.",
+          "type": "string"
+        },
+        {
+          "const": "short_front",
+          "description": "Short stub period at the beginning of the schedule.",
+          "type": "string"
+        },
+        {
+          "const": "short_back",
+          "description": "Short stub period at the end of the schedule (final step truncated to maturity).",
+          "type": "string"
+        },
+        {
+          "const": "long_front",
+          "description": "Long stub period at the beginning of the schedule.",
+          "type": "string"
+        },
+        {
+          "const": "long_back",
+          "description": "Long stub period at the end of the schedule (merges final two periods).",
+          "type": "string"
+        }
+      ]
     }
   },
   "$id": "https://finstack_quant.dev/schemas/common/1/rate_index_conventions.schema.json",
@@ -128,6 +158,7 @@
       },
       "default_payment_lag_days": 2,
       "default_reset_lag_days": 0,
+      "fixing_calendar_id": "sofr",
       "kind": "overnight_rfr",
       "market_business_day_convention": "modified_following",
       "market_calendar_id": "usny",
@@ -137,6 +168,8 @@
           "lookback_days": 0
         }
       },
+      "swap_end_of_month": true,
+      "swap_stub": "short_front",
       "tenor": null
     }
   ],
@@ -171,6 +204,10 @@
       "format": "int32",
       "type": "integer"
     },
+    "fixing_calendar_id": {
+      "description": "Calendar of published benchmark observations and historical fixing lags.",
+      "type": "string"
+    },
     "kind": {
       "$ref": "#/$defs/RateIndexKind",
       "description": "Index category (Overnight vs Term)."
@@ -199,6 +236,14 @@
       ],
       "description": "Methodology for compounding overnight rates (OIS only)."
     },
+    "swap_end_of_month": {
+      "description": "Whether a spot-start month/year tenor preserves the last business day of the month.",
+      "type": "boolean"
+    },
+    "swap_stub": {
+      "$ref": "#/$defs/StubKind",
+      "description": "Stub rule for the fixed and floating coupon grids of a benchmark swap."
+    },
     "tenor": {
       "anyOf": [
         {
@@ -219,10 +264,13 @@
     "default_payment_lag_days",
     "default_reset_lag_days",
     "market_calendar_id",
+    "fixing_calendar_id",
     "market_settlement_days",
     "market_business_day_convention",
     "default_fixed_leg_day_count",
-    "default_fixed_leg_frequency"
+    "default_fixed_leg_frequency",
+    "swap_end_of_month",
+    "swap_stub"
   ],
   "title": "RateIndexConventions",
   "type": "object"

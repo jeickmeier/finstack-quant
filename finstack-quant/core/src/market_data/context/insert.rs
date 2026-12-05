@@ -6,13 +6,120 @@ use std::sync::Arc;
 use crate::market_data::dividends::DividendSchedule;
 use crate::market_data::scalars::{InflationIndex, MarketScalar, ScalarTimeSeries};
 use crate::market_data::surfaces::{FxDeltaVolSurface, VolCube, VolSurface};
-use crate::market_data::term_structures::CreditIndexData;
+use crate::market_data::term_structures::{
+    CreditIndexData, ForwardCurve, OvernightProjection, RateCalibrationCurveRole,
+};
 use crate::money::fx::FxMatrix;
 use crate::types::CurveId;
 
 use super::{CreditIndexState, CurveStorage, MarketContext};
 
 impl MarketContext {
+    /// Get the discount source that supplies a registered overnight projection.
+    ///
+    /// # Arguments
+    ///
+    /// * `projection_id` - Contractual projection curve identifier. A linked projection
+    ///   shares its source's rate risk, even when conditioning has removed its quote recipe.
+    ///
+    /// Returns the source identifier for an explicit link, including a link with the
+    /// same source and projection identifier. Independent projections return `None`.
+    pub fn get_overnight_projection_source(&self, projection_id: &CurveId) -> Option<&CurveId> {
+        self.overnight_projections
+            .iter()
+            .find_map(|(source, link)| {
+                (&link.projection_curve_id == projection_id).then_some(source)
+            })
+    }
+
+    pub(super) fn is_overnight_alias(&self, id: &CurveId) -> bool {
+        self.get_overnight_projection_source(id)
+            .is_some_and(|source| source != id)
+    }
+
+    /// Verify that a projection role is authorized for the contractual fixing index.
+    ///
+    /// # Arguments
+    ///
+    /// * `curve_id` - Named source selected to project the contractual rate.
+    /// * `index_id` - Exact fixing benchmark named by the contract.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if an explicit discount-backed overnight role is
+    /// used for a different benchmark.
+    pub fn validate_projection_index(
+        &self,
+        curve_id: &CurveId,
+        index_id: &crate::types::IndexId,
+    ) -> crate::Result<()> {
+        if let Some((_, link)) = self
+            .overnight_projections
+            .iter()
+            .find(|(source, link)| *source == curve_id || &link.projection_curve_id == curve_id)
+            && &link.index_id != index_id
+        {
+            return Err(crate::Error::Validation(format!(
+                "Projection {curve_id} supplies overnight benchmark {}, but the contract requires {index_id}",
+                link.index_id
+            )));
+        }
+        Ok(())
+    }
+
+    /// Check that a term-rate agreement has an independent projection source.
+    ///
+    /// # Arguments
+    ///
+    /// * `curve_id` - Projection identifier requested by a term-rate contract.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if the selected curve is an explicitly linked overnight source or alias.
+    pub fn validate_term_projection(&self, curve_id: &CurveId) -> crate::Result<()> {
+        if self.overnight_projections.contains_key(curve_id) || self.is_overnight_alias(curve_id) {
+            return Err(crate::Error::Validation(format!(
+                "Term projection cannot use linked overnight evaluator {curve_id}"
+            )));
+        }
+        Ok(())
+    }
+
+    pub(super) fn check_overnight_link(
+        &self,
+        source: &CurveId,
+        link: &OvernightProjection,
+    ) -> crate::Result<()> {
+        let alias = &link.projection_curve_id;
+        if alias.as_str().trim().is_empty() || link.index_id.as_str().trim().is_empty() {
+            return Err(crate::Error::Validation(format!(
+                "invalid linked overnight projection identity for {source}"
+            )));
+        }
+        let old_alias = self
+            .overnight_projections
+            .get(source)
+            .map(|old| &old.projection_curve_id);
+        if source != alias && self.curves.contains_key(alias) && old_alias != Some(alias) {
+            return Err(crate::Error::Validation(format!(
+                "linked overnight projection {alias} conflicts with an existing curve"
+            )));
+        }
+        Ok(())
+    }
+
+    pub(super) fn refresh_overnight_projection(&mut self, source: &CurveId) {
+        if let Some(link) = self.overnight_projections.get(source)
+            && &link.projection_curve_id != source
+            && let Some(discount) = self.curves.get(source).and_then(CurveStorage::discount)
+        {
+            let alias = link.projection_curve_id.clone();
+            let mut forward = ForwardCurve::from_discount_curve(alias.clone(), discount, None);
+            forward.rate_calibration = discount.rate_calibration().cloned();
+            Arc::make_mut(&mut self.curves).insert(alias, forward.into());
+        }
+    }
+
     /// Insert a generic curve storage entry, failing atomically if validation or credit-index rebinding fails.
     ///
     /// # Arguments
@@ -359,6 +466,38 @@ impl MarketContext {
                 curve.curve_type(),
             )));
         }
+        // A published overnight alias has no independent parameters. Updating its
+        // source refreshes the alias atomically; writing the alias directly is invalid.
+        let orphaned_link = curve
+            .forward()
+            .and_then(|f| f.rate_calibration())
+            .is_some_and(|r| matches!(r.role, RateCalibrationCurveRole::LinkedOvernight { .. }));
+        if self.is_overnight_alias(&id) || orphaned_link {
+            return Err(crate::Error::Validation(format!(
+                "linked overnight projection {id} can only be published by its source discount curve"
+            )));
+        }
+        let next_link = if let Some(recipe) = curve.discount().and_then(|d| d.rate_calibration())
+            && let RateCalibrationCurveRole::LinkedOvernight {
+                discount_curve_id,
+                projection_curve_id,
+                index_id,
+            } = &recipe.role
+        {
+            if discount_curve_id != &id {
+                return Err(crate::Error::Validation(format!(
+                    "invalid linked overnight discount source {discount_curve_id} for {id}"
+                )));
+            }
+            let link = OvernightProjection {
+                projection_curve_id: projection_curve_id.clone(),
+                index_id: index_id.clone(),
+            };
+            self.check_overnight_link(&id, &link)?;
+            Some(link)
+        } else {
+            None
+        };
         let affects_credit_indices = self.curve_affects_credit_indices(&id);
         let previous = Arc::make_mut(&mut self.curves).insert(id.clone(), curve);
         if affects_credit_indices && let Err(err) = self.rebind_all_credit_indices() {
@@ -372,6 +511,16 @@ impl MarketContext {
                 }
             }
             return Err(err);
+        }
+        if self.overnight_projections.contains_key(&id)
+            && let Some(previous) = Arc::make_mut(&mut self.overnight_projections).remove(&id)
+            && previous.projection_curve_id != id
+        {
+            Arc::make_mut(&mut self.curves).remove(&previous.projection_curve_id);
+        }
+        if let Some(link) = next_link {
+            Arc::make_mut(&mut self.overnight_projections).insert(id.clone(), link);
+            self.refresh_overnight_projection(&id);
         }
         self.invalidate_scratch_tokens();
         Ok(self)
@@ -561,11 +710,48 @@ impl MarketContext {
                 "MarketContext credit index id cannot be empty or blank".to_string(),
             ));
         }
+        self.validate_correlation_ownership(key, &data)?;
         let data = self.rebind_credit_index_data(&data)?;
         let key = CurveId::from(key);
         Arc::make_mut(&mut self.credit_indices).insert(key, Arc::new(data));
         self.invalidate_scratch_tokens();
         Ok(self)
+    }
+
+    fn validate_correlation_ownership(
+        &self,
+        index_id: &str,
+        data: &CreditIndexData,
+    ) -> crate::Result<()> {
+        for (other_id, other) in self.credit_indices.iter() {
+            if other_id.as_str() == index_id {
+                continue;
+            }
+            if other
+                .correlation_bindings()
+                .iter()
+                .any(|binding| &binding.curve_id == data.base_correlation_curve().id())
+            {
+                return Err(crate::Error::Validation(format!(
+                    "Correlation source {} is already bound to credit index {other_id}",
+                    data.base_correlation_curve().id()
+                )));
+            }
+            for binding in data.correlation_bindings() {
+                if other.base_correlation_curve().id() == &binding.curve_id
+                    || other
+                        .correlation_bindings()
+                        .iter()
+                        .any(|b| b.curve_id == binding.curve_id)
+                {
+                    return Err(crate::Error::Validation(format!(
+                        "Correlation source {} is already bound to credit index {other_id}",
+                        binding.curve_id
+                    )));
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Remove a credit index aggregate by identifier, mutating in place.
@@ -612,10 +798,14 @@ impl MarketContext {
         }
         let index_curve = self.get_hazard(&state.index_credit_curve_id)?;
         let base_corr = self.get_base_correlation(&state.base_correlation_curve_id)?;
+        for binding in &state.correlation_bindings {
+            self.get_base_correlation(&binding.curve_id)?;
+        }
         let mut builder = CreditIndexData::builder()
             .num_constituents(state.num_constituents)
             .recovery_rate(state.recovery_rate)
             .index_credit_curve(index_curve)
+            .correlation_bindings(state.correlation_bindings.clone())
             .base_correlation_curve(base_corr);
         if let Some(issuer_ids) = &state.issuer_credit_curve_ids {
             let mut issuer_curves = BTreeMap::new();
@@ -638,6 +828,7 @@ impl MarketContext {
         // The curves were resolved above; insert directly rather than rebinding
         // them a second time through `insert_credit_index_mut`.
         let data = builder.build()?;
+        self.validate_correlation_ownership(&state.id, &data)?;
         Arc::make_mut(&mut self.credit_indices)
             .insert(CurveId::from(state.id.as_str()), Arc::new(data));
         self.invalidate_scratch_tokens();

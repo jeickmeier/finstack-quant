@@ -8626,6 +8626,17 @@
           "$ref": "#/$defs/d_557de6d70142abc041e8",
           "description": "Unique instrument identifier"
         },
+        "index_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/d_557de6d70142abc041e8"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Contractual index for coupon conventions, fixings and calibrated Hull-White parameters.\nWhen omitted the projection curve identifier is also the contractual index."
+        },
         "instrument_pricing_overrides": {
           "$ref": "#/$defs/d_230003e250762a70be53",
           "description": "Instrument-owned pricing inputs."

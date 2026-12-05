@@ -1,4 +1,382 @@
 {
+  "restored_lmm": {
+    "schema": "finstack_quant.instrument/1",
+    "instrument": {
+      "type": "bermudan_swaption",
+      "spec": {
+        "id": "BERM-10NC2-USD",
+        "option_type": "call",
+        "notional": {
+          "amount": "10000000",
+          "currency": "USD"
+        },
+        "settlement": "physical",
+        "vol_surface_id": "USD-SWPNVOL",
+        "exercise_schedule": {
+          "exercise_dates": [
+            "2029-01-17",
+            "2030-01-17",
+            "2031-01-17",
+            "2032-01-17",
+            "2033-01-17",
+            "2034-01-17",
+            "2035-01-17",
+            "2036-01-17"
+          ],
+          "lockout_end": null
+        },
+        "bermudan_type": "co_terminal",
+        "underlying_fixed_leg": {
+          "discount_curve_id": "D",
+          "rate": "0.03",
+          "frequency": {
+            "count": 1,
+            "unit": "years"
+          },
+          "day_count": "30_360",
+          "business_day_convention": "unadjusted",
+          "calendar_id": null,
+          "stub": "none",
+          "start": "2027-01-17",
+          "end": "2037-01-17",
+          "payment_lag_days": 0,
+          "end_of_month": false
+        },
+        "underlying_float_leg": {
+          "index_id": "D",
+          "discount_curve_id": "D",
+          "forward_curve_id": "D",
+          "spread_bp": "0",
+          "frequency": {
+            "count": 1,
+            "unit": "years"
+          },
+          "day_count": "30_360",
+          "business_day_convention": "unadjusted",
+          "calendar_id": null,
+          "stub": "none",
+          "reset_lag_days": 0,
+          "fixing_calendar_id": null,
+          "start": "2027-01-17",
+          "end": "2037-01-17",
+          "compounding": "simple",
+          "payment_lag_days": 0,
+          "end_of_month": false
+        },
+        "attributes": {}
+      }
+    }
+  },
+  "restored_student_t": {
+    "schema": "finstack_quant.instrument/1",
+    "instrument": {
+      "type": "cds_tranche",
+      "spec": {
+        "id": "restored-TR1",
+        "index_name": "CDX.NA.IG.42",
+        "series": 42,
+        "index_version": 1,
+        "attach_pct": 3.0,
+        "detach_pct": 7.0,
+        "notional": {
+          "amount": "1",
+          "currency": "USD"
+        },
+        "maturity": "2025-06-20",
+        "coupon_bp": 500.0,
+        "frequency": {
+          "count": 3,
+          "unit": "months"
+        },
+        "day_count": "act_360",
+        "business_day_convention": "following",
+        "calendar_id": "usny",
+        "discount_curve_id": "USD-OIS",
+        "credit_index_id": "CDX.NA.IG.42",
+        "side": "pay",
+        "start_date": "2025-03-20",
+        "credit_events": [],
+        "copula": {
+          "type": "fitted_student_t",
+          "fit_id": "TR1-DF"
+        },
+        "date_regime": "standard",
+        "stub": "short_front",
+        "upfront": [
+          "2025-03-25",
+          {
+            "amount": "0.19556561676932266",
+            "currency": "USD"
+          }
+        ],
+        "attributes": {}
+      }
+    }
+  },
+  "restored_tranche": {
+    "schema": "finstack_quant.instrument/1",
+    "instrument": {
+      "type": "cds_tranche",
+      "spec": {
+        "id": "calibrated-CDX-46-equity",
+        "index_name": "CDX-NA-IG-46",
+        "series": 46,
+        "index_version": 1,
+        "attach_pct": 0.0,
+        "detach_pct": 3.0,
+        "notional": {
+          "amount": "10000000",
+          "currency": "USD"
+        },
+        "maturity": "2031-06-20",
+        "coupon_bp": 100.0,
+        "frequency": {
+          "count": 3,
+          "unit": "months"
+        },
+        "day_count": "act_360",
+        "business_day_convention": "modified_following",
+        "calendar_id": "nyse",
+        "discount_curve_id": "USD-OIS",
+        "credit_index_id": "CDX-NA-IG-46",
+        "side": "pay",
+        "start_date": "2026-03-20",
+        "credit_events": [],
+        "copula": {
+          "type": "explicit",
+          "spec": {
+            "type": "gaussian"
+          }
+        },
+        "date_regime": "standard",
+        "stub": "short_front",
+        "upfront": [
+          "2026-05-13",
+          {
+            "amount": "6683840.994",
+            "currency": "USD"
+          }
+        ],
+        "attributes": {}
+      }
+    }
+  },
+  "restored_cap_fit": {
+    "expected_pv": 142795.33678989275,
+    "envelope": {
+      "schema": "finstack_quant.calibration/1",
+      "plan": {
+        "id": "fitted-cap",
+        "quote_sets": {
+          "caps": [
+            "cap"
+          ]
+        },
+        "steps": [
+          {
+            "kind": "cap_floor_hull_white",
+            "id": "strip",
+            "quote_set": "caps",
+            "base_date": "2025-01-02",
+            "currency": "USD",
+            "discount_curve_id": "D",
+            "forward_curve_id": "D",
+            "index_id": "USD-SOFR-3M",
+            "fixed_kappa": 0.0342,
+            "fit_tolerance": 1e-05
+          }
+        ]
+      },
+      "market_data": [
+        {
+          "kind": "vol_quote",
+          "cap_floor_vol": {
+            "id": "cap",
+            "expiry": "2030-01-02",
+            "strike": 0.0365,
+            "vol": 0.01,
+            "quote_type": "normal",
+            "is_cap": true
+          }
+        }
+      ],
+      "prior_market": [
+        {
+          "kind": "discount_curve",
+          "id": "D",
+          "base": "2025-01-02",
+          "day_count": "act_365f",
+          "knot_points": [
+            [
+              0.0,
+              1.0
+            ],
+            [
+              10.0,
+              0.7408182206817179
+            ]
+          ],
+          "interp_style": "log_linear",
+          "extrapolation": "extend"
+        }
+      ]
+    },
+    "cap": {
+      "schema": "finstack_quant.instrument/1",
+      "instrument": {
+        "type": "cap_floor",
+        "spec": {
+          "id": "IRCAP-USD-5Y-3PCT",
+          "rate_option_type": "cap",
+          "notional": {
+            "amount": "10000000",
+            "currency": "USD"
+          },
+          "strike": "0.0365",
+          "start_date": "2025-04-02",
+          "maturity": "2030-01-02",
+          "frequency": {
+            "count": 3,
+            "unit": "months"
+          },
+          "day_count": "act_360",
+          "stub": "short_front",
+          "business_day_convention": "modified_following",
+          "calendar_id": null,
+          "exercise_style": "european",
+          "settlement": "cash",
+          "discount_curve_id": "D",
+          "forward_curve_id": "D",
+          "vol_surface_id": "USD-CAPFLOOR-VOL",
+          "vol_type": "auto",
+          "vol_shift": 0.0,
+          "attributes": {},
+          "index_id": "USD-SOFR-3M"
+        }
+      }
+    }
+  },
+  "restored_parametric": {
+    "envelope": {
+      "schema": "finstack_quant.calibration/1",
+      "plan": {
+        "id": "analytical-discount",
+        "quote_sets": {
+          "deposits": [
+            "2025-01-13",
+            "2025-01-21",
+            "2025-02-06",
+            "2025-03-06",
+            "2025-07-07",
+            "2026-01-06"
+          ]
+        },
+        "steps": [
+          {
+            "kind": "parametric",
+            "id": "USD-NS",
+            "curve_id": "USD-NS",
+            "quote_set": "deposits",
+            "base_date": "2025-01-02",
+            "currency": "USD",
+            "model": "ns",
+            "initial_params": {
+              "variant": "ns",
+              "beta0": 0.03,
+              "beta1": 0.15,
+              "beta2": -0.1,
+              "tau": 0.05
+            }
+          }
+        ]
+      },
+      "market_data": [
+        {
+          "kind": "rate_quote",
+          "type": "deposit",
+          "id": "2025-01-13",
+          "index": "USD-Deposit",
+          "pillar": {
+            "date": "2025-01-13"
+          },
+          "rate": 0.10214823653002826
+        },
+        {
+          "kind": "rate_quote",
+          "type": "deposit",
+          "id": "2025-01-21",
+          "index": "USD-Deposit",
+          "pillar": {
+            "date": "2025-01-21"
+          },
+          "rate": 0.07971235382017738
+        },
+        {
+          "kind": "rate_quote",
+          "type": "deposit",
+          "id": "2025-02-06",
+          "index": "USD-Deposit",
+          "pillar": {
+            "date": "2025-02-06"
+          },
+          "rate": 0.05491072059467517
+        },
+        {
+          "kind": "rate_quote",
+          "type": "deposit",
+          "id": "2025-03-06",
+          "index": "USD-Deposit",
+          "pillar": {
+            "date": "2025-03-06"
+          },
+          "rate": 0.0394504476084642
+        },
+        {
+          "kind": "rate_quote",
+          "type": "deposit",
+          "id": "2025-07-07",
+          "index": "USD-Deposit",
+          "pillar": {
+            "date": "2025-07-07"
+          },
+          "rate": 0.032080722311230214
+        },
+        {
+          "kind": "rate_quote",
+          "type": "deposit",
+          "id": "2026-01-06",
+          "index": "USD-Deposit",
+          "pillar": {
+            "date": "2026-01-06"
+          },
+          "rate": 0.031184172148331413
+        }
+      ]
+    },
+    "deposit": {
+      "schema": "finstack_quant.instrument/1",
+      "instrument": {
+        "type": "deposit",
+        "spec": {
+          "id": "first-deposit",
+          "notional": {
+            "amount": "1000000",
+            "currency": "USD"
+          },
+          "day_count": "act_360",
+          "start_date": "2025-01-06",
+          "maturity": "2025-01-13",
+          "fixed_rate": "0.10214823653002826",
+          "discount_curve_id": "USD-NS",
+          "attributes": {},
+          "calendar_id": "usny",
+          "business_day_convention": "modified_following"
+        }
+      }
+    },
+    "expected_spot_df": 0.998300429662206,
+    "expected_maturity_df": 0.9963215202062562
+  },
   "_doc": "Python outputs for the calibration members that WASM binds as free functions; asserted by tests/test_calibration_wasm_parity.py and finstack-quant-wasm/tests/facade/calibration_parity.test.mjs.",
   "quotes": {
     "deposit": {
@@ -168,6 +546,11 @@
       "index": "CDX.NA.IG",
       "series": 42,
       "attachment": 0.03,
+      "index_version": 1,
+      "upfront_basis": "clean",
+      "settlement_date": "2026-05-13",
+      "credit_events": [],
+      "fit_tolerance": 0.001,
       "detachment": 0.07,
       "maturity": "2031-05-08",
       "upfront_pct": 0.0425,
@@ -203,7 +586,6 @@
       "method": "bootstrap",
       "interpolation": "log_linear",
       "extrapolation": "extend",
-      "pricing_discount_id": null,
       "pricing_forward_id": null,
       "conventions": {
         "curve_day_count": null,
@@ -220,7 +602,6 @@
       "method": "bootstrap",
       "interpolation": "linear",
       "extrapolation": "extend",
-      "pricing_discount_id": null,
       "pricing_forward_id": null,
       "conventions": {
         "curve_day_count": null,
@@ -324,9 +705,14 @@
       "id": "CDX-CORR",
       "quote_set": "CDX-CORR",
       "kind": "base_correlation",
+      "copula": {
+        "type": "gaussian"
+      },
       "index_id": "CDX.NA.IG",
       "series": 42,
-      "maturity_years": 5.0,
+      "curve_id": "CDX-42-V1-2031",
+      "index_version": 1,
+      "maturity": "2031-05-08",
       "base_date": "2026-05-08",
       "discount_curve_id": "USD-OIS",
       "currency": "USD",
@@ -342,9 +728,12 @@
       "id": "T",
       "quote_set": "T",
       "kind": "student_t",
+      "base_date": "2026-05-08",
+      "date_regime": "bespoke",
+      "notional": 1.0,
+      "fit_id": "TRANCHE-1-DF",
       "tranche_instrument_id": "TRANCHE-1",
-      "base_correlation_curve_id": "CDX.NA.IG_CORR",
-      "discount_curve_id": null,
+      "discount_curve_id": "USD-OIS",
       "initial_df": 5.0,
       "df_bounds": [
         2.1,
@@ -382,6 +771,8 @@
       "id": "AAPL-SVI",
       "quote_set": "AAPL-SVI",
       "kind": "svi_surface",
+      "expiry_extrapolation": "error",
+      "slice_vol_tolerance": 0.001,
       "vol_surface_id": "AAPL-SVI",
       "base_date": "2026-05-08",
       "underlying_ticker": "AAPL",
@@ -412,6 +803,8 @@
       "id": "USD-NS",
       "quote_set": "USD-NS",
       "kind": "parametric",
+      "currency": "USD",
+      "forward_curve_id": null,
       "curve_id": "USD-NS",
       "base_date": "2026-05-08",
       "model": "ns",
@@ -433,6 +826,10 @@
           "id": "USD-OIS",
           "quote_set": "USD-OIS",
           "kind": "discount",
+          "overnight_projection": {
+            "index_id": "USD-SOFR-OIS",
+            "projection_curve_id": "USD-OIS"
+          },
           "curve_id": "USD-OIS",
           "currency": "USD",
           "base_date": "2026-05-08"
@@ -615,7 +1012,7 @@
     "check_monotonicity": true,
     "check_arbitrage": true,
     "tolerance": 1e-10,
-    "max_hazard_rate": 0.5,
+    "max_hazard_rate": null,
     "min_cpi_growth": -0.1,
     "max_cpi_growth": 0.5,
     "min_fwd_inflation": -0.2,

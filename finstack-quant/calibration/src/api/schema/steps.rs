@@ -89,16 +89,21 @@ impl StepParams {
     pub(crate) fn io(&self) -> StepIo {
         match self {
             StepParams::Discount(p) => StepIo {
-                reads: [
-                    p.pricing_discount_id.as_ref(),
-                    p.pricing_forward_id.as_ref(),
-                ]
-                .into_iter()
-                .flatten()
-                .filter(|id| *id != &p.curve_id)
-                .map(ToString::to_string)
-                .collect(),
-                writes: vec![p.curve_id.to_string()],
+                reads: p
+                    .pricing_forward_id
+                    .iter()
+                    .filter(|id| *id != &p.curve_id)
+                    .map(ToString::to_string)
+                    .collect(),
+                writes: std::iter::once(&p.curve_id)
+                    .chain(
+                        p.overnight_projection
+                            .iter()
+                            .map(|link| &link.projection_curve_id)
+                            .filter(|id| *id != &p.curve_id),
+                    )
+                    .map(ToString::to_string)
+                    .collect(),
             },
             StepParams::Forward(p) => StepIo {
                 reads: vec![p.discount_curve_id.to_string()],
@@ -133,21 +138,17 @@ impl StepParams {
                 writes: vec![p.vol_surface_id.clone()],
             },
             StepParams::BaseCorrelation(p) => {
-                let curve_id = CurveId::from(format!("{}_CORR", p.index_id));
+                let curve_id = &p.curve_id;
                 StepIo {
                     reads: vec![p.discount_curve_id.to_string(), p.index_id.clone()],
                     writes: vec![curve_id.to_string(), p.index_id.clone()],
                 }
             }
             StepParams::StudentT(p) => {
-                let mut reads = vec![p.base_correlation_curve_id.clone()];
-                if let Some(discount_curve_id) = &p.discount_curve_id {
-                    reads.push(discount_curve_id.to_string());
-                }
-                let scalar_key = format!("{}_STUDENT_T_DF", p.tranche_instrument_id);
+                let fit_id = p.fit_id.clone();
                 StepIo {
-                    reads,
-                    writes: vec![scalar_key],
+                    reads: vec![p.discount_curve_id.to_string()],
+                    writes: vec![fit_id],
                 }
             }
             StepParams::HullWhite(p) => {
@@ -163,21 +164,9 @@ impl StepParams {
                 if p.forward_curve_id != p.discount_curve_id {
                     reads.push(p.forward_curve_id.to_string());
                 }
-                let (kappa_key, sigma_key) =
-                    finstack_quant_models::rates::hull_white::capfloor_hw1f_scalar_keys(
-                        p.discount_curve_id.as_str(),
-                    );
-                let volatility_key = match p.volatility_mode {
-                    HullWhiteVolatilityMode::Scalar => sigma_key,
-                    HullWhiteVolatilityMode::Piecewise => {
-                        finstack_quant_models::rates::hull_white::capfloor_hw1f_sigma_schedule_key(
-                            p.discount_curve_id.as_str(),
-                        )
-                    }
-                };
                 StepIo {
                     reads,
-                    writes: vec![kappa_key, volatility_key],
+                    writes: vec![p.model_key().to_string()],
                 }
             }
             StepParams::SviSurface(p) => StepIo {
@@ -199,7 +188,7 @@ impl StepParams {
                 writes: vec![p.curve_id.to_string()],
             },
             StepParams::Parametric(p) => StepIo {
-                reads: Vec::new(),
+                reads: p.forward_curve_id.iter().map(ToString::to_string).collect(),
                 writes: vec![p.curve_id.to_string()],
             },
         }
@@ -207,6 +196,8 @@ impl StepParams {
 }
 
 // Step Parameter Structs
+
+pub use finstack_quant_core::market_data::term_structures::OvernightProjection;
 
 /// Parameters for discount curve calibration step.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -238,9 +229,9 @@ pub struct DiscountCurveParams {
     /// Extrapolation policy for the curve.
     #[serde(default = "default_extrap_extend")]
     pub extrapolation: ExtrapolationPolicy,
-    /// Optional separate ID for pricing logic (defaults to curve_id).
-    #[serde(default)]
-    pub pricing_discount_id: Option<CurveId>,
+    /// Optional shared overnight projection role; mutually exclusive with an independent projection curve.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub overnight_projection: Option<OvernightProjection>,
     /// Optional forward curve ID for pricing (if needed).
     #[serde(default)]
     pub pricing_forward_id: Option<CurveId>,
@@ -338,7 +329,7 @@ pub struct HazardCurveParams {
     ///
     /// Hazard schedule conventions come from the quote `CdsConventionKey`. When
     /// this field is set, it must be consistent with those quote-derived
-    /// conventions (same clause or the matching regional family).
+    /// conventions (the exact clause, including its restructuring terms).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub doc_clause: Option<String>,
     /// Optional CDS valuation convention used by synthetic CDS instruments
@@ -455,6 +446,10 @@ pub struct XccyBasisParams {
     pub fx_spot: f64,
     /// Identifier for the pre-calibrated domestic discount curve.
     pub domestic_discount_id: CurveId,
+    /// Collateral currency of each supplementary foreign rate quote, keyed by exact quote ID.
+    /// Each deposit or swap must be collateralized in the domestic currency of the XCCY pair.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub rate_anchor_collateral: std::collections::BTreeMap<String, Currency>,
     /// Sequential bootstrap method. `GlobalSolve` is unsupported and rejected.
     #[serde(default)]
     pub method: CalibrationMethod,
@@ -482,8 +477,12 @@ pub struct XccyBasisParams {
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct ParametricCurveParams {
-    /// Identifier for the single discount curve being fitted. All calibration
-    /// instruments use this curve for discounting and implied projection.
+    /// Currency shared by the source and all calibration instruments.
+    pub currency: Currency,
+    /// Independent index projection for swaps. When absent, eligible overnight
+    /// observations project from the fitted discount factors.
+    pub forward_curve_id: Option<CurveId>,
+    /// Identifier of the analytical discount source being fitted.
     #[serde(default = "omitted_curve_id")]
     #[cfg_attr(feature = "json-schema", schemars(!default))]
     pub curve_id: CurveId,

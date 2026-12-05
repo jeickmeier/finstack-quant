@@ -134,7 +134,7 @@
       "convexity_adjustment": null,
       "delivery_months": 3,
       "face_value": 1000000.0,
-      "index_id": "USD-SOFR-3M",
+      "index_id": "USD-SOFR",
       "reference_period": "imm_quarter_in_arrears",
       "settlement_days": 0,
       "tick_size": 0.0025,

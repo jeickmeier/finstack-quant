@@ -41,17 +41,17 @@ impl CdsTranchePricer {
     fn el_invariants(
         &self,
         tranche: &CdsTranche,
-        index_data: &CreditIndexData,
+        _index_data: &CreditIndexData,
     ) -> Result<ElInvariants> {
-        let eff = self.calculate_effective_structure(tranche, index_data.recovery_rate());
+        let eff = self.calculate_effective_structure(tranche);
         if eff.eff_detach <= eff.eff_attach {
             return Ok(ElInvariants {
                 eff_attach: 0.0,
                 eff_detach: 0.0,
                 pool_factor: 0.0,
                 orig_width: 0.0,
-                prior_loss: 0.0,
-                prior_wd: 0.0,
+                prior_loss: self.calculate_prior_tranche_loss(tranche),
+                prior_wd: self.calculate_prior_tranche_writedown(tranche),
                 attach_pct: tranche.attach_pct,
                 detach_pct: tranche.detach_pct,
                 maturity: tranche.maturity,
@@ -59,7 +59,7 @@ impl CdsTranchePricer {
         }
         let orig_width = (tranche.detach_pct - tranche.attach_pct) / 100.0;
         let prior_loss = self.calculate_prior_tranche_loss(tranche);
-        let prior_wd = self.calculate_prior_tranche_writedown(tranche, index_data.recovery_rate());
+        let prior_wd = self.calculate_prior_tranche_writedown(tranche);
         Ok(ElInvariants {
             eff_attach: eff.eff_attach,
             eff_detach: eff.eff_detach,
@@ -228,7 +228,7 @@ impl CdsTranchePricer {
         } else {
             dates
                 .iter()
-                .map(|&date| PreparedPool::new(self, index_data, date))
+                .map(|&date| PreparedPool::new(self, index_data, date, &tranche.credit_events))
                 .collect::<Result<Vec<_>>>()?
         };
         Ok(PreparedExpectedLoss {
@@ -268,7 +268,7 @@ impl CdsTranchePricer {
         maturity: Date,
         exposure: PoolExposure,
     ) -> Result<f64> {
-        PreparedPool::new(self, index_data, maturity)?.capped(
+        PreparedPool::new(self, index_data, maturity, &[])?.capped(
             self,
             cap_pct / 100.0,
             self.smooth_correlation_boundary(correlation),
@@ -369,10 +369,13 @@ impl CdsTranchePricer {
         let curve = index_data.base_correlation_curve();
         let smoothed = |pct: f64| -> Result<f64> {
             Ok(self.smooth_correlation_boundary(
-                self.smooth_correlation_boundary(curve.get_correlation(pct)?),
+                self.smooth_correlation_boundary(
+                    self.fixed_correlation
+                        .unwrap_or(curve.get_correlation(pct)?),
+                ),
             ))
         };
-        let pool = PreparedPool::new(self, index_data, date)?;
+        let pool = PreparedPool::new(self, index_data, date, &tranche.credit_events)?;
         let attach = pool.pair(
             self,
             (inv.eff_attach * 100.0) / 100.0,
@@ -415,8 +418,8 @@ impl PreparedExpectedLoss {
         if inv.eff_detach <= inv.eff_attach || inv.orig_width <= 1e-9 {
             return Ok(vec![
                 ElWdPoint {
-                    el_fraction: 0.0,
-                    wd_fraction: 0.0
+                    el_fraction: inv.prior_loss,
+                    wd_fraction: inv.prior_wd
                 };
                 self.dates.len()
             ]);
@@ -424,10 +427,18 @@ impl PreparedExpectedLoss {
         // Preserve both established smoothing passes, including their rounding
         // near boundaries. Preparation does not change the correlation model.
         let corr_attach = pricer.smooth_correlation_boundary(
-            pricer.smooth_correlation_boundary(correlation.get_correlation(inv.attach_pct)?),
+            pricer.smooth_correlation_boundary(
+                pricer
+                    .fixed_correlation
+                    .unwrap_or(correlation.get_correlation(inv.attach_pct)?),
+            ),
         );
         let corr_detach = pricer.smooth_correlation_boundary(
-            pricer.smooth_correlation_boundary(correlation.get_correlation(inv.detach_pct)?),
+            pricer.smooth_correlation_boundary(
+                pricer
+                    .fixed_correlation
+                    .unwrap_or(correlation.get_correlation(inv.detach_pct)?),
+            ),
         );
         let correlation_bits = corr_attach.to_bits();
         let cached_attachment = self.attachment.as_ref().and_then(|cache| {

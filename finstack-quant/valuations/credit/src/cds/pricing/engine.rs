@@ -9,7 +9,7 @@ use super::grid_cache::IsdaWindowCache;
 use crate::cds::CreditDefaultSwap;
 use crate::constants::credit;
 use finstack_quant_core::dates::{Date, DayCountContext, HolidayCalendar};
-use finstack_quant_core::market_data::term_structures::{DiscountCurve, HazardCurve};
+use finstack_quant_core::market_data::term_structures::HazardCurve;
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::math::ZERO_TOLERANCE;
 use finstack_quant_core::math::units::BASIS_POINTS_PER_UNIT;
@@ -34,7 +34,7 @@ pub(super) struct AodInputs<'a> {
     pub(super) settlement_delay: u16,
     pub(super) calendar: Option<&'a dyn HolidayCalendar>,
     pub(super) as_of: Date,
-    pub(super) disc: &'a DiscountCurve,
+    pub(super) disc: &'a dyn Discounting,
     pub(super) surv: &'a HazardCurve,
     pub(super) grid_cache: Option<&'a IsdaWindowCache>,
 }
@@ -74,7 +74,7 @@ pub(super) fn act360_inclusive_year_fraction(start: Date, end: Date) -> f64 {
 
 pub(super) fn upfront_pv(
     cds: &CreditDefaultSwap,
-    disc: &DiscountCurve,
+    disc: &dyn Discounting,
     as_of: Date,
 ) -> Result<f64> {
     match cds.upfront {
@@ -128,7 +128,7 @@ pub(super) fn add_premium_period(
 /// survival probability, and delay is the settlement delay in years.
 pub(crate) fn pv_protection_leg(
     cds: &CreditDefaultSwap,
-    disc: &DiscountCurve,
+    disc: &dyn Discounting,
     surv: &HazardCurve,
     as_of: Date,
 ) -> Result<Money> {
@@ -144,7 +144,7 @@ pub(crate) fn pv_protection_leg(
 /// - Discounting uses the discount curve (times mapped from hazard curve axis)
 pub(crate) fn pv_protection_leg_raw(
     cds: &CreditDefaultSwap,
-    disc: &DiscountCurve,
+    disc: &dyn Discounting,
     surv: &HazardCurve,
     as_of: Date,
 ) -> Result<f64> {
@@ -153,7 +153,7 @@ pub(crate) fn pv_protection_leg_raw(
 
 fn pv_protection_leg_prepared(
     cds: &CreditDefaultSwap,
-    disc: &DiscountCurve,
+    disc: &dyn Discounting,
     surv: &HazardCurve,
     as_of: Date,
     calendar: Option<&dyn HolidayCalendar>,
@@ -199,7 +199,7 @@ fn pv_protection_leg_prepared(
 /// Calculate PV of premium leg with accrual-on-default (Money).
 pub(crate) fn pv_premium_leg(
     cds: &CreditDefaultSwap,
-    disc: &DiscountCurve,
+    disc: &dyn Discounting,
     surv: &HazardCurve,
     as_of: Date,
 ) -> Result<Money> {
@@ -216,7 +216,7 @@ pub(crate) fn pv_premium_leg(
 /// - Accrual-on-default: analytical piecewise-constant integration over hazard/disc knots
 pub(crate) fn pv_premium_leg_raw(
     cds: &CreditDefaultSwap,
-    disc: &DiscountCurve,
+    disc: &dyn Discounting,
     surv: &HazardCurve,
     as_of: Date,
 ) -> Result<f64> {
@@ -332,7 +332,7 @@ pub(super) fn accrual_on_default_isda_standard_model_cond(inp: AodInputs<'_>) ->
 /// replaces that cache. Storage is bounded by this contract’s integration windows.
 pub struct PreparedCds {
     cds: CreditDefaultSwap,
-    disc: std::sync::Arc<DiscountCurve>,
+    disc: std::sync::Arc<dyn Discounting>,
     calendar: Option<&'static dyn HolidayCalendar>,
     as_of: Date,
     periods: Vec<(CouponPeriod, f64, f64)>,
@@ -366,7 +366,7 @@ impl PreparedCds {
         as_of: Date,
     ) -> Result<Self> {
         cds.validate()?;
-        let disc = market.get_discount(&cds.premium_leg.discount_curve_id)?;
+        let disc = market.get_discounting(&cds.premium_leg.discount_curve_id)?;
         let calendar = calendar_for(cds)?;
         let periods_raw = super::metrics::coupon_periods(cds)?;
         let mut periods = Vec::with_capacity(periods_raw.len());
@@ -499,7 +499,7 @@ pub(super) struct IsdaGrid<'a> {
     /// Pricing valuation date (discount factors are relative to it).
     pub(super) as_of: Date,
     /// Discount curve valuing the default-settlement cashflows.
-    pub(super) disc: &'a DiscountCurve,
+    pub(super) disc: &'a dyn Discounting,
     /// Hazard / survival curve producing default densities.
     pub(super) surv: &'a HazardCurve,
     pub(super) grid_cache: Option<&'a IsdaWindowCache>,
@@ -746,7 +746,7 @@ mod prepared_cds_tests {
             }),
             "valuation date should fall inside a live coupon accrual period"
         );
-        let discount = market.get_discount(&cds.premium_leg.discount_curve_id)?;
+        let discount = market.get_discounting(&cds.premium_leg.discount_curve_id)?;
         let with_aod = premium_leg_annuity(&cds, discount.as_ref(), &hazard, as_of, 1.0, true)?;
         let without_aod = premium_leg_annuity(&cds, discount.as_ref(), &hazard, as_of, 1.0, false)?;
         assert!(
@@ -855,7 +855,7 @@ mod prepared_cds_tests {
         let verify = |curve: &HazardCurve| -> finstack_quant_core::Result<()> {
             assert_eq!(
                 prepared.price(curve)?.to_bits(),
-                npv_full(&cds, &discount, curve, as_of)?.to_bits()
+                npv_full(&cds, discount.as_ref(), curve, as_of)?.to_bits()
             );
             Ok(())
         };

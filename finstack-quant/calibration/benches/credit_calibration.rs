@@ -97,6 +97,14 @@ fn isolate_last(envelope: &CalibrationEnvelope) -> Result<CalibrationEnvelope, S
             .into_iter()
             .map(PriorMarketObject::VolSurface),
     );
+    isolated.prior_market.extend(
+        output
+            .result
+            .final_market
+            .cap_floor_hw1f_models
+            .into_iter()
+            .map(PriorMarketObject::CapFloorHullWhiteModel),
+    );
     Ok(isolated)
 }
 

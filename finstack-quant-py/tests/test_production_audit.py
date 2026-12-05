@@ -31,7 +31,9 @@ def test_student_t_two_name_upfront_matches_bivariate_t_reference() -> None:
     from finstack_quant.calibration import calibrate
 
     result = json.loads(calibrate(_student_t_fixture("student_t_two_name_calibration.json")).to_json())["result"]
-    assert result["final_market"]["prices"]["TR1_STUDENT_T_DF"]["unitless"] == 32
+    (fit,) = result["final_market"]["student_t_fits"]
+    assert (fit["id"], fit["quote_id"]) == ("TR1-DF", "TR1")
+    assert fit["degrees_of_freedom"] == pytest.approx(32, abs=1e-6, rel=0)
     assert result["step_reports"]["T"]["max_residual"] < 1e-10
 
 

@@ -156,7 +156,7 @@ def calibrate_bermudan_lmm_base_vol(
         Typed Bermudan swaption instrument or its canonical instrument
         envelope dict.
     market : MarketContext
-        Market carrying the required discount and swaption-volatility inputs.
+        Market carrying the discount curve and a dated Black swaption surface. Its expiry clock must start at ``as_of``; expiry and ATM strike must lie inside the observed grid.
     as_of : datetime.date | datetime.datetime | pandas.Timestamp | str
         Valuation date used for tenor and expiry construction.
 

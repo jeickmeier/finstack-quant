@@ -246,16 +246,20 @@ impl CalendarSpreadCheck {
         &self,
         surface: &VolSurface,
     ) -> finstack_quant_core::Result<Vec<ArbitrageViolation>> {
-        self.check_with_scope(surface, CalendarProbeScope::EarlierClamped, &mut [0, 0])
+        self.check_with_scope(
+            surface,
+            CalendarProbeScope::EarlierClamped,
+            &mut CalendarCoverage::default(),
+        )
     }
 
     pub(super) fn check_with_scope(
         &self,
         surface: &VolSurface,
         scope: CalendarProbeScope,
-        counts: &mut [usize; 2],
+        coverage: &mut CalendarCoverage,
     ) -> finstack_quant_core::Result<Vec<ArbitrageViolation>> {
-        calendar_decreases(surface, &self.forwards, self.tolerance, scope, counts).map(
+        calendar_decreases(surface, &self.forwards, self.tolerance, scope, coverage).map(
             |decreases| {
                 decreases
                     .into_iter()
@@ -282,7 +286,7 @@ impl CalendarSpreadCheck {
                                     "Calendar spread arbitrage at k={k:.4} (K={strike:.2}): \
                                  w(T={t2:.4}) = {w2:.6} < w(T={t1:.4}) = {w1:.6}"
                                 ),
-                                CalendarProbeScope::LaterOverlap => {
+                                CalendarProbeScope::CommonOverlap => {
                                     format!("k={k:.4}: w({t1:.4}y)={w1:.6} > w({t2:.4}y)={w2:.6}")
                                 }
                             },
@@ -302,8 +306,15 @@ pub enum CalendarProbeScope {
     /// Probe earlier-expiry strikes and clamp the matched later strike to the grid.
     #[default]
     EarlierClamped,
-    /// Probe later-expiry strikes with matching earlier strikes inside the common grid.
-    LaterOverlap,
+    /// Probe the union of both rows’ forward-moneyness knots within their common support.
+    CommonOverlap,
+}
+
+#[derive(Default)]
+pub(super) struct CalendarCoverage {
+    pub(super) evaluated: usize,
+    pub(super) required: usize,
+    pub(super) gaps: Vec<String>,
 }
 
 struct CalendarDecrease {
@@ -315,12 +326,54 @@ struct CalendarDecrease {
     w2: f64,
 }
 
+/// Pair exact source knots at the union of normalized strikes. Reuse the
+/// original strike at a knot to avoid a round trip at a grid boundary.
+fn common_calendar_probes(
+    strikes: &[f64],
+    f1: f64,
+    f2: f64,
+) -> finstack_quant_core::Result<Vec<(f64, f64, f64)>> {
+    let normalized = |forward: f64| -> finstack_quant_core::Result<Vec<f64>> {
+        let knots: Vec<_> = strikes.iter().map(|strike| strike / forward).collect();
+        if knots.iter().any(|m| !m.is_finite() || *m <= 0.0)
+            || knots.windows(2).any(|pair| pair[0] >= pair[1])
+        {
+            return Err(finstack_quant_core::Error::Validation(
+                "calendar moneyness knots are not representable as distinct positive values".into(),
+            ));
+        }
+        Ok(knots)
+    };
+    let earlier = normalized(f1)?;
+    let later = normalized(f2)?;
+    let end = strikes.len() - 1;
+    let lower = earlier[0].max(later[0]);
+    let upper = earlier[end].min(later[end]);
+    let mut knots: Vec<_> = earlier
+        .iter()
+        .chain(&later)
+        .copied()
+        .filter(|m| *m >= lower && *m <= upper)
+        .collect();
+    knots.sort_by(f64::total_cmp);
+    knots.dedup();
+    let strike_at =
+        |m: f64, row: &[f64], forward: f64| match row.binary_search_by(|knot| knot.total_cmp(&m)) {
+            Ok(idx) => strikes[idx],
+            Err(_) => m * forward,
+        };
+    Ok(knots
+        .into_iter()
+        .map(|m| (m.ln(), strike_at(m, &earlier, f1), strike_at(m, &later, f2)))
+        .collect())
+}
+
 fn calendar_decreases(
     surface: &VolSurface,
     forwards: &[f64],
     tolerance: f64,
     scope: CalendarProbeScope,
-    counts: &mut [usize; 2],
+    coverage: &mut CalendarCoverage,
 ) -> finstack_quant_core::Result<Vec<CalendarDecrease>> {
     let strikes = surface.secondary_values();
     let (Some(&lo), Some(&hi)) = (strikes.first(), strikes.last()) else {
@@ -329,7 +382,6 @@ fn calendar_decreases(
     let Some(&last_forward) = forwards.last() else {
         return Ok(Vec::new());
     };
-    let strict_overlap = matches!(scope, CalendarProbeScope::LaterOverlap);
     let mut violations = Vec::new();
 
     for (i, expiries) in surface.expiries().windows(2).enumerate() {
@@ -339,36 +391,40 @@ fn calendar_decreases(
         if f1 <= 0.0 || f2 <= 0.0 {
             continue;
         }
-        let mut pair_count = 0;
-        for &strike in strikes {
-            let anchor = if strict_overlap { f2 } else { f1 };
-            let k = (strike / anchor).ln();
-            let (k1, k2) = if strict_overlap {
-                let k1 = if f1.to_bits() == f2.to_bits() {
-                    strike
-                } else {
-                    f1 * k.exp()
-                };
-                finstack_quant_core::validation::validate_f64_slice_finite(
-                    &[k, k1],
-                    "forward moneyness",
-                )?;
-                if k1 < lo || k1 > hi {
-                    continue;
+        let probes = match scope {
+            CalendarProbeScope::CommonOverlap => {
+                let probes = common_calendar_probes(strikes, f1, f2)?;
+                match probes.len() {
+                    0 => coverage.gaps.push(format!(
+                        "No common forward-moneyness support between expiries {t1} and {t2}"
+                    )),
+                    1 => coverage.gaps.push(format!(
+                        "Point-only forward-moneyness overlap between expiries {t1} and {t2}"
+                    )),
+                    _ => {}
                 }
-                (k1, strike)
-            } else {
-                let k2 = if f1.to_bits() == f2.to_bits() {
-                    strike
-                } else {
-                    f2 * k.exp()
-                };
-                finstack_quant_core::validation::validate_f64_slice_finite(
-                    &[k, k2],
-                    "forward moneyness",
-                )?;
-                (strike, k2.clamp(lo, hi))
-            };
+                probes
+            }
+            CalendarProbeScope::EarlierClamped => strikes
+                .iter()
+                .map(|&strike| {
+                    let k = (strike / f1).ln();
+                    let later = if f1.to_bits() == f2.to_bits() {
+                        strike
+                    } else {
+                        f2 * k.exp()
+                    };
+                    finstack_quant_core::validation::validate_f64_slice_finite(
+                        &[k, later],
+                        "forward moneyness",
+                    )?;
+                    Ok((k, strike, later.clamp(lo, hi)))
+                })
+                .collect::<finstack_quant_core::Result<_>>()?,
+        };
+        coverage.evaluated += probes.len();
+        coverage.required += probes.len().max(2);
+        for (k, k1, k2) in probes {
             let v1 = crate::volatility::get_surface_vol(surface, t1, k1)?;
             let v2 = crate::volatility::get_surface_vol(surface, t2, k2)?;
             finstack_quant_core::validation::validate_f64_slice_finite(
@@ -381,11 +437,14 @@ fn calendar_decreases(
                 &[w1, w2],
                 "total variance",
             )?;
-            pair_count += 1;
             if w2 < w1 - tolerance {
                 violations.push(CalendarDecrease {
                     k,
-                    strike,
+                    strike: if scope == CalendarProbeScope::CommonOverlap {
+                        k2
+                    } else {
+                        k1
+                    },
                     t1,
                     t2,
                     w1,
@@ -393,8 +452,6 @@ fn calendar_decreases(
                 });
             }
         }
-        counts[0] += pair_count;
-        counts[1] += pair_count.max(2);
     }
     Ok(violations)
 }

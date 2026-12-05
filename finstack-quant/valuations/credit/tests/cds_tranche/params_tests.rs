@@ -50,7 +50,7 @@ fn pricer_rejects_out_of_range_loading_volatility() {
 #[test]
 fn test_accumulated_loss_valid_zero() {
     // Arrange
-    let params = CdsTrancheParams::equity_tranche(
+    let params = CdsTrancheParams::gaussian_equity_tranche(
         "CDX.NA.IG",
         42,
         Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
@@ -60,17 +60,24 @@ fn test_accumulated_loss_valid_zero() {
     .expect("valid tranche parameters");
 
     // Act
-    let result = params.with_realized_loss(0.0);
+    let result = params.with_credit_events(vec![
+        finstack_quant_valuations_credit::cds_tranche::TrancheCreditEvent {
+            exited_issuers: Vec::new(),
+            date: time::macros::date!(2000 - 01 - 01),
+            loss: 0.0,
+            recovered: 0.0,
+        },
+    ]);
 
     // Assert
     assert!(result.is_ok());
-    assert_eq!(result.unwrap().realized_loss, 0.0);
+    assert_eq!(result.unwrap().credit_events[0].loss, 0.0);
 }
 
 #[test]
 fn test_accumulated_loss_valid_mid_range() {
     // Arrange
-    let params = CdsTrancheParams::equity_tranche(
+    let params = CdsTrancheParams::gaussian_equity_tranche(
         "CDX.NA.IG",
         42,
         Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
@@ -80,17 +87,24 @@ fn test_accumulated_loss_valid_mid_range() {
     .expect("valid tranche parameters");
 
     // Act
-    let result = params.with_realized_loss(0.5);
+    let result = params.with_credit_events(vec![
+        finstack_quant_valuations_credit::cds_tranche::TrancheCreditEvent {
+            exited_issuers: Vec::new(),
+            date: time::macros::date!(2000 - 01 - 01),
+            loss: 0.5,
+            recovered: 0.0,
+        },
+    ]);
 
     // Assert
     assert!(result.is_ok());
-    assert_eq!(result.unwrap().realized_loss, 0.5);
+    assert_eq!(result.unwrap().credit_events[0].loss, 0.5);
 }
 
 #[test]
 fn test_accumulated_loss_valid_one() {
     // Arrange
-    let params = CdsTrancheParams::equity_tranche(
+    let params = CdsTrancheParams::gaussian_equity_tranche(
         "CDX.NA.IG",
         42,
         Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
@@ -100,17 +114,24 @@ fn test_accumulated_loss_valid_one() {
     .expect("valid tranche parameters");
 
     // Act
-    let result = params.with_realized_loss(1.0);
+    let result = params.with_credit_events(vec![
+        finstack_quant_valuations_credit::cds_tranche::TrancheCreditEvent {
+            exited_issuers: Vec::new(),
+            date: time::macros::date!(2000 - 01 - 01),
+            loss: 1.0,
+            recovered: 0.0,
+        },
+    ]);
 
     // Assert
     assert!(result.is_ok());
-    assert_eq!(result.unwrap().realized_loss, 1.0);
+    assert_eq!(result.unwrap().credit_events[0].loss, 1.0);
 }
 
 #[test]
 fn test_accumulated_loss_invalid_negative() {
     // Arrange
-    let params = CdsTrancheParams::equity_tranche(
+    let params = CdsTrancheParams::gaussian_equity_tranche(
         "CDX.NA.IG",
         42,
         Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
@@ -120,13 +141,20 @@ fn test_accumulated_loss_invalid_negative() {
     .expect("valid tranche parameters");
 
     // Act
-    let result = params.with_realized_loss(-0.01);
+    let result = params.with_credit_events(vec![
+        finstack_quant_valuations_credit::cds_tranche::TrancheCreditEvent {
+            exited_issuers: Vec::new(),
+            date: time::macros::date!(2000 - 01 - 01),
+            loss: -0.01,
+            recovered: 0.0,
+        },
+    ]);
 
     // Assert
     assert!(result.is_err());
     let err = result.unwrap_err();
     assert!(
-        err.to_string().contains("realized_loss"),
+        err.to_string().contains("tranche"),
         "Error should mention realized_loss: {}",
         err
     );
@@ -135,7 +163,7 @@ fn test_accumulated_loss_invalid_negative() {
 #[test]
 fn test_accumulated_loss_invalid_greater_than_one() {
     // Arrange
-    let params = CdsTrancheParams::equity_tranche(
+    let params = CdsTrancheParams::gaussian_equity_tranche(
         "CDX.NA.IG",
         42,
         Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
@@ -145,13 +173,20 @@ fn test_accumulated_loss_invalid_greater_than_one() {
     .expect("valid tranche parameters");
 
     // Act
-    let result = params.with_realized_loss(1.01);
+    let result = params.with_credit_events(vec![
+        finstack_quant_valuations_credit::cds_tranche::TrancheCreditEvent {
+            exited_issuers: Vec::new(),
+            date: time::macros::date!(2000 - 01 - 01),
+            loss: 1.01,
+            recovered: 0.0,
+        },
+    ]);
 
     // Assert
     assert!(result.is_err());
     let err = result.unwrap_err();
     assert!(
-        err.to_string().contains("realized_loss"),
+        err.to_string().contains("tranche"),
         "Error should mention realized_loss: {}",
         err
     );
@@ -160,7 +195,7 @@ fn test_accumulated_loss_invalid_greater_than_one() {
 #[test]
 fn test_accumulated_loss_invalid_large_value() {
     // Arrange
-    let params = CdsTrancheParams::equity_tranche(
+    let params = CdsTrancheParams::gaussian_equity_tranche(
         "CDX.NA.IG",
         42,
         Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
@@ -170,7 +205,14 @@ fn test_accumulated_loss_invalid_large_value() {
     .expect("valid tranche parameters");
 
     // Act
-    let result = params.with_realized_loss(2.5);
+    let result = params.with_credit_events(vec![
+        finstack_quant_valuations_credit::cds_tranche::TrancheCreditEvent {
+            exited_issuers: Vec::new(),
+            date: time::macros::date!(2000 - 01 - 01),
+            loss: 2.5,
+            recovered: 0.0,
+        },
+    ]);
 
     // Assert
     assert!(result.is_err());

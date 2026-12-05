@@ -168,7 +168,7 @@ pub struct BaseCorrelationCurve {
     /// Base correlation values corresponding to each detachment point
     correlations: Vec<f64>,
     /// Interpolator for base correlations
-    interp: Interp,
+    interp: Option<Interp>,
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -247,7 +247,10 @@ impl BaseCorrelationCurve {
                 "base correlation detachment must be finite and in [0, 100], got {detachment_pct}"
             )));
         }
-        self.interp.interp(detachment_pct)
+        match &self.interp {
+            Some(interp) => interp.interp(detachment_pct),
+            None => Ok(self.correlations[0]),
+        }
     }
 
     /// Raw detachment points (percent) used to build the curve.
@@ -283,13 +286,13 @@ impl BaseCorrelationCurve {
     /// Interpolation style used by this curve (always Linear for base correlation).
     #[inline]
     pub fn interp_style(&self) -> InterpStyle {
-        self.interp.style()
+        InterpStyle::Linear
     }
 
     /// Extrapolation policy used by this curve.
     #[inline]
     pub fn extrapolation(&self) -> ExtrapolationPolicy {
-        self.interp.extrapolation()
+        ExtrapolationPolicy::Flat
     }
 }
 
@@ -443,10 +446,10 @@ impl BaseCorrelationCurveBuilder {
     ///
     /// # Errors
     ///
-    /// Returns an input error for fewer than two points, invalid coordinates or
+    /// Returns an input error for an empty curve, invalid coordinates or
     /// correlations, or duplicate detachment points.
     pub fn build(self) -> Result<BaseCorrelationCurve> {
-        if self.points.len() < 2 {
+        if self.points.is_empty() {
             return Err(InputError::TooFewPoints.into());
         }
 
@@ -469,11 +472,15 @@ impl BaseCorrelationCurveBuilder {
 
         let (kvec, cvec): (Vec<f64>, Vec<f64>) = sorted_points.into_iter().unzip();
 
-        let interp = InterpStyle::Linear.build_enum(
-            kvec.clone().into_boxed_slice(),
-            cvec.clone().into_boxed_slice(),
-            ExtrapolationPolicy::Flat,
-        )?;
+        let interp = if kvec.len() == 1 {
+            None
+        } else {
+            Some(InterpStyle::Linear.build_enum(
+                kvec.clone().into_boxed_slice(),
+                cvec.clone().into_boxed_slice(),
+                ExtrapolationPolicy::Flat,
+            )?)
+        };
 
         let curve = BaseCorrelationCurve {
             id: self.id,

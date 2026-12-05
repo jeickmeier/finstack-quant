@@ -2816,6 +2816,7 @@ def calibrate_svi(
     vols: list[float],
     forward: float,
     expiry: float,
+    max_vol_error: float,
 ) -> SviParams:
     """
     Calibrate SVI parameters to a market smile (Gatheral 2004).
@@ -2830,6 +2831,9 @@ def calibrate_svi(
         Positive forward at ``expiry``.
     expiry : float
         Positive time to expiry in years.
+    max_vol_error : float
+        Finite, nonnegative maximum absolute error at each strike in annual
+        Black volatility, in decimal units (0.001 is 0.1 volatility points).
 
     Returns
     -------
@@ -2840,17 +2844,16 @@ def calibrate_svi(
     ------
     ValueError
         If lengths differ, fewer than five quotes are supplied, an input is
-        outside its domain, or the fit violates the no-arbitrage conditions.
-    RuntimeError
-        If the optimizer fails to converge or the fit RMSE exceeds the
-        acceptance threshold.
+        outside its domain, the optimizer fails to converge, the fit violates
+        the no-arbitrage conditions, or a fitted volatility misses its quote
+        by more than ``max_vol_error``.
 
     Examples
     --------
     >>> from finstack_quant.models.volatility import calibrate_svi
     >>> strikes = [80.0, 90.0, 95.0, 100.0, 105.0, 110.0, 120.0]
     >>> vols = [0.30, 0.25, 0.22, 0.20, 0.21, 0.23, 0.28]
-    >>> p = calibrate_svi(strikes, vols, 100.0, 1.0)
+    >>> p = calibrate_svi(strikes, vols, 100.0, 1.0, 0.02)
     >>> abs(p.implied_vol(0.0, 1.0) - 0.20) < 0.02
     True
 

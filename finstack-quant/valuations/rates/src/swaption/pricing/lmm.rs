@@ -344,6 +344,7 @@ impl Pricer for BermudanSwaptionLmmPricer {
                     PricingErrorContext::default(),
                 )
             })?;
+        market.validate_term_projection(swaption.get_forward_curve_id())?;
         let lmm_params = Self::build_lmm_params(swaption, disc.as_ref(), as_of, base_vol)?;
 
         // Strike and payer/receiver flag

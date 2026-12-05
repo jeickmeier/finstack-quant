@@ -101,6 +101,7 @@ fn coupon_schedule_reconciles_with_priced_pv_with_reset_lag_and_fixing() {
 
     let mut usd_leg = leg_usd_receive(base, maturity);
     usd_leg.leg.reset_lag_days = 2;
+    usd_leg.leg.fixing_calendar_id = Some("weekends_only".into());
     let mut eur_leg = leg_eur_pay(base, maturity);
     eur_leg.leg.reset_lag_days = 2;
     eur_leg.leg.spread_bp = rust_decimal::Decimal::new(25, 0);
@@ -108,8 +109,8 @@ fn coupon_schedule_reconciles_with_priced_pv_with_reset_lag_and_fixing() {
     let swap = XccySwap::new("XCCY-RECON-LAG", usd_leg, eur_leg, Currency::USD)
         .with_notional_exchange(NotionalExchange::None);
 
-    // Off-curve fixings for the first period's lagged reset (2024-12-30 both
-    // calendars): 4% USD / 3% EUR against 2% / 1.5% curve forwards.
+    // The registered SOFR publication calendar closes Jan 1 even when the leg
+    // specifies weekends only. Both USD and EUR therefore reset on Dec 30.
     let usd_fixing = ScalarTimeSeries::new(
         "FIXING:USD-SOFR-3M",
         vec![(d(2024, 12, 30), 0.04)],
@@ -177,4 +178,33 @@ fn native_cashflow_export_in_a_third_currency_requires_only_the_native_curves() 
         assert_eq!(row.discount_curve_id.as_str(), curve);
         assert_eq!(row.fx_rate, Some(rate));
     }
+}
+
+#[test]
+fn native_cashflow_export_rejects_an_overnight_source_for_a_term_leg() {
+    use finstack_quant_core::market_data::context::{MarketContext, MarketContextState};
+    use finstack_quant_core::market_data::term_structures::OvernightProjection;
+
+    let start = d(2025, 2, 3);
+    let end = d(2026, 2, 3);
+    let mut leg = leg_usd_receive(start, end);
+    leg.leg.forward_curve_id = "USD-SOFR-ON".into();
+    let swap = XccySwap::new("XCCY-INDEX", leg, leg_eur_pay(start, end), Currency::USD)
+        .with_notional_exchange(NotionalExchange::None);
+    let mut state = MarketContextState::try_from(&market_without_fx()).expect("market state");
+    state.overnight_projections.insert(
+        "USD-OIS".into(),
+        OvernightProjection {
+            index_id: "USD-SOFR".into(),
+            projection_curve_id: "USD-SOFR-ON".into(),
+        },
+    );
+    let market = MarketContext::try_from(state).expect("linked market");
+    let error = swap
+        .raw_cashflow_schedule(&market, d(2025, 1, 2))
+        .expect_err("term coupon may not use a different benchmark's overnight projection");
+    assert!(
+        error.to_string().contains("contract requires USD-SOFR-3M"),
+        "{error}"
+    );
 }

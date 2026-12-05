@@ -18,7 +18,7 @@ export type AdderVolSource =
 /**
  * Strike probes used for the fixed-forward-moneyness calendar check.
  */
-export type CalendarProbeScope = "earlier_clamped" | "later_overlap";
+export type CalendarProbeScope = "earlier_clamped" | "common_overlap";
 /**
  * Verdict for a selected check or for a whole surface.
  */
@@ -2186,6 +2186,7 @@ export interface ArbitrageCheckConfig {
  * Aggregated arbitrage report for a volatility surface.
  */
 export interface ArbitrageReport {
+  calendar_coverage_gaps: string[];
   counts_by_type: {
     [k: string]: number;
   };

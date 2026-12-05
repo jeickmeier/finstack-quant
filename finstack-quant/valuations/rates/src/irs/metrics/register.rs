@@ -101,9 +101,9 @@ impl MetricCalculator for FixedLegPvCalculator {
         let as_of = context.as_of;
         let disc = context
             .curves
-            .get_discount(&irs.fixed_leg.discount_curve_id)?;
+            .get_discounting(&irs.fixed_leg.discount_curve_id)?;
 
-        let pv = irs.pv_fixed_leg(&disc, as_of)?;
+        let pv = irs.pv_fixed_leg(disc.as_ref(), as_of)?;
         Ok(pv)
     }
 }

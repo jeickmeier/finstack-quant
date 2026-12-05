@@ -59,7 +59,7 @@ export default [
               "max_cpi_growth": 0.5,
               "max_forward_rate": 0.5,
               "max_fwd_inflation": 0.5,
-              "max_hazard_rate": 0.5,
+              "max_hazard_rate": null,
               "max_volatility": 5,
               "min_cpi_growth": -0.1,
               "min_forward_rate": -0.01,
@@ -231,20 +231,19 @@ export default [
     "resolvedRef": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/CalibrationMethod"
   },
   {
-    "path": "#/$defs/d_08aea844abd10cb00e40/oneOf/0/properties/pricing_discount_id",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/CalibrationStep/oneOf/0/properties/pricing_discount_id",
-    "default": null,
-    "description": "Optional separate ID for pricing logic (defaults to curve_id)."
+    "path": "#/$defs/d_08aea844abd10cb00e40/oneOf/0/properties/overnight_projection",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/CalibrationStep/oneOf/0/properties/overnight_projection",
+    "description": "Optional shared overnight projection role; mutually exclusive with an independent projection curve."
   },
   {
-    "path": "#/$defs/d_08aea844abd10cb00e40/oneOf/0/properties/pricing_discount_id/anyOf/0",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/CalibrationStep/oneOf/0/properties/pricing_discount_id/anyOf/0",
-    "ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
-    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/id.schema.json#"
+    "path": "#/$defs/d_08aea844abd10cb00e40/oneOf/0/properties/overnight_projection/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/CalibrationStep/oneOf/0/properties/overnight_projection/anyOf/0",
+    "ref": "#/$defs/OvernightProjection",
+    "resolvedRef": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/OvernightProjection"
   },
   {
-    "path": "#/$defs/d_08aea844abd10cb00e40/oneOf/0/properties/pricing_discount_id/anyOf/1",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/CalibrationStep/oneOf/0/properties/pricing_discount_id/anyOf/1"
+    "path": "#/$defs/d_08aea844abd10cb00e40/oneOf/0/properties/overnight_projection/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/CalibrationStep/oneOf/0/properties/overnight_projection/anyOf/1"
   },
   {
     "path": "#/$defs/d_08aea844abd10cb00e40/oneOf/0/properties/pricing_forward_id",
@@ -390,9 +389,22 @@ export default [
     "format": "double"
   },
   {
+    "path": "#/$defs/d_08aea844abd10cb00e40/oneOf/10/properties/expiry_extrapolation",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/CalibrationStep/oneOf/10/properties/expiry_extrapolation",
+    "description": "Required fitted-slice tail policy for materializing expiry nodes beyond the quoted range.",
+    "ref": "#/$defs/FittedExpiryExtrapolation",
+    "resolvedRef": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/FittedExpiryExtrapolation"
+  },
+  {
     "path": "#/$defs/d_08aea844abd10cb00e40/oneOf/10/properties/kind",
     "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/CalibrationStep/oneOf/10/properties/kind",
     "const": "svi_surface"
+  },
+  {
+    "path": "#/$defs/d_08aea844abd10cb00e40/oneOf/10/properties/slice_vol_tolerance",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/CalibrationStep/oneOf/10/properties/slice_vol_tolerance",
+    "description": "Maximum absolute annual Black volatility error on each original fitted-slice quote.\nMust be finite and nonnegative. Zero requires exact agreement.",
+    "format": "double"
   },
   {
     "path": "#/$defs/d_08aea844abd10cb00e40/oneOf/10/properties/spot_override",
@@ -513,6 +525,17 @@ export default [
     "resolvedRef": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/CalibrationMethod"
   },
   {
+    "path": "#/$defs/d_08aea844abd10cb00e40/oneOf/11/properties/rate_anchor_collateral",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/CalibrationStep/oneOf/11/properties/rate_anchor_collateral",
+    "description": "Collateral currency of each supplementary foreign rate quote, keyed by exact quote ID.\nEach deposit or swap must be collateralized in the domestic currency of the XCCY pair."
+  },
+  {
+    "path": "#/$defs/d_08aea844abd10cb00e40/oneOf/11/properties/rate_anchor_collateral/additionalProperties",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/CalibrationStep/oneOf/11/properties/rate_anchor_collateral/additionalProperties",
+    "ref": "https://finstack_quant.dev/schemas/common/1/currency.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#"
+  },
+  {
     "path": "#/$defs/d_08aea844abd10cb00e40/oneOf/12",
     "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/CalibrationStep/oneOf/12",
     "description": "Parametric (Nelson-Siegel / NSS) curve calibration."
@@ -525,11 +548,33 @@ export default [
     "resolvedRef": "https://finstack_quant.dev/schemas/common/1/date.schema.json#"
   },
   {
+    "path": "#/$defs/d_08aea844abd10cb00e40/oneOf/12/properties/currency",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/CalibrationStep/oneOf/12/properties/currency",
+    "description": "Currency shared by the source and all calibration instruments.",
+    "ref": "https://finstack_quant.dev/schemas/common/1/currency.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#"
+  },
+  {
     "path": "#/$defs/d_08aea844abd10cb00e40/oneOf/12/properties/curve_id",
     "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/CalibrationStep/oneOf/12/properties/curve_id",
-    "description": "Identifier for the single discount curve being fitted. All calibration\ninstruments use this curve for discounting and implied projection.",
+    "description": "Identifier of the analytical discount source being fitted.",
     "ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
     "resolvedRef": "https://finstack_quant.dev/schemas/common/1/id.schema.json#"
+  },
+  {
+    "path": "#/$defs/d_08aea844abd10cb00e40/oneOf/12/properties/forward_curve_id",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/CalibrationStep/oneOf/12/properties/forward_curve_id",
+    "description": "Independent index projection for swaps. When absent, eligible overnight\nobservations project from the fitted discount factors."
+  },
+  {
+    "path": "#/$defs/d_08aea844abd10cb00e40/oneOf/12/properties/forward_curve_id/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/CalibrationStep/oneOf/12/properties/forward_curve_id/anyOf/0",
+    "ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/id.schema.json#"
+  },
+  {
+    "path": "#/$defs/d_08aea844abd10cb00e40/oneOf/12/properties/forward_curve_id/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/CalibrationStep/oneOf/12/properties/forward_curve_id/anyOf/1"
   },
   {
     "path": "#/$defs/d_08aea844abd10cb00e40/oneOf/12/properties/initial_params",
@@ -610,7 +655,7 @@ export default [
   {
     "path": "#/$defs/d_08aea844abd10cb00e40/oneOf/2/properties/doc_clause",
     "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/CalibrationStep/oneOf/2/properties/doc_clause",
-    "description": "Optional CDS documentation-clause assertion.\n\nHazard schedule conventions come from the quote `CdsConventionKey`. When\nthis field is set, it must be consistent with those quote-derived\nconventions (same clause or the matching regional family)."
+    "description": "Optional CDS documentation-clause assertion.\n\nHazard schedule conventions come from the quote `CdsConventionKey`. When\nthis field is set, it must be consistent with those quote-derived\nconventions (the exact clause, including its restructuring terms)."
   },
   {
     "path": "#/$defs/d_08aea844abd10cb00e40/oneOf/2/properties/entity",
@@ -803,10 +848,9 @@ export default [
   {
     "path": "#/$defs/d_08aea844abd10cb00e40/oneOf/4/properties/expiry_extrapolation",
     "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/CalibrationStep/oneOf/4/properties/expiry_extrapolation",
-    "default": "error",
-    "description": "Extrapolation policy for total-variance fill across expiries.\n\nAfter each quoted expiry is calibrated, the published expiry×strike\ngrid is filled by interpolating total variance `w = σ²T` in expiry\n(not by interpolating SABR α/ν/ρ and evaluating Hagan at the target\n`T`). This policy controls targets that fall outside the calibrated\nexpiry range: `Error` rejects them; `Clamp` holds the nearest slice's\ntotal variance flat.",
-    "ref": "#/$defs/SurfaceExtrapolationPolicy",
-    "resolvedRef": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/SurfaceExtrapolationPolicy"
+    "description": "Required fitted-slice tail policy for materializing expiry nodes beyond the quoted range.",
+    "ref": "#/$defs/FittedExpiryExtrapolation",
+    "resolvedRef": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/FittedExpiryExtrapolation"
   },
   {
     "path": "#/$defs/d_08aea844abd10cb00e40/oneOf/4/properties/kind",
@@ -1025,11 +1069,25 @@ export default [
     "description": "Optional calendar identifier for schedule generation and date adjustments."
   },
   {
+    "path": "#/$defs/d_08aea844abd10cb00e40/oneOf/6/properties/copula",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/CalibrationStep/oneOf/6/properties/copula",
+    "description": "Fixed dependence law used to infer all detachment correlations.",
+    "ref": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/CopulaSpec",
+    "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/CopulaSpec"
+  },
+  {
     "path": "#/$defs/d_08aea844abd10cb00e40/oneOf/6/properties/currency",
     "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/CalibrationStep/oneOf/6/properties/currency",
     "description": "Currency used for synthetic tranche pricing.",
     "ref": "https://finstack_quant.dev/schemas/common/1/currency.schema.json",
     "resolvedRef": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#"
+  },
+  {
+    "path": "#/$defs/d_08aea844abd10cb00e40/oneOf/6/properties/curve_id",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/CalibrationStep/oneOf/6/properties/curve_id",
+    "description": "Explicit output ID, unique to this fitted index series, version and maturity.",
+    "ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/id.schema.json#"
   },
   {
     "path": "#/$defs/d_08aea844abd10cb00e40/oneOf/6/properties/date_regime",
@@ -1094,15 +1152,24 @@ export default [
     "description": "Credit index identifier (e.g., CDX, iTraxx)."
   },
   {
+    "path": "#/$defs/d_08aea844abd10cb00e40/oneOf/6/properties/index_version",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/CalibrationStep/oneOf/6/properties/index_version",
+    "description": "Published version of the series, starting at one.",
+    "format": "uint16",
+    "maximum": 65535,
+    "minimum": 0
+  },
+  {
     "path": "#/$defs/d_08aea844abd10cb00e40/oneOf/6/properties/kind",
     "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/CalibrationStep/oneOf/6/properties/kind",
     "const": "base_correlation"
   },
   {
-    "path": "#/$defs/d_08aea844abd10cb00e40/oneOf/6/properties/maturity_years",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/CalibrationStep/oneOf/6/properties/maturity_years",
-    "description": "Finite positive CDS tenor in years, representable as a whole number of months.\nQuotes must resolve to the same CDS convention maturity as this tenor.",
-    "format": "double"
+    "path": "#/$defs/d_08aea844abd10cb00e40/oneOf/6/properties/maturity",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/CalibrationStep/oneOf/6/properties/maturity",
+    "description": "Literal contractual maturity of every calibration tranche.",
+    "ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/date.schema.json#"
   },
   {
     "path": "#/$defs/d_08aea844abd10cb00e40/oneOf/6/properties/notional",
@@ -1125,16 +1192,24 @@ export default [
     "description": "Student-t copula degrees of freedom calibration."
   },
   {
-    "path": "#/$defs/d_08aea844abd10cb00e40/oneOf/7/properties/base_correlation_curve_id",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/CalibrationStep/oneOf/7/properties/base_correlation_curve_id",
-    "description": "Identifier for the pre-calibrated base correlation curve."
+    "path": "#/$defs/d_08aea844abd10cb00e40/oneOf/7/properties/base_date",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/CalibrationStep/oneOf/7/properties/base_date",
+    "description": "Valuation close used for quote accrual and protection.",
+    "ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/date.schema.json#"
   },
   {
     "path": "#/$defs/d_08aea844abd10cb00e40/oneOf/7/properties/correlation",
     "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/CalibrationStep/oneOf/7/properties/correlation",
-    "default": 0.3,
     "description": "Market-implied flat correlation for the tranche.",
     "format": "double"
+  },
+  {
+    "path": "#/$defs/d_08aea844abd10cb00e40/oneOf/7/properties/date_regime",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/CalibrationStep/oneOf/7/properties/date_regime",
+    "description": "Contractual tranche schedule, matching the terms of the observed quote.",
+    "ref": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/CdsDateRegime",
+    "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/CdsDateRegime"
   },
   {
     "path": "#/$defs/d_08aea844abd10cb00e40/oneOf/7/properties/df_bounds",
@@ -1158,18 +1233,14 @@ export default [
   {
     "path": "#/$defs/d_08aea844abd10cb00e40/oneOf/7/properties/discount_curve_id",
     "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/CalibrationStep/oneOf/7/properties/discount_curve_id",
-    "default": null,
-    "description": "Discount curve identifier used to price the tranche.\n\nWhen omitted, calibration falls back to the only discount curve present\nin the market context as a convenience default."
-  },
-  {
-    "path": "#/$defs/d_08aea844abd10cb00e40/oneOf/7/properties/discount_curve_id/anyOf/0",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/CalibrationStep/oneOf/7/properties/discount_curve_id/anyOf/0",
+    "description": "Discounting source for settlement, premium and protection cashflows.",
     "ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
     "resolvedRef": "https://finstack_quant.dev/schemas/common/1/id.schema.json#"
   },
   {
-    "path": "#/$defs/d_08aea844abd10cb00e40/oneOf/7/properties/discount_curve_id/anyOf/1",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/CalibrationStep/oneOf/7/properties/discount_curve_id/anyOf/1"
+    "path": "#/$defs/d_08aea844abd10cb00e40/oneOf/7/properties/fit_id",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/CalibrationStep/oneOf/7/properties/fit_id",
+    "description": "Authored market ID for the fitted degrees of freedom and companion correlation basis."
   },
   {
     "path": "#/$defs/d_08aea844abd10cb00e40/oneOf/7/properties/initial_df",
@@ -1182,6 +1253,12 @@ export default [
     "path": "#/$defs/d_08aea844abd10cb00e40/oneOf/7/properties/kind",
     "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/CalibrationStep/oneOf/7/properties/kind",
     "const": "student_t"
+  },
+  {
+    "path": "#/$defs/d_08aea844abd10cb00e40/oneOf/7/properties/notional",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/CalibrationStep/oneOf/7/properties/notional",
+    "description": "Positive original pool notional in the tranche quote currency.",
+    "format": "double"
   },
   {
     "path": "#/$defs/d_08aea844abd10cb00e40/oneOf/7/properties/tranche_instrument_id",
@@ -1315,7 +1392,7 @@ export default [
     "path": "#/$defs/d_08aea844abd10cb00e40/oneOf/9/properties/volatility_mode",
     "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/CalibrationStep/oneOf/9/properties/volatility_mode",
     "default": "scalar",
-    "description": "Scalar or expiry-bootstraped piecewise short-rate volatility calibration.",
+    "description": "Scalar short-rate volatility or a term structure bootstrapped across the dated strips.",
     "ref": "#/$defs/HullWhiteVolatilityMode",
     "resolvedRef": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/HullWhiteVolatilityMode"
   },
@@ -1389,6 +1466,32 @@ export default [
     "description": "The documentation clause (e.g. CR14, MM14).",
     "ref": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/CdsDocClause",
     "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/CdsDocClause"
+  },
+  {
+    "path": "#/$defs/d_1525c893b03842e06c08",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/CapFloorHullWhiteVolatility",
+    "description": "Absolute short-rate volatility per square root ACT/365F model year."
+  },
+  {
+    "path": "#/$defs/d_1525c893b03842e06c08/oneOf/0",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/CapFloorHullWhiteVolatility/oneOf/0",
+    "description": "Positive constant short-rate volatility."
+  },
+  {
+    "path": "#/$defs/d_1525c893b03842e06c08/oneOf/0/properties/scalar",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/CapFloorHullWhiteVolatility/oneOf/0/properties/scalar",
+    "format": "double"
+  },
+  {
+    "path": "#/$defs/d_1525c893b03842e06c08/oneOf/1",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/CapFloorHullWhiteVolatility/oneOf/1",
+    "description": "Right-continuous absolute volatility by ACT/365F time from the model's base date."
+  },
+  {
+    "path": "#/$defs/d_1525c893b03842e06c08/oneOf/1/properties/piecewise",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/CapFloorHullWhiteVolatility/oneOf/1/properties/piecewise",
+    "ref": "#/$defs/PiecewiseConstantCurve",
+    "resolvedRef": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PiecewiseConstantCurve"
   },
   {
     "path": "#/$defs/d_1592bbe0910207d35680",
@@ -1921,6 +2024,32 @@ export default [
     "resolvedRef": "https://finstack_quant.dev/schemas/common/1/tenor.schema.json#/$defs/TenorUnit"
   },
   {
+    "path": "#/$defs/d_47f0d66296edcf956ded",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/CapFloorHullWhiteKey",
+    "description": "Market identities of a calibrated cap/floor volatility strip."
+  },
+  {
+    "path": "#/$defs/d_47f0d66296edcf956ded/properties/discount_curve_id",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/CapFloorHullWhiteKey/properties/discount_curve_id",
+    "description": "Discount curve used for premium and coupon present values.",
+    "ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/id.schema.json#"
+  },
+  {
+    "path": "#/$defs/d_47f0d66296edcf956ded/properties/forward_curve_id",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/CapFloorHullWhiteKey/properties/forward_curve_id",
+    "description": "Projection curve used for the coupon's term forward rate.",
+    "ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/id.schema.json#"
+  },
+  {
+    "path": "#/$defs/d_47f0d66296edcf956ded/properties/index_id",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/CapFloorHullWhiteKey/properties/index_id",
+    "description": "Contractual rate index defining the quoted caplet schedule.",
+    "ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/id.schema.json#"
+  },
+  {
     "path": "#/$defs/d_49947b4265557428e6de",
     "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/MarketFreshnessPolicy",
     "description": "Audit metadata and freshness policy for calibration inputs.\n\nThe snapshot age is `as_of_timestamp - snapshot_timestamp`. Both instants\nare caller inputs, so validation never reads the wall clock and the same\nenvelope always validates the same way."
@@ -2032,15 +2161,45 @@ export default [
   {
     "path": "#/$defs/d_5377a9f862d8c530b142/oneOf/1",
     "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/RateCalibrationCurveRole/oneOf/1",
+    "description": "One fitted discount evaluator authoritatively supplies a named overnight benchmark role."
+  },
+  {
+    "path": "#/$defs/d_5377a9f862d8c530b142/oneOf/1/properties/linked_overnight",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/RateCalibrationCurveRole/oneOf/1/properties/linked_overnight"
+  },
+  {
+    "path": "#/$defs/d_5377a9f862d8c530b142/oneOf/1/properties/linked_overnight/properties/discount_curve_id",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/RateCalibrationCurveRole/oneOf/1/properties/linked_overnight/properties/discount_curve_id",
+    "description": "Source of the calibrated factors and original quote recipe.",
+    "ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/id.schema.json#"
+  },
+  {
+    "path": "#/$defs/d_5377a9f862d8c530b142/oneOf/1/properties/linked_overnight/properties/index_id",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/RateCalibrationCurveRole/oneOf/1/properties/linked_overnight/properties/index_id",
+    "description": "Exact overnight fixing benchmark qualified by the calibration.",
+    "ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/id.schema.json#"
+  },
+  {
+    "path": "#/$defs/d_5377a9f862d8c530b142/oneOf/1/properties/linked_overnight/properties/projection_curve_id",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/RateCalibrationCurveRole/oneOf/1/properties/linked_overnight/properties/projection_curve_id",
+    "description": "Identifier under which the overnight projection is queried.",
+    "ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/id.schema.json#"
+  },
+  {
+    "path": "#/$defs/d_5377a9f862d8c530b142/oneOf/2",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/RateCalibrationCurveRole/oneOf/2",
     "description": "Projection curve, linked to the discount curve used to price its instruments."
   },
   {
-    "path": "#/$defs/d_5377a9f862d8c530b142/oneOf/1/properties/projection",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/RateCalibrationCurveRole/oneOf/1/properties/projection"
+    "path": "#/$defs/d_5377a9f862d8c530b142/oneOf/2/properties/projection",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/RateCalibrationCurveRole/oneOf/2/properties/projection"
   },
   {
-    "path": "#/$defs/d_5377a9f862d8c530b142/oneOf/1/properties/projection/properties/discount_curve_id",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/RateCalibrationCurveRole/oneOf/1/properties/projection/properties/discount_curve_id",
+    "path": "#/$defs/d_5377a9f862d8c530b142/oneOf/2/properties/projection/properties/discount_curve_id",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/RateCalibrationCurveRole/oneOf/2/properties/projection/properties/discount_curve_id",
     "description": "Discount curve identifier used by the calibration instruments.",
     "ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
     "resolvedRef": "https://finstack_quant.dev/schemas/common/1/id.schema.json#"
@@ -2190,7 +2349,7 @@ export default [
     "path": "#/$defs/d_62f16222adf57cd5e917/properties/max_cpi_growth",
     "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/ValidationConfig/properties/max_cpi_growth",
     "default": 0.5,
-    "description": "Maximum allowed annual CPI growth (default 0.50 = 50%)",
+    "description": "Maximum annualized CPI growth from the source origin to each knot (default 50%).",
     "format": "double"
   },
   {
@@ -2204,14 +2363,14 @@ export default [
     "path": "#/$defs/d_62f16222adf57cd5e917/properties/max_fwd_inflation",
     "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/ValidationConfig/properties/max_fwd_inflation",
     "default": 0.5,
-    "description": "Maximum allowed forward inflation (default 0.50 = 50%)",
+    "description": "Maximum annualized CPI growth across native intervals and their in-domain one-year windows (default 50%).",
     "format": "double"
   },
   {
     "path": "#/$defs/d_62f16222adf57cd5e917/properties/max_hazard_rate",
     "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/ValidationConfig/properties/max_hazard_rate",
-    "default": 0.5,
-    "description": "Maximum allowed hazard rate (default 0.5 = 50%)",
+    "default": null,
+    "description": "Optional annual intensity cap applied to each native segment. Omit for no cap.",
     "format": "double"
   },
   {
@@ -2225,7 +2384,7 @@ export default [
     "path": "#/$defs/d_62f16222adf57cd5e917/properties/min_cpi_growth",
     "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/ValidationConfig/properties/min_cpi_growth",
     "default": -0.1,
-    "description": "Minimum allowed annual CPI growth (default -0.10 = -10%)",
+    "description": "Minimum annualized CPI growth from the source origin to each knot (default -10%).",
     "format": "double"
   },
   {
@@ -2239,7 +2398,7 @@ export default [
     "path": "#/$defs/d_62f16222adf57cd5e917/properties/min_fwd_inflation",
     "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/ValidationConfig/properties/min_fwd_inflation",
     "default": -0.2,
-    "description": "Minimum allowed forward inflation (default -0.20 = -20%)",
+    "description": "Minimum annualized CPI growth across native intervals and their in-domain one-year windows (default -20%).",
     "format": "double"
   },
   {
@@ -2992,6 +3151,17 @@ export default [
     "description": "ID of the base correlation curve (must exist in context curves)"
   },
   {
+    "path": "#/$defs/d_826db27dbb673d9f5f86/oneOf/11/properties/correlation_bindings",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/MarketDatum/oneOf/11/properties/correlation_bindings",
+    "description": "Exact dated correlation sources for calibrated tranches of this index."
+  },
+  {
+    "path": "#/$defs/d_826db27dbb673d9f5f86/oneOf/11/properties/correlation_bindings/items",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/MarketDatum/oneOf/11/properties/correlation_bindings/items",
+    "ref": "#/$defs/TrancheCorrelationBinding",
+    "resolvedRef": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/TrancheCorrelationBinding"
+  },
+  {
     "path": "#/$defs/d_826db27dbb673d9f5f86/oneOf/11/properties/id",
     "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/MarketDatum/oneOf/11/properties/id",
     "description": "Unique identifier for this credit index"
@@ -3275,9 +3445,26 @@ export default [
     "format": "double"
   },
   {
+    "path": "#/$defs/d_826db27dbb673d9f5f86/oneOf/2/properties/credit_events",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/MarketDatum/oneOf/2/properties/credit_events",
+    "description": "Recognized credit events as of the quote close, in original pool units."
+  },
+  {
+    "path": "#/$defs/d_826db27dbb673d9f5f86/oneOf/2/properties/credit_events/items",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/MarketDatum/oneOf/2/properties/credit_events/items",
+    "ref": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/TrancheCreditEvent",
+    "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/TrancheCreditEvent"
+  },
+  {
     "path": "#/$defs/d_826db27dbb673d9f5f86/oneOf/2/properties/detachment",
     "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/MarketDatum/oneOf/2/properties/detachment",
     "description": "Detachment point (decimal, e.g. 0.07).",
+    "format": "double"
+  },
+  {
+    "path": "#/$defs/d_826db27dbb673d9f5f86/oneOf/2/properties/fit_tolerance",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/MarketDatum/oneOf/2/properties/fit_tolerance",
+    "description": "Maximum accepted absolute repricing error as a fraction of original tranche notional.",
     "format": "double"
   },
   {
@@ -3291,6 +3478,14 @@ export default [
     "path": "#/$defs/d_826db27dbb673d9f5f86/oneOf/2/properties/index",
     "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/MarketDatum/oneOf/2/properties/index",
     "description": "Index identifier (e.g. CDX.NA.HY)."
+  },
+  {
+    "path": "#/$defs/d_826db27dbb673d9f5f86/oneOf/2/properties/index_version",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/MarketDatum/oneOf/2/properties/index_version",
+    "description": "Published version of this index series, starting at one.",
+    "format": "uint16",
+    "maximum": 65535,
+    "minimum": 0
   },
   {
     "path": "#/$defs/d_826db27dbb673d9f5f86/oneOf/2/properties/kind",
@@ -3311,6 +3506,20 @@ export default [
     "format": "uint16",
     "maximum": 65535,
     "minimum": 0
+  },
+  {
+    "path": "#/$defs/d_826db27dbb673d9f5f86/oneOf/2/properties/settlement_date",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/MarketDatum/oneOf/2/properties/settlement_date",
+    "description": "Contractual buyer cash settlement date for this quote.",
+    "ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/date.schema.json#"
+  },
+  {
+    "path": "#/$defs/d_826db27dbb673d9f5f86/oneOf/2/properties/upfront_basis",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/MarketDatum/oneOf/2/properties/upfront_basis",
+    "description": "Whether the signed upfront is clean or actual buyer settlement cash.",
+    "ref": "#/$defs/CdsUpfrontBasis",
+    "resolvedRef": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/CdsUpfrontBasis"
   },
   {
     "path": "#/$defs/d_826db27dbb673d9f5f86/oneOf/2/properties/upfront_pct",
@@ -5011,6 +5220,46 @@ export default [
     "description": "Junior/mezzanine debt."
   },
   {
+    "path": "#/$defs/d_a499f5b7b7c6420af060",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/TrancheCorrelationBinding",
+    "description": "Exact contractual scope of one fitted base-correlation curve within an index."
+  },
+  {
+    "path": "#/$defs/d_a499f5b7b7c6420af060/properties/copula_fingerprint",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/TrancheCorrelationBinding/properties/copula_fingerprint",
+    "description": "Canonical digest of the pricing copula, including its fitted-model parameters."
+  },
+  {
+    "path": "#/$defs/d_a499f5b7b7c6420af060/properties/curve_id",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/TrancheCorrelationBinding/properties/curve_id",
+    "description": "Exact market ID of the fitted detachment curve.",
+    "ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/id.schema.json#"
+  },
+  {
+    "path": "#/$defs/d_a499f5b7b7c6420af060/properties/index_version",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/TrancheCorrelationBinding/properties/index_version",
+    "description": "Published series version, starting at one.",
+    "format": "uint16",
+    "maximum": 65535,
+    "minimum": 0
+  },
+  {
+    "path": "#/$defs/d_a499f5b7b7c6420af060/properties/maturity",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/TrancheCorrelationBinding/properties/maturity",
+    "description": "Literal contractual maturity before payment-date adjustment.",
+    "ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/date.schema.json#"
+  },
+  {
+    "path": "#/$defs/d_a499f5b7b7c6420af060/properties/series",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/TrancheCorrelationBinding/properties/series",
+    "description": "Published index series number.",
+    "format": "uint16",
+    "maximum": 65535,
+    "minimum": 0
+  },
+  {
     "path": "#/$defs/d_a7e08397fba9e91716b7",
     "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/HazardCurveSolveConfig",
     "description": "Hazard-curve specific numerical solver configuration.\n\nControls the search space and numerical stability of hazard curve\nbootstrapping or global solve for credit curve calibration.\n\n# Invariants\n- `hazard_hard_min` >= 0 (hazard rates must be non-negative)\n- `hazard_hard_max` > `hazard_hard_min`\n\n# Examples\n```\nuse finstack_quant_calibration::HazardCurveSolveConfig;\n\n// For distressed debt scenarios, increase the max hazard rate\nlet config = HazardCurveSolveConfig {\n    hazard_hard_max: 100.0,  // Allow up to ~100% default probability per year\n    ..Default::default()\n};\n```"
@@ -5043,6 +5292,23 @@ export default [
     "description": "Weighting scheme for global solve residuals.",
     "ref": "#/$defs/ResidualWeightingScheme",
     "resolvedRef": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/ResidualWeightingScheme"
+  },
+  {
+    "path": "#/$defs/d_a90a25f78f8e0083b219",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/FittedExpiryExtrapolation",
+    "description": "Tail used when sampling fitted equity smile slices outside their expiry range."
+  },
+  {
+    "path": "#/$defs/d_a90a25f78f8e0083b219/oneOf/0",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/FittedExpiryExtrapolation/oneOf/0",
+    "const": "error",
+    "description": "Reject any requested expiry before the first fit or after the last fit."
+  },
+  {
+    "path": "#/$defs/d_a90a25f78f8e0083b219/oneOf/1",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/FittedExpiryExtrapolation/oneOf/1",
+    "const": "flat_total_variance",
+    "description": "Hold the nearest fitted slice's total variance fixed, annualizing at the requested expiry."
   },
   {
     "path": "#/$defs/d_ab1e87184ae9a3b1d069",
@@ -6182,6 +6448,25 @@ export default [
     "description": "NL/365 (Actual/365 No Leap) day count convention.\n\nYear fraction = (actual days excluding any February 29) / 365\n\n# Standards Reference\n\n- **Also known as**: Act/365 No Leap, NL365, Actual/365NL"
   },
   {
+    "path": "#/$defs/d_c4a7df3df126dacaa406",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/OvernightProjection",
+    "description": "A named overnight projection role supplied by the fitted discount evaluator."
+  },
+  {
+    "path": "#/$defs/d_c4a7df3df126dacaa406/properties/index_id",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/OvernightProjection/properties/index_id",
+    "description": "Exact overnight fixing benchmark authorized for discount-backed projection.",
+    "ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/id.schema.json#"
+  },
+  {
+    "path": "#/$defs/d_c4a7df3df126dacaa406/properties/projection_curve_id",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/OvernightProjection/properties/projection_curve_id",
+    "description": "Market identifier for the projection role. A distinct ID publishes an exact named view.",
+    "ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/id.schema.json#"
+  },
+  {
     "path": "#/$defs/d_cebddb4a91c1c968bece",
     "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/InflationCurveSolveConfig",
     "description": "Inflation-curve specific numerical solver configuration.\n\nControls the numerical stability and success criteria of inflation curve\nbootstrapping or global solve for CPI curve calibration.\n\n# Examples\n```\nuse finstack_quant_calibration::InflationCurveSolveConfig;\n\nlet config = InflationCurveSolveConfig {\n    validation_tolerance: 1e-6,  // Relax for noisy inflation markets\n    ..Default::default()\n};\n```"
@@ -6493,7 +6778,7 @@ export default [
       "max_cpi_growth": 0.5,
       "max_forward_rate": 0.5,
       "max_fwd_inflation": 0.5,
-      "max_hazard_rate": 0.5,
+      "max_hazard_rate": null,
       "max_volatility": 5,
       "min_cpi_growth": -0.1,
       "min_forward_rate": -0.01,
@@ -6544,7 +6829,7 @@ export default [
     "path": "#/$defs/d_e5cd95285d6c312c656e/properties/quote_sets",
     "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/CalibrationPlan/properties/quote_sets",
     "default": {},
-    "description": "Named ID lists; each ID must resolve to a quote in `market_data`."
+    "description": "Named ID lists; each ID must resolve to a quote in `market_data`.\nFor equity and swaption smiles, the first listed quote ID at each strike\nselects its optimizer observation. All listed companions retain native fit checks."
   },
   {
     "path": "#/$defs/d_e5cd95285d6c312c656e/properties/quote_sets/additionalProperties",
@@ -6608,7 +6893,7 @@ export default [
         "max_cpi_growth": 0.5,
         "max_forward_rate": 0.5,
         "max_fwd_inflation": 0.5,
-        "max_hazard_rate": 0.5,
+        "max_hazard_rate": null,
         "max_volatility": 5,
         "min_cpi_growth": -0.1,
         "min_forward_rate": -0.01,
@@ -6900,231 +7185,231 @@ export default [
   {
     "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/0",
     "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/0",
-    "description": "Pre-built discount-factor curve."
+    "description": "Complete cap/floor Hull-White fit for its discount curve, projection curve and index."
   },
   {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/0/properties/base",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/0/properties/base",
-    "description": "Base date",
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/0/properties/base_date",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/0/properties/base_date",
+    "description": "Valuation date at which the volatility clock starts.",
     "ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
     "resolvedRef": "https://finstack_quant.dev/schemas/common/1/date.schema.json#"
   },
   {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/0/properties/calendar_id",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/0/properties/calendar_id",
-    "description": "Registered holiday calendar id of the business-day time axis."
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/0/properties/kappa",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/0/properties/kappa",
+    "description": "Mean reversion in inverse model years, finite and positive.",
+    "format": "double"
   },
   {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/0/properties/day_count",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/0/properties/day_count",
-    "description": "Day count convention for discount time basis",
-    "ref": "https://finstack_quant.dev/schemas/common/1/day_count.schema.json",
-    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/day_count.schema.json#"
-  },
-  {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/0/properties/extrapolation",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/0/properties/extrapolation",
-    "description": "Extrapolation policy",
-    "ref": "#/$defs/ExtrapolationPolicy",
-    "resolvedRef": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/ExtrapolationPolicy"
-  },
-  {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/0/properties/fx_policy",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/0/properties/fx_policy",
-    "description": "Opaque FX policy stamp; see [`DiscountCurve::fx_policy`]."
-  },
-  {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/0/properties/id",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/0/properties/id",
-    "description": "Curve identifier"
-  },
-  {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/0/properties/interp_style",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/0/properties/interp_style",
-    "description": "Interpolation style",
-    "ref": "#/$defs/InterpStyle",
-    "resolvedRef": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/InterpStyle"
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/0/properties/key",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/0/properties/key",
+    "description": "Market roles identifying the fitted strip.",
+    "ref": "#/$defs/CapFloorHullWhiteKey",
+    "resolvedRef": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/CapFloorHullWhiteKey"
   },
   {
     "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/0/properties/kind",
     "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/0/properties/kind",
-    "const": "discount_curve"
+    "const": "cap_floor_hw1f_model"
   },
   {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/0/properties/knot_points",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/0/properties/knot_points",
-    "description": "Time/value pairs stored on the curve (must already contain origin `(0.0, 1.0)`)."
-  },
-  {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/0/properties/knot_points/items",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/0/properties/knot_points/items"
-  },
-  {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/0/properties/knot_points/items/prefixItems/0",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/0/properties/knot_points/items/prefixItems/0",
-    "format": "double"
-  },
-  {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/0/properties/knot_points/items/prefixItems/1",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/0/properties/knot_points/items/prefixItems/1",
-    "format": "double"
-  },
-  {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/0/properties/rate_calibration",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/0/properties/rate_calibration",
-    "description": "Exact typed calibration replay recipe."
-  },
-  {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/0/properties/rate_calibration/anyOf/0",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/0/properties/rate_calibration/anyOf/0",
-    "ref": "#/$defs/RateCalibrationRecipe",
-    "resolvedRef": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/RateCalibrationRecipe"
-  },
-  {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/0/properties/rate_calibration/anyOf/1",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/0/properties/rate_calibration/anyOf/1"
-  },
-  {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/0/properties/transform",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/0/properties/transform",
-    "description": "Canonical source interpolation and accumulated continuous transformations."
-  },
-  {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/0/properties/transform/anyOf/0",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/0/properties/transform/anyOf/0",
-    "ref": "#/$defs/DiscountCurveTransform",
-    "resolvedRef": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/DiscountCurveTransform"
-  },
-  {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/0/properties/transform/anyOf/1",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/0/properties/transform/anyOf/1"
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/0/properties/volatility",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/0/properties/volatility",
+    "description": "Volatility fitted together with this mean reversion.",
+    "ref": "#/$defs/CapFloorHullWhiteVolatility",
+    "resolvedRef": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/CapFloorHullWhiteVolatility"
   },
   {
     "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/1",
     "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/1",
-    "description": "Pre-built forward-rate curve."
+    "description": "Qualified degrees of freedom, fixed correlation and exact tranche identity."
   },
   {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/1/properties/base",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/1/properties/base",
-    "description": "Base date.",
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/1/properties/attachment",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/1/properties/attachment",
+    "description": "Original pool principal fraction at which losses begin to affect the tranche.",
+    "format": "double"
+  },
+  {
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/1/properties/base_date",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/1/properties/base_date",
+    "description": "Valuation close at calibration.",
     "ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
     "resolvedRef": "https://finstack_quant.dev/schemas/common/1/date.schema.json#"
   },
   {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/1/properties/calendar_id",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/1/properties/calendar_id",
-    "description": "Registered holiday calendar id of the business-day time axis."
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/1/properties/correlation",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/1/properties/correlation",
+    "description": "Fixed asset correlation applied at both active tranche boundaries.",
+    "format": "double"
   },
   {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/1/properties/day_count",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/1/properties/day_count",
-    "description": "Day-count convention for projection factor time basis.",
-    "ref": "https://finstack_quant.dev/schemas/common/1/day_count.schema.json",
-    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/day_count.schema.json#"
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/1/properties/degrees_of_freedom",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/1/properties/degrees_of_freedom",
+    "description": "Unitless Student-t degrees of freedom inferred from the quote, in `(2, 1e8]`.",
+    "format": "double"
   },
   {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/1/properties/extrapolation",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/1/properties/extrapolation",
-    "description": "Extrapolation policy.",
-    "ref": "#/$defs/ExtrapolationPolicy",
-    "resolvedRef": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/ExtrapolationPolicy"
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/1/properties/detachment",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/1/properties/detachment",
+    "description": "Original pool principal fraction at which the tranche is exhausted.",
+    "format": "double"
   },
   {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/1/properties/fx_policy",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/1/properties/fx_policy",
-    "description": "Opaque FX policy stamp; see [`ForwardCurve::fx_policy`]."
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/1/properties/discount_curve_id",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/1/properties/discount_curve_id",
+    "description": "Discount role used to value premium, protection and settlement.",
+    "ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/id.schema.json#"
   },
   {
     "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/1/properties/id",
     "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/1/properties/id",
-    "description": "Curve identifier."
+    "description": "Authored identifier selected by trades using this fitted law."
   },
   {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/1/properties/index_tenor",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/1/properties/index_tenor",
-    "description": "Optional index accrual tenor metadata."
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/1/properties/index_id",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/1/properties/index_id",
+    "description": "Market identifier of the index pool."
   },
   {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/1/properties/index_tenor/anyOf/0",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/1/properties/index_tenor/anyOf/0",
-    "ref": "https://finstack_quant.dev/schemas/common/1/tenor.schema.json",
-    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/tenor.schema.json#"
-  },
-  {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/1/properties/index_tenor/anyOf/1",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/1/properties/index_tenor/anyOf/1"
-  },
-  {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/1/properties/interp_style",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/1/properties/interp_style",
-    "description": "Interpolation style.",
-    "ref": "#/$defs/InterpStyle",
-    "resolvedRef": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/InterpStyle"
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/1/properties/index_version",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/1/properties/index_version",
+    "description": "Published version within the index series.",
+    "format": "uint16",
+    "maximum": 65535,
+    "minimum": 0
   },
   {
     "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/1/properties/kind",
     "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/1/properties/kind",
-    "const": "forward_curve"
+    "const": "student_t_fit"
   },
   {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/1/properties/knot_points",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/1/properties/knot_points",
-    "description": "Time/factor pairs stored on the curve (must already contain origin `(0.0, 1.0)`)."
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/1/properties/maturity",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/1/properties/maturity",
+    "description": "Literal contractual maturity of the quoted tranche.",
+    "ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/date.schema.json#"
   },
   {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/1/properties/knot_points/items",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/1/properties/knot_points/items"
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/1/properties/quote_id",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/1/properties/quote_id",
+    "description": "Identifier of the original tranche quote."
   },
   {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/1/properties/knot_points/items/prefixItems/0",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/1/properties/knot_points/items/prefixItems/0",
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/1/properties/series",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/1/properties/series",
+    "description": "Published index series.",
+    "format": "uint16",
+    "maximum": 65535,
+    "minimum": 0
+  },
+  {
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/10",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/10",
+    "description": "Pre-built volatility surface (expiry x strike)."
+  },
+  {
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/10/properties/displacements",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/10/properties/displacements",
+    "description": "Additive displacements in forward/strike units, one per expiry for shifted Black quotes."
+  },
+  {
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/10/properties/displacements/items",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/10/properties/displacements/items",
     "format": "double"
   },
   {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/1/properties/knot_points/items/prefixItems/1",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/1/properties/knot_points/items/prefixItems/1",
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/10/properties/expiries",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/10/properties/expiries",
+    "description": "Strictly positive option expiry times in years."
+  },
+  {
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/10/properties/expiries/items",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/10/properties/expiries/items",
     "format": "double"
   },
   {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/1/properties/rate_calibration",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/1/properties/rate_calibration",
-    "description": "Exact typed calibration replay recipe."
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/10/properties/expiry_clock",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/10/properties/expiry_clock",
+    "description": "Optional calibration clock mapping calendar dates to source expiry year fractions."
   },
   {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/1/properties/rate_calibration/anyOf/0",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/1/properties/rate_calibration/anyOf/0",
-    "ref": "#/$defs/RateCalibrationRecipe",
-    "resolvedRef": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/RateCalibrationRecipe"
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/10/properties/expiry_clock/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/10/properties/expiry_clock/anyOf/0",
+    "ref": "#/$defs/VolatilityClock",
+    "resolvedRef": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/VolatilityClock"
   },
   {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/1/properties/rate_calibration/anyOf/1",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/1/properties/rate_calibration/anyOf/1"
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/10/properties/expiry_clock/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/10/properties/expiry_clock/anyOf/1"
   },
   {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/1/properties/transform",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/1/properties/transform",
-    "description": "Canonical source interpolation and accumulated continuous transformations."
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/10/properties/flat",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/10/properties/flat",
+    "description": "Marks a flat surface: its one stored node (expiry 1, secondary\ncoordinate 1) is the volatility at every expiry and every strike or\ntenor. Written only when true; a surface without it is an observed grid."
   },
   {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/1/properties/transform/anyOf/0",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/1/properties/transform/anyOf/0",
-    "ref": "#/$defs/ForwardCurveTransform",
-    "resolvedRef": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/ForwardCurveTransform"
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/10/properties/id",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/10/properties/id",
+    "description": "Surface identifier."
   },
   {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/1/properties/transform/anyOf/1",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/1/properties/transform/anyOf/1"
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/10/properties/interpolation_mode",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/10/properties/interpolation_mode",
+    "description": "Interpolation contract.",
+    "ref": "#/$defs/VolInterpolationMode",
+    "resolvedRef": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/VolInterpolationMode"
+  },
+  {
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/10/properties/kind",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/10/properties/kind",
+    "const": "vol_surface"
+  },
+  {
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/10/properties/quote_type",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/10/properties/quote_type",
+    "description": "Quote convention.",
+    "ref": "#/$defs/VolQuoteType",
+    "resolvedRef": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/VolQuoteType"
+  },
+  {
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/10/properties/secondary_axis",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/10/properties/secondary_axis",
+    "description": "Semantic meaning of the secondary axis.",
+    "ref": "#/$defs/VolSurfaceAxis",
+    "resolvedRef": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/VolSurfaceAxis"
+  },
+  {
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/10/properties/secondary_values",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/10/properties/secondary_values",
+    "description": "Secondary-axis coordinates (absolute strikes or positive underlying tenors)."
+  },
+  {
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/10/properties/secondary_values/items",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/10/properties/secondary_values/items",
+    "format": "double"
+  },
+  {
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/10/properties/vols_row_major",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/10/properties/vols_row_major",
+    "description": "Volatility values in row-major order."
+  },
+  {
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/10/properties/vols_row_major/items",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/10/properties/vols_row_major/items",
+    "format": "double"
   },
   {
     "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/2",
     "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/2",
-    "description": "Pre-built default hazard-rate curve."
+    "description": "Pre-built discount-factor curve."
   },
   {
     "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/2/properties/base",
     "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/2/properties/base",
-    "description": "Base date.",
+    "description": "Base date",
     "ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
     "resolvedRef": "https://finstack_quant.dev/schemas/common/1/date.schema.json#"
   },
@@ -7134,68 +7419,45 @@ export default [
     "description": "Registered holiday calendar id of the business-day time axis."
   },
   {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/2/properties/currency",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/2/properties/currency",
-    "description": "Currency."
-  },
-  {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/2/properties/currency/anyOf/0",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/2/properties/currency/anyOf/0",
-    "ref": "https://finstack_quant.dev/schemas/common/1/currency.schema.json",
-    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#"
-  },
-  {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/2/properties/currency/anyOf/1",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/2/properties/currency/anyOf/1"
-  },
-  {
     "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/2/properties/day_count",
     "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/2/properties/day_count",
-    "description": "Day count convention.",
+    "description": "Day count convention for discount time basis",
     "ref": "https://finstack_quant.dev/schemas/common/1/day_count.schema.json",
     "resolvedRef": "https://finstack_quant.dev/schemas/common/1/day_count.schema.json#"
   },
   {
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/2/properties/extrapolation",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/2/properties/extrapolation",
+    "description": "Extrapolation policy",
+    "ref": "#/$defs/ExtrapolationPolicy",
+    "resolvedRef": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/ExtrapolationPolicy"
+  },
+  {
     "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/2/properties/fx_policy",
     "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/2/properties/fx_policy",
-    "default": null,
-    "description": "Opaque FX policy stamp; see [`crate::market_data::term_structures::DiscountCurve::fx_policy`]."
-  },
-  {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/2/properties/hazard_calibration",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/2/properties/hazard_calibration",
-    "default": null,
-    "description": "Exact calibration replay inputs."
-  },
-  {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/2/properties/hazard_calibration/anyOf/0",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/2/properties/hazard_calibration/anyOf/0",
-    "ref": "#/$defs/HazardCalibrationRecipe",
-    "resolvedRef": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/HazardCalibrationRecipe"
-  },
-  {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/2/properties/hazard_calibration/anyOf/1",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/2/properties/hazard_calibration/anyOf/1"
+    "description": "Opaque FX policy stamp; see [`DiscountCurve::fx_policy`]."
   },
   {
     "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/2/properties/id",
     "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/2/properties/id",
-    "description": "Curve identifier."
+    "description": "Curve identifier"
   },
   {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/2/properties/issuer",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/2/properties/issuer",
-    "description": "Optional issuer."
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/2/properties/interp_style",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/2/properties/interp_style",
+    "description": "Interpolation style",
+    "ref": "#/$defs/InterpStyle",
+    "resolvedRef": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/InterpStyle"
   },
   {
     "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/2/properties/kind",
     "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/2/properties/kind",
-    "const": "hazard_curve"
+    "const": "discount_curve"
   },
   {
     "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/2/properties/knot_points",
     "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/2/properties/knot_points",
-    "description": "Strictly positive ending `(time_years, hazard_rate)` pillars."
+    "description": "Time/value pairs stored on the curve (must already contain origin `(0.0, 1.0)`)."
   },
   {
     "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/2/properties/knot_points/items",
@@ -7212,71 +7474,70 @@ export default [
     "format": "double"
   },
   {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/2/properties/recovery_rate",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/2/properties/recovery_rate",
-    "description": "Recovery rate in `[0, 1]`.",
-    "format": "double"
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/2/properties/rate_calibration",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/2/properties/rate_calibration",
+    "description": "Exact typed calibration replay recipe."
   },
   {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/2/properties/seniority",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/2/properties/seniority",
-    "description": "Seniority."
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/2/properties/rate_calibration/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/2/properties/rate_calibration/anyOf/0",
+    "ref": "#/$defs/RateCalibrationRecipe",
+    "resolvedRef": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/RateCalibrationRecipe"
   },
   {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/2/properties/seniority/anyOf/0",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/2/properties/seniority/anyOf/0",
-    "ref": "#/$defs/Seniority",
-    "resolvedRef": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/Seniority"
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/2/properties/rate_calibration/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/2/properties/rate_calibration/anyOf/1"
   },
   {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/2/properties/seniority/anyOf/1",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/2/properties/seniority/anyOf/1"
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/2/properties/transform",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/2/properties/transform",
+    "description": "Canonical source interpolation and accumulated continuous transformations."
   },
   {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/2/properties/source",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/2/properties/source",
-    "description": "Source coordinate anchor for conditioned curves."
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/2/properties/transform/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/2/properties/transform/anyOf/0",
+    "ref": "#/$defs/DiscountCurveTransform",
+    "resolvedRef": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/DiscountCurveTransform"
   },
   {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/2/properties/source/anyOf/0",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/2/properties/source/anyOf/0",
-    "ref": "#/$defs/HazardConditionSource",
-    "resolvedRef": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/HazardConditionSource"
-  },
-  {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/2/properties/source/anyOf/1",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/2/properties/source/anyOf/1"
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/2/properties/transform/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/2/properties/transform/anyOf/1"
   },
   {
     "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/3",
     "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/3",
-    "description": "Pre-built inflation (breakeven / index) curve."
+    "description": "Pre-built forward-rate curve."
   },
   {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/3/properties/base_date",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/3/properties/base_date",
-    "description": "Anchor date represented by the `t = 0.0` CPI pillar.",
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/3/properties/base",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/3/properties/base",
+    "description": "Base date.",
     "ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
     "resolvedRef": "https://finstack_quant.dev/schemas/common/1/date.schema.json#"
   },
   {
     "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/3/properties/calendar_id",
     "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/3/properties/calendar_id",
-    "description": "Optional registered holiday calendar identifier (`\"brbd\"`, `\"usny+target2\"`, etc.)."
+    "description": "Registered holiday calendar id of the business-day time axis."
   },
   {
     "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/3/properties/day_count",
     "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/3/properties/day_count",
-    "description": "Explicit day-count convention.",
+    "description": "Day-count convention for projection factor time basis.",
     "ref": "https://finstack_quant.dev/schemas/common/1/day_count.schema.json",
     "resolvedRef": "https://finstack_quant.dev/schemas/common/1/day_count.schema.json#"
   },
   {
     "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/3/properties/extrapolation",
     "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/3/properties/extrapolation",
-    "description": "Explicit extrapolation policy (`flat`, `extend`, or `error`).",
+    "description": "Extrapolation policy.",
     "ref": "#/$defs/ExtrapolationPolicy",
     "resolvedRef": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/ExtrapolationPolicy"
+  },
+  {
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/3/properties/fx_policy",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/3/properties/fx_policy",
+    "description": "Opaque FX policy stamp; see [`ForwardCurve::fx_policy`]."
   },
   {
     "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/3/properties/id",
@@ -7284,21 +7545,36 @@ export default [
     "description": "Curve identifier."
   },
   {
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/3/properties/index_tenor",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/3/properties/index_tenor",
+    "description": "Optional index accrual tenor metadata."
+  },
+  {
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/3/properties/index_tenor/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/3/properties/index_tenor/anyOf/0",
+    "ref": "https://finstack_quant.dev/schemas/common/1/tenor.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/tenor.schema.json#"
+  },
+  {
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/3/properties/index_tenor/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/3/properties/index_tenor/anyOf/1"
+  },
+  {
     "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/3/properties/interp_style",
     "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/3/properties/interp_style",
-    "description": "Explicit scalar interpolation style (`linear`, `cubic_hermite`, or `log_linear`).",
+    "description": "Interpolation style.",
     "ref": "#/$defs/InterpStyle",
     "resolvedRef": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/InterpStyle"
   },
   {
     "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/3/properties/kind",
     "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/3/properties/kind",
-    "const": "inflation_curve"
+    "const": "forward_curve"
   },
   {
     "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/3/properties/knot_points",
     "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/3/properties/knot_points",
-    "description": "Strictly increasing `(time_years, cpi_level)` pillars starting at `0.0`."
+    "description": "Time/factor pairs stored on the curve (must already contain origin `(0.0, 1.0)`)."
   },
   {
     "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/3/properties/knot_points/items",
@@ -7315,91 +7591,196 @@ export default [
     "format": "double"
   },
   {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/3/properties/series",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/3/properties/series"
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/3/properties/rate_calibration",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/3/properties/rate_calibration",
+    "description": "Exact typed calibration replay recipe."
   },
   {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/3/properties/series/anyOf/0",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/3/properties/series/anyOf/0",
-    "ref": "#/$defs/InflationSeries",
-    "resolvedRef": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/InflationSeries"
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/3/properties/rate_calibration/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/3/properties/rate_calibration/anyOf/0",
+    "ref": "#/$defs/RateCalibrationRecipe",
+    "resolvedRef": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/RateCalibrationRecipe"
   },
   {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/3/properties/series/anyOf/1",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/3/properties/series/anyOf/1"
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/3/properties/rate_calibration/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/3/properties/rate_calibration/anyOf/1"
+  },
+  {
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/3/properties/transform",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/3/properties/transform",
+    "description": "Canonical source interpolation and accumulated continuous transformations."
+  },
+  {
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/3/properties/transform/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/3/properties/transform/anyOf/0",
+    "ref": "#/$defs/ForwardCurveTransform",
+    "resolvedRef": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/ForwardCurveTransform"
+  },
+  {
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/3/properties/transform/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/3/properties/transform/anyOf/1"
   },
   {
     "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/4",
     "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/4",
-    "description": "Pre-built CDS-index base-correlation curve."
+    "description": "Pre-built default hazard-rate curve."
   },
   {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/4/properties/correlations",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/4/properties/correlations"
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/4/properties/base",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/4/properties/base",
+    "description": "Base date.",
+    "ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/date.schema.json#"
   },
   {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/4/properties/correlations/items",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/4/properties/correlations/items",
-    "format": "double"
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/4/properties/calendar_id",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/4/properties/calendar_id",
+    "description": "Registered holiday calendar id of the business-day time axis."
   },
   {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/4/properties/detachment_points",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/4/properties/detachment_points"
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/4/properties/currency",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/4/properties/currency",
+    "description": "Currency."
   },
   {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/4/properties/detachment_points/items",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/4/properties/detachment_points/items",
-    "format": "double"
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/4/properties/currency/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/4/properties/currency/anyOf/0",
+    "ref": "https://finstack_quant.dev/schemas/common/1/currency.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#"
+  },
+  {
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/4/properties/currency/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/4/properties/currency/anyOf/1"
+  },
+  {
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/4/properties/day_count",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/4/properties/day_count",
+    "description": "Day count convention.",
+    "ref": "https://finstack_quant.dev/schemas/common/1/day_count.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/day_count.schema.json#"
+  },
+  {
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/4/properties/fx_policy",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/4/properties/fx_policy",
+    "default": null,
+    "description": "Opaque FX policy stamp; see [`crate::market_data::term_structures::DiscountCurve::fx_policy`]."
+  },
+  {
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/4/properties/hazard_calibration",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/4/properties/hazard_calibration",
+    "default": null,
+    "description": "Exact calibration replay inputs."
+  },
+  {
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/4/properties/hazard_calibration/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/4/properties/hazard_calibration/anyOf/0",
+    "ref": "#/$defs/HazardCalibrationRecipe",
+    "resolvedRef": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/HazardCalibrationRecipe"
+  },
+  {
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/4/properties/hazard_calibration/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/4/properties/hazard_calibration/anyOf/1"
   },
   {
     "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/4/properties/id",
     "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/4/properties/id",
-    "ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
-    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/id.schema.json#"
+    "description": "Curve identifier."
+  },
+  {
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/4/properties/issuer",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/4/properties/issuer",
+    "description": "Optional issuer."
   },
   {
     "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/4/properties/kind",
     "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/4/properties/kind",
-    "const": "base_correlation_curve"
+    "const": "hazard_curve"
+  },
+  {
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/4/properties/knot_points",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/4/properties/knot_points",
+    "description": "Strictly positive ending `(time_years, hazard_rate)` pillars."
+  },
+  {
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/4/properties/knot_points/items",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/4/properties/knot_points/items"
+  },
+  {
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/4/properties/knot_points/items/prefixItems/0",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/4/properties/knot_points/items/prefixItems/0",
+    "format": "double"
+  },
+  {
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/4/properties/knot_points/items/prefixItems/1",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/4/properties/knot_points/items/prefixItems/1",
+    "format": "double"
+  },
+  {
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/4/properties/recovery_rate",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/4/properties/recovery_rate",
+    "description": "Recovery rate in `[0, 1]`.",
+    "format": "double"
+  },
+  {
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/4/properties/seniority",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/4/properties/seniority",
+    "description": "Seniority."
+  },
+  {
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/4/properties/seniority/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/4/properties/seniority/anyOf/0",
+    "ref": "#/$defs/Seniority",
+    "resolvedRef": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/Seniority"
+  },
+  {
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/4/properties/seniority/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/4/properties/seniority/anyOf/1"
+  },
+  {
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/4/properties/source",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/4/properties/source",
+    "description": "Source coordinate anchor for conditioned curves."
+  },
+  {
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/4/properties/source/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/4/properties/source/anyOf/0",
+    "ref": "#/$defs/HazardConditionSource",
+    "resolvedRef": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/HazardConditionSource"
+  },
+  {
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/4/properties/source/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/4/properties/source/anyOf/1"
   },
   {
     "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/5",
     "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/5",
-    "description": "Pre-built parametric (e.g. Nelson-Siegel) curve."
-  },
-  {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/5/properties/adjustment",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/5/properties/adjustment",
-    "description": "Accumulated continuous-zero shock adjustment on the source clock."
-  },
-  {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/5/properties/adjustment/anyOf/0",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/5/properties/adjustment/anyOf/0",
-    "ref": "#/$defs/PiecewiseLinearAdjustment",
-    "resolvedRef": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PiecewiseLinearAdjustment"
-  },
-  {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/5/properties/adjustment/anyOf/1",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/5/properties/adjustment/anyOf/1"
+    "description": "Pre-built inflation (breakeven / index) curve."
   },
   {
     "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/5/properties/base_date",
     "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/5/properties/base_date",
-    "description": "Base date.",
+    "description": "Anchor date represented by the `t = 0.0` CPI pillar.",
     "ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
     "resolvedRef": "https://finstack_quant.dev/schemas/common/1/date.schema.json#"
   },
   {
     "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/5/properties/calendar_id",
     "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/5/properties/calendar_id",
-    "description": "Registered holiday calendar id for Bus/252."
+    "description": "Optional registered holiday calendar identifier (`\"brbd\"`, `\"usny+target2\"`, etc.)."
   },
   {
     "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/5/properties/day_count",
     "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/5/properties/day_count",
-    "description": "Day count convention.",
+    "description": "Explicit day-count convention.",
     "ref": "https://finstack_quant.dev/schemas/common/1/day_count.schema.json",
     "resolvedRef": "https://finstack_quant.dev/schemas/common/1/day_count.schema.json#"
+  },
+  {
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/5/properties/extrapolation",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/5/properties/extrapolation",
+    "description": "Explicit extrapolation policy (`flat`, `extend`, or `error`).",
+    "ref": "#/$defs/ExtrapolationPolicy",
+    "resolvedRef": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/ExtrapolationPolicy"
   },
   {
     "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/5/properties/id",
@@ -7407,275 +7788,302 @@ export default [
     "description": "Curve identifier."
   },
   {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/5/properties/kind",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/5/properties/kind",
-    "const": "parametric_curve"
-  },
-  {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/5/properties/model",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/5/properties/model",
-    "description": "Validated Nelson-Siegel model parameters.",
-    "ref": "#/$defs/NelsonSiegelModel",
-    "resolvedRef": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/NelsonSiegelModel"
-  },
-  {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/5/properties/source_base_date",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/5/properties/source_base_date",
-    "description": "Original anchor date when the curve has been conditioned."
-  },
-  {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/5/properties/source_base_date/anyOf/0",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/5/properties/source_base_date/anyOf/0",
-    "ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
-    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/date.schema.json#"
-  },
-  {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/5/properties/source_base_date/anyOf/1",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/5/properties/source_base_date/anyOf/1"
-  },
-  {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/6",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/6",
-    "description": "Pre-built spot / forward price curve."
-  },
-  {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/6/properties/base",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/6/properties/base",
-    "description": "Base date",
-    "ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
-    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/date.schema.json#"
-  },
-  {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/6/properties/calendar_id",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/6/properties/calendar_id",
-    "description": "Registered holiday calendar for the source clock."
-  },
-  {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/6/properties/day_count",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/6/properties/day_count",
-    "description": "Day count convention",
-    "ref": "https://finstack_quant.dev/schemas/common/1/day_count.schema.json",
-    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/day_count.schema.json#"
-  },
-  {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/6/properties/extrapolation",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/6/properties/extrapolation",
-    "description": "Extrapolation policy",
-    "ref": "#/$defs/ExtrapolationPolicy",
-    "resolvedRef": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/ExtrapolationPolicy"
-  },
-  {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/6/properties/id",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/6/properties/id",
-    "description": "Curve identifier"
-  },
-  {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/6/properties/interp_style",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/6/properties/interp_style",
-    "description": "Interpolation style",
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/5/properties/interp_style",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/5/properties/interp_style",
+    "description": "Explicit scalar interpolation style (`linear`, `cubic_hermite`, or `log_linear`).",
     "ref": "#/$defs/InterpStyle",
     "resolvedRef": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/InterpStyle"
   },
   {
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/5/properties/kind",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/5/properties/kind",
+    "const": "inflation_curve"
+  },
+  {
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/5/properties/knot_points",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/5/properties/knot_points",
+    "description": "Strictly increasing `(time_years, cpi_level)` pillars starting at `0.0`."
+  },
+  {
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/5/properties/knot_points/items",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/5/properties/knot_points/items"
+  },
+  {
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/5/properties/knot_points/items/prefixItems/0",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/5/properties/knot_points/items/prefixItems/0",
+    "format": "double"
+  },
+  {
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/5/properties/knot_points/items/prefixItems/1",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/5/properties/knot_points/items/prefixItems/1",
+    "format": "double"
+  },
+  {
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/5/properties/series",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/5/properties/series"
+  },
+  {
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/5/properties/series/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/5/properties/series/anyOf/0",
+    "ref": "#/$defs/InflationSeries",
+    "resolvedRef": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/InflationSeries"
+  },
+  {
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/5/properties/series/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/5/properties/series/anyOf/1"
+  },
+  {
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/6",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/6",
+    "description": "Pre-built CDS-index base-correlation curve."
+  },
+  {
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/6/properties/correlations",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/6/properties/correlations"
+  },
+  {
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/6/properties/correlations/items",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/6/properties/correlations/items",
+    "format": "double"
+  },
+  {
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/6/properties/detachment_points",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/6/properties/detachment_points"
+  },
+  {
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/6/properties/detachment_points/items",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/6/properties/detachment_points/items",
+    "format": "double"
+  },
+  {
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/6/properties/id",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/6/properties/id",
+    "ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/id.schema.json#"
+  },
+  {
     "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/6/properties/kind",
     "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/6/properties/kind",
-    "const": "price_curve"
-  },
-  {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/6/properties/knot_points",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/6/properties/knot_points",
-    "description": "Time/value pairs used to construct the curve"
-  },
-  {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/6/properties/knot_points/items",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/6/properties/knot_points/items"
-  },
-  {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/6/properties/knot_points/items/prefixItems/0",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/6/properties/knot_points/items/prefixItems/0",
-    "format": "double"
-  },
-  {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/6/properties/knot_points/items/prefixItems/1",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/6/properties/knot_points/items/prefixItems/1",
-    "format": "double"
-  },
-  {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/6/properties/level_kind",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/6/properties/level_kind",
-    "description": "Native level family.",
-    "ref": "#/$defs/PriceCurveKind",
-    "resolvedRef": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriceCurveKind"
+    "const": "base_correlation_curve"
   },
   {
     "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/7",
     "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/7",
-    "description": "Pre-built volatility-index forward curve (a [`PriceCurve`] of kind `VolIndex`)."
+    "description": "Pre-built parametric (e.g. Nelson-Siegel) curve."
   },
   {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/7/properties/base",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/7/properties/base",
-    "description": "Base date",
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/7/properties/adjustment",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/7/properties/adjustment",
+    "description": "Accumulated continuous-zero shock adjustment on the source clock."
+  },
+  {
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/7/properties/adjustment/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/7/properties/adjustment/anyOf/0",
+    "ref": "#/$defs/PiecewiseLinearAdjustment",
+    "resolvedRef": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PiecewiseLinearAdjustment"
+  },
+  {
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/7/properties/adjustment/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/7/properties/adjustment/anyOf/1"
+  },
+  {
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/7/properties/base_date",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/7/properties/base_date",
+    "description": "Base date.",
     "ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
     "resolvedRef": "https://finstack_quant.dev/schemas/common/1/date.schema.json#"
   },
   {
     "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/7/properties/calendar_id",
     "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/7/properties/calendar_id",
-    "description": "Registered holiday calendar for the source clock."
+    "description": "Registered holiday calendar id for Bus/252."
   },
   {
     "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/7/properties/day_count",
     "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/7/properties/day_count",
+    "description": "Day count convention.",
+    "ref": "https://finstack_quant.dev/schemas/common/1/day_count.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/day_count.schema.json#"
+  },
+  {
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/7/properties/id",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/7/properties/id",
+    "description": "Curve identifier."
+  },
+  {
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/7/properties/kind",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/7/properties/kind",
+    "const": "parametric_curve"
+  },
+  {
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/7/properties/model",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/7/properties/model",
+    "description": "Validated Nelson-Siegel model parameters.",
+    "ref": "#/$defs/NelsonSiegelModel",
+    "resolvedRef": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/NelsonSiegelModel"
+  },
+  {
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/7/properties/source_base_date",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/7/properties/source_base_date",
+    "description": "Original anchor date when the curve has been conditioned."
+  },
+  {
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/7/properties/source_base_date/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/7/properties/source_base_date/anyOf/0",
+    "ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/date.schema.json#"
+  },
+  {
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/7/properties/source_base_date/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/7/properties/source_base_date/anyOf/1"
+  },
+  {
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/8",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/8",
+    "description": "Pre-built spot / forward price curve."
+  },
+  {
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/8/properties/base",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/8/properties/base",
+    "description": "Base date",
+    "ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/date.schema.json#"
+  },
+  {
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/8/properties/calendar_id",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/8/properties/calendar_id",
+    "description": "Registered holiday calendar for the source clock."
+  },
+  {
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/8/properties/day_count",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/8/properties/day_count",
     "description": "Day count convention",
     "ref": "https://finstack_quant.dev/schemas/common/1/day_count.schema.json",
     "resolvedRef": "https://finstack_quant.dev/schemas/common/1/day_count.schema.json#"
   },
   {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/7/properties/extrapolation",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/7/properties/extrapolation",
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/8/properties/extrapolation",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/8/properties/extrapolation",
     "description": "Extrapolation policy",
     "ref": "#/$defs/ExtrapolationPolicy",
     "resolvedRef": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/ExtrapolationPolicy"
   },
   {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/7/properties/id",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/7/properties/id",
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/8/properties/id",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/8/properties/id",
     "description": "Curve identifier"
   },
   {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/7/properties/interp_style",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/7/properties/interp_style",
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/8/properties/interp_style",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/8/properties/interp_style",
     "description": "Interpolation style",
     "ref": "#/$defs/InterpStyle",
     "resolvedRef": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/InterpStyle"
   },
   {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/7/properties/kind",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/7/properties/kind",
-    "const": "volatility_index_curve"
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/8/properties/kind",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/8/properties/kind",
+    "const": "price_curve"
   },
   {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/7/properties/knot_points",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/7/properties/knot_points",
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/8/properties/knot_points",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/8/properties/knot_points",
     "description": "Time/value pairs used to construct the curve"
   },
   {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/7/properties/knot_points/items",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/7/properties/knot_points/items"
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/8/properties/knot_points/items",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/8/properties/knot_points/items"
   },
   {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/7/properties/knot_points/items/prefixItems/0",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/7/properties/knot_points/items/prefixItems/0",
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/8/properties/knot_points/items/prefixItems/0",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/8/properties/knot_points/items/prefixItems/0",
     "format": "double"
   },
   {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/7/properties/knot_points/items/prefixItems/1",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/7/properties/knot_points/items/prefixItems/1",
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/8/properties/knot_points/items/prefixItems/1",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/8/properties/knot_points/items/prefixItems/1",
     "format": "double"
   },
   {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/7/properties/level_kind",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/7/properties/level_kind",
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/8/properties/level_kind",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/8/properties/level_kind",
     "description": "Native level family.",
     "ref": "#/$defs/PriceCurveKind",
     "resolvedRef": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriceCurveKind"
   },
   {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/8",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/8",
-    "description": "Pre-built volatility surface (expiry x strike)."
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/9",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/9",
+    "description": "Pre-built volatility-index forward curve (a [`PriceCurve`] of kind `VolIndex`)."
   },
   {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/8/properties/displacements",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/8/properties/displacements",
-    "description": "Additive displacements in forward/strike units, one per expiry for shifted Black quotes."
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/9/properties/base",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/9/properties/base",
+    "description": "Base date",
+    "ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/date.schema.json#"
   },
   {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/8/properties/displacements/items",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/8/properties/displacements/items",
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/9/properties/calendar_id",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/9/properties/calendar_id",
+    "description": "Registered holiday calendar for the source clock."
+  },
+  {
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/9/properties/day_count",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/9/properties/day_count",
+    "description": "Day count convention",
+    "ref": "https://finstack_quant.dev/schemas/common/1/day_count.schema.json",
+    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/day_count.schema.json#"
+  },
+  {
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/9/properties/extrapolation",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/9/properties/extrapolation",
+    "description": "Extrapolation policy",
+    "ref": "#/$defs/ExtrapolationPolicy",
+    "resolvedRef": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/ExtrapolationPolicy"
+  },
+  {
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/9/properties/id",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/9/properties/id",
+    "description": "Curve identifier"
+  },
+  {
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/9/properties/interp_style",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/9/properties/interp_style",
+    "description": "Interpolation style",
+    "ref": "#/$defs/InterpStyle",
+    "resolvedRef": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/InterpStyle"
+  },
+  {
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/9/properties/kind",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/9/properties/kind",
+    "const": "volatility_index_curve"
+  },
+  {
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/9/properties/knot_points",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/9/properties/knot_points",
+    "description": "Time/value pairs used to construct the curve"
+  },
+  {
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/9/properties/knot_points/items",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/9/properties/knot_points/items"
+  },
+  {
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/9/properties/knot_points/items/prefixItems/0",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/9/properties/knot_points/items/prefixItems/0",
     "format": "double"
   },
   {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/8/properties/expiries",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/8/properties/expiries",
-    "description": "Strictly positive option expiry times in years."
-  },
-  {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/8/properties/expiries/items",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/8/properties/expiries/items",
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/9/properties/knot_points/items/prefixItems/1",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/9/properties/knot_points/items/prefixItems/1",
     "format": "double"
   },
   {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/8/properties/expiry_clock",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/8/properties/expiry_clock",
-    "description": "Optional calibration clock mapping calendar dates to source expiry year fractions."
-  },
-  {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/8/properties/expiry_clock/anyOf/0",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/8/properties/expiry_clock/anyOf/0",
-    "ref": "#/$defs/VolatilityClock",
-    "resolvedRef": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/VolatilityClock"
-  },
-  {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/8/properties/expiry_clock/anyOf/1",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/8/properties/expiry_clock/anyOf/1"
-  },
-  {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/8/properties/flat",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/8/properties/flat",
-    "description": "Marks a flat surface: its one stored node (expiry 1, secondary\ncoordinate 1) is the volatility at every expiry and every strike or\ntenor. Written only when true; a surface without it is an observed grid."
-  },
-  {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/8/properties/id",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/8/properties/id",
-    "description": "Surface identifier."
-  },
-  {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/8/properties/interpolation_mode",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/8/properties/interpolation_mode",
-    "description": "Interpolation contract.",
-    "ref": "#/$defs/VolInterpolationMode",
-    "resolvedRef": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/VolInterpolationMode"
-  },
-  {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/8/properties/kind",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/8/properties/kind",
-    "const": "vol_surface"
-  },
-  {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/8/properties/quote_type",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/8/properties/quote_type",
-    "description": "Quote convention.",
-    "ref": "#/$defs/VolQuoteType",
-    "resolvedRef": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/VolQuoteType"
-  },
-  {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/8/properties/secondary_axis",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/8/properties/secondary_axis",
-    "description": "Semantic meaning of the secondary axis.",
-    "ref": "#/$defs/VolSurfaceAxis",
-    "resolvedRef": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/VolSurfaceAxis"
-  },
-  {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/8/properties/secondary_values",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/8/properties/secondary_values",
-    "description": "Secondary-axis coordinates (absolute strikes or positive underlying tenors)."
-  },
-  {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/8/properties/secondary_values/items",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/8/properties/secondary_values/items",
-    "format": "double"
-  },
-  {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/8/properties/vols_row_major",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/8/properties/vols_row_major",
-    "description": "Volatility values in row-major order."
-  },
-  {
-    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/8/properties/vols_row_major/items",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/8/properties/vols_row_major/items",
-    "format": "double"
+    "path": "#/$defs/d_e988ea453181acf6e6f1/oneOf/9/properties/level_kind",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriorMarketObject/oneOf/9/properties/level_kind",
+    "description": "Native level family.",
+    "ref": "#/$defs/PriceCurveKind",
+    "resolvedRef": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PriceCurveKind"
   },
   {
     "path": "#/$defs/d_ea48c773aa37a19b3aa2",
@@ -7708,7 +8116,7 @@ export default [
     "path": "#/$defs/d_eebd94a9f6b002873248/oneOf/1",
     "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/HullWhiteVolatilityMode/oneOf/1",
     "const": "piecewise",
-    "description": "Bootstrap a piecewise-constant short-rate volatility schedule at quote expiries."
+    "description": "Bootstrap right-continuous short-rate volatility with new segments beginning at prior strips’ last eligible fixing times."
   },
   {
     "path": "#/$defs/d_f1527fa0defa05fce4d2",
@@ -7767,6 +8175,31 @@ export default [
     "path": "#/$defs/d_f2494b65293b81ee2ea2",
     "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/IrFutureContractId",
     "description": "Stable identifier for an Interest Rate Future contract (e.g., \"CME:SR3\").\n\nUsed to look up [`IrFutureConventions`](crate::market::conventions::IrFutureConventions)\nfrom the convention registry."
+  },
+  {
+    "path": "#/$defs/d_f687e6f0de7a6ab61840",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PiecewiseConstantCurve",
+    "description": "A finite, right-continuous piecewise-constant curve."
+  },
+  {
+    "path": "#/$defs/d_f687e6f0de7a6ab61840/properties/times",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PiecewiseConstantCurve/properties/times"
+  },
+  {
+    "path": "#/$defs/d_f687e6f0de7a6ab61840/properties/times/items",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PiecewiseConstantCurve/properties/times/items",
+    "format": "double",
+    "minimum": 0
+  },
+  {
+    "path": "#/$defs/d_f687e6f0de7a6ab61840/properties/values",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PiecewiseConstantCurve/properties/values"
+  },
+  {
+    "path": "#/$defs/d_f687e6f0de7a6ab61840/properties/values/items",
+    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/PiecewiseConstantCurve/properties/values/items",
+    "format": "double",
+    "minimum": 0
   },
   {
     "path": "#/$defs/d_f6b6b6746b36a7a4a06d",

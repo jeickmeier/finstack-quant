@@ -1478,6 +1478,7 @@ fn hw1f_cap_surface_shock_does_not_affect_explicit_parameter_pricing() {
             frequency: Some(Tenor::quarterly()),
             day_count: DayCount::Act365F,
             discount_curve_id: "USD-OIS".into(),
+            index_id: None,
             forward_curve_id: "USD-LIBOR-3M".into(),
             vol_surface_id: "USD-CAP-VOL".into(),
         },

@@ -1,0 +1,110 @@
+//! A tranche's fitted Student-t dependence law and its calibration basis.
+
+use super::MarketContext;
+use crate::dates::Date;
+use crate::math::interp::exact_f64_eq;
+use crate::types::CurveId;
+use crate::{Error, InputError, Result};
+use std::sync::Arc;
+
+/// Single-tranche Student-t fit on a dated index and a fixed asset correlation.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct StudentTFit {
+    /// Authored identifier selected by trades using this fitted law.
+    pub id: String,
+    /// Identifier of the original tranche quote.
+    pub quote_id: String,
+    /// Market identifier of the index pool.
+    pub index_id: String,
+    /// Published index series.
+    pub series: u16,
+    /// Published version within the index series.
+    pub index_version: u16,
+    /// Literal contractual maturity of the quoted tranche.
+    #[cfg_attr(feature = "json-schema", schemars(with = "crate::wire::DateWire"))]
+    pub maturity: Date,
+    /// Original pool principal fraction at which losses begin to affect the tranche.
+    pub attachment: f64,
+    /// Original pool principal fraction at which the tranche is exhausted.
+    pub detachment: f64,
+    /// Discount role used to value premium, protection and settlement.
+    pub discount_curve_id: CurveId,
+    /// Valuation close at calibration.
+    #[cfg_attr(feature = "json-schema", schemars(with = "crate::wire::DateWire"))]
+    pub base_date: Date,
+    /// Unitless Student-t degrees of freedom inferred from the quote, in `(2, 1e8]`.
+    pub degrees_of_freedom: f64,
+    /// Fixed asset correlation applied at both active tranche boundaries.
+    pub correlation: f64,
+}
+
+impl MarketContext {
+    /// Publish a validated set of Student-t parameters under the authored identifier.
+    ///
+    /// # Arguments
+    ///
+    /// * `fit` - Dated index identity, boundary fractions, fitted degrees of freedom
+    ///   and fixed asset correlation used together to price a tranche.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error for invalid tranche bounds, dates, model parameters or identifiers.
+    pub fn insert_student_t_fit_mut(&mut self, fit: StudentTFit) -> Result<()> {
+        if [
+            &fit.id,
+            &fit.quote_id,
+            fit.index_id.as_str(),
+            fit.discount_curve_id.as_str(),
+        ]
+        .iter()
+        .any(|key| key.trim().is_empty())
+            || fit.index_version == 0
+            || fit.base_date >= fit.maturity
+            || !(0.0..1.0).contains(&fit.attachment)
+            || !(fit.attachment < fit.detachment && fit.detachment <= 1.0)
+            || !fit.degrees_of_freedom.is_finite()
+            || fit.degrees_of_freedom <= 2.0
+            || fit.degrees_of_freedom > crate::math::distributions::MAX_CHI_SQUARED_DF
+            || !(0.0..1.0).contains(&fit.correlation)
+        {
+            return Err(Error::Validation(format!(
+                "Invalid fitted Student-t parameters or contract for {}",
+                fit.id
+            )));
+        }
+        if let Some(previous) = self.student_t_fits.get(&fit.id)
+            && (previous.index_id != fit.index_id
+                || previous.series != fit.series
+                || previous.index_version != fit.index_version
+                || previous.maturity != fit.maturity
+                || !exact_f64_eq(previous.attachment, fit.attachment)
+                || !exact_f64_eq(previous.detachment, fit.detachment)
+                || previous.discount_curve_id != fit.discount_curve_id)
+        {
+            return Err(Error::Validation(format!(
+                "Student-t fit ID {} is already bound to another tranche",
+                fit.id
+            )));
+        }
+        Arc::make_mut(&mut self.student_t_fits).insert(fit.id.clone(), fit);
+        self.invalidate_scratch_tokens();
+        Ok(())
+    }
+
+    /// Resolve a complete fitted Student-t law and its contractual basis.
+    ///
+    /// # Arguments
+    ///
+    /// * `id` - Exact market identifier authored on the calibration step.
+    ///
+    /// # Errors
+    ///
+    /// Returns a missing-market-data error when the fit is absent.
+    pub fn get_student_t_fit(&self, id: &str) -> Result<&StudentTFit> {
+        self.student_t_fits
+            .get(id)
+            .ok_or_else(|| InputError::NotFound { id: id.to_owned() }.into())
+    }
+}

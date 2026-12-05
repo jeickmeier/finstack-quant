@@ -78,6 +78,8 @@ py_getters!(PyCapFloor("CapFloor", module = "finstack_quant.valuations.instrumen
 
     forward_curve_id -> String = s.inner.forward_curve_id.to_string();
 
+    index_id -> Option<String> = s.inner.index_id.as_ref().map(ToString::to_string);
+
     vol_surface_id -> String = s.inner.vol_surface_id.to_string();
 
     vol_type -> PyResult<String> = label(&s.inner.vol_type);
@@ -127,6 +129,7 @@ py_builder_setters!(PyCapFloorBuilder("CapFloorBuilder", module = "finstack_quan
         let settlement = parse_label(value, "settlement")?;
     } => |b| b.settlement(settlement);
     discount_curve_id(value: &str) => |b| b.discount_curve_id(CurveId::new(value.to_string()));
+    index_id(value: &str) => |b| b.index_id(value.into());
     forward_curve_id(value: &str) => |b| b.forward_curve_id(CurveId::new(value.to_string()));
     vol_surface_id(value: &str) => |b| b.vol_surface_id(CurveId::new(value.to_string()));
     vol_type(value: &str) {

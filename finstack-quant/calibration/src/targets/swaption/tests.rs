@@ -463,8 +463,15 @@ fn item3_failed_sabr_bucket_fails_surface_report() {
     let good_t_ten = contractual_swap_tenor_years(good_swap_start, good_maturity_date)
         .expect("contractual tenor");
 
-    // Target only the good bucket so the cube can be built from it alone.
-    p.target_expiries = vec![good_t_exp];
+    // Materialize both quote expiries. Extending the good slice into the
+    // failed bucket permits strict replay while preserving the fit failure.
+    let (bad_expiry_date, _, bad_maturity_date) = settled_swap_dates(&p, 2.0, tenor_years);
+    let bad_t_exp = DayCount::Act365F
+        .year_fraction(base_date, bad_expiry_date, DayCountContext::default())
+        .expect("bad bucket expiry");
+    p.sabr_extrapolation = SurfaceExtrapolationPolicy::Clamp;
+    p.allow_sabr_missing_bucket_fallback = true;
+    p.target_expiries = vec![good_t_exp, bad_t_exp];
     p.target_tenors = vec![good_t_ten];
 
     let leg = default_leg_conventions(&p).expect("leg conventions");
@@ -501,11 +508,13 @@ fn item3_failed_sabr_bucket_fails_surface_report() {
         }));
     }
 
-    // --- Bad bucket: 2Y x 5Y, only TWO strikes (< 3 required for SABR). ---
-    let (bad_expiry_date, _, bad_maturity_date) = settled_swap_dates(&p, 2.0, tenor_years);
-    for &k in &[good_fwd, good_fwd + 0.005] {
+    // Three authored quotes, but only two distinct strikes for this bucket.
+    for (i, k) in [good_fwd, good_fwd + 0.005, good_fwd]
+        .into_iter()
+        .enumerate()
+    {
         quotes.push(MarketQuote::Vol(VolQuote::SwaptionVol {
-            id: QuoteId::new(format!("BAD-2Yx5Y-{k}")),
+            id: QuoteId::new(format!("BAD-2Yx5Y-{i}")),
             expiry: bad_expiry_date,
             maturity: bad_maturity_date,
             strike: k,
@@ -541,7 +550,7 @@ fn item3_failed_sabr_bucket_fails_surface_report() {
         report
             .validation_error
             .as_deref()
-            .is_some_and(|e| e.contains("did not calibrate")),
+            .is_some_and(|e| e.contains("3 distinct strikes")),
         "validation_error should describe the failed bucket(s): {:?}",
         report.validation_error,
     );
@@ -846,4 +855,41 @@ fn sabr_param_bilinear_interpolation_interpolates_in_log_space_for_positive_para
     assert!(mid.nu.is_finite() && mid.nu > 0.0);
     assert!(mid.rho > -1.0 && mid.rho < 1.0);
     assert!((mid.beta - 0.5).abs() < 1e-12);
+}
+
+#[test]
+fn published_cube_must_cover_quotes_even_when_the_boundary_smile_is_identical() {
+    let base = date(2025, Month::January, 1);
+    let expiry = date(2026, Month::January, 1);
+    let discount = DiscountCurve::builder("USD-OIS")
+        .base_date(base)
+        .day_count(DayCount::Act365F)
+        .knots([(0.0, 1.0), (10.0, (-0.3_f64).exp())])
+        .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Error)
+        .build()
+        .expect("discount");
+    let market = MarketContext::new().insert(discount).expect("market");
+    let mut p = params(base);
+    p.vol_convention = SwaptionVolConvention::Normal;
+    p.sabr_beta = 0.0;
+    p.target_expiries = vec![1.0];
+    p.target_tenors = vec![1.0, 3.0];
+    let mut quotes = Vec::new();
+    for tenor in [1, 3, 5] {
+        for strike in [0.02, 0.025, 0.03, 0.035, 0.04] {
+            quotes.push(MarketQuote::Vol(VolQuote::SwaptionVol {
+                id: QuoteId::new(format!("{tenor}-{strike}")),
+                expiry,
+                strike,
+                maturity: date(2026 + tenor, Month::January, 5),
+                vol: 0.01,
+                quote_type: VolQuoteType::Normal,
+                convention: SwaptionConventionId::new("USD"),
+            }));
+        }
+    }
+    let error = solve(&p, &quotes, &market, &CalibrationConfig::default())
+        .expect_err("the 5Y market quote is outside the output grid");
+    assert!(error.to_string().contains("out of bounds"), "{error}");
 }

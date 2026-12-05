@@ -9984,6 +9984,11 @@ class CapFloorDict(TypedDict):
     """
     Unique instrument identifier
     """
+    index_id: NotRequired[Id | None]
+    """
+    Contractual index for coupon conventions, fixings and calibrated Hull-White parameters.
+    When omitted the projection curve identifier is also the contractual index.
+    """
     instrument_pricing_overrides: NotRequired[InstrumentPricingOverrides]
     """
     Instrument-owned pricing inputs.
