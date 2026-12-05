@@ -1,0 +1,159 @@
+{
+  "expected": {
+    "dv01": -4596.689650446409,
+    "npv": -77770.26479478902,
+    "par_rate": 0.03922654709526979
+  },
+  "instrument": {
+    "instrument": {
+      "spec": {
+        "adjust_fixed_accrual_dates": true,
+        "adjust_float_accrual_dates": true,
+        "attributes": {
+          "meta": {},
+          "tags": [
+            "golden",
+            "quantlib"
+          ]
+        },
+        "fixed_leg": {
+          "calendar_id": "usny",
+          "day_count": "act_360",
+          "discount_curve_id": "USD-OIS",
+          "end": "2031-05-04",
+          "frequency": {
+            "count": 1,
+            "unit": "years"
+          },
+          "payment_lag_days": 2,
+          "rate": "0.0375",
+          "start": "2026-05-04",
+          "stub": "none"
+        },
+        "float_leg": {
+          "calendar_id": "usny",
+          "compounding": {
+            "compounded_in_arrears": {
+              "lookback_days": 0
+            }
+          },
+          "day_count": "act_360",
+          "discount_curve_id": "USD-OIS",
+          "end": "2031-05-04",
+          "fixing_calendar_id": "usny",
+          "forward_curve_id": "USD-SOFR",
+          "frequency": {
+            "count": 1,
+            "unit": "years"
+          },
+          "index_id": "USD-SOFR",
+          "payment_lag_days": 2,
+          "reset_lag_days": 0,
+          "spread_bp": "0",
+          "start": "2026-05-04",
+          "stub": "none"
+        },
+        "id": "USD-SOFR-OIS-5Y-QUANTLIB",
+        "notional": {
+          "amount": "10000000",
+          "currency": "USD"
+        },
+        "side": "receive"
+      },
+      "type": "interest_rate_swap"
+    },
+    "schema": "finstack_quant.instrument/1"
+  },
+  "kind": "pricing",
+  "market": {
+    "data": {
+      "credit_indices": [],
+      "curves": [
+        {
+          "base": "2026-04-30",
+          "day_count": "act_365f",
+          "extrapolation": "extend",
+          "id": "USD-OIS",
+          "interp_style": "log_linear",
+          "knot_points": [
+            [
+              0.0,
+              1.0
+            ],
+            [
+              30.0,
+              0.30119421191220214
+            ]
+          ],
+          "rate_calibration": null,
+          "type": "discount"
+        },
+        {
+          "base": "2026-04-30",
+          "day_count": "act_365f",
+          "extrapolation": "extend",
+          "id": "USD-SOFR",
+          "index_tenor": {
+            "count": 1,
+            "unit": "days"
+          },
+          "interp_style": "log_linear",
+          "knot_points": [
+            [
+              0.0,
+              1.0
+            ],
+            [
+              30.0,
+              0.31036694126548503
+            ]
+          ],
+          "rate_calibration": null,
+          "type": "forward"
+        }
+      ],
+      "dividends": [],
+      "fx": null,
+      "fx_delta_vol_surfaces": [],
+      "hierarchy": null,
+      "inflation_indices": [],
+      "prices": {},
+      "schema_version": 1,
+      "series": [],
+      "surfaces": [],
+      "vol_cubes": []
+    },
+    "kind": "snapshot"
+  },
+  "metadata": {
+    "captured_by": "finstack-quant",
+    "captured_on": "2026-07-11",
+    "description": "QuantLib native five-year USD receive-fixed SOFR OIS, daily compounded in arrears.",
+    "domain": "rates.irs",
+    "last_reviewed_by": "finstack-quant",
+    "last_reviewed_on": "2026-07-11",
+    "name": "usd_sofr_ois_5y_quantlib",
+    "regen_command": "uv run python -m scripts.golden.quantlib.generate --product ois",
+    "review_interval_months": 6,
+    "screenshots": [],
+    "source": "quantlib",
+    "source_detail": "QuantLib 1.43; deterministic flat-curve native instrument benchmark.",
+    "valuation_date": "2026-04-30"
+  },
+  "model": "discounting",
+  "schema": "finstack_quant.golden/1",
+  "tolerances": {
+    "dv01": {
+      "abs": 1e-06,
+      "tolerance_reason": "QuantLib native OvernightIndexedSwap benchmark; tolerance allows only the floating-point residual of compounding about 1,260 daily fixings in two engines."
+    },
+    "npv": {
+      "abs": 1e-06,
+      "tolerance_reason": "QuantLib native OvernightIndexedSwap benchmark; tolerance allows only the floating-point residual of compounding about 1,260 daily fixings in two engines."
+    },
+    "par_rate": {
+      "abs": 1e-12,
+      "tolerance_reason": "QuantLib native OvernightIndexedSwap benchmark; tolerance allows only the floating-point residual of compounding about 1,260 daily fixings in two engines."
+    }
+  }
+}

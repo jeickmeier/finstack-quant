@@ -1832,19 +1832,19 @@
     },
     {
       "path": "finstack-quant-ui/tests/portfolio/margin/cases.json",
-      "sha256": "e3bb42680c664272df543c0a297f1d3cbe712285ecd153f6104964f5f84e1a22"
+      "sha256": "badecb225e6209c0491c4ac7954907ab1d45a2f7510dd09fd2329eaac0a75baa"
     },
     {
       "path": "finstack-quant-ui/tests/portfolio/workbench/cases.json",
-      "sha256": "aa223148198695d9672a56db4b69a2bfad26c80934ea0f25dd207136a5947dc9"
+      "sha256": "1353ae2b14a406958f9d0294c36d599a898067301ff3b4ef6a2b8370ec0a7d44"
     },
     {
       "path": "finstack-quant-ui/tests/portfolio/exposures/cases.json",
-      "sha256": "3d07e9a32f482dff4a8efe1189ee32d88211b9c30acf66fdafc8cee82670b4da"
+      "sha256": "90a04152a3bb1c8cce295d8763720c58b8a65eb589ad78c55b8c55a9d3669d31"
     },
     {
       "path": "finstack-quant-ui/tests/portfolio/attribution/cases.json",
-      "sha256": "45022090e5b7e417308da08fc9152200d0d89e27be70e68ee6d66453890f313c"
+      "sha256": "2b5da00803a1d9689b72b95bf331d19376f93ca832f6284389951f0eb0683264"
     },
     {
       "path": "finstack-quant-ui/tests/portfolio/returns/cases.json",

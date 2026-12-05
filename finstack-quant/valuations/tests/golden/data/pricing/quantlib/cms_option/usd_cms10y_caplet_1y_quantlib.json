@@ -1,0 +1,181 @@
+{
+  "expected": {
+    "dv01": 221.98635695793473,
+    "npv": 12114.297099267336
+  },
+  "instrument": {
+    "instrument": {
+      "spec": {
+        "accrual_fractions": [
+          0.5041095890410959
+        ],
+        "attributes": {
+          "meta": {},
+          "tags": [
+            "golden",
+            "quantlib"
+          ]
+        },
+        "cms_tenor": {
+          "count": 10,
+          "unit": "years"
+        },
+        "day_count": "act_365f",
+        "discount_curve_id": "USD-OIS",
+        "fixing_dates": [
+          "2027-05-12"
+        ],
+        "forward_curve_id": "USD-OIS",
+        "id": "USD-CMS10Y-CAPLET-1Y-QUANTLIB",
+        "index_id": "USD-LIBOR-3M",
+        "notional": {
+          "amount": "10000000",
+          "currency": "USD"
+        },
+        "option_type": "call",
+        "payment_dates": [
+          "2027-11-15"
+        ],
+        "strike": "0.0425",
+        "swap_fixed_day_count": "act_365f",
+        "swap_fixed_frequency": {
+          "count": 6,
+          "unit": "months"
+        },
+        "swap_float_day_count": "act_365f",
+        "swap_float_frequency": {
+          "count": 3,
+          "unit": "months"
+        },
+        "vol_surface_id": "USD-CMS10Y-VOL"
+      },
+      "type": "cms_option"
+    },
+    "schema": "finstack_quant.instrument/1"
+  },
+  "kind": "pricing",
+  "market": {
+    "data": {
+      "credit_indices": [],
+      "curves": [
+        {
+          "base": "2026-04-30",
+          "day_count": "act_365f",
+          "extrapolation": "extend",
+          "id": "USD-OIS",
+          "interp_style": "log_linear",
+          "knot_points": [
+            [
+              0.0,
+              1.0
+            ],
+            [
+              30.0,
+              0.30119421191220214
+            ]
+          ],
+          "rate_calibration": null,
+          "type": "discount"
+        }
+      ],
+      "dividends": [],
+      "fx": null,
+      "fx_delta_vol_surfaces": [],
+      "hierarchy": null,
+      "inflation_indices": [],
+      "prices": {},
+      "schema_version": 1,
+      "series": [],
+      "surfaces": [
+        {
+          "expiries": [
+            0.25,
+            1.0,
+            2.0
+          ],
+          "id": "USD-CMS10Y-VOL",
+          "interpolation_mode": "vol",
+          "quote_type": "black_lognormal",
+          "secondary_axis": "strike",
+          "secondary_values": [
+            0.001,
+            0.01,
+            0.02,
+            0.03,
+            0.04,
+            0.05,
+            0.06,
+            0.08,
+            0.1,
+            0.15,
+            0.2
+          ],
+          "vols_row_major": [
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2,
+            0.2
+          ]
+        }
+      ],
+      "vol_cubes": []
+    },
+    "kind": "snapshot"
+  },
+  "metadata": {
+    "captured_by": "finstack-quant",
+    "captured_on": "2026-12-05",
+    "description": "10Y CMS caplet struck at 4.25%, fixing in one year, paid after a six-month accrual.",
+    "domain": "rates.cms_option",
+    "last_reviewed_by": "finstack-quant",
+    "last_reviewed_on": "2026-12-05",
+    "name": "usd_cms10y_caplet_1y_quantlib",
+    "regen_command": "uv run python -m scripts.golden.quantlib.generate --product cms_caplet",
+    "review_interval_months": 6,
+    "screenshots": [],
+    "source": "quantlib",
+    "source_detail": "QuantLib 1.43 NumericHaganPricer, GFunctionFactory.Standard, zero mean reversion, flat 20% lognormal swaption vol, flat 4% continuous Act/365F single curve. Fixing 2027-05-12, accrual 2027-05-14 to 2027-11-14, paid 2027-11-15. DV01: central +/-1bp parallel move of the single curve, vol fixed.",
+    "valuation_date": "2026-04-30"
+  },
+  "model": "static_replication",
+  "schema": "finstack_quant.golden/1",
+  "tolerances": {
+    "dv01": {
+      "abs": 0.20564391339900756,
+      "tolerance_reason": "Convention gap, predicted -0.0978 by an independent integral: Finstack normalizes the replication by E[h(S)] and takes the payment-delay exponent as m x Act/365F years, QuantLib by h(F) and in fixed-leg periods. Band is twice the prediction plus 0.01 for QuantLib's integration precision."
+    },
+    "npv": {
+      "abs": 9.444202793259224,
+      "tolerance_reason": "Convention gap, predicted -4.7171 by an independent integral: Finstack normalizes the replication by E[h(S)] and takes the payment-delay exponent as m x Act/365F years, QuantLib by h(F) and in fixed-leg periods. Band is twice the prediction plus 0.01 for QuantLib's integration precision."
+    }
+  }
+}

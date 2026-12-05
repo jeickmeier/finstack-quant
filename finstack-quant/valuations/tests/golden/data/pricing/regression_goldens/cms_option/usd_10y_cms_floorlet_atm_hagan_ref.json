@@ -3,16 +3,16 @@
   "metadata": {
     "name": "usd_10y_cms_floorlet_atm_hagan_ref",
     "domain": "rates.cms_option",
-    "description": "Single-period ATM CMS-10Y floorlet priced by static replication. Reference values from Hagan (2003) first-order convexity-adjusted Black-76 formula using the discrete semi-annual annuity. Locks the Task-8 sign fix at the JSON-framework level.",
+    "description": "Single-period ATM CMS-10Y floorlet priced by static replication against an independent replication integral. Locks the replication's put branch (the Task-8 sign fix) at the JSON-framework level.",
     "valuation_date": "2026-05-16",
     "source": "formula",
-    "source_detail": "Hagan (2003) first-order convexity-adjustment approximation for a CMS floorlet. All quantities derived analytically; no circular dependency on codebase output. Derivation summary: (1) Flat continuous OIS curve r=4%, DF(t)=exp(-0.04t); (2) T=367/365 Act365F years (2026-05-16 to 2027-05-18); (3) A0=sum_{k=1}^{20} 0.5*exp(-0.04*(T+0.5k))=7.83818301, F_swap=(exp(-0.04T)-exp(-0.04*(T+10)))/A0=0.04040268; (4) Hagan discrete semi-annual convexity adjustment via d^2(1/A)/dS^2=1.58781176: C_adj=0.5*0.04*T*F^2*1.58781=0.000052122 (0.52 bp); (5) F_cms=0.04045480, K=F_swap=0.04040268; (6) Black76_put(F_cms,K,0.20,T)=0.0032032; (7) V=1e6*exp(-0.04T)*0.0032032=3076.90 USD; (8) DV01 via bumping r+/-1bp in the same Hagan formula=-45.26 USD/bp. References: Hagan (2003) Wilmott Magazine Mar pp.38-44; Andersen & Piterbarg (2010) Interest Rate Modeling Vol.1 section 16.2; Brigo & Mercurio (2006) Interest Rate Models 2nd ed. section 13.7.",
-    "captured_by": "jeickmeier",
-    "captured_on": "2026-05-16",
-    "last_reviewed_by": "jeickmeier",
-    "last_reviewed_on": "2026-05-16",
+    "source_detail": "Replication integral of Hagan's (2003) standard annuity mapping, h(s) = (1+s/2)^(-2*delay)/A(s), normalized by E[h(S)], over a lognormal 10Y swap rate (flat 20% vol, flat 4% continuous Act/365F curve, forward rebuilt on the adjusted semiannual Act/365F schedule from 2027-05-20), by 400-point Gauss-Legendre quadrature split at the strike; DV01 by a central +/-1bp parallel move of the rate, vol fixed. Cross-check: QuantLib 1.43 NumericHaganPricer, which normalizes by h(F), gives 2970.9845. The former reference, 3076.90 from a hand-derived first-order formula, used a 0.52bp convexity adjustment where this contract's is 3.2bp.",
+    "captured_by": "finstack-quant",
+    "captured_on": "2026-12-05",
+    "last_reviewed_by": "finstack-quant",
+    "last_reviewed_on": "2026-12-05",
     "review_interval_months": 6,
-    "regen_command": "",
+    "regen_command": "uv run --no-sync python scripts/golden/cms_floorlet_reference.py --write",
     "screenshots": []
   },
   "kind": "pricing",
@@ -278,17 +278,17 @@
     }
   },
   "expected": {
-    "npv": 3076.8977,
-    "dv01": -45.2574
+    "dv01": -44.47952165147376,
+    "npv": 2969.691860183299
   },
   "tolerances": {
-    "npv": {
-      "rel": 0.1,
-      "tolerance_reason": "Reference is the Hagan (2003) first-order convexity-adjustment approximation (C_adj=0.52 bp, V_ref=3076.90 USD per 1M notional). The executable uses the exact static replication integral (Andersen-Piterbarg section 16.2) capturing all higher-order corrections absent from the first-order Hagan formula. For a 10Y CMS floorlet with sigma=20%, T=1Y, the first-order approximation error is numerically approximately 5% relative (numerical replication integral gives approximately 2916 USD, Hagan gives 3077 USD). The 10% tolerance bounds this with a factor-of-2 safety margin. Tighter sign-fix regression is provided by tests/instruments/cms_option/replication_sign.rs."
-    },
     "dv01": {
-      "rel": 0.15,
-      "tolerance_reason": "DV01 reference is a numerical central-difference of the Hagan first-order formula at +/-1bp: -45.26 USD/bp. The static replication DV01 inherits the same relative approximation error as the NPV (~5-10%), amplified for the derivative. The 15% relative tolerance accounts for this. Sign: negative DV01 means PV increases when rates fall, correct for a receiver floorlet."
+      "rel": 1e-07,
+      "tolerance_reason": "Same model computed independently: Gauss-Legendre quadrature of the replication integral against the pricer's adaptive Simpson in log strike, with the forward rebuilt in closed form. The band covers both integration budgets."
+    },
+    "npv": {
+      "rel": 1e-07,
+      "tolerance_reason": "Same model computed independently: Gauss-Legendre quadrature of the replication integral against the pricer's adaptive Simpson in log strike, with the forward rebuilt in closed form. The band covers both integration budgets."
     }
   }
 }

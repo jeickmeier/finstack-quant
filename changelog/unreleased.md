@@ -132,6 +132,15 @@
   distinguish adjacent counts in the upper tail.
 - Money addition and subtraction accept exact decimal results whose
   coefficients fit after removing trailing zeros.
+- CMS options, CMS swaps and CMS spread options read their reference swap
+  rate from a swap that accrues on business-day-adjusted schedule dates, as
+  a standard ISDA swap and QuantLib's `SwapIndex` do. Forward CMS rates move
+  by up to about 0.01bp; reprice affected positions.
+- American exercise in the 1D PDE solver is second order in time: each
+  implicit step enforces the exercise constraint with a penalty and steps by
+  BDF2 on time levels concentrated near expiry. A one-year ATM equity put on
+  the default grid moves from 4.7e-3 to 2.8e-4 per unit of the converged
+  value; reprice American equity options priced with `pde_crank_nicolson_1d`.
 
 ### Component registry: its own site and a pre-beta preview
 

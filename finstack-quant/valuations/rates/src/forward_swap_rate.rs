@@ -49,6 +49,7 @@ pub struct ForwardSwapRateInputs<'a> {
 /// - Discount factors use the discount curve's own day-count basis
 /// - Forward rates use the forward curve's own time basis
 /// - Accruals use the supplied fixed and floating leg day-count conventions
+///   between the business-day-adjusted schedule dates, as a standard swap does
 ///
 /// # Arguments
 ///
@@ -72,7 +73,8 @@ pub fn calculate_forward_swap_rate(inputs: ForwardSwapRateInputs<'_>) -> Result<
             day_count: inputs.fixed_day_count,
             payment_lag_days: inputs.payment_lag_days,
             reset_lag_days: None,
-            adjust_accrual_dates: false,
+            // Standard (ISDA) swaps accrue on the adjusted schedule dates.
+            adjust_accrual_dates: true,
             roll_rule: finstack_quant_cashflows::builder::RollRule::None,
         },
     )?;
@@ -118,7 +120,8 @@ pub fn calculate_forward_swap_rate(inputs: ForwardSwapRateInputs<'_>) -> Result<
             day_count: inputs.float_day_count,
             payment_lag_days: inputs.payment_lag_days,
             reset_lag_days: None,
-            adjust_accrual_dates: false,
+            // Standard (ISDA) swaps accrue on the adjusted schedule dates.
+            adjust_accrual_dates: true,
             roll_rule: finstack_quant_cashflows::builder::RollRule::None,
         },
     )?;
@@ -197,7 +200,7 @@ mod tests {
         assert!((rate - 0.051271096).abs() < 1e-3, "rate={rate}");
     }
     #[test]
-    fn single_curve_forward_prices_actual_adjusted_and_lagged_payments() {
+    fn single_curve_forward_accrues_on_adjusted_dates_and_pays_lagged() {
         use finstack_quant_core::dates::{DateExt, adjust, calendar_by_id_strict};
         let as_of = Date::from_calendar_date(2025, Month::January, 2).expect("date");
         let start = Date::from_calendar_date(2025, Month::January, 31).expect("date");
@@ -243,12 +246,20 @@ mod tests {
                 .expect("forward swap rate");
                 let mut expected = 0.0;
                 for month in [0, 6, 12, 18] {
-                    let a = start.add_months(month).expect("start");
-                    let b = start.add_months(month + 6).expect("end");
-                    let payment = adjust(b, business_day_convention, calendar)
-                        .expect("adjusted payment")
-                        .add_business_days(lag, calendar)
-                        .expect("lagged payment");
+                    // Accrual runs between the adjusted schedule dates.
+                    let a = adjust(
+                        start.add_months(month).expect("start"),
+                        business_day_convention,
+                        calendar,
+                    )
+                    .expect("adjusted start");
+                    let b = adjust(
+                        start.add_months(month + 6).expect("end"),
+                        business_day_convention,
+                        calendar,
+                    )
+                    .expect("adjusted end");
+                    let payment = b.add_business_days(lag, calendar).expect("lagged payment");
                     expected += (disc.df_on_date(a).expect("df") / disc.df_on_date(b).expect("df")
                         - 1.0)
                         * disc
@@ -260,9 +271,12 @@ mod tests {
                     (rate * annuity - expected).abs() < 1e-12,
                     "business_day_convention={business_day_convention:?}, lag={lag}"
                 );
-                if business_day_convention == BusinessDayConvention::Unadjusted && lag == 0 {
-                    let telescope = disc.as_ref().df_between_dates(as_of, start).expect("df")
-                        - disc.as_ref().df_between_dates(as_of, end).expect("df");
+                // Contiguous adjusted periods paid at their ends telescope.
+                if lag == 0 {
+                    let first = adjust(start, business_day_convention, calendar).expect("start");
+                    let last = adjust(end, business_day_convention, calendar).expect("end");
+                    let telescope = disc.as_ref().df_between_dates(as_of, first).expect("df")
+                        - disc.as_ref().df_between_dates(as_of, last).expect("df");
                     assert!((expected - telescope).abs() < 1e-12);
                 }
             }

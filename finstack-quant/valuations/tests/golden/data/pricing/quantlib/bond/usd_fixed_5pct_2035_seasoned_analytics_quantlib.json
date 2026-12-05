@@ -1,0 +1,140 @@
+{
+  "expected": {
+    "accrued": 1.097222222222216,
+    "convexity": 0.5841590192420552,
+    "duration_mac": 7.118965615365199,
+    "duration_mod": 6.936866795639229,
+    "dv01": -0.06891584470723251,
+    "ytm": 0.052501749014538766
+  },
+  "instrument": {
+    "instrument": {
+      "spec": {
+        "attributes": {
+          "meta": {},
+          "tags": [
+            "golden",
+            "quantlib"
+          ]
+        },
+        "cashflow_spec": {
+          "fixed": {
+            "adjust_accrual_dates": true,
+            "business_day_convention": "unadjusted",
+            "calendar_id": "weekends_only",
+            "coupon_type": "cash",
+            "day_count": "30_360",
+            "frequency": {
+              "count": 6,
+              "unit": "months"
+            },
+            "rate": "0.05",
+            "stub": "short_front"
+          }
+        },
+        "credit_curve_id": null,
+        "discount_curve_id": "USD-OIS",
+        "ex_coupon_days": 0,
+        "id": "USD-FIXED-5PCT-2035-SEASONED-ANALYTICS-QUANTLIB",
+        "instrument_pricing_overrides": {
+          "market_quotes": {
+            "quoted_clean_price_pct": 98.25
+          }
+        },
+        "issue_date": "2025-02-15",
+        "maturity": "2035-02-15",
+        "notional": {
+          "amount": "100",
+          "currency": "USD"
+        },
+        "quote_compounding": {
+          "periodic": 2
+        },
+        "settlement_days": 2
+      },
+      "type": "bond"
+    },
+    "schema": "finstack_quant.instrument/1"
+  },
+  "kind": "pricing",
+  "market": {
+    "data": {
+      "credit_indices": [],
+      "curves": [
+        {
+          "base": "2026-04-30",
+          "day_count": "30_360",
+          "extrapolation": "extend",
+          "id": "USD-OIS",
+          "interp_style": "log_linear",
+          "knot_points": [
+            [
+              0.0,
+              1.0
+            ],
+            [
+              30.0,
+              0.30119421191220214
+            ]
+          ],
+          "rate_calibration": null,
+          "type": "discount"
+        }
+      ],
+      "dividends": [],
+      "fx": null,
+      "fx_delta_vol_surfaces": [],
+      "hierarchy": null,
+      "inflation_indices": [],
+      "prices": {},
+      "schema_version": 1,
+      "series": [],
+      "surfaces": [],
+      "vol_cubes": []
+    },
+    "kind": "snapshot"
+  },
+  "metadata": {
+    "captured_by": "finstack-quant",
+    "captured_on": "2026-12-05",
+    "description": "Seasoned 5% semiannual 30/360 bullet quoted at 98.25: yield, durations, convexity, accrued.",
+    "domain": "fixed_income.bond",
+    "last_reviewed_by": "finstack-quant",
+    "last_reviewed_on": "2026-12-05",
+    "name": "usd_fixed_5pct_2035_seasoned_analytics_quantlib",
+    "regen_command": "uv run python -m scripts.golden.quantlib.generate --product seasoned_fixed_bond_analytics",
+    "review_interval_months": 6,
+    "screenshots": [],
+    "source": "quantlib",
+    "source_detail": "QuantLib 1.43; deterministic flat-curve native instrument benchmark.",
+    "valuation_date": "2026-04-30"
+  },
+  "model": "discounting",
+  "schema": "finstack_quant.golden/1",
+  "tolerances": {
+    "accrued": {
+      "abs": 1e-08,
+      "tolerance_reason": "QuantLib BondFunctions and Finstack solve and differentiate the same street yield on the same cashflows; tolerance permits only the yield solvers' residual."
+    },
+    "convexity": {
+      "abs": 1e-08,
+      "tolerance_reason": "QuantLib BondFunctions and Finstack solve and differentiate the same street yield on the same cashflows; tolerance permits only the yield solvers' residual."
+    },
+    "duration_mac": {
+      "abs": 1e-08,
+      "tolerance_reason": "QuantLib BondFunctions and Finstack solve and differentiate the same street yield on the same cashflows; tolerance permits only the yield solvers' residual."
+    },
+    "duration_mod": {
+      "abs": 1e-08,
+      "tolerance_reason": "QuantLib BondFunctions and Finstack solve and differentiate the same street yield on the same cashflows; tolerance permits only the yield solvers' residual."
+    },
+    "dv01": {
+      "abs": 1e-08,
+      "tolerance_reason": "QuantLib BondFunctions and Finstack solve and differentiate the same street yield on the same cashflows; tolerance permits only the yield solvers' residual."
+    },
+    "ytm": {
+      "abs": 1e-08,
+      "tolerance_reason": "QuantLib BondFunctions and Finstack solve and differentiate the same street yield on the same cashflows; tolerance permits only the yield solvers' residual."
+    }
+  }
+}

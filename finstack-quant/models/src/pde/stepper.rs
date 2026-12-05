@@ -135,24 +135,18 @@ impl ThetaStepper {
         t_to: f64,
         step_index: usize,
     ) -> Result<()> {
-        self.step_with_cached_op(problem, grid, u, (t_from, t_to), step_index, None)
+        let theta = self.theta_at(step_index);
+        theta_step(problem, grid, u, (t_from, t_to), theta, None)
     }
 
-    pub(crate) fn step_with_cached_op(
-        &self,
-        problem: &dyn PdeProblem1D,
-        grid: &Grid1D,
-        u: &mut [f64],
-        (t_from, t_to): (f64, f64),
-        step_index: usize,
-        cached_op: Option<&mut TridiagOperator>,
-    ) -> Result<()> {
-        let theta = if step_index < self.implicit_steps {
+    /// Theta used for step `step_index`: fully implicit during the Rannacher
+    /// start-up, the configured theta afterwards.
+    pub(crate) fn theta_at(&self, step_index: usize) -> f64 {
+        if step_index < self.implicit_steps {
             1.0
         } else {
             self.theta
-        };
-        theta_step(problem, grid, u, t_from, t_to, theta, cached_op)
+        }
     }
 
     /// Total number of time steps.
@@ -173,6 +167,28 @@ impl ThetaStepper {
     pub fn time_levels(&self, maturity: f64) -> Vec<f64> {
         backward_time_levels(maturity, self.n_steps)
     }
+}
+
+/// Backward time levels equally spaced in the square root of time to
+/// maturity, with an exact final zero.
+///
+/// An American exercise boundary moves like the square root of time to
+/// maturity near expiry, so equal steps under-resolve the first part of the
+/// solve and leave the scheme first order in time. Levels at
+/// `maturity * (1 - (i/n)^2)` put the smallest steps there (Forsyth and
+/// Vetzal's timestep refinement) at the same step count.
+pub(super) fn sqrt_graded_time_levels(maturity: f64, n: usize) -> Vec<f64> {
+    if n == 0 {
+        return vec![maturity];
+    }
+    let mut levels: Vec<f64> = (0..n)
+        .map(|i| {
+            let s = i as f64 / n as f64;
+            (maturity * (1.0 - s * s)).max(0.0)
+        })
+        .collect();
+    levels.push(0.0);
+    levels
 }
 
 /// Equally spaced backward time levels with an exact final zero.
@@ -201,12 +217,11 @@ pub(super) fn backward_time_levels(maturity: f64, n: usize) -> Vec<f64> {
 ///
 /// Returns [`Error::Validation`] if `dt = t_from - t_to` is not
 /// strictly positive (a non-positive maturity or a degenerate time grid).
-fn theta_step(
+pub(super) fn theta_step(
     problem: &dyn PdeProblem1D,
     grid: &Grid1D,
     u: &mut [f64],
-    t_from: f64,
-    t_to: f64,
+    (t_from, t_to): (f64, f64),
     theta: f64,
     cached_op: Option<&mut TridiagOperator>,
 ) -> Result<()> {

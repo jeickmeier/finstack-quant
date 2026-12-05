@@ -9,7 +9,9 @@
 //!   Garman-Klass, Rogers-Satchell, Yang-Zhang)
 //! - `daycount_quantlib_tests`: QuantLib parity tests for day count conventions
 //! - `calendar_quantlib_tests`: QuantLib parity tests for holiday calendars
+//! - `schedule_quantlib_tests`: QuantLib parity tests for coupon schedule generation
 
 mod calendar_quantlib_tests;
 mod daycount_quantlib_tests;
+mod schedule_quantlib_tests;
 mod variance_tests;

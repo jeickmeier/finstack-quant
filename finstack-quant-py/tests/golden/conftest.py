@@ -118,6 +118,7 @@ _DOMAIN_RUNNERS = {
     "credit.cds_option": "pricing_common",
     "credit.cds_tranche": "pricing_common",
     "equity.equity_option": "pricing_common",
+    "equity.variance_swap": "pricing_common",
     "equity.cliquet_option": "pricing_common",
     "equity.equity_total_return_swap": "pricing_common",
     "listed.equity_future": "pricing_common",

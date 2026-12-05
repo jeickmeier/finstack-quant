@@ -24,6 +24,7 @@ fn is_pricing_domain(domain: &str) -> bool {
             | "equity.equity_option"
             | "equity.cliquet_option"
             | "equity.equity_total_return_swap"
+            | "equity.variance_swap"
             | "listed.equity_future"
             | "credit.cds"
             | "credit.cds_option"
