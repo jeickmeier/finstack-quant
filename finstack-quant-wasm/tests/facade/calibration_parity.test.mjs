@@ -837,6 +837,13 @@ test('a restored parametric market prices the quoted deposit', () => {
   const market = core.MarketContext.fromJson(JSON.stringify(result.final_market));
   const source = market.getDiscounting('USD-NS');
   try {
+    assert.equal(source.df(0), 1);
+    for (const time of ['1', null]) {
+      assert.throws(
+        () => source.df(time),
+        (error) => error.name === 'TypeError' && error.kind === 'invalid_type'
+      );
+    }
     const { start_date, maturity } = deposit.instrument.spec;
     assert.ok(Math.abs(source.dfOnDate(start_date) - expected_spot_df) < 1e-10);
     assert.ok(Math.abs(source.dfOnDate(maturity) - expected_maturity_df) < 1e-10);

@@ -43,9 +43,12 @@ impl JsDiscounting {
     /// Discount one unit of currency from a curve time to its base date.
     /// @param t - Finite year fraction measured on the curve clock.
     /// @returns The positive discount factor.
-    /// @throws FinstackError for coordinates outside the source domain.
-    pub fn df(&self, t: f64) -> Result<f64, JsValue> {
-        self.inner.df(t).map_err(to_js_err)
+    /// @throws `TypeError` for a nonnumeric time or `FinstackError` for a coordinate outside the source domain.
+    pub fn df(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "number")] t: JsValue,
+    ) -> Result<f64, JsValue> {
+        self.inner.df(js_f64(&t, "t")?).map_err(to_js_err)
     }
 
     /// Discount one unit of currency from a dated payment to the curve base date.

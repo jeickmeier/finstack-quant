@@ -172,6 +172,7 @@ fn test_missing_credit_index_errors_for_price_tranche() {
     let err = pricer
         .price_tranche(&tranche, &market, as_of)
         .expect_err("missing credit index should be rejected");
+    assert_eq!(err.kind(), finstack_quant_core::ErrorKind::NotFound);
     let err_text = err.to_string();
     assert!(err_text.contains("CDX.NA.IG.42"));
     assert!(err_text.contains(&tranche.id.to_string()));

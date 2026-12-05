@@ -5,12 +5,11 @@
 
 use crate::cap_floor::CapFloor;
 use crate::cap_floor::pricing::projection::resolve_optioned_coupon;
+use finstack_quant_cashflows::fixings::{ProjectedFixing, materialize_projected_fixings};
 use finstack_quant_core::Result;
 use finstack_quant_core::dates::Date;
+use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::fixings::{fixing_series_id, validate_fixing_index_id};
-use finstack_quant_core::market_data::scalars::{
-    ScalarTimeSeries, SeriesExtrapolation, SeriesInterpolation,
-};
 use finstack_quant_valuations_core::metrics::sensitivities::theta::calculate_theta_date;
 use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext};
 
@@ -37,79 +36,64 @@ impl MetricCalculator for ThetaCalculator {
         // Base PV from context
         let base_pv = context.base_value.amount();
 
-        // When rolling past a term cap/floor's same-day reset on a multi-period
-        // contract, carry today's projected index rate into FIXING:<index> if no
-        // historical fixing was supplied yet.
-        let rolled = if let Some(rolled_market) = rolled_market_with_same_day_fixings(
+        let rolled_market = rolled_market_with_projected_fixings(
             option,
-            context.curves.as_ref(),
+            &context.curves,
             context.as_of,
             rolled_date,
-        )? {
-            context.reprice_money(&rolled_market, rolled_date)?
-        } else {
-            context.reprice_money(&context.curves, rolled_date)?
-        };
+        )?;
+        let rolled = context.reprice_money(&rolled_market, rolled_date)?;
 
         Ok(rolled.amount() - base_pv)
     }
 }
 
-fn term_fixing_series_id(option: &CapFloor) -> Result<String> {
+fn cap_fixing_series_id(option: &CapFloor) -> Result<String> {
     let index_id = validate_fixing_index_id(option.contractual_index())?;
     Ok(fixing_series_id(index_id))
 }
 
-fn rolled_market_with_same_day_fixings(
+fn rolled_market_with_projected_fixings(
     option: &CapFloor,
-    market: &finstack_quant_core::market_data::context::MarketContext,
+    market: &MarketContext,
     as_of: Date,
     rolled_date: Date,
-) -> Result<Option<std::sync::Arc<finstack_quant_core::market_data::context::MarketContext>>> {
-    if option.overnight_coupon.is_some() {
-        return Ok(None);
-    }
-    let series_id = term_fixing_series_id(option)?;
-    let existing = match market.get_series(&series_id) {
-        Ok(series) => Some(series),
-        Err(err) if err.kind() == finstack_quant_core::ErrorKind::NotFound => None,
-        Err(err) => return Err(err),
-    };
-    let mut additions = Vec::new();
+) -> Result<MarketContext> {
+    let series_id = cap_fixing_series_id(option)?;
+    // Cap valuation is at start of day. Only dates strictly before the horizon
+    // become historical; a fixing on the horizon remains a live projection.
+    let crossed = |date| as_of <= date && date < rolled_date;
+    let mut fixings = Vec::new();
     for period in option.pricing_periods()? {
         if period.payment_date <= rolled_date {
             continue;
         }
-        let fixing_date = period.reset_date.unwrap_or(period.accrual_start);
-        if fixing_date < as_of || fixing_date >= rolled_date {
-            continue;
-        }
-        let already_recorded = existing
-            .as_ref()
-            .is_some_and(|series| series.get_value_exact(fixing_date).is_ok())
-            || additions.iter().any(|&(d, _)| d == fixing_date);
-        if !already_recorded {
-            let projected = resolve_optioned_coupon(option, &period, market, as_of)?;
-            additions.push((fixing_date, projected.forward - projected.additive_spread));
+        if option.overnight_coupon.is_some() {
+            let coupon = resolve_optioned_coupon(option, &period, market, as_of)?;
+            fixings.extend(
+                coupon
+                    .observation_exposures
+                    .into_iter()
+                    .filter(|obs| crossed(obs.observation_start))
+                    .map(|obs| ProjectedFixing {
+                        series_id: series_id.clone(),
+                        date: obs.observation_start,
+                        value: Some(obs.projected_rate),
+                    }),
+            );
+        } else {
+            let date = period.reset_date.unwrap_or(period.accrual_start);
+            if crossed(date) {
+                let coupon = resolve_optioned_coupon(option, &period, market, as_of)?;
+                fixings.push(ProjectedFixing {
+                    series_id: series_id.clone(),
+                    date,
+                    value: Some(coupon.forward - coupon.additive_spread),
+                });
+            }
         }
     }
-    if additions.is_empty() {
-        return Ok(None);
-    }
-    let mut observations = existing
-        .as_ref()
-        .map_or_else(Vec::new, |s| s.observations());
-    observations.extend(additions);
-    let series = ScalarTimeSeries::new(
-        series_id,
-        observations,
-        Some(option.notional.currency()),
-        SeriesInterpolation::Step,
-        SeriesExtrapolation::Error,
-    )?;
-    Ok(Some(std::sync::Arc::new(
-        market.clone().insert_series(series),
-    )))
+    materialize_projected_fixings(market, &fixings, as_of, rolled_date)
 }
 
 fn next_option_theta_expiry(
@@ -142,7 +126,7 @@ fn next_option_theta_expiry(
         } else if fixing_date > as_of {
             return Ok(Some(fixing_date));
         } else if fixing_date == as_of {
-            let series_id = term_fixing_series_id(option)?;
+            let series_id = cap_fixing_series_id(option)?;
             let is_published = market
                 .get_series(&series_id)
                 .is_ok_and(|series| series.get_value_exact(fixing_date).is_ok());
@@ -167,7 +151,9 @@ mod tests {
     use finstack_quant_cashflows::builder::FloatingLegCompounding;
     use finstack_quant_core::currency::Currency;
     use finstack_quant_core::dates::DayCount;
-    use finstack_quant_core::market_data::context::MarketContext;
+    use finstack_quant_core::market_data::scalars::{
+        ScalarTimeSeries, SeriesExtrapolation, SeriesInterpolation,
+    };
     use finstack_quant_core::market_data::term_structures::ForwardCurve;
     use finstack_quant_core::money::Money;
     use time::macros::date;
@@ -208,6 +194,151 @@ mod tests {
             .expect("next fixing");
 
         assert_eq!(next, date!(2024 - 04 - 01));
+    }
+
+    #[test]
+    fn overnight_theta_roll_holds_raw_fixings_and_preserves_published_history() {
+        use finstack_quant_core::dates::Tenor;
+        use finstack_quant_core::market_data::term_structures::DiscountCurve;
+        use finstack_quant_valuations_core::instruments::{Instrument, PricingOptions};
+        use finstack_quant_valuations_core::metrics::MetricId;
+        let as_of = date!(2024 - 01 - 05);
+        let accrual_start = date!(2024 - 01 - 04);
+        let published = date!(2024 - 01 - 08);
+        let mut option = CapFloor::new(crate::cap_floor::CapFloorParams {
+            id: "SOFR-THETA-ROLL".into(),
+            rate_option_type: RateOptionType::Caplet,
+            notional: Money::from((1_000_000_i64, Currency::USD)),
+            strike: 0.04,
+            start_date: accrual_start,
+            maturity: date!(2024 - 01 - 12),
+            frequency: None,
+            day_count: DayCount::Act360,
+            discount_curve_id: "USD-DISC".into(),
+            index_id: Some("USD-SOFR".into()),
+            forward_curve_id: "USD-PROJ".into(),
+            vol_surface_id: "UNUSED".into(),
+        })
+        .expect("caplet");
+        option.spread_bp = 150.into();
+        option.vol_type = crate::cap_floor::CapFloorVolType::Normal;
+        option
+            .instrument_pricing_overrides
+            .market_quotes
+            .implied_volatility = Some(0.01);
+        option.metric_pricing_overrides.theta_period = Some(Tenor::monthly());
+        option.overnight_coupon = Some(OvernightCouponConvention {
+            compounding: FloatingLegCompounding::CompoundedWithRateCutoff { cutoff_days: 1 },
+            payment_lag_days: 2,
+            fixing_calendar_id: Some("usny".into()),
+            payment_calendar_id: Some("usny".into()),
+            spread_compounding: OvernightSpreadCompounding::Include,
+        });
+        let curve = ForwardCurve::flat("USD-PROJ", as_of, 0.04, DayCount::Act360).expect("curve");
+        let friday_rate = curve
+            .rate_between_dates(as_of, published, 3.0 / 360.0)
+            .expect("weekend fixing");
+        let market = MarketContext::new()
+            .insert(curve)
+            .expect("projection source")
+            .insert(
+                DiscountCurve::flat("USD-DISC", as_of, 0.035, DayCount::Act365F)
+                    .expect("discount curve"),
+            )
+            .expect("discount");
+        let period = option.pricing_periods().expect("periods").remove(0);
+        // A roll may only fill newly crossed observations; Thursday is already past.
+        assert!(rolled_market_with_projected_fixings(&option, &market, as_of, published).is_err());
+        let with_history = market.insert_series(
+            ScalarTimeSeries::new(
+                "FIXING:USD-SOFR",
+                vec![(accrual_start, 0.03), (published, 0.07)],
+                Some(Currency::USD),
+                SeriesInterpolation::Linear,
+                SeriesExtrapolation::Flat,
+            )
+            .expect("recorded fixings"),
+        );
+        let expiry = next_option_theta_expiry(&option, &with_history, as_of).expect("expiry");
+        let rolled_date = calculate_theta_date(as_of, Tenor::monthly(), expiry).expect("roll");
+        // The caplet's final observation precedes its Friday maturity by two working days.
+        assert_eq!(rolled_date, date!(2024 - 01 - 10));
+        assert!(resolve_optioned_coupon(&option, &period, &with_history, rolled_date).is_err());
+        let rolled =
+            rolled_market_with_projected_fixings(&option, &with_history, as_of, rolled_date)
+                .expect("carry fixings");
+        let series = rolled
+            .get_series("FIXING:USD-SOFR")
+            .expect("rolled fixings");
+        assert_eq!(series.interpolation(), SeriesInterpolation::Linear);
+        assert_eq!(series.extrapolation(), SeriesExtrapolation::Flat);
+        assert_eq!(
+            series
+                .get_value_exact(accrual_start)
+                .expect("historic fixing"),
+            0.03
+        );
+        assert_eq!(
+            series.get_value_exact(published).expect("existing fixing"),
+            0.07
+        );
+        assert!(
+            (series.get_value_exact(as_of).expect("crossed fixing") - friday_rate).abs() < 1e-12
+        );
+        assert!(series.get_value_exact(rolled_date).is_err());
+        assert_eq!(series.observations().len(), 4);
+        let coupon =
+            resolve_optioned_coupon(&option, &period, &rolled, rolled_date).expect("rolled coupon");
+        assert_eq!(coupon.fixing_date, rolled_date);
+        // Reprice on the actual bounded horizon with its four independently
+        // specified observations. The January 10 fixing is still live that morning.
+        let tuesday = date!(2024 - 01 - 09);
+        let tuesday_rate = with_history
+            .get_forward("USD-PROJ")
+            .expect("projection curve")
+            .rate_between_dates(tuesday, rolled_date, 1.0 / 360.0)
+            .expect("Tuesday fixing");
+        let manual = with_history.clone().insert_series(
+            ScalarTimeSeries::new(
+                "FIXING:USD-SOFR",
+                vec![
+                    (accrual_start, 0.03),
+                    (as_of, friday_rate),
+                    (published, 0.07),
+                    (tuesday, tuesday_rate),
+                ],
+                Some(Currency::USD),
+                SeriesInterpolation::Linear,
+                SeriesExtrapolation::Flat,
+            )
+            .expect("manual horizon fixings"),
+        );
+        let expected = option
+            .value(&manual, rolled_date)
+            .expect("manual horizon PV")
+            .amount()
+            - option
+                .value(&with_history, as_of)
+                .expect("base PV")
+                .amount();
+        let actual = option
+            .price_with_metrics(
+                &with_history,
+                as_of,
+                &[MetricId::Theta],
+                PricingOptions::default(),
+            )
+            .expect("monthly caplet theta")
+            .measures["theta"];
+        assert!((actual - expected).abs() < 1e-8, "{actual} vs {expected}");
+
+        assert!(
+            with_history
+                .get_series("FIXING:USD-SOFR")
+                .expect("base series")
+                .get_value_exact(as_of)
+                .is_err()
+        );
     }
 
     #[test]

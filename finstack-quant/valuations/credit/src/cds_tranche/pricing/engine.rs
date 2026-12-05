@@ -12,7 +12,7 @@ use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::math::units::BASIS_POINTS_PER_UNIT;
 use finstack_quant_core::money::Money;
-use finstack_quant_core::{Error, Result};
+use finstack_quant_core::{Error, InputError, Result};
 use finstack_quant_models::correlation::{Copula, CopulaSpec, GaussianCopula};
 use std::sync::Arc;
 
@@ -270,15 +270,31 @@ impl CdsTranchePricer {
         tranche: &CdsTranche,
         market_ctx: &MarketContext,
     ) -> Result<Arc<finstack_quant_core::market_data::term_structures::CreditIndexData>> {
+        let index_error = |error| match error {
+            Error::Input(InputError::NotFound { id }) if id == tranche.credit_index_id.as_str() => {
+                InputError::NotFound {
+                    id: format!(
+                        "Credit index '{id}' required for tranche '{}' pricing",
+                        tranche.id
+                    ),
+                }
+                .into()
+            }
+            other => other,
+        };
         if self.fixed_correlation.is_some() {
-            return market_ctx.get_credit_index(&tranche.credit_index_id);
+            return market_ctx
+                .get_credit_index(&tranche.credit_index_id)
+                .map_err(index_error);
         }
-        let index = market_ctx.get_tranche_index(
-            &tranche.credit_index_id,
-            tranche.series,
-            tranche.index_version,
-            tranche.maturity,
-        )?;
+        let index = market_ctx
+            .get_tranche_index(
+                &tranche.credit_index_id,
+                tranche.series,
+                tranche.index_version,
+                tranche.maturity,
+            )
+            .map_err(index_error)?;
         if let Some(binding) = index
             .correlation_bindings()
             .iter()
